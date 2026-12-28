@@ -319,14 +319,15 @@ impl Reader<'_> {
 
     /// Read what TLS needs. The answer has what the servers share, and whether there are keys.
     fn furnish(&mut self, before: Option<&Memory>) -> Result<(Memory, bool), Fault> {
-        let place = |server: &Server| {
-            let settings = Rc::clone(&self.nodes[server.node].settings);
-            (settings, server.place.clone())
+        let named = |server: &Server| tls::Named {
+            settings: Rc::clone(&self.nodes[server.node].settings),
+            names: server.names.clone(),
+            place: server.place.clone(),
         };
-        let servers: Vec<_> = self.servers.iter().map(place).collect();
-        let is_used = |(settings, _): &(Rc<Settings>, _)| !settings.ssl_certificate.is_empty();
+        let servers: Vec<_> = self.servers.iter().map(named).collect();
+        let is_used = |server: &tls::Named| !server.settings.ssl_certificate.is_empty();
         let has_keys = servers.iter().any(is_used);
-        let life = has_keys.then(|| tls::longest(servers.iter().map(|(settings, _)| settings)));
+        let life = has_keys.then(|| tls::longest(servers.iter().map(|server| &server.settings)));
         let memory = Memory::new(
             &self.zones,
             self.caches.iter().map(|(plan, _)| plan),

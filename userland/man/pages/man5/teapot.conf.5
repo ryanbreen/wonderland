@@ -957,8 +957,8 @@ proxy_connect_timeout is also the time for TLS to begin.
 .SH HTTPS
 An address speaks HTTPS where a listen line has ssl. Each of its servers needs a certificate, unless the server that
 answers for unknown names has one. Those without show that one, even where ssl_reject_handshake is on in the server that it is from. The settings for TLS of
-that server come with it, ssl_ciphers among them, and of their own only ssl_buffer_size counts. A client names the server that it wants before anything else (SNI), and gets the certificate and
-the settings of that one. Only ssl_protocols and ssl_ecdh_curve come from the server for unknown names. A client that
+that server come with it, ssl_ciphers among them. Of their own, only ssl_buffer_size and the directives below Certificates of clients count, and those always. A client names the server that it wants before anything else (SNI), and gets the certificate and
+the settings of that one. Only ssl_protocols and ssl_ecdh_curve come from the server for unknown names, and so do MinProtocol, MaxProtocol, Protocol, Groups, and Curves of ssl_conf_command. A client that
 speaks plain HTTP there gets 400. These directives stand in http and in server.
 .PP
 The master reads all of these files at the start and at a reload, before its workers give up their rights, so that only root needs
@@ -979,8 +979,8 @@ The versions of TLS that clients may use, of TLSv1.2 and TLSv1.3 (the default is
 too, but no client gets them, and at least one of the other two has to be there.
 .TP
 .BR ssl_ciphers " LIST"
-The cipher suites for TLS 1.2, in the form of openssl\-ciphers(1) (default HIGH:!aNULL:!MD5). TLS 1.3 always has its three:
-TLS_AES_256_GCM_SHA384, TLS_CHACHA20_POLY1305_SHA256, and TLS_AES_128_GCM_SHA256.
+The cipher suites for TLS 1.2, in the form of openssl\-ciphers(1) (default HIGH:!aNULL:!MD5). TLS 1.3 has three others:
+TLS_AES_256_GCM_SHA384, TLS_CHACHA20_POLY1305_SHA256, and TLS_AES_128_GCM_SHA256. Ciphersuites of ssl_conf_command takes some of them away, or adds TLS_AES_128_CCM_SHA256.
 .TP
 .BR ssl_prefer_server_ciphers " on|off"
 Take the first suite of LIST that the client has, and not the first one of the client (default off).
@@ -996,6 +996,7 @@ Parameters for the suites of TLS 1.2 with DHE, of 2048 bits or more. Without the
 Where sessions are kept, so that a client can go on with one and needs no signature. All workers share NAME, and so do all servers
 that name it. A megabyte has room for about 6500 sessions. builtin is shared by the workers here too. none (the default) says that a session could be
 taken up, but keeps none, and off does not say so.
+A session goes on only at the server block where it began, also where others have the same NAME. At another one, the client gets a full handshake, and so it does after a reload that gave its block other names or another place among the servers.
 .TP
 .BR ssl_session_timeout " TIME"
 How long a session can be taken up again (default 5m).
@@ -1005,7 +1006,7 @@ Let the clients keep their sessions, encrypted (default on). All workers know th
 goes on over a reload.
 .TP
 .BR ssl_session_ticket_key " FILE"
-A file with 48 or 80 random bytes in place of that key, for several machines that serve the same site. It can be there several times: the first makes
+A file with 48 or 80 random bytes in place of that key, for several machines that serve the same sites with the same configuration. It can be there several times: the first makes
 tickets, and all open them. Who has the file can read what a client with a ticket sends, so change it often.
 .TP
 .BR ssl_reject_handshake " on|off"
@@ -1031,8 +1032,8 @@ with ssl_verify_client on, a request without a right certificate gets 400 and an
 .TP
 .BR ssl_verify_client " on|off|optional|optional_no_ca"
 Whether to ask for a certificate (default off). With on, each request needs a right one. With optional, a client can come without one, and only a wrong one is an error. With optional_no_ca, it may also be from an authority that nobody knows, and
-an application or an if has to look at $ssl_client_verify. A client that came for one server cannot ask over the same connection for another one that asks for certificates (421).
-A server without a certificate of its own, which shows that of the server for unknown names, asks for what its own directives here say, and has to name its own authorities. Without ssl_verify_client, it takes all of that from the other server too.
+an application or an if has to look at $ssl_client_verify. A client that came for one server cannot ask over the same connection for another one if either of the two asks for certificates (421).
+Which server that is, the name in the handshake says, and the server for unknown names stands for all other names, and for none. Its own directives here decide, those that it has from the block http included, also where it has no certificate of its own and shows that of the server for unknown names. So nobody is asked for a certificate at a server without ssl_verify_client, whatever another one says.
 .TP
 .BR ssl_client_certificate " FILE, " ssl_trusted_certificate " FILE"
 The certificates of the authorities that clients may have theirs from, in PEM. The names of those in the first file go to the client, so that it can choose the right certificate; those in the second one count all the same. With ssl_verify_client on
@@ -1046,7 +1047,7 @@ Lists of certificates that their authorities took back, in PEM. With it, each au
 .PP
 error_page can name a page for each of these errors: 495 for a wrong certificate, 496 for none, and 497 for a request in plain HTTP to a port with TLS. Their pages come with 400 unless error_page gives a status, as in error_page 497 =301 https://$host$request_uri.
 A session that a client takes up again goes on with the certificate that it began with, and with what that was worth then, until the time of ssl_session_timeout is over since it showed the certificate, however often it comes back. A reload with another ssl_crl, or with other authorities, ends such sessions.
-With on, a client that shows no certificate gets no session, so that the next handshake asks it again.
+With on, a client that shows no certificate gets no session, so that the next handshake asks it again. Nor does one whose session would be larger than 16 KB because of its certificate.
 .SH HTTP/2
 A client of HTTP/2 asks for many things at once over one connection, and the answers take turns. Browsers use it only with HTTPS, where client
 and server agree on it (ALPN). Without TLS, a client that begins with HTTP/2 gets it, as curl \-\-http2\-prior\-knowledge does, and
@@ -1706,11 +1707,16 @@ ssl_session_tickets, where the original gives no tickets with TLS 1.2 if either 
 of the connection still gets the whole answer over HTTP/1.1 and older versions, where the original breaks it off. Over HTTP/2 the answer
 breaks off here too.
 .PP
-With ssl_verify_client, the original takes a certificate that was looked at for one server also at another one with other authorities, if a client names none, or an unknown one, in its handshake, and that other one in its request. Here such a request gets 421.
-For a server without a certificate of its own, the original looks at certificates as the server for unknown names says, so that a client of an authority that only that one knows gets in, and where that one asks for none, nobody does. Here the server's own directives count, and
-it does not start with ssl_verify_client on or optional and without ssl_client_certificate. In the original, a client that had no certificate, and comes back with one and with its ticket, gets 400 until that is too old.
+With ssl_verify_client, what a client showed counts only at the server that its handshake was for. A request over the same connection for another one gets 421 if either of the two asks for certificates. The original lets it in if that other one asks for none, and also at one with other authorities if the handshake named no server, or an unknown one. It goes by the names, so that a second name of the same server gets 421 there, and is let in here.
+For a server without a certificate of its own, the original looks at certificates as the server for unknown names says: a client is asked for one where ssl_verify_client is off, one of an authority that only the other server knows gets in, and where that one asks for none, nobody does. Here the server's own directives count, and
+it does not start with ssl_verify_client on or optional and without ssl_client_certificate.
+A session that began at another server gets a full handshake. The original goes on with it if the second server asks for no certificates, and else answers 421, or ends the connection. In the original, a client that had no certificate, and comes back with one and with its ticket, gets 400 until that is too old.
 A certificate of a client can have a key for RSA, for EdDSA, or for ECDSA with a curve that TLS 1.3 has; one for DSA, ML\-DSA, or secp256k1 counts as none. One that comes by way of an authority with constraints on names, or with policies that it insists on, is wrong. A session of a client whose certificate was wrong is not kept.
-A file for ssl_crl without a list in it is an error, where the original starts.
+A file for ssl_crl without a list in it is an error, where the original starts. With optional_no_ca and ssl_crl, a client whose chain ends in an unknown certificate that signed itself gets in, and $ssl_client_verify is FAILED:self\-signed certificate in certificate chain. The original answers 400.
+$ssl_client_cert in proxy_set_header is one field that an application can read. That of the original has ends of lines in it, and a server behind it that is strict, such as nginx, answers 400.
+In $ssl_client_s_dn and $ssl_client_i_dn, and in those with _legacy, a rare attribute such as info has its number for a name, as in 0.9.2342.19200300.100.1.4=#0C04696E666F, where the original writes info=info.
+.PP
+Ciphersuites of ssl_conf_command counts for each server by its name. The original goes by that of the server for unknown names.
 .PP
 The original keeps connections and sessions for a server, whoever asked for them. So a location with proxy_ssl_verify can get one there that began without a look at the certificate, and one without
 proxy_ssl_certificate can come with that of another location. Here they are only for locations with the same proxy_ssl_* settings, the same name, and the same certificate, so there can be more handshakes.

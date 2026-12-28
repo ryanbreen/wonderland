@@ -13,7 +13,7 @@ use crate::{
 };
 use bu_tls::{
     names,
-    server::{self, Agreed, Callers, Keys, Sessions, TicketKey},
+    server::{self, Agreed, Keys, Sessions, TicketKey},
     Authorities, Identity, IdentityError, Revocations, Version,
 };
 use std::{collections::HashMap, fs, io, rc::Rc, time::Duration};
@@ -37,8 +37,6 @@ pub enum Cache {
 struct Secure {
     /// Nothing where it has no certificate.
     site: Option<server::Site>,
-    /// Whose clients it takes, for one with a certificate.
-    callers: Option<Rc<Callers>>,
     rejects: bool,
     versions: Vec<Version>,
     groups: Vec<u16>,
@@ -74,6 +72,13 @@ impl server::Sites for Choice<'_> {
             None => table.default.clone(),
         }
     }
+}
+
+/// A server of the configuration, by its settings, its names, and the place of its block.
+pub struct Named {
+    pub settings: Rc<Settings>,
+    pub names: Vec<Vec<u8>>,
+    pub place: String,
 }
 
 /// Where the servers of a configuration get their parts from.
@@ -226,7 +231,6 @@ impl Maker<'_> {
         let tuned = Tuned::new(&settings.ssl_conf_command, &settings.ssl_protocols, true)?;
         let mut secure = Secure {
             site: None,
-            callers: None,
             rejects: settings.ssl_reject_handshake,
             versions: tuned.versions(),
             groups: tuned.groups.unwrap_or(groups),
@@ -265,7 +269,8 @@ impl Maker<'_> {
         let modern = tuned.modern.unwrap_or_else(|| names::usual(Version::Tls13));
         let older = tuned.older.map_or(suites, |(suites, _)| suites);
         site.suites = [modern, older].concat();
-        secure.callers = self.callers.find(settings)?;
+        // Its files have to be right even if no address with TLS has this server.
+        self.callers.find(settings)?;
         let prefers_own = settings.ssl_prefer_server_ciphers;
         site.prefers_own = tuned.prefers_own.unwrap_or(prefers_own);
         site.yields = tuned.yields;
@@ -392,55 +397,43 @@ impl Maker<'_> {
         Ok(Some(Rc::new(Given(keys))))
     }
 
-    /// Give each address with TLS its servers. SERVERS has the settings of each server, and the
-    /// place of its block.
-    pub fn furnish(
-        &mut self,
-        sites: &mut [listen::Site],
-        servers: &[(Rc<Settings>, String)],
-    ) -> Result<(), Fault> {
-        let all = servers.iter().map(|(settings, _)| self.secure(settings));
+    /// Give each address with TLS its servers.
+    pub fn furnish(&mut self, sites: &mut [listen::Site], servers: &[Named]) -> Result<(), Fault> {
+        let all = servers.iter().map(|server| self.secure(&server.settings));
         let all = all.collect::<Result<Vec<_>, _>>()?;
         for site in sites.iter_mut().filter(|site| site.has_tls) {
             let number = site.default_server();
             let has_h2 = site.has_h2;
             let first = &all[number];
-            // The versions and the groups are settled before the name of the client counts.
-            let own = |own: &Secure, speaks_h2: bool, callers: Option<Rc<Callers>>| {
-                let mut site = own.site.clone()?;
-                if let Some(callers) = callers {
-                    site.ask(callers);
-                }
-                if has_h2 || speaks_h2 {
-                    site.protocols.insert(0, b"h2".to_vec());
-                }
-                site.versions.clone_from(&first.versions);
-                site.groups.clone_from(&first.groups);
-                Some(Rc::new(site))
-            };
-            // One without a certificate shows that of the default server, even where that one
-            // rejects clients itself. The suites and the rest come with it, as in the original, but
-            // where it has demands of its own for clients, nobody gets in because of what the other
-            // one asks for.
             let mut choose = |number: usize| {
-                let secure = &all[number];
+                let (secure, server) = (&all[number], &servers[number]);
                 if secure.rejects {
                     return Ok(None);
                 }
-                let (settings, place) = &servers[number];
-                let (from, callers) = match (&secure.site, &first.site) {
-                    (None, Some(_)) => {
-                        let own = self.callers.find(settings)?;
-                        (first, own.or_else(|| first.callers.clone()))
-                    }
-                    _ => (secure, secure.callers.clone()),
+                // One without a certificate shows that of the default server, even where that one
+                // rejects clients itself. The suites and the rest come with it, as in the original.
+                let Some(site) = secure.site.as_ref().or(first.site.as_ref()) else {
+                    return fail(format!(
+                        "no \"ssl_certificate\" is defined for the \"listen ... ssl\" directive{}",
+                        server.place
+                    ));
                 };
-                match own(from, secure.has_h2, callers) {
-                    None => fail(format!(
-                        "no \"ssl_certificate\" is defined for the \"listen ... ssl\" directive{place}"
-                    )),
-                    site => Ok(site),
+                let mut site = site.clone();
+                // But whom it lets in is always its own affair: this is the one place that says so,
+                // and nothing here comes from another server. So is a session, which goes on only
+                // where it began.
+                if let Some(callers) = self.callers.find(&server.settings)? {
+                    site.ask(callers);
                 }
+                let names = server.names.join(&b' ');
+                site.belong(&[&(number as u64).to_be_bytes()[..], &names].concat());
+                if has_h2 || secure.has_h2 {
+                    site.protocols.insert(0, b"h2".to_vec());
+                }
+                // The versions and the groups are settled before the name of the client counts.
+                site.versions.clone_from(&first.versions);
+                site.groups.clone_from(&first.groups);
+                Ok(Some(Rc::new(site)))
             };
             let default = choose(number)?;
             let others = site

@@ -34,8 +34,6 @@ const PLACE: usize = 1 + 4 + 1 + STATE;
 const STATE: usize = 14;
 const PART: usize = 8 * (STATE - 1);
 const GOES_ON: u64 = 1 << 63;
-/// The most that a session can have.
-const MOST: usize = 1 << 14;
 /// The places that a name can have.
 const WAYS: usize = 8;
 impl Kept {
@@ -107,9 +105,6 @@ impl Kept {
 }
 impl Sessions for Kept {
     fn put(&self, name: &[u8; 32], state: &[u8]) {
-        if state.len() > MOST {
-            return;
-        }
         let mut name = *name;
         for at in (0..state.len()).step_by(PART) {
             self.put_part(&name, &state[at..], if at == 0 { 0 } else { GOES_ON });

@@ -720,11 +720,11 @@ impl Connection {
         let Some(agreed) = self.link.agreed.get() else {
             return Ok(());
         };
-        let site = &self.config.listeners[self.place.0].sites[self.place.1];
-        let first = Choice(site).server(agreed.name.as_deref());
-        let [own, first] = [x.server, first].map(|number| self.config.settings(number));
-        let host = x.request.host.as_deref().unwrap_or_default();
-        admit(agreed, site, host, &own, &first).map_err(|Refusal(code, text)| {
+        // That of the connection is still the one that the handshake was about.
+        let [own, first] =
+            [x.server, self.server].map(|number| self.config.settings(number).ssl_verify_client);
+        let other = (x.server != self.server).then_some(first);
+        admit(agreed, own, other).map_err(|Refusal(code, text)| {
             x.log(
                 Level::Info,
                 &format!("{text} while reading client request headers"),

@@ -32,7 +32,7 @@ impl From<io::Error> for Failure {
 }
 
 /// Where the state of sessions is while no connection has it, for a server whose clients keep
-/// only a name. Several processes can share one.
+/// only a name. Several processes can share one. No state is longer than 16 KB.
 pub trait Sessions {
     fn put(&self, name: &[u8; 32], state: &[u8]);
     fn get(&self, name: &[u8]) -> Option<Vec<u8>>;
@@ -179,6 +179,11 @@ impl Site {
         self.id = hash(256, &[&self.id, callers.id()].concat());
         self.callers = Some(callers);
     }
+    /// Say whose site this is. No other owner's site takes up a session of it, even one that is
+    /// the same in all else.
+    pub fn belong(&mut self, owner: &[u8]) {
+        self.id = hash(256, &[&self.id, &hash(256, owner)[..]].concat());
+    }
     fn has(&self, version: Version) -> bool {
         self.versions.contains(&version)
     }
@@ -225,21 +230,24 @@ impl Site {
         let fits = past.version == version && past.site == self.id;
         (fits && age < self.life.as_secs()).then_some(past)
     }
-    /// Whether a client that showed this may come back with its session.
-    fn keeps(&self, caller: &Option<Rc<Caller>>) -> bool {
+    /// What to keep of a session, or nothing if the client may not come back with it: because of
+    /// what it showed, or because its certificate is so large that a ticket would not fit into the
+    /// first message of a client.
+    fn kept(&self, past: &Past) -> Option<Vec<u8>> {
         let callers = self.callers.as_ref();
-        callers.is_none_or(|own| own.keeps(caller.as_deref()))
+        let may = callers.is_none_or(|own| own.keeps(past.caller.as_deref()));
+        let state = past.state();
+        (may && state.len() <= STATE).then_some(state)
     }
     fn unsealed(&self, ticket: &[u8]) -> Option<Vec<u8>> {
         let keys = self.tickets.as_ref()?.keys();
         keys.iter().find_map(|key| key.open(ticket))
     }
-    /// A ticket, unless there are none, or the certificate of the client is too large for one.
-    fn sealed(&self, past: &Past) -> Result<Option<Vec<u8>>, Failure> {
+    /// A ticket, unless there are none.
+    fn sealed(&self, state: &[u8]) -> io::Result<Option<Vec<u8>>> {
         let keys = self.tickets.as_ref().map(|own| own.keys());
-        let ticket = keys.and_then(|keys| Some(keys.first()?.seal(&past.state())));
-        let ticket = ticket.transpose()?;
-        Ok(ticket.filter(|own| own.len() <= usize::from(u16::MAX)))
+        let ticket = keys.and_then(|keys| Some(keys.first()?.seal(state)));
+        ticket.transpose()
     }
     /// The seconds for which a client may keep a ticket (RFC 8446 section 4.6.1).
     fn seconds(&self) -> [u8; 4] {
@@ -255,6 +263,9 @@ fn now() -> u64 {
     let since = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
     since.map_or(0, |since| since.as_secs())
 }
+
+/// The longest state of a session that is kept, in memory or in a ticket.
+const STATE: usize = 1 << 14;
 
 /// The state of a session that a client may take up again.
 struct Past {
@@ -1046,8 +1057,7 @@ impl Server {
         // One that goes on needs another one for the next time, and a new client can open two
         // connections at once.
         let count = if self.agreed.is_resumed { 1 } else { 2 };
-        let caller = &self.agreed.caller;
-        let keeps = (site.tickets.is_some() || site.sessions.is_some()) && site.keeps(caller);
+        let keeps = site.tickets.is_some() || site.sessions.is_some();
         let mut tickets = Vec::new();
         for nonce in 0..count {
             if !keeps || !has_modes || site.life.is_zero() {
@@ -1062,14 +1072,17 @@ impl Server {
                 // back often.
                 since: since.unwrap_or_else(now),
                 site: site.id.clone(),
-                caller: caller.clone(),
+                caller: self.agreed.caller.clone(),
                 secret: label(bits, &master, b"resumption", &[nonce], bits / 8),
             };
-            let name = match (&site.sessions, site.sealed(&past)?) {
+            let Some(state) = site.kept(&past) else {
+                break;
+            };
+            let name = match (&site.sessions, site.sealed(&state)?) {
                 (_, Some(ticket)) => ticket,
                 (Some(sessions), None) if site.tickets.is_none() => {
                     let name = random::<32>()?;
-                    sessions.put(&name, &past.state());
+                    sessions.put(&name, &state);
                     name.to_vec()
                 }
                 _ => break,
@@ -1342,9 +1355,9 @@ impl Server {
     fn last(&mut self, own: &Older, mut tx: Traffic) -> Result<(), Failure> {
         if own.has_ticket {
             // An empty one stands for none (RFC 5077 section 3.3).
-            let ticket = match own.site.keeps(&own.past.caller) {
-                true => own.site.sealed(&own.past)?.unwrap_or_default(),
-                false => Vec::new(),
+            let ticket = match own.site.kept(&own.past) {
+                Some(state) => own.site.sealed(&state)?.unwrap_or_default(),
+                None => Vec::new(),
             };
             let ticket = [&own.site.seconds()[..], &sized(2, &ticket)].concat();
             let ticket = message(4, &ticket);
@@ -1369,10 +1382,10 @@ impl Server {
         self.log.extend(whole);
         if let Some(tx) = own.tx.take() {
             let name = self.agreed.session.as_slice().try_into();
-            let keeps = own.site.keeps(&own.past.caller);
-            let sessions = own.site.sessions.as_ref().filter(|_| keeps);
-            if let (Some(sessions), Ok(name)) = (sessions, name) {
-                sessions.put(name, &own.past.state());
+            if let (Some(sessions), Ok(name)) = (&own.site.sessions, name) {
+                if let Some(state) = own.site.kept(&own.past) {
+                    sessions.put(name, &state);
+                }
             }
             self.last(&own, tx)?;
         }

@@ -2,7 +2,6 @@
 //! application hears of them.
 use crate::{
     conf::Settings,
-    listen,
     log::since_epoch,
     tls::{self, Fault},
 };
@@ -14,7 +13,7 @@ use bu_tls::{
 use std::{collections::HashMap, rc::Rc};
 
 /// What ssl_verify_client says.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Demand {
     Off,
     On,
@@ -23,39 +22,37 @@ pub enum Demand {
     Unknown,
 }
 
-/// What decides about the clients of a server: files, how deep a chain can go, and whether one that
-/// no one vouches for may come back with its session.
-type Terms = ([Option<Vec<u8>>; 3], usize, bool);
-fn terms(settings: &Settings) -> Terms {
-    let files = [
-        &settings.ssl_client_certificate,
-        &settings.ssl_trusted_certificate,
-        &settings.ssl_crl,
-    ];
-    let any = settings.ssl_verify_client == Demand::Unknown;
-    (files.map(Clone::clone), settings.ssl_verify_depth, any)
-}
+/// All that a server says of the certificates of its clients: whether it wants one, the files, and
+/// how deep a chain can go.
+type Terms = (Demand, [Option<Vec<u8>>; 3], usize);
 
-/// Those that were made, so that two servers with the same files share them.
+/// What came of the terms of servers, so that nobody reads the same files for each of them.
 #[derive(Default)]
-pub struct Made(HashMap<(Terms, Keeps), Rc<Callers>>);
+pub struct Made(HashMap<Terms, Option<Rc<Callers>>>);
 impl Made {
-    /// Whose clients a server takes, or nothing where it asks for no certificate.
+    /// Whose clients a server with these settings takes, or nothing where it asks for no
+    /// certificate.
     pub fn find(&mut self, settings: &Settings) -> Result<Option<Rc<Callers>>, Fault> {
+        let files = [
+            &settings.ssl_client_certificate,
+            &settings.ssl_trusted_certificate,
+            &settings.ssl_crl,
+        ];
         let demand = settings.ssl_verify_client;
-        let is_off = demand == Demand::Off;
-        let keeps = match demand {
-            Demand::Off | Demand::On => Keeps::Good,
-            Demand::Optional => Keeps::Silent,
-            Demand::Unknown => Keeps::Unknown,
-        };
-        let key = (terms(settings), keeps);
-        let ([shown, trusted, lists], depth, any) = &key.0;
-        if !is_off && !any && shown.is_none() {
-            return tls::fail("no ssl_client_certificate for ssl_verify_client".into());
+        let key = (demand, files.map(Clone::clone), settings.ssl_verify_depth);
+        if let Some(own) = self.0.get(&key) {
+            return Ok(own.clone());
         }
-        if let Some(own) = self.0.get(&key).filter(|_| !is_off) {
-            return Ok(Some(Rc::clone(own)));
+        let own = Self::make(&key)?;
+        self.0.insert(key, own.clone());
+        Ok(own)
+    }
+    fn make(
+        (demand, [shown, trusted, lists], depth): &Terms,
+    ) -> Result<Option<Rc<Callers>>, Fault> {
+        let is_off = *demand == Demand::Off;
+        if matches!(demand, Demand::On | Demand::Optional) && shown.is_none() {
+            return tls::fail("no ssl_client_certificate for ssl_verify_client".into());
         }
         // Without a demand, nobody looks at the first file.
         let shown = match shown.as_ref().filter(|_| !is_off) {
@@ -70,49 +67,33 @@ impl Made {
             Some(path) => Some(tls::revoked(path)?.0),
             None => None,
         };
-        if is_off {
-            return Ok(None);
-        }
-        let own = Callers::new(&shown, &trusted, revoked.as_deref(), *depth, keeps);
-        let Some(own) = own.map(Rc::new) else {
-            return tls::fail("the revoked certificates are not usable".into());
+        let keeps = match demand {
+            Demand::Off => return Ok(None),
+            Demand::On => Keeps::Good,
+            Demand::Optional => Keeps::Silent,
+            Demand::Unknown => Keeps::Unknown,
         };
-        self.0.insert(key, Rc::clone(&own));
-        Ok(Some(own))
+        match Callers::new(&shown, &trusted, revoked.as_deref(), *depth, keeps) {
+            Some(own) => Ok(Some(Rc::new(own))),
+            None => tls::fail("the revoked certificates are not usable".into()),
+        }
     }
 }
 
 /// Why a client does not get in: a code, and what the log says.
 pub struct Refusal(pub u16, pub String);
 
-/// Whether the client of a connection may ask a server with these settings, at an address with
-/// these servers. HOST is the name that the request has, and FIRST the settings of the server that
-/// the handshake was about.
-pub fn admit(
-    agreed: &Agreed,
-    site: &listen::Site,
-    host: &[u8],
-    settings: &Settings,
-    first: &Settings,
-) -> Result<(), Refusal> {
-    let demand = settings.ssl_verify_client;
-    if demand == Demand::Off {
-        return Ok(());
-    }
-    // What the client showed was for another server, whose own demands may be less.
-    let name = agreed.name.as_deref().filter(|_| site.servers.len() > 1);
-    let name = name.filter(|name| site.names.find(name, name).is_some());
-    let is_other = match name {
-        Some(name) => name != host,
-        // The original lets a client in here that another server would have turned away.
-        None => agreed.caller.is_some() && terms(settings) != terms(first),
-    };
-    if is_other {
+/// Whether the client of a connection may ask a server that says DEMAND. OTHER is what another
+/// server says, if the handshake was about that one: a client with or without a certificate is for
+/// that one alone, as soon as either of the two asks for certificates.
+pub fn admit(agreed: &Agreed, demand: Demand, other: Option<Demand>) -> Result<(), Refusal> {
+    if other.is_some_and(|other| [demand, other] != [Demand::Off; 2]) {
         let text = "client attempted to request the server name different from the one that was \
                     negotiated";
         return Err(Refusal(421, text.into()));
     }
     match &agreed.caller {
+        _ if demand == Demand::Off => Ok(()),
         Some(caller) if caller.is_good() => Ok(()),
         Some(caller) if demand == Demand::Unknown && caller.is_unknown() => Ok(()),
         Some(caller) => Err(Refusal(

@@ -109,10 +109,12 @@ enum Ranges {
 fn ranges(field: &[u8], size: u64, most: usize) -> Ranges {
     let Some(rest) = field
         .split_at_checked(6)
-        .filter(|(unit, _)| unit.eq_ignore_ascii_case(b"bytes="))
+        .filter(|(unit, rest)| unit.eq_ignore_ascii_case(b"bytes=") && !rest.is_empty())
     else {
         return Ranges::None;
     };
+    // An empty file has nothing to give, but one that begins at its beginning is right.
+    let mut is_all = false;
     let mut parts = Vec::new();
     let mut count = 0;
     for part in rest.1.split(|byte| *byte == b',').map(<[u8]>::trim_ascii) {
@@ -131,12 +133,14 @@ fn ranges(field: &[u8], size: u64, most: usize) -> Ranges {
             (None, Some(count)) if first.is_empty() => (size.saturating_sub(count), size),
             _ => return Ranges::Unsatisfied,
         };
+        is_all |= size == 0 && start == 0;
         if start < end {
             parts.push((start, end));
         }
     }
     let total: u64 = parts.iter().map(|(start, end)| end - start).sum();
     match parts.is_empty() {
+        true if is_all => Ranges::None,
         true => Ranges::Unsatisfied,
         // Whoever asks for more than all of it gets it once.
         false if total > size => Ranges::None,
@@ -475,11 +479,9 @@ pub fn finish(
         x.become_another(&mut reply, &mut etag);
     } else if reply.has_ranges && settings.max_ranges != 0 && status == 200 {
         let field = x.request.field("range").filter(|_| suits_range(x, &reply));
+        let field = field.zip(size);
         let size = size.unwrap_or(0);
-        match field
-            .filter(|_| size != 0)
-            .map(|field| ranges(field, size, settings.max_ranges))
-        {
+        match field.map(|(field, size)| ranges(field, size, settings.max_ranges)) {
             Some(Ranges::Unsatisfied) => {
                 x.unsatisfied = Some(size);
                 let page = x.finish(Outcome::Status(416))?;
@@ -1603,9 +1605,9 @@ fn ranges_of_a_file() {
     assert_eq!(of("bytes=30-99999, 40-"), parts(&[(30, 37)]));
     assert_eq!(of("bytes=0-,0-"), Ranges::None);
     assert_eq!(of("lines=0-4"), Ranges::None);
+    assert_eq!(of("bytes="), Ranges::None);
     assert_eq!(of("bytes=0-0,1-1,2-2,3-3,4-4,5-5"), Ranges::None);
     for field in [
-        "bytes=",
         "bytes=37-",
         "bytes=-0",
         "bytes=5-2",
@@ -1615,5 +1617,16 @@ fn ranges_of_a_file() {
         "bytes=9223372036854775807-9223372036854775807",
     ] {
         assert_eq!(of(field), Ranges::Unsatisfied, "{field}");
+    }
+    // Of an empty file, only what begins at its beginning is there.
+    for (field, want) in [
+        ("bytes=0-", Ranges::None),
+        ("bytes=0-0", Ranges::None),
+        ("bytes=-5", Ranges::None),
+        ("bytes=5-9,0-", Ranges::None),
+        ("bytes=5-99", Ranges::Unsatisfied),
+        ("bytes=5-2", Ranges::Unsatisfied),
+    ] {
+        assert_eq!(ranges(field.as_bytes(), 0, 5), want, "{field}");
     }
 }

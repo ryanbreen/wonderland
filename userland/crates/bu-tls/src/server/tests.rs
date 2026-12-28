@@ -270,6 +270,10 @@ fn sessions_go_on() {
                 sessions: site().sessions,
                 ..other
             }));
+            // One that is the same but for its owner.
+            let mut other = site();
+            other.belong(b"another");
+            assert!(!again(other));
         }
     }
 }
@@ -326,9 +330,9 @@ fn clients_with_certificates() {
             });
             (caller.map(|own| own.verdict), again)
         };
-        // Two tickets with the first one do not fit into a record, and none can have the second. The
-        // client has no tickets with TLS 1.2, and what keeps its sessions here has room for all.
-        let [large, huge] = [9 << 10, 70_000].map(|size| {
+        // Two tickets with the first one do not fit into a record. The second makes the state of a
+        // session too long, whatever keeps it.
+        let [large, huge] = [15_000, 16_384].map(|size| {
             let mut own = Identity::read(&fixture::identity(), &fixture::key()).unwrap();
             let name = fixture::der(0x82, &[&vec![b'x'; size]]);
             own.chain[0] = fixture::made(&fixture::bytes("300c310a300806035504030c0155"), &[&name]);
@@ -341,11 +345,7 @@ fn clients_with_certificates() {
             (Some(&stranger), Keeps::Silent, (Some(18), false)),
             (Some(&stranger), Keeps::Unknown, (Some(18), true)),
             (Some(&large), Keeps::Unknown, (Some(18), true)),
-            (
-                Some(&huge),
-                Keeps::Unknown,
-                (Some(18), newest == Version::Tls12),
-            ),
+            (Some(&huge), Keeps::Unknown, (Some(18), false)),
         ] {
             assert_eq!(go(own, keeps), found, "{newest:?}");
         }
