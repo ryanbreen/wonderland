@@ -143,6 +143,8 @@ pub fn without_controls(text: &[u8]) -> Vec<u8> {
 pub struct Options {
     /// The startup file to use, or NONE, NORC, or DEFAULTS.
     pub startup: Option<std::ffi::OsString>,
+    /// Nothing below ~/.vim counts.
+    pub clean: bool,
     /// Commands to run before any startup file.
     pub before: Vec<Vec<u8>>,
     /// That file can have what Vim has and vi has not, from its first line on.
@@ -348,7 +350,7 @@ pub struct Editor {
     pub cursor: usize,
     pub tag_stack: TagStack,
     /// A list that waits for the number of one of its lines.
-    picking: Option<picks::Picking>,
+    picking: Option<commands::Waiting>,
     pub area: Option<pattern::Area>,
     last_sub: Option<substitute::Substitution>,
     /// Whether the screen asks before each change of a substitution that wants it, and the

@@ -1082,15 +1082,7 @@ impl Editor {
                 }
                 let name = self.filename(args)?;
                 self.not_loaded(&name)?;
-                let own = self.name.clone();
-                let form = self.form_to_write();
-                self.file_command(b'X', None, args, bang, out)?;
-                if name != self.name || own.is_empty() {
-                    self.rename(name.clone(), true)?;
-                    self.buffer.saved();
-                    self.disk = files::Disk::now(&name);
-                    self.is_in_file(&name, form);
-                }
+                self.file_command(b'S', None, args, bang, out)?;
             }
             More::New => {
                 return self.new_buffer(Leaving {
@@ -1441,9 +1433,10 @@ impl Editor {
                     .filter(|name| !name.is_empty())
                 {
                     let path = files::expanded(&[b"~/.vim/", name].concat());
-                    if Path::new(OsStr::from_bytes(&path)).is_file() && (bang || !found) {
+                    let there = Path::new(OsStr::from_bytes(&path)).is_file();
+                    if there && !self.options.clean && (bang || !found) {
                         found = true;
-                        self.source(&path, input, out)?;
+                        self.source(&path, true, input, out)?;
                     }
                 }
                 // Those that come with Vim are not here.

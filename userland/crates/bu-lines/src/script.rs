@@ -433,6 +433,7 @@ impl Reader<'_, '_> {
         let (Some(path), true) = (given.first(), given.len() < 4) else {
             return Err(self.blame(b"mkdir", ARGUMENTS));
         };
+        self.editor.unrestricted()?;
         let path = path.text();
         let above = given.get(1).is_some_and(|how| how.text().contains(&b'p'));
         let mode = given
@@ -732,7 +733,11 @@ impl Editor {
             });
         }
         if skips {
-            *next = command_line_end(self, line).map(|at| &line[at + 1..]);
+            let end = match is(b"finish", 4) {
+                true => line.iter().position(|&b| b == b'|'),
+                false => command_line_end(self, line),
+            };
+            *next = end.map(|at| &line[at + 1..]);
             return Some(Ok(()));
         }
         if is(b"finish", 4) {

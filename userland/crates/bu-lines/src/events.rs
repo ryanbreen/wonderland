@@ -4,6 +4,7 @@ use super::{kinds, names::matches, seen, settings::Scope, Editor, Input, Result,
 use std::{
     fs,
     io::{self, Write},
+    os::unix::ffi::OsStrExt,
     path::PathBuf,
 };
 
@@ -81,8 +82,11 @@ pub(crate) struct Registry {
     typing: bool,
     /// The file of the event whose commands run.
     pub file: Option<Vec<u8>>,
-    /// :noautocmd is in front of the command that runs.
-    pub off: bool,
+    /// The command that runs is one of an event, and leads to no other.
+    off: bool,
+    /// :noautocmd is in front of the command that runs. Measured: then the option filetype
+    /// leads to no event either.
+    pub none: bool,
 }
 
 /// The event that a name stands for.
@@ -356,7 +360,11 @@ impl Editor {
 
     /// Whether an event has commands that would run now.
     pub fn awaits(&self, name: &str) -> bool {
-        !self.events.off && self.options.ex && self.events.list.iter().any(|a| a.event == name)
+        let events = &self.events;
+        !events.off
+            && !events.none
+            && self.options.ex
+            && events.list.iter().any(|a| a.event == name)
     }
     /// Run the commands for an event of a file.
     pub fn fire(&mut self, name: &str, file: &[u8], out: &mut dyn Write) -> Result<()> {
@@ -364,6 +372,30 @@ impl Editor {
             true => self.run_event(name, None, file, out),
             false => Ok(()),
         }
+    }
+    /// Run the commands for an event that comes before a file is used, and tell the name that
+    /// this file has after them: they can go to another folder. Measured: a name is that of
+    /// a file in the folder where it was typed.
+    pub(crate) fn fire_before(
+        &mut self,
+        event: &str,
+        about: &[u8],
+        name: &[u8],
+        out: &mut dyn Write,
+    ) -> Result<Vec<u8>> {
+        let folder = || std::env::current_dir().ok();
+        let (before, whole) = (folder(), super::recovery::key(name));
+        self.fire(event, about, out)?;
+        let now = folder();
+        if now == before || name.is_empty() {
+            return Ok(name.to_vec());
+        }
+        let now = now.unwrap_or_default();
+        Ok(super::names::under(
+            &whole?,
+            now.as_os_str().as_bytes(),
+            b"",
+        ))
     }
     /// Run what is to be done at the end.
     pub fn leave(&mut self, out: &mut dyn Write) {
@@ -381,11 +413,9 @@ impl Editor {
         file: &[u8],
         out: &mut dyn Write,
     ) -> Result<()> {
-        let types = name == "FileType";
-        let full = if types {
-            file.to_vec()
-        } else {
-            super::absolute(file)
+        let full = match name {
+            "FileType" => file.to_vec(),
+            _ => super::absolute(file),
         };
         if self.events.depth >= DEPTH {
             return Err("Events lead to each other too deeply");
@@ -394,7 +424,7 @@ impl Editor {
         let wanted = |auto: &Auto| {
             auto.event == name
                 && group.is_none_or(|group| auto.group == group)
-                && (types || auto.file.is_none_or(|own| own == number))
+                && auto.file.is_none_or(|own| own == number)
                 && (auto.file.is_some() || fits(&auto.pattern, file, &full))
         };
         let list: Vec<Auto> = self
@@ -410,6 +440,9 @@ impl Editor {
         self.events.list.retain(|auto| !(auto.once && wanted(auto)));
         let before = std::mem::replace(&mut self.events.file, Some(file.to_vec()));
         let branches = std::mem::take(&mut self.branches);
+        // Its ++ff and the like, and :finish, are those of the command that led here.
+        let forced = std::mem::take(&mut self.forced);
+        let ended = std::mem::take(&mut self.ended);
         let note = self.take_note();
         let mut result = Ok(());
         for auto in list {
@@ -428,7 +461,8 @@ impl Editor {
                     let mut typed = Input::typed(&mut nobody);
                     let mut nothing = io::empty();
                     let done = self.execute(command, &mut typed.within(&mut nothing), out);
-                    let done = done.and_then(|()| match self.branches.is_empty() {
+                    let ended = std::mem::take(&mut self.ended) || self.quit;
+                    let done = done.and_then(|()| match ended || self.branches.is_empty() {
                         true => Ok(()),
                         false => Err(super::script::OPEN_IF),
                     });
@@ -449,6 +483,7 @@ impl Editor {
             }
         }
         self.reported = None;
+        (self.forced, self.ended) = (forced, ended);
         self.branches = branches;
         self.events.file = before;
         self.note = note;
@@ -466,6 +501,9 @@ impl Editor {
         let Some(event) = event(name) else {
             return Err(self.blame(name, NO_KIND));
         };
+        if self.events.none {
+            return Ok(());
+        }
         let file = match (s, event) {
             (b"", "FileType") => self.value("filetype").to_vec(),
             (b"", _) => self.name.clone(),
@@ -544,8 +582,9 @@ impl Editor {
     }
 
     /// The files of the user's own folder that are there for some use.
-    fn own_files(places: &[&str]) -> Vec<PathBuf> {
-        let Some(home) = std::env::var_os("HOME").filter(|home| !home.is_empty()) else {
+    fn own_files(&self, places: &[&str]) -> Vec<PathBuf> {
+        let home = std::env::var_os("HOME").filter(|home| !home.is_empty());
+        let Some(home) = home.filter(|_| !self.options.clean) else {
             return Vec::new();
         };
         let folder = PathBuf::from(home).join(".vim");
@@ -567,13 +606,11 @@ impl Editor {
         found
     }
     fn read_own(&mut self, places: &[&str], out: &mut dyn Write) -> Result<()> {
-        use std::os::unix::ffi::OsStrExt;
-        for file in Self::own_files(places) {
+        for file in self.own_files(places) {
             let mut nobody = io::empty();
             let name = file.as_os_str().as_bytes();
             let starting = std::mem::replace(&mut self.starting, false);
-            let result =
-                self.source_file(name, &mut Vec::new(), &mut Input::typed(&mut nobody), out);
+            let result = self.source_own(name, &mut Input::typed(&mut nobody), out);
             self.starting = starting;
             result?;
         }

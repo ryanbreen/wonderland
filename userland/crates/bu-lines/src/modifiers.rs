@@ -127,9 +127,9 @@ impl Editor {
         match how {
             Modifier::Plain => self.single_with(rest, next, input, out),
             Modifier::NoEvents => {
-                let before = std::mem::replace(&mut self.events.off, true);
+                let before = std::mem::replace(&mut self.events.none, true);
                 let result = self.single_with(rest, next, input, out);
-                self.events.off = before;
+                self.events.none = before;
                 result
             }
             Modifier::Silent => {

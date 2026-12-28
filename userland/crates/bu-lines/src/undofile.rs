@@ -39,6 +39,9 @@ fn is_ours(file: &mut File) -> bool {
         && start == MAGIC
 }
 
+/// Of a longer file only this much is read, so that its changes do not count.
+const MOST: u64 = 1 << 28;
+
 /// Write the changes to a file that only those can read who can read the text.
 fn write(to: &Path, text: &Path, parts: [&[u8]; 4]) -> std::io::Result<()> {
     if fs::symlink_metadata(to).is_ok() {
@@ -127,7 +130,7 @@ impl Editor {
             .metadata()
             .is_ok_and(|own| trusted.contains(&own.uid()))
             && is_ours(&mut file)
-            && file.read_to_end(&mut data).is_ok()
+            && file.take(MOST).read_to_end(&mut data).is_ok()
             && data.len() + MAGIC.len() >= HEAD
         {
             let (sums, changes) = data.split_at(2 * SUM);

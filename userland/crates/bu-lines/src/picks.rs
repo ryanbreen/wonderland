@@ -1,6 +1,7 @@
 //! Lists that end with a question for the number of a line in them: the definitions of a tag,
 //! and the files of earlier sessions. Vim's reference manual, :tselect and :browse.
 use super::{
+    commands::Later,
     read_line, seen,
     tags::{Definition, Tags},
     Editor, Input, Result, WRITE,
@@ -34,16 +35,20 @@ impl Editor {
     pub fn picks(&self) -> bool {
         self.picking.is_some()
     }
-    pub fn drop_pick(&mut self) {
-        self.picking = None;
-    }
-    /// Take the number that was typed for the list, where one that is not in it is for nothing.
-    pub fn pick(&mut self, number: usize, out: &mut dyn Write) -> Result<()> {
-        let mut nothing = std::io::empty();
-        match self.picking.take() {
-            Some(picking) => self.picked(picking, number, &mut Input::typed(&mut nothing), out),
-            None => Ok(()),
-        }
+    /// Take the number that was typed for the list, where one that is not in it is for nothing,
+    /// and run what waited for it. Measured: without a number, after Ctrl-C, that does not run.
+    pub fn pick(&mut self, number: Option<usize>, out: &mut dyn Write) -> Result<()> {
+        let Some(mut waiting) = self.picking.take() else {
+            return Ok(());
+        };
+        let Some(number) = number else {
+            self.later.clear();
+            self.settle_text();
+            return Ok(());
+        };
+        waiting.number(number);
+        self.later.push_front(waiting);
+        self.go_on(out)
     }
 
     /// Ask for a number: the screen does that when the list shows, and without a screen the
@@ -55,7 +60,7 @@ impl Editor {
         out: &mut dyn Write,
     ) -> Result<()> {
         if self.ask {
-            self.picking = Some(picking);
+            self.picking = Some(self.at_this_place(Later::Pick(picking, 0)));
             return Ok(());
         }
         out.write_all(PICK.as_bytes())
@@ -69,7 +74,7 @@ impl Editor {
         self.picked(picking, number.unwrap_or(0), input, out)
     }
 
-    fn picked(
+    pub(crate) fn picked(
         &mut self,
         picking: Picking,
         number: usize,

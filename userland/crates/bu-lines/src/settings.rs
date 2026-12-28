@@ -3,6 +3,7 @@
 use super::{
     address::number,
     encoding::{encodings, Encoding},
+    files::expanded,
     format::{formats, Form, Format, NO_ENCODING},
     maps,
     more::{COLORS, PLUGINS, SCRIPT},
@@ -480,6 +481,19 @@ pub(crate) fn is_local(setting: &[u8]) -> bool {
         None => true,
     }
 }
+/// Options that have names of files. Here ~ stays in them until they are used, where Vim takes
+/// it for the home folder when they are set, so that a script gets the whole names of both.
+const OF_FILES: &[&str] = &[
+    "backupdir",
+    "directory",
+    "equalprg",
+    "keywordprg",
+    "path",
+    "shell",
+    "tags",
+    "undodir",
+    "viminfofile",
+];
 /// Options that each window has values of its own for.
 const OF_WINDOW: &[&str] = &[
     "cursorline",
@@ -932,7 +946,7 @@ impl Editor {
                     return Ok(());
                 }
                 write!(out, "  {key}=").map_err(|_| WRITE)?;
-                out.write_all(value).map_err(|_| WRITE)?;
+                out.write_all(&seen(value)).map_err(|_| WRITE)?;
                 writeln!(out)
             }
         }
@@ -1296,6 +1310,11 @@ impl Editor {
                 Flag(_) => self.flag(name).into(),
                 Number(_) if SIGNED.contains(&name) => Value::Number(self.signed(name) as i64),
                 Number(_) => Value::Number(self.num(name) as i64),
+                Text(_) if OF_FILES.contains(&name) => {
+                    let blank = |b: &u8| matches!(b, b',' | b' ');
+                    let parts = self.value(name).split_inclusive(blank);
+                    Value::Text(parts.flat_map(expanded).collect())
+                }
                 Text(_) => Value::Text(self.value(name).to_vec()),
             });
         }

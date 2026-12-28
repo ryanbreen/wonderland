@@ -133,6 +133,10 @@ impl History {
         if [self.made, self.writes, self.write]
             .iter()
             .any(|&n| n > MOST)
+            || self
+                .ways()
+                .flat_map(|(_, changes)| changes)
+                .any(|change| change.saved > self.writes)
         {
             return false;
         }

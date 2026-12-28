@@ -508,17 +508,20 @@ impl Editor {
         let here = self
             .other_file(number)
             .is_some_and(|other| other.text.is_some());
-        if before != number && !self.opening {
-            self.fire("BufLeave", &old, out)?;
+        let mut name = name.to_vec();
+        if before != number && !self.opening && self.awaits("BufLeave") {
+            name = self.fire_before("BufLeave", &old, &name, out)?;
         }
-        self.take_file(number, name, keep, out)?;
+        self.take_file(number, &name, keep, out)?;
+        let taken = self.number;
         // Where the cursor goes is known, and a command can take it elsewhere.
         let name = self.name.clone();
         if !here && !name.is_empty() {
             let new = self.disk == Disk::Missing;
             let event = if new { "BufNewFile" } else { "BufReadPost" };
             self.with_place(|editor| editor.fire(event, &name, out))?;
-            if self.number == number {
+            // The commands can have gone to another file.
+            if self.number == taken {
                 self.follow_modelines(out)?;
             }
         }

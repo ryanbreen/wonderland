@@ -55,7 +55,8 @@ view starts read-only. Use :w! for an explicit write.
   +COMMAND     the same; +LINE goes to that line
   --cmd COMMAND
                run COMMAND before the startup files are read
-  --clean      read no startup file, and start as for a user who has none
+  --clean      read no startup file and nothing in ~/.vim, and start as for a user who
+               has none
   -S FILE      run the commands in FILE once the first file is open
   -r, -L       recover saved edits, or list available recovery files
   -t TAG       open the definition named by TAG
@@ -72,7 +73,7 @@ view starts read-only. Use :w! for an explicit write.
   -s           suppress prompts and notices (ex)
   -s SCRIPT    read typed keys from SCRIPT first (vi, view)
   -u FILE      read FILE at the start and no other startup file; NONE reads none,
-               and DEFAULTS is --clean
+               and DEFAULTS starts as for a user who has none
   -v           start in screen mode, as vi does
   -w ROWS      set the scrolling window
   -w FILE      append typed keys to FILE
@@ -303,6 +304,7 @@ pub fn run_with_args(
             "cmd" => opts.before.push(opt.value.unwrap().as_bytes().to_vec()),
             "clean" => {
                 opts.startup = Some("DEFAULTS".into());
+                opts.clean = true;
                 kept = kept.or(Some(OsStr::new("NONE")));
             }
             "ttyfail" => ttyfail = true,

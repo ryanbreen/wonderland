@@ -4,7 +4,7 @@
 
 Edit text on a terminal screen.
 
-Compared with **Vim 9.1.1230**, the version in Debian 13, in 82 of its [89 test cases](../../userland/vi/suite).
+Compared with **Vim 9.1.1230**, the version in Debian 13, in 84 of its [89 test cases](../../userland/vi/suite).
 
 > [!NOTE]
 > **What's missing:** Folds, syntax colors, the mouse, functions and loops in Vim scripts, plug-ins, and `:help`. [Limits](#limits) has more.
@@ -70,7 +70,7 @@ In place of a file, `-` is the text that comes through a pipe or from a file, as
   Run COMMAND before the files that [Files](#files) lists, so that they can still change what it sets. Several run in the order in which they are given.
 
 - **`--clean`**\
-  Read none of the files that [Files](#files) lists, and start as for a user who has none. `-u DEFAULTS` does the same.
+  Read none of the files that [Files](#files) lists and nothing below `~/.vim`, keep nothing between sessions, and start as for a user who has no files. `-u DEFAULTS` starts so too, but the rules for file types in `~/.vim` and `~/.viminfo` count.
 
 - **`-o[N]`**, **`-O[N]`**, **`-p[N]`**\
   Open a window for each FILE, one above the other, side by side with `-O`, or each on a tab page of its own with `-p`. N is how many to open. `-o` and `-O` open as many as there is room for, and `-p` opens 10 at most.
@@ -82,7 +82,7 @@ In place of a file, `-` is the text that comes through a pipe or from a file, as
   Start in [ex(1)](ex.md). A `-s` that comes after it is that of ex, as in `vi -es`.
 
 - **`-i VIMINFO`**\
-  Keep what [Between sessions](#between-sessions) describes in the file VIMINFO, and not in `~/.viminfo`. NONE keeps nothing.
+  Keep what [Between sessions](#between-sessions) describes in the file VIMINFO, and not in `~/.viminfo`. NONE keeps nothing. If VIMINFO is a file of another kind, vi says so, and does not write to it.
 
 - **`-m`**, **`-M`**\
   Write no file until the option `write` is set, and with `-M` change no text until `modifiable` is set.
@@ -526,13 +526,13 @@ A startup file, a file that `:so` reads, and the command line can have these com
   Show a value, show it and keep it for `:mes`, run it as a command, and call a function.
 
 - **`:au EVENT PATTERN COMMAND`**, **`:au!`**, **`:aug NAME`**, **`:aug END`**, **`:do EVENT`**\
-  Run COMMAND each time that EVENT comes for a file whose name fits PATTERN, take such commands away, put those that follow into a group, and run them now. PATTERN is as for files, with commas between several, and `<buffer>` is this file. The events are BufRead, which is BufReadPost, BufNewFile, BufEnter, BufLeave, BufWinEnter, BufWritePre, which is BufWrite, BufWritePost, FileType, InsertEnter, InsertLeave, VimEnter, VimLeave, VimLeavePre, VimResized, WinEnter, and WinLeave. `++once` runs a command one time, and `++nested` lets it lead to other events.
+  Run COMMAND each time that EVENT comes for a file whose name fits PATTERN, take such commands away, put those that follow into a group, and run them now. PATTERN is as for files, with commas between several, and `<buffer>` is this file. The events are BufRead, which is BufReadPost, BufNewFile, BufEnter, BufLeave, BufWinEnter, BufWritePre, which is BufWrite, BufWritePost, FileType, InsertEnter, InsertLeave, VimEnter, VimLeave, VimLeavePre, VimResized, WinEnter, and WinLeave. `++once` runs a command one time, and `++nested` lets it lead to other events. BufWritePre and BufWritePost come only for a write of the whole text to a file. What a command for BufWritePost or BufReadPost changes counts as not saved.
 
 - **`:com NAME COMMAND`**, **`:delc NAME`**, **`:comc`**\
   Make a command of your own, whose name starts with a capital letter, take it away, and take all away. In COMMAND, `<args>`, `<q-args>`, `<f-args>`, `<bang>`, `<count>`, `<line1>`, `<line2>`, and `<range>` stand for what was typed. In front of the name, `-nargs`, `-range`, `-count`, `-bang`, `-bar`, `-buffer`, and `-complete=file` say what it takes.
 
 - **`:filet on`**, **`:filet plugin indent on`**, **`:filet off`**, **`:setf TYPE`**\
-  Find out the type of each file by its name, or by the first line of a script, and set the options `comments`, `formatoptions`, `textwidth`, and others that go with it, and with indent those of indentation. A file `~/.vim/ftplugin/TYPE.vim` comes after them. `:setf` says the type itself, if none is known yet.
+  Find out the type of each file by its name, or by the first line of a script, and set the options `comments`, `formatoptions`, `textwidth`, and others that go with it, and with indent those of indentation. A file `~/.vim/ftplugin/TYPE.vim` comes after them. A file below `~/.vim` that another user owns or can write is not read, and vi says so. `:setf` says the type itself, if none is known yet.
 
 - **`:fini`**, **`:ru FILE`**\
   Read no more of this file, and read a file below `~/.vim`. The files that come with Vim are not here, and `:ru` says so.
@@ -743,7 +743,7 @@ When another vi or ex has a file open, or ended without saving its edits, vi sho
 ## Between sessions
 
 - **`~/.viminfo`**\
-  The last command lines and searches, the registers, the last pattern and substitution, the jumps, the marks in files, and where the cursor was in each of them. vi reads the file at the start and writes it at the end, together with what another vi wrote there meanwhile. It has the form of Vim's, which can read it. Only you can read it. `` `0 `` to `` `9 `` go to where the last sessions ended, `` `" `` to the place where the cursor was when this file was left, and `:ol` lists the files. `viminfofile` names another file.
+  The last command lines and searches, the registers, the last pattern and substitution, the jumps, the marks in files, and where the cursor was in each of them. vi reads the file at the start and writes it at the end, together with what another vi wrote there meanwhile. It has the form of Vim's, which can read it. Only you can read it. A file that does not start as Vim or vi writes it, or has other lines too, is not read or written. Root does not write to one through a link that another user made, unless that user owns the file too. `` `0 `` to `` `9 `` go to where the last sessions ended, `` `" `` to the place where the cursor was when this file was left, and `:ol` lists the files. `viminfofile` names another file.
 
   The option `viminfo` says what to keep, at first `'100,<50,s10,h`: the marks of 100 files, registers of up to 50 lines and 10 KB, and no highlighting of the last search at the start. `:` and `/` with a number are for the command lines and the searches, which are as many as history says without them, `f0` keeps no marks from file to file, `r/tmp` none for files in a folder, and `n` and a name at the end is the file. An empty value keeps nothing. With `-u` it is empty at first, and ex with `-s` keeps nothing.
 
@@ -763,6 +763,7 @@ When another vi or ex has a file open, or ended without saving its edits, vi sho
 - Files of 50 types are known, and a type sets only the options that are named above. A type has no keys or commands of its own.
 - A file for undo is not in the format of Vim, whose name for it is another one. `:wundo` and `:rundo` are missing. After such a file was read, `U` takes nothing back.
 - viminfo refuses `!` and `%`, which keep variables and the list of buffers. `:rviminfo` and `:wviminfo` are missing. What Vim has in its file for these stays there.
+- Vim drops what a command for BufWritePost or BufReadPost changed when it closes the file, and vi asks for `:q!` as for all changes. After a command for BufWritePre that goes to another folder, a name given to `:w` is still that of a file in the folder where it was typed, and in Vim it is in the new one. If such a command goes to another file, nothing is written, and if it sets readonly, `:w` needs a !.
 - These commands of Vim are missing too, and a line fails at one: `:sandbox`, `:arglocal` and `:argglobal`, `:undojoin`, `:mkexrc` and `:mkvimrc`, `:balt`, `:behave`, `:fixdel`, `:horizontal`, `:iput`, `:intro`, `:language`, `:syncbind`, `:winpos` and `:winsize`, `:*`, maps for the modes that are not here, such as `:smap`, `:tmap`, and `:lmap`, and the l of `:sort`.
 - Of the options of Vim, `-C`, `-d`, `-g`, `-l`, `-q`, `-T`, `-V`, `-x`, `-y`, `--log`, `--remote`, and `--startuptime` are refused.
 - These parts of Vim are not here: folds, the lists of errors of `:make`, `:grep`, and `:vimgrep`, which `:cdo`, `:ldo`, and `:ltag` use, the preview window of `:ptag`, `:diffthis` and all others that compare texts, `:mksession` and `:mkview`, `:goto`, `:terminal`, encryption, spelling, signs, and help with the names of tags.

@@ -712,8 +712,11 @@ impl Visual {
             if key != Key::Byte(b':') {
                 return self.pick_key(&key, out);
             }
-            self.editor.drop_pick();
-            self.picked.clear();
+            // Measured: what comes after the list runs before the next command line opens.
+            self.pick(Some(0), out)?;
+            if self.editor.waits() {
+                return Ok(());
+            }
         }
         // A paste and an Escape act on the selection too, and are no commands.
         self.selected_to_end = self.anchor.is_some() && self.goal == Some(usize::MAX);

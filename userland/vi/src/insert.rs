@@ -38,8 +38,8 @@ pub struct Insertion {
     pub(crate) indented: bool,
     /// Ctrl-T or Ctrl-D changed them.
     shifted: bool,
-    /// The key that ends the comment that the line starts with, and what it makes of that.
-    closes: Option<End>,
+    /// The marks of a comment that the line got, and the key that ends it right after them.
+    closes: Option<(Vec<u8>, End)>,
     /// The line was longer than textwidth when the insertion started.
     long: bool,
     /// The indent was typed, and cindent leaves it alone.
@@ -379,7 +379,8 @@ impl Visual {
             let line = line.to_vec();
             match self.comment_after(row, &line, !below) {
                 Marks::Text(text, end) => {
-                    (marks, indent, self.insertion.closes) = (true, text, end);
+                    self.insertion.closes = end.map(|end| (text.clone(), end));
+                    (marks, indent) = (true, text);
                 }
                 Marks::Indent(blanks) => indent = blanks,
                 Marks::None => {}
@@ -893,9 +894,11 @@ impl Visual {
     fn type_character(&mut self, character: &[u8]) -> Result<()> {
         self.smart_indent(character)?;
         self.insertion.indented = false;
-        if let Some(end) = self.insertion.closes.take() {
+        if let Some((marks, end)) = self.insertion.closes.take() {
             let p = self.pos;
-            if character == [end.key] && p.col > 0 {
+            // Measured: the marks have to be all that is before the cursor, in any line.
+            let before = self.line(p.row)[..p.col].trim_ascii_end();
+            if character == [end.key] && before == marks.trim_ascii_end() {
                 // The middle of the comment gives way to its end.
                 self.erase(Pos::new(p.row, 0), p)?;
                 self.insert(&end.text)?;
@@ -1162,7 +1165,8 @@ impl Visual {
             let text = head.to_vec();
             match self.comment_after(p.row, &text, false) {
                 Marks::Text(text, end) => {
-                    (marks, indent, self.insertion.closes) = (true, text, end);
+                    self.insertion.closes = end.map(|end| (text.clone(), end));
+                    (marks, indent) = (true, text);
                 }
                 Marks::Indent(blanks) => indent = blanks,
                 Marks::None => {}

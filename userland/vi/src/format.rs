@@ -152,7 +152,8 @@ impl Visual {
             _ => Vec::new(),
         };
         if let Some(item) = head.item {
-            let blanks = columns.width(&line[..item]) - columns.width(&next).min(item);
+            let blanks = columns.width(&line[..item]);
+            let blanks = blanks.saturating_sub(columns.width(&next));
             next.extend(vec![b' '; blanks]);
         }
         // Each word with the blanks before it.

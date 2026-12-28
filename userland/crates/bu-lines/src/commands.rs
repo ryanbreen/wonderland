@@ -7,7 +7,9 @@ use super::{
     folders::Reach,
     maps::WindowCommand,
     modifiers::{unmodified, Modifier},
-    more, read_line,
+    more,
+    picks::Picking,
+    read_line,
     redirect::{Tee, UNKEPT},
     seen,
     settings::{ListChars, Scope},
@@ -410,8 +412,8 @@ pub(crate) fn first_command(s: &mut &[u8]) -> Result<Option<Vec<u8>>> {
     Ok(Some(command))
 }
 
-/// What comes after a substitution that asks. The lines of :g have its command, and the
-/// lines where it did not run yet by their identities.
+/// What comes after a substitution that asks, or after a list that asks for a number. The
+/// lines of :g have its command, and the lines where it did not run yet by their identities.
 pub(crate) enum Later {
     /// The files or the windows where a command did not run yet.
     Each(Each),
@@ -424,6 +426,8 @@ pub(crate) enum Later {
     Normal(Vec<u8>, bool, (usize, usize)),
     /// The rest of a file of commands: its name, its text, and the line where it goes on.
     Script(Vec<u8>, Vec<u8>, usize),
+    /// What to do with the line of a list that has a number, which is 0 for none.
+    Pick(Picking, usize),
 }
 
 /// That, with the place that it came from: a file of commands says what is wrong there, and
@@ -439,6 +443,11 @@ pub(crate) struct Waiting {
 }
 
 impl Waiting {
+    pub(crate) fn number(&mut self, answer: usize) {
+        if let Later::Pick(_, number) = &mut self.step {
+            *number = answer;
+        }
+    }
     pub(crate) fn is_global(&self) -> bool {
         matches!(self.step, Later::Lines(_, true) | Later::Global(..))
     }
@@ -472,9 +481,10 @@ impl Editor {
         }
         Ok(())
     }
-    /// Whether the commands that come next wait for the answers to a substitution.
+    /// Whether the commands that come next wait for the answers to a substitution, or for the
+    /// number of a line in a list.
     pub fn waits(&self) -> bool {
-        self.asking.is_some()
+        self.asking.is_some() || self.picks()
     }
     /// Keep commands for when a substitution has its answers.
     pub fn defer(&mut self, list: &[u8]) {
@@ -500,12 +510,16 @@ impl Editor {
     }
     /// Keep something for then, with the place where the editor is.
     pub(crate) fn wait(&mut self, step: Later) {
-        self.later.push_back(Waiting {
+        let waiting = self.at_this_place(step);
+        self.later.push_back(waiting);
+    }
+    pub(crate) fn at_this_place(&self, step: Later) -> Waiting {
+        Waiting {
             step,
             sources: self.sources.clone(),
             caller: self.caller,
             branches: self.branches.clone(),
-        });
+        }
     }
     /// Run some of what a substitution kept waiting, as if at its place. Returns whether that
     /// went well. What is wrong in a file of commands or on the command line is said there, and
@@ -553,6 +567,7 @@ impl Editor {
                 self.quiet = true;
                 result
             }
+            Later::Pick(picking, number) => self.picked(picking, number, &mut input, out),
         }
     }
     /// Run the command that came with a file's name.
@@ -1029,6 +1044,7 @@ impl Editor {
     pub(crate) fn source(
         &mut self,
         path: &[u8],
+        own: bool,
         input: &mut Input<'_>,
         out: &mut dyn Write,
     ) -> Result<()> {
@@ -1037,7 +1053,10 @@ impl Editor {
         }
         // Measured: all of the file is one change for undo.
         let held = self.buffer.hold(true);
-        let result = self.source_file(path, &mut Vec::new(), input, out);
+        let result = match own {
+            true => self.source_own(path, input, out),
+            false => self.source_file(path, &mut Vec::new(), input, out),
+        };
         self.buffer.hold(held);
         // Each command has said what it did.
         self.quiet = true;
@@ -1868,7 +1887,7 @@ impl Editor {
                 self.leave_text(force || cmd == b'Q', out)?;
             }
             b'S' if ex => self.set_options(Scope::Both, s, out)?,
-            b'@' if ex => self.source(&self.filename(trimmed(s))?, input, out)?,
+            b'@' if ex => self.source(&self.filename(trimmed(s))?, false, input, out)?,
             b'z' if ex => self.window(range.map(|_| hi), s, out)?,
             b'z' => {
                 if s.starts_with(b"0") {

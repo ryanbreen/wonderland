@@ -128,6 +128,7 @@ fn can_write(name: &[u8]) -> bool {
 pub(crate) const CHANGED: &str = "The file changed since it was read";
 const EXISTS: &str = "File exists";
 pub(crate) const IS_FOLDER: &str = "The output file is a folder";
+const WENT: &str = "Not written, because a command for BufWritePre went to another file";
 /// Why ed does not write a file: its text would be lost.
 const NOT_READ: &str = "The file was not read";
 
@@ -947,6 +948,21 @@ impl Editor {
             false => Err(REFUSED),
         }
     }
+    /// Run the commands for BufWritePre, and tell the name that the file has after them.
+    fn before_writing(&mut self, name: &[u8], out: &mut dyn Write) -> Result<Vec<u8>> {
+        let (number, current) = (self.number, self.name == name);
+        let name = self.fire_before("BufWritePre", name, name, out)?;
+        if self.number != number {
+            // The text that is here now is not the one of that file.
+            return Err(WENT);
+        }
+        Ok(match current {
+            true => self.name.clone(),
+            false => name,
+        })
+    }
+    /// Do a command that writes or reads a file, or names one. S is a w for :saveas, and X
+    /// one for the commands that take no other command in place of a name.
     pub(crate) fn file_command(
         &mut self,
         cmd: u8,
@@ -978,7 +994,6 @@ impl Editor {
         if !nameless {
             self.checked(&name)?;
         }
-        let path = Path::new(OsStr::from_bytes(&name));
         match cmd {
             b'f' => {
                 if pipe {
@@ -1101,16 +1116,24 @@ impl Editor {
                 if self.options.ex && !pipe && !self.flag("write") {
                     return Err(UNWRITTEN);
                 }
-                if !pipe && cmd != b'W' {
-                    self.fire("BufWritePre", &name, out)?;
-                }
-                let written = name.clone();
                 // Measured: the line that an empty text has for addresses is not written.
                 let range = range.filter(|_| !self.options.ex || !self.buffer.is_empty());
                 let (lo, hi) = range.unwrap_or((1, self.buffer.len()));
                 if range.is_some() {
                     self.buffer.check(lo, hi)?
                 }
+                // Vim's reference manual, BufWritePre: only for the whole text.
+                let fires = !pipe && cmd != b'W' && lo == 1 && hi == self.buffer.len();
+                let (name, lo, hi) = match fires && self.awaits("BufWritePre") {
+                    true => {
+                        let name = self.before_writing(&name, out)?;
+                        // Measured: the lines that the commands add are written too.
+                        (name, 1, self.buffer.len())
+                    }
+                    false => (name, lo, hi),
+                };
+                let path = Path::new(OsStr::from_bytes(&name));
+                let unnamed = self.name.is_empty();
                 let full = lo == 1 && hi == self.buffer.len();
                 let current = self.name == name;
                 // What is added to a file takes nothing from it.
@@ -1292,17 +1315,25 @@ impl Editor {
                         self.disk = Disk::Foreign;
                     }
                     if adopts {
-                        self.name = name;
+                        self.name = name.clone();
                         if self.options.ex {
                             self.set_alternate(None);
                         }
                     } else if !current {
                         self.mention(&name);
                     }
+                    if cmd == b'S' && (unnamed || !current) {
+                        // The text is saved as it is now, and not as the commands for
+                        // BufWritePost leave it.
+                        self.rename(name.clone(), true)?;
+                        self.buffer.saved();
+                        self.disk = Disk::now(&name);
+                        self.is_in_file(&name, form);
+                    }
                 }
                 self.count(bytes.len(), out)?;
-                if !pipe && cmd != b'W' {
-                    self.fire("BufWritePost", &written, out)?;
+                if fires {
+                    self.fire("BufWritePost", &name, out)?;
                 }
             }
         }

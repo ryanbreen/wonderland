@@ -1074,3 +1074,21 @@ fn a_block_of_numbers_ends_at_its_corner() {
     assert_eq!(vi.editor.buffer.bytes(), b"a = 2\nb = 3\nc = 4\n");
     assert_eq!((vi.pos.row, vi.pos.col), (1, 1));
 }
+
+/// Measured in Vim: the slash ends the comment only right after the marks.
+#[test]
+fn a_slash_in_another_line_is_no_end_of_a_comment() {
+    let start = b":set fo+=o com=s1:/*,mb:*,ex:*/\ro";
+    for (keys, line) in [
+        (&[][..], " */"),
+        (&[Key::Down, Key::Down, Key::End], "  alpha beta/"),
+    ] {
+        let mut vi = edit(b"/* note\n\n  alpha beta", start);
+        for key in keys {
+            vi.key(key.clone(), &mut io::sink());
+        }
+        vi.key(Key::Byte(b'/'), &mut io::sink());
+        let row = vi.pos.row;
+        assert_eq!(vi.editor.buffer.line(row), Some(line.as_bytes()));
+    }
+}

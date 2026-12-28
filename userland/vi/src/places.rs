@@ -309,16 +309,23 @@ impl Visual {
                 self.picked.pop();
                 return Ok(());
             }
-            Key::Enter => self.picked.parse().unwrap_or(0),
-            Key::Byte(b'q' | 3) | Key::Escape => 0,
+            Key::Enter => Some(self.picked.parse().unwrap_or(0)),
+            Key::Byte(b'q') | Key::Escape => Some(0),
+            Key::Byte(3) => None,
             _ => return Ok(()),
         };
+        self.pick(number, out)
+    }
+    /// Take the number of a line for the list, or 0 for none of them, or nothing to give up
+    /// what comes after it too.
+    pub(crate) fn pick(&mut self, number: Option<usize>, out: &mut dyn io::Write) -> Result<()> {
         self.picked.clear();
         self.pager = None;
         self.unsay();
         self.follow(self.pos);
         self.take_aim();
         let result = self.go_by(|editor| editor.pick(number, out));
+        self.editor.opened();
         self.fit();
         result
     }
