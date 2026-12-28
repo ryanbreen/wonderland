@@ -40,7 +40,7 @@ Apply removals before assignments. With no command print the resulting environme
   Terminate printed entries with NUL or trace the edits to standard error.
 
 - **`--block-signal`**, **`--ignore-signal`**, **`--default-signal`**\
-  Mask, discard or restore signals. Append =LIST of comma-separated names or numbers to limit the selection. `--list-signal-handling` reports masked and ignored signals. A real-time signal is RTMIN, RTMIN+N, RTMAX-N, or RTMAX. On Linux, RTMIN is 34, as in Debian. A static build uses that one itself, and refuses to mask, discard, or restore it. macOS has no real-time signals, and the names are refused there and on FreeBSD.
+  Mask, discard or restore signals. Append =LIST of comma-separated names or numbers to limit the selection. `--list-signal-handling` reports masked and ignored signals. A real-time signal is RTMIN, RTMIN+N, RTMAX-N, or RTMAX. On Linux, RTMIN is 34, as in Debian. macOS has no real-time signals, and the names are refused there and on FreeBSD.
 
 ## Related
 

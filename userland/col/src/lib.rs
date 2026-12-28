@@ -82,7 +82,20 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             let (mut y, mut x, mut top) = (0i64, 0usize, 0i64);
             let mut alt = false;
             while input.read_until(b'\n', &mut data)? != 0 {
-                {
+                let row = if fine { y } else { y + (y & 1) };
+                let text = data.strip_suffix(b"\n").unwrap_or(&data);
+                if x == 0 && !alt && !page.rows.contains_key(&row) && is_plain(text) {
+                    if text.iter().any(|b| !matches!(b, b' ' | b'\t')) {
+                        page.rows.entry(row).or_default().text = text.to_vec();
+                    }
+                    if text.len() < data.len() {
+                        y += 2;
+                        top = top.max(y);
+                    } else {
+                        // Nothing comes behind a line without an end.
+                        break;
+                    }
+                } else {
                     let mut units = data.unit_indices();
                     while let Some((i, u)) = units.next() {
                         let mut bytes = &data[i..i + u.width()];
@@ -122,7 +135,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                                 }
                                 let row = if fine { y } else { y + (y & 1) };
                                 let width = bu_screen::columns(bytes);
-                                let line = page.rows.entry(row).or_default();
+                                let line = page.rows.entry(row).or_default().cells();
                                 if width == 0 {
                                     if let Some((_, prev)) = line.range_mut(..=x).next_back() {
                                         prev.bytes.extend_from_slice(bytes);
@@ -161,6 +174,7 @@ use bu_bytes::ByteSlice;
 use std::{
     collections::BTreeMap,
     io::{self, Write},
+    ops::Range,
 };
 #[derive(Default)]
 struct Cell {
@@ -168,9 +182,52 @@ struct Cell {
     width: usize,
     alt: bool,
 }
+/// A line that came in order is kept as it was read. Its characters get cells of their own
+/// once something else lands on them.
+#[derive(Default)]
+struct Row {
+    text: Vec<u8>,
+    cells: BTreeMap<usize, Cell>,
+}
+impl Row {
+    fn cells(&mut self) -> &mut BTreeMap<usize, Cell> {
+        let text = std::mem::take(&mut self.text);
+        self.cells.extend(glyphs(&text).map(|(at, bytes, width)| {
+            let (bytes, alt) = (text[bytes].to_vec(), false);
+            (at, Cell { bytes, width, alt })
+        }));
+        &mut self.cells
+    }
+}
+
+/// Whether the line is only blanks and characters that each take up room.
+fn is_plain(line: &[u8]) -> bool {
+    line.unit_indices().all(|(i, u)| match u.scalar() {
+        Some('\t' | ' '..='~') => true,
+        Some(c) => !c.is_control() && bu_screen::columns(&line[i..i + u.width()]) > 0,
+        None => false,
+    })
+}
+
+/// Where each character of a plain line is, on paper and in the line, and how wide it is.
+fn glyphs(line: &[u8]) -> impl Iterator<Item = (usize, Range<usize>, usize)> + '_ {
+    let mut x = 0;
+    line.unit_indices().filter_map(move |(i, u)| {
+        let bytes = i..i + u.width();
+        let width = match u.scalar() {
+            Some('\t') => 8 - x % 8,
+            Some(' '..='~') => 1,
+            _ => bu_screen::columns(&line[bytes.clone()]),
+        };
+        let at = x;
+        x += width;
+        (!matches!(line[i], b' ' | b'\t')).then_some((at, bytes, width))
+    })
+}
+
 #[derive(Default)]
 struct Page {
-    rows: BTreeMap<i64, BTreeMap<usize, Cell>>,
+    rows: BTreeMap<i64, Row>,
     spaces: bool,
     y: Option<i64>,
 }
@@ -189,6 +246,14 @@ impl Page {
         self.y = Some(row);
         Ok(())
     }
+    /// Go from one column to another.
+    fn fill(&self, out: &mut impl Write, mut column: usize, at: usize) -> io::Result<()> {
+        while !self.spaces && at - column > 1 && column / 8 < at / 8 {
+            out.write_all(b"\t")?;
+            column += 8 - column % 8;
+        }
+        bu_io::pad(out, b' ', at - column)
+    }
     fn flush(&mut self, out: &mut impl Write, before: i64) -> io::Result<()> {
         while self
             .rows
@@ -197,16 +262,22 @@ impl Page {
         {
             let (y, line) = self.rows.pop_first().unwrap();
             self.advance(out, y, true)?;
-            let mut column = 0;
-            for (at, cell) in line {
+            let (mut column, mut word) = (0, 0..0);
+            for (at, bytes, width) in glyphs(&line.text) {
+                if at > column {
+                    out.write_all(&line.text[word])?;
+                    self.fill(out, column, at)?;
+                    word = bytes.start..bytes.start;
+                }
+                word.end = bytes.end;
+                column = at + width;
+            }
+            out.write_all(&line.text[word])?;
+            for (at, cell) in line.cells {
                 if at < column {
                     continue;
                 }
-                while !self.spaces && at - column > 1 && column / 8 < at / 8 {
-                    out.write_all(b"\t")?;
-                    column += 8 - column % 8;
-                }
-                bu_io::pad(out, b' ', at - column)?;
+                self.fill(out, column, at)?;
                 out.write_all(&cell.bytes)?;
                 if cell.alt {
                     out.write_all(&[15])?;

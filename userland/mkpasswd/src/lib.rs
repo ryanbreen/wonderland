@@ -12,7 +12,8 @@ const HELP: &str = "Usage: mkpasswd [OPTIONS]... [PASSWORD [SALT]]
 Print the hash of a password for use in a password file.
 
   -m, --method=TYPE      use this method; TYPE 'help' lists them. The method is
-                         sha512crypt if none is named
+                         yescrypt on Linux if none is named, and
+                         sha512crypt elsewhere
   -5                     the same as --method=md5crypt
   -S, --salt=SALT        use this salt, or this whole setting, such as
                          '$6$rounds=9000$abcdefgh'
@@ -33,7 +34,8 @@ struct Method {
     /// The length of a salt. A method with 0 takes a salt in a setting only.
     salt: (usize, usize),
 }
-const METHODS: [Method; 9] = [
+const METHODS: [Method; 10] = [
+    Method { names: ["yescrypt", ""], shown: "Yescrypt", prefix: YESCRYPT, salt: (0, 0) },
     Method { names: ["scrypt", ""], shown: "scrypt", prefix: "$7$", salt: (0, 0) },
     Method { names: ["bcrypt", ""], shown: "bcrypt", prefix: "$2b$", salt: (22, 22) },
     Method { names: ["bcrypt-a", ""], shown: "bcrypt (obsolete $2a$ version)", prefix: "$2a$", salt: (22, 22) },
@@ -44,10 +46,18 @@ const METHODS: [Method; 9] = [
     Method { names: ["descrypt", "des"], shown: "standard 56 bit DES-based crypt(3)", prefix: "", salt: (2, 2) },
     Method { names: ["nt", ""], shown: "NT-Hash", prefix: "$3$", salt: (0, 0) },
 ];
-const SHA512: usize = 3;
+const YESCRYPT: &str = "$y$";
+/// The method when none is named.
+fn usual() -> &'static Method {
+    let has = cfg!(target_os = "linux") && bu_crypt::has_yescrypt();
+    if cfg!(target_os = "linux") && !has {
+        bu_sys::eprintln!("mkpasswd: {}, using SHA512", bu_crypt::NO_PROGRAM);
+    }
+    let prefix = if has { YESCRYPT } else { "$6$" };
+    METHODS.iter().find(|m| m.prefix == prefix).unwrap_or(&METHODS[0])
+}
 /// What the original has besides, by name and by the start of a setting.
-const LACKING: [(&str, &str); 3] =
-    [("yescrypt", "$y$"), ("gost-yescrypt", "$gy$"), ("sunmd5", "$md5")];
+const LACKING: [(&str, &str); 2] = [("gost-yescrypt", "$gy$"), ("sunmd5", "$md5")];
 
 fn find(name: &OsStr) -> Result<&'static Method, Failure> {
     let bytes = name.as_bytes();
@@ -181,6 +191,10 @@ fn setting(method: &Method, rounds: u32, salt: Option<&OsStr>) -> Result<String,
     let salt = given.map_or_else(|| Ok(bu_crypt::salt()? + &bu_crypt::salt()?), Ok::<_, &str>)?;
     let prefix = method.prefix;
     Ok(match prefix {
+        YESCRYPT => {
+            let cost = if rounds == 0 { 5 } else { rounds };
+            return Some(cost).filter(|cost| *cost <= 11).map(bu_crypt::yescrypt_setting).ok_or_else(failed)?.map_err(Into::into);
+        }
         "$5$" | "$6$" => {
             let rounds = match (rounds, random) {
                 (0, _) => String::new(),
@@ -237,10 +251,19 @@ fn whole(salt: &str, method: Option<&Method>, rounds: Option<u32>) -> Result<Str
         return Err("invalid or conflicting method".into());
     }
     let cost = tail.strip_prefix("rounds=").unwrap_or(tail).split_once('$');
+    let is_same = |n: u32| match prefix {
+        // The cost stands for the rules in the setting: a word before the salt, or a digit.
+        YESCRYPT => {
+            let made = Some(n).filter(|n| *n <= 11).and_then(|n| bu_crypt::yescrypt_setting(n).ok());
+            made.is_some_and(|made| made.split('$').nth(2) == salt.split('$').nth(2))
+        }
+        "$7$" => (6..=11).contains(&n) && tail.starts_with(&low_first(n + 7, 1)),
+        _ => cost.and_then(|cost| cost.0.parse().ok()) == Some(n),
+    };
     let open = matches!(prefix, "$5$" | "$6$") && !tail.starts_with("rounds=");
     // 0 stands for the usual number, as if there were no option.
     let rounds = rounds.filter(|n| *n != 0);
-    if !open && rounds.is_some_and(|n| cost.and_then(|cost| cost.0.parse().ok()) != Some(n)) {
+    if !open && rounds.is_some_and(|n| !is_same(n)) {
         return Err("conflicting rounds".into());
     }
     if let "$5$" | "$6$" = prefix {
@@ -296,7 +319,7 @@ fn run(args: &[OsString]) -> Result<String, Failure> {
     let salt = parsed.operands.get(1).copied().or(salt);
     let setting = match salt.filter(|salt| salt.as_bytes().starts_with(b"$")) {
         Some(salt) => whole(salt.to_str().ok_or("invalid salt")?, method, rounds)?,
-        None => setting(method.unwrap_or(&METHODS[SHA512]), rounds.unwrap_or(0), salt)?,
+        None => setting(method.unwrap_or_else(usual), rounds.unwrap_or(0), salt)?,
     };
     let password = if let Some(arg) = parsed.operands.first() {
         arg.as_bytes().to_vec()

@@ -141,6 +141,10 @@
     {"id": "tabs-in-columns", "argv": ["-t", "-2", "-w", "60", "-n:2", "-o", "3", "-i"], "source": "gnu"},
     {"id": "tabs-cut-after-a-number", "argv": ["-t", "-ex4", "-W", "24", "-nx3", "-N", "-2"], "source": "gnu"},
     {"id": "columns-double-form-feed", "argv": ["-2", "-d", "-f", "-o", "3", "-n", "-l", "14", "-h", "title", "-D", "DATE", "-s<=>"], "source": "gnu"},
-    {"id": "separator-string-width", "argv": ["-t", "-2", "-w", "10", "-s::"], "source": "gnu"}
+    {"id": "separator-string-width", "argv": ["-t", "-2", "-w", "10", "-s::"], "source": "gnu"},
+    {"id": "first-number-of-a-later-page", "argv": ["-t", "-l", "3", "-n", "-N", "5", "+2"], "source": "gnu"},
+    {"id": "blank-after-a-number", "argv": ["-t", "-n 2", "-i"], "source": "gnu"},
+    {"id": "one-file-merged", "argv": ["-t", "-m"], "source": "gnu"},
+    {"id": "short-tab-stops-in-columns", "argv": ["-t", "-2", "-e4", "-w", "40"], "source": "gnu"}
   ]
 }

@@ -1,37 +1,44 @@
-//! The accounts that a Linux system has beside /etc/passwd and /etc/group, for a program
-//! that cannot load the modules of the system's C library.
+//! The accounts that a Linux system has beside /etc/passwd and /etc/group. No library of a
+//! source comes into the process, and none has to be there when a program is built.
 //!
-//! nsswitch.conf(5) names the sources. Three things answer for them over a socket or in
-//! files that have a description:
+//! nsswitch.conf(5) names the sources:
 //!
-//! - nscd(8) knows the accounts of every source of the system. The C library of these
-//!   programs has asked it by the time a question comes here.
 //! - `extrausers` is two more files, as the README of libnss-extrausers says.
 //! - `systemd` is the services that have a socket in /run/systemd/userdb, and the files of
 //!   nss-systemd(8). The interface is https://systemd.io/USER_GROUP_API, the messages are
 //!   those of https://varlink.org, and https://systemd.io/USER_RECORD describes a record.
-//!   systemd-userdbd.service(8) answers there for every other source too.
+//! - The system's own getent(1) asks every other one, such as ldap or sss. Without it, or when it
+//!   is one of these programs, systemd-userdbd.service(8) answers for them.
 //!
-//! Files and services that answer for themselves can say that an account is not there. Every
-//! other source, such as ldap or sss, is asked by the system's C library, for nscd and for
-//! systemd-userdbd. With Debian 13's, both give the same answer for an account that is not there
-//! and for a directory that is down. So an account that such a source is not known to have is an
-//! error, and not an answer. The same goes for a source for which nothing answers.
-use super::database::{services, Group, Table, User};
+//! getent says the same of an account that is not there and of a directory that is down, as the
+//! system's C library does for every program. So an account that it does not find is not there,
+//! as for the original commands, unless the service of the source is known not to answer. Who has to
+//! be sure, because a file or an account goes, asks `doubt` too.
+use super::{
+    database::{is_untold, Group, Table, Untold, User},
+    switch::{services, Service, Status},
+};
+use crate::helper::{getent, PATIENCE};
 use bu_json::Json;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashSet},
+    ffi::OsStr,
     fs,
     io::{self, BufRead, BufReader, Read, Write},
-    os::unix::{ffi::OsStrExt, net::UnixStream},
+    os::{
+        fd::AsFd,
+        unix::{ffi::OsStrExt, net::UnixStream},
+    },
     path::{Path, PathBuf},
-    time::Duration,
 };
 
 /// What a question is about.
 #[derive(Clone, Copy)]
 pub enum Key<'a> {
     Name(&'a [u8]),
+    /// A name that the source can write in another way, such as with other capitals. What it says
+    /// is the entry.
+    Near(&'a [u8]),
     Id(u32),
     /// Everything that a source lists.
     Any,
@@ -41,13 +48,13 @@ impl Key<'_> {
         match self {
             Self::Name(wanted) => wanted == name,
             Self::Id(wanted) => wanted == id,
-            Self::Any => true,
+            Self::Near(_) | Self::Any => true,
         }
     }
     /// As a file name and as the key of the C library's service have it.
     fn text(self) -> Vec<u8> {
         match self {
-            Self::Name(name) => name.to_vec(),
+            Self::Name(name) | Self::Near(name) => name.to_vec(),
             Self::Id(id) => id.to_string().into_bytes(),
             Self::Any => Vec::new(),
         }
@@ -72,6 +79,7 @@ pub trait Entry: Sized {
     fn from_line(line: &[u8]) -> Option<Self>;
     fn from_record(record: &Fields) -> Option<Self>;
     fn is(&self, key: Key) -> bool;
+    fn id(&self) -> u32;
     /// Whether libnss-extrausers 0.6 takes it from its files. It leaves out the accounts of
     /// the system.
     fn is_extra(&self) -> bool;
@@ -170,6 +178,9 @@ impl Entry for User {
     fn is(&self, key: Key) -> bool {
         key.is(&self.name, self.uid)
     }
+    fn id(&self) -> u32 {
+        self.uid
+    }
     fn is_extra(&self) -> bool {
         self.uid >= 500
     }
@@ -190,25 +201,17 @@ impl Entry for Group {
     fn is(&self, key: Key) -> bool {
         key.is(&self.name, self.gid)
     }
+    fn id(&self) -> u32 {
+        self.gid
+    }
     fn is_extra(&self) -> bool {
         true
     }
 }
 
-/// The entry of a key: what the C library says, or else what the sources that it does not
-/// ask say. An error says that one of them could not be asked, and that no other has it.
-pub fn complete<T: Entry>(library: io::Result<Option<T>>, key: Key) -> io::Result<Option<T>> {
-    if let Err(why) = library {
-        // It reads the file first. An nscd that does not serve this table makes it fail,
-        // and that says nothing about the file.
-        let Ok(lines) = fs::read(T::FILE) else { return Err(why) };
-        let mut entries = lines.split(|&b| b == b'\n').filter_map(T::from_line);
-        if let Some(found) = entries.find(|entry| entry.is(key)) {
-            return Ok(Some(found));
-        }
-    } else if matches!(library, Ok(Some(_))) {
-        return library;
-    }
+/// The entry of a key that is not in the two files. An error says that a source could not be
+/// asked, and that no other has it.
+pub fn seek<T: Entry>(key: Key) -> io::Result<Option<T>> {
     let (found, unasked) = gather(&named::<T>()?, key);
     match (found.into_iter().next(), unasked) {
         (None, Some(why)) => Err(why),
@@ -219,66 +222,260 @@ pub fn complete<T: Entry>(library: io::Result<Option<T>>, key: Key) -> io::Resul
 pub fn list<T: Entry>() -> Partial<T> {
     named::<T>().map_or_else(|why| (Vec::new(), Some(why)), |others| gather(&others, Key::Any))
 }
-fn gather<T: Entry>(others: &[Source], key: Key) -> Partial<T> {
+/// Why nobody can be sure that these sources lack an account.
+pub fn doubt<T: Entry>() -> Option<io::Error> {
+    let is_sure = |name: &String| matches!(&name[..], "extrausers" | "systemd");
+    match named::<T>() {
+        Ok(others) => {
+            let other = others.into_iter().find(|other| !is_sure(&other.name))?;
+            Some(io::Error::other(format!("nobody can tell whether {} has it", of(&other.name))))
+        }
+        Err(why) => Some(why),
+    }
+}
+fn of(source: &str) -> String {
+    format!("the source '{source}' of /etc/nsswitch.conf")
+}
+fn gather<T: Entry>(others: &[Service], key: Key) -> Partial<T> {
     let (mut all, mut unasked) = (Vec::new(), None);
-    for Source { name, is_partial } in others {
-        let of = format!("the source '{name}' of /etc/nsswitch.conf");
-        let mut doubt = None;
+    for service in others {
+        let (name, mut doubt) = (&service.name, None);
         let answer = match &name[..] {
             "extrausers" => extra(key),
             "systemd" => systemd(key),
-            // systemd-userdbd asks any other one through the system's C library.
             _ => {
-                doubt = Some(match key {
-                    Key::Any => format!("nobody can tell whether {of} has more accounts"),
-                    _ => format!("nobody can tell whether {of} has it"),
-                });
-                ask("io.systemd.NameServiceSwitch", key).map(|found| (found, None))
+                if matches!(key, Key::Any) {
+                    // A directory can keep its list to itself, and few have it asked for.
+                    doubt = Some(format!("nobody can tell whether {} has more accounts", of(name)));
+                }
+                foreign(name, key).map(|found| (found, None))
             }
         };
         let (found, why) = answer.unwrap_or_else(|why| (Vec::new(), Some(why)));
-        let is_found = !found.is_empty() && !matches!(key, Key::Any);
+        let status = match &why {
+            // Every source lists what it has.
+            _ if matches!(key, Key::Any) => Status::NotFound,
+            Some(why) if is_untold(why) => Status::Success,
+            _ if !found.is_empty() => Status::Success,
+            Some(_) => Status::Unavailable,
+            None => Status::NotFound,
+        };
         let why = match why {
-            Some(why) if is_gone(&why) => Some(format!("nothing answers for {of}")),
-            Some(why) => Some(format!("{of}: {}", crate::errno::reason(&why))),
-            _ if *is_partial && !found.is_empty() => {
-                Some(format!("lines of {} with + or - choose among the accounts of {of}", T::FILE))
+            Some(why) if is_gone(&why) => Some(io::Error::other(format!("nothing answers for {}", of(name)))),
+            Some(why) => {
+                let text = format!("{}: {}", of(name), crate::errno::reason(&why));
+                Some(retold(&why, text))
             }
-            None => doubt.filter(|_| !is_found),
+            None => doubt.map(io::Error::other),
         };
         if let Some(why) = why {
-            unasked.get_or_insert_with(|| io::Error::other(why));
+            note(&mut unasked, why);
         }
-        if !is_partial {
-            all.extend(found);
+        all.extend(found);
+        if service.ends(status) {
+            break;
         }
     }
     (all, unasked)
 }
-
-/// A source beside the two files.
-struct Source {
-    name: String,
-    /// Lines of the file choose among its accounts, or change them.
-    is_partial: bool,
+/// Keep the reason that counts for more: what is known, which is that a source has the name, and
+/// else the first doubt.
+fn note(unasked: &mut Option<io::Error>, why: io::Error) {
+    if unasked.as_ref().is_none_or(|old| is_untold(&why) && !is_untold(old)) {
+        *unasked = Some(why);
+    }
 }
-fn named<T: Entry>() -> io::Result<Vec<Source>> {
-    let read = |file| match fs::read(file) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
-        text => text,
+/// The same reason in other words.
+fn retold(why: &io::Error, text: String) -> io::Error {
+    if is_untold(why) { io::Error::other(Untold(text)) } else { io::Error::other(text) }
+}
+/// Why a name of digits cannot be used: somebody has it, and nobody says which ID that is.
+fn untold<T: Entry>(name: &[u8]) -> io::Error {
+    let (name, kind) = (String::from_utf8_lossy(name), if T::TABLE == Table::Users { "an account" } else { "a group" });
+    io::Error::other(Untold(format!("{kind} has the name {name}, and its ID is not known. +{name} means the number")))
+}
+
+/// The entries that a source has which is none of ours.
+fn foreign<T: Entry>(source: &str, key: Key) -> Answer<T> {
+    let key = match key {
+        Key::Name(name) if !is_number(name) => Key::Near(name),
+        // No name starts with a blank or a sign.
+        Key::Name(name) if !is_digits(name) => return Ok(Vec::new()),
+        key => key,
     };
-    let config = read("/etc/nsswitch.conf")?;
-    let sources = services(&config, T::DATABASE, &["files"]);
-    let mut others = Vec::new();
-    for name in sources {
-        match &name[..] {
-            "compat" => others.extend(compat(&config, T::DATABASE, &read(T::FILE)?)),
-            _ => others.push(Source { name, is_partial: false }),
+    let told = match key {
+        Key::Name(name) => numbered(source, name),
+        key => said(source, &key.text(), key),
+    };
+    let found: Vec<T> = match told {
+        Err(why) if is_gone(&why) => ask("io.systemd.NameServiceSwitch", key)?,
+        told => told?,
+    };
+    // The sockets of sssd(8) and nslcd(8). That of sssd stays when it stops.
+    let socket = match source {
+        "sss" => "var/lib/sss/pipes/nss",
+        "ldap" => "var/run/nslcd/socket",
+        _ => return Ok(found),
+    };
+    if found.is_empty() {
+        connect(&root().join(socket))?;
+    }
+    Ok(found)
+}
+/// Where the files and the sockets of the sources are. A test has its own.
+fn root() -> PathBuf {
+    #[cfg(test)]
+    return crate::helper::own::root();
+    #[cfg(not(test))]
+    "/".into()
+}
+
+/// What getent says about a word, or everything that the source lists if there is none.
+fn said<T: Entry>(source: &str, word: &[u8], key: Key) -> Answer<T> {
+    let question = [T::DATABASE, word];
+    let question = if word.is_empty() { &question[..1] } else { &question };
+    let text = getent(&[b"-s", source.as_bytes()], question, 1 << 28)?.unwrap_or_default();
+    Ok(text.split(|&b| b == b'\n').filter_map(T::from_line).filter(|entry| entry.is(key)).collect())
+}
+/// Whether getent(1) takes a word for an ID: blanks, a sign, and digits, as strtoul(3) has them.
+fn is_number(word: &[u8]) -> bool {
+    let blanks = word.iter().take_while(|b| matches!(b, b' ' | 9..=13)).count();
+    let word = &word[blanks..];
+    let digits = word.strip_prefix(b"+").or(word.strip_prefix(b"-")).unwrap_or(word);
+    !digits.is_empty() && digits.iter().all(u8::is_ascii_digit)
+}
+fn is_digits(name: &[u8]) -> bool {
+    !name.is_empty() && name.iter().all(u8::is_ascii_digit)
+}
+/// The entry of a name of digits, which getent takes for an ID. sssd knows the name with its domain
+/// after it, and the others list their entries. If several have it, the first domain in sssd's own
+/// order counts, and without that order they have to have the same ID. The groups of an account
+/// come by its name in any case, so with some there is an account.
+fn numbered<T: Entry>(source: &str, name: &[u8]) -> Answer<T> {
+    let key = Key::Name(name);
+    let (mut found, mut doubt) = (Vec::new(), None);
+    let mut take = |answer: Answer<T>, rank: Option<usize>| match answer {
+        Ok(more) => found.extend(more.into_iter().map(|entry| (rank, entry))),
+        Err(why) => note(&mut doubt, why),
+    };
+    if source == "sss" {
+        let (domains, order) = domains(&root());
+        for domain in domains {
+            let rank = order.iter().position(|own| *own == domain);
+            take(said(source, &[name, b"@", &domain[..]].concat(), key), rank);
         }
     }
-    let domain = crate::system_fields().ok().map(|own| own[5].as_bytes().to_vec());
-    others.retain(|source| source.name != "files" && !is_unused(&source.name, Path::new("/"), domain.as_deref()));
+    if found.is_empty() {
+        said(source, b"", key).map_or_else(|why| note(&mut doubt, why), |more| found.extend(more.into_iter().map(|entry| (None, entry))));
+    }
+    if found.is_empty() && T::TABLE == Table::Users {
+        match groups_of(source, name) {
+            Ok(groups) if !groups.is_empty() => return Err(untold::<T>(name)),
+            Ok(_) => {}
+            Err(why) => note(&mut doubt, why),
+        }
+    }
+    let is_settled = found.iter().all(|(rank, _)| rank.is_some()) || found.iter().all(|(_, entry)| entry.id() == found[0].1.id());
+    match found.into_iter().min_by_key(|(rank, _)| *rank) {
+        Some(_) if !is_settled => Err(untold::<T>(name)),
+        Some((_, entry)) => Ok(vec![entry]),
+        None => doubt.map_or(Ok(Vec::new()), Err),
+    }
+}
+/// The domains of sssd.conf(5) and the files beside it, and the order in which sssd asks them, as far
+/// as these files give it: that of `domain_resolution_order`, and then that of `domains`. A
+/// later file counts for more. There is no order if one of them cannot be read. Only root can read
+/// them, and only root needs them, to give a file to somebody.
+fn domains(root: &Path) -> (Vec<Vec<u8>>, Vec<Vec<u8>>) {
+    let mut files = vec![root.join("etc/sssd/sssd.conf")];
+    let folder = root.join("etc/sssd/conf.d");
+    let mut is_whole = true;
+    let mut parts = match fs::read_dir(&folder).and_then(|entries| entries.collect::<io::Result<Vec<_>>>()) {
+        Ok(entries) => entries.into_iter().map(|entry| entry.file_name()).filter(|name| is_part(name)).collect(),
+        Err(why) => {
+            is_whole = why.kind() == io::ErrorKind::NotFound;
+            Vec::new()
+        }
+    };
+    parts.sort();
+    files.extend(parts.into_iter().map(|name| folder.join(name)));
+    let (mut own, mut first, mut usual) = (Vec::new(), Vec::new(), Vec::new());
+    for file in files {
+        let text = lines(file).unwrap_or_else(|_| {
+            is_whole = false;
+            Vec::new()
+        });
+        let mut part = Vec::new();
+        for line in text.split(|&b| b == b'\n') {
+            let line = line.trim_ascii();
+            if line.starts_with(b"[") {
+                // A domain that another one trusts comes after that and a slash.
+                let names = line.strip_prefix(b"[domain/").and_then(|line| line.strip_suffix(b"]"));
+                own.extend(names.into_iter().flat_map(|names| names.split(|&b| b == b'/')).map(<[u8]>::to_vec));
+                part = line.to_vec();
+            } else if let Some(at) = line.iter().position(|&b| b == b'=').filter(|_| part == b"[sssd]") {
+                let names = line[at + 1..].split(|&b| b == b',').map(|name| name.trim_ascii().to_vec());
+                match &line[..at].trim_ascii_end().to_ascii_lowercase()[..] {
+                    b"domain_resolution_order" => first = names.collect(),
+                    b"domains" => usual = names.collect(),
+                    _ => {}
+                }
+            }
+        }
+    }
+    let named = |names: Vec<Vec<u8>>| super::database::once(names.into_iter().filter(|name| !name.is_empty()), Vec::clone);
+    let order = named([first, usual].concat());
+    (named([&order[..], &own].concat()), if is_whole { order } else { Vec::new() })
+}
+/// Whether sssd reads a file of its folder conf.d.
+fn is_part(name: &OsStr) -> bool {
+    name.as_bytes().ends_with(b".conf") && !name.as_bytes().starts_with(b".")
+}
+/// The groups that a source puts an account in, by the system's getent(1).
+fn groups_of(source: &str, name: &[u8]) -> io::Result<Vec<u32>> {
+    let text = getent(&[b"-s", source.as_bytes()], &[b"initgroups", name], 1 << 24)?.unwrap_or_default();
+    // The name, and then the numbers.
+    let words = text.strip_prefix(name).unwrap_or_default().split(u8::is_ascii_whitespace);
+    Ok(words.filter_map(crate::identity::parse::id).collect())
+}
+
+/// The sources beside the two files that are asked about an entry which these lack.
+fn named<T: Entry>() -> io::Result<Vec<Service>> {
+    let config = lines("/etc/nsswitch.conf")?;
+    used(services(&config, T::DATABASE, &["files"]), &config, T::DATABASE, T::FILE)
+}
+/// A file, or nothing if it is not there.
+fn lines(file: impl AsRef<Path>) -> io::Result<Vec<u8>> {
+    match fs::read(file) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        text => text,
+    }
+}
+fn used(sources: Vec<Service>, config: &[u8], database: &[u8], file: &str) -> io::Result<Vec<Service>> {
+    // Most systems have files alone, and no more is asked of the system then.
+    if sources.iter().all(|service| service.name == "files") {
+        return Ok(Vec::new());
+    }
+    let mut others = Vec::new();
+    for service in sources {
+        match known(&service.name, config, database, file)? {
+            None => others.push(service),
+            Some(status) if service.ends(status) => break,
+            _ => {}
+        }
+    }
     Ok(others)
+}
+/// What a source says about an entry that the two files lack, or None if it has to be asked.
+fn known(source: &str, config: &[u8], database: &[u8], file: &str) -> io::Result<Option<Status>> {
+    Ok(match source {
+        "files" => Some(Status::NotFound),
+        "compat" => {
+            let behind = compat(config, database, &lines(file)?);
+            (!behind.is_some_and(|name| is_set_up(&name))).then_some(Status::NotFound)
+        }
+        _ => (!is_set_up(source)).then_some(Status::Unavailable),
+    })
 }
 
 /// Whether a source was never set up on this system. It has no accounts then: the stock
@@ -293,9 +490,8 @@ fn is_unused(source: &str, root: &Path, domain: Option<&[u8]>) -> bool {
     let lacks = |file: &str| fs::symlink_metadata(root.join(file)).is_err_and(is_absent);
     match source {
         "sss" => {
-            let is_part = |name: &[u8]| name.ends_with(b".conf") && !name.starts_with(b".");
             let parts = fs::read_dir(root.join("etc/sssd/conf.d")).map(|mut entries| {
-                !entries.any(|entry| entry.map_or(true, |entry| is_part(entry.file_name().as_bytes())))
+                !entries.any(|entry| entry.map_or(true, |entry| is_part(&entry.file_name())))
             });
             lacks("etc/sssd/sssd.conf") && parts.unwrap_or_else(is_absent) && lacks("var/lib/sss/pipes/nss")
         }
@@ -307,29 +503,37 @@ fn is_unused(source: &str, root: &Path, domain: Option<&[u8]>) -> bool {
         _ => false,
     }
 }
+/// Whether a source can have anything on this system.
+pub fn is_set_up(source: &str) -> bool {
+    let domain = crate::system_fields().ok().map(|own| own[5].as_bytes().to_vec());
+    !is_unused(source, Path::new("/"), domain.as_deref())
+}
+/// Whether lines with a plus put accounts of another source among those of a file.
+pub fn has_more(database: &[u8], file: &[u8]) -> bool {
+    let config = lines("/etc/nsswitch.conf").unwrap_or_default();
+    compat(&config, database, file).is_some_and(|name| is_set_up(&name))
+}
 /// The source whose accounts lines with a plus put among those of a file. It is NIS, or the
 /// first one of a line passwd_compat or group_compat: the C library asks no second one.
-fn compat(config: &[u8], database: &[u8], file: &[u8]) -> Option<Source> {
-    let lines = file.split(|&b| b == b'\n').map(<[u8]>::trim_ascii_start);
-    let lines: Vec<_> = lines.filter(|line| matches!(line.first(), Some(b'+' | b'-'))).collect();
-    lines.iter().any(|line| line.starts_with(b"+")).then_some(())?;
-    // One that is only a plus takes every account as it is.
-    let is_plain = |line: &&[u8]| {
-        let mut fields = line.trim_ascii_end().split(|&b| b == b':');
-        fields.next() == Some(b"+") && fields.skip(1).all(<[u8]>::is_empty)
-    };
-    let name = services(config, &[database, b"_compat"].concat(), &["nis"]).into_iter().next()?;
-    Some(Source { name, is_partial: !lines.iter().all(is_plain) })
+fn compat(config: &[u8], database: &[u8], file: &[u8]) -> Option<String> {
+    let mut lines = file.split(|&b| b == b'\n').map(<[u8]>::trim_ascii_start);
+    lines.any(|line| line.starts_with(b"+")).then_some(())?;
+    services(config, &[database, b"_compat"].concat(), &["nis"]).into_iter().next().map(|service| service.name)
 }
 
-/// How long a service can take to answer.
-const PATIENCE: Duration = Duration::from_secs(20);
-
+/// Connect to a service. The limit for what is written holds for the wait for a place in its queue
+/// too (socket(7)).
 fn connect(socket: &Path) -> io::Result<UnixStream> {
-    let stream = UnixStream::connect(socket)?;
+    let stream = UnixStream::from(crate::socket::create_local()?);
+    stream.set_nonblocking(false)?;
     stream.set_read_timeout(Some(PATIENCE))?;
     stream.set_write_timeout(Some(PATIENCE))?;
-    Ok(stream)
+    loop {
+        match crate::socket::connect_local(stream.as_fd(), socket) {
+            Err(why) if why.kind() == io::ErrorKind::Interrupted => {}
+            done => return done.map(|()| stream),
+        }
+    }
 }
 
 /// The two files of `extrausers`.
@@ -350,7 +554,9 @@ fn sockets() -> PathBuf {
         "/run/systemd/userdb".into()
     }
 }
-const EVERYTHING: &str = "io.systemd.Multiplexer";
+/// The folders of nss-systemd(8). A file of one hides those of the same name in the later ones.
+const FOLDERS: [&str; 5] =
+    ["/etc/userdb", "/run/userdb", "/run/host/userdb", "/usr/local/lib/userdb", "/usr/lib/userdb"];
 
 /// The source `systemd`. nss-systemd(8) has root and nobody even when the files do not.
 /// Debian 13's calls the group of nobody nogroup. The multiplexer of systemd-userdbd is not
@@ -366,14 +572,18 @@ fn systemd<T: Entry>(key: Key) -> io::Result<Partial<T>> {
     let (mut found, mut unasked) = (Vec::new(), None);
     let mut take = |answer: Answer<T>| match answer {
         Ok(more) => found.extend(more),
-        Err(why) => _ = unasked.get_or_insert(why),
+        Err(why) => note(&mut unasked, why),
     };
     for service in running()? {
         take(ask(&service, key));
     }
-    for folder in ["/etc/userdb", "/run/userdb", "/run/host/userdb", "/usr/lib/userdb"] {
+    let mut seen = HashSet::new();
+    for folder in FOLDERS {
         match files(Path::new(folder), ending, key) {
-            Ok(files) => files.iter().for_each(|file| take(dropped(file, key))),
+            Ok(files) => {
+                let files = files.iter().filter(|file| seen.insert(file.file_name().map(OsStr::to_owned)));
+                files.for_each(|file| take(dropped(file, key)))
+            }
             Err(why) => take(Err(why)),
         }
     }
@@ -400,14 +610,16 @@ fn files(folder: &Path, ending: &str, key: Key) -> io::Result<Vec<PathBuf>> {
     }
     Ok(files)
 }
-/// The entry of a file. A link that leads nowhere is none, as for the original.
+/// The entry of a file. As for the original, a link that leads nowhere is none, and neither is
+/// an empty file, which is there to hide another one.
 fn dropped<T: Entry>(file: &Path, key: Key) -> Answer<T> {
     let text = match fs::read_to_string(file) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Ok(text) if text.is_empty() => return Ok(Vec::new()),
         text => text,
     };
     let found = text.and_then(|text| entry(&Json::parse(&text).map_err(io::Error::other)?, key));
-    let name = |why| io::Error::other(format!("{}: {}", file.display(), crate::errno::reason(&why)));
+    let name = |why| retold(&why, format!("{}: {}", file.display(), crate::errno::reason(&why)));
     Ok(found.map_err(name)?.into_iter().collect())
 }
 /// The services that have a socket, without those of systemd-userdbd.
@@ -417,7 +629,7 @@ fn running() -> io::Result<Vec<String>> {
         entries => entries?,
     };
     let names = entries.map(|entry| Ok(entry?.file_name().into_string().unwrap_or_default()));
-    let own = ["", EVERYTHING, "io.systemd.NameServiceSwitch", "io.systemd.DropIn"];
+    let own = ["", "io.systemd.Multiplexer", "io.systemd.NameServiceSwitch", "io.systemd.DropIn"];
     names.filter(|name| !matches!(name, Ok(name) if own.contains(&&name[..]))).collect()
 }
 fn is_gone(e: &io::Error) -> bool {
@@ -431,8 +643,13 @@ fn entry<T: Entry>(record: &Json, key: Key) -> io::Result<Option<T>> {
     let record = here(record, machine)?;
     match T::from_record(&record) {
         Some(entry) => Ok(Some(entry).filter(|entry| entry.is(key))),
-        None if text(&record, name).is_some() && !record.contains_key(id) && !matches!(key, Key::Name(_)) => Ok(None),
-        None => Err(io::Error::other(format!("a record without a usable {name} and {id} for this machine"))),
+        None if text(&record, name).is_some() && !record.contains_key(id) && !matches!(key, Key::Name(_) | Key::Near(_)) => Ok(None),
+        None => match key {
+            Key::Name(wanted) if is_digits(wanted) && text(&record, name).as_deref() == Some(wanted) => {
+                Err(untold::<T>(wanted))
+            }
+            _ => Err(io::Error::other(format!("a record without a usable {name} and {id} for this machine"))),
+        },
     }
 }
 
@@ -445,7 +662,7 @@ fn ask<T: Entry>(service: &str, key: Key) -> Answer<T> {
     };
     let field = match key {
         // A record has no name that is not UTF-8.
-        Key::Name(wanted) => match std::str::from_utf8(wanted) {
+        Key::Name(wanted) | Key::Near(wanted) => match std::str::from_utf8(wanted) {
             Ok(wanted) => Some((name, Json::from(wanted))),
             Err(_) => return Ok(Vec::new()),
         },
@@ -454,7 +671,10 @@ fn ask<T: Entry>(service: &str, key: Key) -> Answer<T> {
     };
     let mut found = Vec::new();
     call(service, method, field, |reply| {
-        let sent = |why| io::Error::other(format!("{service} sent {}", crate::errno::reason(&why)));
+        let sent = |why| match is_untold(&why) {
+            true => why,
+            false => io::Error::other(format!("{service} sent {}", crate::errno::reason(&why))),
+        };
         found.extend(entry(reply.get("record").unwrap_or(&Json::Null), key).map_err(sent)?);
         Ok(())
     })?;
@@ -502,27 +722,70 @@ fn call(
     }
 }
 
-/// The groups that these sources put an account in. One that cannot be asked gives none.
+/// The groups that the files and the other sources put an account in. One that cannot be asked
+/// gives none.
+///
+/// As in Debian 13, a source of the line `group` that has groups for the account never ends the
+/// search, whatever its brackets say of SUCCESS. One that has none or is not there ends it if they
+/// say so. If there is a line `initgroups`, it counts in the place of that one, and the first
+/// source that has groups is the last one, unless its brackets say otherwise.
 pub fn memberships(name: &[u8]) -> Vec<u32> {
+    let config = lines("/etc/nsswitch.conf").unwrap_or_default();
+    let own = services(&config, b"initgroups", &[""]);
+    let is_own = own.iter().all(|service| !service.name.is_empty());
+    let own = if is_own { own } else { services(&config, Group::DATABASE, &["files"]) };
     let mut ids = Vec::new();
-    for source in named::<Group>().unwrap_or_default() {
-        if source.is_partial {
-            continue;
+    for service in own {
+        let known = known(&service.name, &config, Group::DATABASE, Group::FILE).unwrap_or(Some(Status::Unavailable));
+        let mut more = match &service.name[..] {
+            "files" | "compat" => super::database::listing(&lines(Group::FILE).unwrap_or_default(), name),
+            _ => Vec::new(),
+        };
+        if known.is_none() {
+            more.extend(others(&service.name, name));
         }
-        if source.name == "extrausers" {
-            let lines = fs::read(Group::EXTRA).unwrap_or_default();
-            let groups = lines.split(|&b| b == b'\n').filter_map(Group::parse);
-            let groups = groups.filter(|group| group.members.iter().any(|member| member == name));
-            ids.extend(groups.map(|group| group.gid));
-            continue;
+        let status = if more.is_empty() { known.unwrap_or(Status::NotFound) } else { Status::Success };
+        ids.extend(more);
+        if service.ends(status) && (is_own || status != Status::Success) {
+            break;
         }
-        let Ok(name) = std::str::from_utf8(name) else { continue };
-        let _ = call(EVERYTHING, "GetMemberships", Some(("userName", name.into())), |reply| {
-            if let Some(group) = text(reply, "groupName") {
-                ids.extend(super::group(&group).map(|group| group.gid));
-            }
+    }
+    ids
+}
+/// The groups that a source beside the file puts an account in.
+fn others(source: &str, name: &[u8]) -> Vec<u32> {
+    match source {
+        "extrausers" => super::database::listing(&lines(Group::EXTRA).unwrap_or_default(), name),
+        "systemd" => {
+            let services = running().unwrap_or_default();
+            services.iter().flat_map(|service| member(service, name)).chain(linked(name)).collect()
+        }
+        _ => groups_of(source, name).unwrap_or_else(|_| member("io.systemd.NameServiceSwitch", name)),
+    }
+}
+/// The groups that a service puts an account in.
+fn member(service: &str, name: &[u8]) -> Vec<u32> {
+    let mut groups = Vec::new();
+    if let Ok(name) = std::str::from_utf8(name) {
+        let _ = call(service, "GetMemberships", Some(("userName", name.into())), |reply| {
+            groups.extend(text(reply, "groupName"));
             Ok(())
         });
+    }
+    groups.iter().filter_map(|group| super::group(group)).map(|group| group.gid).collect()
+}
+/// The groups of the files USER:GROUP.membership of nss-systemd(8). Their names say it all.
+fn linked(name: &[u8]) -> Vec<u32> {
+    let mut ids = Vec::new();
+    let mut seen = HashSet::new();
+    let all = FOLDERS.iter().filter_map(|folder| files(Path::new(folder), "membership", Key::Any).ok());
+    for file in all.flatten() {
+        let both = file.file_stem().unwrap_or_default().to_owned();
+        let group = both.as_bytes().strip_prefix(name).and_then(|group| group.strip_prefix(b":"));
+        let counts = seen.insert(both.clone()) && fs::metadata(&file).is_ok_and(|own| own.len() > 0);
+        if let Some(group) = group.filter(|_| counts) {
+            ids.extend(super::group(group).map(|group| group.gid));
+        }
     }
     ids
 }
@@ -592,10 +855,10 @@ mod tests {
             Ok(files.iter().map(|file| dropped(file, Key::Id(id))).collect::<io::Result<Vec<_>>>()?.concat())
         };
         assert_eq!(ask(1).unwrap().len(), 1);
-        for id in [2, 3, 4, 6] {
+        for id in [2, 4, 6] {
             assert!(ask(id).is_err(), "{id}");
         }
-        for id in [5, 7] {
+        for id in [3, 5, 7] {
             assert_eq!(ask(id).unwrap(), [], "{id}");
         }
         assert_eq!(files(&folder, "user", Key::Any).unwrap().len(), 6);
@@ -610,19 +873,174 @@ mod tests {
         for (file, wanted) in [
             ("a:x:1:1:::\n", None),
             ("-a\n", None),
-            ("a:x:1:1:::\n+\n", Some(false)),
-            (" +::::::\n", Some(false)),
-            ("+:x:::::\n", Some(false)),
-            ("+::::::/bin/false\n", Some(true)),
-            ("+a\n", Some(true)),
-            ("+@staff\n", Some(true)),
-            ("-a\n+\n", Some(true)),
+            ("a:x:1:1:::\n+\n", Some("ldap")),
+            (" +::::::\n", Some("ldap")),
+            ("+@staff\n", Some("ldap")),
         ] {
-            let found = compat(config, b"passwd", file.as_bytes());
-            assert_eq!(found.as_ref().map(|source| source.is_partial), wanted, "{file}");
-            assert!(found.is_none_or(|source| source.name == "ldap"));
+            assert_eq!(compat(config, b"passwd", file.as_bytes()).as_deref(), wanted, "{file}");
         }
-        assert_eq!(compat(b"passwd: compat\n", b"passwd", b"+\n").unwrap().name, "nis");
+        assert_eq!(compat(b"passwd: compat\n", b"passwd", b"+\n").unwrap(), "nis");
+    }
+
+    /// What Debian 13's getent(1) takes for an ID.
+    #[test]
+    fn numbers() {
+        for (word, wanted) in [("10234", true), ("+1", true), (" 1", true), ("-1", true), ("1 ", false), ("0x10", false), ("+", false), ("1a", false)] {
+            assert_eq!(is_number(word.as_bytes()), wanted, "{word}");
+        }
+    }
+    /// The parts of sssd.conf(5), where a trusted domain comes after the one that trusts it, and the
+    /// order that its two words give.
+    #[test]
+    fn domains_of_sssd() {
+        let root = std::env::temp_dir().join(format!("bu-domains-{}", std::process::id()));
+        fs::create_dir_all(root.join("etc/sssd/conf.d")).unwrap();
+        let text = || {
+            let (all, order) = domains(&root);
+            [all, order].map(|names| String::from_utf8(names.join(&b' ')).unwrap())
+        };
+        assert_eq!(text(), ["", ""]);
+        fs::write(root.join("etc/sssd/sssd.conf"), "[nss]\ndomains = x\n[sssd]\nDomains = e.test , A.test\n [domain/A.test] \ndomains = y\n[domain/A.test/b.test]\n#[domain/c]\n").unwrap();
+        assert_eq!(text(), ["e.test A.test b.test", "e.test A.test"]);
+        fs::write(root.join("etc/sssd/conf.d/2.conf"), "[sssd]\ndomain_resolution_order=b.test\n[domain/d]\n").unwrap();
+        fs::write(root.join("etc/sssd/conf.d/1.conf"), "[sssd]\ndomain_resolution_order=d\n").unwrap();
+        fs::write(root.join("etc/sssd/conf.d/3.off"), "[sssd]\ndomains=z\n").unwrap();
+        assert_eq!(text(), ["b.test e.test A.test d", "b.test e.test A.test"]);
+        // A part that cannot be read could change the order.
+        fs::create_dir(root.join("etc/sssd/conf.d/4.conf")).unwrap();
+        assert_eq!(text(), ["b.test e.test A.test d", ""]);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// A folder with a getent that says what a case of sh(1) has for its source and its question,
+    /// such as `sss passwd 7@a`, and with the socket of sssd.
+    struct Lab(PathBuf, UnixListener);
+    impl Lab {
+        fn new(name: &str) -> Self {
+            let root = std::env::temp_dir().join(format!("bu-{name}-{}", std::process::id()));
+            for folder in ["etc/sssd/conf.d", "var/lib/sss/pipes"] {
+                fs::create_dir_all(root.join(folder)).unwrap();
+            }
+            let listener = UnixListener::bind(root.join("var/lib/sss/pipes/nss")).unwrap();
+            crate::helper::own::set_root(root.clone());
+            Self(root, listener)
+        }
+        fn answers(&self, cases: &str) {
+            use std::os::unix::fs::PermissionsExt;
+            let text = format!("#!/bin/sh\nq=\"$2 $4 $5\"\ncase $q in {cases} esac\nexit 2\n");
+            fs::write(self.0.join("getent.new"), text).unwrap();
+            fs::set_permissions(self.0.join("getent.new"), fs::Permissions::from_mode(0o755)).unwrap();
+            fs::rename(self.0.join("getent.new"), self.0.join("getent")).unwrap();
+        }
+        fn config(&self, text: &str) {
+            fs::write(self.0.join("etc/sssd/sssd.conf"), text).unwrap();
+        }
+        /// The ID that sources have for the name 7, or `known`, or `doubt`.
+        fn seven<T: Entry>(&self, sources: &[&str]) -> String {
+            let (found, unasked) = gather::<T>(&services(b"", b"", sources), Key::Name(b"7"));
+            match (found.first(), unasked) {
+                (Some(found), _) => found.id().to_string(),
+                (None, Some(why)) if is_untold(&why) => {
+                    assert!(why.to_string().ends_with("+7 means the number"), "{why}");
+                    "known".into()
+                }
+                (None, Some(_)) => "doubt".into(),
+                (None, None) => "none".into(),
+            }
+        }
+    }
+    impl Drop for Lab {
+        fn drop(&mut self) {
+            crate::helper::own::set_root(PathBuf::new());
+            fs::remove_dir_all(&self.0).unwrap();
+        }
+    }
+
+    /// A name of digits: the first domain of sssd's order, and an error without that.
+    #[test]
+    fn a_name_of_digits_in_domains() {
+        let lab = Lab::new("digits");
+        const A: &str = "'sss passwd 7@a') echo 7:x:71:1:::; exit;; 'sss group 7@a') echo 7:x:71:; exit;;";
+        const B: &str = "'sss passwd 7@b') echo 7:x:72:1:::; exit;; 'sss group 7@b') echo 7:x:72:; exit;;";
+        const PARTS: &str = "[domain/a]\n[domain/b]\n";
+        for (cases, config, wanted) in [
+            (vec![A, B], format!("[sssd]\ndomains = b, a\n{PARTS}"), "72"),
+            (vec![A, B], format!("[sssd]\ndomains = b, a\ndomain_resolution_order = a\n{PARTS}"), "71"),
+            (vec![A, B], PARTS.into(), "known"),
+            (vec![B], PARTS.into(), "72"),
+            // A domain that cannot be asked is only a doubt.
+            (vec!["'sss passwd 7@a'|'sss group 7@a') exit 1;;", B], format!("[sssd]\ndomains = a, b\n{PARTS}"), "72"),
+            (vec!["'sss passwd 7@a'|'sss group 7@a') exit 1;;"], format!("[sssd]\ndomains = a, b\n{PARTS}"), "doubt"),
+            // The number itself says nothing about the name.
+            (vec!["*' 7') echo 9:x:7:1:::; exit;;"], PARTS.into(), "none"),
+        ] {
+            lab.answers(&cases.concat());
+            lab.config(&config);
+            assert_eq!([lab.seven::<User>(&["sss"]), lab.seven::<Group>(&["sss"])], [wanted; 2], "{cases:?} {config}");
+        }
+        // Two of a list, without a word about their domains.
+        lab.config("");
+        lab.answers("'sss passwd ') echo 7:x:71:1:::; echo 7:x:72:1:::; exit;; 'sss group ') echo 7:x:71:; echo 7:x:71:a; exit;;");
+        assert_eq!([lab.seven::<User>(&["sss"]), lab.seven::<Group>(&["sss"])], ["known", "71"]);
+    }
+
+    /// That a source has the name counts for more than that another cannot be asked, in any order.
+    #[test]
+    fn what_is_known_outranks_a_doubt() {
+        let lab = Lab::new("known");
+        let lists = "'sss initgroups 7') echo 7 5;  exit;;";
+        lab.answers(&format!("ldap*) exit 1;; {lists}"));
+        assert_eq!(lab.seven::<User>(&["ldap", "sss"]), "known");
+        assert_eq!(lab.seven::<User>(&["sss", "ldap"]), "known");
+        assert_eq!(lab.seven::<User>(&["ldap"]), "doubt");
+        // Nobody can tell this of a group.
+        assert_eq!(lab.seven::<Group>(&["sss"]), "none");
+        // A record of a service that lacks the ID, after a file that cannot be read.
+        let record = Json::parse(r#"{"userName":"7"}"#).unwrap();
+        let why = entry::<User>(&record, Key::Name(b"7")).unwrap_err();
+        let mut unasked = Some(io::Error::other("a doubt"));
+        note(&mut unasked, why);
+        note(&mut unasked, io::Error::other("a doubt"));
+        assert!(is_untold(&unasked.unwrap()));
+        assert!(!is_untold(&entry::<User>(&Json::parse(r#"{"userName":"a"}"#).unwrap(), Key::Name(b"a")).unwrap_err()));
+    }
+
+    /// A directory that hangs, and a service that takes nobody more, are doubts after the limit.
+    #[test]
+    fn a_source_that_hangs() {
+        let lab = Lab::new("hangs");
+        lab.answers("*) exec sleep 60;;");
+        let start = std::time::Instant::now();
+        let (found, why) = gather::<User>(&services(b"", b"", &["sss"]), Key::Id(5));
+        assert_eq!((found, why.unwrap().to_string().contains("said nothing for 3 seconds")), (vec![], true));
+        assert!(start.elapsed() < PATIENCE * 3);
+        lab.answers("");
+        assert!(gather::<User>(&services(b"", b"", &["sss"]), Key::Id(5)).1.is_none());
+        crate::numbers::listen(std::os::fd::AsRawFd::as_raw_fd(&lab.1), 0);
+        let start = std::time::Instant::now();
+        let mut waiting = Vec::new();
+        while let Ok(stream) = connect(&lab.0.join("var/lib/sss/pipes/nss")) {
+            waiting.push(stream);
+            assert!(waiting.len() < 9);
+        }
+        assert!(start.elapsed() >= PATIENCE && start.elapsed() < PATIENCE * 3);
+        assert!(gather::<User>(&services(b"", b"", &["sss"]), Key::Id(5)).1.is_some());
+    }
+    /// The sources that are asked about an entry which the files lack.
+    #[test]
+    fn sources_until_one_ends_the_search() {
+        for (line, wanted) in [
+            ("files extrausers systemd", &["extrausers", "systemd"][..]),
+            ("files [NOTFOUND=return] extrausers", &[]),
+            ("files [UNAVAIL=return SUCCESS=merge] extrausers", &["extrausers"]),
+            ("extrausers [NOTFOUND=return] files systemd", &["extrausers", "systemd"]),
+            ("systemd files [!SUCCESS=return] extrausers", &["systemd"]),
+        ] {
+            let config = format!("passwd: {line}\n");
+            let found = used(services(config.as_bytes(), b"passwd", &[]), config.as_bytes(), b"passwd", "/dev/null").unwrap();
+            let found: Vec<_> = found.iter().map(|service| &service.name[..]).collect();
+            assert_eq!(found, wanted, "{line}");
+        }
     }
 
     /// Red Hat's stock systems name sss, and have its folders without a configuration.
@@ -689,17 +1107,14 @@ mod tests {
         }
     }
 
-    fn source(name: &str, is_partial: bool) -> Source {
-        Source { name: name.into(), is_partial }
-    }
-
-    /// Only a source that answers for itself can say that an account is not there.
+    /// What systemd-userdbd says of other sources, and services that answer for themselves.
     #[test]
     fn absence() {
+        let lab = Lab::new("absence");
         let folder = sockets();
         fs::create_dir_all(&folder).unwrap();
         let ask = |id| {
-            let (found, unasked) = gather::<User>(&[source("sss", false)], Key::Id(id));
+            let (found, unasked) = gather::<User>(&services(b"", b"", &["sss"]), Key::Id(id));
             (found.into_iter().map(|user| user.name).collect::<Vec<_>>(), unasked.map(|why| why.to_string()))
         };
         let none = "nothing answers for the source 'sss' of /etc/nsswitch.conf";
@@ -708,24 +1123,20 @@ mod tests {
         let listener = UnixListener::bind(&socket).unwrap();
         std::thread::spawn(|| serve(listener));
         assert_eq!(ask(4242), (vec![b"away".to_vec()], None));
-        // It says the same of a directory that is down.
-        let unsure = "nobody can tell whether the source 'sss' of /etc/nsswitch.conf has it";
-        assert_eq!(ask(4243), (vec![], Some(unsure.into())));
+        assert_eq!(ask(4243), (vec![], None));
         for (id, text) in [(4244, "answered io.systemd.UserDatabase.ServiceNotAvailable"), (4245, "sent no whole answer")] {
             let text = format!("the source 'sss' of /etc/nsswitch.conf: io.systemd.NameServiceSwitch {text}");
             assert_eq!(ask(id), (vec![], Some(text)));
         }
-        let (all, unasked) = gather::<User>(&[source("sss", false)], Key::Any);
+        let (all, unasked) = gather::<User>(&services(b"", b"", &["sss"]), Key::Any);
         assert_eq!((all.len(), unasked.is_some()), (2, true));
-        // Lines of the file say which of the accounts count.
-        let (found, unasked) = gather::<User>(&[source("sss", true)], Key::Id(4242));
-        assert_eq!((found.len(), unasked.is_some()), (0, true));
         // A service of the source systemd answers for itself.
         fs::rename(&socket, folder.join("io.systemd.Home")).unwrap();
         for (id, found, is_sure) in [(4242, 1, true), (4243, 0, true), (4244, 0, false)] {
             let (all, unasked) = systemd::<User>(Key::Id(id)).unwrap();
             assert_eq!((all.len(), unasked.is_none()), (found, is_sure), "{id}");
         }
+        drop(lab);
         fs::remove_dir_all(folder).unwrap();
     }
 }

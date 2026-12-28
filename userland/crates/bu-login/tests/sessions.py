@@ -27,6 +27,8 @@ if not Path("/.dockerenv").exists():
     sys.exit("run this in a container: it replaces the account files")
 CLOSED = b"Your account has expired; please contact your system administrator."
 GOOD, ROOT_PW, NEW = b"first-secret", b"root-secret", b"second-secret"
+# A new password is yescrypt where the program that has the method is there.
+NEWEST = "$y$j9T$" if Path("/usr/libexec/yescrypt-hash").exists() else "$6$rounds=500000$"
 RECORD = 400 if os.uname().machine == "aarch64" else 384
 
 
@@ -275,7 +277,7 @@ def test_aged_password():
     t = Terminal("/bin/login", "ua").password().password(GOOD, b"Current password: ")
     t.password(NEW, b"New password: ").password(NEW, b"new password: ").send(b"exit\n").end(0)
     row = next(r for r in Path("/etc/shadow").read_text().splitlines() if r.startswith("ua:")).split(":")
-    assert row[1].startswith("$6$rounds=500000$") and int(row[2]) == int(time.time() // 86400)
+    assert row[1].startswith(NEWEST) and int(row[2]) == int(time.time() // 86400)
     assert sorted(p.name for p in Path("/etc").glob("*.lock")) == [".pwd.lock"]
     assert os.stat("/etc/shadow").st_mode & 0o777 == 0o600
     Terminal("/bin/su", "ua", "-c", "true", uid=2002).password(GOOD).end(1)

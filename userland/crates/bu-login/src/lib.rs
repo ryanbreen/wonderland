@@ -142,7 +142,7 @@ fn log(
 }
 
 /// Spend the time of the password checks that a refused attempt did not make.
-/// An account's hash is checked here or by the system's library, and a missing
+/// An account's hash is checked here or by the program for yescrypt, and a missing
 /// account's by nobody. With both checks behind each refusal, its timing does
 /// not tell the three apart, at the costs that passwd here and Debian's use.
 fn decoy(password: &[u8], done: Option<By>) {
@@ -153,7 +153,7 @@ fn decoy(password: &[u8], done: Option<By>) {
         let setting = format!("$6$rounds={}$wonderlanddecoy.", bu_crypt::DEFAULT_ROUNDS);
         let _ = bu_crypt::crypt(password, &setting);
     }
-    if done != Some(By::System) {
+    if done != Some(By::Program) {
         let _ = bu_crypt::check(YESCRYPT, password);
     }
 }

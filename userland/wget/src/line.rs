@@ -519,7 +519,7 @@ impl Options {
                 };
                 let found = match found {
                     Ok(found) => pick(self.family, found),
-                    Err(e) if passed(&e) => return Err(failed("timed out")),
+                    Err(e) if passed(&e) => return Err(failed("Connection timed out")),
                     Err(e) => return Err(failed(bu_inet::lookup_reason(&e))),
                 };
                 if found.is_empty() {

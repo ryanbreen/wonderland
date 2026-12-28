@@ -25,6 +25,6 @@ Apple's tools for accounts are dscl(1) and sysadminctl(8).
 .PP
 On Linux, a group also stays if it is the primary group of an account that another source of
 /etc/nsswitch.conf lists, such as a directory. If one cannot be asked, groupdel changes nothing and
-ends with an error, unless you give \-f. id(1) says which sources a static program can ask, and it
-cannot ask ldap, sss, or nis for all of their accounts. With \-R or \-P only the
+ends with an error, unless you give \-f. id(1) says how each source is asked. A directory, such
+as ldap, sss, or nis, need not list all of its accounts, so it counts here as one that cannot be asked. With \-R or \-P only the
 files of that tree count.

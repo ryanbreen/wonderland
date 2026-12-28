@@ -36,6 +36,8 @@ pub(crate) enum Kind {
     Busy(&'static str),
     /// The input ended before an answer.
     Ended,
+    /// Nobody here can check the password that is stored.
+    Unchecked,
     /// The status that the manual of the one command concerned gives.
     Status(u8),
 }
@@ -92,7 +94,7 @@ impl Kind {
             (_, Exists) => 9,
             (_, Member) => 10,
             (_, Files) => 12,
-            (_, Other | Twin | Busy(_) | Ended) => 1,
+            (_, Other | Twin | Busy(_) | Ended | Unchecked) => 1,
         }
     }
 }

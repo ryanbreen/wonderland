@@ -13,14 +13,15 @@ Nobody outside the project has audited it. Until someone has:
 ## Password hashes
 
 `su`, `sudo`, `login`, `sshd`, `passwd`, and the other commands that check a typed password use our
-own code for SHA-256 and SHA-512 hashes. On Linux, a build that is not static asks the
-system's libcrypt about every other method, such as Debian's yescrypt. It loads that library
-by name, from the directories of the system's dynamic linker, and never while
-`LD_LIBRARY_PATH` applies. This happens for such a hash, and after a refused password, so
-that the time does not tell which accounts exist. A static build, and a build for another
-system, refuses such a password. So does every build when the library is not there, or gives
-no whole hash. Which old and weak methods are accepted is up to the library. Our commands
-write SHA-512 only.
+own code for the hashes of SHA-512, SHA-256, bcrypt, scrypt, MD5, DES, and NT, the last three
+of which are weak. For Debian's yescrypt they run
+[another program](https://github.com/ryanbreen/yescrypt-hash) at one fixed path,
+`/usr/libexec/yescrypt-hash`. They do that only if nobody but root can change the program or a
+directory above it. The password and the hash go through pipes. This happens for such a hash, and
+after a refused password, so that the time does not tell which accounts exist. If the program
+is missing, can be changed, or fails, the password is refused. On Linux our commands write
+yescrypt, and SHA-512 where the program is not there. Elsewhere they write SHA-512.
+[`passwd(5)`](docs/commands/passwd.5.md) has the details.
 
 ## Reporting a vulnerability
 

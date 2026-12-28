@@ -14,8 +14,7 @@ pub mod identity;
 #[cfg(target_os = "linux")]
 pub use os::posix::{
     find_group, find_owner, group_name, identity, interface_addresses, network_interfaces,
-    networks, owner_name, resolve_family, resolve_host, set_hostname,
-    system_fields,
+    networks, owner_name, set_hostname, system_fields,
 };
 pub mod signal;
 pub mod terminal;

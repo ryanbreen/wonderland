@@ -9,7 +9,7 @@ Compared with **adduser 3.152**, the version in Debian 13, in all of its [3 test
 [Where it works](#where-it-works) says how the systems differ.
 
 > [!NOTE]
-> **What's missing:** New accounts and groups on Linux where `/etc/nsswitch.conf` names a directory, such as `ldap` or `sss`, and the directory is set up. A static build cannot tell for sure that the directory lacks a name or an ID, so it warns and can take one that is used there. [Limits](#limits) has more.
+> See [Limits](#limits) for what is missing or different.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Exit status](#exit-status) · [Files](#files) · [Where it works](#where-it-works) · [Related](#related)
 
@@ -117,7 +117,7 @@ Only a process without elevated IDs may select an offline tree.
 
 The lines that the original's `--debug` has about its own functions, and those of the programs that it runs, such as "usermod: no changes", are not there. A long option needs two hyphens and small letters, where the original also takes `-home` and `--HOME`.
 
-A new password is stored as a SHA-512 hash, where Debian's has yescrypt. `ENCRYPT_METHOD` in login.defs(5) has no effect.
+A new password is stored as [passwd(1)](passwd.md) does it. `ENCRYPT_METHOD` in login.defs(5) has no effect.
 
 If the primary group is the group users, the original lists the user in it as a member too. Here the primary group is enough.
 
@@ -169,7 +169,7 @@ If the primary group is the group users, the original lists the user in it as a 
 
 On macOS the accounts are not in `/etc/passwd`, so adduser refuses there with status 1, unless `-R` names another tree. Apple's tools for accounts are dscl(1) and sysadminctl(8).
 
-On Linux, an ID or a name is taken too if another source of `/etc/nsswitch.conf` has it, such as a directory. If one cannot be asked, adduser says so in one warning and goes on, so the name or the ID can be another account's too. [id(1)](id.md) says which sources a static program can ask. Where ldap, sss, or nis is set up, it warns about every new name or ID, because nothing tells it for sure that the directory lacks the account. With `-R` only the files of that tree count.
+On Linux, an ID or a name is taken too if another source of `/etc/nsswitch.conf` has it, such as a directory. If one cannot be asked, adduser says so in one warning and goes on, so the name or the ID can be another account's too. [id(1)](id.md) says how each source is asked, and when one cannot be. With `-R` only the files of that tree count.
 
 ## Related
 

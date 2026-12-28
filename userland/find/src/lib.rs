@@ -9,6 +9,7 @@ use bu_bytes::ByteSlice;
 use bu_diag::Diagnostics;
 use bu_quote::locale;
 use bu_regex::Regex;
+use bu_sys::accounts;
 use bu_time::{Times, Timestamp, Zone};
 use bu_walk::Follow;
 use std::{
@@ -68,6 +69,8 @@ struct Plan {
     daystart: bool,
     roots: Vec<PathBuf>,
     implicit: bool,
+    /// How many actions remove a file, or can: -delete, and those that run a command.
+    acts: usize,
     outputs: Vec<Rc<output::Named>>,
 }
 impl Plan {
@@ -295,7 +298,9 @@ enum Expr {
     Size(Number, i128),
     Perm(char, u32),
     Count(String, Number),
-    Unknown(bool),
+    /// Whether nobody has this file: no user (true) or no group. The second one is how many of
+    /// `Plan::acts` come before it. If more come after it, a source with a doubt is one that cannot be read.
+    Unknown(bool, usize),
     Access(u32),
     Filesystem(OsString),
     Same(u64, u64),
@@ -399,7 +404,7 @@ impl Expr {
                     _ => m.nlink() as i128,
                 })
             }
-            Self::Unknown(user) => {
+            Self::Unknown(user, before) => {
                 let m = e.meta()?;
                 // What follows may remove the file, so only a new answer says
                 // that there is no account. One that cannot be had is an error.
@@ -417,7 +422,12 @@ impl Expr {
                     // Its kind would say that the file of the search is gone.
                     io::Error::other(format!("cannot read the {name}: {text}"))
                 };
-                known.is_none() && now().map_err(failed)?.is_none()
+                let is_free = known.is_none() && now().map_err(failed)?.is_none();
+                if is_free && s.plan.acts > *before {
+                    let table = if *user { accounts::Table::Users } else { accounts::Table::Groups };
+                    accounts::doubt(table).map_or(Ok(()), |why| Err(failed(why)))?;
+                }
+                is_free
             }
             Self::Access(mode) => {
                 bu_sys::check_access(e.leaf.as_os_str().as_bytes(), *mode).is_ok()
@@ -977,6 +987,34 @@ pub fn search_as(
     }
 }
 
+/// Standard output. When it fails, the search goes on for the sake of its other actions, and
+/// that is told once at the end, not for each file.
+struct Told<'a> {
+    out: &'a mut dyn Write,
+    failed: Option<io::Error>,
+}
+impl Told<'_> {
+    fn keep(&mut self, result: io::Result<()>) {
+        self.failed = self.failed.take().or(result.err());
+    }
+}
+impl Write for Told<'_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if self.failed.is_none() {
+            let result = self.out.write_all(bytes);
+            self.keep(result);
+        }
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        if self.failed.is_none() {
+            let result = self.out.flush();
+            self.keep(result);
+        }
+        Ok(())
+    }
+}
+
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     if let Err(e) = bu_sys::default_sigpipe() {
         return diag().error(e, 1);
@@ -989,8 +1027,9 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     };
     let mut success = false;
     let result = bu_diag::stdout(|out| {
-        success = search(&plan, &mut expr, out)?;
-        Ok(())
+        let mut out = Told { out, failed: None };
+        success = search(&plan, &mut expr, &mut out)?;
+        out.failed.map_or(Ok(()), Err)
     });
     if let Some(reason) = result.as_ref().err().and_then(bu_diag::write_reason) {
         diag().error(format!("‘standard output’: {reason}"), 1);

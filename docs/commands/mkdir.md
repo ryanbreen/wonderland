@@ -7,9 +7,7 @@ Create directories and missing parents.
 Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 17 of its [18 test cases](../../userland/mkdir/suite).
 
 > [!NOTE]
-> **Limits:** On FreeBSD and macOS a new directory always takes the group of its parent, and so does everything made in it. A set-group-ID bit of the parent has no meaning there, and the new directory does not get it.
->
-> Wonderland sets no security labels. `-Z` has no effect and `--context=LABEL` gives a warning.
+> See [Limits](#limits) for what is missing or different.
 
 ## Examples
 
@@ -37,6 +35,14 @@ Each operand names a new directory. An existing name normally causes an error.
 
 - **`-v`**, **`--verbose`**\
   Print each directory created.
+
+## Limits
+
+A path longer than the system takes in one call, which is 4,096 bytes on Linux, is an error, with `-p` too.
+
+On FreeBSD and macOS a new directory always takes the group of its parent, and so does everything made in it. A set-group-ID bit of the parent has no meaning there, and the new directory does not get it.
+
+Wonderland sets no security labels. `-Z` has no effect and `--context=LABEL` gives a warning.
 
 ## Related
 

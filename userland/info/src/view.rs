@@ -11,6 +11,14 @@ pub struct Row {
     pub cells: Vec<u8>,
 }
 
+/// How a part of the text looks: a link, the one that RET follows, or a match of the search.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Look {
+    Link,
+    Next,
+    Match,
+}
+
 /// How a character looks in a column, in ASCII if the page is `plain`, and its width.
 pub fn shown(c: char, bytes: &[u8], column: usize, plain: bool) -> (Vec<u8>, usize) {
     match c {
@@ -164,6 +172,56 @@ impl View {
             }
             Subject::Made { title, .. } => title.clone(),
         }
+    }
+
+    /// The bytes in the window.
+    pub fn window(&self, height: usize) -> Range<usize> {
+        let end = (self.top + height).min(self.rows.len()) - 1;
+        self.rows[self.top].bytes.start..self.rows[end].bytes.end
+    }
+
+    /// The rows in the window, with these looks in them.
+    pub fn painted(&self, height: usize, looks: &[(Range<usize>, Look)]) -> Vec<Vec<u8>> {
+        let rows = self.rows.iter().skip(self.top).take(height);
+        rows.map(|row| {
+            let meets = |(part, _): &&(Range<usize>, Look)| {
+                part.start < row.bytes.end && row.bytes.start < part.end
+            };
+            let looks: Vec<_> = looks.iter().filter(meets).collect();
+            if looks.is_empty() {
+                return row.cells.clone();
+            }
+            let mut out = Vec::new();
+            let (mut now, mut column, mut at, mut used) = (0, 0, row.bytes.start, 0);
+            let text = &self.page.text[row.bytes.clone()];
+            for (c, bytes) in bu_locale::units(text.strip_suffix(b"\n").unwrap_or(text)) {
+                let here = looks.iter().filter(|(part, _)| part.contains(&at));
+                let new = here.fold(0, |all, (_, look)| all | 1 << *look as u8);
+                if new != now {
+                    out.extend_from_slice(b"\x1b[m");
+                    for (look, code) in
+                        [(Look::Link, b"4"), (Look::Next, b"1"), (Look::Match, b"7")]
+                    {
+                        if new & 1 << look as u8 != 0 {
+                            out.extend([b"\x1b[", &code[..], b"m"].concat());
+                        }
+                    }
+                    now = new;
+                }
+                let (cells, wide) = shown(c, bytes, column, self.page.plain);
+                used += cells.len();
+                out.extend(cells);
+                column += wide;
+                at += bytes.len();
+            }
+            if now != 0 {
+                out.extend_from_slice(b"\x1b[m");
+            }
+            // The backslash of a row that goes on, and the blanks before it.
+            out.extend_from_slice(&row.cells[used..]);
+            out
+        })
+        .collect()
     }
 
     pub fn row(&self, point: usize) -> usize {
