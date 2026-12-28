@@ -32,7 +32,8 @@ pub(crate) fn docker_run(processes: u32) -> Command {
 
 /// What makes the namespaces, and then what the cases of some commands ask for. A case holds only the latter, and only
 /// when it asks.
-const CAPABILITIES: [&str; 11] = [
+const CAPABILITIES: [&str; 12] = [
+    "CHOWN",
     "SYS_ADMIN",
     "NET_ADMIN",
     "MKNOD",
@@ -110,6 +111,8 @@ impl Drop for Container {
 pub(crate) struct Cell {
     /// fstab(5) lines, in order.
     mounts: String,
+    /// More of them, for when the rest is done, because they can hide the kernel's /proc.
+    late: String,
     capabilities: Vec<&'static str>,
     pub hostname: &'static str,
     /// Run as user and group 65534.
@@ -153,6 +156,11 @@ impl Cell {
         Ok(())
     }
 
+    /// Show a file or a directory of the fixture at the same place below the root.
+    pub(crate) fn mount_fixture(&mut self, name: &str, options: &str) {
+        writeln!(self.late, "/fixture/{name} /{name} none bind,{options}").unwrap();
+    }
+
     pub(crate) fn capabilities(&mut self, names: &[&'static str]) {
         self.capabilities.extend(names);
     }
@@ -178,6 +186,7 @@ impl Cell {
         timeout: Duration,
     ) -> Result<Output> {
         fs::write(at.join("fstab"), &self.mounts)?;
+        fs::write(at.join("late"), &self.late)?;
         let mut file = File::create(at.join("input"))?;
         if let Some(mut input) = input {
             io::copy(&mut input, &mut file)?;

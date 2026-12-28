@@ -262,7 +262,10 @@ mounts the fixture's `etc/fstab` and `proc/swaps`, so neither command sees the
 Docker host's swap areas, and without SYS_ADMIN neither can change one. For chmem and chcpu, which have no option for another
 sysfs, it mounts the case's own copy of the fixture's `sys` over `/sys`,
 writable, so the reference reads and changes the fixture and never the
-machine's sysfs.
+machine's sysfs. An htop case with `HTOP_ROOT` mounts the fixture's `proc`,
+`sys/devices/system/cpu`, and `etc/passwd` over the container's, and the
+directory of each process with the owner that its `status` names, because the
+reference takes the user of a process from there.
 
 apropos, whatis, accessdb, catman, and mandb read an index that each implementation
 keeps in its own format. When a fixture has an `index.db`, at its top or in one of its
@@ -370,7 +373,10 @@ bcapture --linux userland/stty/suite
 ```
 
 The driver mounts read-only in the container and uses the same step
-parser, PTY loop, and libvt as breplay. The image records additional package
+parser, PTY loop, and libvt as breplay. A `screen` step with `colors` records
+the look of every cell and where the cursor is. With `ink` in place of `colors` it leaves
+out what nobody sees: a blank has only its background, and a hidden cursor has no
+place. The image records additional package
 versions in /usr/share/bcapture-versions. The image used for the stty
 captures contains the following binary packages.
 

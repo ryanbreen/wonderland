@@ -1,0 +1,504 @@
+before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 400:1:bf:8ab1:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 400:1:bf:8ab1:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor hidden
+style 1 1 blank Color { r: 30, g: 30, b: 40 }
+2|    0[                            0.0%] Tasks: 12, 3 thr, 4 kthr; 2 running
+style 2 1 blank Color { r: 30, g: 30, b: 40 }
+style 2 5 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 2 6 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 2 35 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 2 39 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 2 41 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 2 48 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 2 50 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 2 52 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 2 54 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 2 57 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 2 65 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 2 67 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 2 69 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+3|    1[                            0.0%] Load average: 0.52 1.25 2.75
+style 3 1 blank Color { r: 30, g: 30, b: 40 }
+style 3 5 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 3 6 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 3 35 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 3 39 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 3 41 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 3 55 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 3 60 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 3 65 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+4|    2[                            0.0%] Uptime: 1 day, 02:03:04
+style 4 1 blank Color { r: 30, g: 30, b: 40 }
+style 4 5 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 4 6 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 4 35 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 4 39 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 4 41 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 4 49 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+5|    3[                            0.0%]
+style 5 1 blank Color { r: 30, g: 30, b: 40 }
+style 5 5 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 5 6 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 5 35 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 5 39 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+6|  Mem[|||||||||||||||||||||1.54G/7.75G]
+style 6 1 blank Color { r: 30, g: 30, b: 40 }
+style 6 3 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 6 6 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 6 7 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 6 13 (Color { r: 220, g: 70, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 6 14 (Color { r: 79, g: 136, b: 222 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 6 18 (Color { r: 255, g: 200, b: 60 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 6 36 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 6 39 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+7|  Swp[||                   13.0M/1024M]
+style 7 1 blank Color { r: 30, g: 30, b: 40 }
+style 7 3 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 7 6 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 7 7 (Color { r: 224, g: 91, b: 91 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 7 8 (Color { r: 255, g: 200, b: 60 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 7 28 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 7 39 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 8 1 blank Color { r: 30, g: 30, b: 40 }
+9|  [Main] [I/O]
+style 9 1 blank Color { r: 30, g: 30, b: 40 }
+style 9 3 (Color { r: 70, g: 220, b: 70 }, Color { r: 70, g: 220, b: 70 }, false, false, false)
+style 9 4 (Color { r: 0, g: 0, b: 0 }, Color { r: 70, g: 220, b: 70 }, false, false, false)
+style 9 8 (Color { r: 70, g: 220, b: 70 }, Color { r: 70, g: 220, b: 70 }, false, false, false)
+style 9 9 blank Color { r: 30, g: 30, b: 40 }
+style 9 10 (Color { r: 79, g: 136, b: 222 }, Color { r: 79, g: 136, b: 222 }, false, false, false)
+style 9 11 (Color { r: 0, g: 0, b: 0 }, Color { r: 79, g: 136, b: 222 }, false, false, false)
+style 9 14 (Color { r: 79, g: 136, b: 222 }, Color { r: 79, g: 136, b: 222 }, false, false, false)
+style 9 15 blank Color { r: 30, g: 30, b: 40 }
+10|Send signal:       PID USER       PRI  NI  VIRT   RES   SHR S  CPU%▽MEM%   TIME+
+style 10 1 (Color { r: 0, g: 0, b: 0 }, Color { r: 70, g: 220, b: 70 }, false, false, false)
+style 10 15 blank Color { r: 30, g: 30, b: 40 }
+style 10 16 blank Color { r: 70, g: 220, b: 70 }
+style 10 20 (Color { r: 0, g: 0, b: 0 }, Color { r: 70, g: 220, b: 70 }, false, false, false)
+style 10 63 blank Color { r: 70, g: 220, b: 220 }
+style 10 64 (Color { r: 0, g: 0, b: 0 }, Color { r: 70, g: 220, b: 220 }, false, false, false)
+style 10 69 (Color { r: 0, g: 0, b: 0 }, Color { r: 70, g: 220, b: 70 }, false, false, false)
+11| 4 SIGILL            1 root        20   0  168M 12800  8400 S   N/A  0.2  0:35.7
+style 11 1 blank Color { r: 30, g: 30, b: 40 }
+style 11 2 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 11 16 blank Color { r: 180, g: 180, b: 180 }
+style 11 22 (Color { r: 0, g: 0, b: 0 }, Color { r: 180, g: 180, b: 180 }, false, false, false)
+12| 5 SIGTRAP         412 root        20   0 90112 36864 32000 S   N/A  0.5  0:12.1
+style 12 1 blank Color { r: 30, g: 30, b: 40 }
+style 12 2 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 12 41 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 12 43 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 12 45 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 12 49 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 12 51 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 12 55 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 12 57 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 12 61 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 12 70 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+13| 6 SIGABRT         801 www-data    25   5  212M 28000 24400 S   N/A  0.3 15:00.0
+style 13 1 blank Color { r: 30, g: 30, b: 40 }
+style 13 2 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 13 24 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 13 36 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 13 41 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 13 44 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 13 51 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 13 55 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 13 57 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 13 61 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 13 70 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+14| 6 SIGIOT          810 www-data    20   0  212M  6000  4000 S   N/A  0.1  0:00.1
+style 14 1 blank Color { r: 30, g: 30, b: 40 }
+style 14 2 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 14 24 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 14 36 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 14 41 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 14 44 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 14 51 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 14 56 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 14 57 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 14 61 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 14 70 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+15| 7 SIGBUS          811 www-data    20   0  212M  6004  4000 S   N/A  0.1  0:00.1
+style 15 1 blank Color { r: 30, g: 30, b: 40 }
+style 15 2 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 15 24 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 15 36 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 15 41 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 15 44 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 15 51 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 15 56 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 15 57 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 15 61 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 15 70 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+16| 8 SIGFPE          900 alice       20   0 20.0G 9.91G 36000 S   N/A  100 1d02h06
+style 16 1 blank Color { r: 30, g: 30, b: 40 }
+style 16 2 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 16 24 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 16 36 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 16 41 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 16 43 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 16 45 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 16 47 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 16 50 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 16 53 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 16 55 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 16 57 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 16 61 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 16 70 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 16 74 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 16 76 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 16 79 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+17| 9 SIGKILL         901 alice       20   0 20.0G 9.91G     0 S   N/A  100  0:10.1
+style 17 1 blank Color { r: 30, g: 30, b: 40 }
+style 17 2 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 17 24 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 17 36 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 17 41 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 17 43 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 17 45 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 17 47 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 17 50 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 17 53 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 17 59 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 17 61 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 17 70 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 17 75 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+18|10 SIGUSR1         902 alice       20   0 20.0G 9.91G     0 R   N/A  100  0:06.0
+style 18 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 18 24 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 18 36 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 18 41 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 18 43 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 18 45 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 18 47 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 18 50 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 18 53 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 18 59 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 18 61 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 18 65 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 18 70 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 18 75 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+19|11 SIGSEGV         903 alice       20   0 20.0G 9.91G     0 S   N/A  100  0:00.0
+style 19 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 19 24 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 19 36 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 19 41 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 19 43 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 19 45 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 19 47 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 19 50 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 19 53 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 19 59 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 19 61 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 19 70 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 19 75 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+20|12 SIGUSR2        1200 root        20   0 11264  7200  6000 S   N/A  0.1  0:00.0
+style 20 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 20 41 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 20 43 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 20 45 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 20 50 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 20 51 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 20 56 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 20 57 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 20 61 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 20 70 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+21|13 SIGPIPE        1300 root        20   0 17408 10400  8800 S   N/A  0.1  0:00.0
+style 21 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 21 41 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 21 43 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 21 45 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 21 49 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 21 51 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 21 56 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 21 57 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 21 61 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 21 70 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+22|14 SIGALRM        1310 alice       20   0  8192  5200  3600 S   N/A  0.1  0:00.5
+style 22 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 22 24 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 22 36 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 22 41 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 22 44 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 22 45 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 22 50 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 22 51 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 22 56 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 22 57 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 22 61 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 22 70 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+23|15 SIGTERM        1400 alice       20   0 24576 12800  8000 T   N/A  0.2  0:00.9
+style 23 1 (Color { r: 0, g: 0, b: 0 }, Color { r: 70, g: 220, b: 220 }, false, false, false)
+style 23 15 blank Color { r: 30, g: 30, b: 40 }
+style 23 19 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 23 24 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 23 36 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 23 41 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 23 43 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 23 45 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 23 49 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 23 51 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 23 56 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 23 57 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 23 61 (Color { r: 224, g: 91, b: 91 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 23 65 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 23 70 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+24|EnterSend   EscCancel
+style 24 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 24 6 (Color { r: 0, g: 0, b: 0 }, Color { r: 70, g: 220, b: 220 }, false, false, false)
+style 24 13 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 24 16 (Color { r: 0, g: 0, b: 0 }, Color { r: 70, g: 220, b: 220 }, false, false, false)
+during 24x80 400:1:bf:8ab1:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 400:1:bf:8ab1:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 24 41 visible true
+style 1 1 blank Color { r: 30, g: 30, b: 40 }
+2|    0[                            0.0%] Tasks: 12, 3 thr, 4 kthr; 2 running
+style 2 1 blank Color { r: 30, g: 30, b: 40 }
+style 2 5 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 2 6 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 2 35 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 2 39 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 2 41 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 2 48 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 2 50 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 2 52 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 2 54 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 2 57 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 2 65 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 2 67 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 2 69 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+3|    1[                            0.0%] Load average: 0.52 1.25 2.75
+style 3 1 blank Color { r: 30, g: 30, b: 40 }
+style 3 5 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 3 6 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 3 35 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 3 39 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 3 41 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 3 55 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 3 60 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 3 65 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+4|    2[                            0.0%] Uptime: 1 day, 02:03:04
+style 4 1 blank Color { r: 30, g: 30, b: 40 }
+style 4 5 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 4 6 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 4 35 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 4 39 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 4 41 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 4 49 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+5|    3[                            0.0%]
+style 5 1 blank Color { r: 30, g: 30, b: 40 }
+style 5 5 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 5 6 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 5 35 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 5 39 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+6|  Mem[|||||||||||||||||||||1.54G/7.75G]
+style 6 1 blank Color { r: 30, g: 30, b: 40 }
+style 6 3 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 6 6 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 6 7 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 6 13 (Color { r: 220, g: 70, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 6 14 (Color { r: 79, g: 136, b: 222 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 6 18 (Color { r: 255, g: 200, b: 60 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 6 36 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 6 39 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+7|  Swp[||                   13.0M/1024M]
+style 7 1 blank Color { r: 30, g: 30, b: 40 }
+style 7 3 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 7 6 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 7 7 (Color { r: 224, g: 91, b: 91 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 7 8 (Color { r: 255, g: 200, b: 60 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 7 28 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 7 39 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 8 1 blank Color { r: 30, g: 30, b: 40 }
+9|  [Main] [I/O]
+style 9 1 blank Color { r: 30, g: 30, b: 40 }
+style 9 3 (Color { r: 70, g: 220, b: 70 }, Color { r: 70, g: 220, b: 70 }, false, false, false)
+style 9 4 (Color { r: 0, g: 0, b: 0 }, Color { r: 70, g: 220, b: 70 }, false, false, false)
+style 9 8 (Color { r: 70, g: 220, b: 70 }, Color { r: 70, g: 220, b: 70 }, false, false, false)
+style 9 9 blank Color { r: 30, g: 30, b: 40 }
+style 9 10 (Color { r: 79, g: 136, b: 222 }, Color { r: 79, g: 136, b: 222 }, false, false, false)
+style 9 11 (Color { r: 0, g: 0, b: 0 }, Color { r: 79, g: 136, b: 222 }, false, false, false)
+style 9 14 (Color { r: 79, g: 136, b: 222 }, Color { r: 79, g: 136, b: 222 }, false, false, false)
+style 9 15 blank Color { r: 30, g: 30, b: 40 }
+10|    PID USER       PRI  NI  VIRT   RES   SHR S  CPU%▽MEM%   TIME+  Command
+style 10 1 blank Color { r: 70, g: 220, b: 70 }
+style 10 5 (Color { r: 0, g: 0, b: 0 }, Color { r: 70, g: 220, b: 70 }, false, false, false)
+style 10 48 blank Color { r: 70, g: 220, b: 220 }
+style 10 49 (Color { r: 0, g: 0, b: 0 }, Color { r: 70, g: 220, b: 220 }, false, false, false)
+style 10 54 (Color { r: 0, g: 0, b: 0 }, Color { r: 70, g: 220, b: 70 }, false, false, false)
+11|      1 root        20   0  168M 12800  8400 S   N/A  0.2  0:35.79 /sbin/init sp
+style 11 1 blank Color { r: 30, g: 30, b: 40 }
+style 11 7 (Color { r: 255, g: 200, b: 60 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+12|    412 root        20   0 90112 36864 32000 S   N/A  0.5  0:12.10 /usr/lib/syst
+style 12 1 blank Color { r: 30, g: 30, b: 40 }
+style 12 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 12 26 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 12 28 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 12 30 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 12 34 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 12 36 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 12 40 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 12 42 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 12 46 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 12 55 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+13|    801 www-data    25   5  212M 28000 24400 S   N/A  0.3 15:00.00 /usr/lib/post
+style 13 1 blank Color { r: 70, g: 220, b: 220 }
+style 13 5 (Color { r: 0, g: 0, b: 0 }, Color { r: 70, g: 220, b: 220 }, false, false, false)
+14|    810 www-data    20   0  212M  6000  4000 S   N/A  0.1  0:00.15 postgres: 17/
+style 14 1 blank Color { r: 30, g: 30, b: 40 }
+style 14 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 14 9 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 14 21 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 14 26 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 14 29 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 14 36 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 14 41 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 14 42 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 14 46 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 14 55 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+15|    811 www-data    20   0  212M  6004  4000 S   N/A  0.1  0:00.16 postgres: 17/
+style 15 1 blank Color { r: 30, g: 30, b: 40 }
+style 15 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 15 9 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 15 21 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 15 26 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 15 29 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 15 36 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 15 41 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 15 42 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 15 46 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 15 55 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+16|    900 alice       20   0 20.0G 9.91G 36000 S   N/A  100 1d02h06m /usr/lib/jvm/
+style 16 1 blank Color { r: 30, g: 30, b: 40 }
+style 16 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 16 9 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 16 21 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 16 26 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 16 28 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 16 30 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 16 32 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 16 35 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 16 38 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 16 40 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 16 42 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 16 46 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 16 55 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 16 59 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 16 61 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 16 64 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+17|    901 alice       20   0 20.0G 9.91G     0 S   N/A  100  0:10.10 /usr/lib/jvm/
+style 17 1 blank Color { r: 30, g: 30, b: 40 }
+style 17 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 17 9 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 17 21 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 17 26 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 17 28 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 17 30 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 17 32 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 17 35 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 17 38 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 17 44 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 17 46 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 17 55 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 17 60 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 17 68 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+18|    902 alice       20   0 20.0G 9.91G     0 R   N/A  100  0:06.00 /usr/lib/jvm/
+style 18 1 blank Color { r: 30, g: 30, b: 40 }
+style 18 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 18 9 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 18 21 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 18 26 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 18 28 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 18 30 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 18 32 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 18 35 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 18 38 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 18 44 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 18 46 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 18 50 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 18 55 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 18 60 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 18 68 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+19|    903 alice       20   0 20.0G 9.91G     0 S   N/A  100  0:00.00 /usr/lib/jvm/
+style 19 1 blank Color { r: 30, g: 30, b: 40 }
+style 19 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 19 9 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 19 21 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 19 26 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 19 28 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 19 30 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 19 32 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 19 35 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 19 38 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 19 44 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 19 46 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 19 55 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 19 60 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 19 68 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+20|   1200 root        20   0 11264  7200  6000 S   N/A  0.1  0:00.07 sshd: /usr/sb
+style 20 1 blank Color { r: 30, g: 30, b: 40 }
+style 20 4 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 20 26 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 20 28 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 20 30 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 20 35 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 20 36 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 20 41 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 20 42 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 20 46 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 20 55 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+21|   1300 root        20   0 17408 10400  8800 S   N/A  0.1  0:00.04 sshd-session:
+style 21 1 blank Color { r: 30, g: 30, b: 40 }
+style 21 4 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 21 26 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 21 28 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 21 30 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 21 34 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 21 36 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 21 41 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 21 42 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 21 46 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 21 55 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+22|   1310 alice       20   0  8192  5200  3600 S   N/A  0.1  0:00.50 -bash
+style 22 1 blank Color { r: 30, g: 30, b: 40 }
+style 22 4 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 22 9 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 22 21 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 22 26 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 22 29 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 22 30 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 22 35 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 22 36 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 22 41 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 22 42 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 22 46 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 22 55 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+23|   1400 alice       20   0 24576 12800  8000 T   N/A  0.2  0:00.90 vim notes.txt
+style 23 1 blank Color { r: 30, g: 30, b: 40 }
+style 23 4 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 23 9 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 23 21 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 23 26 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 23 28 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 23 30 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 23 34 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 23 36 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 23 41 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 23 42 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 23 46 (Color { r: 224, g: 91, b: 91 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 23 50 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 23 55 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+24|F3Next  S-F3Prev   EscCancel    Search:
+style 24 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 24 3 (Color { r: 0, g: 0, b: 0 }, Color { r: 70, g: 220, b: 220 }, false, false, false)
+style 24 9 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 24 13 (Color { r: 0, g: 0, b: 0 }, Color { r: 70, g: 220, b: 220 }, false, false, false)
+style 24 20 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 24 23 (Color { r: 0, g: 0, b: 0 }, Color { r: 70, g: 220, b: 220 }, false, false, false)
+style 24 30 blank Color { r: 30, g: 30, b: 40 }
+style 24 32 blank Color { r: 70, g: 220, b: 220 }
+style 24 33 (Color { r: 0, g: 0, b: 0 }, Color { r: 70, g: 220, b: 220 }, false, false, false)
+during 24x80 400:1:bf:8ab1:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0

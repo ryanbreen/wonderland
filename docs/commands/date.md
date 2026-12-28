@@ -4,7 +4,7 @@
 
 Format a date or set the system clock.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 56 of its [58 test cases](../../userland/date/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 57 of its [59 test cases](../../userland/date/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

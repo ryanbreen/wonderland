@@ -121,9 +121,7 @@ impl<'a> Playback<'a> {
                 }
                 Step::Wait { .. } if done => return Err(io::Error::other("missed terminal wait")),
                 Step::Wait { .. } => return Ok(None),
-                Step::Screen { colors } => self
-                    .record
-                    .extend(display::screen(&self.vt, *colors).as_bytes()),
+                Step::Screen { .. } => self.record.extend(display::step(&self.vt, step).as_bytes()),
                 Step::Send(keys) => self.vt.replies.extend(keys),
                 Step::Resize { rows, cols } => self.resize(*rows, *cols)?,
                 Step::Signal(_) if pid.is_none() => {
