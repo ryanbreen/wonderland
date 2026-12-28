@@ -108,7 +108,44 @@ pub fn cache(reader: &mut Reader<'_>, _: &Source, words: Words<'_>, of: &Of<'_>)
             value
         }
     };
-    put(&mut of.said(reader).cache, of.name, Some(value))
+    let has_cache = !value.0.is_empty();
+    put(&mut of.said(reader).cache, of.name, Some(value))?;
+    match has_cache {
+        true => keep(reader, of, Keeper::Cache),
+        false => Ok(()),
+    }
+}
+/// Have the answers in a cache or in files, and not both in one block.
+fn keep(reader: &mut Reader<'_>, of: &Of<'_>, own: Keeper) -> Outcome {
+    let (name, prefix) = (of.name, of.protocol.prefix());
+    let other = match own {
+        Keeper::Cache => "store",
+        Keeper::File => "cache",
+    };
+    match &mut of.said(reader).keeper {
+        Some(Some(known)) if *known != own => {
+            let text = format!("\"{name}\" directive is incompatible with \"{prefix}_{other}\"");
+            Err(text.into())
+        }
+        slot => {
+            *slot = Some(Some(own));
+            Ok(())
+        }
+    }
+}
+/// proxy_store: where answers become files.
+pub fn store(reader: &mut Reader<'_>, _: &Source, words: Words<'_>, of: &Of<'_>) -> Outcome {
+    let stored = match &words[0][..] {
+        b"off" => Stored::Nowhere,
+        b"on" => Stored::Here,
+        word => Stored::At(reader.path_value(word, false)?),
+    };
+    let is_off = matches!(stored, Stored::Nowhere);
+    put(&mut of.said(reader).store, of.name, stored)?;
+    match is_off {
+        true => Ok(()),
+        false => keep(reader, of, Keeper::File),
+    }
 }
 pub fn valid(reader: &mut Reader<'_>, _: &Source, words: Words<'_>, of: &Of<'_>) -> Outcome {
     let (word, codes) = words.split_last().ok_or("no time")?;

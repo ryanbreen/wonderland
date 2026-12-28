@@ -22,7 +22,7 @@ def setUpModule():
     if "STREAM_TESTS_BUILT" in os.environ:
         return
     subprocess.run(
-        ["cargo", "build", "--manifest-path", ROOT / "userland/Cargo.toml", "--offline", "--locked",
+        ["cargo", "build", "--manifest-path", ROOT / "userland/Cargo.toml", "--locked",
          "--quiet", "--target-dir", ROOT / "userland/target", "-p", "sort", "-p", "shuf", "-p", "split"],
         check=True, timeout=600)
 

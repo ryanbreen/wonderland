@@ -1,11 +1,15 @@
 //! What a configuration says, as the server uses it.
 use crate::{
+    callers::Demand,
     cgi::Param,
+    charset::Table,
+    commands::Commands,
     geo::Geo,
     limits::Requests,
     listen::Listener,
-    log::{Format, LogFile},
+    log::{self, Format, LogFile},
     names::ServerNames,
+    opened::{self, Links},
     outward::{Named, Outward},
     owned::Owned,
     proxy::{next, Flags, Pass, Swap},
@@ -137,13 +141,11 @@ pub enum Expires {
 pub struct AccessLog {
     pub file: LogTarget,
     pub format: Rc<Format>,
-    pub buffer: usize,
-    pub flush: Option<Duration>,
     pub only: Option<Value>,
 }
 pub enum LogTarget {
     File(usize),
-    /// A path with variables, which is opened for each line.
+    /// A path with variables, which is opened for each line, unless open_log_file_cache keeps it.
     Named(Value),
 }
 
@@ -209,6 +211,9 @@ fn kinds(list: &[&str]) -> Rc<Kinds> {
 // What there is to say of every kind of other server.
 settings! {
     SaidOnward, Onward; []
+    keeper: Option<Keeper> = None;
+    store: Stored = Stored::Nowhere;
+    store_access: u32 = 0o600;
     pass_request_headers: bool = true;
     pass_request_body: bool = true;
     hide_header: Rc<Vec<Vec<u8>>> = Rc::default();
@@ -238,6 +243,7 @@ settings! {
     param: Rc<Vec<Param>> = Rc::default();
     ssl_protocols: Rc<Vec<Version>> = Rc::new(vec![Version::Tls12, Version::Tls13]);
     ssl_ciphers: Rc<Vec<u8>> = Rc::new(b"DEFAULT".to_vec());
+    ssl_conf_command: Commands = Rc::default();
     ssl_name: Option<Value> = None;
     ssl_server_name: bool = false;
     ssl_session_reuse: bool = true;
@@ -271,6 +277,7 @@ settings! {
         uwsgi: SaidOnward, Onward = |said| settled(said, crate::UWSGI);
         scgi: SaidOnward, Onward = |said| settled(said, crate::SCGI);
         grpc: SaidOnward, Onward = |said| settled(as_it_comes(said), crate::ANSWERS);
+        memcached: SaidOnward, Onward = |said| settled(only_a_key(said), crate::ANSWERS);
     ]
     root: Root = Root { value: Value::text(b"html"), strip: Strip::Nothing };
     index: Rc<Vec<Value>> = Rc::new(vec![Value::text(b"index.html")]);
@@ -291,6 +298,17 @@ settings! {
     etag: bool = true;
     if_modified_since: Since = Since::Exact;
     max_ranges: usize = usize::MAX;
+    disable_symlinks: Option<Rc<Links>> = None;
+    open_file_cache: Option<Rc<opened::Cache>> = None;
+    open_file_cache_valid: Duration = seconds(60);
+    open_file_cache_min_uses: usize = 1;
+    open_file_cache_errors: bool = false;
+    aio: Option<Value> = None;
+    directio: Option<u64> = None;
+    directio_alignment: usize = 4096;
+    read_ahead: usize = 0;
+    output_buffers: (usize, usize) = (2, 32768);
+    postpone_output: usize = 1460;
     sendfile: bool = false;
     sendfile_max_chunk: usize = 2 << 20;
     tcp_nopush: bool = false;
@@ -307,6 +325,7 @@ settings! {
     client_body_buffer_size: usize = 16384;
     client_body_timeout: Duration = seconds(60);
     client_body_temp_path: Folder = Folder::of(crate::BODIES);
+    client_body_in_file_only: Filed = Filed::Off;
     resolver: Option<Rc<Resolver>> = None;
     resolver_timeout: Duration = seconds(30);
     proxy_http_version: u16 = 10;
@@ -323,6 +342,8 @@ settings! {
     fastcgi_catch_stderr: Paths = Rc::default();
     uwsgi_modifier1: u8 = 0;
     uwsgi_modifier2: u8 = 0;
+    uwsgi_string: Vec<u8> = Vec::new();
+    memcached_gzip_flag: usize = 0;
     ignore_invalid_headers: bool = true;
     underscores_in_headers: bool = false;
     merge_slashes: bool = true;
@@ -349,6 +370,7 @@ settings! {
     recursive_error_pages: bool = false;
     log_not_found: bool = true;
     msie_padding: bool = true;
+    msie_refresh: bool = false;
     server_tokens: Tokens = Tokens::On;
     absolute_redirect: bool = true;
     port_in_redirect: bool = true;
@@ -356,6 +378,7 @@ settings! {
     chunked_transfer_encoding: bool = true;
     satisfy_any: bool = false;
     auth_request: Option<Rc<Vec<u8>>> = None;
+    auth_delay: Duration = Duration::ZERO;
     auth_request_set: Rc<Vec<(Var, Value)>> = Rc::default();
     mirror: Rc<Vec<Vec<u8>>> = Rc::default();
     mirror_request_body: bool = true;
@@ -385,6 +408,8 @@ settings! {
     add_trailer: Rc<Vec<Added>> = Rc::default();
     expires: Expires = Expires::Off;
     charset: Option<Value> = None;
+    source_charset: Option<Value> = None;
+    override_charset: bool = false;
     charset_types: Rc<Kinds> = kinds(&["text/html", "text/xml", "text/plain",
         "text/vnd.wap.wml", "application/javascript", "application/rss+xml"]);
     gzip: bool = false;
@@ -403,12 +428,24 @@ settings! {
     sub_filter_once: bool = true;
     sub_filter_last_modified: bool = false;
     sub_filter_types: Rc<Kinds> = kinds(&["text/html"]);
+    ssi: bool = false;
+    ssi_silent_errors: bool = false;
+    ssi_last_modified: bool = false;
+    ssi_types: Rc<Kinds> = kinds(&["text/html"]);
+    ssi_value_length: usize = 256;
+    subrequest_output_buffer_size: usize = 4096;
     ssl_certificate: Paths = Rc::default();
     ssl_certificate_key: Paths = Rc::default();
     ssl_password_file: Option<Vec<u8>> = None;
     ssl_protocols: Rc<Vec<Version>> = Rc::new(vec![Version::Tls12, Version::Tls13]);
     ssl_ciphers: Rc<Vec<u8>> = Rc::new(b"HIGH:!aNULL:!MD5".to_vec());
+    ssl_verify_client: Demand = Demand::Off;
+    ssl_verify_depth: usize = 1;
+    ssl_client_certificate: Option<Vec<u8>> = None;
+    ssl_trusted_certificate: Option<Vec<u8>> = None;
+    ssl_crl: Option<Vec<u8>> = None;
     ssl_prefer_server_ciphers: bool = false;
+    ssl_conf_command: Commands = Rc::default();
     ssl_ecdh_curve: Rc<Vec<u8>> = Rc::new(b"auto".to_vec());
     ssl_dhparam: Option<Vec<u8>> = None;
     ssl_buffer_size: usize = 16384;
@@ -420,6 +457,7 @@ settings! {
     ssl_stapling: bool = false;
     ssl_stapling_file: Option<Vec<u8>> = None;
     access_log: Rc<Vec<AccessLog>> = Rc::default();
+    open_log_file_cache: Option<Rc<log::Cache>> = None;
     error_log: Rc<Vec<(LogFile, Level)>> = Rc::default();
     rewrite_log: bool = false;
     uninitialized_variable_warn: bool = true;
@@ -430,6 +468,29 @@ fn settled(mut said: SaidOnward, folder: &str) -> Onward {
     said.temp_path.get_or_insert_with(|| Folder::of(folder));
     said.settle()
 }
+/// What keeps the answers of another server. Of a cache and a file, the block that is closest to the
+/// request has its say, and no block has both.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Keeper {
+    Cache,
+    File,
+}
+/// The file that an answer becomes.
+#[derive(Clone)]
+pub enum Stored {
+    Nowhere,
+    /// The one that root or alias has for the request.
+    Here,
+    At(Value),
+}
+/// Whether the body of a request is in a file, however small it is.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Filed {
+    Off,
+    On,
+    /// The file goes when the request is over.
+    Clean,
+}
 /// The settings for a server of gRPC, for which both bodies go on as they come. Only two of the
 /// X-Accel fields count for it.
 fn as_it_comes(mut said: SaidOnward) -> SaidOnward {
@@ -437,6 +498,11 @@ fn as_it_comes(mut said: SaidOnward) -> SaidOnward {
     (said.buffering, said.request_buffering) = (Some(false), Some(false));
     *said.ignore_headers.get_or_insert(0) |= BUFFERING | LIMIT_RATE;
     said
+}
+/// The settings for memcached, which gets a key and nothing else of a request.
+fn only_a_key(mut said: SaidOnward) -> SaidOnward {
+    said.pass_request_body = Some(false);
+    as_it_comes(said)
 }
 /// How another server is spoken to.
 #[derive(Clone, Copy, PartialEq)]
@@ -446,14 +512,16 @@ pub enum Protocol {
     Uwsgi,
     Scgi,
     Grpc,
+    Memcached,
 }
 impl Protocol {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Http,
         Self::FastCgi,
         Self::Uwsgi,
         Self::Scgi,
         Self::Grpc,
+        Self::Memcached,
     ];
     /// Those with settings for answers in memory, in files, and in a cache.
     pub const KEEPING: [Self; 4] = [Self::Http, Self::FastCgi, Self::Uwsgi, Self::Scgi];
@@ -465,6 +533,7 @@ impl Protocol {
             Self::Uwsgi => "uwsgi",
             Self::Scgi => "scgi",
             Self::Grpc => "grpc",
+            Self::Memcached => "memcached",
         }
     }
     /// What an address begins with in the log, without TLS and with it.
@@ -475,6 +544,7 @@ impl Protocol {
             Self::Uwsgi => ("uwsgi://", Some("suwsgi://")),
             Self::Scgi => ("scgi://", None),
             Self::Grpc => ("grpc://", Some("grpcs://")),
+            Self::Memcached => ("memcached://", None),
         }
     }
     /// An address without its scheme, which may be missing, and whether that asks for TLS. Where
@@ -511,6 +581,7 @@ impl Said {
             Protocol::Uwsgi => &mut self.uwsgi,
             Protocol::Scgi => &mut self.scgi,
             Protocol::Grpc => &mut self.grpc,
+            Protocol::Memcached => &mut self.memcached,
         }
     }
 }
@@ -531,6 +602,7 @@ impl Settings {
             Protocol::Uwsgi => &self.uwsgi,
             Protocol::Scgi => &self.scgi,
             Protocol::Grpc => &self.grpc,
+            Protocol::Memcached => &self.memcached,
         }
     }
     /// The same while nothing but a block has them.
@@ -541,6 +613,7 @@ impl Settings {
             Protocol::Uwsgi => &mut self.uwsgi,
             Protocol::Scgi => &mut self.scgi,
             Protocol::Grpc => &mut self.grpc,
+            Protocol::Memcached => &mut self.memcached,
         })
     }
     /// Whether another server takes no body whose size is not known. An application learns the
@@ -552,7 +625,7 @@ impl Settings {
             Protocol::FastCgi | Protocol::Uwsgi | Protocol::Scgi => {
                 self.onward(protocol).pass_request_body
             }
-            Protocol::Grpc => false,
+            Protocol::Grpc | Protocol::Memcached => false,
         }
     }
     /// Whether another server can have the body of a request written to a file.
@@ -563,12 +636,18 @@ impl Settings {
 impl Onward {
     /// Whether a cache keeps answers. "off" is an empty name.
     pub fn has_cache(&self) -> bool {
-        self.cache.as_ref().is_some_and(|name| !name.0.is_empty())
+        let has_name = self.cache.as_ref().is_some_and(|name| !name.0.is_empty());
+        has_name && self.keeper == Some(Keeper::Cache)
+    }
+    /// Whether answers become files.
+    pub fn has_store(&self) -> bool {
+        !matches!(self.store, Stored::Nowhere) && self.keeper == Some(Keeper::File)
     }
     /// The same for that of an answer, where X-Accel-Buffering has a say.
     pub fn keeps_answers(&self) -> bool {
         let may_ask = self.ignore_headers & crate::proxy::ignored::BUFFERING == 0;
-        (self.max_temp_file_size > 0 || self.has_cache()) && (self.buffering || may_ask)
+        let has_files = self.max_temp_file_size > 0 || self.has_cache() || self.has_store();
+        has_files && (self.buffering || may_ask)
     }
 }
 
@@ -795,6 +874,18 @@ pub struct Main {
     pub directory: Option<Vec<u8>>,
     pub shutdown: Option<Duration>,
     pub error_log: Option<Rc<Vec<(LogFile, Level)>>>,
+    /// The pools of thread_pool.
+    pub pools: Vec<Rc<Pool>>,
+    /// The clients of debug_connection.
+    pub debugged: Vec<Rule>,
+}
+/// Threads that read files.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pool {
+    pub name: Vec<u8>,
+    pub threads: usize,
+    /// How many tasks may wait for a thread.
+    pub most: usize,
 }
 impl Main {
     /// How many processes serve. Without a master there is one, whatever worker_processes says.
@@ -820,6 +911,7 @@ pub struct Config {
     pub nodes: Vec<Node>,
     pub servers: Vec<Server>,
     pub maps: Vec<Lookup>,
+    pub charsets: Rc<Vec<Table>>,
     pub names: Names,
     /// What the variables with a prefix stand for, by their numbers.
     pub stands: Vec<Option<Var>>,

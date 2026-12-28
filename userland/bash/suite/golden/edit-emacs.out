@@ -47,7 +47,7 @@ screen 24x80 cursor 1 9 visible true
 during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
 during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
 screen 24x80 cursor 1 6 visible true
-1|$ é日 本 ex
+1|$ é日 本 éx
 during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
 screen 24x80 cursor 1 6 visible true
 1|$ é日

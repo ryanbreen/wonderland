@@ -183,7 +183,7 @@ impl Exchange {
         protocol: Protocol,
         address: impl Fn() -> Option<Vec<u8>>,
     ) -> Result<Option<Caching>, u16> {
-        let Some(name) = &settings.cache else {
+        let Some(name) = settings.cache.as_ref().filter(|_| settings.has_cache()) else {
             return Ok(None);
         };
         let name = self.expand(name);

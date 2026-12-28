@@ -116,16 +116,17 @@ struct Walk {
 }
 
 /// The host's name as this system's addresses have it: the full name that
-/// /etc/hosts gives for it, or the name itself.
-pub fn host() -> io::Result<Vec<u8>> {
+/// /etc/hosts gives for it, or the name itself. The second value says why nobody knows whether
+/// there is a full name.
+fn host() -> io::Result<(Vec<u8>, Result<(), Reply>)> {
     let name = bu_sys::system_fields()?[1].as_bytes().to_vec();
     if name.is_empty() {
         return Err(message::invalid());
     }
     if name.contains(&b'.') {
-        return Ok(name);
+        return Ok((name, Ok(())));
     }
-    let hosts = fs::read("/etc/hosts").unwrap_or_default();
+    let (hosts, known) = names(Path::new("/etc/hosts"));
     let full = hosts.split(|b| *b == b'\n').find_map(|line| {
         let names: Vec<_> = bu_inet::fields(line).skip(1).collect();
         let ours = names.iter().any(|n| n.eq_ignore_ascii_case(&name));
@@ -133,13 +134,28 @@ pub fn host() -> io::Result<Vec<u8>> {
             .into_iter()
             .find(|n| ours && n.contains(&b'.') && !n.starts_with(b"localhost"))
     });
-    Ok(full.map_or(name, <[u8]>::to_vec))
+    Ok((full.map_or(name, <[u8]>::to_vec), known))
+}
+
+/// A file with names of this host, which does not need to exist, and why it cannot be read.
+fn names(path: &Path) -> (Vec<u8>, Result<(), Reply>) {
+    match fs::read(path) {
+        Ok(text) => (text, Ok(())),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => (Vec::new(), Ok(())),
+        Err(e) => (Vec::new(), Err(unread(path, &e))),
+    }
+}
+fn unread(path: &Path, e: &io::Error) -> Reply {
+    Reply::ours(451, &format!("4.3.0 {}", named(path, e)))
 }
 
 /// The names of this host, and its aliases.
 pub struct Site {
     pub host: Vec<u8>,
     others: Vec<Vec<u8>>,
+    /// Why there can be more names. Mail for one that is not known waits then, because a relay
+    /// would get what is for this host.
+    known: Result<(), Reply>,
     /// The aliases, or why they cannot be read, which matters only for this host's mail.
     aliases: Result<Aliases, Reply>,
 }
@@ -148,13 +164,13 @@ type Aliases = BTreeMap<Vec<u8>, Vec<u8>>;
 
 impl Site {
     pub fn read(aliases: Option<&Path>) -> io::Result<Self> {
-        let host = host()?;
+        let (host, known) = host()?;
         let mut others = vec![b"localhost".to_vec()];
         if let Some(dot) = host.iter().position(|&b| b == b'.') {
             others.push(host[..dot].to_vec());
         }
         // The class of names that mail for this host may use, one on a line.
-        let more = fs::read("/etc/mail/local-host-names").unwrap_or_default();
+        let (more, all) = names(Path::new("/etc/mail/local-host-names"));
         others.extend(
             more.split(|&b| b == b'\n')
                 .map(|line| line.split(|&b| b == b'#').next().unwrap_or_default())
@@ -168,13 +184,19 @@ impl Site {
             Err(e) if aliases.is_none() && e.kind() == io::ErrorKind::NotFound => {
                 Ok(Aliases::new())
             }
-            Err(e) => Err(Reply::ours(451, &format!("4.3.0 {}", named(path, &e)))),
+            Err(e) => Err(unread(path, &e)),
         };
         Ok(Self {
             host,
             others,
+            known: known.and(all),
             aliases,
         })
+    }
+
+    /// Whether the address can be one of this host's.
+    pub fn maybe_local(&self, address: &[u8]) -> bool {
+        self.known.is_err() || self.local(address).is_some()
     }
 
     /// The part before the domain, if the address is one of this host's.
@@ -237,6 +259,7 @@ impl Site {
             None => (how.last, address),
         };
         let Some(name) = self.local(address) else {
+            self.known.clone()?;
             walk.add(
                 Recipient::new(address.to_vec(), true),
                 Ok(Place::Away),
@@ -854,6 +877,7 @@ mod tests {
         Site {
             host: b"here.example".to_vec(),
             others: vec![b"localhost".to_vec(), b"here".to_vec()],
+            known: Ok(()),
             aliases: Ok(parse(aliases.as_bytes()).0),
         }
     }
@@ -924,6 +948,24 @@ mod tests {
         site.aliases = Err(Reply::ours(451, "4.3.0 no"));
         let (recipient, found) = look(&site, "\"a@b\"@here");
         assert!(found.len() == 1 && found[0].0 == recipient);
+    }
+
+    /// A name that nobody could read can be one of this host's, and its mail is not for a relay.
+    #[test]
+    fn mail_waits_while_the_names_of_the_host_cannot_be_read() {
+        // A folder is no file with names, for root too.
+        let folder = std::env::temp_dir();
+        assert!(names(&folder).1.is_err_and(|reply| reply.later()));
+        assert!(names(&folder.join("no such file")).1.is_ok());
+
+        let mut site = site("");
+        site.known = Err(Reply::ours(451, "4.3.0 no"));
+        let to = |a: &str, p: &str| [(a.to_string(), p.to_string())];
+        let waits = to("root@far.example", "451 4.3.0 no");
+        assert_eq!(resolve(&site, "root@far.example"), waits);
+        let root = to("root@here.example", "box root");
+        assert_eq!(resolve(&site, "root@here.example"), root);
+        assert_eq!(resolve(&site, "root"), root);
     }
 
     /// What is wrong with a part of an alias, and what goes to /dev/null, does not take the

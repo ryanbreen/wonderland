@@ -55,11 +55,28 @@ pub fn server(tokens: Tokens) -> &'static str {
     }
 }
 
+/// The page that goes on to an address by itself.
+pub fn refresh(to: &[u8]) -> Reply {
+    let mut page = b"<html><head><meta http-equiv=\"Refresh\" content=\"0; URL=".to_vec();
+    for byte in to {
+        match byte {
+            b'"' => page.extend(b"%22"),
+            b'<' => page.extend(b"%3C"),
+            b'>' => page.extend(b"%3E"),
+            byte => page.push(*byte),
+        }
+    }
+    page.extend(b"\"></head><body></body></html>\r\n");
+    Reply::text(200, Some(b"text/html".into()), page)
+}
+
 /// The page of a code, or an answer without one.
 pub fn standard(x: &Exchange, code: u16) -> Reply {
     // A bad request for a reason of its own says so in its page.
     let (status, title, note) = match code {
         494 => (400, "Request Header Or Cookie Too Large", true),
+        495 => (400, "The SSL certificate error", true),
+        496 => (400, "No required SSL certificate was sent", true),
         497 => (400, "The plain HTTP request was sent to HTTPS port", true),
         302 => (302, "Found", false),
         401 => (401, "Authorization Required", false),

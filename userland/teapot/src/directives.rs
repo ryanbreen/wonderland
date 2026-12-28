@@ -1,18 +1,23 @@
 //! Each directive: where it may stand, how many words it takes, and what it does.
 mod answers;
 mod cache;
+mod charset;
 mod client;
+mod files;
+mod logs;
+mod process;
 mod program;
 pub mod proxy;
 mod userid;
 
 use crate::{
+    callers::Demand,
+    commands::Commands,
     conf::{place::*, *},
     lex::{End, Source},
     limits::{Requests, Use},
     listen,
     log::failure,
-    log::{Escape, Format, STDERR},
     names::{self, ServerNames},
     read::{duplicate, invalid, Fault, Outcome, Reader, ServerName},
     sessions::Declared,
@@ -23,6 +28,8 @@ use crate::{
 };
 use bu_sys::accounts;
 use bu_tls::Version;
+pub use charset::check as check_charsets;
+pub use process::check_pools;
 use std::{ffi::OsStr, net::IpAddr, os::unix::ffi::OsStrExt, rc::Rc, time::Duration};
 
 pub use proxy::local_address;
@@ -82,15 +89,35 @@ table! {
     "working_directory" MAIN, 1..1, Simple(working_directory);
     "pid" MAIN, 1..1, Simple(pid);
     "user" MAIN, 1..2, Simple(user);
-    "error_log" MAIN | ALL_PLACES, 1..ANY, Simple(error_log);
+    "error_log" MAIN | ALL_PLACES, 1..ANY, Simple(logs::error_log);
     // The original uses the file of this one only where a processor lacks what it needs.
     "lock_file" MAIN, 1..1, Nothing;
-    "pcre_jit" MAIN, 1..1, Simple(|_, _, w| only_off("pcre_jit", w));
+    // Patterns and libraries here have nothing to turn on, and no debugger waits.
+    "pcre_jit" MAIN, 1..1, Simple(|r, _, w| process::once(r, "pcre_jit", w, |w| flag("pcre_jit", w).map(drop)));
+    "debug_points" MAIN, 1..1, Simple(|r, _, w| process::once(r, "debug_points", w, |w| {
+        choice(w, &[("stop", ()), ("abort", ())])
+    }));
+    "env" MAIN, 1..1, Nothing;
+    "timer_resolution" MAIN, 1..1, Simple(|r, _, w| process::once(r, "timer_resolution", w, |w| {
+        units::time(w).map(drop).ok_or_else(|| invalid("timer_resolution"))
+    }));
+    "load_module" MAIN, 1..1, Simple(process::load_module);
+    "ssl_engine" MAIN, 1..1, Simple(process::ssl_engine);
     "events" MAIN, 0..0, Block(|r, s, _| r.events(s));
     "http" MAIN, 0..0, Block(|r, s, _| r.http(s));
     "worker_connections" EVENTS, 1..1, Simple(worker_connections);
     "multi_accept" EVENTS, 1..1, Simple(|r, _, w| main_flag(&mut r.main.multi_accept, "multi_accept", w));
-    "accept_mutex" EVENTS, 1..1, Simple(accept_mutex);
+    // The system wakes one worker for each connection, so that none has to wait for its turn.
+    "accept_mutex" EVENTS, 1..1, Simple(|r, _, w| process::once(r, "accept_mutex", w, |w| {
+        flag("accept_mutex", w).map(drop)
+    }));
+    "accept_mutex_delay" EVENTS, 1..1, Simple(|r, _, w| process::once(r, "accept_mutex_delay", w, |w| {
+        units::time(w).map(drop).ok_or_else(|| invalid("accept_mutex_delay"))
+    }));
+    "worker_aio_requests" EVENTS, 1..1, Simple(|r, _, w| process::once(r, "worker_aio_requests", w, |w| {
+        proxy::number("worker_aio_requests", w).map(drop)
+    }));
+    "debug_connection" EVENTS, 1..1, Simple(process::debug_connection);
     "use" EVENTS, 1..1, Simple(method);
 
     // Servers and locations.
@@ -134,6 +161,7 @@ table! {
         let path = r.path_value(&w[0], true)?;
         put(&mut r.said().auth_basic_user_file, "auth_basic_user_file", Some(path))
     });
+    "auth_delay" ALL_PLACES, 1..1, Time(|s| &mut s.auth_delay);
     "auth_request" ALL_PLACES, 1..1, Simple(|r, _, w| {
         let path = (w[0] != b"off").then(|| Rc::new(w[0].clone()));
         put(&mut r.said().auth_request, "auth_request", path)
@@ -213,7 +241,10 @@ table! {
         let folder = proxy::folder(r, "client_body_temp_path", w)?;
         put(&mut r.said().client_body_temp_path, "client_body_temp_path", folder)
     });
-    "client_body_in_file_only" ALL_PLACES, 1..1, Simple(|_, _, w| only_off("client_body_in_file_only", w));
+    "client_body_in_file_only" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        let filed = choice(&w[0], &[("off", Filed::Off), ("on", Filed::On), ("clean", Filed::Clean)])?;
+        put(&mut r.said().client_body_in_file_only, "client_body_in_file_only", filed)
+    });
     // Memory here has a body in one piece in any case.
     "client_body_in_single_buffer" ALL_PLACES, 1..1, Simple(|_, _, w| {
         flag("client_body_in_single_buffer", &w[0]).map(drop).map_err(Into::into)
@@ -294,6 +325,7 @@ table! {
     "log_not_found" ALL_PLACES, 1..1, Flag(|s| &mut s.log_not_found);
     "log_subrequest" ALL_PLACES, 1..1, Flag(|s| &mut s.log_subrequest);
     "max_ranges" ALL_PLACES, 1..1, Number(|s| &mut s.max_ranges);
+    "msie_refresh" ALL_PLACES, 1..1, Flag(|s| &mut s.msie_refresh);
     "msie_padding" ALL_PLACES, 1..1, Flag(|s| &mut s.msie_padding);
     "recursive_error_pages" ALL_PLACES, 1..1, Flag(|s| &mut s.recursive_error_pages);
     "reset_timedout_connection" ALL_PLACES, 1..1, Flag(|s| &mut s.reset_timedout_connection);
@@ -306,10 +338,40 @@ table! {
     });
     "tcp_nodelay" ALL_PLACES, 1..1, Flag(|s| &mut s.tcp_nodelay);
     "tcp_nopush" ALL_PLACES, 1..1, Flag(|s| &mut s.tcp_nopush);
-    "aio" ALL_PLACES, 1..1, Simple(|_, _, w| only_off("aio", w));
-    "directio" ALL_PLACES, 1..1, Simple(|_, _, w| only_off("directio", w));
-    "disable_symlinks" ALL_PLACES, 1..1, Simple(|_, _, w| only_off("disable_symlinks", w));
-    "open_file_cache" ALL_PLACES, 1..1, Simple(|_, _, w| only_off("open_file_cache", w));
+    "aio" ALL_PLACES, 1..1, Simple(files::aio);
+    "aio_write" ALL_PLACES, 1..1, Simple(|r, _, w| process::once(r, "aio_write", w, |w| {
+        flag("aio_write", w).map(drop)
+    }));
+    "thread_pool" MAIN, 2..3, Simple(process::thread_pool);
+    "directio" ALL_PLACES, 1..1, Simple(files::directio);
+    "directio_alignment" ALL_PLACES, 1..1, Simple(files::directio_alignment);
+    "disable_symlinks" ALL_PLACES, 1..2, Simple(files::disable_symlinks);
+    "open_file_cache" ALL_PLACES, 1..2, Simple(files::open_file_cache);
+    "open_file_cache_valid" ALL_PLACES, 1..1, Time(|s| &mut s.open_file_cache_valid);
+    "open_file_cache_min_uses" ALL_PLACES, 1..1, Number(|s| &mut s.open_file_cache_min_uses);
+    "open_file_cache_errors" ALL_PLACES, 1..1, Flag(|s| &mut s.open_file_cache_errors);
+    "output_buffers" ALL_PLACES, 2..2, Simple(|r, _, w| {
+        let buffers = buffers("output_buffers", w)?;
+        put(&mut r.said().output_buffers, "output_buffers", buffers)
+    });
+    "postpone_output" ALL_PLACES, 1..1, Bytes(|s| &mut s.postpone_output);
+    "read_ahead" ALL_PLACES, 1..1, Bytes(|s| &mut s.read_ahead);
+    "send_lowat" ALL_PLACES, 1..1, Simple(|r, s, w| {
+        units::size(&w[0]).ok_or(invalid("send_lowat"))?;
+        r.warn(s, "\"send_lowat\" is not supported, ignored");
+        Ok(())
+    });
+    // Memory comes from the system here as it is needed.
+    "connection_pool_size" TOP, 1..1, Simple(|r, _, w| process::pool(r, "connection_pool_size", w));
+    "request_pool_size" TOP, 1..1, Simple(|r, _, w| process::pool(r, "request_pool_size", w));
+    "http2_pool_size" TOP, 1..1, Simple(|r, _, w| process::pool(r, "http2_pool_size", w));
+    "http2_streams_index_size" TOP, 1..1, Simple(|r, _, w| process::once(r, "http2_streams_index_size", w, |w| {
+        let name = "http2_streams_index_size";
+        match proxy::number(name, w)?.is_power_of_two() {
+            true => Ok(()),
+            false => Err(format!("\"{name}\" directive must be a power of two")),
+        }
+    }));
     // The tables here grow as they need to.
     "types_hash_max_size" ALL_PLACES, 1..1, Simple(|_, _, w| table_size("types_hash_max_size", w));
     "types_hash_bucket_size" ALL_PLACES, 1..1, Simple(|_, _, w| table_size("types_hash_bucket_size", w));
@@ -340,7 +402,10 @@ table! {
     "add_header" WITH_IF, 2..3, Simple(|r, _, w| add(r, w, |s| &mut s.add_header));
     "add_trailer" WITH_IF, 2..3, Simple(|r, _, w| add(r, w, |s| &mut s.add_trailer));
     "expires" WITH_IF, 1..2, Simple(expires);
-    "charset" WITH_IF, 1..1, Simple(charset);
+    "charset" WITH_IF, 1..1, Simple(charset::charset);
+    "source_charset" WITH_IF, 1..1, Simple(charset::source);
+    "override_charset" WITH_IF, 1..1, Flag(|s| &mut s.override_charset);
+    "charset_map" HTTP, 2..2, Block(charset::map);
     "charset_types" ALL_PLACES, 1..ANY, Simple(|r, s, w| kinds(r, s, w, |s| &mut s.charset_types));
     "gzip" WITH_IF, 1..1, Flag(|s| &mut s.gzip);
     "gzip_static" ALL_PLACES, 1..1, Simple(|r, _, w| {
@@ -384,6 +449,24 @@ table! {
     "sub_filter_last_modified" ALL_PLACES, 1..1, Flag(|s| &mut s.sub_filter_last_modified);
     "sub_filter_types" ALL_PLACES, 1..ANY, Simple(|r, s, w| {
         kinds(r, s, w, |s| &mut s.sub_filter_types)
+    });
+    "ssi" WITH_IF, 1..1, Flag(|s| &mut s.ssi);
+    "ssi_silent_errors" ALL_PLACES, 1..1, Flag(|s| &mut s.ssi_silent_errors);
+    "ssi_last_modified" ALL_PLACES, 1..1, Flag(|s| &mut s.ssi_last_modified);
+    "ssi_types" ALL_PLACES, 1..ANY, Simple(|r, s, w| kinds(r, s, w, |s| &mut s.ssi_types));
+    // No part of a page goes out from its file here.
+    "ssi_min_file_chunk" ALL_PLACES, 1..1, Simple(|_, _, w| {
+        units::size(&w[0]).ok_or(invalid("ssi_min_file_chunk"))?;
+        Ok(())
+    });
+    "ssi_value_length" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        let size = units::size(&w[0]).ok_or(invalid("ssi_value_length"))?;
+        put(&mut r.said().ssi_value_length, "ssi_value_length", size as usize)
+    });
+    "subrequest_output_buffer_size" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        let name = "subrequest_output_buffer_size";
+        let size = units::size(&w[0]).ok_or(invalid(name))?;
+        put(&mut r.said().subrequest_output_buffer_size, name, size as usize)
     });
     "gzip_types" ALL_PLACES, 1..ANY, Simple(|r, s, w| kinds(r, s, w, |s| &mut s.gzip_types));
 
@@ -439,6 +522,10 @@ table! {
         let number = program::modifier("uwsgi_modifier2", w)?;
         put(&mut r.said().uwsgi_modifier2, "uwsgi_modifier2", number)
     });
+    "uwsgi_string" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        put(&mut r.said().uwsgi_string, "uwsgi_string", w[0].clone())
+    });
+    "memcached_gzip_flag" ALL_PLACES, 1..1, Number(|s| &mut s.memcached_gzip_flag);
 
     // TLS.
     "ssl_certificate" TOP, 1..1, Simple(|r, _, w| secret(r, "ssl_certificate", w, |s| &mut s.ssl_certificate));
@@ -454,6 +541,9 @@ table! {
         put(&mut r.said().ssl_ciphers, "ssl_ciphers", Rc::new(w[0].clone()))
     });
     "ssl_prefer_server_ciphers" TOP, 1..1, Flag(|s| &mut s.ssl_prefer_server_ciphers);
+    "ssl_conf_command" TOP, 2..2, Simple(|r, _, w| {
+        command(&mut r.said().ssl_conf_command, w)
+    });
     "ssl_ecdh_curve" TOP, 1..1, Simple(|r, _, w| {
         put(&mut r.said().ssl_ecdh_curve, "ssl_ecdh_curve", Rc::new(w[0].clone()))
     });
@@ -474,12 +564,27 @@ table! {
         flag("ssl_stapling_verify", &w[0]).map(drop).map_err(Into::into)
     });
     "ssl_early_data" TOP, 1..1, Simple(|_, _, w| only_off("ssl_early_data", w));
-    "ssl_verify_client" TOP, 1..1, Simple(|_, _, w| only_off("ssl_verify_client", w));
+    "ssl_verify_client" TOP, 1..1, Simple(|r, _, w| {
+        let demand = choice(&w[0], &[
+            ("off", Demand::Off),
+            ("on", Demand::On),
+            ("optional", Demand::Optional),
+            ("optional_no_ca", Demand::Unknown),
+        ])?;
+        put(&mut r.said().ssl_verify_client, "ssl_verify_client", demand)
+    });
+    "ssl_verify_depth" TOP, 1..1, Simple(|r, _, w| {
+        let depth = proxy::number("ssl_verify_depth", &w[0])?;
+        put(&mut r.said().ssl_verify_depth, "ssl_verify_depth", depth)
+    });
+    "ssl_client_certificate" TOP, 1..1, Simple(|r, _, w| file(r, "ssl_client_certificate", w, |s| &mut s.ssl_client_certificate));
+    "ssl_trusted_certificate" TOP, 1..1, Simple(|r, _, w| file(r, "ssl_trusted_certificate", w, |s| &mut s.ssl_trusted_certificate));
+    "ssl_crl" TOP, 1..1, Simple(|r, _, w| file(r, "ssl_crl", w, |s| &mut s.ssl_crl));
 
     // The access log.
-    "log_format" HTTP, 2..ANY, Simple(log_format);
-    "access_log" WITH_IF | LIMIT, 1..ANY, Simple(access_log);
-    "open_log_file_cache" ALL_PLACES, 1..1, Simple(|_, _, w| only_off("open_log_file_cache", w));
+    "log_format" HTTP, 2..ANY, Simple(logs::log_format);
+    "access_log" WITH_IF | LIMIT, 1..ANY, Simple(logs::access_log);
+    "open_log_file_cache" ALL_PLACES, 1..4, Simple(logs::open_log_file_cache);
 
     // Variables and new URIs.
     "map" HTTP, 2..2, Block(map);
@@ -503,6 +608,9 @@ table! {
     });
     "ssl_ciphers" ALL_PLACES, 1..1, Shared(|r, _, w, of| {
         put(&mut of.said(r).ssl_ciphers, of.name, Rc::new(w[0].clone()))
+    });
+    "ssl_conf_command" ALL_PLACES, 2..2, Shared(|r, _, w, of| {
+        command(&mut of.said(r).ssl_conf_command, w)
     });
     "ssl_name" ALL_PLACES, 1..1, Shared(|r, _, w, of| {
         let name = Value::parse(&w[0], &mut r.names)?;
@@ -603,7 +711,11 @@ table! {
     });
     "cache_bypass" ALL_PLACES, 1..ANY, Shared(|r, _, w, of| cache::values(r, w, of, |s| &mut s.cache_bypass));
     "no_cache" ALL_PLACES, 1..ANY, Shared(|r, _, w, of| cache::values(r, w, of, |s| &mut s.no_cache));
-    "store" ALL_PLACES, 1..1, Shared(|_, _, w, of| only_off(of.name, w));
+    "store" ALL_PLACES, 1..1, Shared(cache::store);
+    "store_access" ALL_PLACES, 1..3, Shared(|r, _, w, of| {
+        let mode = answers::access(w)?;
+        put(&mut of.said(r).store_access, of.name, mode)
+    });
 }
 
 /// The directive that is carried out, and the kind of other server that it is about.
@@ -661,6 +773,19 @@ fn is_for(protocol: Protocol, name: &str) -> bool {
                         | "next_upstream_timeout"
                 )
         }
+        Protocol::Memcached => matches!(
+            name,
+            "pass"
+                | "connect_timeout"
+                | "send_timeout"
+                | "read_timeout"
+                | "buffer_size"
+                | "bind"
+                | "socket_keepalive"
+                | "next_upstream"
+                | "next_upstream_tries"
+                | "next_upstream_timeout"
+        ),
     }
 }
 /// The directives of a name, which can mean different things in different places, and the kind
@@ -758,6 +883,12 @@ fn only_off(name: &str, words: Words<'_>) -> Outcome {
 /// One more of a list.
 fn more(slot: &mut Option<Paths>, path: Vec<u8>) -> Outcome {
     Rc::make_mut(slot.get_or_insert_default()).push(path);
+    Ok(())
+}
+/// One more command for TLS. What it says is looked at once the certificates are there.
+fn command(slot: &mut Option<Commands>, words: Words<'_>) -> Outcome {
+    let own = [words[0].clone(), words[1].clone()];
+    Rc::make_mut(slot.get_or_insert_default()).push(own);
     Ok(())
 }
 /// The file of a directive that comes once.
@@ -1173,37 +1304,6 @@ pub fn nobody() -> Result<User, String> {
         groups: vec![found.gid],
     })
 }
-fn error_log(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
-    let level = match words {
-        [_] => Level::Error,
-        [_, name] => Level::ALL
-            .iter()
-            .find(|(known, _)| name == known.as_bytes())
-            .map(|(_, level)| *level)
-            .ok_or_else(|| format!("invalid log level \"{}\"", text(name)))?,
-        [_, _, more, ..] => return Err(format!("invalid log level \"{}\"", text(more)).into()),
-        [] => return Ok(()),
-    };
-    let file = match &words[0][..] {
-        b"stderr" => STDERR,
-        word if word.starts_with(b"syslog:") || word.starts_with(b"memory:") => {
-            let kind = text(word).split(':').next().unwrap_or_default().to_owned();
-            return Err(format!("\"error_log\" to \"{kind}:\" is not supported").into());
-        }
-        word => {
-            let path = reader.path(word, false);
-            reader.logs.add(&path)
-        }
-    };
-    let slot = match reader.place {
-        MAIN => &mut reader.main.error_log,
-        _ => &mut reader.nodes[reader.at].said.error_log,
-    };
-    let mut logs: Vec<_> = slot.take().map_or(Vec::new(), |logs| logs.to_vec());
-    logs.push((file, level));
-    *slot = Some(Rc::new(logs));
-    Ok(())
-}
 fn worker_connections(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
     let number = units::number(&words[0])
         .ok_or_else(|| format!("invalid number \"{}\"", text(&words[0])))?;
@@ -1212,12 +1312,6 @@ fn worker_connections(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> 
         "worker_connections",
         number as usize,
     )
-}
-fn accept_mutex(_: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
-    match flag("accept_mutex", &words[0])? {
-        true => Err("\"accept_mutex\" directive is not supported, except as \"off\"".into()),
-        false => Ok(()),
-    }
 }
 fn method(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
     let uses_poll = match &words[0][..] {
@@ -1660,13 +1754,6 @@ fn expires(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
     };
     put(&mut reader.said().expires, "expires", expires)
 }
-fn charset(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
-    let value = match &words[0][..] {
-        b"off" => None,
-        word => Some(Value::parse(word, &mut reader.names)?),
-    };
-    put(&mut reader.said().charset, "charset", value)
-}
 /// The types of a body that something is for, pages in every case. Each line adds to the one
 /// before it.
 fn kinds(
@@ -1728,83 +1815,6 @@ fn gzip_disable(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcom
         "gzip_disable",
         Rc::new(list),
     )
-}
-
-fn log_format(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
-    let name = &words[0];
-    if reader.formats.iter().any(|format| format.name == *name) {
-        return Err(format!("duplicate \"log_format\" name \"{}\"", text(name)).into());
-    }
-    let (escape, words) = match words[1].strip_prefix(b"escape=") {
-        Some(b"default") => (Escape::Default, &words[2..]),
-        Some(b"json") => (Escape::Json, &words[2..]),
-        Some(b"none") => (Escape::Nothing, &words[2..]),
-        Some(way) => return Err(format!("unknown log format escaping \"{}\"", text(way)).into()),
-        None => (Escape::Default, &words[1..]),
-    };
-    let value = Value::parse(&words.concat(), &mut reader.names)?;
-    reader.formats.push(Rc::new(Format {
-        name: name.clone(),
-        escape,
-        value,
-    }));
-    Ok(())
-}
-fn access_log(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
-    let said = reader.said().access_log.take();
-    let mut logs = said.map_or(Vec::new(), |logs| Rc::try_unwrap(logs).unwrap_or_default());
-    if words == [b"off"] {
-        reader.said().access_log = Some(Rc::default());
-        return Ok(());
-    }
-    let path = &words[0];
-    if path.starts_with(b"syslog:") {
-        return Err("\"access_log\" to \"syslog:\" is not supported".into());
-    }
-    let mut log = AccessLog {
-        file: match path.contains(&b'$') {
-            true => LogTarget::Named(reader.path_value(path, false)?),
-            false => LogTarget::File(reader.logs.add(&reader.path(path, false))),
-        },
-        format: reader.formats[0].clone(),
-        buffer: 0,
-        flush: None,
-        only: None,
-    };
-    for (place, word) in words.iter().enumerate().skip(1) {
-        if let Some(size) = word.strip_prefix(b"buffer=") {
-            let size = units::size(size).filter(|size| *size > 0);
-            log.buffer = size
-                .ok_or_else(|| format!("invalid buffer size \"{}\"", text(&word[7..])))?
-                as usize;
-        } else if let Some(time) = word.strip_prefix(b"flush=") {
-            let time = units::time(time).filter(|time| !time.is_zero());
-            log.flush =
-                Some(time.ok_or_else(|| format!("invalid flush time \"{}\"", text(&word[6..])))?);
-        } else if let Some(value) = word.strip_prefix(b"if=") {
-            log.only = Some(Value::parse(value, &mut reader.names)?);
-        } else if word == b"gzip" || word.starts_with(b"gzip=") {
-            return Err(
-                "the \"gzip\" parameter of the \"access_log\" directive is not supported".into(),
-            );
-        } else if place == 1 {
-            let format = reader.formats.iter().find(|format| format.name == *word);
-            log.format = format
-                .ok_or_else(|| format!("unknown log format \"{}\"", text(word)))?
-                .clone();
-        } else {
-            return Err(format!("invalid parameter \"{}\"", text(word)).into());
-        }
-    }
-    if log.flush.is_some() && log.buffer == 0 {
-        return Err(format!("no buffer is defined for access_log \"{}\"", text(path)).into());
-    }
-    if log.buffer != 0 && matches!(log.file, LogTarget::Named(_)) {
-        return Err("buffered logs cannot have variables in name".into());
-    }
-    logs.push(log);
-    reader.said().access_log = Some(Rc::new(logs));
-    Ok(())
 }
 
 fn map(reader: &mut Reader<'_>, source: &mut Source, words: Words<'_>) -> Outcome {

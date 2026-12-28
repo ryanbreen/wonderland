@@ -710,7 +710,7 @@ fn reason(error: &Error) -> String {
             let why = bu_ssh::config::shown(why.as_bytes());
             format!("the client ended the session: {why}")
         }
-        Error::Unsigned | Error::Refused(_) => error.to_string(),
+        Error::Unsigned | Error::Noise(_) | Error::Refused(_) => error.to_string(),
     }
 }
 

@@ -1,0 +1,97 @@
+> 
+< \e[?1049h\e[22;0;0t\e[?2004h\e[1;24r\e(B\e[m\e[4l\e[?7h\e[H\e[2J\e[0;7m  nano 0.1.1                          text.txt                               S  \e[m\e[2;1H\e[0;7m 1\e[m line 1 alpha\e[3;1H\e[0;7m 2\e[m line 2 alpha beta\e[4;1H\e[0;7m 3\e[m line three alpha beta gamma\e[5;1H\e[0;7m 4\e[m line 4 alpha beta gamma delta\e[6;1H\e[0;7m 5\e[m line 5 alpha beta gamma delta epsilon\e[7;1H\e[0;7m 6\e[m line 6 alpha beta gamma delta epsilon zeta\e[8;1H\e[0;7m 7\e[m line 7 alpha beta gamma delta epsilon zeta eta\e[9;1H\e[0;7m 8\e[m line 8\e[10;1H\e[0;7m 9\e[m line 9 alpha\e[11;1H\e[0;7m10\e[m line 10 alpha beta\e[12;1H\e[0;7m11\e[m line 11 alpha beta gamma\e[13;1H\e[0;7m12\e[m line 12 alpha beta gamma delta\e[14;1H\e[0;7m13\e[m line 13 alpha beta gamma delta epsilon\e[15;1H\e[0;7m14\e[m line 14 alpha beta gamma delta epsilon zeta\e[16;1H\e[0;7m15\e[m line 15 alpha beta gamma delta epsilon zeta eta\e[17;1H\e[0;7m16\e[m line 16\e[18;1H\e[0;7m17\e[m line 17 alpha\e[19;1H\e[0;7m18\e[m line 18 alpha beta\e[20;1H\e[0;7m19\e[m line 19 alpha beta gamma\e[21;1H\e[0;7m20\e[m line 20 alpha beta gamma delta\e[22;1H                               \e[0;7m[ Read 41 lines ]\e[m\e[23;1H\e[0;7m^G\e[m Help      \e[0;7m^O\e[m Write Out \e[0;7m^F\e[m Where Is  \e[0;7m^K\e[m Cut       \e[0;7m^T\e[m Execute   \e[0;7m^C\e[m Location\e[24;1H\e[0;7m^X\e[m Exit      \e[0;7m^R\e[m Read File \e[0;7m^\\\e[m Replace   \e[0;7m^U\e[m Paste     \e[0;7m^J\e[m Justify   \e[0;7m^/\e[m Go To Line\e[2;4H
+= 3 1
+0 \e[7m  nano 0.1.1                          text.txt                               S  
+1 \e[7m 1\e[0m line 1 alpha
+2 \e[7m 2\e[0m line 2 alpha beta
+3 \e[7m 3\e[0m line three alpha beta gamma
+4 \e[7m 4\e[0m line 4 alpha beta gamma delta
+5 \e[7m 5\e[0m line 5 alpha beta gamma delta epsilon
+6 \e[7m 6\e[0m line 6 alpha beta gamma delta epsilon zeta
+7 \e[7m 7\e[0m line 7 alpha beta gamma delta epsilon zeta eta
+8 \e[7m 8\e[0m line 8
+9 \e[7m 9\e[0m line 9 alpha
+10 \e[7m10\e[0m line 10 alpha beta
+11 \e[7m11\e[0m line 11 alpha beta gamma
+12 \e[7m12\e[0m line 12 alpha beta gamma delta
+13 \e[7m13\e[0m line 13 alpha beta gamma delta epsilon
+14 \e[7m14\e[0m line 14 alpha beta gamma delta epsilon zeta
+15 \e[7m15\e[0m line 15 alpha beta gamma delta epsilon zeta eta
+16 \e[7m16\e[0m line 16
+17 \e[7m17\e[0m line 17 alpha
+18 \e[7m18\e[0m line 18 alpha beta
+19 \e[7m19\e[0m line 19 alpha beta gamma
+20 \e[7m20\e[0m line 20 alpha beta gamma delta
+21                                \e[7m[ Read 41 lines ]\e[0m
+22 \e[7m^G\e[0m Help      \e[7m^O\e[0m Write Out \e[7m^F\e[0m Where Is  \e[7m^K\e[0m Cut       \e[7m^T\e[0m Execute   \e[7m^C\e[0m Location
+23 \e[7m^X\e[0m Exit      \e[7m^R\e[0m Read File \e[7m^\\\e[0m Replace   \e[7m^U\e[0m Paste     \e[7m^J\e[0m Justify   \e[7m^/\e[0m Go To Line
+> some text é here
+< \e[H\e[0;7m  nano 0.1.1                          text.txt *                             S  \e[m\e[2;1H\e[0;7m 1\e[m sline 1 alpha\e[2;5H\e[2;1H\e[0;7m 1\e[m soline 1 alpha\e[2;6H\e[2;1H\e[0;7m 1\e[m somline 1 alpha\e[2;7H\e[2;1H\e[0;7m 1\e[m someline 1 alpha\e[2;8H\e[2;1H\e[0;7m 1\e[m some line 1 alpha\e[2;9H\e[2;1H\e[0;7m 1\e[m some tline 1 alpha\e[2;10H\e[2;1H\e[0;7m 1\e[m some teline 1 alpha\e[2;11H\e[2;1H\e[0;7m 1\e[m some texline 1 alpha\e[2;12H\e[2;1H\e[0;7m 1\e[m some textline 1 alpha\e[2;13H\e[2;1H\e[0;7m 1\e[m some text line 1 alpha\e[2;14H\e[2;14H\e[2;1H\e[0;7m 1\e[m some text éline 1 alpha\e[2;15H\e[2;1H\e[0;7m 1\e[m some text é line 1 alpha\e[2;16H\e[2;1H\e[0;7m 1\e[m some text é hline 1 alpha\e[2;17H\e[2;1H\e[0;7m 1\e[m some text é heline 1 alpha\e[2;18H\e[2;1H\e[0;7m 1\e[m some text é herline 1 alpha\e[2;19H\e[2;1H\e[0;7m 1\e[m some text é hereline 1 alpha\e[2;20H
+= 19 1
+0 \e[7m  nano 0.1.1                          text.txt *                             S  
+1 \e[7m 1\e[0m some text é hereline 1 alpha
+> \x17line 4\x0d
+< \e[22;1H\e[0;7mSearch:                                                                         \e[m\e[23;1H\e[0;7m^G\e[m Help         \e[0;7mM-C\e[m Case Sens   \e[0;7mM-B\e[m Backwards   \e[0;7m^P\e[m Older        \e[0;7m^T\e[m Go To Line\e[24;1H\e[0;7m^C\e[m Cancel       \e[0;7mM-R\e[m Reg.exp.    \e[0;7m^R\e[m Replace      \e[0;7m^N\e[m Newer\e[K\e[22;9H\e[22;1H\e[0;7mSearch: l                                                                       \e[m\e[22;10H\e[22;1H\e[0;7mSearch: li                                                                      \e[m\e[22;11H\e[22;1H\e[0;7mSearch: lin                                                                     \e[m\e[22;12H\e[22;1H\e[0;7mSearch: line                                                                    \e[m\e[22;13H\e[22;14H\e[22;1H\e[0;7mSearch: line 4                                                                  \e[m\e[22;15H\e[5;1H\e[0;7m 4\e[m \e[0;30;48;5;11mline 4\e[m alpha beta gamma delta\e[22;1H\e[K\e[23;1H\e[0;7m^G\e[m Help      \e[0;7m^O\e[m Write Out \e[0;7m^F\e[m Where Is  \e[0;7m^K\e[m Cut       \e[0;7m^T\e[m Execute   \e[0;7m^C\e[m Location\e[K\e[24;1H\e[0;7m^X\e[m Exit      \e[0;7m^R\e[m Read File \e[0;7m^\\\e[m Replace   \e[0;7m^U\e[m Paste     \e[0;7m^J\e[m Justify   \e[0;7m^/\e[m Go To Line\e[5;4H
+= 3 4
+4 \e[7m 4\e[0m \e[30m\e[48;5;11mline 4\e[39m\e[49m alpha beta gamma delta
+21 
+> \x0b\x0b\x15
+< \e[5;1H\e[0;7m 4\e[m line 5 alpha beta gamma delta epsilon\e[6;1H\e[0;7m 5\e[m line 6 alpha beta gamma delta epsilon zeta\e[7;1H\e[0;7m 6\e[m line 7 alpha beta gamma delta epsilon zeta eta\e[8;1H\e[0;7m 7\e[m line 8\e[K\e[9;1H\e[0;7m 8\e[m line 9 alpha\e[10;1H\e[0;7m 9\e[m line 10 alpha beta\e[11;1H\e[0;7m10\e[m line 11 alpha beta gamma\e[12;1H\e[0;7m11\e[m line 12 alpha beta gamma delta\e[13;1H\e[0;7m12\e[m line 13 alpha beta gamma delta epsilon\e[14;1H\e[0;7m13\e[m line 14 alpha beta gamma delta epsilon zeta\e[15;1H\e[0;7m14\e[m line 15 alpha beta gamma delta epsilon zeta eta\e[16;1H\e[0;7m15\e[m line 16\e[K\e[17;1H\e[0;7m16\e[m line 17 alpha\e[18;1H\e[0;7m17\e[m line 18 alpha beta\e[19;1H\e[0;7m18\e[m line 19 alpha beta gamma\e[20;1H\e[0;7m19\e[m line 20 alpha beta gamma delta\e[21;1H\e[0;7m20\e[m line 21 alpha beta gamma delta epsilon\e[5;4H\e[5;1H\e[0;7m 4\e[m line 6 alpha beta gamma delta epsilon zeta\e[6;1H\e[0;7m 5\e[m line 7 alpha beta gamma delta epsilon zeta eta\e[7;1H\e[0;7m 6\e[m line 8\e[K\e[8;1H\e[0;7m 7\e[m line 9 alpha\e[9;1H\e[0;7m 8\e[m line 10 alpha beta\e[10;1H\e[0;7m 9\e[m line 11 alpha beta gamma\e[11;1H\e[0;7m10\e[m line 12 alpha beta gamma delta\e[12;1H\e[0;7m11\e[m line 13 alpha beta gamma delta epsilon\e[13;1H\e[0;7m12\e[m line 14 alpha beta gamma delta epsilon zeta\e[14;1H\e[0;7m13\e[m line 15 alpha beta gamma delta epsilon zeta eta\e[15;1H\e[0;7m14\e[m line 16\e[K\e[16;1H\e[0;7m15\e[m line 17 alpha\e[17;1H\e[0;7m16\e[m line 18 alpha beta\e[18;1H\e[0;7m17\e[m line 19 alpha beta gamma\e[19;1H\e[0;7m18\e[m line 20 alpha beta gamma delta\e[20;1H\e[0;7m19\e[m line 21 alpha beta gamma delta epsilon\e[21;1H\e[0;7m20\e[m line 22 alpha beta gamma delta epsilon zeta\e[5;4H\e[5;1H\e[0;7m 4\e[m line 4 alpha beta gamma delta\e[K\e[6;1H\e[0;7m 5\e[m line 5 alpha beta gamma delta epsilon\e[K\e[7;1H\e[0;7m 6\e[m line 6 alpha beta gamma delta epsilon zeta\e[8;1H\e[0;7m 7\e[m line 7 alpha beta gamma delta epsilon zeta eta\e[9;1H\e[0;7m 8\e[m line 8\e[K\e[10;1H\e[0;7m 9\e[m line 9 alpha\e[K\e[11;1H\e[0;7m10\e[m line 10 alpha beta\e[K\e[12;1H\e[0;7m11\e[m line 11 alpha beta gamma\e[K\e[13;1H\e[0;7m12\e[m line 12 alpha beta gamma delta\e[K\e[14;1H\e[0;7m13\e[m line 13 alpha beta gamma delta epsilon\e[K\e[15;1H\e[0;7m14\e[m line 14 alpha beta gamma delta epsilon zeta\e[16;1H\e[0;7m15\e[m line 15 alpha beta gamma delta epsilon zeta eta\e[17;1H\e[0;7m16\e[m line 16\e[K\e[18;1H\e[0;7m17\e[m line 17 alpha\e[K\e[19;1H\e[0;7m18\e[m line 18 alpha beta\e[K\e[20;1H\e[0;7m19\e[m line 19 alpha beta gamma\e[K\e[21;1H\e[0;7m20\e[m line 20 alpha beta gamma delta\e[K\e[7;4H
+= 3 6
+4 \e[7m 4\e[0m line 4 alpha beta gamma delta
+> \x16
+< \e[2;1H\e[0;7m19\e[m line 19 alpha beta gamma\e[K\e[3;1H\e[0;7m20\e[m line 20 alpha beta gamma delta\e[4;1H\e[0;7m21\e[m line 21 alpha beta gamma delta epsilon\e[5;1H\e[0;7m22\e[m line 22 alpha beta gamma delta epsilon zeta\e[6;1H\e[0;7m23\e[m line 23 alpha beta gamma delta epsilon zeta eta\e[7;1H\e[0;7m24\e[m line 24\e[K\e[8;1H\e[0;7m25\e[m line 25 alpha\e[K\e[9;1H\e[0;7m26\e[m line 26 alpha beta\e[10;1H\e[0;7m27\e[m line 27 alpha beta gamma\e[11;1H\e[0;7m28\e[m line 28 alpha beta gamma delta\e[12;1H\e[0;7m29\e[m line 29 alpha beta gamma delta epsilon\e[13;1H\e[0;7m30\e[m line thirty Müller alpha beta gamma delta epsilon zeta\e[14;1H\e[0;7m31\e[m line 31 alpha beta gamma delta epsilon zeta eta\e[15;1H\e[0;7m32\e[m line 32\e[K\e[16;1H\e[0;7m33\e[m line 33 alpha\e[K\e[17;1H\e[0;7m34\e[m line 34 alpha beta\e[18;1H\e[0;7m35\e[m line 35 alpha beta gamma\e[19;1H\e[0;7m36\e[m line 36 alpha beta gamma delta\e[20;1H\e[0;7m37\e[m line 37 alpha beta gamma delta epsilon\e[21;1H\e[0;7m38\e[m line 38 alpha beta gamma delta epsilon zeta\e[7;4H
+= 3 6
+1 \e[7m19\e[0m line 19 alpha beta gamma
+2 \e[7m20\e[0m line 20 alpha beta gamma delta
+3 \e[7m21\e[0m line 21 alpha beta gamma delta epsilon
+4 \e[7m22\e[0m line 22 alpha beta gamma delta epsilon zeta
+5 \e[7m23\e[0m line 23 alpha beta gamma delta epsilon zeta eta
+6 \e[7m24\e[0m line 24
+7 \e[7m25\e[0m line 25 alpha
+8 \e[7m26\e[0m line 26 alpha beta
+9 \e[7m27\e[0m line 27 alpha beta gamma
+10 \e[7m28\e[0m line 28 alpha beta gamma delta
+11 \e[7m29\e[0m line 29 alpha beta gamma delta epsilon
+12 \e[7m30\e[0m line thirty Müller alpha beta gamma delta epsilon zeta
+13 \e[7m31\e[0m line 31 alpha beta gamma delta epsilon zeta eta
+14 \e[7m32\e[0m line 32
+15 \e[7m33\e[0m line 33 alpha
+16 \e[7m34\e[0m line 34 alpha beta
+17 \e[7m35\e[0m line 35 alpha beta gamma
+18 \e[7m36\e[0m line 36 alpha beta gamma delta
+19 \e[7m37\e[0m line 37 alpha beta gamma delta epsilon
+20 \e[7m38\e[0m line 38 alpha beta gamma delta epsilon zeta
+> \x18
+< \e[22;1H\e[0;7mSave modified buffer?                                                           \e[m\e[23;1H\e[0;7m Y\e[m Yes\e[K\e[24;1H\e[0;7m N\e[m No           \e[0;7m^C\e[m Cancel\e[K\e[22;23H
+= 22 21
+21 \e[7mSave modified buffer?                                                           
+22 \e[7m Y\e[0m Yes
+23 \e[7m N\e[0m No           \e[7m^C\e[0m Cancel
+> n
+< \e[?2004l\e[24;1H\e[?1049l\e[23;0;0t\x0d\e[?1l\e>
+= 0 0
+0 
+1 
+2 
+3 
+4 
+5 
+6 
+7 
+8 
+9 
+10 
+11 
+12 
+13 
+14 
+15 
+16 
+17 
+18 
+19 
+20 
+21 
+22 
+23 

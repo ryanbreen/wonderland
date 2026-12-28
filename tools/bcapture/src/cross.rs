@@ -59,7 +59,6 @@ fn build(
         .args([
             "build",
             "--locked",
-            "--offline",
             "-j",
             "8",
             "--release",

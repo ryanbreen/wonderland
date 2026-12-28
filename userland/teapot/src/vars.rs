@@ -82,7 +82,7 @@ impl Exchange {
     }
     /// A group of the last pattern that matched.
     pub fn group(&self, number: usize) -> Option<&[u8]> {
-        let (text, groups) = self.groups.as_ref()?;
+        let (text, groups) = self.groups.as_deref()?;
         text.get(groups.get(number)?.clone()?)
     }
 
@@ -111,6 +111,7 @@ impl Exchange {
                 None => None,
             },
             Var::ContentType => request.field("content-type").map(<[u8]>::to_vec),
+            Var::Date(is_local) => Some(self.time_as(crate::ssi::FORM, *is_local)),
             Var::DocumentRoot => Some(self.root()),
             Var::ForwardedFor => {
                 let mut list =
@@ -281,6 +282,7 @@ impl Exchange {
                 let body = self.upload.whole().filter(|body| !body.is_empty());
                 body.filter(|_| self.has_upload).map(<[u8]>::to_vec)
             }
+            Var::BodyFile => self.upload.path().map(<[u8]>::to_vec),
             Var::FastcgiScriptName | Var::FastcgiPathInfo => {
                 let settings = self.settings();
                 let (name, rest) = Script {
@@ -427,7 +429,7 @@ impl Exchange {
                 .map_or(&b""[..], |span| &text[span]);
             self.set_own(*number, value.into());
         }
-        self.groups = Some((text, groups));
+        self.groups = Some(Box::new((text, groups)));
     }
 
     /// Write the line of a log.

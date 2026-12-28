@@ -175,6 +175,7 @@ impl Exchange {
         uwsgi(
             (settings.uwsgi_modifier1, settings.uwsgi_modifier2),
             &params,
+            &settings.uwsgi_string,
         )
     }
     /// The same for SCGI, with a body of so many bytes.
@@ -184,10 +185,11 @@ impl Exchange {
 }
 
 /// A block of parameters as uwsgi has it: a head of four bytes, and each name and each value
-/// behind its size. All numbers have the lowest byte first.
-fn uwsgi(modifiers: (u8, u8), params: &Params) -> Result<Vec<u8>, usize> {
+/// behind its size, and then the text of uwsgi_string as it is. All numbers have the lowest byte
+/// first.
+fn uwsgi(modifiers: (u8, u8), params: &Params, text: &[u8]) -> Result<Vec<u8>, usize> {
     let words = || params.iter().flat_map(|(name, value)| [name, value]);
-    let size: usize = words().map(|word| 2 + word.len()).sum();
+    let size = words().map(|word| 2 + word.len()).sum::<usize>() + text.len();
     let count = u16::try_from(size).map_err(|_| size)?;
     let [low, high] = count.to_le_bytes();
     let mut out = Vec::with_capacity(4 + size);
@@ -196,6 +198,7 @@ fn uwsgi(modifiers: (u8, u8), params: &Params) -> Result<Vec<u8>, usize> {
         out.extend((word.len() as u16).to_le_bytes());
         out.extend(word);
     }
+    out.extend(text);
     Ok(out)
 }
 /// A block of parameters as SCGI has it: a netstring of names and values, each with a zero byte
@@ -229,9 +232,9 @@ fn blocks_of_parameters() {
     assert_eq!(scgi(&params, 27), b"26:CONTENT_LENGTH\027\0A\0bc\0D\0\0,");
     let twice = vec![pair("A", "b"), pair("D", "e"), pair("A", "c")];
     assert_eq!(scgi(&twice, 0), b"25:CONTENT_LENGTH\00\0D\0e\0A\0c\0,");
-    let out = uwsgi((5, 7), &vec![pair("A", "bc"), pair("D", "")]).unwrap();
+    let out = uwsgi((5, 7), &vec![pair("A", "bc"), pair("D", "")], b"").unwrap();
     assert_eq!(out, b"\x05\x0c\0\x07\x01\0A\x02\0bc\x01\0D\0\0");
-    let whole = |size: usize| uwsgi((0, 0), &vec![(vec![b'n'], vec![b'v'; size - 5])]);
+    let whole = |size: usize| uwsgi((0, 0), &vec![(vec![b'n'], vec![b'v'; size - 5])], b"");
     assert_eq!(whole(65535).unwrap()[..4], [0, 255, 255, 0]);
     assert_eq!(whole(65536), Err(65536));
 }

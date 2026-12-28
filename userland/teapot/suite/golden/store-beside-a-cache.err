@@ -1,0 +1,2 @@
+{prog}: [emerg] "proxy_store" directive is incompatible with "proxy_cache" in ./store-beside-a-cache:11
+{prog}: configuration file ./store-beside-a-cache test failed

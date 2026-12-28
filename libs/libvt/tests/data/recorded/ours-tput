@@ -1,0 +1,77 @@
+> 
+< \e[?2004h$ 
+= 2 0
+0 $
+> tput setaf 6; printf cyan; tput sgr0; echo " plain"\x0d
+< tput setaf 6; printf cyan; tput sgr0; echo " plain"\x0d\x0d
+< \e[?2004l\x0d\e[36mcyan\e(B\e[m plain\x0d
+< \e[?2004h$ 
+= 2 2
+0 $ tput setaf 6; printf cyan; tput sgr0; echo " plain"
+1 \e[36mcyan\e[39m plain
+2 $
+> tput smul; printf under; tput rmul; echo " plain"\x0d
+< tput smul; printf under; tput rmul; echo " plain"\x0d\x0d
+< \e[?2004l\x0d\e[4munder\e[24m plain\x0d
+< \e[?2004h$ 
+= 2 4
+2 $ tput smul; printf under; tput rmul; echo " plain"
+3 \e[4munder\e[0m plain
+4 $
+> tput dim; printf faint; tput sgr0; echo " plain"\x0d
+< tput dim; printf faint; tput sgr0; echo " plain"\x0d\x0d
+< \e[?2004l\x0d\e[2mfaint\e(B\e[m plain\x0d
+< \e[?2004h$ 
+= 2 6
+4 $ tput dim; printf faint; tput sgr0; echo " plain"
+5 \e[2mfaint\e[0m plain
+6 $
+> tput sc; tput cup 0 40; printf here; tput rc; echo back\x0d
+< tput sc; tput cup 0 40; printf here; tput rc; echo back\x0d\x0d
+< \e[?2004l\x0d\e7\e[1;41Hhere\e8back\x0d
+< \e[?2004h$ 
+= 2 8
+0 $ tput setaf 6; printf cyan; tput sgr0; here " plain"
+6 $ tput sc; tput cup 0 40; printf here; tput rc; echo back
+7 back
+8 $
+> reset\x0d
+< reset\x0d\x0d
+< \e[?2004l\x0d\ec\e(B\e[m\e[?25h\x0d\e[?2004h$ 
+= 2 0
+0 $
+1 
+2 
+3 
+4 
+5 
+6 
+7 
+8 
+> echo after\x0d
+< echo after\x0d\x0d
+< \e[?2004l\x0dafter\x0d
+< \e[?2004h$ 
+= 2 2
+0 $ echo after
+1 after
+2 $
+> tput reset\x0d
+< tput reset\x0d\x0d
+< \e[?2004l\x0d\ec\e(B\e[m\e[?25h\e[?2004h$ 
+= 2 0
+0 $
+1 
+2 
+> clear\x0d
+< clear\x0d\x0d
+< \e[?2004l\x0d\e[H\e[2J\e[3J\e[?2004h$ 
+= 2 0
+> echo end\x0d
+< echo end\x0d\x0d
+< \e[?2004l\x0dend\x0d
+< \e[?2004h$ 
+= 2 2
+0 $ echo end
+1 end
+2 $

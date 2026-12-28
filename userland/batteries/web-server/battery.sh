@@ -10,6 +10,9 @@
 #   curl
 #   cut
 #   grep
+#   gunzip
+#   ln
+#   mkdir
 #   mv
 #   nc
 #   nginx
@@ -136,6 +139,12 @@ setsid -f nc -l -U scgi.sock < answer.cgi > asked.log 2> none.txt | sleep 0.5
 curl -sS -H 'Host: front.test' -b a=1 -d abc -i 'http://127.0.0.1:18099/scgi/a%20b?c=d' | grep -v '^Date'
 sleep 0.3
 cat -v asked.log
+# Values of memcached: one that is packed, and none.
+setsid -f nc -l -U memory.sock < value.mem > asked.log 2> none.txt | sleep 0.5
+curl -sS -H 'Host: front.test' -i http://127.0.0.1:18099/memory/a%20b | grep -v '^Date'
+cat asked.log
+setsid -f nc -l -U memory.sock < no-value.mem > asked.log 2> none.txt | sleep 0.5
+curl -sS -H 'Host: front.test' -i http://127.0.0.1:18099/memory/c | grep -v '^Date'
 # Calls of gRPC, which have their status behind the answer.
 curl -sS --http2-prior-knowledge -H 'Host: front.test' -H 'Content-Type: application/grpc' -H 'TE: trailers' -H 'Grpc-Timeout: 5S' -d abc -D - http://127.0.0.1:18099/calls/x | grep -v '^date'
 curl -sS --http2-prior-knowledge -H 'Host: front.test' -H 'Content-Type: application/grpc' -H 'TE: trailers' -d abc -i http://127.0.0.1:18099/calls/lost | grep -v '^date'
@@ -172,6 +181,14 @@ curl -sS -H 'Host: parts.test' -X COPY -H 'Destination: /drop/made/b.txt' -H 'Ov
 curl -sS -H 'Host: parts.test' http://127.0.0.1:18099/drop/made/b.txt
 curl -sS -H 'Host: parts.test' -X DELETE -w '%{http_code}\n' http://127.0.0.1:18099/drop/new/
 curl -sS -H 'Host: parts.test' -X DELETE -o none.txt -w '%{http_code}\n' http://127.0.0.1:18099/framed/letters.txt
+# An answer that becomes a file, and a body that is in one.
+curl -sS -H 'Host: parts.test' -i http://127.0.0.1:18099/copies/files/letters.txt | grep -v '^Date'
+curl -sS -H 'Host: parts.test' -o none.txt -w '%{http_code}\n' http://127.0.0.1:18099/copies/files/none.txt
+curl -sS -H 'Host: parts.test' -d abc http://127.0.0.1:18099/filed/x
+# Pages with commands in them.
+curl -sS -H 'Host: parts.test' -i 'http://127.0.0.1:18099/pages/page.html?name=<b>&n=5' | grep -v '^Date'
+curl -sS -H 'Host: parts.test' http://127.0.0.1:18099/pages/page.html
+curl -sS -H 'Host: parts.test' http://127.0.0.1:18099/pages/self.html
 # Texts around a file, a file in slices of which a cache keeps some, and clients that come again.
 curl -sS -H 'Host: parts.test' -i http://127.0.0.1:18099/framed/letters.txt | grep -v '^Date'
 curl -sS -H 'Host: parts.test' -r 12-14 -i http://127.0.0.1:18099/slices/letters.txt | grep -v '^Date'
@@ -219,3 +236,25 @@ nginx -p . -e error.log -c site.conf
 curl -sS --unix-socket web.sock http://one.test/about
 nginx -s stop -p . -e error.log -c site.conf | sleep 0.5
 cat web.sock
+# The smaller directives: files that stay open, a file through threads, letters of another charset,
+# links that are refused, and a log in gzip.
+mkdir linked
+ln -s ../site/index.html linked/index.html
+nginx -t -p . -e error.log -c small.conf
+nginx -p . -e error.log -c small.conf
+curl -sS http://127.0.0.1:18099/about.html
+mv site/docs/guide.html site/about.html
+curl -sS http://127.0.0.1:18099/about.html
+curl -sS -r 3-20 -i http://127.0.0.1:18099/read/letters.txt | grep -v '^Date'
+curl -sS -i http://127.0.0.1:18099/letters/abc.txt | grep -v '^Date'
+curl -sS -o none.txt -w '%{http_code}\n' http://127.0.0.1:18099/linked/index.html
+curl -sS http://127.0.0.1:18099/own/index.html
+# Clients with a certificate, with that of a stranger, and without one.
+curl -sSk --unix-socket door.sock https://door.test/
+curl -sSk --unix-socket door.sock --cert anna.pem --key anna.key https://door.test/
+curl -sSk --unix-socket door.sock --cert anna.pem --key anna.key --tls-max 1.2 https://door.test/app
+curl -sSk --unix-socket door.sock --cert two.pem --key two.key -w '%{http_code}\n' https://door.test/
+curl -sSk --unix-socket door.sock --cert anna.pem --key anna.key https://shut.test/
+curl -sSk --unix-socket door.sock -w '%{http_code}\n' https://shut.test/
+nginx -s quit -p . -e error.log -c small.conf | sleep 0.5
+gunzip -c < packed.log

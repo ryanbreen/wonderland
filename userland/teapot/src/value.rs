@@ -1,5 +1,5 @@
 //! Text with variables in it, and patterns that set variables.
-use crate::{proxied, tally::Doing, tls::Fact};
+use crate::{callers::Detail, proxied, tally::Doing, tls::Fact};
 use bu_pcre::{Captures, Options, Regex};
 use std::{collections::HashMap, rc::Rc};
 
@@ -18,6 +18,8 @@ pub enum Var {
     ConnectionTime,
     ContentLength,
     ContentType,
+    /// The time, of the server or of Greenwich, as a page has it.
+    Date(bool),
     DocumentRoot,
     ForwardedFor,
     GzipRatio,
@@ -78,6 +80,7 @@ pub enum Var {
     Absent,
     /// The body of the request, where another server gets it and it is in memory.
     Body,
+    BodyFile,
     FastcgiScriptName,
     FastcgiPathInfo,
     ProxyHost,
@@ -127,6 +130,8 @@ const FIXED: &[(&str, Var)] = &[
     ("connection_time", Var::ConnectionTime),
     ("content_length", Var::ContentLength),
     ("content_type", Var::ContentType),
+    ("date_gmt", Var::Date(false)),
+    ("date_local", Var::Date(true)),
     ("document_root", Var::DocumentRoot),
     ("document_uri", Var::Uri),
     ("fastcgi_path_info", Var::FastcgiPathInfo),
@@ -162,7 +167,7 @@ const FIXED: &[(&str, Var)] = &[
     ("remote_user", Var::RemoteUser),
     ("request", Var::Request),
     ("request_body", Var::Body),
-    ("request_body_file", Var::Absent),
+    ("request_body_file", Var::BodyFile),
     ("request_completion", Var::RequestCompletion),
     ("request_filename", Var::RequestFilename),
     ("request_id", Var::RequestId),
@@ -187,19 +192,40 @@ const FIXED: &[(&str, Var)] = &[
     ("ssl_alpn_protocol", Var::Tls(Fact::Chosen)),
     ("ssl_cipher", Var::Tls(Fact::Cipher)),
     ("ssl_ciphers", Var::Tls(Fact::Ciphers)),
-    ("ssl_client_cert", Var::Absent),
-    ("ssl_client_escaped_cert", Var::Absent),
-    ("ssl_client_fingerprint", Var::Absent),
-    ("ssl_client_i_dn", Var::Absent),
-    ("ssl_client_i_dn_legacy", Var::Absent),
-    ("ssl_client_raw_cert", Var::Absent),
-    ("ssl_client_s_dn", Var::Absent),
-    ("ssl_client_s_dn_legacy", Var::Absent),
-    ("ssl_client_serial", Var::Absent),
-    ("ssl_client_v_end", Var::Absent),
-    ("ssl_client_v_remain", Var::Absent),
-    ("ssl_client_v_start", Var::Absent),
-    ("ssl_client_verify", Var::Tls(Fact::Verified)),
+    (
+        "ssl_client_cert",
+        Var::Tls(Fact::Client(Detail::Certificate)),
+    ),
+    (
+        "ssl_client_escaped_cert",
+        Var::Tls(Fact::Client(Detail::Escaped)),
+    ),
+    (
+        "ssl_client_fingerprint",
+        Var::Tls(Fact::Client(Detail::Fingerprint)),
+    ),
+    ("ssl_client_i_dn", Var::Tls(Fact::Client(Detail::Issuer))),
+    (
+        "ssl_client_i_dn_legacy",
+        Var::Tls(Fact::Client(Detail::OldIssuer)),
+    ),
+    ("ssl_client_raw_cert", Var::Tls(Fact::Client(Detail::Raw))),
+    ("ssl_client_s_dn", Var::Tls(Fact::Client(Detail::Subject))),
+    (
+        "ssl_client_s_dn_legacy",
+        Var::Tls(Fact::Client(Detail::OldSubject)),
+    ),
+    ("ssl_client_serial", Var::Tls(Fact::Client(Detail::Serial))),
+    ("ssl_client_v_end", Var::Tls(Fact::Client(Detail::End))),
+    (
+        "ssl_client_v_remain",
+        Var::Tls(Fact::Client(Detail::Remain)),
+    ),
+    ("ssl_client_v_start", Var::Tls(Fact::Client(Detail::Start))),
+    (
+        "ssl_client_verify",
+        Var::Tls(Fact::Client(Detail::Verified)),
+    ),
     ("ssl_curve", Var::Tls(Fact::Curve)),
     ("ssl_curves", Var::Tls(Fact::Curves)),
     ("ssl_early_data", Var::Absent),
@@ -280,6 +306,14 @@ impl Names {
             Some((_, var)) => var.clone(),
             None => Var::Own(self.number(&name)),
         }
+    }
+    /// The variable of a name in small letters that comes with a request, if there is one.
+    pub fn known(&self, name: &[u8]) -> Option<Var> {
+        let name = std::str::from_utf8(name).ok()?;
+        let fixed = FIXED.iter().find(|(known, _)| *known == name);
+        let fixed = fixed.map(|(_, var)| var.clone());
+        let own = || self.numbers.get(name).map(|number| Var::Own(*number));
+        fixed.or_else(own).or_else(|| by_prefix(name))
     }
     /// Give a variable a source. The error is for one whose value is the server's own.
     pub fn define(&mut self, name: &[u8], source: Source) -> Result<Var, String> {

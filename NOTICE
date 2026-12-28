@@ -38,9 +38,8 @@ which are in their OBSOLETE folder, and from the Unihan database 3.2.0
 (https://www.unicode.org/Public/3.2-Update/). Where the iconv program of the GNU C
 Library was seen to give another character, that one is there. No source or data file
 of that library was read or copied.
-The COMBINING table
-in libs/libvt/src/lib.rs lists the Mn and Me ranges of that database's
-UnicodeData.txt. The Unicode License V3, in userland/NOTICE and in
+libs/libvt/src/composed.rs, made by libs/libvt/generate.py, lists the canonical
+decompositions into two characters of that database's UnicodeData.txt. The Unicode License V3, in userland/NOTICE and in
 userland/data/unicode/LICENSE.txt, applies to that data.
 
 Character sets of one byte

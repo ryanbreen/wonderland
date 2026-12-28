@@ -4,6 +4,7 @@ mod tunnel;
 
 use crate::{
     body::Intake,
+    callers::{admit, Refusal},
     channel::{Channel, Greeting},
     conf::*,
     listen::Stream,
@@ -504,7 +505,8 @@ impl Connection {
                         .into(),
                 };
                 x.log(Level::Info, &(text + x.doing()));
-                self.break_exchange(499);
+                let code = if x.has_whole_item() { x.status } else { 499 };
+                self.break_exchange(code);
             }
             State::Held(x) => {
                 let text = match &error {
@@ -532,7 +534,7 @@ impl Connection {
         self.say(shared, Level::Info, text);
     }
     fn say(&self, shared: &Shared, level: Level, text: &str) {
-        let logs = &self.settings.error_log;
+        let logs = &self.link.logs(&self.settings.error_log);
         let number = Some(self.link.number);
         report(&self.config.logs, &shared.clock, logs, level, number, text);
     }
@@ -644,7 +646,13 @@ impl Connection {
         };
         let host = request.host.clone().unwrap_or_default();
         let (config, link) = (Rc::clone(&self.config), Rc::clone(&self.link));
-        let mut x = Exchange::new(config, Rc::clone(&shared.clock), link, request, server);
+        let mut x = Exchange::new(
+            config,
+            Rc::clone(&shared.clock),
+            link,
+            Rc::new(request),
+            server,
+        );
         x.started = self.began;
         if let Some((pattern, groups)) = groups {
             x.matched(&pattern, host, groups);
@@ -689,7 +697,7 @@ impl Connection {
             // What follows belongs to a request that nobody can tell the end of.
             self.intake = Intake::endless();
             if x.request.version == 0 {
-                x.request.size = 0;
+                Rc::make_mut(&mut x.request).size = 0;
             }
             x.log(Level::Info, &text);
             x.refuse(code)
@@ -697,12 +705,32 @@ impl Connection {
             self.intake = Intake::endless();
             x.log(Level::Info, "client sent plain HTTP request to HTTPS port");
             x.refuse(497)
+        } else if let Err(reply) = self.admit(&mut x) {
+            self.intake = Intake::endless();
+            reply
         } else {
             x.is_uploaded = self.intake.is_done();
             x.answer()
         };
         let reply = self.pass_over_body(&mut x, reply);
         self.reply(x, reply, shared)
+    }
+    /// Let a client in, or tell it what is wrong with the certificate that it showed or not.
+    fn admit(&self, x: &mut Exchange) -> Result<(), Result<Reply, Pending>> {
+        let Some(agreed) = self.link.agreed.get() else {
+            return Ok(());
+        };
+        // That of the connection is still the one that the handshake was about.
+        let [own, first] =
+            [x.server, self.server].map(|number| self.config.settings(number).ssl_verify_client);
+        let other = (x.server != self.server).then_some(first);
+        admit(agreed, own, other).map_err(|Refusal(code, text)| {
+            x.log(
+                Level::Info,
+                &format!("{text} while reading client request headers"),
+            );
+            x.refuse(code)
+        })
     }
     /// Take away what is here of a body, where the answer is made: only another server has any
     /// use for it. A page that comes in place of the answer goes without it.
@@ -748,7 +776,7 @@ impl Connection {
             Err(Pending::Upstream) => {
                 if must_ask {
                     let _ = self.stream.write(b"HTTP/1.1 100 Continue\r\n\r\n");
-                    x.request.expects = false;
+                    Rc::make_mut(&mut x.request).expects = false;
                 }
                 self.until = Instant::now() + x.settings().client_body_timeout;
                 self.state = State::Fetch(x);
@@ -834,7 +862,7 @@ impl Connection {
                 return wait(&mut self.deadline, x);
             }
             let asked;
-            let result = if output.at < output.ready.len() {
+            let result = if output.at < output.ready.len() && !output.is_head_held {
                 let bytes = &output.ready[output.at..];
                 asked = bytes.len().min(most);
                 let result = self.stream.write(&bytes[..asked]);
@@ -853,7 +881,8 @@ impl Connection {
                     Ok(Turn::Bytes) => continue,
                     Ok(Turn::Wait) => {
                         self.stuck = None;
-                        self.deadline = x.wake().unwrap_or(self.deadline);
+                        // Where no server has a time, a thread is reading a file.
+                        self.deadline = x.wake().unwrap_or_else(|| Instant::now() + timeout);
                         return Sent::Wait(self.held());
                     }
                     Ok(Turn::Broken) => return Sent::Broken,
@@ -1011,7 +1040,7 @@ impl Connection {
         write_logs(&mut x);
         self.deadline = Instant::now() + x.settings().keepalive_timeout.0;
         // Its buffers serve the next request.
-        self.parser.request = x.request;
+        self.parser.request = Rc::try_unwrap(x.request).unwrap_or_default();
         self.is_fresh = !self.input.is_empty();
         self.link.pipelined.set(self.is_fresh);
         if !self.is_fresh {
@@ -1377,16 +1406,31 @@ pub fn write_logs(x: &mut Exchange) {
         }
         let line = x.log_line(&log.format);
         match &log.file {
-            LogTarget::File(file) => x.config.logs.append(*file, &line, log.buffer, log.flush),
+            LogTarget::File(file) => x.config.logs.append(&x.clock, *file, None, &line),
             LogTarget::Named(value) => {
                 let path = x.expand(value);
                 let leads_out = x.leads_out(&path, value, b"");
+                let root = x.look_at_root();
                 let write = || {
                     if leads_out {
                         return Err(io::ErrorKind::InvalidFilename.into());
                     }
-                    io::Write::write_all(&mut crate::log::open(&path)?, &line)
+                    match &settings.open_log_file_cache {
+                        Some(cache) => cache.append(&path, &line, x.config.logs.turn.get()),
+                        None => io::Write::write_all(&mut crate::log::open(&path)?, &line),
+                    }
                 };
+                // Whoever puts the root of a request into the path gets no log for a site that
+                // is not there.
+                if !leads_out {
+                    if let Err((root, error)) = root {
+                        let text = format!("testing \"{}\" existence", shown(&root));
+                        let text =
+                            format!("{text} failed ({}) while logging request", cause(&error));
+                        x.log(Level::Error, &text);
+                        continue;
+                    }
+                }
                 if let Err(error) = write() {
                     let path = shown(&path);
                     x.log(
@@ -1399,6 +1443,9 @@ pub fn write_logs(x: &mut Exchange) {
                 }
             }
         }
+    }
+    if let Some(logs) = &x.config.main.error_log {
+        x.config.logs.say(&x.clock, logs);
     }
 }
 
