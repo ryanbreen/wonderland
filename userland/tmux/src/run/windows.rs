@@ -192,6 +192,7 @@ impl Server {
             window.options.set("window-size", Value::Text("manual".to_owned()));
             window.manual = Some(size);
         }
+        self.resize_window(id, size.0, size.1);
         self.sizes_due = true;
         Ok(())
     }

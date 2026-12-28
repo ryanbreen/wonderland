@@ -342,7 +342,7 @@ impl Server {
             };
             let value = if has("b") { value.trim_end_matches('/').rsplit('/').next().unwrap_or_default().to_owned() } else { value };
             let value = if has("d") {
-                match value.rsplit_once('/') { Some(("", _)) => "/".to_owned(), Some((dir, _)) => dir.to_owned(), None => ".".to_owned() }
+                match value.rsplit_once('/') { Some(("", _)) => "/".to_owned(), Some((dir, _)) => dir.to_owned(), None if value.is_empty() => String::new(), None => ".".to_owned() }
             } else { value };
             match (has("q"), flags("q")) {
                 (true, "") => shell_quoted(&value),

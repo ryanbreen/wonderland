@@ -544,6 +544,12 @@ impl Server {
         self.panes.get(&id).map(|pane| program(pane.command.first().map_or(&pane.shell, |command| command))).unwrap_or_default()
     }
 
+    /// The name for a window that this pane begins.
+    pub fn first_name(&self, id: u32) -> String {
+        let default = self.text(self.place_of_pane(id), "default-command");
+        match self.panes.get(&id) { Some(pane) if pane.command.is_empty() && !default.is_empty() => program(default), _ => self.first_command(id) }
+    }
+
     pub fn current_path(&self, id: u32) -> Option<String> {
         let own = self.panes.get(&id)?;
         let read = |pid: i32| bu_proc::Proc::new("/").read_link(format!("{pid}/cwd")).ok();
@@ -553,7 +559,7 @@ impl Server {
 
     pub fn name_window(&mut self, window: u32, name: &str) {
         let name = text::clean(name);
-        let Some(own) = self.windows.get_mut(&window).filter(|own| own.name != name) else { return };
+        let Some(own) = self.windows.get_mut(&window) else { return };
         own.name = name;
         self.redraw_window(window);
         if let Some((session, index)) = self.home_of(window) {
@@ -572,7 +578,7 @@ impl Server {
         let Some(target) = self.target_with(pane) else { return };
         let format = self.text(place, "automatic-rename-format").to_owned();
         let name = self.expand(&crate::format::Context::of(target), &format);
-        self.name_window(window, &name);
+        if self.windows.get(&window).is_some_and(|own| own.name != text::clean(&name)) { self.name_window(window, &name); }
     }
 
     /// Something happened in a window that someone may want to know.

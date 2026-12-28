@@ -87,9 +87,9 @@ impl Colour {
         match self {
             Self::Rgb(r, g, b) if colors < 1 << 24 => Self::nearest(r, g, b).within(colors),
             Self::Indexed(n @ 0..=15) if colors < 256 => Self::Basic(n).within(colors),
-            Self::Indexed(_) if colors < 256 => self.value().map_or(Self::Default, |value| Self::nearest_basic(value).within(colors)),
-            Self::Basic(n @ 8..) if colors < 16 => Self::Basic(n - 8),
+            Self::Indexed(n) if colors < 256 => Self::hue(n).within(colors),
             Self::Basic(_) if colors < 8 => Self::Default,
+            Self::Basic(n @ 8..) if colors < 16 => Self::Basic(n - 8),
             _ => self,
         }
     }
@@ -104,9 +104,16 @@ impl Colour {
         if far(gray) < far(cube) { gray } else { cube }
     }
 
-    fn nearest_basic(value: u32) -> Self {
-        let near = (0..16u8).min_by_key(|&n| distance(value, BASIC[usize::from(n)]));
-        Self::Basic(near.unwrap_or_default())
+    /// What eight colors have for one of the 256: the strongest of its parts, and the lighter half of the grays as white.
+    fn hue(n: u8) -> Self {
+        let n = n.saturating_sub(16);
+        let parts = [n / 36, n / 6 % 6, n % 6];
+        let most = parts.into_iter().max().unwrap_or(0);
+        Self::Basic(match n {
+            216.. => if n >= 228 { 7 } else { 0 },
+            _ if parts == [most; 3] => if most >= 3 { 7 } else { 0 },
+            _ => parts.iter().zip([1, 2, 4]).filter(|(part, _)| **part == most).map(|(_, bit)| bit).sum(),
+        })
     }
 }
 

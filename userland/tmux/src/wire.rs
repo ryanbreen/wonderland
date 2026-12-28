@@ -2,7 +2,7 @@
 //! for what it is, and the rest.
 use std::io::{self, Read, Write};
 
-/// The first thing that a client says has this, so that no other program is taken for one.
+/// The first thing that either side says has this, so that no other program is taken for this one.
 pub const GREETING: &str = "tmux (Wonderland) 1";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

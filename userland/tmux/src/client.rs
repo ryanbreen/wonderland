@@ -93,6 +93,8 @@ pub struct Client {
     pub clicks: crate::mouse::Clicks,
     /// Its status when it ends, and what it says.
     pub status: u32,
+    /// A command of its own was refused.
+    pub failed: bool,
     pub ending: bool,
     /// What a command waits for from its standard input.
     pub input: Option<(u64, Vec<u8>)>,
@@ -110,7 +112,7 @@ impl Client {
             created: now(), activity: now(), used: 0, table: "root".to_owned(), repeats: None, table_number: 0, decoder: Decoder::default(),
             escape_number: 0, pastes: false, last_key: None, fast_keys: false, read_only: false, ignores_size: false, own_pane: false,
             panes: std::collections::BTreeMap::new(), screen: None, dirty: false, drawn: Instant::now(), draw_due: false, stopped: false, message: None,
-            prompt: None, overlay: None, lines: Vec::new(), status_time: 0, pan: None, clicks: crate::mouse::Clicks::default(), status: 0,
+            prompt: None, overlay: None, lines: Vec::new(), status_time: 0, pan: None, clicks: crate::mouse::Clicks::default(), status: 0, failed: false,
             ending: false, input: None, locked: false, focused: true,
         }
     }

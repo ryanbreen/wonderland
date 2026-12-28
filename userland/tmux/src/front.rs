@@ -26,6 +26,7 @@ use std::{
     },
     path::{Path, PathBuf},
     process::{Command, ExitCode},
+    time::{Duration, Instant},
 };
 
 const USAGE: &str = "usage: tmux [-2CDlNuV] [-c shell-command] [-f file] [-L socket-name]\n            [-S socket-path] [-T features] [command [flags]]\n";
@@ -95,6 +96,8 @@ fn options(argv: impl Iterator<Item = OsString>) -> Result<Options, ExitCode> {
                 'D' => own.stays = true,
                 'l' => own.flags |= LOGIN,
                 'N' => own.starts_none = true,
+                // It does nothing in the original either.
+                'q' => {}
                 'u' => own.flags |= UTF8,
                 'V' => {
                     println!("tmux 3.5a");
@@ -145,11 +148,19 @@ fn socket(own: &Options) -> Result<PathBuf, String> {
     Ok(folder.join(own.label.as_deref().unwrap_or("default")))
 }
 
-/// Whether the first of the commands can start the server.
+/// Whether one of the commands can start the server. With a mistake in them, nothing starts.
 fn starts(words: &[String]) -> bool {
-    let Some(first) = words.first() else { return true };
-    let known = crate::command::find(first.trim_end_matches(';')).map(|spec| spec.name);
-    matches!(known, Ok("new-session" | "start-server" | "attach-session"))
+    struct Alone;
+    impl crate::config::World for Alone {
+        fn variable(&self, _: &str) -> Option<String> { None }
+        fn assign(&mut self, _: &str, _: &str, _: bool) {}
+        fn holds(&mut self, _: &str) -> bool { false }
+        fn home(&self, _: &str) -> Option<String> { None }
+        fn alias(&self, name: &str) -> Option<String> { crate::options::usual_alias(name) }
+    }
+    let words: Vec<_> = words.iter().map(|word| crate::command::Arg::Text(word.clone())).collect();
+    let Ok(list) = crate::config::from_words(&words, &mut Alone) else { return false };
+    list.0.iter().flatten().any(|command| matches!(command.name(), "new-session" | "start-server" | "attach-session"))
 }
 
 /// Start the server, unless someone else did meanwhile.
@@ -165,6 +176,7 @@ fn start(own: &Options, path: &Path) -> Result<UnixStream, String> {
     fs::set_permissions(path, fs::Permissions::from_mode(0o600)).map_err(failed)?;
     let files = own.files.clone();
     if own.stays {
+        let _ = fs::remove_file(&lock_path);
         drop(lock);
         std::process::exit(i32::from(crate::server::run(listener, path, files, true).is_err()));
     }
@@ -238,6 +250,9 @@ impl Lent {
         let Ok(before) = bu_sys::terminal_attributes(stdin.as_fd()) else { return };
         let mut raw = before;
         let _ = cfmakeraw(&mut raw);
+        // Breaks are ignored, and nothing is done to the output.
+        (raw.c_iflag, raw.c_oflag) = (1, 0);
+        raw.c_lflag &= bu_sys::terminal::lflag::ECHOK;
         let _ = bu_sys::set_terminal_attributes(stdin.as_fd(), TCSANOW, &raw);
         self.0 = Some(before);
     }
@@ -276,18 +291,37 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             }
         }
     };
-    match talk(&own, &stream) {
+    let frames = match meet(&stream, &path) { Ok(frames) => frames, Err(message) => return fail(&message) };
+    match talk(&own, &stream, frames) {
         Ok(status) => status,
         Err(_) => fail("server exited unexpectedly"),
     }
 }
 
-fn talk(own: &Options, mut stream: &UnixStream) -> io::Result<ExitCode> {
+/// Wait for the server's greeting before a word is said. Debian's tmux has the same socket, and its server
+/// ends, with every session in it, when it hears something that it does not know.
+fn meet(stream: &UnixStream, path: &Path) -> Result<Frames, String> {
+    let gone = |_| "server exited unexpectedly".to_owned();
+    let mut poller = Poller::new().map_err(gone)?;
+    poller.add(stream.as_fd(), 0, Interest::Read).map_err(gone)?;
+    let (mut events, mut frames) = (Vec::new(), Frames::default());
+    let end = Instant::now() + Duration::from_secs(5);
+    loop {
+        let known = match frames.next() { Ok(Some((Kind::Welcome, body))) if body == wire::GREETING.as_bytes() => return Ok(frames), Ok(None) => true, _ => false };
+        let left = end.saturating_duration_since(Instant::now());
+        if !known || left.is_zero() {
+            return Err(format!("the server on {} is of another tmux: leave it with that one, or start one of your own with -L name", path.display()));
+        }
+        poller.wait(&mut events, Some(left), SignalSet::default()).map_err(gone)?;
+        if !events.is_empty() && frames.read(stream).map_err(gone)? == 0 { return Err(gone(io::ErrorKind::UnexpectedEof.into())); }
+    }
+}
+
+fn talk(own: &Options, mut stream: &UnixStream, mut frames: Frames) -> io::Result<ExitCode> {
     const INPUT: u64 = 1;
     const SERVER: u64 = 2;
     wire::send(stream, Kind::Hello, &hello(own))?;
     let mut lent = Lent(None);
-    let mut frames = Frames::default();
     let mut poller = Poller::new()?;
     poller.add(stream.as_fd(), SERVER, Interest::Read)?;
     let mut events = Vec::new();

@@ -319,6 +319,8 @@ impl Writer<'_> {
     fn within(&self, look: &Look) -> Look {
         let mut look = Look { attrs: look.attrs & !cell::ACS, ..*look };
         look.fg = look.fg.within(self.terminal.colors);
+        // Without colors, letters on another background than black are reversed.
+        if self.terminal.colors < 8 && !matches!(look.bg.within(8), Colour::Basic(0) | Colour::Default | Colour::Terminal) { look.attrs |= cell::REVERSE; }
         look.bg = look.bg.within(self.terminal.colors);
         for colour in [&mut look.fg, &mut look.bg, &mut look.line] { if *colour == Colour::Terminal { *colour = Colour::Default; } }
         if !self.terminal.can(LINES) {

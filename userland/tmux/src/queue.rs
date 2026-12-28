@@ -146,8 +146,10 @@ impl Server {
                 if self.release_held() { continue; }
                 break;
             };
-            let Some(item) = self.queues.get_mut(&id).and_then(|queue| queue.items.pop_front()) else { continue };
-            self.run_item(id, item);
+            // Those of one queue run until it has to wait: what an event asks for comes after them.
+            while let Some(item) = self.queues.get_mut(&id).filter(|queue| queue.waiting.is_none()).and_then(|queue| queue.items.pop_front()) {
+                self.run_item(id, item);
+            }
         }
         // A client without a session ends when its commands have.
         let done: Vec<u32> = self.clients.values().filter(|client| client.greeted && client.session.is_none() && !client.ending)
@@ -226,18 +228,31 @@ impl Server {
 
     /// Tell of an event with its hook. It runs in the server's own queue.
     pub fn notify(&mut self, name: &str, target: Target) {
+        self.notify_of(name, target, None);
+    }
+
+    /// Something happened to a client, which may have no session now.
+    pub fn notify_client(&mut self, name: &str, id: u32, session: u32) {
+        let client = self.clients.get(&id).map(|client| client.name.clone());
+        self.notify_of(name, self.target_of(session), client);
+    }
+
+    /// Run the hooks of an event. They know only what the event is about.
+    pub fn notify_of(&mut self, name: &str, target: Target, client: Option<String>) {
         self.follow(name, target);
         let mut extra = vec![("hook".to_owned(), name.to_owned())];
         let mut add = |name: &str, value: String| extra.push((name.to_owned(), value));
-        if let Some(session) = target.session.and_then(|id| self.sessions.get(&id)) {
+        let both = matches!(name, "window-linked" | "window-unlinked") || name.starts_with("alert-");
+        if let Some(client) = client { add("hook_client", client); }
+        if let Some(session) = target.session.and_then(|id| self.sessions.get(&id)).filter(|_| both || name.starts_with("session-")) {
             add("hook_session", format!("${}", session.id));
             add("hook_session_name", session.name.clone());
         }
-        if let Some(window) = target.window.and_then(|id| self.windows.get(&id)) {
+        if let Some(window) = target.window.and_then(|id| self.windows.get(&id)).filter(|_| both || name.starts_with("window-")) {
             add("hook_window", format!("@{}", window.id));
             add("hook_window_name", window.name.clone());
         }
-        if let Some(pane) = target.pane { add("hook_pane", format!("%{pane}")); }
+        if let Some(pane) = target.pane.filter(|_| name.starts_with("pane-")) { add("hook_pane", format!("%{pane}")); }
         let Some(crate::options::Value::Array(all)) = self.option(target.into(), name) else { return };
         let all: Vec<String> = all.values().cloned().collect();
         for text in all {
@@ -304,7 +319,7 @@ impl Server {
         let place = command.place.as_ref().map(|(file, line)| format!("{file}:{line}: ")).unwrap_or_default();
         match self.clients.get_mut(&state.queue) {
             Some(client) if client.session.is_none() => {
-                client.status = 1;
+                (client.status, client.failed) = (1, true);
                 client.complain(message);
             }
             Some(_) => {

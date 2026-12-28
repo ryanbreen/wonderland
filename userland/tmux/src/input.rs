@@ -47,8 +47,7 @@ impl Server {
         if let Some(client) = self.clients.get_mut(&id) { (client.used, client.activity) = (count, time); }
         if latest != Some(id) {
             self.sizes_due = true;
-            let target = self.target_of(session);
-            self.notify("client-active", target);
+            self.notify_client("client-active", id, session);
         }
         if let Some(session) = self.sessions.get_mut(&session) { (session.activity, session.used) = (time, count); }
         self.lock_later(id);
@@ -142,7 +141,7 @@ impl Server {
                 client.focused = focused;
                 let session = client.session;
                 self.refocus();
-                if let Some(target) = session.map(|session| self.target_of(session)) { self.notify(if focused { "client-focus-in" } else { "client-focus-out" }, target); }
+                if let Some(session) = session { self.notify_client(if focused { "client-focus-in" } else { "client-focus-out" }, id, session); }
             }
             Input::Answer(last, body) => self.terminal_answered(id, last, &body),
         }

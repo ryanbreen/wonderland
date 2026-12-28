@@ -61,7 +61,7 @@ impl Server {
                 return Err(message);
             }
         };
-        let command = self.first_command(pane);
+        let command = self.first_name(pane);
         if let Some(window) = self.windows.get_mut(&id) {
             (window.panes, window.active, window.layout) = (vec![pane], pane, layout::Cell::pane(pane, w, h));
             window.name = crate::text::clean(name.unwrap_or(&command));
@@ -354,8 +354,7 @@ impl Server {
         }
         self.sizes_due = true;
         if before != Some(session) {
-            let target = self.target_of(session);
-            self.notify("client-session-changed", target);
+            self.notify_client("client-session-changed", id, session);
             if let Some(before) = before { self.session_left(before); }
         }
         self.refocus();
@@ -394,7 +393,7 @@ impl Server {
         client.screen = None;
         client.session = None;
         self.switch(id, session);
-        self.notify("client-attached", self.target_of(session));
+        self.notify_client("client-attached", id, session);
         self.show_config_errors(session);
         Ok(())
     }
@@ -408,8 +407,7 @@ impl Server {
         self.close_overlay(id);
         self.close_prompt(id);
         if let Some(session) = session {
-            let target = self.target_of(session);
-            self.notify("client-detached", target);
+            self.notify_client("client-detached", id, session);
             self.session_left(session);
             self.refocus();
         }

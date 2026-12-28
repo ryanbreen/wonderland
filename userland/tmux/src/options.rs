@@ -331,6 +331,12 @@ impl Options {
     }
 }
 
+/// What a name stands for before anyone changes `command-alias`.
+pub fn usual_alias(name: &str) -> Option<String> {
+    let usual = TABLE.iter().find(|spec| spec.name == "command-alias")?.default;
+    usual.split(NEXT).filter_map(|alias| alias.split_once('=')).find(|(known, _)| *known == name).map(|(_, value)| value.to_owned())
+}
+
 pub fn default(spec: &Spec) -> Value {
     match spec.kind {
         Kind::Array(_) => {

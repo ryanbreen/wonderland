@@ -157,6 +157,8 @@ impl Server {
         self.after(Duration::from_secs(2), Timer::Nothing);
         let clients: Vec<u32> = self.clients.keys().copied().collect();
         for id in clients {
+            // How a program ended does not count now.
+            if let Some(client) = self.clients.get_mut(&id) { client.status = u32::from(client.failed || client.session.is_some()); }
             let message = if self.clients.get(&id).is_some_and(|client| client.session.is_some()) { "[server exited]" } else { "" };
             self.end_client(id, message);
         }
@@ -199,7 +201,9 @@ impl Server {
             let id = self.next[3];
             self.next[3] += 1;
             if self.poller.add(stream.as_fd(), CLIENT | u64::from(id), Interest::Read).is_err() { continue; }
-            self.clients.insert(id, Client::new(id, stream, uid));
+            let mut client = Client::new(id, stream, uid);
+            client.send(Kind::Welcome, GREETING.as_bytes());
+            self.clients.insert(id, client);
         }
     }
 
@@ -269,7 +273,6 @@ impl Server {
         (client.utf8, client.control, client.quiet) = (has(front::UTF8), has(front::CONTROL), has(front::CONTROL_QUIET));
         (client.has_terminal, client.force_256, client.used) = (has(front::TERMINAL), has(front::COLORS_256), count);
         client.set_size((size[0], size[1]), (size[2], size[3]));
-        client.send(Kind::Welcome, b"");
         self.ready = true;
         self.served = true;
         let first = !self.read_config;
@@ -311,7 +314,7 @@ impl Server {
         if before == (client.width, client.height) && client.screen.is_some() { return; }
         client.overlay_resized();
         self.sizes_due = true;
-        if let Some(session) = self.clients.get(&id).and_then(|client| client.session) { let target = self.target_of(session); self.notify("client-resized", target); }
+        if let Some(session) = self.clients.get(&id).and_then(|client| client.session) { self.notify_client("client-resized", id, session); }
     }
 
     /// A client is gone, whether it said so or not.
@@ -324,7 +327,7 @@ impl Server {
         self.forget_waiting(id);
         if let Some(session) = client.session {
             let target = self.target_of(session);
-            self.notify("client-detached", target);
+            self.notify_of("client-detached", target, Some(client.name));
             self.session_left(session);
             self.refocus();
         }

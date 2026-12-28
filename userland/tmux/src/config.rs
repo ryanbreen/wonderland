@@ -158,7 +158,7 @@ impl Reader<'_> {
                     break;
                 }
                 Some(b'{' | b'}') => return Err(syntax(self.number)),
-                Some(b'#') if self.after(1) != Some(b'{') => self.skip_line(),
+                Some(b'#') => self.skip_line(),
                 Some(b'%') if self.after(1).is_some_and(|byte| byte.is_ascii_alphabetic()) => self.directive()?,
                 _ => {
                     if let Some(line) = self.line()?.filter(|_| self.counts()) { group.push(line); }
@@ -193,7 +193,15 @@ impl Reader<'_> {
                 let more = word == b"%elif";
                 self.skip_spaces();
                 if matches!(self.peek(), None | Some(b'\n')) { return Err(syntax(number)); }
-                let Some(Word::Text(condition)) = self.word()? else { return Err(syntax(number)) };
+                let condition = if self.peek() == Some(b'#') {
+                    let mut out = Vec::new();
+                    if self.after(1) == Some(b'{') { self.format(&mut out); } else { self.skip_line(); self.take(); }
+                    if out.is_empty() { return Err(syntax(self.number)); }
+                    crate::text::from_bytes(&out)
+                } else {
+                    let Some(Word::Text(condition)) = self.word()? else { return Err(syntax(number)) };
+                    condition
+                };
                 let before = if more { self.conditions.pop().ok_or_else(|| syntax(number))? } else { (false, false) };
                 let holds = self.counts() && !before.1 && self.world.holds(&condition);
                 self.conditions.push((holds, before.1 || holds));
@@ -221,7 +229,8 @@ impl Reader<'_> {
             self.skip_spaces();
             match self.peek() {
                 None | Some(b'\n' | b';' | b'}') => break,
-                Some(b'#') if self.after(1) != Some(b'{') => self.skip_line(),
+                Some(b'#') => self.skip_line(),
+                Some(b'%') if self.after(1).is_some_and(|byte| byte.is_ascii_alphabetic()) => return Err(syntax(self.number)),
                 _ => words.extend(self.word()?),
             }
         }
@@ -245,17 +254,17 @@ impl Reader<'_> {
             match (byte, quote) {
                 (b'\'' | b'"', None) => { quote = Some(byte); self.take(); }
                 (_, Some(end)) if byte == end => { quote = None; self.take(); }
-                (_, Some(b'\'')) => { out.push(byte); self.take(); }
+                (_, Some(b'\'')) if byte != b'\n' => { out.push(byte); self.take(); }
                 (b' ' | b'\t' | b'\n' | b';' | b'}' | b'\r', None) => break,
-                (b'#', None) if self.after(1) == Some(b'{') => self.format(&mut out),
                 (b'\\', _) => { self.take(); self.escape(&mut out)?; }
                 (b'$', _) => { self.take(); self.dollar(&mut out)?; }
                 (b'~', None) if first => { self.take(); self.tilde(&mut out)?; }
                 (b'~', Some(_)) if first => { self.take(); self.tilde(&mut out)?; }
                 (b'\n', Some(_)) => {
                     out.push(byte);
-                    self.take();
-                    while matches!(self.peek(), Some(b' ' | b'\t')) { self.take(); }
+                    // Lines within quotes are not counted.
+                    self.at += 1;
+                    while quote == Some(b'"') && matches!(self.peek(), Some(b' ' | b'\t')) { self.take(); }
                 }
                 _ => { out.push(byte); self.take(); }
             }

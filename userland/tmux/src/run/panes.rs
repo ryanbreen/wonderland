@@ -127,7 +127,7 @@ impl Server {
         }
         let size = self.windows.get(&old).map(|window| (window.w, window.h)).unwrap_or((80, 24));
         self.take_pane(id);
-        let title = self.first_command(id);
+        let title = self.first_name(id);
         let window = self.window_with(id, size, &title);
         match name {
             Some(name) => self.keep_name(window, &name),

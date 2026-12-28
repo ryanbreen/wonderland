@@ -187,7 +187,7 @@ impl Server {
                 self.ran(&state, pane, &command, &text, end);
                 if token.is_some() {
                     if let Some(client) = self.clients.get_mut(&state.queue).filter(|client| client.session.is_none()) {
-                        if status != 0 { client.status = status as u32; }
+                        client.status = status as u32;
                     }
                 }
                 if let Some(token) = token { self.resume(token); }
