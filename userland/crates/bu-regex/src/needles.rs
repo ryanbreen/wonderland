@@ -4,6 +4,7 @@
 use super::prefix::{chunk, find_last_byte, splat, zeros, Prefix};
 use super::windows::Window;
 use super::{Assert, Charset, Context, Inst, Item, Prog, Unit};
+use bu_sys::places::in_block;
 
 /// Starts looked at together.
 const WIDE: usize = 64;
@@ -173,6 +174,15 @@ impl Needle {
         let [x, y] = self
             .probes
             .map(|p| zeros((chunk(text, at + p.at) | splat(p.mask)) ^ splat(p.byte)));
+        x & y
+    }
+    /// The places in the block at AT that pass both probes, where no letter has another case.
+    #[inline(always)]
+    fn places(&self, text: &[u8], at: usize) -> u64 {
+        let [x, y] = self.probes.map(|p| {
+            let block = text[at + p.at..].first_chunk();
+            block.map_or(u64::MAX, |block| in_block(block, p.byte))
+        });
         x & y
     }
     #[inline(always)]
@@ -365,6 +375,18 @@ impl Needles {
         };
         // The first of the needles in LIST that starts from AT to END.
         let block = |list: &[Needle], at: usize, end: usize| {
+            if end - at == WIDE && !list.iter().any(|n| n.fold) {
+                let mut hits = list.iter().fold(0, |all, n| all | n.places(text, at));
+                while hits != 0 {
+                    let i = at + hits.trailing_zeros() as usize;
+                    let begins = |n: &&Needle| n.begins(&text[i..]) && stands(line(i, n).0, n);
+                    if let Some(n) = list.iter().find(begins) {
+                        return Some(line(i, n));
+                    }
+                    hits &= hits - 1;
+                }
+                return None;
+            }
             // An iterator with steps stays a call for each word.
             let mut at = at;
             while at < end {

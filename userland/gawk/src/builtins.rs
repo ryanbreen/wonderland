@@ -177,6 +177,10 @@ impl Vm {
                 Some(Splitter::Regex(self.dynamic(&spec)?))
             }
             Separator::Default if self.cfg.csv => None,
+            // What FS mostly is needs no copy of it.
+            Separator::Default if self.globals[super::code::FS as usize].bytes() == Some(b" ") => {
+                Some(Splitter::Space)
+            }
             Separator::Default => {
                 let spec = self.plain_global(super::code::FS);
                 let whole = spec.is_empty()
@@ -209,20 +213,13 @@ impl Vm {
         let mut dest = dest.borrow_mut();
         let Some(by) = by else {
             let fields = csv_fields(&text);
-            dest.clear();
-            for (i, s) in fields.iter().enumerate() {
-                dest.insert(Look::Int(i as i64 + 1), Value::input(s));
-            }
+            dest.fill(fields.iter().map(|s| Value::input(s)));
             return Ok(fields.len());
         };
         let mut spans = std::mem::take(&mut self.spans);
         spans.clear();
         by.split(&text, &mut 0, usize::MAX, self.cfg.bytes, &mut spans)?;
-        dest.clear();
-        for (i, span) in spans.iter().enumerate() {
-            let field = v.part(&text, span.clone(), true).kept();
-            dest.insert(Look::Int(i as i64 + 1), field);
-        }
+        dest.fill(spans.iter().map(|span| v.piece(&text, span.clone())));
         if let Some(seps) = separators_in {
             let mut seps = seps.borrow_mut();
             seps.clear();
@@ -407,7 +404,7 @@ impl Vm {
         let mut entries: Vec<_> = a
             .borrow()
             .iter()
-            .map(|(k, v)| (k.clone(), v.clone()))
+            .map(|(k, v)| (k.key(), v.clone()))
             .collect();
         let desc = order.ends_with("_desc");
         let key = order
@@ -532,10 +529,8 @@ impl Vm {
         let dest = (n > 1).then(|| self.pop_array());
         let a = self.pop_array();
         let mut sorted = Table::default();
-        for (i, (key, v)) in self.sorted(&a, &order)?.into_iter().enumerate() {
-            let v = if indices { Value::text(&key.text()) } else { v };
-            sorted.insert(Look::Int(i as i64 + 1), v);
-        }
+        let elements = self.sorted(&a, &order)?.into_iter();
+        sorted.fill(elements.map(|(key, v)| if indices { key.value() } else { v }));
         let count = sorted.len();
         *dest.unwrap_or(a).borrow_mut() = sorted;
         Ok(count)

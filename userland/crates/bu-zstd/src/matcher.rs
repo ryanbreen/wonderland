@@ -229,9 +229,98 @@ const HURRY: u32 = 6;
 /// The recent offsets, the text, where the last match in it ended, and what the search has found.
 type Rest<'a> = (&'a mut [u32; 3], Part<'a>, usize, &'a mut Sequences);
 
+/// The last position of each hash.
+///
+/// Most of these positions have other text by the time that they are found, and to read it there
+/// takes longest, since it is in no near cache. So the low byte of an entry is a mark that depends
+/// on the text, and one that differs settles it. The same matches are found as without marks,
+/// which is how it is once a position needs more bits than are left.
+#[derive(Clone)]
+struct Places {
+    list: Vec<u32>,
+    marked: bool,
+}
+impl Places {
+    fn new(log: u32) -> Self {
+        Self {
+            list: vec![0; 1 << log],
+            marked: true,
+        }
+    }
+    /// Take `by` from all positions, as `Matcher::renumber` says.
+    fn renumber(&mut self, by: u32) {
+        let marked = self.marked;
+        self.list.iter_mut().for_each(|e| {
+            *e = if marked {
+                (*e >> MARK).saturating_sub(by) << MARK | *e & 0xff
+            } else {
+                e.saturating_sub(by)
+            }
+        });
+    }
+    /// Have room for positions up to this one.
+    fn reach(&mut self, last: u32) {
+        if self.marked && last > MOST_MARKED {
+            self.marked = false;
+            self.list.iter_mut().for_each(|e| *e >>= MARK);
+        }
+    }
+}
+/// The bits of a mark, and the last position that leaves room for one.
+const MARK: u32 = 8;
+const MOST_MARKED: u32 = u32::MAX >> MARK;
+
+/// An entry with (`M`) or without a mark.
+#[inline(always)]
+fn entry<const M: bool>(position: u32, mark: u32) -> u32 {
+    if M {
+        position << MARK | mark
+    } else {
+        position
+    }
+}
+/// The same where a flag says it.
+#[inline(always)]
+fn either(marked: bool, position: u32, mark: u32) -> u32 {
+    if marked {
+        entry::<true>(position, mark)
+    } else {
+        position
+    }
+}
+/// Whether the text at the position of an entry can be what has this mark.
+#[inline(always)]
+fn fits<const M: bool>(entry: u32, mark: u32) -> bool {
+    !M || entry as u8 == mark as u8
+}
+/// The position of an entry.
+#[inline(always)]
+fn place<const M: bool>(entry: u32) -> u32 {
+    if M {
+        entry >> MARK
+    } else {
+        entry
+    }
+}
+/// A mark that depends on the first four bytes, all that some matches have.
+#[inline(always)]
+fn mark(word: u64) -> u32 {
+    (word as u32).wrapping_mul(0x9e37_79b1) >> 24
+}
+
+/// Each of these searches is a function of its own, so that it has all registers.
+#[inline(never)]
+fn fast_alone<const W: u32, const M: bool>(args: ((Slots, usize), Rest)) -> usize {
+    bu_sys::newer_of(args, |(a, b)| fast::<W, M>(a, b))
+}
+#[inline(never)]
+fn double_alone<const W: u32, const M: bool>(args: ((Slots, Slots), Rest)) -> usize {
+    bu_sys::newer_of(args, |(a, b)| double::<W, M>(a, b))
+}
+
 /// One table, and the first match.
 #[inline(always)]
-fn fast<const W: u32>(
+fn fast<const W: u32, const M: bool>(
     (mut table, step): (Slots, usize),
     (recent, part, mut anchor, out): Rest,
 ) -> usize {
@@ -241,7 +330,7 @@ fn fast<const W: u32>(
     let hash = |v: u64| mix(v, W);
     while at < last {
         let v = word(data, at);
-        let old = part.index(table.swap(hash(v), part.position(at)));
+        let old = table.swap(hash(v), entry::<M>(part.position(at), mark(v)));
         let dist = recent[0];
         let mut len;
         let offset;
@@ -257,20 +346,27 @@ fn fast<const W: u32>(
             at -= back;
             len += back;
         } else {
-            let mut from = old;
-            if peek(data, old, last) != Some(v as u32) || !part.has(at, old) {
+            let found = |old: u32, at: usize, v: u64| {
+                let from = part.index(place::<M>(old));
+                let found = fits::<M>(old, mark(v))
+                    && peek(data, from, last) == Some(v as u32)
+                    && part.has(at, from);
+                found.then_some(from)
+            };
+            let mut from = found(old, at, v);
+            if from.is_none() {
                 // The next place is worth as much.
                 let v = word(data, at + 1);
-                from = part.index(table.swap(hash(v), part.position(at + 1)));
-                if peek(data, from, last) != Some(v as u32) || !part.has(at + 1, from) {
-                    at = at
-                        .wrapping_add(step)
-                        .wrapping_add(1)
-                        .wrapping_add(at.wrapping_sub(anchor) >> HURRY);
-                    continue;
-                }
+                let old = table.swap(hash(v), entry::<M>(part.position(at + 1), mark(v)));
+                from = found(old, at + 1, v);
                 at += 1;
             }
+            let Some(from) = from else {
+                at = at
+                    .wrapping_add(step)
+                    .wrapping_add((at - 1).wrapping_sub(anchor) >> HURRY);
+                continue;
+            };
             let back = before(data, from, at, (at - anchor).min(from - part.low));
             len = common(data, from, at, end) + back;
             offset = name(recent, (at - from) as u32, at - back - anchor);
@@ -283,8 +379,10 @@ fn fast<const W: u32>(
         if at >= last {
             break;
         }
-        table.put(hash(word(data, from)), part.position(from));
-        table.put(hash(word(data, at - 2)), part.position(at - 2));
+        for at in [from, at - 2] {
+            let v = word(data, at);
+            table.put(hash(v), entry::<M>(part.position(at), mark(v)));
+        }
         // The offset before the last one often comes back at once.
         while at < last {
             let dist = recent[1];
@@ -293,7 +391,7 @@ fn fast<const W: u32>(
                 break;
             }
             let len = common(data, at - dist as usize, at, end);
-            table.put(hash(v), part.position(at));
+            table.put(hash(v), entry::<M>(part.position(at), mark(v)));
             recent.swap(0, 1);
             out.push(data, at, at, 1, len);
             at += len;
@@ -305,7 +403,7 @@ fn fast<const W: u32>(
 
 /// Two tables, of long and of short matches.
 #[inline(always)]
-fn double<const W: u32>(
+fn double<const W: u32, const M: bool>(
     (mut longs, mut shorts): (Slots, Slots),
     (recent, part, mut anchor, out): Rest,
 ) -> usize {
@@ -317,8 +415,10 @@ fn double<const W: u32>(
     while at < last {
         let v = word(data, at);
         let position = part.position(at);
-        let far = part.index(longs.swap(long(v), position));
-        let near = part.index(shorts.swap(short(v), position));
+        let hash = long(v);
+        let marks = (longs.mark(hash), mark(v));
+        let far = longs.swap(hash, entry::<M>(position, marks.0));
+        let near = shorts.swap(short(v), entry::<M>(position, marks.1));
         let dist = recent[0];
         let mut len;
         let offset;
@@ -329,15 +429,26 @@ fn double<const W: u32>(
             offset = 1;
         } else {
             let mut from;
-            if far < last && word(data, far) == v && part.has(at, far) {
-                from = far;
+            let is_far = || {
+                let far = part.index(place::<M>(far));
+                far < last && word(data, far) == v && part.has(at, far)
+            };
+            let is_near = || {
+                let near = part.index(place::<M>(near));
+                peek(data, near, last) == Some(v as u32) && part.has(at, near)
+            };
+            if fits::<M>(far, marks.0) && is_far() {
+                from = part.index(place::<M>(far));
                 len = common(data, from, at, end);
-            } else if peek(data, near, last) == Some(v as u32) && part.has(at, near) {
-                from = near;
+            } else if fits::<M>(near, marks.1) && is_near() {
+                from = part.index(place::<M>(near));
                 len = common(data, from, at, end);
-                // A long match one byte later is worth a literal.
+                // A long match one byte later is worth a literal. Four bytes are enough here, so
+                // the mark, which is that of eight, says nothing.
                 let v = word(data, at + 1);
-                let far = part.index(longs.swap(long(v), position.wrapping_add(1)));
+                let hash = long(v);
+                let far = longs.swap(hash, entry::<M>(position.wrapping_add(1), longs.mark(hash)));
+                let far = part.index(place::<M>(far));
                 if peek(data, far, last) == Some(v as u32) && part.has(at + 1, far) {
                     let n = common(data, far, at + 1, end);
                     if n > len {
@@ -365,10 +476,18 @@ fn double<const W: u32>(
             break;
         }
         let v = word(data, from);
-        longs.put(long(v), part.position(from));
-        shorts.put(short(v), part.position(from));
-        longs.put(long(word(data, at - 2)), part.position(at - 2));
-        shorts.put(short(word(data, at - 1)), part.position(at - 1));
+        longs.put(
+            long(v),
+            entry::<M>(part.position(from), longs.mark(long(v))),
+        );
+        shorts.put(short(v), entry::<M>(part.position(from), mark(v)));
+        let v = word(data, at - 2);
+        longs.put(
+            long(v),
+            entry::<M>(part.position(at - 2), longs.mark(long(v))),
+        );
+        let v = word(data, at - 1);
+        shorts.put(short(v), entry::<M>(part.position(at - 1), mark(v)));
         while at < last {
             let dist = recent[1];
             let v = word(data, at);
@@ -376,8 +495,8 @@ fn double<const W: u32>(
                 break;
             }
             let len = common(data, at - dist as usize, at, end);
-            longs.put(long(v), part.position(at));
-            shorts.put(short(v), part.position(at));
+            longs.put(long(v), entry::<M>(part.position(at), longs.mark(long(v))));
+            shorts.put(short(v), entry::<M>(part.position(at), mark(v)));
             recent.swap(0, 1);
             out.push(data, at, at, 1, len);
             at += len;
@@ -1008,8 +1127,8 @@ impl Distant {
 
 #[derive(Clone)]
 enum Search {
-    Fast(Vec<u32>),
-    Double(Vec<u32>, Vec<u32>),
+    Fast(Places),
+    Double(Places, Places),
     Rows(Rows),
     Chains(Chains),
     Optimal(Box<Optimal>),
@@ -1017,8 +1136,8 @@ enum Search {
 impl Search {
     fn new(p: &Params) -> Self {
         match p.strategy {
-            1 => Self::Fast(vec![0; 1 << p.hash]),
-            2 => Self::Double(vec![0; 1 << p.hash], vec![0; 1 << p.chain]),
+            1 => Self::Fast(Places::new(p.hash)),
+            2 => Self::Double(Places::new(p.hash), Places::new(p.chain)),
             3..=5 if !p.rows => Self::Chains(Chains::new(p)),
             _ => match Self::row(p) {
                 Some(row) => Self::Rows(Rows::new(p, row)),
@@ -1040,10 +1159,10 @@ impl Search {
     /// is older than any text to come.
     fn retune(&mut self, p: &Params) -> bool {
         match (self, p.strategy) {
-            (Self::Fast(table), 1) => grow(table, 1 << p.hash),
+            (Self::Fast(table), 1) => grow(&mut table.list, 1 << p.hash),
             (Self::Double(longs, shorts), 2) => {
-                grow(longs, 1 << p.hash);
-                grow(shorts, 1 << p.chain);
+                grow(&mut longs.list, 1 << p.hash);
+                grow(&mut shorts.list, 1 << p.chain);
             }
             (Self::Optimal(o), 6..) if Self::row(p).is_none() => o.retune(p),
             (search, _) => match (search, Self::row(p)) {
@@ -1058,15 +1177,26 @@ impl Search {
         for (to, from) in self.tables().into_iter().zip(from.tables()) {
             to.copy_from_slice(from);
         }
+        for (to, from) in self.places().into_iter().zip(from.places()) {
+            to.marked = from.marked;
+        }
         if let (Self::Rows(to), Self::Rows(from)) = (self, from) {
             aligned(&mut to.tags).copy_from_slice(aligned(&mut from.tags));
             to.heads.copy_from_slice(&from.heads);
         }
     }
+    /// The tables that have marks.
+    fn places(&mut self) -> Vec<&mut Places> {
+        match self {
+            Self::Fast(table) => vec![table],
+            Self::Double(longs, shorts) => vec![longs, shorts],
+            _ => Vec::new(),
+        }
+    }
     fn tables(&mut self) -> [&mut [u32]; 4] {
         match self {
-            Self::Fast(table) => [table, &mut [], &mut [], &mut []],
-            Self::Double(longs, shorts) => [longs, shorts, &mut [], &mut []],
+            Self::Fast(table) => [&mut table.list, &mut [], &mut [], &mut []],
+            Self::Double(longs, shorts) => [&mut longs.list, &mut shorts.list, &mut [], &mut []],
             Self::Rows(rows) => {
                 let next = std::slice::from_mut(&mut rows.next);
                 [aligned(&mut rows.places), next, &mut [], &mut []]
@@ -1134,11 +1264,41 @@ impl Matcher {
         self.p.hash.max(self.p.chain) < 20 && self.distant.is_none()
     }
 
+    /// The last position that a text should have. A larger one is possible, but the search is
+    /// slower from then on.
+    pub fn last(&self) -> u32 {
+        match &self.search {
+            Search::Fast(table) | Search::Double(table, _) if table.marked => MOST_MARKED,
+            _ => u32::MAX,
+        }
+    }
+    /// Have room for all positions of a text.
+    fn reach(&mut self, part: &Part) {
+        let last = part.position(part.data.len());
+        match &mut self.search {
+            Search::Fast(table) => table.reach(last),
+            Search::Double(longs, shorts) => {
+                longs.reach(last);
+                shorts.reach(last);
+            }
+            _ => {}
+        }
+    }
+
     /// Lower all positions by `by`. Those that are older are gone.
     pub fn renumber(&mut self, by: u32) {
         self.spare = None;
-        for table in self.search.tables() {
-            table.iter_mut().for_each(|p| *p = p.saturating_sub(by));
+        match &mut self.search {
+            Search::Fast(table) => table.renumber(by),
+            Search::Double(longs, shorts) => {
+                longs.renumber(by);
+                shorts.renumber(by);
+            }
+            search => {
+                for table in search.tables() {
+                    table.iter_mut().for_each(|p| *p = p.saturating_sub(by));
+                }
+            }
         }
         if let Some(d) = &mut self.distant {
             d.table
@@ -1177,23 +1337,30 @@ impl Matcher {
         let end = part.start.saturating_sub(8);
         let from = part.low;
         let v = |at| word(part.data, at);
+        self.reach(&part);
         // The search can have been past the end of the text before.
         let first = part.position(from);
         match &mut self.search {
             Search::Fast(table) => {
-                let log = self.p.hash;
+                let marks = table.marked;
+                let mut table = Slots::new(&mut table.list[..1 << self.p.hash]);
+                let width = self.p.min_match.max(4);
                 for at in (from..end).step_by(3) {
-                    table[hash(v(at), self.p.min_match.max(4), log)] = part.position(at);
+                    let (v, position) = (v(at), part.position(at));
+                    table.put(mix(v, width), either(marks, position, mark(v)));
                 }
             }
             Search::Double(longs, shorts) => {
-                let mut longs = Slots::new(&mut longs[..1 << self.p.hash]);
-                let mut shorts = Slots::new(&mut shorts[..1 << self.p.chain]);
+                let marks = longs.marked;
+                let mut longs = Slots::new(&mut longs.list[..1 << self.p.hash]);
+                let mut shorts = Slots::new(&mut shorts.list[..1 << self.p.chain]);
                 let width = self.p.min_match.max(4);
                 for at in (from..end).step_by(2) {
-                    longs.put(mix(v(at), 8), part.position(at));
+                    let (v, position) = (v(at), part.position(at));
+                    let hash = mix(v, 8);
+                    longs.put(hash, either(marks, position, longs.mark(hash)));
                     if at % 4 == 0 {
-                        shorts.put(mix(v(at), width), part.position(at));
+                        shorts.put(mix(v, width), either(marks, position, mark(v)));
                     }
                 }
             }
@@ -1212,6 +1379,7 @@ impl Matcher {
     /// Describe a block in `found`.
     pub fn block(&mut self, part: Part) {
         self.found.clear();
+        self.reach(&part);
         let known = self.recent;
         let mut anchor = part.start;
         let mut start = part.start;
@@ -1256,24 +1424,34 @@ impl Matcher {
         let rest = (&mut *recent, part, anchor, &mut *out);
         match &mut self.search {
             Search::Fast(table) => {
-                let table = Slots::new(&mut table[..1 << self.p.hash]);
+                let marks = table.marked;
+                let table = Slots::new(&mut table.list[..1 << self.p.hash]);
                 let args = ((table, 1 + self.p.target as usize), rest);
-                match width {
-                    ..=4 => bu_sys::newer_of(args, |(a, b)| fast::<4>(a, b)),
-                    5 => bu_sys::newer_of(args, |(a, b)| fast::<5>(a, b)),
-                    6 => bu_sys::newer_of(args, |(a, b)| fast::<6>(a, b)),
-                    _ => bu_sys::newer_of(args, |(a, b)| fast::<7>(a, b)),
+                match (width, marks) {
+                    (..=4, true) => fast_alone::<4, true>(args),
+                    (5, true) => fast_alone::<5, true>(args),
+                    (6, true) => fast_alone::<6, true>(args),
+                    (_, true) => fast_alone::<7, true>(args),
+                    (..=4, _) => fast_alone::<4, false>(args),
+                    (5, _) => fast_alone::<5, false>(args),
+                    (6, _) => fast_alone::<6, false>(args),
+                    _ => fast_alone::<7, false>(args),
                 }
             }
             Search::Double(longs, shorts) => {
-                let longs = Slots::new(&mut longs[..1 << self.p.hash]);
-                let shorts = Slots::new(&mut shorts[..1 << self.p.chain]);
+                let marks = longs.marked;
+                let longs = Slots::new(&mut longs.list[..1 << self.p.hash]);
+                let shorts = Slots::new(&mut shorts.list[..1 << self.p.chain]);
                 let args = ((longs, shorts), rest);
-                match width {
-                    ..=4 => bu_sys::newer_of(args, |(a, b)| double::<4>(a, b)),
-                    5 => bu_sys::newer_of(args, |(a, b)| double::<5>(a, b)),
-                    6 => bu_sys::newer_of(args, |(a, b)| double::<6>(a, b)),
-                    _ => bu_sys::newer_of(args, |(a, b)| double::<7>(a, b)),
+                match (width, marks) {
+                    (..=4, true) => double_alone::<4, true>(args),
+                    (5, true) => double_alone::<5, true>(args),
+                    (6, true) => double_alone::<6, true>(args),
+                    (_, true) => double_alone::<7, true>(args),
+                    (..=4, _) => double_alone::<4, false>(args),
+                    (5, _) => double_alone::<5, false>(args),
+                    (6, _) => double_alone::<6, false>(args),
+                    _ => double_alone::<7, false>(args),
                 }
             }
             Search::Rows(rows) => {
@@ -1352,4 +1530,33 @@ fn restores(part: &Part, mut recent: [u32; 3], found: &Sequences) -> bool {
         at = from + s.len as usize;
     }
     rest == &part.data[at..part.end]
+}
+
+#[test]
+fn a_large_text_has_the_same_matches() {
+    let text = |n: usize| (0..n).map(|i| (i * i / 7 % 251) as u8 & 0x5f);
+    let mut data: Vec<u8> = text(60_000).chain(text(40_000)).collect();
+    let size = data.len();
+    data.extend([0; PAD]);
+    for level in [1, 3] {
+        // Small numbers have marks, the largest ones never do, and between those they go.
+        let found = [1, MOST_MARKED - size as u32, MOST_MARKED].map(|base| {
+            let mut matcher = Matcher::new(Params::new(level, None), None);
+            let mut all = Vec::new();
+            for start in (0..size).step_by(size / 4) {
+                matcher.block(Part {
+                    data: &data[..size.min(start + size / 2) + PAD],
+                    base,
+                    low: 0,
+                    start,
+                    end: start + size / 4,
+                    reach: usize::MAX,
+                });
+                let found = matcher.found.list.iter();
+                all.extend(found.map(|s| [s.run, s.offset, s.len]));
+            }
+            all
+        });
+        assert!(found[0].len() > 4 && found[0] == found[1] && found[1] == found[2]);
+    }
 }

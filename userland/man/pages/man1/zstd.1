@@ -101,9 +101,9 @@ more than the program may use.
 The number of \-T, \-B, or \-M stands right behind the letter.
 .TP
 .B \-\-single\-thread
-Do all the work in one thread, also with \-d.
-Without it, a second thread writes what \-d restores, once that is more than 1 MiB and writing takes time.
-A third one reads ahead in a regular file while more than 8 MiB are left to restore. It needs a
+Compress in one thread, which reads and writes too, or restore in one with \-d. A second thread still
+writes what \-d restores, once that is more than 1 MiB and writing takes time. Without this option, a
+third one reads ahead in a regular file while more than 8 MiB are left to restore. It needs a
 third processor, and data that are neither random nor almost all repeats. If the file does not say
 how much it holds, that thread starts after 32 MiB at the earliest.
 .TP

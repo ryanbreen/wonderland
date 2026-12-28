@@ -1,7 +1,7 @@
 //! Regular expressions, and their matches in a text.
 use super::{cli::Config, parser, units, ByteSlice, Res};
 use bu_bytes::Charset;
-use bu_regex::{Captures, Options, Regex};
+use bu_regex::{Captures, Options, Regex, Union};
 use std::ops::Range;
 
 /// A regular expression, whose failures are messages.
@@ -14,19 +14,8 @@ impl Pattern {
         icase: bool,
         warn: impl Fn(&str),
     ) -> Result<Self, String> {
-        let options = Options {
-            charset: if cfg.bytes {
-                Charset::Bytes
-            } else {
-                Charset::Utf8
-            },
-            word_edges: bu_regex::WordEdges::Sed,
-            latin1_icase: !cfg.ascii,
-            icase,
-            ..Default::default()
-        };
         let pattern = parser::regex_pattern(s, cfg, warn);
-        Self::new(&pattern, options).map_err(|e| {
+        Self::new(&pattern, options(cfg, icase)).map_err(|e| {
             let shown = parser::shown(s, cfg);
             format!("{}: /{}/", e.regcomp(&pattern), shown.diagnostic())
         })
@@ -55,6 +44,44 @@ impl Pattern {
     ) -> Res<(Option<Range<usize>>, usize)> {
         let found = self.0.separator_at_bytes(text, from);
         Ok(found.map_err(|e| e.to_string())?)
+    }
+}
+
+fn options(cfg: &Config, icase: bool) -> Options {
+    Options {
+        charset: if cfg.bytes {
+            Charset::Bytes
+        } else {
+            Charset::Utf8
+        },
+        word_edges: bu_regex::WordEdges::Sed,
+        latin1_icase: !cfg.ascii,
+        icase,
+        ..Default::default()
+    }
+}
+
+/// Patterns to look for in many records at a time, each of which is a line.
+pub(super) struct Sieve(Union);
+impl Sieve {
+    /// None if that is no faster, or if one of the PATTERNS has an error, which is only
+    /// reported once a record is compared with it.
+    pub(super) fn new<'a>(
+        patterns: impl Iterator<Item = &'a [u8]>,
+        cfg: &Config,
+        icase: bool,
+    ) -> Option<Self> {
+        let build =
+            |s| Regex::new_bytes(&parser::regex_pattern(s, cfg, |_| {}), options(cfg, icase));
+        let parts: Result<Vec<_>, _> = patterns.map(build).collect();
+        let union = Regex::union(parts.ok()?, false, false).ok()?;
+        (!union.has_backrefs()).then_some(Self(union))
+    }
+    /// Where the first line of LINES with a match starts, or their length if none has one. None
+    /// if that cannot be told.
+    pub(super) fn first(&self, lines: &[u8]) -> Option<usize> {
+        let line = self.0.line(lines, 0).ok()?;
+        Some(line.map_or(lines.len(), |line| line.start))
     }
 }
 

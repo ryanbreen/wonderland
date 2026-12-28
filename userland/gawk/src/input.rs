@@ -3,10 +3,10 @@
 use super::{
     cli,
     code::{Source, Target, ARGC, ARGIND, ARGV, ERRNO, FILENAME, FNR, NR, RT, SUBSEP},
-    modules,
+    modules, pattern,
     streams::{full, nameless, Patience, Reader, Separator},
     table::Look,
-    value::{prefix, Value},
+    value::{prefix, whole, Value},
     vm::{Place, Vm},
     ByteSlice, Failure, Flow, OsStr, OsStrExt, Res,
 };
@@ -124,6 +124,61 @@ impl Vm {
             self.hook(self.code.end_file, "ENDFILE")?;
         }
         Ok(())
+    }
+    /// Pass over the records that no pattern of the rules matches, as far as the text of the
+    /// input files was read already. The last record there stays, since what it leaves behind
+    /// can be seen in END. Whether the next record has a match for the only pattern.
+    pub(super) fn sift(&mut self) -> bool {
+        let (Some(reader), Separator::Byte(b'\n')) = (&mut self.input.reader, &self.separator)
+        else {
+            return false;
+        };
+        let lines = reader.lines();
+        if lines.is_empty() {
+            return false;
+        }
+        let sieve = match self.sieve.get() {
+            Some(Some(sieve)) => sieve,
+            Some(None) => return false,
+            // It has to be made, which takes as long as the rules for a few records.
+            None if lines.len() < 2048 => return false,
+            None => {
+                let patterns = self.code.sieve.iter();
+                let patterns = patterns.map(|&i| &self.code.regexes[i as usize][..]);
+                let sieve = pattern::Sieve::new(patterns, &self.cfg, self.icase);
+                let sieve = sieve.filter(|_| !self.lint);
+                match self.sieve.get_or_init(|| sieve) {
+                    Some(sieve) => sieve,
+                    None => return false,
+                }
+            }
+        };
+        let Some(at) = sieve.first(lines) else {
+            return false;
+        };
+        let matched = at < lines.len() && self.code.sieve.len() == 1;
+        // The rules do less for a record when they are told that their pattern matches.
+        let least = if self.code.sieve.len() == 1 { 2 } else { 4 };
+        if at > 0 {
+            let passed = bu_sys::places::count(&lines[..at], b'\n') as f64;
+            let slots = [NR, FNR].map(|slot| slot as usize);
+            let counts = slots.map(|slot| match self.globals[slot] {
+                Num(n) => whole(n + passed).filter(|_| whole(n).is_some()),
+                _ => None,
+            });
+            let [Some(all), Some(here)] = counts else {
+                // One at a time, these can be rounded in another way.
+                return false;
+            };
+            for (slot, n) in slots.into_iter().zip([all, here]) {
+                self.globals[slot] = Num(n as f64);
+            }
+            reader.pass(at);
+            reader.weigh(passed as usize, least);
+        } else {
+            reader.weigh(0, least);
+        }
+        matched
     }
     /// Take the next record of the input files, if that needs nothing but a look at what was read.
     #[inline(always)]
