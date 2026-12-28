@@ -293,7 +293,7 @@ impl Nslookup {
         };
         let mut any = self.answer(&reply, &names[at], head);
         // After a truncated reply, the next question goes over TCP at once.
-        rules.tcp |= reply.rest.is_some();
+        rules.tcp |= reply.tcp;
         if ty.is_none() && reply.message.rcode() == 0 {
             // The second question is about what an alias stands for.
             let target = ask::follow(&reply.message, &names[at].wire);

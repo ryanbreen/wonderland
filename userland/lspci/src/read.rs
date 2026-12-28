@@ -96,12 +96,14 @@ impl Function {
         while at < end {
             match file.read_at(&mut self.raw[at..end], at as u64) {
                 Ok(0) => break,
-                Ok(count) => at += count,
+                Ok(count) => {
+                    at += count;
+                    self.known = self.known.max(at);
+                }
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
                 Err(e) => return Err(e),
             }
         }
-        self.known = self.known.max(at);
         Ok(())
     }
     /// A function takes its time to answer, so read no more than `need` asks for.

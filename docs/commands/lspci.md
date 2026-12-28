@@ -4,14 +4,14 @@
 
 List PCI functions, their drivers, and their registers.
 
-Compared with **pciutils 3.13.0**, the version in Debian 13, in 70 of its [80 test cases](../../userland/lspci/suite).
+Compared with **pciutils 3.13.0**, the version in Debian 13, in 75 of its [80 test cases](../../userland/lspci/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
 > [!NOTE]
 > **What's missing:** Asking for names over the network (`-q`), and the registers of PCI-X, HyperTransport, and AGP capabilities. [Limits](#limits) has more.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Exit status](#exit-status) · [Where it works](#where-it-works) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Exit status](#exit-status) · [Limits](#limits) · [Where it works](#where-it-works) · [Related](#related)
 
 ## Examples
 
@@ -124,6 +124,10 @@ In a tree, the bridges that lead to what was chosen are drawn too, and so is eve
 - **`-F FILE`**\
   List the functions in FILE, which holds what lspci `-x`, `-xxx`, or `-xxxx` printed, perhaps on another machine.
 
+## Exit status
+
+0, or 1 when an option, a file, or the PCI list of the kernel is bad.
+
 ## Limits
 
 With `-vv`, only the first line of a PCI-X, HyperTransport, AGP, or Enhanced Allocation capability is shown, and not its registers. Extended capabilities that are only named, such as those for data link features and lane margins, are only named by the original too. Nothing is said when the kernel's list of modules is missing. A compressed list of names is not read.
@@ -132,9 +136,9 @@ The options that ask for names over the network (`-q`, `-qq`, and `-Q`), read a 
 
 With `-b` or `-F`, the original also lists the upper half of a 64-bit memory region as a region of its own. This one does not.
 
-## Exit status
+As the original does, lspci says 32-bit of each memory window behind a bridge that the kernel lists, also of one above 4 GiB. `-b` shows the width that the registers have.
 
-0, or 1 when an option, a file, or the PCI list of the kernel is bad.
+In the product data, bytes that are not UTF-8, and the control characters above 127, are shown by their numbers, such as \\xff, so that no device can send commands to a terminal. The original writes those as they are.
 
 ## Where it works
 

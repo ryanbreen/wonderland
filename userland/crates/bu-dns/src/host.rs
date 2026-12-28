@@ -277,7 +277,7 @@ impl Host {
             return Ok(1);
         }
         // After a truncated reply, the next questions go over TCP at once.
-        self.rules.tcp |= reply.rest.is_some();
+        self.rules.tcp |= reply.tcp;
         if usual {
             // The later questions are about what an alias stands for.
             let target = ask::follow(&reply.message, &name.wire).map(|wire| Name {

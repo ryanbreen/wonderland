@@ -532,7 +532,7 @@ impl Ip<'_> {
     fn address_text(&self, bytes: &[u8]) -> Vec<u8> {
         if self.opt.resolve {
             let load = || {
-                let load = Hosts::load(self.net, |ip| bu_dns::name_of(ip, NAME_WAIT));
+                let load = Hosts::load(self.net, bu_dns::names::asker(NAME_WAIT));
                 load.unwrap_or_else(|_| Hosts::numeric())
             };
             let hosts = self.hosts.get_or_init(load);

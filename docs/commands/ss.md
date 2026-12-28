@@ -4,7 +4,7 @@
 
 Show sockets.
 
-Compared with **iproute2 6.15.0**, the version in Debian 13, in 56 of its [58 test cases](../../userland/ss/suite).
+Compared with **iproute2 6.15.0**, the version in Debian 13, in all of its [58 test cases](../../userland/ss/suite).
 
 **[Where it works](#where-it-works):** Linux: yes · macOS: no · FreeBSD: yes · Breenix: yes
 
@@ -74,7 +74,7 @@ Show sockets with their queues and addresses. Without an option or a filter that
   Show numbers in place of the names of services, and exact rates.
 
 - **`-r`**, **`--resolve`**\
-  Show the names of hosts in place of addresses. Names come from hosts(5), or from a name server, which has two seconds for each address.
+  Show the names of hosts in place of addresses. Names come from hosts(5), or from a name server, which has two seconds for each address. After ten seconds of waiting in vain, the other addresses stay numbers for the rest of that minute. A name is kept for a minute.
 
 - **`-o`**, **`--options`**\
   Show the timer of each socket: its name, the time left, and its retransmissions.

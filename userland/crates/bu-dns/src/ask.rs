@@ -210,6 +210,8 @@ pub struct Reply {
     pub server: Server,
     pub elapsed: Duration,
     pub size: usize,
+    /// Whether it came over TCP, so that the next question goes there at once.
+    pub tcp: bool,
     /// Where the rest of a transfer comes from, and how long to wait for each
     /// message of it.
     pub rest: Option<Rest>,
@@ -415,6 +417,7 @@ impl Rules {
                     },
                     elapsed: start.elapsed(),
                     size: bytes.len(),
+                    tcp,
                     // Another reply ends its connection: a server may serve one at a time.
                     rest: rest.filter(|_| transfer),
                 });
@@ -625,6 +628,29 @@ mod tests {
         assert_eq!(server.at(53), server.address);
     }
 
+    #[test]
+    fn a_reply_says_that_it_came_over_tcp_after_one_that_was_cut_short() {
+        let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let address = socket.local_addr().unwrap();
+        let listener = std::net::TcpListener::bind(address).unwrap();
+        let worker = std::thread::spawn(move || {
+            let mut bytes = [0; 512];
+            let (size, from) = socket.recv_from(&mut bytes).unwrap();
+            // A reply that is cut short.
+            bytes[2] = 0x82;
+            socket.send_to(&bytes[..size], from).unwrap();
+            let mut stream = Stream(listener.accept().unwrap().0);
+            let mut bytes = stream.message().unwrap();
+            bytes[2] = 0x80;
+            stream.send(&bytes).unwrap();
+        });
+        let rules = Rules::new(address.port(), 1);
+        let name = wire::name(b"a.test", &[0]).unwrap();
+        let reply = rules.ask(&[address.into()], &name, "a.test", 1).unwrap();
+        assert!(reply.tcp && reply.rest.is_none());
+        worker.join().unwrap();
+    }
+
     /// A message of a transfer, with these records of the root.
     fn message(types: &[u16]) -> Vec<u8> {
         let mut b = vec![0, 0, 0x84, 0, 0, 0, 0, types.len() as u8, 0, 0, 0, 0];
@@ -660,6 +686,7 @@ mod tests {
             server: address.into(),
             elapsed: Duration::ZERO,
             size: 0,
+            tcp: true,
             rest: Some((Stream(Timed(stream, clock)), limit)),
         };
         assert!(transfer(reply, None, |_| {}).0);
@@ -701,6 +728,7 @@ mod tests {
                 server: SocketAddr::new(Ipv4Addr::LOCALHOST.into(), 53).into(),
                 elapsed: Duration::ZERO,
                 size: 0,
+                tcp: true,
                 rest: None,
             };
             assert_eq!(transfer(reply, since, |_| {}).0, whole);

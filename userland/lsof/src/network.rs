@@ -4,7 +4,6 @@ use bu_holds::{
 };
 use std::{
     cell::RefCell,
-    collections::HashMap,
     io,
     net::{IpAddr, Ipv6Addr},
     ops::RangeInclusive,
@@ -228,7 +227,7 @@ pub struct Display {
     pub names: Names,
     /// Whether name servers are asked: not for the copied files of another system.
     live: bool,
-    asked: RefCell<HashMap<IpAddr, Option<Vec<u8>>>>,
+    asked: RefCell<bu_dns::names::Names>,
     pub numeric_hosts: bool,
     pub numeric_ports: bool,
     /// The letters of -T: q for the queues, and s for the state.
@@ -239,7 +238,8 @@ impl Display {
         Self {
             names,
             live,
-            asked: RefCell::default(),
+            // Names are an extra here, so the time for those that come counts too.
+            asked: RefCell::new(bu_dns::names::Names::new(NAME_WAIT, true)),
             numeric_hosts: false,
             numeric_ports: false,
             info: None,
@@ -252,9 +252,7 @@ impl Display {
         if let Some(name) = self.names.host(ip) {
             return Some(name.to_vec());
         }
-        let ask = || self.live.then(|| bu_dns::name_of(ip, NAME_WAIT))?;
-        let mut asked = self.asked.borrow_mut();
-        asked.entry(ip).or_insert_with(ask).clone()
+        self.live.then(|| self.asked.borrow_mut().of(ip))?
     }
     fn endpoint(&self, out: &mut Vec<u8>, proto: Protocol, (ip, port): Endpoint) {
         // An IPv4 address that an IPv6 socket holds shows as itself.

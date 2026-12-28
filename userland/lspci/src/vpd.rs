@@ -24,7 +24,7 @@ pub fn show(out: &mut dyn Write, data: &[u8]) -> io::Result<()> {
         match (tag & 0x80 != 0, kind) {
             (true, NAME) if whole.is_some() => {
                 write!(out, "\t\tProduct Name: ")?;
-                text(out, held)?;
+                value(out, held)?;
             }
             (true, FIXED) => {
                 writeln!(out, "\t\tRead-only fields:")?;
@@ -49,16 +49,32 @@ pub fn show(out: &mut dyn Write, data: &[u8]) -> io::Result<()> {
     writeln!(out, "\t\tNo end tag found")
 }
 
-/// Text may end with a NUL, which is not a part of it.
-fn text(out: &mut dyn Write, bytes: &[u8]) -> io::Result<()> {
-    for &byte in bytes.strip_suffix(b"\0").unwrap_or(bytes) {
-        match byte {
-            b'\\' => write!(out, "\\\\")?,
-            0..=31 | 127 => write!(out, "\\x{byte:02x}")?,
-            _ => out.write_all(&[byte])?,
+/// A line of text. It may end with a NUL, which is not a part of it.
+fn value(out: &mut dyn Write, bytes: &[u8]) -> io::Result<()> {
+    text(out, bytes.strip_suffix(b"\0").unwrap_or(bytes))?;
+    writeln!(out)
+}
+
+/// What a device says of itself, with nothing in it that a terminal would obey:
+/// a control character, or a byte that is no text, is shown by its number.
+pub fn text(out: &mut dyn Write, bytes: &[u8]) -> io::Result<()> {
+    for chunk in bytes.utf8_chunks() {
+        for c in chunk.valid().chars() {
+            match c {
+                '\\' => write!(out, "\\\\")?,
+                c if c.is_control() => {
+                    for byte in c.encode_utf8(&mut [0; 4]).bytes() {
+                        write!(out, "\\x{byte:02x}")?;
+                    }
+                }
+                c => write!(out, "{c}")?,
+            }
+        }
+        for byte in chunk.invalid() {
+            write!(out, "\\x{byte:02x}")?;
         }
     }
-    writeln!(out)
+    Ok(())
 }
 
 fn fields(out: &mut dyn Write, data: &[u8], start: usize, size: usize) -> io::Result<()> {
@@ -71,7 +87,7 @@ fn fields(out: &mut dyn Write, data: &[u8], start: usize, size: usize) -> io::Re
         if at > end {
             break;
         }
-        let value = &data[from..at];
+        let held = &data[from..at];
         let name = match &key {
             b"CC" => "CCIN",
             b"CP" => "Extended capability",
@@ -92,7 +108,7 @@ fn fields(out: &mut dyn Write, data: &[u8], start: usize, size: usize) -> io::Re
             _ => "Unknown",
         };
         write!(out, "\t\t\t[")?;
-        out.write_all(&key)?;
+        text(out, &key)?;
         write!(out, "] {name}: ")?;
         match &key {
             b"RV" => {
@@ -101,15 +117,15 @@ fn fields(out: &mut dyn Write, data: &[u8], start: usize, size: usize) -> io::Re
                     .iter()
                     .fold(0, |sum: u8, &byte| sum.wrapping_add(byte));
                 let state = if sum == 0 && size > 0 { "good" } else { "bad" };
-                let left = value.len().saturating_sub(1);
+                let left = held.len().saturating_sub(1);
                 writeln!(out, "checksum {state}, {left} byte(s) reserved")?;
             }
             b"RW" => writeln!(out, "{size} byte(s) free")?,
             _ if matches!(name, "Unknown" | "Extended capability") => {
-                let bytes: Vec<_> = value.iter().map(|byte| format!("{byte:02x}")).collect();
+                let bytes: Vec<_> = held.iter().map(|byte| format!("{byte:02x}")).collect();
                 writeln!(out, "{}", bytes.join(" "))?;
             }
-            _ => text(out, value)?,
+            _ => value(out, held)?,
         }
     }
     Ok(())

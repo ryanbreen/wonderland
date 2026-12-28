@@ -378,6 +378,39 @@ mod tests {
     }
 
     #[test]
+    fn registers_that_end_anywhere_are_no_harm() {
+        let names = Names::new(Mode::Both, b"").ok().unwrap();
+        // Each capability alone, with every length that its registers can be cut to.
+        let mut raw = vec![0x5a; 512];
+        raw[6] = 0x10;
+        raw[14] = 0;
+        raw[52] = 0x40;
+        for (at, ids) in [(0x40, 0..=0x15), (0x100, 0..=0x31)] {
+            for id in ids {
+                raw[at] = id;
+                raw[at + 1] = 0;
+                if at == 0x100 {
+                    // The list of the first 256 bytes has PCI Express alone.
+                    (raw[0x40], raw[0x41]) = (0x10, 0);
+                    (raw[at + 2], raw[at + 3]) = (1, 0);
+                }
+                for known in at + 4..=at + 80 {
+                    let mut text = "00:00.0 x\n00:".to_owned();
+                    for byte in &raw[..known] {
+                        text += &format!(" {byte:02x}");
+                    }
+                    let all = read::dump(text.as_bytes()).unwrap();
+                    let shown = config::Shown {
+                        registers: false,
+                        verbose: 3,
+                    };
+                    config::show(&mut io::sink(), &all[0], &names, &shown).unwrap();
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_bridge_that_leads_to_its_own_bus_ends_the_path() {
         // A bridge on bus 1 claims bus 1 and up, and one on bus 0 claims bus 1.
         let dump = |address: &str, bus: &str| {

@@ -260,9 +260,9 @@ impl Machine {
         machine.kinds(&records);
         let mut caches: BTreeMap<String, Vec<Cache>> = BTreeMap::new();
         // The machines with the last two levels are those that give a processor a
-        // polarization, too, and what one processor has not, no other has.
-        let first = top.cpu(present.first().copied().unwrap_or(0));
-        let special = first.0.join("polarization").exists();
+        // polarization, too.
+        let polarized = |&id| top.cpu(id).0.join("polarization").exists();
+        let special = present.iter().any(polarized);
         let levels = if special {
             &LEVELS[..]
         } else {

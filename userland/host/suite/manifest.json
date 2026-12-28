@@ -561,6 +561,23 @@
       }
     },
     {
+      "id": "truncated-first",
+      "argv": [
+        "-p",
+        "29461",
+        "-v",
+        "long.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
       "id": "whole",
       "argv": [
         "-p",

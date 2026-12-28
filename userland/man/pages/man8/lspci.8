@@ -139,6 +139,13 @@ trace the way that the bus is read (\-A, \-O, and \-G) are not known.
 .PP
 With \-b or \-F, the original also lists the upper half of a 64-bit memory
 region as a region of its own. This one does not.
+.PP
+As the original does, lspci says 32\-bit of each memory window behind a bridge that the
+kernel lists, also of one above 4 GiB. \-b shows the width that the registers have.
+.PP
+In the product data, bytes that are not UTF\-8, and the control characters above 127, are
+shown by their numbers, such as \exff, so that no device can send commands to a terminal.
+The original writes those as they are.
 .SH HOSTS
 lspci reads /proc/bus/pci, and on Linux also /sys/bus/pci and
 /lib/modules/RELEASE/modules.alias. Only root sees the capabilities. macOS has neither, so there

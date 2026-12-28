@@ -4,6 +4,7 @@ use crate::{
     names::Names,
     read::{Ending, Function},
     registers::{self, marks},
+    vpd,
 };
 use std::io::{self, Write};
 
@@ -158,7 +159,7 @@ fn long_flags(out: &mut dyn Write, f: &Function, interrupt: u32) -> io::Result<(
     if pin != 0 || interrupt != 0 {
         let pin = [if pin == 0 { b'?' } else { pin.wrapping_add(b'A' - 1) }];
         write!(out, "\tInterrupt: pin ")?;
-        out.write_all(&pin)?;
+        vpd::text(out, &pin)?;
         writeln!(out, " routed to IRQ {interrupt}")?;
     }
     if let Some(node) = &f.system.numa {
@@ -378,6 +379,8 @@ fn window(
     write!(out, "\t{name} behind bridge: ")?;
     let port = name == "I/O";
     if let Some((row, bytes)) = row.and_then(|row| Some((row, span(row)?))) {
+        // The original says 32-bit of each memory window that the kernel lists,
+        // also of one above 4 GiB.
         let (bits, width) = if port { (16, 4) } else { (32, 8) };
         let ([base, limit, _], size) = (row, size(bytes));
         return writeln!(out, "{base:0width$x}-{limit:0width$x} {size} [{bits}-bit]");

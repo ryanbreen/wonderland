@@ -13,14 +13,15 @@ pub fn local_name(data: &[u8], ip: Ip) -> Option<&[u8]> {
     })
 }
 
-/// Asks for the name of an address, in ways other than the hosts(5) file.
-pub type Ask = fn(IpAddr) -> Option<Vec<u8>>;
-/// The names of hosts and networks. Each address is looked up once.
+/// Asks for the name of an address, in ways other than the hosts(5) file, and
+/// remembers it as long as it sees fit.
+pub type Ask = Box<dyn FnMut(IpAddr) -> Option<Vec<u8>>>;
+/// The names of hosts and networks.
 #[derive(Default)]
 pub struct Names {
-    hosts: RefCell<HashMap<IpAddr, Option<Vec<u8>>>>,
+    hosts: HashMap<IpAddr, Vec<u8>>,
     networks: Vec<(Ip, Vec<u8>)>,
-    ask: Option<Ask>,
+    ask: RefCell<Option<Ask>>,
     /// Without names, nothing is looked up and no address has a word.
     pub numeric: bool,
 }
@@ -31,12 +32,12 @@ impl Names {
             ..Self::default()
         }
     }
-    pub fn load(n: &Net, ask: Ask) -> Result<Self> {
+    pub fn load(n: &Net, ask: impl FnMut(IpAddr) -> Option<Vec<u8>> + 'static) -> Result<Self> {
         let mut hosts = HashMap::new();
         for line in lines(&optional(n.root.join("etc/hosts"))?) {
             let mut f = bu_inet::fields(line);
             if let (Some(ip), Some(name)) = (f.next().and_then(bu_inet::parse_ip), f.next()) {
-                hosts.entry(ip).or_insert_with(|| Some(name.to_vec()));
+                hosts.entry(ip).or_insert_with(|| name.to_vec());
             }
         }
         // networks(5): a name, and a number whose last zeros may be missing.
@@ -50,11 +51,11 @@ impl Names {
             Some((Ip::from(ip), name))
         };
         Ok(Self {
-            hosts: RefCell::new(hosts),
+            hosts,
             networks: lines(&optional(n.root.join("etc/networks"))?)
                 .filter_map(network)
                 .collect(),
-            ask: (!n.fixture()).then_some(ask),
+            ask: RefCell::new((!n.fixture()).then(|| Box::new(ask) as Ask)),
             numeric: false,
         })
     }
@@ -62,9 +63,8 @@ impl Names {
         if self.numeric {
             return None;
         }
-        let mut hosts = self.hosts.borrow_mut();
-        let found = hosts.entry(ip);
-        found.or_insert_with(|| (self.ask?)(ip)).clone()
+        let known = self.hosts.get(&ip).cloned();
+        known.or_else(|| self.ask.borrow_mut().as_mut()?(ip))
     }
     /// The number of a network that networks(5) names.
     pub fn address(&self, name: &[u8]) -> Option<Ip> {

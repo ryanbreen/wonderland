@@ -59,6 +59,7 @@ impl Ip<'_> {
         }
         let look = self.look(keys);
         let mut watch = Watch::plain(everywhere, self.opt.time.map(|_| self.zone()));
+        self.w.flush()?;
         loop {
             let list = match events.next() {
                 Ok(Some(list)) => list,

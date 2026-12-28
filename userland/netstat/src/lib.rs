@@ -144,7 +144,7 @@ impl Options {
         if self.numeric("numeric-hosts") {
             return Ok(Names::numeric());
         }
-        Names::load(n, |ip| bu_dns::name_of(ip, NAME_WAIT))
+        Names::load(n, bu_dns::names::asker(NAME_WAIT))
     }
 }
 

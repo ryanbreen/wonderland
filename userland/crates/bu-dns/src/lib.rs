@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 pub mod ask;
 pub mod host;
+pub mod names;
 pub mod nslookup;
 pub mod talk;
 pub mod text;
@@ -180,13 +181,20 @@ impl Client {
         decode(&s.message()?, id, name, ty)
     }
 }
+/// Whether a name has the letters of a host's name, and is no address. Whoever
+/// has the address chooses the name, and could make it say `10.0.0.1:22->*`.
+fn plain(name: &[u8]) -> bool {
+    let fits = |b: &u8| b.is_ascii_alphanumeric() || b"-_.".contains(b);
+    name.iter().all(fits) && bu_inet::parse_ip(name).is_none()
+}
 /// The name of an address, if it has one that is known and printable.
 pub fn name_of(ip: IpAddr, timeout: Duration) -> Option<Vec<u8>> {
     find_name(ip, timeout).ok().flatten()
 }
 /// The name of an address: /etc/hosts's, or the one its PTR record gives. Each
 /// name server gets one question until one can tell. It is an error if none
-/// can. A name that is not printable is none.
+/// can. A name that is not printable is none, and neither is one from a name
+/// server that could pass for something else, see `plain`.
 pub fn find_name(ip: IpAddr, timeout: Duration) -> Result<Option<Vec<u8>>> {
     let name = match bu_inet::hosts_name(ip) {
         Some(name) => Some(name),
@@ -210,6 +218,7 @@ pub fn find_name(ip: IpAddr, timeout: Duration) -> Result<Option<Vec<u8>>> {
             records
                 .find(|record| record.section == 0 && record.ty == 12)
                 .map(|record| bare(&record.data).to_vec())
+                .filter(|name| plain(name))
         }
     };
     Ok(name.filter(|name| !name.is_empty() && name.iter().all(u8::is_ascii_graphic)))

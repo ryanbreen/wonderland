@@ -153,7 +153,9 @@ After its number a descriptor has r, w, or u for reading, writing, or both, and 
 
 ## Limits
 
-A name server has two seconds for each address. `-n` asks none, and is faster. The working directory, the root, or the program of a process can be on a file system that another one covers, or that was detached, as umount `-l` does. lsof knows it by the number of its mount then. A server that keeps that back too has up to 2 seconds for each of these files, and with `-O` as long as it takes. Where there can be such a server, a child process does the work, so that lsof itself ends when a question to a FUSE server stays without an answer. The child ends with that server.
+A name server has two seconds for each address, and ten in a minute for all of them. The other addresses are shown as numbers. `-n` asks for no names, and is faster. `-t` and a `-F` without the letter n show none, and ask for none. Whoever has an address chooses its name. One that has other characters than letters, digits, hyphens, underscores, and dots, or that is itself an address, is not shown.
+
+The working directory, the root, or the program of a process can be on a file system that another one covers, or that was detached, as umount `-l` does. lsof knows it by the number of its mount then. A server that keeps that back too has up to 2 seconds for each of these files, and with `-O` as long as it takes. Where there can be such a server, a child process does the work, so that lsof itself ends when a question to a FUSE server stays without an answer. The child ends with that server.
 
 Where the kernel does not tell the file that a UNIX domain socket is bound to, as on Breenix, a name finds every server that was bound to it.
 

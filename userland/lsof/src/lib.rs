@@ -244,7 +244,14 @@ impl Lister<'_> {
         End::of(file, self.sockets.lookup(file), self.p.native())
     }
     /// The files of a process, or of one of its threads, that belong in the listing.
-    fn items(&mut self, o: &mut Options, id: u32, files: Vec<File>, reach: Reach) -> Vec<Item> {
+    fn items(
+        &mut self,
+        o: &mut Options,
+        pid: u32,
+        id: u32,
+        files: Vec<File>,
+        reach: Reach,
+    ) -> Vec<Item> {
         let mut items = Vec::new();
         for mut file in files {
             // A mapped pathname can now refer to a replacement file.
@@ -292,7 +299,7 @@ impl Lister<'_> {
             let end = o.ends.and_then(|_| self.end(&file));
             if !include {
                 if o.ends == Some(true) && end.is_some() {
-                    items.push(self.item(o, id, file, end, true));
+                    items.push(self.item(o, (pid, id), file, end, true));
                 }
                 continue;
             }
@@ -308,11 +315,19 @@ impl Lister<'_> {
             }
             o.files.found(hits);
             self.found.nfs |= device.is_some_and(|d| self.nfs.contains(&d));
-            items.push(self.item(o, id, file, end, false));
+            items.push(self.item(o, (pid, id), file, end, false));
         }
         items
     }
-    fn item(&self, o: &Options, id: u32, mut file: File, end: Option<End>, extra: bool) -> Item {
+    /// A file of the thread `id` of a process.
+    fn item(
+        &self,
+        o: &Options,
+        (pid, id): (u32, u32),
+        mut file: File,
+        end: Option<End>,
+        extra: bool,
+    ) -> Item {
         let row = self
             .sockets
             .lookup(&file)
@@ -326,7 +341,8 @@ impl Lister<'_> {
             true => o.files.spared.mark(&mut file),
             false => Vec::new(),
         };
-        let held = file.id.map(|file| (id, file.device, file.inode));
+        // A lock is the whole process's, whichever thread took it.
+        let held = file.id.map(|file| (pid, file.device, file.inode));
         Item {
             held: held.and_then(|held| self.locks.get(&held)).copied(),
             socket: row,
@@ -423,7 +439,7 @@ fn list(p: &Proc, o: &mut Options, out: &mut dyn Write, found: &mut Found) -> io
         for task in whole {
             let id = task.as_ref().map_or(s.pid, |(tid, _)| *tid);
             let files = own.take().unwrap_or_else(|| lister.files(o, id));
-            let mut items = lister.items(o, id, files, reach);
+            let mut items = lister.items(o, s.pid, id, files, reach);
             if o.terse {
                 // Files that may not be read say nothing about the process.
                 items.retain(|item| item.file.kind != "unknown");
@@ -560,6 +576,9 @@ fn run(p: &Proc, args: &[&[u8]], out: &mut dyn Write, err: &mut dyn Write) -> io
             return Ok(0);
         }
     };
+    // Where no name is shown, none is asked for.
+    let named = |letters: &Vec<u8>| letters.contains(&b'n');
+    o.display.numeric_hosts |= o.terse || !o.fields.as_ref().is_none_or(named);
     let mut found = Found::default();
     let mut any = list(p, &mut o, out, &mut found)?;
     let warnings = o.warnings && !o.terse;

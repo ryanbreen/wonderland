@@ -15,7 +15,9 @@ more, and the other tables.
 .PP
 Names of addresses come from /etc/hosts, then from a name server, and names of
 networks from /etc/networks. A name server has two seconds for each address,
-which \-n saves.
+which \-n saves. After ten seconds of
+waiting in vain, the other addresses stay numbers for the rest of that minute. A name is kept
+for a minute.
 .TP
 .BR \-n ", " \-\-numeric
 Show addresses as numbers.

@@ -47,7 +47,7 @@ Show the hardware addresses that the kernel knows for IPv4 hosts, or change them
   With `-s` or `-f`, the address is the name of an interface, whose own address is taken.
 
 - **`-n`**, **`--numeric`**\
-  Show addresses in place of names, and look up none.
+  Show addresses in place of names, and look up none. Without it, a name server has two seconds for each address, and after ten seconds of waiting in vain, the other addresses stay numbers for the rest of that minute.
 
 - **`-v`**, **`--verbose`**\
   Count the entries, or say what is done.

@@ -62,7 +62,7 @@ is set and not empty. When COLORFGBG says that the background is dark, the color
 are bright.
 .TP
 .BR \-r ", " \-resolve
-Print the names of hosts in place of addresses. Names come from hosts(5), or from a name server, which has two seconds for each address.
+Print the names of hosts in place of addresses. Names come from hosts(5), or from a name server, which has two seconds for each address. After ten seconds of waiting in vain, the other addresses stay numbers for the rest of that minute. A name is kept for a minute.
 A network, the source address that a route prefers, and the addresses of a rule stay numbers, as in the original.
 .TP
 .BR \-N ", " \-Numeric

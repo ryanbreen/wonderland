@@ -433,7 +433,7 @@ pub fn extended(out: Out, f: &Function, at: usize, kind: u32,) -> io::Result<()>
             let unit = set & 31;
             writeln!(out, "\t\tATSCtl:\t{}, Smallest Translation Unit: {unit:02x}", marks(set, "Enable:15"))
         }
-        0x10 if holds(60) => virtualization(out, f, at),
+        0x10 if holds(64) => virtualization(out, f, at),
         0x13 if holds(16) => {
             writeln!(out, "\t\tPRICtl: {}", marks(word(4), "Enable:0 Reset"))?;
             writeln!(out, "\t\tPRISta: {}", marks(word(6), "RF:0 UPRGI Stopped:8 PASID:15"))?;

@@ -442,7 +442,7 @@ fn run(net: &mut Net, argv: Args, w: &mut dyn Write) -> Result<()> {
     shown[Column::Process as usize] = has("processes");
     let mut show = Show {
         hosts: match has("resolve") {
-            true => Names::load(net, |ip| bu_dns::name_of(ip, NAME_WAIT))?,
+            true => Names::load(net, bu_dns::names::asker(NAME_WAIT))?,
             false => Names::numeric(),
         },
         owners: if has("processes") {
