@@ -220,6 +220,7 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
         ("psh", "editor" | "completion") => names.push("stty"),
         ("man", "pager") => names.push("head"),
         ("man", id) if id.starts_with("less") => names.push("less"),
+        ("less", "search-in-running-pipe") => names.extend(["seq", "sleep"]),
         ("flock", "wait") => names.extend(["echo", "sleep"]),
         ("wget", "site-askpass") => names.push("echo"),
         ("vi", "filter-lines") | ("ex", "filter") => names.push("tr"),

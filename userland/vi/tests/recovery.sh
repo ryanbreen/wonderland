@@ -52,6 +52,19 @@ recovery_roundtrip() (
     printf 'original\n' | cmp - doc
 )
 
+# A hangup leaves the text where -r finds it, and nothing in the folder of the file.
+recovery_hangup() (
+    mkdir hung hung/copies
+    cd hung
+    export EXINIT="set directory=$PWD/copies"
+    printf 'original\n' >doc
+    script -q /dev/null "$ex" -c 's/orig/unsaved orig/' -c '!kill -HUP $PPID' doc >screen </dev/null || :
+    printf 'original\n' | cmp - doc
+    test "$(echo *)" = 'copies doc screen'
+    printf 'set directory=copies\nrecover doc\nw restored\nq!\n' | "$ex"
+    printf 'unsaved original\n' | cmp - restored
+)
+
 # Keys in a file go to vi before those of the terminal, so one vi can start another here.
 recovery_question() (
     vi=$(dirname "$ex")/vi
@@ -137,7 +150,7 @@ recovery_kill() (
 )
 
 status=0
-for case_name in recovery_startup recovery_roundtrip recovery_question recovery_waits recovery_kill
+for case_name in recovery_startup recovery_roundtrip recovery_hangup recovery_question recovery_waits recovery_kill
 do
     echo "$case_name"
     set +e

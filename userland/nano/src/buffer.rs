@@ -714,6 +714,9 @@ impl Buffer {
                 .ok()
                 .flatten()
                 .filter(|r| !(beyond && r.start == end)),
+            None if !case && !pattern.is_ascii() => self.data[i..]
+                .unit_indices()
+                .find_map(|(n, _)| Some(i + n..i + n + folded(&self.data[i + n..], pattern)?)),
             None => self.data[i..]
                 .windows(pattern.len())
                 .position(|w| {
@@ -837,4 +840,21 @@ fn store(
         ),
     };
     Ok((file.metadata()?, method))
+}
+/// The length of the text that starts the data and is the pattern in any case.
+fn folded(data: &[u8], pattern: &[u8]) -> Option<usize> {
+    let mut length = 0;
+    let mut text = data.units();
+    for wanted in pattern.units() {
+        let own = text.next()?;
+        let same = match (own.scalar(), wanted.scalar()) {
+            (Some(a), Some(b)) => a == b || a.to_lowercase().eq(b.to_lowercase()),
+            _ => own == wanted,
+        };
+        if !same {
+            return None;
+        }
+        length += own.width()
+    }
+    Some(length)
 }

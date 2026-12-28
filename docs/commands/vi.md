@@ -4,7 +4,7 @@
 
 Edit text on a terminal screen.
 
-Compared with **Vim 9.1.1230**, the version in Debian 13, in 81 of its [86 test cases](../../userland/vi/suite).
+Compared with **Vim 9.1.1230**, the version in Debian 13, in 82 of its [87 test cases](../../userland/vi/suite).
 
 > [!NOTE]
 > **What's missing:** Folds, syntax colors, Vim scripts, plug-ins, `:help`, and some commands, such as `:tselect`. [Limits](#limits) has more.
@@ -424,7 +424,7 @@ The up and down arrows go to earlier and later lines that start with what was ty
   Replace the first match in each line, or all of them with `g`. `c` asks before each: `y` replaces it, `n` does not, `a` replaces it and the rest, `l` replaces it and stops, and `q` stops. What comes after `|` runs when that is done. `i` and `I` ignore or respect case, `n` only counts, and `e` does not mind when nothing matches. `&` and `:&` repeat it.
 
 - **`:g/PATTERN/COMMAND`**, **`:v/PATTERN/COMMAND`**\
-  Run COMMAND on each line that matches, or on each that does not.
+  Run COMMAND on each line that matches, or on each that does not. A `:g` or `:v` in COMMAND looks at that line alone, so `:g/PATTERN/v/OTHER/d` deletes the lines that match PATTERN and not OTHER.
 
 - **`:norm KEYS`**, **`:RANGE norm KEYS`**\
   Type KEYS as commands, once or on each line of the range. `:norm!` uses no mappings.
@@ -663,7 +663,7 @@ A setting that vi always has can be named and changes nothing: `backspace=2` or 
 A file that belongs to another user, or that others can write, is refused. A line that vi cannot use gives one warning with its file and line, and the rest still run. All lines of an if, a function, or another block of the script language count as one. `:messages` lists the warnings. A comment starts with ", and a line that starts with \\ continues the one before, also in the text of `:append`. With `-u` it does not, until `:set` nocompatible.
 
 - **`/var/tmp`**\
-  A copy of the edits is kept here for `-r` while a file has changes that are not saved. The option directory names other folders with commas between them, as in `.,~/.vim/swap//,$HOME/tmp`, where the dot is the folder of the file. The first one that exists and that no other user can change is used, and else `/var/tmp` or `/tmp`. When none takes a copy, vi says so and goes on. noswapfile keeps none, nor does `updatecount=0`.
+  A copy of the edits is kept here for `-r` while a file has changes that are not saved. The option directory names other folders with commas between them, as in `.,~/.vim/swap//,$HOME/tmp`, where the dot is the folder of the file. The first one that exists and that no other user can change is used, and else `/var/tmp` or `/tmp`. When none takes a copy, vi says so and goes on, and a signal that ends it leaves each unsaved text in ed.hup, as [ex(1)](ex.md) says under `-r`. noswapfile keeps none, nor does `updatecount=0`.
 
   Each key adds its change to the copy, also in the middle of an insertion, so `-r` has everything after vi was killed. In case the whole system stops, the copy goes to the disk after as many keys as updatecount says, 200 at first, and when no key was typed for updatetime, 4000 milliseconds at first. With an empty swapsync the system chooses when that is. A change of more than 8 KB right after another such one is added at these times too, and not at once.
 
@@ -687,7 +687,7 @@ When another vi or ex has a file open, or ended without saving its edits, vi sho
 - incsearch shows no match for the pattern of `:s` and `:g`. After `Ctrl-G` or `Ctrl-T` has gone around the end of the text, no note says so. Tab completes no tags, mappings, or commands that vi does not have. A line that is longer than the screen moves sideways, where Vim folds it. A list of names that is longer than the screen shows its end.
 - wildmode has no lastused, and wildignore no {A,B}: write a pattern for each. Where wildignore leaves no file, `:e` says so, and Vim says nothing. `:his` lists no expressions, answers, or commands of a debugger.
 - Completion does not take words from tags, a dictionary, a thesaurus, definitions, registers, spelling, or a function. Each of these keys after `Ctrl-X` says so, and complete refuses k, s, t, ], and d. infercase is refused. Files that are included are looked for in the folders of the option path.
-- The registers "+ and "\* are missing, and so are g `Ctrl-]`, `:tselect`, and `:tag` /PATTERN. Each says so. A tag that has several definitions goes to the first one, and `:tn` to the next. path refuses ;, which looks in the folders above. gf opens no address of the web and no folder, and gd knows the comments of C and of common scripts, whatever the file is.
+- The registers "+ and "\* are missing, and so are g `Ctrl-]` and `:tselect`. Each says so. `:tag` takes no /PATTERN, and looks for a tag with that name. A tag that has several definitions goes to the first one, and `:tn` to the next. path refuses ;, which looks in the folders above. gf opens no address of the web and no folder, and gd knows the comments of C and of common scripts, whatever the file is.
 - In the window of command lines, Tab completes nothing. ZZ closes it.
 - cinoptions refuses the letters i, J, N, E, P, \*, and #. = and cindent can give another indent than Vim to a line after a JavaScript object, in a macro of several lines that opens more than it closes, and after a case with a conditional expression.
 - With linebreak and showbreak both set, a row next to a tab can end a word earlier or later than in Vim.
@@ -697,7 +697,7 @@ When another vi or ex has a file open, or ended without saving its edits, vi sho
 - A string that goes on after a \\ at the end of a line is one string for %, however many lines it has.
 - A mapping takes no \<script>, and one that maps to itself stops after 32 steps.
 - These options of Vim are not here, and each says so: breakindent, cmdheight other than 1, comments, commentstring, copyindent, define, errorformat, fillchars, formatoptions, grepprg, helpheight, include, iskeyword, makeprg, modeline, mouse, preserveindent, previewheight, secure, selection other than inclusive, sessionoptions, spell and what belongs to it, suffixesadd, switchbuf, undodir, undofile, viewoptions, viminfo, virtualedit, and others that are named less often. So are those for folds, for colors, among them background, colorcolumn, and `t_Co`, for plug-ins, and for the script language, each with its reason.
-- backupcopy is refused, because a save always puts a new file in the place of the old one. `t_vb` can only be empty or what it is. signcolumn takes auto, no, and yes, and there are no signs. While something is selected, cursorline shows nothing. With ttimeoutlen below 0, Escape waits a twentieth of a second, and not as long as timeoutlen.
+- backupcopy is refused, because a save always puts a new file in the place of the old one. `t_vb` can only be empty or what it is. signcolumn takes auto, no, and yes, and there are no signs. While something is selected, cursorline shows nothing. With ttimeoutlen below 0, Escape waits a tenth of a second, and not as long as timeoutlen.
 - After the answer to a question of confirm, no key has to be pressed to go on. `:only` does not ask, and `:confirm` for a text without a name says that it has none, where Vim saves it in a file called Untitled. A message that is longer than the screen is cut in the middle, also without the letter T in shortmess.
 - Encodings other than those that [Encodings](#encodings) names are refused, and so is ++edit for `:r`. Where bytes are no characters, Vim shows ? and makes the file read-only, and where a character does not fit the encoding, it writes another one and says so. vi keeps the bytes, and it does not save such a character. A character that takes the place of a line's end in the format mac shows as `^M`.
 - A count is at most 100000, except before a command that goes to a line or a column or takes whole lines, such as G, j, and dd. A command that would make more than 1 GiB of text is refused.

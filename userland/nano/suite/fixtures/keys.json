@@ -1,0 +1,24 @@
+{
+  "entries": [
+    {
+      "path": "doc",
+      "kind": "file",
+      "text": "One. \ntwo caf\u00e9\nthree\n"
+    },
+    {
+      "path": "rc",
+      "kind": "file",
+      "text": "bind ^S savefile main\nbind ^Q exit all\nunbind ^X main\nbind F5 justify main\nbind M-S \"{gotoline}2{enter}{end}, hello\" main\nbind ^B whereis main\nbind M-R refresh main\nunbind ^F main\nbind ^Y casesens search\n"
+    },
+    {
+      "path": "none",
+      "kind": "file",
+      "text": "unbind ^X main\nunbind F2 main\n"
+    },
+    {
+      "path": "bad",
+      "kind": "file",
+      "text": "bind ^Q quit main\nbind ^Q exit nowhere\nbind ^Q exit\nbind ^Q\nbind\nbind Q exit main\nbind ^[ exit main\nbind F99 exit main\nbind ^Q yes main\nbind ^S \"{nosuch\" main\nbind M-Q \"\" main\nunbind ^X\nunbind ^X nowhere\nunbind ^~ main\nset quickblank\nset nosuch\n"
+    }
+  ]
+}

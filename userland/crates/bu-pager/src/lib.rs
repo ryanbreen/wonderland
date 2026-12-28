@@ -31,11 +31,12 @@ use display::{Bottom, Display};
 use glyph::Ruler;
 use history::{History, Mark};
 use input::{InputFile, Source};
+use keys::Ahead;
 use layout::{Layout, Page, Position};
 use line::{Edited, Line};
 use options::{Amount, Options};
 use prompt::PromptInfo;
-use search::Search;
+use search::{Hunt, Search};
 use secure::Feature;
 use settings::{Dialog, Named, Step};
 use std::collections::BTreeMap;
@@ -230,6 +231,67 @@ fn opened(
     }
 }
 
+/// Wait until a pipe has sent more or has ended, or until a signal or a q ends the wait, which is
+/// what is left then. Every wait for a pipe is here, and there is one rule for all: a command waits
+/// until the text that it needs is there, the keys that come meanwhile stay in line in `ahead`,
+/// and an interrupt drops them.
+fn arrives(
+    src: &mut Source,
+    opt: &Options,
+    display: &mut Display,
+    ahead: &mut Ahead,
+) -> io::Result<Option<Input>> {
+    // F goes on behind the end, and in a file.
+    let running = src.pipe && !src.eof;
+    let turn = Duration::from_millis(if running { 0 } else { 100 });
+    loop {
+        let input = match display.tty.wait(turn)? {
+            Event::Key(key) if keys::byte(opt.intr) == Key::Byte(key) => Input::Signal(SIGINT),
+            Event::Key(key) => match ahead.push(key) {
+                true => Input::Key(Key::Byte(key)),
+                false => continue,
+            },
+            Event::Signal(sig) => Input::Signal(sig),
+            Event::Eof => Input::Eof,
+            Event::Resize => Input::Resize,
+            Event::Suspend => Input::Suspend,
+            Event::Timeout => {
+                src.fresh |= src.update()?;
+                if src.fresh || !running {
+                    return Ok(None);
+                }
+                src.pause(Duration::from_millis(50))?;
+                continue;
+            }
+        };
+        return Ok(Some(input));
+    }
+}
+/// Wait until a command has the text that it needs, or until the pipe ends. After a signal, which
+/// is what is left, the command makes do with the text that is there.
+fn wait_for(
+    src: &mut Source,
+    opt: &Options,
+    display: &mut Display,
+    ahead: &mut Ahead,
+    mut enough: impl FnMut(&mut Source, &Display) -> io::Result<bool>,
+) -> io::Result<Option<Input>> {
+    let mut stop = None;
+    let mut told = !display.drawn;
+    while stop.is_none() && !src.eof && !enough(src, display)? {
+        if !std::mem::replace(&mut told, true) {
+            let mut text = prompt::waiting(opt);
+            text.truncate(display.size().1);
+            display.say(&text)?;
+        }
+        stop = arrives(src, opt, display, ahead)?;
+    }
+    if stop.is_some() {
+        ahead.clear()
+    }
+    Ok(stop)
+}
+
 fn tag_trouble(error: &io::Error) -> &'static str {
     if error.kind() == io::ErrorKind::Other {
         "No such tag in tags file"
@@ -390,12 +452,12 @@ fn draw_line(display: &mut Display, ask: Ask, flags: &[u8], line: &Line) -> io::
 
 /// `n` and what stands before it: how often, in which direction, and whether
 /// to go on in the other files.
+#[derive(Clone, Copy)]
 struct Repeat {
     count: usize,
     reverse: bool,
     across: bool,
 }
-
 fn page_file(
     opt: &mut Options,
     index: usize,
@@ -467,7 +529,7 @@ fn view(
     let startup = !help && (!visit.later || opt.all_files);
     let mut following = startup && opt.follow;
     // ESC-F: where a search starts in what arrives.
-    let mut until = None;
+    let mut until: Option<Hunt> = None;
     let mut shift = 0usize;
     let mut top = visit.at;
     // Where '' goes back to.
@@ -479,16 +541,21 @@ fn view(
     let mut behind = None;
     // A search or a line number that fails at the start shows no text.
     let mut nothing = false;
-    let mut waiting_end = startup && opt.end;
+    // The end of the text comes to the last row: the end of all of it, or of what is there.
+    let mut waiting_end = startup && opt.end && !following;
+    let mut to_end = following;
+    // How many lines are still to go down.
     let mut advance = 0;
+    // The page that an interrupt left as it is, with less text than it has room for.
+    let mut given_up = None;
+    // What to say of a command whose wait was ended.
+    let mut unmet = None;
+    // A key that came before the text is for the first screen.
+    let mut typed_before = pending_input.is_some();
     let mut changed = true;
     let mut number = Vec::new();
     let mut half = 0;
-    let mut pending_keys = keys::Pending::default();
-    if startup {
-        // What was typed before the text was there comes after it.
-        decoder.push_front(&opt.initial)
-    }
+    let mut ahead = Ahead::new(decoder, if startup { &opt.initial } else { b"" });
     let mut header_start = 0;
     let mut body = 0;
     let mut tabs = opt.tabs.clone();
@@ -519,6 +586,11 @@ fn view(
             // -F is about the first screen, and turns itself off after it.
             opt.quit = false
         }
+        if std::mem::take(&mut waiting_end) {
+            pending_input = wait_for(src, opt, display, &mut ahead, |_, _| Ok(false))?;
+            to_end = true;
+            changed = true;
+        }
         let name = &opt.files[index];
         let (rows, width) = display.size();
         let full = rows.saturating_sub(1).max(1);
@@ -544,25 +616,27 @@ fn view(
             // rotation needs a redraw even when update sees no growth.
             changed = true;
             setup = false;
-            waiting_end = true;
+            to_end = true;
             top = Position::default();
         }
         let len = src.len;
         let arrived = if src.pipe || following {
-            src.update()? || rotated
+            // A wait can have read it.
+            src.update()? | std::mem::take(&mut src.fresh) | rotated
         } else {
             false
         };
         if rotated || src.len < len {
             // All of it is new.
-            until = until.map(|_| 0);
+            until = until.map(|_| Hunt::new(0, 1));
         }
         // Data beyond a full page leaves the page and its prompt as they are.
-        if arrived && (following || waiting_end || partial || advance > 0) {
+        if arrived && (following || partial || advance > 0) {
             changed = true
         }
         if following && opt.close && src.pipe && src.eof {
             following = false;
+            to_end = true;
             changed = true
         }
         if !setup && (src.len != 0 || src.eof) {
@@ -598,46 +672,52 @@ fn view(
             setup = true;
         }
         if first && (src.len != 0 || src.eof) {
-            while skip > 0 && top.byte < src.len {
-                let end = src.next(top.byte, false)?;
-                if end == src.len && (skip > 1 || !src.eof) {
-                    break;
-                }
-                top = Position::at(end);
-                skip -= 1;
-                if skip == 0 {
-                    initial_target = Some(end)
-                }
-            }
-            if skip > 0 && src.eof {
-                message = say(format!("Cannot seek to line number {}", opt.start + 1));
-                nothing = true;
-                skip = 0;
-                top = Position::at(body);
-            }
-            if let Some(pattern) = opt.pattern.as_deref().filter(|_| initial_pattern) {
-                let mut query = Search::new(pattern, false, opt, &opt.modifiers).ok();
-                let found = match &query {
-                    Some(query) => query.find(src, top.byte, false, display, opt)?,
-                    None => None,
-                };
-                if let (Some(query), Some(found)) = (&mut query, found) {
-                    if !query.keep {
-                        initial_target = Some(found)
+            if skip > 0 {
+                let mut line = |src: &mut Source, _: &Display| {
+                    while skip > 0 && top.byte < src.len {
+                        let end = src.next(top.byte, false)?;
+                        // The end of the text counts as a line.
+                        if end == src.len && (skip > 1 || !src.eof) {
+                            break;
+                        }
+                        top = Position::at(end);
+                        skip -= 1;
                     }
-                    query.hit = Some(found);
-                    initial_pattern = false;
-                } else if query.is_none() {
+                    Ok(skip == 0)
+                };
+                pending_input = wait_for(src, opt, display, &mut ahead, &mut line)?;
+                if line(src, display)? {
+                    initial_target = Some(top.byte)
+                } else {
+                    let why = say(format!("Cannot seek to line number {}", opt.start + 1));
+                    match pending_input {
+                        Some(_) => unmet = why,
+                        None => message = why,
+                    }
+                    nothing = true;
+                    skip = 0;
+                    top = Position::at(body);
+                }
+            }
+            let pattern = opt.pattern.as_deref();
+            let wanted = std::mem::take(&mut initial_pattern) && pending_input.is_none();
+            if let Some(pattern) = pattern.filter(|_| wanted) {
+                if let Ok(mut query) = Search::new(pattern, false, opt, &opt.modifiers) {
+                    // +N can lead further down first.
+                    let hunt = &mut Hunt::new(top.byte, 1);
+                    let stop = &mut pending_input;
+                    query.hit = query.look(src, hunt, false, display, &mut ahead, opt, stop)?;
+                    if query.hit.is_some() {
+                        initial_target = query.hit.filter(|_| !query.keep);
+                    } else if stop.is_none() {
+                        message = say("Pattern not found");
+                        nothing = true;
+                    }
+                    visit.history.add_search(pattern, opt);
+                    *search = Some(query)
+                } else {
                     message = say("Invalid pattern");
                     nothing = true;
-                    initial_pattern = false;
-                } else if src.eof {
-                    message = say("Pattern not found");
-                    nothing = true;
-                    initial_pattern = false;
-                }
-                if !initial_pattern && query.is_some() {
-                    *search = query
                 }
             }
         }
@@ -695,12 +775,11 @@ fn view(
                 layout.uncovered(src, top)?
             }
         }
-        if waiting_end || (following && arrived) {
+        if std::mem::take(&mut to_end) || following && arrived {
             top = layout.bottom(src)?;
-            waiting_end = !src.eof;
         }
-        if let (Some(from), Some(query), true) = (until, &*search, arrived) {
-            if let Some(at) = query.find(src, from, query.backwards, display, opt)? {
+        if let (Some(hunt), Some(query), true) = (&mut until, &*search, arrived) {
+            if let Some(at) = query.find(src, hunt, query.backwards, false, display, opt)? {
                 // The line that matches comes to the last row.
                 let end = src.next(at, false)?;
                 top = layout.back(src, Position::at(end), height)?;
@@ -708,17 +787,18 @@ fn view(
                 following = false;
                 changed = true;
                 display.bell(opt, false)?;
-            } else {
-                // The last line can still grow.
-                until = Some(src.prev(src.len, false)?)
             }
         }
         if advance > 0 {
             let below = layout.page(src, top, height)?.next;
-            let more = layout.page(src, below, advance)?;
-            if more.next.byte < src.len || src.eof {
-                // No further than the last line in the last row.
-                top = layout.page(src, top, more.rows.len())?.next;
+            // No further than the last line in the last row. The rest is for what comes later.
+            let more = layout.page(src, below, advance)?.rows.len();
+            if more > 0 {
+                top = layout.page(src, top, more)?.next;
+                changed = true;
+            }
+            advance -= more.min(advance);
+            if src.eof {
                 advance = 0;
                 changed = true;
             }
@@ -727,17 +807,18 @@ fn view(
             folded = Some((width, top, layout.start(src, top)?))
         }
         let mut page = layout.frame(src, top)?;
-        let pending = (!src.eof
-            && (src.len == 0
-                || skip > 0
-                || initial_pattern
-                || opt.file_size
-                || (opt.quit && first && page.next.byte == src.len)))
-            || advance > 0;
-        // A key that waits can change the screen before anyone sees it.
+        // The page has room for more text. With -F, less must also know whether there is more.
+        let ends = page.next.byte >= src.len;
+        let short = page.rows.len() < full || ends && (opt.quit && first || !src.finished()?);
+        let short = short && !src.eof && given_up != Some(top);
+        let unknown = opt.file_size && !src.eof && given_up != Some(top);
+        let pending = unknown || short && (src.len == 0 || opt.quit && first);
+        // The commands behind + come before the first screen, once there is any text.
         let commands = startup && first && !opt.initial.is_empty();
-        let early = commands && decoder.is_waiting();
-        if !pending && changed && !early && (first || pending_input.is_none()) {
+        let below = following || advance > 0;
+        let early = ahead.commands() && src.len > 0 && !below;
+        let wait = below || (short || unknown) && !early;
+        if !pending && changed && !early && (typed_before || pending_input.is_none()) {
             // A key typed before the first screen comes first.
             let quick = first && pending_input.is_none() && message.is_none();
             if quick && opt.quit && page.end && !help && !following && opt.files.len() == 1 {
@@ -781,7 +862,7 @@ fn view(
                 [b":", number.as_slice()].concat()
             } else if help {
                 info.label(src, b'h')?
-            } else if following {
+            } else if wait {
                 info.label(src, b'w')?
             } else {
                 info.label(src, opt.style)?
@@ -799,7 +880,6 @@ fn view(
             if !following && !partial && message.is_none() && !edit {
                 filename = false
             }
-            // The commands behind + come before the first screen.
             if std::mem::take(&mut nothing) || commands && (edit || message.is_some()) {
                 filename = true;
                 if display.drawn {
@@ -828,7 +908,7 @@ fn view(
             let bottom = if edit {
                 let after = if part { b"" } else { editor.after_cursor() };
                 Bottom::Typed(&label, after)
-            } else if message.is_some() || following {
+            } else if message.is_some() || wait {
                 Bottom::Message(&label)
             } else {
                 Bottom::Prompt(&label)
@@ -844,19 +924,20 @@ fn view(
         // Local latency budget matches bu-screen's signal poll bound.
         let timeout = if arrived && !src.eof {
             Duration::ZERO
-        } else if !src.eof || following {
+        } else if !src.eof {
             Duration::from_millis(100)
         } else {
             Duration::MAX
         };
-        pending_keys.go_to((editing.is_some(), waiting.is_some()));
-        let mapped = pending_input.is_none() && !pending_keys.queue.is_empty();
-        let input = if let Some(input) = pending_input.take() {
-            input
-        } else if let Some(key) = pending_keys.queue.pop_front() {
-            Input::Key(key)
+        ahead.pending.go_to((editing.is_some(), waiting.is_some()));
+        typed_before = false;
+        let (input, mapped) = if let Some(input) = pending_input.take() {
+            (input, false)
+        } else if wait {
+            let stop = arrives(src, opt, display, &mut ahead)?;
+            (stop.unwrap_or(Input::Timeout), false)
         } else {
-            decoder.read(&mut display.tty, timeout)?
+            ahead.read(&mut display.tty, timeout)?
         };
         // The file can be truncated while we wait for a command. Refresh
         // both ends of the displayed page before using its offsets again.
@@ -871,6 +952,7 @@ fn view(
             highlight: None,
             ..layout
         };
+        let mut said = unmet.take();
         let key = match input {
             Input::Key(key) => key,
             Input::Eof => return Ok(Action::Quit),
@@ -882,10 +964,16 @@ fn view(
                     } else {
                         top.lead = 0
                     }
-                    waiting_end = !opt.filters.is_empty();
-                } else {
-                    waiting_end = false;
+                    to_end = !opt.filters.is_empty();
                 }
+                ahead.clear();
+                advance = 0;
+                // What the first screen waits for did not come, so the start of the text is there.
+                if std::mem::take(&mut skip) > 0 {
+                    said = say(format!("Cannot seek to line number {}", opt.start + 1));
+                    nothing = true;
+                }
+                initial_pattern = false;
                 // An interrupt also ends the filters, which can be what is slow.
                 if !opt.filters.is_empty() {
                     opt.filters.clear();
@@ -894,11 +982,14 @@ fn view(
                 following = false;
                 editing = None;
                 waiting = None;
-                message = None;
+                message = said;
                 part = false;
                 until = None;
                 number.clear();
                 editor.take();
+                given_up = Some(top);
+                // The terminal drops what it had not shown yet when it sends the signal.
+                display.repaint();
                 display.resume()?;
                 display.bell(opt, false)?;
                 changed = true;
@@ -908,15 +999,20 @@ fn view(
             Input::Timeout => continue,
             Input::Suspend if opt.closed.has(Feature::Stop) => {
                 display.enter()?;
+                message = said.or(message);
                 changed = true;
                 continue;
             }
             Input::Suspend => {
                 display.suspend()?;
+                message = said.or(message);
                 changed = true;
                 continue;
             }
             Input::Resize => {
+                // The end stays on the screen.
+                to_end |= following;
+                message = said.or(message);
                 if opt.header > 0 {
                     body = src.line(
                         header_start,
@@ -931,16 +1027,8 @@ fn view(
             }
         };
 
-        if following {
-            if key == keys::byte(opt.intr) {
-                following = false;
-                top.lead = 0;
-                until = None;
-                waiting_end = false;
-                changed = true;
-            }
-            continue;
-        }
+        // Only a key that leaves less ends F.
+        following = false;
         let idle = editing.is_none() && waiting.is_none();
         let event = match &key {
             Key::Unknown(bytes) if idle => mouse::report(bytes),
@@ -957,8 +1045,8 @@ fn view(
             if digit && !number.is_empty() && editing.is_none() && waiting.is_none() {
                 key
             } else {
-                let keys = &opt.keys;
-                let Some(k) = keys.translate(editing.is_some(), &mut pending_keys, key) else {
+                let edit = editing.is_some();
+                let Some(k) = opt.keys.translate(edit, &mut ahead.pending, key) else {
                     continue;
                 };
                 k
@@ -1065,8 +1153,12 @@ fn view(
                         for file in &files {
                             // Nor does one open early that this would take text from.
                             if !known(opt, file) && !input::read_once(file, opt) {
-                                match opened(InputFile::examine(file, opt), opt, display, decoder)?
-                                {
+                                match opened(
+                                    InputFile::examine(file, opt),
+                                    opt,
+                                    display,
+                                    ahead.decoder,
+                                )? {
                                     Opened::File(file) if there.is_empty() => input = Some(file),
                                     Opened::File(_) => (),
                                     Opened::Trouble(e) => {
@@ -1093,7 +1185,7 @@ fn view(
                         for trouble in troubles {
                             let text = say(trouble).unwrap_or_default();
                             display.say(&text)?;
-                            match decoder.read(&mut display.tty, Duration::MAX)? {
+                            match ahead.decoder.read(&mut display.tty, Duration::MAX)? {
                                 Input::Eof => return Ok(Action::Quit),
                                 Input::Signal(sig) if sig != SIGINT => {
                                     return Ok(Action::Signal(sig))
@@ -1159,7 +1251,7 @@ fn view(
                             Some(name) if found.is_empty() => name,
                             _ => names::os(text.trim_ascii().to_vec()),
                         };
-                        match shell::open_log(display, decoder, opt, src, name, over)? {
+                        match shell::open_log(display, ahead.decoder, opt, src, name, over)? {
                             shell::Log::Refused(why) => message = say(why),
                             shell::Log::Quit => return Ok(Action::Quit),
                             _ => (),
@@ -1215,7 +1307,7 @@ fn view(
                             display.notice(opt, message.as_deref().unwrap_or_default())?;
                             changed = false;
                         } else if !quiet {
-                            pending_input = shell::done(display, decoder, mark)?;
+                            pending_input = shell::done(display, ahead.decoder, mark)?;
                         }
                         continue;
                     }
@@ -1388,7 +1480,7 @@ fn view(
                         // The same as '#, whatever a key file makes of these keys.
                         mouse::Event::Release(2, _) => {
                             waiting = Some(Wait::Mark(b'\''));
-                            pending_keys.queue.push_front(Key::Byte(b'#'));
+                            ahead.pending.queue.push_front(Key::Byte(b'#'));
                         }
                         _ => (),
                     }
@@ -1514,7 +1606,7 @@ fn view(
                                         continue;
                                     }
                                     let input = InputFile::examine(&file, opt);
-                                    match opened(input, opt, display, decoder)? {
+                                    match opened(input, opt, display, ahead.decoder)? {
                                         Opened::File(input) => {
                                             visit.places.insert(file.clone(), Position::at(at));
                                             visit.marked = Some(low);
@@ -1607,10 +1699,13 @@ fn view(
                         }
                         Key::Byte(b'F') => {
                             following = true;
-                            waiting_end = true;
+                            to_end = true;
                             unread = None;
                             last = top;
-                            until = search.is_some().then_some(src.len);
+                            until = match &*search {
+                                Some(query) => Some(query.onward(src, src.len, 1, display, opt)?),
+                                None => None,
+                            };
                             None
                         }
                         Key::Byte(b'G') => {
@@ -1747,10 +1842,10 @@ fn view(
             let before = top;
             match key {
                 Key::Byte(b'q' | b'Q') => {
-                    return Ok(if pending_keys.status == 0 {
+                    return Ok(if ahead.pending.status == 0 {
                         Action::Quit
                     } else {
-                        Action::Status(pending_keys.status)
+                        Action::Status(ahead.pending.status)
                     })
                 }
                 Key::Byte(b'h' | b'H') if !help => {
@@ -1765,7 +1860,16 @@ fn view(
                     let header = std::mem::take(&mut opt.header);
                     let columns = std::mem::take(&mut opt.columns);
                     let action = view(
-                        opt, index, help, &mut inner, None, display, decoder, None, true, &mut None,
+                        opt,
+                        index,
+                        help,
+                        &mut inner,
+                        None,
+                        display,
+                        ahead.decoder,
+                        None,
+                        true,
+                        &mut None,
                     )?;
                     std::mem::swap(&mut inner.history, &mut visit.history);
                     opt.filters = filters;
@@ -1792,6 +1896,22 @@ fn view(
                     })
                 }
                 Key::Byte(b'g' | b'<') | Key::Home => {
+                    // A pipe that is still running can have the line to come.
+                    let (mut at, mut left) = (0, n.max(1) - 1);
+                    pending_input = wait_for(src, opt, display, &mut ahead, |src, _| {
+                        while left > 0 && at < src.len {
+                            let next = src.next(at, false)?;
+                            if next >= src.len {
+                                break;
+                            }
+                            (at, left) = (next, left - 1);
+                        }
+                        Ok(left == 0 && at < src.len)
+                    })?;
+                    if pending_input.is_some() {
+                        unmet = say(format!("Cannot seek to line number {}", n.max(1)));
+                        continue;
+                    }
                     // The end of the text counts as a line.
                     let above = src.line(0, n.saturating_sub(2))?;
                     let at = src.line(above, (n > 1).into())?;
@@ -1808,19 +1928,27 @@ fn view(
                         if top == before {
                             display.bell(opt, true)?
                         }
+                        if !src.eof && top.byte >= src.len {
+                            // A filter hides all the rest, but the last line can still grow.
+                            top = Position::at(src.prev(src.len, false)?)
+                        }
                         unread = opt.unread.then_some(at);
-                        waiting_end = false;
                         if !near(&layout, src, &page, before, Position::at(at))? {
                             last = before
                         }
                     }
                 }
                 Key::Byte(b'p' | b'%' | b'P') => {
-                    let at = if key == Key::Byte(b'P') {
-                        n
-                    } else {
-                        share(&typed, src.len)
-                    };
+                    let byte = key == Key::Byte(b'P');
+                    // A percentage is a part of all that there will be, or of what is there when
+                    // the wait is ended.
+                    let enough = |src: &mut Source, _: &Display| Ok(byte && n < src.len);
+                    pending_input = wait_for(src, opt, display, &mut ahead, enough)?;
+                    if pending_input.is_some() && byte {
+                        unmet = say("Cannot seek to that file position");
+                        continue;
+                    }
+                    let at = if byte { n } else { share(&typed, src.len) };
                     let at = src.prev((at + 1).min(src.len), false)?;
                     top = layout.named(src, &page, at)?;
                     unread = opt.unread.then_some(at);
@@ -1834,8 +1962,9 @@ fn view(
                     if src.eof && layout.bottom(src)? == top {
                         display.bell(opt, true)?;
                     }
-                    waiting_end = true;
                     following = key == Key::Byte(b'F');
+                    waiting_end = !following;
+                    to_end = following;
                     unread = None;
                     last = before;
                 }
@@ -2008,7 +2137,7 @@ fn view(
                     // The editor can have replaced the file.
                     if src.rotated(&here) {
                         let input = InputFile::open(&here, opt);
-                        match opened(input, opt, display, decoder)? {
+                        match opened(input, opt, display, ahead.decoder)? {
                             Opened::File(input) => *src = Source::new(input, opt)?,
                             Opened::Trouble(e) => return Err(e),
                             Opened::Left(key) => {
@@ -2094,38 +2223,29 @@ fn view(
                 let cleared = std::mem::take(&mut query.cleared) || new_search;
                 let before = top;
                 let shown = layout.frame(src, top)?;
-                let mut found = None;
-                let mut new_search = new_search;
-                for turn in 0..repeat.count {
-                    if turn > 0 {
-                        page = layout.frame(src, top)?;
-                        new_search = false;
-                    }
-                    let view = search::View {
-                        index,
-                        top,
-                        page: &page,
-                        layout: &layout,
-                        display: &mut *display,
-                        decoder: &mut *decoder,
-                        left: &mut pending_input,
-                    };
-                    found = query.navigate(src, view, new_search, repeat.reverse)?;
-                    match found {
-                        Some((file, pos)) if file == index => {
-                            query.hit = Some(pos);
-                            // From the first file, or the last one, on.
-                            filename |= query.begin && new_search;
-                            if !query.keep || turn + 1 < repeat.count {
-                                let row = layout.locate(src, pos)?;
-                                top = if row.row > 0 {
-                                    layout.target(src, row)?
-                                } else {
-                                    layout.place(src, pos)?
-                                };
-                            }
-                        }
-                        _ => break,
+                // A q is part of a pattern only while that is typed.
+                ahead.pending.go_to((editing.is_some(), false));
+                let view = search::View {
+                    index,
+                    top,
+                    page: &page,
+                    layout: &layout,
+                    display: &mut *display,
+                    ahead: &mut ahead,
+                    stop: &mut pending_input,
+                };
+                let found = query.navigate(src, view, new_search, repeat)?;
+                if let Some((_, pos)) = found.filter(|&(file, _)| file == index) {
+                    query.hit = Some(pos);
+                    // From the first file, or the last one, on.
+                    filename |= query.begin && new_search;
+                    if !query.keep {
+                        let row = layout.locate(src, pos)?;
+                        top = if row.row > 0 {
+                            layout.target(src, row)?
+                        } else {
+                            layout.place(src, pos)?
+                        };
                     }
                 }
                 query.across = alone;
@@ -2163,6 +2283,8 @@ fn view(
                             message = say("Pattern not found");
                             behind = around;
                             // ESC-u has nothing to show.
+                            query.cleared = cleared;
+                        } else if pending_input.is_some() {
                             query.cleared = cleared;
                         }
                     }

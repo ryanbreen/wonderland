@@ -1008,19 +1008,25 @@ impl Visual {
         let short = |letter| self.editor.value("shortmess").contains(&letter);
         let silent = short(b's');
         let counts = !short(b'S') && !self.silent && self.message.starts_with(&[sign]);
+        // What has to be beyond the cursor.
+        let there = match ends {
+            true => self.match_in(&re, found.row, found.col, true)?,
+            false => None,
+        };
+        let there = there.map_or(found, |(_, end, _)| end);
         match back {
             _ if silent || counts || self.search_start.is_some() => {}
-            true if found > from || found == from && !ends => {
+            true if there >= from => {
                 self.say("search hit TOP, continuing at BOTTOM");
             }
-            false if found < from && !ends || found == from => {
+            false if there <= from => {
                 self.say("search hit BOTTOM, continuing at TOP");
             }
             _ => {}
         }
         if counts {
             // A W tells that the search went around the end of the text to another match.
-            let around = (found < from) != back && found != from && !silent;
+            let around = (there < from) != back && there != from && !silent;
             let around = if around { "W " } else { "" };
             self.counted = around.to_owned() + &self.count_matches(&re, found);
         }

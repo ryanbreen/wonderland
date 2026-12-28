@@ -1453,6 +1453,21 @@ fn deleting_with_global_leaves_what_single_deletions_do() {
     }
 }
 
+/// The expected texts are Vim's.
+#[test]
+fn a_global_inside_another_sees_one_line() {
+    for (command, expected) in [
+        ("g/a/%g/1/d", "b1\na2\nb2\n"),
+        ("g/a/v/1/s/a/A/", "a1\nb1\nA2\nb2\n"),
+        ("g/./s/b/B/e|g/2/d", "a1\nB1\n"),
+    ] {
+        with_file("global-in-global", b"a1\nb1\na2\nb2\n", |e, _| {
+            run(e, command).unwrap();
+            assert_eq!(e.buffer.range(1, e.buffer.len()), expected.as_bytes());
+        });
+    }
+}
+
 fn copies(e: &Editor, name: &[u8]) -> Vec<recovery::Record> {
     let target = recovery::key(name).unwrap();
     let copies = e.records(name).filter(|copy| copy.name == target);
