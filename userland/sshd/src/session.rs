@@ -3,7 +3,7 @@
 use crate::{
     access::{self, Owner},
     file::{address, Config, Connection},
-    forward::{as_user, Display},
+    forward::{apart, as_user, Display, FAULT},
     grant::Grant,
     journal::{self, fault, note},
     login::Ends,
@@ -137,19 +137,47 @@ impl Visit<'_> {
         let own = lines.into_iter().find(|values| values[0] == name);
         own.map(|values| values[1].clone())
     }
-    /// The command that takes the place of COMMAND, an sftp-server that is not internal-sftp, when
-    /// its program is not there: this program stands in for it. The shell of the account runs
-    /// either, so that an account without a shell gets no files. The process is the user's by now,
-    /// and in the directory of ChrootDirectory, which can have programs of its own. One that the
-    /// user may not see is there: its place is no way around that.
-    fn stand_in(&self, command: &[u8]) -> Option<Vec<u8>> {
+    /// The command that takes the place of COMMAND, an sftp-server that is not internal-sftp. There
+    /// is one only when the shell of the account would find that program nowhere, and this one can
+    /// run where the session does. The shell runs either, so that an account without a shell gets no
+    /// files. Another process looks, as the account and within CONFINEMENT, while this one can still
+    /// say in the log what is missing there.
+    fn stand_in(
+        &self,
+        command: &[u8],
+        confinement: Option<&Path>,
+        wanted: &Wanted,
+    ) -> Option<Vec<u8>> {
         let words = bu_ssh::config::words(command).unwrap_or_default();
         let (name, options) = words.split_first()?;
-        let gone = || matches!(Path::new(OsStr::from_bytes(name)).try_exists(), Ok(false));
-        if name.contains(&b'/') && !gone() {
-            return None;
+        let own = self.own.as_os_str().as_bytes();
+        let looked = apart(self, confinement, || {
+            let variables = self.environment(wanted, false);
+            let path = variables.iter().find_map(|entry| entry.strip_prefix(b"PATH="));
+            match found(name, path.unwrap_or_default()) {
+                true => Err(io::ErrorKind::AlreadyExists.into()),
+                false => bu_sys::check_access(own, bu_sys::Access::EXECUTE),
+            }
+        });
+        match looked {
+            Ok(()) => {}
+            // It is there, or the session cannot begin, and says why.
+            Err(error) if error.raw_os_error() == Some(FAULT) => return None,
+            Err(error) => {
+                let within = confinement.or(self.jail());
+                let within = within.map(|dir| format!(" in {}", dir.display()));
+                fault!(
+                    "sshd: no SFTP for '{}': cannot find {}{within}, or run {} there in its place: {}",
+                    self.account.name,
+                    bu_ssh::config::shown(name),
+                    self.own.display(),
+                    bu_diag::file_error(&error),
+                    within = within.unwrap_or_default(),
+                );
+                return None;
+            }
         }
-        let mut own = vec![self.own.as_os_str().as_bytes()];
+        let mut own = vec![own];
         // The file of all commands has to hear which one it is.
         if self.own.file_name() == Some(OsStr::new("bu")) {
             own.push(b"sshd");
@@ -220,6 +248,27 @@ impl Visit<'_> {
             bu_utmp::LastLogin::default()
         })
     }
+}
+/// Whether a shell with this PATH finds a program of this name. One that the account may not see or
+/// run is there: its place is no way around that. What stands for something else, such as ~ or
+/// $HOME, only the shell itself can find.
+fn found(name: &[u8], path: &[u8]) -> bool {
+    let is_there = |file: &Path| match file.metadata() {
+        Ok(about) => !about.is_dir(),
+        Err(error) => {
+            use io::ErrorKind::{NotADirectory, NotFound};
+            !matches!(error.kind(), NotFound | NotADirectory)
+        }
+    };
+    if name.iter().any(|b| b"~$`*?[{\\".contains(b)) {
+        return true;
+    }
+    let file = Path::new(OsStr::from_bytes(name));
+    if name.contains(&b'/') {
+        return is_there(file);
+    }
+    let mut folders = path.split(|b| *b == b':');
+    folders.any(|folder| is_there(&Path::new(OsStr::from_bytes(folder)).join(file)))
 }
 pub fn origin<'a>(line: &'a str, peer: IpAddr, host: &'a str) -> Origin<'a> {
     let mut origin = Origin::local(line.as_bytes());
@@ -538,6 +587,9 @@ impl<'a> Plan<'a> {
         others: &[i32],
         wanted: &Wanted,
     ) -> String {
+        let command = self.words.last().filter(|_| self.sftp);
+        let within = self.confinement.as_deref();
+        let stand_in = command.and_then(|command| self.visit.stand_in(command, within, wanted));
         match self.prepare(ends, terminal, others) {
             Ok(()) => {}
             Err(why) => return why,
@@ -549,10 +601,6 @@ impl<'a> Plan<'a> {
             exit(1);
         }
         let mut words: Vec<&[u8]> = self.words.iter().map(Vec::as_slice).collect();
-        let stand_in = match (self.sftp, words.last()) {
-            (true, Some(command)) => self.visit.stand_in(command),
-            _ => None,
-        };
         if let (Some(own), Some(command)) = (&stand_in, words.last_mut()) {
             *command = own;
         }
@@ -855,16 +903,10 @@ mod tests {
     use super::*;
     use std::{io::Read, os::unix::fs::PermissionsExt};
 
-    /// What the program of a session writes, with a variable of the client's.
-    fn output(asked: Asked, server: &Path) -> String {
-        let settings = crate::config::tests::settings(&[], "");
-        let (uid, gid) = (
-            bu_sys::user_ids().0,
-            bu_sys::privilege::ids(true).unwrap()[0],
-        );
+    fn visit<'a>(config: &'a Config, [uid, gid]: [u32; 2], server: &'a Path) -> Visit<'a> {
         let own = "127.0.0.1:22".parse().unwrap();
-        let visit = Visit {
-            config: &settings.config,
+        Visit {
+            config,
             to: Connection::default(),
             ends: Ends {
                 peer: own,
@@ -886,7 +928,16 @@ mod tests {
             stale: false,
             steps: Vec::new(),
             width: 0,
-        };
+        }
+    }
+    /// The user of this process.
+    fn me() -> [u32; 2] {
+        [bu_sys::user_ids().0, bu_sys::privilege::ids(true).unwrap()[0]]
+    }
+    /// What the program of a session writes, with a variable of the client's.
+    fn output(asked: Asked, server: &Path) -> String {
+        let settings = crate::config::tests::settings(&[], "");
+        let visit = visit(&settings.config, me(), server);
         let setting = Setting {
             others: Vec::new(),
             variables: &[b"LD_NONE=x".to_vec()],
@@ -935,5 +986,67 @@ mod tests {
             assert_eq!(text, format!("none\n/dev/null\n{words}\n"));
         }
         std::fs::remove_dir_all(place).unwrap();
+    }
+
+    /// A name or a path, in a root directory or without one: what is there runs, also when it is
+    /// closed to the account. When it is nowhere, sshd's own server stands in where it is itself.
+    #[test]
+    fn our_server_stands_in_only_for_a_program_that_is_nowhere() {
+        // Only root can make a root directory, in which only root can change anything.
+        let root = bu_sys::user_ids().1 == 0;
+        let place = if root { "/run".into() } else { std::env::temp_dir() };
+        let place = place.join(format!("sshd-stand-in-{}", std::process::id()));
+        let (bin, server) = (place.join("bin"), place.join("sbin/sshd"));
+        let program = bin.join("sftp-server");
+        let mode = |file: &Path, mode| {
+            std::fs::set_permissions(file, PermissionsExt::from_mode(mode)).unwrap()
+        };
+        for folder in [&bin, &place.join("sbin")] {
+            std::fs::create_dir_all(folder).unwrap();
+            mode(folder, 0o755);
+        }
+        mode(&place, 0o755);
+        let settings = crate::config::tests::settings(&[], "");
+        // An account that is not root's has less to see.
+        let ids = if root { [65534; 2] } else { me() };
+        for jail in [None, Some(place.as_path())].into_iter().take(1 + usize::from(root)) {
+            // As the session sees them.
+            let seen = |file: &Path| match jail {
+                Some(jail) => Path::new("/").join(file.strip_prefix(jail).unwrap()),
+                None => file.to_owned(),
+            };
+            let own = seen(&server);
+            let visit = visit(&settings.config, ids, &own);
+            let wanted = Wanted {
+                client: &[],
+                system: vec![format!("PATH=/none:{}", seen(&bin).display()).into_bytes()],
+                set: Vec::new(),
+                more: Vec::new(),
+                last: Vec::new(),
+            };
+            let path = seen(&program).display().to_string();
+            for name in ["sftp-server", &path] {
+                let stands_in = || {
+                    let command = format!("{name} -R");
+                    let found = visit.stand_in(command.as_bytes(), jail, &wanted);
+                    found.map(|command| String::from_utf8(command).unwrap())
+                };
+                let ours = format!("'{}' '--sftp-server' '-R'", own.display());
+                std::fs::write(&server, "").unwrap();
+                mode(&server, 0o755);
+                assert_eq!(stands_in(), Some(ours), "{name} is nowhere");
+                std::fs::write(&program, "").unwrap();
+                assert_eq!(stands_in(), None, "{name}");
+                mode(&bin, 0o000);
+                assert_eq!(stands_in(), None, "{name} is closed");
+                mode(&bin, 0o755);
+                std::fs::remove_file(&server).unwrap();
+                assert_eq!(stands_in(), None, "{name} without sshd");
+                std::fs::remove_file(&program).unwrap();
+                assert_eq!(stands_in(), None, "neither {name} nor sshd");
+            }
+        }
+        std::fs::remove_dir_all(place).unwrap();
+        assert!(found(b"~/sftp-server", b"") && found(b"$HOME/sftp-server", b""));
     }
 }

@@ -489,9 +489,8 @@ asked for, or of an FTP listing, went out.
 A server can close the connection of the last file just as the next request
 goes out, or while it does. That is a failed try.
 .IP
-When the answer to a POST or a PATCH says that it succeeded and is then cut, there is no other try, because the
-server would do the same thing twice, such as make a second record. The part that came stays. GNU wget sends the
-request again.
+When the answer to a POST or a PATCH is cut after its headers, there is no other try, because the server could do the
+same thing twice, such as make a second record. The part that came stays. GNU wget sends the request again.
 .TP
 .BI "\-\-waitretry=" TIME
 Pause for one second before the second try, two before the third, and so on,
@@ -939,7 +938,7 @@ The network or the start of TLS failed, or the last try ended with a status of
 A malformed first line of a reply counts as such a failure too. When the connection ends in that line, after the status,
 GNU wget takes the reply, writes an empty file, and ends with 0.
 So does a reply in chunks that ends before the last one, which GNU wget can take for the whole file.
-The answer to a POST or a PATCH that is cut fails at once, whatever
+The answer to a POST or a PATCH that is cut after its headers fails at once, whatever
 .B \-\-tries
 says.
 .TP

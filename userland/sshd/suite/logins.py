@@ -492,12 +492,13 @@ def files(lab):
         lab.serve(f"Subsystem sftp {server}", last=["Match User una", "ChrootDirectory /srv/files", "ForceCommand internal-sftp"])
         ask("una")
         lab.run("una", keys=["one"])
-        # Here only the directory has the program that the line names, and a shell for it.
+        # A program that begins in another folder than the usual server, at a path and on the PATH,
+        # first here and then in a directory that has a shell too.
         jail = Path("/srv/jail")
-        inside = jail / "opt/inside/sftp-server"
-        for file, place in (("/bin/bash", jail / "bin/bash"), (server, inside)):
+        for file in ("/bin/bash", server):
             libraries = re.findall(r"(/\S+) \(", sh("ldd", file).decode())
-            for name, to in [(file, place), *((name, jail / name[1:]) for name in libraries)]:
+            for name in (file, *libraries):
+                to = jail / name[1:]
                 to.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy(name, to)
         # Debian's server wants both of these.
@@ -505,11 +506,24 @@ def files(lab):
             (jail / folder).mkdir(exist_ok=True)
         shutil.copy("/etc/passwd", jail / "etc")
         sh("cp", "-a", "/dev/null", jail / "dev")
-        sh("usermod", "-s", "/bin/bash", "una")
-        lab.serve("Subsystem sftp /opt/inside/sftp-server", last=["Match User una", f"ChrootDirectory {jail}"])
-        ask("una")
-        inside.unlink()
-        ask("una")
+        for root, last in (Path("/"), []), (jail, ["Match User una", f"ChrootDirectory {jail}"]):
+            for folder, rule in ("opt/inside", "/opt/inside/sftp-server"), ("usr/local/bin", "sftp-server"):
+                program = root / folder / "sftp-server"
+                program.parent.mkdir(parents=True, exist_ok=True)
+                program.write_text(f"#!/bin/bash\nexec {server} -d /usr\n")
+                program.chmod(0o755)
+                sh("usermod", "-s", "/bin/bash", "una")
+                lab.serve(f"Subsystem sftp {rule}", last=last)
+                ask("una")
+                print("  closed to the account")
+                program.chmod(0o700)
+                ask("una")
+                program.unlink()
+                # Not in the directory, ours would use its own server here when there is a shell.
+                shell = "/bin/bash" if last else "/usr/sbin/nologin"
+                sh("usermod", "-s", shell, "una")
+                print("  gone, and the shell is", shell)
+                ask("una")
     finally:
         sh("usermod", "-s", "/bin/bash", "una")
 

@@ -1216,8 +1216,8 @@ impl<'a> Fetch<'_, '_, 'a> {
                 opt.say(format_args!("{} ({speed}) - {what} ", clock()));
                 let broken = error.kind() == io::ErrorKind::InvalidData && !cut && !packed;
                 // The server did what these two ask for, and would do it once more
-                // (RFC 9110 section 9.2.2, and RFC 5789).
-                let acts = fine && matches!(&self.verb[..], b"POST" | b"PATCH");
+                // (RFC 9110 section 9.2.2, and RFC 5789). An error can come after that as well.
+                let acts = matches!(&self.verb[..], b"POST" | b"PATCH");
                 if broken || acts {
                     opt.say(format_args!("Giving up.\n\n"));
                     return Err(told(if broken { 7 } else { 4 }));

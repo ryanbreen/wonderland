@@ -379,7 +379,7 @@ fn a_connection_can_end_between_two_chunks() {
     assert_eq!(place.read("g"), "0123");
 }
 
-/// The server has the new record by then, and would make another one.
+/// The server has the new record by then, and would make another one. An error says no more about that.
 #[test]
 fn a_post_with_an_answer_is_not_sent_again() {
     for reply in [
@@ -387,18 +387,18 @@ fn a_post_with_an_answer_is_not_sent_again() {
         "Transfer-Encoding: chunked\r\n\r\n8\r\n0123",
         "Content-Length: 8\r\n\r\n0123",
     ] {
-        for (verb, want) in [("POST", 1), ("PATCH", 1), ("PUT", 2)] {
+        for (verb, status, want) in [("POST", 200, 1), ("POST", 500, 1), ("PATCH", 200, 1), ("PUT", 500, 2)] {
             let turn = Arc::new(Mutex::new(0));
             let turns = turn.clone();
             let site = Site::new(move |_, _| {
                 *turns.lock().unwrap() += 1;
-                format!("HTTP/1.1 200 OK\r\n{reply}")
+                format!("HTTP/1.1 {status} X\r\n{reply}")
             });
             let url = format!("http://{}/f", site.origin);
             let method = format!("--method={verb}");
-            let args = ["-qt2", "--waitretry=0", "-O/dev/null", &method, &url];
-            assert_eq!(wget(&args), 4, "{verb}");
-            assert_eq!(*turn.lock().unwrap(), want, "{verb} {reply}");
+            let args = ["-qt2", "--waitretry=0", "--content-on-error", "-O/dev/null", &method, &url];
+            assert_eq!(wget(&args), 4, "{verb} {status}");
+            assert_eq!(*turn.lock().unwrap(), want, "{verb} {status} {reply}");
         }
     }
 }

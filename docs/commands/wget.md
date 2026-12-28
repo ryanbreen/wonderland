@@ -238,7 +238,7 @@ The name of a host can have letters outside ASCII, in UTF-8. It becomes the name
 
   A server can close the connection of the last file just as the next request goes out, or while it does. That is a failed try.
 
-  When the answer to a POST or a PATCH says that it succeeded and is then cut, there is no other try, because the server would do the same thing twice, such as make a second record. The part that came stays. GNU wget sends the request again.
+  When the answer to a POST or a PATCH is cut after its headers, there is no other try, because the server could do the same thing twice, such as make a second record. The part that came stays. GNU wget sends the request again.
 
 - **`--waitretry=TIME`**\
   Pause for one second before the second try, two before the third, and so on, up to TIME. The default is 10.
@@ -453,7 +453,7 @@ Basic and FTP send the password in clear text unless the URL uses HTTPS or FTPS.
   A local file cannot be read or written.
 
 - **`4`**\
-  The network or the start of TLS failed, or the last try ended with a status of `--retry-on-http-error`. A malformed first line of a reply counts as such a failure too. When the connection ends in that line, after the status, GNU wget takes the reply, writes an empty file, and ends with 0. So does a reply in chunks that ends before the last one, which GNU wget can take for the whole file. The answer to a POST or a PATCH that is cut fails at once, whatever `--tries` says.
+  The network or the start of TLS failed, or the last try ended with a status of `--retry-on-http-error`. A malformed first line of a reply counts as such a failure too. When the connection ends in that line, after the status, GNU wget takes the reply, writes an empty file, and ends with 0. So does a reply in chunks that ends before the last one, which GNU wget can take for the whole file. The answer to a POST or a PATCH that is cut after its headers fails at once, whatever `--tries` says.
 
 - **`5`**\
   The certificate of the server was refused, or the one to show is unusable.
