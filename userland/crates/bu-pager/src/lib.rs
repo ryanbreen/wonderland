@@ -231,18 +231,29 @@ fn opened(
 }
 
 /// Wait until a pipe has sent more, or has ended. Keys that come meanwhile are for later, but
-/// the first one can be a q, and an interrupt ends the wait: that is what is left.
+/// the first one can be a q, and an interrupt ends the wait: that is what is left. While a
+/// pattern is typed, every key ends the wait, and the decoder has it.
 fn arrives(
     src: &mut Source,
     opt: &Options,
     display: &mut Display,
     decoder: &mut Decoder,
+    typing: bool,
 ) -> io::Result<Option<Input>> {
     let mut typed = decoder.is_waiting();
-    let mut told = false;
+    // The pattern stays in the last row while it is typed.
+    let mut told = typing;
     while !src.eof {
+        if typing && typed {
+            return Ok(Some(Input::Timeout));
+        }
         let arrived = src.update()?;
         let input = match display.tty.wait(Duration::ZERO)? {
+            Event::Key(key) if typing => {
+                decoder.push(&[key]);
+                typed = true;
+                continue;
+            }
             Event::Key(key) if !typed && matches!(key, b'q' | b'Q') => Input::Key(Key::Byte(key)),
             Event::Key(key) if keys::byte(opt.intr) == Key::Byte(key) => Input::Signal(SIGINT),
             Event::Key(key) => {
@@ -431,10 +442,18 @@ fn draw_line(display: &mut Display, ask: Ask, flags: &[u8], line: &Line) -> io::
 
 /// `n` and what stands before it: how often, in which direction, and whether
 /// to go on in the other files.
+#[derive(Clone, Copy)]
 struct Repeat {
     count: usize,
     reverse: bool,
     across: bool,
+}
+/// A command that waited for a pipe when the screen got another size. It goes on after that.
+enum Resumed {
+    /// A key, and the number in front of it.
+    Key(Key, Vec<u8>),
+    /// A search, and whether it is a new one.
+    Search(Repeat, bool),
 }
 
 fn page_file(
@@ -524,6 +543,7 @@ fn view(
     let mut advance = 0;
     // The line that goes to its row when a pipe has sent what is below it.
     let mut aim = None;
+    let mut resumed: Option<Resumed> = None;
     // Where a search from the command line goes on in what a pipe sends.
     let mut sought = 0;
     let mut changed = true;
@@ -663,7 +683,10 @@ fn view(
             if let Some(pattern) = opt.pattern.as_deref().filter(|_| initial_pattern) {
                 let mut query = Search::new(pattern, false, opt, &opt.modifiers).ok();
                 let found = match &query {
-                    Some(query) => query.find(src, top.byte.max(sought), false, display, opt)?,
+                    Some(query) => {
+                        let wrap = query.wrap && src.eof;
+                        query.find(src, top.byte.max(sought), false, wrap, display, opt)?
+                    }
                     None => None,
                 };
                 if !src.eof {
@@ -750,7 +773,7 @@ fn view(
             waiting_end = !src.eof;
         }
         if let (Some(from), Some(query), true) = (until, &*search, arrived) {
-            if let Some(at) = query.find(src, from, query.backwards, display, opt)? {
+            if let Some(at) = query.find(src, from, query.backwards, false, display, opt)? {
                 // The line that matches comes to the last row.
                 let end = src.next(at, false)?;
                 top = layout.back(src, Position::at(end), height)?;
@@ -761,6 +784,15 @@ fn view(
             } else {
                 // The last line can still grow.
                 until = Some(src.prev(src.len, false)?)
+            }
+        }
+        if arrived {
+            if let Some(at) = aim {
+                top = layout.place(src, at)?;
+                changed = true;
+                if src.eof || layout.page(src, top, height)?.next.byte < src.len {
+                    aim = None;
+                }
             }
         }
         if advance > 0 {
@@ -775,15 +807,6 @@ fn view(
             if src.eof {
                 advance = 0;
                 changed = true;
-            }
-        }
-        if arrived {
-            if let Some(at) = aim {
-                top = layout.place(src, at)?;
-                changed = true;
-                if src.eof || layout.page(src, top, height)?.next.byte < src.len {
-                    aim = None;
-                }
             }
         }
         if top.row > 0 {
@@ -913,9 +936,22 @@ fn view(
             Duration::MAX
         };
         pending_keys.go_to((editing.is_some(), waiting.is_some()));
-        let mapped = pending_input.is_none() && !pending_keys.queue.is_empty();
+        let again = resumed.take_if(|_| pending_input.is_none());
+        let mapped = pending_input.is_none() && (again.is_some() || !pending_keys.queue.is_empty());
+        let mut search_again = None;
         let input = if let Some(input) = pending_input.take() {
             input
+        } else if let Some(again) = again {
+            Input::Key(match again {
+                Resumed::Key(key, typed) => {
+                    number = typed;
+                    key
+                }
+                Resumed::Search(repeat, new) => {
+                    search_again = Some((repeat, new));
+                    Key::Byte(b'n')
+                }
+            })
         } else if let Some(key) = pending_keys.queue.pop_front() {
             Input::Key(key)
         } else {
@@ -951,6 +987,7 @@ fn view(
                 }
                 advance = 0;
                 aim = None;
+                resumed = None;
                 // An interrupt also ends the filters, which can be what is slow.
                 if !opt.filters.is_empty() {
                     opt.filters.clear();
@@ -1061,7 +1098,10 @@ fn view(
         let mut pin = None;
         let old_header = opt.header;
         let lit_before = opt.lit();
-        if let Some(ask) = editing {
+        if let Some((again, new)) = search_again {
+            repeat = Some(again);
+            new_search = new;
+        } else if let Some(ask) = editing {
             if std::mem::take(&mut part) {
                 match key {
                     Key::Byte(digit @ b'1'..=b'5') => search::toggle(&mut modifiers, digit),
@@ -1182,6 +1222,8 @@ fn view(
                     }
                     Ask::Filter => {
                         unread = None;
+                        advance = 0;
+                        aim = None;
                         bottom_align = false;
                         number.clear();
                         let first = layout.covered(src, top)?;
@@ -1369,6 +1411,11 @@ fn view(
             let n = count(&number);
             if !matches!(wait, Wait::Escape | Wait::Brackets(..) | Wait::Pipe) {
                 number.clear();
+            }
+            if matches!(wait, Wait::Mark(b'\'') | Wait::Escape | Wait::Brackets(..)) {
+                // These move the screen too.
+                advance = 0;
+                aim = None;
             }
             let files = opt.files.len();
             let lit = opt.lit();
@@ -1876,11 +1923,14 @@ fn view(
                             (at, left) = (next, left - 1);
                         } else if src.eof || left == 0 && at < src.len {
                             break None;
-                        } else if let Some(input) = arrives(src, opt, display, decoder)? {
+                        } else if let Some(input) = arrives(src, opt, display, decoder, false)? {
                             break Some(input);
                         }
                     };
                     if stopped.is_some() {
+                        if matches!(stopped, Some(Input::Resize)) {
+                            resumed = Some(Resumed::Key(key, typed));
+                        }
                         pending_input = stopped;
                         changed = true;
                         continue;
@@ -1903,7 +1953,9 @@ fn view(
                         }
                         unread = opt.unread.then_some(at);
                         waiting_end = false;
-                        aim = (!src.eof && n > 1).then_some(at);
+                        // A screen that is full stays as it is.
+                        let full = src.eof || layout.page(src, top, height)?.next.byte < src.len;
+                        aim = (n > 1 && !full).then_some(at);
                         if !near(&layout, src, &page, before, Position::at(at))? {
                             last = before
                         }
@@ -1915,9 +1967,12 @@ fn view(
                     } else {
                         // It is a part of all that there will be.
                         while !src.eof && pending_input.is_none() {
-                            pending_input = arrives(src, opt, display, decoder)?;
+                            pending_input = arrives(src, opt, display, decoder, false)?;
                         }
                         if pending_input.is_some() {
+                            if matches!(pending_input, Some(Input::Resize)) {
+                                resumed = Some(Resumed::Key(key, typed));
+                            }
                             changed = true;
                             continue;
                         }
@@ -2199,7 +2254,11 @@ fn view(
                 let before = top;
                 let shown = layout.frame(src, top)?;
                 let mut found = None;
-                let mut new_search = new_search;
+                let began = new_search;
+                if let Some(ask) = editing.filter(|_| !src.eof) {
+                    // The search can wait for a pipe, and what was typed shows meanwhile.
+                    draw_line(display, ask, &modifiers, &editor)?;
+                }
                 for turn in 0..repeat.count {
                     if turn > 0 {
                         page = layout.frame(src, top)?;
@@ -2213,6 +2272,7 @@ fn view(
                         display: &mut *display,
                         decoder: &mut *decoder,
                         left: &mut pending_input,
+                        typing: editing.is_some(),
                     };
                     found = query.navigate(src, view, new_search, repeat.reverse)?;
                     match found {
@@ -2268,6 +2328,9 @@ fn view(
                             behind = around;
                             // ESC-u has nothing to show.
                             query.cleared = cleared;
+                        } else if matches!(pending_input, Some(Input::Resize)) {
+                            query.cleared = cleared;
+                            resumed = Some(Resumed::Search(repeat, began));
                         }
                     }
                 }

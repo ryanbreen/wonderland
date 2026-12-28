@@ -627,6 +627,40 @@ class Pager(unittest.TestCase):
         os.write(self.master, b"q")
         self.assertEqual(self.status(), 0)
 
+    def test_keys_while_a_pipe_runs(self):
+        # The original waits for the end of the pipe in each of these.
+        self.launch("--incsearch", pipe=True)
+
+        def more(*lines):
+            self.child.stdin.write(b"".join(b"%s\n" % line for line in lines))
+            self.child.stdin.flush()
+
+        more(*(b"line %d" % n for n in range(1, 41)))
+        self.until(b"line 5")
+        # Around the end, a match that has come is found at once.
+        os.write(self.master, b"/\x17e 12\r")
+        self.until(b"line 16")
+        # A letter without a match yet takes the next keys.
+        os.write(self.master, b"/z\x7fe 25")
+        self.until(b"line 29")
+        os.write(self.master, b"\r")
+        # A wait goes on after a change of the size.
+        os.write(self.master, b"/zebra\r")
+        time.sleep(0.2)
+        termios.tcsetwinsize(self.master, (7, 80))
+        self.until(b"line 30")
+        more(b"zebra", b"after")
+        self.until(b"after")
+        # A line that was gone to moves on with the text.
+        os.write(self.master, b"2gj=")
+        self.until(b"lines 3-8")
+        more(*(b"late %d" % n for n in range(9)))
+        time.sleep(0.2)
+        os.write(self.master, b"j=")
+        self.until(b"lines 4-9")
+        os.write(self.master, b"q")
+        self.assertEqual(self.status(), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

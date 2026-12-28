@@ -517,6 +517,9 @@ A pipe is read on while its first part is on the screen, so the prompt and = tel
 "Waiting for data" shows at once, and not after four seconds.
 While a command waits for what a pipe sends next, q leaves at once, and after Space and the like another command
 takes the place of the rest. In the original both wait for the text.
+A search with ^W finds what has come, and goes around the end only once the pipe has ended. The original first
+waits for the whole pipe. With \-\-incsearch the pattern can be changed while a letter waits for a match, and a
+new size of the window ends no wait. The original takes no keys there, and drops the command.
 .IP \(bu 2
 ^S and a digit looks at the part of the pattern that has this number. The original looks at another one, and
 finds other lines.

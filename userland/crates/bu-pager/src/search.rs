@@ -23,6 +23,8 @@ pub struct View<'a> {
     pub decoder: &'a mut Decoder,
     /// What was typed in place of going on with the other files. The key loop has it next.
     pub left: &'a mut Option<Input>,
+    /// The pattern is still being typed.
+    pub typing: bool,
 }
 
 pub struct Search {
@@ -350,6 +352,7 @@ impl Search {
             display,
             decoder,
             left,
+            typing,
         } = view;
         let opt = layout.opt;
         let backwards = self.backwards ^ reverse;
@@ -436,20 +439,18 @@ impl Search {
                 let mut from = at;
                 loop {
                     let more = !backwards && !src.eof;
-                    if !(more && self.wrap) {
-                        if let Some(pos) = self.find(src, from, reverse, display, opt)? {
-                            return Ok(Some((file, pos)));
-                        }
+                    // The end that ^W goes around is there when the pipe has ended.
+                    let wrap = self.wrap && !more;
+                    if let Some(pos) = self.find(src, from, reverse, wrap, display, opt)? {
+                        return Ok(Some((file, pos)));
                     }
                     if !more || display.tty.stopping() {
                         break;
                     }
-                    if !self.wrap {
-                        // The last line can still grow.
-                        from = from.max(src.prev(src.len, false)?);
-                    }
+                    // The last line can still grow.
+                    from = from.max(src.prev(src.len, false)?);
                     // The pipe is still running, and what it sends next can have a match.
-                    if let Some(input) = super::arrives(src, opt, display, decoder)? {
+                    if let Some(input) = super::arrives(src, opt, display, decoder, typing)? {
                         *left = Some(input);
                         return Ok(None);
                     }
@@ -460,7 +461,9 @@ impl Search {
                     Opened::File(input) => {
                         let mut other = Source::new(input, opt)?;
                         let start = if backwards { other.len } else { 0 };
-                        if let Some(pos) = self.find(&mut other, start, reverse, display, opt)? {
+                        let found =
+                            self.find(&mut other, start, reverse, self.wrap, display, opt)?;
+                        if let Some(pos) = found {
                             return Ok(Some((file, pos)));
                         }
                     }
@@ -496,11 +499,13 @@ impl Search {
         Ok(None)
     }
 
+    /// The next line with a match. With `wrap`, the search goes on at the other end of the text.
     pub fn find(
         &self,
         src: &mut Source,
         mut at: usize,
         reverse: bool,
+        wrap: bool,
         display: &Display,
         opt: &Options,
     ) -> io::Result<Option<usize>> {
@@ -528,7 +533,7 @@ impl Search {
             } else {
                 at >= src.len
             } {
-                if !self.wrap || wrapped {
+                if !wrap || wrapped {
                     break;
                 }
                 wrapped = true;
