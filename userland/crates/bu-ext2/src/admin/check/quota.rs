@@ -104,7 +104,7 @@ impl Volume<'_> {
         Ok(usage)
     }
     /// Compare the files with what was counted. They keep the limits. Without questions, only
-    /// a file that is whole and has other counts is written.
+    /// a file that is whole is written, which has other counts or lacks someone.
     pub fn quotas(&mut self) -> Result<()> {
         if (0..3).all(|kind| self.quota_file(kind).is_none()) {
             return Ok(());
@@ -122,7 +122,7 @@ impl Volume<'_> {
                 (_, true) => Some("is damaged"),
                 _ => None,
             };
-            let mut stays = state.map(|state| format!("The {name} quota file {state}"));
+            let stays = state.map(|state| format!("The {name} quota file {state}"));
             if let Some(what) = stays.as_ref().filter(|_| !preen) {
                 let ids = match found.limited() {
                     1 => "1 ID".into(),
@@ -150,7 +150,6 @@ impl Volume<'_> {
             for owner in usage.keys().filter(|&n| some && !limits.records.contains_key(n)) {
                 wrong = true;
                 self.warn(&format!("[QUOTA WARNING] Missing quota entry ID {owner}"))?;
-                stays.get_or_insert_with(|| format!("The {name} quota file lacks an ID"));
             }
             if !wrong {
                 continue;
@@ -278,7 +277,8 @@ impl Volume<'_> {
     }
 }
 
-/// Without questions, a file is written only when nothing but the counts is wrong.
+/// Without questions, a file is written only when all of it is sound, but for the counts and
+/// for who is missing.
 #[test]
 fn a_damaged_file_waits_for_an_answer() {
     use super::tests::{asks, volume_of};
@@ -286,7 +286,7 @@ fn a_damaged_file_waits_for_an_answer() {
         restrict: SPARSE | QUOTA,
         ..Default::default()
     };
-    let (mut f, _, _) = volume_of("quota", options);
+    let (mut f, owned, _) = volume_of("quota", options);
     let table = long(&read(&mut f, 2048, 32).unwrap(), 8) * 1024;
     let node = table + 2 * word(&read(&mut f, 1024, 1024).unwrap(), 88);
     let places = read(&mut f, node + 40, 24).unwrap();
@@ -306,6 +306,16 @@ fn a_damaged_file_waits_for_an_answer() {
     let report = super::check(&mut f, asks(Mode::Preen), |_, _| Ok(true)).unwrap();
     assert!(report.halted.is_none() && !report.errors && report.repaired);
     assert_eq!(count(&mut f), (right, 9));
+    // A file of someone without a record, who gets one.
+    write(&mut f, owned + 2, &[5]).unwrap();
+    let report = super::check(&mut f, asks(Mode::Preen), |_, _| Ok(true)).unwrap();
+    assert!(report.halted.is_none() && !report.errors && report.repaired);
+    assert_eq!(count(&mut f), ((right.0 - 1, right.1 - 2048), 9));
+    let all = read(&mut f, node, 128).unwrap();
+    let blocks = (0..6).map(|n| long(&all, 40 + n * 4) * 1024);
+    let records = blocks.map(|at| read(&mut f, at, 1024).unwrap()).nth(leaf).unwrap();
+    assert_eq!((word(&records, 8), long(&records, 16 + 72)), (2, 5));
+    assert_eq!(counted(&records[16 + 72..]), (1, 2048));
     // Nothing leads to the record now, or it is not that of root.
     for (at, wrong) in [(place(1), 0), (place(leaf - 1), 0), (place(leaf) + 16, 7)] {
         write(&mut f, 0, &good).unwrap();

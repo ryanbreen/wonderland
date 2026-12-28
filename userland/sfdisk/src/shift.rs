@@ -1,6 +1,6 @@
 //! --move-data: carry what a partition holds to where its new start is.
 use super::*;
-use bu_probe::Held;
+use bu_probe::{Held, Known};
 use bu_sys::{
     disk::Block,
     signal::{real_time, sigaction, Sigaction, SIGPIPE, SIGXFSZ},
@@ -96,6 +96,16 @@ impl Move {
             return refuse("--move-data: the new place is in use; nothing was changed");
         }
         Ok(held)
+    }
+
+    /// Have the kernel drop the partition before its data moves, when another one of the disk is
+    /// in use, so that nobody can mount it until the kernel has it in its new place.
+    pub fn drop_old(&self, held: &mut Held, f: &File) -> Result<Vec<Known>> {
+        let from = (self.from * self.sector) as u64;
+        held.forget(f, |[at, _]| at == from).or_else(|(_, e)| {
+            let why = bu_diag::file_error(&e);
+            refuse(&format!("--move-data: the kernel does not drop the partition: {why}; nothing was changed"))
+        })
     }
 
     /// Tell what is to be moved.

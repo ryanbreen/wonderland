@@ -134,6 +134,34 @@ fn written(f: &File, mode: Mode<'_>, out: &mut impl Write) -> Result<()> {
     };
     told(result, mode, out)
 }
+/// The same for a disk with these claims, of which the kernel has dropped these partitions.
+fn announce(
+    t: &Table,
+    f: &File,
+    claims: bu_probe::Held,
+    gone: &[bu_probe::Known],
+    mode: Mode<'_>,
+    out: &mut impl Write,
+) -> Result<()> {
+    let whole = claims.whole();
+    if gone.is_empty() {
+        return written(whole.as_ref().unwrap_or(f), mode, out);
+    }
+    // What is left can have other numbers now.
+    let result = t.inform(f).and_then(|refused| match refused.into_iter().next() {
+        Some((_, _, e)) => Err(e),
+        None => Ok(()),
+    });
+    told(Some(result), mode, out)
+}
+/// Have the kernel take these partitions again, as the table stays the old one.
+fn give_back(f: &File, gone: &[bu_probe::Known]) -> Result<()> {
+    for (n, e) in bu_probe::restore(f, gone) {
+        let why = bu_diag::file_error(&e);
+        paint::warn(&format!("The kernel did not take partition {n} back: {why}. partprobe(8) has it read the table again."))?;
+    }
+    Ok(())
+}
 /// Say that the table was written, and whether the kernel has it.
 fn told(result: Option<Result<()>>, mode: Mode<'_>, out: &mut impl Write) -> Result<()> {
     let mut say = |text: &str| match mode.quiet {
@@ -298,12 +326,24 @@ pub fn from_script(
             // From here to the end, only the disk itself can stop this. What nobody uses now
             // is claimed until the table is written.
             let _steady = shift::Steady::new()?;
-            let claims = carry.need_free(held(f))?;
-            found.remove(&table)?;
-            let missing = carry.carry(f, log)?;
-            table.save(f).map_err(|e| carry.stranded(&e))?;
-            let whole = claims.whole();
-            let told = written(whole.as_ref().unwrap_or(f), mode, out).and_then(|()| out.flush());
+            let mut claims = carry.need_free(held(f))?;
+            let gone = match mode.silent {
+                true => Vec::new(),
+                false => carry.drop_old(&mut claims, f)?,
+            };
+            let moved = found.remove(&table).and_then(|()| carry.carry(f, log));
+            let moved = moved.and_then(|missing| {
+                table.save(f).map_err(|e| carry.stranded(&e))?;
+                Ok(missing)
+            });
+            let missing = match moved {
+                Ok(missing) => missing,
+                Err(e) => {
+                    give_back(f, &gone)?;
+                    return Err(e);
+                }
+            };
+            let told = announce(&table, f, claims, &gone, mode, out).and_then(|()| out.flush());
             if let Some(missing) = missing {
                 let text = format!("--move-data: the data has moved, and the table is written, but {missing}");
                 return paint::warn(&text).and(told).map(|()| 1);
@@ -1157,22 +1197,11 @@ pub fn action(
             },
         };
         if let Err(e) = t.save(&mut f) {
-            for (n, e) in bu_probe::restore(&f, &gone) {
-                let why = bu_diag::file_error(&e);
-                paint::warn(&format!("The kernel did not take partition {n} back: {why}. partprobe(8) has it read the table again."))?;
-            }
+            give_back(&f, &gone)?;
             return Err(e);
         }
         drop(steady);
-        let whole = claims.whole();
-        if gone.is_empty() {
-            written(whole.as_ref().unwrap_or(&f), mode, out)?;
-        } else {
-            // What is left can have other numbers now.
-            let refused = t.inform(&f)?;
-            let result = refused.into_iter().next().map_or(Ok(()), |(_, _, e)| Err(e));
-            told(Some(result), mode, out)?;
-        }
+        announce(&t, &f, claims, &gone, mode, out)?;
     } else {
         write(&t, &mut f, mode, out)?;
     }

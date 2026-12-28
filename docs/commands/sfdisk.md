@@ -4,7 +4,7 @@
 
 Change partition tables from scripts.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [114 test cases](../../userland/sfdisk/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [115 test cases](../../userland/sfdisk/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
@@ -199,7 +199,7 @@ A GPT can have up to 131072 entries of 128 bytes each. When one of its copies is
 
 When a partition reaches past the end of the disk, nothing else changes before it is deleted or made smaller; the reference makes such changes.
 
-`--move-data` changes nothing, not even the table, when the partition gets smaller, also with the start that it had, when a boot record of a logical partition is where the data would go, or when the log can't be begun or is not a regular file. The same is so when the old place or any of the new one is in use, by whatever name DISK is given, also through a loop device over it, and when the system does not tell, as without `/sys`. This is looked at right before the first write, also with `--force`, `--no-act`, and `--no-reread`, and nobody can mount either place until the table is written. The reference writes the table in these cases, and leaves the data behind. It takes an extended partition too, which is refused here. Where the places overlap, each part of the data is on the disk itself before the next one goes over it, so a move by a small distance takes longer than with the reference. It shows no progress.
+`--move-data` changes nothing, not even the table, when the partition gets smaller, also with the start that it had, when a boot record of a logical partition is where the data would go, or when the log can't be begun or is not a regular file. The same is so when the old place or any of the new one is in use, by whatever name DISK is given, also through a loop device over it, and when the system does not tell, as without `/sys`. This is looked at right before the first write, also with `--force`, `--no-act`, and `--no-reread`, and nobody can mount either place until the table is written. When another partition of the disk is in use, the kernel drops the old one before its data moves, and gets it back when that fails. If it does not drop it, nothing is changed. The reference writes the table in these cases, and leaves the data behind. It takes an extended partition too, which is refused here. Where the places overlap, each part of the data is on the disk itself before the next one goes over it, so a move by a small distance takes longer than with the reference. It shows no progress.
 
 `--discard-free` refuses a disk that is in use as a whole, an image file behind a loop device, a disk with a signature of its own beside the table, such as a FAT file system without partitions, whose boot sector looks like a DOS table, a DOS table without partitions, and a table with errors. It also refuses a disk where the kernel knows a partition that the table has not, or does not tell which it knows, and one where an area that the table leaves free is mounted or otherwise in use. It looks right before it discards, and after it has the lock. The reference takes such a FAT file system and such an empty table for free space and discards them.
 

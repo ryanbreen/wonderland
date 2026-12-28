@@ -94,8 +94,9 @@ reference marks an empty one too
 .B \-\-delete DISK [N...]
 Delete these partitions, or all. Every N is a number that the disk has now, in any order. The
 reference counts again after each logical partition, so that 5 6 deletes 5 and 7. One that is
-not there, or given twice, is an error, and nothing is written. Nobody can mount a partition that
-goes until the table is written
+not there, or given twice, is an error, and nothing is written. Nobody can mount a partition that goes.
+When another partition of the disk is in use, the kernel drops those that go right before the table is
+written, and gets them back when that fails. If it does not drop one, nothing is written
 .TP
 .B \-d, \-\-dump DISK
 Print a reusable script
@@ -292,7 +293,9 @@ start that it had, when a boot record of a logical partition is where the data w
 log can't be begun or is not a regular file. The same is so when the old place or any of the new one is
 in use, by whatever name DISK is given, also through a loop device over it, and when the system does not
 tell, as without /sys. This is looked at right before the first write, also with \-\-force, \-\-no\-act, and
-\-\-no\-reread, and nobody can mount either place until the table is written. The reference writes the table
+\-\-no\-reread, and nobody can mount either place until the table is written. When another partition of the disk is in
+use, the kernel drops the old one before its data moves, and gets it back when that fails. If it does not
+drop it, nothing is changed. The reference writes the table
 in these cases, and leaves the data behind. It takes an extended partition too, which is refused
 here. Where the places overlap, each part of the data is on the disk itself before the next one
 goes over it, so a move by a small distance takes longer than with the reference. It shows no progress.

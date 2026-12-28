@@ -231,11 +231,15 @@ wrong counts of links, wrong maps of blocks and inodes, and wrong totals and
 checksums of a group or of the volume
 .IP \(bu 2
 the files of quota, when they are missing or damaged, or say something else than what each user,
-group, and project has: they are written again, and the limits that can be read stay, also those
-behind a damaged place, where the original can lose them. When a block of such a file cannot be read, the
-check says that limits are lost by the repair, and
+group, and project has: they are written again.
 .B \-p
-leaves the file and stops with status 4. When there is no room for the new file, that is an error that is left. When the
+writes one only when all of the file can be read, and the index in it leads to every record once. It
+corrects the counts, adds a record for each who has files and none, and keeps every limit. Else it
+leaves the file as it is, says so, and stops with status 4, where the original writes it anew.
+.BR \-y ,
+or a yes, writes a damaged one again with the limits from every block that still reads as a list of
+them, also when the index no longer leads there, where the original loses them. It says for how many
+IDs limits were found, and that others may be lost. When there is no room for the new file, that is an error that is left. When the
 superblock names another inode for one of them than it can be, that inode is not touched, where the
 original takes it for the file and can clear a directory
 .PP
