@@ -86,7 +86,7 @@ A session has `SSH_CLIENT` and `SSH_CONNECTION` in its environment, which name t
 
 With PermitUserEnvironment, the lines `NAME=VALUE` in `~/.ssh/environment` are in it as well. Blank lines and lines that start with # do not count.
 
-Before a shell or a command starts, also one that a key names, the account's shell has `/bin/sh` run `~/.ssh/rc`, if it is there and PermitUserRC and the options of the key allow it, and `/etc/ssh/sshrc` if not. For a subsystem and ForceCommand only `/etc/ssh/sshrc` runs, and for the SFTP server that is part of sshd neither does. With the client's display, the file that runs gets a line with the name and the digits of the cookie on its standard input, and has to give them to xauth(1). When neither runs, sshd does that. This is one way to do it in the file:
+Before a shell or a command starts, also one that a key names, the account's shell has `/bin/sh` run `~/.ssh/rc`, if it is there and PermitUserRC and the options of the key allow it, and `/etc/ssh/sshrc` if not. For a subsystem and ForceCommand only `/etc/ssh/sshrc` runs, and for internal-sftp neither does. With the client's display, the file that runs gets a line with the name and the digits of the cookie on its standard input, and has to give them to xauth(1). When neither runs, sshd does that. This is one way to do it in the file:
 
 ```
 if read name cookie && [ -n "$DISPLAY" ]; then

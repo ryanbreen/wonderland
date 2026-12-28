@@ -150,7 +150,7 @@ channels once all of them have been silent for this long.
 Make DIRECTORY the root directory of the sessions (default none). Each part
 of the path must belong to root and be writable by no one else, or the session
 does not start. A shell or command must be there with what it needs.
-SFTP needs nothing there. The paths of forwarded Unix sockets, and the socket of the
+internal\-sftp needs nothing there. The paths of forwarded Unix sockets, and the socket of the
 client's agent, are in DIRECTORY too. The server must run as root.
 .TP
 .BR ClientAliveInterval " TIME *, " ClientAliveCountMax " N *"
@@ -370,13 +370,17 @@ The bits that the file of a forwarded Unix socket does not have (default 0177).
 Whether a Unix socket takes the place of an old one (default no).
 .TP
 .B Subsystem NAME COMMAND *
-A program for a subsystem, which the account's shell runs. When COMMAND is
-internal\-sftp or a program whose name is sftp\-server, the server's own SFTP
-server runs in its place, with the options that COMMAND has: sftp\-server(8) explains
-them. For example, internal\-sftp \-R lets clients read only. Quotes keep a path with spaces together, and then
+A program for a subsystem, which the account's shell runs. An account whose shell is nologin(8) gets
+no files that way. When COMMAND is internal\-sftp, the server's own SFTP server runs without a shell, also for such an account,
+with the options that COMMAND has: sftp\-server(8) explains
+them. For example, internal\-sftp \-R lets clients read only. The same server stands in, below the shell, for a program with
+the name sftp\-server that is nowhere: neither at its path nor, for a name without a slash, in a folder of the session's PATH.
+One that is there runs, and one that the account may not run gives no files. With ChrootDirectory both the shell and the program
+have to be in that directory, or sshd in the place of the program, under the path that it has outside. The log says when neither
+is there. internal\-sftp needs none of them. Quotes keep a path with spaces together, and then
 the arguments stand after the quoted path. What the program writes to its standard error
 goes nowhere. Subsystem lines in a Match block take
-the place of all others. With no Subsystem line, sshd offers sftp, which OpenSSH
+the place of all others. With no Subsystem line, sshd offers sftp as if the line named a program sftp\-server, which OpenSSH
 does not.
 .TP
 .B SyslogFacility FACILITY

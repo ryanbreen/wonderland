@@ -627,8 +627,7 @@ pub fn order(plan: &Plan, order: &str) -> std::result::Result<u8, Exit> {
 fn a_door_is_for_its_owner_and_goes_with_it() {
     use std::os::unix::fs::PermissionsExt;
     // The name of a socket has about 100 bytes, and the folder of the system can take half.
-    let folder = std::env::temp_dir().join(format!("door{}", std::process::id()));
-    fs::create_dir_all(&folder).unwrap();
+    let folder = crate::tests::folder("door");
     let path = folder.join("s");
     let door = Door::listen(&path).unwrap();
     let mode = path.symlink_metadata().unwrap().permissions().mode();

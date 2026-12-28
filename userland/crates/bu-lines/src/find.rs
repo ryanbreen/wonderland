@@ -148,6 +148,17 @@ fn from_here(name: &[u8]) -> Vec<u8> {
 }
 
 impl Editor {
+    /// The same for a name that can lack one of the ends that suffixesadd has.
+    pub fn found_with_endings(&self, name: &[u8]) -> Result<Vec<Vec<u8>>> {
+        let mut found = self.found_in_path(name)?;
+        for end in super::settings::items(self.value("suffixesadd")) {
+            if !end.is_empty() {
+                found.extend(self.found_in_path(&[name, &end].concat())?);
+            }
+        }
+        Ok(found)
+    }
+
     /// The files that a name leads to through the option path.
     pub fn found_in_path(&self, name: &[u8]) -> Result<Vec<Vec<u8>>> {
         let pattern = self.pattern_of(&Self::escaped_but_home(name))?;

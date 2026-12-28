@@ -437,6 +437,19 @@ impl Aes {
         }
     }
 
+    /// Encrypt blocks in place in CBC mode (SP 800-38A section 6.2). `last` is the vector, or the
+    /// encrypted block before them, and then the last one of them.
+    pub fn chain(&self, last: &mut [u8; 16], blocks: &mut [[u8; 16]]) {
+        if let Self::Own(keys) = self {
+            return keys.chain(last, blocks);
+        }
+        for block in blocks {
+            block.iter_mut().zip(*last).for_each(|(own, other)| *own ^= other);
+            self.encrypt_block(block);
+            *last = *block;
+        }
+    }
+
     /// Counter mode with a counter of 128 bits (SP 800-38A section 6.5), over whole
     /// blocks. It encrypts and decrypts, and leaves the counter for what follows.
     pub fn count(&self, counter: &mut u128, data: &mut [u8]) {
@@ -498,6 +511,30 @@ fn counts_blocks() {
             aes.encrypt_block(&mut block);
             assert_eq!(own, block);
         }
+    }
+}
+
+/// SP 800-38A section F.2.1, with and without the processor's instructions.
+#[test]
+fn chains_blocks() {
+    let bytes = crate::bytes;
+    let key = bytes("2b7e151628aed2a6abf7158809cf4f3c");
+    let plain = bytes(concat!(
+        "6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e51",
+        "30c81c46a35ce411e5fbc1191a0a52eff69f2445df4f9b17ad2b417be66c3710",
+    ));
+    let want = bytes(concat!(
+        "7649abac8119b246cee98e9b12e9197d5086cb9b507219ee95db113a917678b2",
+        "73bed6b8e3c1743b7116e69e222295163ff1caa1681fac09120eca307586e1a7",
+    ));
+    for aes in [Aes::new(&key), Aes::plain(&key)] {
+        let mut last = std::array::from_fn(|i| i as u8);
+        let mut data = plain.clone();
+        // In two parts, as packets come.
+        let (one, two) = data.as_chunks_mut().0.split_at_mut(1);
+        aes.chain(&mut last, one);
+        aes.chain(&mut last, two);
+        assert_eq!((&data[..], &data[48..]), (&want[..], &last[..]));
     }
 }
 

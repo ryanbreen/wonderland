@@ -61,9 +61,9 @@ impl Hosts {
         })
     }
     /// Whether each line is one that such a file has. Those that are not have been told.
-    fn is_sound(&self) -> bool {
+    fn is_sound(&self, rows: &[Row]) -> bool {
         let mut sound = true;
-        for row in self.rows() {
+        for row in rows {
             let text = row.text.trim_ascii();
             if row.own.is_none() && !text.is_empty() && !text.starts_with(b"#") {
                 let (file, at) = (self.file.display(), row.at);
@@ -95,7 +95,8 @@ impl Hosts {
     }
     /// The lines that say the same without a name in them, one for each name. None is for a line
     /// that has to stay as it is.
-    fn hidden(&self, Row { at, text, own }: &Row, loud: bool) -> Result<Option<Vec<Vec<u8>>>> {
+    fn hidden(&self, row: &Row, salts: &mut Salts, loud: bool) -> Result<Option<Vec<Vec<u8>>>> {
+        let Row { at, text, own } = row;
         let Some(own) = own else {
             return Ok(None);
         };
@@ -117,8 +118,7 @@ impl Hosts {
         let rest = text.trim_ascii_start()[own.hosts.len()..].trim_ascii_start();
         let mut lines = Vec::new();
         for name in own.hosts.split(|b| *b == b',') {
-            let salt = bu_cipher::random().map_err(|error| fatal(&why(&error)))?;
-            let name = hashed(&String::from_utf8_lossy(name), &salt);
+            let name = hashed(&String::from_utf8_lossy(name), &salts.next()?);
             lines.push([name.as_bytes(), b" ", rest].concat());
         }
         Ok(Some(lines))
@@ -133,8 +133,22 @@ impl Hosts {
     }
 }
 
+/// Random salts, of which the system gives some at a time.
+#[derive(Default)]
+struct Salts(Vec<[u8; 20]>);
+impl Salts {
+    fn next(&mut self) -> Result<[u8; 20]> {
+        if self.0.is_empty() {
+            let some: [u8; 240] = bu_cipher::random().map_err(|error| fatal(&why(&error)))?;
+            self.0.extend(some.as_chunks().0);
+        }
+        Ok(self.0.pop().expect("there are some"))
+    }
+}
+
 pub fn find(options: &Options, host: &str) -> Result<()> {
     let hosts = Hosts::open(options)?;
+    let mut salts = Salts::default();
     let mut found = false;
     let hash = options.hashes;
     for row in hosts.rows() {
@@ -155,7 +169,7 @@ pub fn find(options: &Options, host: &str) -> Result<()> {
         }
         if !options.prints {
             let lines = match hash {
-                true => hosts.hidden(&row, false)?,
+                true => hosts.hidden(&row, &mut salts, false)?,
                 false => None,
             };
             for line in lines.unwrap_or_else(|| vec![row.text.to_vec()]) {
@@ -178,19 +192,20 @@ pub fn find(options: &Options, host: &str) -> Result<()> {
 
 pub fn remove(options: &Options, host: &str) -> Result<()> {
     let hosts = Hosts::open(options)?;
+    let rows: Vec<_> = hosts.rows().collect();
     let mut kept = Vec::new();
     let mut found = false;
-    for row in hosts.rows() {
+    for row in &rows {
         // A mark of the user is about more than the key that a host has today.
-        let gone = |own: Line| own.mark == Mark::None && own.names(host);
-        if row.own.is_some_and(gone) {
+        let gone = |own: &Line| own.mark == Mark::None && own.names(host);
+        if row.own.as_ref().is_some_and(gone) {
             print(&format!("# Host {host} found: line {}\n", row.at))?;
             found = true;
         } else {
             kept.push(row.text.to_vec());
         }
     }
-    refuse(&hosts)?;
+    refuse(&hosts, &rows)?;
     if !found {
         let file = hosts.file.display();
         log::error(&format!("Host {} not found in {file}", log::shown(host)));
@@ -200,8 +215,8 @@ pub fn remove(options: &Options, host: &str) -> Result<()> {
     hosts.told()
 }
 /// A file with lines that nobody understands stays as it is.
-fn refuse(hosts: &Hosts) -> Result<()> {
-    if hosts.is_sound() {
+fn refuse(hosts: &Hosts, rows: &[Row]) -> Result<()> {
+    if hosts.is_sound(rows) {
         return Ok(());
     }
     let file = hosts.file.display();
@@ -212,14 +227,16 @@ fn refuse(hosts: &Hosts) -> Result<()> {
 
 pub fn hash(options: &Options) -> Result<()> {
     let hosts = Hosts::open(options)?;
+    let rows: Vec<_> = hosts.rows().collect();
+    let mut salts = Salts::default();
     let mut lines = Vec::new();
     let mut names = false;
-    for row in hosts.rows() {
-        let hidden = hosts.hidden(&row, true)?;
+    for row in &rows {
+        let hidden = hosts.hidden(row, &mut salts, true)?;
         names |= hidden.is_some();
         lines.extend(hidden.unwrap_or_else(|| vec![row.text.to_vec()]));
     }
-    refuse(&hosts)?;
+    refuse(&hosts, &rows)?;
     hosts.change(&lines)?;
     hosts.told()?;
     if names {

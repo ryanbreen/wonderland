@@ -57,6 +57,18 @@ macro_rules! shared {
 
         #[inline]
         #[target_feature(enable = $features)]
+        pub(super) fn chained(keys: &[Block], last: &mut Block, blocks: &mut [Block]) {
+            let (keys, rounds) = loaded(keys);
+            let mut state = load(last);
+            for block in blocks {
+                [state] = encrypted(&keys[..=rounds], [xor(state, load(block))]);
+                store(block, state);
+            }
+            store(last, state);
+        }
+
+        #[inline]
+        #[target_feature(enable = $features)]
         pub(super) fn counter(keys: &[Block], nonce: &[u8; 12], first: u32, data: &mut [u8]) {
             let (keys, rounds) = loaded(keys);
             let keys = &keys[..=rounds];
@@ -478,6 +490,14 @@ impl Keys {
     pub fn decrypt(&self, blocks: &mut [Block]) {
         // SAFETY: as in encrypt.
         unsafe { own::blocks(&self.0, blocks, true) }
+    }
+
+    /// Encrypt blocks in place in CBC mode (SP 800-38A section 6.2). `last` is the vector, or the
+    /// encrypted block before them, and then the last one of them.
+    #[inline]
+    pub fn chain(&self, last: &mut Block, blocks: &mut [Block]) {
+        // SAFETY: as in encrypt.
+        unsafe { own::chained(&self.0, last, blocks) }
     }
 
     /// Add the key stream of GCM's counter mode (SP 800-38D section 6.5), whose

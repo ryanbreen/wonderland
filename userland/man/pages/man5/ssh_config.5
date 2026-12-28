@@ -262,7 +262,8 @@ have the public one next to it in FILE.pub: ssh then knows whether the server wa
 asks for a passphrase.
 .TP
 .B CertificateFile
-A certificate for one of the keys. Each line adds one.
+A certificate for one of the keys. Each line adds one. With such a line, also with none, ssh does not
+look for the certificate KEY\-cert.pub beside a key.
 .TP
 .B IdentitiesOnly
 yes: use only the keys of IdentityFile and CertificateFile, even when the agent has more. A server that allows few
@@ -333,6 +334,7 @@ With yes, your shell runs LocalCommand here once you are logged in.
 .TP
 .B LogLevel
 QUIET, FATAL, ERROR, INFO, VERBOSE, DEBUG, DEBUG2, or DEBUG3. \-q and \-v set it too.
+QUIET, FATAL, and ERROR hide the text that a server shows before the login.
 .TP
 .B LogVerbose
 Show every message from these places in the source of ssh, whatever LogLevel says, with the place in front of it. A value is a list of patterns for

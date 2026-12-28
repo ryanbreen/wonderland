@@ -259,7 +259,7 @@ HOSTS has names, addresses, and patterns, with commas between them. ! before one
   A key to log in with. Each line adds one. none has no key. It can be a public key, or have the public one next to it in FILE.pub: ssh then knows whether the server wants the key before it asks for a passphrase.
 
 - **`CertificateFile`**\
-  A certificate for one of the keys. Each line adds one.
+  A certificate for one of the keys. Each line adds one. With such a line, also with none, ssh does not look for the certificate KEY-cert.pub beside a key.
 
 - **`IdentitiesOnly`**\
   yes: use only the keys of IdentityFile and CertificateFile, even when the agent has more. A server that allows few attempts needs it.
@@ -324,7 +324,7 @@ HOSTS has names, addresses, and patterns, with commas between them. ! before one
   With yes, your shell runs LocalCommand here once you are logged in.
 
 - **`LogLevel`**\
-  QUIET, FATAL, ERROR, INFO, VERBOSE, DEBUG, DEBUG2, or DEBUG3. `-q` and `-v` set it too.
+  QUIET, FATAL, ERROR, INFO, VERBOSE, DEBUG, DEBUG2, or DEBUG3. `-q` and `-v` set it too. QUIET, FATAL, and ERROR hide the text that a server shows before the login.
 
 - **`LogVerbose`**\
   Show every message from these places in the source of ssh, whatever LogLevel says, with the place in front of it. A value is a list of patterns for FILE::LINE, as in trust.rs:\*. \*:\* shows all. none shows no more than LogLevel does.

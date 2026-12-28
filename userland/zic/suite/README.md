@@ -1,7 +1,7 @@
 # Historical comparison
 
 From the repository root, build the debug binaries for zic, zdump, and
-bcapture. Run `nice -n 15 python3 userland/zic/check_tzdata.py` with the
+bcapture. Run `python3 userland/zic/check_tzdata.py` with the
 image recorded in `golden/ORACLE` available locally.
 
 The check downloads tzdata 2025b, checks its SHA-256 digest, and reads

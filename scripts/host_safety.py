@@ -76,7 +76,7 @@ def replay(package, staged, original):
     profile = ["--release"] if "release" in Path(original).parts else []
     platform = ["--target", target] if target in Path(original).parts else []
     output = subprocess.check_output([
-        "cargo", *action, "--offline", "--locked", "-j", "8", "--message-format=json-render-diagnostics",
+        "cargo", *action, "--locked", "-j", "8", "--message-format=json-render-diagnostics",
         *selection, *profile, *platform,
     ], cwd=ROOT)
     artifacts = [msg["executable"] for msg in map(json.loads, output.splitlines())
@@ -115,7 +115,7 @@ def linux_runner(image, binary, *args):
         "--env=BREENIX_UI_WIDGETS", "--env=BREENIX_LOOK",
         "--env=RUST_TEST_THREADS=8", "--env=RAYON_NUM_THREADS=8",
         "--volume", f"{ROOT}:{ROOT}:ro", "--workdir", str(cwd), *mounts,
-        image, "/usr/bin/nice", "-n", "15", "/bin/sh", str(SCRIPT.with_suffix(".sh")),
+        image, "/bin/sh", str(SCRIPT.with_suffix(".sh")),
         str(exe), *args,
     ]
     os.execvp(command[0], command)

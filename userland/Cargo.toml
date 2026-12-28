@@ -22,21 +22,21 @@ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("breenix
 undocumented_unsafe_blocks = "deny"
 missing_safety_doc = "deny"
 
-# A panic ends the program where it is, so it needs no tables to unwind with. Tests are
-# built with unwinding whatever this says, as their harness needs it. The same input
-# has to give the same program, so nothing is kept from one build for the next.
+# A panic ends a release program where it is, so that needs no tables to unwind with. A test that
+# fails must not end the others, so tests unwind, and so do the programs that are built with them
+# (.cargo/config.toml says why). The same input has to give the same program, so nothing is kept
+# from one build for the next.
 [profile.dev]
-panic = "abort"
 incremental = false
 
 # A wrong sum in a size or an offset has to end the program here too, and not go on with
 # another number. The programs are small first. One unit for each crate, and the
 # optimizer over all crates of a program, make them smaller and quicker. The packages
 # below, whose loops do the work of their programs, are built for speed.
-# The names of the symbols are about a quarter of a program, and only debuggers, profilers, and
-# backtraces read them: RUSTFLAGS=-Cstrip=none keeps them. A panic names its file and line
-# without them. Cargo forgets strip for a package with settings of its own, so each program
-# below says it again (scripts/check.py looks).
+# The names of the symbols are about a quarter of a program, and only debuggers and profilers
+# read them: RUSTFLAGS=-Cstrip=none keeps them. A panic names its file and line without them.
+# Cargo forgets strip for a package with settings of its own, so each program below says it
+# again (scripts/check.py looks).
 [profile.release]
 opt-level = "s"
 lto = true
@@ -84,6 +84,9 @@ strip = "symbols"
 opt-level = 3
 
 [profile.release.package.bu-js]
+opt-level = 3
+
+[profile.release.package.bu-lines]
 opt-level = 3
 
 [profile.release.package.bu-num]

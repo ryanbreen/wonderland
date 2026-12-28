@@ -400,7 +400,16 @@ mod tests {
             io::ErrorKind::AddrInUse
         );
         drop(held);
-        listen(there, 1).unwrap();
+        soon(|| listen(there, 1).is_ok());
+    }
+    /// Wait for what comes once a socket is closed: a program that another test starts at this
+    /// moment has the socket too until it runs.
+    fn soon(mut done: impl FnMut() -> bool) {
+        let end = Instant::now() + Duration::from_secs(20);
+        while !done() {
+            assert!(Instant::now() < end);
+            sleep(Duration::from_millis(1));
+        }
     }
 
     /// Any port that is free.
@@ -448,7 +457,7 @@ mod tests {
         assert!(!door.closed());
         door.close();
         assert!(door.closed());
-        assert!(TcpStream::connect(to).is_err());
+        soon(|| TcpStream::connect(to).is_err());
         let next = Door::open(&[to], false, Limits::default());
         assert!(next.is_some());
         // With a pipe to wait for, and then with nothing.

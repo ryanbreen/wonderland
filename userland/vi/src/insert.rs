@@ -7,7 +7,11 @@ use crate::edit::{
 use crate::motion::{blank, next, prev, Keys, Pos, Shape};
 use crate::operate::{MOST_TEXT, TOO_LONG};
 use bu_bytes::ByteSlice;
-use bu_lines::{settings::pairs, RegisterShape};
+use bu_lines::{
+    comments::{numbered, After, End},
+    settings::pairs,
+    RegisterShape,
+};
 use bu_screen::Key;
 
 /// What an insertion remembers until Escape.
@@ -34,6 +38,10 @@ pub struct Insertion {
     pub(crate) indented: bool,
     /// Ctrl-T or Ctrl-D changed them.
     shifted: bool,
+    /// The marks of a comment that the line got, and the key that ends it right after them.
+    closes: Option<(Vec<u8>, End)>,
+    /// The line was longer than textwidth when the insertion started.
+    long: bool,
     /// The indent was typed, and cindent leaves it alone.
     pub(crate) own_indent: bool,
     /// The indent that ^ Ctrl-D took from this line only.
@@ -64,6 +72,15 @@ pub struct Insertion {
     pub(crate) completion: Option<Completion>,
     /// Where the last completion ended.
     pub(crate) completed: Option<Pos>,
+}
+
+/// What a new line starts with where the one before it has a comment.
+enum Marks {
+    None,
+    /// The marks of the comment, with its indent, and the key that ends it.
+    Text(Vec<u8>, Option<End>),
+    /// Only the indent that the comment has, because it has ended.
+    Indent(Vec<u8>),
 }
 
 /// A character that replace mode wrote.
@@ -218,6 +235,8 @@ impl Visual {
             copies,
             open,
             indented: self.insertion.indented,
+            closes: self.insertion.closes.take(),
+            long: self.editor.formats(b'l') && self.is_long(self.pos.row),
             ..Insertion::default()
         };
         self.inserting = true;
@@ -302,6 +321,45 @@ impl Visual {
         Ok(())
     }
 
+    /// Whether a line has more columns than textwidth lets it have.
+    fn is_long(&self, row: usize) -> bool {
+        let width = self.editor.num("textwidth");
+        width > 0 && self.columns().width(self.line(row)) > width
+    }
+
+    /// The marks of a comment that a new line gets below a line, or above it. The second is an
+    /// indent where a comment has ended.
+    fn comment_after(&mut self, row: usize, text: &[u8], above: bool) -> Marks {
+        let comments = self.editor.comments();
+        let indents = self.indents();
+        let Some(leader) = comments.leader(text, above) else {
+            // Measured: only with cindent does a comment after a statement go on.
+            let trailing = self.indents_code() && !self.editor.formats(b'/');
+            let leader = comments.trailing(text, true).filter(|_| trailing && !above);
+            return leader.map_or(Marks::None, |leader| {
+                let blanks = self.columns().width(&text[..leader.at]);
+                let marks = &text[leader.at..leader.bytes];
+                Marks::Text([&self.editor.gap(0, blanks)[..], marks].concat(), None)
+            });
+        };
+        match comments.after(text, &leader, above, indents) {
+            After::Nothing => Marks::None,
+            After::Marks(marks, end) => Marks::Text(marks, end),
+            After::Ended(start) => {
+                let starts = |line: &[u8]| {
+                    let blanks = line.iter().take_while(|b| blank(b)).count();
+                    line[blanks..].starts_with(&start).then_some(blanks)
+                };
+                let mut rows = (1..=row).rev().take(1000);
+                match rows.find_map(|row| Some(self.line(row)[..starts(self.line(row))?].to_vec()))
+                {
+                    Some(indent) if indents && !self.indents_code() => Marks::Indent(indent),
+                    _ => Marks::None,
+                }
+            }
+        }
+    }
+
     fn open_line(&mut self, below: bool) -> Result<()> {
         if self.editor.buffer.is_empty() {
             // A text without lines shows an empty one, which stays.
@@ -316,11 +374,26 @@ impl Visual {
             let width = self.columns().width(&indent);
             indent = self.editor.gap(0, width + self.editor.shift_width());
         }
+        let mut marks = false;
+        if self.editor.formats(b'o') {
+            let line = line.to_vec();
+            match self.comment_after(row, &line, !below) {
+                Marks::Text(text, end) => {
+                    self.insertion.closes = end.map(|end| (text.clone(), end));
+                    (marks, indent) = (true, text);
+                }
+                Marks::Indent(blanks) => indent = blanks,
+                Marks::None => {}
+            }
+        }
         let at = row - usize::from(!below);
         self.pos = Pos::new(at + 1, indent.len());
         self.insertion.indented = !indent.is_empty();
         self.editor.buffer.edit(at, 0, vec![indent.into()])?;
         self.enter_change(self.pos);
+        if marks {
+            return Ok(());
+        }
         self.indent_opened(below)
     }
 
@@ -356,7 +429,10 @@ impl Visual {
                 width += self.editor.shift_width();
             }
         }
-        self.editor.gap(0, width)
+        match self.editor.flag("copyindent") {
+            true => self.editor.copied_indent(line, width),
+            false => self.editor.gap(0, width),
+        }
     }
 
     /// Return from the command that Ctrl-O asked for.
@@ -738,6 +814,10 @@ impl Visual {
                 self.asking = Some(EXPRESSION);
                 return Ok(());
             }
+            if name < b' ' {
+                // No register has such a name.
+                return Ok(());
+            }
             let (lines, shape) = match self.contents(name) {
                 Ok(found) => found,
                 Err(why) => {
@@ -814,6 +894,18 @@ impl Visual {
     fn type_character(&mut self, character: &[u8]) -> Result<()> {
         self.smart_indent(character)?;
         self.insertion.indented = false;
+        if let Some((marks, end)) = self.insertion.closes.take() {
+            let p = self.pos;
+            // Measured: the marks have to be all that is before the cursor, in any line.
+            let before = self.line(p.row)[..p.col].trim_ascii_end();
+            if character == [end.key] && before == marks.trim_ascii_end() {
+                // The middle of the comment gives way to its end.
+                self.erase(Pos::new(p.row, 0), p)?;
+                self.insert(&end.text)?;
+                self.insertion.typed.extend_from_slice(character);
+                return Ok(());
+            }
+        }
         if character.first().is_some_and(blank) {
             let line = &self.line(self.pos.row)[..self.pos.col];
             self.insertion.own_indent |= line.iter().all(blank);
@@ -975,6 +1067,9 @@ impl Visual {
             0 => self.width() - margin,
             width => width,
         };
+        if self.insertion.long && self.pos.row == self.insertion.start.row {
+            return Ok(());
+        }
         loop {
             let p = self.pos;
             let line = self.line(p.row);
@@ -983,11 +1078,38 @@ impl Visual {
             if columns.width(&line[..p.col]) + typed <= limit {
                 return Ok(());
             }
+            let comments = self.editor.comments();
+            let leader = comments.leader(line, false).or_else(|| {
+                let trailing = self.indents_code() && !self.editor.formats(b'/');
+                comments.trailing(line, true).filter(|_| trailing)
+            });
+            // Vim's reference manual, fo-table.
+            let marks = leader.as_ref().filter(|leader| leader.bytes <= p.col);
+            let wanted = if marks.is_some() && self.editor.formats(b'c') {
+                b'c'
+            } else {
+                b't'
+            };
+            if !self.editor.formats(wanted) {
+                return Ok(());
+            }
+            let marks = marks.filter(|_| wanted == b'c').map(|leader| leader.bytes);
             // The last blanks that start within the limit, or else the first after it.
             let indent = line.iter().take_while(|b| blank(b)).count();
+            let text = marks.unwrap_or(indent);
+            let item = match self.editor.formats(b'n') {
+                true => numbered(line, text).filter(|&at| at <= p.col),
+                false => None,
+            };
+            let lone = self.editor.formats(b'1');
             let mut found = None;
-            for (i, b) in line[..p.col].iter().enumerate().skip(indent) {
+            for (i, b) in line[..p.col].iter().enumerate().skip(item.unwrap_or(text)) {
                 if !blank(b) || i > 0 && blank(&line[i - 1]) {
+                    continue;
+                }
+                let letter = prev(line, i);
+                if lone && found.is_some() && letter > 0 && blank(&line[letter - 1]) {
+                    // A word of one letter goes with the word after it.
                     continue;
                 }
                 let fits = columns.width(&line[..i]) <= limit;
@@ -997,10 +1119,22 @@ impl Visual {
             }
             let Some(at) = found else { return Ok(()) };
             let mut after = at + line[at..].iter().take_while(|b| blank(b)).count();
-            if !self.indents() {
+            if !self.indents() && marks.is_none() {
                 after = after.min(p.col);
             }
-            let indent = self.indent_after(&line[..at], true);
+            let mut indent = self.indent_after(&line[..at], true);
+            let head = line[..at].to_vec();
+            if marks.is_some() {
+                if let Marks::Text(text, _) = self.comment_after(p.row, &head, false) {
+                    indent = text;
+                }
+            }
+            if let Some(item) = item {
+                let blanks = columns.width(&head[..item]);
+                let from = columns.width(&indent);
+                indent.extend(vec![b' '; blanks.saturating_sub(from)]);
+            }
+            let line = self.line(p.row);
             let tail = [indent.as_slice(), &line[after..]].concat();
             let head = Text::from(&line[..at]);
             let col = p.col.saturating_sub(after) + indent.len();
@@ -1008,7 +1142,9 @@ impl Visual {
                 .buffer
                 .edit(p.row - 1, 1, vec![head, tail.into()])?;
             self.pos = Pos::new(p.row + 1, col);
-            self.indent_opened(true)?;
+            if marks.is_none() {
+                self.indent_opened(true)?;
+            }
         }
     }
 
@@ -1016,6 +1152,7 @@ impl Visual {
         let p = self.pos;
         let indented = std::mem::take(&mut self.insertion.indented);
         let kept = self.insertion.kept.take();
+        self.insertion.closes = None;
         let line = self.line(p.row);
         let (mut head, mut tail) = (&line[..p.col], &line[p.col..]);
         let brace = tail.trim_ascii_start().starts_with(b"{");
@@ -1023,8 +1160,25 @@ impl Visual {
         if let Some(kept) = kept {
             indent = kept;
         }
+        let mut marks = false;
+        if self.editor.formats(b'r') && !self.insertion.cells {
+            let text = head.to_vec();
+            match self.comment_after(p.row, &text, false) {
+                Marks::Text(text, end) => {
+                    self.insertion.closes = end.map(|end| (text.clone(), end));
+                    (marks, indent) = (true, text);
+                }
+                Marks::Indent(blanks) => indent = blanks,
+                Marks::None => {}
+            }
+            let line = self.line(p.row);
+            (head, tail) = (&line[..p.col], &line[p.col..]);
+        }
         if indented && head.iter().all(blank) {
             head = b"";
+        } else if indented {
+            // The line has only the marks of a comment, which need no blanks after them.
+            head = &head[..head.len() - head.iter().rev().take_while(|b| blank(b)).count()];
         }
         if self.insertion.cells {
             // The rest of the line is written over, and then the next line.
@@ -1039,7 +1193,7 @@ impl Visual {
             self.insertion.typed.push(b'\n');
             return Ok(());
         }
-        if self.indents() {
+        if self.indents() || marks {
             tail = &tail[tail.iter().take_while(|b| blank(b)).count()..];
         }
         let lines = vec![
@@ -1054,6 +1208,9 @@ impl Visual {
         self.insertion.shifted = false;
         self.insertion.typed.push(b'\n');
         self.insertion.replaced.clear();
+        if marks {
+            return Ok(());
+        }
         self.indent_opened(true)
     }
 
@@ -1218,7 +1375,7 @@ impl Visual {
             false => (width - 1) / step * step,
         };
         let rest = old + usize::from(mark);
-        let mut indent = self.editor.gap(0, width);
+        let mut indent = self.editor.indent(line, width);
         let mut at = indent.len();
         if p.col < old {
             // Inside the indent the cursor moves as far as the text does.
@@ -1350,6 +1507,7 @@ impl Visual {
             self.insertion.last = text;
         }
         self.insertion.replaced.clear();
+        self.insertion.closes = None;
         self.inserting = false;
         Ok(())
     }
@@ -1357,12 +1515,13 @@ impl Visual {
     /// Take back the indent of a line that got no text.
     fn trim_indent(&mut self) -> Result<()> {
         let p = self.pos;
-        if std::mem::take(&mut self.insertion.indented)
-            && self.indents()
-            && self.editor.modifiable().is_ok()
-            && self.line(p.row).iter().all(blank)
-        {
-            self.erase(Pos::new(p.row, 0), Pos::new(p.row, self.line(p.row).len()))?;
+        if std::mem::take(&mut self.insertion.indented) && self.editor.modifiable().is_ok() {
+            // The marks of a comment stay, without the blanks after them.
+            let line = self.line(p.row);
+            let blanks = line.iter().rev().take_while(|b| blank(b)).count();
+            if p.col == line.len() && (blanks < line.len() || self.indents()) {
+                self.erase(Pos::new(p.row, line.len() - blanks), p)?;
+            }
         }
         Ok(())
     }

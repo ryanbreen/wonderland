@@ -35,9 +35,12 @@ pub(crate) enum Modifier {
     Verbose,
     /// Only the lines or the names that a pattern matches, or with ! the others.
     Filter,
-    /// It changes nothing here: there are no commands that run by themselves, no windows of a
-    /// desktop, and no newer script language, and a filter always leaves the marks in their rows.
+    /// No command runs by itself for what it does.
+    NoEvents,
+    /// It changes nothing here: there are no windows of a desktop and no newer script language,
+    /// and a filter always leaves the marks in their rows.
     Plain,
+    Browse,
 }
 
 /// The lines that a listing shows: those that a pattern matches, or the others.
@@ -123,6 +126,12 @@ impl Editor {
     ) -> Result<()> {
         match how {
             Modifier::Plain => self.single_with(rest, next, input, out),
+            Modifier::NoEvents => {
+                let before = std::mem::replace(&mut self.events.none, true);
+                let result = self.single_with(rest, next, input, out);
+                self.events.none = before;
+                result
+            }
             Modifier::Silent => {
                 let earlier = std::mem::take(&mut self.note);
                 let before = std::mem::replace(&mut self.hushing, true);
@@ -168,6 +177,12 @@ impl Editor {
                 result
             }
             Modifier::Unsilent => self.single_with(rest, next, input, out),
+            Modifier::Browse => {
+                let before = std::mem::replace(&mut self.browsing, true);
+                let result = self.single_with(rest, next, input, out);
+                self.browsing = before;
+                result
+            }
             Modifier::Confirm => {
                 let before = std::mem::replace(&mut self.confirming, true);
                 let result = self.single_with(rest, next, input, out);
@@ -242,13 +257,9 @@ impl Editor {
                 result
             }
             Modifier::KeepPatterns => {
-                let before = (
-                    self.last_pattern.clone(),
-                    self.compiled.take(),
-                    self.last_sub.clone(),
-                );
+                let before = (self.last_pattern.clone(), self.last_sub.clone());
                 let result = self.single_with(rest, next, input, out);
-                (self.last_pattern, self.compiled, self.last_sub) = before;
+                (self.last_pattern, self.last_sub) = before;
                 self.sought = None;
                 result
             }

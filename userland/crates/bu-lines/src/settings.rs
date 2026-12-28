@@ -3,9 +3,11 @@
 use super::{
     address::number,
     encoding::{encodings, Encoding},
+    files::expanded,
     format::{formats, Form, Format, NO_ENCODING},
     maps,
     more::{COLORS, PLUGINS, SCRIPT},
+    script::Value,
     seen, Editor, Result, WRITE,
 };
 use bu_bytes::ByteSlice;
@@ -38,6 +40,8 @@ const OPTIONS: &[Entry] = &[
     ("binary", "bin", Flag(false)),
     ("bomb", "", Flag(false)),
     ("breakat", "brk", Text(b" \t!@*-+;:,./?")),
+    ("breakindent", "bri", Flag(false)),
+    ("breakindentopt", "briopt", Text(b"")),
     ("buflisted", "bl", Flag(true)),
     ("cindent", "cin", Flag(false)),
     ("cinkeys", "cink", Text(b"0{,0},0),0],:,0#,!^F,o,O,e")),
@@ -45,9 +49,15 @@ const OPTIONS: &[Entry] = &[
     ("cinscopedecls", "cinsd", Text(b"public,protected,private")),
     ("cinwords", "cinw", Text(b"if,else,while,do,for,switch")),
     ("cmdwinheight", "cwh", Number(7)),
+    (
+        "comments",
+        "com",
+        Text(b"s1:/*,mb:*,ex:*/,://,b:#,:%,:XCOMM,n:>,fb:-"),
+    ),
     ("complete", "cpt", Text(b".,w,b,u,i")),
     ("completeopt", "cot", Text(b"menu,preview")),
     ("confirm", "cf", Flag(false)),
+    ("copyindent", "ci", Flag(false)),
     ("cursorline", "cul", Flag(false)),
     ("digraph", "dg", Flag(false)),
     ("directory", "dir", Text(b"")),
@@ -67,13 +77,17 @@ const OPTIONS: &[Entry] = &[
     ),
     ("fileformat", "ff", Text(b"unix")),
     ("fileformats", "ffs", Text(b"unix,dos")),
+    ("filetype", "ft", Text(b"")),
+    ("fillchars", "fcs", Text(b"")),
     ("fixendofline", "fixeol", Flag(true)),
+    ("formatoptions", "fo", Text(b"tcq")),
     ("gdefault", "gd", Flag(false)),
     ("hidden", "hid", Flag(false)),
     ("history", "hi", Number(50)),
     ("hlsearch", "hls", Flag(false)),
     ("ignorecase", "ic", Flag(false)),
     ("incsearch", "is", Flag(false)),
+    ("iskeyword", "isk", Text(b"@,48-57,_,192-255")),
     ("joinspaces", "js", Flag(true)),
     ("keywordprg", "kp", Text(b"man")),
     ("laststatus", "ls", Number(1)),
@@ -85,6 +99,8 @@ const OPTIONS: &[Entry] = &[
     ("matchpairs", "mps", Text(b"(:),{:},[:]")),
     ("matchtime", "mat", Number(5)),
     ("mesg", "", Flag(true)),
+    ("modeline", "ml", Flag(false)),
+    ("modelines", "mls", Number(5)),
     ("modifiable", "ma", Flag(true)),
     ("modified", "mod", Flag(false)),
     ("more", "", Flag(true)),
@@ -99,6 +115,7 @@ const OPTIONS: &[Entry] = &[
     ("paste", "", Flag(false)),
     ("pastetoggle", "pt", Text(b"")),
     ("path", "pa", Text(b".,/usr/include,,")),
+    ("preserveindent", "pi", Flag(false)),
     ("prompt", "", Flag(true)),
     ("pumheight", "ph", Number(0)),
     ("pumwidth", "pw", Number(15)),
@@ -113,6 +130,7 @@ const OPTIONS: &[Entry] = &[
     ("scrolljump", "sj", Number(1)),
     ("scrolloff", "so", Number(0)),
     ("sections", "sect", Text(b"SHNHH HUnhsh")),
+    ("secure", "", Flag(false)),
     ("shell", "sh", Text(b"sh")),
     ("shiftround", "sr", Flag(false)),
     ("shiftwidth", "sw", Number(8)),
@@ -141,12 +159,18 @@ const OPTIONS: &[Entry] = &[
             b".bak,~,.swp,.o,.info,.aux,.log,.dvi,.bbl,.blg,.brf,.cb,.ind,.idx,.ilg,.inx,.out,.toc",
         ),
     ),
+    ("suffixesadd", "sua", Text(b"")),
     ("swapfile", "swf", Flag(true)),
     ("swapsync", "sws", Text(b"fsync")),
+    ("switchbuf", "swb", Text(b"")),
+    ("t_EI", "", Text(b"")),
+    ("t_SI", "", Text(b"")),
+    ("t_SR", "", Text(b"")),
     ("t_vb", "", Text(b"\x1b[?5h\x1b[?5l")),
     ("tabline", "tal", Text(b"")),
     ("tabpagemax", "tpm", Number(10)),
     ("tabstop", "ts", Number(8)),
+    ("tagcase", "tc", Text(b"followic")),
     ("taglength", "tl", Number(0)),
     ("tags", "tag", Text(b"./tags,./TAGS,tags,TAGS")),
     ("term", "", Text(b"")),
@@ -156,13 +180,18 @@ const OPTIONS: &[Entry] = &[
     ("timeout", "to", Flag(true)),
     ("timeoutlen", "tm", Number(1000)),
     ("title", "", Flag(false)),
-    ("ttimeout", "", Flag(false)),
-    ("ttimeoutlen", "ttm", Number(usize::MAX)),
+    ("ttimeout", "", Flag(true)),
+    ("ttimeoutlen", "ttm", Number(100)),
     ("ttyfast", "tf", Flag(true)),
+    ("undodir", "udir", Text(b".")),
+    ("undofile", "udf", Flag(false)),
     ("undolevels", "ul", Number(1000)),
     ("undoreload", "ur", Number(10_000)),
     ("updatecount", "uc", Number(200)),
     ("updatetime", "ut", Number(4000)),
+    ("viminfo", "vi", Text(b"'100,<50,s10,h")),
+    ("viminfofile", "vif", Text(b"")),
+    ("virtualedit", "ve", Text(b"")),
     ("visualbell", "vb", Flag(false)),
     ("warn", "", Flag(true)),
     ("whichwrap", "ww", Text(b"b,s")),
@@ -188,13 +217,11 @@ const OPTIONS: &[Entry] = &[
 const FIXED: &[(&str, &str, &[&str])] = &[
     ("ambiwidth", "ambw", &["=single"]),
     ("backspace", "bs", &["=indent,eol,start", "=2", "=3"]),
-    ("breakindent", "bri", &["no"]),
     ("bufhidden", "bh", &["="]),
     ("buftype", "bt", &["="]),
     ("cmdheight", "ch", &["=1"]),
     ("compatible", "cp", &["no"]),
     ("conceallevel", "cole", &["=0"]),
-    ("copyindent", "ci", &["no"]),
     ("cpoptions", "cpo", &["=aABceFs"]),
     ("cryptmethod", "cm", &["=blowfish2"]),
     ("cursorcolumn", "cuc", &["no"]),
@@ -216,17 +243,13 @@ const FIXED: &[(&str, &str, &[&str])] = &[
     ("langmap", "lmap", &["="]),
     ("langremap", "lrm", &["no"]),
     ("lisp", "", &["no"]),
-    ("modeline", "ml", &["no"]),
-    ("modelines", "mls", &["=5", "=0"]),
     ("mouse", "", &["="]),
     ("patchmode", "pm", &["="]),
-    ("preserveindent", "pi", &["no"]),
     ("previewwindow", "pvw", &["no"]),
     ("regexpengine", "re", &["=0", "=1", "=2"]),
     ("revins", "ri", &["no"]),
     ("rightleft", "rl", &["no"]),
     ("scrollbind", "scb", &["no"]),
-    ("secure", "", &["no"]),
     ("selection", "sel", &["=inclusive"]),
     ("selectmode", "slm", &["="]),
     ("shortname", "sn", &["no"]),
@@ -239,10 +262,7 @@ const FIXED: &[(&str, &str, &[&str])] = &[
     ("termguicolors", "tgc", &["no"]),
     ("thesaurus", "tsr", &["="]),
     ("titlestring", "", &["="]),
-    ("undofile", "udf", &["no"]),
     ("verbose", "vbs", &["=0"]),
-    ("viminfo", "vi", &["="]),
-    ("virtualedit", "ve", &["="]),
     ("wildoptions", "wop", &["="]),
     ("winfixheight", "wfh", &["no"]),
     ("winfixwidth", "wfw", &["no"]),
@@ -268,7 +288,7 @@ const ABSENT: &[(&str, &str)] = &[
     (
         PLUGINS,
         "\
-         filetype ft loadplugins lpl packpath pp runtimepath rtp",
+         loadplugins lpl packpath pp runtimepath rtp",
     ),
     (
         SCRIPT,
@@ -282,14 +302,14 @@ const ABSENT: &[(&str, &str)] = &[
 /// The other options of Vim that are not here.
 const LACKING: &str = "\
     aleph al allowrevins ari arabic arab arabicshape arshape backupcopy bkc \
-    balloonevalterm bevalterm balloondelay bdlay breakindentopt briopt casemap cmp cdhome cdh \
-    cdpath cd cedit columns co comments com commentstring cms completepopup cpp concealcursor \
+    balloonevalterm bevalterm balloondelay bdlay casemap cmp cdhome cdh \
+    cdpath cd cedit columns co commentstring cms completepopup cpp concealcursor \
     cocu cscopepathcomp cspc cscopeprg csprg cscopequickfix csqf cscoperelative csre cscopetag \
     cst cscopetagorder csto cscopeverbose csverb cursorbind crb cursorlineopt culopt define def \
-    diffopt dip eadirection ead errorfile ef errorformat efm esckeys ek fillchars fcs findfunc \
-    ffu formatlistpat flp formatoptions fo fsync fs grepformat gfm grepprg gp helpfile hf \
+    diffopt dip eadirection ead errorfile ef errorformat efm esckeys ek findfunc \
+    ffu formatlistpat flp fsync fs grepformat gfm grepprg gp helpfile hf \
     helpheight hh helplang hlg icon iconstring imactivatefunc imaf imcmdline imc imdisable imd \
-    imstatusfunc imsf include inc isfname isf isident isi iskeyword isk isprint isp jumpoptions \
+    imstatusfunc imsf include inc isfname isf isident isi isprint isp jumpoptions \
     jop keymap kmp keyprotocol kpc langmenu lm lines lispwords lw lispoptions lop makeef mef \
     makeencoding menc makeprg mp maxcombine mco maxfuncdepth mfd maxmapdepth mmd maxmem mm \
     maxmempattern mmp maxmemtot mmt menuitems mis messagesopt mopt mkspellmem msm modelineexpr \
@@ -299,11 +319,11 @@ const LACKING: &str = "\
     scrollopt sbo sessionoptions ssop shellcmdflag shcf shellpipe sp shellquote shq shellredir \
     srr shelltemp stmp shellxescape sxe shellxquote sxq showcmdloc sloc showfulltag sft \
     smoothscroll sms spellcapcheck spc spellfile spf spelllang spl spelloptions spo \
-    spellsuggest sps suffixesadd sua switchbuf swb tabclose tcl tagcase tc \
+    spellsuggest sps tabclose tcl \
     termbidi tbidi termwinkey twk termwinscroll twsl termwinsize tws textauto ta textmode tx \
-    titlelen titleold ttybuiltin tbi ttymouse ttym ttyscroll tsl ttytype tty undodir udir \
+    titlelen titleold ttybuiltin tbi ttymouse ttym ttyscroll tsl ttytype tty \
     varsofttabstop vsts vartabstop vts verbosefile vfile viewdir vdir \
-    viewoptions vop viminfofile vif weirdinvert wiv winfixbuf wfb writedelay wd xtermcodes";
+    viewoptions vop weirdinvert wiv winfixbuf wfb writedelay wd xtermcodes";
 
 /// Options that Vim takes for other systems and for windows of a desktop, and that do nothing
 /// in the reference either: Vim's reference manual, hidden-options.
@@ -394,15 +414,9 @@ const PASTED: &[&str] = &[
 ];
 
 fn lookup(key: &[u8]) -> Option<Entry> {
-    // Each key asks for many options by name. OPTIONS is in the order of the names, so those
-    // with one first letter are together.
-    let first = key.first();
-    let start = OPTIONS.partition_point(|(name, ..)| name.as_bytes().first() < first);
-    let mut near = OPTIONS[start..].iter().copied();
-    let named = near
-        .by_ref()
-        .take_while(|(name, ..)| name.as_bytes().first() == first)
-        .find(|(name, ..)| name.as_bytes() == key);
+    // Each key asks for many options by name, and OPTIONS is in the order of the names.
+    let named = OPTIONS.binary_search_by(|(name, ..)| name.as_bytes().cmp(key));
+    let named = named.ok().map(|at| OPTIONS[at]);
     named.or_else(|| {
         let mut all = OPTIONS.iter().copied();
         all.find(|(_, alias, _)| !key.is_empty() && alias.as_bytes() == key)
@@ -417,34 +431,73 @@ const LOCAL: &[&str] = &[
     "matchpairs",
     "signcolumn",
     "binary",
+    "breakindent",
     "cindent",
     "cinkeys",
     "cinoptions",
     "cinscopedecls",
     "cinwords",
+    "comments",
+    "copyindent",
     "expandtab",
+    "filetype",
     "fixendofline",
+    "formatoptions",
+    "iskeyword",
     "linebreak",
     "list",
     "modifiable",
     "nrformats",
     "number",
     "numberwidth",
+    "preserveindent",
     "readonly",
     "relativenumber",
     "shiftwidth",
     "smartindent",
     "softtabstop",
+    "suffixesadd",
     "swapfile",
     "tabstop",
     "textwidth",
+    "undofile",
     "undolevels",
     "wrap",
     "wrapmargin",
 ];
+/// Whether a setting is of an option that each file has of its own, or of one that is not here,
+/// which says so itself.
+pub(crate) fn is_local(setting: &[u8]) -> bool {
+    let word = |b: &&u8| b.is_ascii_alphabetic() || **b == b'_';
+    let name = &setting[..setting.iter().take_while(word).count()];
+    let turned = || {
+        let bare = name
+            .strip_prefix(b"no")
+            .or_else(|| name.strip_prefix(b"inv"));
+        bare.and_then(lookup)
+    };
+    match lookup(name).or_else(turned) {
+        Some((name, ..)) => LOCAL.contains(&name) || matches!(name, "fileformat" | "bomb"),
+        None => true,
+    }
+}
+/// Options that have names of files. Here ~ stays in them until they are used, where Vim takes
+/// it for the home folder when they are set, so that a script gets the whole names of both.
+const OF_FILES: &[&str] = &[
+    "backupdir",
+    "directory",
+    "equalprg",
+    "keywordprg",
+    "path",
+    "shell",
+    "tags",
+    "undodir",
+    "viminfofile",
+];
 /// Options that each window has values of its own for.
 const OF_WINDOW: &[&str] = &[
     "cursorline",
+    "breakindent",
     "signcolumn",
     "linebreak",
     "list",
@@ -689,11 +742,14 @@ impl Editor {
                 }
             }
         }
+        let kind = std::mem::take(&mut self.kind_set);
         if scope == Scope::Global {
             self.set_local(before.0);
             self.buffer.form = before.1;
             (self.unlisted, self.buffer.before_binary) = own;
             self.buffer.save_as(saved);
+        } else if kind {
+            return result.and(self.type_changed(out));
         }
         result
     }
@@ -807,16 +863,24 @@ impl Editor {
         }
     }
 
-    fn set_text(&mut self, key: &'static str, value: Vec<u8>) {
+    pub(crate) fn set_text(&mut self, key: &'static str, value: Vec<u8>) {
         // These belong to the text.
         let form = &mut self.buffer.form;
         match key {
             "fileformat" => form.ends = Format::from_name(&value).unwrap_or_default(),
             "fileencoding" => form.encoding = Encoding::from_name(&value).unwrap_or_default(),
+            "iskeyword" => {
+                super::classes::set_words(&value);
+                self.settings.strings.insert(key, value);
+            }
             _ => drop(self.settings.strings.insert(key, value)),
         }
     }
 
+    /// Whether something gave an option a text.
+    pub(crate) fn has_text(&self, key: &str) -> bool {
+        self.settings.strings.contains_key(key)
+    }
     pub fn value(&self, name: &str) -> &[u8] {
         let Some((key, _, Text(default))) = lookup(name.as_bytes()) else {
             return b"";
@@ -882,7 +946,7 @@ impl Editor {
                     return Ok(());
                 }
                 write!(out, "  {key}=").map_err(|_| WRITE)?;
-                out.write_all(value).map_err(|_| WRITE)?;
+                out.write_all(&seen(value)).map_err(|_| WRITE)?;
                 writeln!(out)
             }
         }
@@ -1054,6 +1118,7 @@ impl Editor {
             return self.show_option(entry, false, out);
         }
         self.change_one(entry, turn, rest, s)?;
+        self.kind_set |= key == "filetype";
         self.settings.touched.push(key);
         let origin = match self.sources.last() {
             Some((name, _)) if matches!(&name[..], b"VIMINIT" | b"EXINIT") => {
@@ -1158,7 +1223,16 @@ impl Editor {
             return self.set_number(key, n);
         }
         let new = string(s);
-        let value = changed(self.value(key), &new, change, LISTS.contains(&key));
+        let mut value = changed(self.value(key), &new, change, LISTS.contains(&key));
+        if LETTERS.contains(&key) && change != b'=' {
+            // The last one of the same letters stays.
+            let mut at = 0;
+            let all = value.clone();
+            value.retain(|b| {
+                at += 1;
+                !all[at..].contains(b)
+            });
+        }
         let missing = match key {
             "fileencodings" => encodings(&value).err(),
             "fileencoding" => Some(&value[..]).filter(|name| Encoding::from_name(name).is_none()),
@@ -1168,11 +1242,18 @@ impl Editor {
             return Err(self.blame(name, NO_ENCODING));
         }
         if matches!(key, "statusline" | "rulerformat" | "tabline") {
-            super::status::parse(&value)?;
+            // What an expression lacks is said now, and not each time that the line is drawn.
+            for expression in super::status::expressions(&self.format_of(&value)?) {
+                match self.text_of(expression) {
+                    Ok(_) | Err(super::script::UNDEFINED) => {}
+                    Err(error) => return Err(error),
+                }
+            }
         }
         let letters: &[u8] = match key {
             "shortmess" => b"rmfixlnwaWtToOsAIcCqFSu",
             "whichwrap" => b"bshl<>~[],",
+            "formatoptions" => b"tcro/q2vlmMBn1]jpaw,b",
             _ => b"",
         };
         if let Some(&letter) = value
@@ -1180,6 +1261,34 @@ impl Editor {
             .find(|b| !letters.is_empty() && !letters.contains(b))
         {
             return Err(self.blame_letter(letter));
+        }
+        if key == "formatoptions" && value.iter().any(|b| !FORMATS.contains(b)) {
+            return Err(UNSUPPORTED);
+        }
+        if key == "comments" {
+            if let Err((error, letter)) = super::comments::Comments::parse(&value) {
+                self.letter = letter;
+                return Err(error);
+            }
+        }
+        if key == "virtualedit" {
+            let known: [&[u8]; 7] = [
+                b"", b"onemore", b"block", b"insert", b"all", b"none", b"NONE",
+            ];
+            let mut parts = value.split(|&b| b == b',');
+            if parts.clone().any(|part| !known.contains(&part)) {
+                return Err(INVALID);
+            }
+            // Columns without text are not here.
+            if parts.any(|part| known[2..5].contains(&part)) {
+                return Err(UNSUPPORTED);
+            }
+        }
+        if key == "viminfo" {
+            super::session::check(&value).map_err(|(error, letter)| {
+                self.letter = Some(letter).filter(|_| error == super::status::ILLEGAL);
+                error
+            })?;
         }
         if !is_valid(key, &value) {
             return Err(INVALID);
@@ -1189,6 +1298,74 @@ impl Editor {
         }
         self.set_text(key, value);
         Ok(())
+    }
+
+    /// The value of an option in a script, or None if there is none of this name.
+    pub(crate) fn option_for(&self, name: &[u8]) -> Option<Value> {
+        if name == b"t_Co" {
+            return Some(Value::Number(self.colors()));
+        }
+        if let Some((name, _, kind)) = lookup(name) {
+            return Some(match kind {
+                Flag(_) => self.flag(name).into(),
+                Number(_) if SIGNED.contains(&name) => Value::Number(self.signed(name) as i64),
+                Number(_) => Value::Number(self.num(name) as i64),
+                Text(_) if OF_FILES.contains(&name) => {
+                    let blank = |b: &u8| matches!(b, b',' | b' ');
+                    let parts = self.value(name).split_inclusive(blank);
+                    Value::Text(parts.flat_map(expanded).collect())
+                }
+                Text(_) => Value::Text(self.value(name).to_vec()),
+            });
+        }
+        let (_, _, values) = fixed_named(name)?;
+        Some(match values[0] {
+            "no" => Value::Number(0),
+            "" => Value::Number(1),
+            value => {
+                let text = &value[1..];
+                let number = text.parse().ok().map(Value::Number);
+                number.unwrap_or_else(|| Value::Text(text.as_bytes().to_vec()))
+            }
+        })
+    }
+    /// How many colors the terminal has, by its name.
+    fn colors(&self) -> i64 {
+        let term = self.value("term");
+        let has = |part: &[u8]| term.windows(part.len()).any(|word| word == part);
+        match () {
+            () if term.is_empty() || term == b"dumb" || term.starts_with(b"vt") => 0,
+            () if has(b"256color") || has(b"direct") => 256,
+            () => 8,
+        }
+    }
+    /// Give an option a value of a script, as :let does. The name can have the letter of a
+    /// scope.
+    pub(crate) fn set_value(&mut self, name: &[u8], value: &Value) -> Result<()> {
+        let (scope, name) = match name {
+            [b'g', b':', name @ ..] => (Scope::Global, name),
+            [b'l', b':', name @ ..] => (Scope::Local, name),
+            _ => (Scope::Both, name),
+        };
+        let flag = match (lookup(name), fixed_named(name)) {
+            (Some((_, _, kind)), _) => matches!(kind, Flag(_)),
+            (_, Some((_, _, values))) => matches!(values[0], "" | "no"),
+            _ => false,
+        };
+        let line = match value {
+            Value::Number(n) if flag => [if *n == 0 { &b"no"[..] } else { b"" }, name].concat(),
+            value => {
+                let mut line = [name, b"="].concat();
+                for b in value.text() {
+                    if matches!(b, b' ' | b'\t' | b'\\') {
+                        line.push(b'\\');
+                    }
+                    line.push(b);
+                }
+                line
+            }
+        };
+        self.set_options(scope, &line, &mut std::io::sink())
     }
 
     pub(crate) fn set_number(&mut self, key: &'static str, n: usize) -> Result<()> {
@@ -1224,12 +1401,37 @@ impl Editor {
             Text(value) if matches!(key, "fileformat" | "fileencoding") => {
                 self.set_text(key, value.to_vec());
             }
-            Text(_) => {
+            Text(value) => {
+                self.set_text(key, value.to_vec());
                 self.settings.strings.remove(key);
             }
         }
         Ok(())
     }
+}
+
+/// Options whose value is letters, each of them for something.
+const LETTERS: &[&str] = &["formatoptions", "shortmess"];
+/// The letters of formatoptions that do something here.
+const FORMATS: &[u8] = b"tcro/q2l1nj,";
+
+/// The parts of a list, where a comma after a backslash is one of a part.
+pub(crate) fn items(value: &[u8]) -> Vec<Vec<u8>> {
+    let mut all = vec![Vec::new()];
+    let mut rest = value;
+    while let Some((&b, tail)) = rest.split_first() {
+        rest = tail;
+        match (b, all.last_mut()) {
+            (b'\\', Some(last)) if tail.first() == Some(&b',') => {
+                last.push(b',');
+                rest = &tail[1..];
+            }
+            (b',', _) => all.push(Vec::new()),
+            (_, Some(last)) => last.push(b),
+            _ => {}
+        }
+    }
+    all
 }
 
 /// Options whose value has parts between commas.
@@ -1241,18 +1443,24 @@ const LISTS: &[&str] = &[
     "cinoptions",
     "cinscopedecls",
     "cinwords",
+    "comments",
     "complete",
     "completeopt",
     "directory",
     "display",
     "fileencodings",
     "fileformats",
+    "fillchars",
+    "iskeyword",
     "listchars",
     "matchpairs",
     "nrformats",
     "path",
     "suffixes",
+    "suffixesadd",
     "tags",
+    "undodir",
+    "viminfo",
     "whichwrap",
     "wildignore",
     "wildmode",
@@ -1293,6 +1501,9 @@ fn is_valid(key: &str, value: &[u8]) -> bool {
         "fileformat" => Format::from_name(value).is_some(),
         "fileformats" => formats(value).is_some(),
 
+        "filetype" => value
+            .iter()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(b)),
         "nrformats" => value
             .split(|&b| b == b',')
             .all(|part| [&b""[..], b"bin", b"octal", b"hex"].contains(&part)),
@@ -1300,9 +1511,34 @@ fn is_valid(key: &str, value: &[u8]) -> bool {
         // Folders above one, as in tags, are not here.
         "path" => !value.contains(&b';'),
         "matchpairs" => pairs(value).is_some(),
+        "iskeyword" => super::classes::words(value).is_some(),
+        "fillchars" => FillChars::parse(value).is_some(),
         // The sign column has nothing to show, but it can have its place.
         "signcolumn" => [&b"auto"[..], b"no", b"yes"].contains(&value),
         "t_vb" => value.is_empty(),
+        "breakindentopt" => value.split(|&b| b == b',').all(|part| {
+            let number = |start: &[u8]| {
+                let number = part.strip_prefix(start)?;
+                let digits = number.strip_prefix(b"-").filter(|_| start == b"shift:");
+                Some(digits.unwrap_or(number))
+            };
+            let number = number(b"shift:")
+                .or_else(|| number(b"min:"))
+                .or_else(|| number(b"column:"));
+            matches!(part, b"" | b"sbr")
+                || number
+                    .is_some_and(|n| (1..5).contains(&n.len()) && n.iter().all(u8::is_ascii_digit))
+        }),
+        "tagcase" => {
+            let known: [&[u8]; 5] = [b"followic", b"followscs", b"ignore", b"match", b"smart"];
+            known.contains(&value)
+        }
+        "switchbuf" => value.split(|&b| b == b',').all(|part| {
+            let known: [&[u8]; 7] = [
+                b"", b"useopen", b"usetab", b"split", b"vsplit", b"newtab", b"uselast",
+            ];
+            known.contains(&part)
+        }),
         "backupext" => !value.is_empty() && !value.contains(&b'/'),
         // Either every bell is off, or none is.
         "belloff" => value.is_empty() || value == b"all",
@@ -1430,6 +1666,41 @@ impl ListChars {
                 _ => return None,
             };
             *place = Some(first);
+            rest = after_comma(chars.as_str())?;
+        }
+        Some(all)
+    }
+}
+
+/// The characters that fill what has no text: Vim's reference manual, fillchars.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FillChars {
+    /// Between two windows side by side.
+    pub vert: char,
+    /// The rows after the end of the text.
+    pub eob: char,
+    /// The rows of a last line that does not fit.
+    pub lastline: char,
+}
+
+impl FillChars {
+    pub fn parse(value: &[u8]) -> Option<Self> {
+        let mut all = Self {
+            vert: '|',
+            eob: '~',
+            lastline: '@',
+        };
+        let mut rest = std::str::from_utf8(value).ok()?;
+        while !rest.is_empty() {
+            let (name, tail) = rest.split_once(':')?;
+            let mut chars = tail.chars();
+            let c = chars.next().filter(|&c| bu_locale::wcwidth(c) == 1)?;
+            match name {
+                "vert" => all.vert = c,
+                "eob" => all.eob = c,
+                "lastline" => all.lastline = c,
+                _ => return None,
+            }
             rest = after_comma(chars.as_str())?;
         }
         Some(all)

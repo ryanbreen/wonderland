@@ -1,4 +1,5 @@
 //! How keys come in: as they are typed, from a mapping, from a register, or from :normal.
+use crate::console::ESCAPE as ESCAPE_WAIT;
 use crate::edit::{word, Cut, Look, Result, Visual, ESCAPE, MAX_COUNT};
 use crate::motion::Pos;
 use bu_bytes::ByteSlice;
@@ -24,7 +25,9 @@ impl Visual {
             (self.top, self.skip) = view;
         }
         let before = self.look();
+        let inserting = self.inserting;
         self.feed(key, out);
+        self.fire_mode(inserting, out);
         if self.typed && self.anchor.is_some() && matches!(self.message.first(), Some(b'/' | b'?'))
         {
             // Measured: the mode takes the place of the pattern.
@@ -125,7 +128,8 @@ impl Visual {
         if self.literal || !self.editor.flag("remap") && self.expansion > 0 {
             return None;
         }
-        if self.editor.question().is_some() || self.is_taking_a_character() {
+        let asks = self.editor.question().is_some() || self.editor.picks();
+        if asks || self.is_taking_a_character() {
             return None;
         }
         Some(match () {
@@ -173,13 +177,13 @@ impl Visual {
     }
 
     /// How long an Escape waits for the rest of the bytes that some keys send: Vim's
-    /// reference manual, ttimeoutlen. Below 0 it is as short as people do not notice.
+    /// reference manual, ttimeoutlen. Below 0 it is what it is at first.
     pub fn key_patience(&self) -> Duration {
         let long = self.editor.num("ttimeoutlen") as isize;
         match u64::try_from(long) {
             Ok(_) if !self.editor.flag("ttimeout") && !self.editor.flag("timeout") => Duration::MAX,
             Ok(long) => Duration::from_millis(long),
-            Err(_) => Duration::from_millis(50),
+            Err(_) => ESCAPE_WAIT,
         }
     }
 
@@ -191,8 +195,28 @@ impl Visual {
         }
         (self.said, self.typed, self.noted) = (false, false, false);
         let before = self.look();
+        let inserting = self.inserting;
         self.settle(true, out);
+        self.fire_mode(inserting, out);
         self.settle_message(before);
+    }
+
+    /// Run the commands for an event in the text of this window.
+    pub(crate) fn fire(&mut self, event: &str, out: &mut dyn io::Write) {
+        if !self.editor.awaits(event) {
+            return;
+        }
+        let name = self.editor.name_of(self.editor.number());
+        let name = name.unwrap_or_default().to_vec();
+        if let Err(error) = self.run_unseen(|editor| editor.fire(event, &name, out)) {
+            self.fail(error);
+        }
+    }
+    fn fire_mode(&mut self, before: bool, out: &mut dyn io::Write) {
+        if before != self.inserting {
+            let event = if before { "InsertLeave" } else { "InsertEnter" };
+            self.fire(event, out);
+        }
     }
 
     /// Use the keys that wait, as far as it is clear what they are.
@@ -328,7 +352,7 @@ impl Typist for Visual {
         mapped: bool,
         out: &mut dyn io::Write,
     ) {
-        std::mem::swap(&mut self.editor, editor);
+        self.editor.swap(editor);
         let row = self.editor.buffer.current().max(1);
         let col = if start { 0 } else { self.editor.cursor };
         if (row, col) != (self.pos.row, self.pos.col) {
@@ -346,7 +370,7 @@ impl Typist for Visual {
         self.waiting = waiting;
         self.editor.buffer.focus(self.pos.row);
         self.editor.cursor = self.pos.col;
-        std::mem::swap(&mut self.editor, editor);
+        self.editor.swap(editor);
     }
 
     fn window(

@@ -60,7 +60,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     stop::stay();
     if !plan.quiet {
         let place = match &plan.reach.direct {
-            Some(server) => format!("Attached to {}.", shown(server)),
+            Some(server) => format!("Attached to {}.", shown(&server.join(&b' '))),
             None => format!("Connected to {}.", shown(&plan.to.host)),
         };
         log::plain(&place);
@@ -76,7 +76,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     }
 }
 fn talk(plan: &options::Plan, mut server: Server, input: &mut dyn BufRead) -> Result<u8> {
-    let meter = Meter::new(!plan.quiet, plan.tuning.limit);
+    let meter = Meter::new(!plan.quiet && io::stdout().is_terminal(), plan.tuning.limit);
     plan.tuning.fit(&mut server, &meter)?;
     let Some(mut session) = Session::new(server, plan.how, meter, !plan.quiet)? else {
         return Ok(255);

@@ -144,7 +144,7 @@ impl Pipe {
 pub fn ended(error: &Error) {
     match error {
         Error::Cut => say("Connection closed"),
-        error => say(&error.to_string()),
+        error => error.to_string().lines().for_each(say),
     }
 }
 impl Carrier for Pipe {

@@ -128,11 +128,11 @@ Use a new scratch directory. Capture once and reuse it for comparisons.
 ```sh
 test_file=userland/crates/bu-diff/tests/history.py
 oracle=tools/bcapture/target/release/bcapture
-nice -n 15 python3 "$test_file" target/history - calibrate
-nice -n 15 python3 "$test_file" target/history "$oracle" diff
-nice -n 15 python3 "$test_file" target/history "$oracle" patch
-nice -n 15 python3 "$test_file" target/history - check-diff
-nice -n 15 python3 "$test_file" target/history - check-patch
+python3 "$test_file" target/history - calibrate
+python3 "$test_file" target/history "$oracle" diff
+python3 "$test_file" target/history "$oracle" patch
+python3 "$test_file" target/history - check-diff
+python3 "$test_file" target/history - check-patch
 ```
 
 The test takes 600 modified Rust file pairs from

@@ -1,0 +1,13 @@
+Error in /work/bad on line 1: Unknown function: quit
+Error in /work/bad on line 2: Unknown menu: nowhere
+Error in /work/bad on line 3: Must specify a menu (or "all") in which to bind/unbind the key
+Error in /work/bad on line 4: Must specify a function to bind the key to
+Error in /work/bad on line 5: Missing key name
+Error in /work/bad on line 6: Key name Q is invalid
+Error in /work/bad on line 7: Keystroke ^[ may not be rebound
+Error in /work/bad on line 8: Key name F99 is invalid
+Error in /work/bad on line 9: Unknown function: yes
+Error in /work/bad on line 12: Must specify a menu (or "all") in which to bind/unbind the key
+Error in /work/bad on line 13: Unknown menu: nowhere
+Error in /work/bad on line 14: Key name ^~ is invalid
+Error in /work/bad on line 16: Unknown option: nosuch

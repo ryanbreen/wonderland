@@ -1176,8 +1176,12 @@ impl Visual {
                     }
                 }
             });
-            let places = places.collect();
+            let places: Vec<_> = places.collect();
             let mut from = from;
+            if shape == Shape::Block {
+                // The corner of the block, whichever way it was selected.
+                from.col = places.first().map_or(from.col, |place| place.start);
+            }
             if shape == Shape::Lines && anchor.row <= self.pos.row && !self.repeating {
                 from.col = 0;
             }

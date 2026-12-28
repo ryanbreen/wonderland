@@ -13,6 +13,7 @@ FROM --platform=$BUILDPLATFORM ${RUST} AS compiled
 ARG TARGETARCH
 WORKDIR /src
 COPY rust-toolchain.toml ./
+COPY .cargo .cargo
 RUN rustup target add aarch64-unknown-linux-musl x86_64-unknown-linux-musl
 COPY libs libs
 COPY userland userland

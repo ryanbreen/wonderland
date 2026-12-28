@@ -38,7 +38,7 @@ sftp-server -Q requests
 
 sftp-server lets a client list, read, write, and remove files with the SFTP protocol, version 3, on its standard input and output. It has the rights of the user who runs it, and begins in the current folder. [sshd(8)](sshd.md) starts it for [sftp(1)](sftp.md), [scp(1)](scp.md), and other clients, once a user has logged in. Nobody needs to start it by hand.
 
-The sshd of Wonderland has the same server built in. It starts that one, with the same options, for a Subsystem line in [sshd\_config(5)](sshd_config.5.md) that names internal-sftp or a program called sftp-server. This program is for other SSH servers, and for `sftp -D` , which talks to it without a network.
+The sshd of Wonderland has the same server built in. It starts that one, with the same options, for a Subsystem line in [sshd\_config(5)](sshd_config.5.md) that names internal-sftp, or a program called sftp-server that is not there. This program is for other SSH servers, and for `sftp -D` , which talks to it without a network.
 
 ## Options
 

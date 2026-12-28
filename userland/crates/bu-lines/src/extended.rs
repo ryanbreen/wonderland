@@ -45,7 +45,32 @@ impl Editor {
             false if round => width.saturating_sub(1) / sw * sw,
             false => width.saturating_sub(sw),
         };
-        self.gap(0, n)
+        self.indent(bytes, n)
+    }
+    /// The blanks of so many columns for a line. With preserveindent they stay what they are
+    /// in the line, as far as they go.
+    pub fn indent(&self, line: &[u8], width: usize) -> Vec<u8> {
+        match self.flag("preserveindent") {
+            true => self.copied_indent(line, width),
+            false => self.gap(0, width),
+        }
+    }
+    /// As many of the blanks that a line starts with as there is room for, and others after.
+    pub fn copied_indent(&self, line: &[u8], width: usize) -> Vec<u8> {
+        let columns = super::Columns {
+            tabstop: self.num("tabstop"),
+            list: false,
+        };
+        let blanks = line
+            .iter()
+            .take_while(|b| matches!(b, b' ' | b'\t'))
+            .count();
+        let kept = (0..=blanks)
+            .rev()
+            .find(|&at| columns.width(&line[..at]) <= width);
+        let kept = &line[..kept.unwrap_or(0)];
+        let from = columns.width(kept);
+        [kept, &self.gap(from, width - from)].concat()
     }
     pub fn shift(&mut self, lo: usize, hi: usize, right: bool) -> Result<()> {
         self.buffer.check(lo, hi)?;
@@ -208,8 +233,14 @@ impl Editor {
         let mut ends = matches!(data.last(), Some(b'.' | b'!' | b'?'));
         // Only blanks at the end of the line right before stand for the space.
         let mut spaced = data.last().is_some_and(blank);
+        let comments = self.formats(b'j').then(|| self.comments());
         for row in from + 1..=to {
             let mut part = self.buffer.line(row).unwrap_or_default();
+            if let Some(comments) = &comments {
+                // The marks of a comment that goes on are not wanted inside a line.
+                let before = self.buffer.line(row - 1).unwrap_or_default();
+                part = &part[comments.dropped(before, part)..];
+            }
             at = data.len();
             if !plain {
                 let blanks = part.iter().take_while(|b| blank(b)).count();
