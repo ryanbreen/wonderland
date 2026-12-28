@@ -490,6 +490,42 @@
       "kind": "file",
       "mode": "0644",
       "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        location / { fastcgi_split_path_info ^(.+\\.php); }\n    }\n}\n"
+    },
+    {
+      "path": "parts-and-clients",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    userid log;\n    userid_name who;\n    userid_domain none;\n    userid_path /a;\n    userid_expires 30d;\n    userid_p3p 'CP=\"NON\"';\n    userid_mark =;\n    userid_service 7;\n    userid_flags secure httponly;\n    userid_flags SameSite=Lax samesite=none;\n    server {\n        listen 127.0.0.1:18099;\n        location / {\n            userid on;\n        }\n        location /b {\n            slice 1m;\n            add_before_body /top;\n            add_after_body \"\";\n            addition_types text/plain;\n            addition_types text/css TEXT/HTML;\n            set $uid_reset $slice_range;\n        }\n    }\n}\n"
+    },
+    {
+      "path": "dav-unknown-method",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        location / { dav_methods PUT GET; }\n    }\n}\n"
+    },
+    {
+      "path": "dav-access-without-rights",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        location / { dav_access user:w; }\n    }\n}\n"
+    },
+    {
+      "path": "slice-size",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        location / { slice 1x; }\n    }\n}\n"
+    },
+    {
+      "path": "userid-mark-too-long",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        location / { userid_mark ab; }\n    }\n}\n"
+    },
+    {
+      "path": "userid-flag",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        location / { userid_flags samesite; }\n    }\n}\n"
     }
   ]
 }

@@ -1,0 +1,4 @@
+{prog}: [warn] duplicate value "samesite=none" in ./parts-and-clients:14
+{prog}: [warn] duplicate MIME type "text/html" in ./parts-and-clients:25
+{prog}: the configuration file ./parts-and-clients syntax is ok
+{prog}: configuration file ./parts-and-clients test is successful

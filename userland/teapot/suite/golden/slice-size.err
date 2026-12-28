@@ -1,0 +1,2 @@
+{prog}: [emerg] "slice" directive invalid value in ./slice-size:7
+{prog}: configuration file ./slice-size test failed

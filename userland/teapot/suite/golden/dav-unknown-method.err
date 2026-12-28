@@ -1,0 +1,2 @@
+{prog}: [emerg] invalid value "GET" in ./dav-unknown-method:7
+{prog}: configuration file ./dav-unknown-method test failed
