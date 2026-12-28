@@ -31,8 +31,9 @@ fn view_tracks_history_and_returns_to_output() {
     assert_eq!(vt.view_offset(), 0);
     assert_eq!((0..3).map(|x| vt.view_cell(x, 0).ch).collect::<String>(), "fou");
     vt.scroll_view(1);
+    // The screen has all three now: two, tri, and four!, which is one row again.
     vt.resize(6, 3);
-    assert_eq!((0..6).map(|x| vt.view_cell(x, 0).ch).collect::<String>(), "tri   ");
+    assert_eq!((0..6).map(|x| vt.view_cell(x, 0).ch).collect::<String>(), "two   ");
     vt.scroll_view(isize::MIN);
     assert_eq!(vt.view_offset(), 0);
     vt.feed(b"\x1b[?1049h");
