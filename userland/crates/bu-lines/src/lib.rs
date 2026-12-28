@@ -306,11 +306,14 @@ pub struct Editor {
     /// Whether the files and the commands of the command line are not done yet. Measured:
     /// their names count from the folder where the program started, whatever autochdir says.
     pub opening: bool,
+    /// Whether the first files and their windows come now, before any command of the command
+    /// line. No file and no window is left then.
+    pub first: bool,
     /// Vim's option compatible, which -s and -u leave on: a sourced line that starts with a
     /// backslash is a line of its own, and :w >> gives a text without a name one.
     compatible: bool,
     /// The files whose commands run, each named by the one before it, and the line of each.
-    sources: Vec<(Vec<u8>, usize)>,
+    sources: Vec<startup::Source>,
     /// The files and the line of the last error that was reported.
     reported: Option<(Vec<u8>, usize)>,
     /// While the commands of the command line run, which of them does.

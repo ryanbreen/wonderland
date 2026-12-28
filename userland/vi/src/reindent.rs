@@ -101,7 +101,7 @@ impl Visual {
         let columns = self.rules().columns;
         let mut reader = styles::Reader::new(kind, columns, self.editor.shift_width())?;
         for at in row.saturating_sub(styles::FARTHEST).max(1)..row {
-            reader.read(self.line(at));
+            reader.read(self.line(at), None);
         }
         Some(reader)
     }
@@ -133,17 +133,21 @@ impl Visual {
                 return Err("Interrupted");
             }
             let line = self.line(row);
-            let (blanks, text) = line.split_at(line.iter().take_while(|b| blank(b)).count());
+            let blanks = match &styled {
+                Some(reader) => reader.blanks(line),
+                None => line.iter().take_while(|b| blank(b)).count(),
+            };
+            let (blanks, text) = line.split_at(blanks);
             let indented = |indent| [self.editor.gap(0, indent).as_slice(), text].concat();
             let new = match &mut styled {
                 Some(reader) => {
-                    let indent = reader.indent(text, columns.width(blanks), false);
-                    let new = match indent.filter(|_| !text.is_empty()) {
-                        Some(indent) => indented(indent),
-                        None if text.is_empty() => Vec::new(),
-                        None => line.to_vec(),
+                    let was = columns.width(blanks);
+                    let new = match reader.indent(text, was, false) {
+                        _ if text.is_empty() && !reader.in_text() => Vec::new(),
+                        Some(indent) if !text.is_empty() => indented(indent),
+                        _ => line.to_vec(),
                     };
-                    reader.read(&new);
+                    reader.read(&new, Some(was));
                     new
                 }
                 None => {
@@ -174,9 +178,9 @@ impl Visual {
     pub(crate) fn indents_code(&self) -> bool {
         self.editor.flag("cindent") && !self.indents_own()
     }
-    /// Whether indentexpr does.
+    /// Whether indentexpr does. With paste nothing changes what is typed.
     pub(crate) fn indents_own(&self) -> bool {
-        !self.editor.value("indentexpr").is_empty()
+        !self.editor.value("indentexpr").is_empty() && !self.editor.flag("paste")
     }
 
     /// The indent of the line with some text by the rules of indentexpr. Without one it keeps

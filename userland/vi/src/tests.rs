@@ -1092,3 +1092,85 @@ fn a_slash_in_another_line_is_no_end_of_a_comment() {
         assert_eq!(vi.editor.buffer.line(row), Some(line.as_bytes()));
     }
 }
+
+/// What = makes of a text of some type, and what keys make of a new one.
+fn reindented(kind: &str, text: &str) -> String {
+    let keys = format!(":set sw=4 et inde={kind}\rgg=G");
+    let text = edit(text.trim_end().as_bytes(), keys.as_bytes());
+    String::from_utf8(text.editor.buffer.bytes()).unwrap()
+}
+
+#[test]
+fn a_new_indent_keeps_what_a_text_of_the_shell_or_of_php_says() {
+    let text =
+        "if a; then\ncat << EOF\none\n  EOF\nEOF\ncat <<-'B C'; cat<<\\D\n\tb {\n\tB C\n   \nD\n\
+                echo $((1 << b)) $(( (1) << c ))\nd <<< e\nf\nfi\n";
+    let want = "if a; then\n    cat << EOF\none\n  EOF\nEOF\n    cat <<-'B C'; cat<<\\D\n\tb {\n\tB C\n   \nD\n    \
+                echo $((1 << b)) $(( (1) << c ))\n    d <<< e\n    f\nfi\n";
+    assert_eq!(reindented("sh", text), want);
+    let text = "if (a) {\nb(<<<EOT\n one {\n  EOT, 1);\nc(1 << d);\n}\n";
+    let want = "if (a) {\n    b(<<<EOT\n one {\n  EOT, 1);\n    c(1 << d);\n}\n";
+    assert_eq!(reindented("php", text), want);
+}
+
+/// In YAML and Python the indents are what the text says.
+#[test]
+fn a_new_indent_leaves_each_line_in_its_block() {
+    for text in ["password:\nport: 5432\n", "a:\n- b:\n  c: 'd'\n- e\nf:\n"] {
+        assert_eq!(reindented("yaml", text), text);
+    }
+    let text = "a:\n  b:\n  c: |\n    if d: e\n      f: g\n\n  h: [i,\n    j]\n  # k\n  l: \"m\n    n: o\"\n  p:\n  \
+                - |\n    \tq: r\n  -\n    s: 't\\'\n    u: v [\n  w: x\ny:\n";
+    let want = "a:\n    b:\n    c: |\n      if d: e\n        f: g\n\n    h: [i,\n      j]\n    # k\n    l: \"m\n      n: o\"\n    \
+                p:\n    - |\n      \tq: r\n    -\n        s: 't\\'\n        u: v [\n    w: x\ny:\n";
+    assert_eq!(reindented("yaml", text), want);
+    let text =
+        "for a in b:\n        if c:\n                d\n        e\n        return\n        f\ng\n";
+    let want = "for a in b:\n    if c:\n        d\n    e\n    return\n    f\ng\n";
+    assert_eq!(reindented("python", text), want);
+}
+
+#[test]
+fn paste_turns_the_indents_of_a_type_off() {
+    let keys = b":set sw=4 et inde=python paste\riif a:\r    b\rc\x1bod\x1b";
+    let text = edit(b"", keys).editor.buffer.bytes();
+    assert_eq!(text, b"if a:\n    b\nc\nd\n");
+}
+
+#[test]
+fn a_very_long_line_gets_its_indent_at_once() {
+    let start = std::time::Instant::now();
+    let text = format!("[{}]", "{\"a\": [1]},".repeat(200_000));
+    assert_eq!(reindented("json", &text).len(), text.len() + 1);
+    let text = "<pre a=\"b\">c</pre>".repeat(100_000);
+    assert_eq!(reindented("html", &text).len(), text.len() + 1);
+    assert!(start.elapsed().as_secs() < 20);
+}
+
+#[test]
+fn a_window_without_room_leads_to_no_event() {
+    let mut vi = edit(b"one", b"");
+    vi.frame(24, 40);
+    press(&mut vi, b":set noea\r:au WinLeave,WinEnter * normal Ax\r");
+    press(&mut vi, b":sp\r");
+    assert_eq!(vi.editor.buffer.bytes(), b"onexx\n");
+    vi.frame(5, 40);
+    press(&mut vi, b":res 1\r");
+    let before = (vi.windows.count(), vi.editor.buffer.bytes());
+    press(&mut vi, b":sp\r\x17v\x17s");
+    let after = (vi.windows.count(), vi.editor.buffer.bytes());
+    assert_eq!(before.0 + 1, after.0);
+    assert_eq!(after.1, b"onexxxx\n");
+}
+
+#[test]
+fn a_window_that_closes_keeps_the_text_that_an_event_leads_to() {
+    let mut vi = edit(b"one", b"");
+    vi.frame(24, 40);
+    press(
+        &mut vi,
+        b":new\r:new\riunsaved\x1b:hide\r:au BufLeave * b 3\r:close!\r",
+    );
+    assert_eq!(vi.windows.count(), 1);
+    assert!(vi.editor.is_unsaved(3));
+}

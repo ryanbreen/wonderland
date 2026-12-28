@@ -1927,3 +1927,41 @@ fn a_file_that_another_program_changes_is_written_or_read_again_as_the_answer_sa
         });
     }
 }
+
+/// A command for BufLeave goes to another file, whose text nobody was asked about, or changes the
+/// one that is left.
+#[test]
+fn text_that_an_event_leads_to_is_not_lost() {
+    for leave in ["enew", "e DIR/c", "e! DIR/c", "bdelete", "e DIR/other"] {
+        with_file("leaves", b"one\n", |e, dir| {
+            let dir = dir.display().to_string();
+            fs::write(format!("{dir}/other"), "text\n").unwrap();
+            run(e, format!("e {dir}/other")).unwrap();
+            run(e, "s/^/more /").unwrap();
+            run(e, "hide b 1").unwrap();
+            run(e, "au BufLeave doc ++once b other").unwrap();
+            run(e, leave.replace("DIR", &dir)).unwrap();
+            assert!(e.is_unsaved(2), "{leave}");
+            run(e, "hide b 2").unwrap();
+            assert_eq!(e.buffer.bytes(), b"more text\n", "{leave}");
+        });
+    }
+    for leave in ["enew", "e DIR/c"] {
+        with_file("leaves", b"one\n", |e, dir| {
+            run(e, "au BufLeave doc s/one/two/").unwrap();
+            run(e, leave.replace("DIR", &dir.display().to_string())).unwrap();
+            assert!(e.is_unsaved(1), "{leave}");
+        });
+    }
+}
+
+#[test]
+fn an_event_keeps_its_number_when_a_command_goes_elsewhere() {
+    with_file("abuf", b"one\n", |e, dir| {
+        run(e, format!("e {}/other", dir.display())).unwrap();
+        run(e, "au BufEnter doc b other").unwrap();
+        run(e, "au BufEnter doc let n = expand('<abuf>')").unwrap();
+        run(e, "b 1").unwrap();
+        assert_eq!((printed(e, "echo n"), e.number()), ("1\n".into(), 2));
+    });
+}

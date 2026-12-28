@@ -4,6 +4,7 @@ use super::{classes::is_word, in_name, Editor, Result};
 
 pub(crate) const NO_FILE: &str = "No file of an event for <afile>";
 pub(crate) const NO_MATCH: &str = "No match of an event for <amatch>";
+const NO_SCRIPT: &str = "No script runs that this name could mean";
 pub(crate) const NO_BUFFER: &str = "No buffer of an event for <abuf>";
 /// The names, and whether the changes of % can come after each.
 const NAMES: [(&[u8], bool); 12] = [
@@ -130,15 +131,25 @@ impl Editor {
             b"afile>" => event(&self.events.file, NO_FILE)?,
             b"amatch>" => event(&self.events.about, NO_MATCH)?,
             b"abuf>" => {
-                let number = self.events.file.as_ref().map(|_| self.number.to_string());
+                let number = self.events.file.as_ref();
+                let number = number.map(|_| self.events.number.to_string());
                 number.ok_or(NO_BUFFER)?.into_bytes()
             }
             _ => {
-                let (file, row) = script.ok_or("No script runs that this name could mean")?;
-                match name {
-                    b"sfile>" | b"script>" => super::absolute(file),
-                    b"stack>" => [file, format!("[{row}]").as_bytes()].concat(),
-                    _ => row.to_string().into_bytes(),
+                let source = script.ok_or(NO_SCRIPT)?;
+                match (name, &source.file, source.row) {
+                    // Measured: the command of an event has no line, and its file is the one
+                    // that has the command.
+                    (b"stack>", _, 0) => source.name.clone(),
+                    (b"stack>", file, row) => {
+                        let file = file.as_ref().unwrap_or(&source.name);
+                        [file, format!("[{row}]").as_bytes()].concat()
+                    }
+                    (b"sfile>" | b"script>", Some(file), _) => file.clone(),
+                    // Measured: a variable such as VIMINIT has only this name.
+                    (b"sfile>", None, 1..) => source.name.clone(),
+                    (b"sfile>" | b"script>", None, _) => return Err(NO_SCRIPT),
+                    (_, _, row) => row.to_string().into_bytes(),
                 }
             }
         };

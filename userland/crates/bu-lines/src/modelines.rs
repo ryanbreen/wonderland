@@ -1,6 +1,6 @@
 //! Options that a file sets for itself in one of its first or last lines. Vim's reference
 //! manual, modeline. They can only change how this one file is shown and typed.
-use super::{settings, settings::Scope, Editor, Result};
+use super::{settings, settings::Scope, startup::Source, Editor, Result};
 use std::io::Write;
 
 pub(crate) const NOT_HERE: &str = "Not allowed in a modeline";
@@ -82,7 +82,10 @@ impl Editor {
             let Some(parts) = line.and_then(asked) else {
                 continue;
             };
-            self.sources.push((b"modelines".to_vec(), row));
+            self.sources.push(Source {
+                row,
+                ..Source::other(b"modelines")
+            });
             for part in parts {
                 let result = match settings::is_local(&part) {
                     true => self.set_options(Scope::Local, &part, out),

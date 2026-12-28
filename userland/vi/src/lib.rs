@@ -437,7 +437,7 @@ pub fn run_with_args(
     if visual {
         editor.asker = Some(console.clone());
     }
-    editor.opening = true;
+    (editor.opening, editor.first) = (true, true);
     // The commands of an event can type keys, and what they say is seen when the screen is there.
     editor.typist = Some(Box::new(Visual::typist()));
     let mut told = Vec::new();
@@ -491,6 +491,7 @@ pub fn run_with_args(
         return diag.error("cannot write", 1);
     }
     if script {
+        editor.first = false;
         let status = editor.session(None, &initial);
         editor.leave(&mut io::stdout());
         return status.into();
@@ -526,6 +527,19 @@ pub fn run_with_args(
             return diag.error(bu_diag::write_error(&e), 1);
         }
     }
+    if files.is_empty() && !input && !placed {
+        // The text without a name is entered before the commands of the command line, which
+        // can go to a file.
+        let mut said = Vec::new();
+        for event in ["BufWinEnter", "BufEnter"] {
+            vi.fire(event, &mut said);
+        }
+        match visual {
+            true => told.append(&mut said),
+            false => drop(io::stdout().write_all(&said)),
+        }
+    }
+    vi.editor.first = false;
     let mut note = note.into_bytes();
     if visual && !told.is_empty() && !note.is_empty() {
         // What the size of the file is comes first where there is more to say.
@@ -541,11 +555,6 @@ pub fn run_with_args(
         }
     }
     let mut said = Vec::new();
-    if files.is_empty() && !input && !placed {
-        for event in ["BufWinEnter", "BufEnter"] {
-            vi.fire(event, &mut said);
-        }
-    }
     vi.fire("VimEnter", &mut said);
     match visual {
         true => vi.unseen.append(&mut said),

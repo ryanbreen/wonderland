@@ -97,7 +97,7 @@ impl Visual {
             return Ok(());
         }
         // A page that is closed says so itself.
-        let stays = matches!(leave, Leave::Open) && !self.editor.opening;
+        let stays = matches!(leave, Leave::Open) && !self.editor.first;
         let other = self.is_other_page(to);
         if stays {
             self.leave_window(other, out);
@@ -245,7 +245,7 @@ impl Visual {
                 false => at - 1,
             };
             let other = self.is_other_page(to);
-            self.leave_window(other, out);
+            let hide = self.leave_window(other, out) || hide;
             if at != self.windows.page || to >= self.windows.pages.len() {
                 return Ok(());
             }

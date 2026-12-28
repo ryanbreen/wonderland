@@ -1146,10 +1146,10 @@ impl Editor {
         self.kind_set |= key == "filetype";
         self.settings.touched.push(key);
         let origin = match self.sources.last() {
-            Some((name, _)) if matches!(&name[..], b"VIMINIT" | b"EXINIT") => {
+            Some(source) if matches!(&source.name[..], b"VIMINIT" | b"EXINIT") => {
                 b"environment variable".to_vec()
             }
-            Some((name, line)) => [name, format!(" line {line}").as_bytes()].concat(),
+            Some(source) => [&source.name[..], format!(" line {}", source.row).as_bytes()].concat(),
             None if self.caller.is_some() => b"-c argument".to_vec(),
             None => Vec::new(),
         };

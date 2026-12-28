@@ -210,19 +210,15 @@ impl Visual {
         }
     }
 
-    /// Make a window at the place of the current one, and go to it.
-    pub(crate) fn split(
+    /// The windows with one more at the place of the current one, and the rows or columns of
+    /// its text, or no room.
+    fn room_for(
         &mut self,
         across: bool,
         side: bu_lines::Side,
         size: Option<usize>,
-    ) -> Result<()> {
-        let old = self.windows.current;
-        let new = self.windows.made + 1;
-        if let bu_lines::Side::Page(after) = side {
-            self.new_page(after);
-            return Ok(());
-        }
+    ) -> Result<(Layout, usize)> {
+        let (old, new) = (self.windows.current, self.windows.made + 1);
         let after = match side {
             bu_lines::Side::Usual => self.after()[usize::from(across)],
             bu_lines::Side::Before | bu_lines::Side::First => false,
@@ -237,7 +233,7 @@ impl Visual {
         };
         let edge = matches!(side, bu_lines::Side::First | bu_lines::Side::Last);
         let (rows, cols) = self.room();
-        let layout = self.layout();
+        let mut layout = self.layout().clone();
         if !layout.fit(rows, cols) {
             return Err(NO_ROOM);
         }
@@ -245,7 +241,24 @@ impl Visual {
             true => layout.split_edge(new, how),
             false => layout.split(old, new, how),
         };
-        let first = first.ok_or(NO_ROOM)?;
+        Ok((layout, first.ok_or(NO_ROOM)?))
+    }
+
+    /// Make a window at the place of the current one, and go to it.
+    pub(crate) fn split(
+        &mut self,
+        across: bool,
+        side: bu_lines::Side,
+        size: Option<usize>,
+    ) -> Result<()> {
+        let old = self.windows.current;
+        let new = self.windows.made + 1;
+        if let bu_lines::Side::Page(after) = side {
+            self.new_page(after);
+            return Ok(());
+        }
+        let (layout, first) = self.room_for(across, side, size)?;
+        let layout = self.windows.layout.insert(layout);
         let left = layout.size(old, false) - 1;
         let made = layout.size(new, false) - 1;
         let width = layout.size(new, true) - 1;
@@ -299,7 +312,7 @@ impl Visual {
             return Ok(());
         }
         let other = self.windows.others[&id].file != self.editor.number();
-        self.leave_window(other, out);
+        let unasked = self.leave_window(other, out);
         let Some(next) = self.windows.others.remove(&id) else {
             return Ok(());
         };
@@ -311,7 +324,7 @@ impl Visual {
                 self.windows.others.insert(old, own);
                 (false, false)
             }
-            Leave::Closed { force, hide } => (force, hide),
+            Leave::Closed { force, hide } => (force, hide || unasked),
         };
         self.windows.before = old;
         self.windows.current = id;
@@ -321,15 +334,18 @@ impl Visual {
     }
 
     /// Run the commands for the window that is left, and for its file, if the next window has
-    /// another one. At the start no window is left.
-    pub(super) fn leave_window(&mut self, other: bool, out: &mut dyn io::Write) {
-        if self.editor.opening {
-            return;
+    /// another one. At the start no window is left. Returns whether the window has unsaved text
+    /// after them that nobody was asked about.
+    pub(super) fn leave_window(&mut self, other: bool, out: &mut dyn io::Write) -> bool {
+        if self.editor.first {
+            return false;
         }
+        let (number, saved) = (self.editor.number(), !self.editor.buffer.modified());
         if other {
             self.fire("BufLeave", out);
         }
         self.fire("WinLeave", out);
+        self.editor.is_new_loss(number, saved)
     }
     /// The same for the window that is entered.
     pub(super) fn enter_window(&mut self, other: bool, out: &mut dyn io::Write) {
@@ -346,9 +362,13 @@ impl Visual {
         size: Option<usize>,
         out: &mut dyn io::Write,
     ) -> Result<()> {
+        // Without room the cursor stays in its window, and no event comes.
+        if !matches!(side, bu_lines::Side::Page(_)) {
+            self.room_for(across, side, size)?;
+        }
         self.leave_window(false, out);
         let result = self.split(across, side, size);
-        if !self.editor.opening {
+        if !self.editor.first {
             self.enter_window(false, out);
         }
         result

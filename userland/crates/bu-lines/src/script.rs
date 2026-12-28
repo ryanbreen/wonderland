@@ -673,7 +673,7 @@ impl Editor {
     fn variable_name(&self, name: &[u8]) -> Vec<u8> {
         match name.get(..2) {
             Some(b"s:") => {
-                let script = self.sources.last().map_or(&b""[..], |source| &source.0);
+                let script = self.sources.last().map_or(&b""[..], |source| &source.name);
                 [name, b" ", script].concat()
             }
             Some(b"b:") => [name, format!(" {}", self.number).as_bytes()].concat(),
