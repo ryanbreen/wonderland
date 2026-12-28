@@ -72,8 +72,7 @@ impl Server {
         if self.sessions.is_empty() { return Err("no sessions".to_owned()); }
         self.check_nested(id)?;
         let target = match command.value('t') {
-            Some(name) if name.contains([':', '.', '%']) || name == "=" => self.target_pane(Some(name), state)?,
-            Some(name) => self.target_of(self.target_session(Some(name), state)?),
+            Some(name) => self.target_to_show(Some(name), state)?,
             None => self.best_session(true).map(|session| self.target_of(session)).unwrap_or_default(),
         };
         let session = target.session.ok_or("no sessions")?;
@@ -91,6 +90,15 @@ impl Server {
         self.give_session(id, session)?;
         if command.has('d') || command.has('x') { self.detach_others(session, id, command.has('x')); }
         Ok(())
+    }
+
+    /// A session by its name, or one with a window and a pane in it.
+    fn target_to_show(&self, name: Option<&str>, state: &State) -> Result<Target, String> {
+        match name {
+            // A percent sign begins the number of a pane, and is a part of a name elsewhere.
+            Some(name) if name.contains([':', '.']) || name.starts_with('%') || name == "=" => self.target_pane(Some(name), state),
+            name => self.target_session(name, state).map(|session| self.target_of(session)),
+        }
     }
 
     /// Make a window the current one, and a pane the active one.
@@ -252,10 +260,7 @@ impl Server {
             else if command.has('l') {
                 self.clients.get(&id).and_then(|client| client.last_session).filter(|session| self.sessions.contains_key(session)).ok_or("can't find last session")?
             } else {
-                let target = match command.value('t') {
-                    Some(name) if name.contains([':', '.', '%']) || name == "=" => self.target_pane(Some(name), state)?,
-                    name => self.target_of(self.target_session(name, state)?),
-                };
+                let target = self.target_to_show(command.value('t'), state)?;
                 self.go_to(&target, command.has('Z'));
                 let session = target.session.ok_or("no current session")?;
                 state.moved.set(Some(self.target_of(session)));

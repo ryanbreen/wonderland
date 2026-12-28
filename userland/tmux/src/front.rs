@@ -164,26 +164,50 @@ fn starts(words: &[String]) -> bool {
     list.0.iter().flatten().any(|command| matches!(command.name(), "new-session" | "start-server" | "attach-session"))
 }
 
-/// Start the server, unless someone else did meanwhile.
+/// Make the socket. One that nobody listens on goes away first, and nothing else does, a link to one included.
+fn listen(path: &Path) -> Result<UnixListener, String> {
+    let failed = |error: io::Error| format!("error creating {} ({})", path.display(), bu_diag::file_error(&error));
+    match fs::symlink_metadata(path) {
+        Ok(about) if about.file_type().is_socket() => fs::remove_file(path).map_err(failed)?,
+        Ok(_) => return Err(format!("{} is not a socket", path.display())),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(failed(error)),
+    }
+    let listener = UnixListener::bind(path).map_err(failed)?;
+    fs::set_permissions(path, fs::Permissions::from_mode(0o600)).map_err(failed)?;
+    Ok(listener)
+}
+
+/// Start the server, unless someone else did meanwhile. Only who has the lock looks at the socket and changes it.
 fn start(own: &Options, path: &Path) -> Result<UnixStream, String> {
     let failed = |error: io::Error| format!("error creating {} ({})", path.display(), bu_diag::file_error(&error));
     // This process becomes the server, and the programs in its panes get nothing that is open here.
     if own.stays { close_from(3).map_err(failed)?; }
-    // A socket that nobody listens on goes away, and no other file does.
-    if fs::metadata(path).is_ok_and(|about| !about.file_type().is_socket()) { return Err(format!("{} is not a socket", path.display())); }
     let mut lock_path = path.as_os_str().to_owned();
     lock_path.push(".lock");
     let open = |fresh: bool| fs::File::options().create(true).create_new(fresh).append(true).mode(0o600).open(&lock_path);
-    let (lock, is_ours) = match open(true) {
-        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => (open(false).map_err(failed)?, false),
-        lock => (lock.map_err(failed)?, true),
+    let (lock, is_ours) = loop {
+        let (lock, is_ours) = match open(true) {
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => (open(false).map_err(failed)?, false),
+            lock => (lock.map_err(failed)?, true),
+        };
+        lock.lock().map_err(failed)?;
+        // Whoever had it before may have removed it, and then it locks nothing.
+        let own = lock.metadata().map_err(failed)?;
+        if fs::metadata(&lock_path).is_ok_and(|about| (about.dev(), about.ino()) == (own.dev(), own.ino())) { break (lock, is_ours); }
     };
     let unlock = || if is_ours { let _ = fs::remove_file(&lock_path); };
-    lock.lock().map_err(failed)?;
-    if let Ok(stream) = UnixStream::connect(path) { return Ok(stream); }
-    let _ = fs::remove_file(path);
-    let listener = UnixListener::bind(path).map_err(failed)?;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o600)).map_err(failed)?;
+    if let Ok(stream) = UnixStream::connect(path) {
+        unlock();
+        return Ok(stream);
+    }
+    let listener = match listen(path) {
+        Ok(listener) => listener,
+        Err(message) => {
+            unlock();
+            return Err(message);
+        }
+    };
     let files = own.files.clone();
     if own.stays {
         unlock();
@@ -510,4 +534,27 @@ fn save(body: &[u8]) -> Option<io::Result<()>> {
         fs::File::options().create(true).write(true).append(appends).truncate(!appends).open(OsStr::from_bytes(path)).and_then(|mut file| file.write_all(data))
     };
     (flags & 2 != 0 || result.is_err()).then_some(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_socket_goes_away() {
+        let folder = env::temp_dir().join(format!("tmux-{}", std::process::id()));
+        fs::create_dir(&folder).unwrap();
+        let (path, other) = (folder.join("s"), folder.join("o"));
+        drop(listen(&path).unwrap());
+        drop(listen(&path).unwrap());
+        fs::rename(&path, &other).unwrap();
+        std::os::unix::fs::symlink(&other, &path).unwrap();
+        assert!(listen(&path).is_err());
+        assert!(fs::symlink_metadata(&path).unwrap().is_symlink());
+        fs::remove_file(&path).unwrap();
+        fs::write(&path, "kept").unwrap();
+        assert!(listen(&path).is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"kept");
+        fs::remove_dir_all(&folder).unwrap();
+    }
 }

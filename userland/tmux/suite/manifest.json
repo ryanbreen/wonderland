@@ -5756,6 +5756,250 @@
           "terminal_only": true
         }
       ]
+    },
+    {
+      "id": "failed-save",
+      "argv": [
+        "-S",
+        "s",
+        "-f",
+        "conf",
+        "new-session",
+        "-d",
+        "-s",
+        "main",
+        "-x",
+        "80",
+        "-y",
+        "24",
+        ";",
+        "set-option",
+        "-s",
+        "exit-unattached",
+        "on",
+        ";",
+        "set-hook",
+        "-g",
+        "after-save-buffer",
+        "display-message -p hook",
+        ";",
+        "set-buffer",
+        "-b",
+        "work",
+        "kept",
+        ";",
+        "save-buffer",
+        "-b",
+        "work",
+        "none/file",
+        ";",
+        "delete-buffer",
+        "-b",
+        "work",
+        ";",
+        "display-message",
+        "-p",
+        "deleted"
+      ],
+      "source": "manual",
+      "fixture": "plain",
+      "env": {
+        "SHELL": "/bin/sh"
+      }
+    },
+    {
+      "id": "zoomed-split",
+      "argv": [
+        "-S",
+        "s",
+        "-f",
+        "conf",
+        "new-session",
+        "-d",
+        "-s",
+        "main",
+        "-x",
+        "80",
+        "-y",
+        "24",
+        ";",
+        "split-window",
+        "-Z",
+        "stty size; tmux -S s wait-for -S d; cat",
+        ";",
+        "wait-for",
+        "d",
+        ";",
+        "run-shell",
+        "sleep 0.5",
+        ";",
+        "capture-pane",
+        "-p",
+        "-E",
+        "0",
+        ";",
+        "kill-server"
+      ],
+      "source": "gnu",
+      "fixture": "plain",
+      "env": {
+        "SHELL": "/bin/sh"
+      }
+    },
+    {
+      "id": "menu-value",
+      "argv": [
+        "-S",
+        "s",
+        "-f",
+        "conf",
+        "new-session",
+        "-s",
+        "main",
+        "-n",
+        "one",
+        ";",
+        "set-buffer",
+        "-b",
+        "work",
+        "kept",
+        ";",
+        "set-option",
+        "-g",
+        "@line",
+        "-nwork"
+      ],
+      "source": "manual",
+      "fixture": "plain",
+      "env": {
+        "SHELL": "/bin/sh",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "[main] 0:one*",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "\u0002:"
+        },
+        {
+          "wait": ":",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "display-menu -x C -y C Copy c { set-buffer \"#{q:@line}\" } Text t 'set-buffer #{q:@line}'"
+        },
+        {
+          "wait": "Text t 'set-buffer #{q:@line}'",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "wait": "└",
+          "any_col": true,
+          "row": 13
+        },
+        {
+          "send": "c"
+        },
+        {
+          "wait": "[main] 0:one*",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "\u0002:"
+        },
+        {
+          "wait": ":",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "display-menu -x C -y C Copy c { set-buffer \"#{q:@line}\" } Text t 'set-buffer #{q:@line}'"
+        },
+        {
+          "wait": "Text t 'set-buffer #{q:@line}'",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "wait": "└",
+          "any_col": true,
+          "row": 13
+        },
+        {
+          "send": "t"
+        },
+        {
+          "wait": "[main] 0:one*",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "\u0002:"
+        },
+        {
+          "wait": ":",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "list-buffers"
+        },
+        {
+          "wait": "list-buffers",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "wait": "kept",
+          "row": 3,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "send": "\u0002:"
+        },
+        {
+          "wait": ":",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "kill-server"
+        },
+        {
+          "wait": "kill-server",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
     }
   ]
 }

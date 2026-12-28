@@ -96,6 +96,7 @@ impl Server {
         }
         let value = match command.args.get(1) {
             Some(Arg::List(list)) => Some(list.text(false)),
+            Some(Arg::Text(text)) if command.has('F') && kind == Kind::Hook => Some(self.told_as_commands(state, target, text)),
             Some(Arg::Text(text)) if command.has('F') => Some(self.told_for(state, target, text)),
             Some(Arg::Text(text)) => Some(text.clone()),
             None => None,

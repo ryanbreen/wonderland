@@ -11,6 +11,7 @@ use crate::{
     panes::Start,
     prompt::{Flags, For, Kind, Prompt, KINDS},
     queue::{Flow, Outcome, State},
+    text,
 };
 use std::rc::Rc;
 
@@ -33,15 +34,15 @@ impl Server {
         let target = self.target_of_client(id, state);
         let state = state.at(target);
         let template = command.args.first().cloned();
-        let template = match template { Some(Arg::Text(text)) if command.has('F') => Some(Arg::Text(self.told_for(&state, target, &text))), other => other };
+        let template = match template { Some(Arg::Text(text)) if command.has('F') => Some(Arg::Text(self.told_as_commands(&state, target, &text))), other => other };
         let asks: Vec<String> = match (command.value('p'), &template) {
             (Some(all), _) => all.split(',').map(|ask| format!("{ask} ")).collect(),
-            (None, Some(template)) => vec![format!("({}) ", first_word(&template.text()))],
+            (None, Some(template)) => vec![format!("({}) ", text::with_values(first_word(&template.text())))],
             (None, None) => vec![":".to_owned()],
         };
         let firsts: Vec<&str> = command.value('I').map(|all| all.split(',').collect()).unwrap_or_default();
         let asks = asks.into_iter().enumerate().map(|(at, ask)| {
-            (self.told_for(&state, target, &ask), firsts.get(at).map(|first| self.told_for(&state, target, first)).unwrap_or_default())
+            (self.told_for(&state, target, &ask), firsts.get(at).map(|first| self.told_as_commands(&state, target, first)).unwrap_or_default())
         }).collect();
         let flags = Flags { one: command.has('1'), key: command.has('k'), number: command.has('N'), each: command.has('i') };
         let token = if flags.each { None } else { self.token_for(command, &state) };
@@ -98,6 +99,7 @@ impl Server {
 
     /// The commands of an item with the formats in them that they themselves would take as text.
     fn filled(&self, context: &Context, list: &List) -> List {
+        let commands = Context { commands: true, ..context.clone() };
         let mut list = list.clone();
         for command in list.0.iter_mut().flatten() {
             let command = Rc::make_mut(command);
@@ -109,7 +111,7 @@ impl Server {
                         *text = if text.contains("#{q") { unquoted(&value) } else { value };
                     }
                     // The condition is expanded when it is asked.
-                    Arg::Text(text) if runs && at > 0 => *text = self.expand(context, text),
+                    Arg::Text(text) if runs && at > 0 => *text = self.expand(&commands, text),
                     Arg::List(inside) if runs => *inside = Rc::new(self.filled(context, inside)),
                     _ => {}
                 }
@@ -124,10 +126,11 @@ impl Server {
         if self.clients.get(&id).is_none_or(|client| client.overlay.is_some()) { return Ok(Flow::Next); }
         let mut context = self.context(state, target);
         context.client = Some(id);
+        let commands = Context { commands: true, ..context.clone() };
         let mut items: Vec<Option<Item>> = Vec::new();
         let mut words = command.args.iter();
         while let Some(name) = words.next() {
-            let name = name.text();
+            let name = text::with_values(&name.text());
             if name.is_empty() { items.push(None); continue; }
             let (Some(key), Some(does)) = (words.next(), words.next()) else { return Err("not enough arguments".to_owned()) };
             let name = self.expand(&context, &name);
@@ -136,8 +139,8 @@ impl Server {
             let off = name.starts_with('-');
             items.push(Some(Item {
                 name: if off { name[1..].to_owned() } else { name },
-                key: Key::parse(&key.text()),
-                does: Does::Run(match does { Arg::Text(text) => self.expand(&context, text), Arg::List(list) => self.filled(&context, list).text(false) }),
+                key: Key::parse(&text::with_values(&key.text())),
+                does: Does::Run(match does { Arg::Text(text) => Arg::Text(self.expand(&commands, text)), Arg::List(list) => Arg::List(Rc::new(self.filled(&context, list))) }),
                 off,
             }));
         }

@@ -41,7 +41,7 @@ impl Server {
         };
         let behind = command.has('b');
         let mut state = if command.has('C') && command.has('t') { state.at(target) } else { state.clone() };
-        let text = command.arg(0).map(|text| if matches!(command.args[0], Arg::List(_)) { text } else { self.told_for(&state, target, &text) });
+        let text = command.arg(0).map(|text| if matches!(command.args[0], Arg::List(_)) { text } else if command.has('C') { self.told_as_commands(&state, target, &text) } else { self.told_for(&state, target, &text) });
         if text.is_none() && delay.is_none() { return Ok(Flow::Next); }
         let shown = if given || behind { target.pane } else { None };
         let folder = command.value('c').map(|path| self.told_for(&state, target, path)).or_else(|| self.folder_of(&state));

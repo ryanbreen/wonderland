@@ -190,7 +190,9 @@ impl Server {
     /// A command failed, so those after it in its list do not run.
     pub fn end_list(&mut self, id: u32) {
         let Some(queue) = self.queues.get_mut(&id) else { return };
-        while queue.items.front().is_some_and(|item| item.group == queue.group) { queue.items.pop_front(); }
+        // The commands of a hook can stand before them.
+        let failed = queue.group;
+        queue.items.retain(|item| item.group != failed);
     }
 
     fn is_there(&self, place: &Target) -> bool {

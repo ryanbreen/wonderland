@@ -492,7 +492,10 @@ impl Server {
         self.make_room(beside, self.next[2], wish)?;
         // The program finds its size as soon as it looks.
         let names = self.names(window);
-        let cell = self.windows.get(&window).and_then(|own| Some(inside(own.layout.find(self.next[2])?, own.h, names)));
+        let cell = self.windows.get(&window).and_then(|own| {
+            let zoomed = layout::Cell::pane(self.next[2], own.w, own.h);
+            Some(inside(if wish.zooms { &zoomed } else { own.layout.find(self.next[2])? }, own.h, names))
+        });
         let size = cell.map_or((1, 1), |(_, w, h)| (w, h));
         let id = match self.new_pane(session, window, size, start) {
             Ok(id) => id,
@@ -678,6 +681,8 @@ pub struct Split {
     pub before: bool,
     /// Beside all other panes, not only one.
     pub whole: bool,
+    /// It has the whole window at once.
+    pub zooms: bool,
 }
 
 /// A title, a name, or a path that a program sets. It is drawn again and again, so it has an end.

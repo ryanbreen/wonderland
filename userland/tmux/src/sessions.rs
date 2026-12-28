@@ -388,9 +388,7 @@ impl Server {
         client.decoder.known = known;
         client.send(Kind::Attach, b"");
         client.session = Some(session);
-        let begin = client.terminal.begin();
-        client.send(Kind::Output, &begin);
-        client.screen = None;
+        client.enter_terminal();
         client.session = None;
         self.switch(id, session);
         self.notify_client("client-attached", id, session);

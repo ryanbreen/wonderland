@@ -485,15 +485,16 @@ impl Server {
     }
 
     /// How a command names a thing.
+    /// The name of a thing, as a value for the text of a command.
     fn target_text(&self, thing: &Thing) -> String {
         let session = |id: &u32| self.sessions.get(id).map(|session| session.name.clone()).unwrap_or_default();
-        match thing {
+        text::as_value(&match thing {
             Thing::Session(id) => format!("={}:", session(id)),
             Thing::Window(id, index) => format!("={}:{index}.", session(id)),
             Thing::Pane(id, index, pane) => format!("={}:{index}.%{pane}", session(id)),
             Thing::Buffer(name) => name.clone(),
             Thing::Client(id) => self.clients.get(id).map(|client| client.name.clone()).unwrap_or_default(),
-        }
+        })
     }
 
     /// A key in the list of a pane.

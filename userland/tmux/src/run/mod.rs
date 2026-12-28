@@ -15,6 +15,7 @@ pub use shell::{Channel, Later};
 
 use crate::{
     command::Command,
+    format::Context,
     model::{Server, Target},
     panes::Start,
     queue::{Flow, Outcome, State},
@@ -103,6 +104,9 @@ impl Server {
 
     /// A text of a command with its formats replaced, for a place.
     fn told_for(&self, state: &State, target: Target, text: &str) -> String { self.expand(&self.context(state, target), text) }
+
+    /// The same for a text that is read as commands then.
+    fn told_as_commands(&self, state: &State, target: Target, text: &str) -> String { self.expand(&Context { commands: true, ..self.context(state, target) }, text) }
 
     /// The folder for the programs of a command: that of a client without a session, or else nothing.
     fn folder_of(&self, state: &State) -> Option<String> {

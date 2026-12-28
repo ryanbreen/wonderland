@@ -241,9 +241,8 @@ impl Server {
                     if client.input.is_some() { self.input_data(id, &body, true); } else if client.session.is_some() { self.end_client(id, "[lost tty]"); }
                 }
                 Kind::Back => {
-                    (client.stopped, client.locked, client.screen, client.dirty) = (false, false, None, true);
-                    let begin = client.terminal.begin();
-                    client.send(Kind::Output, &begin);
+                    (client.stopped, client.locked, client.dirty) = (false, false, true);
+                    client.enter_terminal();
                     self.sizes_due = true;
                 }
                 _ => return self.lose_client(id),

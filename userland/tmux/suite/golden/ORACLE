@@ -79,3 +79,6 @@ old-terminal	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91
 keys-screen	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
 ends	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
 detach	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
+zoomed-split	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
+failed-save	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3; manual: the original deletes the buffer that was not saved
+menu-value	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3; manual: the original takes the text for a flag and copies nothing

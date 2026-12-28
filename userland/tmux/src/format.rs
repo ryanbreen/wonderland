@@ -22,6 +22,8 @@ pub struct Context {
     pub timed: bool,
     /// Shell commands in the format do not run.
     pub quiet: bool,
+    /// The format is the text of commands. What it has itself is read, and its values are only values there.
+    pub commands: bool,
 }
 
 impl Context {
@@ -266,7 +268,8 @@ impl Server {
             match c {
                 '{' => {
                     let Some(end) = end(rest, "}") else { return out };
-                    let Some(value) = self.replace(context, &rest[..end]) else { return out };
+                    let value = if context.commands { self.replace_in_commands(context, &rest[..end]) } else { self.replace(context, &rest[..end]) };
+                    let Some(value) = value else { return out };
                     out.push_str(&value);
                     rest = &rest[end + 1..];
                 }
@@ -277,19 +280,48 @@ impl Server {
                         depth == 0
                     });
                     let Some(end) = end else { return out };
-                    let command = self.expand(context, &rest[..end]);
-                    if !context.quiet { out.push_str(&self.shown_output(context, &command)); }
+                    let command = self.expand(&Context { commands: false, ..context.clone() }, &rest[..end]);
+                    if !context.quiet { let output = self.shown_output(context, &command); out.push_str(&if context.commands { text::as_value(&output) } else { output }); }
                     rest = &rest[end + 1..];
                 }
                 ',' | '}' => out.push(c),
                 _ => match alias(c) {
-                    Some(name) => out.push_str(&self.find(context, name).unwrap_or_default()),
+                    Some(name) => {
+                        let value = self.find(context, name).unwrap_or_default();
+                        out.push_str(&if context.commands { text::as_value(&value) } else { value });
+                    }
                     None => { out.push('#'); out.push(c); }
                 },
             }
         }
         out.push_str(rest);
         out
+    }
+
+    /// The same in the text of commands. The branches of a condition, the text for each part of a list, and options
+    /// can be commands. All else is a value, and stays one.
+    fn replace_in_commands(&self, context: &Context, inside: &str) -> Option<String> {
+        let (all, rest) = modifiers(inside);
+        let is_list = all.iter().any(|modifier| matches!(modifier.name, "S" | "W" | "P" | "L"));
+        let name = options::index(rest).0;
+        let has_own = is_list || rest.starts_with(['?', '@']) || rest.contains("#{") || options::find(name).is_some() || all.iter().any(|modifier| modifier.name == "l");
+        if has_own && all.iter().all(|modifier| matches!(modifier.name, "S" | "W" | "P" | "L" | "E" | "T" | "l")) { return self.replace(context, inside); }
+        let value = self.replace(&Context { commands: false, ..context.clone() }, inside)?;
+        if !all.iter().any(|modifier| modifier.name == "q" && modifier.args.is_empty()) { return Some(text::as_value(&value)); }
+        // The backslashes are for a shell. Those outside single quotes go when the command is read, as all do.
+        let mut out = String::new();
+        let mut rest = value.chars();
+        while let Some(c) = rest.next() {
+            match rest.clone().next().filter(|_| c == '\\') {
+                Some(next) => {
+                    out.push(c);
+                    out.push_str(&text::as_value(next.encode_utf8(&mut [0; 4])));
+                    rest.next();
+                }
+                None => out.push_str(&text::as_value(c.encode_utf8(&mut [0; 4]))),
+            }
+        }
+        Some(out)
     }
 
     /// What stands between the braces. Without a part that it needs, the text ends there.

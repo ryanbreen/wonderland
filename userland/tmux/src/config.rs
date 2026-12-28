@@ -109,7 +109,8 @@ fn command(line: Line, name: Option<&Rc<str>>, world: &mut dyn World, out: &mut 
             Word::Commands(list) => Arg::List(list),
         });
     }
-    let command = Command::new(args, name.map(|name| (name.clone(), number))).map_err(|message| Problem(number, message))?;
+    let mut command = Command::new(args, name.map(|name| (name.clone(), number))).map_err(|message| Problem(number, message))?;
+    command.settle();
     out.push(Rc::new(command));
     Ok(())
 }
@@ -236,7 +237,7 @@ impl Reader<'_> {
         }
         if words.is_empty() && self.peek() == Some(b'{') || matches!(words.first(), Some(Word::Block(_))) { return Err(syntax(number)); }
         if let (true, Some(Word::Text(first))) = (assigns, words.first()) {
-            if let Some((name, value)) = first.split_once('=').filter(|_| self.counts()) { self.world.assign(name, value, false); }
+            if let Some((name, value)) = first.split_once('=').filter(|_| self.counts()) { self.world.assign(name, &crate::text::with_values(value), false); }
             words.remove(0);
         }
         Ok(if words.is_empty() { None } else { Some(Line { number, words }) })
@@ -355,5 +356,49 @@ impl Reader<'_> {
             None => { out.push(b'~'); out.extend(user.bytes()); }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::text::{as_value, typed_over, with_values};
+
+    struct Nothing;
+    impl World for Nothing {
+        fn variable(&self, _: &str) -> Option<String> { None }
+        fn assign(&mut self, _: &str, _: &str, _: bool) {}
+        fn holds(&mut self, _: &str) -> bool { false }
+        fn home(&self, _: &str) -> Option<String> { None }
+        fn alias(&self, _: &str) -> Option<String> { None }
+    }
+
+    fn commands(text: &str) -> Vec<Rc<Command>> { read(text, None, &mut Nothing).unwrap_or_default().0.concat() }
+
+    #[test]
+    fn a_value_stays_one_argument() {
+        for value in ["-nwork", "a; kill-server", "\"}'", "$HOME ~ #{x} \\", "--", "\n"] {
+            let [set] = &commands(&format!("set-buffer {}", as_value(value)))[..] else { panic!("{value}: not one command") };
+            assert_eq!((set.flags.len(), set.rest(0)), (0, vec![value.to_owned()]));
+            // The commands within commands are read later.
+            let [test] = &commands(&format!("if-shell -F 1 'set-buffer \"{}\"'", as_value(value)))[..] else { panic!("{value}: not one command") };
+            let [set] = &commands(&test.args[1].text())[..] else { panic!("{value}: not one command within") };
+            assert_eq!((set.flags.len(), set.rest(0)), (0, vec![value.to_owned()]));
+            // And a hook is kept as text.
+            let [set] = &commands(&set.text())[..] else { panic!("{value}: not one command again") };
+            assert_eq!((set.flags.len(), set.rest(0)), (0, vec![value.to_owned()]));
+        }
+    }
+
+    #[test]
+    fn what_is_typed_is_read() {
+        assert_eq!(with_values(&as_value("a\u{10fd0a}")), "a\u{fffd}");
+        let first = as_value("a;b");
+        assert_eq!(with_values(&first), "a;b");
+        assert_eq!(typed_over(&first, "a;b"), first);
+        assert_eq!(typed_over(&first, "a;b;c"), format!("{first};c"));
+        assert_eq!(typed_over(&first, ";a;b"), format!(";{first}"));
+        assert_eq!(typed_over(&first, ";"), ";");
+        assert_eq!(typed_over(";", ";"), ";");
     }
 }

@@ -226,25 +226,29 @@ impl Terminal {
         if self.has & RGB != 0 { self.colors = 1 << 24; }
     }
 
-    /// What it gets first. The questions at the end are answered by those that know them.
+    /// What it gets first.
     pub fn begin(&self) -> Vec<u8> {
         let mut out = self.enter.clone();
         out.extend_from_slice(b"\x1b[?1h\x1b=\x1b[H\x1b[2J");
         if self.can(PASTE) { out.extend_from_slice(b"\x1b[?2004h"); }
         if self.can(FOCUS) && self.wants_focus { out.extend_from_slice(b"\x1b[?1004h"); }
         if self.can(EXTENDED_KEYS) { out.extend_from_slice(b"\x1b[>4;2m"); }
-        if self.can(MOUSE) { out.extend_from_slice(b"\x1b[>c\x1b[>q\x1b]10;?\x1b\\\x1b]11;?\x1b\\"); }
         out
     }
 
-    pub fn end(&self, screen: &Screen) -> Vec<u8> {
+    /// Questions, which are answered by those that know them. They come with the first screen, so that no answer
+    /// reaches the shell of a client that leaves before it.
+    pub fn questions(&self) -> &'static [u8] { if self.can(MOUSE) { b"\x1b[>c\x1b[>q\x1b]10;?\x1b\\\x1b]11;?\x1b\\" } else { b"" } }
+
+    /// What it gets last. Without a screen, nobody knows what the last one had set.
+    pub fn end(&self, screen: Option<&Screen>) -> Vec<u8> {
         let mut out = b"\x1b[r\x1b[m".to_vec();
-        if screen.mouse != 0 { out.extend_from_slice(b"\x1b[?1006l\x1b[?1000l\x1b[?1002l\x1b[?1003l"); }
+        if screen.map_or(self.can(MOUSE), |screen| screen.mouse != 0) { out.extend_from_slice(b"\x1b[?1006l\x1b[?1000l\x1b[?1002l\x1b[?1003l"); }
         if self.can(PASTE) { out.extend_from_slice(b"\x1b[?2004l"); }
         if self.can(FOCUS) { out.extend_from_slice(b"\x1b[?1004l"); }
         if self.can(EXTENDED_KEYS) { out.extend_from_slice(b"\x1b[>4m"); }
-        if screen.shape != 0 { out.extend_from_slice(b"\x1b[2 q"); }
-        if screen.cursor_colour.is_some() { out.extend_from_slice(b"\x1b]112\x07"); }
+        if screen.map_or(self.can(CURSOR_STYLE), |screen| screen.shape != 0) { out.extend_from_slice(b"\x1b[2 q"); }
+        if screen.map_or(self.can(CURSOR_COLOUR), |screen| screen.cursor_colour.is_some()) { out.extend_from_slice(b"\x1b]112\x07"); }
         out.extend_from_slice(b"\x1b[?1l\x1b>\x1b[H\x1b[2J\x1b[?25h");
         out.extend_from_slice(&self.leave);
         out

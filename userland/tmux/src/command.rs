@@ -250,6 +250,23 @@ impl Command {
         Ok(Self { spec, flags, args, place })
     }
 
+    /// Take the values in the arguments for what they are. An argument that is itself the text of commands keeps them
+    /// as they are until it is read.
+    pub fn settle(&mut self) {
+        let is_hook = |name: &Arg| crate::options::complete(crate::options::index(&name.text()).0).ok().and_then(|name| crate::options::find(&name)).is_some_and(|spec| spec.kind == crate::options::Kind::Hook);
+        let first = match blocks(self.spec.name) {
+            Blocks::From(first) if !matches!(self.spec.name, "set-option" | "set-window-option") || self.args.first().is_some_and(is_hook) => first,
+            // The name and the key of an item are no commands, but where they are depends on the lines between items.
+            Blocks::Third => 0,
+            Blocks::None if self.spec.name == "run-shell" && self.has('C') => 0,
+            _ => usize::MAX,
+        };
+        let args = self.args.iter_mut().enumerate().filter(|&(at, _)| at < first).map(|(_, arg)| arg);
+        for arg in args.chain(self.flags.values_mut().flatten().flatten()) {
+            if let Arg::Text(text) = arg { *text = text::with_values(text); }
+        }
+    }
+
     pub fn name(&self) -> &'static str { self.spec.name }
     pub fn has(&self, flag: char) -> bool { self.flags.contains_key(&flag) }
     pub fn count(&self, flag: char) -> usize { self.flags.get(&flag).map_or(0, Vec::len) }
@@ -282,6 +299,8 @@ impl Command {
         for (flag, all) in &self.flags {
             for value in all.iter().flatten() { let _ = write!(out, " -{flag} {}", text::quoted(&value.text())); }
         }
+        // This text is read again for a hook, where such an operand would become flags.
+        if matches!(self.args.first(), Some(Arg::Text(text)) if text.len() > 1 && text.starts_with('-')) { out.push_str(" --"); }
         for arg in &self.args {
             let _ = match arg {
                 Arg::Text(text) => write!(out, " {}", text::quoted(text)),

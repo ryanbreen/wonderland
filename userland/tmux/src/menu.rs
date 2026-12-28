@@ -1,7 +1,7 @@
 //! What lies over the panes of a client: menus, popups, and the numbers of the panes.
 use crate::{
     cell::{self, Glyph, Look, Range},
-    command::Command,
+    command::{Arg, Command},
     draw::{joint, View, DOWN, LEFT, RIGHT, UP},
     format::Context,
     history,
@@ -38,7 +38,8 @@ pub struct Frame {
 }
 
 pub enum Does {
-    Run(String),
+    /// Commands, or the text of some.
+    Run(Arg),
     /// Take the place of the last word in the prompt.
     Complete(String),
 }
@@ -435,7 +436,7 @@ impl Server {
         let item = menu.items.get_mut(at).and_then(Option::take).filter(|item| !item.off);
         self.close_overlay(id);
         match item.map(|item| item.does) {
-            Some(Does::Run(command)) => match self.parse(&command) {
+            Some(Does::Run(command)) => match self.list_of(&command, &None) {
                 Ok(list) => self.insert(&list, State { queue: id, ..state }),
                 Err(message) => self.show_message(id, &message, None, false),
             },

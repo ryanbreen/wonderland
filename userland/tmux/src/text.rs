@@ -39,6 +39,39 @@ pub fn to_bytes(text: &str) -> Vec<u8> {
     bytes
 }
 
+/// The character for an ASCII character of a value comes after this one.
+const VALUES: u32 = 0x10_fd00;
+
+/// A value of a format in the text of a command. Spaces, quotes, dashes, and all else that the command language
+/// acts on are characters of the private plane until the text has been read, so a value stays within its argument.
+/// A program can print those characters too, and they stand for nothing then.
+pub fn as_value(value: &str) -> String {
+    let as_value = |c: char| match c {
+        c if c.is_ascii() && !c.is_ascii_alphanumeric() => char::from_u32(VALUES + u32::from(c)).unwrap_or(c),
+        c if own_char(c) != c => char::REPLACEMENT_CHARACTER,
+        c => c,
+    };
+    value.chars().map(as_value).collect()
+}
+
+fn own_char(c: char) -> char { u32::from(c).checked_sub(VALUES).and_then(|n| u8::try_from(n).ok()).filter(u8::is_ascii).map_or(c, char::from) }
+
+/// The text with its values as they were.
+pub fn with_values(text: &str) -> String { text.chars().map(own_char).collect() }
+
+/// What was typed where a text with values stood at first. What is left of that text has its values still.
+pub fn typed_over(first: &str, typed: &str) -> String {
+    let first: Vec<char> = first.chars().collect();
+    let mut out: Vec<char> = typed.chars().collect();
+    let same = |(old, new): &(&char, &char)| own_char(**old) == **new;
+    let start = first.iter().zip(&out).take_while(same).count();
+    let end = first[start..].iter().rev().zip(out[start..].iter().rev()).take_while(same).count();
+    let from = out.len() - end;
+    out[..start].copy_from_slice(&first[..start]);
+    out[from..].copy_from_slice(&first[first.len() - end..]);
+    out.into_iter().collect()
+}
+
 /// How many columns a character takes.
 pub fn columns(c: char) -> usize {
     if c.is_ascii() || byte(c).is_some() || c == '\u{ad}' { 1 } else if libvt::is_regional(c) { 2 } else { bu_locale::wcwidth(c).max(0) as usize }

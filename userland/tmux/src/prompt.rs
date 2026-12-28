@@ -52,7 +52,7 @@ pub struct Prompt {
     pub flags: Flags,
     pub purpose: For,
     pub token: Option<u64>,
-    /// What is asked, and what is typed at first.
+    /// What is asked, and what is typed at first, which can have values in it.
     asks: Vec<(String, String)>,
     answers: Vec<String>,
     text: Vec<char>,
@@ -68,12 +68,15 @@ pub struct Prompt {
 impl Prompt {
     pub fn new(kind: Kind, flags: Flags, purpose: For, token: Option<u64>, asks: Vec<(String, String)>) -> Self {
         // One that tells each key begins empty, and has the first text for the key that searches again.
-        let text: Vec<char> = asks.first().filter(|_| !flags.each).map(|(_, text)| text.chars().collect()).unwrap_or_default();
+        let text: Vec<char> = asks.first().filter(|_| !flags.each).map(|(_, first)| text::with_values(first).chars().collect()).unwrap_or_default();
         Self { kind, flags, purpose, token, asks, answers: Vec::new(), at: text.len(), text, commands: false, quotes: false, history: None, taken: String::new() }
     }
 
     fn ask(&self) -> &str { self.asks.get(self.answers.len()).map_or("", |(ask, _)| ask) }
     fn typed(&self) -> String { self.text.iter().collect() }
+
+    /// An answer in which the values of the first text still are values.
+    fn answer(&self, typed: &str) -> String { self.asks.get(self.answers.len()).map_or_else(|| typed.to_owned(), |(_, first)| text::typed_over(first, typed)) }
 
     fn set(&mut self, text: &str) {
         self.text = text.chars().collect();
@@ -205,7 +208,7 @@ impl Server {
             Some(Then::Changed) => if prompt.flags.each { self.answer_part(id, '='); },
             Some(Then::Again(sign)) => {
                 let begins = prompt.text.is_empty();
-                if begins { if let Some((_, last)) = prompt.asks.first().cloned() { prompt.set(&last); } }
+                if begins { if let Some((_, last)) = prompt.asks.first().cloned() { prompt.set(&text::with_values(&last)); } }
                 self.answer_part(id, if begins { '=' } else { sign });
             }
             Some(Then::Cancel) => {
@@ -257,7 +260,7 @@ impl Server {
     /// Tell what is typed so far, for a prompt that wants to know it at each key.
     pub fn answer_part(&mut self, id: u32, sign: char) {
         let Some(prompt) = self.clients.get(&id).and_then(|client| client.prompt.as_ref()) else { return };
-        let answer = format!("{sign}{}", prompt.typed());
+        let answer = format!("{sign}{}", prompt.answer(&prompt.typed()));
         let purpose = prompt.purpose.clone();
         self.give(id, purpose, vec![answer]);
         self.run_queues();
@@ -266,10 +269,11 @@ impl Server {
     /// One answer is there. With the last one, the command runs.
     fn answered(&mut self, id: u32, text: String) {
         let Some(prompt) = self.clients.get_mut(&id).and_then(|client| client.prompt.as_mut()) else { return };
-        prompt.answers.push(text);
+        let answer = prompt.answer(&text);
+        prompt.answers.push(answer);
         if prompt.answers.len() < prompt.asks.len() {
             let first = prompt.asks[prompt.answers.len()].1.clone();
-            prompt.set(&first);
+            prompt.set(&text::with_values(&first));
             (prompt.history, prompt.commands) = (None, false);
             return;
         }
@@ -490,7 +494,9 @@ fn filled(list: &List, answers: &[String]) -> List {
             };
             let flags = command.flags.iter().map(|(&flag, all)| (flag, all.iter().map(|value| value.as_ref().map(&mut fill)).collect())).collect();
             let args = command.args.iter().map(&mut fill).collect();
-            Rc::new(crate::command::Command { spec: command.spec, flags, args, place: command.place.clone() })
+            let mut command = crate::command::Command { spec: command.spec, flags, args, place: command.place.clone() };
+            command.settle();
+            Rc::new(command)
         }).collect()).collect())
     }
     inside(list, answers, &mut true)

@@ -749,12 +749,13 @@ socket, and leaves that server alone, as the original does not understand this o
 of sessions, windows, and buffers are shown as octal numbers, and those from 128 to 159 in the output of a program are
 dropped, so they do nothing to the terminal. The private characters U+10FF80 to U+10FFFF, with which tmux itself keeps
 bytes that are no text, show as U+FFFD when a program prints them. Links lose their control characters, and #{q:} puts
-the end of a line in quotes, so that a name cannot start a command of its own. A program that prints more than it lets
-a client show is slowed down, and so is no other pane. Many bells at once ring once for each time that the screen is
-drawn.
+the end of a line in quotes, so that a name cannot start a command of its own. What a format puts in a command of a
+menu, a prompt, a hook, or run\-shell \-C is only text there: Copy Line copies a line such as \-nwork, which the
+original takes for a flag. A program that prints more than it lets a client show is slowed down, and so is no other
+pane. Many bells at once ring once for each time that the screen is drawn.
 .PP
-A file at the path of the socket that is no socket stays, and tmux says so and ends with status 1. The server and the
-programs in its panes get none of the files that were open in the program that started the server. When the server is
+A file at the path of the socket that is no socket stays, as does a link, and tmux says so and ends with status 1. The
+server and the programs in its panes get none of the files that were open in the program that started the server. When the server is
 killed, each client still puts its terminal back in order.
 .PP
 .I Screens.
@@ -765,7 +766,8 @@ its place. In a tree, a mark shows at once. The place in the history stays in th
 .PP
 .I Keys.
 Several keys that arrive at once in a prompt all count. Clicks on different places or panes are no double click. C\-BSpace
-is a key. list\-keys writes Shift\-Tab as BTab, and control characters in small letters, as in C\-a.
+is a key. list\-keys writes Shift\-Tab as BTab, control characters in small letters, as in C\-a, and \-\- before a
+text that begins with a dash.
 .PP
 .I Commands.
 A new window has the name of its program from the start. kill\-window \-a spares a window also where it is linked a second

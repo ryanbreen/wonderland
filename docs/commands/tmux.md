@@ -4,7 +4,7 @@
 
 Keep programs running in sessions that a terminal can leave and come back to.
 
-Compared with **tmux 3.5a**, the version in Debian 13, in 77 of its [81 test cases](../../userland/tmux/suite).
+Compared with **tmux 3.5a**, the version in Debian 13, in 78 of its [84 test cases](../../userland/tmux/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
@@ -765,13 +765,13 @@ What scrolls off the top goes to the history of the pane. It is wrapped again wh
 
 tmux does a few things in another way than the original, on purpose.
 
-`Safety.` The file of history-file can be read by its user only. A client shows an error for a server of the original on the same socket, and leaves that server alone, as the original does not understand this one either. Control characters in names of sessions, windows, and buffers are shown as octal numbers, and those from 128 to 159 in the output of a program are dropped, so they do nothing to the terminal. The private characters U+10FF80 to U+10FFFF, with which tmux itself keeps bytes that are no text, show as U+FFFD when a program prints them. Links lose their control characters, and #{q:} puts the end of a line in quotes, so that a name cannot start a command of its own. A program that prints more than it lets a client show is slowed down, and so is no other pane. Many bells at once ring once for each time that the screen is drawn.
+`Safety.` The file of history-file can be read by its user only. A client shows an error for a server of the original on the same socket, and leaves that server alone, as the original does not understand this one either. Control characters in names of sessions, windows, and buffers are shown as octal numbers, and those from 128 to 159 in the output of a program are dropped, so they do nothing to the terminal. The private characters U+10FF80 to U+10FFFF, with which tmux itself keeps bytes that are no text, show as U+FFFD when a program prints them. Links lose their control characters, and #{q:} puts the end of a line in quotes, so that a name cannot start a command of its own. What a format puts in a command of a menu, a prompt, a hook, or run-shell `-C` is only text there: Copy Line copies a line such as `-nwork`, which the original takes for a flag. A program that prints more than it lets a client show is slowed down, and so is no other pane. Many bells at once ring once for each time that the screen is drawn.
 
-A file at the path of the socket that is no socket stays, and tmux says so and ends with status 1. The server and the programs in its panes get none of the files that were open in the program that started the server. When the server is killed, each client still puts its terminal back in order.
+A file at the path of the socket that is no socket stays, as does a link, and tmux says so and ends with status 1. The server and the programs in its panes get none of the files that were open in the program that started the server. When the server is killed, each client still puts its terminal back in order.
 
 `Screens.` Lines drawn with the VT100 set are captured as line characters, and not as letters between shifts. The history stays in reach while a full-screen program covers it. A wide character that a narrower screen cuts off goes away whole. After a picture character whose width terminals disagree about, the cursor is set again, so that the rest of the line is in its place. In a tree, a mark shows at once. The place in the history stays in the corner after a new size.
 
-`Keys.` Several keys that arrive at once in a prompt all count. Clicks on different places or panes are no double click. C-BSpace is a key. list-keys writes Shift-Tab as BTab, and control characters in small letters, as in C-a.
+`Keys.` Several keys that arrive at once in a prompt all count. Clicks on different places or panes are no double click. C-BSpace is a key. list-keys writes Shift-Tab as BTab, control characters in small letters, as in C-a, and `--` before a text that begins with a dash.
 
 `Commands.` A new window has the name of its program from the start. kill-window `-a` spares a window also where it is linked a second time. After a mistake, the exit status is 1 also when a later command ends the server. The variables of buffers are not among those that display-message `-a` prints, and `#{copy_cursor_line}` does not have the place in the corner in it. When save-buffer or load-buffer cannot use its file, the commands after it do not run, so that a buffer that was not saved is not deleted. A command of pipe-pane gets everything that the pane wrote, also when the pipe is turned off right after. When a window in a group of sessions gets another number, the other sessions stay with the window that they show, and not with its number.
 

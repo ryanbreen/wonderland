@@ -82,6 +82,10 @@ pub struct Client {
     /// The panes that are active for this client alone.
     pub panes: std::collections::BTreeMap<u32, u32>,
     pub screen: Option<Screen>,
+    /// Its terminal got what comes first, and not yet what comes last.
+    has_begun: bool,
+    /// It has yet to be asked what it can do.
+    pub is_new: bool,
     pub dirty: bool,
     pub drawn: Instant,
     pub draw_due: bool,
@@ -116,7 +120,7 @@ impl Client {
             quiet: false, has_terminal: false, force_256: false, terminal: Terminal::default(), session: None, last_session: None,
             created: now(), activity: now(), used: 0, table: "root".to_owned(), repeats: None, table_number: 0, decoder: Decoder::default(),
             escape_number: 0, pastes: false, last_key: None, fast_keys: false, read_only: false, ignores_size: false, own_pane: false,
-            panes: std::collections::BTreeMap::new(), screen: None, dirty: false, drawn: Instant::now(), draw_due: false, rings: false, stopped: false, message: None,
+            panes: std::collections::BTreeMap::new(), screen: None, has_begun: false, is_new: false, dirty: false, drawn: Instant::now(), draw_due: false, rings: false, stopped: false, message: None,
             prompt: None, overlay: None, lines: Vec::new(), status_time: 0, pan: None, clicks: crate::mouse::Clicks::default(), status: 0, failed: false,
             ending: false, input: None, locked: false, focused: true,
         }
@@ -198,10 +202,18 @@ impl Client {
 
     /// Give its terminal back.
     pub fn leave_terminal(&mut self) {
-        if let Some(screen) = self.screen.take() {
-            let end = self.terminal.end(&screen);
+        let screen = self.screen.take();
+        if std::mem::take(&mut self.has_begun) {
+            let end = self.terminal.end(screen.as_ref());
             self.send(Kind::Output, &end);
         }
+    }
+
+    /// Take its terminal.
+    pub fn enter_terminal(&mut self) {
+        (self.screen, self.has_begun, self.is_new) = (None, true, true);
+        let begin = self.terminal.begin();
+        self.send(Kind::Output, &begin);
     }
 }
 

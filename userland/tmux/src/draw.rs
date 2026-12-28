@@ -84,6 +84,7 @@ impl Server {
         let Some(screen) = self.picture(id) else { return };
         let Some(client) = self.clients.get_mut(&id) else { return };
         let mut bytes = terminal::update(&client.terminal, client.screen.as_ref(), &screen);
+        if std::mem::take(&mut client.is_new) { bytes.extend_from_slice(client.terminal.questions()); }
         client.screen = Some(screen);
         if std::mem::take(&mut client.rings) { bytes.push(b'\x07'); }
         if !bytes.is_empty() { client.send(crate::wire::Kind::Output, &bytes); }

@@ -29,7 +29,7 @@ impl Server {
             Some(text) => Some(super::size(&self.told_for(state, *target, text), all, 0, "size")?),
             None => match command.value('p') { Some(text) => Some(all * super::number(text, 0, 100, "percentage")? as usize / 100), None => None },
         };
-        Ok(Split { way, size: given, before: command.has('b'), whole })
+        Ok(Split { way, size: given, before: command.has('b'), whole, zooms: command.has('Z') && !command.has('d') })
     }
 
     pub fn split_window(&mut self, command: &Command, state: &State) -> Outcome {
