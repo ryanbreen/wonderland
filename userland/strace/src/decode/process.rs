@@ -54,19 +54,17 @@ const CHILD_ID: u64 = 0x120_0000;
 pub fn clone(show: &mut Show<'_>) -> bool {
     let [flags, stack, parent, fourth, fifth, _] = show.arguments;
     let (tls, child) = if cfg!(target_arch = "x86_64") { (fifth, fourth) } else { (fourth, fifth) };
-    let waits = flags & (PARENT_ID | PIDFD) != 0;
+    // The kernel writes the numbers, so what follows the flags waits for the end of the call.
+    let has_parent = flags & (PARENT_ID | PIDFD) != 0;
     if show.outcome.is_none() {
         show.put("child_stack=");
         show.pointer(stack);
         show.put(", flags=");
         clone_flags(show, flags & 0xffff_ffff, true);
-        if waits {
-            show.next();
-            return false;
-        }
+        return flags & (PARENT_ID | PIDFD | SET_TLS | CHILD_ID) == 0;
     }
-    if waits {
-        show.put("parent_tid=");
+    if has_parent {
+        show.put(", parent_tid=");
         if show.failed() {
             show.pointer(parent);
         } else {

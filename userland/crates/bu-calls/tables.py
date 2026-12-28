@@ -23,6 +23,8 @@ MACHINES = {"x86_64": "x86_64-linux-gnu", "aarch64": "aarch64-linux-gnu"}
 # rust-lang libc crate, and are the same on both processors.
 LATER = {"setxattrat": 463, "getxattrat": 464, "listxattrat": 465, "removexattrat": 466}
 
+OLD_ARM = ["breakpoint", "cacheflush", "get_tls", "pciconfig_iobase", "pciconfig_read", "pciconfig_write", "set_tls",
+           "sync_file_range2", "usr26", "usr32"]
 
 # What the kernel's headers take from those of the C library: types whose size a value needs, and names that none does.
 LIBRARY = {
@@ -119,6 +121,10 @@ def row(name, value):
     return f'    ("{name}", either({number["x86_64"]}, {number["aarch64"]})),\n'
 
 
+def quoted(names):
+    return ",\n    ".join(f'"{name}"' for name in names)
+
+
 def main():
     if len(sys.argv) != 2:
         sys.exit(__doc__)
@@ -131,7 +137,12 @@ def main():
     calls |= {name: dict.fromkeys(MACHINES, number) for name, number in LATER.items()}
     for name, value in sorted(calls.items()):
         out.append(f'    ("{name}", {value.get("x86_64", -1)}, {value.get("aarch64", -1)}),\n')
-    out.append("];\n\n/// The errors, by number. The second name of a number follows the first.\n"
+    # Only 32-bit programs have these. ARM's own ones are not in the headers of the two machines.
+    old = {n.removeprefix("__NR_") for n in defined(headers, "x86_64", ["asm/unistd_32.h"]) if re.fullmatch(r"__NR_[a-z_]\w*", n)}
+    out.append("];\n\n/// The names of calls that only 32-bit programs have: of both processors, and those of ARM alone.\n"
+               f"pub const OLD_CALLS: &[&str] = &[\n    {quoted(sorted(old - set(calls)))},\n];\n"
+               f"pub const OLD_ARM_CALLS: &[&str] = &[\n    {quoted(OLD_ARM)},\n];\n")
+    out.append("\n/// The errors, by number. The second name of a number follows the first.\n"
                "pub const ERRORS: &[(&str, u16)] = &[\n")
     errors = {name: value["x86_64"] for name, value in numbers(headers, r"E[A-Z0-9]+", "asm/errno.h").items()}
     # A name for the number of another one comes second. The C library adds ENOTSUP (errno(3)).

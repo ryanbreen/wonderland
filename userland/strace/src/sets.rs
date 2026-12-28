@@ -1,7 +1,7 @@
 //! Sets of system calls, of descriptors, and of signals, as -e gives them.
 use crate::options::{about, refuse, Refusal};
 use crate::signatures;
-use bu_calls::CALLS;
+use bu_calls::{CALLS, OLD_ARM_CALLS, OLD_CALLS};
 use bu_regex::{Options, Regex};
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
@@ -89,26 +89,37 @@ impl Calls {
 
     /// Add what one value names. False if there is nothing of that name.
     fn include(&mut self, value: &[u8]) -> Result<bool, Refusal> {
-        let (name, is_native) = [(&b"@64"[..], true), (b"@32", false), (b"@x32", false)]
-            .iter()
-            .find_map(|&(suffix, is_native)| Some((value.strip_suffix(suffix)?, is_native)))
-            .unwrap_or((value, true));
+        let (name, only) = match value.iter().rposition(|&byte| byte == b'@').filter(|&at| at > 0) {
+            Some(at) => (&value[..at], Some(&value[at + 1..])),
+            None => (value, None),
+        };
+        let is_native = match only {
+            None | Some(b"64") => true,
+            Some(b"32") => false,
+            Some(b"x32") if cfg!(target_arch = "x86_64") => false,
+            Some(kind) => {
+                let mut message = about("incorrect personality designator '", kind, "' in qualification '");
+                message.push(about("", value, "'"));
+                return refuse(message);
+            }
+        };
         if !is_native {
             // Programs of another kind are shown as numbers, so there is nothing to choose.
-            return Ok(true);
+            return { Self::NONE }.include(name);
         }
         if let Some(pattern) = name.strip_prefix(b"/") {
             let regex = Regex::new_bytes(pattern, Options { sed: true, ..Options::default() }).or_else(|error| {
                 refuse(about("regcomp: ", pattern, &format!(": {}", error.regcomp(pattern))))
             })?;
-            for call in CALLS {
+            let is_match = |name: &str| regex.is_match_bytes(name.as_bytes()).unwrap_or(false);
+            let mut is_any = OLD_CALLS.iter().any(|name| is_match(name));
+            for call in CALLS.iter().filter(|call| is_match(call.0)) {
+                is_any = true;
                 if let Some(number) = bu_calls::number(call.0) {
-                    if regex.is_match_bytes(call.0.as_bytes()).unwrap_or(false) {
-                        self.add(number);
-                    }
+                    self.add(number);
                 }
             }
-            return Ok(true);
+            return Ok(is_any);
         }
         let Ok(name) = std::str::from_utf8(name) else {
             return Ok(false);
@@ -125,8 +136,32 @@ impl Calls {
             let number = name.parse().ok().filter(|number| crate::names::name(*number).is_some());
             return Ok(number.map(|number| self.add(number)).is_some());
         }
-        Ok(bu_calls::number(name).map(|number| self.add(number)).is_some())
+        if let Some(number) = bu_calls::number(name) {
+            self.add(number);
+            return Ok(true);
+        }
+        // A program of 64 bits has no call of that name, but one of 32 bits has.
+        Ok(only.is_none() && is_old(name))
     }
+}
+
+/// Whether 32-bit programs have the call.
+fn is_old(name: &str) -> bool {
+    // These have no number on a 32-bit ARM processor.
+    const X86: [&str; 9] = [
+        "arch_prctl",
+        "epoll_ctl_old",
+        "epoll_wait_old",
+        "get_thread_area",
+        "security",
+        "set_thread_area",
+        "tuxcall",
+        "uretprobe",
+        "vm86old",
+    ];
+    let is_x86 = cfg!(target_arch = "x86_64");
+    OLD_CALLS.contains(&name) && (is_x86 || !X86.contains(&name))
+        || !is_x86 && (OLD_ARM_CALLS.contains(&name) || CALLS.iter().any(|call| call.0 == name && !X86.contains(&name)))
 }
 
 /// A set of small numbers: descriptors, or signals.
@@ -223,7 +258,7 @@ mod tests {
     #[test]
     fn sets_of_numbers() {
         let set = Numbers::signals(b"!io,SIGHUP,9").ok().unwrap();
-        assert!(!set.has(1) && !set.has(9) && !set.has(29) && set.has(2));
+        assert!(!set.has(1) && !set.has(9) && !signal(b"IO").is_none_or(|io| set.has(io)) && set.has(2));
         assert!(Numbers::descriptors(b"1,x").is_err());
         assert_eq!(signal(b"SIGRT_2"), Some(34));
     }

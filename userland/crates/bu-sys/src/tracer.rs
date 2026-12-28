@@ -34,6 +34,13 @@ fn ask(request: usize, thread: i32, address: usize, data: usize) -> io::Result<(
     unsafe { call(number::PTRACE, [request, thread as usize, address, data, 0, 0]) }.map(drop)
 }
 
+/// Whether the kernel has ptrace(2) in the form that this needs.
+pub fn is_there() -> bool {
+    const ENOSYS: i32 = if cfg!(any(target_os = "linux", target_os = "breenix")) { 38 } else { 78 };
+    // No process has the ID 0, so this changes nothing.
+    ask(INTERRUPT, 0, 0, 0).err().and_then(|error| error.raw_os_error()) != Some(ENOSYS)
+}
+
 /// Trace a thread, which goes on as it was.
 pub fn seize(thread: i32, follow: Follow) -> io::Result<()> {
     // PTRACE_O_TRACESYSGOOD and _TRACEEXEC.

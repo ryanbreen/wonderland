@@ -68,6 +68,9 @@ fn trace(config: &Config, operands: &[&OsStr]) -> Result<ExitCode, Refusal> {
             warn(&format!("Inadvertent injection of error {error} is possible for retval={value}"));
         }
     }
+    if !bu_sys::tracer::is_there() {
+        return options::refuse("this system cannot trace programs: its kernel has no ptrace(2) like Linux's");
+    }
     let output = output::Output::shared(config)?;
     let program = match operands {
         [] => None,
