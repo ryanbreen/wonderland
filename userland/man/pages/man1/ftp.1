@@ -283,7 +283,8 @@ The interrupt key stops a transfer or a wait for a connection, and the prompt
 comes back.
 .PP
 At a terminal, a command can be edited with the keys of readline(3), which
-\&.inputrc can change. The Up key brings earlier commands back, and Tab completes
+\&.inputrc can change, unless TERM is not set or is dumb. The Up key brings earlier
+commands back, and Tab completes
 the name of a local file.
 .SH DIFFERENCES
 The ftp of GNU Inetutils differs here:

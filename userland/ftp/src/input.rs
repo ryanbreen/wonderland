@@ -83,9 +83,10 @@ impl Input {
         self.ended = next.is_none();
         Ok(next)
     }
-    /// Let the user edit the commands.
+    /// Let the user edit the commands, if the terminal can move its cursor.
     pub fn edit(&mut self) -> io::Result<()> {
-        if self.terminal && io::stdout().is_terminal() {
+        let plain = std::env::var_os("TERM").is_none_or(|name| name == "dumb");
+        if self.terminal && !plain && io::stdout().is_terminal() {
             self.editor = Some(Typing::new()?);
         }
         Ok(())

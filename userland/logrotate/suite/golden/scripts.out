@@ -7,3 +7,5 @@ before 1 b.log {
 after 2 b.log ./b.log.1
 b
 last 1 "a.log" "b.log"
+beside c.log
+together c.log
