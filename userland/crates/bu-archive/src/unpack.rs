@@ -245,8 +245,21 @@ fn members<R: Read>(
         e.validate()?;
         if !o.tar && !o.numeric {
             // The tar formats have names for the owners.
-            e.uid = users.resolve(Table::Users, &e.user, e.uid);
-            e.gid = groups.resolve(Table::Groups, &e.group, e.gid);
+            for (accounts, table, name, id) in [
+                (&users, Table::Users, &e.user, &mut e.uid),
+                (&groups, Table::Groups, &e.group, &mut e.gid),
+            ] {
+                match accounts.resolve(table, name, *id) {
+                    Ok(found) => *id = found,
+                    // A list has the number, and a file that is made keeps the owner it gets.
+                    Err(_) if o.op != b'x' => {}
+                    Err(why) => {
+                        let told = report(&[b"cpio: ", &reporting::named(&e.name), b": ", why.to_string().as_bytes(), b"\n"]);
+                        failure.get_or_insert(told);
+                        *id = extract::NOBODY;
+                    }
+                }
+            }
         }
         let mut place = 0;
         let selected = if o.tar {

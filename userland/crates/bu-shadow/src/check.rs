@@ -6,6 +6,7 @@
 //! so nobody waits for an answer. Then they take the locks, and write only when the
 //! files are still those that the questions were about.
 use super::*;
+use others::Others;
 use std::{
     collections::{HashMap, HashSet},
     fmt::Display,
@@ -214,6 +215,7 @@ fn passwd(s: &mut Session, args: &Args, root: Option<&Path>, files: &mut [Lines]
     let (main, rest) = files.split_first_mut().ok_or("no file")?;
     let groups = column(root, "/etc/group", 2)?;
     let groups: HashSet<_> = groups.iter().filter_map(|gid| value(gid)).collect();
+    let others = Others::of(root.unwrap_or(Path::new("/")));
     // login.defs(5) says which home is for an account without one, and which IDs are
     // for services, whose homes come with them.
     let defaults = edit::Defaults::load(root.unwrap_or(Path::new("/")));
@@ -245,8 +247,14 @@ fn passwd(s: &mut Session, args: &Args, root: Option<&Path>, files: &mut [Lines]
             s.fault(format!("invalid user ID '{}'", shown(&row[2])))?;
         }
         if !quiet {
-            if !value(&row[3]).is_some_and(|gid| groups.contains(&gid)) {
-                s.fault(format!("user '{name}': no group {}", shown(&row[3])))?;
+            let gid = value(&row[3]);
+            if !gid.is_some_and(|gid| groups.contains(&gid)) {
+                let text = format!("user '{name}': no group {}", shown(&row[3]));
+                match gid.map_or(Ok(false), |gid| others.has("GID", gid)) {
+                    Ok(true) => {}
+                    Ok(false) => s.fault(text)?,
+                    Err(why) => s.fault(format!("{text}: {}", String::from(why)))?,
+                }
             }
             let system = value(&row[2]).is_some_and(|uid| system.contains(&uid));
             for (what, file) in [("directory", &row[5]), ("program", &row[6])] {
@@ -327,10 +335,10 @@ fn passwd(s: &mut Session, args: &Args, root: Option<&Path>, files: &mut [Lines]
 }
 
 /// Ask about each member of a list who is no user, and give the list without
-/// those to delete.
+/// those to delete. One that a source of accounts may have stays.
 fn without_strangers(
     s: &mut Session,
-    users: &HashSet<Vec<u8>>,
+    (users, others): (&HashSet<Vec<u8>>, Others),
     group: &str,
     kind: &str,
     list: &[u8],
@@ -338,7 +346,14 @@ fn without_strangers(
     let (mut kept, mut changed) = (Vec::new(), false);
     for member in members(list) {
         let name = shown(member);
-        if !users.contains(member)
+        let is_known = users.contains(member) || match others.uid_of(member) {
+            Ok(found) => found.is_some(),
+            Err(why) => {
+                s.fault(format!("{group}: no {kind}user {name}: {}", String::from(why)))?;
+                true
+            }
+        };
+        if !is_known
             && s.agreed(
                 &format!("{group}: no {kind}user {name}"),
                 format!("delete {kind}member '{name}'"),
@@ -373,6 +388,7 @@ fn only(
 fn group(s: &mut Session, args: &Args, root: Option<&Path>, files: &mut [Lines]) -> Result<()> {
     let (main, rest) = files.split_first_mut().ok_or("no file")?;
     let users = column(root, "/etc/passwd", 0)?;
+    let users = (&users, Others::of(root.unwrap_or(Path::new("/"))));
     let user = |line: &[u8]| group_row(line).filter(|_| !is_nis(line));
     let mut names = main.names(user);
     let mut secrets = rest.first().map(|file| file.names(gshadow_row)).unwrap_or_default();
@@ -406,7 +422,7 @@ fn group(s: &mut Session, args: &Args, root: Option<&Path>, files: &mut [Lines])
         if value(&row[2]) == Some(u32::MAX) {
             s.fault(format!("invalid group ID '{}'", shown(&row[2])))?;
         }
-        if let Some(list) = without_strangers(s, &users, &format!("group {name}"), "", &row[3])? {
+        if let Some(list) = without_strangers(s, users, &format!("group {name}"), "", &row[3])? {
             row[3] = list;
             main.set(at, &row);
         }
@@ -468,7 +484,7 @@ fn group(s: &mut Session, args: &Args, root: Option<&Path>, files: &mut [Lines])
         }
         let label = format!("shadow group {name}");
         for (field, kind) in [(2, "administrative "), (3, "")] {
-            if let Some(list) = without_strangers(s, &users, &label, kind, &row[field])? {
+            if let Some(list) = without_strangers(s, users, &label, kind, &row[field])? {
                 row[field] = list;
                 gshadow.set(at, &row);
             }

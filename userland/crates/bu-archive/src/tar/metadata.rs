@@ -117,8 +117,10 @@ fn account(arg: &[u8], table: Table) -> Result<(Option<Vec<u8>>, Option<u32>)> {
         })?)
     } else {
         // Unknown names keep the source ID. Resolve a name only once per option.
-        let n = extract::Accounts::default().resolve(table, name, u32::MAX);
-        (n != u32::MAX).then_some(n)
+        let n = extract::Accounts::default().resolve(table, name, extract::NOBODY).map_err(|why| {
+            io::Error::other(format!("{why}\ntar: Error is not recoverable: exiting now"))
+        })?;
+        (n != extract::NOBODY).then_some(n)
     };
     Ok(((!name.is_empty()).then(|| name.to_vec()), id))
 }

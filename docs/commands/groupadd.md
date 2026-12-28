@@ -54,4 +54,6 @@ The live database requires root. An update takes `.pwd.lock` and the files passw
 
 On macOS the accounts are not in `/etc/passwd`, so groupadd refuses there with status 1, unless `-R` or `-P` names another tree. Apple's tools for accounts are dscl(1) and sysadminctl(8).
 
+On Linux, an ID or a name is taken too if another source of `/etc/nsswitch.conf` has it, such as a directory. If one cannot be asked, groupadd changes nothing and ends with an error, because the name or the ID could be another account's. [id(1)](id.md) says which sources a static program can ask. With `-R` or `-P` only the files of that tree count.
+
 [Manual page](../../userland/man/pages/man8/groupadd.8) · [All commands](README.md)

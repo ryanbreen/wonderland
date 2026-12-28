@@ -36,4 +36,6 @@ The live database requires root. An update takes `.pwd.lock` and the files passw
 
 On macOS the accounts are not in `/etc/passwd`, so groupdel refuses there with status 1, unless `-R` or `-P` names another tree. Apple's tools for accounts are dscl(1) and sysadminctl(8).
 
+On Linux, a group also stays if it is the primary group of an account that another source of `/etc/nsswitch.conf` lists, such as a directory. If one cannot be asked, groupdel changes nothing and ends with an error. [id(1)](id.md) says which sources a static program can ask. With `-R` or `-P` only the files of that tree count.
+
 [Manual page](../../userland/man/pages/man8/groupdel.8) · [All commands](README.md)

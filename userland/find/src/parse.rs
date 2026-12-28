@@ -359,21 +359,21 @@ impl<'a> Parser<'a> {
                 let name = self.operand(op)?.as_bytes();
                 let user = op == "-user";
                 let table = if user { Table::Users } else { Table::Groups };
-                let id = table
-                    .id_of(name)
-                    .or_else(|| {
-                        let number = name.trim_ascii_start();
-                        let number = number.strip_prefix(b"+").unwrap_or(number);
-                        bu_sys::identity::parse::id(number)
-                    })
-                    .ok_or_else(|| {
-                        let id = if user { "UID" } else { "GID" };
-                        format!(
-                            "invalid {} name or {id} argument to {op}: {}",
-                            &op[1..],
-                            locale(OsStr::from_bytes(name))
-                        )
-                    })?;
+                let named = table.find_id(name);
+                let number = || {
+                    let number = name.trim_ascii_start();
+                    let number = number.strip_prefix(b"+").unwrap_or(number);
+                    bu_sys::identity::parse::id(number)
+                };
+                let id = named.as_ref().ok().copied().flatten().or_else(number).ok_or_else(|| {
+                    let id = if user { "UID" } else { "GID" };
+                    let given = locale(OsStr::from_bytes(name));
+                    let text = format!("invalid {} name or {id} argument to {op}: {given}", &op[1..]);
+                    match &named {
+                        Err(why) => format!("{text}: {}", bu_diag::file_error(why)),
+                        Ok(_) => text,
+                    }
+                })?;
                 return Ok(Count(
                     if user { "-uid" } else { "-gid" }.into(),
                     Number('=', id.into()),

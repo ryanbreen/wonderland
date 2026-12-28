@@ -140,4 +140,6 @@ While a group still has LOGIN in its list, or gshadow has it as a member or an a
 
 On macOS the accounts are not in `/etc/passwd`, so useradd refuses there with status 1, unless `-R` or `-P` names another tree. Apple's tools for accounts are dscl(1) and sysadminctl(8).
 
+On Linux, an ID or a name is taken too if another source of `/etc/nsswitch.conf` has it, such as a directory. If one cannot be asked, useradd changes nothing and ends with an error, because the name or the ID could be another account's. [id(1)](id.md) says which sources a static program can ask. With `-R` or `-P` only the files of that tree count.
+
 [Manual page](../../userland/man/pages/man8/useradd.8) · [All commands](README.md)

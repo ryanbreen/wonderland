@@ -319,6 +319,9 @@ impl<R: Read> Read for Source<'_, R> {
     }
 }
 
+/// The ID that stands for no change, in chown(2). No file has it as its owner.
+pub(super) const NOBODY: u32 = u32::MAX;
+
 // GNU tar, --numeric-owner. Resolve local account names once and
 // fall back to the recorded number if the name isn't known here.
 #[derive(Default)]
@@ -326,30 +329,41 @@ pub(super) struct Accounts {
     /// Every name of the system's file, once it has been read as a whole.
     #[cfg(any(test, not(target_os = "macos")))]
     file: OnceCell<BTreeMap<Vec<u8>, u32>>,
-    /// What macOS answered for each name asked so far.
-    #[cfg(target_os = "macos")]
+    /// What the system answered for each name asked so far.
     asked: std::cell::RefCell<BTreeMap<Vec<u8>, Option<u32>>>,
 }
 impl Accounts {
-    pub(super) fn resolve(&self, table: Table, name: &[u8], fallback: u32) -> u32 {
+    /// The number of a name, or `fallback` if nobody has it. If a source of accounts that
+    /// could have it cannot be asked, that is an error, and from then on it is `NOBODY`:
+    /// the recorded number can be another account's.
+    pub(super) fn resolve(&self, table: Table, name: &[u8], fallback: u32) -> Result<u32> {
         if name.is_empty() {
-            return fallback;
+            return Ok(fallback);
         }
         #[cfg(not(target_os = "macos"))]
-        return self.resolve_in(if table == Table::Users { "/etc/passwd" } else { "/etc/group" }, name, fallback);
-        #[cfg(target_os = "macos")]
         {
-            let mut asked = self.asked.borrow_mut();
-            if let Some(id) = asked.get(name) {
-                return id.unwrap_or(fallback);
+            let id = self.resolve_in(if table == Table::Users { "/etc/passwd" } else { "/etc/group" }, name, NOBODY);
+            if id != NOBODY {
+                return Ok(id);
             }
-            // An archive chooses the names, so it does not choose the memory.
-            if asked.len() == 4096 {
-                asked.clear();
+        }
+        let mut asked = self.asked.borrow_mut();
+        if let Some(id) = asked.get(name) {
+            return Ok(id.unwrap_or(fallback));
+        }
+        // An archive chooses the names, so it does not choose the memory.
+        if asked.len() == 4096 {
+            asked.clear();
+        }
+        let id = table.find_id(name);
+        asked.insert(name.to_vec(), id.as_ref().map_or(Some(NOBODY), |id| *id));
+        match id {
+            Ok(id) => Ok(id.unwrap_or(fallback)),
+            Err(why) => {
+                let kind = if table == Table::Users { "user" } else { "group" };
+                let name = bu_quote::locale(OsStr::from_bytes(name));
+                Err(io::Error::other(format!("Cannot look up the {kind} {name}: {}", bu_diag::file_error(&why))))
             }
-            let id = table.id_of(name);
-            asked.insert(name.to_vec(), id);
-            id.unwrap_or(fallback)
         }
     }
     #[cfg(any(test, not(target_os = "macos")))]
@@ -441,6 +455,8 @@ fn hard_link(source: &File, old: &CStr, parent: &File, leaf: &CStr) -> Result<()
 pub struct Root {
     users: Accounts,
     groups: Accounts,
+    /// That the owner of this member could not be looked up, which has been said.
+    unknown: Option<io::Error>,
     tar: bool,
     root: File,
     mask: u32,
@@ -478,6 +494,7 @@ impl Root {
         Ok(Self {
             users: Accounts::default(),
             groups: Accounts::default(),
+            unknown: None,
             tar: opts.tar,
             root,
             mask,
@@ -848,7 +865,9 @@ impl Root {
     }
     /// Make a member. An error of the system has been reported with the member's name.
     pub fn add(&mut self, o: &Options, e: &Entry, r: &mut impl Read) -> Result<()> {
-        self.make(o, e, r).map_err(|err| self.unmade(e, err))
+        self.unknown.take();
+        self.make(o, e, r).map_err(|err| self.unmade(e, err))?;
+        self.unknown.take().map_or(Ok(()), Err)
     }
     fn make(&mut self, o: &Options, e: &Entry, r: &mut impl Read) -> Result<()> {
         self.skipped = false;
@@ -862,10 +881,16 @@ impl Root {
         let restore_owner = (self.privileged || o.extraction.same_owner) && !o.no_owner;
         let used = restore_owner || mode & 0o6000 != 0;
         let owner = if o.tar && used && !o.numeric {
-            (
-                self.users.resolve(Table::Users, e.owners()[0], e.uid),
-                self.groups.resolve(Table::Groups, e.owners()[1], e.gid),
-            )
+            let [user, group] = e.owners();
+            let uid = self.users.resolve(Table::Users, user, e.uid);
+            let gid = self.groups.resolve(Table::Groups, group, e.gid);
+            let mut known = |id: Result<u32>| {
+                id.unwrap_or_else(|why| {
+                    self.unknown = Some(self.speaker(&e.name).say(&why.to_string()));
+                    NOBODY
+                })
+            };
+            (known(uid), known(gid))
         } else if o.tar {
             (e.uid, e.gid)
         } else {

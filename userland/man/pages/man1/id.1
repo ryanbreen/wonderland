@@ -22,6 +22,18 @@ label to print.
 The groups of an account are those that the C library of the system gives, as at a
 login. On Linux it can count a group whose line in /etc/group is commented out, as
 with the original on Debian 13. Breenix does not. Remove the line to end a membership.
+.PP
+On Linux, accounts can also have the other sources that the lines passwd and group of
+/etc/nsswitch.conf name, such as ldap or sss. A program that is linked with the system's C library
+asks them through it. A static one, as for the musl targets, cannot load the modules of that
+library. It asks nscd(8) if that runs, reads the files of extrausers and those of nss-systemd(8), and
+asks the services in /run/systemd/userdb. systemd-userdbd.service(8) answers there for every
+source, so with ldap or sss either that or nscd must run. If nothing answers for a source, id says
+so, and an account that no other source has is an error. sss does not count without a folder
+/var/lib/sss, which means that SSSD is not installed. What stands in brackets has no effect.
+.PP
+Such a program finds the further groups that a source gives an account only in extrausers and
+through systemd-userdbd.service(8), or through nscd(8).
 .SH EXAMPLE
 Print the names of all of your groups.
 .EX

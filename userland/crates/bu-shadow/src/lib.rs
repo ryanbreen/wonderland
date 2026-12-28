@@ -10,6 +10,7 @@ mod defaults;
 mod edit;
 mod failure;
 mod options;
+mod others;
 mod store;
 mod subids;
 use bu_accounts::{self as ac, parse};

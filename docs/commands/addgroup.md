@@ -81,6 +81,8 @@ addgroup adds GROUP to the group files with the next free ID. A regular group ge
 
 On macOS the accounts are not in `/etc/passwd`, so addgroup refuses there with status 82, unless `-R` names another tree. Apple's tools for accounts are dscl(1) and sysadminctl(8).
 
+On Linux, an ID or a name is taken too if another source of `/etc/nsswitch.conf` has it, such as a directory. If one cannot be asked, addgroup changes nothing and ends with an error, because the name or the ID could be another account's. [id(1)](id.md) says which sources a static program can ask. With `-R` only the files of that tree count.
+
 ## Related
 
 [adduser.conf(5)](adduser.conf.5.md), [adduser(8)](adduser.md), [delgroup(8)](delgroup.md)

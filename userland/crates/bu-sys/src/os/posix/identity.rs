@@ -2,6 +2,7 @@
 pub mod parse;
 
 use super::{abi, checked};
+use crate::accounts::User;
 use std::{
     ffi::{c_char, CStr, CString, OsString},
     io,
@@ -93,15 +94,8 @@ pub struct Account {
 
 // The database can have long member lists. Size the scratch space on
 // ERANGE, keeping pointers into it live until the record has been copied.
-fn lookup<T: Default, U>(
-    read: impl Fn(&mut T, &mut [u8], &mut *mut T) -> i32,
-    copy: impl FnOnce(&T) -> U,
-) -> Option<U> {
-    find(read, copy).ok().flatten()
-}
-
-/// `lookup`, which tells an account that is not there from a database that
-/// cannot be read. getpwnam(3) names ENOENT and ESRCH for the first one too.
+// An error is a database that cannot be read, and not an account that is not
+// there. getpwnam(3) names ENOENT and ESRCH for the second one too.
 fn find<T: Default, U>(
     read: impl Fn(&mut T, &mut [u8], &mut *mut T) -> i32,
     copy: impl FnOnce(&T) -> U,
@@ -138,44 +132,78 @@ unsafe fn field(value: *const c_char) -> OsString {
     OsString::from_vec(unsafe { CStr::from_ptr(value) }.to_bytes().to_vec())
 }
 
+impl From<User> for Account {
+    fn from(user: User) -> Self {
+        Self {
+            name: OsString::from_vec(user.name),
+            uid: user.uid,
+            gid: user.gid,
+            gecos: OsString::from_vec(user.gecos),
+            home: OsString::from_vec(user.home),
+            shell: OsString::from_vec(user.shell).into(),
+            groups: Vec::new(),
+        }
+    }
+}
 pub fn user_by_uid(uid: u32) -> Option<Account> {
-    find_user(None, uid).ok().flatten()
+    seek_user_by_id(uid).ok().flatten().map(Account::from)
 }
 pub fn user_by_name(name: &[u8]) -> Option<Account> {
-    find_user(Some(CString::new(name).ok()?), 0).ok().flatten()
+    seek_user(name).ok().flatten().map(Account::from)
 }
-fn find_user(name: Option<CString>, uid: u32) -> io::Result<Option<Account>> {
-    find(
+/// Add what the C library does not ask. Only that of musl leaves sources out.
+#[cfg(all(target_os = "linux", target_env = "musl"))]
+fn complete<T: crate::accounts::sources::Entry>(
+    found: io::Result<Option<T>>,
+    name: Option<&CStr>,
+    id: u32,
+) -> io::Result<Option<T>> {
+    use crate::accounts::sources::{complete, Key};
+    complete(found, name.map_or(Key::Id(id), |name| Key::Name(name.to_bytes())))
+}
+#[cfg(not(all(target_os = "linux", target_env = "musl")))]
+fn complete<T>(found: io::Result<Option<T>>, _: Option<&CStr>, _: u32) -> io::Result<Option<T>> {
+    found
+}
+pub(crate) fn seek_user(name: &[u8]) -> io::Result<Option<User>> {
+    let Ok(name) = CString::new(name) else { return Ok(None) };
+    find_user(Some(&name), 0)
+}
+pub(crate) fn seek_user_by_id(uid: u32) -> io::Result<Option<User>> {
+    find_user(None, uid)
+}
+fn find_user(name: Option<&CStr>, uid: u32) -> io::Result<Option<User>> {
+    let found = find(
         // SAFETY: the call reads the terminated name and writes only to the entry, the
         // result slot, and buf.len() bytes of buf, which are exclusive borrows.
         |entry, buf, result| unsafe {
-            match &name {
+            match name {
                 Some(n) => getpwnam_r(n.as_ptr(), entry, buf.as_mut_ptr(), buf.len(), result),
                 None => getpwuid_r(uid, entry, buf.as_mut_ptr(), buf.len(), result),
             }
         },
-        // SAFETY: lookup calls this only after success, while buf, which holds the terminated
+        // SAFETY: find calls this only after success, while buf, which holds the terminated
         // strings, is still live.
-        |p| unsafe { account(p) },
-    )
+        |p| unsafe { user(p) },
+    );
+    complete(found, name, uid)
 }
 /// Copy one account record.
 ///
 /// # Safety
 /// `entry` must come from a successful getpwnam_r(3), getpwuid_r(3), or
 /// getpwent(3), with the storage behind its pointers still unchanged.
-unsafe fn account(entry: &Passwd) -> Account {
+unsafe fn user(entry: &Passwd) -> User {
     // SAFETY: the caller vouches for the record, whose strings are null or
     // terminated.
     unsafe {
-        Account {
-            name: field(entry.name),
+        User {
+            name: field(entry.name).into_vec(),
             uid: entry.uid,
             gid: entry.gid,
-            gecos: field(entry.gecos),
-            home: field(entry.home),
-            shell: field(entry.shell).into(),
-            groups: Vec::new(),
+            gecos: field(entry.gecos).into_vec(),
+            home: field(entry.home).into_vec(),
+            shell: field(entry.shell).into_vec(),
         }
     }
 }
@@ -197,39 +225,24 @@ fn absent<T>(file: &str) -> io::Result<Option<T>> {
 /// The name of a user, or None if no account has the number. Accounts that cannot
 /// be read are an error.
 pub fn find_owner(uid: u32) -> io::Result<Option<OsString>> {
-    match find_user(None, uid)? {
-        Some(account) => Ok(Some(account.name)),
+    match seek_user_by_id(uid)? {
+        Some(user) => Ok(Some(OsString::from_vec(user.name))),
         None => absent("/etc/passwd"),
     }
 }
 /// `find_owner` for a group.
 pub fn find_group(gid: u32) -> io::Result<Option<OsString>> {
-    let name = find(
-        // SAFETY: the call writes only to the entry, the result slot, and buf.len() bytes
-        // of buf, which are exclusive borrows.
-        |entry, buf, result| unsafe { getgrgid_r(gid, entry, buf.as_mut_ptr(), buf.len(), result) },
-        // SAFETY: lookup calls this only after success, while buf, which holds the terminated
-        // name, is still live.
-        |g| unsafe { field(g.name) },
-    )?;
-    name.map_or_else(|| absent("/etc/group"), |name| Ok(Some(name)))
+    let group = seek_group_by_id(gid)?;
+    group.map_or_else(|| absent("/etc/group"), |group| Ok(Some(OsString::from_vec(group.name))))
 }
 pub fn group_id(name: &[u8]) -> Option<u32> {
-    let name = CString::new(name).ok()?;
-    lookup(
-        // SAFETY: the call reads the terminated name and writes only to the entry, the
-        // result slot, and buf.len() bytes of buf, which are exclusive borrows.
-        |entry, buf, result| unsafe {
-            getgrnam_r(name.as_ptr(), entry, buf.as_mut_ptr(), buf.len(), result)
-        },
-        |g| g.gid,
-    )
+    seek_group(name).ok().flatten().map(|group| group.gid)
 }
 
 /// Whole group records and whole tables, for accounts/database.rs.
 mod tables {
     use super::*;
-    use crate::accounts::database::{Group as Entry, User};
+    use crate::accounts::Group as Entry;
 
     /// Copy one group record.
     ///
@@ -254,26 +267,28 @@ mod tables {
             Entry { name: field(group.name).into_vec(), gid: group.gid, members }
         }
     }
-    pub fn group(name: &[u8]) -> Option<Entry> {
-        let name = CString::new(name).ok()?;
-        lookup(
+    pub fn seek_group(name: &[u8]) -> io::Result<Option<Entry>> {
+        let Ok(name) = CString::new(name) else { return Ok(None) };
+        let found = find(
             // SAFETY: the call reads the terminated name and writes only to the entry, the
             // result slot, and buf.len() bytes of buf, which are exclusive borrows.
             |group, buf, result| unsafe { getgrnam_r(name.as_ptr(), group, buf.as_mut_ptr(), buf.len(), result) },
-            // SAFETY: lookup calls this only after success, while buf, which
+            // SAFETY: find calls this only after success, while buf, which
             // holds the record's strings and list, is still live.
             |group| unsafe { entry(group) },
-        )
+        );
+        complete(found, Some(&name), 0)
     }
-    pub fn group_by_id(gid: u32) -> Option<Entry> {
-        lookup(
+    pub fn seek_group_by_id(gid: u32) -> io::Result<Option<Entry>> {
+        let found = find(
             // SAFETY: the call writes only to the entry, the result slot, and buf.len()
             // bytes of buf, which are exclusive borrows.
             |group, buf, result| unsafe { getgrgid_r(gid, group, buf.as_mut_ptr(), buf.len(), result) },
-            // SAFETY: lookup calls this only after success, while buf, which
+            // SAFETY: find calls this only after success, while buf, which
             // holds the record's strings and list, is still live.
             |group| unsafe { entry(group) },
-        )
+        );
+        complete(found, None, gid)
     }
 
     // getpwent(3) and getgrent(3) keep one position for the whole process, and on
@@ -299,10 +314,12 @@ mod tables {
         unsafe {
             setpwent();
             while let Some(entry) = getpwent().as_ref() {
-                users.push(account(entry).into());
+                users.push(user(entry));
             }
             endpwent();
         }
+        #[cfg(all(target_os = "linux", target_env = "musl"))]
+        users.extend(crate::accounts::sources::list().0);
         once(users, |user: &User| &user.name)
     }
     /// The first entry of each name. The directory service of macOS lists the
@@ -322,12 +339,14 @@ mod tables {
             }
             endgrent();
         }
+        #[cfg(all(target_os = "linux", target_env = "musl"))]
+        groups.extend(crate::accounts::sources::list().0);
         once(groups, |group: &Entry| &group.name)
     }
 }
 #[cfg(not(target_os = "macos"))]
 pub(crate) use tables::once;
-pub(crate) use tables::{all_groups, all_users, group, group_by_id};
+pub(crate) use tables::{all_groups, all_users, seek_group, seek_group_by_id};
 
 /// The groups of the account of that name, whose own group is `gid`.
 pub(crate) fn group_list(name: &[u8], gid: u32) -> io::Result<Vec<u32>> {
@@ -342,6 +361,12 @@ pub(crate) fn group_list(name: &[u8], gid: u32) -> io::Result<Vec<u32>> {
         let rc = unsafe { getgrouplist(name.as_ptr(), gid, ids.as_mut_ptr(), &mut n) };
         if rc >= 0 {
             ids.truncate(n as usize);
+            #[cfg(all(target_os = "linux", target_env = "musl"))]
+            for id in crate::accounts::sources::memberships(name.to_bytes()) {
+                if !ids.contains(&id) {
+                    ids.push(id);
+                }
+            }
             return Ok(ids);
         }
         if ids.len() >= MOST {

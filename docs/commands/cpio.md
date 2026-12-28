@@ -252,6 +252,8 @@ When some names of a file with several are left out, or cannot be made, as with 
 
 On macOS the names of owners come from the directory service. A device file whose number is too large for macOS is reported, and is not made.
 
+On Linux, names also come from the other sources of `/etc/nsswitch.conf`, such as a directory. [id(1)](id.md) says which ones a static program can ask. If one cannot be asked and no other has the name, cpio says so once for each name, because the number in the archive can be another account's here. The file is made and keeps the owner that it gets, without a set-user-ID or set-group-ID bit, and the status is 2.
+
 ## Related
 
 [find(1)](find.md), [tar(1)](tar.md)

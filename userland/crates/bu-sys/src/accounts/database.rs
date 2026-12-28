@@ -4,10 +4,17 @@
 //! and /etc/group, so there the C library is asked: getpwnam_r(3),
 //! getpwuid_r(3), getgrnam_r(3), getgrgid_r(3), and getgrouplist(3). Linux and
 //! FreeBSD have the two files, and may have a directory such as LDAP behind
-//! them, which their C library asks. Breenix has the files alone.
+//! them, which their C library asks. One that cannot do that on Linux gets help from
+//! `sources`. Breenix has the files alone.
+//!
+//! A source that cannot be asked may have what the others lack. The functions whose
+//! name starts with `find` say so with an error, for a command that acts because an
+//! account is not there. The others answer that nobody has it.
 //!
 //! A command that reads a file or a root folder that its user named does not
 //! belong here: that file is not this system's.
+
+use std::io;
 
 /// An account, as passwd(5) describes it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -50,27 +57,85 @@ impl Table {
             Self::Groups => group_by_id(id).map(|group| group.name),
         }
     }
+    /// `id_of`, with an error if a source could not be asked.
+    pub fn find_id(self, name: &[u8]) -> io::Result<Option<u32>> {
+        Ok(match self {
+            Self::Users => find_user(name)?.map(|user| user.uid),
+            Self::Groups => find_group(name)?.map(|group| group.gid),
+        })
+    }
+    /// `name_of`, with an error if a source could not be asked.
+    pub fn find_name(self, id: u32) -> io::Result<Option<Vec<u8>>> {
+        Ok(match self {
+            Self::Users => find_user_by_id(id)?.map(|user| user.name),
+            Self::Groups => find_group_by_id(id)?.map(|group| group.name),
+        })
+    }
 }
 
 /// Whether an account can have this name. A colon ends it in the two files.
 fn possible(name: &[u8]) -> bool {
     !name.is_empty() && !name.iter().any(|b| matches!(b, b':' | b'\n'))
 }
-pub fn user(name: &[u8]) -> Option<User> {
-    possible(name).then(|| imp::user(name))?
+pub fn find_user(name: &[u8]) -> io::Result<Option<User>> {
+    if possible(name) { imp::user(name) } else { Ok(None) }
 }
-pub fn user_by_id(uid: u32) -> Option<User> {
+pub fn find_user_by_id(uid: u32) -> io::Result<Option<User>> {
     imp::user_by_id(uid)
 }
-pub fn group(name: &[u8]) -> Option<Group> {
-    possible(name).then(|| imp::group(name))?
+pub fn find_group(name: &[u8]) -> io::Result<Option<Group>> {
+    if possible(name) { imp::group(name) } else { Ok(None) }
 }
-pub fn group_by_id(gid: u32) -> Option<Group> {
+pub fn find_group_by_id(gid: u32) -> io::Result<Option<Group>> {
     imp::group_by_id(gid)
 }
+pub fn user(name: &[u8]) -> Option<User> {
+    find_user(name).ok().flatten()
+}
+pub fn user_by_id(uid: u32) -> Option<User> {
+    find_user_by_id(uid).ok().flatten()
+}
+pub fn group(name: &[u8]) -> Option<Group> {
+    find_group(name).ok().flatten()
+}
+pub fn group_by_id(gid: u32) -> Option<Group> {
+    find_group_by_id(gid).ok().flatten()
+}
+/// The services that nsswitch.conf(5) has for a database, or the usual ones if it has no
+/// line for that.
+pub fn services(config: &[u8], database: &[u8], usual: &[&str]) -> Vec<String> {
+    let line = config.split(|&b| b == b'\n').find_map(|line| {
+        let line = line.split(|&b| b == b'#').next()?.trim_ascii_start();
+        let rest = line.strip_prefix(database)?.trim_ascii_start();
+        rest.strip_prefix(b":")
+    });
+    let Some(line) = line else {
+        return usual.iter().map(|name| name.to_string()).collect();
+    };
+    // What stands in brackets says when to go on to the next one.
+    let mut inside = false;
+    let line: Vec<u8> = line
+        .iter()
+        .map(|&b| {
+            inside = b == b'[' || inside && b != b']';
+            if inside || b == b']' { b' ' } else { b }
+        })
+        .collect();
+    let line = String::from_utf8_lossy(&line);
+    line.split_ascii_whitespace().map(str::to_string).collect()
+}
+
 /// Every account, in the system's order.
 pub fn users() -> Vec<User> {
     imp::users()
+}
+/// `users`, with an error if a source could not be asked.
+pub fn find_users() -> io::Result<Vec<User>> {
+    #[cfg(all(target_os = "linux", target_env = "musl"))]
+    if let (_, Some(why)) = super::sources::list::<User>() {
+        return Err(why);
+    }
+    Ok(users())
 }
 /// Every group, in the system's order.
 pub fn groups() -> Vec<Group> {
@@ -102,7 +167,7 @@ mod line {
         field.filter(|name| !name.is_empty() && !name.starts_with(b"#")).map(<[u8]>::to_vec)
     }
     impl User {
-        pub(super) fn parse(line: &[u8]) -> Option<Self> {
+        pub(in crate::accounts) fn parse(line: &[u8]) -> Option<Self> {
             let mut fields = line.split(|&b| b == b':');
             let name = name(fields.next())?;
             let uid = id(fields.nth(1)?)?;
@@ -112,7 +177,7 @@ mod line {
         }
     }
     impl Group {
-        pub(super) fn parse(line: &[u8]) -> Option<Self> {
+        pub(in crate::accounts) fn parse(line: &[u8]) -> Option<Self> {
             let mut fields = line.split(|&b| b == b':');
             let name = name(fields.next())?;
             let gid = id(fields.nth(1)?)?;
@@ -128,6 +193,7 @@ mod line {
 mod files {
     use super::{Group, User};
     use crate::identity::parse::id;
+    use std::io;
 
     const USERS: &str = "/etc/passwd";
     const GROUPS: &str = "/etc/group";
@@ -139,9 +205,17 @@ mod files {
     }
     /// The first line that is `wanted` and that `parse` accepts. Only those are
     /// parsed, because a file can have thousands.
-    fn first<T>(file: &str, wanted: impl Fn(&[u8]) -> bool, parse: impl Fn(&[u8]) -> Option<T>) -> Option<T> {
-        let text = std::fs::read(file).ok()?;
-        text.split(|&b| b == b'\n').filter(|line| wanted(line)).find_map(parse)
+    /// A file that is not there has none.
+    fn first<T>(
+        file: &str,
+        wanted: impl Fn(&[u8]) -> bool,
+        parse: impl Fn(&[u8]) -> Option<T>,
+    ) -> io::Result<Option<T>> {
+        let text = match std::fs::read(file) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            text => text?,
+        };
+        Ok(text.split(|&b| b == b'\n').filter(|line| wanted(line)).find_map(parse))
     }
     fn named(line: &[u8], name: &[u8]) -> bool {
         line.strip_prefix(name).is_some_and(|rest| rest.starts_with(b":"))
@@ -150,16 +224,16 @@ mod files {
         line.split(|&b| b == b':').nth(2).and_then(id) == Some(number)
     }
 
-    pub fn user(name: &[u8]) -> Option<User> {
+    pub fn user(name: &[u8]) -> io::Result<Option<User>> {
         first(USERS, |line| named(line, name), User::parse)
     }
-    pub fn user_by_id(uid: u32) -> Option<User> {
+    pub fn user_by_id(uid: u32) -> io::Result<Option<User>> {
         first(USERS, |line| numbered(line, uid), User::parse)
     }
-    pub fn group(name: &[u8]) -> Option<Group> {
+    pub fn group(name: &[u8]) -> io::Result<Option<Group>> {
         first(GROUPS, |line| named(line, name), Group::parse)
     }
-    pub fn group_by_id(gid: u32) -> Option<Group> {
+    pub fn group_by_id(gid: u32) -> io::Result<Option<Group>> {
         first(GROUPS, |line| numbered(line, gid), Group::parse)
     }
     pub fn users() -> Vec<User> {
@@ -178,28 +252,12 @@ mod files {
 #[cfg(not(target_os = "breenix"))]
 mod library {
     use super::User;
-    pub(super) use crate::os::posix::identity::{all_groups as groups, all_users as users, group, group_by_id};
-    use crate::os::posix::identity::{group_list, user_by_name, user_by_uid, Account};
-    use std::os::unix::ffi::OsStringExt;
+    use crate::os::posix::identity::group_list;
+    pub(super) use crate::os::posix::identity::{
+        all_groups as groups, all_users as users, seek_group as group, seek_group_by_id as group_by_id,
+        seek_user as user, seek_user_by_id as user_by_id,
+    };
 
-    impl From<Account> for User {
-        fn from(account: Account) -> Self {
-            Self {
-                name: account.name.into_vec(),
-                uid: account.uid,
-                gid: account.gid,
-                gecos: account.gecos.into_vec(),
-                home: account.home.into_vec(),
-                shell: account.shell.into_os_string().into_vec(),
-            }
-        }
-    }
-    pub fn user(name: &[u8]) -> Option<User> {
-        user_by_name(name).map(User::from)
-    }
-    pub fn user_by_id(uid: u32) -> Option<User> {
-        user_by_uid(uid).map(User::from)
-    }
     /// The groups that a login of this system would get, whatever gives them. On
     /// Debian 13 those include one whose line in /etc/group is commented out.
     pub fn memberships(user: &User) -> Vec<u32> {
@@ -208,8 +266,8 @@ mod library {
         // macOS counts an account into its own group though that does not list
         // it. A caller that puts another group in its place gives that one up.
         #[cfg(target_os = "macos")]
-        if let Some(own) = self::user(&user.name).map(|found| found.gid).filter(|&own| own != user.gid) {
-            if !group_by_id(own).is_some_and(|group| group.members.contains(&user.name)) {
+        if let Some(own) = super::user(&user.name).map(|found| found.gid).filter(|&own| own != user.gid) {
+            if !super::group_by_id(own).is_some_and(|group| group.members.contains(&user.name)) {
                 ids.retain(|&id| id != own);
             }
         }
@@ -228,6 +286,7 @@ mod imp {
     pub use super::library::memberships;
     use super::{files, library, Group, User};
     use crate::os::posix::identity::once;
+    use std::io;
 
     fn real_user(user: &User) -> bool {
         !user.name.starts_with(b"#")
@@ -235,17 +294,26 @@ mod imp {
     fn real_group(group: &Group) -> bool {
         !group.name.starts_with(b"#")
     }
-    pub fn user(name: &[u8]) -> Option<User> {
-        files::user(name).or_else(|| library::user(name).filter(real_user))
+    /// What the files say, or else the library.
+    fn either<T>(files: io::Result<Option<T>>, library: impl FnOnce() -> io::Result<Option<T>>) -> io::Result<Option<T>> {
+        match files {
+            Ok(None) => library(),
+            // The library reads the files too, but does not say that it cannot.
+            Err(why) => library()?.map_or(Err(why), |found| Ok(Some(found))),
+            found => found,
+        }
     }
-    pub fn user_by_id(uid: u32) -> Option<User> {
-        files::user_by_id(uid).or_else(|| library::user_by_id(uid).filter(real_user))
+    pub fn user(name: &[u8]) -> io::Result<Option<User>> {
+        either(files::user(name), || Ok(library::user(name)?.filter(real_user)))
     }
-    pub fn group(name: &[u8]) -> Option<Group> {
-        files::group(name).or_else(|| library::group(name).filter(real_group))
+    pub fn user_by_id(uid: u32) -> io::Result<Option<User>> {
+        either(files::user_by_id(uid), || Ok(library::user_by_id(uid)?.filter(real_user)))
     }
-    pub fn group_by_id(gid: u32) -> Option<Group> {
-        files::group_by_id(gid).or_else(|| library::group_by_id(gid).filter(real_group))
+    pub fn group(name: &[u8]) -> io::Result<Option<Group>> {
+        either(files::group(name), || Ok(library::group(name)?.filter(real_group)))
+    }
+    pub fn group_by_id(gid: u32) -> io::Result<Option<Group>> {
+        either(files::group_by_id(gid), || Ok(library::group_by_id(gid)?.filter(real_group)))
     }
     pub fn users() -> Vec<User> {
         let all = files::users().into_iter().chain(library::users().into_iter().filter(real_user));
@@ -292,6 +360,19 @@ mod tests {
         assert_eq!(super::user(b""), None);
         assert_eq!(super::user(&[&user.name[..], b":x"].concat()), None);
         assert_eq!(super::group(b"no such group"), None);
+    }
+
+    #[test]
+    fn services_of_nsswitch() {
+        for (text, wanted) in [
+            ("passwd: files\n", &["files"][..]),
+            ("netgroup: nis\n", &["nis"]),
+            ("netgroup:\tnis [NOTFOUND=return !X=y] files # sss\n", &["nis", "files"]),
+            ("#netgroup: nis\n netgroup : files sss\n", &["files", "sss"]),
+            ("netgroup:\n", &[]),
+        ] {
+            assert_eq!(services(text.as_bytes(), b"netgroup", &["files"]), wanted, "{text}");
+        }
     }
 
     /// Another group in the place of an account's own replaces that.

@@ -50,30 +50,6 @@ fn members(mut text: &[u8]) -> Vec<Member> {
     }
 }
 
-/// The services that nsswitch.conf(5) has for a database, or the usual ones if it has no
-/// line for that.
-pub fn services(config: &[u8], database: &[u8], usual: &[&str]) -> Vec<String> {
-    let line = config.split(|&b| b == b'\n').find_map(|line| {
-        let line = line.split(|&b| b == b'#').next()?.trim_ascii_start();
-        let rest = line.strip_prefix(database)?.trim_ascii_start();
-        rest.strip_prefix(b":")
-    });
-    let Some(line) = line else {
-        return usual.iter().map(|name| name.to_string()).collect();
-    };
-    // What stands in brackets says when to go on to the next one.
-    let mut inside = false;
-    let line: Vec<u8> = line
-        .iter()
-        .map(|&b| {
-            inside = b == b'[' || inside && b != b']';
-            if inside || b == b']' { b' ' } else { b }
-        })
-        .collect();
-    let line = String::from_utf8_lossy(&line);
-    line.split_ascii_whitespace().map(str::to_string).collect()
-}
-
 /// A file that need not be there.
 fn read(path: &Path) -> Result<Vec<u8>, String> {
     match fs::read(path) {
@@ -89,7 +65,7 @@ impl Netgroups {
         let domain = bu_sys::system_fields().ok().map(|own| own[5].as_bytes().to_vec());
         let domain = domain.filter(|name| !name.is_empty() && name != b"(none)");
         let mut files = false;
-        for service in services(&read(&root.join("etc/nsswitch.conf"))?, b"netgroup", &["files"]) {
+        for service in bu_sys::accounts::services(&read(&root.join("etc/nsswitch.conf"))?, b"netgroup", &["files"]) {
             match &service[..] {
                 "files" => files = true,
                 // Without a domain it has nothing.
@@ -203,18 +179,5 @@ fn members_of_netgroups() {
         let groups = Netgroups::parse(text, Some(domain.into()));
         let has = |name: &[u8]| groups.has(name, |_| true, Some(b"ann"));
         assert_eq!((has(b"dom"), has(b"admins")), (ann, true));
-    }
-}
-
-#[test]
-fn services_of_nsswitch() {
-    for (text, wanted) in [
-        ("passwd: files\n", &["files"][..]),
-        ("netgroup: nis\n", &["nis"]),
-        ("netgroup:\tnis [NOTFOUND=return !X=y] files # sss\n", &["nis", "files"]),
-        ("#netgroup: nis\n netgroup : files sss\n", &["files", "sss"]),
-        ("netgroup:\n", &[]),
-    ] {
-        assert_eq!(services(text.as_bytes(), b"netgroup", &["files"]), wanted, "{text}");
     }
 }
