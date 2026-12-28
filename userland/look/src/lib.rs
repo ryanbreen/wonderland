@@ -94,14 +94,13 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             return line[..line.len().min(raw.len())].cmp(raw);
         }
         let mut chars = line.units().filter(accept);
-        let differs = prefix.iter().find_map(|&wanted| {
-            let Some(found) = chars.next() else {
-                return Some(Ordering::Less);
-            };
-            let same = |a: char, b| a == b || fold && a.to_lowercase().eq(b.to_lowercase());
-            (!found.equal(wanted, same)).then(|| place(found, fold).cmp(&place(wanted, fold)))
+        let mut places = prefix.iter().map(|&wanted| {
+            let found = chars.next();
+            found.map_or(Ordering::Less, |found| compared(found, wanted, fold))
         });
-        differs.unwrap_or(Ordering::Equal)
+        places
+            .find(|place| place.is_ne())
+            .unwrap_or(Ordering::Equal)
     };
     let mut found = false;
     let result = bu_diag::stdout(|out| {
@@ -137,10 +136,14 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
 const BLOCK: usize = 64 * 1024;
 
 /// A line of a sorted file that stands before all that the caller looks for, and so near them
-/// that reading from there is quick. In a file that is not sorted, it may be any line.
+/// that reading from there is quick. In a file that is not sorted, it may be any line. A pipe
+/// or a device is read from its start, and is left as it is here.
 fn first(file: &File, order: impl Fn(&[u8]) -> Ordering) -> io::Result<u64> {
     let about = file.metadata()?;
-    let (mut low, mut high) = (0, if about.is_file() { about.len() } else { 0 });
+    if !about.is_file() {
+        return Ok(0);
+    }
+    let (mut low, mut high) = (0, about.len());
     let mut input = BufReader::with_capacity(4096, file);
     let mut line = Vec::new();
     while low + (BLOCK as u64) < high {
@@ -159,11 +162,18 @@ fn first(file: &File, order: impl Fn(&[u8]) -> Ordering) -> io::Result<u64> {
     Ok(low)
 }
 
-fn place(unit: Unit, fold: bool) -> u32 {
-    match unit {
-        Unit::Scalar(c) if fold => c.to_lowercase().next().unwrap_or(c).into(),
-        Unit::Scalar(c) => c.into(),
+/// How two characters stand. The small form of one can be several, as that of İ is, and all of
+/// them count.
+fn compared(a: Unit, b: Unit, fold: bool) -> Ordering {
+    let place = |unit| match unit {
+        Unit::Scalar(c) => u32::from(c),
         Unit::Invalid(b) => u32::from(char::MAX) + u32::from(b),
+    };
+    match (a, b) {
+        (Unit::Scalar(a), Unit::Scalar(b)) if fold && a != b => {
+            a.to_lowercase().cmp(b.to_lowercase())
+        }
+        _ => place(a).cmp(&place(b)),
     }
 }
 

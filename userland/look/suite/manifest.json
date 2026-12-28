@@ -34,6 +34,7 @@
       "fixture": "term"
     },
     {"id": "missing", "argv": ["q", "absent"], "source": "gnu"},
-    {"id": "missing-bytes", "argv": ["q", {"hex": "65ff78"}], "source": "gnu"}
+    {"id": "missing-bytes", "argv": ["q", {"hex": "65ff78"}], "source": "gnu"},
+    {"id": "small-form", "argv": ["-f", "i", "words"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}, "fixture": "small-form"}
   ]
 }
