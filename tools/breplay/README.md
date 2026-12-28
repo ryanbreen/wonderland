@@ -56,8 +56,13 @@ sh scripts/install.sh --privileged --object-tools userland/target/programs
 tools/breplay/target/release/breplay --all userland/target/programs userland userland/target/work
 ```
 
-Then `python3 tools/breplay/versions.py userland/target/programs` compares what each program says
-to `--version` with its `Cargo.toml`.
+Then compare what each program says to `--version` with its `Cargo.toml`. A program that is not
+there is an error, so give the two that `install.sh` leaves out as well:
+
+```sh
+cargo build --locked --release --manifest-path userland/Cargo.toml -p battery -p fixtured
+python3 tools/breplay/versions.py userland/target/programs userland/target/release/{battery,fixtured}
+```
 
 Exit 0 means that some suite ran and that nothing failed. Unsupported cases do not change
 it, unlike in a run of one suite: read their count. On Linux, the five suites that

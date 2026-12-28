@@ -41,7 +41,9 @@ left=
 [ -n "$tools" ] || left="$left $(listed object-tool)"
 for name in $left; do names=$(echo "$names" | grep -vxF -e "$name"); done
 
-set -- --manifest-path userland/Cargo.toml --release --locked
+# The folder is named, because CARGO_TARGET_DIR or a configuration of Cargo can set another one, and
+# older programs would be copied from this one then.
+set -- --manifest-path userland/Cargo.toml --target-dir userland/target --release --locked
 [ -z "$target" ] || set -- "$@" --target "$target"
 case $target in *-linux-musl)
     if [ "$(uname)" != Linux ] || command -v cc >/dev/null; then

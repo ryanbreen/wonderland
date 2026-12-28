@@ -35,9 +35,10 @@ The release page's artifact list has the SHA-256 of each core command.
 
 ## Check the versions
 
-`python3 tools/breplay/versions.py BINARIES` runs `NAME --version` for each program
-in a folder that `scripts/install.sh` made, and compares the first line with the
-command's manifest.
+`python3 tools/breplay/versions.py BINARIES [PROGRAM]...` runs `NAME --version` for each
+command, from a folder that `scripts/install.sh` made, and compares the first line with
+the command's manifest. A command that is not there is an error, and
+[breplay's guide](../tools/breplay/README.md#every-suite) says how to give it all of them.
 
 ## Raise the versions
 

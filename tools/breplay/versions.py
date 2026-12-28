@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """Check what the programs in a folder that scripts/install.sh made say of themselves.
 
-    python3 tools/breplay/versions.py BINARIES
+    python3 tools/breplay/versions.py BINARIES [PROGRAM]...
+
+Each command of the workspace has to be there, under each of its names. So make the folder with
+--privileged and --object-tools, and give the programs that install.sh does not install, battery and
+fixtured, each as a PROGRAM.
 
 `NAME --version` starts with the line `NAME (Wonderland) VERSION`, with the version of the
 command's own Cargo.toml, and so does the short option where the original's manual gives it the
@@ -36,26 +40,33 @@ def said(program, option):
     return done.stdout.decode(errors="replace"), done.stderr.decode(errors="replace")
 
 
-def main(folder):
-    packages = {name: name for name, in table("core.tsv") if "/" not in name}
+def main(folder, *others):
+    members = tomllib.loads((USERLAND / "Cargo.toml").read_text(encoding="utf-8"))["workspace"]["members"]
+    packages = {name: name for name in members if "/" not in name}
     packages |= {name: package for kind, name, *of in table("names.tsv") if kind == "link" for package in of}
     # POSIX makes the arguments of test operands, so `test --version` is true and silent. bracket goes by [.
-    checked = [name for name in packages if name not in ("test", "bracket") and (folder / name).exists()]
+    for name in ("test", "bracket"):
+        del packages[name]
+    given = {program.name: program for program in others}
     wrong = []
-    for name in checked:
-        manifest = tomllib.loads((USERLAND / packages[name] / "Cargo.toml").read_text(encoding="utf-8"))
+    for name, package in packages.items():
+        manifest = tomllib.loads((USERLAND / package / "Cargo.toml").read_text(encoding="utf-8"))
         # Bash has one name in this line, also as rbash.
         want = f"{'bash' if name == 'rbash' else name} (Wonderland) {manifest['package']['version']}"
         for option in ["--version", *(option for option, names in SHORT.items() if name in names.split())]:
-            line = said(folder / name, option)[name in ON_STDERR].partition("\n")[0]
+            try:
+                line = said(given.get(name, folder / name), option)[name in ON_STDERR].partition("\n")[0]
+            except OSError as error:
+                wrong.append(f"{name}: {error.strerror}")
+                break
             if line != want:
                 wrong.append(f"{name} {option}: {line!r}, and not {want!r}")
-    print(f"{len(checked)} programs, {len(wrong)} wrong")
+    print(f"{len(packages)} programs, {len(wrong)} wrong")
     print("\n".join(wrong), end="\n" if wrong else "")
-    return bool(wrong) or not checked
+    return bool(wrong)
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
+    if len(sys.argv) < 2:
         sys.exit(__doc__)
-    sys.exit(main(Path(sys.argv[1]).absolute()))
+    sys.exit(main(*(Path(arg).absolute() for arg in sys.argv[1:])))

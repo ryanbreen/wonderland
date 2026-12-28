@@ -327,6 +327,12 @@ pub fn run(
         if !still_selected(proc, row.pid, &row) {
             continue;
         }
+        // It can have started another program since, under the same name.
+        if let Some(target @ Target::File(..)) = matched.map(|i| &targets[i]) {
+            if target.accepts(proc, &row, icase)? != Some(true) {
+                continue;
+            }
+        }
         if by_group {
             groups.insert(-target, true);
         }
@@ -396,6 +402,40 @@ fn a_group_outlives_its_first_match() {
         assert_eq!(sent, expected);
         fs::remove_dir_all(proc.procfs().parent().unwrap()).unwrap();
     }
+}
+
+/// While the question waits, the process starts another program of the same name.
+#[test]
+fn another_program_since_the_question_is_not_signaled() {
+    struct Starts<'a>(&'a Proc, &'a str);
+    impl io::Read for Starts<'_> {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            let exe = self.0.process(42).join("exe");
+            fs::remove_file(&exe)?;
+            std::os::unix::fs::symlink(self.0.procfs().join(self.1), exe)?;
+            (&b"y\n"[..]).read(buffer)
+        }
+    }
+    let (proc, _) = fixture("since", "worker");
+    for name in ["old", "new"] {
+        fs::write(proc.procfs().join(name), name).unwrap();
+    }
+    let old = proc.procfs().join("old");
+    for (now, expected) in [("old", &[(42, SIGTERM)][..]), ("new", &[])] {
+        let _ = fs::remove_file(proc.process(42).join("exe"));
+        std::os::unix::fs::symlink(&old, proc.process(42).join("exe")).unwrap();
+        let words = [OsString::from("-i"), old.clone().into()];
+        let (parsed, sig) = parse_args("killall", &words).unwrap();
+        let mut input = io::BufReader::new(Starts(&proc, now));
+        let mut sent = Vec::new();
+        run(&proc, parsed, sig, &mut input, |target, sig| {
+            sent.push((target, sig));
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(sent, expected, "{now}");
+    }
+    fs::remove_dir_all(proc.procfs().parent().unwrap()).unwrap();
 }
 
 // psmisc 23.7 in the pinned image asks on stdout, with no newline, and names
