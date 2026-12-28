@@ -31,6 +31,7 @@ const OPTIONS: &[Entry] = &[
     ("autoread", "ar", Flag(false)),
     ("autowrite", "aw", Flag(false)),
     ("autowriteall", "awa", Flag(false)),
+    ("background", "bg", Text(b"light")),
     ("backup", "bk", Flag(false)),
     ("backupdir", "bdir", Text(b".,~/tmp,~/")),
     ("backupext", "bex", Text(b"~")),
@@ -49,6 +50,7 @@ const OPTIONS: &[Entry] = &[
     ("cinscopedecls", "cinsd", Text(b"public,protected,private")),
     ("cinwords", "cinw", Text(b"if,else,while,do,for,switch")),
     ("cmdwinheight", "cwh", Number(7)),
+    ("colorcolumn", "cc", Text(b"")),
     (
         "comments",
         "com",
@@ -58,6 +60,7 @@ const OPTIONS: &[Entry] = &[
     ("completeopt", "cot", Text(b"menu,preview")),
     ("confirm", "cf", Flag(false)),
     ("copyindent", "ci", Flag(false)),
+    ("cursorcolumn", "cuc", Flag(false)),
     ("cursorline", "cul", Flag(false)),
     ("digraph", "dg", Flag(false)),
     ("directory", "dir", Text(b"")),
@@ -164,9 +167,15 @@ const OPTIONS: &[Entry] = &[
     ("swapfile", "swf", Flag(true)),
     ("swapsync", "sws", Text(b"fsync")),
     ("switchbuf", "swb", Text(b"")),
+    ("synmaxcol", "smc", Number(3000)),
+    ("syntax", "syn", Text(b"")),
+    ("t_8b", "", Text(b"\x1b[48;2;%lu;%lu;%lum")),
+    ("t_8f", "", Text(b"\x1b[38;2;%lu;%lu;%lum")),
+    ("t_Co", "", Text(b"")),
     ("t_EI", "", Text(b"")),
     ("t_SI", "", Text(b"")),
     ("t_SR", "", Text(b"")),
+    ("t_ut", "", Text(b"y")),
     ("t_vb", "", Text(b"\x1b[?5h\x1b[?5l")),
     ("tabline", "tal", Text(b"")),
     ("tabpagemax", "tpm", Number(10)),
@@ -175,6 +184,7 @@ const OPTIONS: &[Entry] = &[
     ("taglength", "tl", Number(0)),
     ("tags", "tag", Text(b"./tags,./TAGS,tags,TAGS")),
     ("term", "", Text(b"")),
+    ("termguicolors", "tgc", Flag(false)),
     ("terse", "", Flag(false)),
     ("textwidth", "tw", Number(0)),
     ("tildeop", "top", Flag(false)),
@@ -225,7 +235,6 @@ const FIXED: &[(&str, &str, &[&str])] = &[
     ("conceallevel", "cole", &["=0"]),
     ("cpoptions", "cpo", &["=aABceFs"]),
     ("cryptmethod", "cm", &["=blowfish2"]),
-    ("cursorcolumn", "cuc", &["no"]),
     ("debug", "", &["="]),
     ("delcombine", "deco", &["no"]),
     ("dictionary", "dict", &["="]),
@@ -260,7 +269,6 @@ const FIXED: &[(&str, &str, &[&str])] = &[
     ("tagrelative", "tr", &[""]),
     ("tagstack", "tgst", &[""]),
     ("termencoding", "tenc", &["=", "=utf-8", "=utf8"]),
-    ("termguicolors", "tgc", &["no"]),
     ("thesaurus", "tsr", &["="]),
     ("titlestring", "", &["="]),
     ("verbose", "vbs", &["=0"]),
@@ -283,8 +291,7 @@ const ABSENT: &[(&str, &str)] = &[
     (
         COLORS,
         "\
-         background bg colorcolumn cc cursorcolumn cuc highlight hl synmaxcol smc syntax syn \
-         termguicolors tgc wincolor wcr",
+         highlight hl wincolor wcr",
     ),
     (
         PLUGINS,
@@ -451,6 +458,8 @@ fn lookup(key: &[u8]) -> Option<Entry> {
 /// form is not here, because a text has its own wherever it is.
 const LOCAL: &[&str] = &[
     "autoindent",
+    "colorcolumn",
+    "cursorcolumn",
     "cursorline",
     "matchpairs",
     "signcolumn",
@@ -483,6 +492,8 @@ const LOCAL: &[&str] = &[
     "softtabstop",
     "suffixesadd",
     "swapfile",
+    "synmaxcol",
+    "syntax",
     "tabstop",
     "textwidth",
     "undofile",
@@ -521,6 +532,8 @@ const OF_FILES: &[&str] = &[
 ];
 /// Options that each window has values of its own for.
 const OF_WINDOW: &[&str] = &[
+    "colorcolumn",
+    "cursorcolumn",
     "cursorline",
     "breakindent",
     "signcolumn",
@@ -619,6 +632,10 @@ impl Settings {
     pub(crate) fn fresh(&self) -> Local {
         let mut fresh = self.fresh.clone();
         fresh.flags.insert("readonly", self.only_read);
+        // The kind of a text is found out for each one.
+        for name in ["filetype", "syntax"] {
+            fresh.strings.remove(name);
+        }
         fresh
     }
 }
@@ -883,6 +900,7 @@ impl Editor {
         match key {
             "shell" if !self.settings.shell.is_empty() => &self.settings.shell,
             "term" => &self.settings.term,
+            "t_Co" => self.own_colors(),
             "fileformats" if self.compatible => b"",
             _ => default,
         }
@@ -894,6 +912,10 @@ impl Editor {
         match key {
             "fileformat" => form.ends = Format::from_name(&value).unwrap_or_default(),
             "fileencoding" => form.encoding = Encoding::from_name(&value).unwrap_or_default(),
+            "background" => {
+                self.settings.strings.insert(key, value);
+                self.background_changed();
+            }
             "iskeyword" => {
                 super::classes::set_words(&value);
                 self.settings.strings.insert(key, value);
@@ -967,7 +989,9 @@ impl Editor {
             }
             Text(default) => {
                 let value = self.value(key);
-                if changed_only && key != "term" && value == self.default_text(key, default) {
+                let of_terminal = ["t_8b", "t_8f", "t_Co", "t_ut"].contains(&key);
+                let usual = || of_terminal || value == self.default_text(key, default);
+                if changed_only && key != "term" && usual() {
                     return Ok(());
                 }
                 write!(out, "  {key}=").map_err(|_| WRITE)?;
@@ -1098,7 +1122,11 @@ impl Editor {
     /// Set or show one option. Vim's reference manual, set-option.
     fn set_one(&mut self, s: &mut &[u8], out: &mut dyn Write) -> Result<()> {
         let word = |b: &&u8| b.is_ascii_alphabetic() || **b == b'_';
-        let n = s.iter().take_while(word).count();
+        // Two more characters are the name of what a terminal gets, as in t_8f.
+        let n = match s.starts_with(b"t_") {
+            true => s.len().min(4),
+            false => s.iter().take_while(word).count(),
+        };
         let (name, rest) = s.split_at(n);
         let whole = *s;
         *s = rest;
@@ -1327,9 +1355,6 @@ impl Editor {
 
     /// The value of an option in a script, or None if there is none of this name.
     pub(crate) fn option_for(&self, name: &[u8]) -> Option<Value> {
-        if name == b"t_Co" {
-            return Some(Value::Number(self.colors()));
-        }
         if let Some((name, _, kind)) = lookup(name) {
             return Some(match kind {
                 Flag(_) => self.flag(name).into(),
@@ -1354,14 +1379,19 @@ impl Editor {
             }
         })
     }
-    /// How many colors the terminal has, by its name.
-    fn colors(&self) -> i64 {
+    /// How many colors the terminal has.
+    pub(crate) fn colors(&self) -> i64 {
+        let count = std::str::from_utf8(self.value("t_Co")).ok();
+        count.and_then(|count| count.parse().ok()).unwrap_or(0)
+    }
+    /// And how many of them it has by its name.
+    fn own_colors(&self) -> &'static [u8] {
         let term = self.value("term");
         let has = |part: &[u8]| term.windows(part.len()).any(|word| word == part);
         match () {
-            () if term.is_empty() || term == b"dumb" || term.starts_with(b"vt") => 0,
-            () if has(b"256color") || has(b"direct") => 256,
-            () => 8,
+            () if term.is_empty() || term == b"dumb" || term.starts_with(b"vt") => b"0",
+            () if has(b"256color") || has(b"direct") => b"256",
+            () => b"8",
         }
     }
     /// Give an option a value of a script, as :let does. The name can have the letter of a
@@ -1543,6 +1573,11 @@ fn is_valid(key: &str, value: &[u8]) -> bool {
         // The sign column has nothing to show, but it can have its place.
         "signcolumn" => [&b"auto"[..], b"no", b"yes"].contains(&value),
         "t_vb" => value.is_empty(),
+        "t_Co" => !value.is_empty() && value.iter().all(u8::is_ascii_digit),
+        // What vi sends, and all that is painted here has its own background.
+        "t_8b" => value == b"\x1b[48;2;%lu;%lu;%lum",
+        "t_8f" => value == b"\x1b[38;2;%lu;%lu;%lum",
+        "t_ut" => [&b""[..], b"y"].contains(&value),
         "breakindentopt" => value.split(|&b| b == b',').all(|part| {
             let number = |start: &[u8]| {
                 let number = part.strip_prefix(start)?;
@@ -1585,6 +1620,8 @@ fn is_valid(key: &str, value: &[u8]) -> bool {
             ];
             known.contains(&part)
         }),
+        "background" => [&b"dark"[..], b"light"].contains(&value),
+        "colorcolumn" => value.is_empty() || super::colors::columns(value, 0).is_some(),
         "listchars" => ListChars::parse(value).is_some(),
         "display" => value
             .split(|&b| b == b',')
@@ -1777,7 +1814,6 @@ fn absent(name: &[u8]) -> &'static str {
     let reason = ABSENT.iter().find(|(_, words)| among(words));
     match reason {
         Some((reason, _)) => reason,
-        None if name == b"t_Co" => COLORS,
         None if among(LACKING) || name.starts_with(b"t_") => UNSUPPORTED,
         None => UNKNOWN_OPTION,
     }

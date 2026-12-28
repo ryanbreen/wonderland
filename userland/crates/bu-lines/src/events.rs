@@ -33,6 +33,7 @@ const EVENTS: &[(&str, &str)] = &[
     ("BufWinEnter", ""),
     ("BufWritePost", ""),
     ("BufWritePre", "BufWrite"),
+    ("ColorScheme", ""),
     ("FileType", ""),
     ("InsertEnter", ""),
     ("InsertLeave", ""),
@@ -603,7 +604,7 @@ impl Editor {
     }
 
     /// The files of the user's own folder that are there for some use.
-    fn own_files(&self, places: &[&str]) -> Vec<PathBuf> {
+    pub(crate) fn own_files(&self, places: &[&str]) -> Vec<PathBuf> {
         let home = std::env::var_os("HOME").filter(|home| !home.is_empty());
         let Some(home) = home.filter(|_| !self.options.clean) else {
             return Vec::new();
@@ -662,6 +663,7 @@ impl Editor {
         let line = |row| self.buffer.line(row).unwrap_or_default();
         match kinds::type_of(&self.name, line(1), line(2)) {
             Some(kind) => self.set_type(kind.as_bytes(), out),
+            None if (1..=5).any(|row| line(row).starts_with(b"#")) => self.set_type(b"conf", out),
             None => Ok(()),
         }
     }
@@ -683,6 +685,9 @@ impl Editor {
         }
         let off = std::mem::replace(&mut self.events.off, false);
         let kind = self.value("filetype").to_vec();
+        if self.colors.on {
+            self.set_text("syntax", kind.clone());
+        }
         let result = self.fire("FileType", &kind, out);
         self.events.off = off;
         self.events.typing = false;

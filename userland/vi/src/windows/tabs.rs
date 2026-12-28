@@ -5,8 +5,10 @@ use crate::{
     display::{one_row, PLAIN},
     edit::Result,
     layout::Layout,
+    paint::dressed,
 };
 use bu_bytes::ByteSlice;
+use bu_lines::colors::Part;
 use bu_lines::{Folder, Side, TabCommand};
 use std::{collections::BTreeMap, io, os::fd::AsFd};
 
@@ -572,19 +574,24 @@ impl Visual {
             text.push(b' ');
             // The mark that closes a page has the last column.
             let text = one_row(&text, 0, (cols - 1).saturating_sub(start));
-            let (on, off): (&[u8], &[u8]) = match at == self.windows.page {
-                true => (b"\x1b[1m", b"\x1b[22m"),
-                false => (b"\x1b[4m", b"\x1b[24m"),
-            };
-            line.extend([on, &text, off].concat());
+            let look = self.look_of(match at == self.windows.page {
+                true => Part::TabLineSel,
+                false => Part::TabLine,
+            });
+            // The number of windows looks like a title.
+            let digits = text[1..].iter().take_while(|b| b.is_ascii_digit()).count();
+            let count = 1..1 + if files.len() > 1 { digits } else { 0 };
+            line.extend(dressed(look, &text[..1]));
+            let title = look.under(self.look_of(Part::Title));
+            line.extend(dressed(title, &text[count.clone()]));
+            line.extend(dressed(look, &text[count.end..]));
         }
-        line.extend(b"\x1b[7m");
         let end = cols - usize::from(pages > 1);
-        line.resize(line.len() + end.saturating_sub(used), b' ');
+        let blanks = vec![b' '; end.saturating_sub(used)];
+        line.extend(dressed(self.look_of(Part::TabLineFill), &blanks));
         if pages > 1 {
-            line.push(b'X');
+            line.extend(dressed(self.look_of(Part::TabLine), b"X"));
         }
-        line.extend(b"\x1b[27m");
         line
     }
 }

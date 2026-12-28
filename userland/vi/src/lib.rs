@@ -18,6 +18,7 @@ mod notice;
 mod object;
 mod operate;
 mod pager;
+mod paint;
 mod pairs;
 mod places;
 mod prompt;
@@ -43,6 +44,7 @@ use std::{
     os::unix::ffi::OsStrExt,
     process::ExitCode,
     rc::Rc,
+    time::{Duration, Instant},
 };
 use windows::Opening;
 
@@ -301,8 +303,10 @@ pub fn run_with_args(
             "line" => visual = false,
             "nocopy" => settings.push("set noswapfile"),
             "usual" => opts.usual = true,
-            "local" | "noplugin" | "literal" | "nofork" | "not-a-term" | "window file" => {}
+            "local" | "literal" | "nofork" | "not-a-term" | "window file" => {}
             "restricted" => opts.restricted = true,
+            // The one that there is here marks brackets.
+            "noplugin" => opts.before.push(b"let g:loaded_matchparen = 1".to_vec()),
             "cmd" => opts.before.push(opt.value.unwrap().as_bytes().to_vec()),
             "clean" => {
                 opts.startup = Some("DEFAULTS".into());
@@ -605,6 +609,9 @@ pub fn run_with_args(
     vi.editor.exit.unwrap_or(0).into()
 }
 
+/// How long a screen stands while keys come faster than they can be shown.
+const SHOWN_FOR: Duration = Duration::from_millis(40);
+
 /// What is said for as long as a Ctrl-C would end a paste.
 const PASTING: &str = "Pasting. Ctrl-C ends it";
 
@@ -636,6 +643,7 @@ fn stop(vi: &mut Visual, console: &Console) -> io::Result<()> {
 fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
     let mut previous = Vec::<Vec<u8>>::new();
     let mut ring = false;
+    let mut drawn_at = None;
     vi.line_mode = false;
     vi.editor.keep_copy(0);
     while !vi.editor.done() && !vi.line_mode {
@@ -649,7 +657,14 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
         if !unseen.is_empty() {
             vi.print(&unseen, parts.tty.size().0);
         }
-        if let Some(active) = &mut parts.screen {
+        // With more keys to come, a few screens a second are enough.
+        let skips = parts.screen.is_some()
+            && drawn_at.is_some_and(|at: Instant| at.elapsed() < SHOWN_FOR)
+            && parts.tty.has_input()
+            && vi.screen == parts.tty.size()
+            && vi.skip_frame();
+        if let Some(active) = parts.screen.as_mut().filter(|_| !skips) {
+            drawn_at = Some(Instant::now());
             let (rows, cols) = parts.tty.size();
             bu_lines::begin_work();
             let before = vi.screen;
@@ -711,7 +726,12 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                 }
             }
             // A report of the mouse or the focus, or a key without a meaning.
-            Input::Key(Key::Unknown(_)) => continue,
+            Input::Key(Key::Unknown(bytes)) => {
+                if let Some(dark) = console::dark_background(&bytes) {
+                    vi.editor.terminal_is_dark(dark);
+                }
+                continue;
+            }
             // A mapping that could have been longer runs without another key.
             input @ (Input::Key(_) | Input::Timeout) => {
                 let key = match input {
@@ -753,7 +773,9 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                         }
                         done => {
                             if key == &Key::Byte(b':') {
-                                vi.covered = Some(pager.screen(&vi.drawn, rows, cols));
+                                if let Some(pager) = &vi.pager {
+                                    vi.covered = Some(vi.paged(pager, rows, cols));
+                                }
                             }
                             vi.pager = None;
                             vi.unsay();
@@ -782,6 +804,9 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                     None => vi.give_up(&mut out),
                 }
                 let worked = bu_lines::end_work();
+                if std::mem::take(&mut vi.editor.colors.repaint) && vi.message.starts_with(b":") {
+                    vi.unsay();
+                }
                 let covered = console.parts()?.screen.is_none();
                 if vi.editor.is_unsure() && (!covered || vi.editor.hushed) {
                     if covered {

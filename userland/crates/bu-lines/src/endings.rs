@@ -1,6 +1,7 @@
 //! What can end a command line that is being typed. Vim's reference manual, cmdline.txt:
 //! cmdline-completion.
 use super::{
+    colors::SCHEME_NAMES,
     commands::{self, after_address},
     kinds, maps, more, settings, Editor,
 };
@@ -28,9 +29,33 @@ enum Kind {
     /// The types of files.
     Types,
     Tags,
+    /// The sets of colors.
+    Schemes,
+    /// The groups that have a look, and what else `:highlight` takes.
+    Looks,
+    /// The groups alone.
+    Groups,
     /// Another command.
     Command,
 }
+
+/// What a look is made of.
+const PARTS_OF_LOOKS: [&str; 14] = [
+    "term=",
+    "start=",
+    "stop=",
+    "cterm=",
+    "ctermfg=",
+    "ctermbg=",
+    "ctermul=",
+    "ctermfont=",
+    "gui=",
+    "guifg=",
+    "guibg=",
+    "guisp=",
+    "font=",
+    "NONE",
+];
 
 impl Kind {
     fn of(name: &str) -> Option<Self> {
@@ -44,6 +69,9 @@ impl Kind {
             "buffer" | "sbuffer" | "bdelete" | "bwipeout" | "bunload" => Self::Buffers,
             "set" | "setlocal" | "setglobal" => Self::Options,
             "setfiletype" => Self::Types,
+            "colorscheme" => Self::Schemes,
+            "highlight" => Self::Looks,
+            "match" | "2match" | "3match" => Self::Groups,
             "tag" | "stag" | "tselect" | "stselect" | "tjump" | "stjump" => Self::Tags,
             "vertical" | "aboveleft" | "leftabove" | "belowright" | "rightbelow" | "topleft"
             | "botright" | "tab" | "windo" | "tabdo" | "bufdo" | "argdo" => Self::Command,
@@ -171,6 +199,37 @@ impl Editor {
                     let found = kinds::names().filter(|name| name.as_bytes().starts_with(word));
                     let found: BTreeSet<_> = found.collect();
                     found.into_iter().map(plain).collect()
+                }
+                Kind::Schemes => {
+                    let all = SCHEME_NAMES.iter();
+                    let found = all.filter(|name| name.as_bytes().starts_with(word));
+                    found.map(|name| plain(*name)).collect()
+                }
+                Kind::Looks | Kind::Groups => {
+                    let before = words[..words.len() - word.len()].trim_ascii();
+                    let of = [&b""[..], b"clear", b"default", b"link", b"default link"];
+                    let more: &[&str] = match kind {
+                        Kind::Looks if before.is_empty() => &["clear", "default", "link"],
+                        _ => &[],
+                    };
+                    let names = |all: &mut Vec<Vec<u8>>| {
+                        all.extend(self.colors.names().map(Into::into));
+                        all.extend(more.iter().map(|name| (*name).into()));
+                        all.sort_by_key(|name: &Vec<u8>| name.to_ascii_lowercase());
+                    };
+                    let mut all = Vec::new();
+                    match of.contains(&before) || before.starts_with(b"link ") {
+                        true => names(&mut all),
+                        false if matches!(kind, Kind::Looks) => {
+                            all.extend(PARTS_OF_LOOKS.map(Vec::from));
+                        }
+                        false => {}
+                    }
+                    let same = |name: &Vec<u8>| {
+                        let start = name.get(..word.len());
+                        start.is_some_and(|start| start.eq_ignore_ascii_case(word))
+                    };
+                    all.into_iter().filter(same).map(plain).collect()
                 }
                 Kind::Options => return Some(self.option_endings(line, word)),
                 Kind::Command => return None,
