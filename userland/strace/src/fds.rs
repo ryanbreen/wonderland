@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
-/// What was found out about sockets, by the numbers of their inodes. The two ends of a connection stay the same.
+/// What was found out about sockets, by the numbers of their inodes. The address found first stays.
 #[derive(Default)]
 pub struct Facts {
     connected: HashMap<u64, Vec<u8>>,
@@ -92,10 +92,13 @@ impl Show<'_> {
         if let Some(known) = self.facts.netlink.get(&inode) {
             return *known;
         }
-        let process = Proc::new(format!("/proc/{}", self.thread));
+        let process = Proc::new("/");
         let found = (socket_kind(&link) == b"NETLINK")
             .then(|| Netlink(netlink_row(&process, inode).map(|(protocol, _)| protocol)));
-        self.facts.netlink.insert(inode, found);
+        // The kernel's table has a socket only from the time when it has an address.
+        if found.is_none_or(|netlink| netlink.0.is_some()) {
+            self.facts.netlink.insert(inode, found);
+        }
         found
     }
 
@@ -138,8 +141,8 @@ impl Show<'_> {
         if kind.is_empty() {
             return format!("socket:[{inode}]").into_bytes();
         }
-        // The tables of the network that the program is in.
-        let process = Proc::new(format!("/proc/{}", self.thread));
+        // The tables of the network that strace itself is in. A socket of another one keeps its inode.
+        let process = Proc::new("/");
         let mut sockets = Sockets::default();
         let (address, stays) = match &kind[..] {
             b"TCP" | b"UDP" | b"TCPv6" | b"UDPv6" => {
@@ -197,7 +200,7 @@ fn internet(sockets: &Sockets, inode: u64) -> (Option<Vec<u8>>, bool) {
         Some(peer) => format!("{}->{}", end(socket.local), end(peer)),
         None => end(socket.local),
     };
-    (Some(text.into_bytes()), socket.peer.is_some())
+    (Some(text.into_bytes()), true)
 }
 
 /// The inode of a UNIX domain socket, that of its peer, and its name.

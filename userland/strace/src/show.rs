@@ -690,6 +690,16 @@ impl<'a> Show<'a> {
         }
     }
 
+    /// The same, cut as -s says.
+    pub fn held_in(&mut self, bytes: &[u8]) {
+        let end = bytes.iter().position(|&byte| byte == 0).unwrap_or(bytes.len());
+        let most = self.config.length.min(end);
+        self.quoted(&bytes[..most]);
+        if most < end {
+            self.put("...");
+        }
+    }
+
     // What many calls have.
 
     pub fn signal(&mut self, number: u64) {

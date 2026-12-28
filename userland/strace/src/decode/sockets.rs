@@ -42,7 +42,7 @@ pub fn message_flags(show: &mut Show<'_>, value: u64) {
 // Addresses.
 
 /// Bytes in the order of the network, which are the number that -X raw shows.
-fn in_order(show: &mut Show<'_>, bytes: &[u8], name: impl FnOnce(&mut Show<'_>)) {
+pub fn in_order(show: &mut Show<'_>, bytes: &[u8], name: impl FnOnce(&mut Show<'_>)) {
     show.named(|show| show.all_in_hex(bytes), |show| show.with_names(name));
 }
 fn four(show: &mut Show<'_>, address: Record<'_>, at: usize) {
@@ -82,7 +82,7 @@ pub fn interface(show: &mut Show<'_>, index: u32) {
     }
 }
 /// The six bytes of a hardware address.
-fn hardware(show: &mut Show<'_>, bytes: &[u8]) {
+pub fn hardware(show: &mut Show<'_>, bytes: &[u8]) {
     in_order(show, bytes, |show| {
         for (index, byte) in bytes.iter().enumerate() {
             show.write(format_args!("{}{byte:02x}", if index == 0 { "" } else { ":" }));
@@ -821,7 +821,7 @@ pub fn option_set(show: &mut Show<'_>) -> bool {
 impl Show<'_> {
     /// Data of a socket, or of any other descriptor: the messages of netlink have their headers shown.
     pub fn buffer(&mut self, place: u64, length: u64) {
-        let Some(protocol) = self.netlink.filter(|_| length >= 16 && self.follow) else {
+        let Some(protocol) = self.netlink.filter(|_| self.follow) else {
             return self.data(place, length);
         };
         let mut bytes = vec![0; length.min(1 << 20) as usize];
@@ -832,6 +832,9 @@ impl Show<'_> {
     }
 
     fn netlink_messages(&mut self, bytes: &[u8], protocol: Netlink) {
+        if bytes.len() < 16 {
+            return self.quoted_in_hex(bytes);
+        }
         let mut messages = Vec::new();
         let mut rest = bytes;
         while rest.len() >= 16 {
@@ -841,6 +844,9 @@ impl Show<'_> {
                 break;
             }
             rest = rest.get(length.next_multiple_of(4)..).unwrap_or_default();
+            if (1..16).contains(&rest.len()) {
+                messages.push(rest);
+            }
         }
         if let [message] = messages[..] {
             return self.netlink_message(message, protocol);
@@ -852,7 +858,11 @@ impl Show<'_> {
                 self.put("...");
                 break;
             }
-            self.netlink_message(message, protocol);
+            if message.len() < 16 {
+                self.quoted_in_hex(message);
+            } else {
+                self.netlink_message(message, protocol);
+            }
         }
         self.put("]");
     }
@@ -932,6 +942,7 @@ impl Show<'_> {
                 }
                 self.put("}");
             }
+            _ if is_route && super::route::body(self, kind, body) => {}
             _ => self.quoted_in_hex(body),
         }
         self.put("]");
