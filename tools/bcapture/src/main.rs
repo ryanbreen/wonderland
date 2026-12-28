@@ -344,20 +344,6 @@ impl Oracle {
         if account_root {
             cell.tmpfs("/etc", "mode=0755,size=4m");
         }
-        // GNU traceroute listens for UDP errors on a raw ICMP socket.
-        // Keep this capture in the private loopback-only namespace.
-        if path == "/usr/bin/traceroute"
-            && case.is_some_and(|c| {
-                c.id == "udp"
-                    && c.env.contains_key("LOOPBACK_PEER")
-                    && c.argv.last().is_some_and(|s| {
-                        s.to_str().and_then(|v| v.parse().ok())
-                            == Some(std::net::Ipv4Addr::LOCALHOST)
-                    })
-            })
-        {
-            cell.capabilities(&["NET_RAW"]);
-        }
         // Both daemons lock their pid file, including in no-action mode.
         if matches!(
             path,
@@ -917,23 +903,7 @@ fn capture(
             }
             // Docker serializes argv as JSON. Encode malformed arguments
             // before crossing that boundary. The wrapper restores each word.
-            // Inetutils ping is IPv4-only, and traceroute prints numeric
-            // addresses by default, so it takes neither of Linux's options
-            // for that. Replay passes them through to our commands.
-            let mut args = container_args.as_slice();
-            if case.env.contains_key("LOOPBACK_PEER")
-                && matches!(
-                    (
-                        oracle.name(),
-                        case.id.as_str(),
-                        args.first().and_then(|a| a.to_str())
-                    ),
-                    ("ping", "small", Some("-4")) | ("traceroute", "gateway", Some("-n"))
-                )
-            {
-                args = &args[1..];
-            }
-            for arg in args {
+            for arg in container_args.as_slice() {
                 if let Some(text) = arg.to_str() {
                     cell.arg(format!("s{text}"));
                 } else {
@@ -1299,6 +1269,13 @@ fn run() -> Result<()> {
         let mut stderr = result.err;
         if fields {
             stdout = tokens::replace(&suite.binary, id, stdout)?
+        }
+        if matches!(&suite.binary[..], "ping" | "ping6" | "traceroute") {
+            stdout = tokens::trips(&stdout);
+            if id == "gateway" {
+                // btest sends these to the gateway of its guest.
+                stdout = tokens::gateway(stdout);
+            }
         }
         if suite.binary == "ftp" && case.env.contains_key("BTEST_TIME") {
             stdout = tokens::speeds(&stdout);

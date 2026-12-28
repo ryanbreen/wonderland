@@ -145,14 +145,9 @@ pub fn command(
     if crate::shell(program, case) {
         profile.push_str(r#"(allow file-read-data (literal "/bin/sh"))"#);
     }
-    if matches!(program, "ping" | "traceroute") && case.env.contains_key("LOOPBACK_PEER") {
-        profile.push_str(r#"(allow network-outbound (remote ip "localhost:*"))
-            (allow network-inbound (local ip "localhost:*"))"#);
-        if program == "traceroute" && case.id == "udp" {
-            profile.push_str(r#"(allow network-bind (local udp "*:*"))"#);
-        }
-    }
-    if program == "ping6" || program == "gawk" && case.id.starts_with("network-") {
+    if matches!(program, "ping" | "ping6" | "traceroute")
+        || program == "gawk" && case.id.starts_with("network-")
+    {
         // Every case names this host's own address. Finding the source address
         // binds a UDP socket, and the cases of gawk are both ends of a connection.
         profile.push_str(

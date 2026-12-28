@@ -52,14 +52,12 @@ RUN set -eu; \
     DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
         $(sh /build/packages.sh /build/debian-stable.tsv) \
         ca-certificates openssl
-# Two packages that conflict with another one above, for their programs alone (install.py says which).
+# A package that conflicts with another one above, for its programs alone (install.py says which).
 RUN set -eu; cd /tmp; \
-    apt-get -o Acquire::Retries=5 download cronie iputils-ping; \
-    for package in cronie iputils-ping; do \
-        mkdir -p /usr/lib/debian/$package; \
-        dpkg-deb -x ${package}_*.deb /usr/lib/debian/$package; \
-        printf '%s %s\n' $package "$(dpkg-deb -f ${package}_*.deb Version)" >> /build/unpacked; \
-    done; \
+    apt-get -o Acquire::Retries=5 download cronie; \
+    mkdir -p /usr/lib/debian/cronie; \
+    dpkg-deb -x cronie_*.deb /usr/lib/debian/cronie; \
+    printf 'cronie %s\n' "$(dpkg-deb -f cronie_*.deb Version)" >> /build/unpacked; \
     rm ./*.deb; \
     rm -rf /etc/ssh/ssh_host_* /var/log/apt/* /var/log/dpkg.log
 

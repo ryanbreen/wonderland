@@ -9,11 +9,9 @@ use std::{
 
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
 mod queue;
-mod session;
 #[cfg(test)]
 mod tests;
 pub mod timestamp;
-pub use session::{Kind, Message, Session, What};
 
 pub fn destination(host: &OsStr) -> io::Result<Ipv4Addr> {
     named(host).map(|(_, ip)| ip)
@@ -33,7 +31,8 @@ fn word(b: &[u8], at: usize) -> u16 {
     u16::from_be_bytes([b[at], b[at + 1]])
 }
 
-fn checksum(b: &[u8]) -> u16 {
+/// The Internet checksum (RFC 1071).
+pub fn checksum(b: &[u8]) -> u16 {
     let mut sum: u32 = b
         .chunks(2)
         .map(|w| u32::from(u16::from_be_bytes([w[0], w.get(1).copied().unwrap_or(0)])))

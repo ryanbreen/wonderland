@@ -50,7 +50,6 @@ JOBS = {"editor": "nano", "infobrowser": "info", "nawk": "gawk", "pager": "less"
 UNPACKED = {
     "crond": DEBIAN + "/cronie/usr/sbin/crond",
     "cronnext": DEBIAN + "/cronie/usr/bin/cronnext",
-    "ping6": DEBIAN + "/iputils-ping/usr/bin/ping6",
 }
 
 

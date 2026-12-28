@@ -127,8 +127,8 @@ the project's test tools and shared libraries.
 | **OpenSSH**<br>`sshd` serves connections on Linux and Breenix | 10 | [`scp`](docs/commands/scp.md) [`sftp`](docs/commands/sftp.md) [`sftp-server`](docs/commands/sftp-server.md) [`ssh`](docs/commands/ssh.md) [`ssh-add`](docs/commands/ssh-add.md) [`ssh-agent`](docs/commands/ssh-agent.md) [`ssh-copy-id`](docs/commands/ssh-copy-id.md) [`ssh-keygen`](docs/commands/ssh-keygen.md) [`ssh-keyscan`](docs/commands/ssh-keyscan.md) [`sshd`](docs/commands/sshd.md) |
 | **iproute2** | 2 | [`ip`](docs/commands/ip.md) [`ss`](docs/commands/ss.md) |
 | **net-tools** | 7 | [`arp`](docs/commands/arp.md) [`ifconfig`](docs/commands/ifconfig.md) [`ipmaddr`](docs/commands/ipmaddr.md) [`iptunnel`](docs/commands/iptunnel.md) [`nameif`](docs/commands/nameif.md) [`netstat`](docs/commands/netstat.md) [`route`](docs/commands/route.md) |
-| **iputils** | 4 | [`arping`](docs/commands/arping.md) [`clockdiff`](docs/commands/clockdiff.md) [`ping6`](docs/commands/ping6.md) [`tracepath`](docs/commands/tracepath.md) |
-| **GNU Inetutils**<br>`ftpd` serves only anonymous clients on macOS and FreeBSD | 8 | [`ftp`](docs/commands/ftp.md) [`ftpd`](docs/commands/ftpd.md) [`inetd`](docs/commands/inetd.md) [`ping`](docs/commands/ping.md) [`syslogd`](docs/commands/syslogd.md) [`telnet`](docs/commands/telnet.md) [`telnetd`](docs/commands/telnetd.md) [`traceroute`](docs/commands/traceroute.md) |
+| **iputils** | 5 | [`arping`](docs/commands/arping.md) [`clockdiff`](docs/commands/clockdiff.md) [`ping`](docs/commands/ping.md) [`ping6`](docs/commands/ping6.md) [`tracepath`](docs/commands/tracepath.md) |
+| **GNU Inetutils**<br>`ftpd` serves only anonymous clients on macOS and FreeBSD | 7 | [`ftp`](docs/commands/ftp.md) [`ftpd`](docs/commands/ftpd.md) [`inetd`](docs/commands/inetd.md) [`syslogd`](docs/commands/syslogd.md) [`telnet`](docs/commands/telnet.md) [`telnetd`](docs/commands/telnetd.md) [`traceroute`](docs/commands/traceroute.md) |
 | **BIND 9**<br>DNS lookups | 3 | [`dig`](docs/commands/dig.md) [`host`](docs/commands/host.md) [`nslookup`](docs/commands/nslookup.md) |
 | **whois** | 2 | [`mkpasswd`](docs/commands/mkpasswd.md) [`whois`](docs/commands/whois.md) |
 | **OpenBSD netcat** | 1 | [`nc`](docs/commands/nc.md) |
@@ -678,12 +678,12 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 16,011 cases. bcapture records the 14,731 marked
+The suites' manifests hold 16,010 cases. bcapture records the 14,730 marked
 `"source":"gnu"`, and the 1,280 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 15,366 rows, for 593 commands: 15,224 name a pinned reference
+ORACLE files hold 15,365 rows, for 593 commands: 15,223 name a pinned reference
 program (550 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 681 of 16,011
+no reference (`none`): Breenix-only cases with no reference golden. 681 of 16,010
 cases have no ORACLE row (681 of the 1,280 marked `manual`).
 <!-- goldens: end -->
 
