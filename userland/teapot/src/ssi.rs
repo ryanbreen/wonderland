@@ -191,7 +191,8 @@ fn read(text: &[u8], most: usize) -> Read<'_> {
 }
 
 /// One byte of a value, and whether it has a backslash ahead of it, which takes from quotes, from
-/// a backslash, and from a dollar what they mean.
+/// a backslash, and from a dollar what they mean. One at the very end, as in the pattern /a\/, is
+/// nothing.
 fn bytes(raw: &[u8]) -> impl Iterator<Item = (u8, bool)> + '_ {
     let mut at = 0;
     std::iter::from_fn(move || {
@@ -202,6 +203,7 @@ fn bytes(raw: &[u8]) -> impl Iterator<Item = (u8, bool)> + '_ {
                 at += 1;
                 return Some((*next, true));
             }
+            raw.get(at)?;
         }
         Some((byte, false))
     })
@@ -859,7 +861,7 @@ fn values_with_variables() {
         fill(text.as_bytes(), get).map(|value| String::from_utf8(value).unwrap())
     };
     assert_eq!(fill("a$B-${c}d$12$no.").unwrap(), "a<b>-<c>d<1>2.");
-    assert_eq!(fill(r#"\$a \\$a \"\'\d"#).unwrap(), r#"$a \<a> "'\d"#);
+    assert_eq!(fill(r#"\$a \\$a \"\'\d\"#).unwrap(), r#"$a \<a> "'\d"#);
     assert_eq!(
         fill("a $ b").unwrap_err(),
         "invalid variable name in \"a $ b\""
