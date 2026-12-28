@@ -7,8 +7,7 @@ room=$(mktemp -d /run/host.XXXXXX) || exit 1
 trap 'rm -rf "$room"; kill $(jobs -p) 2> /dev/null; wait' EXIT
 trap 'exit 0' TERM INT
 
-# The account that serves the site, because root cannot log in at our server. It has no password, but
-# not a locked one, with which nobody could log in.
+# The account that serves the site. It has no password, but not a locked one, with which nobody could log in.
 account() {
     if ! id webmaster > /dev/null 2>&1; then
         useradd -m -s /bin/bash webmaster
