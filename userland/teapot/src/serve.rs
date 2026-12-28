@@ -952,7 +952,10 @@ impl Exchange {
             }
         };
         let name = shown(&user);
-        let Some(stored) = access::stored(&bytes, &user) else {
+        let stored = access::stored(&bytes, &user);
+        // The time of the answer must not tell whether the user exists.
+        let is_right = stored.is_some_and(|(stored, _)| access::is_right(stored, &password));
+        let Some((stored, _)) = stored.filter(|(_, is_own)| *is_own) else {
             let path = shown(&path);
             self.log(
                 Level::Error,
@@ -960,7 +963,7 @@ impl Exchange {
             );
             return ask(self);
         };
-        if access::is_right(stored, &password) {
+        if is_right {
             return Some(Ok(()));
         }
         let why = match access::is_known(stored) {

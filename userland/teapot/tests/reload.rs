@@ -1156,6 +1156,8 @@ fn copies_of_requests_over_http_2() {
 #[test]
 fn what_goes_on_beside_a_request() {
     let _turn = TURN.lock();
+    let never = TcpListener::bind("127.0.0.1:0").unwrap();
+    let silent = never.local_addr().unwrap().port();
     let folder = std::env::temp_dir().join(format!("teapot-beside-{}", std::process::id()));
     fs::create_dir_all(&folder).unwrap();
     let ([port], other) = (ports(), behind());
@@ -1173,7 +1175,9 @@ fn what_goes_on_beside_a_request() {
             proxy_cache_background_update on; proxy_pass http://127.0.0.1:{other}; }}
         location = /asks {{ satisfy any; auth_basic own; auth_basic_user_file none;
             auth_request /dead; proxy_pass http://127.0.0.1:{other}; }}
-        location = /dead {{ proxy_pass http://127.0.0.1:1; }} }} }}"
+        location = /dead {{ proxy_pass http://127.0.0.1:1; }}
+        location = /nginx.conf {{ root .; mirror /never; mirror_request_body off; }}
+        location = /never {{ proxy_read_timeout 500ms; proxy_pass http://127.0.0.1:{silent}; }} }} }}"
     );
     fs::write(folder.join("nginx.conf"), text).unwrap();
     let server = Server::new(&folder);
@@ -1203,7 +1207,65 @@ fn what_goes_on_beside_a_request() {
     assert!(answer.contains(" 500 "), "{answer}");
     let field = "WWW-Authenticate: Basic realm=\"own\"";
     assert!(answer.contains(field), "{answer}");
+    // The time of a copy counts too while the rest of a body is awaited, for up to 5 seconds.
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let head = "POST /nginx.conf HTTP/1.1\r\nHost: x\r\nContent-Length: 9\r\n\r\n";
+    write!(stream, "{head}part").unwrap();
+    std::thread::sleep(Duration::from_millis(2000));
+    let log = fs::read_to_string(folder.join("error.log")).unwrap();
+    assert!(log.contains("upstream timed out"), "{log}");
     drop(server);
+    fs::remove_dir_all(folder).unwrap();
+}
+
+/// News of a client can be there already when news of the other server makes the answer pause.
+#[test]
+fn a_pause_does_not_end_a_client_that_had_something_to_say() {
+    let _turn = TURN.lock();
+    let folder = std::env::temp_dir().join(format!("teapot-pause-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let [port] = ports();
+    let behind = TcpListener::bind("127.0.0.1:0").unwrap();
+    let to = behind.local_addr().unwrap();
+    let text = format!(
+        "daemon off; pid pid; error_log error.log; events {{}} http {{ access_log off;
+        client_body_temp_path bodies; proxy_temp_path answers;
+        server {{ listen 127.0.0.1:{port}; limit_rate 20000;
+        location = /pid {{ return 200 $pid; }} location / {{ proxy_pass http://{to}; }} }} }}"
+    );
+    fs::write(folder.join("nginx.conf"), text).unwrap();
+    let server = Server::new(&folder);
+    wait_for("the start", || ask_for(port, "/pid", "").is_some());
+    let pid = ask_for(port, "/pid", "").unwrap();
+    let pid = pid.rsplit("\r\n").next().unwrap();
+    let signal = |name: &str| {
+        let sent = Command::new("kill").args([name, pid]).status();
+        assert!(sent.unwrap().success());
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let limit = Some(Duration::from_secs(10));
+    client.set_read_timeout(limit).unwrap();
+    let request = "GET / HTTP/1.1\r\nHost: x\r\n\r\n";
+    client.write_all(request.as_bytes()).unwrap();
+    let (mut other, _) = behind.accept().unwrap();
+    other.read_exact(&mut [0; 9]).unwrap();
+    write!(other, "HTTP/1.1 200 OK\r\nContent-Length: 30000\r\n\r\n").unwrap();
+    client.read_exact(&mut [0; 9]).unwrap();
+    // Both have news for the worker once it goes on, in this order.
+    signal("-STOP");
+    other.write_all(&[b'x'; 30000]).unwrap();
+    std::thread::sleep(Duration::from_millis(50));
+    client.write_all(request.as_bytes()).unwrap();
+    std::thread::sleep(Duration::from_millis(50));
+    signal("-CONT");
+    let (mut count, mut room) = (0, [0; 1 << 12]);
+    while count < 30000 {
+        let got = client.read(&mut room).unwrap();
+        assert!(got > 0, "an end after {count} bytes");
+        count += room[..got].iter().filter(|byte| **byte == b'x').count();
+    }
+    drop((client, other, server));
     fs::remove_dir_all(folder).unwrap();
 }
 

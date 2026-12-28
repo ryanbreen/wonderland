@@ -63,6 +63,8 @@ pub struct Worker {
     /// count for worker_connections like a client does, there are never more of them than that.
     alone: HashMap<u64, Inner>,
     turns: u64,
+    /// How often it has waited for events.
+    waits: u64,
     /// When to accept again after a failure.
     resume: Option<Instant>,
     /// When the last connections are broken off.
@@ -110,6 +112,7 @@ impl Worker {
             is_ending: false,
             alone: HashMap::new(),
             turns: 0,
+            waits: 0,
             resume: None,
             last: None,
             config,
@@ -197,6 +200,7 @@ impl Worker {
             let mut poller = self.shared.net.poller.borrow_mut();
             poller.wait(&mut events, limit, signals.welcome)?;
             drop(poller);
+            self.waits += 1;
             if let Some(end) = self.obey(signals) {
                 if matches!(end, End::Stopped) {
                     self.drop_all();
@@ -420,6 +424,9 @@ impl Worker {
             return;
         };
         let next = match connection.interest {
+            // Another event of this turn came first, and this one is for what was watched until
+            // then. An end is news again in the next turn.
+            Interest::Nothing if connection.changed == self.waits => return,
             // All that can come then is the end of the connection.
             Interest::Nothing => {
                 connection.close_exchange();
@@ -572,7 +579,7 @@ impl Worker {
         // The end of a client that is gone would be news without an end.
         let is_watched = !connection.is_gone || interest != Interest::Nothing;
         if interest != connection.interest || is_watched != connection.is_watched {
-            connection.interest = interest;
+            (connection.interest, connection.changed) = (interest, self.waits);
             let before = std::mem::replace(&mut connection.is_watched, is_watched);
             let (mut poller, fd) = (self.shared.net.poller.borrow_mut(), connection.stream.fd());
             let result = match (before, is_watched) {
