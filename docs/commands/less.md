@@ -37,7 +37,7 @@ export LESS='-R -i -M'
 less [OPTION]... [+COMMAND] [FILE]...
 ```
 
-Show each FILE, or what comes in through a pipe, a screen at a time. Press Space to go on, b to go back, q to leave, and h for a page with every command and option. A pipe is read only as far as it is shown, so less starts at once on long text.
+Show each FILE, or what comes in through a pipe, a screen at a time. Press Space to go on, b to go back, q to leave, and h for a page with every command and option. less starts at once on long text, and reads the rest of a pipe while the first screen shows.
 
 Options come before the first FILE. What follows it is taken as a file name. A `-` stands for standard input. Options in the LESS variable come first, and need no dash.
 
@@ -441,7 +441,7 @@ A key file can set these as well. Those of the user's file come before the envir
 ## Limits
 
 - The keys that go from link to link and open one, which start with `^O`, are missing. less says so. The variables `LESS_OSC8_xxx`, LESSUTFCHARDEF, `LESS_UNSUPPORT`, `LESS_IS_MORE`, `LESS_DATA_DELAY`, LESSGLOBALTAGS, LESSMETACHARS, LESSMETAESCAPE, and LESSSEPARATOR are not used. Of `LESS_TERMCAP_xx`, the three above are, and only if they have nothing but colors and fonts in them.
-- A pipe is read on while its first part is on the screen, so the prompt and = tell more than the original does. "Waiting for data" shows at once, and not after four seconds. While a command waits for what a pipe sends next, q leaves at once, and after Space and the like another command takes the place of the rest. In the original both wait for the text. A search with `^W` finds what has come, and goes around the end only once the pipe has ended. The original first waits for the whole pipe. With `--incsearch` the pattern can be changed while a letter waits for a match, and a new size of the window ends no wait. The original takes no keys there, and drops the command.
+- A pipe is read on while its first part is on the screen, so the prompt and = tell more than the original does. "Waiting for data" shows at once, and not after four seconds. While a command waits for what a pipe sends next, q leaves at once, and after Space and the like another command takes the place of the rest. In the original both wait for the text. G goes to the end that has come, and the screen follows the end until the next key. A search with `^W` finds what has come, and goes around the end only once the pipe has ended. The original first waits for the whole pipe in both. With `--incsearch` the pattern can be changed while a letter waits for a match, and the original takes no keys there. A command that waits goes on from where it was after a new size of the window, and the original drops it.
 - `^S` and a digit looks at the part of the pattern that has this number. The original looks at another one, and finds other lines.
 - A name for `:e` or s goes to no shell, so `$(COMMAND)` and ; in it are characters like others. The original runs them.
 - In the commands of !, #, |, and v, the original runs what a ; or a \$ in the name of a file starts, and an editor gets a name such as +x as a command. Here a name that has such a character is in a variable of the command, as in `"$less_name_1"`. Inside sh `-c` '...', which runs a line of its own, use %g and not % or %f. Tab leaves out names with a line break in these commands.

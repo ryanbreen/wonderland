@@ -4,7 +4,7 @@
 
 Open a file in the editor for reading.
 
-Compared with **Vim 9.1.1230**, the version in Debian 13, in all of its [4 test cases](../../userland/view/suite).
+Compared with **Vim 9.1.1230**, the version in Debian 13, in all of its [6 test cases](../../userland/view/suite).
 
 ## Usage
 

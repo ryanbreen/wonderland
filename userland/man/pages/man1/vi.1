@@ -908,7 +908,8 @@ Completion does not take words from tags, a dictionary, a thesaurus, definitions
 function. Each of these keys after Ctrl-X says so, and complete refuses k, s, t, ], and d. infercase is refused. Files that are
 included are looked for in the folders of the option path.
 .IP \(bu 2
-The registers "+ and "* are missing, and so are g Ctrl-], :tselect, and :tag /PATTERN. Each says so. A tag that has several definitions goes to
+The registers "+ and "* are missing, and so are g Ctrl-] and :tselect. Each says so. :tag takes no /PATTERN, and
+looks for a tag with that name. A tag that has several definitions goes to
 the first one, and :tn to the next. path refuses ;, which looks in the folders above. gf opens no address of the web and no folder, and gd knows the comments of C and of
 common scripts, whatever the file is.
 .IP \(bu 2
