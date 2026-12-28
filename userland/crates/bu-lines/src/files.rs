@@ -234,13 +234,14 @@ fn read_all(mut from: impl Read) -> io::Result<Vec<u8>> {
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
             Err(e) => return Err(e),
         };
+        let first = read.iter().position(|&byte| byte == b'\n');
+        if line + first.unwrap_or(read.len()) > LONGEST {
+            return Err(io::Error::other("Line too long"));
+        }
         line = match read.iter().rposition(|&byte| byte == b'\n') {
             Some(at) => read.len() - at - 1,
             None => line + read.len(),
         };
-        if line > LONGEST {
-            return Err(io::Error::other("Line too long"));
-        }
         data.try_reserve(read.len())?;
         data.extend_from_slice(read);
     }
