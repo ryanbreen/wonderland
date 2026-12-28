@@ -6,7 +6,7 @@ use crate::{
     report::{self, Progress, Trace},
 };
 use bu_sys::ScratchFile;
-use bu_zstd::{fault_of, Dictionary, Fault, Hash, Limits, Plain};
+use bu_zstd::{fault_of, Dictionary, Fault, Limits};
 use std::{
     cell::{Cell, OnceCell, RefCell},
     collections::BTreeSet,
@@ -149,17 +149,6 @@ impl<T: Write> Write for Count<'_, T> {
     }
     fn flush(&mut self) -> io::Result<()> {
         self.0.flush()
-    }
-}
-impl<T: bu_zstd::Output> bu_zstd::Output for Count<'_, T> {
-    fn write_summed(&mut self, data: &[u8], sum: &mut Hash) -> io::Result<()> {
-        self.0.write_summed(data, sum)?;
-        self.1.set(self.1.get() + data.len() as u64);
-        (self.2)();
-        Ok(())
-    }
-    fn settle(&mut self, sum: &mut Hash) {
-        self.0.settle(sum);
     }
 }
 
@@ -787,36 +776,34 @@ impl<'a> Run<'a> {
         let start = Instant::now();
         // While data are restored, writing takes as long as the rest.
         let apart = restores && self.o.workers != 0;
-        // Threads for less than this are not worth asking what the machine has.
-        let large = apart && size.is_none_or(|n| n > 32 << 10);
-        let shares = large && available_parallelism().is_ok_and(|n| n.get() > 1);
-        // A regular file never makes anyone wait.
-        let file = shares && input.metadata().is_ok_and(|m| m.is_file());
-        let poll = || bu_sys::terminal::poll_inputs(&[input.as_fd()], 0);
-        let ready = || file || poll().is_ok_and(|all| all == [true]);
-        let ready = shares.then_some(&ready as &dyn Fn() -> bool);
+        // Of a large file, the codes have a thread too, if there is a processor for each. The
+        // machine is not asked for less.
+        let large = apart && size.is_none_or(|n| n > 1 << 20);
+        let shares = large
+            && available_parallelism().is_ok_and(|n| n.get() > 2)
+            && input.metadata().is_ok_and(|m| m.is_file());
         let reader = Count(&input, &from, &tick);
         let sound = AtomicBool::new(true);
         let copied = match sink {
-            Sink::None => self.convert(reader, Count(Plain(io::sink()), &to, &tick), size, ready),
+            Sink::None => self.convert(reader, Count(io::sink(), &to, &tick), size, shares),
             Sink::Out(out) => {
                 let mut out = Sound(out, &sound);
                 if apart {
                     behind(&mut out, |out| {
-                        self.convert(reader, Count(out, &to, &tick), size, ready)
+                        self.convert(reader, Count(out, &to, &tick), size, shares)
                     })
                 } else {
-                    self.convert(reader, Count(Plain(out), &to, &tick), size, ready)
+                    self.convert(reader, Count(out, &to, &tick), size, shares)
                 }
             }
             Sink::One(target) => {
                 let mut out = Sound(&mut target.file, &sound);
                 if apart {
                     behind(&mut out, |out| {
-                        self.convert(reader, Count(out, &to, &tick), size, ready)
+                        self.convert(reader, Count(out, &to, &tick), size, shares)
                     })
                 } else {
-                    self.convert(reader, Count(Plain(out), &to, &tick), size, ready)
+                    self.convert(reader, Count(out, &to, &tick), size, shares)
                 }
             }
         };
@@ -857,9 +844,9 @@ impl<'a> Run<'a> {
     pub fn convert(
         &self,
         mut input: impl Read,
-        out: impl bu_zstd::Output,
+        out: impl Write,
         size: Option<u64>,
-        ready: Option<&dyn Fn() -> bool>,
+        shares: bool,
     ) -> io::Result<Done> {
         let level = self.o.level.clamp(1, 9) as u8;
         if !self.restores() {
@@ -917,7 +904,7 @@ impl<'a> Run<'a> {
             window: self.o.window_limit(),
             dictionary: self.dictionary.as_ref(),
             check: self.o.check,
-            apart: ready,
+            apart: shares,
         };
         filter::expand(&mut input, &mut { out }, &limits, copies)
     }

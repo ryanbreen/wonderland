@@ -1,5 +1,4 @@
-//! Write a large output, and take its checksum, in a thread of its own, while this one goes on.
-use bu_zstd::{Hash, Output};
+//! Write a large output in a thread of its own, while this one goes on.
 use std::io::{self, Write};
 use std::mem;
 use std::sync::{mpsc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -17,11 +16,7 @@ const MOST: usize = 512 << 10;
 struct State {
     /// What the thread takes next, all at once.
     waiting: Vec<u8>,
-    /// The checksum of the frame, if there is one, and where in `waiting` it goes on.
-    sum: Option<Hash>,
-    from: usize,
-    /// Whether the thread has taken something that is not in the checksum yet, or not written.
-    summing: bool,
+    /// Whether the thread has taken something that it has not written yet.
     busy: bool,
     /// Whether the thread waits for more, and whether the caller waits for the thread.
     idle: bool,
@@ -76,17 +71,7 @@ impl Shared {
             // After an error, the rest is dropped.
             let fine = state.error.is_none();
             state.busy = true;
-            let from = mem::take(&mut state.from);
-            let sum = state.sum.take();
-            state.summing = sum.is_some();
             self.tell(state);
-            if let Some(mut sum) = sum {
-                sum.add(&data[from..]);
-                let mut state = self.lock();
-                state.sum = Some(sum);
-                state.summing = false;
-                self.tell(state);
-            }
             let done = if fine { out.write_all(&data) } else { Ok(()) };
             state = self.lock();
             state.busy = false;
@@ -108,8 +93,6 @@ pub struct Behind<'scope, 'env, W> {
     /// The bytes and the time before there is a thread.
     written: usize,
     spent: Duration,
-    /// Whether the thread has the checksum.
-    summed: bool,
 }
 impl<W: Write + Send> Behind<'_, '_, W> {
     /// Give the output to a thread, or keep it if there can be none.
@@ -128,42 +111,6 @@ impl<W: Write + Send> Behind<'_, '_, W> {
             }
         }
     }
-    /// Give the thread `data`, and `sum` if it goes on with them.
-    fn give(&mut self, data: &[u8], sum: Option<&mut Hash>) -> io::Result<()> {
-        let mut state = self.shared.hold(|state| state.waiting.len() < MOST);
-        if let Some(e) = state.error.take() {
-            return Err(e);
-        }
-        if let Some(sum) = sum.filter(|_| !self.summed) {
-            self.summed = true;
-            state.from = state.waiting.len();
-            state.sum = Some(mem::take(sum));
-        }
-        state.waiting.extend_from_slice(data);
-        let idle = state.idle;
-        drop(state);
-        if idle {
-            self.shared.changed.notify_all();
-        }
-        Ok(())
-    }
-}
-impl<W: Write + Send> Output for Behind<'_, '_, W> {
-    fn write_summed(&mut self, data: &[u8], sum: &mut Hash) -> io::Result<()> {
-        if self.out.is_some() {
-            sum.add(data);
-            return self.write_all(data);
-        }
-        self.give(data, Some(sum))
-    }
-    fn settle(&mut self, sum: &mut Hash) {
-        if mem::take(&mut self.summed) {
-            let ready = |state: &State| state.waiting.is_empty() && !state.summing;
-            if let Some(done) = self.shared.hold(ready).sum.take() {
-                *sum = done;
-            }
-        }
-    }
 }
 impl<W: Write + Send> Write for Behind<'_, '_, W> {
     fn write(&mut self, data: &[u8]) -> io::Result<usize> {
@@ -177,7 +124,16 @@ impl<W: Write + Send> Write for Behind<'_, '_, W> {
             self.written += n;
             return Ok(n);
         }
-        self.give(data, None)?;
+        let mut state = self.shared.hold(|state| state.waiting.len() < MOST);
+        if let Some(e) = state.error.take() {
+            return Err(e);
+        }
+        state.waiting.extend_from_slice(data);
+        let idle = state.idle;
+        drop(state);
+        if idle {
+            self.shared.changed.notify_all();
+        }
         Ok(data.len())
     }
     /// Wait until all of it is written.
@@ -204,7 +160,6 @@ pub fn behind<W: Write + Send, T>(
             out: Some(out),
             written: 0,
             spent: Duration::ZERO,
-            summed: false,
         };
         let done = f(&mut behind);
         let last = behind.flush();

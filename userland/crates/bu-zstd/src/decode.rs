@@ -112,6 +112,8 @@ struct Memory {
     codes: Codes,
     /// Input that was read ahead.
     input: Vec<u8>,
+    /// Memory for blocks that a thread reads.
+    spare: Vec<Job>,
 }
 thread_local! {
     /// Many small files would spend most of their time on new memory.
@@ -137,48 +139,15 @@ struct Frame {
     hash: Option<Hash>,
 }
 
-/// Where the data of a frame go. An output with a thread of its own can take the checksum there.
-pub trait Output: Write {
-    /// Write `data`, and add them to `sum`.
-    fn write_summed(&mut self, data: &[u8], sum: &mut Hash) -> Result<()> {
-        sum.add(data);
-        self.write_all(data)
-    }
-    /// Bring `sum` up to all that was written with it.
-    fn settle(&mut self, _sum: &mut Hash) {}
-}
-impl<T: Output + ?Sized> Output for &mut T {
-    fn write_summed(&mut self, data: &[u8], sum: &mut Hash) -> Result<()> {
-        (**self).write_summed(data, sum)
-    }
-    fn settle(&mut self, sum: &mut Hash) {
-        (**self).settle(sum);
-    }
-}
-/// An output with nothing of the kind.
-pub struct Plain<W>(pub W);
-impl<W: Write> Write for Plain<W> {
-    fn write(&mut self, data: &[u8]) -> Result<usize> {
-        self.0.write(data)
-    }
-    fn write_all(&mut self, data: &[u8]) -> Result<()> {
-        self.0.write_all(data)
-    }
-    fn flush(&mut self) -> Result<()> {
-        self.0.flush()
-    }
-}
-impl<W: Write> Output for Plain<W> {}
-
 /// What a decoder may use.
 pub struct Limits<'a> {
     pub window: u64,
     pub dictionary: Option<&'a Dictionary>,
     /// Compare each frame's checksum, when it has one.
     pub check: bool,
-    /// Read the codes of a large frame in a thread of their own. The function says whether the
-    /// input has more without a wait for it, so that what follows a block does not hold it up.
-    pub apart: Option<&'a dyn Fn() -> bool>,
+    /// Read the codes of a large frame in a thread of their own. The input is a file, which never
+    /// makes anyone wait.
+    pub apart: bool,
 }
 impl Default for Limits<'_> {
     fn default() -> Self {
@@ -186,7 +155,7 @@ impl Default for Limits<'_> {
             window: 128 << 20,
             dictionary: None,
             check: true,
-            apart: None,
+            apart: false,
         }
     }
 }
@@ -442,17 +411,24 @@ impl Codes {
     }
 }
 
-/// A compressed block for the thread that reads its codes, and what that makes of it.
+/// A block for the thread that reads the codes, and what that makes of it.
 #[derive(Default)]
 struct Job {
+    header: usize,
+    /// What the block holds, behind a margin.
     block: Vec<u8>,
     literals: Vec<u8>,
     count: usize,
     /// The first `n` are of this block.
     sequences: Vec<[u32; 3]>,
     n: usize,
+    error: Option<io::Error>,
 }
 impl Job {
+    /// Only these blocks have codes.
+    fn compressed(&self) -> bool {
+        (self.header >> 1) & 3 == 2
+    }
     fn read(&mut self, codes: &mut Codes, max: usize) -> Result<()> {
         self.literals.resize(max + SPARE, 0);
         let (count, n, sequences) = codes.open(&self.block, max, &mut self.literals)?;
@@ -467,10 +443,19 @@ impl Job {
         Ok(())
     }
 }
-/// How many blocks can be with that thread.
-const AHEAD: usize = 4;
-/// What makes it worth its start.
-const LARGE: u64 = 1 << 20;
+/// How much goes to that thread at once, in bytes of compressed blocks. To wake a thread can take
+/// as long as to read a block, and one of the two is always the slower one, for which the other has
+/// to wait.
+const PIECE: usize = 128 << 10;
+/// The most blocks of a piece.
+const MOST: usize = 12;
+/// How many pieces the thread can have.
+const AHEAD: usize = 2;
+/// So many bytes in `MOST` blocks are worth a thread, and so few are not.
+const DENSE: usize = 192 << 10;
+const THIN: usize = 8 << 10;
+/// What must follow to make a thread worth its start.
+const LARGE: u64 = 8 << 20;
 
 impl Frame {
     /// Decode the compressed block in memory.
@@ -513,8 +498,11 @@ impl Frame {
         self.at += rest.len();
         Ok(())
     }
-    /// Decode a block whose codes were read.
-    fn replay(&mut self, job: &Job) -> Result<()> {
+    /// Decode a compressed block whose codes were read. The result is where it starts in the
+    /// history.
+    fn replay(&mut self, job: &Job) -> Result<usize> {
+        self.room(job.header >> 3);
+        let start = self.at;
         let end = self.at + self.max;
         let to = Spans {
             literals: &job.literals,
@@ -529,7 +517,8 @@ impl Frame {
         (self.at, left) = bu_sys::newer(|| replay(&job.sequences[..job.n], to))?;
         let used = job.literals.len() - left;
         check(used <= job.count)?;
-        self.rest(end, used, job.count, Some(job))
+        self.rest(end, used, job.count, Some(job))?;
+        Ok(start)
     }
 
     /// Make room for one more block, of `n` bytes in the frame: go on over what is before the
@@ -568,34 +557,39 @@ impl Frame {
     }
 
     /// Decode what follows the header.
-    fn blocks(&mut self, r: &mut Input, out: &mut dyn Output, limits: &Limits) -> Result<()> {
-        // The header of the next block, if it was read.
-        let mut next = None;
-        let mut from = LARGE;
+    fn blocks(&mut self, r: &mut Input, out: &mut dyn Write, limits: &Limits) -> Result<()> {
+        let mut from = 0;
+        // The last blocks, and the bytes of the compressed ones.
+        let (mut count, mut size, mut dense) = (0, 0, false);
         loop {
+            // Without a size, a quarter as much may follow as there was.
             let more = self
                 .expected
-                .map_or(LARGE, |n| n.saturating_sub(self.total));
-            if let Some(ready) = limits.apart {
-                if self.total >= from && more >= LARGE && r.hold(INPUT / 2, ready)? {
-                    if self.apart(r, out, ready, &mut next)? {
-                        return Ok(());
-                    }
-                    from = self.total + LARGE;
+                .map_or(self.total / 4, |n| n.saturating_sub(self.total));
+            if limits.apart && dense && self.total >= from && more >= LARGE {
+                if self.apart(r, out)? {
+                    return Ok(());
                 }
+                // Data that a thread does not help are often so again.
+                (from, dense) = (2 * self.total, false);
             }
-            let header = match next.take() {
-                Some(header) => header,
-                None => read(r, 3)? as usize,
-            };
+            let header = read(r, 3)? as usize;
             let start = self.one(r, header)?;
+            count += 1;
+            if (header >> 1) & 3 == 2 {
+                size += header >> 3;
+            }
+            if count == MOST {
+                dense = size >= DENSE;
+                (count, size) = (0, 0);
+            }
             if self.pass(start, header, r, out)? {
                 return Ok(());
             }
         }
     }
     /// Decode one block. The result is where it starts in the history.
-    fn one(&mut self, r: &mut Input, header: usize) -> Result<usize> {
+    fn one(&mut self, mut r: &mut dyn Read, header: usize) -> Result<usize> {
         let n = header >> 3;
         check(n <= self.max)?;
         self.room(n);
@@ -603,17 +597,17 @@ impl Frame {
         let memory = &mut *self.memory;
         match (header >> 1) & 3 {
             0 => {
-                fill(r, &mut memory.history[start..start + n])?;
+                fill(&mut r, &mut memory.history[start..start + n])?;
                 self.at += n;
             }
             1 => {
-                let byte = read(r, 1)? as u8;
+                let byte = read(&mut r, 1)? as u8;
                 memory.history[start..start + n].fill(byte);
                 self.at += n;
             }
             2 => {
                 memory.block.resize(MARGIN + n, 0);
-                fill(r, &mut memory.block[MARGIN..])?;
+                fill(&mut r, &mut memory.block[MARGIN..])?;
                 self.block()?
             }
             _ => return Err(invalid()),
@@ -626,23 +620,22 @@ impl Frame {
         start: usize,
         header: usize,
         r: &mut Input,
-        out: &mut dyn Output,
+        out: &mut dyn Write,
     ) -> Result<bool> {
         let chunk = &self.memory.history[start..self.at];
         self.total += chunk.len() as u64;
         check(self.expected.is_none_or(|n| self.total <= n))?;
         if header & 1 == 0 {
-            match &mut self.hash {
-                Some(hash) => out.write_summed(chunk, hash)?,
-                None => out.write_all(chunk)?,
+            if let Some(hash) = &mut self.hash {
+                hash.add(chunk);
             }
+            out.write_all(chunk)?;
             return Ok(false);
         }
         check(self.expected.is_none_or(|n| self.total == n))?;
         if self.summed {
             let sum = read(r, 4)? as u32;
             if let Some(mut hash) = self.hash.take() {
-                out.settle(&mut hash);
                 hash.add(chunk);
                 if hash.finish() != sum {
                     return Err(fault(Fault::Checksum));
@@ -655,29 +648,22 @@ impl Frame {
     }
 
     /// Go on with the blocks while a thread reads the codes of those behind them. The result says
-    /// whether that was all of them. If not, the input keeps us waiting, and a thread would only
-    /// do the same.
-    fn apart(
-        &mut self,
-        r: &mut Input,
-        out: &mut dyn Output,
-        ready: &dyn Fn() -> bool,
-        next: &mut Option<usize>,
-    ) -> Result<bool> {
+    /// whether that was all of them. If not, those that come have hardly any codes.
+    fn apart(&mut self, r: &mut Input, out: &mut dyn Write) -> Result<bool> {
         let max = self.max;
-        // The end of one block and all of the next.
-        r.data.resize(2 * INPUT, 0);
         let (lend, borrowed) = mpsc::channel::<Codes>();
-        let (give, jobs) = mpsc::channel::<Job>();
+        let (give, pieces) = mpsc::channel::<Vec<Job>>();
         let (done, results) = mpsc::channel();
         std::thread::scope(|scope| {
-            // Without a sender, the thread ends after the jobs that it has.
+            // Without a sender, the thread ends after the pieces that it has.
             let give = give;
             let work = move || {
                 let mut codes = borrowed.recv().unwrap_or_default();
-                for mut job in jobs {
-                    let read = job.read(&mut codes, max);
-                    if done.send((job, read)).is_err() {
+                for mut piece in pieces {
+                    for job in piece.iter_mut().filter(|job| job.compressed()) {
+                        job.error = job.read(&mut codes, max).err();
+                    }
+                    if done.send(piece).is_err() {
                         break;
                     }
                 }
@@ -687,79 +673,93 @@ impl Frame {
                 return Ok(false);
             };
             let _ = lend.send(std::mem::take(&mut self.memory.codes));
-            let mut spare = Vec::new();
-            // The headers of the blocks that the thread has.
-            let mut waiting = VecDeque::new();
+            let mut spare = std::mem::take(&mut self.memory.spare);
+            // What the thread has read, how many pieces it still has, and the next one for it.
+            let mut read = VecDeque::new();
+            let mut given = 0;
+            let mut piece = Vec::new();
+            let mut size = 0;
+            // Whether it gets no more after that.
+            let mut stop = false;
             // An error in what was read ahead comes after the blocks before it.
             let mut failed = None;
             let all = loop {
-                while failed.is_none()
-                    && waiting.len() < AHEAD
-                    && waiting.back().is_none_or(|header| header & 1 == 0)
-                {
-                    match self.take(r, ready, next, &mut spare) {
-                        Ok(Some((header, job))) => {
-                            waiting.push_back(header);
-                            // A thread that is gone shows below.
-                            let _ = give.send(job);
+                if read.is_empty() {
+                    if given > 0 {
+                        let piece = results.recv();
+                        let piece = piece.map_err(|_| io::Error::other("a thread failed"))?;
+                        read = VecDeque::from(piece);
+                        given -= 1;
+                    }
+                    while given < AHEAD && !stop {
+                        match self.take(r, &mut spare) {
+                            Ok(job) => {
+                                if job.compressed() {
+                                    size += job.header >> 3;
+                                }
+                                let last = job.header & 1 != 0;
+                                piece.push(job);
+                                let full = piece.len() == MOST;
+                                stop = last || full && size < THIN;
+                                if size < PIECE && !full && !stop {
+                                    continue;
+                                }
+                            }
+                            Err(e) => {
+                                failed = Some(e);
+                                stop = true;
+                            }
                         }
-                        Ok(None) => break,
-                        Err(e) => failed = Some(e),
+                        // A thread that is gone shows above.
+                        let _ = give.send(std::mem::take(&mut piece));
+                        size = 0;
+                        given += 1;
                     }
                 }
-                let (start, header) = match (waiting.pop_front(), *next) {
-                    (Some(header), _) => {
-                        let (job, read) = results
-                            .recv()
-                            .map_err(|_| io::Error::other("a thread failed"))?;
-                        read?;
-                        self.room(header >> 3);
-                        let start = self.at;
-                        self.replay(&job)?;
-                        spare.push(job);
-                        (start, header)
+                let Some(mut job) = read.pop_front() else {
+                    if given > 0 {
+                        continue;
                     }
-                    (None, Some(header)) if failed.is_none() && (header >> 1) & 3 != 2 => {
-                        *next = None;
-                        (self.one(r, header)?, header)
+                    if let Some(e) = failed {
+                        return Err(e);
                     }
-                    _ if failed.is_none() => break false,
-                    _ => return Err(failed.unwrap_or_else(invalid)),
+                    break false;
                 };
+                if let Some(e) = job.error.take() {
+                    return Err(e);
+                }
+                let start = if job.compressed() {
+                    self.replay(&job)?
+                } else {
+                    self.one(&mut &job.block[MARGIN..], job.header)?
+                };
+                let header = job.header;
+                spare.push(job);
                 if self.pass(start, header, r, out)? {
                     break true;
                 }
             };
             drop(give);
+            self.memory.spare = spare;
             self.memory.codes = thread.join().unwrap_or_default();
             Ok(all)
         })
     }
-    /// Read a compressed block, if the next one is, and if nobody has to wait for it. The result
-    /// is its header, and the block.
-    fn take(
-        &self,
-        r: &mut Input,
-        ready: &dyn Fn() -> bool,
-        next: &mut Option<usize>,
-        spare: &mut Vec<Job>,
-    ) -> Result<Option<(usize, Job)>> {
-        let header = match *next {
-            Some(header) => header,
-            None if r.hold(3, ready)? => read(r, 3)? as usize,
-            None => return Ok(None),
-        };
-        *next = Some(header);
+    /// Read the next block, and none of its codes.
+    fn take(&self, r: &mut Input, spare: &mut Vec<Job>) -> Result<Job> {
+        let header = read(r, 3)? as usize;
         let n = header >> 3;
         check(n <= self.max)?;
-        if (header >> 1) & 3 != 2 || !r.hold(n, ready)? {
-            return Ok(None);
-        }
-        *next = None;
+        let n = match (header >> 1) & 3 {
+            0 | 2 => n,
+            1 => 1,
+            _ => return Err(invalid()),
+        };
         let mut job = spare.pop().unwrap_or_default();
+        job.header = header;
         job.block.resize(MARGIN + n, 0);
         fill(r, &mut job.block[MARGIN..])?;
-        Ok(Some((header, job)))
+        Ok(job)
     }
 }
 /// The end of the bytes that may still come before the window has passed the start.
@@ -785,21 +785,6 @@ impl Input<'_> {
             self.at = 0;
         }
         Ok(self.at != self.end)
-    }
-    /// Whether `n` bytes are here, or come without a wait. Nor is there one for the end.
-    fn hold(&mut self, n: usize, ready: &dyn Fn() -> bool) -> Result<bool> {
-        while self.end - self.at < n {
-            if !ready() {
-                return Ok(false);
-            }
-            self.data.copy_within(self.at..self.end, 0);
-            (self.at, self.end) = (0, self.end - self.at);
-            match (self.more)(&mut self.data[self.end..])? {
-                0 => return Ok(true),
-                more => self.end += more,
-            }
-        }
-        Ok(true)
     }
 }
 impl Read for Input<'_> {
@@ -829,8 +814,8 @@ pub fn decode(input: impl Read, out: impl Write) -> Result<()> {
 }
 
 /// Decode every frame, and return the number of bytes written.
-pub fn decode_with(input: impl Read, out: impl Write, limits: &Limits<'_>) -> Result<u64> {
-    let (sum, rest) = all(input, &mut Plain(out), limits)?;
+pub fn decode_with(input: impl Read, mut out: impl Write, limits: &Limits<'_>) -> Result<u64> {
+    let (sum, rest) = all(input, &mut out, limits)?;
     if rest.is_empty() {
         Ok(sum)
     } else {
@@ -839,10 +824,10 @@ pub fn decode_with(input: impl Read, out: impl Write, limits: &Limits<'_>) -> Re
 }
 /// Decode the frames at the start of the input. If something else follows them, return
 /// what was read of it.
-pub fn frames(input: impl Read, out: &mut dyn Output, limits: &Limits<'_>) -> Result<Vec<u8>> {
+pub fn frames(input: impl Read, out: &mut dyn Write, limits: &Limits<'_>) -> Result<Vec<u8>> {
     Ok(all(input, out, limits)?.1)
 }
-fn all(mut input: impl Read, out: &mut dyn Output, limits: &Limits<'_>) -> Result<(u64, Vec<u8>)> {
+fn all(mut input: impl Read, out: &mut dyn Write, limits: &Limits<'_>) -> Result<(u64, Vec<u8>)> {
     let mut more = |data: &mut [u8]| loop {
         match input.read(data) {
             Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
@@ -858,7 +843,7 @@ const INPUT: usize = 128 << 10;
 
 fn each(
     more: &mut dyn FnMut(&mut [u8]) -> Result<usize>,
-    out: &mut dyn Output,
+    out: &mut dyn Write,
     limits: &Limits<'_>,
 ) -> Result<(u64, Vec<u8>)> {
     let mut memory = KEPT.take().unwrap_or_default();

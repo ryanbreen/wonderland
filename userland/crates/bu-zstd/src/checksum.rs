@@ -17,17 +17,11 @@ fn stripe(v: [u64; 4], b: &[u8; 32]) -> [u64; 4] {
     let words = b.as_chunks::<8>().0;
     std::array::from_fn(|i| round(v[i], u64::from_le_bytes(words[i])))
 }
-/// The checksum of a frame, as far as it was read.
 pub struct Hash {
     v: [u64; 4],
     n: u64,
     /// The last bytes, fewer than 32, that wait for more.
     tail: [u8; 32],
-}
-impl Default for Hash {
-    fn default() -> Self {
-        Self::new()
-    }
 }
 impl Hash {
     pub fn new() -> Self {
