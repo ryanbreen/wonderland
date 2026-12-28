@@ -187,7 +187,7 @@ pub fn glyphs(vt: &TermEmu, cells: &[Cell]) -> Vec<Glyph> {
     for (at, cell) in cells.iter().enumerate() {
         let (look, marks) = look(vt, cell);
         let half = out.last().is_some_and(|last| last.width == 2);
-        let ch = cell.display_char();
+        let (ch, marks) = (crate::text::seen(cell.display_char()), if marks[0] == '\0' { marks } else { marks.map(crate::text::seen) });
         let mut width = if half { 0 } else { crate::text::columns(ch).max(1) as u8 };
         // Marks can make a character wide, unless something else came to its other half.
         if !ch.is_ascii() && libvt::is_regional(ch) || marks[0] != '\0' && width == 1 && libvt::widens(&marks) {
@@ -225,9 +225,13 @@ impl History {
         if self.times.back().is_none_or(|&(_, last)| last != time) { self.times.push_back((self.total, time)); }
         self.total += rows.len() as u64;
         let skip = rows.len().saturating_sub(self.limit);
-        for row in rows.iter().skip(skip) { self.lines.push_back(Line::of_cells(vt, row, &mut self.buffer)); }
-        rows.clear();
-        self.spare = rows;
+        let mut cells = 0;
+        for row in rows.iter().skip(skip) {
+            cells += row.len();
+            self.lines.push_back(Line::of_cells(vt, row, &mut self.buffer));
+        }
+        // The memory for many rows is not kept for a few.
+        self.spare = if skip == 0 && cells <= 1 << 16 { rows.clear(); rows } else { libvt::Rows::default() };
         self.trim();
     }
 

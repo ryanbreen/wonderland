@@ -45,7 +45,14 @@ fn exactly(name: &str) -> (&str, bool) { name.strip_prefix('=').map_or((name, fa
 fn offset(name: &str) -> Option<i64> {
     let (sign, rest) = match name.as_bytes().first()? { b'+' => (1, &name[1..]), b'-' => (-1, &name[1..]), _ => return None };
     if rest.is_empty() { return Some(sign); }
-    rest.parse::<u16>().ok().map(|n| sign * i64::from(n))
+    number(rest).map(|n| sign * i64::from(n))
+}
+
+/// A number without a sign, which would make it something else.
+fn number(name: &str) -> Option<u32> {
+    let name = name.trim_start_matches(' ');
+    if !name.bytes().all(|byte| byte.is_ascii_digit()) { return None; }
+    name.parse::<i32>().ok().map(|n| n as u32)
 }
 
 impl Server {
@@ -114,7 +121,9 @@ impl Server {
         let target = match window.filter(|window| !window.is_empty()) {
             Some(window) => {
                 let (window, exact) = exactly(window);
-                self.find_window(&target, window, exact).ok_or_else(|| (missing("window", short(window)), if is_plain { none } else { target }))?
+                // Without a colon, what is before the period can also be a session.
+                let session = || is_plain.then(|| self.find_session(window, exact)).flatten().map(|id| self.target_of(id));
+                self.find_window(&target, window, exact).or_else(session).ok_or_else(|| (missing("window", short(window)), if is_plain { none } else { target }))?
             }
             None => target,
         };
@@ -129,11 +138,11 @@ impl Server {
         let none = Target::default();
         let (what, by_id) = match name.as_bytes()[0] {
             b'$' if name.len() > 1 => ("session", self.find_session(name, true).map(|id| self.target_of(id))),
-            b'@' => ("window", name[1..].parse().ok().and_then(|id| {
+            b'@' => ("window", number(&name[1..]).and_then(|id| {
                 let (session, index) = self.home_of(id)?;
                 Some(Target { session: Some(session), index: Some(index), window: Some(id), pane: Some(self.windows.get(&id)?.active) })
             })),
-            b'%' => ("pane", name[1..].parse().ok().and_then(|pane| self.target_with(pane))),
+            b'%' => ("pane", number(&name[1..]).and_then(|pane| self.target_with(pane))),
             _ => ("", None),
         };
         if !what.is_empty() && (by_id.is_some() || want != Want::Window || name != "$") { return by_id.ok_or_else(|| (missing(what, name), none)); }
@@ -154,7 +163,7 @@ impl Server {
     }
 
     pub fn find_session(&self, name: &str, exact: bool) -> Option<u32> {
-        if let Some(id) = name.strip_prefix('$').and_then(|id| id.parse().ok()) { return self.sessions.contains_key(&id).then_some(id); }
+        if let Some(id) = name.strip_prefix('$').and_then(number) { return self.sessions.contains_key(&id).then_some(id); }
         if let Some(client) = self.find_client(name).filter(|_| name.contains('/')) { return self.clients.get(&client)?.session; }
         let all: Vec<_> = self.sessions.values().map(|session| (session.id, session.name.clone())).collect();
         named(&all, name, exact)
@@ -180,8 +189,8 @@ impl Server {
                 }
             }
         }
-        if let Some(id) = name.strip_prefix('@') { return at(self.index_of(session.id, id.parse().ok()?)?); }
-        if let Some(found) = name.parse().ok().filter(|_| !name.starts_with('+')).and_then(at) { return Some(found); }
+        if let Some(id) = name.strip_prefix('@') { return at(self.index_of(session.id, number(id)?)?); }
+        if let Some(found) = number(name).and_then(at) { return Some(found); }
         let all: Vec<_> = session.windows.iter().filter_map(|(&index, link)| Some((index, self.windows.get(&link.window)?.name.clone()))).collect();
         at(named(&all, name, exact)?)
     }
@@ -190,7 +199,7 @@ impl Server {
         let window = self.windows.get(&base.window?)?;
         let with = |pane: u32| Some(Target { pane: Some(pane), ..*base });
         let own = base.pane.filter(|pane| window.panes.contains(pane)).unwrap_or(window.active);
-        if let Some(id) = name.strip_prefix('%') { return id.parse().ok().filter(|id| window.panes.contains(id)).and_then(with); }
+        if let Some(id) = name.strip_prefix('%') { return number(id).filter(|id| window.panes.contains(id)).and_then(with); }
         let short = match name { "{last}" => "!", "{next}" => "+", "{previous}" => "-", name => name };
         if short == "!" { return with(window.last_pane()?); }
         if let Some(by) = offset(short) {
@@ -222,7 +231,7 @@ impl Server {
             });
             return with(*window.panes.iter().find(covers)?);
         }
-        let index: i64 = short.parse().ok()?;
+        let index = i64::from(number(short)?);
         with(*window.panes.iter().find(|&&pane| self.pane_number(pane) == index)?)
     }
 
@@ -258,11 +267,13 @@ impl Server {
     /// The place for a window, which may be free: a session, and a number unless any will do.
     pub fn target_index(&self, name: Option<&str>, state: &State) -> Result<(u32, Option<u32>), String> {
         let current = || state.current.session.ok_or_else(|| "no current target".to_owned());
+        let beside = |now: u32, by: i64, name: &str| i32::try_from(i64::from(now) + by).ok().and_then(|index| u32::try_from(index).ok()).ok_or_else(|| missing("window", name));
         let Some(name) = name.filter(|name| !name.is_empty()) else { return Ok((current()?, None)) };
         let (session, window) = match name.split_once(':') {
             Some((session, window)) => (Some(session).filter(|session| !session.is_empty()), window),
             None => {
-                if let Ok(index) = name.parse() { return Ok((current()?, Some(index))); }
+                if let Some(index) = number(name) { return Ok((current()?, Some(index))); }
+                if let (Some(by), Some(now)) = (offset(short(name)), state.current.index) { return Ok((current()?, Some(beside(now, by, name)?))); }
                 if matches!(name, "=" | "{mouse}" | "~" | "{marked}") || name.starts_with(['@', '%', '$']) {
                     let target = self.target_window(Some(name), state)?;
                     return Ok((target.session.ok_or("no current target")?, target.index.filter(|_| !name.starts_with('$'))));
@@ -283,10 +294,8 @@ impl Server {
         let session = base.session.ok_or("no current target")?;
         if window.is_empty() { return Ok((session, None)); }
         let window = window.split('.').next().unwrap_or(window);
-        if let Ok(index) = window.parse() { return Ok((session, Some(index))); }
-        if let (Some(by), Some(now)) = (offset(short(window)), base.index) {
-            return u32::try_from(i64::from(now) + by).map(|index| (session, Some(index))).map_err(|_| missing("window", window));
-        }
+        if let Some(index) = number(window) { return Ok((session, Some(index))); }
+        if let (Some(by), Some(now)) = (offset(short(window)), base.index) { return Ok((session, Some(beside(now, by, window)?))); }
         let (plain, exact) = exactly(window);
         let found = self.find_window(&base, plain, exact).ok_or_else(|| missing("window", plain))?;
         Ok((session, found.index))

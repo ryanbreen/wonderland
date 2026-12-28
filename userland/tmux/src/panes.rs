@@ -222,10 +222,16 @@ impl Server {
     pub fn feed_pane(&mut self, id: u32, bytes: &[u8]) {
         let Some(pane) = self.panes.get_mut(&id) else { return };
         let window = pane.window;
-        pane.vt.feed(bytes);
-        pane.history.drain(&mut pane.vt);
+        // A few bytes clear a whole screen, which goes to the history. So the history takes them often.
+        for part in bytes.chunks(512) {
+            pane.vt.feed(part);
+            pane.history.drain(&mut pane.vt);
+        }
         let replies: Vec<u8> = pane.vt.replies.drain(..).collect();
-        let notices = pane.vt.notices();
+        let mut notices = pane.vt.notices();
+        // Many bells at once are one.
+        let mut rang = false;
+        notices.retain(|notice| *notice != Notice::Bell || !std::mem::replace(&mut rang, true));
         let pipe = pane.pipe;
         if !replies.is_empty() { self.write_pane(id, &replies); }
         if let Some(pipe) = pipe.filter(|pipe| self.jobs.get(pipe).is_some_and(|job| job.input.is_some())) { self.feed_job(pipe, bytes); }
@@ -263,18 +269,20 @@ impl Server {
         match notice {
             Notice::Bell => self.alert(window, Alert::Bell),
             Notice::Title(title) => {
-                if self.flag(place, "allow-set-title") { self.set_title(id, &text::from_bytes(&title)); }
+                if self.flag(place, "allow-set-title") { self.set_title(id, &short(&title)); }
             }
             Notice::Name(name) => {
                 if !self.flag(place, "allow-rename") { return; }
-                let name = text::from_bytes(&name);
+                let name = short(&name);
                 let Some(own) = self.windows.get_mut(&window) else { return };
                 if name.is_empty() { own.options.unset("automatic-rename"); return; }
                 own.options.set("automatic-rename", Value::Number(0));
                 self.name_window(window, &name);
             }
             Notice::Path(path) => {
-                let path = text::from_bytes(&path);
+                let path = short(&path);
+                // No terminal and no shell gets a control from it.
+                if path.contains(char::is_control) { return; }
                 if let Some(pane) = self.panes.get_mut(&id) { pane.reported_path = path; }
                 self.redraw_window(window);
             }
@@ -308,7 +316,7 @@ impl Server {
         if pane.ended.is_none() {
             if let Ok(Some((_, status))) = bu_sys::shell::wait(pane.pid, false, false) { pane.ended = Some(crate::server::end_of(status)); }
         }
-        if pane.ended.is_some() { self.pane_ended(id); } else { self.after(Duration::from_millis(200), Timer::Gone(id)); }
+        if pane.ended.is_some() { self.pane_ended(id); } else { let pid = pane.pid; self.after(Duration::from_millis(200), Timer::Gone(id, pid)); }
     }
 
     /// The program of a pane has ended, and all that it wrote is here.
@@ -413,15 +421,9 @@ impl Server {
         let Some(own) = self.windows.get(&window) else { return };
         let mut places = Vec::new();
         cells(&own.layout, &mut |id, cell| {
-            let (mut y, mut h) = (cell.y, cell.h);
-            let at_edge = match names { Names::Off => false, Names::Top => cell.y == 0, Names::Bottom => cell.y + cell.h == own.h };
-            if at_edge && h > 1 {
-                h -= 1;
-                if names == Names::Top { y += 1; }
-            }
-            places.push((id, cell.x, y, cell.w.max(1), h.max(1)));
+            places.push((id, cell.x, inside(cell, own.h, names)));
         });
-        for (id, x, y, w, h) in places {
+        for (id, x, (y, w, h)) in places {
             let Some(pane) = self.panes.get_mut(&id) else { continue };
             (pane.x, pane.y) = (x, y);
             if pane.size() != (w, h) {
@@ -488,7 +490,11 @@ impl Server {
     pub fn split(&mut self, beside: u32, start: &Start, session: u32, wish: &Split) -> Result<u32, String> {
         let window = self.panes.get(&beside).map(|pane| pane.window).ok_or("can't find pane")?;
         self.make_room(beside, self.next[2], wish)?;
-        let id = match self.new_pane(session, window, (1, 1), start) {
+        // The program finds its size as soon as it looks.
+        let names = self.names(window);
+        let cell = self.windows.get(&window).and_then(|own| Some(inside(own.layout.find(self.next[2])?, own.h, names)));
+        let size = cell.map_or((1, 1), |(_, w, h)| (w, h));
+        let id = match self.new_pane(session, window, size, start) {
             Ok(id) => id,
             Err(message) => {
                 let next = self.next[2];
@@ -608,7 +614,7 @@ impl Server {
             if !does { continue; }
             let clients: Vec<u32> = self.attached(id).filter(|client| !client.control).map(|client| client.id).collect();
             for client in clients {
-                if visual != "on" { if let Some(client) = self.clients.get_mut(&client) { client.send_raw(b"\x07"); } }
+                if visual != "on" { if let Some(client) = self.clients.get_mut(&client) { (client.rings, client.dirty) = (true, true); } }
                 if visual != "off" {
                     let text = if current { format!("{word} in current window") } else { format!("{word} in window {index}") };
                     self.show_message(client, &text, None, false);
@@ -674,6 +680,9 @@ pub struct Split {
     pub whole: bool,
 }
 
+/// A title, a name, or a path that a program sets. It is drawn again and again, so it has an end.
+fn short(bytes: &[u8]) -> String { text::from_bytes(&bytes[..bytes.len().min(1 << 16)]) }
+
 fn watch(poller: &mut bu_sys::events::Poller, pane: &mut Pane) {
     let writes = !pane.waiting.is_empty();
     if writes == pane.writes { return; }
@@ -686,6 +695,17 @@ fn watch(poller: &mut bu_sys::events::Poller, pane: &mut Pane) {
 pub fn winsize(w: usize, h: usize) -> Winsize {
     let short = |n: usize| u16::try_from(n).unwrap_or(u16::MAX);
     Winsize { ws_row: short(h), ws_col: short(w), ws_xpixel: short(w * HOST_CELL.0), ws_ypixel: short(h * HOST_CELL.1) }
+}
+
+/// The first row of a pane in its cell, and its size, without the row that has its name.
+fn inside(cell: &layout::Cell, window_h: usize, names: Names) -> (usize, usize, usize) {
+    let (mut y, mut h) = (cell.y, cell.h);
+    let at_edge = match names { Names::Off => false, Names::Top => cell.y == 0, Names::Bottom => cell.y + cell.h == window_h };
+    if at_edge && h > 1 {
+        h -= 1;
+        if names == Names::Top { y += 1; }
+    }
+    (y, cell.w.max(1), h.max(1))
 }
 
 /// Go through the panes of a layout.

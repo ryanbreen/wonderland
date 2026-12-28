@@ -72,7 +72,7 @@ impl Server {
         if self.sessions.is_empty() { return Err("no sessions".to_owned()); }
         self.check_nested(id)?;
         let target = match command.value('t') {
-            Some(name) if name.contains([':', '.', '%']) || name.starts_with('=') => self.target_pane(Some(name), state)?,
+            Some(name) if name.contains([':', '.', '%']) || name == "=" => self.target_pane(Some(name), state)?,
             Some(name) => self.target_of(self.target_session(Some(name), state)?),
             None => self.best_session(true).map(|session| self.target_of(session)).unwrap_or_default(),
         };
@@ -86,9 +86,11 @@ impl Server {
         }
         if command.has('r') { self.set_client_flags(id, "read-only,ignore-size"); }
         if let Some(flags) = command.value('f') { self.set_client_flags(id, flags); }
-        if command.has('d') || command.has('x') { self.detach_others(session, id, command.has('x')); }
         if !command.has('E') { self.update_session(id, session); }
-        self.give_session(id, session)
+        // It comes before the others go, so that the session has a client all the time.
+        self.give_session(id, session)?;
+        if command.has('d') || command.has('x') { self.detach_others(session, id, command.has('x')); }
+        Ok(())
     }
 
     /// Make a window the current one, and a pane the active one.
@@ -123,9 +125,10 @@ impl Server {
             self.check_nested(id)?;
             self.check_client(id)?;
             if let Some(flags) = command.value('f') { self.set_client_flags(id, flags); }
-            if command.has('D') || command.has('X') { self.detach_others(known, id, command.has('X')); }
             if !command.has('E') { self.update_session(id, known); }
-            return self.give_session(id, known);
+            self.give_session(id, known)?;
+            if command.has('D') || command.has('X') { self.detach_others(known, id, command.has('X')); }
+            return Ok(());
         }
         // The group is that of a session, or one with this name.
         let mut beside = None;

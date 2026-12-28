@@ -12,8 +12,8 @@ is 0, because keys that come at once would count as pasted.
 
 | Cases | What they hold |
 | --- | --- |
-| `sessions`, `session-exists`, `grouped`, `windows`, `panes`, `layouts`, `layout-text`, `layout-given`, `resizing` | Sessions, windows, and panes that a script makes, moves, joins, and sizes |
-| `targets`, `unknown-target`, `no-target`, `no-server`, `mistakes`, `refusals`, `unknown`, `bad-flag` | How a target is found, and each message and exit status when it is not |
+| `sessions`, `session-exists`, `grouped`, `windows`, `panes`, `layouts`, `layout-text`, `layout-given`, `resizing`, `grouped-windows` | Sessions, windows, and panes that a script makes, moves, joins, and sizes, and what a group of sessions refuses |
+| `targets`, `offsets`, `exact`, `unknown-target`, `no-target`, `no-server`, `mistakes`, `refusals`, `unknown`, `bad-flag` | How a target is found, and each message and exit status when it is not |
 | `capture`, `history`, `narrower`, `modes` | What a program wrote, read back with its colors, from the history, and after a new width |
 | `send-keys`, `synchronize`, `respawn`, `pipe-pane`, `wait-for`, `shell`, `environment` | Scripts that type, wait, and look at how a program ended |
 | `buffers`, `show-buffer`, `formats`, `filters` | Paste buffers, and formats with their conditions, sums, and cuts |
@@ -21,7 +21,7 @@ is 0, because keys that come at once would count as pasted.
 | `config`, `config-errors`, `config-mistakes`, `hooks` | Configuration files with `%if`, braces, and mistakes, and hooks |
 | `first`, `split`, `window-keys`, `smaller`, `wide`, `alternate`, `drawing`, `old-terminal` | The screen, cell by cell with its styles |
 | `list-tree`, `list-buffers`, `prompt`, `confirm`, `menu`, `popup`, `display-panes`, `messages`, `keys-screen` | What opens over the panes or below them |
-| `copy-emacs`, `copy-vi`, `search`, `mouse`, `mouse-copy`, `paste`, `repeat` | Copying, searching, and the mouse |
+| `copy-emacs`, `copy-vi`, `copy-keys`, `search`, `mouse`, `mouse-copy`, `paste`, `repeat` | Copying, searching, and the mouse |
 | `styled`, `status-lines`, `bell` | A status line that a user made, and what it says about windows |
 | `ends`, `detach`, `dumb`, `version`, `short-version`, `help`, `control` | How a client ends, and what tmux says about itself |
 

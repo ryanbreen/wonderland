@@ -4,6 +4,7 @@ use crate::{
     wire::{self, Fields, Frames, Kind, Taken},
 };
 use bu_sys::{
+    accounts::session::close_from,
     events::{Interest, Poller},
     handlers, process, shell,
     signal::{self, Sigaction, Signal, SignalSet},
@@ -16,10 +17,10 @@ use std::{
     fs,
     io::{self, IsTerminal, Read, Write},
     os::{
-        fd::AsFd,
+        fd::{AsFd, IntoRawFd},
         unix::{
             ffi::{OsStrExt, OsStringExt},
-            fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
+            fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt},
             net::{UnixListener, UnixStream},
             process::CommandExt,
         },
@@ -166,9 +167,18 @@ fn starts(words: &[String]) -> bool {
 /// Start the server, unless someone else did meanwhile.
 fn start(own: &Options, path: &Path) -> Result<UnixStream, String> {
     let failed = |error: io::Error| format!("error creating {} ({})", path.display(), bu_diag::file_error(&error));
+    // This process becomes the server, and the programs in its panes get nothing that is open here.
+    if own.stays { close_from(3).map_err(failed)?; }
+    // A socket that nobody listens on goes away, and no other file does.
+    if fs::metadata(path).is_ok_and(|about| !about.file_type().is_socket()) { return Err(format!("{} is not a socket", path.display())); }
     let mut lock_path = path.as_os_str().to_owned();
     lock_path.push(".lock");
-    let lock = fs::File::options().create(true).append(true).mode(0o600).open(&lock_path).map_err(failed)?;
+    let open = |fresh: bool| fs::File::options().create(true).create_new(fresh).append(true).mode(0o600).open(&lock_path);
+    let (lock, is_ours) = match open(true) {
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => (open(false).map_err(failed)?, false),
+        lock => (lock.map_err(failed)?, true),
+    };
+    let unlock = || if is_ours { let _ = fs::remove_file(&lock_path); };
     lock.lock().map_err(failed)?;
     if let Ok(stream) = UnixStream::connect(path) { return Ok(stream); }
     let _ = fs::remove_file(path);
@@ -176,29 +186,34 @@ fn start(own: &Options, path: &Path) -> Result<UnixStream, String> {
     fs::set_permissions(path, fs::Permissions::from_mode(0o600)).map_err(failed)?;
     let files = own.files.clone();
     if own.stays {
-        let _ = fs::remove_file(&lock_path);
+        unlock();
         drop(lock);
         std::process::exit(i32::from(crate::server::run(listener, path, files, true).is_err()));
     }
     match shell::fork().map_err(failed)? {
         shell::Fork::Child => {
             drop(lock);
-            let result = leave_terminal().and_then(|()| crate::server::run(listener, path, files, false));
+            let result = leave_terminal(listener).and_then(|listener| crate::server::run(listener, path, files, false));
             std::process::exit(i32::from(result.is_err()));
         }
         shell::Fork::Parent(_) => {}
     }
     drop(listener);
-    let _ = fs::remove_file(&lock_path);
+    unlock();
     UnixStream::connect(path).map_err(|error| format!("error connecting to {} ({})", path.display(), bu_diag::file_error(&error)))
 }
 
-/// The server has no terminal and nothing of what the client has open.
-fn leave_terminal() -> io::Result<()> {
+/// The server has no terminal, and of what the client has open only the socket.
+fn leave_terminal(listener: UnixListener) -> io::Result<UnixListener> {
     process::setsid()?;
+    // The socket takes the place of the standard input while all from 3 up is closed.
+    bu_sys::launch::redirect(&listener.as_fd(), 0)?;
+    let _ = listener.into_raw_fd();
+    close_from(3)?;
+    let listener = UnixListener::from(io::stdin().as_fd().try_clone_to_owned()?);
     let null = fs::File::options().read(true).write(true).open("/dev/null")?;
     for number in 0..3 { bu_sys::launch::redirect(&null.as_fd(), number)?; }
-    Ok(())
+    Ok(listener)
 }
 
 fn hello(own: &Options) -> Vec<u8> {
@@ -240,12 +255,19 @@ fn size() -> [u32; 4] {
     }
 }
 
-/// The terminal while it is the server's, and what it was before.
-struct Lent(Option<Termios>);
+/// The terminal while it is the server's.
+#[derive(Default)]
+struct Lent {
+    /// What it was before.
+    before: Option<Termios>,
+    /// The server draws on it, and has not put it right again.
+    is_drawn: bool,
+}
 
 impl Lent {
     fn raw(&mut self) {
-        if self.0.is_some() { return; }
+        self.is_drawn = true;
+        if self.before.is_some() { return; }
         let stdin = io::stdin();
         let Ok(before) = bu_sys::terminal_attributes(stdin.as_fd()) else { return };
         let mut raw = before;
@@ -254,11 +276,18 @@ impl Lent {
         (raw.c_iflag, raw.c_oflag) = (1, 0);
         raw.c_lflag &= bu_sys::terminal::lflag::ECHOK;
         let _ = bu_sys::set_terminal_attributes(stdin.as_fd(), TCSANOW, &raw);
-        self.0 = Some(before);
+        self.before = Some(before);
+    }
+
+    /// The server has put the terminal right, and gives it back.
+    fn returned(&mut self) {
+        self.is_drawn = false;
+        self.give_back();
     }
 
     fn give_back(&mut self) {
-        if let Some(before) = self.0.take() { let _ = bu_sys::set_terminal_attributes(io::stdin().as_fd(), TCSANOW, &before); }
+        if std::mem::take(&mut self.is_drawn) { let _ = write_out(RESET); }
+        if let Some(before) = self.before.take() { let _ = bu_sys::set_terminal_attributes(io::stdin().as_fd(), TCSANOW, &before); }
     }
 }
 
@@ -317,11 +346,13 @@ fn meet(stream: &UnixStream, path: &Path) -> Result<Frames, String> {
     }
 }
 
-fn talk(own: &Options, mut stream: &UnixStream, mut frames: Frames) -> io::Result<ExitCode> {
+fn talk(own: &Options, stream: &UnixStream, mut frames: Frames) -> io::Result<ExitCode> {
     const INPUT: u64 = 1;
     const SERVER: u64 = 2;
     wire::send(stream, Kind::Hello, &hello(own))?;
-    let mut lent = Lent(None);
+    let mut lent = Lent::default();
+    // When the server is gone, reading finds that out, after what it said last.
+    let tell = |kind: Kind, body: &[u8]| { let _ = wire::send(stream, kind, body); };
     let mut poller = Poller::new()?;
     poller.add(stream.as_fd(), SERVER, Interest::Read)?;
     let mut events = Vec::new();
@@ -338,7 +369,7 @@ fn talk(own: &Options, mut stream: &UnixStream, mut frames: Frames) -> io::Resul
                 Kind::PrintError => { let _ = io::stderr().write_all(&body); }
                 Kind::Output => {
                     write_out(&body)?;
-                    wire::send(stream, Kind::Shown, &(body.len() as u32).to_le_bytes())?;
+                    tell(Kind::Shown, &(body.len() as u32).to_le_bytes());
                 }
                 Kind::Attach => {
                     attached = true;
@@ -352,35 +383,35 @@ fn talk(own: &Options, mut stream: &UnixStream, mut frames: Frames) -> io::Resul
                     stopped_by = ENDS.map(handlers::caught);
                     if !watches { poller.add(io::stdin().as_fd(), INPUT, Interest::Read)?; }
                     watches = true;
-                    wire::send(stream, Kind::Size, &numbers(size()))?;
+                    tell(Kind::Size, &numbers(size()));
                 }
-                Kind::Read => send_file(stream, OsStr::from_bytes(&body))?,
+                Kind::Read => { let _ = send_file(stream, OsStr::from_bytes(&body)); }
                 Kind::Write => if let Some(result) = save(&body) {
-                    wire::send(stream, Kind::DataEnd, result.err().map(|error| bu_diag::file_error(&error).to_string()).unwrap_or_default().as_bytes())?;
+                    tell(Kind::DataEnd, result.err().map(|error| bu_diag::file_error(&error).to_string()).unwrap_or_default().as_bytes());
                 },
                 Kind::Stop => {
-                    lent.give_back();
+                    lent.returned();
                     signal::kill(std::process::id() as i32, signal::SIGSTOP)?;
                     lent.raw();
-                    wire::send(stream, Kind::Size, &numbers(size()))?;
-                    wire::send(stream, Kind::Back, b"")?;
+                    tell(Kind::Size, &numbers(size()));
+                    tell(Kind::Back, b"");
                 }
                 Kind::HangUp => {
                     let parent = bu_sys::shell::parent_id();
                     if parent > 1 { signal::kill(parent as i32, signal::SIGHUP)?; }
                 }
                 Kind::Lock => {
-                    lent.give_back();
+                    lent.returned();
                     let mut child = Command::new("/bin/sh");
                     child.arg("-c").arg(OsStr::from_bytes(&body));
                     bu_sys::launch::ordinary(&mut child, 0, None);
                     let _ = child.status();
                     lent.raw();
-                    wire::send(stream, Kind::Size, &numbers(size()))?;
-                    wire::send(stream, Kind::Back, b"")?;
+                    tell(Kind::Size, &numbers(size()));
+                    tell(Kind::Back, b"");
                 }
                 Kind::Exit => {
-                    lent.give_back();
+                    lent.returned();
                     let mut fields = Taken(&body);
                     let status = fields.number().unwrap_or(1);
                     let message = fields.bytes().unwrap_or_default();
@@ -388,7 +419,7 @@ fn talk(own: &Options, mut stream: &UnixStream, mut frames: Frames) -> io::Resul
                     return Ok(ExitCode::from(status as u8));
                 }
                 Kind::Exec => {
-                    lent.give_back();
+                    lent.returned();
                     let mut fields = Taken(&body);
                     let program = fields.text().unwrap_or_default();
                     let command = own.shell_command.clone().or_else(|| fields.text()).unwrap_or_default();
@@ -406,10 +437,9 @@ fn talk(own: &Options, mut stream: &UnixStream, mut frames: Frames) -> io::Resul
             let now = handlers::caught(signal::SIGWINCH);
             if now != resized {
                 resized = now;
-                wire::send(stream, Kind::Size, &numbers(size()))?;
+                tell(Kind::Size, &numbers(size()));
             }
             if ENDS.map(handlers::caught) != stopped_by {
-                let _ = write_out(RESET);
                 lent.give_back();
                 let _ = write_out(b"[terminated]\n");
                 return Ok(ExitCode::FAILURE);
@@ -417,39 +447,34 @@ fn talk(own: &Options, mut stream: &UnixStream, mut frames: Frames) -> io::Resul
         }
         for event in &events {
             if event.token == SERVER {
-                match frames.read(stream) {
-                    Ok(0) => {
-                        if !attached { return Err(io::ErrorKind::UnexpectedEof.into()); }
-                        let _ = write_out(RESET);
-                        lent.give_back();
-                        let _ = write_out(b"[server exited unexpectedly]\n");
-                        return Ok(ExitCode::FAILURE);
-                    }
-                    Err(error) if error.kind() != io::ErrorKind::Interrupted => return Err(error),
-                    _ => {}
+                let is_gone = match frames.read(stream) { Ok(count) => count == 0, Err(error) => error.kind() != io::ErrorKind::Interrupted };
+                if is_gone {
+                    if !attached { return Err(io::ErrorKind::UnexpectedEof.into()); }
+                    lent.give_back();
+                    let _ = write_out(b"[server exited unexpectedly]\n");
+                    return Ok(ExitCode::FAILURE);
                 }
             } else {
                 let mut buffer = [0; 4096];
                 match bu_sys::shell::read(0, &mut buffer) {
                     Ok(0) => {
                         poller.remove(io::stdin().as_fd())?;
-                        wire::send(stream, Kind::DataEnd, b"")?;
+                        tell(Kind::DataEnd, b"");
                     }
-                    Ok(count) => wire::send(stream, Kind::Input, &buffer[..count])?,
+                    Ok(count) => tell(Kind::Input, &buffer[..count]),
                     Err(error) if matches!(error.kind(), io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock) => {}
                     Err(_) => {
                         poller.remove(io::stdin().as_fd())?;
-                        wire::send(stream, Kind::DataEnd, b"")?;
+                        tell(Kind::DataEnd, b"");
                     }
                 }
             }
         }
-        stream.flush()?;
     }
 }
 
 /// What makes a terminal usable again when the server cannot do it.
-const RESET: &[u8] = b"\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?2004l\x1b[?1l\x1b>\x1b[?25h\x1b[m\x1b[r\x1b[?1049l";
+const RESET: &[u8] = b"\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1004l\x1b[?2004l\x1b[>4m\x1b[?1l\x1b>\x1b[?25h\x1b[m\x1b[r\x1b[?1049l";
 
 fn numbers(all: [u32; 4]) -> Vec<u8> {
     let mut fields = Fields::default();

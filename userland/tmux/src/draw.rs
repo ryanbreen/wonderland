@@ -83,8 +83,9 @@ impl Server {
         if let Some(window) = self.current_of(id).window { self.refresh_choosers(window); }
         let Some(screen) = self.picture(id) else { return };
         let Some(client) = self.clients.get_mut(&id) else { return };
-        let bytes = terminal::update(&client.terminal, client.screen.as_ref(), &screen);
+        let mut bytes = terminal::update(&client.terminal, client.screen.as_ref(), &screen);
         client.screen = Some(screen);
+        if std::mem::take(&mut client.rings) { bytes.push(b'\x07'); }
         if !bytes.is_empty() { client.send(crate::wire::Kind::Output, &bytes); }
     }
 
@@ -305,7 +306,7 @@ impl Server {
                     if pane.vt.reversed() { glyph.look.attrs ^= cell::REVERSE; }
                     if glyph.look.link != 0 {
                         let link = id << 16 | glyph.look.link;
-                        if let Some((_, address)) = pane.vt.link(glyph.look.link) { screen.links.entry(link).or_insert_with(|| crate::text::from_bytes(address)); }
+                        if let Some((_, address)) = pane.vt.link(glyph.look.link) { screen.links.entry(link).or_insert_with(|| crate::text::address(address)); }
                         glyph.look.link = link;
                     }
                 }

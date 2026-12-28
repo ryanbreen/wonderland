@@ -4,14 +4,14 @@
 
 Keep programs running in sessions that a terminal can leave and come back to.
 
-Compared with **tmux 3.5a**, the version in Debian 13, in all of its [77 test cases](../../userland/tmux/suite).
+Compared with **tmux 3.5a**, the version in Debian 13, in 77 of its [81 test cases](../../userland/tmux/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Keys](#keys) · [Copy mode](#copy-mode) · [Mouse](#mouse) · [Commands](#commands) · [Options of sessions, windows, and panes](#options-of-sessions-windows-and-panes) · [Formats](#formats) · [Styles](#styles) · [Configuration file](#configuration-file) · [Hooks](#hooks) · [Panes as terminals](#panes-as-terminals) · [Files](#files) · [Environment](#environment) · [Exit status](#exit-status) · [Notes](#notes) · [Where it works](#where-it-works) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Keys](#keys) · [Copy mode](#copy-mode) · [Mouse](#mouse) · [Commands](#commands) · [Options of sessions, windows, and panes](#options-of-sessions-windows-and-panes) · [Formats](#formats) · [Styles](#styles) · [Configuration file](#configuration-file) · [Hooks](#hooks) · [Panes as terminals](#panes-as-terminals) · [Files](#files) · [Environment](#environment) · [Exit status](#exit-status) · [Notes](#notes) · [Limits](#limits) · [Where it works](#where-it-works) · [Related](#related)
 
 ## Examples
 
@@ -123,12 +123,6 @@ Without a command, tmux starts a session. The server ends with its last session.
 
 - **`--help`**, **`--version`**\
   Print a summary, or the version of this program.
-
-## Limits
-
-Control mode, in which a program such as iTerm2 draws the windows itself, is not there: `-C` is refused, and so are `-A`, `-B`, `-C`, and `-r` of refresh-client, which belong to it. customize-mode, a list to change options in, and server-access, which lets other users in, say that they are not supported. So do the flag `-v`, with which the original writes a log, display-message `-v`, and capture-pane `-P`. The key e of choose-buffer, which edits a buffer, does nothing, and the border of a popup has no menu. Pictures as sixels are not shown.
-
-A character can have up to 6 marks on it. A program that does not read its input gets no more once 64 MiB wait for it.
 
 ## Keys
 
@@ -771,15 +765,23 @@ What scrolls off the top goes to the history of the pane. It is wrapped again wh
 
 tmux does a few things in another way than the original, on purpose.
 
-`Safety.` The file of history-file can be read by its user only. A client shows an error for a server of the original on the same socket, and leaves that server alone, as the original does not understand this one either. Control characters in names of sessions, windows, and buffers are shown as octal numbers, and those from 128 to 159 in the output of a program are dropped, so they do nothing to the terminal. A program that prints more than it lets a client show is slowed down, and so is no other pane.
+`Safety.` The file of history-file can be read by its user only. A client shows an error for a server of the original on the same socket, and leaves that server alone, as the original does not understand this one either. Control characters in names of sessions, windows, and buffers are shown as octal numbers, and those from 128 to 159 in the output of a program are dropped, so they do nothing to the terminal. The private characters U+10FF80 to U+10FFFF, with which tmux itself keeps bytes that are no text, show as U+FFFD when a program prints them. Links lose their control characters, and #{q:} puts the end of a line in quotes, so that a name cannot start a command of its own. A program that prints more than it lets a client show is slowed down, and so is no other pane. Many bells at once ring once for each time that the screen is drawn.
+
+A file at the path of the socket that is no socket stays, and tmux says so and ends with status 1. The server and the programs in its panes get none of the files that were open in the program that started the server. When the server is killed, each client still puts its terminal back in order.
 
 `Screens.` Lines drawn with the VT100 set are captured as line characters, and not as letters between shifts. The history stays in reach while a full-screen program covers it. A wide character that a narrower screen cuts off goes away whole. After a picture character whose width terminals disagree about, the cursor is set again, so that the rest of the line is in its place. In a tree, a mark shows at once. The place in the history stays in the corner after a new size.
 
 `Keys.` Several keys that arrive at once in a prompt all count. Clicks on different places or panes are no double click. C-BSpace is a key. list-keys writes Shift-Tab as BTab, and control characters in small letters, as in C-a.
 
-`Commands.` A new window has the name of its program from the start. kill-window `-a` spares a window also where it is linked a second time. After a mistake, the exit status is 1 also when a later command ends the server. The variables of buffers are not among those that display-message `-a` prints, and `#{copy_cursor_line}` does not have the place in the corner in it.
+`Commands.` A new window has the name of its program from the start. kill-window `-a` spares a window also where it is linked a second time. After a mistake, the exit status is 1 also when a later command ends the server. The variables of buffers are not among those that display-message `-a` prints, and `#{copy_cursor_line}` does not have the place in the corner in it. When save-buffer or load-buffer cannot use its file, the commands after it do not run, so that a buffer that was not saved is not deleted. A command of pipe-pane gets everything that the pane wrote, also when the pipe is turned off right after. When a window in a group of sessions gets another number, the other sessions stay with the window that they show, and not with its number.
 
 `Unchanged.` The option xterm-keys and the flag `-q` are taken and do nothing, as in the original. The features margins and rectfill say what this tmux has no use for.
+
+## Limits
+
+Control mode, in which a program such as iTerm2 draws the windows itself, is not there: `-C` is refused, and so are `-A`, `-B`, `-C`, and `-r` of refresh-client, which belong to it. customize-mode, a list to change options in, and server-access, which lets other users in, say that they are not supported. So do the flag `-v`, with which the original writes a log, display-message `-v`, and capture-pane `-P`. The key e of choose-buffer, which edits a buffer, does nothing, and the border of a popup has no menu. Pictures as sixels are not shown.
+
+A character can have up to 6 marks on it. A program that does not read its input gets no more once 64 MiB wait for it, and neither does a command of pipe-pane. A client whose terminal is more than 16 MiB behind misses what programs put on the clipboard or pass through to it. Titles, names, and folders that a program sets are cut at 65,536 bytes. A width or a precision in a format is at most 10,000.
 
 ## Where it works
 

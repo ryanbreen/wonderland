@@ -68,6 +68,7 @@ impl Server {
         let (Some(from_session), Some(from_index), Some(window)) = (from.session, from.index, from.window) else { return Err("no current target".to_owned()) };
         let (session, index) = self.target_index(command.value('t'), state)?;
         if session == from_session && index == Some(from_index) && !command.has('a') && !command.has('b') { return Err(format!("same index: {from_index}")); }
+        if self.share_windows(session, from_session) { return Err("sessions are grouped".to_owned()); }
         let slot = self.slot_for(command, state, session, index)?;
         // A place that was made may have moved the window itself.
         let from_index = if session == from_session { self.shifted(&from, slot, command) } else { from_index };
@@ -97,6 +98,7 @@ impl Server {
         let to = self.target_window(command.value('t'), state)?;
         let (Some(from_session), Some(from_index), Some(from_window)) = (from.session, from.index, from.window) else { return Err("no current target".to_owned()) };
         let (Some(to_session), Some(to_index), Some(to_window)) = (to.session, to.index, to.window) else { return Err("no current target".to_owned()) };
+        if self.share_windows(from_session, to_session) { return Err("can't move window, sessions are grouped".to_owned()); }
         if from_window == to_window { return Ok(()); }
         self.exchange((from_session, from_index), (to_session, to_index));
         if command.has('d') {
@@ -111,7 +113,7 @@ impl Server {
     pub fn unlink_window(&mut self, command: &Command, state: &State) -> Result<(), String> {
         let target = self.target_window(command.value('t'), state)?;
         let (Some(session), Some(index), Some(window)) = (target.session, target.index, target.window) else { return Err("no current target".to_owned()) };
-        if !command.has('k') && self.links_of(window).len() < 2 { return Err("window only linked to one session".to_owned()); }
+        if !command.has('k') && self.places_of(window) < 2 { return Err("window only linked to one session".to_owned()); }
         self.unlink(session, index);
         self.settle_session(session);
         Ok(())

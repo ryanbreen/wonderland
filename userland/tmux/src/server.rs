@@ -114,10 +114,12 @@ impl Server {
 
     /// Whether nothing is left for which the server should be there.
     fn is_over(&mut self) -> bool {
-        if self.leaving { return self.clients.is_empty() || self.leaves_at.is_some_and(|time| time <= Instant::now()); }
+        // What a pane wrote last goes to its pipe first.
+        let gives = self.jobs.values().any(|job| job.closes && !job.waiting.is_empty());
+        if self.leaving { return self.clients.is_empty() && !gives || self.leaves_at.is_some_and(|time| time <= Instant::now()); }
         if !self.ready || !self.clients.is_empty() && !self.clients.values().all(|client| client.ending) { return false; }
         if self.queues.values().any(|queue| !queue.items.is_empty() || queue.waiting.is_some()) { return false; }
-        if self.sessions.is_empty() { self.served && self.flag(Default::default(), "exit-empty") && self.clients.is_empty() } else { false }
+        if self.sessions.is_empty() { self.served && self.flag(Default::default(), "exit-empty") && self.clients.is_empty() && !gives } else { false }
     }
 
     /// Do all that can be done now, and show it.
@@ -320,6 +322,7 @@ impl Server {
     /// A client is gone, whether it said so or not.
     fn lose_client(&mut self, id: u32) {
         self.close_overlay(id);
+        self.close_prompt(id);
         let Some(client) = self.clients.remove(&id) else { return };
         let _ = self.poller.remove(client.stream.as_fd());
         self.queues.remove(&id);
@@ -395,7 +398,10 @@ impl Server {
             Timer::Clock(pane) => self.clock_tick(pane),
             Timer::Click(id, number) => self.click_over(id, number),
             Timer::Scroll(id, number) => self.scroll_selection(id, number),
-            Timer::Gone(pane) => self.pane_ended(pane),
+            Timer::Gone(id, pid) => {
+                // The pane can have another program by now.
+                if self.panes.get(&id).is_some_and(|pane| pane.pid == pid) { self.pane_ended(id); }
+            }
             Timer::Shown(command) => {
                 let time = now();
                 // Only what the status line still shows runs again, and it asks for that itself.

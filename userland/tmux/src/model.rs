@@ -297,6 +297,15 @@ impl Server {
         links.filter(|&(_, _, linked)| linked == window).map(|(session, index, _)| (session, index)).collect()
     }
 
+    /// In how many places a window is, where that of all sessions of a group is one.
+    pub fn places_of(&self, window: u32) -> usize {
+        let first = |session: u32| self.group_of(session).first().copied().unwrap_or(session);
+        self.links_of(window).into_iter().map(|(session, index)| (first(session), index)).collect::<std::collections::BTreeSet<_>>().len()
+    }
+
+    /// Whether two sessions are not the same and have the same windows.
+    pub fn share_windows(&self, one: u32, other: u32) -> bool { one != other && self.group_of(one).contains(&other) }
+
     /// The other sessions of the group of one.
     pub fn group_of(&self, session: u32) -> Vec<u32> {
         let Some(group) = self.sessions.get(&session).and_then(|session| session.group.as_ref()) else { return vec![session] };

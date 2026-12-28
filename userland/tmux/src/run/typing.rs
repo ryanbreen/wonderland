@@ -26,7 +26,7 @@ impl Server {
         let Some(id) = target.pane else { return Err("no current target".to_owned()) };
         if command.name() == "send-prefix" {
             let prefix = self.key_option_at(target.into(), if command.has('2') { "prefix2" } else { "prefix" });
-            if let Some(key) = prefix { self.inject(id, key, state, target); }
+            if let Some(key) = prefix { self.inject(id, &[key], state, target); }
             return Ok(());
         }
         let times = command.value('N').map(|text| super::number(text, 1, i64::from(i32::MAX), "repeat count")).transpose()?.map(|times| times as usize);
@@ -56,40 +56,45 @@ impl Server {
         }
         let client = if command.has('K') { self.target_client(command.value('c'), state).ok() } else { None };
         if command.has('K') && client.is_none() { return Ok(()); }
+        // Keys that follow each other go together, since a mode does what they are for later.
+        let mut keys = Vec::new();
         for _ in 0..times.unwrap_or(1) {
             if command.args.is_empty() {
-                if let Some(key) = state.key.filter(|key| !key.is_mouse()) { self.inject(id, key, state, target); }
+                if let Some(key) = state.key.filter(|key| !key.is_mouse()) { keys.push(key); }
                 continue;
             }
             for word in command.rest(0) {
                 let named = if command.has('l') { None } else { Key::parse(&word) };
+                let in_mode = self.panes.get(&id).is_some_and(|pane| !pane.modes.is_empty());
                 if let Some(client) = client {
                     let keys = match named { Some(key) => vec![key], None => keys_of(&text::to_bytes(&word)) };
                     for key in keys { self.key(client, key, None); }
                 } else if command.has('H') {
                     let byte = u32::from_str_radix(word.trim_start_matches("0x"), 16).ok().filter(|&code| code < 256);
-                    if let Some(byte) = byte { self.type_text(id, &[byte as u8], state, target); }
-                } else if let Some(key) = named { self.inject(id, key, state, target); }
-                else { self.type_text(id, &text::to_bytes(&word), state, target); }
+                    if let Some(byte) = byte { if in_mode { keys.extend(keys_of(&[byte as u8])); } else { self.type_text(id, &[byte as u8]); } }
+                } else if let Some(key) = named { if in_mode { keys.push(key); } else { self.inject(id, &[key], state, target); } }
+                else if in_mode { keys.extend(keys_of(&text::to_bytes(&word))); } else { self.type_text(id, &text::to_bytes(&word)); }
             }
         }
+        self.inject(id, &keys, state, target);
         Ok(())
     }
 
-    /// Give a key to a pane, or do what it does in the mode that the pane has.
-    fn inject(&mut self, id: u32, key: Key, state: &State, target: Target) {
+    /// Give keys to a pane, or do what they do in the mode that the pane has.
+    fn inject(&mut self, id: u32, keys: &[Key], state: &State, target: Target) {
         let table = self.panes.get(&id).and_then(|pane| pane.mode()).and_then(|mode| mode.table(self, target.window));
-        let Some(table) = table else { return self.pane_key(state.queue, id, key, None) };
-        if let Some(list) = self.binding(table, key).map(|binding| binding.list.clone()) { self.insert(&list, State { key: Some(key), mouse: None, ..state.at(target) }); }
+        let Some(table) = table else {
+            for &key in keys { self.pane_key(state.queue, id, key, None); }
+            return;
+        };
+        // What is put before all others of a queue last comes first.
+        for &key in keys.iter().rev() {
+            if let Some(list) = self.binding(table, key).map(|binding| binding.list.clone()) { self.insert(&list, State { key: Some(key), mouse: None, ..state.at(target) }); }
+        }
     }
 
     /// Give text to a pane as if it was typed.
-    fn type_text(&mut self, id: u32, bytes: &[u8], state: &State, target: Target) {
-        if self.panes.get(&id).is_some_and(|pane| !pane.modes.is_empty()) {
-            // A mode takes the keys one by one, and the last one comes first in a queue.
-            for key in keys_of(bytes).into_iter().rev() { self.inject(id, key, state, target); }
-            return;
-        }
+    fn type_text(&mut self, id: u32, bytes: &[u8]) {
         for id in self.typed_into(id) { if self.panes.get(&id).is_some_and(|pane| pane.modes.is_empty() && !pane.input_off) { self.write_pane(id, bytes); } }
     }
 
@@ -135,7 +140,7 @@ impl Server {
             let last = past + h - 1;
             let edge = |flag: char, usual: usize, whole: usize| match command.value(flag) {
                 Some("-") => whole,
-                Some(text) => text.parse::<i64>().map_or(usual, |n| (past as i64 + n).clamp(0, last as i64) as usize),
+                Some(text) => text.parse::<i64>().map_or(usual, |n| (past as i64).saturating_add(n).clamp(0, last as i64) as usize),
                 None => usual,
             };
             let (from, to) = (edge('S', past, 0), edge('E', last, last));
@@ -259,8 +264,8 @@ impl Writer {
 fn open_link(pane: &crate::model::Pane, link: u32, out: &mut String) {
     match pane.vt.link(link) {
         Some((name, address)) => {
-            let name = if name.is_empty() { String::new() } else { format!("id={}", text::from_bytes(name)) };
-            let _ = write!(out, "\x1b]8;{name};{}\x1b\\", text::from_bytes(address));
+            let name = if name.is_empty() { String::new() } else { format!("id={}", text::address(name)) };
+            let _ = write!(out, "\x1b]8;{name};{}\x1b\\", text::address(address));
         }
         None => out.push_str("\x1b]8;;\x1b\\"),
     }

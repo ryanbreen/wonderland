@@ -90,8 +90,8 @@ pub enum Timer {
     Click(u32, u64),
     /// A selection with the mouse goes on past an edge.
     Scroll(u32, u64),
-    /// The terminal of a pane has closed, and its program should have ended.
-    Gone(u32),
+    /// The terminal of a pane has closed, and this program in it should have ended.
+    Gone(u32, i32),
     Nothing,
     Shown(String),
 }

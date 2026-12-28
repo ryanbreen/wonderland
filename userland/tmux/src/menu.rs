@@ -151,7 +151,7 @@ impl Menu {
             let base = if item.off { Look { attrs: base.attrs | cell::DIM, ..base } } else { base };
             let y = self.frame.y + 1 + at;
             if self.choice == Some(at) && !item.off { screen.fill(x + 1, y, w.saturating_sub(2), 1, Glyph::space(base)); }
-            let laid = status::lay_out(&item.name, &base, w - 4);
+            let laid = status::lay_out(&item.name, &base, w.saturating_sub(4));
             for &(from, to) in &laid.used { screen.put(x + 2 + from, y, (x + w).saturating_sub(2), &laid.glyphs[from..to]); }
             if let Some(key) = item.key.filter(|_| !item.off) {
                 let key: Vec<Glyph> = format!("({key})").chars().map(|c| Glyph::new(c, base)).collect();

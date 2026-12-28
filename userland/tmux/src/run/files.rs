@@ -319,7 +319,13 @@ impl Server {
                 }
                 return;
             }
-            _ => match error { Some(message) => self.tell_error(&state, &message), None => self.have_read(reading, all) },
+            _ => match error {
+                Some(message) => {
+                    self.tell_error(&state, &message);
+                    self.end_list(id);
+                }
+                None => self.have_read(reading, all),
+            },
         }
         self.resume(token);
     }

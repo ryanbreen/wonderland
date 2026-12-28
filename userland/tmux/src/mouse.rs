@@ -273,7 +273,7 @@ impl Server {
                 let (pane, (x, y)) = (pane?, place?);
                 let cell = pane.vt.cell(x, y);
                 let (_, address) = pane.vt.link(pane.vt.rare(cell).link)?;
-                crate::text::from_bytes(address)
+                crate::text::address(address)
             }
             _ => return None,
         })

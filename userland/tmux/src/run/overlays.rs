@@ -2,8 +2,8 @@
 use crate::{
     cell::Look,
     choose::{self, What, Wish},
-    command::{Arg, Command},
-    format::Context,
+    command::{Arg, Command, List},
+    format::{unquoted, Context},
     keys::Key,
     menu::{Does, Frame, Item, Menu, Overlay},
     model::{Place, Server, Target},
@@ -96,6 +96,28 @@ impl Server {
         }
     }
 
+    /// The commands of an item with the formats in them that they themselves would take as text.
+    fn filled(&self, context: &Context, list: &List) -> List {
+        let mut list = list.clone();
+        for command in list.0.iter_mut().flatten() {
+            let command = Rc::make_mut(command);
+            let (types, runs) = (matches!(command.name(), "send-keys" | "set-buffer"), command.name() == "if-shell");
+            for (at, arg) in command.args.iter_mut().enumerate() {
+                match arg {
+                    Arg::Text(text) if types => {
+                        let value = self.expand(context, text);
+                        *text = if text.contains("#{q") { unquoted(&value) } else { value };
+                    }
+                    // The condition is expanded when it is asked.
+                    Arg::Text(text) if runs && at > 0 => *text = self.expand(context, text),
+                    Arg::List(inside) if runs => *inside = Rc::new(self.filled(context, inside)),
+                    _ => {}
+                }
+            }
+        }
+        list
+    }
+
     pub fn display_menu(&mut self, command: &Command, state: &State) -> Outcome {
         let id = self.target_client(command.value('c'), state)?;
         let target = match command.value('t') { Some(name) => self.target_pane(Some(name), state)?, None => self.target_of_client(id, state) };
@@ -115,7 +137,7 @@ impl Server {
             items.push(Some(Item {
                 name: if off { name[1..].to_owned() } else { name },
                 key: Key::parse(&key.text()),
-                does: Does::Run(match does { Arg::Text(text) => self.expand(&context, text), Arg::List(list) => list.text(false) }),
+                does: Does::Run(match does { Arg::Text(text) => self.expand(&context, text), Arg::List(list) => self.filled(&context, list).text(false) }),
                 off,
             }));
         }

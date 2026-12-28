@@ -170,11 +170,38 @@ fn substitute(pattern: &str, by: &str, value: &str, ignore_case: bool) -> String
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// No number has more digits, and nothing is filled up to more columns.
+const WIDEST: usize = 10_000;
+
 fn shell_quoted(value: &str) -> String {
     let mut out = String::new();
     for c in value.chars() {
+        // A shell drops an end of a line with a backslash before it, and takes one without for the end of a command.
+        if c == '\n' { out.push_str("'\n'"); continue; }
         if "|&;<>()$`\\\"'*?[# =%".contains(c) { out.push('\\'); }
         out.push(c);
+    }
+    out
+}
+
+/// The value of a text that was quoted for a shell.
+pub fn unquoted(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(c) = rest.chars().next() {
+        if let Some(after) = rest.strip_prefix("'\n'") {
+            out.push('\n');
+            rest = after;
+            continue;
+        }
+        rest = &rest[c.len_utf8()..];
+        match rest.chars().next().filter(|_| c == '\\') {
+            Some(next) => {
+                out.push(next);
+                rest = &rest[next.len_utf8()..];
+            }
+            None => out.push(c),
+        }
     }
     out
 }
@@ -310,7 +337,7 @@ impl Server {
         } else if let Some(modifier) = get("e") {
             let operator = modifier.args.first().copied().unwrap_or("");
             let whole = !modifier.args.get(1).is_some_and(|flags| flags.contains('f'));
-            let digits = modifier.args.get(2).and_then(|n| n.parse().ok()).unwrap_or(if whole { 0 } else { 2 });
+            let digits = modifier.args.get(2).and_then(|n| n.parse().ok()).unwrap_or(if whole { 0 } else { 2 }).min(WIDEST);
             let Some((a, b)) = both(rest) else { return Some(String::new()) };
             let (Some(a), Some(b)) = (number(&a, whole), number(&b, whole)) else { return Some(String::new()) };
             match compute(operator, a, b, whole) {
@@ -364,7 +391,7 @@ impl Server {
         }
         if let Some(modifier) = get("p") {
             let width: isize = modifier.args.first().and_then(|n| n.parse().ok()).unwrap_or(0);
-            let spaces = " ".repeat(width.unsigned_abs().saturating_sub(text::width(&value)));
+            let spaces = " ".repeat(width.unsigned_abs().min(WIDEST).saturating_sub(text::width(&value)));
             value = if width > 0 { value + &spaces } else { spaces + &value };
         }
         if has("n") { value = value.len().to_string(); }
@@ -643,7 +670,7 @@ impl Server {
                 std::iter::once(&session.current).chain(before).position(|&index| Some(index) == target.index).unwrap_or(0).to_string()
             }
             "window_marked_flag" => truth(self.marked().is_some_and(|marked| (marked.session, marked.index) == (target.session, target.index))),
-            "window_linked" => truth(sessions(false).len() > 1),
+            "window_linked" => truth(self.places_of(window.id) > 1),
             "window_linked_sessions" => self.links_of(window.id).len().to_string(),
             "window_linked_sessions_list" => list(sessions(false)),
             "window_active_sessions" => sessions(true).len().to_string(),
@@ -728,7 +755,7 @@ impl Server {
             "cursor_y" => vt.cursor().1.to_string(),
             "cursor_character" => {
                 let (x, y) = vt.cursor();
-                vt.cell(x, y).display_char().to_string()
+                text::seen(vt.cell(x, y).display_char()).to_string()
             }
             "cursor_flag" => return edge(vt.cursor_visible()),
             "insert_flag" => return edge(vt.insert_mode()),

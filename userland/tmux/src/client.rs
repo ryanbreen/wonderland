@@ -15,6 +15,9 @@ use std::{
     time::Instant,
 };
 
+/// With so much waiting for it, a client gets nothing more that is no part of the screen.
+const MOST: usize = 1 << 24;
+
 /// A message in the status line.
 pub struct Message {
     pub text: String,
@@ -82,6 +85,8 @@ pub struct Client {
     pub dirty: bool,
     pub drawn: Instant,
     pub draw_due: bool,
+    /// Its terminal is to ring with the next frame.
+    pub rings: bool,
     pub stopped: bool,
     pub message: Option<Message>,
     pub prompt: Option<Prompt>,
@@ -111,7 +116,7 @@ impl Client {
             quiet: false, has_terminal: false, force_256: false, terminal: Terminal::default(), session: None, last_session: None,
             created: now(), activity: now(), used: 0, table: "root".to_owned(), repeats: None, table_number: 0, decoder: Decoder::default(),
             escape_number: 0, pastes: false, last_key: None, fast_keys: false, read_only: false, ignores_size: false, own_pane: false,
-            panes: std::collections::BTreeMap::new(), screen: None, dirty: false, drawn: Instant::now(), draw_due: false, stopped: false, message: None,
+            panes: std::collections::BTreeMap::new(), screen: None, dirty: false, drawn: Instant::now(), draw_due: false, rings: false, stopped: false, message: None,
             prompt: None, overlay: None, lines: Vec::new(), status_time: 0, pan: None, clicks: crate::mouse::Clicks::default(), status: 0, failed: false,
             ending: false, input: None, locked: false, focused: true,
         }
@@ -153,9 +158,9 @@ impl Client {
         self.send(Kind::PrintError, &bytes);
     }
 
-    /// Bytes for its terminal that are no part of the screen.
+    /// Bytes for its terminal that are no part of the screen. One that is far behind misses them.
     pub fn send_raw(&mut self, bytes: &[u8]) {
-        if self.session.is_some() && !self.stopped { self.send(Kind::Output, bytes); }
+        if self.session.is_some() && !self.stopped && !self.locked && self.waiting.len() <= MOST { self.send(Kind::Output, bytes); }
     }
 
     /// Give it what it can take now.

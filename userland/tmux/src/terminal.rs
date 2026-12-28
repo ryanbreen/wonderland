@@ -356,9 +356,11 @@ impl Writer<'_> {
             self.text(if self.graphics { "\x1b(0" } else { "\x1b(B" });
         }
         if glyph.ch.is_ascii() || self.terminal.utf8 {
-            let mut text = String::new();
-            glyph.push_to(&mut text);
-            self.out.extend(crate::text::to_bytes(&text));
+            for c in std::iter::once(glyph.ch).chain(glyph.marks.into_iter().filter(|&mark| mark != '\0')) {
+                // Neither a byte that is no UTF-8 nor a control goes out: together they could be a command.
+                let c = if c.is_control() { char::REPLACEMENT_CHARACTER } else { crate::text::seen(c) };
+                self.out.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes());
+            }
         } else {
             for _ in 0..glyph.width { self.out.push(line.unwrap_or(b'_')); }
         }

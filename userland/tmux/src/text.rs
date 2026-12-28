@@ -5,17 +5,24 @@
 const BYTES: u32 = 0x10_ff00;
 
 pub fn from_bytes(bytes: &[u8]) -> String {
-    match std::str::from_utf8(bytes) {
-        Ok(text) => text.to_owned(),
-        Err(_) => bytes
-            .utf8_chunks()
-            .flat_map(|chunk| {
-                let strange = chunk.invalid().iter();
-                chunk.valid().chars().chain(strange.filter_map(|&byte| char::from_u32(BYTES + u32::from(byte))))
-            })
-            .collect(),
+    if let Some(text) = std::str::from_utf8(bytes).ok().filter(|text| !text.contains(|c| byte(c).is_some())) { return text.to_owned(); }
+    let mut out = String::with_capacity(bytes.len());
+    let keep = |bytes: &[u8], out: &mut String| out.extend(bytes.iter().filter_map(|&byte| char::from_u32(BYTES + u32::from(byte))));
+    for chunk in bytes.utf8_chunks() {
+        for c in chunk.valid().chars() {
+            // One of these characters itself stays as its bytes, and so never becomes one byte.
+            if byte(c).is_some() { keep(c.encode_utf8(&mut [0; 4]).as_bytes(), &mut out); } else { out.push(c); }
+        }
+        keep(chunk.invalid(), &mut out);
     }
+    out
 }
+
+/// A character of a program for a screen. The one that would stand for a byte is not there.
+pub fn seen(c: char) -> char { if byte(c).is_some() { char::REPLACEMENT_CHARACTER } else { c } }
+
+/// The address or the name of a link. It has nothing in it that a terminal or a shell acts on.
+pub fn address(bytes: &[u8]) -> String { from_bytes(bytes).chars().filter(|&c| !c.is_control() && byte(c).is_none()).collect() }
 
 fn byte(c: char) -> Option<u8> {
     u32::from(c).checked_sub(BYTES + 0x80).and_then(|n| u8::try_from(n + 0x80).ok())
@@ -51,44 +58,62 @@ pub fn first_columns(text: &str, most: usize) -> &str {
     end.map_or(text, |(at, _)| &text[..at])
 }
 
-/// The parts of a text with styles in it: what each is, and how wide it shows. A `#` that is written twice shows once.
-fn styled_parts(text: &str) -> Option<Vec<(&str, usize)>> {
-    let mut out = Vec::new();
-    let mut rest = text;
-    while let Some(c) = rest.chars().next() {
-        if c != '#' {
-            let (one, after) = rest.split_at(c.len_utf8());
-            out.push((one, columns(c)));
-            rest = after;
-            continue;
+/// The parts of a text with styles in it: what each is, and how wide it shows. A `#` that is written twice
+/// shows once. The text ends before a style that has no end, and `is_cut` tells that.
+struct Parts<'a> {
+    rest: &'a str,
+    /// Marks that come before the rest: how many, and what each is.
+    pairs: usize,
+    pair: &'static str,
+    is_cut: bool,
+}
+
+impl<'a> Parts<'a> {
+    fn of(text: &'a str) -> Self { Self { rest: text, pairs: 0, pair: "", is_cut: false } }
+}
+
+impl<'a> Iterator for Parts<'a> {
+    type Item = (&'a str, usize);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if let Some(pairs) = self.pairs.checked_sub(1) {
+            self.pairs = pairs;
+            return Some((self.pair, 1));
         }
-        let marks = rest.len() - rest.trim_start_matches('#').len();
-        let begins = rest[marks..].starts_with('[');
-        let pairs = if begins { marks / 2 } else { marks.div_ceil(2) };
-        out.extend(std::iter::repeat_n(if marks == 1 { "#" } else { "##" }, pairs).map(|pair| (pair, 1)));
-        rest = &rest[marks..];
-        if begins && marks % 2 == 1 {
-            let end = rest.find(']')? + 1;
-            // The style with the mark before it.
-            let at = text.len() - rest.len() - 1;
-            out.push((&text[at..at + end + 1], 0));
-            rest = &rest[end..];
+        let c = self.rest.chars().next()?;
+        let (mut end, mut width) = (c.len_utf8(), columns(c));
+        if c == '#' {
+            let marks = self.rest.len() - self.rest.trim_start_matches('#').len();
+            // The last one of an odd number belongs to a style.
+            let own = if self.rest[marks..].starts_with('[') { marks / 2 * 2 } else { marks };
+            if own > 0 {
+                (self.rest, self.pairs, self.pair) = (&self.rest[own..], own.div_ceil(2), if marks == 1 { "#" } else { "##" });
+                return self.next();
+            }
+            let Some(close) = self.rest.find(']') else {
+                (self.rest, self.is_cut) = ("", true);
+                return None;
+            };
+            (end, width) = (close + 1, 0);
         }
+        let (part, after) = self.rest.split_at(end);
+        self.rest = after;
+        Some((part, width))
     }
-    Some(out)
 }
 
 /// How many columns a text takes without its styles.
 pub fn styled_width(text: &str) -> usize {
-    styled_parts(text).map_or(0, |parts| parts.iter().map(|part| part.1).sum())
+    let mut parts = Parts::of(text);
+    let width = parts.by_ref().map(|part| part.1).sum();
+    if parts.is_cut { 0 } else { width }
 }
 
 /// The start of a text that shows in so many columns.
 pub fn styled_start(text: &str, most: usize) -> String {
-    let Some(parts) = styled_parts(text) else { return styled_start(&text[..text.rfind("#[").unwrap_or(0)], most) };
     let (mut used, mut out) = (0, String::new());
     let mut after_mark = false;
-    for (part, width) in parts {
+    for (part, width) in Parts::of(text) {
         let styles = width == 0 && part.len() > 1;
         // A style and the marks right before it stay together.
         if used + width > most || used >= most && !(styles && after_mark) { break; }
@@ -102,17 +127,17 @@ pub fn styled_start(text: &str, most: usize) -> String {
 /// The end of a text that shows in so many columns, and all styles before it.
 pub fn styled_end(text: &str, most: usize) -> String {
     let skip = styled_width(text).saturating_sub(most);
-    let Some(parts) = styled_parts(text).filter(|_| skip > 0) else { return text.to_owned() };
+    if skip == 0 { return text.to_owned(); }
     let mut before = 0;
     let mut out = String::new();
-    for (part, width) in parts {
+    for (part, width) in Parts::of(text) {
         if width == 0 && part.len() > 1 || before >= skip { out.push_str(part); }
         before += width;
     }
     out
 }
 
-/// Text from a program or a user for a name: controls are shown, and do nothing.
+/// Text from a program or a user for a name: controls and strange bytes are shown, and do nothing.
 pub fn clean(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text.chars().peekable();
@@ -121,7 +146,7 @@ pub fn clean(text: &str) -> String {
             '\\' => out.push_str("\\\\"),
             '\0' if !rest.peek().is_some_and(|next| matches!(next, '0'..='7')) => out.push_str("\\0"),
             c if c.is_control() => escape_control(c, &mut out),
-            c => out.push(c),
+            c => match byte(c) { Some(byte) => out.push_str(&format!("\\{byte:03o}")), None => out.push(c) },
         }
     }
     out

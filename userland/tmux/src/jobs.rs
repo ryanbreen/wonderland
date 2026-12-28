@@ -7,6 +7,7 @@ use crate::{
 };
 use bu_sys::events::Interest;
 use std::{
+    collections::VecDeque,
     fs::File,
     io::{self, Read, Write},
     os::{fd::{AsFd, OwnedFd}, unix::process::CommandExt},
@@ -31,7 +32,9 @@ pub struct Job {
     pub pid: i32,
     pub output: Option<File>,
     pub input: Option<File>,
-    pub waiting: Vec<u8>,
+    pub waiting: VecDeque<u8>,
+    /// Its input ends when it has read all that waits.
+    pub closes: bool,
     pub bytes: Vec<u8>,
     pub ended: Option<End>,
     pub purpose: For,
@@ -97,7 +100,7 @@ impl Server {
                 self.poller.add(file.as_fd(), crate::server::JOB | id << 1 | half, interest)?;
             }
         }
-        self.jobs.insert(id, Job { command: command.to_owned(), pid: started.id() as i32, output, input, waiting: Vec::new(), bytes: Vec::new(), ended: None, purpose });
+        self.jobs.insert(id, Job { command: command.to_owned(), pid: started.id() as i32, output, input, waiting: VecDeque::new(), closes: matches!(purpose, For::Nothing), bytes: Vec::new(), ended: None, purpose });
         Ok(id)
     }
 
@@ -105,7 +108,7 @@ impl Server {
     pub fn feed_job(&mut self, id: u64, bytes: &[u8]) {
         let Some(job) = self.jobs.get_mut(&id) else { return };
         if job.input.is_none() || job.waiting.len() > MOST { return; }
-        job.waiting.extend_from_slice(bytes);
+        job.waiting.extend(bytes);
         self.write_job(id);
     }
 
@@ -114,7 +117,7 @@ impl Server {
         let Some(input) = &mut job.input else { return };
         let mut gone = false;
         while !job.waiting.is_empty() {
-            match input.write(&job.waiting) {
+            match input.write(job.waiting.as_slices().0) {
                 Ok(count) => { job.waiting.drain(..count); }
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
@@ -123,14 +126,13 @@ impl Server {
         }
         let interest = if job.waiting.is_empty() { Interest::Nothing } else { Interest::Write };
         let _ = self.poller.change(input.as_fd(), crate::server::JOB | id << 1 | 1, interest);
-        // Copied text ends with the file.
-        if gone || job.waiting.is_empty() && matches!(job.purpose, For::Nothing) { self.close_input(id); }
+        if gone || job.waiting.is_empty() && job.closes { self.close_input(id); }
     }
 
     pub fn close_input(&mut self, id: u64) {
         let Some(job) = self.jobs.get_mut(&id) else { return };
         if let Some(input) = job.input.take() { let _ = self.poller.remove(input.as_fd()); }
-        job.waiting = Vec::new();
+        job.waiting = VecDeque::new();
     }
 
     pub fn read_job(&mut self, id: u64) {
@@ -202,12 +204,13 @@ impl Server {
         }
     }
 
-    /// Stop what a pane writes to a job.
+    /// Stop what a pane writes to a job, which still gets what was written before.
     pub fn end_pipe(&mut self, id: u64) {
-        self.close_input(id);
         if let Some(job) = self.jobs.get_mut(&id) {
+            job.closes = true;
             if let Some(output) = job.output.take() { let _ = self.poller.remove(output.as_fd()); }
         }
+        self.write_job(id);
         self.finish_job(id);
     }
 
