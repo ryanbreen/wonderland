@@ -977,14 +977,22 @@ impl Removal {
     /// Why the home that would go is not this account's alone: it is another's too,
     /// or has another's in it, or has something mounted in it, which would go as
     /// well. One that stays in any case is not looked at. Without `mounts`, only what one
-    /// user owns goes, whatever is mounted there.
-    pub(super) fn shares_home(&self, db: &Db, root: &Path, mounts: bool) -> Result<Option<String>> {
+    /// user owns goes, whatever is mounted there. `unsure` lets a home go though a source of
+    /// accounts that could have its other user cannot be asked.
+    pub(super) fn shares_home(&self, db: &Db, root: &Path, mounts: bool, unsure: bool) -> Result<Option<String>> {
         let (home, Some(Ok(place))) = &self.home else {
             return Ok(None);
         };
-        let others: Vec<_> = db.users.iter().map(|u| path(&u[5])).collect();
-        if let Some(at) = ac::home_in_use(root, path(home), &others)? {
-            let (user, home) = (shown(&db.users[at][0]), place.display());
+        let theirs = match db.others.users(&self.user) {
+            Err(_) if unsure => Vec::new(),
+            Err(why) => return Ok(Some(format!("another user can have {} too: {}", place.display(), String::from(why)))),
+            Ok(theirs) => theirs,
+        };
+        let theirs = theirs.iter().map(|user| (&user.name, &user.home));
+        let others: Vec<_> = db.users.iter().map(|u| (&u[0], &u[5])).chain(theirs).collect();
+        let homes: Vec<_> = others.iter().map(|(_, home)| path(home)).collect();
+        if let Some(at) = ac::home_in_use(root, path(home), &homes)? {
+            let (user, home) = (shown(others[at].0), place.display());
             return Ok(Some(format!("user '{user}' has a home in {home} too")));
         }
         // Of a link only the link goes.
@@ -1111,7 +1119,7 @@ pub(super) fn user(
         if a.has("remove") {
             let mut removal = Removal::find(tool, root, user, &home, uid)?;
             removal.tree = a.get("prefix").map(<[u8]>::to_vec);
-            if let Some(why) = removal.shares_home(db, root, true)? {
+            if let Some(why) = removal.shares_home(db, root, true, a.has("force"))? {
                 return Err(format!("shared home: {why}").into());
             }
             files.removal = Some(removal);

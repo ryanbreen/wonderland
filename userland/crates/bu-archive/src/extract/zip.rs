@@ -1,6 +1,6 @@
 //! Where unzip puts its files. Each part of a name is opened by itself, below
-//! the extraction directory. A link to a directory that was there before is followed, and one
-//! that this run made is not. A file gets its
+//! the extraction directory. A link to a directory is followed, unless this run made it or made
+//! a directory where it is now. A file gets its
 //! name when all of it is written, so nothing damaged takes a good file's place.
 use super::*;
 use crate::zip::Note;
@@ -8,9 +8,17 @@ use std::cell::RefCell;
 use std::hash::{BuildHasher, RandomState};
 
 type Outcome<T> = std::result::Result<T, Note>;
-/// The links that a run made, by device and inode. The archives after the one that has a link
-/// must not follow it either.
-pub(crate) type Made = BTreeSet<(u64, u64)>;
+/// A device and an inode.
+type Identity = (u64, u64);
+/// What a run made, also for the archives after the one that has it.
+#[derive(Default)]
+pub(crate) struct Made {
+    /// No member goes through one of these.
+    links: BTreeSet<Identity>,
+    /// By name. Somebody else can put a link or another directory in the place of one, and
+    /// that must not get its files, its mode, or its owner.
+    dirs: RefCell<BTreeMap<Vec<u8>, Identity>>,
+}
 
 pub(crate) struct Destination {
     /// What stands in front of a member's name in a message.
@@ -23,7 +31,7 @@ pub(crate) struct Destination {
     /// The directory of the last member. It stays open for the next one, because an archive
     /// has the files of a directory in a row, and nothing here takes its place.
     last: RefCell<Option<(Vec<u8>, Rc<File>)>>,
-    pub links: Made,
+    pub made: Made,
 }
 
 /// The open directory of a member, and the last part of its name.
@@ -53,6 +61,10 @@ pub(crate) struct Attributes {
     pub recorded: Option<(u32, u32)>,
     /// When it was last read, and when it was last written.
     pub times: Option<(i64, i64)>,
+}
+
+fn identity(dir: &File, name: &CStr) -> Result<Identity> {
+    entry(dir, name).status().map(|s| (s.st_dev, s.st_ino))
 }
 
 /// A message that ends with the reason, on a line of its own.
@@ -91,7 +103,7 @@ fn no_directory(shown: &[u8], whole: &[u8], err: &io::Error) -> Note {
 
 impl Destination {
     /// Only the last part of `base` is made, as in the reference.
-    pub fn new(base: &[u8], links: Made) -> Outcome<Self> {
+    pub fn new(base: &[u8], made: Made) -> Outcome<Self> {
         let dir = if base.is_empty() { b"." } else { base };
         let open = || File::open(path(dir)).and_then(|f| f.metadata().map(|m| (f, m.is_dir())));
         let root = match open() {
@@ -115,7 +127,7 @@ impl Destination {
             mask,
             dirs: BTreeMap::new(),
             last: RefCell::new(None),
-            links,
+            made,
         })
     }
 
@@ -139,8 +151,9 @@ impl Destination {
         let parts = above.strip_suffix(b"/").into_iter();
         for part in parts.flat_map(|dir| dir.split(|&b| b == b'/')) {
             shown.extend_from_slice(part);
+            let here = shown[self.prefix.len()..].to_vec();
             let name = CString::new(part).map_err(|err| failed(err.into()))?;
-            dir = match self.enter(&dir, &name, create) {
+            dir = match self.enter(&dir, &name, here, create) {
                 Ok(dir) => dir,
                 Err(err) if err.kind() == io::ErrorKind::NotFound && !create => return Ok(None),
                 Err(err) if err.kind() != io::ErrorKind::AlreadyExists && self.blocked(&dir, &name, &err) => {
@@ -155,22 +168,36 @@ impl Destination {
         Ok(Some(Place { parent, leaf }))
     }
 
-    fn enter(&self, dir: &File, name: &CStr, create: bool) -> Result<File> {
-        let own = directory(dir, name, create);
-        if own.is_err() && self.follows(dir, name) {
-            return match entry(dir, name).open_component(true) {
+    /// Open a directory in another one. `whole` is its name from the extraction directory.
+    fn enter(&self, dir: &File, name: &CStr, whole: Vec<u8>, create: bool) -> Result<File> {
+        let made = self.made.dirs.borrow().get(&whole).copied();
+        match directory(dir, name, false) {
+            Err(err) if create && err.kind() == io::ErrorKind::NotFound => {
+                self.make(dir, name, whole)?;
+                directory(dir, name, false)
+            }
+            Err(_) if made.is_none() && self.follows(dir, name) => match entry(dir, name).open_component(true) {
                 // The link leads nowhere, and has the name.
                 Err(err) if create && err.kind() == io::ErrorKind::NotFound => Err(io::ErrorKind::AlreadyExists.into()),
                 behind => behind,
-            };
+            },
+            Ok(found) if made.is_some_and(|made| identity(&found, c".").ok() != Some(made)) => {
+                Err(io::Error::other("Another directory has taken its place"))
+            }
+            result => result,
         }
-        own
+    }
+
+    fn make(&self, dir: &File, name: &CStr, whole: Vec<u8>) -> Result<()> {
+        entry(dir, name).create_directory(0o777)?;
+        self.made.dirs.borrow_mut().insert(whole, identity(dir, name)?);
+        Ok(())
     }
 
     /// Whether the name is a link that this run did not make.
     fn follows(&self, dir: &File, name: &CStr) -> bool {
         let status = entry(dir, name).status();
-        status.is_ok_and(|s| s.st_mode & TYPE == SYM && !self.links.contains(&(s.st_dev, s.st_ino)))
+        status.is_ok_and(|s| s.st_mode & TYPE == SYM && !self.made.links.contains(&(s.st_dev, s.st_ino)))
     }
 
     /// Something other than a directory has the name. Systems differ in the
@@ -187,8 +214,7 @@ impl Destination {
         let Some(place) = self.place(name, whole, true)? else {
             return Ok(false);
         };
-        let made = entry(&place.parent, &place.leaf).create_directory(0o777);
-        match made {
+        match self.make(&place.parent, &place.leaf, name.to_vec()) {
             Ok(()) => {
                 self.dirs.insert(name.to_vec(), attr);
                 Ok(true)
@@ -196,7 +222,7 @@ impl Destination {
             Err(err) if err.kind() == io::ErrorKind::AlreadyExists => match place.look() {
                 Present::Directory => Ok(false),
                 Present::Link(false) => Err(no_directory(&self.named(name), whole, &err)),
-                Present::Link(true) if self.enter(&place.parent, &place.leaf, false).is_ok() => Ok(false),
+                Present::Link(true) if self.enter(&place.parent, &place.leaf, name.to_vec(), false).is_ok() => Ok(false),
                 _ => Err(in_the_way(&self.named(name), whole)),
             },
             Err(err) => Err(no_directory(&self.named(name), whole, &err)),
@@ -345,8 +371,7 @@ impl Place {
             file: None,
         }
         .publish(replace)?;
-        let status = entry(&self.parent, &self.leaf).status()?;
-        made.insert((status.st_dev, status.st_ino));
+        made.links.insert(identity(&self.parent, &self.leaf)?);
         Ok(kept)
     }
 }
@@ -395,6 +420,53 @@ impl Drop for New<'_> {
             let _ = unlink(&self.place.parent, &self.name, false);
         }
     }
+}
+
+/// Only a link that was there before is the user's.
+#[test]
+fn nothing_takes_the_place_of_a_directory_made_here() {
+    use std::os::unix::fs::symlink;
+    let top = std::env::temp_dir().join(format!("unzip-places-{}", std::process::id()));
+    let (base, away) = (top.join("base"), top.join("away"));
+    let reset = || {
+        let _ = std::fs::remove_dir_all(&top);
+        std::fs::create_dir_all(away.join("sub")).unwrap();
+        std::fs::set_permissions(&away, Permissions::from_mode(0o700)).unwrap();
+        std::fs::create_dir(&base).unwrap();
+    };
+    let attr = || Attributes { mode: 0o755, ..Attributes::default() };
+    let name = base.as_os_str().as_bytes();
+    for swap in [
+        |away: &Path, site: &Path| symlink(away, site).unwrap(),
+        |_: &Path, site: &Path| {
+            std::fs::create_dir(site).unwrap();
+            std::fs::set_permissions(site, Permissions::from_mode(0o700)).unwrap();
+        },
+    ] {
+        // The first one makes `site` for itself, and the second one for a file in it.
+        for is_member in [true, false] {
+            reset();
+            let mut to = Destination::new(name, Made::default()).ok().unwrap();
+            if is_member {
+                assert!(matches!(to.directory(b"site", b"site", attr()), Ok(true)));
+            }
+            assert!(matches!(to.place(b"site/a/f", b"site/a/f", true), Ok(Some(_))));
+            std::fs::rename(base.join("site"), base.join("old")).unwrap();
+            swap(&away, &base.join("site"));
+            assert!(to.place(b"site/b/f", b"site/b/f", true).is_err());
+            assert_eq!(to.finish().len(), usize::from(is_member));
+            // Nor does the next archive go there.
+            let to = Destination::new(name, to.made).ok().unwrap();
+            assert!(to.place(b"site/b/f", b"site/b/f", true).is_err());
+            assert_eq!(std::fs::metadata(base.join("site")).unwrap().mode() & 0o777, 0o700);
+            assert!(!base.join("site/b").exists());
+        }
+    }
+    reset();
+    symlink(&away, base.join("site")).unwrap();
+    let to = Destination::new(name, Made::default()).ok().unwrap();
+    assert!(matches!(to.place(b"site/sub/f", b"site/sub/f", true), Ok(Some(_))));
+    std::fs::remove_dir_all(top).unwrap();
 }
 
 #[test]

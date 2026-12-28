@@ -30,8 +30,14 @@ impl Others {
         let table = if kind == "UID" { Table::Users } else { Table::Groups };
         Ok(self.ask(|| table.find_name(id))?.is_some())
     }
+    /// Every account, also those of the files, beside `except`.
+    pub fn users(self, except: &[u8]) -> Result<Vec<User>> {
+        let mut users = self.ask(|| find_users().map(Some))?.unwrap_or_default();
+        users.retain(|user| user.name != except);
+        Ok(users)
+    }
     /// An account beside `except` whose own group has this ID.
     pub fn of_group(self, gid: u32, except: &[u8]) -> Result<Option<User>> {
-        self.ask(|| Ok(find_users()?.into_iter().find(|user| user.gid == gid && user.name != except)))
+        Ok(self.users(except)?.into_iter().find(|user| user.gid == gid))
     }
 }

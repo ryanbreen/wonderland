@@ -9,9 +9,9 @@ Compared with **adduser 3.152**, the version in Debian 13, in all of its [10 tes
 [Where it works](#where-it-works) says how the systems differ.
 
 > [!NOTE]
-> **Limits:** `--no-preserve-root` is refused, so no option removes root's account. The original's message for it names that option, and so does this one. With `--remove-all-files`, files of a user who has the same ID only in another place, such as a container, go as well, as with the original.
+> See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Exit status](#exit-status) · [Files](#files) · [Where it works](#where-it-works) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Exit status](#exit-status) · [Limits](#limits) · [Files](#files) · [Where it works](#where-it-works) · [Related](#related)
 
 ## Examples
 
@@ -105,6 +105,12 @@ At the end deluser runs `/usr/local/sbin/deluser.local` if that is a program, wi
 
 - **`82`**\
   An account file could not be read or changed, and the files stay as they were. Or the account is gone, but its home directory, its mailbox, or another file could not be removed, or nobody can tell whether it is protected.
+
+## Limits
+
+`--no-preserve-root` is refused, so no option removes root's account. The original's message for it names that option, and so does this one. With `--remove-all-files`, files of a user who has the same ID only in another place, such as a container, go as well, as with the original.
+
+On Linux, the accounts of other sources of `/etc/nsswitch.conf` count too, such as those of a directory: a group that is the primary one of such an account stays, and a home or a user ID that it shares makes `--remove-home` or `--remove-all-files` refuse. If a source cannot be asked, the group stays with a warning, and those two options refuse with status 82 and change nothing. [id(1)](id.md) says which sources a static program can ask, and it cannot ask ldap, sss, or nis for all of their accounts. There, use deluser alone, and remove the files yourself. With `--root` only the files of that tree count.
 
 ## Files
 

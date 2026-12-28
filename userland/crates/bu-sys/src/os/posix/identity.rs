@@ -305,7 +305,8 @@ mod tables {
         fn getgrent() -> *const Group;
         fn endgrent();
     }
-    pub fn all_users() -> Vec<User> {
+    /// Every account, and why there can be more.
+    pub fn all_users() -> (Vec<User>, Option<io::Error>) {
         let _one = LISTING.lock().unwrap_or_else(|held| held.into_inner());
         let mut users = Vec::new();
         // SAFETY: until endpwent, LISTING keeps every other listing out, and no other
@@ -319,8 +320,14 @@ mod tables {
             endpwent();
         }
         #[cfg(all(target_os = "linux", target_env = "musl"))]
-        users.extend(crate::accounts::sources::list().0);
-        once(users, |user: &User| &user.name)
+        let unasked = {
+            let (more, why) = crate::accounts::sources::list();
+            users.extend(more);
+            why
+        };
+        #[cfg(not(all(target_os = "linux", target_env = "musl")))]
+        let unasked = None;
+        (once(users, |user: &User| &user.name), unasked)
     }
     /// The first entry of each name. The directory service of macOS lists the
     /// accounts of the two files a second time.

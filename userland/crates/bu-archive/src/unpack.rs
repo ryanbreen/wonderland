@@ -232,6 +232,7 @@ fn members<R: Read>(
     let mut budget = METADATA_LIMIT;
     let mut requests = selection::Requests::new(o);
     let (users, groups) = (extract::Accounts::default(), extract::Accounts::default());
+    let is_root = bu_sys::user_ids().1 == 0;
     while !requests.complete() {
         let next = if o.tar {
             tar::next(r, &mut global, failure, o)?
@@ -243,24 +244,6 @@ fn members<R: Read>(
         }
         let Some(mut e) = next else { break };
         e.validate()?;
-        if !o.tar && !o.numeric {
-            // The tar formats have names for the owners.
-            for (accounts, table, name, id) in [
-                (&users, Table::Users, &e.user, &mut e.uid),
-                (&groups, Table::Groups, &e.group, &mut e.gid),
-            ] {
-                match accounts.resolve(table, name, *id) {
-                    // A list has the number, and a file that is made keeps the owner it gets.
-                    Err(_) | Ok(extract::NOBODY) if o.op != b'x' => {}
-                    Ok(found) => *id = found,
-                    Err(why) => {
-                        let told = report(&[b"cpio: ", &reporting::named(&e.name), b": ", why.to_string().as_bytes(), b"\n"]);
-                        failure.get_or_insert(told);
-                        *id = extract::NOBODY;
-                    }
-                }
-            }
-        }
         let mut place = 0;
         let selected = if o.tar {
             let base = requests.select(&e)?;
@@ -276,6 +259,30 @@ fn members<R: Read>(
                     .any(|p| bu_walk::matches_bytes(p.name(), &e.name, false))
                     != o.cpio.nonmatching
         };
+        // A list shows the owner. A file gets it only from root, or needs it for its set-ID bits.
+        let made = o.op == b'x' && !o.verify && !o.extraction.streaming();
+        let owned = made && (is_root && !o.no_owner || e.mode & 0o6000 != 0);
+        if !o.tar && !o.numeric && selected && (o.op == b't' || owned) {
+            // The tar formats have names for the owners.
+            for (accounts, table, name, id, given) in [
+                (&users, Table::Users, &e.user, &mut e.uid, o.uid),
+                (&groups, Table::Groups, &e.group, &mut e.gid, o.gid),
+            ] {
+                if given.is_some() {
+                    continue;
+                }
+                match accounts.resolve(table, name, *id) {
+                    // A list has the number, and a file that is made keeps the owner it gets.
+                    Err(_) | Ok(extract::NOBODY) if o.op != b'x' => {}
+                    Ok(found) => *id = found,
+                    Err(why) => {
+                        let told = report(&[b"cpio: ", &reporting::named(&e.name), b": ", why.to_string().as_bytes(), b"\n"]);
+                        failure.get_or_insert(told);
+                        *id = extract::NOBODY;
+                    }
+                }
+            }
+        }
         if o.op == b't' && selected {
             if !o.tar {
                 // cpio lists every member of a tar archive as a file.

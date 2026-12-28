@@ -223,7 +223,8 @@ original changes them to something else.
 .PP
 A directory of the destination that is a symbolic link already is followed, as in the original. unzip
 cannot know whether you made it or an archive that was unpacked before, so use a new directory for each
-archive that you do not trust.
+archive that you do not trust. A link that takes the place of a directory while unzip is at work, after
+unzip has made that directory, is not followed. What belongs there is left out, with exit status 2.
 .PP
 LZMA and xz may use 72 MiB of memory. An archive on standard input is kept in memory, and may have
 256 MiB. The targets of symbolic links to extract may take up to 64 MiB in all.

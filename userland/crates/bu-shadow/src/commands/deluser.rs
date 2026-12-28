@@ -371,13 +371,17 @@ impl Work<'_> {
             return fatal(NOT_EMPTY, format!("fatal: The group {} is not empty!", quoted(group)));
         }
         // The reference runs groupdel and relays its refusal and status.
-        if let Some(user) = db.users.iter().find(|u| u[3] == db.groups[i][2]) {
+        let user = match db.users.iter().find(|u| u[3] == db.groups[i][2]) {
+            Some(row) => Some(row[0].clone()),
+            None => db.others.of_group(number(&db.groups[i][2])?, b"")?.map(|user| user.name),
+        };
+        if let Some(user) = user {
             return fatal(
                 FAILED,
                 format!(
                     "groupdel: cannot remove the primary group of user '{}'\n\
                      fatal: `/sbin/groupdel {}' returned error code 8. Exiting.",
-                    shown(&user[0]),
+                    shown(&user),
                     shown(group)
                 ),
             );
@@ -435,11 +439,22 @@ impl Work<'_> {
         policy.info("Looking for files to backup/remove ...");
         let removal = edit::Removal::find("deluser", root, user, home, uid)?;
         // The files tell only the ID.
-        let mut same = db.users.iter().filter(|other| parse::id(&other[2]) == Some(uid));
-        if let Some(other) = same.next().filter(|_| everything) {
-            return refuse(FAILED, format!("shared user ID {uid}: user '{}' has the same files", shown(&other[0])));
+        if everything {
+            let same = match db.users.iter().find(|other| parse::id(&other[2]) == Some(uid)) {
+                Some(other) => Some(other[0].clone()),
+                None => match db.others.users(user) {
+                    Ok(others) => others.into_iter().find(|other| other.uid == uid).map(|other| other.name),
+                    Err(why) => {
+                        let why = String::from(why);
+                        return refuse(FAILED, format!("another user can have the user ID {uid} too: {why}"));
+                    }
+                },
+            };
+            if let Some(other) = same {
+                return refuse(FAILED, format!("shared user ID {uid}: user '{}' has the same files", shown(&other)));
+            }
         }
-        if let Some(why) = removal.shares_home(db, root, !everything)? {
+        if let Some(why) = removal.shares_home(db, root, !everything, false)? {
             return refuse(FAILED, format!("shared home: {why}"));
         }
         let (places, names): (Vec<_>, Vec<_>) = removal.places().into_iter().unzip();

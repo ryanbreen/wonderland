@@ -127,15 +127,15 @@ pub fn services(config: &[u8], database: &[u8], usual: &[&str]) -> Vec<String> {
 
 /// Every account, in the system's order.
 pub fn users() -> Vec<User> {
-    imp::users()
+    imp::users().0
 }
-/// `users`, with an error if a source could not be asked.
+/// `users`, with an error if there can be more, because a source could not be asked. The C
+/// library of the other systems does not tell that.
 pub fn find_users() -> io::Result<Vec<User>> {
-    #[cfg(all(target_os = "linux", target_env = "musl"))]
-    if let (_, Some(why)) = super::sources::list::<User>() {
-        return Err(why);
+    match imp::users() {
+        (_, Some(why)) => Err(why),
+        (users, None) => Ok(users),
     }
-    Ok(users())
 }
 /// Every group, in the system's order.
 pub fn groups() -> Vec<Group> {
@@ -198,10 +198,13 @@ mod files {
     const USERS: &str = "/etc/passwd";
     const GROUPS: &str = "/etc/group";
 
-    /// Every line of a file that `parse` accepts. One that cannot be read has none.
-    fn all<T>(file: &str, parse: impl Fn(&[u8]) -> Option<T>) -> Vec<T> {
-        let text = std::fs::read(file).unwrap_or_default();
-        text.split(|&b| b == b'\n').filter_map(parse).collect()
+    /// Every line of a file that `parse` accepts. One that cannot be read has none, and the
+    /// error says so.
+    fn all<T>(file: &str, parse: impl Fn(&[u8]) -> Option<T>) -> (Vec<T>, Option<io::Error>) {
+        match std::fs::read(file) {
+            Ok(text) => (text.split(|&b| b == b'\n').filter_map(parse).collect(), None),
+            Err(e) => (Vec::new(), Some(e).filter(|e| e.kind() != io::ErrorKind::NotFound)),
+        }
     }
     /// The first line that is `wanted` and that `parse` accepts. Only those are
     /// parsed, because a file can have thousands.
@@ -236,11 +239,11 @@ mod files {
     pub fn group_by_id(gid: u32) -> io::Result<Option<Group>> {
         first(GROUPS, |line| numbered(line, gid), Group::parse)
     }
-    pub fn users() -> Vec<User> {
+    pub fn users() -> (Vec<User>, Option<io::Error>) {
         all(USERS, User::parse)
     }
     pub fn groups() -> Vec<Group> {
-        all(GROUPS, Group::parse)
+        all(GROUPS, Group::parse).0
     }
     #[cfg(target_os = "breenix")]
     pub fn memberships(user: &User) -> Vec<u32> {
@@ -315,9 +318,10 @@ mod imp {
     pub fn group_by_id(gid: u32) -> io::Result<Option<Group>> {
         either(files::group_by_id(gid), || Ok(library::group_by_id(gid)?.filter(real_group)))
     }
-    pub fn users() -> Vec<User> {
-        let all = files::users().into_iter().chain(library::users().into_iter().filter(real_user));
-        once(all, |user| &user.name)
+    pub fn users() -> (Vec<User>, Option<io::Error>) {
+        let ((own, unread), (more, unasked)) = (files::users(), library::users());
+        let all = own.into_iter().chain(more.into_iter().filter(real_user));
+        (once(all, |user| &user.name), unread.or(unasked))
     }
     pub fn groups() -> Vec<Group> {
         let all = files::groups().into_iter().chain(library::groups().into_iter().filter(real_group));

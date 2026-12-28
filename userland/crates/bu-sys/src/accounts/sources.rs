@@ -4,16 +4,19 @@
 //! nsswitch.conf(5) names the sources. Three things answer for them over a socket or in
 //! files that have a description:
 //!
-//! - nscd(8) knows what every source of the system says. The C library of these programs
-//!   has asked it by the time a question comes here.
+//! - nscd(8) knows the accounts of every source of the system. The C library of these
+//!   programs has asked it by the time a question comes here.
 //! - `extrausers` is two more files, as the README of libnss-extrausers says.
 //! - `systemd` is the services that have a socket in /run/systemd/userdb, and the files of
 //!   nss-systemd(8). The interface is https://systemd.io/USER_GROUP_API, the messages are
 //!   those of https://varlink.org, and https://systemd.io/USER_RECORD describes a record.
 //!   systemd-userdbd.service(8) answers there for every other source too.
 //!
-//! When a source is named and nothing answers for it, nobody can say that an account is
-//! not there. So that is an error, and not an answer.
+//! Files and services that answer for themselves can say that an account is not there. Every
+//! other source, such as ldap or sss, is asked by the system's C library, for nscd and for
+//! systemd-userdbd. With Debian 13's, both give the same answer for an account that is not there
+//! and for a directory that is down. So an account that such a source is not known to have is an
+//! error, and not an answer. The same goes for a source for which nothing answers.
 use super::database::{services, Group, Table, User};
 use bu_json::Json;
 use std::{
@@ -52,6 +55,8 @@ impl Key<'_> {
 }
 
 type Answer<T> = io::Result<Vec<T>>;
+/// What was found, and why there can be more.
+type Partial<T> = (Vec<T>, Option<io::Error>);
 type Fields = BTreeMap<String, Json>;
 
 /// An account or a group.
@@ -61,6 +66,8 @@ pub trait Entry: Sized {
     const FILE: &'static str;
     const DATABASE: &'static [u8];
     const EXTRA: &'static str;
+    /// The fields of a record with its name and its number.
+    const NAMES: [&'static str; 2];
     /// The line of one of the two files.
     fn from_line(line: &[u8]) -> Option<Self>;
     fn from_record(record: &Fields) -> Option<Self>;
@@ -78,19 +85,61 @@ fn text(record: &Fields, field: &str) -> Option<Vec<u8>> {
 }
 fn number(record: &Fields, field: &str) -> Option<u32> {
     match record.get(field)? {
-        Json::Number(digits) => digits.parse().ok(),
+        Json::Number(digits) => digits.parse().ok().filter(|id| *id != u32::MAX),
         _ => None,
     }
 }
-/// A field that can also stand in the part that a home folder has for this machine.
-fn bound<T>(record: &Fields, get: impl Fn(&Fields) -> Option<T>) -> Option<T> {
-    get(record).or_else(|| match record.get("binding")? {
-        Json::Object(machines) => machines.values().find_map(|machine| match machine {
-            Json::Object(fields) => get(fields),
-            _ => None,
-        }),
+/// The texts of a field that has one or a list.
+fn texts<'a>(record: &'a Fields, field: &str) -> impl Iterator<Item = &'a String> {
+    let list = match record.get(field) {
+        Some(Json::Array(list)) => &list[..],
+        Some(one) => std::slice::from_ref(one),
+        None => &[],
+    };
+    list.iter().filter_map(|text| match text {
+        Json::String(text) => Some(text),
         _ => None,
     })
+}
+
+/// This machine's ID, as machine-id(5) has it.
+fn machine() -> io::Result<String> {
+    Ok(fs::read_to_string("/etc/machine-id")?.trim().to_string())
+}
+/// A record as this machine has it. Parts of it can be for one machine: first come those of
+/// `perMachine`, and then the one of `binding`, which counts more. Which of their fields
+/// count was seen with Debian 13's getent(1).
+fn here(record: &Fields, machine: impl Fn() -> io::Result<String>) -> io::Result<Fields> {
+    let mut own = record.clone();
+    let mut put = |part: &Fields, fields: &[&str]| {
+        for &field in fields {
+            match (own.get_mut(field), part.get(field)) {
+                (Some(Json::Array(all)), Some(Json::Array(more))) => all.extend(more.iter().cloned()),
+                (_, Some(value)) => _ = own.insert(field.into(), value.clone()),
+                _ => {}
+            }
+        }
+    };
+    if let Some(Json::Array(parts)) = record.get("perMachine") {
+        for part in parts {
+            let Json::Object(part) = part else { continue };
+            let host = crate::system_fields()?[1].clone();
+            let mut matches = texts(part, "matchHostname").any(|name| host == name[..]);
+            if !matches && part.contains_key("matchMachineId") {
+                let own = machine()?;
+                matches = texts(part, "matchMachineId").any(|id| id.replace('-', "").eq_ignore_ascii_case(&own));
+            }
+            if matches {
+                put(part, &["uid", "gid", "shell", "members"]);
+            }
+        }
+    }
+    if let Some(Json::Object(parts)) = record.get("binding") {
+        if let Some(Json::Object(part)) = parts.get(&machine()?) {
+            put(part, &["uid", "gid", "homeDirectory"]);
+        }
+    }
+    Ok(own)
 }
 
 impl Entry for User {
@@ -98,21 +147,22 @@ impl Entry for User {
     const FILE: &'static str = "/etc/passwd";
     const DATABASE: &'static [u8] = b"passwd";
     const EXTRA: &'static str = "/var/lib/extrausers/passwd";
+    const NAMES: [&'static str; 2] = ["userName", "uid"];
     fn from_line(line: &[u8]) -> Option<Self> {
         Self::parse(line)
     }
     /// What a record lacks is as nss-systemd(8) of systemd 257 has it.
     fn from_record(record: &Fields) -> Option<Self> {
         let name = text(record, "userName")?;
-        let uid = bound(record, |fields| number(fields, "uid"))?;
+        let uid = number(record, "uid")?;
         let regular = text(record, "disposition").is_none_or(|kind| kind == b"regular");
         let home = || if regular { [b"/home/", &name[..]].concat() } else { b"/".to_vec() };
         let shell = if regular { &b"/bin/bash"[..] } else { b"/usr/sbin/nologin" };
         Some(Self {
             uid,
-            gid: bound(record, |fields| number(fields, "gid")).unwrap_or(uid),
+            gid: number(record, "gid").unwrap_or(uid),
             gecos: text(record, "realName").unwrap_or_else(|| name.clone()),
-            home: bound(record, |fields| text(fields, "homeDirectory")).unwrap_or_else(home),
+            home: text(record, "homeDirectory").unwrap_or_else(home),
             shell: text(record, "shell").unwrap_or_else(|| shell.to_vec()),
             name,
         })
@@ -129,18 +179,12 @@ impl Entry for Group {
     const FILE: &'static str = "/etc/group";
     const DATABASE: &'static [u8] = b"group";
     const EXTRA: &'static str = "/var/lib/extrausers/group";
+    const NAMES: [&'static str; 2] = ["groupName", "gid"];
     fn from_line(line: &[u8]) -> Option<Self> {
         Self::parse(line)
     }
     fn from_record(record: &Fields) -> Option<Self> {
-        let members = match record.get("members") {
-            Some(Json::Array(names)) => &names[..],
-            _ => &[],
-        };
-        let members = members.iter().filter_map(|name| match name {
-            Json::String(name) => Some(name.clone().into_bytes()),
-            _ => None,
-        });
+        let members = texts(record, "members").map(|name| name.clone().into_bytes());
         Some(Self { name: text(record, "groupName")?, gid: number(record, "gid")?, members: members.collect() })
     }
     fn is(&self, key: Key) -> bool {
@@ -165,57 +209,71 @@ pub fn complete<T: Entry>(library: io::Result<Option<T>>, key: Key) -> io::Resul
     } else if matches!(library, Ok(Some(_))) {
         return library;
     }
-    let others = named::<T>()?;
-    if others.is_empty() || cache_lacks(T::TABLE, key) {
-        return Ok(None);
-    }
-    let (found, unasked) = gather(&others, key);
+    let (found, unasked) = gather(&named::<T>()?, key);
     match (found.into_iter().next(), unasked) {
         (None, Some(why)) => Err(why),
         (found, _) => Ok(found),
     }
 }
 /// Everything that the sources beside the two files list, and why one could not be asked.
-pub fn list<T: Entry>() -> (Vec<T>, Option<io::Error>) {
+pub fn list<T: Entry>() -> Partial<T> {
     named::<T>().map_or_else(|why| (Vec::new(), Some(why)), |others| gather(&others, Key::Any))
 }
-fn gather<T: Entry>(others: &[String], key: Key) -> (Vec<T>, Option<io::Error>) {
+fn gather<T: Entry>(others: &[Source], key: Key) -> Partial<T> {
     let (mut all, mut unasked) = (Vec::new(), None);
-    for source in others {
-        let answer = match &source[..] {
+    for Source { name, is_partial } in others {
+        let of = format!("the source '{name}' of /etc/nsswitch.conf");
+        let mut doubt = None;
+        let answer = match &name[..] {
             "extrausers" => extra(key),
             "systemd" => systemd(key),
             // systemd-userdbd asks any other one through the system's C library.
-            _ => ask("io.systemd.NameServiceSwitch", key),
-        };
-        match answer {
-            Ok(found) => all.extend(found),
-            Err(why) => {
-                let text = if is_gone(&why) {
-                    format!("nothing answers for the source '{source}' of /etc/nsswitch.conf")
-                } else {
-                    format!("the source '{source}' of /etc/nsswitch.conf: {}", crate::errno::reason(&why))
-                };
-                unasked.get_or_insert_with(|| io::Error::other(text));
+            _ => {
+                doubt = Some(match key {
+                    Key::Any => format!("nobody can tell whether {of} has more accounts"),
+                    _ => format!("nobody can tell whether {of} has it"),
+                });
+                ask("io.systemd.NameServiceSwitch", key).map(|found| (found, None))
             }
+        };
+        let (found, why) = answer.unwrap_or_else(|why| (Vec::new(), Some(why)));
+        let is_found = !found.is_empty() && !matches!(key, Key::Any);
+        let why = match why {
+            Some(why) if is_gone(&why) => Some(format!("nothing answers for {of}")),
+            Some(why) => Some(format!("{of}: {}", crate::errno::reason(&why))),
+            _ if *is_partial && !found.is_empty() => {
+                Some(format!("lines of {} with + or - choose among the accounts of {of}", T::FILE))
+            }
+            None => doubt.filter(|_| !is_found),
+        };
+        if let Some(why) = why {
+            unasked.get_or_insert_with(|| io::Error::other(why));
+        }
+        if !is_partial {
+            all.extend(found);
         }
     }
     (all, unasked)
 }
 
-/// The sources beside the two files.
-fn named<T: Entry>() -> io::Result<Vec<String>> {
-    let config = match fs::read("/etc/nsswitch.conf") {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        config => config?,
+/// A source beside the two files.
+struct Source {
+    name: String,
+    /// Lines of the file choose among its accounts, or change them.
+    is_partial: bool,
+}
+fn named<T: Entry>() -> io::Result<Vec<Source>> {
+    let read = |file| match fs::read(file) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        text => text,
     };
-    let mut others = services(&config, T::DATABASE, &["files"]);
-    // Lines with a plus put accounts of NIS among those of the file.
-    for source in &mut others {
-        if source == "compat" {
-            let lines = fs::read(T::FILE).unwrap_or_default();
-            let mut lines = lines.split(|&b| b == b'\n');
-            *source = if lines.any(|line| line.starts_with(b"+")) { "nis" } else { "files" }.into();
+    let config = read("/etc/nsswitch.conf")?;
+    let sources = services(&config, T::DATABASE, &["files"]);
+    let mut others = Vec::new();
+    for name in sources {
+        match &name[..] {
+            "compat" => others.extend(compat(&config, T::DATABASE, &read(T::FILE)?)),
+            _ => others.push(Source { name, is_partial: false }),
         }
     }
     // Without a domain, NIS has nothing.
@@ -223,14 +281,28 @@ fn named<T: Entry>() -> io::Result<Vec<String>> {
     let no_domain = domain.is_none_or(|name| name.is_empty() || name == b"(none)");
     // Red Hat's systems name SSSD where only the module of the C library is installed. The
     // package of the service brings the folder of its data.
-    let no_sssd = !Path::new("/var/lib/sss").exists();
-    others.retain(|source| match &source[..] {
+    let has_sssd = Path::new("/var/lib/sss").try_exists().unwrap_or(true);
+    others.retain(|source| match &source.name[..] {
         "files" => false,
         "nis" => !no_domain,
-        "sss" => !no_sssd,
+        "sss" => has_sssd,
         _ => true,
     });
     Ok(others)
+}
+/// The source whose accounts lines with a plus put among those of a file. It is NIS, or the
+/// first one of a line passwd_compat or group_compat: the C library asks no second one.
+fn compat(config: &[u8], database: &[u8], file: &[u8]) -> Option<Source> {
+    let lines = file.split(|&b| b == b'\n').map(<[u8]>::trim_ascii_start);
+    let lines: Vec<_> = lines.filter(|line| matches!(line.first(), Some(b'+' | b'-'))).collect();
+    lines.iter().any(|line| line.starts_with(b"+")).then_some(())?;
+    // One that is only a plus takes every account as it is.
+    let is_plain = |line: &&[u8]| {
+        let mut fields = line.trim_ascii_end().split(|&b| b == b':');
+        fields.next() == Some(b"+") && fields.skip(1).all(<[u8]>::is_empty)
+    };
+    let name = services(config, &[database, b"_compat"].concat(), &["nis"]).into_iter().next()?;
+    Some(Source { name, is_partial: !lines.iter().all(is_plain) })
 }
 
 /// How long a service can take to answer.
@@ -243,47 +315,14 @@ fn connect(socket: &Path) -> io::Result<UnixStream> {
     Ok(stream)
 }
 
-/// Whether nscd(8) asked every source, and none has the key. The C library says only that
-/// it found nothing, also when nscd does not run or does not serve this table.
-///
-/// The request and the first two words of the answer were seen with strace(1) between Debian
-/// 13's nscd 2.41, unscd 0.54, and nsncd 1.5.1 and the C library of these programs: three
-/// words (2, the kind of the question, and the length of the key with its NUL), and the
-/// key. The answer's second word is 1 for an entry, 0 for none, and -1 for a table that is not
-/// served.
-fn cache_lacks(table: Table, key: Key) -> bool {
-    let kind: i32 = match (table, key) {
-        (Table::Users, Key::Name(_)) => 0,
-        (Table::Users, Key::Id(_)) => 1,
-        (Table::Groups, Key::Name(_)) => 2,
-        (Table::Groups, Key::Id(_)) => 3,
-        (_, Key::Any) => return false,
-    };
-    let ask = || -> io::Result<bool> {
-        let mut key = key.text();
-        key.push(0);
-        let mut request = Vec::new();
-        for word in [2, kind, key.len() as i32] {
-            request.extend(word.to_ne_bytes());
-        }
-        request.extend(key);
-        let mut stream = connect(Path::new("/var/run/nscd/socket"))?;
-        stream.write_all(&request)?;
-        let mut answer = [0; 8];
-        stream.read_exact(&mut answer)?;
-        Ok(answer[4..] == [0; 4])
-    };
-    ask().unwrap_or(false)
-}
-
 /// The two files of `extrausers`.
-fn extra<T: Entry>(key: Key) -> Answer<T> {
+fn extra<T: Entry>(key: Key) -> io::Result<Partial<T>> {
     let lines = match fs::read(T::EXTRA) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok((Vec::new(), None)),
         lines => lines?,
     };
     let entries = lines.split(|&b| b == b'\n').filter_map(T::from_line);
-    Ok(entries.filter(|entry| entry.is(key) && entry.is_extra()).collect())
+    Ok((entries.filter(|entry| entry.is(key) && entry.is_extra()).collect(), None))
 }
 
 /// Where the services have their sockets. A test has its own.
@@ -297,8 +336,9 @@ fn sockets() -> PathBuf {
 const EVERYTHING: &str = "io.systemd.Multiplexer";
 
 /// The source `systemd`. nss-systemd(8) has root and nobody even when the files do not.
-/// Debian 13's calls the group of nobody nogroup.
-fn systemd<T: Entry>(key: Key) -> Answer<T> {
+/// Debian 13's calls the group of nobody nogroup. The multiplexer of systemd-userdbd is not
+/// asked, because it says that there is no such account when a record is damaged.
+fn systemd<T: Entry>(key: Key) -> io::Result<Partial<T>> {
     let (ending, always): (_, [&[u8]; 2]) = match T::TABLE {
         Table::Users => (
             "user",
@@ -306,68 +346,85 @@ fn systemd<T: Entry>(key: Key) -> Answer<T> {
         ),
         Table::Groups => ("group", [b"root:x:0:", b"nogroup:x:65534:"]),
     };
-    let always = always.into_iter().filter_map(T::from_line).filter(|entry| entry.is(key));
     let (mut found, mut unasked) = (Vec::new(), None);
-    match ask(EVERYTHING, key) {
-        Err(e) if is_gone(&e) => {
-            for service in running()? {
-                match ask(&service, key) {
-                    Ok(more) => found.extend(more),
-                    Err(e) => unasked = Some(e),
-                }
-            }
-            for folder in ["/etc/userdb", "/run/userdb", "/run/host/userdb", "/usr/lib/userdb"] {
-                let records = records(Path::new(folder), ending, key).unwrap_or_default().into_iter();
-                found.extend(records.filter_map(|record| entry(&record)).filter(|entry: &T| entry.is(key)));
-            }
+    let mut take = |answer: Answer<T>| match answer {
+        Ok(more) => found.extend(more),
+        Err(why) => _ = unasked.get_or_insert(why),
+    };
+    for service in running()? {
+        take(ask(&service, key));
+    }
+    for folder in ["/etc/userdb", "/run/userdb", "/run/host/userdb", "/usr/lib/userdb"] {
+        match files(Path::new(folder), ending, key) {
+            Ok(files) => files.iter().for_each(|file| take(dropped(file, key))),
+            Err(why) => take(Err(why)),
         }
-        answer => found = answer?,
     }
-    found.extend(always);
-    match unasked {
-        Some(why) if found.is_empty() || matches!(key, Key::Any) => Err(why),
-        _ => Ok(found),
+    found.extend(always.into_iter().filter_map(T::from_line).filter(|entry| entry.is(key)));
+    if !found.is_empty() && !matches!(key, Key::Any) {
+        unasked = None;
     }
+    Ok((found, unasked))
 }
-/// The records in a folder, whose files have the name and the ID of what they are about.
-fn records(folder: &Path, ending: &str, key: Key) -> io::Result<Vec<Json>> {
+/// The files of the records in a folder. Their names are the name and the ID of what they
+/// are about.
+fn files(folder: &Path, ending: &str, key: Key) -> io::Result<Vec<PathBuf>> {
+    let entries = match fs::read_dir(folder) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        entries => entries?,
+    };
     let mut files = Vec::new();
-    for file in fs::read_dir(folder)? {
+    for file in entries {
         let name = file?.file_name();
-        let Some(stem) = name.as_bytes().strip_suffix(ending.as_bytes()).and_then(|name| name.strip_suffix(b".")) else {
-            continue;
-        };
-        if matches!(key, Key::Any) || stem == key.text() {
+        let stem = name.as_bytes().strip_suffix(ending.as_bytes()).and_then(|name| name.strip_suffix(b"."));
+        if stem.is_some_and(|stem| matches!(key, Key::Any) || stem == key.text()) {
             files.push(folder.join(&name));
         }
     }
-    let texts = files.iter().filter_map(|file| fs::read_to_string(file).ok());
-    Ok(texts.filter_map(|text| Json::parse(&text).ok()).collect())
+    Ok(files)
 }
-/// The services that have a socket.
+/// The entry of a file. A link that leads nowhere is none, as for the original.
+fn dropped<T: Entry>(file: &Path, key: Key) -> Answer<T> {
+    let text = match fs::read_to_string(file) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        text => text,
+    };
+    let found = text.and_then(|text| entry(&Json::parse(&text).map_err(io::Error::other)?, key));
+    let name = |why| io::Error::other(format!("{}: {}", file.display(), crate::errno::reason(&why)));
+    Ok(found.map_err(name)?.into_iter().collect())
+}
+/// The services that have a socket, without those of systemd-userdbd.
 fn running() -> io::Result<Vec<String>> {
     let entries = match fs::read_dir(sockets()) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
         entries => entries?,
     };
     let names = entries.map(|entry| Ok(entry?.file_name().into_string().unwrap_or_default()));
-    names.filter(|name| !matches!(name, Ok(name) if name == EVERYTHING || name.is_empty())).collect()
+    let own = ["", EVERYTHING, "io.systemd.NameServiceSwitch", "io.systemd.DropIn"];
+    names.filter(|name| !matches!(name, Ok(name) if own.contains(&&name[..]))).collect()
 }
 fn is_gone(e: &io::Error) -> bool {
     matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused)
 }
-fn entry<T: Entry>(record: &Json) -> Option<T> {
-    match record {
-        Json::Object(record) => T::from_record(record),
-        _ => None,
+/// The entry of a record, if it is the one of the key. An account whose record gives it a number
+/// only on other machines has none here. Its name is taken all the same.
+fn entry<T: Entry>(record: &Json, key: Key) -> io::Result<Option<T>> {
+    let [name, id] = T::NAMES;
+    let Json::Object(record) = record else { return Err(io::Error::other("a record that makes no sense")) };
+    let record = here(record, machine)?;
+    match T::from_record(&record) {
+        Some(entry) => Ok(Some(entry).filter(|entry| entry.is(key))),
+        None if text(&record, name).is_some() && !record.contains_key(id) && !matches!(key, Key::Name(_)) => Ok(None),
+        None => Err(io::Error::other(format!("a record without a usable {name} and {id} for this machine"))),
     }
 }
 
 /// Ask a service for the entry of a key.
 fn ask<T: Entry>(service: &str, key: Key) -> Answer<T> {
-    let (method, name, id) = match T::TABLE {
-        Table::Users => ("GetUserRecord", "userName", "uid"),
-        Table::Groups => ("GetGroupRecord", "groupName", "gid"),
+    let [name, id] = T::NAMES;
+    let method = match T::TABLE {
+        Table::Users => "GetUserRecord",
+        Table::Groups => "GetGroupRecord",
     };
     let field = match key {
         // A record has no name that is not UTF-8.
@@ -380,10 +437,8 @@ fn ask<T: Entry>(service: &str, key: Key) -> Answer<T> {
     };
     let mut found = Vec::new();
     call(service, method, field, |reply| {
-        found.extend(reply.get("record").and_then(entry).filter(|entry: &T| entry.is(key)));
-        if found.is_empty() {
-            return Err(io::Error::other(format!("{service} sent a record that makes no sense")));
-        }
+        let sent = |why| io::Error::other(format!("{service} sent {}", crate::errno::reason(&why)));
+        found.extend(entry(reply.get("record").unwrap_or(&Json::Null), key).map_err(sent)?);
         Ok(())
     })?;
     Ok(found)
@@ -434,7 +489,10 @@ fn call(
 pub fn memberships(name: &[u8]) -> Vec<u32> {
     let mut ids = Vec::new();
     for source in named::<Group>().unwrap_or_default() {
-        if source == "extrausers" {
+        if source.is_partial {
+            continue;
+        }
+        if source.name == "extrausers" {
             let lines = fs::read(Group::EXTRA).unwrap_or_default();
             let groups = lines.split(|&b| b == b'\n').filter_map(Group::parse);
             let groups = groups.filter(|group| group.members.iter().any(|member| member == name));
@@ -458,7 +516,7 @@ mod tests {
     use std::os::unix::net::UnixListener;
 
     fn record<T: Entry>(text: &str) -> Option<T> {
-        entry(&Json::parse(text).unwrap())
+        entry(&Json::parse(text).unwrap(), Key::Any).ok().flatten()
     }
 
     /// The answers of Debian 13's getent(1) for these records.
@@ -471,13 +529,83 @@ mod tests {
         assert_eq!(user, User::parse(b"service:x:701:701:A service:/:/usr/sbin/nologin").unwrap());
         let group: Group = record(r#"{"groupName":"dgroup","gid":7001,"members":["ldapuser"]}"#).unwrap();
         assert_eq!(group, Group::parse(b"dgroup:x:7001:ldapuser").unwrap());
-        // A home of its own has the numbers for each machine.
-        let user: User =
-            record(r#"{"userName":"h","binding":{"m":{"uid":60001,"gid":60001,"homeDirectory":"/home/x"}}}"#).unwrap();
-        assert_eq!((user.uid, &user.home[..]), (60001, &b"/home/x"[..]));
         for text in [r#"{"userName":"a"}"#, r#"{"uid":1}"#, r#"{"userName":"a","uid":-1}"#, "[]"] {
             assert_eq!(record::<User>(text), None, "{text}");
         }
+    }
+
+    /// The answers of Debian 13's getent(1), on the machine m, for records with parts for some
+    /// machines.
+    #[test]
+    fn records_of_machines() {
+        for (text, wanted) in [
+            (r#""binding":{"a":{"uid":1,"homeDirectory":"/a"},"m":{"uid":2,"gid":3,"homeDirectory":"/m"}}"#, "2:3::/m:"),
+            (r#""uid":1,"gid":1,"binding":{"m":{"uid":2,"shell":"/b"}}"#, "2:1::/home/u:/bin/bash"),
+            (r#""uid":1,"perMachine":[{"matchMachineId":"M","uid":2,"homeDirectory":"/p","shell":"/s"}]"#, "2:2::/home/u:/s"),
+            (r#""uid":1,"perMachine":[{"matchMachineId":["a","m"],"uid":2},{"matchMachineId":"a","uid":3}]"#, "2:2::/home/u:/bin/bash"),
+            (r#""perMachine":[{"matchMachineId":"m","uid":2}],"binding":{"m":{"uid":3}}"#, "3:3::/home/u:/bin/bash"),
+        ] {
+            let Ok(Json::Object(record)) = Json::parse(&format!(r#"{{"userName":"u",{text}}}"#)) else { panic!("{text}") };
+            let user = User::from_record(&here(&record, || Ok("m".into())).unwrap()).unwrap();
+            let shell = if wanted.ends_with(':') { "/bin/bash" } else { "" };
+            let wanted = User::parse(format!("u:x:{}{shell}", wanted.replacen("::", ":u:", 1)).as_bytes());
+            assert_eq!(Some(user), wanted, "{text}");
+        }
+        // Without this machine's ID nobody knows which part counts.
+        let Ok(Json::Object(record)) = Json::parse(r#"{"userName":"u","uid":1,"binding":{}}"#) else { panic!() };
+        assert!(here(&record, || Err(io::ErrorKind::NotFound.into())).is_err());
+        // An account that has a number only on another machine is none of the ID, and its name is taken.
+        let away = Json::parse(r#"{"userName":"u"}"#).unwrap();
+        assert_eq!(entry::<User>(&away, Key::Id(1)).unwrap(), None);
+        assert!(entry::<User>(&away, Key::Name(b"u")).is_err());
+    }
+
+    /// A record that cannot be read says nothing about its account.
+    #[test]
+    fn dropped_records() {
+        let folder = std::env::temp_dir().join(format!("bu-dropped-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        for (name, text) in [("1.user", r#"{"userName":"a","uid":1}"#), ("2.user", r#"{"userName":"b","ui"#), ("3.user", ""), ("4.user", "[]")] {
+            fs::write(folder.join(name), text).unwrap();
+        }
+        std::os::unix::fs::symlink("nowhere", folder.join("5.user")).unwrap();
+        fs::create_dir(folder.join("6.user")).unwrap();
+        let ask = |id| -> Answer<User> {
+            let files = files(&folder, "user", Key::Id(id))?;
+            Ok(files.iter().map(|file| dropped(file, Key::Id(id))).collect::<io::Result<Vec<_>>>()?.concat())
+        };
+        assert_eq!(ask(1).unwrap().len(), 1);
+        for id in [2, 3, 4, 6] {
+            assert!(ask(id).is_err(), "{id}");
+        }
+        for id in [5, 7] {
+            assert_eq!(ask(id).unwrap(), [], "{id}");
+        }
+        assert_eq!(files(&folder, "user", Key::Any).unwrap().len(), 6);
+        assert!(files(&folder.join("1.user"), "user", Key::Any).is_err());
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    /// What Debian 13's getent(1) finds with such lines.
+    #[test]
+    fn lines_with_a_plus() {
+        let config = b"passwd: compat\npasswd_compat: ldap extrausers\n";
+        for (file, wanted) in [
+            ("a:x:1:1:::\n", None),
+            ("-a\n", None),
+            ("a:x:1:1:::\n+\n", Some(false)),
+            (" +::::::\n", Some(false)),
+            ("+:x:::::\n", Some(false)),
+            ("+::::::/bin/false\n", Some(true)),
+            ("+a\n", Some(true)),
+            ("+@staff\n", Some(true)),
+            ("-a\n+\n", Some(true)),
+        ] {
+            let found = compat(config, b"passwd", file.as_bytes());
+            assert_eq!(found.as_ref().map(|source| source.is_partial), wanted, "{file}");
+            assert!(found.is_none_or(|source| source.name == "ldap"));
+        }
+        assert_eq!(compat(b"passwd: compat\n", b"passwd", b"+\n").unwrap().name, "nis");
     }
 
     /// A service that answers each question about 4242 with a record, and about 4244 with an
@@ -503,13 +631,17 @@ mod tests {
         }
     }
 
-    /// Only a source that answered can say that an account is not there.
+    fn source(name: &str, is_partial: bool) -> Source {
+        Source { name: name.into(), is_partial }
+    }
+
+    /// Only a source that answers for itself can say that an account is not there.
     #[test]
     fn absence() {
         let folder = sockets();
         fs::create_dir_all(&folder).unwrap();
         let ask = |id| {
-            let (found, unasked) = gather::<User>(&["sss".into()], Key::Id(id));
+            let (found, unasked) = gather::<User>(&[source("sss", false)], Key::Id(id));
             (found.into_iter().map(|user| user.name).collect::<Vec<_>>(), unasked.map(|why| why.to_string()))
         };
         let none = "nothing answers for the source 'sss' of /etc/nsswitch.conf";
@@ -518,13 +650,24 @@ mod tests {
         let listener = UnixListener::bind(&socket).unwrap();
         std::thread::spawn(|| serve(listener));
         assert_eq!(ask(4242), (vec![b"away".to_vec()], None));
-        assert_eq!(ask(4243), (vec![], None));
+        // It says the same of a directory that is down.
+        let unsure = "nobody can tell whether the source 'sss' of /etc/nsswitch.conf has it";
+        assert_eq!(ask(4243), (vec![], Some(unsure.into())));
         for (id, text) in [(4244, "answered io.systemd.UserDatabase.ServiceNotAvailable"), (4245, "sent no whole answer")] {
             let text = format!("the source 'sss' of /etc/nsswitch.conf: io.systemd.NameServiceSwitch {text}");
             assert_eq!(ask(id), (vec![], Some(text)));
         }
-        let (all, unasked) = gather::<User>(&["sss".into()], Key::Any);
-        assert_eq!((all.len(), unasked.is_none()), (2, true));
+        let (all, unasked) = gather::<User>(&[source("sss", false)], Key::Any);
+        assert_eq!((all.len(), unasked.is_some()), (2, true));
+        // Lines of the file say which of the accounts count.
+        let (found, unasked) = gather::<User>(&[source("sss", true)], Key::Id(4242));
+        assert_eq!((found.len(), unasked.is_some()), (0, true));
+        // A service of the source systemd answers for itself.
+        fs::rename(&socket, folder.join("io.systemd.Home")).unwrap();
+        for (id, found, is_sure) in [(4242, 1, true), (4243, 0, true), (4244, 0, false)] {
+            let (all, unasked) = systemd::<User>(Key::Id(id)).unwrap();
+            assert_eq!((all.len(), unasked.is_none()), (found, is_sure), "{id}");
+        }
         fs::remove_dir_all(folder).unwrap();
     }
 }

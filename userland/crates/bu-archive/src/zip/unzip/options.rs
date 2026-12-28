@@ -70,7 +70,7 @@ pub(super) struct Options {
     /// -M: wait after each screenful.
     pub pages: bool,
     pub info: info::Info,
-    /// The links that the archives so far have made.
+    /// What the archives so far have made.
     pub made: crate::extract::zip::Made,
 }
 

@@ -4,7 +4,7 @@
 
 List, test, or extract the members of a ZIP archive.
 
-Compared with **UnZip 6.0**, the version in Debian 13, in 117 of its [154 test cases](../../userland/unzip/suite).
+Compared with **UnZip 6.0**, the version in Debian 13, in 122 of its [154 test cases](../../userland/unzip/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -179,7 +179,7 @@ The option `-:` is refused. So are `-O`, `-I`, and `-i`, which name a character 
 
 Names keep the bytes that the archive has, whatever the locale, with one exception. The names and comments of members from MS-DOS, OS/2, and version 5.0 of Windows NT go from code page 850 to Latin-1, as in the original. Those that are UTF-8 or have a character that Latin-1 lacks stay as they are, while the original changes them to something else.
 
-A directory of the destination that is a symbolic link already is followed, as in the original. unzip cannot know whether you made it or an archive that was unpacked before, so use a new directory for each archive that you do not trust.
+A directory of the destination that is a symbolic link already is followed, as in the original. unzip cannot know whether you made it or an archive that was unpacked before, so use a new directory for each archive that you do not trust. A link that takes the place of a directory while unzip is at work, after unzip has made that directory, is not followed. What belongs there is left out, with exit status 2.
 
 LZMA and xz may use 72 MiB of memory. An archive on standard input is kept in memory, and may have 256 MiB. The targets of symbolic links to extract may take up to 64 MiB in all.
 

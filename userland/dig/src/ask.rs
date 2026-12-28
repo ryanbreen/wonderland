@@ -129,6 +129,8 @@ pub struct Reply {
     pub cookie: Option<Vec<u8>>,
     pub verified: bool,
     pub transfer: Option<[usize; 2]>,
+    /// A part of the zone was shown before, by a try that broke off.
+    pub torn: bool,
 }
 impl Reply {
     /// How a query went to the server, or a reply came.
@@ -288,7 +290,7 @@ impl Session {
         let mut l = lookup.clone();
         let mut cookie = None;
         let last = servers.len().saturating_sub(1);
-        let mut tries = l.tries;
+        let (mut tries, mut torn) = (l.tries, false);
         let none = || {
             if !lookup.quiet {
                 self.refuse("no servers could be reached");
@@ -356,6 +358,7 @@ impl Session {
                     cookie: q.cookie.clone(),
                     verified: true,
                     transfer: None,
+                    torn: false,
                 };
                 let signed = check
                     .as_mut()
@@ -433,10 +436,11 @@ impl Session {
                 // Over UDP, one message has the changes, or the SOA record that
                 // tells the client to ask over TCP (RFC 1995 section 2).
                 if let Some(s) = stream.filter(|_| l.transfer()) {
-                    match self.transfer(&l, reply, s, check) {
+                    match self.transfer(&l, reply, s, check, torn) {
                         Some(outcome) => return Ok(outcome),
-                        None => continue,
+                        None => torn = true,
                     }
+                    continue;
                 }
                 return Ok(Outcome::Reply(reply.into()));
             }
@@ -446,13 +450,15 @@ impl Session {
         Ok(Outcome::Silent)
     }
     /// Show a zone as it comes, message by message, until its end. There is no outcome if the
-    /// connection ends before that, which is told.
+    /// connection ends before that, which is told. `torn` says that this happened to an
+    /// earlier try.
     fn transfer(
         &self,
         l: &Lookup,
         mut reply: Reply,
         mut stream: Line,
         mut check: Option<Check>,
+        torn: bool,
     ) -> Option<Outcome> {
         let start = Instant::now() - reply.elapsed;
         let brief = l.brief || self.short;
@@ -503,6 +509,7 @@ impl Session {
                 reply.elapsed = start.elapsed();
                 reply.size = totals[1];
                 reply.transfer = Some([totals[0], count]);
+                reply.torn = torn;
                 return Some(Outcome::Reply(reply.into()));
             }
             self.clock.start(Some(self.timeout));

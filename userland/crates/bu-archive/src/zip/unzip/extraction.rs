@@ -469,7 +469,7 @@ impl Extraction {
             if o.backup && *replace {
                 result = place.back_up(o.existing == Existing::Replace);
             }
-            match result.and_then(|()| place.link(&mut self.dest.links, target, *replace, *owner, &told)) {
+            match result.and_then(|()| place.link(&mut self.dest.made, target, *replace, *owner, &told)) {
                 Err(err) => note(talk, &mut said, &trouble("cannot create", &told, &err)),
                 Ok(kept) => {
                     let terminal = io::stdout().is_terminal();
@@ -485,7 +485,7 @@ impl Extraction {
         for reason in self.dest.finish() {
             note(talk, &mut said, &reason);
         }
-        o.made = self.dest.links;
+        o.made = self.dest.made;
         said
     }
 }
