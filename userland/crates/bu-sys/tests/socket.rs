@@ -22,8 +22,7 @@ fn an_unknown_option_takes_no_long_value() {
     reset_on_close(one.as_fd()).unwrap();
 }
 
-/// select(2) of Linux writes the time that is left into the time that it was given. With glibc
-/// this ended the process when that time was in read-only memory.
+/// select(2) of Linux writes the time that is left into the time that it was given.
 #[test]
 fn a_read_can_be_ahead_of_urgent_data() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();

@@ -52,8 +52,7 @@ def check_core():
         if line and not line.startswith("#"):
             manifest = tomllib.loads((workspace / line / "Cargo.toml").read_text())
             selection.extend(["-p", manifest["package"]["name"]])
-    for target in ("aarch64-apple-darwin", "x86_64-unknown-freebsd", *MUSL.values(),
-                   "aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu"):
+    for target in ("aarch64-apple-darwin", "x86_64-unknown-freebsd", *MUSL.values()):
         if linked(target, selection, tests=True):
             raise ValueError(f"refusing portable core on {target}: closure includes libbreenix")
 

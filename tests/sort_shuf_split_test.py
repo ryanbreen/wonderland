@@ -5,6 +5,7 @@ Run by itself, this file is also the compressor that sort starts in one of the t
 """
 import os
 from pathlib import Path
+import platform
 import shlex
 import signal
 import subprocess
@@ -13,7 +14,10 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-binary = ROOT / "userland/target/debug"
+# Linux has one kind of program, which is static.
+STATIC = f"{platform.machine()}-unknown-linux-musl" if sys.platform == "linux" else ""
+TARGET = ["--target", STATIC, "--config", ROOT / ".cargo/static.toml"] if STATIC else []
+binary = ROOT / "userland/target" / STATIC / "debug"
 # Cargo starts programs with this command where it is set: some Macs run them in a machine of their own.
 RUNNER = shlex.split(os.environ.get("CARGO_TARGET_AARCH64_APPLE_DARWIN_RUNNER", "")) if sys.platform == "darwin" else []
 
@@ -23,7 +27,7 @@ def setUpModule():
         return
     subprocess.run(
         ["cargo", "build", "--manifest-path", ROOT / "userland/Cargo.toml", "--locked",
-         "--quiet", "--target-dir", ROOT / "userland/target", "-p", "sort", "-p", "shuf", "-p", "split"],
+         "--quiet", "--target-dir", ROOT / "userland/target", *TARGET, "-p", "sort", "-p", "shuf", "-p", "split"],
         check=True, timeout=600)
 
 

@@ -297,7 +297,7 @@ fn records() {
         }
         assert_eq!(filled(16, |p| getrlimit(9999, p)).0, -1);
         // musl's header gives the record 16 words more than any kernel fills.
-        let usage = if cfg!(target_env = "musl") { 272 } else { 144 };
+        let usage = if cfg!(target_os = "linux") { 272 } else { 144 };
         let (result, _, written) = filled(usage, |p| getrusage(0, p));
         assert_eq!((result, written), (0, 144));
         let (id, _, written) = filled(usage, |p| {

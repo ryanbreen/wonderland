@@ -34,7 +34,7 @@ fn query<T: PartialEq>(sentinel: T, call: impl FnOnce() -> T) -> io::Result<Opti
 pub fn system(key: i32) -> io::Result<Option<i64>> {
     // Under a cpuset, musl's _SC_NPROCESSORS_CONF follows affinity.
     // Prefer the system-wide processor records (proc_cpuinfo(5)).
-    #[cfg(all(target_os = "linux", target_env = "musl"))]
+    #[cfg(target_os = "linux")]
     if key == 83 {
         let count = crate::system::cpuinfo_count();
         if count > 0 {
@@ -77,7 +77,7 @@ pub fn physical_memory() -> io::Result<usize> {
 
 pub fn path(key: i32, file: &Path) -> io::Result<Option<i64>> {
     let path = CString::new(file.as_os_str().as_bytes())?;
-    #[cfg(all(target_os = "linux", target_env = "musl"))]
+    #[cfg(target_os = "linux")]
     // Some fixed limits succeed even for missing paths on this runtime.
     std::fs::metadata(file)?;
     #[cfg(not(target_os = "breenix"))]

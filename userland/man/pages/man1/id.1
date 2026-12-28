@@ -27,9 +27,9 @@ because a number has to go on working where there is a directory. A plus sign be
 A source in /etc/nsswitch.conf whose library is not installed counts as one that does not have the account,
 so [UNAVAIL=return] after it does not end the search.
 .SH HOSTS
-The groups of an account are those that the C library of the system gives, as at a
-login. On Linux it can count a group whose line in /etc/group is commented out, as
-with the original on Debian 13. Breenix does not. Remove the line to end a membership.
+The groups of an account are those that it gets at a login. On Linux they can include
+one whose line in /etc/group is commented out, as with the original on Debian 13. On
+Breenix they do not. Remove the line to end a membership.
 .PP
 On Linux, accounts can also have the other sources that the lines passwd and group of
 /etc/nsswitch.conf name. id reads the files of extrausers and those of nss-systemd(8), and asks the
