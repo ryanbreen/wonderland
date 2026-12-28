@@ -1,0 +1,88 @@
+before 14x60 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 14x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+during 14x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+during 14x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 14x60 cursor 6 4 visible true
+1|Next: Leaves,  Up: (dir)
+3|Tea
+4|***
+6|How to make tea.  *Note Water::, for heat, and *note the po\
+7|t: Pot.
+9|* Menu:
+11|* Leaves::        What to buy.
+12|* Water::         How hot.
+13|-----Info: (tea)Top, 16 lines --Top-------------------------
+14|Regexp I-search: w
+during 14x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 14x60 cursor 6 27 visible true
+1|Next: Leaves,  Up: (dir)
+3|Tea
+4|***
+6|How to make tea.  *Note Water::, for heat, and *note the po\
+7|t: Pot.
+9|* Menu:
+11|* Leaves::        What to buy.
+12|* Water::         How hot.
+13|-----Info: (tea)Top, 16 lines --Top-------------------------
+14|Regexp I-search: wa
+during 14x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 14x60 cursor 12 5 visible true
+1|Next: Leaves,  Up: (dir)
+3|Tea
+4|***
+6|How to make tea.  *Note Water::, for heat, and *note the po\
+7|t: Pot.
+9|* Menu:
+11|* Leaves::        What to buy.
+12|* Water::         How hot.
+13|-----Info: (tea)Top, 16 lines --Top-------------------------
+14|Regexp I-search: wa
+during 14x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 14x60 cursor 6 4 visible true
+1|Next: Leaves,  Up: (dir)
+3|Tea
+4|***
+6|How to make tea.  *Note Water::, for heat, and *note the po\
+7|t: Pot.
+9|* Menu:
+11|* Leaves::        What to buy.
+12|* Water::         How hot.
+13|-----Info: (tea)Top, 16 lines --Top-------------------------
+14|Regexp I-search: w
+during 14x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 14x60 cursor 6 4 visible true
+1|Next: Leaves,  Up: (dir)
+3|Tea
+4|***
+6|How to make tea.  *Note Water::, for heat, and *note the po\
+7|t: Pot.
+9|* Menu:
+11|* Leaves::        What to buy.
+12|* Water::         How hot.
+13|-----Info: (tea)Top, 16 lines --Top-------------------------
+14|Failing Regexp I-search: wzz
+during 14x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 14x60 cursor 6 3 visible true
+1|Next: Leaves,  Up: (dir)
+3|Tea
+4|***
+6|How to make tea.  *Note Water::, for heat, and *note the po\
+7|t: Pot.
+9|* Menu:
+11|* Leaves::        What to buy.
+12|* Water::         How hot.
+13|-----Info: (tea)Top, 16 lines --Top-------------------------
+14|Regexp I-search backward: w
+during 14x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 14x60 cursor 6 3 visible true
+1|Next: Leaves,  Up: (dir)
+3|Tea
+4|***
+6|How to make tea.  *Note Water::, for heat, and *note the po\
+7|t: Pot.
+9|* Menu:
+11|* Leaves::        What to buy.
+12|* Water::         How hot.
+13|-----Info: (tea)Top, 16 lines --Top-------------------------
+14|Regexp I-search backward: w
+after 14x60 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0

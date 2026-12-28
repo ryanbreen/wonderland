@@ -2,14 +2,16 @@
 //! and answers. The layout and the messages follow the reference's screens in
 //! suite/golden and the notes in suite/README.md.
 use crate::{
-    keys::{command, unknown, Command, Prefix, Question, KEYS, VI_KEYS},
+    keys::{command, unknown, Command, Count, Prefix, Question, KEYS, VI_KEYS},
     library::{entry, first_index, index, is_text, matching, Library, Place, Source},
     manual::{Manual, Page, Reference},
-    view::{clipped, columns, layout, shown, Subject, View},
+    view::{clipped, columns, layout, shown, Look, Subject, View},
 };
 use bu_regex::{Options, Regex};
 use bu_screen::{Decoder, Input, InputMode, Key, Prompt, Screen, Terminal};
-use std::{io, process::ExitCode, rc::Rc, time::Duration};
+use std::{io, ops::Range, process::ExitCode, rc::Rc, time::Duration};
+
+mod typed;
 
 const WELCOME: &str = "This is Info. Type H for a list of keys, and q to quit.";
 const LAST: &str = "No more nodes within this document";
@@ -18,6 +20,14 @@ const FIRST: &str = "No 'Prev' or 'Up' for this node within this document";
 struct Search {
     text: String,
     pattern: Regex,
+}
+
+/// A match: in this node, or in another one of the manual.
+struct Found {
+    node: Option<usize>,
+    at: Range<usize>,
+    /// Whether the search went around an end of the manual.
+    around: bool,
 }
 
 struct IndexSearch {
@@ -40,9 +50,13 @@ struct Reader<'a> {
     size: (usize, usize),
     message: String,
     search: Option<Search>,
+    /// Whether the matches of the last search are marked.
+    marked: bool,
     literal: bool,
     index: Option<IndexSearch>,
     asking: Option<Asking>,
+    /// A search that goes on with each letter.
+    typed: Option<typed::Typed>,
     /// The column that moves by lines keep, past lines that are shorter.
     column: Option<usize>,
     vi: bool,
@@ -82,6 +96,7 @@ fn read(
     let mut screen = Screen::new(bu_sys::Stdout, false)?;
     let mut decoder = Decoder::whole();
     let mut prefix = Prefix::None;
+    let mut count = Count::default();
     loop {
         let (lines, row, column) = reader.draw();
         screen.draw_at(reader.size.0, reader.size.1, &lines, row + 1, column + 1)?;
@@ -103,7 +118,15 @@ fn read(
             reader.answer(key);
             continue;
         }
+        if reader.typed.is_some() {
+            reader.type_on(key);
+            continue;
+        }
         reader.message.clear();
+        if count.take(prefix, &key, vi) {
+            prefix = Prefix::None;
+            continue;
+        }
         prefix = match (prefix, &key) {
             (Prefix::None, Key::Escape) => Prefix::Meta,
             (Prefix::None, Key::Byte(24)) => Prefix::Control,
@@ -113,9 +136,10 @@ fn read(
                 match command(prefix, &key, vi) {
                     Some(Command::Quit) => return Ok(()),
                     Some(Command::Redraw) => screen.invalidate(),
-                    Some(command) => reader.act(command),
+                    Some(command) => reader.act(command, count.number()),
                     None => reader.message = unknown(prefix, &key),
                 }
+                count = Count::default();
                 Prefix::None
             }
         };
@@ -173,9 +197,11 @@ impl<'a> Reader<'a> {
             size,
             message: String::new(),
             search: None,
+            marked: false,
             literal: false,
             index: None,
             asking: None,
+            typed: None,
             column: None,
             vi,
         };
@@ -204,8 +230,7 @@ impl<'a> Reader<'a> {
         let (rows, width) = self.size;
         let height = self.height();
         let view = &self.view;
-        let shown = view.rows.iter().skip(view.top).take(height);
-        let mut lines: Vec<Vec<u8>> = shown.map(|row| row.cells.clone()).collect();
+        let mut lines = view.painted(height, &self.looks());
         lines.resize(height, Vec::new());
         let total = view.rows.len();
         let place = match (view.top, view.top + height >= total) {
@@ -237,12 +262,51 @@ impl<'a> Reader<'a> {
             line.drain(..start);
             cursor = (height + 1, column);
             line
+        } else if let Some(typed) = &self.typed {
+            // The cursor stays in the text, at the match.
+            typed.prompt(self.literal)
         } else {
             self.message.as_bytes().to_vec()
         };
         lines.push(clipped(&last, width));
         lines.truncate(rows);
         (lines, cursor.0.min(rows - 1), cursor.1.min(width - 1))
+    }
+
+    /// What looks different in the window: the links, the one that RET follows, and the matches
+    /// of the last search.
+    fn looks(&self) -> Vec<(Range<usize>, Look)> {
+        let view = &self.view;
+        let window = view.window(self.height());
+        let next = self.under(|_| true).map(|r| r.start);
+        let near = |r: &&Reference| r.start < window.end && window.start < r.label_end;
+        let links = view.page.references.iter().filter(near);
+        let mut looks: Vec<_> = links
+            .map(|r| {
+                let look = if next == Some(r.start) {
+                    Look::Next
+                } else {
+                    Look::Link
+                };
+                (r.start..r.label_end, look)
+            })
+            .collect();
+        let pattern = self.search.as_ref().filter(|_| self.marked);
+        if let Some(Search { pattern, .. }) = pattern {
+            let text = &view.page.text;
+            let mut from = window.start;
+            while from < window.end {
+                let Ok(Some(found)) = pattern.find_at_bytes(text, from) else {
+                    break;
+                };
+                if found.start < found.end && found.start < window.end {
+                    looks.push((found.start..found.end, Look::Match));
+                }
+                let least = view.step(found.start, true).unwrap_or(text.len());
+                from = found.end.max(least);
+            }
+        }
+        looks
     }
 
     fn question(&self, question: Question) -> String {
@@ -364,12 +428,16 @@ impl<'a> Reader<'a> {
             }
         }
         // A manual with a loop of pointers has an end here all the same.
-        for _ in 0..manual.nodes.len() {
+        for step in 0..manual.nodes.len() {
             let here = &manual.nodes[node];
-            if let Some(next) = here.next.as_deref().and_then(inside) {
+            let up = here.up.as_deref().and_then(inside);
+            // The top's Next is its first chapter, which is behind when the way leads up to it.
+            let is_top = step > 0 && up.is_none();
+            let next = here.next.as_deref().filter(|_| !is_top);
+            if let Some(next) = next.and_then(inside) {
                 return Some(Place::node(manual, next));
             }
-            node = here.up.as_deref().and_then(inside)?;
+            node = up?;
         }
         None
     }
@@ -524,7 +592,84 @@ impl<'a> Reader<'a> {
         }
     }
 
-    fn act(&mut self, command: Command) {
+    /// Do a command, with the count that came before it.
+    fn act(&mut self, command: Command, count: Option<i64>) {
+        match count {
+            None => self.once(command),
+            Some(count) => self.counted(command, count),
+        }
+        let height = self.height();
+        self.view.show_point(height);
+    }
+
+    /// Move as often as the count says, the other way when it is negative. It is a number of
+    /// lines for the keys that move by a screen, and of a node for those that go to the first
+    /// or the last one. Other commands take no notice of it.
+    fn counted(&mut self, command: Command, count: i64) {
+        let ahead = count >= 0;
+        let command = match command {
+            Command::Read(forward) | Command::Scroll(forward) => {
+                return self.by_lines(count, forward, true);
+            }
+            Command::Screen(forward) | Command::Half(forward) => {
+                return self.by_lines(count, forward, false);
+            }
+            Command::First | Command::Final => {
+                if let Some(manual) = self.view.manual().cloned() {
+                    let node = usize::try_from(count - 1).unwrap_or(0);
+                    self.go(Place::node(&manual, node.min(manual.nodes.len() - 1)));
+                }
+                return;
+            }
+            Command::Line(forward) => Command::Line(forward == ahead),
+            Command::Character(forward) => Command::Character(forward == ahead),
+            Command::Word(forward) => Command::Word(forward == ahead),
+            Command::Link(forward) => Command::Link(forward == ahead),
+            Command::Forward | Command::Back => {
+                if ahead == (command == Command::Forward) {
+                    Command::Forward
+                } else {
+                    Command::Back
+                }
+            }
+            command => return self.once(command),
+        };
+        for _ in 0..count.unsigned_abs() {
+            let before = (self.view.point, self.history.len());
+            self.once(command);
+            // At an end of the manual, or of the node for a word.
+            if !self.message.is_empty() || before == (self.view.point, self.history.len()) {
+                break;
+            }
+        }
+    }
+
+    /// Move the window by a number of lines, and at an end of the node `on` to the next one or
+    /// the one before.
+    fn by_lines(&mut self, count: i64, forward: bool, on: bool) {
+        let forward = forward == (count >= 0);
+        let count = usize::try_from(count.unsigned_abs()).unwrap_or(usize::MAX);
+        if count == 0 {
+            return;
+        }
+        let height = self.height();
+        let view = &mut self.view;
+        let last = view.rows.len() - 1;
+        if forward && view.top + height > last || !forward && view.top == 0 {
+            if on {
+                self.scroll_on(forward);
+            }
+            return;
+        }
+        view.top = if forward {
+            view.top.saturating_add(count).min(last)
+        } else {
+            view.top.saturating_sub(count)
+        };
+        view.keep_point(height);
+    }
+
+    fn once(&mut self, command: Command) {
         let height = self.height();
         let column = self.column.take();
         match command {
@@ -628,7 +773,7 @@ impl<'a> Reader<'a> {
                 } else {
                     "regular expressions"
                 };
-                self.message = format!("Using {kind} for searches.");
+                self.message = format!("Using {kind} for searches");
             }
             Command::NextEntry => self.next_entry(),
             Command::Help => {
@@ -649,9 +794,20 @@ impl<'a> Reader<'a> {
             }
             Command::Abort => self.message = "Quit".into(),
             Command::Ask(question) => self.ask(question),
+            Command::Typed { back } => self.start_typed(back),
+            Command::Status => {
+                let row = self.view.row(self.view.point) + 1;
+                let rows = self.view.rows.len();
+                let file = match self.view.manual() {
+                    Some(manual) => manual.path.display().to_string(),
+                    None => "dir".into(),
+                };
+                let part = 100 * row / rows;
+                self.message = format!("File name: {file}, line {row} of {rows} ({part}%)");
+            }
+            Command::Delete => self.message = "Cannot delete the last window".into(),
             Command::Redraw | Command::Quit => {}
         }
-        self.view.show_point(height);
     }
 
     fn words(&mut self, forward: bool) {
@@ -922,7 +1078,8 @@ impl<'a> Reader<'a> {
         }
     }
 
-    fn start_search(&mut self, text: String, exact: bool) {
+    /// The pattern of a search's text. Case counts when it has a capital.
+    fn pattern(&self, text: &str, exact: bool) -> Result<Regex, bu_regex::Error> {
         let exact = exact || text.chars().any(char::is_uppercase);
         let source = if self.literal {
             let special = |c: char| r"\.[]{}()*+?^$|".contains(c);
@@ -930,14 +1087,18 @@ impl<'a> Reader<'a> {
                 .flat_map(|c| special(c).then_some('\\').into_iter().chain([c]))
                 .collect()
         } else {
-            text.clone()
+            text.to_string()
         };
         let options = Options {
             icase: !exact,
             newline: true,
             ..Options::default()
         };
-        match Regex::new(&source, options) {
+        Regex::new(&source, options)
+    }
+
+    fn start_search(&mut self, text: String, exact: bool) {
+        match self.pattern(&text, exact) {
             Ok(pattern) => {
                 self.search = Some(Search { text, pattern });
             }
@@ -945,45 +1106,80 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// Go to the next match, or the one before, in this node and then the
-    /// others in the file. Header lines are not searched.
-    fn find(&mut self, forward: bool) {
-        let Some(search) = &self.search else {
-            self.message = "No previous search string".into();
-            return;
-        };
-        let after = self.view.step(self.view.point, true);
-        let here = if forward {
-            after.and_then(|from| first(&search.pattern, &self.view.page, from))
-        } else {
-            last(&search.pattern, &self.view.page, self.view.point)
-        };
-        if let Some(point) = here {
-            self.view.point = point;
-            return;
-        }
-        let elsewhere = self.view.node().and_then(|(manual, node)| {
-            let look = |n: usize| {
-                let page = manual.page(n);
-                let found = if forward {
-                    first(&search.pattern, &page, 0)
-                } else {
-                    last(&search.pattern, &page, page.text.len())
-                };
-                found.map(|point| (n, point))
-            };
-            let found = if forward {
-                (node + 1..manual.nodes.len()).find_map(look)
+    /// The next match from a byte of this node on, or the last one before it. The search goes
+    /// on in the other nodes of the file, around its end, and back to this node. Header lines
+    /// are not searched.
+    fn look(&self, forward: bool, from: usize) -> Option<Found> {
+        let pattern = &self.search.as_ref()?.pattern;
+        let find = |page: &Page, from: usize| {
+            if forward {
+                first(pattern, page, from)
             } else {
-                (0..node).rev().find_map(look)
+                last(pattern, page, from)
+            }
+        };
+        let start = |page: &Page| if forward { 0 } else { page.text.len() };
+        let page = &self.view.page;
+        if let Some(at) = find(page, from) {
+            let (node, around) = (None, false);
+            return Some(Found { node, at, around });
+        }
+        let Some((manual, node)) = self.view.node() else {
+            let at = find(page, start(page))?;
+            let (node, around) = (None, true);
+            return Some(Found { node, at, around });
+        };
+        let count = manual.nodes.len();
+        (1..=count).find_map(|step| {
+            let (n, around) = if forward {
+                ((node + step) % count, node + step >= count)
+            } else {
+                ((node + count - step) % count, step > node)
             };
-            found.map(|(n, point)| (manual.clone(), n, point))
-        });
-        match elsewhere {
-            Some((manual, node, point)) => {
+            let page = manual.page(n);
+            let at = find(&page, start(&page))?;
+            let node = (n != node).then_some(n);
+            Some(Found { node, at, around })
+        })
+    }
+
+    /// Put the cursor at a byte of a node of this manual, or of this node.
+    fn jump(&mut self, node: Option<usize>, point: usize) {
+        match (node, self.view.manual().cloned()) {
+            (Some(node), Some(manual)) => {
                 self.show(Subject::Place(Source::Node(manual, node)), point);
             }
-            None => self.message = "Search failed".into(),
+            _ => {
+                let end = self.view.page.text.len().saturating_sub(1);
+                self.view.point = point.min(end);
+                self.view.center_point(self.height());
+            }
+        }
+    }
+
+    /// Go to the next match, or the one before.
+    fn find(&mut self, forward: bool) {
+        if self.search.is_none() {
+            self.message = "No previous search string".into();
+            return;
+        }
+        let point = self.view.point;
+        let from = if forward {
+            let next = self.view.step(point, true);
+            next.unwrap_or(self.view.page.text.len())
+        } else {
+            point
+        };
+        let found = self.look(forward, from);
+        self.marked = found.is_some();
+        let Some(found) = found else {
+            self.message = "Search failed".into();
+            return;
+        };
+        self.jump(found.node, found.at.start);
+        if found.around {
+            let end = if forward { "beginning" } else { "end" };
+            self.message = format!("Search continued from the {end} of the document");
         }
     }
 
@@ -1091,19 +1287,19 @@ fn raised(label: &str, text: &str) -> String {
     }
 }
 
-fn first(pattern: &Regex, page: &Page, from: usize) -> Option<usize> {
+fn first(pattern: &Regex, page: &Page, from: usize) -> Option<Range<usize>> {
     let from = from.max(page.body).min(page.text.len());
     let found = pattern.find_at_bytes(&page.text, from).ok()??;
-    (found.start < page.text.len()).then_some(found.start)
+    (found.start < page.text.len()).then_some(found.start..found.end)
 }
 
-fn last(pattern: &Regex, page: &Page, before: usize) -> Option<usize> {
+fn last(pattern: &Regex, page: &Page, before: usize) -> Option<Range<usize>> {
     let mut found = None;
     let mut from = 0;
-    while let Some(at) = first(pattern, page, from).filter(|&at| at < before) {
+    while let Some(at) = first(pattern, page, from).filter(|at| at.start < before) {
+        let width = bu_locale::units(&page.text[at.start..]).next()?.1.len();
+        from = at.start + width;
         found = Some(at);
-        let width = bu_locale::units(&page.text[at..]).next()?.1.len();
-        from = at + width;
     }
     found
 }
@@ -1179,7 +1375,7 @@ mod tests {
     /// Press a key, and give the cursor, the node, and the place in it.
     fn press(reader: &mut Reader, key: Key) -> String {
         reader.message.clear();
-        reader.act(command(Prefix::None, &key, reader.vi).unwrap());
+        reader.act(command(Prefix::None, &key, reader.vi).unwrap(), None);
         let (lines, row, column) = reader.draw();
         let mode = String::from_utf8_lossy(&lines[lines.len() - 2]).into_owned();
         let node = mode.split(')').nth(1).unwrap().split(',').next().unwrap();
@@ -1270,9 +1466,54 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_count_moves_by_lines_and_stops_at_the_ends() {
+        // The places that the reference showed for the same counts.
+        let desk = Desk::new("count", &numbered(28));
+        let mut reader = desk.open("Top", 14, false);
+        let mut place = |command, count| {
+            reader.message.clear();
+            reader.act(command, Some(count));
+            (reader.view.top, reader.view.row(reader.view.point))
+        };
+        assert_eq!(place(Command::Read(true), 3), (3, 3));
+        assert_eq!(place(Command::Screen(false), 2), (1, 3));
+        assert_eq!(place(Command::Line(true), 5), (1, 8));
+        assert_eq!(place(Command::Read(true), 0), (1, 8));
+        assert_eq!(place(Command::Read(true), 40), (27, 27));
+        assert_eq!(place(Command::Screen(true), 40), (27, 27));
+        assert_eq!(place(Command::Screen(true), -40), (0, 11));
+        assert_eq!(place(Command::Line(true), i64::MAX), (22, 27));
+        assert_eq!(reader.message, LAST);
+    }
+
+    #[test]
+    fn links_and_matches_look_different() {
+        let desk = Desk::new("looks", THREE);
+        let mut reader = desk.open("Two", 14, false);
+        let row = |reader: &Reader, n: usize| {
+            let (lines, ..) = reader.draw();
+            String::from_utf8(lines[n].clone()).unwrap()
+        };
+        assert_eq!(row(&reader, 6), "See \x1b[m\x1b[4m*note One\x1b[m::.");
+        press(&mut reader, Key::Byte(b'\t'));
+        assert_eq!(row(&reader, 6), "See \x1b[m\x1b[1m*note One\x1b[m::.");
+        press(&mut reader, Key::Byte(b'b'));
+        answered(&mut reader, b'/', "one");
+        assert_eq!(
+            row(&reader, 6),
+            "See \x1b[m\x1b[1m*note \x1b[m\x1b[1m\x1b[7mOne\x1b[m::."
+        );
+        answered(&mut reader, b'/', "none such");
+        assert_eq!(row(&reader, 6), "See \x1b[m\x1b[1m*note One\x1b[m::.");
+    }
+
     /// What a reader shows after a question's key and a typed answer.
     fn answered(reader: &mut Reader, key: u8, answer: &str) -> String {
-        reader.act(command(Prefix::None, &Key::Byte(key), reader.vi).unwrap());
+        reader.act(
+            command(Prefix::None, &Key::Byte(key), reader.vi).unwrap(),
+            None,
+        );
         for byte in answer.bytes() {
             reader.answer(Key::Byte(byte));
         }
