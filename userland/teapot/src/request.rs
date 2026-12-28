@@ -70,6 +70,13 @@ impl Request {
             .find(|(known, _)| *known == name.as_bytes())
             .map(|(_, value)| value)
     }
+    /// The first cookie of a name: its value, and what comes behind it in the field.
+    pub fn cookie(&self, name: &[u8]) -> Option<&[u8]> {
+        let fields = self.fields().filter(|(known, _)| *known == b"cookie");
+        fields
+            .into_iter()
+            .find_map(|(_, field)| cookie(field, name))
+    }
     /// HTTP/1.1, or HTTP/1.0 as it was sent.
     pub fn protocol(&self) -> &[u8] {
         let line = self.line();
@@ -714,8 +721,33 @@ pub fn encode(text: &[u8], what: Escaped) -> Vec<u8> {
     out
 }
 
+/// Where the value of a cookie begins, up to the end of the field. A comma stands between two
+/// cookies as well as a semicolon.
+fn cookie<'a>(field: &'a [u8], name: &[u8]) -> Option<&'a [u8]> {
+    let mut rest = Some(field);
+    while let Some(text) = rest {
+        let text = text.trim_ascii_start();
+        let (known, behind) = text.split_at_checked(name.len())?;
+        if known.eq_ignore_ascii_case(name) {
+            if let Some(value) = behind.trim_ascii_start().strip_prefix(b"=") {
+                return Some(value.trim_ascii_start());
+            }
+        }
+        let next = text.iter().position(|byte| matches!(byte, b';' | b','));
+        rest = next.map(|next| &text[next + 1..]);
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_cookie_among_others() {
+        let field = b"a=1, uid = 2; UID=3;x";
+        assert_eq!(super::cookie(field, b"uid"), Some(&b"2; UID=3;x"[..]));
+        assert_eq!(super::cookie(field, b"id"), None);
+        assert_eq!(super::cookie(field, b"x"), None);
+    }
     use super::*;
     use crate::conf::Said;
 

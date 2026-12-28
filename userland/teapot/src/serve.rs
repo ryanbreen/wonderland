@@ -16,8 +16,10 @@ use crate::{
     proxy::Theirs,
     relay::{Attempt, Relay},
     request::{decode, encode, Escaped, Length, Request},
+    slice::{Slice, Slices},
     spool::Spool,
     tally::Doing,
+    userid::Ids,
     value::{Part, Value, Var},
     vars::ROOT,
 };
@@ -88,6 +90,8 @@ pub struct Body {
     pub is_open: bool,
     /// The only part of that which the client gets: how much is ahead of it, and its size.
     pub window: Option<(u64, u64)>,
+    /// All of it, where it comes in slices.
+    pub slices: Option<Box<Slices>>,
 }
 impl Body {
     pub fn text(text: Vec<u8>) -> Self {
@@ -200,6 +204,8 @@ pub struct Exchange {
     pub is_inner: bool,
     /// The method that the one of the client had then, for the variable.
     pub asked_method: Vec<u8>,
+    /// Whether its answer goes into the body of that one.
+    pub is_part: bool,
     /// Whether it goes on for a cache only.
     pub is_alone: bool,
     /// Whether it gets a new answer for a cache while a client has the old one.
@@ -215,6 +221,8 @@ pub struct Exchange {
     /// limit_rate as set has it.
     pub rate: Option<u64>,
     pub id: Option<u128>,
+    /// What there is to say of the cookie of userid.
+    pub ids: Ids,
     /// Whether the connection has to end with this answer.
     pub closes: bool,
     /// What went out, for the log: the head, the trailer, and the number of bytes.
@@ -242,6 +250,8 @@ pub struct Exchange {
     /// The present work of another server, and each one that had the request.
     pub upstream: Option<Box<Relay>>,
     pub attempts: Vec<Attempt>,
+    /// The slice of the answer that is under way.
+    pub slice: Option<Slice>,
     /// What came of the cache, and the right to get a new answer for it.
     pub kept: Option<Kept>,
     /// The Last-Modified and the ETag of an answer whose time is over, for the question whether it
@@ -312,6 +322,7 @@ impl Exchange {
             is_internal: false,
             is_inner: false,
             asked_method: Vec::new(),
+            is_part: false,
             is_alone: false,
             is_update: false,
             beside: None,
@@ -320,6 +331,7 @@ impl Exchange {
             location: None,
             realm: None,
             rate: None,
+            ids: Ids::default(),
             id: None,
             closes: false,
             head: Vec::new(),
@@ -336,6 +348,7 @@ impl Exchange {
             holds: Vec::new(),
             upstream: None,
             attempts: Vec::new(),
+            slice: None,
             kept: None,
             known: [None, None],
             update: None,
@@ -475,6 +488,11 @@ impl Exchange {
     /// The answer to one that has waited.
     pub fn go_on(&mut self) -> Result<Reply, Pending> {
         let outcome = self.behind_limits();
+        self.finish(outcome)
+    }
+    /// The answer to one that has its location from another, which could go on there.
+    pub fn go_again(&mut self) -> Result<Reply, Pending> {
+        let outcome = self.behind_mirrors();
         self.finish(outcome)
     }
     pub fn finish(&mut self, mut outcome: Outcome) -> Result<Reply, Pending> {

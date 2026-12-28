@@ -324,6 +324,13 @@ The types of answers to look into, besides text/html, or * for all.
 .BR sub_filter_last_modified " on|off"
 Keep Last\-Modified, and an ETag as a weak one (default off, which takes both out). A 304 says the same as the page where it names a type, or where sub_filter_types is *.
 The 304 for a file or from a cache names no type, so with other sub_filter_types it has both as they were.
+.TP
+.BR add_before_body " URI, " add_after_body " URI"
+Put the answer for URI, on this server, in front of a page or behind it. Only an answer with status 200 gets them. It loses its length and its ETag becomes a weak one,
+and no client gets a part of it. An empty URI takes away what the block around has.
+.TP
+.BR addition_types " TYPE ..."
+The types of answers that get them, besides text/html, or * for all.
 .SH REQUESTS AND CONNECTIONS
 .TP
 .BR client_max_body_size " SIZE"
@@ -438,6 +445,31 @@ For proxy_protocol, address and port come from the header of the PROXY protocol,
 .TP
 .BR real_ip_recursive " on|off"
 With several servers in a row, take the last address that set_real_ip_from does not name (default off).
+.SS Clients that come again
+A cookie can tell the clients of a server apart, so that a log shows which requests are of the same one.
+.TP
+.BR userid " on|v1|log|off"
+Give each client that has none a cookie with an identifier of 16 bytes (default off). It has the address of this server, the time, and a number, and nothing that is hard to guess, so it proves nothing of who a client is. v1 gives
+those of the first version, and takes all of them as on does. log only reads what clients send. $uid_got is the identifier that came, and $uid_set the one that goes out, both as NAME=
+and 32 digits. $uid_reset can get a value, with set or map: any but 0 and an empty one gives the client a new identifier, and the word log also puts the old one in error_log.
+.TP
+.BR userid_name " NAME, " userid_path " PATH, " userid_domain " DOMAIN|none"
+The name of the cookie (default uid), and the path (default /) and the domain (default none) that it is for.
+.TP
+.BR userid_expires " TIME|max|off"
+How long a browser keeps it: so long, until the end of 2037, or until the browser ends (default off).
+.TP
+.BR userid_flags " off|" "FLAG ..."
+What else a browser learns: secure, httponly, samesite=strict, samesite=lax, or samesite=none, up to three in a line. More than one line adds up.
+.TP
+.BR userid_mark " LETTER|DIGIT|=|off"
+Send the cookie again to a client whose cookie lacks this mark, with the same identifier (default off). A new mark so gives every client the other words of the cookie, such as a longer time.
+.TP
+.BR userid_p3p " TEXT|none"
+A P3P field beside the cookie (default none).
+.TP
+.BR userid_service " NUMBER"
+What an identifier has in place of the address of this server, for several servers with the same address. In a cookie of v1 it is 0 without this.
 .SS How busy the server is
 .TP
 .BR stub_status
@@ -599,6 +631,15 @@ Send HEAD as GET (default on). With off, the key should have $request_method in 
 .TP
 .BR proxy_cache_max_range_offset " SIZE"
 A client whose Range begins behind SIZE gets its part from the server, and nothing of it is kept (default: any part comes out of the whole answer).
+.SS Large files in slices
+.TP
+.BR slice " SIZE"
+Ask for a file in ranges of SIZE bytes, each with a request of its own (default 0, which asks for all of it at once). A cache then keeps each slice by itself, so that a client who wants the end of a large file
+does not wait for the beginning. proxy_set_header Range $slice_range asks for the slice, proxy_cache_key needs $slice_range too, and proxy_cache_valid the status 206. See
+.BR EXAMPLES .
+.IP
+All slices have to be of the same file. Where a later one has another ETag than the first, or another Last\-Modified where there is no ETag, or another size, the answer breaks off, and error_log says why.
+Then a slice that a cache keeps from the old file stays until its time is over, so give files that change new names, or proxy_cache_valid a short time.
 .SS Applications (FastCGI)
 Many applications, those in PHP above all, speak FastCGI and not HTTP. They get a request as a list of parameters with names, as a program of CGI has them in its environment, and its body.
 .TP
@@ -840,6 +881,8 @@ program, as in 0.1.0.
 $https is on for HTTPS and empty without it. $ssl_protocol, $ssl_cipher, $ssl_ciphers, $ssl_curve, $ssl_curves, $ssl_server_name, $ssl_alpn_protocol, $ssl_session_id,
 and $ssl_session_reused (r for a session that was taken up, or else a dot) are about its handshake. $ssl_ciphers and $ssl_curves have the first 512
 that the client offers. $ssl_client_verify is NONE.
+.PP
+$slice_range is the range of the slice under way, as in bytes=0\-1048575, with slice, and empty without it. $uid_got and $uid_set are the identifiers of userid, and $uid_reset asks for a new one.
 .PP
 $http2 is h2 for HTTP/2 over TLS, h2c for HTTP/2 without it, and empty for older versions.
 .PP
@@ -1178,6 +1221,40 @@ server {
 }
 .fi
 .RE
+.PP
+Large files of another server, kept in slices of 1 MB:
+.PP
+.RS
+.nf
+proxy_cache_path /var/cache/nginx/films keys_zone=films:10m max_size=50g;
+server {
+    location /films/ {
+        slice 1m;
+        proxy_pass http://127.0.0.1:3000;
+        proxy_set_header Range $slice_range;
+        proxy_cache films;
+        proxy_cache_key $uri$is_args$args$slice_range;
+        proxy_cache_valid 200 206 1h;
+    }
+}
+.fi
+.RE
+.PP
+A log that shows which requests come from the same client, and a line below each page:
+.PP
+.RS
+.nf
+log_format visits '$time_iso8601 $uid_got$uid_set "$request" $status';
+server {
+    root /var/www/html;
+    access_log /var/log/nginx/visits.log visits;
+    userid on;
+    userid_expires 365d;
+    userid_flags httponly samesite=lax;
+    add_after_body /below.html;
+}
+.fi
+.RE
 .SH LIMITS
 These are missing, and stop the start:
 .IP \(bu 2
@@ -1197,7 +1274,7 @@ fastcgi_socket_rcvbuf, fastcgi_socket_sndbuf, and transparent in fastcgi_bind
 .IP \(bu 2
 other kinds of servers: grpc_* and memcached_*, and uwsgi_* and scgi_* except uwsgi_temp_path and scgi_temp_path
 .IP \(bu 2
-ssi, addition, flv, mp4, slice, userid, image_filter, xslt, and perl
+ssi, flv, mp4, image_filter, xslt, and perl
 .IP \(bu 2
 modern_browser, ancient_browser, modern_browser_value, and ancient_browser_value
 .IP \(bu 2
@@ -1265,6 +1342,11 @@ A file, or a directory, can go neither to itself, nor to one that is in it, nor 
 Where the Destination is in another location, the answer is 403, because that one can have other rules, or a server that runs its files. The original asks only for the same server, and puts the file below the root of the first location. A Destination with .. anywhere, or with a bad %XX, is wrong (400), and in a location with a pattern and an alias there is none, so COPY and MOVE get 403 there.
 The directory that root or alias names itself stays (403). A directory goes with all that is in it, also with what another location has to itself. While a file or a directory is on its way, its name begins with .teapot\-, and one is left behind if the server is killed then.
 PUT without a body gets 500, as from the original.
+.PP
+A page that is packed already, by gzip_static or by another server, gets no texts of add_before_body and add_after_body, where the original puts them around it as they are, and no client can unpack that. gunzip unpacks it first.
+.PP
+With slice, the original goes on with the next slice where one ends early, and leaves a hole in the file. Here the answer breaks off. The original looks only at the ETag, and at Last\-Modified and the size not at all, so that two files can end up in one answer.
+Where a client asks for a range and gets the whole file after all, as with gzip on or max_ranges 0, the slices here begin at the first. The original begins at the range, and what the client gets lacks the bytes ahead of it.
 .PP
 Where an answer goes to a cache, the request to the server goes on when its client leaves, as with the original, and the log has 499 for a client that left before the answer began. Such an answer is kept here, and the original does not keep it. The request still counts for worker_connections, limit_conn, and http2_max_concurrent_streams. Where worker_connections has no place left, it ends, and nothing is kept. An answer whose first line is wrong is an error for
 proxy_cache_use_stale.

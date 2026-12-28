@@ -8,7 +8,7 @@
 //! would add a line to a request. And clients that leave while a server answers, or that ask for
 //! something else while a copy of their request is on its way. And variables that need themselves,
 //! and a cache whose body the client has in another coding. And an application that speaks FastCGI.
-//! And clients that write files.
+//! And clients that write files, and files that change while they go out in slices.
 use bu_tls::{
     server::{self, Site, Sites},
     Client, Identity, Settings, Trust,
@@ -1776,6 +1776,94 @@ fn a_client_that_leaves_while_another_server_is_asked() {
         "/leave/page GET 204\n",
     ];
     wait_for("the log", || lines.iter().all(|line| log().contains(line)));
+    drop(server);
+    fs::remove_dir_all(folder).unwrap();
+}
+
+/// A server that gives ranges of 0123456789, which is another file behind the first slice where
+/// the path says so, or whose second slice is cut short.
+fn changing() -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let answer = |mut stream: TcpStream| {
+        let mut got = String::new();
+        let mut room = [0; 4096];
+        while !got.contains("\r\n\r\n") {
+            match stream.read(&mut room) {
+                Ok(count) if count > 0 => got += &String::from_utf8_lossy(&room[..count]),
+                _ => return,
+            }
+        }
+        let range = got.split("Range: bytes=").nth(1).unwrap();
+        let (start, rest) = range.split_once('-').unwrap();
+        let start: usize = start.parse().unwrap();
+        let end: usize = rest.split("\r\n").next().unwrap().parse().unwrap();
+        let end = end.min(9);
+        let is_other = |what: &str| start > 0 && got.contains(what);
+        let tag = match got.contains("/time") {
+            true => String::new(),
+            false => format!("ETag: \"{}\"\r\n", u8::from(is_other("/tag"))),
+        };
+        let _ = write!(
+            stream,
+            "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {start}-{end}/{}\r\n{tag}\
+             Last-Modified: Wed, 02 Dec 2026 10:00:0{} GMT\r\nContent-Length: {}\r\n\
+             Connection: close\r\n\r\n",
+            10 + u8::from(is_other("/size")),
+            u8::from(is_other("/time")),
+            end + 1 - start,
+        );
+        let end = if is_other("/short") { start + 1 } else { end };
+        let _ = stream.write_all(&b"0123456789"[start..=end]);
+    };
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            std::thread::spawn(move || answer(stream));
+        }
+    });
+    port
+}
+
+/// A client gets the slices of one file, or an answer that breaks off, but never the parts of two
+/// files, or one with a hole. And it gets the whole file where it cannot have a range of it.
+#[test]
+fn slices_are_of_one_file() {
+    let _turn = TURN.lock();
+    let folder = std::env::temp_dir().join(format!("teapot-slices-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let ([port], other) = (ports(), changing());
+    let text = format!(
+        "daemon off; pid pid; error_log error.log; events {{}} http {{ access_log off; slice 4;
+        client_body_temp_path bodies; proxy_temp_path answers;
+        proxy_set_header Range $slice_range;
+        server {{ listen 127.0.0.1:{port};
+        location / {{ proxy_pass http://127.0.0.1:{other}; }}
+        location /no-ranges {{ max_ranges 0; proxy_pass http://127.0.0.1:{other}; }} }} }}"
+    );
+    fs::write(folder.join("nginx.conf"), text).unwrap();
+    let server = Server::new(&folder);
+    wait_for("the start", || ask(port).is_some());
+    for (path, fields, body) in [
+        ("/same", "", "0123456789"),
+        ("/same", "Range: bytes=5-8\r\n", "5678"),
+        ("/no-ranges", "Range: bytes=5-8\r\n", "0123456789"),
+        ("/tag", "", "0123"),
+        ("/time", "", "0123"),
+        ("/size", "", "0123"),
+        ("/short", "", "012345"),
+    ] {
+        let answer = ask_for(port, path, fields).unwrap();
+        let end = format!("\r\n\r\n{body}");
+        assert!(answer.ends_with(&end), "{path} {fields}: {answer}");
+    }
+    let log = fs::read_to_string(folder.join("error.log")).unwrap();
+    for text in [
+        "etag mismatch",
+        "last modified time mismatch",
+        "size mismatch",
+    ] {
+        assert!(log.contains(text), "{log}");
+    }
     drop(server);
     fs::remove_dir_all(folder).unwrap();
 }

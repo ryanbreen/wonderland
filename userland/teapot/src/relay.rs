@@ -278,6 +278,7 @@ impl Exchange {
     }
     /// Take what the server has while the client has no room for it.
     pub fn absorb(&mut self) {
+        self.absorb_part();
         if let Some(mut upstream) = self.upstream.take() {
             upstream.absorb(self);
             self.upstream = Some(upstream);
@@ -293,6 +294,9 @@ impl Exchange {
     }
     /// Whether more of the answer may come.
     pub fn is_relaying(&self) -> bool {
+        self.has_part() || self.has_server()
+    }
+    fn has_server(&self) -> bool {
         let is_open = |own: &Relay| !matches!(own.stage, Stage::Over | Stage::Broken);
         self.upstream.as_deref().is_some_and(is_open)
     }
@@ -306,7 +310,7 @@ impl Exchange {
     }
     /// Whether the server waits for more of the body of the request than is here.
     pub fn needs_body(&self) -> bool {
-        (self.is_relaying() || self.is_gathering()) && !self.is_uploaded
+        (self.has_server() || self.is_gathering()) && !self.is_uploaded
     }
     /// Whether there is room for more of it.
     pub fn takes_body(&self) -> bool {
@@ -650,7 +654,10 @@ impl Relay {
         };
         reply.body.pieces = [piece].into();
         (reply.body.file, reply.body.base) = (Some(entry.file), entry.from);
-        weigh(x, &settings, reply)
+        match x.have_slices(reply) {
+            Outcome::Reply(reply) => weigh(x, &settings, reply),
+            outcome => outcome,
+        }
     }
     /// Answer with what a cache has although its time is over, if a failure may have that.
     fn stale(&mut self, x: &mut Exchange, kind: u16, is_code: bool) -> Option<Outcome> {
@@ -1319,10 +1326,10 @@ impl Relay {
         if self.stage == Stage::Relay {
             self.until = Some(Instant::now() + self.onward.read_timeout);
         }
-        Some(match self.cache {
+        Some(match (self.cache.is_some(), x.have_slices(reply)) {
             // The server did not see the conditions of the client.
-            Some(_) => weigh(x, &settings, reply),
-            None => Outcome::Reply(reply),
+            (true, Outcome::Reply(reply)) => weigh(x, &settings, reply),
+            (_, outcome) => outcome,
         })
     }
     /// Turn the head of an answer into what the client gets, unless the configuration has
