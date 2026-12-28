@@ -1,12 +1,21 @@
 //! Whole numbers from zero in base 2^64, the lowest limb first, without zeros at the end.
 //! Their size is bounded by whoever makes them, not here.
 use super::transform;
+use bu_sys::products::add_four_products;
 use std::cmp::Ordering;
 
-/// Limbs from which three products of half the size take less time than four.
-const KARATSUBA: usize = 48;
+/// Limbs from which three products of half the size take less time than four, and for a square,
+/// of which the rows take half as many products.
+const KARATSUBA: usize = 96;
+const KARATSUBA_SQUARE: usize = 128;
 /// Limbs of the shorter factor from which transforms take less time.
-const TRANSFORM: usize = 350;
+const TRANSFORM: usize = if cfg!(target_arch = "x86_64") {
+    1400
+} else {
+    700
+};
+/// Limbs of a divisor and of a quotient from which halves of them take less time.
+const HALVES: usize = 80;
 /// Limbs of a divisor from which its inverse takes less time.
 const INVERSE: usize = 800;
 /// Limbs up to which digits come from one division after another.
@@ -134,17 +143,38 @@ impl Divisor {
 
 /// The products of all pairs of limbs. OUT has their sum of lengths, and is zero.
 fn multiply_rows(out: &mut [u64], a: &[u64], b: &[u64]) {
-    for (i, &m) in a.iter().enumerate() {
+    let (fours, rest) = a.as_chunks::<4>();
+    for (i, m) in fours.iter().enumerate() {
+        let (row, rest) = out[4 * i..].split_at_mut(b.len());
+        rest[..4].copy_from_slice(&add_four_products(row, b, m));
+    }
+    for (i, &m) in (4 * fours.len()..).zip(rest) {
         let (row, rest) = out[i..].split_at_mut(b.len());
         rest[0] = add_product(row, b, m);
     }
 }
 /// The square takes half as many products.
 fn square_rows(out: &mut [u64], a: &[u64]) {
-    for (i, &m) in a.iter().enumerate() {
+    let (fours, _) = a.as_chunks::<4>();
+    for (i, m) in fours.iter().enumerate() {
+        let b = &a[4 * i + 4..];
+        let (row, rest) = out[8 * i + 4..].split_at_mut(b.len());
+        rest[..4].copy_from_slice(&add_four_products(row, b, m));
+        // The products of the four with each other.
+        let mut inner = [0; 6];
+        for k in 0..3 {
+            let (row, rest) = inner[2 * k..].split_at_mut(3 - k);
+            let carry = add_product(row, &m[k + 1..], m[k]);
+            if let Some(x) = rest.first_mut() {
+                *x = carry;
+            }
+        }
+        add_to(&mut out[8 * i + 1..], &inner);
+    }
+    for i in 4 * fours.len()..a.len() {
         let b = &a[i + 1..];
         let (row, rest) = out[2 * i + 1..].split_at_mut(b.len());
-        rest[0] = add_product(row, b, m);
+        rest[0] = add_product(row, b, a[i]);
     }
     let (mut carry, mut top) = (0u64, 0);
     for (pair, &m) in out.chunks_exact_mut(2).zip(a) {
@@ -162,7 +192,8 @@ fn square_rows(out: &mut [u64], a: &[u64]) {
 fn multiply(out: &mut [u64], a: &[u64], b: &[u64]) {
     let same = std::ptr::eq(a, b);
     let (short, long) = if a.len() < b.len() { (a, b) } else { (b, a) };
-    if short.len() < KARATSUBA {
+    let least = if same { KARATSUBA_SQUARE } else { KARATSUBA };
+    if short.len() < least {
         out.fill(0);
         if same {
             square_rows(out, a);
@@ -348,6 +379,49 @@ impl Natural {
         let limb = |(x, y): (&u64, &u64)| x >> part | y << (64 - part);
         Self::new(from.iter().zip(above).map(limb).collect())
     }
+    /// This shifted right by N, in the same memory.
+    pub fn moved_down(mut self, n: usize) -> Self {
+        let from = n / 64;
+        if from >= self.0.len() {
+            return Self::default();
+        }
+        let part = n % 64;
+        let left = self.0.len() - from;
+        if part == 0 {
+            if from != 0 {
+                self.0.copy_within(from.., 0);
+                self.0.truncate(left);
+            }
+            return self;
+        }
+        for i in 0..left - 1 {
+            self.0[i] = self.0[from + i] >> part | self.0[from + i + 1] << (64 - part);
+        }
+        self.0[left - 1] = self.0[from + left - 1] >> part;
+        self.0.truncate(left);
+        Self::new(self.0)
+    }
+    /// The sum with one.
+    pub fn incremented(mut self) -> Self {
+        for x in &mut self.0 {
+            *x = x.wrapping_add(1);
+            if *x != 0 {
+                return self;
+            }
+        }
+        self.0.push(1);
+        self
+    }
+    /// The sum with B, in the same memory if it has room.
+    pub fn plus(mut self, b: &Self) -> Self {
+        if self.0.len() < b.0.len() {
+            self.0.resize(b.0.len(), 0);
+        }
+        if add_to(&mut self.0, &b.0) {
+            self.0.push(1);
+        }
+        self
+    }
     pub fn add(&self, b: &Self) -> Self {
         let (long, short) = if self.0.len() < b.0.len() {
             (b, self)
@@ -380,9 +454,14 @@ impl Natural {
         self.mul(self)
     }
     pub fn mul_small(&self, m: u64) -> Self {
-        let mut product = vec![0; self.0.len()];
-        let carry = add_product(&mut product, &self.0, m);
-        product.push(carry);
+        let mut product = Vec::with_capacity(self.0.len() + 1);
+        let mut carry = 0;
+        product.extend(self.0.iter().map(|&x| {
+            let sum = (u128::from(x) * u128::from(m)).wrapping_add(carry);
+            carry = sum >> 64;
+            sum as u64
+        }));
+        product.push(carry as u64);
         Self::new(product)
     }
     pub fn pow(&self, exponent: usize) -> Self {
@@ -435,14 +514,33 @@ impl Natural {
 
     /// The quotient and the rest of a division by one limb.
     pub fn div_small(&self, d: u64) -> (Self, u64) {
+        self.clone().divided(d)
+    }
+    /// The same, in the same memory.
+    pub fn divided(mut self, d: u64) -> (Self, u64) {
         let shift = d.leading_zeros();
         let divisor = Divisor::new(d << shift);
-        let mut q = self.shl(shift as usize).0;
         let mut r = 0;
-        for x in q.iter_mut().rev() {
-            (*x, r) = divisor.divide(r, *x);
+        let mut above = 0;
+        for i in (0..self.0.len()).rev() {
+            // The limbs of this shifted by as much as the divisor.
+            let x = self.0[i];
+            let limb = if shift == 0 {
+                above
+            } else {
+                above << shift | x >> (64 - shift)
+            };
+            if i + 1 < self.0.len() {
+                (self.0[i + 1], r) = divisor.divide(r, limb);
+            } else {
+                r = limb;
+            }
+            above = x;
         }
-        (Self::new(q), r >> shift)
+        if let Some(lowest) = self.0.first_mut() {
+            (*lowest, r) = divisor.divide(r, above << shift);
+        }
+        (Self::new(self.0), r >> shift)
     }
     /// The quotient and the rest. Panics if D is zero.
     pub fn div_rem(&self, d: &Self) -> (Self, Self) {
@@ -455,7 +553,7 @@ impl Natural {
             return (q, r.into());
         }
         let size = self.0.len() - d.0.len() + 1;
-        if d.0.len() < INVERSE || size < INVERSE / 4 {
+        if d.0.len() < HALVES || size < HALVES {
             return self.divide_rows(d);
         }
         if size + 2 < d.0.len() {
@@ -466,19 +564,75 @@ impl Natural {
             let r = self.sub(&q.mul(d));
             return d.corrected(q, r);
         }
-        // One digit after another, each of as many limbs as D has.
-        let inverse = Reciprocal::new(d);
-        let mut q = Vec::new();
-        let mut r = Self::default();
-        for piece in self.0.chunks(d.0.len()).rev() {
-            let digit;
-            (digit, r) = inverse.divide(&Self::new([piece, &r.0].concat()));
-            let mut limbs = digit.0;
-            limbs.resize(piece.len(), 0);
-            q.push(limbs);
+        // One digit after another, each of as many limbs as D has with zeros below it, so that
+        // it can be halved until it is short.
+        let mut limbs = d.0.len();
+        let mut halves = 0;
+        while limbs >= HALVES {
+            limbs = limbs.div_ceil(2);
+            halves += 1;
         }
-        q.reverse();
-        (Self::new(q.concat()), r)
+        let limbs = limbs << halves;
+        let shift = 64 * (limbs - d.0.len()) + d.0[d.0.len() - 1].leading_zeros() as usize;
+        let d = d.shl(shift);
+        let a = self.shl(shift);
+        let mut q = vec![0; a.0.len().next_multiple_of(limbs)];
+        let mut r = Self::default();
+        for (piece, digit) in a.0.chunks(limbs).zip(q.chunks_mut(limbs)).rev() {
+            let (found, rest) = r.divide_halves(piece, &d.0);
+            digit[..found.0.len()].copy_from_slice(&found.0);
+            r = rest;
+        }
+        (Self::new(q), r.shr(shift))
+    }
+    /// The quotient and the rest of this followed by the limbs LOW, for a divisor D of as many
+    /// that is larger than this, with its highest bit set (Burnikel and Ziegler, "Fast
+    /// recursive division", 1998).
+    fn divide_halves(&self, low: &[u64], d: &[u64]) -> (Self, Self) {
+        let after = |high: &Self, low: &[u64]| Self::new([low, &high.0].concat());
+        if d.len() < HALVES || d.len() % 2 != 0 {
+            return after(self, low).divide_rows(&Self(d.to_vec()));
+        }
+        let half = d.len() / 2;
+        let (below, above) = d.split_at(half);
+        let below = Self::new(below.to_vec());
+        // Half of the quotient from the rest so far and as many limbs more.
+        let digit = |rest: &Self, low: &[u64]| {
+            let (next, top) = rest.0.split_at(rest.0.len().min(half));
+            let top = Self(top.to_vec());
+            let (mut q, mut r) = if top.0[..] == *above {
+                // The quotient has no more limbs, and all of its bits are set.
+                let q = Self(vec![u64::MAX; half]);
+                let r = Self::new(next.to_vec()).add(&Self(above.to_vec()));
+                (q, r)
+            } else {
+                let mut next = next.to_vec();
+                next.resize(half, 0);
+                top.divide_halves(&next, above)
+            };
+            r = after(&r, low);
+            let product = q.mul(&below);
+            while r < product {
+                r = r.add(&Self(d.to_vec()));
+                q = q.sub(&1u64.into());
+            }
+            (q, r.sub(&product))
+        };
+        let (first, last) = low.split_at(low.len().min(half));
+        let (high, rest) = if last.is_empty() && self.is_zero() {
+            Default::default()
+        } else {
+            let mut last = last.to_vec();
+            last.resize(half, 0);
+            digit(self, &last)
+        };
+        let mut first = first.to_vec();
+        first.resize(half, 0);
+        let (q, rest) = digit(&rest, &first);
+        let mut limbs = q.0;
+        limbs.resize(half, 0);
+        limbs.extend(high.0);
+        (Self::new(limbs), rest)
     }
     /// Make up for a quotient Q that is a little too small, which leaves the rest R.
     fn corrected(&self, mut q: Self, mut r: Self) -> (Self, Self) {
@@ -638,7 +792,7 @@ impl Natural {
             let mut rest = self.clone();
             for digits in out[end - least..].rchunks_mut(PLACES) {
                 let mut part;
-                (rest, part) = rest.div_small(TEN);
+                (rest, part) = rest.divided(TEN);
                 for digit in digits.iter_mut().rev() {
                     *digit += (part % 10) as u8;
                     part /= 10;
@@ -745,11 +899,19 @@ mod tests {
             assert_eq!(moved.trailing_zeros(), a.trailing_zeros() + shift);
             let parts = a.shr(shift).shl(shift).add(&a.low_bits(shift));
             assert_eq!(parts, a);
+            // The same in place.
+            assert_eq!(a.clone().moved_down(shift), a.shr(shift));
+            assert_eq!(a.clone().plus(&moved), moved.clone().plus(&a));
+            assert_eq!(a.clone().plus(&moved), a.add(&moved));
+            assert_eq!(a.clone().incremented(), a.add(&1u64.into()));
         }
         assert_eq!(
             Natural::from(3u64).pow(41).to_decimal(),
             b"36472996377170786403"
         );
+        let ones = Natural::power_of_two(128).sub(&1u64.into());
+        assert_eq!(ones.incremented(), Natural::power_of_two(128));
+        assert_eq!(Natural::default().incremented(), 1u64.into());
         assert_eq!(Natural::default().to_decimal(), b"0");
         assert_eq!(Natural::default().bits(), 0);
     }

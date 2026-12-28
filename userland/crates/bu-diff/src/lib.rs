@@ -1,18 +1,20 @@
 //! Byte-preserving line comparisons. Pass complete header labels (including
 //! any timestamps) and the resolved color policy to Diff::render.
 #![forbid(unsafe_code)]
+mod lines;
 mod pairs;
 mod patch;
 pub mod program;
 mod render;
 mod rows;
+pub use lines::Lines;
+use lines::Rows;
 use pairs::{Edits, Found, Memory, Split};
 pub use patch::{
     apply, apply_defined, apply_ed, apply_partial, extent, merge, rewrite, Applied, Merged,
     Outcome, Partial, PatchError, PatchOptions, Placement, Style,
 };
 pub use render::{Format, IncompleteEd};
-pub use rows::split_lines;
 use rows::Id;
 use std::{borrow::Cow, ops::Range};
 
@@ -47,26 +49,25 @@ pub struct Options<'a> {
     pub speed_large_files: bool,
 }
 
-type Line<'a> = Cow<'a, [u8]>;
 struct Change {
     old: Range<usize>,
     new: Range<usize>,
     ignored: bool,
 }
 pub struct Diff<'a> {
-    a: Vec<Line<'a>>,
-    b: Vec<Line<'a>>,
+    a: Lines<'a>,
+    b: Lines<'a>,
     changes: Vec<Change>,
 }
 
-impl Diff<'_> {
+impl<'a> Diff<'a> {
     pub fn edits(&self) -> impl Iterator<Item = (Range<usize>, Range<usize>)> + '_ {
         self.changes
             .iter()
             .filter(|c| !c.ignored)
             .map(|c| (c.old.clone(), c.new.clone()))
     }
-    pub fn lines(&self, old: bool) -> &[Cow<'_, [u8]>] {
+    pub fn lines(&self, old: bool) -> &Lines<'a> {
         if old {
             &self.a
         } else {
@@ -82,81 +83,94 @@ impl Diff<'_> {
     }
 }
 
-fn lines(input: &[u8], strip: bool) -> Vec<Line<'_>> {
-    rows::lines(input, |line| {
-        if strip {
-            if let Some(s) = line.strip_suffix(b"\r\n") {
-                let mut v = s.to_vec();
-                v.push(b'\n');
-                return Cow::Owned(v);
-            }
-        }
-        Cow::Borrowed(line)
-    })
-}
-
 fn content(s: &[u8]) -> &[u8] {
     s.strip_suffix(b"\n").unwrap_or(s)
 }
-fn key<'a>(line: &'a [u8], o: &Options) -> Line<'a> {
-    if o.space == Space::Exact && !o.ignore_case && !o.trim_end && o.tab_width.is_none() {
-        return Cow::Borrowed(line);
-    }
-    let mut out = Vec::with_capacity(line.len());
-    let mut gap = false;
+fn is_exact(o: &Options) -> bool {
+    o.space == Space::Exact && !o.ignore_case && !o.trim_end && o.tab_width.is_none()
+}
+/// Write what the options leave of a line.
+fn key(line: &[u8], o: &Options, out: &mut Vec<u8>) {
+    let start = out.len();
     let mut data = content(line);
     if o.trim_end {
         while data.last().is_some_and(u8::is_ascii_whitespace) {
             data = &data[..data.len() - 1];
         }
     }
-    for &c in data {
-        if c == b'\t' && o.space == Space::Exact {
-            if let Some(w) = o.tab_width.filter(|&n| n > 0) {
-                out.resize(out.len() + w - out.len() % w, b' ');
-                continue;
-            }
+    if o.space != Space::Exact {
+        // Each byte is written, and counts if it stays. So no step waits for a guess of which
+        // bytes are space. What is left is never longer than what was read.
+        out.resize(start + data.len() + 1, 0);
+        let room = &mut out[start..];
+        let (mut len, mut gap) = (0, false);
+        for &c in data {
+            let space = matches!(c, b' ' | 9..=13);
+            room[len] = b' ';
+            len += usize::from(gap & !space);
+            room[len] = c;
+            len += usize::from(!space);
+            gap = space & (o.space == Space::Changes);
         }
-        if o.space != Space::Exact && (c.is_ascii_whitespace() || c == 11) {
-            gap = o.space == Space::Changes;
-        } else {
-            if gap {
-                out.push(b' ');
-                gap = false;
-            }
-            out.push(c);
+        out.truncate(start + len);
+    } else {
+        let mut cells = data.split(|&c| c == b'\t' && o.tab_width.is_some_and(|w| w > 0));
+        out.extend_from_slice(cells.next().unwrap_or_default());
+        for cell in cells {
+            let (w, col) = (o.tab_width.unwrap_or(1), out.len() - start);
+            out.resize(out.len() + w - col % w, b' ');
+            out.extend_from_slice(cell);
         }
-    }
-    // A missing newline is less space at the end of the line.
-    if o.space == Space::Exact && !o.trim_end && line.ends_with(b"\n") {
-        out.push(b'\n');
+        // A missing newline is less space at the end of the line.
+        if !o.trim_end && line.ends_with(b"\n") {
+            out.push(b'\n');
+        }
     }
     if o.ignore_case {
-        out.make_ascii_lowercase();
+        out[start..].make_ascii_lowercase();
     }
-    Cow::Owned(out)
 }
 
 pub fn compare<'a>(left: &'a [u8], right: &'a [u8], options: &Options) -> Diff<'a> {
-    let a = lines(left, options.strip_trailing_cr);
-    let b = lines(right, options.strip_trailing_cr);
-    let mut changes = edits(&a, &b, options);
+    let texts = [left, right].map(|text| {
+        if options.strip_trailing_cr {
+            without_cr(text)
+        } else {
+            text.into()
+        }
+    });
+    let [a, b] = lines::split(texts, options.horizon);
+    let mut changes = edits(&a.middle(), &b.middle(), a.before(), options);
     if options.ignore_blank || options.ignore.is_some() {
         for c in &mut changes {
-            c.ignored = a[c.old.clone()]
-                .iter()
-                .chain(&b[c.new.clone()])
-                .all(|line| {
-                    let s = content(line);
-                    (options.ignore_blank
-                        && (s.is_empty()
-                            || (options.space != Space::Exact || options.trim_end)
-                                && s.iter().all(|&x| x.is_ascii_whitespace() || x == 11)))
-                        || options.ignore.is_some_and(|matches| matches(s))
-                });
+            let lines = a.iter(c.old.clone()).chain(b.iter(c.new.clone()));
+            c.ignored = lines.map(content).all(|s| {
+                (options.ignore_blank
+                    && (s.is_empty()
+                        || (options.space != Space::Exact || options.trim_end)
+                            && s.iter().all(|&x| x.is_ascii_whitespace() || x == 11)))
+                    || options.ignore.is_some_and(|matches| matches(s))
+            });
         }
     }
     Diff { a, b, changes }
+}
+
+/// The text with each CR before a newline left out.
+fn without_cr(text: &[u8]) -> Cow<'_, [u8]> {
+    let mut out = Vec::new();
+    let mut done = 0;
+    bu_sys::places::each(text, b'\n', |at| {
+        if at > 0 && text[at - 1] == b'\r' {
+            out.extend_from_slice(&text[done..at - 1]);
+            done = at;
+        }
+    });
+    if done == 0 {
+        return text.into();
+    }
+    out.extend_from_slice(&text[done..]);
+    out.into()
 }
 
 /// The changes from the lines `a` to the lines `b`, as [`compare`] finds them, for a caller
@@ -166,19 +180,24 @@ pub fn compare_lines(
     b: &[&[u8]],
     options: &Options,
 ) -> Vec<(Range<usize>, Range<usize>)> {
-    let changes = edits(a, b, options);
-    changes.into_iter().map(|c| (c.old, c.new)).collect()
-}
-
-fn edits<L: AsRef<[u8]>>(a: &[L], b: &[L], options: &Options) -> Vec<Change> {
     // Lines that only count as the same do not end the comparison early.
-    let same = |(x, y): &(&L, &L)| bu_bytes::same(x.as_ref(), y.as_ref());
+    let same = |(x, y): &(&&[u8], &&[u8])| bu_bytes::same(x, y);
     let start = a.iter().zip(b).take_while(same).count();
     let rest = a[start..].iter().rev().zip(b[start..].iter().rev());
     let tail = rest.take_while(same).count();
     let [start, tail] = [start, tail].map(|n| n.saturating_sub(options.horizon));
-    let middle = [&a[start..a.len() - tail], &b[start..b.len() - tail]];
-    let (ids, kinds) = rows::number(middle, |line| key(line.as_ref(), options));
+    let (a, b) = (&a[start..a.len() - tail], &b[start..b.len() - tail]);
+    let changes = edits(&a, &b, start, options);
+    changes.into_iter().map(|c| (c.old, c.new)).collect()
+}
+
+/// The changes between two parts of files, each of which begins after `start` lines.
+fn edits<R: Rows>(a: &R, b: &R, start: usize, options: &Options) -> Vec<Change> {
+    let (ids, kinds) = if is_exact(options) {
+        rows::number(a, b, rows::Same(a, b))
+    } else {
+        rows::number(a, b, Folded::new(a, b, options))
+    };
     let [a, b] = [&ids[0][..], &ids[1][..]];
 
     let mut deleted = vec![true; a.len()];
@@ -217,6 +236,55 @@ fn edits<L: AsRef<[u8]>>(a: &[L], b: &[L], options: &Options) -> Vec<Change> {
         j += 1;
     }
     changes
+}
+
+/// What the options leave of the lines of two files.
+struct Folded<'a, R> {
+    second: &'a R,
+    options: &'a Options<'a>,
+    text: Vec<u8>,
+    starts: Vec<usize>,
+}
+impl<'a, R: Rows> Folded<'a, R> {
+    fn new(first: &R, second: &'a R, options: &'a Options) -> Self {
+        let count = first.count();
+        let size = (0..count).map(|at| first.row(at).len()).sum();
+        let mut all = Self {
+            second,
+            options,
+            text: Vec::with_capacity(size),
+            starts: Vec::with_capacity(count + 1),
+        };
+        all.starts.push(0);
+        for at in 0..count {
+            all.push(first.row(at));
+        }
+        all
+    }
+    fn push(&mut self, line: &[u8]) {
+        key(line, self.options, &mut self.text);
+        self.starts.push(self.text.len());
+    }
+}
+impl<R: Rows> rows::Keys for Folded<'_, R> {
+    #[inline(always)]
+    fn key(&self, number: u32) -> &[u8] {
+        let at = number as usize;
+        &self.text[self.starts[at]..self.starts[at + 1]]
+    }
+    fn of_second(&mut self, at: usize) -> u32 {
+        self.push(self.second.row(at));
+        self.starts.len() as u32 - 2
+    }
+    fn take_back(&mut self) {
+        self.starts.pop();
+        self.text.truncate(self.starts.last().copied().unwrap_or(0));
+    }
+}
+
+/// The lines of a file, each with its newline.
+pub fn split_lines(text: &[u8]) -> Vec<&[u8]> {
+    lines::rows(text)
 }
 
 /// The indices of the rows of `a` and of `b` that take part in the search. A row that the

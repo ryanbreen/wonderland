@@ -86,6 +86,42 @@ impl Nat {
         let limb = |d: &[u8]| d.iter().rev().fold(0, |v, &x| v * 10 + u32::from(x));
         Self::from_limbs(digits.chunks(DIGITS).map(limb).collect())
     }
+    /// From decimal digits, among which can be a point. Other bytes make it none.
+    pub fn read(text: &[u8]) -> Option<Self> {
+        let mut limbs = Vec::with_capacity(text.len() / DIGITS + 1);
+        let (mut limb, mut unit) = (0, 1);
+        for &b in text.iter().rev() {
+            let digit = b.wrapping_sub(b'0');
+            if digit > 9 {
+                if b == b'.' {
+                    continue;
+                }
+                return None;
+            }
+            limb += u32::from(digit) * unit;
+            unit *= 10;
+            if unit == BASE {
+                limbs.push(limb);
+                (limb, unit) = (0, 1);
+            }
+        }
+        limbs.push(limb);
+        Some(Self::from_limbs(limbs))
+    }
+    /// Append the decimal digits, and none for zero.
+    pub fn write(&self, out: &mut String) {
+        for (i, &limb) in self.0.iter().rev().enumerate() {
+            let mut digits = [b'0'; DIGITS];
+            let (mut rest, mut start) = (limb, DIGITS);
+            while rest != 0 {
+                start -= 1;
+                digits[start] += (rest % 10) as u8;
+                rest /= 10;
+            }
+            let start = if i == 0 { start } else { 0 };
+            out.push_str(std::str::from_utf8(&digits[start..]).unwrap());
+        }
+    }
     pub fn small(mut value: u64) -> Self {
         let mut limbs = Vec::new();
         while value != 0 {

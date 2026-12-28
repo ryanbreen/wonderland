@@ -79,14 +79,24 @@ fn alike_plain<const N: usize>(bytes: &[u8; N], byte: u8, bits: u8) -> u64 {
 }
 
 /// Bring the item at `at` into the cache, if there is one, while the program goes on.
-#[cfg(target_arch = "x86_64")]
 #[inline(always)]
 pub fn fetch<T>(items: &[T], at: usize) {
-    use std::arch::x86_64::{_mm_prefetch, _MM_HINT_T0};
+    let place = items.as_ptr().wrapping_add(at);
     // SAFETY: the instruction is a hint. It gives the program nothing that it read, and never
-    // faults, whatever the address is. `wrapping_add` makes that address without a claim that it
-    // is inside of `items`. Every x86-64 processor has the instruction.
-    unsafe { _mm_prefetch::<_MM_HINT_T0>(items.as_ptr().wrapping_add(at).cast()) }
+    // faults, whatever the address is. `wrapping_add` made that address without a claim that it
+    // is inside of `items`. Every processor of the kind has the instruction.
+    #[cfg(target_arch = "x86_64")]
+    unsafe {
+        use std::arch::x86_64::{_mm_prefetch, _MM_HINT_T0};
+        _mm_prefetch::<_MM_HINT_T0>(place.cast())
+    }
+    // SAFETY: as above.
+    #[cfg(target_arch = "aarch64")]
+    unsafe {
+        std::arch::asm!("prfm pldl1keep, [{}]", in(reg) place, options(nostack, preserves_flags))
+    }
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+    let _ = place;
 }
 
 #[cfg(test)]
@@ -147,7 +157,6 @@ mod tests {
         }
     }
 
-    #[cfg(target_arch = "x86_64")]
     #[test]
     fn anything_can_be_fetched() {
         let items = [1u32, 2, 3];

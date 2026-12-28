@@ -1429,6 +1429,9 @@ impl Vm {
     }
     fn length_of(&mut self, code: &Code, at: u32) -> Option<f64> {
         let op = code.operands[at as usize];
+        if matches!(op, Op::Field(0)) && self.record.ascii {
+            return Some(self.record.text().len() as f64);
+        }
         self.reach(op)?;
         match self.plain_of(code, op)? {
             Direct::Text(s) if self.cfg.bytes || s.is_ascii() => Some(s.len() as f64),
@@ -1639,7 +1642,12 @@ impl Vm {
         if !self.code.reads {
             return Ok(());
         }
+        let code = self.code.clone();
+        let entry = code.records;
+        let idle = matches!(code.ops[entry], Op::End);
         loop {
+            // The rules that have run take the next record themselves, if they can.
+            while idle && self.quick_record() {}
             match self.next_record() {
                 Ok(true) => {}
                 Ok(false) => break,
@@ -1653,7 +1661,10 @@ impl Vm {
             let mut text = std::mem::take(&mut self.scratch);
             self.set_record(&mut text);
             self.scratch = text;
-            match self.run(self.code.records) {
+            if idle {
+                continue;
+            }
+            match self.run_code(&code, entry) {
                 Ok(()) | Err(Flow::Next) => {}
                 Err(Flow::NextFile) => self.end_file()?,
                 Err(f) => return Err(f),
@@ -1661,19 +1672,27 @@ impl Vm {
         }
         Ok(())
     }
+    #[inline(never)]
+    fn goes_on(&mut self) -> bool {
+        self.quick_record()
+    }
     /// Run from ENTRY to the end of its rules.
     pub(super) fn run(&mut self, entry: usize) -> Res<()> {
         if matches!(self.code.ops[entry], Op::End) {
             return Ok(());
         }
+        let code = self.code.clone();
+        self.run_code(&code, entry)
+    }
+    #[inline]
+    fn run_code(&mut self, code: &Code, entry: usize) -> Res<()> {
         let levels = (self.stack.len(), self.frames.len(), self.iters.len());
         let (base, held) = (self.base, self.held);
         if self.depth >= 1000 {
             return Err("function call stack memory exhausted".into());
         }
         self.depth += 1;
-        let code = self.code.clone();
-        let result = self.steps(&code, entry);
+        let result = self.steps(code, entry);
         self.depth -= 1;
         if result.is_err() {
             self.stack.truncate(levels.0);
@@ -1781,6 +1800,7 @@ impl Vm {
     fn steps(&mut self, code: &Code, entry: usize) -> Res<()> {
         let ops = code.ops.as_slice();
         let mut pc = entry;
+        let bottom = self.stack.len();
         loop {
             let op = ops[pc];
             self.at = pc;
@@ -2310,6 +2330,10 @@ impl Vm {
                         }
                     }
                 }
+                Op::Builtin(Builtin::Length, 0) if self.record.ascii && !self.lint => {
+                    let len = self.record.text().len();
+                    self.stack.push(Num(len as f64));
+                }
                 Op::Builtin(b, n) => {
                     let v = self.builtin(b, n as usize)?;
                     self.stack.push(v);
@@ -2358,6 +2382,12 @@ impl Vm {
                 Op::FinishEdit => self.finish_edit()?,
                 Op::Next => {
                     if !self.refuses("next") {
+                        let whole = self.frames.is_empty() && self.iters.is_empty();
+                        if whole && entry == code.records && self.goes_on() {
+                            self.stack.truncate(bottom);
+                            pc = entry;
+                            continue;
+                        }
                         return Err(Flow::Next);
                     }
                 }
@@ -2376,7 +2406,12 @@ impl Vm {
                 Op::Refused => {
                     self.refuses("return");
                 }
-                Op::End => return Ok(()),
+                Op::End => {
+                    if entry != code.records || !self.goes_on() {
+                        return Ok(());
+                    }
+                    pc = entry;
+                }
             }
         }
     }
@@ -2496,6 +2531,14 @@ impl Vm {
 
     /// Write the last N values and what separates them.
     fn print(&mut self, n: usize, dest: Dest) -> Res<()> {
+        if n == 0 && dest == Dest::Stdout && !self.lint {
+            self.build_record()?;
+            if let Some(end) = self.globals[ORS as usize].bytes() {
+                if self.streams.print_both(self.record.text(), end) {
+                    return Ok(());
+                }
+            }
+        }
         let path = (dest != Dest::Stdout).then(|| self.pop());
         let mut line = std::mem::take(&mut self.scratch);
         line.clear();

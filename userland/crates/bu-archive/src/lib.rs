@@ -20,7 +20,7 @@ pub mod zip;
 use args::Options;
 use io::Result;
 use standard::Stdout;
-use std::io::{self, BufRead, Read, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::process::ExitCode;
@@ -195,6 +195,16 @@ fn reason(err: &io::Error) -> Option<String> {
     (!told).then(|| bu_diag::file_error(err))
 }
 fn digits(s: &[u8], base: u32) -> Result<u64> {
+    // So many digits always fit.
+    if (1..=12).contains(&s.len()) {
+        let all = s.iter().try_fold(0, |n, &b| {
+            let digit = char::from(b).to_digit(16).filter(|&d| d < base)?;
+            Some(n * u64::from(base) + u64::from(digit))
+        });
+        if let Some(n) = all {
+            return Ok(n);
+        }
+    }
     std::str::from_utf8(s)
         .ok()
         .and_then(|v| u64::from_str_radix(v, base).ok())
@@ -250,7 +260,8 @@ fn bytes(r: &mut impl Read, n: u64, max: usize) -> Result<Vec<u8>> {
         return Err(bad("archive metadata too large"));
     }
     // An archive can give any size, so only what is there takes memory.
-    let mut data = Vec::new();
+    // A name takes no growing, and a false length takes no memory.
+    let mut data = Vec::with_capacity(n.min(PATH_LIMIT as u64) as usize);
     r.take(n).read_to_end(&mut data)?;
     if data.len() as u64 != n {
         return Err(io::ErrorKind::UnexpectedEof.into());
@@ -282,6 +293,22 @@ impl<R> Input<R> {
             ahead: Vec::new(),
             used: 0,
         }
+    }
+}
+impl<R: Read> Input<BufReader<R>> {
+    /// How much of what was read is still to be parsed.
+    fn unread(&self) -> usize {
+        self.ahead.len() - self.used + self.inner.buffer().len()
+    }
+}
+impl<R: BufRead> Input<R> {
+    /// As `peek`, for a source with a buffer that has this many bytes most of the time.
+    fn look(&mut self, n: usize) -> Result<&[u8]> {
+        let here = |b: &[u8]| b.len() >= n;
+        if self.used == self.ahead.len() && self.inner.fill_buf().is_ok_and(here) {
+            return self.inner.fill_buf();
+        }
+        self.peek(n)
     }
 }
 impl<R: Read> Input<R> {
@@ -510,7 +537,9 @@ fn run(
             Ok(())
         }),
     };
-    result.and(opts.progress.report(writing, true))?;
+    // The names that were listed come before what ended the list.
+    let listed = opts.show_lines(true);
+    result.and(listed).and(opts.progress.report(writing, true))?;
     if status == ExitCode::SUCCESS {
         opts.metadata.remove_sources()?;
     }
@@ -531,7 +560,13 @@ fn read_archive(
     let is_tar = opts.tar;
     let mut blocks;
     let bulk = matches!(opts.op, b't' | b'x') && opts.reads_ahead();
-    let (size, stream): (_, &mut dyn Read) = if bulk {
+    // Nobody sees how much of a file is read at a time, only where its offset is left.
+    let regular = |f: &&std::fs::File| !is_tar && f.metadata().is_ok_and(|m| m.is_file());
+    let regular = file.filter(regular);
+    let shared = regular.filter(|_| opts.archive == b"-");
+    let shared = shared.and_then(|f| cpio::Shared::new(f, opts.cpio.block.unwrap_or(512)).ok());
+    let whole = shared.is_some() || regular.is_some() && opts.archive != b"-";
+    let (size, stream): (_, &mut dyn Read) = if bulk || whole {
         (progress::BULK, stream)
     } else if is_tar || opts.archive != b"-" {
         (opts.blocking.buffer(), stream)
@@ -552,6 +587,9 @@ fn read_archive(
         tar::TEST_LABEL => tar::test_label(opts, &mut input),
         _ => unpack::run(opts, &mut input, file).map(|()| ExitCode::SUCCESS),
     };
+    if let Some(shared) = shared {
+        shared.leave(input.unread() as u64)?;
+    }
     if res
         .as_ref()
         .is_err_and(|e| e.kind() == io::ErrorKind::UnexpectedEof)

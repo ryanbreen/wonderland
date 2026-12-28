@@ -129,6 +129,37 @@ fn small_blocks_and_changing_levels_decode() {
 }
 
 #[test]
+fn a_thread_for_the_codes_changes_nothing() {
+    // Text, then blocks without codes, for which the thread ends, and text again.
+    let text = sample(3 << 20);
+    let mut data = text.clone();
+    let mut x = 1u64;
+    data.extend((0..2 << 20).map(|_| {
+        x = x.wrapping_mul(6364136223846793005).wrapping_add(1);
+        (x >> 56) as u8
+    }));
+    data.resize(data.len() + (2 << 20), 0);
+    for _ in 0..2 {
+        data.extend(&text);
+    }
+    let frame = pack(&data, &Settings::new(1, Some(data.len() as u64)));
+    for end in [frame.len(), frame.len() / 8, frame.len() / 2] {
+        let [one, two] = [false, true].map(|apart| {
+            let mut out = Vec::new();
+            let limits = Limits {
+                apart,
+                ..Limits::default()
+            };
+            let done = decode_with(&frame[..end], &mut out, &limits);
+            (out, done.map_err(|e| fault_of(&e)))
+        });
+        assert!(one == two, "{end}");
+        assert!(one.1.is_ok() == (end == frame.len()));
+        assert!(data.starts_with(&one.0));
+    }
+}
+
+#[test]
 fn a_dictionary_is_needed_and_checked() {
     let old = sample(200_000);
     let new = [&old[..150_000], b"an edit", &old[150_000..]].concat();

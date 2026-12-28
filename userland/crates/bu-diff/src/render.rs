@@ -1,4 +1,4 @@
-use super::{content, Change, Diff, Line};
+use super::{content, Change, Diff, Lines};
 use bu_bytes::{Charset, Unit};
 use std::{io::Write, ops::Range};
 
@@ -56,7 +56,7 @@ impl Output {
             self.buf.extend(MISSING);
         }
     }
-    fn context(&mut self, lines: &[Line], range: Range<usize>, changes: &[Change], old: bool) {
+    fn context(&mut self, lines: &Lines, range: Range<usize>, changes: &[Change], old: bool) {
         let side = |c: &Change| if old { c.old.clone() } else { c.new.clone() };
         let (head, tail, code) = if old {
             ("***", "****", 31)
@@ -74,7 +74,7 @@ impl Output {
         let mut pos = range.start;
         for c in changes {
             let r = side(c);
-            for s in &lines[pos..r.start] {
+            for s in lines.iter(pos..r.start) {
                 self.data(code, b"  ", s);
             }
             let mark = if c.old.is_empty() {
@@ -84,12 +84,12 @@ impl Output {
             } else {
                 b"! "
             };
-            for s in &lines[r.clone()] {
+            for s in lines.iter(r.clone()) {
                 self.data(code, mark, s);
             }
             pos = r.end;
         }
-        for s in &lines[pos..range.end] {
+        for s in lines.iter(pos..range.end) {
             self.data(code, b"  ", s);
         }
     }
@@ -119,9 +119,7 @@ impl Diff<'_> {
                     out.buf.push(b'\n');
                     if !c.new.is_empty() {
                         // Forward scripts leave even a single dot verbatim.
-                        for line in &self.b[c.new.clone()] {
-                            out.buf.extend_from_slice(line);
-                        }
+                        out.buf.extend_from_slice(self.b.text(c.new.clone()));
                         out.buf.extend(b".\n");
                     }
                 }
@@ -135,13 +133,13 @@ impl Diff<'_> {
                         format!("{}{cmd}{}", address(&c.old, false), address(&c.new, false))
                             .as_bytes(),
                     );
-                    for s in &self.a[c.old.clone()] {
+                    for s in self.a.iter(c.old.clone()) {
                         out.data(31, b"< ", s);
                     }
                     if cmd == 'c' {
                         out.buf.extend(b"---\n");
                     }
-                    for s in &self.b[c.new.clone()] {
+                    for s in self.b.iter(c.new.clone()) {
                         out.data(32, b"> ", s);
                     }
                 }
@@ -208,18 +206,18 @@ impl Diff<'_> {
                 );
                 let mut pos = a.start;
                 for c in group {
-                    for s in &self.a[pos..c.old.start] {
+                    for s in self.a.iter(pos..c.old.start) {
                         out.data(0, b" ", s);
                     }
-                    for s in &self.a[c.old.clone()] {
+                    for s in self.a.iter(c.old.clone()) {
                         out.data(31, b"-", s);
                     }
-                    for s in &self.b[c.new.clone()] {
+                    for s in self.b.iter(c.new.clone()) {
                         out.data(32, b"+", s);
                     }
                     pos = c.old.end;
                 }
-                for s in &self.a[pos..a.end] {
+                for s in self.a.iter(pos..a.end) {
                     out.data(0, b" ", s);
                 }
             } else {
@@ -234,7 +232,7 @@ impl Diff<'_> {
         for c in self.changes.iter().rev().filter(|c| !c.ignored) {
             writeln!(out, "{}{}", address(&c.old, false), operation(c)).unwrap();
             let mut open = !c.new.is_empty();
-            for s in &self.b[c.new.clone()] {
+            for s in self.b.iter(c.new.clone()) {
                 if !s.ends_with(b"\n") {
                     return Err(IncompleteEd);
                 }
@@ -242,11 +240,11 @@ impl Diff<'_> {
                     out.extend(b"a\n");
                 }
                 open = true;
-                if s.as_ref() == b".\n" {
+                if s == b".\n" {
                     out.extend(b"..\n.\ns/.//\n");
                     open = false;
                 } else {
-                    out.extend(s.as_ref());
+                    out.extend(s);
                 }
             }
             if open {
@@ -309,6 +307,7 @@ impl Diff<'_> {
         // A width without room for text still has its two marks.
         let right = if half == 0 { width } else { right };
         let gutter = (half + right).saturating_sub(1) / 2;
+        let charset = Charset::of_locale();
         let mut row = |left: Option<&[u8]>, right_line: Option<&[u8]>, mark: u8| {
             if suppress && (mark == b' ' || (sdiff && matches!(mark, b'(' | b')'))) {
                 return;
@@ -326,7 +325,7 @@ impl Diff<'_> {
             out.start(code);
             let l = left.unwrap_or_default();
             let r = right_line.unwrap_or_default();
-            let mut col = column(&mut out.buf, content(l), half, 0, tab, expand);
+            let mut col = column(charset, &mut out.buf, content(l), half, 0, tab, expand);
             if mark != b' ' {
                 pad(&mut out.buf, col, gutter, tab, expand);
                 out.buf.push(mark);
@@ -334,7 +333,7 @@ impl Diff<'_> {
             }
             if !content(r).is_empty() {
                 pad(&mut out.buf, col, right, tab, expand);
-                column(&mut out.buf, content(r), half, right, tab, expand);
+                column(charset, &mut out.buf, content(r), half, right, tab, expand);
             }
             if l.ends_with(b"\n") || r.ends_with(b"\n") {
                 out.buf.push(b'\n');
@@ -349,8 +348,8 @@ impl Diff<'_> {
                 j += 1;
             }
             for k in 0..c.old.len().max(c.new.len()) {
-                let l = self.a[c.old.clone()].get(k).map(|s| s.as_ref());
-                let r = self.b[c.new.clone()].get(k).map(|s| s.as_ref());
+                let l = (k < c.old.len()).then(|| &self.a[c.old.start + k]);
+                let r = (k < c.new.len()).then(|| &self.b[c.new.start + k]);
                 let mark = match (l, r) {
                     (None, _) => {
                         if c.ignored {
@@ -405,6 +404,7 @@ fn pad(out: &mut Vec<u8>, mut col: usize, to: usize, tab: usize, expand: bool) {
 /// Write what `width` columns show of a line that begins at column `start`, and return the
 /// column after it. Text past the width counts on, so a backspace can lead back.
 fn column(
+    charset: Charset,
     out: &mut Vec<u8>,
     line: &[u8],
     width: usize,
@@ -412,9 +412,12 @@ fn column(
     tab: usize,
     expand: bool,
 ) -> usize {
-    let charset = Charset::of_locale();
-    let (mut col, mut shown) = (0usize, 0);
-    for unit in charset.units(line) {
+    // Most lines begin with characters that take one column each, and have no others.
+    let plain = |b: &u8| matches!(b, b' '..=b'~');
+    let run = line.iter().take_while(|b| plain(b)).count();
+    out.extend_from_slice(&line[..run.min(width)]);
+    let (mut col, mut shown) = (run, run.min(width));
+    for unit in charset.units(&line[run..]) {
         let c = match unit {
             Unit::Scalar(c) => c,
             // It takes no column, and in a UTF-8 locale it needs one to be free.
