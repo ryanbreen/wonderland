@@ -221,6 +221,31 @@ fn tell_status(status: ExitStatus, out: &mut dyn Write) -> Result<()> {
     writeln!(out, "\nshell returned {code}").map_err(|_| WRITE)
 }
 
+/// All of a device or a pipe. One without an end, such as /dev/zero, never ends its line, and
+/// the original refuses a line of more than 2 GiB too.
+fn read_all(mut from: impl Read) -> io::Result<Vec<u8>> {
+    const LONGEST: usize = i32::MAX as usize;
+    let (mut data, mut block) = (Vec::new(), vec![0; 1 << 16]);
+    let mut line = 0;
+    loop {
+        let read = match from.read(&mut block) {
+            Ok(0) => return Ok(data),
+            Ok(count) => &block[..count],
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        line = match read.iter().rposition(|&byte| byte == b'\n') {
+            Some(at) => read.len() - at - 1,
+            None => line + read.len(),
+        };
+        if line > LONGEST {
+            return Err(io::Error::other("Line too long"));
+        }
+        data.try_reserve(read.len())?;
+        data.extend_from_slice(read);
+    }
+}
+
 impl Editor {
     // POSIX.1-2024 ed, Asynchronous Events. Run after unwinding the
     // interrupted command, even if the terminal can no longer print.
@@ -656,20 +681,26 @@ impl Editor {
             }
             let mut command = self.shell(cmd, out)?;
             command.stdout(Stdio::piped()).stderr(Stdio::inherit());
-            let child = self
-                .unread
-                .lend(|input| command.stdin(input).output())
-                .map_err(|_| "Cannot open input pipe")?;
-            child.stdout
+            self.unread
+                .lend(|input| {
+                    let mut child = command.stdin(input).spawn()?;
+                    // The pipe closes before the wait, so a command that never stops ends too.
+                    let read = child.stdout.take().map_or(Ok(Vec::new()), read_all);
+                    child.wait().and(read)
+                })
+                .map_err(|_| "Cannot open input pipe")?
         } else {
-            let mut data = Vec::new();
             let mut opened = false;
             let read = fs::File::open(OsStr::from_bytes(name)).and_then(|mut file| {
                 opened = true;
-                file.read_to_end(&mut data)
+                if self.options.ex || file.metadata()?.is_file() {
+                    let mut data = Vec::new();
+                    return file.read_to_end(&mut data).map(|_| data);
+                }
+                read_all(file)
             });
             match read {
-                Ok(_) => data,
+                Ok(data) => data,
                 Err(e) => {
                     let missing = e.kind() == io::ErrorKind::NotFound;
                     self.io_error(name, e);

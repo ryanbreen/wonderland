@@ -1006,10 +1006,13 @@ impl Editor {
         let tty = Rc::new(tty);
         self.terminal = Some(tty.clone());
         self.unread = Rc::default();
+        let is_file = !self.options.ex && stdin_is_regular();
+        let takes_back = self.options.ex || is_file || io::stdin().is_terminal();
         let mut reader = typed::Script {
             tty: tty.as_ref(),
             typed: self.unread.clone(),
             bytes: Rc::default(),
+            step: if takes_back { 8192 } else { 1 },
         };
         let status = match self.record.take() {
             Some(record) => {
@@ -1024,7 +1027,7 @@ impl Editor {
                 self.record = Some(record);
                 status
             }
-            None if !self.options.ex && stdin_is_regular() => {
+            None if is_file => {
                 let count = Rc::new(LineCount::default());
                 self.script_lines = Some(count.clone());
                 let mut input = Counter {
