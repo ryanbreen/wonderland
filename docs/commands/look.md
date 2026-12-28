@@ -14,6 +14,8 @@ look [OPTION]... STRING [FILE]
 
 Print matching lines from a sorted file. Without FILE use WORDLIST or `/usr/share/dict/words`, enabling dictionary order and case folding. Exit with status 1 for no match or a file error.
 
+The file is searched by halves, for which its lines have to be in the order of their characters' numbers, as `LC_ALL=C sort` makes it, or `sort -f` for one that is looked at without case. When nothing is found that way, look reads all of the file, so a line that is out of order is found too.
+
 ## Options
 
 - **`-d`**, **`--alphanum`**\
