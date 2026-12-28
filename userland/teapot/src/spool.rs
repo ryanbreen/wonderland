@@ -5,10 +5,12 @@ use crate::{
     serve::as_path,
 };
 use std::{
+    cell::Cell,
     fs::{self, File, OpenOptions, Permissions},
     io::{self, Write},
     os::unix::fs::{FileExt, OpenOptionsExt, PermissionsExt},
     path::Path,
+    rc::Rc,
     sync::atomic::{AtomicU64, Ordering},
 };
 
@@ -17,8 +19,8 @@ use std::{
 pub struct Spool {
     memory: Vec<u8>,
     /// The name of the file, if it keeps that. It goes before the file does, whose number is that of
-    /// no other file until then.
-    name: Option<Held>,
+    /// no other file until then. Copies of a body that others can see share it.
+    name: Option<Rc<Held>>,
     file: Option<File>,
     /// How much is in the file, and how much of all was read.
     filed: u64,
@@ -40,12 +42,18 @@ pub struct Held {
     id: Id,
     /// Whose turn it takes to go, unless it goes at once.
     names: Option<Names>,
+    /// Whether it does not go at all.
+    stays: Cell<bool>,
 }
 impl Held {
     /// Take over what was made by a name.
     pub fn new(path: Vec<u8>, id: Id, names: Option<&Names>) -> Self {
-        let names = names.cloned();
-        Self { path, id, names }
+        Self {
+            path,
+            id,
+            names: names.cloned(),
+            stays: Cell::new(false),
+        }
     }
     /// The same for an open file, which another one can have replaced by that name since.
     fn of(path: Vec<u8>, file: &File, names: Option<&Names>) -> io::Result<Self> {
@@ -60,9 +68,12 @@ impl Held {
     }
     /// The same name, in place of which nothing stays here.
     pub fn take(&mut self) -> Self {
-        let (path, names) = (std::mem::take(&mut self.path), self.names.take());
-        let id = self.id;
-        Self { path, id, names }
+        Self {
+            path: std::mem::take(&mut self.path),
+            id: self.id,
+            names: self.names.take(),
+            stays: self.stays.clone(),
+        }
     }
     /// Put the file in the place of another one, or of none.
     pub fn become_file(self, path: &[u8]) -> io::Result<()> {
@@ -76,7 +87,7 @@ impl Held {
 }
 impl Drop for Held {
     fn drop(&mut self) {
-        if self.path.is_empty() {
+        if self.path.is_empty() || self.stays.get() {
             return;
         }
         let turn = self.names.as_ref().map(Names::turn).transpose();
@@ -171,9 +182,8 @@ enum Keep {
     Nothing,
     /// One of this server, for a file on its way to its place, which takes turns to go.
     Undone(Names),
-    /// One that others can see, for a program that reads the body there. With `true`, it stays when
-    /// the request is over.
-    Seen(bool),
+    /// One that others can see, for a program that reads the body there.
+    Seen,
 }
 
 /// Gives each file a name of its own for the moment that it has one.
@@ -214,12 +224,12 @@ impl Spool {
             let (start, names) = match &self.keep {
                 Keep::Nothing => (UNDONE, None),
                 Keep::Undone(names) => (UNDONE, Some(names)),
-                Keep::Seen(_) => (&b""[..], None),
+                Keep::Seen => (&b""[..], None),
             };
             let (file, held) = new_file(&[folder, b"/", start].concat(), names)?;
             self.path.clone_from(&held.path);
             (self.file, name) = (Some(file), Some(held.path.clone()));
-            self.name = Some(held).filter(|_| !matches!(self.keep, Keep::Nothing));
+            self.name = (!matches!(self.keep, Keep::Nothing)).then(|| Rc::new(held));
         }
         if let Some(file) = &self.file {
             let room = usize::try_from(most.saturating_sub(self.filed)).unwrap_or(usize::MAX);
@@ -300,6 +310,9 @@ impl Spool {
         own.file = self.file.as_ref().map(File::try_clone).transpose()?;
         (own.filed, own.base, own.is_theirs) = (self.filed, self.base, self.is_theirs);
         own.path.clone_from(&self.path);
+        if matches!(self.keep, Keep::Seen) {
+            (own.keep, own.name) = (Keep::Seen, self.name.clone());
+        }
         Ok(own)
     }
     /// Read it from its beginning again.
@@ -313,14 +326,29 @@ impl Spool {
     /// Have the file keep a name that others can use.
     pub fn show_name(&mut self) {
         if matches!(self.keep, Keep::Nothing) {
-            self.keep = Keep::Seen(false);
+            self.keep = Keep::Seen;
         }
     }
-    /// Have all of the body in the file, which stays there with STAYS.
+    /// Have all of the body in a file with a name, which stays there with STAYS.
     pub fn file_all(&mut self, folder: &[u8], stays: bool) -> io::Result<()> {
+        if self.file.is_some() && self.name.is_none() {
+            // It had no need of a name so far, and nothing can give the file one now.
+            let mut own = Self::default();
+            own.show_name();
+            own.spill(folder, 0)?;
+            let at = self.at;
+            let written = own.file.as_ref().map_or(Ok(()), |file| self.write_to(file));
+            (own.filed, own.at) = (std::mem::replace(&mut self.at, at), at);
+            written?;
+            *self = own;
+        }
         self.spill(folder, u64::MAX)?;
-        if let Keep::Seen(own) = &mut self.keep {
-            *own = stays;
+        if let Some(name) = self
+            .name
+            .as_ref()
+            .filter(|_| matches!(self.keep, Keep::Seen))
+        {
+            name.stays.set(name.stays.get() || stays);
         }
         Ok(())
     }
@@ -328,12 +356,13 @@ impl Spool {
     pub fn path(&self) -> Option<&[u8]> {
         Some(&self.path[..]).filter(|path| !path.is_empty())
     }
-    /// The file and its name, if it has one. All of the body is in it then.
+    /// The file and its name, if it has one that nothing else needs. All of the body is in it then.
     pub fn take_name(&mut self) -> io::Result<Option<(&File, Held)>> {
         if self.name.is_some() {
             self.spill(b"", u64::MAX)?;
         }
-        Ok(self.file.as_ref().zip(self.name.take()))
+        let name = self.name.take().and_then(Rc::into_inner);
+        Ok(self.file.as_ref().zip(name))
     }
     /// Write all of it to a file.
     pub fn write_to(&mut self, mut to: &File) -> io::Result<()> {
@@ -344,18 +373,6 @@ impl Spool {
             part.clear();
         }
         Ok(())
-    }
-}
-
-impl Drop for Spool {
-    fn drop(&mut self) {
-        if let Some(name) = self
-            .name
-            .take()
-            .filter(|_| matches!(self.keep, Keep::Seen(true)))
-        {
-            name.leave();
-        }
     }
 }
 
@@ -415,6 +432,33 @@ fn a_body_in_two_places() {
     spool.put(b"h");
     assert!(spool.swap(&mut out));
     assert_eq!((out, spool.len()), (b"h".to_vec(), 0));
+}
+/// A body whose file lost its name gets another one, which its copies share. It goes with the last.
+#[test]
+fn a_body_gets_a_file_with_a_name() {
+    let folder = std::env::temp_dir();
+    let folder = std::os::unix::ffi::OsStrExt::as_bytes(folder.as_os_str());
+    let name = |spool: &Spool| as_path(spool.path().unwrap()).to_path_buf();
+    let mut spool = Spool::default();
+    spool.put(b"abc");
+    spool.spill(folder, u64::MAX).unwrap();
+    spool.put(b"de");
+    assert!(!name(&spool).exists());
+    // Without a place for the new file, the old one still has all of it.
+    assert!(spool.file_all(b"/dev/null", false).is_err());
+    assert_eq!(spool.len(), 5);
+    spool.file_all(folder, false).unwrap();
+    let path = name(&spool);
+    assert_eq!(fs::read(&path).unwrap(), b"abcde");
+    let mut copy = spool.copy().unwrap();
+    copy.file_all(folder, false).unwrap();
+    assert_eq!(name(&copy), path);
+    drop(spool);
+    let mut out = Vec::new();
+    copy.read(&mut out, 9).unwrap();
+    assert_eq!((&out[..], path.exists()), (&b"abcde"[..], true));
+    drop(copy);
+    assert!(!path.exists());
 }
 /// A cache that gives its file up leaves what the client still needs in memory.
 #[test]

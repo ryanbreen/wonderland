@@ -342,7 +342,7 @@ Show the text behind the first EXPRESSION that holds. One holds if it is $NAME w
 Capital letters in the text to the left count as small ones. An if cannot be in another one.
 .TP
 .BR block " name=NAME, " endblock
-Keep the text between these for stub=. It does not show here. Its commands run where it is shown.
+Keep the text between these for stub=. It does not show here. Its commands run where it is shown. It is in memory until the answer is over, whatever its size.
 .TP
 .BR config " [errmsg=TEXT] [timefmt=FORMAT]"
 What a command that is wrong leaves in this page (default [an error occurred while processing the directive]), and the form of $date_local and $date_gmt, as date(1) has it (default %A, %d\-%b\-%Y %H:%M:%S %Z).
@@ -799,10 +799,10 @@ A call is a POST, so only non_idempotent in grpc_next_upstream lets another serv
 memcached keeps values by keys in memory. Another program puts pages there, and this server gives them to clients without asking that program again.
 .TP
 .BR memcached_pass " HOST:PORT|unix:PATH|GROUP"
-In a location, and in an if in a location: answer a request with the value that the memcached there has for $memcached_key, or one of those of a group of upstream. The port is needed. With variables, it is worked out for each request, as with proxy_pass.
+In a location, and in an if in a location: answer a request with the value that the memcached there has for $memcached_key, or one of those of a group of upstream. The port is needed, and variables cannot stand there.
 .IP
 .B set $memcached_key
-says which value that is, for example $uri. Without it, or where it is empty, the answer is 500. A space, a control character, or a % in it goes there as %XX. A key that is not there gets 404, and a memcached that fails gets 502, or 504 where it takes too long. error_page can send each of them to
+says which value that is, for example $uri. The server does not start with memcached_pass and no such set at all. A request for which none gives it a value, or an empty one, gets 500. A space, a control character, or a % in it goes there as %XX. A key that is not there gets 404, and a memcached that fails gets 502, or 504 where it takes too long. error_page can send each of them to
 the program that makes the page, as in EXAMPLES.
 .IP
 Content\-Type comes from the ending of the URI, as for a file. A client can have a part of a value, or its head alone. Methods other than GET and HEAD get 405. The body of a request goes nowhere.
@@ -1624,6 +1624,8 @@ Where no server of a group is left after not_found or a status of proxy_next_ups
 With proxy_store and those like it, a .. that a client brings into the name of the file, and a name that begins with .teapot\-, keep the answer from becoming a file. The original writes the first one wherever it leads. A FILE that does not begin with a slash is below the prefix, where the original looks from the directory that it was started in.
 When a client has left before a request with a body has its answer, nothing is written. The original goes on. The log has 499 for a client that left.
 .PP
+With client_body_in_file_only, a body also has a file with a name where error_page or mirror brought it there from a location without that directive. In the original it has none then, or $request_body_file is the path of one that is gone.
+.PP
 Of WebDAV, PROPFIND, PROPPATCH, LOCK, UNLOCK, and OPTIONS are missing, as they are in the original, so most programs that mount a WebDAV folder cannot. Where a client could lose or reach files that it did not name, this server does less than the original:
 DELETE removes a link, and never what it leads to, where the original empties a directory behind a link in the one that it deletes. COPY and MOVE take the place of a link, where the original writes the copy to the file behind it.
 A file, or a directory, can go neither to itself, nor to one that is in it, nor to one that it is in (403), where the original leaves an empty file, or deletes the directory first. Only MOVE of a file to its own name gets 204, and changes nothing. A new copy of a directory is whole before it takes the place of an old one, and a part that cannot be read stops it. Where the old one has a directory that this server cannot empty, the answer is 403, and all of it stays.
@@ -1636,8 +1638,8 @@ PUT with neither a Content\-Length nor chunks gets 500, as from the original. Wi
 .PP
 A page that is packed already, by gzip_static or by another server, gets no texts of add_before_body and add_after_body, where the original puts them around it as they are, and no client can unpack that. gunzip unpacks it first. The original asks for these texts with all the fields of the client, so that a text can come packed, in part, or not at all.
 .PP
-The original asks for the parts of a page with the body of the client and with all of its fields, so that a part can come in gzip, or only in part. In a block for stub=, it shows the commands as they are if the answer has a Content\-Length of 0, and the whole block once more if a page uses it again.
-It loses the end of a page if that could be the beginning of a command, such as <. A command without an end is lost in both.
+The original asks for the parts of a page with the body of the client and with all of its fields, so that a part can come in gzip, or only in part. In a block for stub=, it shows the commands as they are if the answer has a Content\-Length of 0 or comes from a location without ssi, and the whole block once more if a page uses it again.
+Behind an endblock, it shows the rest of a branch of an if that does not hold. It loses the end of a page if that could be the beginning of a command, such as <. A command without an end is lost in both.
 .PP
 With slice, the original goes on with the next slice where one ends early, and leaves a hole in the file. Here the answer breaks off. The original looks only at the ETag, and at Last\-Modified and the size not at all, so that two files can end up in one answer.
 Where a client asks for a range and gets the whole file after all, as with gzip on, add_before_body, or max_ranges 0, the slices here begin at the first. The original begins at the range, and what the client gets lacks the bytes ahead of it.

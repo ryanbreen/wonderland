@@ -8,7 +8,7 @@ use crate::{
     pages,
     relay::Pulled,
     serve::{Body, Exchange, Outcome, Pending, Piece, Reply},
-    ssi::Page,
+    ssi::{Page, Stub},
     sub::Filter,
 };
 use bu_flate::{GzipPacker, GzipUnpacker};
@@ -312,7 +312,7 @@ pub fn finish(
         _ => {
             let kind = reply.kind.as_deref().unwrap_or_default();
             let is_page = settings.ssi && settings.ssi_types.has(kind);
-            is_page.then(|| Page::new(&settings))
+            is_page.then(|| Page::new(Rc::clone(&settings)))
         }
     };
     let filter = match (status, reply.length) {
@@ -1004,18 +1004,18 @@ impl Body {
 }
 
 impl Output {
-    /// A text of the configuration, or of a page, in place of an answer within another one.
-    pub fn of_text(text: Vec<u8>, settings: &Settings) -> Self {
+    /// The text of a block in a page, in place of an answer within that.
+    pub fn of_stub(stub: Stub) -> Self {
         Self {
             ready: Vec::new(),
             at: 0,
-            body: Body::text(text),
+            body: Body::text(stub.text.to_vec()),
             is_chunked: false,
             adds_trailer: false,
             takes_trailer: false,
             unpacker: None,
             filter: None,
-            page: settings.ssi.then(|| Page::new(settings)),
+            page: Some(Page::new(stub.settings)),
             addition: None,
             packer: None,
             block: 1 << 15,

@@ -2515,7 +2515,8 @@ fn files_of_clients_keep_to_their_folder() {
 /// Whole answers of another server become files, below the folder that proxy_store names, also after
 /// their client has left. And the body of a request is in a file, for a program that reads it there.
 /// Two servers that answer only once both are asked, a value that is too large for a variable, and
-/// what is behind it.
+/// what is behind it. A slow value behind a fast part, in a page that does not come in one piece, and
+/// a block for a part that fails where pages have no commands.
 #[test]
 fn parts_of_a_page_come_at_the_same_time() {
     let _turn = TURN.lock();
@@ -2523,16 +2524,22 @@ fn parts_of_a_page_come_at_the_same_time() {
     fs::create_dir_all(folder.join("site")).unwrap();
     let both = std::sync::Barrier::new(2);
     let other = pausing(move |head| {
-        let body = match head.contains(" /both") {
-            true => {
+        let mut pause = Duration::ZERO;
+        let body = match head.split(' ').nth(1) {
+            Some("/both") => {
                 both.wait();
                 "b".into()
             }
-            false => "l".repeat(200),
+            Some("/slow") => {
+                pause = Duration::from_millis(300);
+                "slow".into()
+            }
+            Some("/fast") => "fast ".into(),
+            _ => "l".repeat(200),
         };
         let size = body.len();
         let answer = format!("HTTP/1.1 200 OK\r\nContent-Length: {size}\r\n\r\n{body}");
-        (Duration::ZERO, answer.into_bytes())
+        (pause, answer.into_bytes())
     });
     let [port] = ports();
     let text = format!(
@@ -2540,7 +2547,8 @@ fn parts_of_a_page_come_at_the_same_time() {
         default_type text/html; proxy_temp_path answers; client_body_temp_path bodies;
         server {{ listen 127.0.0.1:{port}; root site; ssi on; subrequest_output_buffer_size 100;
         location = / {{ return 200 here; }}
-        location /at/ {{ proxy_pass http://127.0.0.1:{other}/; }} }} }}"
+        location /at/ {{ proxy_pass http://127.0.0.1:{other}/; }}
+        location /none {{ ssi off; }} }} }}"
     );
     fs::write(folder.join("nginx.conf"), text).unwrap();
     let part = |name: &str, more: &str| format!("<!--# include virtual=\"/at/{name}\"{more} -->");
@@ -2548,10 +2556,28 @@ fn parts_of_a_page_come_at_the_same_time() {
     fs::write(folder.join("site/both"), format!("1{both}2{both}3")).unwrap();
     let large = part("large", " set=\"value\"");
     fs::write(folder.join("site/large"), format!("1{large}2")).unwrap();
+    let (fast, slow) = (part("fast", ""), part("slow", " set=\"v\""));
+    let echo = "<!--# echo var=\"v\" -->";
+    let page = format!("{fast}{slow}{echo}{}", " ".repeat(1 << 17));
+    fs::write(folder.join("site/slow"), page).unwrap();
+    // The end of a block that is not shown shows nothing behind it.
+    let block = format!("<!--# block name=\"b\" -->[{echo}]<!--# endblock -->");
+    let set = "<!--# set var=\"v\" value=\"V\" -->";
+    let hidden = format!("<!--# if expr=\"\" -->{block}hidden<!--# endif -->");
+    let stub = "<!--# include virtual=\"/none\" stub=\"b\" -->";
+    fs::write(
+        folder.join("site/stub"),
+        format!("{set}{hidden}{block}{stub}."),
+    )
+    .unwrap();
     let server = Server::new(&folder);
     wait_for("the start", || ask(port).is_some());
     let answer = ask_for(port, "/both", "").unwrap();
     assert!(answer.ends_with("\r\n\r\n1b2b3"), "{answer}");
+    let answer = ask_for(port, "/slow", "").unwrap();
+    assert!(answer.trim_end().ends_with("\r\n\r\nfast slow"), "{answer}");
+    let answer = ask_for(port, "/stub", "").unwrap();
+    assert!(answer.ends_with("\r\n\r\n[V]."), "{answer}");
     let answer = ask_for(port, "/large", "").unwrap();
     assert!(answer.ends_with("\r\n\r\n1"), "{answer}");
     let log = fs::read_to_string(folder.join("error.log")).unwrap();

@@ -13,6 +13,7 @@ use crate::{
     request::Length,
     serve::{Body, Exchange, Link, Outcome, Pending, Reply},
     slice::Slice,
+    ssi::Stub,
     upstream::Net,
 };
 use std::{collections::VecDeque, io, mem::swap, rc::Rc, time::Instant};
@@ -47,7 +48,7 @@ pub struct Inner {
     net: Option<Rc<Net>>,
     left: Option<Left>,
     /// The text for one that fails, or that has none of its own.
-    stub: Option<Rc<Vec<u8>>>,
+    stub: Option<Stub>,
 }
 /// How much of an answer that nobody gets goes by at once.
 const TURN: u64 = 1 << 20;
@@ -261,13 +262,16 @@ impl Inner {
             let status = reply.status;
             return self.take_slice(slice, status, result);
         }
-        self.at = match result.and_then(|reply| reply::finish(x, reply, true)) {
+        let result = result.and_then(|reply| reply::finish(x, reply, true));
+        let fails = result.is_ok() && !(200..300).contains(&x.status);
+        if let Some(stub) = self.stub.take_if(|_| fails) {
+            x.end_upstream();
+            self.at = At::Give(Output::of_stub(stub));
+            return;
+        }
+        self.at = match result {
             Err(Pending::Time(time)) => At::Held(Instant::now() + time),
             Err(Pending::Upstream) => At::Fetch,
-            Ok(_) if self.stub.is_some() && !(200..300).contains(&x.status) => {
-                x.end_upstream();
-                At::Give(x.stub(self.stub.take()))
-            }
             Ok(output) if x.is_part => output.map_or(At::Wrong, At::Give),
             Ok(_) if self.has_body && x.is_storing() => At::Body,
             Ok(_) => return self.end(),
@@ -291,15 +295,16 @@ impl Inner {
         match &mut self.at {
             At::Give(output) => {
                 let pulled = output.give(&mut self.x, out, most);
-                match pulled {
-                    Ok(Pulled::Some) => self.stub = None,
-                    Ok(Pulled::End) if self.stub.is_some() => {
-                        *output = self.x.stub(self.stub.take());
-                        return output.give(&mut self.x, out, most);
-                    }
-                    _ => (),
+                if !matches!(pulled, Ok(Pulled::Some | Pulled::End)) {
+                    return pulled;
                 }
-                pulled
+                match self.stub.take() {
+                    Some(stub) if matches!(pulled, Ok(Pulled::End)) => {
+                        *output = Output::of_stub(stub);
+                        output.give(&mut self.x, out, most)
+                    }
+                    _ => pulled,
+                }
             }
             At::Cut(body) => body.read(&mut self.x, out, most),
             At::Wrong => Ok(Pulled::Broken),
@@ -435,7 +440,7 @@ impl Exchange {
         x
     }
     /// Begin a request whose answer has a place in a page, or the stub where that fails.
-    pub fn include(&mut self, path: &[u8], args: Option<Vec<u8>>, stub: Option<Rc<Vec<u8>>>) {
+    pub fn include(&mut self, path: &[u8], args: Option<Vec<u8>>, stub: Option<Stub>) {
         let mut x = self.inner_part(path);
         (x.args, x.depth) = (args, self.depth + 1);
         self.beside().included.push_back(Box::new(Inner {
@@ -475,11 +480,6 @@ impl Exchange {
             Pulled::Some | Pulled::Dry => self.beside().included.push_front(part),
         }
         Ok((pulled, status))
-    }
-    /// The answer that a stub is.
-    fn stub(&self, text: Option<Rc<Vec<u8>>>) -> Output {
-        let text = text.map_or(Vec::new(), |text| text.to_vec());
-        Output::of_text(text, &self.settings())
     }
     /// Begin the request for another slice of the same answer.
     pub fn begin_slice(&mut self, slice: Slice) {

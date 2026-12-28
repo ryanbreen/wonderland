@@ -249,6 +249,13 @@ fn fill(raw: &[u8], mut get: impl FnMut(&[u8]) -> Option<Vec<u8>>) -> Result<Vec
     Ok(out)
 }
 
+/// The text of a block, in place of an answer that fails.
+pub struct Stub {
+    pub text: Rc<Vec<u8>>,
+    /// Those of the page that has the block. The answer can come from a place without commands.
+    pub settings: Rc<Settings>,
+}
+
 /// How far an `if` is.
 #[derive(Clone, Copy, PartialEq)]
 enum If {
@@ -286,13 +293,10 @@ pub struct Page {
     out: VecDeque<Item>,
     fault: Vec<u8>,
     form: Vec<u8>,
-    is_silent: bool,
-    longest: usize,
-    /// The largest answer that can become a variable.
-    largest: usize,
+    settings: Rc<Settings>,
 }
 impl Page {
-    pub fn new(settings: &Settings) -> Self {
+    pub fn new(settings: Rc<Settings>) -> Self {
         Self {
             input: Vec::new(),
             has_all: false,
@@ -304,9 +308,7 @@ impl Page {
             out: VecDeque::new(),
             fault: FAULT.into(),
             form: FORM.into(),
-            is_silent: settings.ssi_silent_errors,
-            longest: settings.ssi_value_length,
-            largest: settings.subrequest_output_buffer_size,
+            settings,
         }
     }
     /// Whether it has room for more of the page.
@@ -318,11 +320,12 @@ impl Page {
         !self.has_all
             && !self.waits
             && self.out.iter().map(size).sum::<usize>() < AHEAD
-            && self.input.len() < self.most() + OPEN.len()
+            && self.input.len() < self.most().saturating_add(OPEN.len())
     }
     /// The size of the longest command.
     fn most(&self) -> usize {
-        AHEAD.max(PARAMETERS.saturating_mul(self.longest.saturating_add(4 * NAME)))
+        let longest = self.settings.ssi_value_length.saturating_add(4 * NAME);
+        AHEAD.max(PARAMETERS.saturating_mul(longest))
     }
     pub fn is_over(&self) -> bool {
         self.has_all && self.input.is_empty() && self.out.is_empty()
@@ -390,7 +393,7 @@ impl Page {
                 break;
             }
             let rest = &rest[start + OPEN.len()..];
-            match read(rest, self.longest) {
+            match read(rest, self.settings.ssi_value_length) {
                 Read::Part if self.has_all => at = input.len(),
                 Read::Part if rest.len() >= self.most() => {
                     log(x, "a SSI command is too long");
@@ -428,7 +431,7 @@ impl Page {
 
     /// Say that a command is wrong, where the page does not show, too.
     fn show_fault(&mut self) {
-        if !self.is_silent {
+        if !self.settings.ssi_silent_errors {
             let shows = std::mem::replace(&mut self.shows, true);
             let fault = self.fault.clone();
             self.put(&fault);
@@ -439,7 +442,7 @@ impl Page {
     /// Do what a command says. The error says why not.
     fn run(&mut self, x: &mut Exchange, command: &Command) -> Result<(), String> {
         let is_if = matches!(command.name, b"elif" | b"else" | b"endif");
-        if !self.shows && !is_if && command.name != b"endblock" {
+        if !self.shows && !is_if {
             return Ok(());
         }
         let (known, needed): (&[&[u8]], &[&[u8]]) = match command.name {
@@ -527,7 +530,6 @@ impl Page {
                 self.block = Some((name, Vec::new()));
             }
             b"endblock" => {
-                self.shows = true;
                 if let Some((name, text)) = self.block.take() {
                     let blocks = &mut x.pages().blocks;
                     if !blocks.iter().any(|(known, _)| *known == name) {
@@ -666,7 +668,10 @@ impl Page {
                     let name = shown(&name);
                     return Err(format!("\"stub\"=\"{name}\" for \"include\" not found"));
                 };
-                Some(Rc::clone(text))
+                Some(Stub {
+                    text: Rc::clone(text),
+                    settings: Rc::clone(&self.settings),
+                })
             }
         };
         let count = &mut x.pages().count;
@@ -725,7 +730,7 @@ impl Page {
                 Some(Item::Answer) => x.read_included(out, room)?,
                 Some(Item::Value(_, value)) => {
                     let result = x.read_included(value, 1 << 16)?;
-                    if value.len() > self.largest {
+                    if value.len() > self.settings.subrequest_output_buffer_size {
                         let text = format!("too big subrequest response: {}", value.len());
                         log(x, &text);
                         return Ok(Pulled::Broken);
@@ -744,7 +749,8 @@ impl Page {
                             x.pages().set(&name, value);
                         }
                     }
-                    self.waits = false;
+                    // The one that the page waits for is the last one.
+                    self.waits &= self.out.iter().any(|item| !matches!(item, Item::Bytes(_)));
                 }
             }
         }
