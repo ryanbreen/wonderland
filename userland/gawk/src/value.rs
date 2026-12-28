@@ -154,6 +154,23 @@ impl Value {
     pub(super) fn text(s: &[u8]) -> Self {
         Self::string(s, false)
     }
+    /// The text of N.
+    #[inline]
+    pub(super) fn integer(n: i64) -> Self {
+        let mut rest = n.unsigned_abs();
+        let len = rest.checked_ilog10().map_or(1, |log| log as usize + 1) + usize::from(n < 0);
+        let mut data = [0; SHORT];
+        data[0] = b'-';
+        for i in (usize::from(n < 0)..len).rev() {
+            data[i] = b'0' + (rest % 10) as u8;
+            rest /= 10;
+        }
+        Short {
+            input: false,
+            len: len as u8,
+            data,
+        }
+    }
     pub(super) fn input(s: &[u8]) -> Self {
         Self::string(s, true)
     }
@@ -233,6 +250,20 @@ impl Value {
             }
         }
         Self::string(&text[range], input)
+    }
+    /// The same as input that is to be kept.
+    #[inline]
+    pub(super) fn piece(&self, text: &[u8], range: Range<usize>) -> Self {
+        // A copy of fixed size is a few instructions. What follows the string is never read.
+        let chunk = text.get(range.start..).and_then(<[u8]>::first_chunk);
+        match chunk {
+            Some(chunk) if range.len() <= SHORT => Short {
+                input: true,
+                len: range.len() as u8,
+                data: *chunk,
+            },
+            _ => self.part(text, range, true).kept(),
+        }
     }
     /// The value to keep in a variable or an array. A copy leaves the buffer
     /// to the next record, and a short piece must not hold on to a much

@@ -807,6 +807,8 @@
     {"id": "rule-in-two-files", "argv": ["-f", "open.awk", "-f", "close.awk"], "source": "gnu", "fixture": "lint"},
     {"id": "include-in-a-rule", "argv": ["-f", "around.awk"], "source": "gnu", "fixture": "lint"},
     {"id": "lint-not-defined", "argv": ["--lint", "function f(SYMTAB, FUNCTAB) { } function g() { } BEGIN { if (0) { b(); a() } f(1, 2) }"], "source": "gnu"},
-    {"id": "lint-number-of-fields", "argv": ["--lint", "{ n = NF } END { print n, NF }"], "source": "gnu"}
+    {"id": "lint-number-of-fields", "argv": ["--lint", "{ n = NF } END { print n, NF }"], "source": "gnu"},
+    {"id": "pattern-in-a-loop", "argv": ["{ do { if (/^#/) { if ((getline) <= 0) exit } } while (!/^([^#]|$)/); print NR, $0 }"], "source": "gnu"},
+    {"id": "steps-bignum", "argv": ["-M", "BEGIN { a = b = c = d = e = 1e-20; PREC = 100; print (++a > 1), (b++ < 1), (b > 1); c++; d--; print (c > 1), (d > -1), (--e > -1); n = 2^53 - 1; n++; print n++, n, ++n }"], "source": "gnu"}
   ]
 }

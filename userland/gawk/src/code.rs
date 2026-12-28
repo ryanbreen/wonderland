@@ -117,6 +117,9 @@ pub(super) enum Target {
     Field,
     GlobalItem(u32),
     LocalItem(u32),
+    /// The same with a subscript that is not on the stack: among the operands, the one here
+    /// gives it, and the next one is the array.
+    ItemOf(u32),
     Item,
     /// An element of SYMTAB, which is the variable it names.
     Symbol,
@@ -264,8 +267,8 @@ pub(super) enum Op {
     Match(Regex, bool),
     MatchRecord(u32),
     In,
-    InGlobal(u32),
-    InLocal(u32),
+    /// The same for the array in a variable.
+    Has(Target),
     Jump(u32),
     JumpIf(bool, u32),
     JumpCompare(Cmp, bool, u32),
@@ -345,6 +348,10 @@ pub(super) struct Code {
     /// Whether there is a rule there.
     pub(super) has_begin_file: bool,
     pub(super) records: usize,
+    /// The patterns that alone decide which records the rules do anything about.
+    pub(super) sieve: Vec<u32>,
+    /// Where the rules go on with a record that the only pattern of the sieve matches.
+    pub(super) matched: usize,
     pub(super) end_file: usize,
     pub(super) end: usize,
     pub(super) reads: bool,
@@ -361,6 +368,27 @@ pub(super) struct Code {
 }
 
 impl Code {
+    /// Follow the rules for a record that none of the patterns between slashes matches. If that
+    /// leads to the end past nothing else, most records can be passed over without the rules.
+    fn find_sieve(&mut self) {
+        let mut at = self.records;
+        let mut sieve = Vec::new();
+        while let [Op::MatchRecord(i), Op::JumpIf(when, to), ..] = self.ops[at..] {
+            if sieve.is_empty() {
+                self.matched = if when { to as usize } else { at + 2 };
+            }
+            sieve.push(i);
+            let next = if when { at + 2 } else { to as usize };
+            if next <= at {
+                // A loop, which such a record may never leave.
+                return;
+            }
+            at = next;
+        }
+        if matches!(self.ops[at], Op::End) {
+            self.sieve = sieve;
+        }
+    }
     /// The source line of the operation at PC. It is 0 before the first.
     pub(super) fn line(&self, pc: usize) -> usize {
         if pc == usize::MAX {
@@ -602,6 +630,7 @@ impl<'a> Compiler<'a> {
         self.code.records = self.rules(program, &[], |p| {
             matches!(p, Pattern::Always | Pattern::Test(_) | Pattern::Range(..))
         })?;
+        self.code.find_sieve();
         self.code.reads =
             self.cfg.inplace.is_some() || program.rules.iter().any(|(p, _)| *p != Pattern::Begin);
         Ok(())
@@ -805,6 +834,23 @@ impl<'a> Compiler<'a> {
         let at = self.code.operands.len() as u32;
         self.code.operands.extend(self.code.ops.drain(start..));
         Some(at)
+    }
+    /// TARGET, with its subscript taken back from the stack if that is only looked up.
+    fn direct(&mut self, target: Target) -> Target {
+        let array = match target {
+            Target::GlobalItem(i) => Op::GlobalArray(i),
+            Target::LocalItem(i) => Op::LocalArray(i),
+            _ => return target,
+        };
+        // The debugger stops before each value.
+        if self.cfg.debug.is_some() {
+            return target;
+        }
+        let Some(at) = self.operands(1) else {
+            return target;
+        };
+        self.code.operands.push(array);
+        Target::ItemOf(at)
     }
     /// Take back the number that was just pushed, if it was one and nothing
     /// jumps past it.
@@ -1108,6 +1154,7 @@ impl<'a> Compiler<'a> {
             }
             Expr::Index(..) => {
                 let target = self.target(e)?;
+                let target = self.direct(target);
                 self.emit(Op::Load(target));
             }
             Expr::Call(name, args) => self.call(name, args)?,
@@ -1204,6 +1251,7 @@ impl<'a> Compiler<'a> {
     fn step(&mut self, op: &str, a: &'a Expr, keep: bool) -> Done {
         self.guard(a);
         let target = self.target(a)?;
+        let target = self.direct(target);
         self.emit(Op::Step(
             target,
             op.ends_with("++"),
@@ -1220,6 +1268,7 @@ impl<'a> Compiler<'a> {
         }
         self.guard(a);
         let target = self.target(a)?;
+        let target = self.direct(target);
         let op = match (op, target) {
             (None, _) => Op::Store(target, keep),
             (Some(op), Target::Global(slot)) if !keep => match self.operands(1) {
@@ -1239,10 +1288,13 @@ impl<'a> Compiler<'a> {
             "in" => {
                 self.expr(a)?;
                 let op = match b {
-                    Expr::Var(name) if self.table(name).is_none() => match self.local(name) {
-                        Some(i) => Op::InLocal(i),
-                        None => Op::InGlobal(self.global(name)),
-                    },
+                    Expr::Var(name) if self.table(name).is_none() => {
+                        let target = match self.local(name) {
+                            Some(i) => Target::LocalItem(i),
+                            None => Target::GlobalItem(self.global(name)),
+                        };
+                        Op::Has(self.direct(target))
+                    }
                     _ => {
                         self.array(b)?;
                         Op::In
@@ -1644,6 +1696,7 @@ impl<'a> Compiler<'a> {
                     }
                     _ => self.target(e)?,
                 };
+                let target = self.direct(target);
                 self.emit(Op::Delete(target));
             }
             _ => {

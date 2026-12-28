@@ -456,7 +456,7 @@ impl Vm {
     /// Give the variables without a value the one that ITEMS has for them.
     fn restore_variables(&mut self, items: Table) -> Res<()> {
         for (key, value) in items.iter() {
-            let id = crate::syntax(&key.text());
+            let id = crate::syntax(&key.spelled());
             let id = id.strip_prefix("awk::").unwrap_or(&id);
             if id.is_empty() || !self.get(id).is_unset() {
                 continue;

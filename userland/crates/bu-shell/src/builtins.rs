@@ -502,7 +502,7 @@ fn shift(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     };
     match usize::try_from(count) {
         Ok(n) if n <= shell.parameters.len() => {
-            shell.parameters.drain(..n);
+            shell.parameters.shift(n);
             Ok(0)
         }
         Ok(_) if shell.lenient() && !shell.toggles.is(Toggle::ShiftVerbose) => Ok(1),
@@ -708,8 +708,8 @@ fn dot(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         }
     };
     let file = if shell.bash { found } else { name.clone() };
-    let parameters =
-        (args.len() > 2).then(|| std::mem::replace(&mut shell.parameters, args[2..].to_vec()));
+    let parameters = (args.len() > 2)
+        .then(|| std::mem::replace(&mut shell.parameters, args[2..].to_vec().into()));
     let replaced = shell.replaced;
     if parameters.is_some() {
         shell.replaced = false;
@@ -1367,7 +1367,7 @@ fn getopts(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     let words = if args.len() > 3 {
         args[3..].to_vec()
     } else {
-        shell.parameters.clone()
+        shell.parameters.to_vec()
     };
     let current = shell.value(b"OPTIND").unwrap_or_default();
     // A script that sets OPTIND starts over there.
