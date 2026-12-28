@@ -9,7 +9,7 @@ Compared with **shadow-utils 4.17.5**, the version in Debian 13, in all of its [
 [Where it works](#where-it-works) says how the systems differ.
 
 > [!NOTE]
-> **What's missing:** New accounts and groups on Linux where `/etc/nsswitch.conf` names a directory, such as `ldap` or `sss`. A static build cannot tell for sure that the directory lacks a name or an ID, so it warns and can take one that is used there. [Limits](#limits) has more.
+> **What's missing:** New accounts and groups on Linux where `/etc/nsswitch.conf` names a directory, such as `ldap` or `sss`, and the directory is set up. A static build cannot tell for sure that the directory lacks a name or an ID, so it warns and can take one that is used there. [Limits](#limits) has more.
 
 ## Usage
 

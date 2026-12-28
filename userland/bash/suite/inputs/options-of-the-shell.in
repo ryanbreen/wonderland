@@ -1,0 +1,8 @@
+b() { "$BASH" "$@"; echo "= $?"; }
+b +B -c 'echo {a,b}'; b -B -c 'echo {a,b}'; b -H -c 'echo $-'; b -P -c 'echo $-'; b -h -c 'echo $-'; b +h -c 'echo $-'; b -k -c 'f() { echo $a; }; f a=2'
+b -E -c 'trap "echo E" ERR; f() { false; }; f'; b -T -c 'trap "echo R" RETURN; f() { :; }; f'; b --debugger -c 'shopt extdebug; echo $-'
+b -a -c 'x=3; "$BASH" -c "echo \$x"'; b -t -c $'echo a\necho b'; b -t <<< $'echo first\necho second'; b -n -c 'echo no'
+b +O sourcepath -c 'shopt sourcepath'; b -c; b -cx 'echo a' n b; b -c -x 'echo $0 $1' n b; b -s a b <<< 'echo $1 $2'; b -x -s a <<< 'echo $1'
+b -xv -c 'echo "a b"'; b -cu 'echo $nope; echo no'; b -ce 'false; echo no'; b -cf 'echo *'; b --login --noprofile -c 'shopt -q login_shell'
+set -o onecmd; echo one; echo two
+echo three

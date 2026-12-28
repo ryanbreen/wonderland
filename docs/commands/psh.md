@@ -4,7 +4,7 @@
 
 Run shell commands from a script, a string, or a terminal.
 
-Compared with **GNU Bash 5.2.37** in 172 and with **util-linux 2.41.5** in 1 of its [239 test cases](../../userland/psh/suite).
+Compared with **GNU Bash 5.2.37** in 172 and with **util-linux 2.41.5** in 1 of its [240 test cases](../../userland/psh/suite).
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Settings](#settings) · [Built-in commands](#built-in-commands) · [Conditions](#conditions) · [Editing the line](#editing-the-line) · [History](#history) · [Jobs and traps](#jobs-and-traps) · [Environment](#environment) · [Exit status](#exit-status) · [Related](#related)
 
@@ -152,7 +152,7 @@ Tab Tab               list what fits
 C-x C-e               edit the line with VISUAL, EDITOR, or emacs
 ```
 
-C- is the control key, and M- is Alt, or Escape before the key. C-d on an empty line ends the shell. The editor is that of [bash(1)](bash.md), which describes its other keys, and the file that INPUTRC names, or `.inputrc` in the home directory, or `/etc/inputrc`, can change them. A line of that file after `$if psh` is for psh alone. psh has no `bind`, no `complete`, and no ! for commands of the history.
+C- is the control key, and M- is Alt, or Escape before the key. C-d on an empty line ends the shell, or only the command that the lines before it began, with an error if a part of that is missing. The editor is that of [bash(1)](bash.md), which describes its other keys, and the file that INPUTRC names, or `.inputrc` in the home directory, or `/etc/inputrc`, can change them. A line of that file after `$if psh` is for psh alone. psh has no `bind`, no `complete`, and no ! for commands of the history.
 
 ## History
 

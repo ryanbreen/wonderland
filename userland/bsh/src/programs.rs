@@ -440,7 +440,8 @@ impl Shell {
             set.insert(Signal::PIPE);
         }
         let moved = put(&open_rest(files).0);
-        let start = |own: &CStr, words: &[CString]| sys::start(own, words, variables, set);
+        let endings = self.endings();
+        let start = |own: &CStr, words: &[CString]| sys::start(own, words, variables, set, endings);
         let result = moved.and_then(|()| match start(own, words) {
             Err(error) if error.raw_os_error() == Some(ENOEXEC) => {
                 let words = [&[c"sh".to_owned(), own.to_owned()], &words[1..]].concat();

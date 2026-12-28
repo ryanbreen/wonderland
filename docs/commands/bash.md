@@ -4,7 +4,7 @@
 
 Run shell commands in the language of bash.
 
-Compared with **GNU Bash 5.2.37**, the version in Debian 13, in 284 of its [286 test cases](../../userland/bash/suite).
+Compared with **GNU Bash 5.2.37**, the version in Debian 13, in 292 of its [294 test cases](../../userland/bash/suite).
 
 > [!NOTE]
 > **What's missing:** `enable -f`, which loads a built-in from a file. [Limits](#limits) has more.
@@ -455,7 +455,7 @@ A shell at a prompt keeps its commands, and reads and writes them in the file `H
 The history has the lines of the script or of the prompt. Those of `-c`, of a startup file, of a file read with a period, and of `eval` come into it only after `set -o history` in the same text.
 
 - **`HISTSIZE`**, **`HISTFILESIZE`**\
-  How many commands to keep, and how many lines in the file: 500 and the same number, or 500 for both after `-o history`. A negative number is no limit. A new value of `HISTFILESIZE` shortens the file at once. A limit from a startup file holds right before the first command, and only if `HISTFILE` still names the file that it named when the limit was set. A prompt also shortens the file that it reads then, and a shell the file that it saves to at the end.
+  How many commands to keep, and how many lines in the file: 500 and the same number, or 500 for both after `-o history`. A negative number is no limit. A new value of `HISTFILESIZE` shortens the file at once. A limit from a startup file holds right before the first command, and only if `HISTFILE` still names the file that it named when the limit was set. A prompt also shortens the file that it reads then, and a shell the file that it saves to at the end. That and `history -w` put a new file in its place, which only its owner can read. A file that the shell only adds to keeps its permissions, and so does one that it cannot replace, such as one with two hard links.
 
 - **`HISTCONTROL`**\
   Words with colons between: `ignorespace` leaves out a line that starts with a space, `ignoredups` one that repeats the line before, `ignoreboth` is both, and `erasedups` removes older copies of the line.
@@ -579,14 +579,17 @@ Different from bash:
 - When `bind` turns horizontal-scroll-mode on at a prompt, a row shows one column less than the original's. In `~/.inputrc` there is no difference.
 - With `-i` and commands from a pipe, the line that tells that a background job is done comes on the standard error before the next command. The original does not write it.
 - `Ctrl-Z` that is typed in the moment when a job starts stops the job. The original loses such a key, and the job runs on. On a very busy Mac, a stop can still be lost while exec replaces a program.
-- A job that stops again by itself after `bg` does not become the current one. After `kill -9` of stopped jobs, the lines about them keep + and `-`, where the original can have others or none.
+- After `kill -9` of stopped jobs, the lines about them keep + and `-`, where the original can have others or none.
 - With `set -b`, the news of a job starts on a new line at a prompt, and the prompt comes again. The original writes it behind the prompt.
 - After C-x C-e, a syntax error leaves `$?` at 2, and the original leaves 0. An empty text adds no entry to the history.
 - Tab completes the names of commands after do, if, then, and ! too.
-- In vi mode, = also lists the names that begin with a period.
+- In vi mode, = also lists the names that begin with a period. After u, the cursor can be in another place than in the original.
+- What a count such as (arg: 5) leaves on the line when it goes can differ. If the window changes its size during a long list, `--More--` stays on the screen until the next key.
 - A completion keeps the quotes that were typed: '/srv/a becomes '/srv/a b'/. The original can write /srv/a\\ b/ instead.
 - `printf %n` is an error. In the original, it sets the variable that the argument names to the number of characters so far.
 - The original shortens the history file as soon as a startup file sets `HISTFILESIZE` or turns the history on, so `HISTFILESIZE=0` before `HISTFILE=/dev/null` empties the default one. This shell deliberately shortens nothing until the startup is over, and leaves a file whole that `HISTFILE` no longer names, so that no old commands are lost.
+- When `history -w` or a limit writes a history file that has two hard links, the text goes into the file itself, which keeps its links and its permissions. The original puts a new file in its place, which only its owner can read, and the other name keeps the old lines.
+- `+D` is an error. The original takes it as `-D`.
 - `Ctrl-Z` does not stop \$( ), as in the original. There, a command after `exec` or in ( ) inside \$( ) still stops, and no prompt comes back. Here it goes on, and `Ctrl-C` also ends one that has stopped itself.
 
 ## Exit status

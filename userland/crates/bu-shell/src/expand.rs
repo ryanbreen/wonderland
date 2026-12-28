@@ -561,7 +561,7 @@ impl Shell {
             Part::Late(source) => {
                 let mut input = Input::text(source.text.clone(), source.line);
                 let list = Parser::new(&mut input, self).whole().map_err(|error| {
-                    self.syntax_error(error, "command substitution");
+                    self.syntax_error(&error, "command substitution");
                     self.fail_line()
                 })?;
                 let text = self.substitute(&Rc::new(list))?;

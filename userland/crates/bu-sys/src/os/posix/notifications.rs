@@ -131,6 +131,14 @@ pub fn sigaction(n: i32, new: Option<&Sigaction>, old: Option<&mut Sigaction>) -
     Ok(())
 }
 
+/// The signals that came and are blocked.
+pub(crate) fn pending() -> io::Result<u64> {
+    let mut bits = 0;
+    // SAFETY: sigpending(2) writes one 32-bit set to the exclusive word.
+    checked(unsafe { sigpending(&mut bits) })?;
+    Ok(bits.into())
+}
+
 struct Queue(OwnedFd);
 impl Queue {
     fn watch(set: u32) -> io::Result<Self> {
@@ -204,9 +212,7 @@ fn wait_registered(
     let start = Instant::now();
     let mut notified = None;
     let ready = loop {
-        let mut bits = 0;
-        // SAFETY: sigpending(2) writes one 32-bit set to the exclusive word.
-        checked(unsafe { sigpending(&mut bits) })?;
+        let bits = pending()? as u32;
         if let Some(n) = notified {
             // macOS can discard even a blocked WINCH. Report its event
             // directly when sigwait would block on a missing pending bit.
