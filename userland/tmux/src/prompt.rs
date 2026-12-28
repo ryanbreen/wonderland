@@ -317,6 +317,33 @@ impl Server {
         if all.len() > limit { all.drain(..all.len() - limit); }
     }
 
+    /// The file for the lines that were typed at prompts.
+    fn history_file(&self) -> Option<std::path::PathBuf> {
+        let name = self.text(Place::default(), "history-file");
+        let path = match name.strip_prefix("~/") { Some(rest) => format!("{}/{rest}", self.environment.get("HOME")?), None => name.to_owned() };
+        path.starts_with('/').then(|| bu_sys::os_string(crate::text::to_bytes(&path)).into())
+    }
+
+    /// Take the lines of `history-file`: each is the kind of its prompt, a colon, and what was typed.
+    pub fn load_history(&mut self) {
+        let Some(bytes) = self.history_file().and_then(|path| std::fs::read(path).ok()) else { return };
+        for line in crate::text::from_bytes(&bytes).lines().filter(|line| !line.is_empty()) {
+            let named = line.split_once(':').and_then(|(name, text)| Some((KINDS.iter().find(|(known, _)| *known == name)?.1, text)));
+            let (kind, text) = named.unwrap_or((Kind::Command, line));
+            self.remember(kind, text);
+        }
+    }
+
+    /// Write them back when the server ends. Only the user can read a new file, because what is typed can be a secret.
+    pub fn save_history(&self) {
+        use std::os::unix::fs::OpenOptionsExt;
+        let Some(path) = self.history_file().filter(|_| self.read_history) else { return };
+        let mut out = String::new();
+        for (name, lines) in &self.history { for line in lines { out += &format!("{name}:{line}\n"); } }
+        let file = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(path);
+        if let Ok(mut file) = file { let _ = std::io::Write::write_all(&mut file, &crate::text::to_bytes(&out)); }
+    }
+
     /// Offer what a word can become.
     fn complete(&mut self, id: u32) {
         let session = self.clients.get(&id).and_then(|client| client.session);

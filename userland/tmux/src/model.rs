@@ -212,6 +212,8 @@ pub struct Server {
     pub sizes_due: bool,
     /// The clients that wait until the configuration has run.
     pub held: Vec<u64>,
+    /// Whether the lines of `history-file` were taken.
+    pub read_history: bool,
     /// What clients read or write for commands.
     pub readings: BTreeMap<u64, crate::run::Reading>,
     /// How many buffers got a name of their own.

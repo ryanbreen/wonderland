@@ -68,6 +68,7 @@ pub fn run(listener: UnixListener, path: &Path, files: Vec<String>, stays: bool)
         }
         server.ring();
     }
+    server.save_history();
     Ok(())
 }
 
@@ -107,7 +108,7 @@ impl Server {
             channels: BTreeMap::new(), jobs: BTreeMap::new(), shown: BTreeMap::new(), wanted: Default::default(), timers: BTreeMap::new(), config_files: files,
             config_errors: Vec::new(), ready: false, read_config: false, history: BTreeMap::new(), count: 0,
             zone: bu_time::Zone::load(std::env::var("TZ").ok().as_deref()).unwrap_or_else(|_| bu_time::Zone::utc()),
-            names: bu_time::Times::current(), leaving: false, leaves_at: None, user: (uid, name), host, sizes_due: false, buffer: Vec::new(), served: false, held: Vec::new(), readings: BTreeMap::new(), buffers_made: 0,
+            names: bu_time::Times::current(), leaving: false, leaves_at: None, user: (uid, name), host, sizes_due: false, buffer: Vec::new(), served: false, held: Vec::new(), read_history: false, readings: BTreeMap::new(), buffers_made: 0,
         }
     }
 
@@ -129,6 +130,10 @@ impl Server {
             self.run_queues();
             self.settle_sizes();
             if !self.sizes_due && self.queues.values().all(|queue| queue.items.is_empty() || queue.waiting.is_some()) { break; }
+        }
+        if self.read_config && !self.read_history && self.queues.get(&crate::queue::OWN).is_none_or(|queue| queue.items.is_empty() && queue.waiting.is_none()) {
+            self.read_history = true;
+            self.load_history();
         }
         if self.flag(Default::default(), "exit-unattached") && self.read_config && self.served && !self.leaving
             && !self.sessions.is_empty() && self.clients.values().all(|client| client.session.is_none() && client.ending) {
