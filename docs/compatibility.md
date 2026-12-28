@@ -69,7 +69,7 @@ the one that these cases were run from.
 | [GNU cpio](https://ftp.gnu.org/gnu/cpio/) | 2.15 | same | cpio 2.15+dfsg-2 | 138 | `cpio` |
 | [lzop](https://www.lzop.org/) | 1.04 | same | lzop 1.04-2+b1 | 99 | `lzop` |
 | [GNU Sharutils](https://ftp.gnu.org/gnu/sharutils/) | 4.15.2 | same | sharutils 1:4.15.2-12 | 79 | `shar unshar uudecode uuencode` |
-| [GNU Bash](https://ftp.gnu.org/gnu/bash/) | 5.2.37 | same | bash 5.2.37-2+b10 | 282 | `bash` |
+| [GNU Bash](https://ftp.gnu.org/gnu/bash/) | 5.2.37 | same | bash 5.2.37-2+b10 | 284 | `bash` |
 | [Vim](https://github.com/vim/vim/tags) | 9.1.1230 | same | vim 2:9.1.1230-2+deb13u2, xxd 2:9.1.1230-2+deb13u2 | 181 | `ex vi view xxd` |
 | [GNU nano](https://ftp.gnu.org/gnu/nano/) | 8.4 | same | nano 8.4-1+deb13u1 | 129 | `nano rnano` |
 | [GNU ed](https://ftp.gnu.org/gnu/ed/) | 1.21.1 | same | ed 1.21.1-1 | 82 | `ed red` |
@@ -110,7 +110,7 @@ the one that these cases were run from.
 | [GNU gettext](https://ftp.gnu.org/gnu/gettext/) | 0.23.1 | same | gettext-base 0.23.1-2 | 107 | `envsubst gettext ngettext` |
 | [curl](https://curl.se/changes.html) | 8.14.1 | same | curl 8.14.1-2+deb13u7 | 1,076 | `curl` |
 | [GNU Wget](https://ftp.gnu.org/gnu/wget/) | 1.25.0 | same | wget 1.25.0-2 | 245 | `wget` |
-| [nginx](https://nginx.org/en/CHANGES-1.26) | 1.26.3 | same | nginx 1.26.3-3+deb13u12 | 95 | `teapot` |
+| [nginx](https://nginx.org/en/CHANGES-1.26) | 1.26.3 | same | nginx 1.26.3-3+deb13u12 | 96 | `teapot` |
 | [Certbot](https://eff-certbot.readthedocs.io/) | 4.0.0 | same | certbot 4.0.0-2+deb13u1 | 87 | `waxseal` |
 | [OpenSSH](https://www.openssh.org/releasenotes.html) | 10.0p1 | same | openssh-client 1:10.0p1-7+deb13u4, openssh-server 1:10.0p1-7+deb13u4, openssh-sftp-server 1:10.0p1-7+deb13u4 | 117 | `scp sftp sftp-server ssh ssh-add ssh-agent ssh-copy-id ssh-keygen ssh-keyscan sshd` |
 | [iproute2](https://www.kernel.org/pub/linux/utils/net/iproute2/) | 6.15.0 | same | iproute2 6.15.0-1 | 243 | `ip ss` |

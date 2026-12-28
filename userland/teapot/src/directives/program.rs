@@ -6,13 +6,21 @@ use crate::{
     proxy::{has_variables, Pass, To, Url},
 };
 
-/// fastcgi_pass, uwsgi_pass, scgi_pass, and grpc_pass.
+/// fastcgi_pass, uwsgi_pass, scgi_pass, grpc_pass, and memcached_pass.
 pub fn pass(reader: &mut Reader<'_>, source: &Source, words: Words<'_>, of: &Of<'_>) -> Outcome {
     if proxy::is_double(&reader.nodes[reader.at], of.protocol) {
         return Err(duplicate(of.name).into());
     }
     let word = &words[0];
-    let value = Value::parse(word, &mut reader.names)?;
+    let is_memcached = of.protocol == Protocol::Memcached;
+    let (value, key) = match is_memcached {
+        // It takes a dollar sign as it stands.
+        true => {
+            let key = Value::parse(b"$memcached_key", &mut reader.names)?;
+            (Value::text(word), Some(key))
+        }
+        false => (Value::parse(word, &mut reader.names)?, None),
+    };
     let (address, is_safe) = of.protocol.without_scheme(word);
     let to = match has_variables(&value) {
         true => To::Open(value),
@@ -28,6 +36,7 @@ pub fn pass(reader: &mut Reader<'_>, source: &Source, words: Words<'_>, of: &Of<
         uri: None,
         prefix: 0,
         location: Vec::new(),
+        key,
     }));
     Ok(())
 }

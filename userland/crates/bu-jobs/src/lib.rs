@@ -139,8 +139,8 @@ pub struct Job {
     pub left: bool,
     /// Whether `disown -h` keeps the end of the session from it.
     pub kept: bool,
-    /// Whether `kill` continued it, and no job changed since. It still stands
-    /// before the jobs that run.
+    /// Whether `kill` continued it, and no job changed since. It still stands before the jobs
+    /// that run, and when that signal ended it, until the user has heard of that.
     pub held: bool,
     /// The line of a stopped job that `kill` had a signal for, until the user has it once more.
     pub again: Option<Vec<u8>>,
@@ -344,7 +344,7 @@ impl Jobs {
 
     /// Let no job that runs stand before the others any more.
     pub fn release(&mut self) {
-        self.list.iter_mut().for_each(|job| job.held = false);
+        self.list.iter_mut().for_each(|job| job.held &= job.ended());
     }
 
     pub fn add(&mut self, mut job: Job) -> usize {
@@ -526,6 +526,7 @@ impl Jobs {
         let before = job.state();
         job.processes[at].state = state;
         let changed = job.state() != before;
+        job.held |= job.ended() && matches!(before, State::Stopped(_));
         job.changed |= changed;
         if ended {
             self.count_end(pid);

@@ -336,7 +336,7 @@ impl Shell {
                 break;
             }
             let result = if item.background {
-                self.run_background(item)
+                self.settling_stops(|shell| shell.run_background(item))
             } else {
                 self.and_or(&item.and_or, tail && i == last)
             };
@@ -521,7 +521,28 @@ impl Shell {
         self.command(command, true)
     }
 
+    /// Run a command of a list, whatever its kind is. This is where a Ctrl-Z that the shell
+    /// noted is over: it counts only for the job that starts next, and only if no other command
+    /// ran since the key. So it is gone when a command has ended, and when one begins inside
+    /// another, such as the body of a loop, a function, or a script. Only the reading of a
+    /// line (`Traps::wait_input` and `watch_keys`) and the end of a substitution, which is no
+    /// command of this shell, forget it as well.
+    fn settling_stops(&mut self, run: impl FnOnce(&mut Self) -> Flow) -> Flow {
+        let inside = std::mem::replace(&mut self.inside, true);
+        if inside {
+            self.traps.take_stop();
+        }
+        let result = run(self);
+        self.inside = inside;
+        self.traps.take_stop();
+        result
+    }
+
     fn pipeline(&mut self, pipeline: &Pipeline, tail: bool) -> Flow {
+        self.settling_stops(|shell| shell.timed(pipeline, tail))
+    }
+
+    fn timed(&mut self, pipeline: &Pipeline, tail: bool) -> Flow {
         if let Some(standard) = pipeline.timed {
             let start = self.start_clock();
             let result = self.answer(pipeline, false);
@@ -630,6 +651,19 @@ impl Shell {
     /// Start processes that are joined by pipes. The last one writes to
     /// `output`, if there is one.
     pub fn start_stages(
+        &mut self,
+        job: &mut Job,
+        count: usize,
+        foreground: bool,
+        output: Option<OwnedFd>,
+        run: &dyn Fn(&mut Shell, usize) -> Flow,
+    ) -> Flow {
+        let result = self.fork_stages(job, count, foreground, output, run);
+        self.hand_over(job);
+        result
+    }
+
+    fn fork_stages(
         &mut self,
         job: &mut Job,
         count: usize,
@@ -949,6 +983,12 @@ impl Shell {
         // This fails if the text does not fit in memory, too.
         let result = self.read_capture(reader.into(), pid, &mut text);
         let status = self.wait_child(pid, whole)?;
+        if self.interactive {
+            // The prompt tells of a job that ended while its substitution ran.
+            self.poll_jobs();
+            // Ctrl-Z was for the substitution, which does not stop, and not for the next job.
+            self.traps.take_stop();
+        }
         self.end_capture(status);
         if self.interactive && self.traps.interrupting().is_some() {
             self.run_traps()?;
@@ -2530,6 +2570,7 @@ impl Shell {
             let mut job = self.new_job(self.text.clone());
             let result = self.spawn(Some((&mut job, true)));
             if !matches!(result, Ok(Fork::Child)) {
+                self.hand_over(&job);
                 self.restore_apart(scope);
             }
             if result.is_err() {

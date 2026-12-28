@@ -7,7 +7,7 @@ use super::{
 use crate::Handler;
 use std::{
     io,
-    os::fd::{AsRawFd, FromRawFd, OwnedFd},
+    os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd},
     ptr,
     time::{Duration, Instant},
 };
@@ -88,6 +88,9 @@ impl SignalSet {
         let set = native(self.0 & !notifications.0)?;
         // SAFETY: sigsuspend(2) only reads the live set.
         checked(unsafe { sigsuspend(&set) })
+    }
+    pub fn wait_input(self, input: BorrowedFd<'_>) -> io::Result<()> {
+        super::terminal::select_keys(input, None, Some(native(self.0)?)).map(drop)
     }
 }
 

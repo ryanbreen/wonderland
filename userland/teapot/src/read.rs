@@ -372,12 +372,12 @@ impl Reader<'_> {
 
     fn finish(&mut self, before: Option<&Memory>) -> Result<Finished, Fault> {
         let fail = |text: &str| Err(Fault::Placed(Level::Emerg, text.into()));
-        if let Some(name) = self.names.unknown() {
-            return fail(&format!("unknown \"{name}\" variable"));
-        }
         self.settle();
         self.check_referers()?;
         let groups = self.gather_groups()?;
+        if let Some(name) = self.names.unknown() {
+            return fail(&format!("unknown \"{name}\" variable"));
+        }
         for node in self.nodes.iter().filter(|node| node.is_place) {
             let settings = &node.settings;
             for protocol in Protocol::KEEPING {

@@ -209,6 +209,9 @@ fn kinds(list: &[&str]) -> Rc<Kinds> {
 // What there is to say of every kind of other server.
 settings! {
     SaidOnward, Onward; []
+    keeper: Option<Keeper> = None;
+    store: Stored = Stored::Nowhere;
+    store_access: u32 = 0o600;
     pass_request_headers: bool = true;
     pass_request_body: bool = true;
     hide_header: Rc<Vec<Vec<u8>>> = Rc::default();
@@ -271,6 +274,7 @@ settings! {
         uwsgi: SaidOnward, Onward = |said| settled(said, crate::UWSGI);
         scgi: SaidOnward, Onward = |said| settled(said, crate::SCGI);
         grpc: SaidOnward, Onward = |said| settled(as_it_comes(said), crate::ANSWERS);
+        memcached: SaidOnward, Onward = |said| settled(only_a_key(said), crate::ANSWERS);
     ]
     root: Root = Root { value: Value::text(b"html"), strip: Strip::Nothing };
     index: Rc<Vec<Value>> = Rc::new(vec![Value::text(b"index.html")]);
@@ -307,6 +311,7 @@ settings! {
     client_body_buffer_size: usize = 16384;
     client_body_timeout: Duration = seconds(60);
     client_body_temp_path: Folder = Folder::of(crate::BODIES);
+    client_body_in_file_only: Filed = Filed::Off;
     resolver: Option<Rc<Resolver>> = None;
     resolver_timeout: Duration = seconds(30);
     proxy_http_version: u16 = 10;
@@ -323,6 +328,7 @@ settings! {
     fastcgi_catch_stderr: Paths = Rc::default();
     uwsgi_modifier1: u8 = 0;
     uwsgi_modifier2: u8 = 0;
+    memcached_gzip_flag: usize = 0;
     ignore_invalid_headers: bool = true;
     underscores_in_headers: bool = false;
     merge_slashes: bool = true;
@@ -403,6 +409,12 @@ settings! {
     sub_filter_once: bool = true;
     sub_filter_last_modified: bool = false;
     sub_filter_types: Rc<Kinds> = kinds(&["text/html"]);
+    ssi: bool = false;
+    ssi_silent_errors: bool = false;
+    ssi_last_modified: bool = false;
+    ssi_types: Rc<Kinds> = kinds(&["text/html"]);
+    ssi_value_length: usize = 256;
+    subrequest_output_buffer_size: usize = 4096;
     ssl_certificate: Paths = Rc::default();
     ssl_certificate_key: Paths = Rc::default();
     ssl_password_file: Option<Vec<u8>> = None;
@@ -430,6 +442,29 @@ fn settled(mut said: SaidOnward, folder: &str) -> Onward {
     said.temp_path.get_or_insert_with(|| Folder::of(folder));
     said.settle()
 }
+/// What keeps the answers of another server. Of a cache and a file, the block that is closest to the
+/// request has its say, and no block has both.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Keeper {
+    Cache,
+    File,
+}
+/// The file that an answer becomes.
+#[derive(Clone)]
+pub enum Stored {
+    Nowhere,
+    /// The one that root or alias has for the request.
+    Here,
+    At(Value),
+}
+/// Whether the body of a request is in a file, however small it is.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Filed {
+    Off,
+    On,
+    /// The file goes when the request is over.
+    Clean,
+}
 /// The settings for a server of gRPC, for which both bodies go on as they come. Only two of the
 /// X-Accel fields count for it.
 fn as_it_comes(mut said: SaidOnward) -> SaidOnward {
@@ -437,6 +472,11 @@ fn as_it_comes(mut said: SaidOnward) -> SaidOnward {
     (said.buffering, said.request_buffering) = (Some(false), Some(false));
     *said.ignore_headers.get_or_insert(0) |= BUFFERING | LIMIT_RATE;
     said
+}
+/// The settings for memcached, which gets a key and nothing else of a request.
+fn only_a_key(mut said: SaidOnward) -> SaidOnward {
+    said.pass_request_body = Some(false);
+    as_it_comes(said)
 }
 /// How another server is spoken to.
 #[derive(Clone, Copy, PartialEq)]
@@ -446,14 +486,16 @@ pub enum Protocol {
     Uwsgi,
     Scgi,
     Grpc,
+    Memcached,
 }
 impl Protocol {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Http,
         Self::FastCgi,
         Self::Uwsgi,
         Self::Scgi,
         Self::Grpc,
+        Self::Memcached,
     ];
     /// Those with settings for answers in memory, in files, and in a cache.
     pub const KEEPING: [Self; 4] = [Self::Http, Self::FastCgi, Self::Uwsgi, Self::Scgi];
@@ -465,6 +507,7 @@ impl Protocol {
             Self::Uwsgi => "uwsgi",
             Self::Scgi => "scgi",
             Self::Grpc => "grpc",
+            Self::Memcached => "memcached",
         }
     }
     /// What an address begins with in the log, without TLS and with it.
@@ -475,6 +518,7 @@ impl Protocol {
             Self::Uwsgi => ("uwsgi://", Some("suwsgi://")),
             Self::Scgi => ("scgi://", None),
             Self::Grpc => ("grpc://", Some("grpcs://")),
+            Self::Memcached => ("memcached://", None),
         }
     }
     /// An address without its scheme, which may be missing, and whether that asks for TLS. Where
@@ -511,6 +555,7 @@ impl Said {
             Protocol::Uwsgi => &mut self.uwsgi,
             Protocol::Scgi => &mut self.scgi,
             Protocol::Grpc => &mut self.grpc,
+            Protocol::Memcached => &mut self.memcached,
         }
     }
 }
@@ -531,6 +576,7 @@ impl Settings {
             Protocol::Uwsgi => &self.uwsgi,
             Protocol::Scgi => &self.scgi,
             Protocol::Grpc => &self.grpc,
+            Protocol::Memcached => &self.memcached,
         }
     }
     /// The same while nothing but a block has them.
@@ -541,6 +587,7 @@ impl Settings {
             Protocol::Uwsgi => &mut self.uwsgi,
             Protocol::Scgi => &mut self.scgi,
             Protocol::Grpc => &mut self.grpc,
+            Protocol::Memcached => &mut self.memcached,
         })
     }
     /// Whether another server takes no body whose size is not known. An application learns the
@@ -552,7 +599,7 @@ impl Settings {
             Protocol::FastCgi | Protocol::Uwsgi | Protocol::Scgi => {
                 self.onward(protocol).pass_request_body
             }
-            Protocol::Grpc => false,
+            Protocol::Grpc | Protocol::Memcached => false,
         }
     }
     /// Whether another server can have the body of a request written to a file.
@@ -563,12 +610,18 @@ impl Settings {
 impl Onward {
     /// Whether a cache keeps answers. "off" is an empty name.
     pub fn has_cache(&self) -> bool {
-        self.cache.as_ref().is_some_and(|name| !name.0.is_empty())
+        let has_name = self.cache.as_ref().is_some_and(|name| !name.0.is_empty());
+        has_name && self.keeper == Some(Keeper::Cache)
+    }
+    /// Whether answers become files.
+    pub fn has_store(&self) -> bool {
+        !matches!(self.store, Stored::Nowhere) && self.keeper == Some(Keeper::File)
     }
     /// The same for that of an answer, where X-Accel-Buffering has a say.
     pub fn keeps_answers(&self) -> bool {
         let may_ask = self.ignore_headers & crate::proxy::ignored::BUFFERING == 0;
-        (self.max_temp_file_size > 0 || self.has_cache()) && (self.buffering || may_ask)
+        let has_files = self.max_temp_file_size > 0 || self.has_cache() || self.has_store();
+        has_files && (self.buffering || may_ask)
     }
 }
 

@@ -213,7 +213,10 @@ table! {
         let folder = proxy::folder(r, "client_body_temp_path", w)?;
         put(&mut r.said().client_body_temp_path, "client_body_temp_path", folder)
     });
-    "client_body_in_file_only" ALL_PLACES, 1..1, Simple(|_, _, w| only_off("client_body_in_file_only", w));
+    "client_body_in_file_only" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        let filed = choice(&w[0], &[("off", Filed::Off), ("on", Filed::On), ("clean", Filed::Clean)])?;
+        put(&mut r.said().client_body_in_file_only, "client_body_in_file_only", filed)
+    });
     // Memory here has a body in one piece in any case.
     "client_body_in_single_buffer" ALL_PLACES, 1..1, Simple(|_, _, w| {
         flag("client_body_in_single_buffer", &w[0]).map(drop).map_err(Into::into)
@@ -385,6 +388,24 @@ table! {
     "sub_filter_types" ALL_PLACES, 1..ANY, Simple(|r, s, w| {
         kinds(r, s, w, |s| &mut s.sub_filter_types)
     });
+    "ssi" WITH_IF, 1..1, Flag(|s| &mut s.ssi);
+    "ssi_silent_errors" ALL_PLACES, 1..1, Flag(|s| &mut s.ssi_silent_errors);
+    "ssi_last_modified" ALL_PLACES, 1..1, Flag(|s| &mut s.ssi_last_modified);
+    "ssi_types" ALL_PLACES, 1..ANY, Simple(|r, s, w| kinds(r, s, w, |s| &mut s.ssi_types));
+    // No part of a page goes out from its file here.
+    "ssi_min_file_chunk" ALL_PLACES, 1..1, Simple(|_, _, w| {
+        units::size(&w[0]).ok_or(invalid("ssi_min_file_chunk"))?;
+        Ok(())
+    });
+    "ssi_value_length" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        let size = units::size(&w[0]).ok_or(invalid("ssi_value_length"))?;
+        put(&mut r.said().ssi_value_length, "ssi_value_length", size as usize)
+    });
+    "subrequest_output_buffer_size" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        let name = "subrequest_output_buffer_size";
+        let size = units::size(&w[0]).ok_or(invalid(name))?;
+        put(&mut r.said().subrequest_output_buffer_size, name, size as usize)
+    });
     "gzip_types" ALL_PLACES, 1..ANY, Simple(|r, s, w| kinds(r, s, w, |s| &mut s.gzip_types));
 
     // Other servers.
@@ -439,6 +460,7 @@ table! {
         let number = program::modifier("uwsgi_modifier2", w)?;
         put(&mut r.said().uwsgi_modifier2, "uwsgi_modifier2", number)
     });
+    "memcached_gzip_flag" ALL_PLACES, 1..1, Number(|s| &mut s.memcached_gzip_flag);
 
     // TLS.
     "ssl_certificate" TOP, 1..1, Simple(|r, _, w| secret(r, "ssl_certificate", w, |s| &mut s.ssl_certificate));
@@ -603,7 +625,11 @@ table! {
     });
     "cache_bypass" ALL_PLACES, 1..ANY, Shared(|r, _, w, of| cache::values(r, w, of, |s| &mut s.cache_bypass));
     "no_cache" ALL_PLACES, 1..ANY, Shared(|r, _, w, of| cache::values(r, w, of, |s| &mut s.no_cache));
-    "store" ALL_PLACES, 1..1, Shared(|_, _, w, of| only_off(of.name, w));
+    "store" ALL_PLACES, 1..1, Shared(cache::store);
+    "store_access" ALL_PLACES, 1..3, Shared(|r, _, w, of| {
+        let mode = answers::access(w)?;
+        put(&mut of.said(r).store_access, of.name, mode)
+    });
 }
 
 /// The directive that is carried out, and the kind of other server that it is about.
@@ -661,6 +687,19 @@ fn is_for(protocol: Protocol, name: &str) -> bool {
                         | "next_upstream_timeout"
                 )
         }
+        Protocol::Memcached => matches!(
+            name,
+            "pass"
+                | "connect_timeout"
+                | "send_timeout"
+                | "read_timeout"
+                | "buffer_size"
+                | "bind"
+                | "socket_keepalive"
+                | "next_upstream"
+                | "next_upstream_tries"
+                | "next_upstream_timeout"
+        ),
     }
 }
 /// The directives of a name, which can mean different things in different places, and the kind

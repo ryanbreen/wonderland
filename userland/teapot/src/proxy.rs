@@ -20,13 +20,14 @@ pub mod next {
     pub const TIMEOUT: u16 = 2;
     pub const INVALID: u16 = 4;
     pub const NOT_IDEMPOTENT: u16 = 8;
+    pub const NOT_FOUND: u16 = 0x200;
     pub const CODES: [(u16, u16); 7] = [
         (500, 0x10),
         (502, 0x20),
         (503, 0x40),
         (504, 0x80),
         (403, 0x100),
-        (404, 0x200),
+        (404, NOT_FOUND),
         (429, 0x400),
     ];
 }
@@ -62,6 +63,8 @@ pub struct Pass {
     pub prefix: usize,
     /// The name of the location, for "proxy_redirect default".
     pub location: Vec<u8>,
+    /// $memcached_key, for memcached.
+    pub key: Option<Value>,
 }
 
 /// An address behind `http://` or `https://`.
@@ -518,6 +521,7 @@ impl Exchange {
             Protocol::Http | Protocol::Grpc => only_plain(uri),
             // The parameters say what is asked for.
             Protocol::FastCgi | Protocol::Uwsgi | Protocol::Scgi => Vec::new(),
+            Protocol::Memcached => self.memcached_key(pass)?,
         };
         if is_http {
             (self.proxy_host, self.proxy_port) = (Some(host.clone()), Some(port));
