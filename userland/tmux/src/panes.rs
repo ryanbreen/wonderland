@@ -109,7 +109,7 @@ impl Server {
         bu_sys::nonblocking(master.as_fd()).map_err(failed)?;
         self.poller.add(master.as_fd(), PANE | u64::from(pane.id), Interest::Read).map_err(failed)?;
         pane.pid = started.id() as i32;
-        pane.tty = tty.map(|name| format!("/dev/{}", name.to_string_lossy())).unwrap_or_default();
+        pane.tty = tty.map(|name| std::path::Path::new("/dev").join(name).display().to_string()).unwrap_or_default();
         pane.terminal = Some(master);
         Ok(())
     }
