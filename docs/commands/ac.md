@@ -83,7 +83,7 @@ For a login at 22:00 and a restart at 02:00 the next day, ac counts 2 hours, or 
 
 ## Exit status
 
-0, or 1 when an option is refused or a session would count for less than no time. A file that cannot be read is reported and passed over.
+0, or 1 when an option is refused, a session would count for less than no time, or the output cannot be written. A file that cannot be read is reported and passed over.
 
 ## Notes
 
