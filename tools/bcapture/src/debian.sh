@@ -37,7 +37,8 @@ elif [ -d /work/sys ]; then
         [ "$entry" = /fixture/sys ] || cp -a "$entry" . || exit 125
     done
 else
-    cp -a /fixture/. . || exit 125
+    # htop's processes have other owners.
+    cp -a --no-preserve=ownership /fixture/. . || exit 125
 fi
 # Rotate each original word exactly once. The marker follows the executable.
 decode=no

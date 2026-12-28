@@ -6,7 +6,7 @@ use bu_sys::{
     },
     set_terminal_attributes,
     signal::*,
-    terminal::{window_size, Termios, TCSANOW},
+    terminal::{lflag, window_size, Termios, TCSANOW},
     terminal_attributes,
 };
 use std::{
@@ -201,6 +201,10 @@ impl Terminal {
                 if !matches!(self.mode, InputMode::Prompt) {
                     attrs.c_iflag &= !ICRNL;
                     attrs.c_oflag &= !ONLCR;
+                    if matches!(self.mode, InputMode::Stream) {
+                        // Keys that were typed before an interrupt still count.
+                        attrs.c_lflag |= lflag::NOFLSH;
+                    }
                 } else {
                     attrs.c_iflag |= screen::BRKINT;
                     attrs.c_lflag &= !(ECHOE | ECHOCTL);
