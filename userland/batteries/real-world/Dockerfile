@@ -20,6 +20,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=proxy /home/mitmproxy/.mitmproxy/mitmproxy-ca-cert.pem /usr/local/share/ca-certificates/replay.crt
 RUN update-ca-certificates && useradd -m -u 1000 user
-COPY bu timed /usr/local/lib/real-world/
+COPY programs /usr/local/lib/real-world/programs/
+COPY timed /usr/local/lib/real-world/
 COPY guest.sh at.sh /usr/local/lib/real-world/
-RUN /usr/local/lib/real-world/bu --list > /usr/local/lib/real-world/names

@@ -6,7 +6,7 @@ that each command is compared with, beside the version in Debian stable, which i
     python3 scripts/reference-versions.py stable   # read Debian stable's versions again first
 
 The versions come from the records that captures keep (userland/COMMAND/suite/golden/ORACLE),
-and the names from bu's command table. scripts/reference-projects.tsv holds what those cannot
+and the names from userland/core.tsv and names.tsv. scripts/reference-projects.tsv holds what those cannot
 say. A package that it does not name stops the script, which then says what to add.
 scripts/debian-stable.tsv holds Debian stable's versions. `stable` rewrites it from Debian's
 package index, read in the Debian image that tools/bcapture/linux.Dockerfile pins, so it
@@ -19,7 +19,6 @@ import re
 import subprocess
 import sys
 import textwrap
-import tomllib
 from collections import Counter, defaultdict
 from datetime import date
 from pathlib import Path
@@ -78,15 +77,11 @@ def hand_kept():
 
 
 def installed_names():
-    """(name, package directory) for each name that bu installs, in its order."""
-    directories = {}
-    for path in USERLAND.glob("*/Cargo.toml"):
-        data = tomllib.loads(path.read_text(encoding="utf-8"))
-        library = data.get("lib", {}).get("name", data["package"]["name"].replace("-", "_"))
-        directories[library] = path.parent.name
-    table = (USERLAND / "crates/bu/src/table.rs").read_text(encoding="utf-8")
-    return [(name, directories[library]) for name, library in
-            re.findall(r'^    \("([^"]+)", .*, (?:r#)?(\w+)::main\),$', table, re.M)]
+    """(name, package directory) for each name that scripts/install.sh installs, sorted."""
+    core = (USERLAND / "core.tsv").read_text(encoding="utf-8").splitlines()
+    names = [(name, name) for name in core if name and name[0] != "#" and "/" not in name]
+    rows = (USERLAND / "names.tsv").read_text(encoding="utf-8").splitlines()
+    return sorted(names + [tuple(row.split("\t")[1:]) for row in rows if row.startswith("link\t")])
 
 
 def upstream(package):

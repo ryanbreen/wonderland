@@ -124,6 +124,20 @@ printf '\n %s and more\n' "$pid" > pid
 say -K -p "$here/pid"
 state
 
+echo "== a file with many names"
+ln -s nap doze
+ln nap rest
+begin "$here/doze" 60
+for name in nap doze rest; do say -K -t -v -x "$here/$name"; done
+say -S -t -x "$here/rest"
+say -K -t -x /bin/true
+# An upgrade replaces the file while it runs.
+cp nap new
+mv new nap
+say -K -v -R 5 -x "$here/doze"
+state
+rm doze rest
+
 echo "== the program's surroundings"
 exec 7> seven
 say -S -n none -a "$here/show" -- a 'b  c'

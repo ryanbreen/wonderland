@@ -1,7 +1,7 @@
-//! A program that is asked for by its path is found by the file that runs, and a command of a
-//! file that holds many, such as `bu`, by the name of its link too. Debian's pidof answers the
-//! first test in the same way, but for its last line: of a link to a file that was replaced it
-//! finds only what was started by the path of the link.
+//! A program that is asked for by its path is found by the file that runs, and that goes for each
+//! name of a file of many programs too, as BusyBox is one. Debian's pidof answers in the same way,
+//! but for the last line of the first test: of a link to a file that was replaced it finds only
+//! what was started by the path of the link.
 #![cfg(target_os = "linux")]
 #[path = "../../crates/bu-proc/running.rs"]
 mod running;
@@ -36,18 +36,22 @@ fn a_link_leads_to_the_file_that_runs() {
 }
 
 #[test]
-fn commands_of_one_file_are_told_apart() {
-    let scratch = Scratch::new("bu");
-    for name in ["cron", "syslogd", "xz"] {
-        symlink("bu", scratch.0.join(name)).unwrap();
+fn every_link_to_a_file_means_all_that_run_it() {
+    let scratch = Scratch::new("box");
+    for name in ["tail", "cat"] {
+        symlink("box", scratch.0.join(name)).unwrap();
     }
-    let cron = scratch.start("cron", "cron");
-    let syslogd = scratch.start("syslogd", "/usr/sbin/syslogd");
-    for _ in 0..2 {
-        assert_eq!(find(&scratch, "cron"), cron.id());
-        assert_eq!(find(&scratch, "syslogd"), syslogd.id());
-        assert_eq!(find(&scratch, "xz"), "");
-        // An upgrade changes nothing of that.
-        replace(&scratch.0.join("bu"));
+    fs::hard_link(scratch.0.join("box"), scratch.0.join("hard")).unwrap();
+    let running = [scratch.start("box", "box"), scratch.start("tail", "tail")];
+    // A second path of the file itself is another program.
+    let hard = scratch.start("hard", "hard");
+    let mut all = running.each_ref().map(|one| one.id());
+    all.sort();
+    for path in ["box", "tail", "cat"] {
+        let found = find(&scratch, path);
+        let mut found: Vec<_> = found.split(' ').collect();
+        found.sort();
+        assert_eq!(found, all, "{path}");
     }
+    assert_eq!(find(&scratch, "hard"), hard.id());
 }

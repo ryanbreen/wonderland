@@ -185,7 +185,6 @@ fn jump(plan: &Plan, jumps: &[u8]) -> Result<Command, Exit> {
         }
     }
     let target = Target::read(last, true).ok_or_else(bad)?;
-    // In the one file that has all commands, the name says which one to be.
     let mut command = bu_sys::again("ssh")
         .map_err(|error| fail(&format!("ssh: own program: {}", error_text(&error))))?;
     if let Some(user) = &target.user {
