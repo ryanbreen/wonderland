@@ -1,10 +1,11 @@
 //! lesskey(1) FILE FORMAT. Translate text bindings into the pager's normal
 //! key events. Extra input is queued separately so a binding cannot recurse.
-use bu_screen::Key;
+use bu_screen::{Decoder, Input, Key, Terminal};
 use lesskey::{Entry, Section};
 use std::collections::{BTreeMap, VecDeque};
 use std::ffi::OsString;
 use std::os::unix::ffi::OsStringExt;
+use std::{io, time::Duration};
 
 #[derive(Clone, Default)]
 pub struct Bindings {
@@ -40,6 +41,91 @@ impl Pending {
         if std::mem::replace(&mut self.place, place) != place {
             self.partial.clear();
         }
+    }
+}
+/// All that is typed ahead of a command: the rest of a binding, the commands behind `+`, and what
+/// the terminal sent while a command waited.
+pub struct Ahead<'a> {
+    pub decoder: &'a mut Decoder,
+    pub pending: Pending,
+    /// The commands of `+`, which come before what is typed.
+    commands: Decoder,
+    /// What the last key that waits leaves open.
+    open: Open,
+}
+/// What the next key is for, while it only waits in line.
+#[derive(Clone, Copy, PartialEq)]
+enum Open {
+    Command,
+    /// The rest of the command that began with this key.
+    Key(u8),
+    /// A line, up to Return.
+    Line,
+}
+impl Open {
+    fn after(self, key: u8) -> Self {
+        match (self, key) {
+            (Self::Line, b'\r' | b'\n') => Self::Command,
+            (Self::Line, _) => Self::Line,
+            // A name or a value of an option, a file, and the keys that send several bytes.
+            (Self::Key(b'-'), b'-' | b'+' | b'!') => Self::Line,
+            (Self::Key(b'-'), key) if b"bhjkoOpPtTxyzD\"#".contains(&key) => Self::Line,
+            (Self::Key(b':'), b'e') | (Self::Key(24), 22) => Self::Line,
+            (Self::Key(b'|'), _) => Self::Line,
+            (Self::Key(27), b'[' | b'O') => Self::Key(b'['),
+            (Self::Key(b'['), b'0'..=b'9' | b';') => self,
+            (Self::Key(_), _) => Self::Command,
+            (_, b'/' | b'?' | b'&' | b'!' | b'#' | b'+' | b's' | b'E') => Self::Line,
+            (_, b'-' | b'_') => Self::Key(b'-'),
+            (_, b':' | b'|' | b'm' | b'M' | b'\'' | b'Z' | 15 | 24 | 27) => Self::Key(key),
+            _ => Self::Command,
+        }
+    }
+}
+impl<'a> Ahead<'a> {
+    pub fn new(decoder: &'a mut Decoder, first: &[u8]) -> Self {
+        let mut commands = Decoder::whole();
+        commands.push(first);
+        Self {
+            open: Open::Command,
+            decoder,
+            pending: Pending::default(),
+            commands,
+        }
+    }
+    /// Whether there are more commands of `+`.
+    pub fn commands(&self) -> bool {
+        self.commands.is_waiting()
+    }
+    /// Keep a key that the terminal sent while a command waits. A q that is a command says true.
+    pub fn push(&mut self, byte: u8) -> bool {
+        if !self.decoder.is_waiting() {
+            self.open = match self.pending.place {
+                (false, false) if !self.decoder.in_paste() => Open::Command,
+                _ => Open::Line,
+            };
+        }
+        let leaves = self.open == Open::Command && matches!(byte, b'q' | b'Q');
+        self.open = self.open.after(byte);
+        self.decoder.push(&[byte]);
+        leaves
+    }
+    /// Forget all of it.
+    pub fn clear(&mut self) {
+        *self.decoder = Decoder::whole();
+        self.commands = Decoder::whole();
+        self.pending.queue.clear();
+        self.pending.partial.clear();
+    }
+    /// The next key, and whether it is what a binding stands for.
+    pub fn read(&mut self, tty: &mut Terminal, timeout: Duration) -> io::Result<(Input, bool)> {
+        if let Some(key) = self.pending.queue.pop_front() {
+            return Ok((Input::Key(key), true));
+        }
+        if let Some(key) = self.commands.take(true) {
+            return Ok((Input::Key(key), false));
+        }
+        Ok((self.decoder.read(tty, timeout)?, false))
     }
 }
 pub(super) fn byte(c: u8) -> Key {

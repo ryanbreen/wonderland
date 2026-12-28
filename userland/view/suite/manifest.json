@@ -24,6 +24,8 @@
         {"exit": true}
       ]
     },
+    {"id": "readonly-change", "argv": ["doc"], "source": "gnu", "fixture": "lines", "env": {"TERM": "xterm", "VIMINIT": "set nocompatible noswapfile"}, "steps": [{"wait": "one", "row": 1, "col": 1}, {"send": ":s/one/1/\r"}, {"wait": "1", "row": 1, "col": 1}, {"wait": "W10: Warning: Changing a readonly file", "row": 24, "col": 1}, {"send": ":q!\r"}, {"exit": true, "terminal_only": true}]},
+    {"id": "readonly-global", "argv": ["doc"], "source": "gnu", "fixture": "lines", "env": {"TERM": "xterm", "VIMINIT": "set nocompatible noswapfile"}, "steps": [{"wait": "one", "row": 1, "col": 1}, {"send": ":g/^/s/$/./\r"}, {"wait": "W10: Warning: Changing a readonly file", "row": 22, "col": 1}, {"send": "\r:q!\r"}, {"exit": true, "terminal_only": true}]},
     {"id": "script-missing", "argv": ["-s", "absent"], "source": "gnu"},
     {"id": "scriptout-missing", "argv": ["-W", "absent/x"], "source": "gnu"}
   ]

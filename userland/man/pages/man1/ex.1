@@ -36,7 +36,9 @@ Recover the edits of FILE that were not saved when the editor or the system stop
 describes under FILES. Without FILE, list the edits that can be recovered. A FILE without a copy gives status 2. On a terminal, ex adds each line that you type
 to the copy, also one for append before its end. The line goes to the disk at once if the last one did so more than a
 second before, or updatecount characters were typed since. With \-s, ex keeps a copy only when
-the input ends with a change that was not saved. Vim leaves none then.
+the input ends with a change that was not saved. Vim leaves none then. A hangup ends ex with status 1, and
+the copy has the text that was not saved. If no folder for copies takes it, each unsaved text
+goes to ed.hup in the current folder, or else in the home directory, or to ed.hup.2 and so on if there is one.
 .TP
 .B \-R
 Start read-only. Only w! writes the file.

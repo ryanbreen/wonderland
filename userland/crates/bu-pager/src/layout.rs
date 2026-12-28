@@ -174,6 +174,10 @@ impl<'a> Pen<'a> {
         }
     }
 
+    fn reverses(&self) -> bool {
+        self.0.iter().any(|(thing, _)| *thing == 7)
+    }
+
     fn bytes(&self) -> Vec<u8> {
         let parts = self.0.iter();
         parts
@@ -318,6 +322,8 @@ impl Layout<'_, '_> {
         // the text after a match, but after a colored code they are lost.
         let mut lost = false;
         let mut pen = Pen::default();
+        // Where a sequence ends that -r sends as it is.
+        let mut sent = 0;
         let end_row = |line: &mut Vec<u8>, pen: &Pen| {
             let mut row = std::mem::replace(line, margin.clone());
             if !pen.0.is_empty() {
@@ -457,7 +463,11 @@ impl Layout<'_, '_> {
                     None => None,
                 };
             }
-            let selected = active.as_ref().is_some_and(|r| r.contains(&offset));
+            if tail[0] == 27 && *part == [27] {
+                sent = offset + opt.sequences.at(tail).len();
+            }
+            // The style of a match would take a sequence apart.
+            let selected = offset >= sent && active.as_ref().is_some_and(|r| r.contains(&offset));
             let mut font = None;
             if selected {
                 // A match in a bold word is bold as well.
@@ -479,6 +489,9 @@ impl Layout<'_, '_> {
             line.extend_from_slice(&part);
             if effect.is_some() {
                 line.extend_from_slice(if standout { b"\x1b[27m" } else { b"\x1b[m" });
+                if standout && pen.reverses() {
+                    line.extend_from_slice(b"\x1b[7m");
+                }
                 lost |= !standout && matches!(effect, Some(b'B' | b'C'));
                 let ends = active.as_ref().is_none_or(|r| r.end <= offset + consumed);
                 if !standout && (!lost || selected && ends) {

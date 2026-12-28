@@ -6,8 +6,8 @@ less \- page through text and follow growing files
 [\fIOPTION\fP]... [+\fICOMMAND\fP] [\fIFILE\fP]...
 .SH DESCRIPTION
 Show each FILE, or what comes in through a pipe, a screen at a time. Press Space to go on, b to go back,
-q to leave, and h for a page with every command and option. A pipe is read only as far as it is shown, so
-less starts at once on long text.
+q to leave, and h for a page with every command and option. less starts at once on long
+text, and reads the rest of a pipe while the first screen shows.
 .PP
 Options come before the first FILE. What follows it is taken as a file name. A \- stands for standard input.
 Options in the LESS variable come first, and need no dash.
@@ -70,6 +70,11 @@ Shift to the start or to the end of the longest line on the screen.
 Go to the end, and show what is added to the file. ^C or ^X stops that.
 .B ESC-F
 stops when a new line matches the last pattern, too.
+.PP
+A command waits until a pipe has sent the text that it needs. G, p, and % need all of it, and a line that you go to
+needs a full screen. A search needs a match and 7 kilobytes from there on, where other matches can show, or with
+\-g or \-G a full screen. Keys that you type meanwhile are done after that. ^C or ^X ends the wait and drops them,
+and q leaves.
 .TP
 .B {, (, [
 Find the bracket that closes the one in the first line on the screen, the Nth one if there are several, and
@@ -153,7 +158,8 @@ Send a part of the text to a command: the screen for x a point, or what is betwe
 the start of the file, and $ is the end.
 .TP
 .B v
-Edit the file with the program in VISUAL or EDITOR, or with vi.
+Edit the file with the program in VISUAL or EDITOR, or else with the one called editor, as Debian has it, or
+with vi.
 .TP
 .BI s FILE
 Save what a pipe has sent in FILE.
@@ -514,6 +520,11 @@ nothing but colors and fonts in them.
 .IP \(bu 2
 A pipe is read on while its first part is on the screen, so the prompt and = tell more than the original does.
 "Waiting for data" shows at once, and not after four seconds.
+While a command waits for text, q leaves at once, also behind other keys. In the original it stays in line as they
+do, and only ^C or ^X helps.
+After that ^C or ^X, less still reads what the pipe sends, and the next G waits for its end again. The original
+takes what has come for all of the text.
+ESC-F stops at each new match. The original goes on if the pattern had a match before.
 .IP \(bu 2
 ^S and a digit looks at the part of the pattern that has this number. The original looks at another one, and
 finds other lines.

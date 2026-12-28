@@ -890,6 +890,28 @@ impl Editor {
             self.passed.extend(old.map(|line| line.id));
         }
     }
+    /// Runs a :g that is a command of another one, which sees only the line that the outer one is at.
+    fn global_here(
+        &mut self,
+        kind: u8,
+        mut s: &[u8],
+        input: &mut Input<'_>,
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        let delim = self.delimiter(&mut s)?;
+        let (pattern, closed) = self.pattern_field(&mut s, delim)?;
+        let icase = self.any_case(&mut s, (&pattern, closed))?;
+        let re = self.matcher(&pattern, icase)?;
+        let row = self.buffer.dot;
+        self.buffer.check(row, row)?;
+        if re.matches(&self.buffer, row)? != (kind == b'g') {
+            return Ok(());
+        }
+        if s.is_empty() {
+            s = b"p"
+        }
+        self.run_list(&mut s, input, out)
+    }
     /// Run the commands of :g on some lines. The kind can come with how G shows them.
     fn over_lines(
         &mut self,
@@ -1060,6 +1082,21 @@ impl Editor {
         }
         Ok(())
     }
+    /// What is wrong with a line whose range is not there: first of all a command that does not
+    /// exist, as measured.
+    fn unheard(&mut self, error: &'static str, line: &[u8], rest: &[u8]) -> &'static str {
+        let rest = rest.trim_ascii_start();
+        let named = self.options.ex && rest.first().is_some_and(u8::is_ascii_alphabetic);
+        if error != ADDRESS
+            || !named
+            || more::command(&mut &rest[..]).is_some()
+            || ex_command(&mut &rest[..]).is_ok()
+        {
+            return error;
+        }
+        self.detail = line.trim_ascii_end().to_vec();
+        UNKNOWN
+    }
     /// Keep where a command of a line left the cursor, for the ones after it.
     fn land(
         &mut self,
@@ -1148,7 +1185,13 @@ impl Editor {
         let counted = if ex { self.counted(&mut s)? } else { None };
         let range = match counted {
             Some(range) => Some(range),
-            None => match self.addresses(&mut s)? {
+            None => match self
+                .addresses(&mut s)
+                .map_err(|e| self.unheard(e, start, s))?
+            {
+                Some((low, high)) if low > high && self.unheard(ADDRESS, start, s) == UNKNOWN => {
+                    return Err(UNKNOWN);
+                }
                 Some(range) => Some(self.turned(range, s.trim_ascii_start(), out)?),
                 None => None,
             },
@@ -1612,7 +1655,7 @@ impl Editor {
                 if cmd == b'V' && !s.is_empty() {
                     // Measured: with a file, :visual goes there, and then to the screen.
                     let first = first_command(&mut s)?;
-                    if range.is_some() {
+                    if range.is_some_and(|range| range != (1, len)) {
                         return Err(more::NO_RANGE);
                     }
                     self.file_command(b'e', None, s, force, out)?;
@@ -1630,6 +1673,12 @@ impl Editor {
             b'V' if ex => return Err("visual requires a terminal"),
             b'O' if ex => return Err("open requires a terminal"),
             b'g' | b'v' | b'G' | b'V' => {
+                if ex && self.in_global {
+                    if range.is_some_and(|range| range != (1, len)) {
+                        return Err("Cannot use a range with a global command inside another");
+                    }
+                    return self.global_here(cmd, s, input, out);
+                }
                 print = self.global(range.unwrap_or((1, len)), cmd, s, input, out)?
             }
             b'f' | b'r' | b'e' | b'E' | b'w' | b'W' | b'X' => {

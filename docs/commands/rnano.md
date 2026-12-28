@@ -9,6 +9,8 @@ Compared with **GNU nano 8.4**, the version in Debian 13, in all of its [49 test
 > [!NOTE]
 > **Limits:** The limits of [nano(1)](nano.md) apply.
 >
+> After Ctrl+X and y, rnano saves a file under its name and leaves at once. GNU rnano first shows that name at the prompt Write to File.
+>
 > When a signal or the loss of the terminal ends rnano, unsaved text is lost, as in GNU rnano.
 
 ## Usage

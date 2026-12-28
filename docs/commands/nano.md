@@ -4,12 +4,12 @@
 
 Edit files in a terminal.
 
-Compared with **GNU nano 8.4**, the version in Debian 13, in 73 of its [79 test cases](../../userland/nano/suite).
+Compared with **GNU nano 8.4**, the version in Debian 13, in 81 of its [87 test cases](../../userland/nano/suite).
 
 > [!NOTE]
-> **What's missing:** Your own key bindings, colors for the bars, and linters. [Limits](#limits) has more.
+> **What's missing:** Colors for the bars and linters. [Limits](#limits) has more.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Settings](#settings-1) · [Files](#files-1) · [Saving](#saving) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Settings](#settings-1) · [Keys in the settings](#keys-in-the-settings) · [Files](#files-1) · [Saving](#saving) · [Limits](#limits) · [Related](#related)
 
 ## Examples
 
@@ -17,6 +17,14 @@ Open a file at line 40, with line numbers.
 
 ```sh
 nano -l +40 notes.txt
+```
+
+Lines for `~/.nanorc` that save with Ctrl+S, leave with Ctrl+Q, and put a rule under a heading with F6.
+
+```
+bind ^S savefile main
+bind ^Q exit all
+bind F6 "{end}{enter}--------{enter}" main
 ```
 
 ## Usage
@@ -213,13 +221,70 @@ A file named `-` is read from standard input. That text counts as unsaved, so le
 - **`-V`**, **`--version`**\
   Print the version.
 
-## Limits
-
-The settings bind and unbind are not supported, and a file with them is reported as having a mistake. The colors of the bars, such as titlecolor, are checked and not used. There is no built-in spelling checker, so Ctrl+T Ctrl+S needs `-s` or the speller setting. Linters are not run. The wheel of the mouse does nothing, where GNU nano scrolls, and a click counts when the button goes down, where GNU nano waits until it comes up. Syntaxes are chosen by name and by first line, not by libmagic, so -! and `--magic` are not options, as in the Debian build of nano 8.4 that the tests compare with. `-1` (`--solosidescroll`) came after nano 8.4, and is not an option either. Justifying marked text can leave leading blanks that differ from GNU nano's when the mark starts within an indented line.
-
 ## Settings
 
-nano reads `/etc/nanorc`, and then the first of `~/.nanorc`, `$XDG_CONFIG_HOME/nano/nanorc`, and `~/.config/nano/nanorc` that exists. For root, \~ is the home of the account and not `$HOME`, so that nano under sudo leaves the files of the calling user alone. A line of the form set NAME or unset NAME changes the option with that long name, and one that takes a value has it after the name, in double quotes when it holds blanks. Settings without an option are casesensitive, regexp, brackets, matchbrackets, punct, and whitespace. The lines syntax, header, magic, comment, tabgives, color, icolor, formatter, linter, include, and extendsyntax define the colors of files.
+nano reads `/etc/nanorc`, and then the first of `~/.nanorc`, `$XDG_CONFIG_HOME/nano/nanorc`, and `~/.config/nano/nanorc` that exists. For root, \~ is the home of the account and not `$HOME`, so that nano under sudo leaves the files of the calling user alone. A line of the form set NAME or unset NAME changes the option with that long name, and one that takes a value has it after the name, in double quotes when it holds blanks. Settings without an option are casesensitive, regexp, brackets, matchbrackets, punct, and whitespace. The lines syntax, header, magic, comment, tabgives, color, icolor, formatter, linter, include, and extendsyntax define the colors of files. The lines bind and unbind change keys, as [Keys in the settings](#keys-in-the-settings) describes.
+
+A line with a mistake is named on standard error, with the file and its number, and has no effect. The other lines count, and nano starts and says that the file has mistakes.
+
+## Keys in the settings
+
+- **`bind KEY FUNCTION MENU`**\
+  Give the function that KEY does in MENU.
+
+- **`bind KEY "TEXT" MENU`**\
+  Make KEY type TEXT. A name of a function in braces, as in {enter}, does that function, and {{} types a brace. TEXT can name other keys only by their functions.
+
+- **`unbind KEY MENU`**\
+  Make KEY do nothing in MENU.
+
+KEY is ^ and a letter or one of @, \\, ], ^, /, `-`, and `_`, or ^Space; M- and a character or Space; Sh-M- and a letter; F1 to F24; Ins; or Del. Capital and small letters are alike. Once a file binds a key with Sh-M-, Meta with a capital letter is that key, and otherwise it is M- with that letter. `^[` is the start of other keys and cannot be bound. `^M` is Enter as well, `^I` is Tab, and most terminals send `^H` for Ctrl+Backspace.
+
+MENU is main (the text), search, replace, replacewith, yesno, gotoline, writeout, insert, browser, whereisfile, gotodir, execute, help, spell, linter, or all, which is every menu that has the function.
+
+The two lines at the bottom and the help text show the keys that a file binds. When no key is left for exit in main, or for cancel in yesno, nano names the function and does not start.
+
+These functions are in main.
+
+- **`Files`**\
+  exit, writeout, savefile, insert, prevbuf, nextbuf, suspend
+
+- **`Changes`**\
+  cut, copy, paste, zap, chopwordleft, chopwordright, cutrestoffile, mark, delete, backspace, tab, enter, verbatim, complete, indent, unindent, comment, justify, fulljustify, undo, redo, replace, execute, speller, formatter, linter, recordmacro, runmacro
+
+- **`Moves`**\
+  left, right, up, down, prevword, nextword, home, end, beginpara, endpara, prevblock, nextblock, toprow, bottomrow, pageup, pagedown, scrollup, scrolldown, center, cycle, firstline, lastline, gotoline, findbracket, anchor, prevanchor, nextanchor, whereis, wherewas, findprevious, findnext
+
+- **`Information`**\
+  help, location, wordcount, refresh
+
+- **Settings to turn on and off**\
+  nohelp, zero, constantshow, softwrap, linenumbers, whitespacedisplay, nosyntax, smarthome, autoindent, cutfromcursor, breaklonglines, tabstospaces, mouse
+
+The other menus have those of these functions that move in or change what they show, and these.
+
+- **`search`**, **`replace`**\
+  cancel, casesens, regexp, backwards, flipreplace, older, newer, and in search flipgoto
+
+- **`replacewith`**, **`whereisfile`**\
+  cancel, older, newer, and in whereisfile firstfile and lastfile
+
+- **`gotoline`**\
+  cancel, flipgoto, beginpara, endpara, firstline, lastline
+
+- **`writeout`**\
+  cancel, dosformat, macformat, append, prepend, backup, discardbuffer, browser
+
+- **`insert`**\
+  cancel, flipexecute, flipnewbuffer, flipconvert, browser
+
+- **`execute`**\
+  cancel, flippipe, flipnewbuffer, cutrestoffile, fulljustify, speller, formatter, linter, suspend, older, newer
+
+- **`browser`**\
+  gotodir, firstfile, lastfile
+
+discardbuffer closes the buffer without saving it, and center, formatter, linter, suspend, and discardbuffer have no key in these menus until a file binds one, except in execute.
 
 ## Files
 
@@ -230,7 +295,7 @@ nano reads `/etc/nanorc`, and then the first of `~/.nanorc`, `$XDG_CONFIG_HOME/n
   The lock file of `-G` for the file NAME.
 
 - **`NAME.save`**\
-  The text of a changed buffer when a signal or the loss of the terminal ends nano. Later ones are NAME.save.1, NAME.save.2, and so on, and text without a name goes to nano.PID.save. When the directory refuses the file, it goes to TMPDIR, or `/tmp`. Only the account that runs nano can read it, where GNU nano gives it the mode of NAME. With `-R` nothing is kept, as in [rnano(1)](rnano.md).
+  The text of a changed buffer when a signal or the loss of the terminal ends nano, also while it is stopped. Later ones are NAME.save.1, NAME.save.2, and so on, and text without a name goes to nano.PID.save. When the directory refuses the file, it goes to TMPDIR, or `/tmp`. Only the account that runs nano can read it, where GNU nano gives it the mode of NAME. With `-R` nothing is kept, as in [rnano(1)](rnano.md).
 
 ## Saving
 
@@ -239,6 +304,10 @@ nano saves a file by writing the new text to a temporary file beside it, syncing
 When the directory refuses the temporary file, or the file belongs to another account or has several hard links, nano writes the file in place instead, so its owner, mode, and links stay as they were. It first writes and syncs the new text to a private copy in TMPDIR (or `/tmp`), and only then overwrites the file, so the original is overwritten only once the new text exists in full elsewhere. The copy is then removed. If writing in place fails, the status line names the copy that holds the new text. If the copy cannot be made, the file is left unchanged.
 
 With `-B`, the backup is made beside the file unless `-C` names a directory, so a directory that refuses new files also refuses the save.
+
+## Limits
+
+Where several names fit, Tab at a prompt for a file completes what they share, and lists no names, as GNU nano does. The colors of the bars, such as titlecolor, are checked and not used. There is no built-in spelling checker, so Ctrl+T Ctrl+S needs `-s` or the speller setting. Linters are not run. The menus spell and linter can be named in bind and unbind, but nano never shows them. A mistake in the regular expression of a syntax is named when nano starts, where GNU nano names it when a file first needs the syntax, and the words about the expression differ. A key such as M-N that a file binds in yesno does what it is bound to, where GNU nano takes its letter as the answer, and so may close a file without saving it. A search in the help text leaves the pattern of the question below it as it was, where GNU nano goes on with the new one after a question for a search. The wheel of the mouse does nothing, where GNU nano scrolls, and a click counts when the button goes down, where GNU nano waits until it comes up. Syntaxes are chosen by name and by first line, not by libmagic, so -! and `--magic` are not options, as in the Debian build of nano 8.4 that the tests compare with. `-1` (`--solosidescroll`) came after nano 8.4, and is not an option either. Justifying marked text can leave leading blanks that differ from GNU nano's when the mark starts within an indented line.
 
 ## Related
 
