@@ -19,12 +19,12 @@ use std::{
 /// What a client sends first (section 3.4).
 pub const PREFACE: &[u8] = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
 /// The largest payload of a frame, which neither side can raise here.
-const FRAME: usize = 16384;
+pub const FRAME: usize = 16384;
 /// What the server may send ahead of the reader of a stream, and what may be on
 /// its way for all of them.
 const WINDOW: i64 = 10 << 20;
 /// The window that each side starts with (section 6.9.2).
-const FIRST_WINDOW: i64 = 65535;
+pub const FIRST_WINDOW: i64 = 65535;
 /// The most bytes of interim replies before the reply.
 const INTERIM: usize = 65536;
 /// Frames in a row that do not move the reply along, such as pings.
@@ -35,16 +35,16 @@ pub const HEADERS: u8 = 1;
 const PRIORITY: u8 = 2;
 pub const RST_STREAM: u8 = 3;
 pub const SETTINGS: u8 = 4;
-const PUSH_PROMISE: u8 = 5;
-const PING: u8 = 6;
-const GOAWAY: u8 = 7;
+pub const PUSH_PROMISE: u8 = 5;
+pub const PING: u8 = 6;
+pub const GOAWAY: u8 = 7;
 pub const WINDOW_UPDATE: u8 = 8;
-const CONTINUATION: u8 = 9;
+pub const CONTINUATION: u8 = 9;
 
 /// The flag that ends a stream, and the same bit as an acknowledgment.
 pub const END: u8 = 1;
 pub const END_HEADERS: u8 = 4;
-const PADDED: u8 = 8;
+pub const PADDED: u8 = 8;
 const PRIORITIZED: u8 = 32;
 
 /// What is wrong with a server whose first bytes are no HTTP/2.

@@ -1152,6 +1152,118 @@
       "fixture": "config"
     },
     {
+      "id": "grpc-uwsgi-and-scgi",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "grpc-uwsgi-and-scgi"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "scgi-with-a-scheme",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "scgi-with-a-scheme"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "parts-and-clients",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "parts-and-clients"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "dav-unknown-method",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "dav-unknown-method"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "dav-access-without-rights",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "dav-access-without-rights"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "slice-size",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "slice-size"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "userid-mark-too-long",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "userid-mark-too-long"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "userid-flag",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "userid-flag"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
       "id": "unsupported-directive",
       "argv": [
         "-t",

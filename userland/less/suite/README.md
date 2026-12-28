@@ -126,7 +126,7 @@ non-UTF-8 bytes in the initial search, prompt and file name.
 | `--show-preproc-errors` | open-error |
 | `-o` | log-file |
 | `-O` | log-file-force |
-| `--mouse` `--wheel-lines` | mouse |
+| `--mouse` `--wheel-lines` | mouse, wheel-and-click |
 | `--MOUSE` | reverse-mouse |
 | `--save-marks` | host |
 | `--lesskey-src` | custom-keys |

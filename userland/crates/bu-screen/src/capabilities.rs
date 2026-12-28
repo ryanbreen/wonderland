@@ -39,8 +39,14 @@ fn extra(term: &str) -> &'static [(&'static str, &'static [u8])] {
             ("cr", b"\r"),
             ("hts", b"\x1bH"),
             ("tbc", b"\x1b[3g"),
-            ("rs2", b"\x1b[m\x1b[?7h\x1b[4l\x1b>\x1b7\x1b[r\x1b[?1;3;4;6l\x1b8"),
-            ("is2", b"\x1b[m\x1b[?7h\x1b[4l\x1b>\x1b7\x1b[r\x1b[?1;3;4;6l\x1b8"),
+            (
+                "rs2",
+                b"\x1b[m\x1b[?7h\x1b[4l\x1b>\x1b7\x1b[r\x1b[?1;3;4;6l\x1b8",
+            ),
+            (
+                "is2",
+                b"\x1b[m\x1b[?7h\x1b[4l\x1b>\x1b7\x1b[r\x1b[?1;3;4;6l\x1b8",
+            ),
         ],
         "ansi" | "vt102" | "vt220" | "pcansi" => {
             extra!["clear" => b"\x1b[H\x1b[J"]

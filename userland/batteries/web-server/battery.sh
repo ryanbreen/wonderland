@@ -127,6 +127,18 @@ setsid -f nc -l -U app.sock < answer.fcgi > asked.log 2> none.txt | sleep 0.5
 curl -sS -H 'Host: front.test' -d abc -i 'http://127.0.0.1:18099/app.php/a/b?c=d' | grep -v '^Date'
 sleep 0.3
 tr -c '[:print:]' '\n' < asked.log | grep -o 'SCRIPT_FILENAME/.*\|PATH_INFO/.*\|QUERY_STRING.*\|CONTENT_LENGTH.*\|abc'
+# The same behind uwsgi, and behind SCGI.
+setsid -f nc -l -U wsgi.sock < answer.cgi > asked.log 2> none.txt | sleep 0.5
+curl -sS -H 'Host: front.test' -b a=1 -b b=2 -d abc -i 'http://127.0.0.1:18099/wsgi/a%20b?c=d' | grep -v '^Date'
+sleep 0.3
+cat -v asked.log
+setsid -f nc -l -U scgi.sock < answer.cgi > asked.log 2> none.txt | sleep 0.5
+curl -sS -H 'Host: front.test' -b a=1 -d abc -i 'http://127.0.0.1:18099/scgi/a%20b?c=d' | grep -v '^Date'
+sleep 0.3
+cat -v asked.log
+# Calls of gRPC, which have their status behind the answer.
+curl -sS --http2-prior-knowledge -H 'Host: front.test' -H 'Content-Type: application/grpc' -H 'TE: trailers' -H 'Grpc-Timeout: 5S' -d abc -D - http://127.0.0.1:18099/calls/x | grep -v '^date'
+curl -sS --http2-prior-knowledge -H 'Host: front.test' -H 'Content-Type: application/grpc' -H 'TE: trailers' -d abc -i http://127.0.0.1:18099/calls/lost | grep -v '^date'
 # A location that another server decides about, a copy of a request, and answers from a cache,
 # also in place of a server that is gone.
 curl -sS -H 'Host: front.test' -o none.txt -w '%{http_code}\n' http://127.0.0.1:18099/doors/x
@@ -150,6 +162,24 @@ curl -sS -H 'Host: front.test' http://127.0.0.1:18099/again/x http://127.0.0.1:1
 curl -sS -H 'Host: front.test' -o none.txt -w '%{http_code}\n' http://127.0.0.1:18099/other-name/
 curl -sS -H 'Host: front.test' -o none.txt -w '%{http_code}\n' http://127.0.0.1:18099/unknown/
 curl -sS -H 'Host: front.test' -o none.txt -w '%{http_code}\n' http://127.0.0.1:18099/expired/
+# Files that a client writes, copies, moves, and deletes.
+curl -sS -H 'Host: parts.test' -T site/about.html -i http://127.0.0.1:18099/drop/new/a.txt | grep -v '^Date'
+curl -sS -H 'Host: parts.test' -T site/docs/guide.html -w '%{http_code}\n' http://127.0.0.1:18099/drop/new/a.txt
+curl -sS -H 'Host: parts.test' -X MKCOL -w '%{http_code}\n' http://127.0.0.1:18099/drop/made/
+curl -sS -H 'Host: parts.test' -X COPY -H 'Destination: /drop/made/b.txt' -w '%{http_code}\n' http://127.0.0.1:18099/drop/new/a.txt
+curl -sS -H 'Host: parts.test' -X MOVE -H 'Destination: http://parts.test/drop/new/c.txt' -w '%{http_code}\n' http://127.0.0.1:18099/drop/new/a.txt
+curl -sS -H 'Host: parts.test' -X COPY -H 'Destination: /drop/made/b.txt' -H 'Overwrite: F' -o none.txt -w '%{http_code}\n' http://127.0.0.1:18099/drop/new/c.txt
+curl -sS -H 'Host: parts.test' http://127.0.0.1:18099/drop/made/b.txt
+curl -sS -H 'Host: parts.test' -X DELETE -w '%{http_code}\n' http://127.0.0.1:18099/drop/new/
+curl -sS -H 'Host: parts.test' -X DELETE -o none.txt -w '%{http_code}\n' http://127.0.0.1:18099/framed/letters.txt
+# Texts around a file, a file in slices of which a cache keeps some, and clients that come again.
+curl -sS -H 'Host: parts.test' -i http://127.0.0.1:18099/framed/letters.txt | grep -v '^Date'
+curl -sS -H 'Host: parts.test' -r 12-14 -i http://127.0.0.1:18099/slices/letters.txt | grep -v '^Date'
+curl -sS -H 'Host: parts.test' -r 8-22 -i http://127.0.0.1:18099/slices/letters.txt | grep -v '^Date'
+curl -sS -H 'Host: parts.test' -i http://127.0.0.1:18099/slices/letters.txt | grep -v '^Date'
+curl -sS -H 'Host: parts.test' -i http://127.0.0.1:18099/new | grep -o '^\[.*\|^Set-Cookie: who=AQIDB\|==; .*'
+curl -sS -H 'Host: parts.test' -b who=AQIDBAUGBwgJCgsMDQ4PEA== -i http://127.0.0.1:18099/known | grep -v '^Date'
+curl -sS -H 'Host: parts.test' -b who=AQIDBAUGBwgJCgsMDQ4PEA== http://127.0.0.1:18099/seen
 # Requests that curl does not make.
 nc 127.0.0.1 18099 < old-version.req | grep -v '^Date'
 nc 127.0.0.1 18099 < no-host.req | grep -v '^Date'

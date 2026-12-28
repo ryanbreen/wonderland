@@ -326,15 +326,17 @@ impl Reader<'_> {
             before,
         );
         let memory = memory.map_err(|text| Fault::Placed(Level::Emerg, text))?;
-        let is_outward = |node: &&mut Node| {
-            let pass = node.pass.as_ref();
-            let pass = pass.filter(|pass| pass.protocol == Protocol::Http);
-            pass.is_some_and(|pass| pass.is_safe || matches!(pass.to, To::Open(_)))
+        // The kinds of servers that speak TLS here, by the block that names them.
+        let outward = |node: &Node| {
+            let pass = node.pass.as_ref()?;
+            let has_tls = pass.protocol.schemes().1.is_some();
+            let is_used = has_tls && (pass.is_safe || matches!(pass.to, To::Open(_)));
+            is_used.then_some(pass.protocol)
         };
         let has_keys = has_keys
-            || self.nodes.iter_mut().filter(is_outward).any(|node| {
-                let settings = &node.settings;
-                settings.proxy_ssl_certificate.is_some()
+            || self.nodes.iter().any(|node| {
+                let settings = outward(node).map(|protocol| node.settings.onward(protocol));
+                settings.is_some_and(|settings| settings.ssl_certificate.is_some())
             });
         if has_keys {
             if let Err(error) = tls::guard() {
@@ -354,11 +356,15 @@ impl Reader<'_> {
             tell: self.tell,
         };
         maker.furnish(&mut self.sites, &servers)?;
-        for node in self.nodes.iter_mut().filter(is_outward) {
-            let outward = maker.outward(&node.settings)?;
+        for node in &mut self.nodes {
+            let Some(protocol) = outward(node) else {
+                continue;
+            };
+            let made = maker.outward(node.settings.onward(protocol), protocol)?;
             // Nothing but the block has the settings of a location yet.
-            if let Some(settings) = Rc::get_mut(&mut node.settings) {
-                settings.proxy_tls = Some(outward);
+            let settings = Rc::get_mut(&mut node.settings);
+            if let Some(settings) = settings.and_then(|own| own.onward_mut(protocol)) {
+                settings.tls = Some(made);
             }
         }
         Ok((memory, has_keys))
@@ -374,8 +380,9 @@ impl Reader<'_> {
         let groups = self.gather_groups()?;
         for node in self.nodes.iter().filter(|node| node.is_place) {
             let settings = &node.settings;
-            for (settings, prefix) in [(&settings.proxy, "proxy"), (&settings.fastcgi, "fastcgi")] {
-                proxy::check_buffers(settings, prefix, &self.http_end)?;
+            for protocol in Protocol::KEEPING {
+                let own = settings.onward(protocol);
+                proxy::check_buffers(own, protocol.prefix(), &self.http_end)?;
             }
         }
         let is_made = |name: &Vec<u8>| self.caches.iter().any(|(plan, _)| plan.name == *name);
@@ -383,21 +390,24 @@ impl Reader<'_> {
         if let Some(zone) = self.zones.iter().find(missing) {
             let (name, place) = (crate::log::shown(&zone.name), &self.http_end);
             let own = match zone.kind {
-                Use::Cache(Protocol::FastCgi) => "fastcgi_cache",
-                _ => "proxy_cache",
+                Use::Cache(protocol) => protocol.prefix(),
+                _ => "proxy",
             };
-            return fail(&format!("\"{own}\" zone \"{name}\" is unknown{place}"));
+            return fail(&format!(
+                "\"{own}_cache\" zone \"{name}\" is unknown{place}"
+            ));
         }
         for node in self.nodes.iter().filter(|node| node.is_place) {
-            let settings = &node.settings;
-            let has_cache = settings
-                .fastcgi
-                .cache
-                .as_ref()
-                .is_some_and(|name| !name.0.is_empty());
-            if has_cache && settings.fastcgi.cache_key.is_none() {
-                let text = "no \"fastcgi_cache_key\" for \"fastcgi_cache\"";
-                (self.tell)(Level::Warn, &(text.to_owned() + &self.http_end));
+            let programs = Protocol::KEEPING
+                .into_iter()
+                .filter(|own| *own != Protocol::Http);
+            for protocol in programs {
+                let onward = node.settings.onward(protocol);
+                if onward.has_cache() && onward.cache_key.is_none() {
+                    let own = protocol.prefix();
+                    let text = format!("no \"{own}_cache_key\" for \"{own}_cache\"");
+                    (self.tell)(Level::Warn, &(text + &self.http_end));
+                }
             }
         }
         self.name_sites();
@@ -427,19 +437,17 @@ impl Reader<'_> {
         for node in self.nodes.iter() {
             let settings = &node.settings;
             let own = node.pass.as_ref().map(|pass| pass.protocol);
-            let keeps_bodies = own.is_some_and(|own| settings.keeps_bodies(own));
+            let keeps_bodies = match own {
+                Some(own) => settings.keeps_bodies(own),
+                None => settings.dav_methods & crate::dav::methods::PUT != 0,
+            };
             let bodies = (&settings.client_body_temp_path, keeps_bodies);
-            let answers = [Protocol::Http, Protocol::FastCgi].map(|protocol| {
+            let answers = Protocol::KEEPING.map(|protocol| {
                 let onward = settings.onward(protocol);
                 let is_used = own == Some(protocol) && onward.keeps_answers();
                 (&onward.temp_path, is_used)
             });
-            // No request goes to these, but they are there as the directives say.
-            let others = [&settings.scgi_temp_path, &settings.uwsgi_temp_path];
-            let others = others.into_iter().flatten().map(|folder| (folder, false));
-            for (Folder(path, is_asked), is_used) in
-                [bodies].into_iter().chain(answers).chain(others)
-            {
+            for (Folder(path, is_asked), is_used) in [bodies].into_iter().chain(answers) {
                 if done.contains(path) || !is_asked && !is_used {
                     continue;
                 }

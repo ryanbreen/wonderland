@@ -554,6 +554,9 @@ pub fn run_with_args(
     vi.editor.exit.unwrap_or(0).into()
 }
 
+/// What is said for as long as a Ctrl-C would end a paste.
+const PASTING: &str = "Pasting. Ctrl-C ends it";
+
 /// What Vim asks for after output that covers the text.
 const CONTINUE: &str = "Press ENTER or type command to continue";
 
@@ -635,15 +638,30 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                 vi.say(e);
                 continue;
             }
-            input = console.input(parts, patience - pause, vi.key_patience())?;
+            if !parts.decoder.in_paste() {
+                input = console.input(parts, patience - pause, vi.key_patience())?;
+            }
         }
         match input {
+            // Its end can be lost, and then all keys are text of it.
+            Input::Timeout if parts.decoder.in_paste() => {
+                if parts.decoder.lull().is_some_and(|lull| lull.is_zero()) {
+                    vi.say(PASTING)
+                } else if vi.message == PASTING.as_bytes() {
+                    vi.unsay()
+                }
+            }
+            // A report of the mouse or the focus, or a key without a meaning.
+            Input::Key(Key::Unknown(_)) => continue,
             // A mapping that could have been longer runs without another key.
             input @ (Input::Key(_) | Input::Timeout) => {
                 let key = match input {
                     Input::Key(key) => Some(key),
                     _ => None,
                 };
+                if vi.message == PASTING.as_bytes() {
+                    vi.unsay();
+                }
                 if key.is_none() && vi.matched {
                     // The cursor comes back from the match that it showed.
                     continue;
@@ -703,6 +721,9 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                         parts.resume()?;
                     }
                     vi.look_around(&mut out);
+                }
+                if std::mem::take(&mut vi.editor.stopping) {
+                    stop(vi, console)?;
                 }
                 let mut own = console.parts()?;
                 let parts = &mut *own;
@@ -766,7 +787,7 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                 // POSIX ex Asynchronous Events. Finish text input like Escape,
                 // otherwise alert and abandon the partially entered command.
                 parts.tty.raw()?;
-                parts.decoder = Decoder::default();
+                parts.decoder = Decoder::whole_csi();
                 if let Some(active) = &mut parts.screen {
                     active.invalidate();
                     // What it interrupted has said so.

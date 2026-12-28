@@ -53,6 +53,7 @@ pub enum Var {
     Scheme,
     SecureLink,
     SecureLinkExpires,
+    SliceRange,
     ServerAddr,
     ServerName,
     ServerPort,
@@ -60,6 +61,8 @@ pub enum Var {
     Status,
     TimeIso,
     TimeLocal,
+    UidGot,
+    UidSet,
     Uri,
     /// "on" with TLS.
     Https,
@@ -91,6 +94,7 @@ pub enum Var {
     SentField(Vec<u8>),
     /// A field, or a cookie, of the answer of another server.
     UpstreamField(Vec<u8>),
+    UpstreamTrailer(Vec<u8>),
     UpstreamCookie(Vec<u8>),
     SentTrailer(Vec<u8>),
     /// One that the configuration makes, by its number.
@@ -169,6 +173,7 @@ const FIXED: &[(&str, Var)] = &[
     ("scheme", Var::Scheme),
     ("secure_link", Var::SecureLink),
     ("secure_link_expires", Var::SecureLinkExpires),
+    ("slice_range", Var::SliceRange),
     ("server_addr", Var::ServerAddr),
     ("server_name", Var::ServerName),
     ("server_port", Var::ServerPort),
@@ -176,6 +181,8 @@ const FIXED: &[(&str, Var)] = &[
     ("status", Var::Status),
     ("time_iso8601", Var::TimeIso),
     ("time_local", Var::TimeLocal),
+    ("uid_got", Var::UidGot),
+    ("uid_set", Var::UidSet),
     ("uri", Var::Uri),
     ("ssl_alpn_protocol", Var::Tls(Fact::Chosen)),
     ("ssl_cipher", Var::Tls(Fact::Cipher)),
@@ -218,6 +225,10 @@ fn origin_fact(name: Vec<u8>) -> Var {
     Var::OriginFact(proxied::Fact::named(&name).map_err(|what| (what, name)))
 }
 fn by_prefix(name: &str) -> Option<Var> {
+    // One that the configuration may give a value, and need not.
+    if name == "uid_reset" {
+        return Some(Var::Empty);
+    }
     let kinds: [(&str, fn(Vec<u8>) -> Var); 9] = [
         ("arg_", Var::Argument),
         ("cookie_", Var::Cookie),
@@ -227,7 +238,7 @@ fn by_prefix(name: &str) -> Option<Var> {
         ("sent_trailer_", Var::SentTrailer),
         ("upstream_http_", Var::UpstreamField),
         ("upstream_cookie_", Var::UpstreamCookie),
-        ("upstream_trailer_", |_| Var::Absent),
+        ("upstream_trailer_", Var::UpstreamTrailer),
     ];
     kinds.iter().find_map(|(prefix, make)| {
         let rest = name.strip_prefix(prefix).filter(|rest| !rest.is_empty())?;

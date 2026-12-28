@@ -6,7 +6,7 @@ use crate::{
     caching::Kept,
     client,
     conf::*,
-    content,
+    content, dav,
     inner::Beside,
     limits::{Hold, Verdict},
     listen::Address,
@@ -16,8 +16,10 @@ use crate::{
     proxy::Theirs,
     relay::{Attempt, Relay},
     request::{decode, encode, Escaped, Length, Request},
+    slice::{Slice, Slices},
     spool::Spool,
     tally::Doing,
+    userid::Ids,
     value::{Part, Value, Var},
     vars::ROOT,
 };
@@ -88,6 +90,8 @@ pub struct Body {
     pub is_open: bool,
     /// The only part of that which the client gets: how much is ahead of it, and its size.
     pub window: Option<(u64, u64)>,
+    /// All of it, where it comes in slices.
+    pub slices: Option<Box<Slices>>,
 }
 impl Body {
     pub fn text(text: Vec<u8>) -> Self {
@@ -113,6 +117,8 @@ pub struct Reply {
     /// Whether the connection ends without any answer.
     pub is_silent: bool,
     pub body: Body,
+    /// Whether another server can send fields behind the body.
+    pub may_have_trailer: bool,
     /// The words and the fields of the server that it came from.
     pub theirs: Option<Theirs>,
 }
@@ -200,6 +206,8 @@ pub struct Exchange {
     pub is_inner: bool,
     /// The method that the one of the client had then, for the variable.
     pub asked_method: Vec<u8>,
+    /// Whether its answer goes into the body of that one.
+    pub is_part: bool,
     /// Whether it goes on for a cache only.
     pub is_alone: bool,
     /// Whether it gets a new answer for a cache while a client has the old one.
@@ -215,6 +223,8 @@ pub struct Exchange {
     /// limit_rate as set has it.
     pub rate: Option<u64>,
     pub id: Option<u128>,
+    /// What there is to say of the cookie of userid.
+    pub ids: Ids,
     /// Whether the connection has to end with this answer.
     pub closes: bool,
     /// What went out, for the log: the head, the trailer, and the number of bytes.
@@ -242,6 +252,8 @@ pub struct Exchange {
     /// The present work of another server, and each one that had the request.
     pub upstream: Option<Box<Relay>>,
     pub attempts: Vec<Attempt>,
+    /// The slice of the answer that is under way.
+    pub slice: Option<Slice>,
     /// What came of the cache, and the right to get a new answer for it.
     pub kept: Option<Kept>,
     /// The Last-Modified and the ETag of an answer whose time is over, for the question whether it
@@ -250,6 +262,8 @@ pub struct Exchange {
     pub update: Option<Claim>,
     /// The fields of the last answer of one.
     pub upstream_fields: Vec<(Vec<u8>, Vec<u8>)>,
+    /// Those behind the body, from a server whose client gets them, too.
+    pub upstream_trailer: Vec<(Vec<u8>, Vec<u8>)>,
     /// The address there, for messages.
     pub toward: Vec<u8>,
     pub proxy_host: Option<Vec<u8>>,
@@ -312,6 +326,7 @@ impl Exchange {
             is_internal: false,
             is_inner: false,
             asked_method: Vec::new(),
+            is_part: false,
             is_alone: false,
             is_update: false,
             beside: None,
@@ -320,6 +335,7 @@ impl Exchange {
             location: None,
             realm: None,
             rate: None,
+            ids: Ids::default(),
             id: None,
             closes: false,
             head: Vec::new(),
@@ -336,10 +352,12 @@ impl Exchange {
             holds: Vec::new(),
             upstream: None,
             attempts: Vec::new(),
+            slice: None,
             kept: None,
             known: [None, None],
             update: None,
             upstream_fields: Vec::new(),
+            upstream_trailer: Vec::new(),
             toward: Vec::new(),
             proxy_host: None,
             proxy_port: None,
@@ -445,6 +463,11 @@ impl Exchange {
         let most = self.settings().client_max_body_size;
         most != 0 && matches!(self.request.body, Length::Bytes(length) if length > most)
     }
+    /// Whether a part of the body is gone, or all of it, or is not to have an effect.
+    pub fn has_lost_body(&self) -> bool {
+        // An error page can come ahead of the look at the size.
+        self.is_lost || self.is_spent || !self.is_weighed && self.is_too_large()
+    }
     /// See to it that another server can get the body from its beginning, or goes without one. The
     /// error is a code: a request that lost its body, in whatever way, goes to a server only with
     /// GET and HEAD, because an empty upload would take the place of what is there. The answer is
@@ -454,9 +477,7 @@ impl Exchange {
         settings: &Settings,
         protocol: Protocol,
     ) -> Result<Option<Vec<u8>>, u16> {
-        // An error page can come ahead of the look at the size.
-        let is_refused = !self.is_weighed && self.is_too_large();
-        if !self.is_lost && !self.is_spent && !is_refused {
+        if !self.has_lost_body() {
             return Ok(None);
         }
         let method = self.upstream_method(settings, protocol);
@@ -472,6 +493,11 @@ impl Exchange {
     /// The answer to one that has waited.
     pub fn go_on(&mut self) -> Result<Reply, Pending> {
         let outcome = self.behind_limits();
+        self.finish(outcome)
+    }
+    /// The answer to one that has its location from another, which could go on there.
+    pub fn go_again(&mut self) -> Result<Reply, Pending> {
+        let outcome = self.behind_mirrors();
         self.finish(outcome)
     }
     pub fn finish(&mut self, mut outcome: Outcome) -> Result<Reply, Pending> {
@@ -701,7 +727,7 @@ impl Exchange {
             (Some(Maker::Tally), _) => self.tally(),
             (Some(Maker::Pixel), _) => content::pixel(self),
             (None, Some(pass)) => self.proxy(&pass),
-            (None, None) => content::find(self),
+            (None, None) => dav::answer(self).unwrap_or_else(|| content::find(self)),
         }
     }
 
@@ -952,7 +978,10 @@ impl Exchange {
             }
         };
         let name = shown(&user);
-        let Some(stored) = access::stored(&bytes, &user) else {
+        let stored = access::stored(&bytes, &user);
+        // The time of the answer must not tell whether the user exists.
+        let is_right = stored.is_some_and(|(stored, _)| access::is_right(stored, &password));
+        let Some((stored, _)) = stored.filter(|(_, is_own)| *is_own) else {
             let path = shown(&path);
             self.log(
                 Level::Error,
@@ -960,7 +989,7 @@ impl Exchange {
             );
             return ask(self);
         };
-        if access::is_right(stored, &password) {
+        if is_right {
             return Some(Ok(()));
         }
         let why = match access::is_known(stored) {
@@ -1060,6 +1089,24 @@ impl Exchange {
             Strip::Whole => b"",
         }
     }
+    /// Whether a path stands for the folder itself that root or alias names. Under a pattern,
+    /// nobody can tell.
+    pub fn is_root(&self, path: &[u8]) -> bool {
+        let strip = &self.config.nodes[self.node].settings.root.strip;
+        let is_pattern = matches!(strip, Strip::Whole);
+        !is_pattern && self.behind_root(path).iter().all(|byte| *byte == b'/')
+    }
+    /// Whether another path is in the location of the present one.
+    pub fn is_beside(&mut self, path: &[u8]) -> bool {
+        let server = self.config.servers[self.server].node;
+        let own = std::mem::replace(&mut self.path, path.into());
+        let groups = self.groups.take();
+        let other = self.find(server);
+        self.path = own;
+        let own = self.find(server);
+        self.groups = groups;
+        other.map(|(node, _)| node) == own.map(|(node, _)| node)
+    }
     /// Whether the file of a URI lies elsewhere than the configuration says.
     pub fn is_outside(&mut self, file: &[u8], path: &[u8]) -> bool {
         let settings = self.settings();
@@ -1087,6 +1134,11 @@ impl Exchange {
         // Every URI begins with a slash.
         is_own.push(behind.starts_with(b"/"));
         climbs(file, &is_own)
+    }
+    /// Say why the request gets an error, whose code is the answer here.
+    pub fn refused(&self, code: u16, text: &str) -> u16 {
+        self.log(Level::Error, text);
+        code
     }
     pub fn log_outside(&self, file: &[u8]) {
         let shown = shown(file);

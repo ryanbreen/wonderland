@@ -56,3 +56,40 @@ pub fn split_clients(reader: &mut Reader<'_>, source: &mut Source, words: Words<
     reader.maps.push(Lookup::Split(of, shares));
     Ok(())
 }
+
+/// The methods that write and delete files. More lines name more of them.
+pub fn dav_methods(reader: &mut Reader<'_>, source: &Source, words: Words<'_>) -> Outcome {
+    let mut methods = reader.said().dav_methods.unwrap_or(0);
+    for word in words {
+        let method = choice(word, &crate::dav::METHODS)?;
+        if methods & method != 0 {
+            let text = format!("duplicate value \"{}\"", text(word));
+            reader.warn(source, &text);
+        }
+        methods |= method;
+    }
+    reader.said().dav_methods = Some(methods);
+    Ok(())
+}
+/// The mode of a new file. Its owner can write to it where nothing is said of the owner.
+pub fn access(words: Words<'_>) -> Result<u32, String> {
+    let (mut mode, mut has_user) = (0, false);
+    for word in words {
+        let wrong = || format!("invalid value \"{}\"", text(word));
+        let end = word.iter().position(|byte| *byte == b':');
+        let (who, what) = word.split_at(end.ok_or_else(wrong)?);
+        let rights = match what {
+            b":r" => 0o4,
+            b":rw" => 0o6,
+            _ => return Err(wrong()),
+        };
+        mode |= match who {
+            b"user" => rights << 6,
+            b"group" => rights << 3,
+            b"all" => rights,
+            _ => return Err(wrong()),
+        };
+        has_user |= who == b"user";
+    }
+    Ok(if has_user { mode } else { mode | 0o600 })
+}

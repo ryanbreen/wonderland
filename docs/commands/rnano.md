@@ -8,6 +8,8 @@ Compared with **GNU nano 8.4**, the version in Debian 13, in all of its [49 test
 
 > [!NOTE]
 > **Limits:** The limits of [nano(1)](nano.md) apply.
+>
+> When a signal or the loss of the terminal ends rnano, unsaved text is lost, as in GNU rnano.
 
 ## Usage
 

@@ -10,7 +10,7 @@ use std::{
     collections::{BTreeMap, HashMap, HashSet},
     env,
     ffi::{OsStr, OsString},
-    fs,
+    fs::{self, File},
     io::{self, IsTerminal, Write},
     os::{fd::AsFd, unix::ffi::OsStrExt},
     path::{Path, PathBuf},
@@ -264,7 +264,7 @@ fn in_section(entry: &Entry, section: &str) -> bool {
         || (section.len() == 1 && entry.extension.starts_with(section))
 }
 
-/// MANWIDTH, then COLUMNS, then the terminal's width, then 80 columns.
+/// MANWIDTH, then COLUMNS, then the width of the terminal, then 80 columns.
 pub fn width() -> usize {
     ["MANWIDTH", "COLUMNS"]
         .iter()
@@ -276,12 +276,12 @@ pub fn width() -> usize {
                 .filter(|&n| n > 0)
         })
         .or_else(|| {
-            let out = io::stdout();
-            out.is_terminal()
-                .then(|| bu_sys::terminal_columns(out.as_fd()))
-                .flatten()
-                .map(usize::from)
-                .filter(|&n| n > 0)
+            // Text for a pipe or a file is as wide as the terminal that it was asked for at.
+            let columns = match io::stdout() {
+                out if out.is_terminal() => bu_sys::terminal_columns(out.as_fd()),
+                _ => bu_sys::terminal_columns(File::open("/dev/tty").ok()?.as_fd()),
+            };
+            columns.map(usize::from).filter(|&n| n > 0)
         })
         .unwrap_or(80)
 }

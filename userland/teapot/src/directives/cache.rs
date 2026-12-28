@@ -32,7 +32,7 @@ pub fn path(reader: &mut Reader<'_>, source: &Source, words: Words<'_>, of: &Of<
             format!("invalid {name} value \"{shown}\"")
         };
         let count = || units::number(value).ok_or_else(wrong);
-        let size = || units::size(value).ok_or_else(wrong);
+        let size = || units::offset(value).ok_or_else(wrong);
         let time = || units::time(value).ok_or_else(wrong);
         match name {
             b"levels=" => {

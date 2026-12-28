@@ -4,14 +4,17 @@ mod access;
 mod body;
 mod cache;
 mod caching;
+mod cgi;
 mod channel;
 mod client;
 mod conf;
 mod conn;
 mod content;
+mod dav;
 mod directives;
 mod fastcgi;
 mod geo;
+mod grpc;
 mod inner;
 mod lex;
 mod limits;
@@ -35,6 +38,7 @@ mod resolver;
 mod serve;
 mod sessions;
 mod signals;
+mod slice;
 mod split;
 mod spool;
 mod sub;
@@ -42,6 +46,7 @@ mod tally;
 mod tls;
 mod units;
 mod upstream;
+mod userid;
 mod value;
 mod vars;
 mod worker;
@@ -81,6 +86,8 @@ pub const PID: &str = "/run/nginx.pid";
 pub const BODIES: &str = "/var/lib/nginx/body";
 pub const ANSWERS: &str = "/var/lib/nginx/proxy";
 pub const FASTCGI: &str = "/var/lib/nginx/fastcgi";
+pub const UWSGI: &str = "/var/lib/nginx/uwsgi";
+pub const SCGI: &str = "/var/lib/nginx/scgi";
 
 fn usage() -> String {
     let name = called();
@@ -240,7 +247,8 @@ pub fn main(args: impl Iterator<Item = OsString>) -> ExitCode {
                  --with-http_realip_module --with-http_auth_request_module \
                  --with-http_stub_status_module --with-http_sub_module \
                  --with-http_gzip_static_module --with-http_gunzip_module \
-                 --with-http_secure_link_module --with-http_random_index_module"
+                 --with-http_secure_link_module --with-http_random_index_module \
+                 --with-http_dav_module --with-http_addition_module --with-http_slice_module"
             );
         }
         if asked.help {
@@ -357,6 +365,9 @@ fn start(asked: Asked) -> std::io::Result<ExitCode> {
         return fail(&second, Level::Emerg, &text);
     }
     if !asked.test {
+        if let Err(text) = master::prepare_names(&config) {
+            return fail(&second, Level::Emerg, &text);
+        }
         return master::run(&ways, config, pid);
     }
     if asked.dump {

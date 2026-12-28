@@ -92,7 +92,7 @@ pub struct Connection {
     until: Instant,
     /// When something has to have happened.
     pub deadline: Instant,
-    /// When the client has to have taken something of the answer.
+    /// When the client has to have taken something of the answer, or sent more of its body.
     stuck: Option<Instant>,
     /// Whether nothing more comes from the client, and its request goes on without it.
     pub is_gone: bool,
@@ -102,6 +102,8 @@ pub struct Connection {
     pub interest: Interest,
     /// Whether the poller has it at all.
     pub is_watched: bool,
+    /// The turn of the worker in which one of these two changed last.
+    pub changed: u64,
     pub alarm: Option<Instant>,
     /// Whether it ends behind the present answer: the worker ends, or has other settings now.
     pub is_last: bool,
@@ -163,6 +165,7 @@ impl Connection {
             token: 0,
             interest: Interest::Read,
             is_watched: true,
+            changed: 0,
             alarm: None,
             is_last: false,
             is_ending: false,
@@ -248,7 +251,19 @@ impl Connection {
                     }
                 }
                 State::Answer(..) => match self.send() {
-                    Sent::Wait(interest) => return Some(interest),
+                    Sent::Wait(interest) => {
+                        // What went to the other server meanwhile made room for more.
+                        let State::Answer(x, _) = &self.state else {
+                            return Some(interest);
+                        };
+                        if self.input.is_empty() || self.intake.is_done() || !x.takes_body() {
+                            return Some(interest);
+                        }
+                        if let Err(code) = self.collect(shared) {
+                            self.break_exchange(code);
+                            return None;
+                        }
+                    }
                     Sent::All => self.sent(shared)?,
                     Sent::Broken => {
                         self.close_exchange();
@@ -267,6 +282,7 @@ impl Connection {
                 }
                 State::Rest(_) => {
                     if !self.may_read(&mut is_readable) || !self.receive(shared)? {
+                        self.wait_with_copies();
                         return Some(Interest::Read);
                     }
                     if self.intake.take(&mut self.input).is_err() {
@@ -976,6 +992,15 @@ impl Connection {
         self.deadline = self
             .until
             .min(Instant::now() + self.settings.lingering_timeout);
+        self.stuck = Some(self.deadline);
+    }
+    /// The same time while the rest of a body comes in, unless a copy of the request, which has
+    /// times of its own, has to go on before.
+    fn wait_with_copies(&mut self) {
+        if let State::Rest(x) = &self.state {
+            let times = [self.stuck, x.wake()].into_iter().flatten();
+            self.deadline = times.min().unwrap_or(self.deadline);
+        }
     }
     /// The request is over, and the next one may come.
     fn next(&mut self) -> Option<()> {

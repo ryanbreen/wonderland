@@ -125,6 +125,43 @@ impl Cmd {
                 | Formatter
         )
     }
+    /// Whether the command goes elsewhere in the text, and lets go of what Shift marked.
+    pub fn travels(self) -> bool {
+        use Cmd::*;
+        matches!(
+            self,
+            Left | Right
+                | WordLeft
+                | WordRight
+                | Home
+                | End
+                | Up
+                | Down
+                | BlockUp
+                | BlockDown
+                | ParagraphStart
+                | ParagraphEnd
+                | PageUp
+                | PageDown
+                | FirstLine
+                | LastLine
+        )
+    }
+    /// The same for a command that can also stay where it is, and then lets go of nothing.
+    pub fn may_travel(self) -> bool {
+        use Cmd::*;
+        matches!(
+            self,
+            Next | Previous
+                | Bracket
+                | ScrollUp
+                | ScrollDown
+                | TopRow
+                | BottomRow
+                | PreviousAnchor
+                | NextAnchor
+        )
+    }
     pub fn restricted(self) -> bool {
         use Cmd::*;
         matches!(
@@ -260,7 +297,7 @@ fn with_meta(c: u8) -> Option<Cmd> {
         b'k' => Toggle(T::CutToEnd),
         b'l' => Toggle(T::HardWrap),
         b'm' => Toggle(T::Mouse),
-        b'n' => Toggle(T::Numbers),
+        b'n' | b'#' => Toggle(T::Numbers),
         b'o' => Toggle(T::TabsToSpaces),
         b'p' => Toggle(T::Whitespace),
         b'r' => Replace,
@@ -300,6 +337,13 @@ fn modified(base: &Key, bits: u8, modern: bool) -> Option<Cmd> {
     Some(match (base, bits & 6) {
         (Key::Byte(9), 0) => Unindent,
         (Key::Byte(b'h'), 4) if modern => Help,
+        (Key::Function(_), _) => return None,
+        (Key::Delete, 0) => Backspace,
+        (Key::Up, 2) if bits & 1 != 0 => PageUp,
+        (Key::Down, 2) if bits & 1 != 0 => PageDown,
+        (Key::Left, 2) if bits & 1 != 0 => Home,
+        (Key::Right, 2) if bits & 1 != 0 => End,
+        (_, 2) if bits & 1 != 0 => return None,
         (_, 0) => return command(base, false, modern),
         (Key::Left, 2) => PreviousFile,
         (Key::Right, 2) => NextFile,

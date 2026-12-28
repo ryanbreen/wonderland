@@ -537,7 +537,8 @@ impl Editor {
             b"" => Ok(None),
             _ => self.read(name, true, false, out).map(Some),
         };
-        self.options.readonly = readonly;
+        // What reading it found: whether the file can be written.
+        let only_read = std::mem::replace(&mut self.options.readonly, readonly);
         self.forced.binary = asked;
         let mut reading = read?;
         if self.uncopied {
@@ -575,7 +576,7 @@ impl Editor {
         if let Some(reading) = &reading {
             // Saving a text that lacks some of the file would lose that. Measured: reading a
             // file decides this, whatever was set before.
-            let only = self.settings.only_read || answer == Answer::OnlyRead || reading.lossy;
+            let only = only_read || answer == Answer::OnlyRead || reading.lossy;
             self.set_flag("readonly", only);
             self.buffer.lossy = reading.lossy;
         }

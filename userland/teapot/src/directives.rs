@@ -2,8 +2,9 @@
 mod answers;
 mod cache;
 mod client;
-mod fastcgi;
+mod program;
 pub mod proxy;
+mod userid;
 
 use crate::{
     conf::{place::*, *},
@@ -116,12 +117,8 @@ table! {
     "real_ip_header" ALL_PLACES, 1..1, Simple(client::real_ip_header);
     "real_ip_recursive" ALL_PLACES, 1..1, Flag(|s| &mut s.real_ip_recursive);
     "valid_referers" SERVER | LOCATION, 1..ANY, Simple(client::valid_referers);
-    "referer_hash_max_size" SERVER | LOCATION, 1..1, Simple(|_, _, w| {
-        proxy::number("referer_hash_max_size", &w[0]).map(drop).map_err(Into::into)
-    });
-    "referer_hash_bucket_size" SERVER | LOCATION, 1..1, Simple(|_, _, w| {
-        proxy::number("referer_hash_bucket_size", &w[0]).map(drop).map_err(Into::into)
-    });
+    "referer_hash_max_size" SERVER | LOCATION, 1..1, Simple(|_, _, w| table_size("referer_hash_max_size", w));
+    "referer_hash_bucket_size" SERVER | LOCATION, 1..1, Simple(|_, _, w| table_size("referer_hash_bucket_size", w));
     "geo" HTTP, 1..2, Block(client::geo);
     "stub_status" SERVER | LOCATION, 0..1, Simple(|r, _, _| answers::makes(r, Maker::Tally));
     "secure_link" ALL_PLACES, 1..1, Simple(|r, _, w| {
@@ -160,6 +157,40 @@ table! {
         }
     });
     "mirror_request_body" ALL_PLACES, 1..1, Flag(|s| &mut s.mirror_request_body);
+    "add_before_body" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        put(&mut r.said().add_before_body, "add_before_body", Rc::new(w[0].clone()))
+    });
+    "add_after_body" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        put(&mut r.said().add_after_body, "add_after_body", Rc::new(w[0].clone()))
+    });
+    "addition_types" ALL_PLACES, 1..ANY, Simple(|r, s, w| {
+        kinds(r, s, w, |s| &mut s.addition_types)
+    });
+    "userid" ALL_PLACES, 1..1, Simple(userid::userid);
+    "userid_name" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        put(&mut r.said().userid_name, "userid_name", Rc::new(w[0].clone()))
+    });
+    "userid_domain" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        userid::or_none(r, "userid_domain", w, |s| &mut s.userid_domain)
+    });
+    "userid_path" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        put(&mut r.said().userid_path, "userid_path", Rc::new(w[0].clone()))
+    });
+    "userid_p3p" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        userid::or_none(r, "userid_p3p", w, |s| &mut s.userid_p3p)
+    });
+    "userid_expires" ALL_PLACES, 1..1, Simple(userid::expires);
+    "userid_mark" ALL_PLACES, 1..1, Simple(userid::mark);
+    "userid_service" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        // The original keeps 32 bits of it as well.
+        let number = proxy::number("userid_service", &w[0])? as u32;
+        put(&mut r.said().userid_service, "userid_service", Some(number))
+    });
+    "userid_flags" ALL_PLACES, 1..3, Simple(userid::flags);
+    "slice" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        let size = units::size(&w[0]).ok_or(invalid("slice"))?;
+        put(&mut r.said().slice, "slice", size)
+    });
 
     // Requests, connections, and their limits.
     "absolute_redirect" ALL_PLACES, 1..1, Flag(|s| &mut s.absolute_redirect);
@@ -174,7 +205,7 @@ table! {
         put(&mut r.said().large_client_header_buffers, "large_client_header_buffers", buffers)
     });
     "client_max_body_size" ALL_PLACES, 1..1, Simple(|r, _, w| {
-        let size = units::size(&w[0]).ok_or(invalid("client_max_body_size"))?;
+        let size = units::offset(&w[0]).ok_or(invalid("client_max_body_size"))?;
         put(&mut r.said().client_max_body_size, "client_max_body_size", size)
     });
     "client_body_buffer_size" ALL_PLACES, 1..1, Bytes(|s| &mut s.client_body_buffer_size);
@@ -299,11 +330,18 @@ table! {
         let kinds = [("html", Listing::Html), ("xml", Listing::Xml), ("json", Listing::Json), ("jsonp", Listing::Jsonp)];
         put(&mut r.said().autoindex_format, "autoindex_format", choice(&w[0], &kinds)?)
     });
+    "dav_methods" ALL_PLACES, 1..ANY, Simple(answers::dav_methods);
+    "dav_access" ALL_PLACES, 1..3, Simple(|r, _, w| {
+        let mode = answers::access(w)?;
+        put(&mut r.said().dav_access, "dav_access", mode)
+    });
+    "create_full_put_path" ALL_PLACES, 1..1, Flag(|s| &mut s.create_full_put_path);
+    "min_delete_depth" ALL_PLACES, 1..1, Number(|s| &mut s.min_delete_depth);
     "add_header" WITH_IF, 2..3, Simple(|r, _, w| add(r, w, |s| &mut s.add_header));
     "add_trailer" WITH_IF, 2..3, Simple(|r, _, w| add(r, w, |s| &mut s.add_trailer));
     "expires" WITH_IF, 1..2, Simple(expires);
     "charset" WITH_IF, 1..1, Simple(charset);
-    "charset_types" ALL_PLACES, 1..ANY, Simple(|r, s, w| kinds(r, s, "charset_types", w, "text/html", |s| &mut s.charset_types));
+    "charset_types" ALL_PLACES, 1..ANY, Simple(|r, s, w| kinds(r, s, w, |s| &mut s.charset_types));
     "gzip" WITH_IF, 1..1, Flag(|s| &mut s.gzip);
     "gzip_static" ALL_PLACES, 1..1, Simple(|r, _, w| {
         put(&mut r.said().gzip_static, "gzip_static", extent(&w[0])?)
@@ -318,7 +356,7 @@ table! {
         put(&mut r.said().gunzip_buffers, "gunzip_buffers", buffers)
     });
     "gzip_comp_level" ALL_PLACES, 1..1, Simple(|r, _, w| {
-        let level = units::number(&w[0]).ok_or("invalid number")?;
+        let level = proxy::number("gzip_comp_level", &w[0])?;
         if !(1..=9).contains(&level) {
             return Err("value must be between 1 and 9".into());
         }
@@ -345,9 +383,9 @@ table! {
     "sub_filter_once" ALL_PLACES, 1..1, Flag(|s| &mut s.sub_filter_once);
     "sub_filter_last_modified" ALL_PLACES, 1..1, Flag(|s| &mut s.sub_filter_last_modified);
     "sub_filter_types" ALL_PLACES, 1..ANY, Simple(|r, s, w| {
-        kinds(r, s, "sub_filter_types", w, "text/html", |s| &mut s.sub_filter_types)
+        kinds(r, s, w, |s| &mut s.sub_filter_types)
     });
-    "gzip_types" ALL_PLACES, 1..ANY, Simple(|r, s, w| kinds(r, s, "gzip_types", w, "text/html", |s| &mut s.gzip_types));
+    "gzip_types" ALL_PLACES, 1..ANY, Simple(|r, s, w| kinds(r, s, w, |s| &mut s.gzip_types));
 
     // Other servers.
     "upstream" HTTP, 1..1, Block(proxy::upstream);
@@ -362,7 +400,6 @@ table! {
     "keepalive_time" UPSTREAM, 1..1, Simple(proxy::keepalive_time);
     "keepalive_timeout" UPSTREAM, 1..1, Simple(proxy::keepalive_timeout);
     "proxy_pass" LOCATION | IF | LIMIT, 1..1, Simple(proxy::pass);
-    "proxy_set_header" ALL_PLACES, 2..2, Simple(proxy::set_header);
     "proxy_http_version" ALL_PLACES, 1..1, Simple(|r, _, w| {
         let version = choice(&w[0], &[("1.0", 10), ("1.1", 11)])?;
         put(&mut r.said().proxy_http_version, "proxy_http_version", version)
@@ -383,64 +420,32 @@ table! {
         proxy::cookie(r, "proxy_cookie_path", w, |s| &mut s.proxy_cookie_path)
     });
     "proxy_cookie_flags" ALL_PLACES, 1..4, Simple(proxy::cookie_flags);
-    "proxy_ssl_protocols" ALL_PLACES, 1..ANY, Simple(|r, _, w| {
-        let name = "proxy_ssl_protocols";
-        put(&mut r.said().proxy_ssl_protocols, name, protocols(name, w)?)
-    });
-    "proxy_ssl_ciphers" ALL_PLACES, 1..1, Simple(|r, _, w| {
-        put(&mut r.said().proxy_ssl_ciphers, "proxy_ssl_ciphers", Rc::new(w[0].clone()))
-    });
-    "proxy_ssl_name" ALL_PLACES, 1..1, Simple(|r, _, w| {
-        let name = Value::parse(&w[0], &mut r.names)?;
-        put(&mut r.said().proxy_ssl_name, "proxy_ssl_name", Some(name))
-    });
-    "proxy_ssl_server_name" ALL_PLACES, 1..1, Flag(|s| &mut s.proxy_ssl_server_name);
-    "proxy_ssl_session_reuse" ALL_PLACES, 1..1, Flag(|s| &mut s.proxy_ssl_session_reuse);
-    "proxy_ssl_verify" ALL_PLACES, 1..1, Flag(|s| &mut s.proxy_ssl_verify);
-    "proxy_ssl_verify_depth" ALL_PLACES, 1..1, Simple(|r, _, w| {
-        let name = "proxy_ssl_verify_depth";
-        put(&mut r.said().proxy_ssl_verify_depth, name, proxy::number(name, &w[0])?)
-    });
-    "proxy_ssl_trusted_certificate" ALL_PLACES, 1..1, Simple(|r, _, w| {
-        file(r, "proxy_ssl_trusted_certificate", w, |s| &mut s.proxy_ssl_trusted_certificate)
-    });
-    "proxy_ssl_crl" ALL_PLACES, 1..1, Simple(|r, _, w| file(r, "proxy_ssl_crl", w, |s| &mut s.proxy_ssl_crl));
-    "proxy_ssl_certificate" ALL_PLACES, 1..1, Simple(|r, _, w| {
-        proxy::secret(r, "proxy_ssl_certificate", w, |s| &mut s.proxy_ssl_certificate)
-    });
-    "proxy_ssl_certificate_key" ALL_PLACES, 1..1, Simple(|r, _, w| {
-        proxy::secret(r, "proxy_ssl_certificate_key", w, |s| &mut s.proxy_ssl_certificate_key)
-    });
-    "proxy_ssl_password_file" ALL_PLACES, 1..1, Simple(|r, _, w| {
-        passwords(r, "proxy_ssl_password_file", w, |s| &mut s.proxy_ssl_password_file)
-    });
     "proxy_headers_hash_max_size" ALL_PLACES, 1..1, Simple(|_, _, w| table_size("proxy_headers_hash_max_size", w));
     "proxy_headers_hash_bucket_size" ALL_PLACES, 1..1, Simple(|_, _, w| table_size("proxy_headers_hash_bucket_size", w));
     "proxy_cache_convert_head" ALL_PLACES, 1..1, Flag(|s| &mut s.proxy_cache_convert_head);
-    "fastcgi_pass" LOCATION | IF, 1..1, Simple(fastcgi::pass);
-    "fastcgi_param" ALL_PLACES, 2..3, Simple(fastcgi::param);
     "fastcgi_index" ALL_PLACES, 1..1, Simple(|r, _, w| {
         put(&mut r.said().fastcgi_index, "fastcgi_index", Some(w[0].clone()))
     });
-    "fastcgi_split_path_info" ALL_PLACES, 1..1, Simple(fastcgi::split_path_info);
+    "fastcgi_split_path_info" ALL_PLACES, 1..1, Simple(program::split_path_info);
     "fastcgi_keep_conn" ALL_PLACES, 1..1, Flag(|s| &mut s.fastcgi_keep_conn);
     "fastcgi_catch_stderr" ALL_PLACES, 1..1, Simple(|r, _, w| {
         proxy::push(&mut r.said().fastcgi_catch_stderr, w[0].clone())
     });
-    "scgi_temp_path" ALL_PLACES, 1..4, Simple(|r, _, w| {
-        let folder = proxy::folder(r, "scgi_temp_path", w)?;
-        put(&mut r.said().scgi_temp_path, "scgi_temp_path", Some(folder))
+    "uwsgi_modifier1" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        let number = program::modifier("uwsgi_modifier1", w)?;
+        put(&mut r.said().uwsgi_modifier1, "uwsgi_modifier1", number)
     });
-    "uwsgi_temp_path" ALL_PLACES, 1..4, Simple(|r, _, w| {
-        let folder = proxy::folder(r, "uwsgi_temp_path", w)?;
-        put(&mut r.said().uwsgi_temp_path, "uwsgi_temp_path", Some(folder))
+    "uwsgi_modifier2" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        let number = program::modifier("uwsgi_modifier2", w)?;
+        put(&mut r.said().uwsgi_modifier2, "uwsgi_modifier2", number)
     });
 
     // TLS.
     "ssl_certificate" TOP, 1..1, Simple(|r, _, w| secret(r, "ssl_certificate", w, |s| &mut s.ssl_certificate));
     "ssl_certificate_key" TOP, 1..1, Simple(|r, _, w| secret(r, "ssl_certificate_key", w, |s| &mut s.ssl_certificate_key));
     "ssl_password_file" TOP, 1..1, Simple(|r, _, w| {
-        passwords(r, "ssl_password_file", w, |s| &mut s.ssl_password_file)
+        let path = passwords(r, w)?;
+        put(&mut r.said().ssl_password_file, "ssl_password_file", Some(path))
     });
     "ssl_protocols" TOP, 1..ANY, Simple(|r, _, w| {
         put(&mut r.said().ssl_protocols, "ssl_protocols", protocols("ssl_protocols", w)?)
@@ -490,6 +495,45 @@ table! {
 // What each kind of other server has, behind a prefix of its own.
 table! {
     ONWARD
+    "pass" LOCATION | IF, 1..1, Shared(program::pass);
+    "param" ALL_PLACES, 2..3, Shared(program::param);
+    "set_header" ALL_PLACES, 2..2, Shared(proxy::set_header);
+    "ssl_protocols" ALL_PLACES, 1..ANY, Shared(|r, _, w, of| {
+        put(&mut of.said(r).ssl_protocols, of.name, protocols(of.name, w)?)
+    });
+    "ssl_ciphers" ALL_PLACES, 1..1, Shared(|r, _, w, of| {
+        put(&mut of.said(r).ssl_ciphers, of.name, Rc::new(w[0].clone()))
+    });
+    "ssl_name" ALL_PLACES, 1..1, Shared(|r, _, w, of| {
+        let name = Value::parse(&w[0], &mut r.names)?;
+        put(&mut of.said(r).ssl_name, of.name, Some(name))
+    });
+    "ssl_server_name" ALL_PLACES, 1..1, Shared(|r, _, w, of| of.flag(r, w, |s| &mut s.ssl_server_name));
+    "ssl_session_reuse" ALL_PLACES, 1..1, Shared(|r, _, w, of| of.flag(r, w, |s| &mut s.ssl_session_reuse));
+    "ssl_verify" ALL_PLACES, 1..1, Shared(|r, _, w, of| of.flag(r, w, |s| &mut s.ssl_verify));
+    "ssl_verify_depth" ALL_PLACES, 1..1, Shared(|r, _, w, of| {
+        put(&mut of.said(r).ssl_verify_depth, of.name, proxy::number(of.name, &w[0])?)
+    });
+    "ssl_trusted_certificate" ALL_PLACES, 1..1, Shared(|r, _, w, of| {
+        let path = r.path(&w[0], true);
+        put(&mut of.said(r).ssl_trusted_certificate, of.name, Some(path))
+    });
+    "ssl_crl" ALL_PLACES, 1..1, Shared(|r, _, w, of| {
+        let path = r.path(&w[0], true);
+        put(&mut of.said(r).ssl_crl, of.name, Some(path))
+    });
+    "ssl_certificate" ALL_PLACES, 1..1, Shared(|r, _, w, of| {
+        let named = proxy::secret(r, of.name, w)?;
+        put(&mut of.said(r).ssl_certificate, of.name, named)
+    });
+    "ssl_certificate_key" ALL_PLACES, 1..1, Shared(|r, _, w, of| {
+        let named = proxy::secret(r, of.name, w)?;
+        put(&mut of.said(r).ssl_certificate_key, of.name, named)
+    });
+    "ssl_password_file" ALL_PLACES, 1..1, Shared(|r, _, w, of| {
+        let path = passwords(r, w)?;
+        put(&mut of.said(r).ssl_password_file, of.name, Some(path))
+    });
     "pass_request_headers" ALL_PLACES, 1..1, Shared(|r, _, w, of| of.flag(r, w, |s| &mut s.pass_request_headers));
     "pass_request_body" ALL_PLACES, 1..1, Shared(|r, _, w, of| of.flag(r, w, |s| &mut s.pass_request_body));
     "hide_header" ALL_PLACES, 1..1, Shared(|r, _, w, of| proxy::push(&mut of.said(r).hide_header, w[0].clone()));
@@ -554,7 +598,8 @@ table! {
     "cache_lock_age" ALL_PLACES, 1..1, Shared(|r, _, w, of| of.time(r, w, |s| &mut s.cache_lock_age));
     "cache_lock_timeout" ALL_PLACES, 1..1, Shared(|r, _, w, of| of.time(r, w, |s| &mut s.cache_lock_timeout));
     "cache_max_range_offset" ALL_PLACES, 1..1, Shared(|r, _, w, of| {
-        put(&mut of.said(r).cache_max_range_offset, of.name, Some(of.size(w)?))
+        let size = units::offset(&w[0]).ok_or_else(|| invalid(of.name))?;
+        put(&mut of.said(r).cache_max_range_offset, of.name, Some(size))
     });
     "cache_bypass" ALL_PLACES, 1..ANY, Shared(|r, _, w, of| cache::values(r, w, of, |s| &mut s.cache_bypass));
     "no_cache" ALL_PLACES, 1..ANY, Shared(|r, _, w, of| cache::values(r, w, of, |s| &mut s.no_cache));
@@ -586,15 +631,46 @@ impl Of<'_> {
         units::size(&words[0]).ok_or_else(|| invalid(self.name))
     }
 }
+/// Whether servers of this kind have this one of the directives that others have, too.
+fn is_for(protocol: Protocol, name: &str) -> bool {
+    let is_about_tls = name.starts_with("ssl_");
+    match protocol {
+        // This one has a rule of its own for the address.
+        Protocol::Http => !matches!(name, "pass" | "param"),
+        Protocol::FastCgi => !is_about_tls && name != "set_header",
+        Protocol::Uwsgi => !matches!(name, "set_header" | "send_lowat"),
+        Protocol::Scgi => !is_about_tls && !matches!(name, "set_header" | "send_lowat"),
+        Protocol::Grpc => {
+            is_about_tls
+                || matches!(
+                    name,
+                    "pass"
+                        | "set_header"
+                        | "hide_header"
+                        | "pass_header"
+                        | "ignore_headers"
+                        | "connect_timeout"
+                        | "send_timeout"
+                        | "read_timeout"
+                        | "buffer_size"
+                        | "intercept_errors"
+                        | "bind"
+                        | "socket_keepalive"
+                        | "next_upstream"
+                        | "next_upstream_tries"
+                        | "next_upstream_timeout"
+                )
+        }
+    }
+}
 /// The directives of a name, which can mean different things in different places, and the kind
 /// of other server that they are about.
 pub fn named(name: &str) -> impl Iterator<Item = (&'static Directive, Protocol)> + use<'_> {
     let own = ALL.iter().filter(move |known| known.name == name);
-    let prefixes = [("proxy_", Protocol::Http), ("fastcgi_", Protocol::FastCgi)];
-    let shared = prefixes.into_iter().filter_map(move |(prefix, protocol)| {
-        let rest = name.strip_prefix(prefix)?;
+    let shared = Protocol::ALL.into_iter().filter_map(move |protocol| {
+        let rest = name.strip_prefix(protocol.prefix())?.strip_prefix('_')?;
         let known = ONWARD.iter().find(|known| known.name == rest)?;
-        Some((known, protocol))
+        is_for(protocol, rest).then_some((known, protocol))
     });
     own.map(|known| (known, Protocol::Http)).chain(shared)
 }
@@ -619,9 +695,8 @@ impl Directive {
                 put(slot(said), self.name, size as usize)
             }
             Does::Number(slot) => {
-                let shown = || format!("invalid number \"{}\"", text(&words[0]));
-                let number = units::number(&words[0]).ok_or_else(shown)?;
-                put(slot(said), self.name, number as usize)
+                let number = proxy::number(self.name, &words[0])?;
+                put(slot(said), self.name, number)
             }
             Does::Time(slot) => put(
                 slot(said),
@@ -696,17 +771,12 @@ fn file(
     put(slot(reader.said()), name, Some(path))
 }
 /// A file with passwords, which has to be there even if no key needs one.
-fn passwords(
-    reader: &mut Reader<'_>,
-    name: &str,
-    words: Words<'_>,
-    slot: Slot<Option<Vec<u8>>>,
-) -> Outcome {
+fn passwords(reader: &Reader<'_>, words: Words<'_>) -> Result<Vec<u8>, Fault> {
     let path = reader.path(&words[0], true);
-    if let Err(error) = std::fs::File::open(OsStr::from_bytes(&path)) {
-        return Err(failure("open()", &path, &error).into());
+    match std::fs::File::open(OsStr::from_bytes(&path)) {
+        Ok(_) => Ok(path),
+        Err(error) => Err(failure("open()", &path, &error).into()),
     }
-    file(reader, name, words, slot)
 }
 /// Refuse what is no path, but something else with a certificate or a key.
 fn is_file(name: &str, word: &[u8]) -> Result<(), String> {
@@ -966,14 +1036,7 @@ fn limit_conn(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome 
     Ok(())
 }
 fn table_size(name: &str, words: Words<'_>) -> Outcome {
-    match units::size(&words[0]) {
-        Some(_) => Ok(()),
-        None => Err(format!(
-            "invalid number \"{}\" in \"{name}\" directive",
-            text(&words[0])
-        )
-        .into()),
-    }
+    proxy::number(name, &words[0]).map(drop).map_err(Into::into)
 }
 fn buffers(name: &str, words: Words<'_>) -> Result<(usize, usize), String> {
     let count = units::number(&words[0]).filter(|count| *count > 0);
@@ -1039,16 +1102,17 @@ fn worker_priority(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Out
     let number = std::str::from_utf8(&words[0])
         .ok()
         .and_then(|word| word.parse().ok());
-    let number = number.ok_or_else(|| format!("invalid number \"{}\"", text(&words[0])))?;
+    let number = number.ok_or("\"worker_priority\" directive invalid number")?;
     put(&mut reader.main.priority, "worker_priority", number)
 }
 fn worker_files(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
+    let name = "worker_rlimit_nofile";
     let number = units::number(&words[0]);
-    let number = number.ok_or_else(|| format!("invalid number \"{}\"", text(&words[0])))?;
-    put(&mut reader.main.files, "worker_rlimit_nofile", number)
+    let number = number.ok_or_else(|| format!("\"{name}\" directive invalid number"))?;
+    put(&mut reader.main.files, name, number)
 }
 fn worker_core(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
-    let size = units::size(&words[0]).ok_or_else(|| invalid("worker_rlimit_core"))?;
+    let size = units::offset(&words[0]).ok_or_else(|| invalid("worker_rlimit_core"))?;
     put(&mut reader.main.core, "worker_rlimit_core", size)
 }
 fn shutdown_timeout(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
@@ -1603,16 +1667,19 @@ fn charset(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
     };
     put(&mut reader.said().charset, "charset", value)
 }
-/// The types of a filter, one of which it has in every case.
+/// The types of a body that something is for, pages in every case. Each line adds to the one
+/// before it.
 fn kinds(
     reader: &mut Reader<'_>,
     source: &Source,
-    name: &str,
     words: Words<'_>,
-    always: &str,
     slot: Slot<Rc<Kinds>>,
 ) -> Outcome {
-    let mut list = vec![always.as_bytes().to_vec()];
+    let mut list = match slot(reader.said()).as_deref() {
+        Some(Kinds::All) => return Ok(()),
+        Some(Kinds::These(list)) => list.clone(),
+        None => vec![b"text/html".to_vec()],
+    };
     let mut all = false;
     for word in words {
         if word == b"*" {
@@ -1627,7 +1694,8 @@ fn kinds(
         list.push(word);
     }
     let kinds = if all { Kinds::All } else { Kinds::These(list) };
-    put(slot(reader.said()), name, Rc::new(kinds))
+    *slot(reader.said()) = Some(Rc::new(kinds));
+    Ok(())
 }
 fn gzip_proxied(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
     let mut set = 0;

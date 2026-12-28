@@ -139,7 +139,7 @@ impl Config {
         })
     }
 }
-/// A bad value of an option, which the message shows in its own bytes.
+/// A bad value of an option, in its own bytes.
 #[derive(Debug)]
 pub(super) struct Complaint {
     pub before: &'static str,
@@ -450,6 +450,8 @@ enum Start {
         regex: bool,
     },
     Bad(u8),
+    /// Neither a place nor a search.
+    Nowhere,
 }
 fn start(arg: &[u8]) -> Option<Start> {
     let arg = arg.strip_prefix(b"+")?;
@@ -473,24 +475,20 @@ fn start(arg: &[u8]) -> Option<Start> {
     if arg.is_empty() {
         return Some(Start::At(-1, 1));
     }
-    location(std::str::from_utf8(arg).ok()?).map(|(l, c)| Start::At(l, c))
+    let place = std::str::from_utf8(arg).ok().and_then(location);
+    Some(place.map_or(Start::Nowhere, |(l, c)| Start::At(l, c.unwrap_or(1))))
 }
-/// A line and column as given: from 1, or from the end when negative.
-pub(super) fn location(s: &str) -> Option<(isize, isize)> {
+/// A line, a column, or both, as given: from 1, or from the end when negative. The line is 0
+/// when it is not given.
+pub(super) fn location(s: &str) -> Option<(isize, Option<isize>)> {
     let s = s.trim();
-    let (line, col) = s.split_once([',', '.', ':']).unwrap_or((s, "1"));
-    let given = !line.is_empty() || !col.is_empty();
-    let line = if line.is_empty() {
-        0
-    } else {
-        line.trim().parse().ok()?
-    };
-    let col = if col.is_empty() {
-        1
-    } else {
-        col.trim().parse().ok()?
-    };
-    given.then_some((line, col))
+    let number = |s: &str| s.trim().parse::<isize>().ok();
+    let line = |s: &str| number(s).map(|n| if n == 0 { 1 } else { n });
+    match s.split_once([',', '.', ':']) {
+        Some(("", col)) => Some((0, Some(number(col)?))),
+        Some((row, col)) => Some((line(row)?, Some(number(col)?))),
+        None => Some((line(s)?, None)),
+    }
 }
 fn open_all(o: &mut Config, operands: Vec<OsString>) -> io::Result<Vec<Buffer>> {
     let mut buffers: Vec<Buffer> = Vec::new();
@@ -509,7 +507,7 @@ fn open_all(o: &mut Config, operands: Vec<OsString>) -> io::Result<Vec<Buffer>> 
                 path = name;
             }
         }
-        let mut b = match Buffer::open(path.into(), o) {
+        let mut b = match Buffer::open(files::real(path.as_bytes()), o) {
             Ok(b) => b,
             Err(e) => {
                 let mut b = Buffer::empty();
@@ -546,6 +544,7 @@ fn open_all(o: &mut Config, operands: Vec<OsString>) -> io::Result<Vec<Buffer>> 
             Some(Start::Bad(c)) => {
                 b.greeting = Some(format!("Invalid search modifier '{}'", c as char).into())
             }
+            Some(Start::Nowhere) => b.greeting = Some("Invalid line or column number".into()),
             None => (),
         }
         buffers.push(b)
@@ -591,7 +590,7 @@ fn settings(o: &mut Config) {
     if system.is_file() {
         read_settings(o, system, true)
     }
-    let home = env::var_os("HOME").map(PathBuf::from);
+    let home = files::home();
     let places = [
         home.as_ref().map(|h| h.join(".nanorc")),
         env::var_os("XDG_CONFIG_HOME").map(|d| PathBuf::from(d).join("nano/nanorc")),

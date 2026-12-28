@@ -4,7 +4,7 @@
 
 Edit text on a terminal screen.
 
-Compared with **Vim 9.1.1230**, the version in Debian 13, in 77 of its [82 test cases](../../userland/vi/suite).
+Compared with **Vim 9.1.1230**, the version in Debian 13, in 81 of its [86 test cases](../../userland/vi/suite).
 
 > [!NOTE]
 > **What's missing:** Folds, syntax colors, Vim scripts, plug-ins, `:help`, and some commands, such as `:tselect`. [Limits](#limits) has more.
@@ -128,7 +128,7 @@ In place of a file, `-` is the text that comes through a pipe or from a file, as
 ## Moving
 
 - **`h`**, **`j`**, **`k`**, **`l`**\
-  Left, down, up, and right. The arrow keys, Home, End, Page Up, and Page Down work too.
+  Left, down, up, and right. The arrow keys, Home, End, Page Up, and Page Down work too. Ctrl or Shift with the left and right arrow goes a word back and on, also while text is inserted, Shift with up and down a page, and Ctrl-Home and Ctrl-End to the start and the end of the text. Other keys that a terminal sends, and its reports of the mouse, do nothing.
 
 - **`0`**, **`^`**, **`$`**, **`g_`**, **`|`**\
   The start of the line, its first character that is not blank, its end, its last character that is not blank, and the column that the count names.
@@ -269,7 +269,7 @@ A register's name comes before a command.
 
 ### Inserting
 
-`Ctrl-W` and `Ctrl-U` erase a word and the text typed on the line, and `Ctrl-T` and `Ctrl-D` shift the line. `Ctrl-R` inserts a register, `Ctrl-A` the last insertion, and `Ctrl-E` and `Ctrl-Y` the character below or above. `Ctrl-V` inserts the next key as it is, or a character by its number, as in `Ctrl-V u20ac`. `Ctrl-O` runs one command. `Ctrl-G u` starts another step of undo, `Ctrl-G j` and `Ctrl-G k` go on in the line below or above, in the column where the text started, and after `Ctrl-G U` an arrow to the left or right does not end the change, which `.` then repeats as a whole. Text that the terminal pastes goes in as it is, without indentation or mappings.
+`Ctrl-W` and `Ctrl-U` erase a word and the text typed on the line, and `Ctrl-T` and `Ctrl-D` shift the line. `Ctrl-R` inserts a register, `Ctrl-A` the last insertion, and `Ctrl-E` and `Ctrl-Y` the character below or above. `Ctrl-V` inserts the next key as it is, or a character by its number, as in `Ctrl-V u20ac`. `Ctrl-O` runs one command. `Ctrl-G u` starts another step of undo, `Ctrl-G j` and `Ctrl-G k` go on in the line below or above, in the column where the text started, and after `Ctrl-G U` an arrow to the left or right does not end the change, which `.` then repeats as a whole. Text that the terminal pastes goes in as it is, without indentation or mappings, and takes the place of a selection. It shows when all of it is there. If the terminal never sends its end, as when a connection drops a part, vi says so when nothing has come for a second, also in place of a : line or a search that is typed. `Ctrl-C` ends the paste then, if nothing comes for another second, because the text itself can have that byte. What came goes in, and the command goes on. Vim shows such a text, and the keys after it, as they come, also until `Ctrl-C`.
 
 ### Files, declarations, and tags
 
@@ -364,7 +364,7 @@ Tab completes a command, the name of a file, a folder, a buffer, or an option, a
 The up and down arrows go to earlier and later lines that start with what was typed, and `Ctrl-P` and `Ctrl-N` to all of them. Searches have a list of their own. `Ctrl-B` and `Ctrl-E` go to the start and the end of the line, and Shift with an arrow goes over a word. `Ctrl-W` and `Ctrl-U` erase a word and all before the cursor. `Ctrl-V` takes the next key as it is, or a character by its number. `Ctrl-R` and a register's name put its text there, and `Ctrl-R Ctrl-W`, `Ctrl-A`, `Ctrl-F`, and `Ctrl-L` the word, the text between blanks, the file's name, and the line at the cursor. These keys work in a search too, except for those that complete.
 
 - **`:w`**, **`:w!`**, **`:w FILE`**, **`:w >>FILE`**, **`:w !COMMAND`**, **`:sav FILE`**, **`:up`**, **`:wq`**, **`:x`**, **`ZZ`**\
-  Save, also over a read-only file, to another file, at the end of one that exists, or as the input of a command, save under a new name, save if something changed, and save and leave. A command's input is not a saved file. Without ! a text replaces a file only if all of it was read from that file or saved there. So only `:w!` writes it after `:f` with a name that exists, and after `:w` >> or a part of the text went there. Where another program has changed the file, each of these asks first, also with !: y writes over what it did, and n saves nothing.
+  Save, also over a read-only file, to another file, at the end of one that exists, or as the input of a command, save under a new name, save if something changed, and save and leave. A command's input is not a saved file. Without ! a text replaces a file only if all of it was read from that file or saved there. So only `:w!` writes it after `:f` with a name that exists, and after `:w` >> or a part of the text went there. Where another program has changed the file, each of these asks first, also with !: y writes over what it did, and n saves nothing. A file that you may not write takes `:w!`. If it is yours, it keeps its mode. If it is another user's, a file of your own takes its place where you may write in its folder, except for a file with several names and a symbolic link.
 
 - **`:q`**, **`:q!`**, **`:qa`**, **`ZQ`**\
   Leave, and leave without saving.
@@ -463,7 +463,7 @@ The up and down arrows go to earlier and later lines that start with what was ty
   Run a command, or pass lines through one.
 
 - **`:map`**, **`:map!`**, **`:unmap`**, **`:ab`**, **`:una`**\
-  Map keys in command mode or insert mode, and define abbreviations. `:nmap`, `:vmap`, `:omap`, `:imap`, and `:cmap` do so for one mode, `:noremap` and its relatives map to keys as they are without mappings, and `:mapc` forgets all. `<buffer>` in front of the keys makes a mapping for this file only, which goes before one for all files, `<unique>` refuses one that is there already, and `<silent>` shows nothing of its command line. Special keys have names such as `<CR>`, `<Esc>`, `<Space>`, `<C-W>`, `<F2>`, and `<Leader>`, which `:let mapleader` sets.
+  Map keys in command mode or insert mode, and define abbreviations. `:nmap`, `:vmap`, `:omap`, `:imap`, and `:cmap` do so for one mode, `:noremap` and its relatives map to keys as they are without mappings, and `:mapc` forgets all. `<buffer>` in front of the keys makes a mapping for this file only, which goes before one for all files, `<unique>` refuses one that is there already, and `<silent>` shows nothing of its command line. Special keys have names such as `<CR>`, `<Esc>`, `<Space>`, `<C-W>`, `<C-Left>`, `<F2>`, and `<Leader>`, which `:let mapleader` sets.
 
 - **`:set OPTION`**, **`:set noOPTION`**, **`:set OPTION=VALUE`**, **`:set OPTION?`**\
   Change or show an option. `:set` shows the ones that were changed, and `:set all` shows all. `:setl` and `:setg` set the values that [Windows and buffers](#windows-and-buffers) explains.
@@ -678,7 +678,8 @@ When another vi or ex has a file open, or ended without saving its edits, vi sho
 - The script language is refused: autocmd, call, command, echo, execute, function, if, and let, except for let mapleader, and with it \<expr> in a mapping, \\= in a replacement, `:put` =, the register =, and `Ctrl-R` = in text. So are plug-ins and file types, syntax colors, highlight, and colorscheme, and the reference manual, `:help`.
 - These commands of Vim are missing too, and a line fails at one: `:sandbox`, `:arglocal` and `:argglobal`, `:undojoin`, `:mkexrc` and `:mkvimrc`, `:balt`, `:behave`, `:fixdel`, `:horizontal`, `:iput`, `:intro`, `:language`, `:syncbind`, `:winpos` and `:winsize`, `:*`, maps for the modes that are not here, such as `:smap`, `:tmap`, and `:lmap`, and the l of `:sort`.
 - Of the options of Debian's vi, `-C`, `-d`, `-i` with a file, `-l`, `-T`, `-V`, `-y`, `--log`, and `--startuptime` are refused. What it refuses itself, such as `-q`, `-x`, `-g`, and `--remote`, is refused too.
-- Debian's vi is a small Vim, and what that refuses is not here either: folds, the lists of errors of `:make`, `:grep`, and `:vimgrep`, which `:cdo` and `:ldo` use, `:diffthis` and all others that compare texts, `:mksession` and `:mkview`, `:goto`, `:terminal`, spelling, signs, and help with the names of tags. Debian has them in a larger package, vim.
+- Debian's vi is a small Vim, which refuses the script language, plug-ins, and syntax colors itself. What else it refuses is not here either: folds, the lists of errors of `:make`, `:grep`, and `:vimgrep`, which `:cdo` and `:ldo` use, `:diffthis` and all others that compare texts, `:mksession` and `:mkview`, `:goto`, `:terminal`, spelling, signs, and help with the names of tags. Debian has them in a larger package, vim.
+- A file that you may not read ends vi at the start with a message, and `:e` and `:n` then keep the text that is shown. Vim opens an empty text with the name of the file.
 - There is no mouse. The commands with z that fold are refused. So are the keys after `Ctrl-W` that are not named above. Ctrl-Page Up and Ctrl-Page Down do nothing while text is inserted.
 - winminheight and winminwidth are 1. statusline, rulerformat, and tabline refuse `%{EXPRESSION}` and %!, which need the script language, and %#NAME# and %1\*, which are colors. %y, %h, %w, %q, and %k show nothing, because there are no file types, help files, previews, lists of errors, or keymaps. The line of the pages follows the cursor, where Vim draws it again only now and then.
 - Text can be selected, and is not typed over at once as in Vim's Select mode, which `gh`, `gH`, and `Ctrl-G` in a selection start there. `g@` is missing, because its option operatorfunc needs the script language, and so is `Ctrl-\` `Ctrl-O`.
