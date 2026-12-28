@@ -1,0 +1,97 @@
+before 12x50 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 12x50 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 12x50 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 12x50 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 12x50 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 12x50 cursor 12 12 visible true
+1|/* A sum */
+style 1 1 (Color { r: 79, g: 136, b: 222 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+2|int sum(int n)
+style 2 1 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 2 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 2 9 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 2 13 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+3|{
+style 3 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+4|        if (n > 1)
+style 4 1 blank Color { r: 30, g: 30, b: 40 }
+style 4 9 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 4 12 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 4 17 (Color { r: 224, g: 91, b: 91 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 4 18 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+5|                return n + sum(n - 1); // again
+style 5 1 blank Color { r: 30, g: 30, b: 40 }
+style 5 17 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 5 24 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 5 36 (Color { r: 224, g: 91, b: 91 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 5 37 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 5 40 (Color { r: 79, g: 136, b: 222 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+6|        return 1;
+style 6 1 blank Color { r: 30, g: 30, b: 40 }
+style 6 9 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 6 16 (Color { r: 224, g: 91, b: 91 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 6 17 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+7|}
+style 7 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+8|char *s = "sum";
+style 8 1 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 8 6 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 8 11 (Color { r: 224, g: 91, b: 91 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 8 16 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+9|~
+style 9 1 (Color { r: 139, g: 196, b: 255 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+10|~
+style 10 1 (Color { r: 139, g: 196, b: 255 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+11|DiffAdd  DiffChange  DiffDelete  DiffText
+style 11 1 (Color { r: 0, g: 0, b: 0 }, Color { r: 255, g: 255, b: 120 }, false, false, false)
+style 11 8 blank Color { r: 204, g: 204, b: 204 }
+style 11 10 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, true)
+12|:hi DiffAdd
+style 12 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+during 12x50 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 12x50 cursor 12 18 visible true
+1|/* A sum */
+style 1 1 (Color { r: 79, g: 136, b: 222 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+2|int sum(int n)
+style 2 1 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 2 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 2 9 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 2 13 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+3|{
+style 3 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+4|        if (n > 1)
+style 4 1 blank Color { r: 30, g: 30, b: 40 }
+style 4 9 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 4 12 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 4 17 (Color { r: 224, g: 91, b: 91 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 4 18 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+5|                return n + sum(n - 1); // again
+style 5 1 blank Color { r: 30, g: 30, b: 40 }
+style 5 17 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 5 24 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 5 36 (Color { r: 224, g: 91, b: 91 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 5 37 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 5 40 (Color { r: 79, g: 136, b: 222 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+6|        return 1;
+style 6 1 blank Color { r: 30, g: 30, b: 40 }
+style 6 9 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 6 16 (Color { r: 224, g: 91, b: 91 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 6 17 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+7|}
+style 7 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+8|char *s = "sum";
+style 8 1 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 8 6 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 8 11 (Color { r: 224, g: 91, b: 91 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 8 16 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+9|~
+style 9 1 (Color { r: 139, g: 196, b: 255 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+10|~
+style 10 1 (Color { r: 139, g: 196, b: 255 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+11|Comment  ComplMatchIns
+style 11 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, true)
+style 11 10 (Color { r: 0, g: 0, b: 0 }, Color { r: 255, g: 255, b: 120 }, false, false, false)
+style 11 23 blank Color { r: 204, g: 204, b: 204 }
+12|:hi ComplMatchIns
+style 12 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+after 12x50 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0

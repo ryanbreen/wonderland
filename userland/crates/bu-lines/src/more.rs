@@ -126,12 +126,26 @@ pub(crate) enum More {
     Directory,
     Digraphs,
     Nothing,
+    /// The colors of code and of the screen, in colors.rs.
+    Colors(Colors),
     /// Refused, with the reason.
     Refused(&'static str),
 }
 
+/// The commands of the colors.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Colors {
+    Syntax,
+    Highlight,
+    Scheme,
+    Match,
+    /// Whether the other one of a pair of brackets stands out.
+    Brackets(bool),
+}
+
 pub(crate) const SCRIPT: &str = "Vim's script language is not here";
-pub(crate) const COLORS: &str = "Syntax colors are not here";
+pub(crate) const COLORS: &str = "This part of the colors is not here";
+pub(crate) const OWN_SYNTAX: &str = "Rules of your own for the colors are not here";
 pub(crate) const PLUGINS: &str = "Packages and runtime files of Vim are not here";
 const HELP: &str = "The reference manual is not here; see vi(1)";
 
@@ -255,10 +269,12 @@ const COMMANDS: &[(&str, usize, More)] = &[
     ("pwd", 2, More::Directory),
     ("digraphs", 3, More::Digraphs),
     ("nohlsearch", 3, More::Nothing),
-    ("syntax", 2, More::Refused(COLORS)),
-    ("highlight", 2, More::Refused(COLORS)),
-    ("colorscheme", 4, More::Refused(COLORS)),
-    ("match", 3, More::Refused(COLORS)),
+    ("syntax", 2, More::Colors(Colors::Syntax)),
+    ("highlight", 2, More::Colors(Colors::Highlight)),
+    ("colorscheme", 4, More::Colors(Colors::Scheme)),
+    ("match", 3, More::Colors(Colors::Match)),
+    ("DoMatchParen", 12, More::Colors(Colors::Brackets(true))),
+    ("NoMatchParen", 12, More::Colors(Colors::Brackets(false))),
     ("filetype", 5, More::Events(Events::Types)),
     ("runtime", 2, More::Runtime),
     ("packadd", 2, More::Refused(PLUGINS)),
@@ -658,6 +674,7 @@ impl More {
             | More::Opens(_)
             | More::Before(Modifier::Verbose)
             | More::Sleep
+            | More::Colors(Colors::Match)
             | More::WindowKey => Some(Unit::Count),
             _ => None,
         }
@@ -1446,12 +1463,18 @@ impl Editor {
                     return Err(PLUGINS);
                 }
             }
+            More::Colors(what) => match what {
+                Colors::Syntax => self.syntax(args, out)?,
+                Colors::Highlight => self.highlight(args, bang, out)?,
+                Colors::Scheme => self.colorscheme(args, out)?,
+                Colors::Match => self.match_command(range.map_or(1, |r| r.1), args)?,
+                Colors::Brackets(on) => self.colors.brackets = on,
+            },
             // These run what comes after them, and never come here.
             More::Before(_) => {}
             More::Nothing => {}
             // They are off already.
-            More::Refused(COLORS | PLUGINS)
-                if args.rsplit(|b| *b == b' ').next() == Some(b"off") => {}
+            More::Refused(PLUGINS) if args.rsplit(|b| *b == b' ').next() == Some(b"off") => {}
             More::Refused(why) => return Err(why),
         }
         Ok(())
@@ -1773,7 +1796,7 @@ impl Editor {
                 continue;
             }
             let shown = super::without_controls(line);
-            let end = shown.unit_indices().map(|(at, _)| at).nth(63);
+            let end = shown.unit_indices().map(|(at, _)| at).nth(64);
             let mut text = format!(" {} {row:6} {col:4} ", char::from(name)).into_bytes();
             text.extend_from_slice(&shown[..end.unwrap_or(shown.len())]);
             text.push(b'\n');

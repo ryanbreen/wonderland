@@ -1,9 +1,10 @@
 //! POSIX ed numbers lines from 1 and uses address 0 for insertion at the start.
 //! Marks and global selections follow line identities as offsets change.
-use super::{format::Form, journal::Source, Result, ADDRESS};
+use super::{format::Form, journal::Source, syntax::Painted, Result, ADDRESS};
 use history::{Change, Edit, History};
 pub(crate) use lines::Lines;
 use std::{
+    cell::RefCell,
     collections::{BTreeMap, HashMap, HashSet},
     rc::Rc,
 };
@@ -93,6 +94,8 @@ pub struct Buffer {
     /// The mark . goes to the first line that the command that runs changes, not to the last.
     first: bool,
     history: History,
+    /// Where comments, strings, and the like go on from one line to the next.
+    pub(crate) painted: RefCell<Painted>,
 }
 
 impl Buffer {

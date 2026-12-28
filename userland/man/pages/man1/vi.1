@@ -638,7 +638,7 @@ Show a value, show it and keep it for :mes, run it as a command, and call a func
 .B :au EVENT PATTERN COMMAND, :au!, :aug NAME, :aug END, :do EVENT
 Run COMMAND each time that EVENT comes for a file whose name fits PATTERN, take such commands away, put those that follow into a group, and run
 them now. PATTERN is as for files, with commas between several, and \fB<buffer>\fR is this file. The events are BufRead, which is BufReadPost, BufNewFile,
-BufEnter, BufLeave, BufWinEnter, BufWritePre, which is BufWrite, BufWritePost, FileType, InsertEnter, InsertLeave, VimEnter, VimLeave, VimLeavePre, VimResized, WinEnter, and WinLeave. \fB++once\fR
+BufEnter, BufLeave, BufWinEnter, BufWritePre, which is BufWrite, BufWritePost, FileType, ColorScheme, InsertEnter, InsertLeave, VimEnter, VimLeave, VimLeavePre, VimResized, WinEnter, and WinLeave. \fB++once\fR
 runs a command one time, and \fB++nested\fR lets it lead to other events. BufWritePre and BufWritePost come only for a write of the whole text to a file. What a command for
 BufWritePost or BufReadPost changes counts as not saved. A file that is left for another runs BufLeave, and with its window WinLeave. Then WinEnter, BufEnter, and BufWinEnter come, but
 for the first file BufWinEnter is before BufEnter.
@@ -657,11 +657,46 @@ Read no more of this file, and read a file below ~/.vim. The files that come wit
 .PP
 An expression has whole numbers and those with a point or an exponent, such as 1.5 and 1.0e\-3, texts in \(aq or ", $NAME, &OPTION, @a, the variables v:progname, v:version, v:true, and v:false, the operators ? :, ||, &&, ==, !=,
 <, >, <=, >=, =~, !~, \fB..\fR, +, \-, *, /, %, and !, with \fB#\fR or \fB?\fR after a comparison for the case, and the functions abs, ceil, col, empty, executable, exists,
-expand, filereadable, float2nr, floor, getcwd, getline, glob, has, isdirectory, len, line, mkdir, mode, round, sqrt, str2float, strftime, strlen, tolower, toupper, and trunc. has("NAME") is 1 only for what is here.
+expand, filereadable, float2nr, floor, getcwd, getline, glob, has, isdirectory, len, line, mkdir, mode, round, sqrt, str2float, strftime, strlen, tolower, toupper, and trunc, and matchadd, matchdelete, and clearmatches of COLORS. has("NAME") is 1 only for what is here.
 .PP
 Besides % and #, these names stand for something in expand(), in the name of a file, and in a command for the shell: \fB<cword>\fR and \fB<cWORD>\fR for the word at the cursor,
 \fB<cexpr>\fR for the name of a variable with what is in front of it, and \fB<cfile>\fR for the name of a file there. In a command for an event, \fB<afile>\fR is the file, \fB<abuf>\fR its number, and \fB<amatch>\fR its whole name, or for FileType the type.
 In a file that :so reads or that vi reads at the start, \fB<sfile>\fR and \fB<script>\fR are that file, for a command of an event they are the file that has it, and \fB<slnum>\fR and \fB<sflnum>\fR the line.
+.SS Colors
+Code of about 30 kinds is colored by what its words are, and so are messages, matches, and the other parts of the screen. The type of the file decides
+how, and without a startup file, or after :syntax on in one, the colors are on. The languages are those of shells, Python, C, C++, JSON, YAML, JavaScript, TypeScript, HTML, CSS, Markdown,
+make, Rust, Go, Java, SQL, diffs, commit messages of Git, INI and other files of settings, TOML, Dockerfiles, Vim scripts, Perl, Ruby, and PHP. HTML has CSS and JavaScript in it, and PHP has HTML.
+.TP
+.B :sy on, :sy enable, :sy off
+Color the text by its type, or no longer. on gives the groups below the looks of the color scheme again, and enable leaves those that you gave them. :set syntax=TYPE colors one text as if it had another type, and
+:set syntax=OFF does not color it.
+.TP
+.B :sy sync fromstart, :sy sync minlines=N
+What is open at the start of the window, such as a long comment, is known from the start of the text, or in a place far down from some hundred lines above it. These
+say to read all of the text, or at least N lines.
+.TP
+.B :hi, :hi GROUP
+List how groups of words look, or one of them. The groups of code are Comment, Constant, String, Character, Number, Boolean, Float, Identifier, Function, Statement, Conditional, Repeat, Label, Operator, Keyword,
+Exception, PreProc, Include, Define, Macro, PreCondit, Type, StorageClass, Structure, Typedef, Special, SpecialChar, Tag, Delimiter, SpecialComment, Debug, Underlined, Error, and Todo. Those of the screen are, among others, Normal, LineNr, CursorLine,
+CursorLineNr, CursorColumn, ColorColumn, Search, IncSearch, CurSearch, MatchParen, Visual, StatusLine, StatusLineNC, TabLine, VertSplit, Pmenu, NonText, SpecialKey, SignColumn, ErrorMsg, WarningMsg, ModeMsg, MoreMsg, Question, Title, and Directory.
+.TP
+.B :hi GROUP KEY=VALUE...
+Give GROUP a look. \fBcterm\fR has attributes, bold, underline, reverse, italic, and others with commas between them, or NONE. \fBctermfg\fR and \fBctermbg\fR are the colors of the
+letters and behind them: a number from 0 to 255, a name such as DarkBlue, fg, bg, or NONE. \fBguifg\fR and \fBguibg\fR are the colors that \fBtermguicolors\fR shows, by name or
+as #rrggbb. \fBterm\fR is for a terminal without colors. With :hi default, GROUP gets the look only if it has none.
+.TP
+.B :hi link GROUP OTHER, :hi! link GROUP OTHER, :hi clear GROUP, :hi clear
+Let GROUP look like OTHER, with ! also if it has a look of its own, take the look of GROUP away, and give all groups their first looks.
+.TP
+.B :colo NAME, :colo
+Take a color scheme, or say which one this is. The schemes are default, desert, elflord, habamax, and slate, and those in ~/.vim/colors/NAME.vim.
+.TP
+.B :mat GROUP /PATTERN/, :2mat, :3mat, :mat none
+Show what fits PATTERN in this window in the colors of GROUP. There are three of these at a time. In a script, matchadd("GROUP", "PATTERN", PRIORITY, ID) adds as many as you want
+and returns the number that matchdelete takes, and clearmatches() takes all away. A match with a priority above 0 lies over those of a search.
+.TP
+.B :NoMatchParen, :DoMatchParen
+Do not show the bracket that belongs to the one at the cursor, or show it again. :let g:loaded_matchparen = 1 in a startup file does the first too.
 .SS Modelines
 With the option \fBmodeline\fR, a line such as \fB# vim: set ts=4 et:\fR among the first or the last lines of a file, as many as \fBmodelines\fR says, sets
 options for that file. Only options that belong to one text or to how it is shown can be set there, and nothing in it runs a command.
@@ -721,9 +756,17 @@ Short names are in parentheses.
 .SS Screen
 \fBlist\fR, \fBlistchars\fR (lcs), \fBnumber\fR (nu), \fBnumberwidth\fR (nuw), \fBrelativenumber\fR (rnu), \fBreport\fR, \fBruler\fR (ru), \fBscroll\fR (scr),
 \fBscrolljump\fR (sj), \fBscrolloff\fR (so), \fBshowcmd\fR (sc), \fBshowmatch\fR (sm), \fBshowmode\fR (smd), \fBsigncolumn\fR (scl),
-\fBcursorline\fR (cul), \fBfillchars\fR (fcs), \fBtitle\fR, \fBvisualbell\fR (vb), \fBt_vb\fR, \fBmore\fR, and \fBwindow\fR.
+\fBcursorline\fR (cul), \fBcursorcolumn\fR (cuc), \fBcolorcolumn\fR (cc), \fBbackground\fR (bg), \fBtermguicolors\fR (tgc), \fBt_Co\fR, \fBsyntax\fR (syn), \fBsynmaxcol\fR (smc), \fBfillchars\fR (fcs), \fBtitle\fR, \fBvisualbell\fR (vb), \fBt_vb\fR, \fBmore\fR, and \fBwindow\fR.
 .IP \(bu 2
-\fBcursorline\fR underlines the line with the cursor.
+\fBcursorline\fR underlines the line with the cursor, or gives it another background in most color schemes, and \fBcursorcolumn\fR does this for its column.
+.IP \(bu 2
+\fBcolorcolumn=80,+1\fR colors columns, here the 80th and the one after \fBtextwidth\fR.
+.IP \(bu 2
+\fBbackground\fR is dark or light. The terminal is asked for it at the start.
+.IP \(bu 2
+\fBtermguicolors\fR shows the colors that guifg and guibg give, if the terminal has all of them. \fBt_Co\fR is how many others it has: 0, 8, or 256.
+.IP \(bu 2
+\fBsynmaxcol\fR is up to which column a long line is colored, and 0 is all of it, up to 10,000 bytes.
 .IP \(bu 2
 \fBfillchars\fR has characters for the edges of windows and the rows below the text, as in \fBvert:|,eob:~\fR.
 .IP \(bu 2
@@ -906,6 +949,9 @@ The type of the file, as in [python] or ,PYTHON.
 .B %{EXPRESSION}, %!EXPRESSION
 The value of an expression, as COMMANDS OF STARTUP FILES has them, or the whole line from one.
 .TP
+.B %#GROUP#, %1*, %*
+What follows has the colors of the group, those of the group User1 up to User9, or its usual ones.
+.TP
 .B %=, %<, %%
 The rest is at the right end. A line that is too long is cut here, and not at its start. A percent sign.
 .TP
@@ -987,10 +1033,24 @@ if !isdirectory(&undodir) | call mkdir(&undodir, "p", 0700) | endif
 .IP \(bu 2
 Of the script language only what COMMANDS OF STARTUP FILES names is here. :function, :for, :while, :try, lists, dictionaries, and all other
 functions are refused, and so are <expr> in a mapping, \e= in a replacement, :put =, the register =, and Ctrl-R =
-in text. :com takes no other \-complete. So are plug-ins, :packadd, syntax colors, :syntax, :highlight, :colorscheme, and :match, and the reference manual, :help. The events of :au
+in text. :com takes no other \-complete. So are plug-ins, :packadd, and the reference manual, :help. The events of :au
 that are not named above are refused, each by its name.
 .IP \(bu 2
 About 200 types of files are known, and Vim knows more. A type sets only the options that are named above, and has no keys or commands of its own.
+.IP \(bu 2
+Rules of your own for the colors, :syntax match, keyword, region, cluster, include, and case, are refused, and Vim colors some hundred more kinds of files, among them
+configurations of nginx, systemd, and Git, XML, Lua, and assembler. The schemes of Vim that are not named above are missing. Of its groups, those of single languages, such as cComment and pythonString, are not here, so that a look for one of them
+shows nowhere, and :syntax names only the type. :hi refuses ctermul and ctermfont. matchaddpos(), getmatches(), hlID(), and synID() are missing, and Markdown shows the code in a block without the colors of its language, also with g:markdown_fenced_languages. An empty :set syntax= gives the colors of the type and not none.
+.IP \(bu 2
+On code as it is written, of 100 letters 98 to 100 have the color that they have in Vim. These differ. In shell scripts: options such as \-n and variables in some commands that are in others, signs in (( )), the word after = in test,
+patterns after == in [[ ]], and the names after alias. In CSS: all after transition, functions of grid, and commas and points in the numbers of a color. In SQL: the names of rights after GRANT. In TypeScript: names after a
+colon that stand for values of an object. In a makefile: variables in the later lines of a recipe. In Perl: code in the text after <<. In PHP: names of classes with \e in front. In Markdown: links to a name, and signs such as * between blanks. In Rust,
+C++, YAML, TOML, Ruby, and a Dockerfile it is single words. A word that is not complete yet, or a text whose end is missing, can look different while it is typed.
+.IP \(bu 2
+No line has colors after its first 10,000 bytes, also with a synmaxcol of 0, and nothing after them starts or ends a comment or a text for the lines below. A word that ends a text in a later line, as after << in a shell script, counts only if it has no more than 255 bytes. Code that is more than 100 deep in other code has no colors, and neither has the rest of its line. A modeline can make synmaxcol smaller,
+and not larger, which vi leaves out without a word, because a file could make the editor slow with it. Vim takes any number there.
+.IP \(bu 2
+Of other lists than :hi, only titles and texts of the file have colors, and the names of keys such as ^[ in them do not.
 .IP \(bu 2
 The rules of indentexpr are vi's own. For what is common they give the indents of Vim, and they can give others for chains of calls, lists in YAML, pipes in a shell script, and cells of tables.
 \fB=\fR leaves each line of YAML and Python in the block that it is in, and the texts after << in a shell script as they are, where Vim can change what the file says. An entry at the top level of a YAML file
@@ -1023,7 +1083,7 @@ an empty text with the name of the file.
 There is no mouse. The commands with z that fold are refused. So are the keys after Ctrl-W that are not named
 above. Ctrl-Page Up and Ctrl-Page Down do nothing while text is inserted.
 .IP \(bu 2
-winminheight and winminwidth are 1. statusline, rulerformat, and tabline refuse %#NAME# and %1*, which are colors. %h, %w, %q, and %k show nothing, because there are no help files,
+winminheight and winminwidth are 1. In statusline, %h, %w, %q, and %k show nothing, because there are no help files,
 previews, lists of errors, or keymaps. The line of the pages follows the cursor, where Vim draws it again only now and then.
 .IP \(bu 2
 Text can be selected, and is not typed over at once as in Vim's Select mode, which \fBgh\fR, \fBgH\fR, and Ctrl-G in a selection
@@ -1072,12 +1132,10 @@ These options of Vim are not here, and each says so: cmdheight other than 1, com
 errorformat, formatlistpat, grepprg, helpheight, include, makeprg, mouse, previewheight,
 selection other than inclusive, sessionoptions, spell and what belongs to it,
 viewoptions, and others that are named less often. virtualedit takes only onemore, and not block, insert, or all, breakindentopt has no list,
-and formatoptions refuses a, b, m, p, v, w, B, M, and ]. So are those for folds, for colors, among them background,
-colorcolumn, and t_Co, for plug-ins, and for the script language, each with its reason.
+and formatoptions refuses a, b, m, p, v, w, B, M, and ]. So are those for folds, highlight and wincolor for colors, and those for plug-ins and for the script language, each with its reason. t_8f, t_8b, and t_ut can only be what they are, and t_ut empty.
 .IP \(bu 2
 backupcopy is refused, because a save always puts a new file in the place of the old one. t_vb can only be empty or what it is.
-signcolumn takes auto, no, and yes, and there are no signs. While something is selected, cursorline shows nothing.
-With ttimeoutlen below 0, Escape waits a tenth of a second, and not as long as timeoutlen.
+signcolumn takes auto, no, and yes, and there are no signs. With ttimeoutlen below 0, Escape waits a tenth of a second, and not as long as timeoutlen.
 .IP \(bu 2
 After the answer to a question of confirm, no key has to be pressed to go on. :only does not ask, and :confirm for a text without a name says
 that it has none, where Vim saves it in a file called Untitled. A message that is longer than the screen is cut in the middle, also
@@ -1145,6 +1203,15 @@ n.
 Keep some settings for every session.
 .EX
 echo 'set number ignorecase smartcase' >>~/.vimrc
+.EE
+.PP
+Have a color scheme with a gray column at the 80th, comments in italics, and blanks at the ends of lines in red.
+.EX
+syntax on
+set background=dark colorcolumn=80
+colorscheme habamax
+highlight Comment cterm=italic
+match ErrorMsg /\es\e+$/
 .EE
 .PP
 Take blanks away at the ends of lines whenever a Python file is saved, and start in the line where the last session ended.
