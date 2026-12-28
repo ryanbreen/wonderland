@@ -1968,11 +1968,13 @@ impl Relay {
             true => x.settings().postpone_output as u64,
             false => 0,
         };
+        let room = self.most().min(PART.max(least as usize));
         if self.spool.len() == 0 || self.spool.len() < least {
-            self.read_on(x, self.most().min(PART));
+            self.read_on(x, room);
         }
         match self.stage {
-            Stage::Relay if self.spool.len() < least => Pulled::Dry,
+            // Where no more fits into memory, what is there has to go out first.
+            Stage::Relay if self.spool.len() < least && self.spool.held() < room => Pulled::Dry,
             _ if self.spool.len() > 0 => Pulled::Some,
             Stage::Broken => Pulled::Broken,
             Stage::Relay => Pulled::Dry,

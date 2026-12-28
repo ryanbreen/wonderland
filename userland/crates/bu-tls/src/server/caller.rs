@@ -6,14 +6,25 @@ use crate::cert;
 /// The kinds of keys that sign in TLS 1.2: RSA, and those on a curve (RFC 8422 section 5.5).
 const KINDS: [u8; 2] = [1, 64];
 
+/// Which clients may come back with their session, apart from those with a right certificate. All
+/// others get a new chance to show one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Keeps {
+    /// No others, since the server turns them away.
+    Good,
+    /// Those that showed none, too.
+    Silent,
+    /// Those that showed none, and those that no one vouches for, too.
+    Unknown,
+}
+
 /// Whose clients a server takes.
 pub struct Callers {
     authorities: Authorities,
     revoked: Option<Revocations>,
     /// How many authorities may stand between a client and one that is trusted.
     depth: usize,
-    /// Whether a client that no one vouches for may come back with its session too.
-    any: bool,
+    keeps: Keeps,
     /// The names of authorities that a client is told, each with its size.
     names: Vec<u8>,
     id: Vec<u8>,
@@ -26,7 +37,7 @@ impl Callers {
         trusted: &[u8],
         revoked: Option<&[u8]>,
         depth: usize,
-        any: bool,
+        keeps: Keeps,
     ) -> Option<Self> {
         let mut names = Vec::new();
         for name in cert::subjects(shown) {
@@ -44,7 +55,7 @@ impl Callers {
             hash(256, &both),
             hash(256, lists),
             depths.to_vec(),
-            vec![any.into(), revoked.is_some().into()],
+            vec![keeps as u8, revoked.is_some().into()],
         ];
         Some(Self {
             authorities: Authorities::read(&both).unwrap_or_default(),
@@ -53,7 +64,7 @@ impl Callers {
                 None => None,
             },
             depth,
-            any,
+            keeps,
             names,
             id: hash(256, &parts.concat()),
         })
@@ -95,10 +106,12 @@ impl Callers {
             certificate: chain.first().cloned().unwrap_or_default(),
         })
     }
-    /// Whether a client may take up its session again. One that is turned away has to get a new
-    /// chance to show another certificate.
+    /// Whether a client may take up its session again.
     pub(super) fn keeps(&self, caller: Option<&Caller>) -> bool {
-        caller.is_none_or(|own| own.is_good() || self.any && own.is_unknown())
+        match caller {
+            None => self.keeps != Keeps::Good,
+            Some(own) => own.is_good() || self.keeps == Keeps::Unknown && own.is_unknown(),
+        }
     }
 }
 

@@ -17,15 +17,19 @@ pub(super) fn bytes(hex: &str) -> Vec<u8> {
         .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
         .collect()
 }
-fn der(tag: u8, fields: &[&[u8]]) -> Vec<u8> {
+pub(super) fn der(tag: u8, fields: &[&[u8]]) -> Vec<u8> {
     let body = fields.concat();
     let mut out = vec![tag];
     match body.len() {
         0..=127 => out.push(body.len() as u8),
         128..=255 => out.extend([129, body.len() as u8]),
-        _ => {
+        size @ 256..=0xffff => {
             out.push(130);
-            out.extend((body.len() as u16).to_be_bytes())
+            out.extend((size as u16).to_be_bytes())
+        }
+        size => {
+            out.push(131);
+            out.extend(&(size as u32).to_be_bytes()[1..])
         }
     }
     out.extend(body);
@@ -97,7 +101,7 @@ fn chain() -> Vec<u8> {
 }
 /// A certificate with one name for subject and issuer, and more names, signed
 /// with its own key.
-fn made(name: &[u8], names: &[&[u8]]) -> Vec<u8> {
+pub(super) fn made(name: &[u8], names: &[&[u8]]) -> Vec<u8> {
     let alg = bytes("300a06082a8648ce3d040302");
     let dates = der(48, &[b"\x17\r200101000000Z", b"\x17\r491231235959Z"]);
     let pubkey = der(3, &[&[0, 4], &bytes(GX), &bytes(GY)]);

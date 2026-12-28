@@ -14,7 +14,7 @@ use super::hello::{retried, RETRY};
 use super::older::{finished, master};
 use super::*;
 use asked::{Asked, Codes, Offered};
-pub use caller::{Caller, Callers};
+pub use caller::{Caller, Callers, Keeps};
 use std::{
     rc::Rc,
     time::{Duration, SystemTime},
@@ -234,10 +234,12 @@ impl Site {
         let keys = self.tickets.as_ref()?.keys();
         keys.iter().find_map(|key| key.open(ticket))
     }
+    /// A ticket, unless there are none, or the certificate of the client is too large for one.
     fn sealed(&self, past: &Past) -> Result<Option<Vec<u8>>, Failure> {
         let keys = self.tickets.as_ref().map(|own| own.keys());
         let ticket = keys.and_then(|keys| Some(keys.first()?.seal(&past.state())));
-        Ok(ticket.transpose()?)
+        let ticket = ticket.transpose()?;
+        Ok(ticket.filter(|own| own.len() <= usize::from(u16::MAX)))
     }
     /// The seconds for which a client may keep a ticket (RFC 8446 section 4.6.1).
     fn seconds(&self) -> [u8; 4] {
@@ -380,6 +382,8 @@ struct Modern {
     schedule: Schedule,
     rx: Traffic,
     has_modes: bool,
+    /// When the client showed its certificate, if that was on an earlier connection.
+    since: Option<u64>,
 }
 
 /// What comes next from the client.
@@ -884,6 +888,8 @@ impl Server {
         };
         self.agreed.is_resumed = past.is_some();
         self.agreed.caller = past.as_ref().and_then(|(_, past)| past.caller.clone());
+        let known = past.as_ref().filter(|(_, past)| past.caller.is_some());
+        let since = known.map(|(_, past)| past.since);
         self.agreed.session = random::<32>()?.to_vec();
         let signer = match past {
             Some(_) => None,
@@ -952,6 +958,7 @@ impl Server {
             schedule,
             rx,
             has_modes: asked.modes == Some(true),
+            since,
         });
         self.phase = match asks {
             Some(()) => Phase::Shown(next),
@@ -1023,6 +1030,7 @@ impl Server {
             schedule,
             rx,
             has_modes,
+            since,
         } = own;
         let want = self.rx.as_ref().map(|keys| keys.finished(&self.log));
         if !want.is_some_and(|want| ct_eq(&want, &whole[4..])) {
@@ -1050,14 +1058,16 @@ impl Server {
                 suite,
                 group: self.agreed.group,
                 extended: true,
-                since: now(),
+                // What a certificate was worth does not count for longer because the client comes
+                // back often.
+                since: since.unwrap_or_else(now),
                 site: site.id.clone(),
                 caller: caller.clone(),
                 secret: label(bits, &master, b"resumption", &[nonce], bits / 8),
             };
             let name = match (&site.sessions, site.sealed(&past)?) {
                 (_, Some(ticket)) => ticket,
-                (Some(sessions), None) => {
+                (Some(sessions), None) if site.tickets.is_none() => {
                     let name = random::<32>()?;
                     sessions.put(&name, &past.state());
                     name.to_vec()
@@ -1071,8 +1081,10 @@ impl Server {
             ticket.extend([0, 0]);
             tickets.extend(message(4, &ticket));
         }
-        if let Some(tx) = self.tx.as_mut().filter(|_| !tickets.is_empty()) {
-            tx.put(&mut self.out, 22, &tickets)?;
+        if let Some(tx) = &mut self.tx {
+            for part in tickets.chunks(16384) {
+                tx.put(&mut self.out, 22, part)?;
+            }
         }
         Ok(())
     }

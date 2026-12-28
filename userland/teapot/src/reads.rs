@@ -181,7 +181,11 @@ impl Ahead {
     pub fn take(&mut self, at: u64, count: usize, out: &mut Vec<u8>) {
         let from = (at - self.at) as usize;
         match &mut self.bytes {
-            Some(bytes) if out.is_empty() && count == bytes.len() => std::mem::swap(out, bytes),
+            Some(bytes) if out.is_empty() && count == bytes.len() => {
+                std::mem::swap(out, bytes);
+                // Another range can begin at the same place, and has to read it again.
+                self.size = 0;
+            }
             Some(bytes) => out.extend(&bytes[from..from + count]),
             None => (),
         }

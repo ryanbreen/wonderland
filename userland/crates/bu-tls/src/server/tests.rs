@@ -289,16 +289,16 @@ fn clients_with_certificates() {
     let (known, stranger) = (fixture::rsa().unwrap(), other(0));
     let memory: Rc<dyn Sessions> = Rc::new(Memory::default());
     for newest in [Version::Tls13, Version::Tls12] {
-        let site = |any| {
+        let site = |keeps| {
             let mut site = both();
             site.tickets = Some(Rc::new(Fixed));
             site.sessions = Some(Rc::clone(&memory));
-            let callers = Callers::new(text(&known).as_bytes(), b"", None, 1, any);
+            let callers = Callers::new(text(&known).as_bytes(), b"", None, 1, keeps);
             site.ask(Rc::new(callers.unwrap()));
             site
         };
         // Whether the client got in, and whether it comes back with its session.
-        let go = |own: Option<&Identity>, any| {
+        let go = |own: Option<&Identity>, keeps| {
             let heard = Arc::new(Heard::default());
             let watch: Arc<dyn Watch> = heard.clone();
             let own = Settings {
@@ -307,12 +307,12 @@ fn clients_with_certificates() {
                 identity: own,
                 ..settings()
             };
-            let first = peer(site(any));
+            let first = peer(site(keeps));
             talk(&first, &own).unwrap();
             let caller = first.borrow().server.agreed.caller.clone();
             let session = heard.0.lock().unwrap().pop();
             let again = session.is_some_and(|session| {
-                let next = peer(site(any));
+                let next = peer(site(keeps));
                 let own = Settings {
                     session: Some(&session),
                     identity: None,
@@ -326,18 +326,33 @@ fn clients_with_certificates() {
             });
             (caller.map(|own| own.verdict), again)
         };
-        for (own, any, found) in [
-            (None, false, (None, true)),
-            (Some(&known), false, (Some(0), true)),
-            (Some(&stranger), false, (Some(18), false)),
-            (Some(&stranger), true, (Some(18), true)),
+        // Two tickets with the first one do not fit into a record, and none can have the second. The
+        // client has no tickets with TLS 1.2, and what keeps its sessions here has room for all.
+        let [large, huge] = [9 << 10, 70_000].map(|size| {
+            let mut own = Identity::read(&fixture::identity(), &fixture::key()).unwrap();
+            let name = fixture::der(0x82, &[&vec![b'x'; size]]);
+            own.chain[0] = fixture::made(&fixture::bytes("300c310a300806035504030c0155"), &[&name]);
+            own
+        });
+        for (own, keeps, found) in [
+            (None, Keeps::Good, (None, false)),
+            (None, Keeps::Silent, (None, true)),
+            (Some(&known), Keeps::Good, (Some(0), true)),
+            (Some(&stranger), Keeps::Silent, (Some(18), false)),
+            (Some(&stranger), Keeps::Unknown, (Some(18), true)),
+            (Some(&large), Keeps::Unknown, (Some(18), true)),
+            (
+                Some(&huge),
+                Keeps::Unknown,
+                (Some(18), newest == Version::Tls12),
+            ),
         ] {
-            assert_eq!(go(own, any), found, "{newest:?}");
+            assert_eq!(go(own, keeps), found, "{newest:?}");
         }
         // One with the certificate of someone else.
         let mut thief = fixture::rsa().unwrap();
         thief.chain.clone_from(&other(4).chain);
-        let peer = peer(site(true));
+        let peer = peer(site(Keeps::Unknown));
         let own = Settings {
             newest,
             identity: Some(&thief),
@@ -347,6 +362,44 @@ fn clients_with_certificates() {
         let peer = peer.borrow();
         assert_eq!(peer.failure, Some(Failure(51, "bad signature")));
         assert_eq!(peer.server.agreed.caller, None);
+    }
+}
+
+/// However often a client comes back, the look at its certificate gets no younger.
+#[test]
+fn a_certificate_gets_no_more_time() {
+    let memory = Rc::new(Memory::default());
+    let known = fixture::rsa().unwrap();
+    let text = bu_cipher::pem::encode("CERTIFICATE", &known.chain[0]);
+    let since = |state: &[u8]| u64::from_be_bytes(state[6..14].try_into().unwrap());
+    for (identity, is_kept) in [(Some(&known), true), (None, false)] {
+        let mut session = None;
+        for _ in 0..2 {
+            let mut site = both();
+            site.sessions = Some(memory.clone());
+            let callers = Callers::new(text.as_bytes(), b"", None, 1, Keeps::Silent);
+            site.ask(Rc::new(callers.unwrap()));
+            let heard = Arc::new(Heard::default());
+            let watch: Arc<dyn Watch> = heard.clone();
+            let own = Settings {
+                watch: Some(&watch),
+                identity,
+                session: session.as_ref(),
+                ..settings()
+            };
+            let peer = peer(site);
+            talk(&peer, &own).unwrap();
+            assert_eq!(peer.borrow().server.agreed.is_resumed, session.is_some());
+            if session.is_none() {
+                for (_, state) in memory.0.borrow_mut().iter_mut() {
+                    let earlier = since(state) - 100;
+                    state[6..14].copy_from_slice(&earlier.to_be_bytes());
+                }
+            }
+            session = heard.0.lock().unwrap().pop();
+        }
+        let age = now() - since(&memory.0.borrow().last().unwrap().1);
+        assert_eq!(age >= 100, is_kept);
     }
 }
 

@@ -444,11 +444,10 @@ pub fn finish(
     if let Some(kind) = reply.kind.take() {
         // Text without anything but ASCII is the same in all of them.
         let is_same = |piece: &Piece| matches!(piece, Piece::Bytes(bytes) if bytes.is_ascii());
-        let is_plain = has_client
-            && !reply.is_packed
-            && (reply.body.is_open || !reply.body.pieces.iter().all(is_same))
-            && reply.status != 206;
-        let (kind, own) = x.recoded(&kind, is_plain);
+        let is_same = !has_client || !reply.body.is_open && reply.body.pieces.iter().all(is_same);
+        // The other server says which bytes of its page a 206 has.
+        let is_fixed = reply.is_packed || reply.status == 206;
+        let (kind, own) = x.recoded(&kind, is_fixed, is_same);
         (reply.kind, recoder) = (Some(kind), own);
         if recoder.as_ref().is_some_and(|own| !own.keeps_size()) {
             // It is the same text, and keeps its tag.

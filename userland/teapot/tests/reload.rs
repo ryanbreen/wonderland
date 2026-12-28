@@ -10,7 +10,7 @@
 //! and a cache whose body the client has in another coding. And an application that speaks FastCGI.
 //! And a gRPC server that talks while the client does.
 //! And clients that write files, and files that change while they go out in slices. And answers that
-//! become files.
+//! become files. And servers that ask for certificates, and bodies in parts.
 use bu_tls::{
     server::{self, Site, Sites},
     Client, Identity, Settings, Trust,
@@ -781,6 +781,102 @@ fn a_server_that_was_not_checked_is_checked_where_it_has_to_be() {
         }
         drop(server);
     }
+    fs::remove_dir_all(folder).unwrap();
+}
+
+/// Whose certificates count is what the server that a client asks for says, and not the one that
+/// has the certificate, or that was made ahead of it.
+#[test]
+fn each_server_asks_for_certificates_of_its_own_clients() {
+    let _turn = TURN.lock();
+    let folder = std::env::temp_dir().join(format!("teapot-clients-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let input = concat!(env!("CARGO_MANIFEST_DIR"), "/../batteries/web-server/input");
+    for name in [
+        "one.pem",
+        "one.key",
+        "anna.pem",
+        "anna.key",
+        "authority.pem",
+    ] {
+        fs::copy(Path::new(input).join(name), folder.join(name)).unwrap();
+    }
+    let [port, behind] = ports();
+    let own = "ssl_certificate one.pem; ssl_certificate_key one.key;";
+    let text = format!(
+        "daemon off; pid pid; error_log error.log; events {{}} http {{ access_log off;
+        ssl_client_certificate authority.pem;
+        server {{ listen 127.0.0.1:{behind} ssl; {own} return 200 $ssl_client_verify; }}
+        server {{ listen 127.0.0.1:{behind} ssl; server_name on.test; {own} ssl_verify_client on;
+        return 200 $ssl_client_verify; }}
+        server {{ listen 127.0.0.1:{behind} ssl; server_name off.test; {own}
+        return 200 $ssl_client_verify; }}
+        server {{ listen 127.0.0.1:{behind} ssl; server_name bare.test; ssl_verify_client on;
+        return 200 $ssl_client_verify; }}
+        server {{ listen 127.0.0.1:{port}; client_body_temp_path b; proxy_temp_path p;
+        proxy_ssl_server_name on; proxy_ssl_name $arg_to; proxy_set_header Host $arg_to;
+        location / {{ proxy_pass https://127.0.0.1:{behind}; }}
+        location /anna {{ proxy_ssl_certificate anna.pem; proxy_ssl_certificate_key anna.key;
+        proxy_pass https://127.0.0.1:{behind}; }} }} }}"
+    );
+    fs::write(folder.join("nginx.conf"), text).unwrap();
+    let server = Server::new(&folder);
+    wait_for("the start", || {
+        TcpStream::connect(("127.0.0.1", port)).is_ok()
+    });
+    for (path, name, want) in [
+        ("/anna", "other", "\r\n\r\nNONE"),
+        ("/anna", "on", "\r\n\r\nSUCCESS"),
+        ("/anna", "off", "\r\n\r\nNONE"),
+        ("/anna", "bare", "\r\n\r\nSUCCESS"),
+        ("/", "on", "No required SSL certificate was sent"),
+        ("/", "bare", "No required SSL certificate was sent"),
+    ] {
+        let answer = ask_for(port, &format!("{path}?to={name}.test"), "").unwrap();
+        assert!(answer.contains(want), "{path} {name}: {answer}");
+    }
+    drop(server);
+    fs::remove_dir_all(folder).unwrap();
+}
+
+/// Two ranges of the same bytes come from one read of a thread, and an answer goes on where there is
+/// no room for as much as postpone_output waits for. A part of an answer in another character set
+/// stays in that.
+#[test]
+fn bodies_that_come_in_parts() {
+    let _turn = TURN.lock();
+    let folder = std::env::temp_dir().join(format!("teapot-parts-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let [port] = ports();
+    let text = format!(
+        "daemon off; pid pid; error_log error.log; events {{}} http {{ access_log off; root .;
+        client_body_temp_path b; proxy_temp_path p; charset_map koi8-r utf-8 {{ C1 D0B0; }}
+        server {{ listen 127.0.0.1:{port}; default_type 'text/html; charset=koi8-r';
+        location /text {{ aio threads; }}
+        location /large/ {{ postpone_output 128k; proxy_pass http://127.0.0.1:{port}/; }}
+        location /part/ {{ charset utf-8; override_charset on; proxy_set_header Range $http_range;
+        proxy_pass http://127.0.0.1:{port}/; }} }} }}"
+    );
+    fs::write(folder.join("nginx.conf"), text).unwrap();
+    let body: String = (0..30_000).map(|at| format!("{at:010}")).collect();
+    fs::write(folder.join("text"), &body).unwrap();
+    let server = Server::new(&folder);
+    wait_for("the start", || {
+        TcpStream::connect(("127.0.0.1", port)).is_ok()
+    });
+    let answer = ask_for(port, "/text", "Range: bytes=0-99,0-99,50-149\r\n").unwrap();
+    let parts: Vec<&str> = answer.split("/300000\r\n\r\n").skip(1).collect();
+    assert_eq!(parts.len(), 3, "{answer}");
+    for (part, want) in parts.iter().zip([0..100, 0..100, 50..150]) {
+        assert!(part.starts_with(&body[want]), "{answer}");
+    }
+    let answer = ask_for(port, "/large/text", "").unwrap();
+    assert!(answer.ends_with(&format!("\r\n\r\n{body}")));
+    for (field, name) in [("", "utf-8"), ("Range: bytes=0-9\r\n", "koi8-r")] {
+        let answer = ask_for(port, "/part/text", field).unwrap();
+        assert!(answer.contains(&format!("text/html; charset={name}\r\n")));
+    }
+    drop(server);
     fs::remove_dir_all(folder).unwrap();
 }
 

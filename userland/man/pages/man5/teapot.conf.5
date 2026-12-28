@@ -215,7 +215,7 @@ Log files that are missing (default on).
 .TP
 .BR open_file_cache " max=NUMBER [inactive=TIME]|off"
 Keep up to NUMBER files open in each worker, with their sizes and times, and the directories that were looked at, until nobody has asked for one for TIME (default 60s). The default is off. A file
-that is replaced or changed in the meantime is noticed after the time of open_file_cache_valid. Until then clients get the old one.
+that is replaced or changed in the meantime, or whose rights are, is noticed after the time of open_file_cache_valid. Until then clients get the old one.
 .TP
 .BR open_file_cache_valid " TIME, " open_file_cache_min_uses " NUMBER, " open_file_cache_errors " on|off"
 After what time to look at a file again (default 60s), how often it has to be asked for within the time of inactive to stay open (default 1), and whether to
@@ -246,7 +246,7 @@ Tell the system that files are read from their beginning to their end, so that i
 How much of a file is read at a time without sendfile (default 2 32k).
 .TP
 .BR postpone_output " SIZE"
-Wait with an answer until there are SIZE bytes of it, or all (default 1460), so that packets are full. 0 sends what there is at once. An answer of another server with buffering off, as in proxy_buffering, never waits.
+Wait with an answer until there are SIZE bytes of it, or all (default 1460), so that packets are full. 0 sends what there is at once. An answer of another server waits for no more than fits into its buffers, and with buffering off, as in proxy_buffering, for nothing.
 .TP
 .BR sendfile_max_chunk " SIZE"
 How much of a file, or of a body on its way to another server, goes out before other connections have their turn (default 2m).
@@ -276,7 +276,7 @@ In http: how to convert text from FIRST to SECOND and back. BYTE is a byte of FI
 there, as in C0 D18E. A character that SECOND does not have becomes a question mark, and one of UTF\-8 that FIRST does not have becomes a reference such as &#8364;. ASCII stays as it is.
 .TP
 .BR override_charset " on|off"
-Convert an answer of another server that names its character set, too, from that one (default off).
+Convert an answer of another server that names its character set, too, from that one (default off). An answer that is packed, or a part of one (206), is not converted, and keeps the name of the set that it is in.
 .TP
 .BR error_page " STATUS ... [=[STATUS]] URI"
 Answer an error with URI: a path of this server, a @NAME, or an address for a redirect. = gives the answer another
@@ -1032,6 +1032,7 @@ with ssl_verify_client on, a request without a right certificate gets 400 and an
 .BR ssl_verify_client " on|off|optional|optional_no_ca"
 Whether to ask for a certificate (default off). With on, each request needs a right one. With optional, a client can come without one, and only a wrong one is an error. With optional_no_ca, it may also be from an authority that nobody knows, and
 an application or an if has to look at $ssl_client_verify. A client that came for one server cannot ask over the same connection for another one that asks for certificates (421).
+A server without a certificate of its own, which shows that of the server for unknown names, asks for what its own directives here say, and has to name its own authorities. Without ssl_verify_client, it takes all of that from the other server too.
 .TP
 .BR ssl_client_certificate " FILE, " ssl_trusted_certificate " FILE"
 The certificates of the authorities that clients may have theirs from, in PEM. The names of those in the first file go to the client, so that it can choose the right certificate; those in the second one count all the same. With ssl_verify_client on
@@ -1044,7 +1045,8 @@ How many certificates may lie between that of a client and one of these (default
 Lists of certificates that their authorities took back, in PEM. With it, each authority on the way needs a list there, and a certificate that is in one is wrong. The file is read at the start and at a reload.
 .PP
 error_page can name a page for each of these errors: 495 for a wrong certificate, 496 for none, and 497 for a request in plain HTTP to a port with TLS. Their pages come with 400 unless error_page gives a status, as in error_page 497 =301 https://$host$request_uri.
-A session that a client takes up again goes on with the certificate that it began with, and with what that was worth then, for as long as ssl_session_timeout says. A reload with another ssl_crl, or with other authorities, ends such sessions.
+A session that a client takes up again goes on with the certificate that it began with, and with what that was worth then, until the time of ssl_session_timeout is over since it showed the certificate, however often it comes back. A reload with another ssl_crl, or with other authorities, ends such sessions.
+With on, a client that shows no certificate gets no session, so that the next handshake asks it again.
 .SH HTTP/2
 A client of HTTP/2 asks for many things at once over one connection, and the answers take turns. Browsers use it only with HTTPS, where client
 and server agree on it (ALPN). Without TLS, a client that begins with HTTP/2 gets it, as curl \-\-http2\-prior\-knowledge does, and
@@ -1705,6 +1707,8 @@ of the connection still gets the whole answer over HTTP/1.1 and older versions, 
 breaks off here too.
 .PP
 With ssl_verify_client, the original takes a certificate that was looked at for one server also at another one with other authorities, if a client names none, or an unknown one, in its handshake, and that other one in its request. Here such a request gets 421.
+For a server without a certificate of its own, the original looks at certificates as the server for unknown names says, so that a client of an authority that only that one knows gets in, and where that one asks for none, nobody does. Here the server's own directives count, and
+it does not start with ssl_verify_client on or optional and without ssl_client_certificate. In the original, a client that had no certificate, and comes back with one and with its ticket, gets 400 until that is too old.
 A certificate of a client can have a key for RSA, for EdDSA, or for ECDSA with a curve that TLS 1.3 has; one for DSA, ML\-DSA, or secp256k1 counts as none. One that comes by way of an authority with constraints on names, or with policies that it insists on, is wrong. A session of a client whose certificate was wrong is not kept.
 A file for ssl_crl without a list in it is an error, where the original starts.
 .PP
@@ -1723,6 +1727,8 @@ A few directives have nothing to do here, are checked, and change nothing: the s
 tables grow as they need to; client_body_in_single_buffer, because a body in memory is always in one piece; lock_file, accept_mutex, and accept_mutex_delay, because nothing needs the lock; pcre_jit, because patterns are not translated to machine code;
 timer_resolution, because the time costs no system call; env, because every process has the whole environment; connection_pool_size, request_pool_size, http2_pool_size, and http2_streams_index_size, because memory grows as it
 needs to; and worker_aio_requests and debug_points, which are for ways of reading and debugging that are not here.
+.PP
+With open_file_cache, the original goes on to give out a file that it may no longer read, as after chmod 600. The original converts the bytes of a 206 of another server to another character set, so that they are not those that Content\-Range names. Here they stay as they are.
 .PP
 Text is converted without a loss where the original has one: a wrong byte of UTF\-8 becomes a question mark, and the letter behind it stays, where the original drops that too, and a part of an answer that has only characters
 beyond ASCII goes out, where the original can close the connection. After a log with variables is renamed, the next line begins a new file, where the original loses the line. A NAME of charset that turns out empty leaves the character set out,

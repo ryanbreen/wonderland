@@ -28,10 +28,12 @@ pub struct Kept {
 }
 /// The words of a place: the checksum, the name, the time, and the state behind its length. What
 /// does not fit there, as the certificate of a client does not, goes on in another place, whose
-/// name comes from that of the first.
+/// name comes from that of the first. A client can work that name out, and the bytes there are its
+/// own, so the length says that a session only goes on in a place, and does not begin there.
 const PLACE: usize = 1 + 4 + 1 + STATE;
 const STATE: usize = 14;
 const PART: usize = 8 * (STATE - 1);
+const GOES_ON: u64 = 1 << 63;
 /// The most that a session can have.
 const MOST: usize = 1 << 14;
 /// The places that a name can have.
@@ -64,11 +66,12 @@ fn next(name: &[u8; 32]) -> [u8; 32] {
     next.try_into().unwrap_or(*name)
 }
 impl Kept {
-    /// Keep the first part of a state, with the size of all that is left of it.
-    fn put_part(&self, name: &[u8; 32], state: &[u8]) {
+    /// Keep the first part of a state, with the size of all that is left of it, and with GOES_ON
+    /// behind another part.
+    fn put_part(&self, name: &[u8; 32], state: &[u8], mark: u64) {
         let mut words: Vec<u64> = name.chunks_exact(8).map(word).collect();
         words.push(since_epoch().as_secs());
-        words.push(state.len() as u64);
+        words.push(state.len() as u64 | mark);
         let mut state = state[..state.len().min(PART)].to_vec();
         state.resize(PART, 0);
         words.extend(state.chunks_exact(8).map(word));
@@ -81,8 +84,8 @@ impl Kept {
             place[0].store(checksum(&words), SeqCst);
         }
     }
-    /// A part, and the size of all that was left when it came.
-    fn part(&self, name: &[u8; 32]) -> Option<(Vec<u8>, usize)> {
+    /// A part with this mark, and the size of all that was left when it came.
+    fn part(&self, name: &[u8; 32], mark: u64) -> Option<(Vec<u8>, usize)> {
         self.places(name).find_map(|place| {
             let sum = place[0].load(SeqCst);
             let words: Vec<u64> = place[1..].iter().map(|word| word.load(SeqCst)).collect();
@@ -90,14 +93,14 @@ impl Kept {
                 .chunks_exact(8)
                 .map(word)
                 .eq(words[..4].iter().copied());
-            if !is_it || checksum(&words) != sum {
+            if !is_it || checksum(&words) != sum || words[5] & GOES_ON != mark {
                 return None;
             }
             let state: Vec<u8> = words[6..]
                 .iter()
                 .flat_map(|own| own.to_ne_bytes())
                 .collect();
-            let left = words[5] as usize;
+            let left = (words[5] & !GOES_ON) as usize;
             Some((state.get(..left.min(PART))?.to_vec(), left))
         })
     }
@@ -109,16 +112,16 @@ impl Sessions for Kept {
         }
         let mut name = *name;
         for at in (0..state.len()).step_by(PART) {
-            self.put_part(&name, &state[at..]);
+            self.put_part(&name, &state[at..], if at == 0 { 0 } else { GOES_ON });
             name = next(&name);
         }
     }
     fn get(&self, name: &[u8]) -> Option<Vec<u8>> {
         let mut name: [u8; 32] = name.try_into().ok()?;
-        let (mut state, size) = self.part(&name)?;
+        let (mut state, size) = self.part(&name, 0)?;
         while state.len() < size {
             name = next(&name);
-            let (part, left) = self.part(&name)?;
+            let (part, left) = self.part(&name, GOES_ON)?;
             if left != size - state.len() {
                 return None;
             }
@@ -341,6 +344,13 @@ fn sessions_in_their_places() {
     let long: Vec<u8> = (0..2000).map(|at| at as u8).collect();
     kept.put(&names[1], &long);
     assert_eq!(kept.get(&names[1]), Some(long));
+    // A client that asks for one of the others gets nothing, whatever its certificate has there.
+    let mut name = names[1];
+    for _ in 1..2000usize.div_ceil(PART) {
+        name = next(&name);
+        assert!(kept.part(&name, GOES_ON).is_some());
+        assert_eq!(kept.get(&name), None);
+    }
     let count = || {
         let places = kept.words.chunks_exact(PLACE);
         places.filter(|place| place[5].load(SeqCst) != 0).count()

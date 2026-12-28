@@ -8,7 +8,7 @@ use crate::{
 };
 use bu_cipher::pem;
 use bu_tls::{
-    server::{Agreed, Caller, Callers},
+    server::{Agreed, Caller, Callers, Keeps},
     Card,
 };
 use std::{collections::HashMap, rc::Rc};
@@ -38,17 +38,23 @@ fn terms(settings: &Settings) -> Terms {
 
 /// Those that were made, so that two servers with the same files share them.
 #[derive(Default)]
-pub struct Made(HashMap<Terms, Rc<Callers>>);
+pub struct Made(HashMap<(Terms, Keeps), Rc<Callers>>);
 impl Made {
     /// Whose clients a server takes, or nothing where it asks for no certificate.
     pub fn find(&mut self, settings: &Settings) -> Result<Option<Rc<Callers>>, Fault> {
-        let is_off = settings.ssl_verify_client == Demand::Off;
-        let terms = terms(settings);
-        let ([shown, trusted, lists], depth, any) = &terms;
+        let demand = settings.ssl_verify_client;
+        let is_off = demand == Demand::Off;
+        let keeps = match demand {
+            Demand::Off | Demand::On => Keeps::Good,
+            Demand::Optional => Keeps::Silent,
+            Demand::Unknown => Keeps::Unknown,
+        };
+        let key = (terms(settings), keeps);
+        let ([shown, trusted, lists], depth, any) = &key.0;
         if !is_off && !any && shown.is_none() {
             return tls::fail("no ssl_client_certificate for ssl_verify_client".into());
         }
-        if let Some(own) = self.0.get(&terms) {
+        if let Some(own) = self.0.get(&key).filter(|_| !is_off) {
             return Ok(Some(Rc::clone(own)));
         }
         // Without a demand, nobody looks at the first file.
@@ -67,11 +73,11 @@ impl Made {
         if is_off {
             return Ok(None);
         }
-        let own = Callers::new(&shown, &trusted, revoked.as_deref(), *depth, *any);
+        let own = Callers::new(&shown, &trusted, revoked.as_deref(), *depth, keeps);
         let Some(own) = own.map(Rc::new) else {
             return tls::fail("the revoked certificates are not usable".into());
         };
-        self.0.insert(terms, Rc::clone(&own));
+        self.0.insert(key, Rc::clone(&own));
         Ok(Some(own))
     }
 }

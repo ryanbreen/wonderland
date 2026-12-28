@@ -13,7 +13,7 @@ use crate::{
 };
 use bu_tls::{
     names,
-    server::{self, Agreed, Keys, Sessions, TicketKey},
+    server::{self, Agreed, Callers, Keys, Sessions, TicketKey},
     Authorities, Identity, IdentityError, Revocations, Version,
 };
 use std::{collections::HashMap, fs, io, rc::Rc, time::Duration};
@@ -37,6 +37,8 @@ pub enum Cache {
 struct Secure {
     /// Nothing where it has no certificate.
     site: Option<server::Site>,
+    /// Whose clients it takes, for one with a certificate.
+    callers: Option<Rc<Callers>>,
     rejects: bool,
     versions: Vec<Version>,
     groups: Vec<u16>,
@@ -224,6 +226,7 @@ impl Maker<'_> {
         let tuned = Tuned::new(&settings.ssl_conf_command, &settings.ssl_protocols, true)?;
         let mut secure = Secure {
             site: None,
+            callers: None,
             rejects: settings.ssl_reject_handshake,
             versions: tuned.versions(),
             groups: tuned.groups.unwrap_or(groups),
@@ -262,9 +265,7 @@ impl Maker<'_> {
         let modern = tuned.modern.unwrap_or_else(|| names::usual(Version::Tls13));
         let older = tuned.older.map_or(suites, |(suites, _)| suites);
         site.suites = [modern, older].concat();
-        if let Some(callers) = self.callers.find(settings)? {
-            site.ask(callers);
-        }
+        secure.callers = self.callers.find(settings)?;
         let prefers_own = settings.ssl_prefer_server_ciphers;
         site.prefers_own = tuned.prefers_own.unwrap_or(prefers_own);
         site.yields = tuned.yields;
@@ -405,8 +406,11 @@ impl Maker<'_> {
             let has_h2 = site.has_h2;
             let first = &all[number];
             // The versions and the groups are settled before the name of the client counts.
-            let own = |own: &Secure, speaks_h2: bool| {
+            let own = |own: &Secure, speaks_h2: bool, callers: Option<Rc<Callers>>| {
                 let mut site = own.site.clone()?;
+                if let Some(callers) = callers {
+                    site.ask(callers);
+                }
                 if has_h2 || speaks_h2 {
                     site.protocols.insert(0, b"h2".to_vec());
                 }
@@ -415,14 +419,23 @@ impl Maker<'_> {
                 Some(Rc::new(site))
             };
             // One without a certificate shows that of the default server, even where that one
-            // rejects clients itself. The suites and the rest come with it, as in the original.
-            let choose = |number: usize| {
+            // rejects clients itself. The suites and the rest come with it, as in the original, but
+            // where it has demands of its own for clients, nobody gets in because of what the other
+            // one asks for.
+            let mut choose = |number: usize| {
                 let secure = &all[number];
                 if secure.rejects {
                     return Ok(None);
                 }
-                let place = &servers[number].1;
-                match own(secure, secure.has_h2).or_else(|| own(first, secure.has_h2)) {
+                let (settings, place) = &servers[number];
+                let (from, callers) = match (&secure.site, &first.site) {
+                    (None, Some(_)) => {
+                        let own = self.callers.find(settings)?;
+                        (first, own.or_else(|| first.callers.clone()))
+                    }
+                    _ => (secure, secure.callers.clone()),
+                };
+                match own(from, secure.has_h2, callers) {
                     None => fail(format!(
                         "no \"ssl_certificate\" is defined for the \"listen ... ssl\" directive{place}"
                     )),

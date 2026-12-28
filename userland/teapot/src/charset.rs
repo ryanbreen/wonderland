@@ -152,8 +152,14 @@ impl Recoder {
 
 impl Exchange {
     /// The type of an answer with the character set that the client gets, and what makes the
-    /// body so, if it is in another one.
-    pub fn recoded(&mut self, kind: &[u8], is_plain: bool) -> (Vec<u8>, Option<Recoder>) {
+    /// body so, if it is in another one. A body that is FIXED cannot become another, and one that is
+    /// the SAME in all of them does not have to.
+    pub fn recoded(
+        &mut self,
+        kind: &[u8],
+        is_fixed: bool,
+        is_same: bool,
+    ) -> (Vec<u8>, Option<Recoder>) {
         let settings = self.settings();
         let name = |x: &mut Self, value: &Option<Value>| {
             let name = value.as_ref().map(|value| x.expand(value));
@@ -186,9 +192,12 @@ impl Exchange {
             return (kind.into(), None);
         };
         let other = source.filter(|source| !source.eq_ignore_ascii_case(&to));
-        let Some(source) = other.filter(|_| is_plain) else {
+        let Some(source) = other.filter(|_| is_fixed || !is_same) else {
             return (labeled(bare, &to), None);
         };
+        if is_fixed {
+            return (kind.into(), None);
+        }
         let recoder = Recoder::new(&self.config.charsets, &source, &to);
         if recoder.is_none() {
             let (source, to) = (crate::log::shown(&source), crate::log::shown(&to));

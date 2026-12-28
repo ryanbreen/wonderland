@@ -34,6 +34,10 @@ pub struct Facts {
     nanoseconds: i64,
     id: (u64, u64),
     owner: u32,
+    /// Who may read it, and when that or anything else about it changed, so that nobody gets a file
+    /// that is open here once its rights are gone.
+    mode: u32,
+    changed: (i64, i64),
 }
 impl Facts {
     fn of(found: &fs::Metadata) -> Self {
@@ -46,6 +50,8 @@ impl Facts {
             nanoseconds: found.mtime_nsec(),
             id: (found.dev(), found.ino()),
             owner: found.uid(),
+            mode: found.mode(),
+            changed: (found.ctime(), found.ctime_nsec()),
         }
     }
     /// The same of a name that is no link, or nothing for a link.
@@ -60,6 +66,8 @@ impl Facts {
             nanoseconds: found.st_mtime_nsec,
             id: (found.st_dev, found.st_ino),
             owner: found.st_uid,
+            mode: found.st_mode,
+            changed: (found.st_ctime, found.st_ctime_nsec),
         })
     }
 }
@@ -326,4 +334,17 @@ fn links_in_a_path() {
         assert_eq!(open(true, "", "/other/in/link", opens), Ok(4));
     }
     fs::remove_dir_all(&top).unwrap();
+}
+/// A file whose rights are taken away is another one for the cache.
+#[test]
+fn rights_that_change() {
+    use std::os::unix::fs::PermissionsExt;
+    let path = std::env::temp_dir().join(format!("teapot-rights-{}", std::process::id()));
+    fs::write(&path, "text").unwrap();
+    let facts = || Facts::of(&fs::metadata(&path).unwrap());
+    let first = facts();
+    assert!(first == facts());
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o200)).unwrap();
+    assert!(first != facts());
+    fs::remove_file(&path).unwrap();
 }
