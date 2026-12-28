@@ -90,6 +90,8 @@ fn source(db: &str, name: &str) -> Source {
     match name {
         "files" => Source::Files,
         "compat" if ["passwd", "group", "shadow", "initgroups"].contains(&db) => Source::Compat,
+        // nsswitch.conf(5) of FreeBSD, which has `services: compat`. Only NIS adds to the file.
+        "compat" if cfg!(target_os = "freebsd") => Source::Files,
         "dns" if db == "hosts" => Source::Dns,
         _ => Source::Other,
     }

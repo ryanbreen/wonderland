@@ -17,6 +17,16 @@ pub fn worker() -> io::Result<()> {
     Ok(())
 }
 
+/// The name of a worker's copy of the runner, which is no file of the suite.
+fn image_name(role: char) -> String {
+    format!("bt{:x}{role}", std::process::id())
+}
+/// Whether this file of a case is the copy of the runner that a worker of this process runs.
+pub fn is_image(scratch: &Path, file: &Path) -> bool {
+    file.parent() == Some(scratch)
+        && ['a', 'b', 'h'].iter().any(|&role| file.file_name() == Some(image_name(role).as_ref()))
+}
+
 struct Worker {
     child: Child,
     name: String,
@@ -32,7 +42,7 @@ impl Worker {
         group: u32,
     ) -> io::Result<Self> {
         let parent = std::process::id();
-        let name = format!("bt{parent:x}{role}");
+        let name = image_name(role);
         let path = scratch.join(&name);
         {
             let mut dest = fs::OpenOptions::new()

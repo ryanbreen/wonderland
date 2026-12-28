@@ -31,6 +31,7 @@ pub fn ignore_hangup() -> io::Result<()> {
     )
 }
 
+pub use crate::handover::give_terminal;
 pub use crate::pager::{ordinary, share_descriptor, spawn_shielded, with_pager_signals};
 
 pub fn group_leader() -> io::Result<bool> {

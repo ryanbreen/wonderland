@@ -96,6 +96,8 @@ mod tcp;
 mod types;
 #[cfg(target_os = "macos")]
 pub use os::abi::disable_atime_updates;
+#[cfg(target_os = "freebsd")]
+pub use os::abi::{makes_holes, punch, reserve};
 pub use tcp::connect_bound;
 pub mod udp;
 #[cfg(not(target_os = "breenix"))]
@@ -103,6 +105,7 @@ pub type Mode = os::abi::Mode;
 mod children;
 pub use children::{children, children_into, Child};
 pub mod front;
+mod handover;
 mod common;
 pub use common::Common;
 mod conceal;

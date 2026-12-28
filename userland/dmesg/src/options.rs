@@ -122,6 +122,10 @@ pub struct Options<'a> {
     pub decode: bool,
     pub prefix: bool,
     pub noescape: bool,
+    /// The options ask for the times of the records.
+    pub times: bool,
+    /// A record without a time is shown without one.
+    pub timeless: bool,
     levels: Vec<usize>,
     facilities: Vec<usize>,
 }
@@ -185,7 +189,8 @@ impl<'a> Options<'a> {
             e.push("\nTry 'dmesg --help' for more information.");
             e
         })?;
-        let has = |name: &str| parsed.options.iter().any(|o| o.name == name);
+        let given: Vec<_> = parsed.options.iter().map(|o| o.name).collect();
+        let has = |name: &str| given.contains(&name);
         if has("help") || has("version") {
             bu_diag::stdout(|out| {
                 if has("help") {
@@ -363,8 +368,12 @@ impl<'a> Options<'a> {
         if notime {
             o.formats.clear();
         }
+        // -H is for colors and pages too.
+        let asked = ["ctime", "reltime", "show-delta", "time-format"].iter().any(|n| has(n));
+        o.times = asked && !notime || o.since.is_some() || o.until.is_some();
         Ok(Some(o))
     }
+
 
     /// Check that the options suit syslog records, which are lines of text.
     pub fn classic(&self) -> Result<()> {

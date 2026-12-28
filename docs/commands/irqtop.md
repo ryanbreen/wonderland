@@ -73,7 +73,7 @@ irqtop reads the kernel's counts of interrupts again and again, and shows them o
 
 ## Limits
 
-Breenix has `/proc/interrupts` on ARM64 only, and `/proc/softirqs` on neither processor, so that `-S` fails there. macOS has no such tables at all.
+Breenix has `/proc/interrupts` on ARM64 only, and `/proc/softirqs` on neither processor, so that `-S` fails there. macOS and FreeBSD have no such tables at all.
 
 A processor that is off has no column in the kernel's table. irqtop shows and takes the numbers of the processors that the table names, and the irqtop of util-linux counts the columns from 0.
 

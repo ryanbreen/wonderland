@@ -70,3 +70,4 @@ dry-run	freebsd-unsupported	host lacks the facility
 dry-run-unknown	macos-unsupported	host lacks the facility
 dry-run-unknown	freebsd-unsupported	host lacks the facility
 optional	run	unprivileged
+optional	stderr	freebsd

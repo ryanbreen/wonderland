@@ -33,7 +33,12 @@ pub fn number(bytes: &[u8]) -> io::Result<u64> {
         .ok_or_else(|| io::Error::other("invalid device number"))
 }
 pub fn list(root: &Path) -> io::Result<Vec<Device>> {
-    let data = read(&root.join("proc/partitions"), 1024 * 1024)?;
+    let table = root.join("proc/partitions");
+    if cfg!(target_os = "freebsd") && root == Path::new("/") && !table.exists() {
+        let reason = "the disks cannot be listed on FreeBSD";
+        return Err(io::Error::new(io::ErrorKind::Unsupported, reason));
+    }
+    let data = read(&table, 1024 * 1024)?;
     let mut items = Vec::new();
     for line in data.split(|&b| b == b'\n') {
         let mut fields = line

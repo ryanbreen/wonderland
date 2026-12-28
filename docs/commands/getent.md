@@ -113,4 +113,6 @@ Return 0 on success, 1 for a missing or unknown database, 2 if any key was absen
 
 On macOS passwd and group come from the directory service, so they hold every account that [id(1)](id.md) knows, unless there is an `/etc/nsswitch.conf` with a line for them. With `-s` files they come from `/etc/passwd` and `/etc/group`, which have only the system's own accounts.
 
+In `/etc/nsswitch.conf` of FreeBSD, compat stands for the file alone in each database but those of accounts.
+
 [Manual page](../../userland/man/pages/man1/getent.1) · [All commands](README.md)

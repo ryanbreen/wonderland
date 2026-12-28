@@ -128,6 +128,8 @@ With `-b` or `-F`, the original also lists the upper half of a 64-bit memory reg
 
 lspci reads `/proc/bus/pci`, and `/sys/bus/pci` on Linux. macOS has neither, so there only `-F` works: anything else says that it is not supported and exits with status 1.
 
+The same holds for FreeBSD, whose pciconf(8) lists the devices.
+
 ## Related
 
 [lsusb(8)](lsusb.md), [lscpu(1)](lscpu.md)

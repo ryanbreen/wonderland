@@ -127,6 +127,9 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         None if root.is_none() && cfg!(target_os = "macos") => {
             return diag.error("not supported on macOS", 1);
         }
+        None if root.is_none() && cfg!(target_os = "freebsd") => {
+            return diag.error("not supported on FreeBSD", 1);
+        }
         None => match read::kernel(base, count("kernel") + count("verbose") > 0) {
             Ok(found) => found,
             Err(e) => return diag.finish(Err(e), 0),

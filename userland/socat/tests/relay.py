@@ -427,6 +427,13 @@ class Relay(unittest.TestCase):
                         self.assertEqual(incoming.read(), b"reply")
                     self.assertEqual(proc.wait(timeout=5), 0)
 
+    def test_short_program_on_a_terminal(self):
+        # FreeBSD and macOS can throw away the output of one that ends before socat has
+        # closed the program's end of the terminal.
+        for _ in range(100):
+            got = run("-u", "EXEC:/bin/echo hello,pty,setsid,ctty", "-")
+            self.assertEqual(got, (0, b"hello\r\n", []))
+
     def test_raw_pty(self):
         with tempfile.TemporaryDirectory(dir=".") as work:
             link = Path(work) / "terminal"

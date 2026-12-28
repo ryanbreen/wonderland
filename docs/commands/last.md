@@ -6,8 +6,12 @@ List past sessions.
 
 Compared with **util-linux 2.38.1** in all of its [23 test cases](../../userland/last/suite).
 
+[Where it works](#where-it-works) says how the systems differ.
+
 > [!NOTE]
 > **What's missing:** The newer login databases of Debian 13, `wtmpdb` and `lastlog2`.
+
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Times](#times) · [States](#states) · [Where it works](#where-it-works) · [Related](#related)
 
 ## Examples
 
@@ -90,6 +94,10 @@ A date can have a year of two digits, and a day of the week in front that has to
 still logged in means that the process of the session is there, and on Linux that its login user is the one of the record. Without that user, which a system or a container may not keep, the session counts as gone.
 
 still running stands for a boot or a run level that nothing in the log ended. A boot that ended without a shutdown has the time of the next shutdown in the log as its end, as with the original.
+
+## Where it works
+
+FreeBSD keeps its log in `/var/log/utx.log`, in a form of its own that getutxent(3) reads, and last reads that, or with `-f` an older one whose name begins with utx.log. It holds the name or the address of a host, not both, so `-i` shows 0.0.0.0 for one that it names.
 
 ## Related
 
