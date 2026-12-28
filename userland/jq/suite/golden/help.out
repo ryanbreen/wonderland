@@ -1,0 +1,40 @@
+Usage: jq [OPTION]... FILTER [FILE]...
+       jq [OPTION]... --args FILTER [STRING]...
+       jq [OPTION]... --jsonargs FILTER [JSON]...
+Give each JSON value of the files, or of standard input, to a filter, and write
+the results. The filter . gives each value as it is. jq(1) describes all others.
+
+Input:
+  -n, --null-input          run the filter once, with null as its input
+  -R, --raw-input           take each line as a string
+  -s, --slurp               make one array of all inputs; with -R, one string
+      --stream              take values apart into paths and leaves
+      --stream-errors       the same, and an error in the text is a value too
+      --seq                 read and write a record separator before each value
+Output:
+  -c, --compact-output      write each result on one line
+  -r, --raw-output          write strings as they are, without quotes
+  -j, --join-output         the same, without a newline after each result
+      --raw-output0         the same, with a NUL after each result
+  -a, --ascii-output        write only ASCII, and escapes for the rest
+  -S, --sort-keys           sort the names in each object
+      --tab                 indent with tabs
+      --indent N            indent with N spaces, up to 7
+  -C, --color-output        color the results; JQ_COLORS sets the colors
+  -M, --monochrome-output   never color them
+      --unbuffered          write each result at once
+Filter:
+  -f, --from-file           FILTER is the name of a file that holds it
+  -L DIRECTORY              look for modules there
+      --arg NAME VALUE      set $NAME to a string
+      --argjson NAME JSON   set $NAME to a JSON value
+      --slurpfile NAME FILE set $NAME to an array of the values in a file
+      --rawfile NAME FILE   set $NAME to the text of a file
+      --args                all that follows are strings for $ARGS.positional
+      --jsonargs            the same, as JSON values
+Other:
+  -e, --exit-status         end with 1 if the last result is false or null,
+                            and with 4 if there is none
+  -h, --help                show this help and end
+  -V, --version             show the version and end
+  --                        all that follows are no options

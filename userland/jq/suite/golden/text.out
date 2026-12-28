@@ -1,0 +1,45 @@
+19
+27
+"ZOë SAYS \"HI\"\t😀 é 😀"
+"zoë says \"hi\"\t😀 é 😀"
+[115,97]
+true
+"says"
+" 😀"
+["a","b,c"]
+["a","b","c"]
+["a","b","c"]
+1
+4
+[1,4]
+"x-suffix"
+"prefix-x"
+true
+true
+"ababab"
+""
+["a","b"]
+["a","b"]
+true
+true
+true
+"a-1--true"
+"\u0000\u001f\u007f "
+"\"\\u0000\\u001f\\u007f \""
+[1,{"a":2.50}]
+"[1,\"a\",null]"
+"[1,\"a\",null]"
+"x"
+"\"x\""
+12
+1E+3
+5
+"no"
+null
+true
+"\"a\\nb\""
+"a\nb"
+[[1,4]]
+"aXcabc"
+"ca"
+"v: [1,\"a\"]"

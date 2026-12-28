@@ -1,0 +1,37 @@
+{
+  "entries": [
+    {
+      "kind": "directory",
+      "path": "lib"
+    },
+    {
+      "kind": "directory",
+      "path": "lib/shapes"
+    },
+    {
+      "kind": "file",
+      "path": "lib/shapes/area.jq",
+      "text": "module {name: \"area\", version: 1};\nimport \"units\" as units;\ndef square: . * . | units::named(\"cm2\");\ndef circle: . * . * 3 | units::named(\"cm2\");\n"
+    },
+    {
+      "kind": "file",
+      "path": "lib/units.jq",
+      "text": "def named(unit): \"\\(.) \\(unit)\";\ndef _hidden: \"hidden\";\n"
+    },
+    {
+      "kind": "file",
+      "path": "lib/sizes.json",
+      "text": "{\"small\": 1, \"large\": 10}\n"
+    },
+    {
+      "kind": "file",
+      "path": ".jq",
+      "text": "def total: map(.qty * .price) | add // 0;\n"
+    },
+    {
+      "kind": "file",
+      "path": "orders.json",
+      "text": "{\"orders\":[{\"id\":\"A-1001\",\"customer\":{\"name\":\"Zoë Müller\",\"email\":\"zoe@example.com\"},\"items\":[{\"sku\":\"TEE-S\",\"qty\":2,\"price\":19.99},{\"sku\":\"MUG\",\"qty\":1,\"price\":12.5}],\"placed\":\"2024-03-01T09:15:00Z\",\"status\":\"shipped\",\"note\":null},\n{\"id\":\"A-1002\",\"customer\":{\"name\":\"Ann \\\"Bee\\\" Lee\",\"email\":\"ann@example.org\"},\"items\":[{\"sku\":\"MUG\",\"qty\":4,\"price\":12.5}],\"placed\":\"2024-03-02T18:45:30Z\",\"status\":\"open\",\"note\":\"ring twice, please\"},\n{\"id\":\"A-1003\",\"customer\":{\"name\":\"O'Neil, Pat\",\"email\":\"pat@example.net\"},\"items\":[],\"placed\":\"2024-03-02T23:59:59Z\",\"status\":\"canceled\",\"note\":\"tab\\there\"}],\"next\":null,\"total\":3}\n"
+    }
+  ]
+}

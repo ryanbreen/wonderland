@@ -69,13 +69,30 @@ fn text(options: &Options) -> Result<(String, PathBuf), u8> {
         Ok(text) => {
             let whole = modules::whole(Path::new(program));
             let directory = whole.parent().map_or(here, Path::to_path_buf);
-            Ok((utf8::lossy(&text), directory))
+            Ok((after_shell(&utf8::lossy(&text)).into(), directory))
         }
         Err(error) => {
             let reason = bu_sys::errno::reason(&error);
             bu_sys::eprintln!("jq: Could not open {}: {reason}", program.display());
             Err(2)
         }
+    }
+}
+
+/// The program of a file that a shell can run too. After a first line with #!, a comment that
+/// ends in a backslash says that the line below it, such as exec jq -f "$0", is for the shell.
+fn after_shell(text: &str) -> &str {
+    let mut lines = text.splitn(4, '\n');
+    match (lines.next(), lines.next(), lines.next()) {
+        (Some(first), Some(comment), Some(_))
+            if first.starts_with("#!")
+                && comment.starts_with('#')
+                && comment.ends_with('\\')
+                && !comment.ends_with("\\\\") =>
+        {
+            lines.next().unwrap_or_default()
+        }
+        _ => text,
     }
 }
 

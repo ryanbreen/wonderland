@@ -1,0 +1,20 @@
+{
+  "compilerOptions": {
+    "strict": false,
+    "target": "es2020",
+    "paths": {
+      "@/*": [
+        "src/*"
+      ]
+    },
+    "lib": [
+      "esnext",
+      "dom"
+    ]
+  },
+  "version": 1.0,
+  "big": 12345678901234567890,
+  "extra": {
+    "a": 1
+  }
+}

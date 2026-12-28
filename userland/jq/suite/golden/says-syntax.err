@@ -1,0 +1,3 @@
+{prog}: error: syntax error, unexpected '|' (Unix shell quoting issues?) at <top-level>, line 1:
+.a | | .b     
+{prog}: 1 compile error
