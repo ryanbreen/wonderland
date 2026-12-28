@@ -31,7 +31,7 @@ dir=$(cd "$dir" && pwd)
 [ -z "$(ls -A "$dir")" ] || fail "$dir is not empty, and nothing in it is replaced: give a new folder"
 cd "$(dirname "$0")/.."
 
-# The list of the commands, and the two lists of bu that say what to leave out.
+# The list of the commands, and the two lists in bu, a tool of the tests, that say what to leave out.
 names=$(grep -v -e '^#' -e / userland/core.tsv)
 listed() { sed -n "/^const $1:/,/^];/p" userland/crates/bu/src/bin/bu.rs | grep -o '"[^"]*"' | tr -d '"'; }
 left=

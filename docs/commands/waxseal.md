@@ -54,7 +54,7 @@ A web server that already runs can give the answer with `--webroot`, and where n
 
 waxseal remembers how it got each certificate, so that "waxseal renew" can do it again. Its folders and settings are those of the original, and either program can go on with what the other made.
 
-Where scripts call it certbot, make a link of that name: ln `-s` waxseal certbot, or `--original-names` of [bu(1)](bu.md). What begins with the name of the command, and the commands in its advice, then say certbot, and `--version` prints "certbot: waxseal (Wonderland) VERSION, compatible with certbot 4.0.0". Messages say Certbot where those of the original do: that a second run is not possible, that there is no plug-in for a web server, that names were not authenticated, and where more details are. Help, what is said of a missing option, and other messages of this program's own say waxseal.
+Where scripts call it certbot, make a link of that name: ln `-s` waxseal certbot, or `--original-names` of scripts/install.sh. What begins with the name of the command, and the commands in its advice, then say certbot, and `--version` prints "certbot: waxseal (Wonderland) VERSION, compatible with certbot 4.0.0". Messages say Certbot where those of the original do: that a second run is not possible, that there is no plug-in for a web server, that names were not authenticated, and where more details are. Help, what is said of a missing option, and other messages of this program's own say waxseal.
 
 ## Options
 

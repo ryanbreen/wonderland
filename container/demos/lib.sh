@@ -2,7 +2,7 @@
 set -u
 export LC_ALL=C.UTF-8
 originals=/usr/lib/debian/bin
-everything=/usr/lib/wonderland/bu  # the one program that holds most of ours
+programs=/usr/lib/wonderland/bin  # ours
 
 # A folder that is gone when the demo ends. What the demo started ends too.
 room=$(mktemp -d) || exit 1

@@ -8,7 +8,7 @@ book=$story/input/Lesson_1/Lesson_1/Linux_lab
 # The copy with the trace is the script itself, with a word such as hop before each command.
 tail -n +3 "$story/03_word_counter.sh.traced" > body
 printf '. /usr/lib/wonderland/demos/trace.sh\n' | cat - body > traced.sh
-cat "$originals"/{bash,cat,grep,head,nl,rm,sort,tr,uniq,wc,basename} "$everything" > /dev/null
+cat {"$originals","$programs"}/{bash,cat,grep,head,nl,rm,sort,tr,uniq,wc,basename} > /dev/null
 
 # play SHELL PATH NAME [SCRIPT]: one run in a folder of its own, with its output in NAME.said
 play() {
