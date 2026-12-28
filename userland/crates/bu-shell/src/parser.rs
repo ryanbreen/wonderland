@@ -14,6 +14,7 @@ use std::{
 };
 
 mod ahead;
+mod typed;
 use ahead::Cause;
 
 #[derive(Debug)]
@@ -314,6 +315,8 @@ pub struct Parser<'a> {
     /// What `Varying` says about the string that is being read.
     hides: bool,
     replaces: bool,
+    /// Whether the word at the end can be the name of a command, if that is the question.
+    typed: Option<bool>,
 }
 
 /// What an empty `$''` is. It keeps a pattern from being none, but in
@@ -387,6 +390,7 @@ impl<'a> Parser<'a> {
             cause: None,
             hides: false,
             replaces: false,
+            typed: None,
         }
     }
 
@@ -1493,6 +1497,9 @@ impl<'a> Parser<'a> {
             {
                 self.aliases();
             }
+            if simple.words.is_empty() {
+                self.name_comes();
+            }
             if simple.words.is_empty() || declares {
                 if let Some(assignment) = self.assignment(declares)? {
                     if simple.words.is_empty() {
@@ -1997,6 +2004,7 @@ impl<'a> Parser<'a> {
             let mut continued = false;
             // A line that continues with a backslash, joined, and its start.
             let (mut joined, mut start) = (Vec::new(), 0);
+            let mut ended = true;
             loop {
                 let line = self.input.take_line(self.host);
                 let mut last = self.input.line;
@@ -2035,7 +2043,8 @@ impl<'a> Parser<'a> {
                     // A key that interrupts gives the command up.
                     if self.input.failed.is_none() {
                         // Text that is read twice has its warning once.
-                        if !self.scanning && self.input.is_new_warning() {
+                        let silent = self.scanning || self.typed.is_some();
+                        if !silent && self.input.is_new_warning() {
                             self.host.warn(last.max(pending.line), &message);
                         }
                         self.input.reopen();
@@ -2044,6 +2053,7 @@ impl<'a> Parser<'a> {
                         // here-document does not count.
                         self.input.line -= 1;
                     }
+                    ended = false;
                     break;
                 };
                 let mut line = &line[..];
@@ -2077,7 +2087,11 @@ impl<'a> Parser<'a> {
             } else {
                 let mut input = Input::inner(text, first);
                 input.exact = true;
-                let word = Parser::new(&mut input, self.host).here_text()?;
+                let mut parser = Parser::new(&mut input, self.host);
+                parser.typed = self.typed.filter(|_| !ended);
+                let word = parser.here_text();
+                self.typed = parser.typed.or(self.typed);
+                let word = word?;
                 let _ = pending.body.set(word);
                 continue;
             };
@@ -3176,6 +3190,7 @@ impl<'a> Parser<'a> {
         let mut text = Vec::new();
         loop {
             let Some(b) = self.raw(0) else {
+                self.read_typed(&text);
                 let start = b"bad substitution: no closing \"`\" in ";
                 let text = [start, self.input.slice(begins)].concat();
                 self.cause = Some(Cause::Message(text));

@@ -189,7 +189,8 @@ impl Shell {
             }
             match command {
                 Ok(None) => {
-                    if typed && terminal_is_gone() {
+                    // On macOS the terminal can still answer then, but the signal is there.
+                    if typed && (self.traps.is_hung_up() || terminal_is_gone()) {
                         self.wait_for_hangup()?;
                     }
                     break;
@@ -291,6 +292,7 @@ impl Shell {
             }
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
+        self.traps.drop_hangup();
         self.run_traps()
     }
 

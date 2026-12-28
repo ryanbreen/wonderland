@@ -52,7 +52,7 @@ pub struct Typing {
     unseen: bool,
     /// Whether the user edits a line now.
     busy: bool,
-    /// Whether the line goes on with a command, and cannot start with one.
+    /// Whether the line goes on with a command that has other lines above.
     pub goes_on: bool,
     /// The rows and columns that `LINES` and `COLUMNS` have.
     size: (usize, usize),
@@ -284,7 +284,7 @@ impl Shell {
         prompt: Bytes,
         limit: Option<Duration>,
     ) -> io::Result<Option<Bytes>> {
-        self.typing.goes_on = !first && !self.past.reading.starts_command();
+        self.typing.goes_on = !first;
         let asked = Asked {
             prompt,
             start: self.typing.draft.take().unwrap_or_default(),

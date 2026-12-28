@@ -184,6 +184,29 @@ fn a_cut_connection_ends_the_jobs() {
     }
 }
 
+/// An action for HUP runs when the connection ends at a prompt only if EXIT has one too, as in
+/// Debian's bash and dash.
+#[test]
+fn a_cut_connection_runs_an_action_before_that_for_exit() {
+    let name = std::env::temp_dir().join(format!("acted-{}", std::process::id()));
+    let name = name.display().to_string();
+    for (exit, expected) in [("", ""), ("trap 'echo exit >> $f' EXIT", "hup\nexit\n")] {
+        let mut typed = Typed::start();
+        typed.keys(&format!("f={name}; trap 'echo hup >> $f' HUP; {exit}\r"));
+        typed.until("ready> ");
+        let Typed {
+            mut shell,
+            terminal,
+            ..
+        } = typed;
+        drop(terminal);
+        assert_eq!(shell.wait().unwrap().code(), Some(0));
+        let found = fs::read_to_string(&name).unwrap_or_default();
+        assert_eq!(found, expected, "{exit}");
+    }
+    fs::remove_file(&name).unwrap();
+}
+
 /// Ctrl-Z that comes while the shell still sets a job up stops each process of the job, and
 /// the shell can read the terminal afterwards. Debian's loses the key.
 #[test]

@@ -408,6 +408,8 @@ The function gets the name of the command, the word at the cursor and the word b
 
 Each command at the prompt is a job. `Ctrl-C` ends the one in front, and `Ctrl-Z` stops it. `fg` goes on with it, and `bg` does so in the background. Name a job by %1, by %+ for the newest, or by %text for how its command starts. The next prompt tells what became of one. If a job is stopped, `exit` says so, and works the second time.
 
+When the terminal closes, as when a connection is cut, bsh ends, and the jobs in the background go on. In [bash(1)](bash.md) and [psh(1)](psh.md) they end too.
+
 In scripts and in the lines of standard input, programs in the background are jobs too, and `jobs`, `wait`, and `kill` know them by the same names. No line tells of them there, and `fg` and `bg` need a prompt.
 
 A program that exec started and that you wait for is a job too. If it ended and left one behind that still holds its output, `Ctrl-C` ends the wait.

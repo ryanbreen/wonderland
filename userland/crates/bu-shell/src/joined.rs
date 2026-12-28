@@ -84,10 +84,7 @@ pub struct Lines {
     last: Last,
     /// Whether a command can start here.
     starts: bool,
-    /// Whether only assignments came before this in a command.
-    assigned: bool,
-    /// Whether the next word is the file of a redirection, which can come before
-    /// the name of a command.
+    /// Whether the next word is the file of a redirection, and so no reserved word.
     target: bool,
     /// Words of `for`, `select`, or `case` that are before its `in`.
     names: Option<(usize, bool)>,
@@ -108,7 +105,6 @@ pub struct Lines {
 /// What a quote or an expansion interrupts, for its end.
 struct Outer {
     starts: bool,
-    assigned: bool,
     target: bool,
     names: Option<(usize, bool)>,
     named: Option<bool>,
@@ -137,7 +133,6 @@ impl Default for Lines {
             reading: false,
             last: Last::GoesOn,
             starts: true,
-            assigned: false,
             target: false,
             names: None,
             named: None,
@@ -152,18 +147,6 @@ impl Default for Lines {
 
 fn is_meta(b: u8) -> bool {
     b" \t\n;&|()<>".contains(&b)
-}
-
-/// Whether a word gives a variable its value.
-fn assigns(word: &[u8]) -> bool {
-    let name = word.iter().position(|&b| b == b'=').map(|end| &word[..end]);
-    name.is_some_and(|name| {
-        let name = name.strip_suffix(b"+").unwrap_or(name);
-        let element = name.iter().position(|&b| b == b'[' && name.ends_with(b"]"));
-        let name = &name[..element.unwrap_or(name.len())];
-        let letter = |b: &u8| b.is_ascii_alphanumeric() || *b == b'_';
-        !name.is_empty() && !name[0].is_ascii_digit() && name.iter().all(letter)
-    })
 }
 
 impl Lines {
@@ -243,14 +226,8 @@ impl Lines {
         }
     }
 
-    /// Whether the next line can start with the name of a command.
-    pub fn starts_command(&self) -> bool {
-        match self.levels.last() {
-            _ if self.reading => false,
-            Some(Level::Case(true)) => true,
-            Some(Level::Array | Level::Condition) => false,
-            _ => self.in_code() && (self.starts || self.assigned),
-        }
+    pub fn text(&self) -> &[u8] {
+        &self.text
     }
 
     fn peek(&self, n: usize) -> Option<u8> {
@@ -277,7 +254,6 @@ impl Lines {
     fn enter(&mut self, level: Level, len: usize) {
         self.outer.push(Outer {
             starts: self.starts,
-            assigned: std::mem::take(&mut self.assigned),
             target: std::mem::take(&mut self.target),
             names: self.names.take(),
             named: self.named.take(),
@@ -315,8 +291,7 @@ impl Lines {
             self.joint = self.at;
         }
         if let Some(outer) = self.outer.pop() {
-            (self.starts, self.assigned, self.target) =
-                (outer.starts, outer.assigned, outer.target);
+            (self.starts, self.target) = (outer.starts, outer.target);
             (self.names, self.named) = (outer.names, outer.named);
             self.part(outer.whole);
         }
@@ -357,10 +332,6 @@ impl Lines {
         }
         let starts = std::mem::replace(&mut self.starts, false);
         self.last = Last::Ends;
-        // The rest of a word after a quote has no name.
-        if !word.is_empty() {
-            self.assigned = (starts || self.assigned) && assigns(word);
-        }
         if let Some(function) = self.named.take() {
             if function || !KEYWORDS.contains(&word) {
                 // A compound command can come after the name.
@@ -416,7 +387,7 @@ impl Lines {
             b'\n' => {
                 self.at += 1;
                 if self.last == Last::Ends {
-                    (self.starts, self.assigned) = (true, false);
+                    self.starts = true;
                 }
                 self.reading = !self.documents.is_empty();
                 self.joins = false;
@@ -473,16 +444,11 @@ impl Lines {
                         self.levels.pop();
                         self.last = Last::Ends;
                     }
-                } else if word_starts && !self.numbers_a_file(&word) {
+                } else if word_starts {
                     self.word(&word);
                 }
             }
         }
-    }
-
-    /// Whether this word before the present place is the number of a redirection.
-    fn numbers_a_file(&self, word: &[u8]) -> bool {
-        matches!(self.peek(0), Some(b'<' | b'>')) && word.iter().all(u8::is_ascii_digit)
     }
 
     /// Whether this is in an arithmetic expression.
@@ -504,7 +470,7 @@ impl Lines {
         } else {
             Last::GoesOn
         };
-        (self.starts, self.assigned) = (true, false);
+        self.starts = true;
         if operator.starts_with(b";;") || operator == *b";&" {
             if let Some(Level::Case(pattern)) = self.levels.last_mut() {
                 *pattern = true;
@@ -600,6 +566,7 @@ mod tests {
             ("case a in (a)\n:;&\n", Blank),
             ("{ (:)\n", Semicolon),
             ("{ echo do\n", Semicolon),
+            ("{ >do\n", Semicolon),
             ("f()\n", Blank),
             ("x=(1 2\n", Blank),
             ("[[ a &&\n", Blank),
@@ -639,48 +606,6 @@ mod tests {
                 lines.add(line.as_bytes());
             }
             assert_eq!(lines.open().between, between, "{text:?}");
-        }
-    }
-
-    #[test]
-    fn a_command_can_start_some_lines() {
-        let cases = [
-            ("if true\n", true),
-            ("if\n", true),
-            ("case a in\n", true),
-            ("case a in\na)\n", true),
-            ("f() {\n", true),
-            ("true &&\n", true),
-            ("ls |\\\n", true),
-            ("echo \"$(\n", true),
-            ("for i in a; do\n", true),
-            ("ls \\\n", false),
-            ("if true; then ls \\\n", false),
-            ("A=1 B='2 3' \\\n", true),
-            ("A=1 ls \\\n", false),
-            ("A=$(pwd) \\\n", true),
-            ("A=\"$(pwd; ls)\" B=(1 2) \\\n", true),
-            ("ls $(A=1) \\\n", false),
-            ("A+=1 a[1]=2 \\\n", true),
-            (">a A=1 2>\"b\"c >&2 \\\n", true),
-            ("ls >a \\\n", false),
-            ("cat <(ls) \\\n", false),
-            ("ls A=1 \\\n", false),
-            ("for i in \\\n", false),
-            ("echo \"a\n", false),
-            ("echo `\n", false),
-            ("echo ${x:-\n", false),
-            ("x=(\n", false),
-            ("[[ a &&\n", false),
-            ("cat <<E\n", false),
-            ("cat <<E\nE\n", true),
-        ];
-        for (text, starts) in cases {
-            let mut lines = Lines::default();
-            for line in text.split_inclusive('\n') {
-                lines.add(line.as_bytes());
-            }
-            assert_eq!(lines.starts_command(), starts, "{text:?}");
         }
     }
 }
