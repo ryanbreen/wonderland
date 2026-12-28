@@ -144,7 +144,6 @@ const FLAG: Form = Form::Choice(YES_NO, OPTION);
 const TUNNELS: &str = "this server makes no tunnels";
 const KERBEROS: &str = "this server has no Kerberos";
 const HOSTBASED: &str = "this server has no host-based logins";
-const X11: &str = "this server has no X11 forwarding";
 
 
 /// The algorithms of the server that it offers without a line, in the original's order.
@@ -213,7 +212,7 @@ pub const TABLE: &[Keyword] = &[
         Only(&[], "there is no PAM"),
     ),
     global("logingracetime", Time, "120", Every),
-    matched("x11displayoffset", Number(0), "", Only(&[], X11)),
+    matched("x11displayoffset", Number(0), "10", Every),
     matched("maxauthtries", Number(0), "6", Every),
     matched("maxsessions", Number(0), "10", Every),
     matched("clientaliveinterval", Time, "0", Every),
@@ -282,8 +281,8 @@ pub const TABLE: &[Keyword] = &[
     matched("kbdinteractiveauthentication", FLAG, "yes", Every),
     global("printmotd", FLAG, "yes", Every),
     global("printlastlog", FLAG, "yes", Every),
-    matched("x11forwarding", FLAG, "no", Only(&["no"], X11)),
-    matched("x11uselocalhost", FLAG, "", Only(&[], X11)),
+    matched("x11forwarding", FLAG, "no", Every),
+    matched("x11uselocalhost", FLAG, "yes", Every),
     matched("permittty", FLAG, "yes", Every),
     matched("permituserrc", FLAG, "yes", Every),
     global(
@@ -336,12 +335,7 @@ pub const TABLE: &[Keyword] = &[
         "SHA256",
         Only(&["SHA256"], "the log has SHA-256 fingerprints only"),
     ),
-    matched(
-        "exposeauthinfo",
-        FLAG,
-        "no",
-        Only(&["no"], "sessions are not told how they logged in"),
-    ),
+    matched("exposeauthinfo", FLAG, "no", Every),
     matched("refuseconnection", FLAG, "no", Every),
     global(
         "debianbanner",
@@ -356,7 +350,7 @@ pub const TABLE: &[Keyword] = &[
         "",
         Only(&[], "this server has the groups of RFC 7919 for that"),
     ),
-    global("xauthlocation", File, "", Only(&[], X11)),
+    global("xauthlocation", File, "/usr/bin/xauth", Every),
     global(
         "ciphers",
         Algorithms(&Family::CIPHER, CIPHER_SPEC),

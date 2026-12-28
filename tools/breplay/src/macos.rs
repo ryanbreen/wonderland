@@ -350,6 +350,18 @@ pub fn command(
     Ok(cmd)
 }
 
+/// Give the command the PTY for its standard input and output. std puts them in place before
+/// prepare_child makes the output the terminal of the session.
+fn lend(cmd: &mut Command, slave: File, [input, output, _]: [bool; 3]) -> io::Result<()> {
+    if input {
+        cmd.stdin(slave.try_clone()?);
+    }
+    if output {
+        cmd.stdout(slave);
+    }
+    Ok(())
+}
+
 pub fn pair(raw: bool) -> io::Result<(File, File)> {
     let (mut master, mut slave) = (-1, -1);
     // SAFETY: both descriptor slots are live and transfer ownership on success.

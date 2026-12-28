@@ -3,9 +3,9 @@
 use super::abi;
 use crate::{numbers, Timespec};
 use std::{
-    ffi::{c_char, CStr, CString},
+    ffi::{c_char, c_void, CStr, CString},
     fs::File,
-    io::{self, IsTerminal, Read},
+    io::{self, IsTerminal},
     os::{
         fd::{AsFd, AsRawFd, BorrowedFd},
         unix::{ffi::OsStrExt, process::CommandExt},
@@ -98,6 +98,7 @@ extern "C" {
     fn mkfifo(path: *const c_char, mode: abi::Mode) -> i32;
     fn mknod(path: *const c_char, mode: abi::Mode, device: abi::Device) -> i32;
     fn dup2(from: i32, to: i32) -> i32;
+    fn getentropy(buffer: *mut c_void, size: usize) -> i32;
 }
 
 pub(crate) fn checked(result: i32) -> io::Result<()> {
@@ -113,8 +114,12 @@ pub(crate) fn kill(pid: i32, signal: i32) -> io::Result<()> {
 }
 
 pub fn random_bytes(buf: &mut [u8]) -> io::Result<usize> {
-    // random(4). An interrupted or short read cannot become a partial seed.
-    File::open("/dev/urandom")?.read_exact(buf)?;
+    // getentropy(3) fills all of at most 256 bytes. Early in a boot it waits until nobody can
+    // guess them, and it needs no file, which a small root directory may not have.
+    for part in buf.chunks_mut(256) {
+        // SAFETY: it writes to the live slice, no more than its length.
+        checked(unsafe { getentropy(part.as_mut_ptr().cast(), part.len()) })?;
+    }
     Ok(buf.len())
 }
 
@@ -498,6 +503,7 @@ pub mod launch {
         use crate::signal::{sigaction, Sigaction, SIGHUP};
         sigaction(SIGHUP, Some(&Sigaction::ignore()), None)
     }
+    pub use crate::handover::give_terminal;
     pub use crate::pager::{ordinary, share_descriptor, spawn_shielded, with_pager_signals};
     pub fn group_leader() -> io::Result<bool> {
         Ok(crate::shell::own_group() as u32 == std::process::id())

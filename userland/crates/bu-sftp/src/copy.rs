@@ -2,17 +2,38 @@
 //!
 //! No target is emptied when it is opened, because it can be the source by another name, and
 //! nothing tells that for sure. The copy goes over what is there, and the target gets its
-//! length at the end, once all of the copy is in it. A copy that breaks off cuts its target to what
-//! arrived, so that nothing of an earlier file is behind it when a later copy goes on there.
+//! length at the end, once all of the copy is in it. Where the copy covers all that the target had,
+//! its end stays as it is: what is there then came from another program in the meantime.
+//!
+//! A copy that breaks off, for whatever reason, never makes a file shorter, not even a new one. What it
+//! did not reach can be the only copy of the source, or something that another program adds at that
+//! moment. Sizes do not tell: another program can change them between two looks, and between a look
+//! and the cut. So a file that can be a mix, or have a gap, stays so, and that is told.
+//!
+//! A whole copy has nothing else in it, as with cp. What another program adds to a longer target while the
+//! copy runs is lost with the old end, because to keep it would keep the old end too.
+//!
+//! So what a broken copy leaves can be a mix of two files, and its size does not tell. A copy that is to go on
+//! compares it with the source first, and begins anew where they differ, or where that cannot be told. Each
+//! of the two is one open file from there to the end, and only what that says of its size counts: a name can
+//! lead to another file at any moment. The sizes are asked for once more before anything is written. A source
+//! can still end before its size, as the files of /sys do, so a target that differs is written only when the
+//! source has a byte where the last one of the target is.
+//!
+//! What another program writes to the source in the meantime, without a new size, can be in one part of the copy
+//! and not in another. That is so for any copy, also for one that begins at the start.
 use crate::{did, local, meter::Meter, paths, say, shown, stop, tells, why, Lost, Result, Server};
 use bu_diag::file_error;
-use bu_ssh::sftp::{Attributes, Download, Error, Extra, Upload, MISSING};
+use bu_ssh::sftp::{
+    Attributes, Download, Error, Extra, Handle, Upload, CREATES, MISSING, NEW, READS, UNSURE,
+    WRITES,
+};
 use std::{
     fs::{self, DirBuilder, File, FileTimes, OpenOptions, Permissions},
     io::{self, Read, Seek, SeekFrom, Write},
     os::unix::{
         ffi::OsStrExt,
-        fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
+        fs::{DirBuilderExt, FileExt, MetadataExt, OpenOptionsExt, PermissionsExt},
     },
     path::Path,
     time::{Duration, UNIX_EPOCH},
@@ -70,6 +91,73 @@ pub fn less(now: u32, wanted: u32) -> Option<u32> {
     let added = OWN & !wanted;
     (added != 0).then_some(now & 0o7777 & !added)
 }
+/// What is compared of a file that a copy is to go on with, before that: its last `UNSURE` bytes, and so
+/// many places of this size that are spread over the rest. An older file that a broken copy left is behind
+/// the new part, so the end is the best place to find it, unless old and new end alike. A gap where a
+/// server refused a write is there too.
+const SPOT: u64 = 4 << 10;
+const SPOTS: u64 = 15;
+/// These places in a file of this size, as requests of no more than `piece` bytes, and the last one of the
+/// file first.
+fn places(size: u64, piece: usize) -> Vec<(u64, usize)> {
+    let tail = size.saturating_sub(UNSURE);
+    let mut parts = Vec::new();
+    match tail <= SPOTS * SPOT {
+        true => parts.push((0, tail)),
+        false => parts.extend((0..SPOTS).map(|at| (tail / SPOTS * at, tail / SPOTS * at + SPOT))),
+    }
+    parts.push((tail, size));
+    let requests = |(from, to): (u64, u64)| {
+        (from..to)
+            .step_by(piece)
+            .map(move |at| (at, (to - at).min(piece as u64) as usize))
+    };
+    let mut places: Vec<_> = parts.into_iter().flat_map(requests).collect();
+    places.reverse();
+    places
+}
+/// What was tried, or why it did not work.
+type Tried<T> = std::result::Result<T, String>;
+/// What a target that is there was opened for, and why not for more.
+enum Can {
+    Both,
+    Read(String),
+    Write(String),
+}
+/// Open a target that is there once for all of a copy. A file that is whole already can be read-only, and
+/// one that cannot be compared can still be written. `open` is told whether to read and to write.
+fn target<T>(mut open: impl FnMut(bool, bool) -> Result<Tried<T>>) -> Result<Tried<(T, Can)>> {
+    let first = match open(true, true)? {
+        Ok(file) => return Ok(Ok((file, Can::Both))),
+        Err(why) => why,
+    };
+    if let Ok(file) = open(true, false)? {
+        return Ok(Ok((file, Can::Read(first))));
+    }
+    Ok(match open(false, true)? {
+        Ok(file) => Ok((file, Can::Write(first))),
+        Err(_) => Err(first),
+    })
+}
+/// What becomes of a target that is there.
+enum Next {
+    /// The copy begins at this place. The rest is what the server says of its file.
+    From(u64, Attributes),
+    /// Nothing is copied, and this is whether the target is a whole copy.
+    Stay(bool),
+}
+/// Say that a target stays as it is, because it is longer than its source.
+fn longer(own: &Path, puts: bool) {
+    let own = local(own);
+    say(&match puts {
+        true => format!("resume \"{own}\": destination file same size or larger"),
+        false => {
+            format!("Unable to resume download of \"{own}\": local file is larger than remote")
+        }
+    });
+}
+/// What is said of a file that has another size than when it was compared, or than none.
+const CHANGED: &str = "changed before the copy could go on, so nothing is copied";
 /// What comes after the last byte of a file at a server.
 struct Last {
     /// Whether the file was not there before. Then nothing can be behind the copy.
@@ -95,8 +183,9 @@ impl Last {
 /// What became of a file at a server.
 struct End {
     fine: bool,
-    /// Where the copy ends.
+    /// Where the copy ends, and the most that the file can have without something else in it.
     arrived: u64,
+    most: u64,
     /// Whether something else can be behind that, and the size of the file, if the server told it.
     open: bool,
     size: Option<u64>,
@@ -117,15 +206,9 @@ pub struct Copy<'a> {
 }
 impl Copy<'_> {
     /// Open a file of a server and learn what is known of it.
-    fn look<'s>(
-        &self,
-        server: &'s mut Server,
-        path: &[u8],
-        from: u64,
-    ) -> Result<Option<Halves<'s>>> {
-        let origin = "remote open";
-        let looked = server.look(path, from);
-        let Some((file, known)) = did(looked, || format!("{origin} \"{}\"", shown(path)))? else {
+    fn look<'s>(&self, server: &'s mut Server, path: &[u8]) -> Result<Option<Halves<'s>>> {
+        let what = || format!("remote open \"{}\"", shown(path));
+        let Some((file, known)) = did(server.look(path, 0), what)? else {
             return Ok(None);
         };
         if !is_file(&known) {
@@ -134,6 +217,160 @@ impl Copy<'_> {
             return Ok(None);
         }
         Ok(Some((file, known)))
+    }
+
+    /// Whether the first `size` bytes of two files are the same in the `places` of them, or why that
+    /// cannot be told.
+    fn compare(
+        &mut self,
+        server: &mut Server,
+        handle: &Handle,
+        own: &File,
+        size: u64,
+    ) -> Result<Tried<bool>> {
+        let pace = server.pace;
+        let mut buffer = Vec::new();
+        for some in places(size, pace.piece).chunks(pace.ahead) {
+            if stop::interrupted() {
+                break;
+            }
+            let pieces = match server.read_places(handle, some) {
+                Ok(pieces) => pieces,
+                Err(error) => return Ok(Err(why(error)?.to_owned())),
+            };
+            self.meter.add(pieces.iter().map(Vec::len).sum());
+            for (piece, (from, size)) in pieces.iter().zip(some) {
+                buffer.resize(*size, 0);
+                match own.read_exact_at(&mut buffer, *from) {
+                    Ok(()) if *piece == buffer => {}
+                    Err(error) if error.kind() != io::ErrorKind::UnexpectedEof => {
+                        return Ok(Err(file_error(&error).to_string()));
+                    }
+                    _ => return Ok(Ok(false)),
+                }
+            }
+        }
+        Ok(Ok(true))
+    }
+    /// Whether the source has a byte at this place, or why that cannot be told.
+    fn reaches(
+        server: &mut Server,
+        handle: &Handle,
+        own: &File,
+        at: u64,
+        puts: bool,
+    ) -> Result<Tried<bool>> {
+        if !puts {
+            return Ok(match server.read_places(handle, &[(at, 1)]) {
+                Ok(pieces) => Ok(pieces.iter().any(|piece| !piece.is_empty())),
+                Err(error) => Err(why(error)?.to_owned()),
+            });
+        }
+        Ok(match own.read_exact_at(&mut [0], at) {
+            Ok(()) => Ok(true),
+            Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => Ok(false),
+            Err(error) => Err(file_error(&error).to_string()),
+        })
+    }
+    /// Compare a target that is there with its source, in the open files of both, and say what comes next,
+    /// but for the interrupt key and for a copy that goes on. `own` is the file of this computer.
+    fn begin(
+        &mut self,
+        server: &mut Server,
+        (path, handle): (&[u8], &Handle),
+        (to, own): (&Path, &File),
+        can: &Can,
+        puts: bool,
+    ) -> Result<Next> {
+        let far = format!("\"{}\" at the server", shown(path));
+        let near = format!("\"{}\"", local(to));
+        let (target, source) = if puts { (far, near) } else { (near, far) };
+        // Of the target and the source.
+        let sizes = |server: &mut Server| -> Result<_> {
+            let (known, guessed) = server.known(handle, path)?;
+            let far = known.size.filter(|_| !guessed);
+            let near = own.metadata().ok().map(|own| own.len());
+            let sizes = if puts { (far, near) } else { (near, far) };
+            Ok((sizes, known))
+        };
+        let (before, known) = sizes(server)?;
+        let (Some(size), Some(whole)) = before else {
+            say(&format!(
+                "cannot go on with {target}: the server tells no size of an open file, so copy all of it without -a"
+            ));
+            return Ok(Next::Stay(false));
+        };
+        // What is no file, such as a device, has no beginning.
+        let size = match is_file(&known) {
+            true => size,
+            false if puts => 0,
+            false => {
+                say(&format!("download \"{}\": not a regular file", shown(path)));
+                return Ok(Next::Stay(false));
+            }
+        };
+        if size > whole {
+            longer(to, puts);
+            return Ok(Next::Stay(false));
+        }
+        let found = match can {
+            Can::Write(why) => Err(why.clone()),
+            _ => self.compare(server, handle, own, size)?,
+        };
+        // Where both are the same, the source was read up to there.
+        let reaches = match size.checked_sub(1) {
+            Some(last) if found != Ok(true) => Self::reaches(server, handle, own, last, puts)?,
+            _ => Ok(true),
+        };
+        let (now, known) = sizes(server)?;
+        if stop::interrupted() {
+            return Ok(Next::Stay(false));
+        }
+        if now != before {
+            let what = if now.0 != before.0 { target } else { source };
+            say(&format!("{what} {CHANGED}"));
+            return Ok(Next::Stay(false));
+        }
+        match reaches {
+            Ok(true) => {}
+            Ok(false) => {
+                longer(to, puts);
+                return Ok(Next::Stay(false));
+            }
+            Err(why) => {
+                say(&format!("cannot read {source}: {why}"));
+                return Ok(Next::Stay(false));
+            }
+        }
+        if found == Ok(true) && size == whole && size > 0 {
+            if puts {
+                longer(to, true);
+            } else if tells() {
+                print(&format!("File {target} was not modified"));
+            }
+            return Ok(Next::Stay(true));
+        }
+        if let Can::Read(why) = can {
+            say(&format!("cannot write to {target}: {why}"));
+            return Ok(Next::Stay(false));
+        }
+        let from = match found {
+            Ok(true) => size,
+            Ok(false) => {
+                say(&format!(
+                    "{target} differs from {source}: copying all of it"
+                ));
+                0
+            }
+            // To take it for the first part of the source would call any file a whole copy.
+            Err(why) => {
+                say(&format!(
+                    "cannot compare {target} with {source} ({why}): copying all of it"
+                ));
+                0
+            }
+        };
+        Ok(Next::From(from, known))
     }
 
     /// Copy one file from a server. False says that it failed, and that this has been told.
@@ -159,35 +396,49 @@ impl Copy<'_> {
             say(&format!("download \"{}\": not a regular file", shown(path)));
             return Ok(false);
         }
-        let mut from = 0;
-        if self.how.resumes {
-            from = fs::metadata(to).map_or(0, |there| there.len());
-            if known.size.is_some_and(|size| from > size) {
-                let to = local(to);
-                say(&format!(
-                    "Unable to resume download of \"{to}\": local file is larger than remote"
-                ));
-                return Ok(false);
-            }
-            if from > 0 && known.size == Some(from) {
-                if tells() {
-                    print(&format!("File \"{}\" was not modified", local(to)));
+        let there = self.how.resumes && fs::metadata(to).is_ok_and(|there| there.is_file());
+        let (mut file, known, from, there) = if there {
+            let opened = target(|reads, writes| {
+                let own = OpenOptions::new().read(reads).write(writes).open(to);
+                Ok(own.map_err(|error| file_error(&error).to_string()))
+            })?;
+            let (own, can) = match opened {
+                Ok(opened) => opened,
+                Err(why) => {
+                    say(&format!("open local \"{}\": {why}", local(to)));
+                    return Ok(false);
                 }
-                return Ok(true);
+            };
+            let opened = server.open(path, READS, None);
+            let what = || format!("remote open \"{}\"", shown(path));
+            let Some(handle) = did(opened, what)? else {
+                return Ok(false);
+            };
+            match self.begin(server, (path, &handle), (to, &own), &can, false)? {
+                Next::From(from, known) => (server.download(handle, from), known, from, Some(own)),
+                Next::Stay(fine) => {
+                    server.leave(handle)?;
+                    return Ok(fine);
+                }
             }
-        }
-        let Some((mut file, known)) = self.look(server, path, from)? else {
-            return Ok(false);
+        } else {
+            let Some((file, known)) = self.look(server, path)? else {
+                return Ok(false);
+            };
+            (file, known, 0, None)
         };
+        let compared = there.is_some();
         let mode = known.mode.unwrap_or(0o666) & RIGHTS;
         let mut options = OpenOptions::new();
         // The copy has to be written, whatever the rights of the file are.
         options.write(true).create(true).mode(mode | 0o200);
-        let made = options
-            .truncate(false)
-            .open(to)
-            .and_then(|mut own| own.seek(SeekFrom::Start(from)).map(|_| own));
-        let mut own = match made {
+        let made = match there {
+            Some(own) => Ok(own),
+            None => options.truncate(false).open(to),
+        };
+        let made = made.and_then(|mut own| own.seek(SeekFrom::Start(from)).map(|_| own));
+        let made = made.and_then(|own| Ok((own.metadata()?.len(), own)));
+        let (before, mut own) = match made {
             Ok(own) => own,
             Err(error) => {
                 say(&format!(
@@ -199,21 +450,43 @@ impl Copy<'_> {
                 return Ok(false);
             }
         };
+        // Another program can have made a file in the meantime. That one was not compared.
+        if self.how.resumes && !compared && before > 0 {
+            say(&format!("\"{}\" {CHANGED}", local(to)));
+            did(file.close(), || "close remote".to_owned())?;
+            return Ok(false);
+        }
+        let least = if compared { before } else { 0 };
         self.meter
             .begin(paths::base(path), from, known.size.unwrap_or(0));
-        let result = self.fill(&mut file, &mut own, path, to);
+        let result = match self.fill(&mut file, &mut own, path, to) {
+            Ok(Some(size)) => whole(&mut file, path, from + size, known.size, least),
+            result => result.map(|_| false),
+        };
         self.meter.end();
         // Also when the server is gone, or the program has to end.
-        let cut = || -> io::Result<()> {
-            if own.metadata()?.is_file() {
-                let end = own.stream_position()?;
+        let whole = matches!(result, Ok(true));
+        let mut trim = || -> io::Result<bool> {
+            let (now, end) = (own.metadata()?, own.stream_position()?);
+            if !now.is_file() || before <= end {
+                return Ok(false);
+            }
+            if whole {
                 own.set_len(end)?;
             }
-            Ok(())
+            Ok(!whole && now.len() > end)
         };
-        let result = match cut_off(cut, to) {
-            true => result?,
-            false => result.map(|_| false)?,
+        let result = match trim() {
+            Ok(mixed) => {
+                if mixed {
+                    say(&format!("\"{}\" {MIX}", local(to)));
+                }
+                result? && !mixed
+            }
+            Err(error) => {
+                say(&format!("local \"{}\": {}", local(to), file_error(&error)));
+                result.map(|_| false)?
+            }
         };
         let result = both(result, file.close(), || "close remote".to_owned())?;
         if !result {
@@ -241,25 +514,28 @@ impl Copy<'_> {
             }
         }
     }
+    /// Write what comes from a server. The answer is how much that was, or None after an error, which
+    /// has been told. A device does not know it: it can say that it is still at its start.
     fn fill(
         &mut self,
         file: &mut Download<'_, crate::pipe::Pipe>,
         own: &mut File,
         path: &[u8],
         to: &Path,
-    ) -> Result<bool> {
+    ) -> Result<Option<u64>> {
         let mut memory = Vec::new();
+        let mut size = 0;
         loop {
             if stop::interrupted() {
-                return Ok(false);
+                return Ok(None);
             }
             let piece = match file.next(&mut memory) {
-                Ok(place) if place.is_empty() => return Ok(true),
+                Ok(place) if place.is_empty() => return Ok(Some(size)),
                 Ok(place) => &memory[place],
                 Err(error) => {
                     let why = why(error)?;
                     say(&format!("read remote \"{}\": {why}", shown(path)));
-                    return Ok(false);
+                    return Ok(None);
                 }
             };
             if let Err(error) = own.write_all(piece) {
@@ -268,8 +544,9 @@ impl Copy<'_> {
                     local(to),
                     file_error(&error)
                 ));
-                return Ok(false);
+                return Ok(None);
             }
+            size += piece.len() as u64;
             self.meter.add(piece.len());
         }
     }
@@ -410,55 +687,79 @@ impl Copy<'_> {
             say(&format!("local \"{}\" is not a regular file", local(own)));
             return Ok(false);
         }
-        let mut from = 0;
-        if self.how.resumes {
-            let known = match server.stat(path, true) {
-                // Without a file there, all of it is left to copy.
-                Err(Error::Status(MISSING)) => Ok(Some(0)),
-                known => known.map(|known| known.size),
-            };
-            let what = || format!("stat remote \"{}\"", shown(path));
-            from = match did(known, what)? {
-                Some(Some(size)) => size,
-                Some(None) => {
-                    say(&format!("{}: the server tells no size", what()));
-                    return Ok(false);
+        let rights = Some(status.mode() & RIGHTS);
+        let (mut from, mut least) = (0, 0);
+        let opened = match self.how.resumes.then(|| server.stat(path, true)) {
+            None => server.create(path, rights),
+            // Without a file there, all of it is left to copy. Another program can make one in this moment.
+            Some(Err(Error::Status(MISSING))) => {
+                let opened = server.open(path, WRITES | CREATES | NEW, rights);
+                opened.map(|handle| (handle, true))
+            }
+            Some(_) => {
+                let opened = target(|reads, writes| {
+                    let how = if reads { READS } else { 0 } | if writes { WRITES } else { 0 };
+                    Ok(match server.open(path, how, None) {
+                        Ok(handle) => Ok(handle),
+                        Err(error) => Err(why(error)?.to_owned()),
+                    })
+                })?;
+                let (handle, can) = match opened {
+                    Ok(opened) => opened,
+                    Err(why) => {
+                        say(&format!("dest open \"{}\": {why}", shown(path)));
+                        return Ok(false);
+                    }
+                };
+                match self.begin(server, (path, &handle), (own, &file), &can, true)? {
+                    Next::From(at, there) => (from, least) = (at, there.size.unwrap_or(0)),
+                    Next::Stay(fine) => {
+                        server.leave(handle)?;
+                        return Ok(fine);
+                    }
                 }
-                None => return Ok(false),
-            };
-            if from > 0 && from >= status.len() {
-                say(&format!(
-                    "resume \"{}\": destination file same size or larger",
-                    local(own)
-                ));
-                return Ok(from == status.len());
+                Ok((handle, false))
             }
-            if let Err(error) = file.seek(SeekFrom::Start(from)) {
-                failed("read local", &error);
-                return Ok(false);
-            }
-        }
-        let opened = server.create(path, Some(status.mode() & RIGHTS));
+        };
         let Some((handle, new)) = did(opened, || format!("dest open \"{}\"", shown(path)))? else {
             return Ok(false);
         };
+        if let Err(error) = file.seek(SeekFrom::Start(from)) {
+            failed("read local", &error);
+            server.leave(handle)?;
+            return Ok(false);
+        }
         let syncs = self.how.syncs && server.has(Extra::Sync);
         let mut buffer = vec![0; server.pace.piece];
         let mut upload = server.upload(handle, from);
+        if !new {
+            upload.measure()?;
+        }
         self.meter
             .begin(paths::base(own.as_os_str().as_bytes()), from, status.len());
-        let mut fine = true;
+        let (mut fine, mut end) = (true, from);
         let sent = loop {
             if stop::interrupted() {
                 fine = false;
                 break Ok(());
             }
             match file.read(&mut buffer) {
-                Ok(0) => break Ok(()),
+                // This can be the file at the server too, so its end counts only from here on.
+                Ok(0) => match upload.measured() {
+                    Ok(true) => {}
+                    Ok(false) => {
+                        let now = || Ok(file.metadata().ok().map(|now| now.len()));
+                        let what = || format!("read local \"{}\"", local(own));
+                        fine = ended(end, Some(status.len()), least, now, what)?;
+                        break Ok(());
+                    }
+                    Err(error) => break Err(error),
+                },
                 Ok(size) => {
                     if let Err(error) = upload.write(&buffer[..size]) {
                         break Err(error);
                     }
+                    end += size as u64;
                     self.meter.add(size);
                 }
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
@@ -574,7 +875,7 @@ impl Copy<'_> {
             say(&format!("download \"{}\": not a regular file", shown(path)));
             return Ok(false);
         }
-        let Some((mut file, known)) = self.look(one, path, 0)? else {
+        let Some((mut file, known)) = self.look(one, path)? else {
             return Ok(false);
         };
         let mode = known.mode.map(|mode| mode & RIGHTS);
@@ -584,22 +885,33 @@ impl Copy<'_> {
             return Ok(false);
         };
         let mut upload = two.upload(handle, 0);
+        if !new {
+            upload.measure()?;
+            upload.measured()?;
+        }
         self.meter
             .begin(paths::base(path), 0, known.size.unwrap_or(0));
-        let (mut fine, mut gone) = (true, None);
+        let (mut fine, mut gone, mut end) = (true, None, 0);
         let mut memory = Vec::new();
         let sent = loop {
             match file.next(&mut memory) {
-                Ok(place) if place.is_empty() => break Ok(()),
+                Ok(place) if place.is_empty() => {
+                    match whole(&mut file, path, end, known.size, 0) {
+                        Ok(whole) => fine = whole,
+                        Err(lost) => (fine, gone) = (false, Some(lost)),
+                    }
+                    break Ok(());
+                }
                 Ok(place) => {
                     let size = place.len();
+                    end += size as u64;
                     if let Err(error) = upload.write(&memory[place]) {
                         break Err(error);
                     }
                     self.meter.add(size);
                 }
                 Err(error) => {
-                    // The other server is still there, and has to cut the file.
+                    // The other server is still there, and has to close the file.
                     match why(error) {
                         Ok(why) => say(&format!("read remote \"{}\": {why}", shown(path))),
                         Err(lost) => gone = Some(lost),
@@ -729,17 +1041,53 @@ fn shut(
     let what = || format!("remote setstat \"{}\"", shown(path));
     Ok(did(server.set(path, &set), what)?.is_some())
 }
-/// Have a file of this computer end where the copy does. False says that this failed, and that it
-/// has been told.
-fn cut_off(mut cut: impl FnMut() -> io::Result<()>, to: &Path) -> bool {
-    let done = cut();
-    if let Err(error) = &done {
-        say(&format!("local \"{}\": {}", local(to), file_error(error)));
-    }
-    done.is_ok()
+/// What an error says of a file that has something else in it than the copy. `-a` compares only some
+/// places before it goes on, so only a copy of all of it is sure to be right.
+const MIX: &str = "can be a mix of the new file and an older one: copy all of it again";
+const GAP: &str = "can have a gap where a write failed: copy all of it again";
+/// Whether a file from a server came to its end: see `ended`.
+fn whole(
+    file: &mut Download<'_, crate::pipe::Pipe>,
+    path: &[u8],
+    end: u64,
+    size: Option<u64>,
+    least: u64,
+) -> Result<bool> {
+    let now = || match file.size_now() {
+        Ok(now) => Ok(now),
+        Err(error) => why(error).map(|_| None),
+    };
+    ended(end, size, least, now, || {
+        format!("read remote \"{}\"", shown(path))
+    })
 }
-/// Close a file at a server, and say what went wrong with it first. One that is not whole ends where
-/// the first gap is.
+/// Whether the source of a copy came to its end, and not only to an end before the size that it had at
+/// the start. If not, that is told. Another program made it shorter then, and it can be the target
+/// too, with something new in it by now. `least` is how long a target was that was compared: a copy that
+/// is shorter than that is not whole, whatever its source is, or was at the start.
+fn ended(
+    end: u64,
+    size: Option<u64>,
+    least: u64,
+    now: impl FnOnce() -> Result<Option<u64>>,
+    what: impl Fn() -> String,
+) -> Result<bool> {
+    /// The sizes that Linux gives the files of /sys, which are the pages of its processors.
+    const PAGES: [u64; 3] = [4 << 10, 16 << 10, 64 << 10];
+    let Some(size) = size.max(Some(least)).filter(|size| *size > end) else {
+        return Ok(true);
+    };
+    // Those have less in them than that, always. Another file that lost its end has a new size.
+    if PAGES.contains(&size) && end >= least && now()? == Some(size) {
+        return Ok(true);
+    }
+    say(&format!(
+        "{}: the file ended after {end} of {size} bytes",
+        what()
+    ));
+    Ok(false)
+}
+/// Close a file at a server, and say what went wrong with it first.
 fn finish(
     fine: bool,
     sent: bu_ssh::sftp::Result<()>,
@@ -756,23 +1104,22 @@ fn finish(
         Err(Error::Ssh(error)) => return Err(error.into()),
         sent => sent,
     };
-    if !fine || sent.is_err() {
-        upload.cut()?;
-    }
     let closed = upload.end();
     meter.end();
     let sent = did(sent, &what)?.is_some();
     let fine = both(fine && sent, closed, what)?;
+    let (arrived, gap) = (upload.arrived(), upload.gap());
     Ok(End {
         fine,
-        arrived: upload.arrived(),
+        arrived,
+        most: gap.filter(|_| last.new).unwrap_or(arrived),
         // A new file has nothing behind the copy but what came after a gap.
-        open: !upload.trimmed() && (!last.new || upload.has_gap()),
+        open: !upload.trimmed() && (!last.new || gap.is_some()),
         size: upload.size(),
     })
 }
-/// Whether a file at a server is a whole copy. What else can be behind the bytes that arrived is
-/// cut off, or told.
+/// Whether a file at a server is a whole copy. If something else can be behind the bytes that
+/// arrived, that is told.
 fn settle(server: &mut Server, path: &[u8], end: Result<End>, new: bool) -> Result<bool> {
     let settled = end.and_then(|end| match (end.open, end.fine) {
         (false, fine) => Ok((fine, true)),
@@ -786,31 +1133,19 @@ fn settle(server: &mut Server, path: &[u8], end: Result<End>, new: bool) -> Resu
             }
             Ok((fine, true))
         }
-        (true, false) => {
-            let size = Attributes {
-                size: Some(end.arrived),
-                ..Attributes::default()
-            };
-            let cut = match server.set(path, &size) {
-                Err(Error::Ssh(error)) => return Err(error.into()),
-                cut => cut.is_ok(),
-            };
-            Ok((false, cut || ends(server, path, &end)?))
-        }
+        (true, false) => Ok((false, ends(server, path, &end)?)),
     });
     let mixed = match &settled {
         Ok((_, clean)) => !clean,
         Err(_) => !new,
     };
     if mixed {
-        say(&format!(
-            "\"{}\" at the server can be a mix of the new file and an older one",
-            shown(path)
-        ));
+        let what = if new { GAP } else { MIX };
+        say(&format!("\"{}\" at the server {what}", shown(path)));
     }
     Ok(settled?.0)
 }
-/// Whether the server tells a size for a file, and it is that of the copy. What kind of file the
+/// Whether the server tells a size for a file, and it is one of the copy alone. What kind of file the
 /// server says it is does not count.
 fn ends(server: &mut Server, path: &[u8], end: &End) -> Result<bool> {
     let mut size = end.size;
@@ -821,7 +1156,7 @@ fn ends(server: &mut Server, path: &[u8], end: &End) -> Result<bool> {
             size = known.and_then(|known| known.size);
         }
     }
-    Ok(size == Some(end.arrived))
+    Ok(size.is_some_and(|size| (end.arrived..=end.most).contains(&size)))
 }
 pub fn fits(deep: usize) -> bool {
     if deep > DEEP {
@@ -844,6 +1179,32 @@ impl From<Error> for Lost {
     }
 }
 
+#[test]
+fn what_is_compared_is_all_of_a_small_file_and_a_little_of_a_large_one() {
+    let (tail, more) = (UNSURE, SPOTS * SPOT);
+    for (size, count) in [
+        (0, 0),
+        (1, 1),
+        (tail, tail),
+        (tail + 1, tail + 1),
+        (tail + more, tail + more),
+        (tail + more + 1, tail + more),
+        (1 << 62, tail + more),
+    ] {
+        for piece in [1000, 32 << 10, 1 << 20] {
+            let mut places = places(size, piece);
+            let ends = |(from, size): &(u64, usize)| from + *size as u64;
+            assert_eq!(places.first().map_or(0, ends), size);
+            assert!(places.iter().all(|(_, size)| (1..=piece).contains(size)));
+            places.sort();
+            // None is in another one, and the first one begins with the file.
+            assert!(places.windows(2).all(|two| ends(&two[0]) <= two[1].0));
+            assert_eq!(places.first().map_or(0, |(from, _)| *from), 0);
+            let sum: u64 = places.iter().map(|(_, size)| *size as u64).sum();
+            assert_eq!(sum, count);
+        }
+    }
+}
 #[test]
 fn a_name_that_a_server_gives_never_leads_out_of_the_folder() {
     use bu_ssh::wire::Put;

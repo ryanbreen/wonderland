@@ -72,6 +72,8 @@ pub struct Grant {
     pub terminal: bool,
     pub forwards: bool,
     pub agent: bool,
+    /// Whether programs may reach the client's display.
+    pub display: bool,
     /// Whether ~/.ssh/rc runs.
     pub rc: bool,
     /// The variables for a session, as NAME=VALUE.
@@ -94,6 +96,7 @@ impl Default for Grant {
             terminal: true,
             forwards: true,
             agent: true,
+            display: true,
             rc: true,
             variables: Vec::new(),
             opens: Vec::new(),
@@ -129,6 +132,7 @@ impl Grant {
         };
         self.terminal &= other.terminal;
         self.agent &= other.agent;
+        self.display &= other.display;
         self.rc &= other.rc;
         for entry in &other.variables {
             self.variable(entry.clone());
@@ -145,7 +149,7 @@ impl Grant {
     }
     /// Leave nothing but the session and its terminal.
     pub fn close(&mut self) {
-        (self.forwards, self.agent) = (false, false);
+        (self.forwards, self.agent, self.display) = (false, false, false);
     }
     /// Why the key is not good for this client now. `now` tells the time as 14 digits, in UTC or
     /// in the zone of the system.
@@ -220,6 +224,7 @@ impl Grant {
         self.terminal &= gives(b"permit-pty");
         self.forwards &= gives(b"permit-port-forwarding");
         self.agent &= gives(b"permit-agent-forwarding");
+        self.display &= gives(b"permit-X11-forwarding");
         self.rc &= gives(b"permit-user-rc");
         Ok(self)
     }
@@ -232,7 +237,7 @@ impl Grant {
             match (&name[..], value) {
                 (b"restrict", None) => {
                     (this.terminal, this.forwards) = (false, false);
-                    (this.agent, this.rc) = (false, false);
+                    (this.agent, this.display, this.rc) = (false, false, false);
                 }
                 (b"pty", None) => this.terminal = true,
                 (b"no-pty", None) => this.terminal = false,
@@ -240,16 +245,13 @@ impl Grant {
                 (b"no-port-forwarding", None) => this.forwards = false,
                 (b"agent-forwarding", None) => this.agent = true,
                 (b"no-agent-forwarding", None) => this.agent = false,
+                (b"x11-forwarding", None) => this.display = true,
+                (b"no-x11-forwarding", None) => this.display = false,
                 (b"user-rc", None) => this.rc = true,
                 (b"no-user-rc", None) => this.rc = false,
                 (b"cert-authority", None) => this.authority = true,
-                // There is no X11 here, and the keys that the other two are about, of security
-                // keys, do not log in.
-                (
-                    b"x11-forwarding" | b"no-x11-forwarding" | b"no-touch-required"
-                    | b"verify-required",
-                    None,
-                ) => {}
+                // The keys that these are about, of security keys, do not log in.
+                (b"no-touch-required" | b"verify-required", None) => {}
                 (b"command", Some(value)) if this.command.is_none() => this.command = Some(value),
                 (b"from", Some(value))
                     if this.from.is_none() && patterns::networks_hold(&value) =>
@@ -315,6 +317,10 @@ mod tests {
         let three = grant(r#"environment="A=1",environment="B=x=y",environment="A=2",no-user-rc"#);
         assert_eq!(three.variables, [&b"A=1"[..], b"B=x=y"]);
         assert!(!three.rc && grant("restrict,user-rc").rc);
+        assert!(three.display && !two.display && !grant("no-X11-forwarding").display);
+        assert!(grant("restrict,X11-forwarding").display);
+        let both = grant("pty").along(grant("no-X11-forwarding"));
+        assert!(!both.unwrap().display);
     }
 
     #[test]

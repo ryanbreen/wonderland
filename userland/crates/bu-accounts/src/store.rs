@@ -277,6 +277,19 @@ impl Database {
             shadow,
         })
     }
+    /// What everybody can read, for a program that is not root's: no password of shadow(5), and no
+    /// dates. The files belong to somebody else there, so that nothing is asked of their owner.
+    pub fn read_public(root: &Path) -> Result<Self> {
+        let read = |name: &str| io(fs::read(root.join("etc").join(name)));
+        let passwd = login_passwd(&read("passwd")?);
+        let group = String::from_utf8_lossy(&read("group")?).into_owned();
+        let (passwd, shadow) = paired(&passwd, None);
+        Ok(Self {
+            passwd,
+            group,
+            shadow,
+        })
+    }
     pub fn read(root: &Path) -> Result<Self> {
         Ok(Self {
             passwd: read_file(root, "passwd", 0o644)?,

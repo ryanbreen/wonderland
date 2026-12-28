@@ -5,7 +5,7 @@ use crate::{
     journal::fault,
     session::fresh_signals,
 };
-use bu_accounts::{Account, Database};
+use bu_accounts::Account;
 use bu_ssh::config::shown;
 use bu_sys::{
     accounts::session::close_from,
@@ -35,7 +35,7 @@ pub fn run(call: &Call, each: &mut dyn FnMut(&[u8])) -> Result<(), String> {
     // Whoever can change the program says who logs in.
     let path = fs::canonicalize(OsStr::from_bytes(&call.words[0])).map_err(said)?;
     check_path(&path, [0, 0], false).map_err(|why| format!("{name}: {why}"))?;
-    let accounts = Database::read_for_login(Path::new("/")).map_err(|_| "no accounts")?;
+    let accounts = crate::login::accounts().map_err(|_| "no accounts")?;
     let user = shown(&call.user);
     let account = accounts.account(&user);
     let account = account.ok_or_else(|| format!("{name}: no user {user} to run it"))?;

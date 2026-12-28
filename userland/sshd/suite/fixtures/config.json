@@ -37,10 +37,10 @@
       "text": "Port\n"
     },
     {
-      "path": "x11",
+      "path": "tunnel",
       "kind": "file",
       "mode": "0644",
-      "text": "X11Forwarding yes\n"
+      "text": "PermitTunnel yes\n"
     },
     {
       "path": "bytes",

@@ -6,6 +6,10 @@ Show and change IP tunnels.
 
 Compared with **net-tools 2.10**, the version in Debian 13, in all of its [13 test cases](../../userland/iptunnel/suite).
 
+[Where it works](#where-it-works) says how the systems differ.
+
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Parameters](#parameters) · [Diagnostics](#diagnostics) · [Exit status](#exit-status) · [Where it works](#where-it-works) · [Related](#related)
+
 ## Examples
 
 Make a GRE tunnel between two hosts.
@@ -70,6 +74,10 @@ A diagnostic from the kernel starts with "ioctl:" and has no program name, as in
 ## Exit status
 
 0 on success. 1 for an address that is not one, 3 for bad usage, and 255 when a tunnel is refused.
+
+## Where it works
+
+FreeBSD and macOS have no such tunnels. Every request fails there with status 1 or 255.
 
 ## Related
 

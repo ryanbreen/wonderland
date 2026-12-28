@@ -179,7 +179,10 @@ pub struct Status {
 /// Look up `name` for a program whose policy differs from `validate`'s, such
 /// as runuser, which root uses to run service accounts.
 pub fn inspect(root: &Path, name: &str) -> Result<Status> {
-    let db = Database::read_for_login(root)?;
+    inspect_in(&Database::read_for_login(root)?, root, name)
+}
+/// The same with files that have been read.
+pub fn inspect_in(db: &Database, root: &Path, name: &str) -> Result<Status> {
     let account = db.account(name).ok_or("unknown or malformed account")?;
     let shadow = db.shadow(name).ok_or("no usable shadow entry")?;
     let today = today();

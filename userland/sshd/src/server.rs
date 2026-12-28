@@ -608,6 +608,7 @@ fn serve_client(client: OwnedFd, ends: Ends, house: &House, login: Option<PipeWr
         to,
         grant,
         stale,
+        steps,
     } = match gate.run(&mut line) {
         Ok(login) => login,
         Err(failed) => {
@@ -653,6 +654,7 @@ fn serve_client(client: OwnedFd, ends: Ends, house: &House, login: Option<PipeWr
         rules,
         barred,
         stale,
+        steps,
         width: house.width,
     };
     let mut connection = Connection::new(line, &visit);

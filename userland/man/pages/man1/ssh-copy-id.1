@@ -33,8 +33,8 @@ Add the keys without a test, also when they are there already, and without looki
 Only show which keys would be added.
 .TP
 .B \-s
-Read and write the file with sftp(1), for an account that cannot run commands. The new keys go behind what is there, so nothing gets lost when the disk is full or
-the connection breaks off. A folder with .lock behind the name of the file keeps a second ssh\-copy\-id \-s out for that time, which waits up to 20 seconds.
+Use the SFTP protocol, as sftp(1) does, for an account that cannot run commands. The server puts the new keys behind what the file has at that moment, so nothing gets
+lost when the disk is full, when the connection breaks off, or when several of them run at the same time.
 .TP
 .BI \-t " PATH"
 Add the keys to this file on the other computer. A PATH without / in front begins in the home folder of the account. Usual is .ssh/authorized_keys.
@@ -49,7 +49,7 @@ The configuration that ssh reads in place of ~/.ssh/config.
 An option for ssh, as in ssh_config(5). It can stand here more than once.
 .TP
 .B \-x
-Show each ssh and sftp that runs, with its options.
+Show each ssh that runs, with its options.
 .TP
 .BR \-h ", " \-?
 Show how it is used, and end with status 1.
@@ -67,10 +67,10 @@ Show the version.
 The socket of the agent.
 .TP
 .B PATH
-The folders where ssh and sftp are.
+The folders where ssh is.
 .TP
 .B TMPDIR
-Where a folder goes for the time of a run, which is /tmp otherwise. It has public keys, and with \-s what the other file has. Nobody else can read it.
+Where a folder goes for the time of a run, which is /tmp otherwise. It has the public keys of the agent. Nobody else can read it.
 .SH EXAMPLES
 Make a key, and let it log in.
 .EX
@@ -85,14 +85,18 @@ ssh\-copy\-id \-n \-i ~/.ssh/backup \-p 2222 una@web.example.com
 .SH LIMITS
 \-x shows the programs that run, where the original, which is a script, shows each step of its shell.
 .PP
-When ssh\-copy\-id \-s is killed, or the connection breaks off, the folder .ssh/authorized_keys.lock can stay on the other computer. The next \-s then ends with an error
-that names it, and you have to remove it. Only \-s looks at that folder. When another program changes the file at the same moment, \-s ends with an error, and the end of the file can
-have a part of a line. When two runs of \-s name the same file by different paths at the same moment, or one runs beside a run without \-s, a new key can get lost, and both say that they
-added theirs.
+These differ from the original on purpose, because it can lose keys:
+.IP \(bu 2
+With \-s, the original reads the file, and writes all of it again. Keys can get lost when the disk is full, or when another program adds one at the same time. This one only adds
+lines, and looks afterward whether they are there.
+.IP \(bu 2
+With \-s, ssh\-copy\-id ends with an error when the file is there and cannot be read. The original writes a new one in its place when the account may write it, and the old keys are gone.
+.IP \(bu 2
+A folder that was there keeps its rights with \-s. The original gives it new ones.
+.IP \(bu 2
+\-s ends with an error, and adds nothing, when the line of a key, with its end, is longer than the 32768 bytes that a server has to take at once. In parts, it could be mixed with a line of another program.
 .PP
-\-s makes a file that is not there yet with the ln of sftp(1), which never replaces one. A server without hard links takes no first key this way, and ssh\-copy\-id ends with an error.
-.PP
-It differs from the original here:
+It differs from the original here too:
 .IP \(bu 2
 The original adds the line of a certificate that the agent has, and of one that \-i KEY\-cert.pub names. This one leaves out the first, and ends with an error for the second.
 .IP \(bu 2
@@ -102,13 +106,7 @@ The original looks at the version of the server first, for some that keep the ke
 .IP \(bu 2
 Of several keys in one FILE.pub, the original tries the first private key for all. So it leaves out the others when the first one logs in.
 .IP \(bu 2
-With \-s, ssh\-copy\-id ends with an error when the file is there and cannot be read. The original writes a new one in its place when the account may write it, and the old keys are gone.
-The original also writes the whole file again, and can lose keys when the disk is full, or when two of them run at the same time.
-It also gives a folder that was there new rights, which this one leaves alone.
-.IP \(bu 2
-\-s takes no path with one of the characters *?[]\e", which sftp reads as patterns and quotes.
-.IP \(bu 2
-\-s shares one connection between ssh and sftp, and so needs both from the same project.
+A host with RemoteCommand in ssh_config(5), such as one that starts tmux, takes keys. The original ends with an error there, unless \-f and \-s are both given.
 .IP \(bu 2
 A HOST that begins with \- is refused, because ssh would take it for an option.
 .SH SEE ALSO

@@ -23,6 +23,7 @@ mod tests;
 mod tokens;
 mod trust;
 mod veil;
+mod x11;
 
 use bu_ssh::{ask, log, Error, Greeted, Offer};
 use client::Client;
