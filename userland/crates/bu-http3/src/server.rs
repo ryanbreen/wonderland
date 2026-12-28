@@ -1,8 +1,8 @@
 //! The server's side of a connection, for tests. It trusts its clients.
 use crate::{frame, qpack, Buffer, CONTROL, DATA, HEADERS, SETTINGS};
 use bu_http::fields::Field;
-use bu_quic::server::{first, First, Greeting};
-use bu_quic::{put, Endpoint, Input, Read, Wire};
+use bu_quic::server::{First, Host};
+use bu_quic::{put, Endpoint, Input, Read, Way, Wire};
 use bu_tls::fixture::{quic::Server as Tls, Site};
 use std::collections::BTreeMap;
 use std::io;
@@ -30,20 +30,25 @@ pub struct Server<W: Wire> {
 }
 impl<W: Wire> Server<W> {
     /// Wait for a client, and go on until its handshake is over.
-    pub fn accept(mut wire: W, site: &Site, greeting: Greeting) -> io::Result<Self> {
+    pub fn accept(mut wire: W, site: &Site, host: &Host) -> io::Result<Self> {
         const LONG: Duration = Duration::from_secs(3600);
+        // The wire knows where the client is.
+        let way = Way {
+            peer: ([127, 0, 0, 1], 1).into(),
+            local: None,
+        };
         let mut buffer = vec![0; 65535];
         loop {
             let Some(count) = wire.receive(&mut buffer, LONG)? else {
                 continue;
             };
-            match first(Instant::now(), &buffer[..count], greeting)? {
+            match host.meet(Instant::now(), &mut buffer[..count], way)? {
                 First::Nothing => {}
                 First::Reply(reply) => wire.send(&reply)?,
                 First::Accept(connection) => {
                     let tls = Tls::new(site, connection.parameters());
                     let mut end = Endpoint::new(wire, tls, *connection, Vec::new());
-                    end.take(&mut buffer[..count])?;
+                    end.begin()?;
                     end.meet()?;
                     return Ok(Self {
                         end,

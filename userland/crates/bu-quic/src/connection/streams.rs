@@ -2,9 +2,9 @@
 //! 4).
 use super::*;
 
-/// How many bytes a stream may have on their way to a reader. All streams
-/// together may have twice that on their way to this side, so one whose reader
-/// is slow does not hold up the others.
+/// How many bytes a stream may have on their way to a reader of a client. All
+/// streams together may have twice that on their way to this side, so one whose
+/// reader is slow does not hold up the others.
 pub(super) const WINDOW: u64 = 10 << 20;
 
 pub(super) struct Stream {
@@ -85,7 +85,7 @@ impl Connection {
             refused: None,
             receive: receive.then(Receiver::default),
             read: 0,
-            window: WINDOW,
+            window: self.windows.0,
             failed: None,
             stopped: None,
             done: false,
@@ -230,8 +230,8 @@ impl Connection {
         }
         stream.read += count;
         // Let more come when half of the window was read.
-        if stream.going() && stream.window - stream.read < WINDOW / 2 {
-            stream.window = stream.read + WINDOW;
+        if stream.going() && stream.window - stream.read < self.windows.0 / 2 {
+            stream.window = stream.read + self.windows.0;
             self.controls.insert(Control::MaxStreamData(id));
         }
         Read::Data
@@ -248,8 +248,8 @@ impl Connection {
     /// Count bytes that arrived, and let as many more come.
     fn count(&mut self, more: u64) {
         self.arrived += more;
-        if self.window - self.arrived < WINDOW {
-            self.window = self.arrived + 2 * WINDOW;
+        if self.window - self.arrived < self.windows.1 / 2 {
+            self.window = self.arrived + self.windows.1;
             self.controls.insert(Control::MaxData);
         }
     }
@@ -284,6 +284,23 @@ impl Connection {
         };
         self.streams.get(&id).is_none_or(receive)
     }
+    /// How many more bytes of a stream the other side lets this one send.
+    pub fn credit(&self, id: u64) -> usize {
+        let stream = self.streams.get(&id);
+        let own = stream.and_then(|own| Some(own.limit.saturating_sub(own.send.as_ref()?.top())));
+        let all = self.sent.1.saturating_sub(self.wrote);
+        usize::try_from(own.unwrap_or(0).min(all)).unwrap_or(usize::MAX)
+    }
+    /// How many bytes of all streams did not go out yet.
+    pub fn waiting(&self) -> usize {
+        (self.wrote - self.sent.0) as usize
+    }
+    /// Whether all of a stream went out, or the stream is over.
+    pub fn is_out(&self, id: u64) -> bool {
+        let stream = self.streams.get(&id);
+        let send = stream.and_then(|stream| stream.send.as_ref());
+        send.is_none_or(Sender::gone)
+    }
     /// How many bytes a stream takes for now.
     pub fn room(&self, id: u64) -> usize {
         // Twice the window keeps the network busy between two calls.
@@ -299,6 +316,8 @@ impl Connection {
         let stream = self.streams.get_mut(&id);
         if let Some(send) = stream.and_then(|stream| stream.send.as_mut()) {
             send.write(data);
+            self.wrote += data.len() as u64;
+            self.ready.insert(id);
         }
     }
     /// Say that a stream has no more bytes.
@@ -306,6 +325,7 @@ impl Connection {
         let stream = self.streams.get_mut(&id);
         if let Some(send) = stream.and_then(|stream| stream.send.as_mut()) {
             send.end();
+            self.ready.insert(id);
         }
     }
     /// Whether the other side has all that this one sent on a stream.
@@ -327,6 +347,8 @@ impl Connection {
         };
         if let Some(send) = stream.send.take_if(|send| !send.over()) {
             stream.reset = Some((code, send.sent()));
+            self.wrote -= send.top() - send.sent();
+            self.ready.remove(&id);
             self.controls.insert(Control::Reset(id));
         }
     }

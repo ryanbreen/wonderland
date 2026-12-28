@@ -1,7 +1,7 @@
 //! Both sides of connections, over a network that exists only here, with a
 //! clock that the tests move.
 use super::*;
-use crate::server::{first, reset, First, Greeting};
+use crate::server::{First, Host};
 use bu_tls::fixture::{self, Site};
 use bu_tls::quic::{Client, Side};
 use bu_tls::{Authorities, Settings, Trust};
@@ -25,7 +25,13 @@ struct Peer<'a> {
 }
 impl Peer<'_> {
     fn take(&mut self, now: Instant, data: &mut [u8]) {
-        self.connection.receive(now, data);
+        self.take_by(now, data, None);
+    }
+    fn take_by(&mut self, now: Instant, data: &mut [u8], way: Option<Way>) {
+        self.connection.receive_by(now, data, way);
+        self.shake(now);
+    }
+    fn shake(&mut self, now: Instant) {
         while let Some((level, data)) = self.connection.crypto() {
             match self.tls.read(level, &data) {
                 Ok(events) => {
@@ -46,7 +52,10 @@ struct Net<'a> {
     now: Instant,
     client: Peer<'a>,
     server: Option<Peer<'a>>,
-    greeting: Greeting,
+    host: Host,
+    /// Where the client seems to be, and whether it gets more names.
+    place: SocketAddr,
+    has_names: bool,
     weather: Weather,
     seed: u64,
     /// The time it takes to get to the other side, and what a datagram adds.
@@ -66,8 +75,8 @@ fn site() -> Site<'static> {
 impl<'a> Net<'a> {
     fn new(
         roots: &'a Authorities,
-        host: &'static str,
-        greeting: Greeting,
+        name: &'static str,
+        host: Host,
         weather: Weather,
         seed: u64,
     ) -> Self {
@@ -79,7 +88,7 @@ impl<'a> Net<'a> {
             ..Settings::default()
         };
         let parameters = connection.parameters();
-        let (tls, events) = Client::start(host.as_bytes(), settings, &parameters).unwrap();
+        let (tls, events) = Client::start(name.as_bytes(), settings, &parameters).unwrap();
         for event in events {
             connection.apply(now, event);
         }
@@ -92,7 +101,9 @@ impl<'a> Net<'a> {
                 error: None,
             },
             server: None,
-            greeting,
+            host,
+            place: "192.0.2.1:5".parse().unwrap(),
+            has_names: true,
             weather,
             seed,
             way: 20 * MS,
@@ -148,8 +159,12 @@ impl<'a> Net<'a> {
                 if !side.connection.send(self.now, &mut out) {
                     break;
                 }
-                let data = out.clone();
-                self.post(to_server, &data);
+                // What goes to an address that the client has left is gone.
+                let to = self.server.as_ref().and_then(|own| own.connection.to());
+                if to_server || to.is_some_and(|to| to.peer == self.place) {
+                    let data = out.clone();
+                    self.post(to_server, &data);
+                }
             }
         }
         let next = self.flying.iter().map(|f| f.0).min();
@@ -169,10 +184,19 @@ impl<'a> Net<'a> {
         for (_, _, to_server, mut data) in here {
             if !to_server {
                 self.client.take(now, &mut data);
-            } else if let Some(server) = &mut self.server {
-                server.take(now, &mut data);
+                continue;
+            }
+            let way = Way {
+                peer: self.place,
+                local: None,
+            };
+            if let Some(server) = &mut self.server {
+                server.take_by(now, &mut data, Some(way));
+                if self.has_names {
+                    self.host.tend(&mut server.connection).unwrap();
+                }
             } else {
-                match first(now, &data, self.greeting).unwrap() {
+                match self.host.meet(now, &mut data, way).unwrap() {
                     First::Reply(reply) => self.post(false, &reply),
                     First::Accept(connection) => {
                         let tls = fixture::quic::Server::new(&site(), connection.parameters());
@@ -181,7 +205,7 @@ impl<'a> Net<'a> {
                             tls: Box::new(tls),
                             error: None,
                         };
-                        peer.take(now, &mut data);
+                        peer.shake(now);
                         self.server = Some(peer);
                     }
                     First::Nothing => {}
@@ -192,7 +216,7 @@ impl<'a> Net<'a> {
     fn server(&mut self) -> &mut Connection {
         &mut self.server.as_mut().unwrap().connection
     }
-    fn until(&mut self, limit: Duration, done: impl Fn(&mut Self) -> bool) -> bool {
+    fn until(&mut self, limit: Duration, mut done: impl FnMut(&mut Self) -> bool) -> bool {
         let end = self.now + limit;
         while !done(self) {
             if self.now > end || self.client.connection.fault().is_some() {
@@ -208,6 +232,13 @@ impl<'a> Net<'a> {
             net.client.connection.confirmed && server.is_some_and(|s| s.connection.complete)
         });
         assert!(met, "{:?}", self.client.connection.fault());
+    }
+}
+/// A server that sends each client away once, or that does not.
+fn host(retries: bool) -> Host {
+    Host {
+        retries,
+        ..Host::for_tests()
     }
 }
 fn roots() -> Authorities {
@@ -265,8 +296,8 @@ fn talk(net: &mut Net, up: usize, down: usize) -> Duration {
 #[test]
 fn over_a_good_network() {
     let roots = roots();
-    for greeting in [Greeting::Accept, Greeting::Retry] {
-        let mut net = Net::new(&roots, "localhost", greeting, Weather::default(), 1);
+    for retries in [false, true] {
+        let mut net = Net::new(&roots, "localhost", host(retries), Weather::default(), 1);
         net.meet();
         // Less than what one round trip for each window would take.
         let time = talk(&mut net, 500_000, 4_000_000);
@@ -309,8 +340,7 @@ fn over_a_bad_network() {
             broken: 20,
             most: 1452,
         };
-        let greeting = [Greeting::Accept, Greeting::Retry][seed as usize % 2];
-        let mut net = Net::new(&roots, "localhost", greeting, weather, seed);
+        let mut net = Net::new(&roots, "localhost", host(seed % 2 > 0), weather, seed);
         net.meet();
         net.client.connection.change_keys();
         talk(&mut net, 100_000, 200_000);
@@ -328,7 +358,7 @@ fn the_size_of_the_path() {
             most,
             ..Weather::default()
         };
-        let mut net = Net::new(&roots, "localhost", Greeting::Accept, weather, 1);
+        let mut net = Net::new(&roots, "localhost", host(false), weather, 1);
         net.meet();
         talk(&mut net, 1_000_000, 10);
         assert_eq!(net.client.connection.path.size, want);
@@ -345,7 +375,10 @@ fn endings() {
     let mut net = Net::new(
         &roots,
         "localhost",
-        Greeting::Versions,
+        Host {
+            version: 0x6b33_43cf,
+            ..host(false)
+        },
         Weather::default(),
         1,
     );
@@ -353,18 +386,19 @@ fn endings() {
     assert_eq!(net.client.connection.fault(), Some(Fault::Versions));
 
     // The server forgets the connection.
-    let mut net = Net::new(&roots, "localhost", Greeting::Accept, Weather::default(), 1);
+    let mut net = Net::new(&roots, "localhost", host(false), Weather::default(), 1);
     net.meet();
     let now = net.now;
-    let mut other = reset().unwrap();
+    let reset = net.host.reset(&net.server.as_ref().unwrap().connection);
+    let mut other = reset.clone();
     *other.last_mut().unwrap() ^= 1;
     net.client.take(now, &mut other);
     assert_eq!(net.client.connection.fault(), None);
-    net.client.take(now, &mut reset().unwrap());
+    net.client.take(now, &mut reset.clone());
     assert_eq!(net.client.connection.fault(), Some(Fault::Reset));
 
     // The network is gone.
-    let mut net = Net::new(&roots, "localhost", Greeting::Accept, Weather::default(), 1);
+    let mut net = Net::new(&roots, "localhost", host(false), Weather::default(), 1);
     net.meet();
     // A quiet connection stays.
     assert!(!net.until(Duration::from_secs(200), |_| false));
@@ -374,7 +408,7 @@ fn endings() {
     assert_eq!(net.client.connection.fault(), Some(Fault::Idle));
 
     // Without trust, the server learns why.
-    let mut net = Net::new(&roots, "other", Greeting::Accept, Weather::default(), 1);
+    let mut net = Net::new(&roots, "other", host(false), Weather::default(), 1);
     net.until(Duration::from_secs(5), |_| false);
     assert!(net.client.error.is_some());
     net.client.connection.over = None;
@@ -389,7 +423,7 @@ fn endings() {
 #[test]
 fn streams_that_end_early() {
     let roots = roots();
-    let mut net = Net::new(&roots, "localhost", Greeting::Accept, Weather::default(), 1);
+    let mut net = Net::new(&roots, "localhost", host(false), Weather::default(), 1);
     net.meet();
     let second = Duration::from_secs(1);
     let id = net.client.connection.open_stream(true).unwrap();
@@ -424,7 +458,7 @@ fn streams_that_end_early() {
 #[test]
 fn streams_at_the_same_time() {
     let roots = roots();
-    let mut net = Net::new(&roots, "localhost", Greeting::Accept, Weather::default(), 1);
+    let mut net = Net::new(&roots, "localhost", host(false), Weather::default(), 1);
     net.meet();
     let client = &mut net.client.connection;
     let ids: Vec<u64> = (0..3).filter_map(|_| client.open_stream(true)).collect();
@@ -489,7 +523,8 @@ fn broken_rules() {
         ),
         (b"\x1f", code::FRAME_ENCODING),
     ] {
-        let mut net = Net::new(&roots, "localhost", Greeting::Accept, Weather::default(), 1);
+        let mut net = Net::new(&roots, "localhost", host(false), Weather::default(), 1);
+        net.has_names = false;
         net.meet();
         let now = net.now;
         let client = &mut net.client.connection;
@@ -499,7 +534,8 @@ fn broken_rules() {
             other => panic!("{frames:x?} {other:?}"),
         }
     }
-    let mut net = Net::new(&roots, "localhost", Greeting::Accept, Weather::default(), 1);
+    let mut net = Net::new(&roots, "localhost", host(false), Weather::default(), 1);
+    net.has_names = false;
     let now = net.now;
     let client = &mut net.client.connection;
     // Frames that need the application's keys, in an Initial packet.
@@ -519,7 +555,7 @@ fn broken_rules() {
 fn long_tokens() {
     let roots = roots();
     for (size, good) in [(100, true), (944, true), (945, false), (1160, false)] {
-        let mut net = Net::new(&roots, "localhost", Greeting::Accept, Weather::default(), 1);
+        let mut net = Net::new(&roots, "localhost", host(false), Weather::default(), 1);
         let (now, client) = (net.now, &mut net.client.connection);
         let mut out = Vec::new();
         client.send(now, &mut out);
@@ -538,7 +574,7 @@ fn long_tokens() {
 #[test]
 fn hostile_datagrams() {
     let roots = roots();
-    let mut net = Net::new(&roots, "localhost", Greeting::Accept, Weather::default(), 9);
+    let mut net = Net::new(&roots, "localhost", host(false), Weather::default(), 9);
     let now = net.now;
     let mut hello = Vec::new();
     net.client.connection.send(now, &mut hello);
@@ -552,10 +588,141 @@ fn hostile_datagrams() {
         }
         data.truncate(1 + (net.seed >> 20) as usize % data.len());
         net.client.take(now, &mut data);
-        if let First::Accept(mut server) = first(now, &data, Greeting::Accept).unwrap() {
-            server.receive(now, &mut data);
-        }
+        let way = Way {
+            peer: net.place,
+            local: None,
+        };
+        net.host.meet(now, &mut data, way).unwrap();
     }
     net.meet();
     assert!(talk(&mut net, 10, 10) < Duration::from_secs(1));
+}
+
+/// A client goes to another address in the middle of a reply, to another port,
+/// and back, over a network that loses datagrams. Nobody else gets much, and the
+/// two sides have new names for each other.
+#[test]
+fn a_client_that_moves() {
+    let roots = roots();
+    for seed in 0..4 {
+        let weather = Weather {
+            lost: seed * 30,
+            ..Weather::default()
+        };
+        let mut net = Net::new(&roots, "localhost", host(false), weather, seed);
+        net.meet();
+        let id = net.client.connection.open_stream(true).unwrap();
+        net.client.connection.write(id, b"question");
+        net.client.connection.finish(id);
+        net.until(Duration::from_secs(9), |net| net.server().accept() == Some(id));
+        let whole = text(3_000_000);
+        net.server().write(id, &whole);
+        net.server().finish(id);
+        let mut got = Vec::new();
+        let places = ["198.51.100.7:5", "198.51.100.7:6", "192.0.2.1:5"];
+        let mut last = net.client.connection.theirs.list[0].1.clone();
+        for (part, place) in places.into_iter().enumerate() {
+            // At least one name is there for each move once the last one is gone.
+            let more = net.until(Duration::from_secs(60), |net| {
+                net.client.connection.read(id, &mut got);
+                got.len() > part * 700_000 && net.client.connection.theirs.list.len() > 1
+            });
+            assert!(more);
+            net.place = place.parse().unwrap();
+            // A client that knows that it moves goes by another name.
+            let theirs = &mut net.client.connection.theirs;
+            let old = theirs.list.remove(0);
+            net.client.connection.controls.insert(Control::Retire(old.0));
+            assert_ne!(net.client.connection.theirs.list[0].1, last);
+            last = net.client.connection.theirs.list[0].1.clone();
+            // It says something from there, if only that it got something.
+            net.client.connection.controls.insert(Control::Ping);
+        }
+        let done = net.until(Duration::from_secs(60), |net| {
+            net.client.connection.read(id, &mut got) == Read::End
+        });
+        assert!(done && got == whole, "{seed}");
+        let place = net.place;
+        net.until(Duration::from_secs(9), |net| net.server().tried.is_none());
+        let server = net.server();
+        assert_eq!(server.way.map(|way| way.peer), Some(place));
+        assert!(server.validated && server.names.len() == 2);
+        assert_eq!(server.fault(), None);
+    }
+}
+
+/// Someone sends a packet of a client on from another address. It gets three
+/// times that at most, and the client goes on where it was.
+#[test]
+fn a_packet_from_elsewhere() {
+    let roots = roots();
+    let mut net = Net::new(&roots, "localhost", host(false), Weather::default(), 1);
+    net.meet();
+    let id = net.client.connection.open_stream(true).unwrap();
+    net.client.connection.write(id, b"question");
+    net.until(Duration::from_secs(9), |net| net.server().accept() == Some(id));
+    let (now, home) = (net.now, net.place);
+    net.client.connection.controls.insert(Control::Ping);
+    let mut packet = Vec::new();
+    assert!(net.client.connection.send(now, &mut packet));
+    let elsewhere = Way {
+        peer: "203.0.113.9:5".parse().unwrap(),
+        local: None,
+    };
+    let size = packet.len();
+    let server = net.server();
+    server.write(id, &text(500_000));
+    server.receive_by(now, &mut packet, Some(elsewhere));
+    assert_eq!(server.way, Some(elsewhere));
+    let (mut out, mut sent, mut time) = (Vec::new(), 0, now);
+    while server.tried.is_some() {
+        while server.send(time, &mut out) {
+            if server.to() == Some(elsewhere) {
+                sent += out.len();
+            }
+        }
+        assert!(sent <= 3 * size, "{sent} {size}");
+        time = server.wake().unwrap();
+        server.tick(time);
+    }
+    assert_eq!(server.way.map(|way| way.peer), Some(home));
+    assert!(server.validated && sent <= 3 * size);
+    // An answer to a question from there goes there, and changes nothing.
+    server.answers.push_back(([7; 8], Some(elsewhere), 40));
+    assert!(server.send(time, &mut out));
+    assert!(out.len() <= 120 && server.to() == Some(elsewhere));
+    assert_eq!(server.way.map(|way| way.peer), Some(home));
+}
+
+/// A server that does not know where its client is sends three times what came
+/// at most, and a token of the last time saves the client that wait.
+#[test]
+fn before_the_address_is_known() {
+    let roots = roots();
+    let mut net = Net::new(&roots, "localhost", host(false), Weather::default(), 1);
+    let (now, mut hello) = (net.now, Vec::new());
+    net.client.connection.send(now, &mut hello);
+    let way = Way {
+        peer: net.place,
+        local: None,
+    };
+    let First::Accept(mut server) = net.host.meet(now, &mut hello.clone(), way).unwrap() else {
+        panic!("no connection");
+    };
+    let certificates = Event::Send(Level::Initial, text(20_000));
+    server.apply(now, certificates);
+    let (mut out, mut sent) = (Vec::new(), 0);
+    while server.send(now, &mut out) {
+        sent += out.len();
+    }
+    assert!((3000..=3600).contains(&sent), "{sent}");
+    // Small ones, and those of nobody, get nothing.
+    for size in [1100, 0] {
+        let mut part = hello[..size].to_vec();
+        let met = net.host.meet(now, &mut part, way).unwrap();
+        assert!(matches!(met, First::Nothing));
+    }
+    hello[100] ^= 1;
+    let met = net.host.meet(now, &mut hello, way).unwrap();
+    assert!(matches!(met, First::Nothing));
 }

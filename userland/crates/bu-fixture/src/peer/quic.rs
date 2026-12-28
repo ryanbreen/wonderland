@@ -4,7 +4,7 @@
 use super::check;
 use bu_http3::server::{Request, Server};
 use bu_http3::{code, NAME};
-use bu_quic::server::{reset, Greeting};
+use bu_quic::server::Host;
 use bu_quic::Wire;
 use bu_tls::fixture::Site;
 use std::{
@@ -55,15 +55,17 @@ impl Wire for Line {
 }
 
 pub(super) fn serve(socket: UdpSocket, id: &str, over: Arc<AtomicBool>) -> io::Result<()> {
-    let greeting = match id {
-        "h3-retry" => Greeting::Retry,
-        "h3-versions" => Greeting::Versions,
-        "h3-paced" => Greeting::Brief,
-        _ => Greeting::Accept,
-    };
+    let mut host = Host::for_tests();
+    match id {
+        "h3-retry" => host.retries = true,
+        // It speaks none that the client does.
+        "h3-versions" => host.version = 0x6b33_43cf,
+        "h3-paced" => host.limits.idle = Duration::from_secs(1),
+        _ => {}
+    }
     let mut site = Site::default();
     site.protocols = if id == "h3-protocol" {
-        &[b"other"]
+        &[]
     } else {
         &[NAME]
     };
@@ -76,21 +78,21 @@ pub(super) fn serve(socket: UdpSocket, id: &str, over: Arc<AtomicBool>) -> io::R
             over: over.clone(),
         };
         // A client can leave at any time, and one that trusts no one does.
-        let Ok(mut server) = Server::accept(line, &site, greeting) else {
+        let Ok(mut server) = Server::accept(line, &site, &host) else {
             continue;
         };
         count += 1;
         let mut way = format!("connection {count}");
-        if server.end.tls.known {
+        if server.end.tls.known() {
             way += ", certificate shown";
         }
-        let _ = talk(&mut server, &way);
+        let _ = talk(&mut server, &host, &way);
     }
     Ok(())
 }
 
 /// Answer the requests of one client until one of them ends the connection.
-fn talk(server: &mut Server<Line>, way: &str) -> io::Result<()> {
+fn talk(server: &mut Server<Line>, host: &Host, way: &str) -> io::Result<()> {
     server.settle(&[]);
     for count in 1.. {
         let request = server.request()?;
@@ -128,7 +130,7 @@ fn talk(server: &mut Server<Line>, way: &str) -> io::Result<()> {
                 start(server)?;
                 match end {
                     "/fail" => server.end.close(0x102, true),
-                    "/forget" => server.end.wire.send(&reset()?)?,
+                    "/forget" => server.end.wire.send(&host.reset(&server.end.connection))?,
                     _ => server.end.close(code::NO_ERROR, true),
                 }
                 return Ok(());

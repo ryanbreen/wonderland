@@ -29,7 +29,7 @@ impl Sender {
         self.end_waits = true;
     }
     /// The offset after the last byte that is here.
-    fn top(&self) -> u64 {
+    pub(crate) fn top(&self) -> u64 {
         self.base + self.data.len() as u64
     }
     /// How many bytes wait for an acknowledgment or for their turn.
@@ -38,6 +38,10 @@ impl Sender {
     }
     pub(crate) fn sent(&self) -> u64 {
         self.next
+    }
+    /// Whether all of it went out at least once.
+    pub(crate) fn gone(&self) -> bool {
+        self.ended && !self.end_waits && self.next == self.top()
     }
     /// Whether the other side has all of it.
     pub(crate) fn over(&self) -> bool {

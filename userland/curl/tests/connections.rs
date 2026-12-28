@@ -830,8 +830,8 @@ fn taker(
         let peer = thread::spawn(move || {
             let mut site = bu_tls::fixture::Site::default();
             site.protocols = &[bu_http3::NAME];
-            let greeting = bu_quic::server::Greeting::Accept;
-            let mut server = Server::accept(Line(socket, None), &site, greeting).unwrap();
+            let host = bu_quic::server::Host::for_tests();
+            let mut server = Server::accept(Line(socket, None), &site, &host).unwrap();
             server.settle(&[]);
             let id = server.start().unwrap();
             let body = gather(&mut || loop {

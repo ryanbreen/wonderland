@@ -9,6 +9,7 @@ use crate::{Fault, Ranges};
 use bu_tls::quic::{random, retry_tag, same, Event, Keys, Level};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io;
+use std::net::{IpAddr, SocketAddr};
 use std::time::{Duration, Instant};
 
 #[cfg(test)]
@@ -29,6 +30,28 @@ const EXPONENT: u32 = 3;
 /// How long a connection stays without a packet.
 const IDLE: Duration = Duration::from_secs(30);
 
+/// Where the datagrams of a connection go and come from: the address of the
+/// other side, and the one of this side where it is known.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Way {
+    pub peer: SocketAddr,
+    pub local: Option<IpAddr>,
+}
+/// What a server lets a client do.
+#[derive(Clone, Debug)]
+pub struct Limits {
+    /// How long a connection stays without a packet.
+    pub idle: Duration,
+    /// How many streams that go both ways a client can have open.
+    pub streams: u64,
+    /// How many bytes of a stream may wait for their reader.
+    pub window: u64,
+    /// How many connection IDs of the client this side keeps.
+    pub ids: u64,
+    /// The largest datagram that this side takes.
+    pub largest: u64,
+}
+
 /// What a packet carried, for when it arrives or gets lost.
 #[derive(Debug)]
 enum Item {
@@ -44,7 +67,10 @@ enum Item {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Control {
     Done,
-    Response([u8; 8]),
+    /// Another connection ID of this side, by its number.
+    Name(u64),
+    /// The token for the next connection of the client.
+    Gift,
     Retire(u64),
     MaxData,
     MaxStreamData(u64),
@@ -130,6 +156,7 @@ struct Names {
 }
 
 /// How large a datagram the path carries (section 14.3).
+#[derive(Clone)]
 struct Path {
     size: usize,
     /// The sizes that are left to try, and how often the first one was lost.
@@ -137,19 +164,67 @@ struct Path {
     losses: u8,
     trying: bool,
 }
+impl Path {
+    fn new(sizes: VecDeque<usize>) -> Self {
+        Self {
+            size: SMALLEST,
+            sizes,
+            losses: 0,
+            trying: false,
+        }
+    }
+}
+/// What this side knew of the way to a client before the client moved.
+struct Before {
+    way: Option<Way>,
+    trip: Trip,
+    congestion: Congestion,
+    path: Path,
+}
+/// A way that a client has moved to, as long as it did not show that it is
+/// there (section 9.3).
+struct Tried {
+    /// What it has to send back.
+    data: [u8; 8],
+    /// Whether that has to go out, when it does again, and when to give up.
+    due: bool,
+    again: Instant,
+    until: Instant,
+    before: Before,
+}
+/// An answer to a challenge, which goes back to where that came from, and the
+/// size of its datagram.
+type Answer = ([u8; 8], Option<Way>, usize);
 
 pub struct Connection {
     server: bool,
     local: Parameters,
     remote: Option<Parameters>,
     spaces: [Space; 3],
+    /// The connection ID of this side that the handshake uses, and all that
+    /// count, each with its number and the token of a stateless reset.
     own: Vec<u8>,
+    names: Vec<(u64, Vec<u8>, [u8; 16])>,
+    named: u64,
+    /// Those that the other side gave back.
+    gone: Vec<Vec<u8>>,
     theirs: Names,
+    /// Where the client is, where the present datagram came from with its size,
+    /// and where the last one of this side goes.
+    way: Option<Way>,
+    came: (Option<Way>, usize),
+    to: Option<Way>,
+    /// Since when it is there. Packets from before say nothing about the way.
+    since: Option<Instant>,
+    tried: Option<Tried>,
+    answers: VecDeque<Answer>,
     /// Where the client sent its first packet, and the ID of the server that
     /// answered with a Retry.
     first: Vec<u8>,
     retry: Option<Vec<u8>>,
+    /// The token of a client, and the one that a server gives it.
     token: Vec<u8>,
+    gift: Vec<u8>,
     /// The ID that the other side chose at first.
     chosen: Option<Vec<u8>>,
     /// The handshake is complete, and it is confirmed (RFC 9001 section 4.1).
@@ -185,6 +260,8 @@ pub struct Connection {
     asked: bool,
 
     streams: BTreeMap<u64, Stream>,
+    /// Those that may have something to send.
+    ready: BTreeSet<u64>,
     controls: BTreeSet<Control>,
     /// For streams that go both ways, and for those that go one way.
     opened: [u64; 2],
@@ -192,13 +269,17 @@ pub struct Connection {
     accepted: [u64; 2],
     allowed: [u64; 2],
     fresh: VecDeque<u64>,
-    /// The bytes of all streams, and the most that they may be.
+    /// The bytes of all streams that went out, and the most that they may be.
     sent: (u64, u64),
+    /// How many there are, with those that did not go out yet.
+    wrote: u64,
     /// The stream whose data went out last.
     served: u64,
     /// The bytes that arrived, and the most that may arrive.
     arrived: u64,
     window: u64,
+    /// How many may wait for a reader on each stream, and on all of them.
+    windows: (u64, u64),
 
     over: Option<Fault>,
     /// The code to end the connection with, and whether that has to go out.
@@ -211,61 +292,89 @@ impl Connection {
     pub fn start(now: Instant) -> io::Result<Self> {
         // Section 7.2: at least eight bytes that no one can guess.
         let first = random::<16>()?.to_vec();
-        let mut new = Self::new(now, false, Vec::new(), first.clone(), first);
-        new.initial();
-        Ok(new)
-    }
-    /// The server's side, for a client that sent its first packet to `first`.
-    /// `retry` is the ID that a Retry gave it since then.
-    #[cfg(any(test, feature = "fixture"))]
-    pub(crate) fn serve(
-        now: Instant,
-        own: Vec<u8>,
-        theirs: Vec<u8>,
-        first: Vec<u8>,
-        retry: Option<Vec<u8>>,
-    ) -> Self {
-        let mut new = Self::new(now, true, own, theirs, first);
-        new.local.first = Some(new.first.clone());
-        new.local.token = Some(crate::server::RESET);
-        new.validated = retry.is_some();
-        new.local.retry.clone_from(&retry);
-        new.retry = retry;
-        new.initial();
-        new
-    }
-    /// Give up after a second without a packet, before the handshake says how
-    /// long that is.
-    #[cfg(any(test, feature = "fixture"))]
-    pub(crate) fn hurry(&mut self) {
-        self.local.idle = Duration::from_secs(1);
-    }
-    /// Go to the next keys as soon as that is possible.
-    #[cfg(any(test, feature = "fixture"))]
-    pub fn change_keys(&mut self) {
-        self.sealed = u64::from(u32::MAX);
-    }
-    fn new(now: Instant, server: bool, own: Vec<u8>, theirs: Vec<u8>, first: Vec<u8>) -> Self {
-        // An HTTP/3 server opens no streams that go both ways (RFC 9114
-        // section 6.1).
-        let allowed = [if server { 100 } else { 0 }, 100];
         let local = Parameters {
             idle: IDLE,
             data: 2 * WINDOW,
             own_stream: WINDOW,
             their_stream: WINDOW,
             one_way: WINDOW,
-            both_ways: allowed[0],
-            ways: allowed[1],
-            source: Some(own.clone()),
+            // An HTTP/3 server opens no streams that go both ways (RFC 9114
+            // section 6.1).
+            both_ways: 0,
+            ways: 100,
             ..Parameters::default()
         };
+        let mut new = Self::new(now, false, Vec::new(), first.clone(), first, local);
+        new.initial();
+        Ok(new)
+    }
+    /// The server's side, which has a name and the token of a stateless reset
+    /// for it, for a client with the name `theirs` that sent its first packet to
+    /// `first`. `retry` is the ID that a Retry gave it since then, and
+    /// `is_there` tells that the client has the address that it seems to have.
+    pub(crate) fn serve(
+        now: Instant,
+        (own, token): (Vec<u8>, [u8; 16]),
+        theirs: Vec<u8>,
+        (first, retry): (Vec<u8>, Option<Vec<u8>>),
+        is_there: bool,
+        limits: &Limits,
+    ) -> Self {
+        let local = Parameters {
+            idle: limits.idle,
+            largest: limits.largest,
+            data: (limits.streams * limits.window).clamp(limits.window, 2 * WINDOW),
+            own_stream: limits.window,
+            their_stream: limits.window,
+            one_way: limits.window,
+            both_ways: limits.streams,
+            // HTTP/3 needs three, and a client can have others that mean
+            // nothing (RFC 9114 section 6.2).
+            ways: 10,
+            ids: limits.ids,
+            first: Some(first.clone()),
+            token: Some(token),
+            retry: retry.clone(),
+            ..Parameters::default()
+        };
+        let mut new = Self::new(now, true, own, theirs, first, local);
+        new.names[0].2 = token;
+        new.validated = is_there;
+        new.retry = retry;
+        new.initial();
+        new
+    }
+    /// Go to the next keys as soon as that is possible.
+    #[cfg(any(test, feature = "fixture"))]
+    pub fn change_keys(&mut self) {
+        self.sealed = u64::from(u32::MAX);
+    }
+    fn new(
+        now: Instant,
+        server: bool,
+        own: Vec<u8>,
+        theirs: Vec<u8>,
+        first: Vec<u8>,
+        mut local: Parameters,
+    ) -> Self {
+        local.source = Some(own.clone());
+        let (allowed, window) = ([local.both_ways, local.ways], local.data);
+        let windows = (local.own_stream, local.data);
         Self {
             server,
             local,
             remote: None,
             spaces: Default::default(),
+            names: vec![(0, own.clone(), [0; 16])],
+            named: 1,
+            gone: Vec::new(),
             own,
+            way: None,
+            came: (None, 0),
+            to: None,
+            since: None,
+            tried: None,
+            answers: VecDeque::new(),
             theirs: Names {
                 list: vec![(0, theirs, None)],
                 retired: 0,
@@ -273,6 +382,7 @@ impl Connection {
             first,
             retry: None,
             token: Vec::new(),
+            gift: Vec::new(),
             chosen: None,
             complete: false,
             confirmed: false,
@@ -291,15 +401,11 @@ impl Connection {
             full: false,
             resume: None,
             tries: 0,
-            path: Path {
-                size: SMALLEST,
-                sizes: VecDeque::new(),
-                losses: 0,
-                trying: false,
-            },
+            path: Path::new(VecDeque::new()),
             active: now,
             asked: false,
             streams: BTreeMap::new(),
+            ready: BTreeSet::new(),
             controls: BTreeSet::new(),
             opened: [0; 2],
             may_open: [0; 2],
@@ -307,9 +413,11 @@ impl Connection {
             allowed,
             fresh: VecDeque::new(),
             sent: (0, 0),
+            wrote: 0,
             served: 0,
             arrived: 0,
-            window: 2 * WINDOW,
+            window,
+            windows,
             over: None,
             closing: None,
             says: false,
@@ -337,6 +445,44 @@ impl Connection {
     /// Whether the other side proved who it is, so that data can go out.
     pub fn complete(&self) -> bool {
         self.complete
+    }
+    /// Whether nothing of the other side made sense yet.
+    pub(crate) fn is_strange(&self) -> bool {
+        self.chosen.is_none()
+    }
+    /// Where the last datagram of `send` goes, for a server.
+    pub fn to(&self) -> Option<Way> {
+        self.to
+    }
+    /// How many more connection IDs the other side can keep. It needs some to
+    /// move on without being known by them (section 9.5).
+    pub(crate) fn wants_names(&self) -> usize {
+        const MOST: u64 = 4;
+        let remote = self.remote.as_ref().filter(|_| self.confirmed);
+        let most = remote.map_or(0, |remote| remote.ids.min(MOST)) as usize;
+        most.saturating_sub(self.names.len())
+    }
+    /// Go by another connection ID too, which has this token.
+    pub(crate) fn name_also(&mut self, id: Vec<u8>, token: [u8; 16]) {
+        self.names.push((self.named, id, token));
+        self.controls.insert(Control::Name(self.named));
+        self.named += 1;
+    }
+    /// The connection IDs of this side.
+    pub fn names(&self) -> impl Iterator<Item = &[u8]> {
+        self.names.iter().map(|name| &name.1[..])
+    }
+    /// One that no longer counts.
+    pub fn gone(&mut self) -> Option<Vec<u8>> {
+        self.gone.pop()
+    }
+    /// Give the client a token for its next connection, once.
+    pub(crate) fn give(&mut self, token: Vec<u8>) {
+        self.gift = token;
+        self.controls.insert(Control::Gift);
+    }
+    pub(crate) fn has_given(&self) -> bool {
+        !self.gift.is_empty()
     }
     /// Why the connection ended, if it did.
     pub fn fault(&self) -> Option<Fault> {
@@ -378,8 +524,9 @@ impl Connection {
                     self.after = Some(keys.1.next());
                 }
                 self.space(level).keys = Some(keys);
+                self.came.0 = self.way;
                 for mut packet in std::mem::take(&mut self.early) {
-                    self.receive(now, &mut packet);
+                    self.packets(now, &mut packet);
                 }
             }
             Event::Parameters(data) => {
@@ -425,11 +572,15 @@ impl Connection {
         }
         (self.confirmed, self.validated) = (true, true);
         self.drop_keys(Level::Handshake);
+        self.path.sizes = self.sizes();
+    }
+    /// The sizes of datagrams to try.
+    fn sizes(&self) -> VecDeque<usize> {
         // Common sizes for Ethernet, for jumbo frames, and for a loopback
         // interface, each without the headers of IPv6 and UDP.
         let most = self.remote.as_ref().map_or(0, |r| r.largest) as usize;
         let sizes = [1452, 8952, 16336];
-        self.path.sizes = sizes.into_iter().filter(|size| *size <= most).collect();
+        sizes.into_iter().filter(|size| *size <= most).collect()
     }
     /// Forget a level that is over (RFC 9001 section 4.9).
     fn drop_keys(&mut self, level: Level) {
@@ -443,8 +594,12 @@ impl Connection {
         self.tries = 0;
     }
 
-    /// Take a datagram that arrived.
+    /// Take a datagram that arrived the way that all do.
     pub fn receive(&mut self, now: Instant, datagram: &mut [u8]) {
+        self.receive_by(now, datagram, self.way);
+    }
+    /// Take one that came this way.
+    pub fn receive_by(&mut self, now: Instant, datagram: &mut [u8], way: Option<Way>) {
         if self.closing.is_some() {
             // Section 10.2.1: say it again, as the other side did not hear.
             self.says = true;
@@ -453,7 +608,16 @@ impl Connection {
         if self.over.is_some() {
             return;
         }
-        self.counts.0 += datagram.len();
+        if self.is_strange() {
+            self.way = way;
+        }
+        self.came = (way, datagram.len());
+        if self.way == way {
+            self.counts.0 += datagram.len();
+        }
+        self.packets(now, datagram);
+    }
+    fn packets(&mut self, now: Instant, datagram: &mut [u8]) {
         let mut rest = datagram;
         while !rest.is_empty() {
             match self.packet(now, rest) {
@@ -471,7 +635,8 @@ impl Connection {
         };
         let (at, end) = (head.number, head.end);
         // A client that starts can know only the ID that the server was given.
-        let known = head.to == self.own || self.server && head.to == self.first;
+        let is_own = self.names.iter().any(|name| name.1 == head.to);
+        let known = is_own || self.server && head.to == self.first;
         let level = match head.kind {
             _ if !known => return Ok(None),
             Kind::Versions(list) => {
@@ -545,8 +710,66 @@ impl Connection {
             self.drop_keys(Level::Initial);
         }
         (self.active, self.asked) = (now, false);
-        self.frames(now, level, number, &packet[from_at..from_at + count])?;
+        let probes = self.frames(now, level, number, &packet[from_at..from_at + count])?;
+        let newest = self.space(level).newest.is_some_and(|new| new.0 == number);
+        if self.server && self.confirmed && !probes && newest && self.came.0 != self.way {
+            self.moved(now)?;
+        }
         Ok(Some(end))
+    }
+    /// The client is at another address now, or seems to be (section 9.3).
+    fn moved(&mut self, now: Instant) -> Result<(), Fault> {
+        let (way, size) = self.came;
+        let known = self.tried.as_ref().is_some_and(|own| own.before.way == way);
+        if known {
+            self.back();
+            return Ok(());
+        }
+        let data = random::<8>();
+        let data = data.map_err(|_| Fault::Broken(code::INTERNAL, "no random bytes"))?;
+        let host = |way: Option<Way>| way.map(|way| (way.peer.ip(), way.local));
+        let (trip, congestion, path) = match host(self.way) == host(way) {
+            // Another port is another entry of a box in between, on the same way
+            // (section 9.4).
+            true => (self.trip.clone(), self.congestion.clone(), self.path.clone()),
+            false => {
+                let path = Path::new(self.sizes());
+                (Trip::default(), Congestion::new(SMALLEST), path)
+            }
+        };
+        let before = Before {
+            way: std::mem::replace(&mut self.way, way),
+            trip: std::mem::replace(&mut self.trip, trip),
+            congestion: std::mem::replace(&mut self.congestion, congestion),
+            path: std::mem::replace(&mut self.path, path),
+        };
+        // Only what is known for sure is worth going back to.
+        let before = self.tried.take().map_or(before, |own| own.before);
+        (self.validated, self.counts) = (false, (size, 0));
+        self.since = Some(now);
+        self.tried = Some(Tried {
+            data,
+            due: true,
+            again: now + self.trip.patience(),
+            until: now + 3 * self.trip.patience().max(Trip::default().patience()),
+            before,
+        });
+        // Nobody on both ways is to know that this is one connection (section 9.5).
+        if self.theirs.list.len() > 1 {
+            let old = self.theirs.list.remove(0);
+            self.controls.insert(Control::Retire(old.0));
+        }
+        Ok(())
+    }
+    /// The client is where it was before.
+    fn back(&mut self) {
+        if let Some(Tried { before, .. }) = self.tried.take() {
+            self.way = before.way;
+            self.trip = before.trip;
+            self.congestion = before.congestion;
+            self.path = before.path;
+            self.validated = true;
+        }
     }
     /// A Retry packet (section 17.2.5) starts the connection again, once.
     fn again(&mut self, packet: &[u8], from: Vec<u8>, token: Vec<u8>, tag: [u8; 16]) {
@@ -643,41 +866,42 @@ impl Connection {
         self.sealed = 0;
     }
 
-    /// Take the frames of a packet.
+    /// Take the frames of a packet, and tell whether they only probe a way.
     fn frames(
         &mut self,
         now: Instant,
         level: Level,
         number: u64,
         payload: &[u8],
-    ) -> Result<(), Fault> {
+    ) -> Result<bool, Fault> {
         let broken = |reason| Err(Fault::Broken(code::PROTOCOL, reason));
         let mut input = Input(payload);
         if input.is_empty() {
             return broken("a packet without frames");
         }
-        let mut eliciting = false;
+        let (mut eliciting, mut probes) = (false, true);
         while !input.is_empty() {
             let frame = Frame::read(&mut input)?;
             if level != Level::Application && !frame.early() {
                 return broken("a frame in the wrong packet");
             }
             eliciting |= frame.eliciting();
+            probes &= frame.probing();
             self.frame(now, level, frame)?;
             if self.over.is_some() {
-                return Ok(());
+                return Ok(true);
             }
         }
         let hurry = level != Level::Application;
         if self.spaces[level as usize].keys.is_some() {
             self.space(level).arrived(number, eliciting, now, hurry);
         }
-        Ok(())
+        Ok(probes)
     }
     fn frame(&mut self, now: Instant, level: Level, frame: Frame) -> Result<(), Fault> {
         let broken = |code, reason| Err(Fault::Broken(code, reason));
         match frame {
-            Frame::Padding | Frame::Ping | Frame::Blocked | Frame::Response => {}
+            Frame::Padding | Frame::Ping | Frame::Blocked => {}
             Frame::Token if self.server => {
                 return broken(code::PROTOCOL, "a token from a client");
             }
@@ -714,6 +938,7 @@ impl Connection {
             Frame::MaxStreamData(id, limit) => {
                 if let Some(stream) = self.outgoing(id)? {
                     stream.limit = stream.limit.max(limit);
+                    self.ready.insert(id);
                 }
             }
             Frame::StreamBlocked(id) => {
@@ -730,15 +955,26 @@ impl Connection {
                 token,
             } => self.name(number, retired, id, token)?,
             Frame::RetireId(number) => {
-                // This side has one ID, or none.
-                if self.own.is_empty() || number > 0 {
+                if self.own.is_empty() || number >= self.named {
                     return broken(code::PROTOCOL, "retires an unknown connection ID");
+                }
+                let place = self.names.iter().position(|name| name.0 == number);
+                if let Some(place) = place {
+                    self.gone.push(self.names.remove(place).1);
                 }
             }
             Frame::Challenge(data) => {
-                // Only the last one gets an answer.
-                self.controls.retain(|c| !matches!(c, Control::Response(_)));
-                self.controls.insert(Control::Response(data));
+                // More at once than these get no answer.
+                const MOST: usize = 4;
+                if self.answers.len() == MOST {
+                    self.answers.pop_front();
+                }
+                self.answers.push_back((data, self.came.0, self.came.1));
+            }
+            Frame::Response(data) => {
+                if self.tried.take_if(|own| own.data == data).is_some() {
+                    self.validated = true;
+                }
             }
             Frame::Close { code, application } => {
                 self.over = Some(Fault::Closed { code, application });
@@ -819,15 +1055,19 @@ impl Connection {
                 let unit = 1 << remote.exponent;
                 wait = Duration::from_micros(delay.saturating_mul(unit)).min(remote.delay);
             }
-            self.trip.sample(now - newest.at, wait, now);
+            if self.since.is_none_or(|since| newest.at >= since) {
+                self.trip.sample(now - newest.at, wait, now);
+            }
         }
         // RFC 9002 section 7.8: a window that is not full does not grow.
         let half = self.flying as f64 >= self.congestion.window / 2.0;
         let limited = self.full || half;
         for sent in arrived {
             self.flying -= sent.size;
-            self.congestion
-                .arrived(sent.size, sent.at, limited, now, &self.trip);
+            if self.since.is_none_or(|since| sent.at >= since) {
+                self.congestion
+                    .arrived(sent.size, sent.at, limited, now, &self.trip);
+            }
             for item in sent.items {
                 self.settle(level, item);
             }
@@ -877,9 +1117,10 @@ impl Connection {
                 let stream = self.streams.get_mut(id);
                 if let Some(send) = stream.and_then(|stream| stream.send.as_mut()) {
                     send.lose(*part);
+                    self.ready.insert(*id);
                 }
             }
-            Item::Control(Control::Ping | Control::Response(_)) => {}
+            Item::Control(Control::Ping) => {}
             Item::Control(control) => {
                 self.controls.insert(*control);
             }
@@ -912,7 +1153,9 @@ impl Connection {
                 self.shrink();
                 continue;
             }
-            self.congestion.lost(sent.at, now);
+            if self.since.is_none_or(|since| sent.at >= since) {
+                self.congestion.lost(sent.at, now);
+            }
             sent.items.iter().for_each(|item| self.repeat(level, item));
             run = match run {
                 Some((last, start)) if last + 1 == sent.number => {
@@ -980,7 +1223,9 @@ impl Connection {
     /// When this side asks for a sign of life, so that a slow answer does not
     /// end the connection.
     fn nudge(&self) -> Option<Instant> {
-        let quiet = self.confirmed && !self.server && !self.asked;
+        // A client that has an answer to come can be as quiet as it likes.
+        let waits = !self.server || self.streams.keys().any(|id| id & 2 == 0);
+        let quiet = self.confirmed && waits && !self.asked;
         quiet.then(|| self.active + (self.idle() - self.active) / 2)
     }
     /// When `tick` has something to do, or `send` has something to send.
@@ -988,10 +1233,19 @@ impl Connection {
         if self.over.is_some() || self.closing.is_some() {
             return None;
         }
-        let spaces = self.spaces.iter();
+        // What is due cannot go out before the client says more.
+        let spaces = self.spaces.iter().filter(|_| !self.is_held());
         let times = spaces.flat_map(|space| [space.late, space.due]);
-        let patience = self.patience().map(|(time, _)| time);
-        let more = [Some(self.idle()), self.nudge(), patience, self.resume];
+        let patience = self.patience().filter(|_| !self.is_held());
+        let patience = patience.map(|(time, _)| time);
+        let tried = self.tried.as_ref().map(|own| own.again.min(own.until));
+        let more = [
+            Some(self.idle()),
+            self.nudge(),
+            patience,
+            self.resume,
+            tried,
+        ];
         times.chain(more).flatten().min()
     }
     /// Do what the time wants.
@@ -1006,6 +1260,12 @@ impl Connection {
         if self.nudge().is_some_and(|time| now >= time) {
             self.controls.insert(Control::Ping);
         }
+        let wait = self.trip.patience();
+        if self.tried.as_ref().is_some_and(|own| now >= own.until) {
+            self.back();
+        } else if let Some(tried) = self.tried.as_mut().filter(|own| now >= own.again) {
+            (tried.due, tried.again) = (true, now + wait);
+        }
         let mut lost = false;
         for level in [Level::Initial, Level::Handshake, Level::Application] {
             if self.space(level).late.is_some_and(|time| now >= time) {
@@ -1013,7 +1273,8 @@ impl Connection {
                 lost = true;
             }
         }
-        let Some((time, level)) = self.patience().filter(|_| !lost) else {
+        let stays = lost || self.is_held();
+        let Some((time, level)) = self.patience().filter(|_| !stays) else {
             return;
         };
         if now < time {
