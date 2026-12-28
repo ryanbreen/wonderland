@@ -145,3 +145,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends certbot=4.0.0-2
 RUN apt-get update && apt-get install -y --no-install-recommends htop \
     && dpkg-query -W -f='${Package}\t${Version}\n' htop >> /usr/share/bcapture-versions \
     && rm -rf /var/lib/apt/lists/*
+
+# tmux. Each case starts a server of its own.
+RUN apt-get update && apt-get install -y --no-install-recommends tmux \
+    && dpkg-query -W -f='${Package}\t${Version}\n' tmux >> /usr/share/bcapture-versions \
+    && rm -rf /var/lib/apt/lists/*

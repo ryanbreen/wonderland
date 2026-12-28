@@ -106,6 +106,7 @@ package	GNU tar	tar	1.35+dfsg-3.1	tar
 package	tftp-hpa	tftp-hpa	5.2+20240610-3	tftp
 package	tftp-hpa	tftpd-hpa	5.2+20240610-3	
 package	GNU Time	time	1.9-0.2+b1	time
+package	tmux	tmux	3.5a-3	tmux
 package	tree	tree	2.2.1-1	tree
 package	shadow-utils	uidmap	1:4.17.5-0+deb13u1	getsubids newgidmap newuidmap
 package	UnZip	unzip	6.0-29+deb13u1	funzip unzip zipinfo
