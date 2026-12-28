@@ -1,1 +1,1 @@
-x11 line 1: Unsupported option X11Forwarding: this server has no X11 forwarding
+tunnel line 1: Unsupported option PermitTunnel: this server makes no tunnels

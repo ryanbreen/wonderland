@@ -378,9 +378,22 @@ yes: remove a file that is where a socket should be.
 .B ForwardAgent
 yes, no, or the socket of another agent, as a path or $NAME. ssh(1) says at \-A what is dangerous about it.
 .TP
+.B ForwardX11
+yes: let programs on the server use your display, as with \-X. ssh(1) says there what is dangerous about it.
+.TP
+.B ForwardX11Trusted
+yes, which is the usual value, as with Debian's ssh: these programs can do all that programs here can. no: the display treats them as untrusted. ssh then has
+xauth(1) make a cookie for them, for which the display needs the extension SECURITY.
+.TP
+.B ForwardX11Timeout
+How long untrusted programs can begin to use the display, counted from the start of the session: a time such as 20m, which is the usual one. 0 is without an end.
+.TP
+.B XAuthLocation
+Where xauth(1) is (usually /usr/bin/xauth). On macOS, /opt/X11/bin/xauth stands for the usual one when it is there.
+.TP
 .B ChannelTimeout
 Close what is idle for some time, as KIND=TIME. A KIND is session:shell, session:command, session:subsystem:NAME, direct\-tcpip,
-direct\-streamlocal@openssh.com, forwarded\-tcpip, forwarded\-streamlocal@openssh.com, agent\-connection, or a pattern. global is for
+direct\-streamlocal@openssh.com, forwarded\-tcpip, forwarded\-streamlocal@openssh.com, agent\-connection, x11\-connection, or a pattern. global is for
 all of them together. session alone fits none of these, as in the original, and session:* fits each session.
 .SH ALGORITHMS
 .TP
@@ -485,11 +498,9 @@ GSSAPIKeyExchange, HostbasedAuthentication, PKCS11Provider, ProxyUseFdpass, Secu
 PubkeyAuthentication host\-bound. A login never names the key of the host, which the agent needs for keys that
 .B ssh\-add \-h
 limits to some hosts. The original logs in without that when the server does not know such logins, and says nothing.
-.IP \(bu 2
-ForwardX11, when DISPLAY has a value
 .PP
-These only shape one of them, or a login with Kerberos, and change nothing: EnableSSHKeysign, ForwardX11Timeout, ForwardX11Trusted, the other keywords that start
-with GSSAPI, HostbasedAcceptedAlgorithms, TunnelDevice, and XAuthLocation. GSSAPIAuthentication yes, which
+These only shape one of them, or a login with Kerberos, and change nothing: EnableSSHKeysign, the other keywords that start
+with GSSAPI, HostbasedAcceptedAlgorithms, and TunnelDevice. GSSAPIAuthentication yes, which
 Debian's /etc/ssh/ssh_config has, leaves the other logins as they are.
 .PP
 Three checks are stricter than the original's. A key with the mark @revoked in a file of known hosts is refused even when

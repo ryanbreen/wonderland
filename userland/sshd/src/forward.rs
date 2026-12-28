@@ -16,12 +16,14 @@ use bu_sys::{
     socket::{self, Kind},
 };
 use std::{
-    fs, io,
+    fs,
+    io::{self, Write},
     net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream},
     os::{
         fd::{AsFd, BorrowedFd, OwnedFd},
         unix::{
-            fs::{DirBuilderExt, FileTypeExt},
+            ffi::OsStrExt,
+            fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt},
             net::UnixListener,
         },
     },
@@ -36,6 +38,9 @@ pub const FROM_UNIX: &str = "forwarded-streamlocal@openssh.com";
 /// How a channel to the client's agent begins, and what ChannelTimeout calls it.
 const TO_AGENT: &str = "auth-agent@openssh.com";
 pub const AGENT: &str = "agent-connection";
+/// The same for one to its display (section 6.3).
+const TO_DISPLAY: &str = "x11";
+pub const DISPLAY: &str = "x11-connection";
 
 /// Do something as the user. The server is itself again afterwards, or it ends.
 pub fn as_user<T>(account: &Account, what: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
@@ -271,6 +276,8 @@ pub struct Ear<'a> {
     place: Vec<u8>,
     port: u32,
     pub kind: &'static str,
+    /// Whether it is for one connection only.
+    pub once: bool,
     /// The file and its directory that go away with it.
     files: Option<(Reach<'a>, [PathBuf; 2])>,
 }
@@ -305,11 +312,17 @@ impl Ear<'_> {
                 let (socket, from) = socket.accept()?;
                 socket.set_nonblocking(true)?;
                 let _ = socket.set_nodelay(true);
-                more.string(&self.place);
-                more.number(self.port);
+                if self.kind != DISPLAY {
+                    more.string(&self.place);
+                    more.number(self.port);
+                }
                 more.string(from.ip().to_canonical().to_string().as_bytes());
                 more.number(from.port().into());
-                Ok((socket.into(), FROM_TCP, more))
+                let kind = match self.kind {
+                    DISPLAY => TO_DISPLAY,
+                    kind => kind,
+                };
+                Ok((socket.into(), kind, more))
             }
             Heard::Unix(socket) => {
                 let (socket, _) = socket.accept()?;
@@ -322,6 +335,10 @@ impl Ear<'_> {
                 Ok((socket.into(), FROM_UNIX, more))
             }
         }
+    }
+    /// The number of the display whose place it takes, if it is for one.
+    pub fn display(&self) -> Option<u32> {
+        (self.kind == DISPLAY).then_some(self.port)
     }
     pub fn is(&self, kind: &str, place: &[u8], port: u32) -> bool {
         self.kind == kind && self.place == place && self.port == port
@@ -366,6 +383,7 @@ pub fn from_tcp(
         place: host.to_vec(),
         port: port.into(),
         kind: FROM_TCP,
+        once: false,
         files: None,
     }));
     let mut reply = Vec::new();
@@ -449,6 +467,7 @@ pub fn from_unix(
                 place: place.to_vec(),
                 port: 0,
                 kind: FROM_UNIX,
+                once: false,
                 // As in the original, the file stays, for StreamLocalBindUnlink of the next one.
                 files: None,
             });
@@ -462,14 +481,179 @@ pub fn from_unix(
     }
 }
 
+/// A display that stands here for the one of the client.
+pub struct Display {
+    /// The value of DISPLAY.
+    pub name: String,
+    pub number: u32,
+    /// The file of xauth(1).
+    pub xauth: Vec<u8>,
+    /// What xauth(1) calls the display.
+    own: String,
+    /// How connections to it log in.
+    method: String,
+    digits: String,
+}
+impl Display {
+    /// What ~/.ssh/rc reads.
+    pub fn cookie(&self) -> String {
+        format!("{} {}\n", self.method, self.digits)
+    }
+    /// What xauth(1) reads.
+    pub fn commands(&self) -> String {
+        let own = &self.own;
+        format!("remove {own}\nadd {own} {}", self.cookie())
+    }
+}
+/// Below this number a display can be, as in the original.
+const DISPLAYS: u32 = 1000;
+/// Listen as a display, for a client that has one: whether for one connection only, how those log
+/// in, and the number of a screen.
+pub fn display(
+    visit: &Visit,
+    mut fields: Fields,
+    ears: &mut Vec<Ear>,
+) -> bu_ssh::Result<Option<Display>> {
+    let once = fields.flag()?;
+    let (method, digits, screen) = (fields.string()?, fields.string()?, fields.number()?);
+    let user = &visit.account.name;
+    let refuse = |why: &str| {
+        note!("sshd: no X11 forwarding for '{user}': {why}");
+        Ok(None)
+    };
+    if visit.barred.is_some()
+        || !visit.grant.display
+        || visit.says_yes("disableforwarding")
+        || !visit.says_yes("x11forwarding")
+    {
+        return refuse("it is not allowed");
+    }
+    // They become words in a command of xauth(1).
+    let plain = |text: &[u8], most: usize, fits: fn(&u8) -> bool| {
+        let fine = !text.is_empty() && text.len() <= most && text.iter().all(fits);
+        fine.then(|| String::from_utf8_lossy(text).into_owned())
+    };
+    let method = plain(method, 64, |b| b.is_ascii_alphanumeric() || *b == b'-');
+    let digits = plain(digits, 1024, u8::is_ascii_hexdigit);
+    let (Some(method), Some(digits)) = (method, digits) else {
+        return refuse("the client's cookie is none");
+    };
+    let xauth = visit.config.word("xauthlocation", None).to_vec();
+    let file = fs::metadata(bu_sys::os_str(&xauth));
+    if !file.is_ok_and(|file| file.is_file() && file.mode() & 0o111 != 0) {
+        return refuse(&format!("there is no {}", bu_ssh::config::shown(&xauth)));
+    }
+    let near = visit.says_yes("x11uselocalhost");
+    let host = match near {
+        true => "localhost".into(),
+        false => {
+            let fits = |b: &u8| b.is_ascii_alphanumeric() || b"-._".contains(b);
+            let name = bu_sys::system_fields().ok();
+            match name.and_then(|[_, name, ..]| plain(name.as_bytes(), 255, fits)) {
+                Some(name) => name,
+                None => return refuse("this machine has no name for X11UseLocalhost no"),
+            }
+        }
+    };
+    let gateway: &[u8] = if near { b"no" } else { b"yes" };
+    let mut last = String::from("X11DisplayOffset is too high");
+    for number in visit.number("x11displayoffset")..DISPLAYS {
+        let heard = match all_listeners(
+            visit,
+            addresses(gateway, b"localhost")?,
+            6000 + number as u16,
+        ) {
+            Ok(heard) => heard,
+            Err(error) => {
+                last = error_text(&error);
+                continue;
+            }
+        };
+        ears.extend(heard.into_iter().map(|socket| Ear {
+            socket: Heard::Tcp(socket),
+            place: Vec::new(),
+            port: number,
+            kind: DISPLAY,
+            once,
+            files: None,
+        }));
+        let own = if near { "unix" } else { &host };
+        return Ok(Some(Display {
+            name: format!("{host}:{number}.{screen}"),
+            number,
+            xauth,
+            own: format!("{own}:{number}.{screen}"),
+            method,
+            digits,
+        }));
+    }
+    refuse(&last)
+}
+/// A listener for each address that this machine can have, or none at all: at a port that another
+/// program has for one of them, programs could take that one for the display.
+fn all_listeners(
+    visit: &Visit,
+    addresses: Vec<SocketAddr>,
+    port: u16,
+) -> io::Result<Vec<TcpListener>> {
+    let mut found = Vec::new();
+    let mut absent = io::Error::from_raw_os_error(NOT_KNOWN);
+    for mut address in addresses {
+        address.set_port(port);
+        if !visit.config.has_family(&address) {
+            continue;
+        }
+        match as_user(&visit.account, || listen(address, 128)) {
+            Ok(socket) => found.push(socket),
+            Err(error) => match error.kind() {
+                io::ErrorKind::AddrNotAvailable | io::ErrorKind::Unsupported => absent = error,
+                _ => return Err(error),
+            },
+        }
+    }
+    match found.is_empty() {
+        true => Err(absent),
+        false => Ok(found),
+    }
+}
+
+/// Letters and digits that nobody can guess.
+fn letters<const N: usize>() -> io::Result<String> {
+    const LETTERS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    let letter = |byte: u8| char::from(LETTERS[usize::from(byte) % LETTERS.len()]);
+    Ok(bu_cipher::random::<N>()?.into_iter().map(letter).collect())
+}
+/// A file that says how the user logged in, for as long as its session. Programs of the user find
+/// it in SSH_USER_AUTH.
+pub struct Steps<'a> {
+    reach: Reach<'a>,
+    pub path: PathBuf,
+}
+impl<'a> Steps<'a> {
+    pub fn new(visit: &'a Visit<'a>) -> io::Result<Self> {
+        let path = PathBuf::from(format!("/tmp/sshauth.{}", letters::<15>()?));
+        let reach = Reach::new(visit)?;
+        reach.act(|| {
+            let mut options = fs::File::options();
+            let mut file = options
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&path)?;
+            file.write_all(&visit.steps)
+        })?;
+        Ok(Self { reach, path })
+    }
+}
+impl Drop for Steps<'_> {
+    fn drop(&mut self) {
+        let _ = self.reach.act(|| fs::remove_file(&self.path));
+    }
+}
+
 /// A socket that programs of the user find in SSH_AUTH_SOCK. Its directory is the user's alone.
 pub fn agent<'a>(visit: &'a Visit<'a>) -> io::Result<(Ear<'a>, PathBuf)> {
-    const LETTERS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-    let mut name = String::from("/tmp/ssh-");
-    for byte in bu_cipher::random::<12>()? {
-        name.push(LETTERS[usize::from(byte) % LETTERS.len()].into());
-    }
-    let dir = PathBuf::from(name);
+    let dir = PathBuf::from(format!("/tmp/ssh-{}", letters::<12>()?));
     let path = dir.join(format!("agent.{}", std::process::id()));
     let reach = Reach::new(visit)?;
     let made = reach.listen(&path, 0o177, || {
@@ -483,6 +667,7 @@ pub fn agent<'a>(visit: &'a Visit<'a>) -> io::Result<(Ear<'a>, PathBuf)> {
         place: Vec::new(),
         port: 0,
         kind: AGENT,
+        once: false,
         files: Some((reach, [path.clone(), dir])),
     };
     Ok((ear, path))

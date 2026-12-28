@@ -95,9 +95,14 @@ name, the server says so in its log, and goes on with its old settings.
 Names of files in the arguments that do not begin with / still work after SIGHUP. OpenSSH's sshd
 ends with such a name, unless \-D keeps it in its folder.
 .PP
-Serving connections needs Linux or Breenix, and root. On other systems sshd reads
+Serving connections needs Linux or Breenix. On other systems sshd reads
 its options, configuration, and host keys, and only \-t, \-T, and \-G are
 useful.
+.PP
+A server for everyone needs root. One that another account runs lets in that account and no other,
+and only with a key, because it cannot read shadow(5). It needs a host key of its own, a port from 1024 on, and a PidFile that it can write, or
+none. When the account has expired or its password is too old, it does not know that and
+lets it in, as OpenSSH's does. It records nothing in utmp(5), and has no ChrootDirectory.
 .PP
 The server names itself OpenSSH_compatible_Wonderland to its clients. Some
 clients use a part of the protocol only with a server whose name begins with
@@ -107,7 +112,8 @@ that ssh HOST yes | head \-1 ends.
 A session has SSH_CLIENT and SSH_CONNECTION in its environment, which name the
 client's address and port and the server's, and with a terminal SSH_TTY. With the
 client's agent it has SSH_AUTH_SOCK, a socket in a directory of the account's own
-below /tmp, which lasts as long as the connection. The variables in /etc/environment and
+below /tmp, which lasts as long as the connection. With the client's display it has DISPLAY, and
+with ExposeAuthInfo yes SSH_USER_AUTH. The variables in /etc/environment and
 /etc/default/locale, such as LANG=en_US.UTF\-8, are in it too, and count for more than those
 that the client sends. su(1) says how these files are read.
 .PP
@@ -116,7 +122,16 @@ Blank lines and lines that start with # do not count.
 .PP
 Before a shell or a command starts, also one that a key names, the account's shell has
 /bin/sh run ~/.ssh/rc, if it is there and PermitUserRC and the options of the key allow it,
-and /etc/ssh/sshrc if not. A subsystem and ForceCommand start without either.
+and /etc/ssh/sshrc if not. For a subsystem and ForceCommand only /etc/ssh/sshrc runs, and for the SFTP
+server that is part of sshd neither does. With the client's display, the file that
+runs gets a line with the name and the digits of the cookie on its standard input, and has to give them to
+xauth(1). When neither runs, sshd does that. This is one way to do it in the file:
+.IP
+.nf
+if read name cookie && [ \-n "$DISPLAY" ]; then
+    echo "add unix:${DISPLAY#*:} $name $cookie" | xauth \-q \-
+fi
+.fi
 .SS SFTP
 The SFTP server is part of sshd, and serves version 3 of the protocol. The words after
 internal\-sftp in sshd_config(5) are its options, which are those of sftp\-server(8). Of the
@@ -129,10 +144,14 @@ protocol has it.
 .SS Forwarding
 sshd connects to hosts, ports, and Unix sockets for the client (ssh \-L, \-D, and
 \-W), listens on ports and Unix sockets for it (ssh \-R), and leads programs to
-its agent (ssh \-A). It does all of that as the account. sshd_config(5) and the
+its agent (ssh \-A) and to its display (ssh \-X). It does all of that as the account. sshd_config(5) and the
 options of a key say what is allowed. The file of a Unix socket stays when its
-forwarding ends, as with OpenSSH. sshd forwards no X11 connections and makes no
-tunnels.
+forwarding ends, as with OpenSSH. sshd makes no tunnels.
+.PP
+For a client's display, sshd listens at port 6010, or at the next one that is free, and gives
+the programs DISPLAY and a cookie in ~/.Xauthority that is good for this one session. Other users of
+the machine reach the port too, but have no cookie, and the client turns them away. root can read the
+cookie. The display is there as long as its session.
 .SS authorized_keys
 A line of the file is the type of a key, the key, and a comment. Options can
 stand in front, with commas between them:
@@ -147,11 +166,11 @@ Only for clients whose address the list has, or whose name with UseDNS yes.
 .B expiry\-time="TIME"
 Only before this time, YYYYMMDD[Z] or YYYYMMDDHHMM[SS][Z].
 .TP
-.BR no\-pty ", " no\-port\-forwarding ", " no\-agent\-forwarding ", " no\-user\-rc
-No terminal, no forwarding of ports and Unix sockets, none of the agent, or no ~/.ssh/rc.
+.BR no\-pty ", " no\-port\-forwarding ", " no\-agent\-forwarding ", " no\-X11\-forwarding ", " no\-user\-rc
+No terminal, no forwarding of ports and Unix sockets, none of the agent, none of the display, or no ~/.ssh/rc.
 .TP
 .B restrict
-All four of them. pty, port\-forwarding, agent\-forwarding, and user\-rc after it allow one
+All five of them. pty, port\-forwarding, agent\-forwarding, X11\-forwarding, and user\-rc after it allow one
 again.
 .TP
 .B environment="NAME=VALUE"
@@ -173,8 +192,8 @@ there several times. They count beside PermitOpen and PermitListen. A key with
 permitopen connects to no Unix socket, and one with permitlisten listens on none.
 OpenSSH does the same for permitopen only.
 .PP
-no\-X11\-forwarding and X11\-forwarding change nothing, because sshd does not forward X11, and
-so do no\-touch\-required, verify\-required, and tunnel. A line with an unknown option is left
+no\-touch\-required, verify\-required, and tunnel change nothing, because sshd has neither the keys nor the
+tunnels that they are about. A line with an unknown option is left
 out. What a certificate limits counts beside the options of its line, and ~/.ssh/rc runs only
 when it has permit\-user\-rc. When both name a command, it must be the same, or nobody logs in.
 .SH OPTIONS
@@ -278,7 +297,7 @@ address, and end after 45 seconds. Logins need a key as always.
 With \-\-allow\-peer, end as soon as FILE exists. It is an absolute path.
 .SH CONFIGURATION
 sshd_config(5) describes the file. sshd reads all that OpenSSH's sshd does. It
-warns about a line that asks for a comfort that it lacks, such as X11Forwarding,
+warns about a line that asks for a comfort that it lacks, such as PermitTunnel,
 and goes on. It does not start with a line that restricts or protects something
 in a way that it cannot, such as HostKeyAlgorithms with only keys of security
 devices. The page lists the lines of both kinds.
@@ -290,6 +309,13 @@ sshd \-ddd \-p 2222
 See what counts for one user from one address:
 .IP
 sshd \-T \-C user=ann,addr=192.0.2.7
+.PP
+Run a server of your own on port 2222, for yourself alone:
+.IP
+.nf
+ssh\-keygen \-t ed25519 \-N "" \-f ~/host_key
+sshd \-D \-e \-p 2222 \-h ~/host_key \-o PidFile=none
+.fi
 .PP
 Let the group staff in with a key and then a password, and everyone else with a key only, in
 /etc/ssh/sshd_config:
@@ -337,8 +363,11 @@ password, but keyboard\-interactive asks again there.
 A client that sends a new password together with the old one is refused. OpenSSH's sends one only when a server asks
 for it, and neither this server nor OpenSSH's does.
 .PP
-There is no X11 forwarding, no tunnel, no key of a security device, and no login by host or with
+There is no tunnel, no key of a security device, and no login by host or with
 GSSAPI or Kerberos.
+.PP
+OpenSSH's sshd runs /etc/ssh/sshrc for its internal SFTP server too. This one does not: what the file prints would
+break the transfer.
 .PP
 What the client sent through a forwarded connection goes on to the program here after the client has closed it. A program that then
 takes none of it for 10 minutes loses the rest. The original waits without an end.
@@ -348,4 +377,4 @@ Wonderland's ssh hides it with every server.
 .SH SECURITY
 This server has had no outside audit. Do not rely on it to protect secrets, and do not put it in place of the system's own.
 .SH SEE ALSO
-ssh(1), ssh\-keygen(1), login(1), passwd(1), sftp(1), sshd_config(5), limits.conf(5), shadow(5), sftp\-server(8), syslogd(8), utmp(5)
+ssh(1), ssh\-keygen(1), login(1), passwd(1), sftp(1), sshd_config(5), limits.conf(5), shadow(5), sftp\-server(8), syslogd(8), utmp(5), xauth(1)

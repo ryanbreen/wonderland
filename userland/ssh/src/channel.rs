@@ -2,6 +2,7 @@
 use crate::{
     forward::{writable, Caller, Dial, Terms},
     place::Place,
+    x11::{Guard, Judged},
 };
 use bu_ssh::wire::Put;
 use std::{
@@ -64,11 +65,15 @@ impl Sink {
             let Some(mut file) = self.file.as_ref() else {
                 return bytes.len();
             };
-            if self.shared && !writable(file.as_fd()) {
-                break;
-            }
-            let end = bytes.len().min(done.saturating_add(self.most));
-            match file.write(&bytes[done..end]) {
+            let rest = &bytes[done..];
+            let at_once = self.shared.then(|| bu_sys::write_at_once(file, rest));
+            let wrote = at_once.flatten().unwrap_or_else(|| {
+                if self.shared && !writable(file.as_fd()) {
+                    return Err(ErrorKind::WouldBlock.into());
+                }
+                file.write(&rest[..rest.len().min(self.most)])
+            });
+            match wrote {
                 Ok(0) => break,
                 Ok(n) => done += n,
                 Err(e) if e.kind() == ErrorKind::Interrupted => {}
@@ -161,6 +166,8 @@ pub struct Channel {
     pub caller: Option<Caller>,
     /// What a program of the far side that says so can reach.
     pub terms: Option<Terms>,
+    /// What looks at the first bytes for the display here.
+    pub guard: Option<Guard>,
     /// Whether the far side knows that the channel is open.
     pub answered: bool,
     /// Whether the far side sends no more, and whether it closed the channel.
@@ -195,6 +202,7 @@ impl Channel {
             to: None,
             caller: None,
             terms: None,
+            guard: None,
             answered: false,
             ended: false,
             left_alone: false,
@@ -228,6 +236,23 @@ impl Channel {
         });
         self.socket = Some(socket);
         Ok(())
+    }
+    /// Hand on what the far side sent for the socket here. The answer is how much of it went, or
+    /// None if the display is not to have any of it, and then nobody gets what follows.
+    pub fn give(&mut self, bytes: &[u8]) -> Option<u32> {
+        let Some(guard) = &mut self.guard else {
+            return Some(self.sinks[0].give(bytes));
+        };
+        match guard.hear(bytes) {
+            Judged::More => return Some(0),
+            Judged::Good(all) => {
+                self.guard = None;
+                return Some(self.sinks[0].give(&all));
+            }
+            Judged::Wrong => {}
+        }
+        (self.guard, self.sinks[0].file) = (None, None);
+        None
     }
     pub fn is_open(&self) -> bool {
         matches!(self.state, State::Open)

@@ -370,8 +370,20 @@ HOSTS has names, addresses, and patterns, with commas between them. ! before one
 - **`ForwardAgent`**\
   yes, no, or the socket of another agent, as a path or `$NAME`. [ssh(1)](ssh.md) says at `-A` what is dangerous about it.
 
+- **`ForwardX11`**\
+  yes: let programs on the server use your display, as with `-X`. [ssh(1)](ssh.md) says there what is dangerous about it.
+
+- **`ForwardX11Trusted`**\
+  yes, which is the usual value, as with Debian's ssh: these programs can do all that programs here can. no: the display treats them as untrusted. ssh then has xauth(1) make a cookie for them, for which the display needs the extension SECURITY.
+
+- **`ForwardX11Timeout`**\
+  How long untrusted programs can begin to use the display, counted from the start of the session: a time such as 20m, which is the usual one. 0 is without an end.
+
+- **`XAuthLocation`**\
+  Where xauth(1) is (usually `/usr/bin/xauth`). On macOS, /opt/X11/bin/xauth stands for the usual one when it is there.
+
 - **`ChannelTimeout`**\
-  Close what is idle for some time, as `KIND=TIME`. A KIND is session:shell, session:command, session:subsystem:NAME, direct-tcpip, `direct-streamlocal@openssh.com`, forwarded-tcpip, `forwarded-streamlocal@openssh.com`, agent-connection, or a pattern. global is for all of them together. session alone fits none of these, as in the original, and session:\* fits each session.
+  Close what is idle for some time, as `KIND=TIME`. A KIND is session:shell, session:command, session:subsystem:NAME, direct-tcpip, `direct-streamlocal@openssh.com`, forwarded-tcpip, `forwarded-streamlocal@openssh.com`, agent-connection, x11-connection, or a pattern. global is for all of them together. session alone fits none of these, as in the original, and session:\* fits each session.
 
 ## Algorithms
 
@@ -431,9 +443,8 @@ ssh knows every keyword of OpenSSH 10.0, and reads the values as it does. These 
 
 - GSSAPIKeyExchange, HostbasedAuthentication, PKCS11Provider, ProxyUseFdpass, SecurityKeyProvider, and Tunnel
 - PubkeyAuthentication host-bound. A login never names the key of the host, which the agent needs for keys that `ssh-add -h` limits to some hosts. The original logs in without that when the server does not know such logins, and says nothing.
-- ForwardX11, when DISPLAY has a value
 
-These only shape one of them, or a login with Kerberos, and change nothing: EnableSSHKeysign, ForwardX11Timeout, ForwardX11Trusted, the other keywords that start with GSSAPI, HostbasedAcceptedAlgorithms, TunnelDevice, and XAuthLocation. GSSAPIAuthentication yes, which Debian's `/etc/ssh/ssh_config` has, leaves the other logins as they are.
+These only shape one of them, or a login with Kerberos, and change nothing: EnableSSHKeysign, the other keywords that start with GSSAPI, HostbasedAcceptedAlgorithms, and TunnelDevice. GSSAPIAuthentication yes, which Debian's `/etc/ssh/ssh_config` has, leaves the other logins as they are.
 
 Three checks are stricter than the original's. A key with the mark `@revoked` in a file of known hosts is refused even when VerifyHostKeyDNS finds it in DNS, and also when only a line about the address has the mark and CheckHostIP is on. When the address of a new host has another key in the files, ssh writes the new host down only if the connection goes on. The original writes it down first, and its key then counts as known.
 

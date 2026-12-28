@@ -70,6 +70,7 @@ impl<'a> Client<'a> {
         // A session of the user can come and go. This one is no reason to ask.
         let mut other = Pipe::new(other)?;
         other.agent = self.agent.is_some();
+        other.display = self.display();
         if self.fork()? {
             self.ears.clear();
             self.terminal.leave();
@@ -291,9 +292,9 @@ impl<'a> Client<'a> {
         let host = self.plan.settings.text("hostname").into_owned();
         let allows = |question: &str| !asks || confirm(question);
         let denied = || Ok(Some(Err(DENIED.into())));
-        let mut loose = false;
+        let (mut loose, mut shows) = (false, false);
         if kind == b"session" {
-            loose = fields.flag().map_err(odd)?;
+            (loose, shows) = (fields.flag().map_err(odd)?, fields.flag().map_err(odd)?);
         }
         if !self.trusted.sure && !loose && matches!(kind, b"session" | b"forward" | b"straight") {
             return Ok(Some(Err("the key of the host is not the known one".into())));
@@ -314,7 +315,11 @@ impl<'a> Client<'a> {
                 if let Some(share) = self.shares.get_mut(&id) {
                     share.allowed = true;
                 }
-                return Ok(Some(Ok(vec![self.agent.is_some().into()])));
+                let mut answer = vec![self.agent.is_some().into()];
+                if shows {
+                    answer.extend(self.display().unwrap_or_default());
+                }
+                return Ok(Some(Ok(answer)));
             }
             b"forward" => {
                 let one = unpacked(&mut fields).map_err(odd)?;

@@ -272,8 +272,20 @@ each packet of the protocol. They are the levels DEBUG, DEBUG2, and DEBUG3 of Lo
 .BI \-W " HOST:PORT"
 Connect the standard input and output with HOST from the server, and run no command.
 .TP
+.BR \-X ", " \-Y
+Let programs with windows, which run on the server, use your display (X11 forwarding). The server puts a display of its own into DISPLAY for them. It needs X11Forwarding
+yes in sshd_config(5) and xauth(1) there, and here DISPLAY and xauth(1). When the server says no, ssh says so and goes on without.
+.IP
+.B Someone with root on the server can use your display too
+while you are connected, and so can read what you type into any window. For servers that you do not trust, use \-X with ForwardX11Trusted no: the
+display then treats the programs as untrusted, and keeps them away from your other windows. That is not the
+default, as with Debian's ssh, because some programs end with an error then. With \-Y programs are trusted, whatever ForwardX11Trusted says.
+.IP
+The key to your display, its cookie, never leaves this computer. The server gets one that is made up for the connection, and ssh puts the
+real one in its place.
+.TP
 .B \-x
-Forward no windows of X. They are never forwarded.
+Forward no windows of X.
 .TP
 .B \-y
 Send messages to the log of the system, which journalctl or /var/log shows, and not to the terminal. SyslogFacility in ssh_config(5) says where in it they go. What
@@ -310,6 +322,9 @@ The shell that runs ProxyCommand, LocalCommand, and Match exec.
 .TP
 .B PATH
 The folders where ssh looks for bcrypt\-pbkdf. See Keys with a passphrase.
+.TP
+.BR DISPLAY ", " XAUTHORITY
+Your display, for \-X and \-Y, and the file where xauth(1) finds its cookie, which is ~/.Xauthority otherwise.
 .SH FILES
 .TP
 .B ~/.ssh/config, /etc/ssh/ssh_config
@@ -336,6 +351,11 @@ Reach the database that only the server can see, at port 5432 of this computer, 
 ssh \-N \-L 5432:db.internal:5432 web.example.com
 .EE
 .PP
+Run a program with a window there, and see the window here.
+.EX
+ssh \-X web.example.com xclock
+.EE
+.PP
 Go by way of another host.
 .EX
 ssh \-J gate.example.com db.internal
@@ -357,8 +377,6 @@ ssh \-S ~/.ssh/%C \-O exit web.example.com
 This is missing. Each of these options ends ssh with an error that says so.
 .IP \(bu 2
 \-O proxy
-.IP \(bu 2
-\-X and \-Y, when DISPLAY has a value. Without a display they do nothing, as with the original.
 .IP \(bu 2
 Logins with Kerberos (\-K), keys of a token or a smart card (\-I), and tunnels (\-w).
 .PP
@@ -402,6 +420,9 @@ or that it refused. The original does that only with ExitOnForwardFailure yes.
 .IP \(bu 2
 \-v, \-vv, and \-vvv show fewer lines than those of the original, though in its words where both do the same, and ~# fewer facts about each connection.
 .IP \(bu 2
+When a program on the server has closed its half of a connection to your display, ssh still hands on what the display answers. The original closes the
+connection at once, and that answer is lost. ssh in turn stays until the display closes the connection too.
+.IP \(bu 2
 An ssh:// address can have an IPv6 address in brackets, which the original refuses.
 .IP \(bu 2
 When a host has several addresses, ssh tries the next one a quarter of a second after one that does not answer, and ConnectTimeout counts
@@ -442,4 +463,4 @@ of OpenSSH does. A line that ssh adds in the meantime can be lost, and ssh asks 
 .SH SECURITY
 This client has had no outside audit. Do not rely on it to protect secrets.
 .SH SEE ALSO
-curl(1), ftp(1), ssh\-add(1), ssh\-agent(1), ssh\-copy\-id(1), ssh\-keygen(1), ssh\-keyscan(1), telnet(1), ssh_config(5), sshd(8)
+curl(1), ftp(1), ssh\-add(1), ssh\-agent(1), ssh\-copy\-id(1), ssh\-keygen(1), ssh\-keyscan(1), telnet(1), xauth(1), ssh_config(5), sshd(8)

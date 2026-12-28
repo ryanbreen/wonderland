@@ -599,6 +599,12 @@ class Copies(unittest.TestCase):
                     until(b"sftp> ")
                 os.write(ours, b"\x04")
                 until(b"\n")
+                # sftp waits until the terminal has shown all that it wrote.
+                try:
+                    while select.select([ours], [], [], 20)[0] and os.read(ours, 4096):
+                        pass
+                except OSError:
+                    pass  # So Linux says that no program has the terminal any more.
                 self.assertEqual(child.wait(20), 0)
             finally:
                 child.kill()

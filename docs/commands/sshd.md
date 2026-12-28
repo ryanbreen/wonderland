@@ -9,7 +9,7 @@ Compared with **OpenSSH 10.0p1**, the version in Debian 13, in 43 of its [44 tes
 **Where it works:** Linux: yes · macOS: only checks its settings · FreeBSD: only checks its settings · Breenix: yes
 
 > [!NOTE]
-> **What's missing:** Logins with security keys or through PAM, X11 forwarding, and tunnels. The yescrypt hashes that Debian's `passwd` makes are checked only on Linux, with the system's libcrypt. A [static build](../../README.md#passwords-and-static-binaries) refuses a login with such a password. `sshd` warns about a setting that it cannot carry out, or refuses to start with it. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. [Limits](#limits) has more.
+> **What's missing:** Logins with security keys or through PAM, and tunnels. The yescrypt hashes that Debian's `passwd` makes are checked only on Linux, with the system's libcrypt. A [static build](../../README.md#passwords-and-static-binaries) refuses a login with such a password. `sshd` warns about a setting that it cannot carry out, or refuses to start with it. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. [Limits](#limits) has more.
 
 > [!WARNING]
 > This server has had no outside audit. Do not rely on it to protect secrets, and do not put it in place of the system's own.
@@ -25,6 +25,13 @@ sshd `-ddd` `-p` 2222
 See what counts for one user from one address:
 
 sshd `-T` `-C` `user=ann,addr=192.0.2.7`
+
+Run a server of your own on port 2222, for yourself alone:
+
+```sh
+ssh-keygen -t ed25519 -N "" -f ~/host_key
+sshd -D -e -p 2222 -h ~/host_key -o PidFile=none
+```
 
 Let the group staff in with a key and then a password, and everyone else with a key only, in `/etc/ssh/sshd_config`:
 
@@ -69,15 +76,23 @@ The file of PidFile has the process ID of the server while it runs. SIGTERM and 
 
 At SIGHUP sshd starts itself again, with the same arguments and process ID, and so it reads its configuration again and takes a new program that was installed in its place. Connections that are open go on with the old configuration, and those that have not logged in yet still count for MaxStartups and PerSourceMaxStartups. The penalties of PerSourcePenalties are forgotten. For a moment nobody can connect. sshd writes PidFile again. With a mistake in the configuration the server ends, says why in its log, and leaves no PidFile, as OpenSSH's does, so check the file with `-t` first. When the program, or without `-D` the folder in which sshd was started, is no longer there under its name, the server says so in its log, and goes on with its old settings. Names of files in the arguments that do not begin with / still work after SIGHUP. OpenSSH's sshd ends with such a name, unless `-D` keeps it in its folder.
 
-Serving connections needs Linux or Breenix, and root. On other systems sshd reads its options, configuration, and host keys, and only `-t`, `-T`, and `-G` are useful.
+Serving connections needs Linux or Breenix. On other systems sshd reads its options, configuration, and host keys, and only `-t`, `-T`, and `-G` are useful.
+
+A server for everyone needs root. One that another account runs lets in that account and no other, and only with a key, because it cannot read shadow(5). It needs a host key of its own, a port from 1024 on, and a PidFile that it can write, or none. When the account has expired or its password is too old, it does not know that and lets it in, as OpenSSH's does. It records nothing in utmp(5), and has no ChrootDirectory.
 
 The server names itself `OpenSSH_compatible_Wonderland` to its clients. Some clients use a part of the protocol only with a server whose name begins with OpenSSH: [ssh(1)](ssh.md) then says when nobody reads the output of a command any more, so that ssh HOST yes | head `-1` ends.
 
-A session has `SSH_CLIENT` and `SSH_CONNECTION` in its environment, which name the client's address and port and the server's, and with a terminal `SSH_TTY`. With the client's agent it has `SSH_AUTH_SOCK`, a socket in a directory of the account's own below `/tmp`, which lasts as long as the connection. The variables in `/etc/environment` and `/etc/default/locale`, such as `LANG=en_US.UTF-8`, are in it too, and count for more than those that the client sends. [su(1)](su.md) says how these files are read.
+A session has `SSH_CLIENT` and `SSH_CONNECTION` in its environment, which name the client's address and port and the server's, and with a terminal `SSH_TTY`. With the client's agent it has `SSH_AUTH_SOCK`, a socket in a directory of the account's own below `/tmp`, which lasts as long as the connection. With the client's display it has DISPLAY, and with ExposeAuthInfo yes `SSH_USER_AUTH`. The variables in `/etc/environment` and `/etc/default/locale`, such as `LANG=en_US.UTF-8`, are in it too, and count for more than those that the client sends. [su(1)](su.md) says how these files are read.
 
 With PermitUserEnvironment, the lines `NAME=VALUE` in `~/.ssh/environment` are in it as well. Blank lines and lines that start with # do not count.
 
-Before a shell or a command starts, also one that a key names, the account's shell has `/bin/sh` run `~/.ssh/rc`, if it is there and PermitUserRC and the options of the key allow it, and `/etc/ssh/sshrc` if not. A subsystem and ForceCommand start without either.
+Before a shell or a command starts, also one that a key names, the account's shell has `/bin/sh` run `~/.ssh/rc`, if it is there and PermitUserRC and the options of the key allow it, and `/etc/ssh/sshrc` if not. For a subsystem and ForceCommand only `/etc/ssh/sshrc` runs, and for the SFTP server that is part of sshd neither does. With the client's display, the file that runs gets a line with the name and the digits of the cookie on its standard input, and has to give them to xauth(1). When neither runs, sshd does that. This is one way to do it in the file:
+
+```
+if read name cookie && [ -n "$DISPLAY" ]; then
+    echo "add unix:${DISPLAY#*:} $name $cookie" | xauth -q -
+fi
+```
 
 ### SFTP
 
@@ -85,7 +100,9 @@ The SFTP server is part of sshd, and serves version 3 of the protocol. The words
 
 ### Forwarding
 
-sshd connects to hosts, ports, and Unix sockets for the client (ssh `-L`, `-D`, and `-W`), listens on ports and Unix sockets for it (ssh `-R`), and leads programs to its agent (ssh `-A`). It does all of that as the account. [sshd\_config(5)](sshd_config.5.md) and the options of a key say what is allowed. The file of a Unix socket stays when its forwarding ends, as with OpenSSH. sshd forwards no X11 connections and makes no tunnels.
+sshd connects to hosts, ports, and Unix sockets for the client (ssh `-L`, `-D`, and `-W`), listens on ports and Unix sockets for it (ssh `-R`), and leads programs to its agent (ssh `-A`) and to its display (ssh `-X`). It does all of that as the account. [sshd\_config(5)](sshd_config.5.md) and the options of a key say what is allowed. The file of a Unix socket stays when its forwarding ends, as with OpenSSH. sshd makes no tunnels.
+
+For a client's display, sshd listens at port 6010, or at the next one that is free, and gives the programs DISPLAY and a cookie in `~/.Xauthority` that is good for this one session. Other users of the machine reach the port too, but have no cookie, and the client turns them away. root can read the cookie. The display is there as long as its session.
 
 ### authorized\_keys
 
@@ -100,11 +117,11 @@ A line of the file is the type of a key, the key, and a comment. Options can sta
 - **`expiry-time="TIME"`**\
   Only before this time, YYYYMMDD\[Z] or YYYYMMDDHHMM\[SS]\[Z].
 
-- **`no-pty`**, **`no-port-forwarding`**, **`no-agent-forwarding`**, **`no-user-rc`**\
-  No terminal, no forwarding of ports and Unix sockets, none of the agent, or no `~/.ssh/rc`.
+- **`no-pty`**, **`no-port-forwarding`**, **`no-agent-forwarding`**, **`no-X11-forwarding`**, **`no-user-rc`**\
+  No terminal, no forwarding of ports and Unix sockets, none of the agent, none of the display, or no `~/.ssh/rc`.
 
 - **`restrict`**\
-  All four of them. pty, port-forwarding, agent-forwarding, and user-rc after it allow one again.
+  All five of them. pty, port-forwarding, agent-forwarding, X11-forwarding, and user-rc after it allow one again.
 
 - **`environment="NAME=VALUE"`**\
   A variable for the sessions, when PermitUserEnvironment allows its name. It can be there several times, and the first one of a name counts. NAME has letters, digits, and `_` only, or the line logs nobody in.
@@ -118,7 +135,7 @@ A line of the file is the type of a key, the key, and a comment. Options can sta
 - **`permitopen="HOST:PORT"`**, **`permitlisten="[HOST:]PORT"`**\
   The only places that a forwarding may lead to, or listen on. Each can be there several times. They count beside PermitOpen and PermitListen. A key with permitopen connects to no Unix socket, and one with permitlisten listens on none. OpenSSH does the same for permitopen only.
 
-no-X11-forwarding and X11-forwarding change nothing, because sshd does not forward X11, and so do no-touch-required, verify-required, and tunnel. A line with an unknown option is left out. What a certificate limits counts beside the options of its line, and `~/.ssh/rc` runs only when it has permit-user-rc. When both name a command, it must be the same, or nobody logs in.
+no-touch-required, verify-required, and tunnel change nothing, because sshd has neither the keys nor the tunnels that they are about. A line with an unknown option is left out. What a certificate limits counts beside the options of its line, and `~/.ssh/rc` runs only when it has permit-user-rc. When both name a command, it must be the same, or nobody logs in.
 
 ## Options
 
@@ -194,7 +211,7 @@ Breenix's sshd takes two more options, which its own tests use. Other systems re
 
 ## Configuration
 
-[sshd\_config(5)](sshd_config.5.md) describes the file. sshd reads all that OpenSSH's sshd does. It warns about a line that asks for a comfort that it lacks, such as X11Forwarding, and goes on. It does not start with a line that restricts or protects something in a way that it cannot, such as HostKeyAlgorithms with only keys of security devices. The page lists the lines of both kinds.
+[sshd\_config(5)](sshd_config.5.md) describes the file. sshd reads all that OpenSSH's sshd does. It warns about a line that asks for a comfort that it lacks, such as PermitTunnel, and goes on. It does not start with a line that restricts or protects something in a way that it cannot, such as HostKeyAlgorithms with only keys of security devices. The page lists the lines of both kinds.
 
 ## Exit status
 
@@ -217,7 +234,9 @@ The checks of an account are the same with and without UsePAM. OpenSSH's sshd wi
 
 A client that sends a new password together with the old one is refused. OpenSSH's sends one only when a server asks for it, and neither this server nor OpenSSH's does.
 
-There is no X11 forwarding, no tunnel, no key of a security device, and no login by host or with GSSAPI or Kerberos.
+There is no tunnel, no key of a security device, and no login by host or with GSSAPI or Kerberos.
+
+OpenSSH's sshd runs `/etc/ssh/sshrc` for its internal SFTP server too. This one does not: what the file prints would break the transfer.
 
 What the client sent through a forwarded connection goes on to the program here after the client has closed it. A program that then takes none of it for 10 minutes loses the rest. The original waits without an end.
 
@@ -225,6 +244,6 @@ The ssh of OpenSSH hides the rhythm of your typing with a server that offers a m
 
 ## Related
 
-[ssh(1)](ssh.md), [ssh-keygen(1)](ssh-keygen.md), [login(1)](login.md), [passwd(1)](passwd.md), [sftp(1)](sftp.md), [sshd\_config(5)](sshd_config.5.md), [limits.conf(5)](limits.conf.5.md), shadow(5), [sftp-server(8)](sftp-server.md), [syslogd(8)](syslogd.md), utmp(5)
+[ssh(1)](ssh.md), [ssh-keygen(1)](ssh-keygen.md), [login(1)](login.md), [passwd(1)](passwd.md), [sftp(1)](sftp.md), [sshd\_config(5)](sshd_config.5.md), [limits.conf(5)](limits.conf.5.md), shadow(5), [sftp-server(8)](sftp-server.md), [syslogd(8)](syslogd.md), utmp(5), xauth(1)
 
 [Manual page](../../userland/man/pages/man8/sshd.8) · [All commands](README.md)
