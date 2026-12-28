@@ -7090,6 +7090,7 @@ dependencies = [
  "bu-flate",
  "bu-hash",
  "bu-http",
+ "bu-nls",
  "bu-pcre",
  "bu-sys",
  "bu-time",

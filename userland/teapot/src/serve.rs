@@ -18,6 +18,7 @@ use crate::{
     request::{decode, encode, Escaped, Length, Request},
     slice::{Slice, Slices},
     spool::Spool,
+    ssi::Shared,
     tally::Doing,
     userid::Ids,
     value::{Part, Value, Var},
@@ -208,6 +209,10 @@ pub struct Exchange {
     pub asked_method: Vec<u8>,
     /// Whether its answer goes into the body of that one.
     pub is_part: bool,
+    /// How many pages it is within.
+    pub depth: usize,
+    /// What the pages of the answer share, once they have something.
+    pub pages: Option<Box<Shared>>,
     /// Whether it goes on for a cache only.
     pub is_alone: bool,
     /// Whether it gets a new answer for a cache while a client has the old one.
@@ -327,6 +332,8 @@ impl Exchange {
             is_inner: false,
             asked_method: Vec::new(),
             is_part: false,
+            depth: 0,
+            pages: None,
             is_alone: false,
             is_update: false,
             beside: None,

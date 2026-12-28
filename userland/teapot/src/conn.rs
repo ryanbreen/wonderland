@@ -835,7 +835,7 @@ impl Connection {
                 return wait(&mut self.deadline, x);
             }
             let asked;
-            let result = if output.at < output.ready.len() {
+            let result = if output.at < output.ready.len() && !output.is_head_held {
                 let bytes = &output.ready[output.at..];
                 asked = bytes.len().min(most);
                 let result = self.stream.write(&bytes[..asked]);

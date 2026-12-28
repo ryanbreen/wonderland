@@ -11,11 +11,7 @@ pub const DIRECTIVES: &[&str] = &[
     "grpc_ssl_certificate_cache", "grpc_ssl_conf_command", "grpc_ssl_key_log", "http2_pool_size",
     "http2_streams_index_size", "http3", "http3_hq", "http3_max_concurrent_streams",
     "http3_stream_buffer_size", "least_time", "load_module", "memcached_allow_upstream",
-    "memcached_bind_dynamic",
-    
-    
-    
-    "modern_browser", "modern_browser_value", "mp4", "mp4_buffer_size", "mp4_limit_rate",
+    "memcached_bind_dynamic", "modern_browser", "modern_browser_value", "mp4", "mp4_buffer_size", "mp4_limit_rate",
     "mp4_limit_rate_after", "mp4_max_buffer_size", "mp4_start_key_frame", "msie_refresh", "ntlm",
     "open_file_cache_errors", "open_file_cache_min_uses", "open_file_cache_valid", "output_buffers",
     "override_charset", "postpone_output", "proxy_allow_upstream", "proxy_bind_dynamic",
@@ -25,12 +21,11 @@ pub const DIRECTIVES: &[&str] = &[
     "quic_bpf", "quic_gso", "quic_host_key", "quic_retry", "read_ahead", "request_pool_size",
     "scgi_allow_upstream", "scgi_bind_dynamic", "scgi_cache_purge", "scgi_request_dynamic",
     "scgi_socket_rcvbuf", "scgi_socket_sndbuf", "send_lowat", "source_charset",
-    "ssi", "ssi_last_modified", "ssi_min_file_chunk", "ssi_silent_errors", "ssi_types",
-    "ssi_value_length", "ssl", "ssl_certificate_cache", "ssl_certificate_compression",
+    "ssl", "ssl_certificate_cache", "ssl_certificate_compression",
     "ssl_client_certificate", "ssl_conf_command", "ssl_crl", "ssl_ech_file", "ssl_engine",
     "ssl_key_log", "ssl_ocsp", "ssl_ocsp_cache", "ssl_ocsp_responder", "ssl_stapling_responder",
     "ssl_trusted_certificate", "ssl_verify_depth", "state", "sticky",
-    "subrequest_output_buffer_size", "thread_pool", "timer_resolution", "uwsgi_allow_upstream",
+    "thread_pool", "timer_resolution", "uwsgi_allow_upstream",
     "uwsgi_bind_dynamic", "uwsgi_cache_purge", "uwsgi_request_dynamic", "uwsgi_socket_rcvbuf",
     "uwsgi_socket_sndbuf", "uwsgi_ssl_certificate_cache", "uwsgi_ssl_conf_command",
     "uwsgi_ssl_key_log", "uwsgi_string", "worker_aio_requests",

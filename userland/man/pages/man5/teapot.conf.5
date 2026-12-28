@@ -170,7 +170,7 @@ In a server and a location: the first of the files that exists answers. A slash 
 directory. If none exists, the request goes on with URI, or ends with STATUS.
 .TP
 .BR internal
-In a location: only for the requests that error_page, index, rewrite, try_files, auth_request, mirror, add_before_body, add_after_body, and the X\-Accel\-Redirect of another server send there. A client that asks for it gets 404.
+In a location: only for the requests that error_page, index, rewrite, try_files, auth_request, mirror, add_before_body, add_after_body, include in a page, and the X\-Accel\-Redirect of another server send there. A client that asks for it gets 404.
 .TP
 .BR autoindex " on|off"
 List a directory without an index file (default off).
@@ -324,6 +324,52 @@ The types of answers to look into, besides text/html, or * for all.
 .BR sub_filter_last_modified " on|off"
 Keep Last\-Modified, and an ETag as a weak one (default off, which takes both out). A 304 says the same as the page where it names a type, or where sub_filter_types is *.
 The 304 for a file or from a cache names no type, so with other sub_filter_types it has both as they were.
+.SS Commands in a page
+With ssi, a page can have commands such as <!\-\-# echo var="uri" \-\->, each with parameters in quotes. In a value, a backslash takes from a quote, a dollar sign, or another backslash what it means. The commands are:
+.TP
+.BR include " virtual=\(dqURI\(dq [wait=yes|no] [set=NAME] [stub=BLOCK]"
+Put the answer for URI, on this server, here. URI can have arguments and variables, and one without a slash in front is beside the page. file= means the same as virtual=. The requests for the parts of a page go out at the same time, up to 64 of them. With wait=yes, the page
+goes on only once this one is over. set= puts the answer into a variable instead, and stub= names a block that is shown if the answer is empty or has another status than 200 to 299. The request is a GET without a body, and has the fields of the client, except for Accept\-Encoding, Range, and those about a copy that the client has. The answer can be a page with commands of its own, up to 50 of them inside each other, and at most 16384 requests make one page.
+.TP
+.BR echo " var=NAME [default=TEXT] [encoding=entity|url|none]"
+Show a variable: one that the page has set, or one of this server, without the dollar sign. One that does not exist shows as TEXT (default (none)). <, >, &, and double quotes become entities, unless encoding= says otherwise.
+.TP
+.BR set " var=NAME value=TEXT"
+Give a variable of the page, and of all pages in the same answer, a value, which can have variables.
+.TP
+.BR if " expr=EXPRESSION, " elif " expr=EXPRESSION, " else ", " endif
+Show the text behind the first EXPRESSION that holds. One holds if it is $NAME with a value that is not empty, or two texts with = or != between them that are equal, or not. The second one can be a pattern between slashes, whose groups become the variables 1 to 9, or the names that they have.
+Capital letters in the text to the left count as small ones. An if cannot be in another one.
+.TP
+.BR block " name=NAME, " endblock
+Keep the text between these for stub=. It does not show here. Its commands run where it is shown.
+.TP
+.BR config " [errmsg=TEXT] [timefmt=FORMAT]"
+What a command that is wrong leaves in this page (default [an error occurred while processing the directive]), and the form of $date_local and $date_gmt, as date(1) has it (default %A, %d\-%b\-%Y %H:%M:%S %Z).
+.PP
+Directives:
+.TP
+.BR ssi " on|off"
+Carry out the commands in pages (default off). This can be in an if in a location, too. An answer that is packed, or a part of a page that another server sends (206), stays as it is.
+.TP
+.BR ssi_types " TYPE ..."
+The types of answers that have commands, besides text/html, or * for all.
+.TP
+.BR ssi_last_modified " on|off"
+Keep Last\-Modified, and an ETag as a weak one (default off, which takes both out).
+.TP
+.BR ssi_silent_errors " on|off"
+Say nothing in the page where a command is wrong (default off). error_log has it anyway.
+.TP
+.BR ssi_value_length " SIZE"
+The longest value of a parameter (default 256).
+.TP
+.BR subrequest_output_buffer_size " SIZE"
+The largest answer that set= can put into a variable (default 4k). With a larger one, the page breaks off.
+.TP
+.BR ssi_min_file_chunk " SIZE"
+Without effect, as pages go out from memory here.
+.SS Texts around a page
 .TP
 .BR add_before_body " URI, " add_after_body " URI"
 Put the answer for URI, on this server, in front of a page or behind it. Only an answer with status 200 gets them. It loses its length and its ETag becomes a weak one,
@@ -942,7 +988,7 @@ buffer keeps lines back until there are so many bytes, or for the time of flush.
 CONDITION is not empty or 0 have a line.
 .TP
 .BR log_subrequest " on|off"
-Give the requests of auth_request, mirror, add_before_body, and add_after_body lines of their own, by the access_log of their locations (default off).
+Give the requests of auth_request, mirror, add_before_body, add_after_body, and include in a page lines of their own, by the access_log of their locations (default off).
 .TP
 .BR log_format " NAME [escape=default|json|none] TEXT ..."
 In http: what a line has. combined is there without it. escape says how a value that a client sent is made safe: \\xXX, as in JSON, or
@@ -972,6 +1018,8 @@ and $ssl_session_reused (r for a session that was taken up, or else a dot) are a
 that the client offers. $ssl_client_verify is NONE.
 .PP
 $slice_range is the range of the slice under way, as in bytes=0\-1048575, with slice, and empty without it. $uid_got and $uid_set are the identifiers of userid, and $uid_reset asks for a new one.
+.PP
+$date_local and $date_gmt are the time, of this server and of Greenwich, in the form that config timefmt= gives them in a page.
 .PP
 $http2 is h2 for HTTP/2 over TLS, h2c for HTTP/2 without it, and empty for older versions.
 .PP
@@ -1457,6 +1505,28 @@ server {
 }
 .fi
 .RE
+.PP
+Pages in files with parts that applications make, with a text for a part that fails:
+.PP
+.RS
+.nf
+location / {
+    root /var/www/html;
+    ssi on;
+}
+location /parts/ { proxy_pass http://127.0.0.1:8080; }
+.fi
+.RE
+.PP
+A page there, index.html, can then have:
+.PP
+.RS
+.nf
+<!\-\-# block name="none" \-\->No news.<!\-\-# endblock \-\->
+<!\-\-# include virtual="/parts/news?user=$cookie_user" stub="none" \-\->
+<!\-\-# if expr="$arg_lang = /^de/" \-\->Hallo<!\-\-# else \-\->Hello<!\-\-# endif \-\->
+.fi
+.RE
 .SH LIMITS
 These are missing, and stop the start:
 .IP \(bu 2
@@ -1481,7 +1551,7 @@ of uwsgi and of SCGI: the same as of FastCGI, uwsgi_ssl_certificate_cache, uwsgi
 .IP \(bu 2
 of memcached: memcached_allow_upstream, memcached_bind_dynamic, and transparent in memcached_bind
 .IP \(bu 2
-ssi, flv, mp4, image_filter, xslt, and perl
+flv, mp4, image_filter, xslt, and perl
 .IP \(bu 2
 modern_browser, ancient_browser, modern_browser_value, and ancient_browser_value
 .IP \(bu 2
@@ -1491,7 +1561,7 @@ aio, directio, disable_symlinks, open_file_cache, open_log_file_cache, and pcre_
 .IP \(bu 2
 env, timer_resolution, thread_pool, worker_aio_requests, accept_mutex_delay, debug_connection, debug_points, and ssl_engine
 .IP \(bu 2
-output_buffers, postpone_output, subrequest_output_buffer_size, connection_pool_size, request_pool_size, read_ahead, send_lowat,
+output_buffers, postpone_output, connection_pool_size, request_pool_size, read_ahead, send_lowat,
 aio_write, directio_alignment, open_file_cache_errors, open_file_cache_min_uses, open_file_cache_valid, auth_delay,
 and msie_refresh
 .IP \(bu 2
@@ -1566,6 +1636,9 @@ PUT with neither a Content\-Length nor chunks gets 500, as from the original. Wi
 .PP
 A page that is packed already, by gzip_static or by another server, gets no texts of add_before_body and add_after_body, where the original puts them around it as they are, and no client can unpack that. gunzip unpacks it first. The original asks for these texts with all the fields of the client, so that a text can come packed, in part, or not at all.
 .PP
+The original asks for the parts of a page with the body of the client and with all of its fields, so that a part can come in gzip, or only in part. In a block for stub=, it shows the commands as they are if the answer has a Content\-Length of 0, and the whole block once more if a page uses it again.
+It loses the end of a page if that could be the beginning of a command, such as <. A command without an end is lost in both.
+.PP
 With slice, the original goes on with the next slice where one ends early, and leaves a hole in the file. Here the answer breaks off. The original looks only at the ETag, and at Last\-Modified and the size not at all, so that two files can end up in one answer.
 Where a client asks for a range and gets the whole file after all, as with gzip on, add_before_body, or max_ranges 0, the slices here begin at the first. The original begins at the range, and what the client gets lacks the bytes ahead of it.
 .PP
@@ -1590,7 +1663,7 @@ Where data in gzip are damaged or cut, the connection ends early in both, but on
 An empty file for gzip_static always, or an empty answer that names gzip, goes out as an empty answer that still names gzip, where the original closes the connection.
 .PP
 A name from a variable that has a space or a control character in it gets 502, and no name server is asked for it. The original sends it on in the Host field, so that a client whose text is
-a part of the name can add lines to the request. The original changes the texts of a part of a page (206) too, and its Content\-Range is wrong then. An answer that sub_filter changed, and a 304 for it, has no
+a part of the name can add lines to the request. The original changes the texts and carries out the commands of a part of a page (206) too, and its Content\-Range is wrong then. An answer that sub_filter changed, and a 304 for it, has no
 Accept\-Ranges here, since the ranges of the other server are those of the page before that.
 .PP
 Patterns are those of PCRE that grep \-P has. One that takes too many steps for a text does not match it.

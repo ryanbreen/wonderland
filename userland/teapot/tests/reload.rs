@@ -2514,6 +2514,52 @@ fn files_of_clients_keep_to_their_folder() {
 
 /// Whole answers of another server become files, below the folder that proxy_store names, also after
 /// their client has left. And the body of a request is in a file, for a program that reads it there.
+/// Two servers that answer only once both are asked, a value that is too large for a variable, and
+/// what is behind it.
+#[test]
+fn parts_of_a_page_come_at_the_same_time() {
+    let _turn = TURN.lock();
+    let folder = std::env::temp_dir().join(format!("teapot-page-{}", std::process::id()));
+    fs::create_dir_all(folder.join("site")).unwrap();
+    let both = std::sync::Barrier::new(2);
+    let other = pausing(move |head| {
+        let body = match head.contains(" /both") {
+            true => {
+                both.wait();
+                "b".into()
+            }
+            false => "l".repeat(200),
+        };
+        let size = body.len();
+        let answer = format!("HTTP/1.1 200 OK\r\nContent-Length: {size}\r\n\r\n{body}");
+        (Duration::ZERO, answer.into_bytes())
+    });
+    let [port] = ports();
+    let text = format!(
+        "daemon off; pid pid; error_log error.log; events {{}} http {{ access_log off;
+        default_type text/html; proxy_temp_path answers; client_body_temp_path bodies;
+        server {{ listen 127.0.0.1:{port}; root site; ssi on; subrequest_output_buffer_size 100;
+        location = / {{ return 200 here; }}
+        location /at/ {{ proxy_pass http://127.0.0.1:{other}/; }} }} }}"
+    );
+    fs::write(folder.join("nginx.conf"), text).unwrap();
+    let part = |name: &str, more: &str| format!("<!--# include virtual=\"/at/{name}\"{more} -->");
+    let both = part("both", "");
+    fs::write(folder.join("site/both"), format!("1{both}2{both}3")).unwrap();
+    let large = part("large", " set=\"value\"");
+    fs::write(folder.join("site/large"), format!("1{large}2")).unwrap();
+    let server = Server::new(&folder);
+    wait_for("the start", || ask(port).is_some());
+    let answer = ask_for(port, "/both", "").unwrap();
+    assert!(answer.ends_with("\r\n\r\n1b2b3"), "{answer}");
+    let answer = ask_for(port, "/large", "").unwrap();
+    assert!(answer.ends_with("\r\n\r\n1"), "{answer}");
+    let log = fs::read_to_string(folder.join("error.log")).unwrap();
+    assert!(log.contains("too big subrequest response: 200"), "{log}");
+    drop(server);
+    fs::remove_dir_all(folder).unwrap();
+}
+
 #[test]
 fn answers_become_files() {
     let _turn = TURN.lock();

@@ -388,6 +388,24 @@ table! {
     "sub_filter_types" ALL_PLACES, 1..ANY, Simple(|r, s, w| {
         kinds(r, s, w, |s| &mut s.sub_filter_types)
     });
+    "ssi" WITH_IF, 1..1, Flag(|s| &mut s.ssi);
+    "ssi_silent_errors" ALL_PLACES, 1..1, Flag(|s| &mut s.ssi_silent_errors);
+    "ssi_last_modified" ALL_PLACES, 1..1, Flag(|s| &mut s.ssi_last_modified);
+    "ssi_types" ALL_PLACES, 1..ANY, Simple(|r, s, w| kinds(r, s, w, |s| &mut s.ssi_types));
+    // No part of a page goes out from its file here.
+    "ssi_min_file_chunk" ALL_PLACES, 1..1, Simple(|_, _, w| {
+        units::size(&w[0]).ok_or(invalid("ssi_min_file_chunk"))?;
+        Ok(())
+    });
+    "ssi_value_length" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        let size = units::size(&w[0]).ok_or(invalid("ssi_value_length"))?;
+        put(&mut r.said().ssi_value_length, "ssi_value_length", size as usize)
+    });
+    "subrequest_output_buffer_size" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        let name = "subrequest_output_buffer_size";
+        let size = units::size(&w[0]).ok_or(invalid(name))?;
+        put(&mut r.said().subrequest_output_buffer_size, name, size as usize)
+    });
     "gzip_types" ALL_PLACES, 1..ANY, Simple(|r, s, w| kinds(r, s, w, |s| &mut s.gzip_types));
 
     // Other servers.

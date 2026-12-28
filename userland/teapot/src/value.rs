@@ -18,6 +18,8 @@ pub enum Var {
     ConnectionTime,
     ContentLength,
     ContentType,
+    /// The time, of the server or of Greenwich, as a page has it.
+    Date(bool),
     DocumentRoot,
     ForwardedFor,
     GzipRatio,
@@ -128,6 +130,8 @@ const FIXED: &[(&str, Var)] = &[
     ("connection_time", Var::ConnectionTime),
     ("content_length", Var::ContentLength),
     ("content_type", Var::ContentType),
+    ("date_gmt", Var::Date(false)),
+    ("date_local", Var::Date(true)),
     ("document_root", Var::DocumentRoot),
     ("document_uri", Var::Uri),
     ("fastcgi_path_info", Var::FastcgiPathInfo),
@@ -281,6 +285,14 @@ impl Names {
             Some((_, var)) => var.clone(),
             None => Var::Own(self.number(&name)),
         }
+    }
+    /// The variable of a name in small letters that comes with a request, if there is one.
+    pub fn known(&self, name: &[u8]) -> Option<Var> {
+        let name = std::str::from_utf8(name).ok()?;
+        let fixed = FIXED.iter().find(|(known, _)| *known == name);
+        let fixed = fixed.map(|(_, var)| var.clone());
+        let own = || self.numbers.get(name).map(|number| Var::Own(*number));
+        fixed.or_else(own).or_else(|| by_prefix(name))
     }
     /// Give a variable a source. The error is for one whose value is the server's own.
     pub fn define(&mut self, name: &[u8], source: Source) -> Result<Var, String> {

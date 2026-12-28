@@ -43,6 +43,7 @@ mod signals;
 mod slice;
 mod split;
 mod spool;
+mod ssi;
 mod sub;
 mod tally;
 mod tls;

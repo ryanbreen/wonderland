@@ -15,7 +15,7 @@ use crate::{
     slice::Slice,
     upstream::Net,
 };
-use std::{io, mem::swap, rc::Rc, time::Instant};
+use std::{collections::VecDeque, io, mem::swap, rc::Rc, time::Instant};
 
 /// How far such a request is.
 enum At {
@@ -46,6 +46,8 @@ pub struct Inner {
     /// Where it goes on without its client, if it is one for a cache.
     net: Option<Rc<Net>>,
     left: Option<Left>,
+    /// The text for one that fails, or that has none of its own.
+    stub: Option<Rc<Vec<u8>>>,
 }
 /// How much of an answer that nobody gets goes by at once.
 const TURN: u64 = 1 << 20;
@@ -70,13 +72,15 @@ pub struct Beside {
     first: Option<First>,
     /// The one whose answer is the next part of the body.
     part: Option<Inner>,
+    /// Those whose answers are in a page, in their order there.
+    included: VecDeque<Box<Inner>>,
     /// Those that it does not wait for. Its connection does.
     others: Vec<Inner>,
 }
 impl Beside {
     /// Have those for a cache go on without the client of a connection. The others end here.
     fn let_go(&mut self, link: &Rc<Link>) {
-        self.leave_part();
+        self.leave_parts();
         for mut inner in std::mem::take(&mut self.others) {
             if let Some(net) = inner.net.clone() {
                 inner.left = Some(Left::new(link));
@@ -84,13 +88,21 @@ impl Beside {
             }
         }
     }
-    /// Give up the part that is under way. What of it goes to a cache still does.
-    fn leave_part(&mut self) {
-        if let Some(mut part) = self.part.take() {
-            part.end();
-            if let Some(own) = part.x.beside.take() {
-                self.others.extend(own.others);
-            }
+    /// Give up a part. What of it goes to a cache still does.
+    fn leave(&mut self, mut part: Inner) {
+        part.end();
+        if let Some(mut own) = part.x.beside.take() {
+            own.leave_parts();
+            self.others.extend(own.others);
+        }
+    }
+    fn leave_parts(&mut self) {
+        let part = self.part.take();
+        let included = std::mem::take(&mut self.included)
+            .into_iter()
+            .map(|part| *part);
+        for part in part.into_iter().chain(included) {
+            self.leave(part);
         }
     }
 }
@@ -121,6 +133,7 @@ impl Inner {
             is_quiet: true,
             net: Some(net),
             left: None,
+            stub: None,
         }
     }
     /// A request that gets a new answer for a cache, while the client gets the old one.
@@ -138,6 +151,7 @@ impl Inner {
             is_quiet: false,
             net: Some(Rc::clone(net)),
             left: None,
+            stub: None,
         })
     }
     /// Have events reach it with another token.
@@ -154,12 +168,20 @@ impl Inner {
             self.lend(x);
         }
         let is_over = self.step(net, owner);
+        if let At::Give(output) = &mut self.at {
+            // What a page asks for need not wait for the client.
+            output.read_ahead(&mut self.x);
+        }
+        self.x.go_parts(net, owner);
         if is_lent {
             self.lend(x);
         }
         // What is left of an answer may go to a cache too.
-        if let Some(own) = self.x.beside.take() {
-            x.beside().others.extend(own.others);
+        if let Some(own) = &mut self.x.beside {
+            let others = std::mem::take(&mut own.others);
+            if !others.is_empty() {
+                x.beside().others.extend(others);
+            }
         }
         is_over
     }
@@ -231,6 +253,7 @@ impl Inner {
         swap(&mut self.x.ids, &mut x.ids);
         swap(&mut self.x.request_limit, &mut x.request_limit);
         swap(&mut self.x.connection_limit, &mut x.connection_limit);
+        swap(&mut self.x.pages, &mut x.pages);
     }
     fn take(&mut self, result: Result<Reply, Pending>) {
         let x = &mut self.x;
@@ -241,6 +264,10 @@ impl Inner {
         self.at = match result.and_then(|reply| reply::finish(x, reply, true)) {
             Err(Pending::Time(time)) => At::Held(Instant::now() + time),
             Err(Pending::Upstream) => At::Fetch,
+            Ok(_) if self.stub.is_some() && !(200..300).contains(&x.status) => {
+                x.end_upstream();
+                At::Give(x.stub(self.stub.take()))
+            }
             Ok(output) if x.is_part => output.map_or(At::Wrong, At::Give),
             Ok(_) if self.has_body && x.is_storing() => At::Body,
             Ok(_) => return self.end(),
@@ -262,7 +289,18 @@ impl Inner {
     /// Append at most so many bytes of what is here of its answer.
     fn read(&mut self, out: &mut Vec<u8>, most: usize) -> io::Result<Pulled> {
         match &mut self.at {
-            At::Give(output) => output.give(&mut self.x, out, most),
+            At::Give(output) => {
+                let pulled = output.give(&mut self.x, out, most);
+                match pulled {
+                    Ok(Pulled::Some) => self.stub = None,
+                    Ok(Pulled::End) if self.stub.is_some() => {
+                        *output = self.x.stub(self.stub.take());
+                        return output.give(&mut self.x, out, most);
+                    }
+                    _ => (),
+                }
+                pulled
+            }
             At::Cut(body) => body.read(&mut self.x, out, most),
             At::Wrong => Ok(Pulled::Broken),
             At::Over => Ok(Pulled::End),
@@ -375,20 +413,73 @@ impl Exchange {
             _ => None,
         };
         let part = beside.part.as_ref().and_then(Inner::wake);
-        let others = beside.others.iter().filter_map(Inner::wake);
-        others.chain(first).chain(part).min()
+        let included = beside.included.iter().map(|part| &**part);
+        let all = beside.others.iter().chain(included);
+        all.filter_map(Inner::wake).chain(first).chain(part).min()
     }
     pub fn has_part(&self) -> bool {
-        self.beside.as_deref().is_some_and(|own| own.part.is_some())
+        let has_part = |own: &Beside| own.part.is_some() || !own.included.is_empty();
+        self.beside.as_deref().is_some_and(has_part)
     }
     /// Begin a request for a path of this server, whose answer is the next part of the body.
     pub fn begin_part(&mut self, path: &[u8]) {
+        let x = self.inner_part(path);
+        self.have_part(x);
+    }
+    fn inner_part(&self, path: &[u8]) -> Box<Self> {
         let mut x = self.inner(path);
-        x.method = b"GET".to_vec();
+        (x.method, x.is_part) = (b"GET".to_vec(), true);
         // What the client says of its copy, of a range, and of codings is about the whole answer.
         let is_of_whole = |name: &[u8]| is_ours(name) || name == b"accept-encoding";
         x.request.drop_fields(is_of_whole);
-        self.have_part(x);
+        x
+    }
+    /// Begin a request whose answer has a place in a page, or the stub where that fails.
+    pub fn include(&mut self, path: &[u8], args: Option<Vec<u8>>, stub: Option<Rc<Vec<u8>>>) {
+        let mut x = self.inner_part(path);
+        (x.args, x.depth) = (args, self.depth + 1);
+        self.beside().included.push_back(Box::new(Inner {
+            x,
+            at: At::Start,
+            has_body: true,
+            is_quiet: false,
+            net: None,
+            left: None,
+            stub,
+        }));
+    }
+    /// How many of these are not over.
+    pub fn included(&self) -> usize {
+        self.beside.as_deref().map_or(0, |own| own.included.len())
+    }
+    /// Append at most so many bytes of the answer of the first of them, whose code is here too. It
+    /// is over after its end, and after a fault.
+    pub fn read_included(&mut self, out: &mut Vec<u8>, most: usize) -> io::Result<(Pulled, u16)> {
+        let part = self
+            .beside
+            .as_mut()
+            .and_then(|own| own.included.pop_front());
+        let Some(mut part) = part else {
+            return Ok((Pulled::End, 0));
+        };
+        part.lend(self);
+        let result = part.read(out, most);
+        part.lend(self);
+        let status = part.x.status;
+        let pulled = result.unwrap_or_else(|error| {
+            self.log_broken(&error);
+            Pulled::Broken
+        });
+        match pulled {
+            Pulled::End | Pulled::Broken => self.beside().leave(*part),
+            Pulled::Some | Pulled::Dry => self.beside().included.push_front(part),
+        }
+        Ok((pulled, status))
+    }
+    /// The answer that a stub is.
+    fn stub(&self, text: Option<Rc<Vec<u8>>>) -> Output {
+        let text = text.map_or(Vec::new(), |text| text.to_vec());
+        Output::of_text(text, &self.settings())
     }
     /// Begin the request for another slice of the same answer.
     pub fn begin_slice(&mut self, slice: Slice) {
@@ -415,6 +506,7 @@ impl Exchange {
             is_quiet: false,
             net: None,
             left: None,
+            stub: None,
         });
     }
     /// Append at most so many bytes of what is here of the part that is under way, which is over
@@ -435,13 +527,25 @@ impl Exchange {
     }
     pub fn end_part(&mut self) {
         if let Some(beside) = &mut self.beside {
-            beside.leave_part();
+            if let Some(part) = beside.part.take() {
+                beside.leave(part);
+            }
         }
     }
     /// Take what a server has of it while the client has no room.
     pub fn absorb_part(&mut self) {
         if let Some(part) = self.beside.as_mut().and_then(|own| own.part.as_mut()) {
             part.x.absorb();
+        }
+        self.absorb_included(0);
+    }
+    /// The same for those in a page, without so many of the first ones.
+    pub fn absorb_included(&mut self, skipped: usize) {
+        let own = self.beside.as_mut().map(|own| &mut own.included);
+        for part in own.into_iter().flatten().skip(skipped) {
+            if matches!(part.at, At::Give(_)) {
+                part.x.absorb();
+            }
         }
     }
     /// What the server of auth_request was asked for when the client went away.
@@ -460,6 +564,7 @@ impl Exchange {
             is_quiet: false,
             net: None,
             left: None,
+            stub: None,
         };
         self.beside().first = Some(First::Leave(inner, denied));
         Outcome::Upstream
@@ -495,6 +600,7 @@ impl Exchange {
                 is_quiet: false,
                 net: None,
                 left: None,
+                stub: None,
             });
         }
         Ok(true)
@@ -569,13 +675,24 @@ impl Exchange {
             }
         })
     }
-    /// Go on with the requests that this one does not wait for, and with the one that has the next
-    /// part of the body.
-    pub fn go_beside(&mut self, net: &Rc<Net>, owner: u64) {
+    /// Go on with those that have parts of the body.
+    fn go_parts(&mut self, net: &Rc<Net>, owner: u64) {
         if let Some(mut part) = self.beside.as_mut().and_then(|own| own.part.take()) {
             part.go(self, net, owner);
             self.beside().part = Some(part);
         }
+        if self.included() != 0 {
+            let mut parts = std::mem::take(&mut self.beside().included);
+            for part in &mut parts {
+                part.go(self, net, owner);
+            }
+            self.beside().included = parts;
+        }
+    }
+    /// Go on with the requests that this one does not wait for, and with those that have parts of
+    /// the body.
+    pub fn go_beside(&mut self, net: &Rc<Net>, owner: u64) {
+        self.go_parts(net, owner);
         let mut others = Vec::new();
         // One of them can leave another here, which has to begin as well.
         while let Some(beside) = self.beside.as_mut().filter(|own| !own.others.is_empty()) {

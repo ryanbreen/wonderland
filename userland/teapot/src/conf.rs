@@ -409,6 +409,12 @@ settings! {
     sub_filter_once: bool = true;
     sub_filter_last_modified: bool = false;
     sub_filter_types: Rc<Kinds> = kinds(&["text/html"]);
+    ssi: bool = false;
+    ssi_silent_errors: bool = false;
+    ssi_last_modified: bool = false;
+    ssi_types: Rc<Kinds> = kinds(&["text/html"]);
+    ssi_value_length: usize = 256;
+    subrequest_output_buffer_size: usize = 4096;
     ssl_certificate: Paths = Rc::default();
     ssl_certificate_key: Paths = Rc::default();
     ssl_password_file: Option<Vec<u8>> = None;

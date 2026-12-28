@@ -1,0 +1,10 @@
+<!--# config errmsg="[wrong]" timefmt="%Z" -->
+<!--# set var="who" value="$arg_name" -->
+<p><!--# echo var="who" --> <!--# echo var="who" encoding="url" --> <!--# echo var="nobody" default="none" --> <!--# echo var="date_gmt" --></p>
+<!--# if expr="$arg_n = /^(\d)/" -->digit <!--# echo var="1" --><!--# elif expr="$arg_n" -->no digit<!--# else -->nothing<!--# endif -->
+<!--# block name="stub" -->nothing at <!--# echo var="uri" --><!--# endblock -->
+<!--# include file="line.html?of=$who" -->
+<!--# include virtual="/pages/nowhere.html" stub="stub" -->
+<!--# include virtual="/shown/letters.txt" set="letters" --><!--# if expr="$letters = /^a(.*)/" -->a and <!--# echo var="1" --><!--# endif -->
+<!--# include virtual="/shown/letters.txt" wait="yes" --><!--# nonsense -->
+<!--# include virtual="../site.conf" -->

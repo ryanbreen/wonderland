@@ -111,6 +111,7 @@ impl Exchange {
                 None => None,
             },
             Var::ContentType => request.field("content-type").map(<[u8]>::to_vec),
+            Var::Date(is_local) => Some(self.time_as(crate::ssi::FORM, *is_local)),
             Var::DocumentRoot => Some(self.root()),
             Var::ForwardedFor => {
                 let mut list =
