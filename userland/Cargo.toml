@@ -251,6 +251,10 @@ opt-level = 3
 [profile.release.package.bu-lzw]
 opt-level = 3
 
+[profile.release.package.awk]
+opt-level = 3
+strip = "symbols"
+
 [profile.release.package.gawk]
 opt-level = 3
 strip = "symbols"

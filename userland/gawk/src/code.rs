@@ -348,6 +348,10 @@ pub(super) struct Code {
     /// Whether there is a rule there.
     pub(super) has_begin_file: bool,
     pub(super) records: usize,
+    /// The patterns that alone decide which records the rules do anything about.
+    pub(super) sieve: Vec<u32>,
+    /// Where the rules go on with a record that the only pattern of the sieve matches.
+    pub(super) matched: usize,
     pub(super) end_file: usize,
     pub(super) end: usize,
     pub(super) reads: bool,
@@ -364,6 +368,22 @@ pub(super) struct Code {
 }
 
 impl Code {
+    /// Follow the rules for a record that none of the patterns between slashes matches. If that
+    /// leads to the end past nothing else, most records can be passed over without the rules.
+    fn find_sieve(&mut self) {
+        let mut at = self.records;
+        let mut sieve = Vec::new();
+        while let [Op::MatchRecord(i), Op::JumpIf(when, to), ..] = self.ops[at..] {
+            if sieve.is_empty() {
+                self.matched = if when { to as usize } else { at + 2 };
+            }
+            sieve.push(i);
+            at = if when { at + 2 } else { to as usize };
+        }
+        if matches!(self.ops[at], Op::End) {
+            self.sieve = sieve;
+        }
+    }
     /// The source line of the operation at PC. It is 0 before the first.
     pub(super) fn line(&self, pc: usize) -> usize {
         if pc == usize::MAX {
@@ -605,6 +625,7 @@ impl<'a> Compiler<'a> {
         self.code.records = self.rules(program, &[], |p| {
             matches!(p, Pattern::Always | Pattern::Test(_) | Pattern::Range(..))
         })?;
+        self.code.find_sieve();
         self.code.reads =
             self.cfg.inplace.is_some() || program.rules.iter().any(|(p, _)| *p != Pattern::Begin);
         Ok(())

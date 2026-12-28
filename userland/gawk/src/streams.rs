@@ -8,6 +8,7 @@ use super::{
     value::{Array, Text, Value},
     ByteSlice, Failure, Flow, OsStr, OsStrExt, Res,
 };
+use bu_bytes::find_last_byte;
 use bu_regex::find_byte;
 use bu_sys::places;
 use std::{
@@ -181,6 +182,10 @@ pub(super) struct Reader {
     ends: Ends,
     /// Whether all of the buffer is ASCII. If not, this may still say so of none of it.
     ascii: bool,
+    /// Where the last line of the buffer that is all there starts, once that is asked for.
+    last: Option<usize>,
+    /// The latest searches of many lines at a time, and how many lines they passed over.
+    searches: (usize, usize),
     /// What a program sends to the module revtwoway, and reads from it.
     glass: Option<Glass>,
     pub(super) patience: Option<Patience>,
@@ -250,6 +255,8 @@ impl Reader {
             whole: false,
             ends: Ends::default(),
             ascii: false,
+            last: None,
+            searches: (0, 0),
             glass: None,
             patience: None,
         }
@@ -318,6 +325,40 @@ impl Reader {
         self.source.consume(n);
         Ok(())
     }
+    /// The lines that are all there, but for the last one.
+    #[inline]
+    pub(super) fn lines(&mut self) -> &[u8] {
+        let last = *self.last.get_or_insert_with(|| {
+            let before = |end: usize| find_last_byte(&self.buf[..end], b'\n');
+            before(before(self.buf.len()).unwrap_or(0)).map_or(0, |i| i + 1)
+        });
+        self.buf.get(self.start..last).unwrap_or_default()
+    }
+    /// A search of many lines at a time passed over COUNT of them. Where that is fewer than LEAST
+    /// on average, a look at each line is quicker, until others are read.
+    #[inline]
+    pub(super) fn weigh(&mut self, count: usize, least: usize) {
+        let (searches, passed) = &mut self.searches;
+        *searches += 1;
+        *passed += count;
+        if *searches == 32 {
+            if *passed < 32 * least {
+                self.last = Some(0);
+            }
+            self.searches = (0, 0);
+        }
+    }
+    /// Go on with the line that starts N bytes from here.
+    pub(super) fn pass(&mut self, n: usize) {
+        self.start += n;
+        if self.ends.byte == b'\n' && self.ends.next > self.start {
+            // The block that was looked at last starts before this line or in it.
+            let block = self.ends.next - places::BLOCK;
+            self.ends.bits &= u64::MAX << self.start.saturating_sub(block);
+        } else {
+            (self.ends.bits, self.ends.next) = (0, self.start);
+        }
+    }
     /// The next record as a part of the buffer, if BYTE ends it and all of it is there. The flag
     /// says that it is known to be ASCII.
     #[inline(always)]
@@ -350,6 +391,7 @@ impl Reader {
         let next = self.search(separator, bytes, out);
         // This may have gone on, and may have moved the buffer.
         (self.ends.bits, self.ends.next) = (0, self.start);
+        self.last = None;
         next
     }
     fn search(

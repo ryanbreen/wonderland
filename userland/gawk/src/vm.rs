@@ -128,6 +128,9 @@ pub(super) struct Vm {
     /// The value that ++ or -- replaced.
     before: f64,
     pub(super) fixed: Vec<Option<Rc<pattern::Pattern>>>,
+    /// The patterns that decide which records the rules look at, once many records are there.
+    /// It holds nothing if that is no use.
+    pub(super) sieve: OnceCell<Option<pattern::Sieve>>,
     dynamic: HashMap<Vec<u8>, Rc<pattern::Pattern>>,
     last: Option<(Vec<u8>, Rc<pattern::Pattern>)>,
     pub(super) formats: HashMap<Vec<u8>, Rc<Format>>,
@@ -345,6 +348,7 @@ impl Vm {
             refused: [false; 2],
             active: vec![false; code.ranges],
             fixed: vec![None; code.regexes.len()],
+            sieve: OnceCell::new(),
             code: Rc::new(code),
             stack: Vec::new(),
             frames: Vec::new(),
@@ -746,6 +750,7 @@ impl Vm {
                 if on != self.icase {
                     self.icase = on;
                     self.fixed.fill(None);
+                    self.sieve = OnceCell::new();
                     self.dynamic.clear();
                     self.last = None;
                     self.set_separator()?;
@@ -1694,9 +1699,15 @@ impl Vm {
         }
         Ok(())
     }
+    /// Take the next record, if that is quick. The result is where the rules go on with it.
     #[inline(never)]
-    fn goes_on(&mut self) -> bool {
-        self.quick_record()
+    fn goes_on(&mut self) -> Option<usize> {
+        let matched = !self.code.sieve.is_empty() && self.sift();
+        self.quick_record().then_some(if matched {
+            self.code.matched
+        } else {
+            self.code.records
+        })
     }
     /// Run from ENTRY to the end of its rules.
     pub(super) fn run(&mut self, entry: usize) -> Res<()> {
@@ -2440,10 +2451,12 @@ impl Vm {
                 Op::Next => {
                     if !self.refuses("next") {
                         let whole = self.frames.is_empty() && self.iters.is_empty();
-                        if whole && entry == code.records && self.goes_on() {
-                            self.stack.truncate(bottom);
-                            pc = entry;
-                            continue;
+                        if whole && entry == code.records {
+                            if let Some(next) = self.goes_on() {
+                                self.stack.truncate(bottom);
+                                pc = next;
+                                continue;
+                            }
                         }
                         return Err(Flow::Next);
                     }
@@ -2464,10 +2477,13 @@ impl Vm {
                     self.refuses("return");
                 }
                 Op::End => {
-                    if entry != code.records || !self.goes_on() {
+                    if entry != code.records {
                         return Ok(());
                     }
-                    pc = entry;
+                    let Some(next) = self.goes_on() else {
+                        return Ok(());
+                    };
+                    pc = next;
                 }
             }
         }
