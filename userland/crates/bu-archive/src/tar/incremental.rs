@@ -276,7 +276,7 @@ impl Backup {
         &mut self,
         o: &Options,
         dest: Option<Identity>,
-        writer: &mut create::Writer<'_, impl Write>,
+        writer: &mut create::Writer<'_, impl Fill>,
     ) -> Result<()> {
         let mut headers = vec![];
         // Ignore only the device part of snapshot comparisons. Keep

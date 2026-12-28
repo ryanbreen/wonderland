@@ -19,6 +19,11 @@ pub struct Progress {
     start: Option<Instant>,
     pub(super) bytes: Cell<u64>,
     pub skipped: Cell<u64>,
+    /// How much the next read takes of an archive that is read in bulk.
+    pub(super) run: Cell<usize>,
+    /// Whether the archive is a plain file that was opened here, or goes through a filter of
+    /// ours, so that its records are nobody else's concern.
+    pub(super) own: Cell<bool>,
     // Where the next record starts, and the number of records read before
     // the first one that `bytes` counts.
     next: Cell<u64>,
@@ -141,9 +146,23 @@ impl Progress {
     }
 }
 
+/// The most that is read or written at once, of an archive whose records nobody sees.
+pub const BULK: usize = 1 << 17;
+
 pub struct Records<'a, T> {
     pub inner: T,
     pub options: &'a Options,
+    /// Whether nothing asks where a record ends, so that many can be read at once.
+    pub bulk: bool,
+}
+
+impl Options {
+    /// Whether nobody can tell how much of the archive is read or written at a time.
+    pub(super) fn reads_ahead(&self) -> bool {
+        let p = &self.progress;
+        let quiet = p.interval == 0 && p.start.is_none() && !self.blocking.full;
+        self.tar && quiet && p.own.get() && self.blocking.size < BULK
+    }
 }
 
 #[test]
@@ -157,6 +176,7 @@ fn reblock_standard_input_without_progress() {
     let mut input = Records {
         inner: (&b"m"[..]).chain(&[0; 511][..]),
         options: &options,
+        bulk: false,
     };
     let mut record = vec![0; options.blocking.size];
     assert_eq!(input.read(&mut record).unwrap(), 512);
@@ -187,6 +207,9 @@ impl<T> Records<'_, T> {
 }
 impl<T: Write> Write for Records<'_, T> {
     fn write(&mut self, data: &[u8]) -> Result<usize> {
+        if self.bulk {
+            return self.inner.write(data);
+        }
         let len = self.chunk(data.len(), true)?;
         let n = self.inner.write(&data[..len])?;
         let bytes = &self.options.progress.bytes;
@@ -200,7 +223,16 @@ impl<T: Write> Write for Records<'_, T> {
 }
 impl<T: Read> Read for Records<'_, T> {
     fn read(&mut self, data: &mut [u8]) -> Result<usize> {
-        let len = self.chunk(data.len().min(self.options.blocking.buffer()), false)?;
+        let len = if self.bulk {
+            // A listing jumps over long members, and then needs only the next header. As long
+            // as it does not, each read is longer than the last one.
+            let run = &self.options.progress.run;
+            let len = run.get().clamp(self.options.blocking.size, BULK);
+            run.set(2 * len);
+            len.min(data.len())
+        } else {
+            self.chunk(data.len().min(self.options.blocking.buffer()), false)?
+        };
         if !self.options.tar {
             return self.inner.read(&mut data[..len]);
         }

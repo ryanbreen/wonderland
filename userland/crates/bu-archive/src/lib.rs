@@ -20,7 +20,7 @@ pub mod zip;
 use args::Options;
 use io::Result;
 use standard::Stdout;
-use std::io::{self, Read, Write};
+use std::io::{self, BufRead, Read, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::process::ExitCode;
@@ -221,6 +221,27 @@ fn exact(r: &mut impl Read, w: &mut impl Write, n: u64) -> Result<()> {
     }
     Ok(())
 }
+/// The same from what holds its bytes already, so nothing is copied on the way.
+fn pour(r: &mut impl BufRead, w: &mut impl Write, mut n: u64) -> Result<()> {
+    while n != 0 {
+        let bytes = match r.fill_buf() {
+            Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
+            result => result?,
+        };
+        if bytes.is_empty() {
+            return Err(io::ErrorKind::UnexpectedEof.into());
+        }
+        let len = bytes.len().min(usize::try_from(n).unwrap_or(usize::MAX));
+        w.write_all(&bytes[..len])?;
+        r.consume(len);
+        n -= len as u64;
+    }
+    Ok(())
+}
+/// Go past `n` bytes without a copy of them.
+fn leap(r: &mut impl BufRead, n: u64) -> Result<()> {
+    pour(r, &mut io::sink(), n)
+}
 fn skip(r: &mut impl Read, n: u64) -> Result<()> {
     exact(r, &mut io::sink(), n)
 }
@@ -296,31 +317,157 @@ impl<R: Read> Read for Input<R> {
         Ok(n)
     }
 }
+impl<R: BufRead> BufRead for Input<R> {
+    fn fill_buf(&mut self) -> Result<&[u8]> {
+        if self.used < self.ahead.len() {
+            return Ok(&self.ahead[self.used..]);
+        }
+        self.inner.fill_buf()
+    }
+    fn consume(&mut self, n: usize) {
+        if self.used < self.ahead.len() {
+            self.used += n;
+        } else {
+            self.inner.consume(n);
+        }
+        self.pos += n as u64;
+    }
+}
 struct Output<W> {
     inner: W,
     pos: u64,
     failed: bool,
 }
-impl<W: Write> Output<W> {
-    /// Add `n` bytes of a file, read in the pieces in which the records are written.
-    /// Without a record, the pieces have any size.
-    fn copy(&mut self, file: &mut impl Read, mut n: u64, record: &mut [u8]) -> Result<()> {
-        if record.is_empty() {
-            return exact(file, self, n);
-        }
+/// What a member's data goes into straight from its file.
+trait Fill: Write {
+    /// Have room for more. This writes, and `fill` only reads.
+    fn ready(&mut self) -> Result<()>;
+    /// Take what one read gives, `n` bytes at most.
+    fn fill(&mut self, file: &mut impl Read, n: u64) -> Result<usize>;
+}
+impl<W: Fill> Output<W> {
+    /// Add `n` bytes of a file.
+    fn copy(&mut self, file: &mut impl Read, mut n: u64) -> Result<()> {
         while n != 0 {
-            let room = record.len() - (self.pos % record.len() as u64) as usize;
-            let len = n.min(room as u64) as usize;
-            let got = match file.read(&mut record[..len]) {
+            if let Err(err) = self.inner.ready() {
+                self.failed = true;
+                return Err(err);
+            }
+            let got = match self.inner.fill(file, n) {
                 Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
                 Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
                 result => result?,
             };
-            self.write_all(&record[..got])?;
+            self.pos += got as u64;
             n -= got as u64;
         }
         Ok(())
     }
+}
+/// Holds what goes into an archive until there is a whole piece of it. Each write but the
+/// last ends where a piece does.
+struct Pieces<W: Write> {
+    inner: W,
+    piece: Vec<u8>,
+    /// The part of the piece that waits to be written.
+    held: std::ops::Range<usize>,
+}
+impl<W: Write> Pieces<W> {
+    /// The archive has `pos` bytes already.
+    fn new(inner: W, size: usize, pos: u64) -> Self {
+        let at = (pos % size as u64) as usize;
+        Self {
+            inner,
+            piece: vec![0; size],
+            held: at..at,
+        }
+    }
+    fn send(&mut self) -> Result<()> {
+        // What could not be written is not tried again when this is dropped.
+        let held = std::mem::replace(&mut self.held, 0..0);
+        self.inner.write_all(&self.piece[held.clone()])?;
+        let next = held.end % self.piece.len();
+        self.held = next..next;
+        Ok(())
+    }
+}
+impl<W: Write> Fill for Pieces<W> {
+    fn ready(&mut self) -> Result<()> {
+        if self.held.end == self.piece.len() {
+            self.send()?;
+        }
+        Ok(())
+    }
+    fn fill(&mut self, file: &mut impl Read, n: u64) -> Result<usize> {
+        let room = &mut self.piece[self.held.end..];
+        let most = usize::try_from(n).map_or(room.len(), |n| n.min(room.len()));
+        let got = file.read(&mut room[..most])?;
+        self.held.end += got;
+        Ok(got)
+    }
+}
+impl<W: Write> Write for Pieces<W> {
+    fn write(&mut self, bytes: &[u8]) -> Result<usize> {
+        self.ready()?;
+        let room = &mut self.piece[self.held.end..];
+        let len = bytes.len().min(room.len());
+        room[..len].copy_from_slice(&bytes[..len]);
+        self.held.end += len;
+        Ok(len)
+    }
+    fn flush(&mut self) -> Result<()> {
+        self.send()?;
+        self.inner.flush()
+    }
+}
+impl<W: Write> Drop for Pieces<W> {
+    /// An archive that ends early keeps what it has so far.
+    fn drop(&mut self) {
+        let _ = self.send();
+    }
+}
+#[cfg(test)]
+impl Fill for Vec<u8> {
+    fn ready(&mut self) -> Result<()> {
+        Ok(())
+    }
+    fn fill(&mut self, file: &mut impl Read, n: u64) -> Result<usize> {
+        file.take(n).read_to_end(self)
+    }
+}
+#[test]
+fn an_archive_is_written_in_whole_pieces() {
+    struct Sizes(Vec<usize>, Vec<u8>);
+    impl Write for Sizes {
+        fn write(&mut self, bytes: &[u8]) -> Result<usize> {
+            self.0.push(bytes.len());
+            self.1.extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> Result<()> {
+            Ok(())
+        }
+    }
+    let data: Vec<u8> = (0..40).collect();
+    let mut sizes = Sizes(vec![], vec![]);
+    let mut out = Output {
+        inner: Pieces::new(&mut sizes, 8, 3),
+        pos: 3,
+        failed: false,
+    };
+    out.write_all(&data[..2]).unwrap();
+    out.copy(&mut &data[2..], 20).unwrap();
+    out.write_all(&data[22..23]).unwrap();
+    out.flush().unwrap();
+    out.write_all(&data[23..]).unwrap();
+    assert_eq!(
+        out.copy(&mut io::empty(), 1).unwrap_err().kind(),
+        io::ErrorKind::UnexpectedEof
+    );
+    assert_eq!((out.pos, out.failed), (43, false));
+    drop(out);
+    assert_eq!(sizes.1, data);
+    assert_eq!(sizes.0, [5, 8, 8, 2, 6, 8, 3]);
 }
 impl<W: Write> Write for Output<W> {
     fn write(&mut self, b: &[u8]) -> Result<usize> {
@@ -383,7 +530,10 @@ fn read_archive(
 ) -> Result<ExitCode> {
     let is_tar = opts.tar;
     let mut blocks;
-    let (size, stream): (_, &mut dyn Read) = if is_tar || opts.archive != b"-" {
+    let bulk = matches!(opts.op, b't' | b'x') && opts.reads_ahead();
+    let (size, stream): (_, &mut dyn Read) = if bulk {
+        (progress::BULK, stream)
+    } else if is_tar || opts.archive != b"-" {
         (opts.blocking.buffer(), stream)
     } else {
         blocks = cpio::Blocks::new(stream, opts.cpio.block.unwrap_or(512));
@@ -394,6 +544,7 @@ fn read_archive(
         progress::Records {
             inner: stream,
             options: opts,
+            bulk,
         },
     ));
     let res = match opts.op {

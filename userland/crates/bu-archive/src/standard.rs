@@ -89,7 +89,14 @@ impl Stdout {
 impl Write for Stdout {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         // Std's handle hides that the descriptor is closed.
-        let written = bu_sys::stdout_ready().and_then(|()| self.out.write(bytes));
+        let written = bu_sys::stdout_ready().and_then(|()| {
+            if self.archive {
+                // Std's handle would split each record after its last newline.
+                bu_sys::DataOutput.write(bytes)
+            } else {
+                self.out.write(bytes)
+            }
+        });
         written.map_err(|e| self.failure(e))
     }
     fn flush(&mut self) -> io::Result<()> {

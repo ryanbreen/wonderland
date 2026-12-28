@@ -106,7 +106,7 @@ fn copy(
             None => {}
         }
     }
-    let mut data: Box<dyn Read> = Box::new(io::empty());
+    let mut data: Box<dyn BufRead> = Box::new(io::empty());
     let mut file = None;
     match e.kind() {
         SYM => e.link = fs::read_link(&source)?.as_os_str().as_bytes().to_vec(),
@@ -122,7 +122,7 @@ fn copy(
                     return Err(bad("source changed before reading"));
                 }
                 (e.size, e.stored) = (now.len(), now.len());
-                data = Box::new(input.try_clone()?);
+                data = Box::new(io::BufReader::with_capacity(1 << 16, input.try_clone()?));
                 file = Some(input);
             }
         }

@@ -27,6 +27,19 @@ pub(crate) fn field(b: &[u8]) -> &[u8] {
     &b[..b.iter().position(|&c| c == 0).unwrap_or(b.len())]
 }
 fn value(b: &[u8]) -> Result<i64> {
+    // Nearly every number has zeros in front and one zero byte or blank behind.
+    if let [digits @ .., 0 | b' '] = b {
+        let mut odd = u8::from(digits.len() > 20);
+        let mut n = 0;
+        for &c in digits {
+            let digit = c ^ b'0';
+            odd |= digit & !7;
+            n = n << 3 | i64::from(digit);
+        }
+        if odd == 0 {
+            return Ok(n);
+        }
+    }
     if b[0] & 128 != 0 {
         let mut n = if b[0] == 255 {
             -1i128
@@ -738,7 +751,8 @@ fn scan(
             }
             continue;
         }
-        let mut local = global.clone();
+        let plain = !global.extended && global.label.is_none();
+        let mut local = if plain { Pax::default() } else { global.clone() };
         for (kind, payload) in extensions {
             match kind {
                 b'L' => local.path = Some(field(&payload).to_vec()),

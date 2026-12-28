@@ -253,7 +253,11 @@ impl Settings {
             #[cfg(not(any(target_os = "linux", target_os = "breenix")))]
             return Err(bad("system atime preservation is unavailable"));
         }
-        File::open(p)
+        bu_sys::Entry {
+            parent: None,
+            name: p,
+        }
+        .open_read(true, false)
     }
 
     pub(crate) fn sets_atime(&self) -> bool {

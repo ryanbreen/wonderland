@@ -18,8 +18,8 @@ pub(crate) fn refused(tar: bool, name: &[u8], reason: &str) -> io::Error {
 pub(crate) mod zip;
 use std::{
     borrow::Cow,
-    cell::OnceCell,
-    collections::{BTreeMap, BTreeSet},
+    cell::{Cell, OnceCell, RefCell},
+    collections::{BTreeMap, BTreeSet, HashSet},
     ffi::{CStr, CString, OsStr},
     fs::{File, Permissions},
     os::{
@@ -183,6 +183,8 @@ pub fn clean(name: &[u8], strip: usize, absolute: bool) -> Result<Vec<u8>> {
 }
 struct Attr {
     mode: u32,
+    /// Whether the file was made with this mode, and with the right owner.
+    as_made: bool,
     /// The owner and the group to set.
     owner: Option<(u32, u32)>,
     /// Those in the archive, for which the set-ID bits are.
@@ -260,6 +262,9 @@ impl Attr {
         }
         // Each program sets these two in its own order.
         for step in [member.tar, !member.tar] {
+            if !step && self.as_made {
+                continue;
+            }
             if !step {
                 let result = file.set_permissions(Permissions::from_mode(mode));
                 trouble.check(|| mode_action(mode), result);
@@ -309,13 +314,25 @@ struct Source<'a, R> {
     inner: &'a mut R,
     failed: bool,
 }
-impl<R: Read> Read for Source<'_, R> {
-    fn read(&mut self, buf: &mut [u8]) -> Result<usize> {
-        let result = self.inner.read(buf);
-        self.failed = result
+impl<R> Source<'_, R> {
+    fn note<T>(failed: &mut bool, result: Result<T>) -> Result<T> {
+        *failed = result
             .as_ref()
             .is_err_and(|err| err.kind() != io::ErrorKind::Interrupted);
         result
+    }
+}
+impl<R: Read> Read for Source<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> Result<usize> {
+        Self::note(&mut self.failed, self.inner.read(buf))
+    }
+}
+impl<R: BufRead> BufRead for Source<'_, R> {
+    fn fill_buf(&mut self) -> Result<&[u8]> {
+        Self::note(&mut self.failed, self.inner.fill_buf())
+    }
+    fn consume(&mut self, n: usize) {
+        self.inner.consume(n)
     }
 }
 
@@ -452,27 +469,87 @@ fn hard_link(source: &File, old: &CStr, parent: &File, leaf: &CStr) -> Result<()
     entry(source, old).link_to(&entry(parent, leaf))
 }
 
+/// An open directory.
+struct Folder {
+    dir: File,
+    habit: Cell<Habit>,
+}
+impl std::ops::Deref for Folder {
+    type Target = File;
+    fn deref(&self) -> &File {
+        &self.dir
+    }
+}
+impl From<File> for Folder {
+    fn from(dir: File) -> Self {
+        Self {
+            dir,
+            habit: Default::default(),
+        }
+    }
+}
+/// What becomes of the files that are made in a directory. A set-group-ID bit, an access
+/// control list, and the umask have a say in it, so this is what was seen there.
+#[derive(Clone, Copy, Default)]
+struct Habit {
+    files: u32,
+    owner: Option<(u32, u32)>,
+    /// The last mode that a file got as it was asked for, and the last one that none got.
+    kept: Option<u32>,
+    lost: Option<u32>,
+}
+
+/// The directories on the way to the last name, each with the end of its own name there. Only
+/// what is above that name is in here, so nothing that happens to the name itself, or below
+/// it, makes one of them another directory than its name says.
+#[derive(Default)]
+struct Trail {
+    name: Vec<u8>,
+    dirs: Vec<(usize, Rc<Folder>)>,
+}
+impl Trail {
+    /// Deeper directories are opened again each time, because a run can have only so many open.
+    const MOST: usize = 64;
+    fn end(&self) -> usize {
+        self.dirs.last().map_or(0, |(end, _)| *end)
+    }
+    /// Close all that are not `name` or above it.
+    fn keep(&mut self, name: &[u8]) {
+        let same = self.name.iter().zip(name).take_while(|(a, b)| a == b);
+        let same = same.count();
+        while self.dirs.pop_if(|(end, _)| *end > same || name.get(*end).is_some_and(|&b| b != b'/')).is_some() {}
+        self.name.truncate(self.end());
+    }
+    /// Add the directory `name`, which is in the last one.
+    fn add(&mut self, name: &[u8], dir: &Rc<Folder>) {
+        let above = name.iter().rposition(|&b| b == b'/').unwrap_or(0);
+        if self.end() == above && self.dirs.len() < Self::MOST {
+            self.name.extend_from_slice(&name[above..]);
+            self.dirs.push((name.len(), dir.clone()));
+        }
+    }
+}
+
 pub struct Root {
     users: Accounts,
     groups: Accounts,
     /// That the owner of this member could not be looked up, which has been said.
     unknown: Option<io::Error>,
     tar: bool,
-    root: File,
+    root: Rc<Folder>,
     mask: u32,
     privileged: bool,
     parents: bool,
     /// Follow the directory links on disk, with -P.
     follow: bool,
-    files: BTreeSet<Vec<u8>>,
+    files: HashSet<Vec<u8>>,
     symlinks: BTreeMap<Vec<u8>, Rc<PendingLink>>,
     inventories: incremental::Inventories,
     /// For warnings of odd file times, when they are asked for.
     clock: Option<bu_time::Zone>,
     dirs: BTreeMap<Vec<u8>, Attr>,
     active: Vec<Vec<u8>>,
-    /// The directory of the last member, if that was a file.
-    last: Option<(Vec<u8>, Rc<File>)>,
+    trail: RefCell<Trail>,
     /// Where the next member of copy-pass mode comes from, with links resolved.
     pub source: Option<std::path::PathBuf>,
     /// How messages show the members of cpio whose names have another spelling here.
@@ -488,7 +565,7 @@ impl Root {
         if !opts.tar && (opts.uid.is_some() || opts.gid.is_some()) && !privileged {
             return Err(bad("-R requires privilege to write files"));
         }
-        let root = File::open(dir)?;
+        let root = Rc::new(File::open(dir)?.into());
         let mask = bu_sys::replace_umask(0);
         bu_sys::replace_umask(mask);
         Ok(Self {
@@ -501,14 +578,14 @@ impl Root {
             privileged,
             parents: opts.tar || opts.parents,
             follow: opts.absolute,
-            files: BTreeSet::new(),
+            files: HashSet::new(),
             symlinks: BTreeMap::new(),
             inventories: Default::default(),
             clock: (opts.tar && !opts.extraction.touch && opts.warn("timestamp", true))
                 .then(|| opts.zone().clone()),
             dirs: BTreeMap::new(),
             active: vec![],
-            last: None,
+            trail: Default::default(),
             source: None,
             shown: BTreeMap::new(),
             prefix: vec![],
@@ -533,42 +610,30 @@ impl Root {
         for part in top.split(|&b| b == b'/').filter(|p| !p.is_empty()) {
             dir = component(&dir, &CString::new(part)?, true, true, |err| err)?;
         }
-        self.root = dir;
-        self.last = None;
+        self.root = Rc::new(dir.into());
+        self.trail.take();
         Ok(())
     }
-    /// The directory of a member that is a file. It stays open for the next one, because
-    /// an archive has the files of a directory in a row. Any other kind of member can put
-    /// something else in its place, so it closes the directory.
-    fn near(&mut self, e: &Entry) -> Result<(Rc<File>, CString)> {
-        let slash = e.name.iter().rposition(|&b| b == b'/');
-        let (above, leaf) = e.name.split_at(slash.map_or(0, |at| at + 1));
-        let last = self.last.take();
-        let plain = e.kind() == FILE && !e.hard && !leaf.is_empty();
-        if let Some(last) = last.filter(|last| plain && last.0 == above) {
-            let dir = last.1.clone();
-            self.last = Some(last);
-            return Ok((dir, CString::new(leaf)?));
-        }
-        let (dir, leaf) = self.parent(&e.name, self.parents)?;
-        let dir = Rc::new(dir);
-        self.last = plain.then(|| (above.to_vec(), dir.clone()));
-        Ok((dir, leaf))
-    }
-    fn parent(&self, name: &[u8], create: bool) -> Result<(File, CString)> {
+    /// The directory that a name is in, and its name there. The directories on the way stay
+    /// open for the next name, which is mostly below some of them.
+    fn parent(&self, name: &[u8], create: bool) -> Result<(Rc<Folder>, CString)> {
         let rooted = self.follow && name.starts_with(b"/");
-        let mut pieces = name[usize::from(rooted)..].split(|&c| c == b'/');
-        let leaf = pieces
-            .next_back()
-            .filter(|s| !s.is_empty())
-            .ok_or_else(|| bad("empty member"))?;
-        let above = &name[..name.len() - leaf.len()];
-        let above = above.strip_suffix(b"/").unwrap_or(above);
-        let (mut dir, mut prefix) = if rooted {
-            (File::open("/")?, b"/".to_vec())
-        } else {
-            (self.root.try_clone()?, vec![])
-        };
+        let slash = name.iter().rposition(|&b| b == b'/');
+        let leaf = &name[slash.map_or(0, |at| at + 1)..];
+        if leaf.is_empty() {
+            return Err(bad("empty member"));
+        }
+        let above = &name[..slash.unwrap_or(0)];
+        let mut trail = self.trail.borrow_mut();
+        trail.keep(above);
+        let mut prefix = above[..trail.end()].to_vec();
+        let mut rest = &above[(trail.end() + usize::from(trail.end() != 0)).min(above.len())..];
+        let mut dir = trail.dirs.last().map_or(&self.root, |(_, dir)| dir).clone();
+        if rooted {
+            (dir, prefix) = (Rc::new(File::open("/")?.into()), b"/".to_vec());
+            rest = rest.strip_prefix(b"/").unwrap_or(rest);
+        }
+        let pieces = rest.split(|&c| c == b'/').filter(|_| !rest.is_empty());
         for part in pieces {
             if !prefix.is_empty() && prefix != b"/" {
                 prefix.push(b'/')
@@ -579,19 +644,36 @@ impl Root {
             }
             let whole = || [&self.prefix[..], &prefix].concat();
             let unmade = |err: io::Error| self.unmade_above(above, &whole(), err);
-            dir = component(&dir, &CString::new(part)?, create, self.follow, unmade).inspect_err(
-                |err| {
-                    if create && !self.tar && err.kind() == io::ErrorKind::NotADirectory {
-                        report(&[
-                            b"cpio: `",
-                            &reporting::named(&whole()),
-                            b"' exists but is not a directory\n",
-                        ]);
-                    }
-                },
-            )?;
+            let found = component(&dir, &CString::new(part)?, create, self.follow, unmade);
+            let found = found.inspect_err(|err| {
+                if create && !self.tar && err.kind() == io::ErrorKind::NotADirectory {
+                    report(&[
+                        b"cpio: `",
+                        &reporting::named(&whole()),
+                        b"' exists but is not a directory\n",
+                    ]);
+                }
+            })?;
+            dir = Rc::new(found.into());
+            // With -P, a link can lead to a directory that another name removes.
+            if !self.follow {
+                trail.add(&prefix, &dir);
+            }
         }
         Ok((dir, CString::new(leaf)?))
+    }
+    /// The directory of a name, which stays open like those above it.
+    fn folder(&self, name: &[u8]) -> Result<Rc<Folder>> {
+        let mut trail = self.trail.borrow_mut();
+        trail.keep(name);
+        if let Some((_, dir)) = trail.dirs.last().filter(|(end, _)| *end == name.len()) {
+            return Ok(dir.clone());
+        }
+        drop(trail);
+        let (parent, leaf) = self.parent(name, false)?;
+        let dir = Rc::new(directory(&parent, &leaf, false)?.into());
+        self.trail.borrow_mut().add(name, &dir);
+        Ok(dir)
     }
     fn speaker<'a>(&'a self, name: &'a [u8]) -> Speaker<'a> {
         Speaker {
@@ -744,11 +826,9 @@ impl Root {
     fn restore_directory(&self, name: &[u8], attr: &Attr) -> Result<()> {
         self.doubt(name, attr)?;
         let member = self.speaker(name);
-        let found = self
-            .parent(name, false)
-            .and_then(|(parent, leaf)| directory(&parent, &leaf, false));
+        let found = self.folder(name);
         attr.apply_member(
-            &found.map_err(|err| member.tell("Cannot open", &err))?,
+            &*found.map_err(|err| member.tell("Cannot open", &err))?,
             &member,
         )
     }
@@ -842,7 +922,6 @@ impl Root {
             .map_err(|err| self.unmade(e, err))
     }
     fn link_source(&mut self, o: &Options, e: &Entry, source: &Path) -> Result<Option<bool>> {
-        self.last = None;
         let (parent, leaf) = self.parent(&e.name, self.parents)?;
         if self.newer(o, e, &parent, &leaf)? {
             return Ok(Some(false));
@@ -864,14 +943,65 @@ impl Root {
         Ok(Some(true))
     }
     /// Make a member. An error of the system has been reported with the member's name.
-    pub fn add(&mut self, o: &Options, e: &Entry, r: &mut impl Read) -> Result<()> {
+    pub fn add(&mut self, o: &Options, e: &Entry, r: &mut impl BufRead) -> Result<()> {
         self.unknown.take();
         self.make(o, e, r).map_err(|err| self.unmade(e, err))?;
         self.unknown.take().map_or(Ok(()), Err)
     }
-    fn make(&mut self, o: &Options, e: &Entry, r: &mut impl Read) -> Result<()> {
+    /// Make a file or a directory of tar at once, where nothing has its name and no option
+    /// asks what to do with something that has. Nothing comes back when something is there.
+    fn make_new(&self, o: &Options, e: &Entry, parent: &Folder, leaf: &CStr, attr: &mut Attr) -> Result<Option<File>> {
+        let p = &o.extraction;
+        let asked = p.choice.is_some() || p.recursive || o.backup.on();
+        if !o.tar || asked || e.hard || self.symlinks.contains_key(&e.name) {
+            return Ok(None);
+        }
+        let made = match e.kind() {
+            FILE => self.make_file(e, parent, leaf, attr),
+            DIR => entry(parent, leaf)
+                .create_directory(0o777)
+                .and_then(|()| directory(parent, leaf, false)),
+            _ => return Ok(None),
+        };
+        match made {
+            Err(err) if err.kind() == io::ErrorKind::AlreadyExists => Ok(None),
+            made => made.map(Some),
+        }
+    }
+    /// Make a file that only its owner can use, until it has its data and its owner. Where the
+    /// files before it got the right owner by themselves, it can have its mode from the start.
+    fn make_file(&self, e: &Entry, parent: &Folder, leaf: &CStr, attr: &mut Attr) -> Result<File> {
+        let mut habit = parent.habit.get();
+        habit.files += 1;
+        let plain = attr.mode & 0o7000 == 0 && attr.acls.is_none() && !e.has_xattrs;
+        let ours = attr.owner.is_none_or(|owner| habit.owner == Some(owner));
+        let file;
+        if plain && ours && habit.files > 2 && habit.lost != Some(attr.mode) {
+            file = entry(parent, leaf).create_new(attr.mode)?;
+            if habit.kept != Some(attr.mode) {
+                let kept = file.metadata().is_ok_and(|m| m.mode() & 0o7777 == attr.mode);
+                *(if kept { &mut habit.kept } else { &mut habit.lost }) = Some(attr.mode);
+            }
+            attr.owner = None;
+            attr.as_made = habit.kept == Some(attr.mode);
+        } else {
+            file = create_new(parent, leaf)?;
+            // Nobody else may be able to change what this directory does, because the owner
+            // of a file decides who can read it.
+            let safe = |dir: &File| {
+                let me = bu_sys::user_ids().1;
+                dir.metadata().is_ok_and(|m| bu_sys::Look::from(m).is_kept_by(me))
+            };
+            if habit.files == 2 && attr.owner.is_some() && safe(parent) {
+                habit.owner = file.metadata().ok().map(|m| (m.uid(), m.gid()));
+            }
+        }
+        parent.habit.set(habit);
+        Ok(file)
+    }
+    fn make(&mut self, o: &Options, e: &Entry, r: &mut impl BufRead) -> Result<()> {
         self.skipped = false;
-        let (parent, leaf) = self.near(e)?;
+        let (parent, leaf) = self.parent(&e.name, self.parents)?;
         self.skipped = self.newer(o, e, &parent, &leaf)?;
         if self.skipped {
             return Ok(());
@@ -898,6 +1028,7 @@ impl Root {
         };
         let mut attr = Attr {
             mode,
+            as_made: false,
             owner: restore_owner.then_some(owner),
             recorded: owner,
             time: (o.tar && !o.extraction.touch || o.times).then_some(e.mtime),
@@ -939,11 +1070,14 @@ impl Root {
             return Ok(());
         }
         let mut existing = None;
+        let new = self.make_new(o, e, &parent, &leaf, &mut attr)?;
         if o.tar {
-            match self.prepare(o, e, &parent, &leaf)? {
-                replace::Action::Skip => return Ok(()),
-                replace::Action::Reuse(file) => existing = Some(file),
-                replace::Action::Create => {}
+            if new.is_none() {
+                match self.prepare(o, e, &parent, &leaf)? {
+                    replace::Action::Skip => return Ok(()),
+                    replace::Action::Reuse(file) => existing = Some(file),
+                    replace::Action::Create => {}
+                }
             }
             if e.kind() != DIR {
                 self.dirs.remove(&e.name);
@@ -954,10 +1088,16 @@ impl Root {
             self.symlinks.insert(e.name.clone(), link);
             return Ok(());
         }
-        self.symlinks.remove(&e.name);
-        self.files.remove(&e.name);
+        // What was made at once had no name in either.
+        if new.is_none() || e.kind() == DIR {
+            self.symlinks.remove(&e.name);
+            self.files.remove(&e.name);
+        }
         if e.kind() == DIR {
-            let dir = directory(&parent, &leaf, true)?;
+            let dir = Rc::new(new.map_or_else(|| directory(&parent, &leaf, true), Ok)?.into());
+            if !self.follow {
+                self.trail.borrow_mut().add(&e.name, &dir);
+            }
             if !self.tar {
                 // The members below may need the mode that a folder gets only at the end.
                 let now = dir.metadata()?.mode();
@@ -1005,7 +1145,7 @@ impl Root {
                 self.clear(&e.name, &parent, &leaf)?;
             }
             let clear_old = existing.is_some() && e.has_xattrs;
-            let mut file = match existing {
+            let mut file = match existing.or(new) {
                 Some(file) => file,
                 None => create_new(&parent, &leaf)?,
             };
@@ -1018,13 +1158,13 @@ impl Root {
                 map.iter()
                     .try_for_each(|&(offset, len)| {
                         file.seek(SeekFrom::Start(offset))?;
-                        exact(&mut source, &mut file, len)
+                        pour(&mut source, &mut file, len)
                     })
                     .and_then(|()| file.set_len(e.size))
             } else if o.sparse && !self.tar {
                 cpio::options::write_sparse(&mut source, &mut file, e.stored)
             } else {
-                exact(&mut source, &mut file, e.stored)
+                pour(&mut source, &mut file, e.stored)
             };
             if let Err(err) = filled {
                 if self.tar {

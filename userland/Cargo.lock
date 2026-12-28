@@ -7070,6 +7070,7 @@ name = "tar"
 version = "0.1.5"
 dependencies = [
  "bu-archive",
+ "bu-sys",
 ]
 
 [[package]]

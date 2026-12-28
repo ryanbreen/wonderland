@@ -120,6 +120,7 @@ impl Root {
         let (to, new) = self.parent(target, false)?;
         // Refuse to move a symlink into a later traversal path.
         let _source = directory(&from, &old, false)?;
+        self.trail.take();
         rename(&from, &old, &to, &new)
     }
 
@@ -164,12 +165,11 @@ impl Root {
         Ok(())
     }
 
-    fn listed_directory(&self, name: &[u8]) -> Result<File> {
+    fn listed_directory(&self, name: &[u8]) -> Result<Rc<Folder>> {
         if name == b"." {
-            return directory(&self.root, c".", false);
+            return Ok(self.root.clone());
         }
-        let (parent, leaf) = self.parent(name, false)?;
-        directory(&parent, &leaf, false)
+        self.folder(name)
     }
 
     /// Apply the inventory of a directory. Where --strip-components takes the whole name,
@@ -222,15 +222,15 @@ impl Root {
 
     /// Whether the archive has something for this name, or for one below it. A directory that
     /// was made only for the changed name of a member has no member of its own.
-    fn ours(&self, listed: &BTreeSet<Vec<u8>>, name: &[u8]) -> bool {
+    fn ours(&self, files: &BTreeSet<&[u8]>, listed: &BTreeSet<Vec<u8>>, name: &[u8]) -> bool {
         let start = [name, b"/"].concat();
         let below = |first: Option<&Vec<u8>>| first.is_some_and(|n| n.starts_with(&start));
         let from = || start.clone()..;
-        self.files.contains(name)
+        files.contains(name)
             || self.symlinks.contains_key(name)
             || self.dirs.contains_key(name)
             || listed.contains(name)
-            || below(self.files.range(from()).next())
+            || files.range(&start[..]..).next().is_some_and(|n| n.starts_with(&start))
             || below(self.symlinks.range(from()).next().map(|(n, _)| n))
             || below(self.dirs.range(from()).next().map(|(n, _)| n))
             || below(listed.range(from()).next())
@@ -242,10 +242,11 @@ impl Root {
         // With a directory that moved went the files of all others with its name.
         let mixed = all.moved.iter().filter(|(from, _)| all.dirs.contains(from));
         let mixed: BTreeSet<_> = mixed.map(|(_, to)| to).collect();
+        let files = self.files.iter().map(|name| &name[..]).collect();
         for name in all.dirs.iter().filter(|name| !mixed.contains(name)) {
             let dir = self.listed_directory(name)?;
             self.prune(o, name, &dir, |full, _| {
-                self.ours(&all.listed, full).then_some(b'N')
+                self.ours(&files, &all.listed, full).then_some(b'N')
             })?;
         }
         Ok(())

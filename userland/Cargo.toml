@@ -156,6 +156,10 @@ strip = "symbols"
 opt-level = 3
 strip = "symbols"
 
+[profile.release.package.tar]
+opt-level = 3
+strip = "symbols"
+
 [profile.release.package.teapot]
 opt-level = 3
 strip = "symbols"
