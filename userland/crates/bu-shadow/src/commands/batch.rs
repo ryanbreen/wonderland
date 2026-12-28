@@ -249,9 +249,13 @@ pub(super) fn users(root: &Path, db: &mut Db, a: &Args) -> Result<Vec<(usize, us
         }
         if !password.is_empty() {
             let j = db.password(user, |user| aging(&c, user, b""))?;
-            db.passwords[j][1] = method
-                .get_or_insert_with(|| passwords::Method::usual("newusers"))
-                .hash(password)?;
+            let method = match &method {
+                Some(method) => method,
+                // The accounts of another tree can be for a system that lacks our usual method.
+                None if a.has("root") => method.insert(passwords::Method::asked("newusers", a, &c)?),
+                None => method.insert(passwords::Method::usual("newusers")),
+            };
+            db.passwords[j][1] = method.hash(password)?;
             db.passwords[j][2] = change_day().to_string().into_bytes();
         }
     }

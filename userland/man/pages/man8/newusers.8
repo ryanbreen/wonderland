@@ -24,7 +24,8 @@ bytes, . or .., start with \- or +, or hold a comma, a slash, or a control
 character, all of which the original takes.
 .TP
 .B \-R, \-\-root DIR
-Select an offline account tree owned by the caller.
+Select an offline account tree owned by the caller. ENCRYPT_METHOD in the
+/etc/login.defs of DIR chooses the method of the passwords, and SHA512 is the default there.
 .TP
 .B \-h, \-\-help
 Display this summary.

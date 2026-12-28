@@ -170,7 +170,7 @@ Both ends of a data connection have to be the two hosts that talk already.
 
 On macOS and FreeBSD, ftpd serves only the anonymous account, because their passwords are not in files that it reads. It answers every other name with 530.
 
-A static binary checks no yescrypt password, as [passwd(5)](passwd.5.md) tells. Such a login is refused.
+A yescrypt password needs another program, `/usr/libexec/yescrypt-hash`, as [passwd(5)](passwd.5.md) tells. Without it, such a login is refused, and the log says why.
 
 Where ftpd differs from GNU Inetutils:
 

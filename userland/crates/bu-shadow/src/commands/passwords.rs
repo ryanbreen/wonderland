@@ -117,8 +117,8 @@ impl Method {
         }
         Self::sha(6, rounds)
     }
-    /// The method that chpasswd, chgpasswd, and gpasswd are asked for, by an option or by
-    /// login.defs. The rounds are those of the SHA methods, within the limits of
+    /// The method that chpasswd, chgpasswd, gpasswd, and newusers with a tree of its own are
+    /// asked for, by an option or by login.defs. The rounds are those of the SHA methods, within the limits of
     /// crypt(5), and 0 is the usual number.
     pub(super) fn asked(tool: &str, a: &Args, c: &edit::Defaults) -> Result<Self> {
         if a.has("encrypted") {

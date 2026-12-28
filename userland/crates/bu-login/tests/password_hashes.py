@@ -301,7 +301,8 @@ def test_ages():
     shadow("ua", 7, "1")
     assert not su(GOOD) and not login(GOOD)
     assert "refused:account-expired " in log().splitlines()[-1], log()
-    assert b"account validation failure" in Terminal("/usr/bin/sudo", "id", uid=2001).end(1)
+    # Without the password nobody hears about that end.
+    assert b"account validation failure" in Terminal("/usr/bin/sudo", "id", uid=2001).password(GOOD, ASK).end(1)
     shadow("ua", 7, "")
     shadow("ua", 2, "0")
     t = Terminal("/usr/bin/sudo", "id", uid=2001).password(GOOD, ASK).password(b"wrong", b"Current password: ")

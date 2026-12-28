@@ -112,7 +112,7 @@ On a terminal, `-print`, and %f, %h, %l, %p, and %P of `-printf`, show a questio
 
 A test that cannot look at a file ends the expression for that file. In the original the test is false, so that ! makes it true. It also takes every file for one without an owner if the accounts cannot be read, so that `-nouser` `-delete` removes them all.
 
-On Linux, an owner can also have its name from another source of `/etc/nsswitch.conf`, such as a directory. If such a source cannot be asked and no other has the number, `-nouser` and `-nogroup` are that kind of error too, so that nothing is removed because of it. [id(1)](id.md) says which sources a static program can ask.
+On Linux, an owner can also have its name from another source of `/etc/nsswitch.conf`, such as a directory. If such a source cannot be asked and no other has the number, `-nouser` and `-nogroup` are that kind of error too, so that nothing is removed because of it. With a `-delete` after them, a number without a name is such an error wherever that line names a directory, such as ldap or sss: the system says the same of an account that is not there and of a directory that is down. [id(1)](id.md) says how each source is asked.
 
 The original looks at a starting point before the batch of `-execdir` for the one before it runs. So a test can speak of a file as it was before the command changed it, and `-empty` `-delete` can remove what the command wrote there.
 

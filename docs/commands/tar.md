@@ -523,7 +523,7 @@ Status 0 indicates success. Status 1 indicates a difference, a label mismatch, o
 
 On macOS the names of owners come from the directory service. A device file whose number is too large for macOS is reported, and is not made.
 
-On Linux, names also come from the other sources of `/etc/nsswitch.conf`, such as a directory. [id(1)](id.md) says which ones a static program can ask. If one cannot be asked and no other has the name, tar says so once for each name, because the number in the archive can be another account's here. The file is made and keeps the owner that it gets, without a set-user-ID or set-group-ID bit, and the status is 2.
+On Linux, names also come from the other sources of `/etc/nsswitch.conf`, such as a directory. [id(1)](id.md) says how each is asked. If one cannot be asked and no other has the name, tar says so once for each name, because the number in the archive can be another account's here. The file is made and keeps the owner that it gets, without a set-user-ID or set-group-ID bit, and the status is 2.
 
 ## Related
 

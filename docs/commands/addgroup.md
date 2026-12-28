@@ -8,9 +8,6 @@ Compared with **adduser 3.152**, the version in Debian 13, in all of its [5 test
 
 [Where it works](#where-it-works) says how the systems differ.
 
-> [!NOTE]
-> **What's missing:** New accounts and groups on Linux where `/etc/nsswitch.conf` names a directory, such as `ldap` or `sss`. A static build cannot tell for sure that the directory lacks a name or an ID, so it warns and can take one that is used there.
-
 ## Examples
 
 ```sh
@@ -87,7 +84,7 @@ addgroup adds GROUP to the group files with the next free ID. A regular group ge
 
 On macOS the accounts are not in `/etc/passwd`, so addgroup refuses there with status 82, unless `-R` names another tree. Apple's tools for accounts are dscl(1) and sysadminctl(8).
 
-On Linux, an ID or a name is taken too if another source of `/etc/nsswitch.conf` has it, such as a directory. If one cannot be asked, addgroup says so in one warning and goes on, so the name or the ID can be another account's too. [id(1)](id.md) says which sources a static program can ask. Where ldap, sss, or nis is set up, it warns about every new name or ID, because nothing tells it for sure that the directory lacks the account. With `-R` only the files of that tree count.
+On Linux, an ID or a name is taken too if another source of `/etc/nsswitch.conf` has it, such as a directory. If one cannot be asked, addgroup says so in one warning and goes on, so the name or the ID can be another account's too. [id(1)](id.md) says how each source is asked, and when one cannot be. With `-R` only the files of that tree count.
 
 ## Related
 

@@ -64,7 +64,7 @@ Read login:password pairs from standard input and commit them together.
   -e, --encrypted  Import stored password fields.
   -c, --crypt-method METHOD  Choose YESCRYPT, SHA512, SHA256, MD5, or DES.
   -m, --md5  Choose MD5.
-  -s, --sha-rounds N  Set the SHA iteration count (default 500000).
+  -s, --sha-rounds N  Set the SHA iteration count (default 500000), or yescrypt's cost.
   -P, --prefix DIR  Read and update account files below DIR.
       --version  Print the program version.
   -h, --help  Show usage.
@@ -245,7 +245,7 @@ Set group passwords in one batch.
   -c, --crypt-method METHOD  Choose YESCRYPT, SHA512, SHA256, MD5, or DES.
   -e, --encrypted  Import stored fields directly.
   -m, --md5  Choose MD5.
-  -s, --sha-rounds COUNT  Set the SHA iteration count (default 500000).
+  -s, --sha-rounds COUNT  Set the SHA iteration count (default 500000), or yescrypt's cost.
   -R, --root DIR  Select an offline account tree owned by the caller.
   -h, --help  Display this summary.
   --version  Print the program version.

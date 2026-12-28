@@ -82,8 +82,12 @@ with tempfile.TemporaryDirectory(dir=".") as temp:
 
     run("adduser", "--system", "--group", "daemonx")
     assert b":/nonexistent:/usr/sbin/nologin\n" in (etc / "passwd").read_bytes()
-    # Each method that the original has, but for yescrypt and the clear text.
+    # Each method that the original has, but for the clear text.
+    has_yescrypt = Path("/usr/libexec/yescrypt-hash").exists()
+    if not has_yescrypt:
+        run("chpasswd", "-c", "YESCRYPT", data=b"a:secret22\n", success=False, says=b"/usr/libexec/yescrypt-hash is missing")
     for args, start in (
+        *([(("-c", "YESCRYPT"), b"$y$j9T$"), (("-c", "YESCRYPT", "-s", "3"), b"$y$j7T$")] if has_yescrypt else []),
         (("-c", "SHA256", "-s", "999"), b"$5$rounds=1000$"), (("-c", "MD5"), b"$1$"), (("-m",), b"$1$"),
         (("-c", "DES"), b""), (("-c", "SHA512", "-s", "2000"), b"$6$rounds=2000$"),
     ):
@@ -93,12 +97,14 @@ with tempfile.TemporaryDirectory(dir=".") as temp:
             field = next(row for row in (etc / name).read_bytes().splitlines() if row[:2] in (b"a:", b"st")).split(b":")[1]
             assert field.startswith(start) and (start or len(field) == 13), (args, field)
     before = (etc / "shadow").read_bytes()
-    for method in ("YESCRYPT", "NONE", "BCRYPT", "sha512"):
+    for method in ("NONE", "BCRYPT", "sha512"):
         run("chpasswd", "-c", method, data=b"a:secret22\n", success=False,
             says=b"unsupported crypt method: " + method.encode())
         run("chgpasswd", "-c", method, data=b"staff:secret22\n", success=False)
     assert (etc / "shadow").read_bytes() == before
-    run("newusers", data=b"batch:::batchers:::\n")
+    # An offline tree has the method of its own login.defs, and SHA512 without one.
+    run("newusers", data=b"batch:secret22::batchers:::\n")
+    assert b"\nbatch:$6$rounds=" in (etc / "shadow").read_bytes()
     assert b"batchers:*::\n" in (etc / "gshadow").read_bytes()
     run("userdel", "batch")
     run("groupdel", "batchers")

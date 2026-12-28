@@ -9,7 +9,7 @@ Compared with **shadow-utils 4.17.5**, the version in Debian 13, in all of its [
 **[Where it works](#where-it-works):** Linux: yes · macOS: only other trees (`-R`) · FreeBSD: only other trees (`-R`) · Breenix: yes
 
 > [!NOTE]
-> **What's missing:** PAM. New passwords get a SHA-512 hash. The yescrypt hashes that Debian makes are checked only on Linux, with the system's libcrypt, and not in a [static build](../../README.md#passwords-and-static-binaries).
+> **What's missing:** PAM. The yescrypt hashes that Debian makes need [another program](../../README.md#passwords-of-debian).
 >
 > **Limits:** The options `-l`, `-u`, and `-d` of one run exclude each other here.
 
@@ -40,7 +40,7 @@ Ordinary callers must verify their existing password, if they have one. Administ
 
 The passwords are read from the terminal without echo. When standard input is no terminal, they are read from there, one line each, in the order of the questions: the current password, unless root calls, the new one, and the new one again. After an empty or a short password, or the present one, passwd asks up to two more times.
 
-The new password is stored with the method SHA512 (`$6$`), not with the yescrypt of Debian's passwd. The current one can have a hash of another method. [passwd(5)](passwd.5.md) says which hashes the builds check. passwd says so when it cannot check one.
+On Linux, the new password is stored with the method yescrypt (`$y$`), as Debian's passwd does it. That needs another program, `/usr/libexec/yescrypt-hash`. Without it, passwd says so and uses SHA512 (`$6$`), as it always does on other systems. The current password can have a hash of another method. [passwd(5)](passwd.5.md) says which hashes can be checked, and which program a yescrypt one needs.
 
 Only a process without elevated IDs may select an offline tree.
 

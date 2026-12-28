@@ -46,8 +46,11 @@ Without SALT, the salt is random.
 
 ## Methods
 
+- **`yescrypt`**\
+  yescrypt (`$y$`), the method when none is named on Linux. The cost is 1 to 11, and 5 is the usual one. It takes a salt only as part of a whole setting. Another program computes it, `/usr/libexec/yescrypt-hash`. [passwd(5)](passwd.5.md) says how to install that. Without it, this method is an error, and mkpasswd says so and uses SHA512 when no method is named.
+
 - **`sha512crypt`**, **`sha-512`**\
-  SHA512 (`$6$`), the method when none is named. The original uses yescrypt then. The salt has 8 to 16 characters. There are 5000 rounds, or 1000 to 999999999. Without SALT, a number outside these limits becomes the nearest one.
+  SHA512 (`$6$`), the method when none is named on other systems. The salt has 8 to 16 characters. There are 5000 rounds, or 1000 to 999999999. Without SALT, a number outside these limits becomes the nearest one.
 
 - **`sha256crypt`**, **`sha-256`**\
   SHA256 (`$5$`), with the same limits.
@@ -70,7 +73,7 @@ Without SALT, the salt is random.
 - **`nt`**\
   The NT hash (`$3$`), which has no salt. It is weak.
 
-The original also has yescrypt, gost-yescrypt, and sunmd5. This mkpasswd refuses them with an error.
+The original also has gost-yescrypt and sunmd5. This mkpasswd refuses them with an error.
 
 ## Environment
 

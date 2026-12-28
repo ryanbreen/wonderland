@@ -1814,7 +1814,7 @@ Accept\-Ranges here, since the ranges of the other server are those of the page 
 .PP
 Patterns are those of PCRE that grep \-P has. One that takes too many steps for a text does not match it.
 .PP
-A password hashed with yescrypt, which mkpasswd makes on Debian, is right only where the system's library
-checks it: on Linux, in a program that is not static.
+A password hashed with yescrypt, which mkpasswd makes on Debian, is right only where the program
+/usr/libexec/yescrypt\-hash is installed, which checks it (see passwd(5)).
 .SH SEE ALSO
 teapot(8), curl(1), grep(1), mkpasswd(1), logrotate(8)

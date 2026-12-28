@@ -9,9 +9,11 @@ Compared with **GNU C Library 2.41**, the version in Debian 13, in all of its [1
 [Where it works](#where-it-works) says how the systems differ.
 
 > [!NOTE]
-> **What's missing:** Accounts on a directory server. Of the sources in `/etc/nsswitch.conf` it asks `files`, `dns`, and `compat`, and passes over the others. [Limits](#limits) has more.
-
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Sources](#sources) · [Exit status](#exit-status) · [Where it works](#where-it-works)
+> **What's missing:** The networks that name servers have. On Linux the `getent` of the system has to answer for the sources of `/etc/nsswitch.conf` other than `files`, `dns`, and `compat`. If ours takes its place, accounts on a directory server come only through `systemd-userdbd`.
+>
+> **Limits:** The networks that name servers have are not found.
+>
+> The original crashes on an empty list of sources. This program finds nothing then.
 
 ## Examples
 
@@ -74,12 +76,6 @@ The databases ahosts, ahostsv4, and ahostsv6 need no reverse lookup and show wha
 - **`-V`**, **`--version`**\
   Show the program version.
 
-## Limits
-
-Other sources, such as db, nis, sss, ldap, systemd, myhostname, resolve, and mdns4, count as unavailable, and the search goes on with the next one. So accounts that only a directory server has are not found, and the networks that name servers have are not either. The program does not read gai.conf(5).
-
-The original crashes on an empty list of sources. This program finds nothing then.
-
 ## Sources
 
 A line of `/etc/nsswitch.conf` has the sources of a database in the order to ask them, such as
@@ -101,7 +97,9 @@ These sources are known:
   The name servers, for hosts.
 
 - **`compat`**\
-  For passwd, group, and shadow, the file too. A line that starts with a minus hides the name behind it, and one that starts with a plus asks NIS in the original and finds nothing here.
+  For passwd, group, and shadow, the file too. A line that starts with a minus hides the name behind it, and one that starts with a plus is about another source, such as NIS.
+
+On Linux, this program has a question about any other source, such as sss, ldap, systemd, myhostname, resolve, or mdns4, answered by the getent of the system, `/usr/bin/getent`, if that is not one of these programs and only root can change it. Then all sources of the line are asked by that one, in their order. So are the lines with a plus. Without such a program, and on other systems, these sources count as unavailable, and the search goes on with the next one. Those that were never set up, which [id(1)](id.md) tells about, count so too.
 
 A line that makes no sense leaves all databases without entries, as in the original.
 
