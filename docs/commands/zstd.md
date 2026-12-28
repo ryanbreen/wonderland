@@ -110,7 +110,7 @@ unzstd is zstd `-d`, zstdcat is zstd `-dcf`, and zstdmt is zstd `-T0`. N may end
   Compress pieces of the input in N threads. 0 takes one for each core. The default is a quarter of the cores of the machine, from one to four, and no more than the program may use. The number of `-T`, `-B`, or `-M` stands right behind the letter.
 
 - **`--single-thread`**\
-  Do all the work in one thread, also with `-d`. Without it, a second thread writes what `-d` restores, once that is more than 1 MiB and writing takes time.
+  Do all the work in one thread, also with `-d`. Without it, a second thread writes what `-d` restores, once that is more than 1 MiB and writing takes time. A third one reads ahead in a regular file while more than 8 MiB are left to restore. It needs a third processor, and data that are neither random nor almost all repeats. If the file does not say how much it holds, that thread starts after 32 MiB at the earliest.
 
 - **`--auto-threads=physical`**, **`--auto-threads=logical`**\
   Choose the cores that `-T0` counts.

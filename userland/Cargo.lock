@@ -149,6 +149,7 @@ dependencies = [
 name = "awk"
 version = "0.1.5"
 dependencies = [
+ "bu-sys",
  "gawk",
 ]
 
@@ -985,6 +986,7 @@ name = "bu-num"
 version = "0.1.0"
 dependencies = [
  "bu-fmt",
+ "bu-sys",
 ]
 
 [[package]]
@@ -1076,6 +1078,7 @@ dependencies = [
 name = "bu-quic"
 version = "0.1.0"
 dependencies = [
+ "bu-cipher",
  "bu-damage",
  "bu-sys",
  "bu-tls",
@@ -1095,6 +1098,7 @@ version = "0.1.0"
 dependencies = [
  "bu-bytes",
  "bu-locale",
+ "bu-sys",
 ]
 
 [[package]]
@@ -1360,6 +1364,7 @@ dependencies = [
  "bu-case",
  "bu-crc",
  "bu-hash",
+ "bu-sys",
 ]
 
 [[package]]
@@ -5877,13 +5882,17 @@ dependencies = [
  "bu-bytes",
  "bu-cipher",
  "bu-crypt",
+ "bu-damage",
  "bu-diag",
  "bu-dns",
+ "bu-fixture",
  "bu-flate",
  "bu-hash",
  "bu-http",
+ "bu-http3",
  "bu-nls",
  "bu-pcre",
+ "bu-quic",
  "bu-sys",
  "bu-syslog",
  "bu-time",

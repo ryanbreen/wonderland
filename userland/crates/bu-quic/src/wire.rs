@@ -6,6 +6,7 @@ use std::time::Duration;
 /// The codes of section 20.1 that this side uses.
 pub(crate) mod code {
     pub(crate) const INTERNAL: u64 = 1;
+    pub(crate) const CONNECTION_REFUSED: u64 = 2;
     pub(crate) const FLOW_CONTROL: u64 = 3;
     pub(crate) const STREAM_LIMIT: u64 = 4;
     pub(crate) const STREAM_STATE: u64 = 5;
@@ -14,6 +15,7 @@ pub(crate) mod code {
     pub(crate) const PARAMETER: u64 = 8;
     pub(crate) const ID_LIMIT: u64 = 9;
     pub(crate) const PROTOCOL: u64 = 10;
+    pub(crate) const INVALID_TOKEN: u64 = 11;
     pub(crate) const APPLICATION: u64 = 12;
     pub(crate) const CRYPTO_BUFFER: u64 = 13;
     pub(crate) const AEAD_LIMIT: u64 = 15;
@@ -127,7 +129,7 @@ pub(crate) enum Frame<'a> {
     },
     RetireId(u64),
     Challenge([u8; 8]),
-    Response,
+    Response([u8; 8]),
     Close {
         code: u64,
         application: bool,
@@ -148,6 +150,14 @@ impl<'a> Frame<'a> {
                     application: false,
                     ..
                 }
+        )
+    }
+    /// Whether it only finds out something about a path. All others show that
+    /// their sender uses the path (section 9.1).
+    pub(crate) fn probing(&self) -> bool {
+        matches!(
+            self,
+            Self::Padding | Self::Challenge(_) | Self::Response(_) | Self::NewId { .. }
         )
     }
     /// Whether the other side has to acknowledge it (section 13.2).
@@ -264,10 +274,7 @@ impl<'a> Frame<'a> {
             }
             25 => Self::RetireId(input.number()?),
             26 => Self::Challenge(input.array()?),
-            27 => {
-                input.array::<8>()?;
-                Self::Response
-            }
+            27 => Self::Response(input.array()?),
             28 | 29 => {
                 let code = input.number()?;
                 if kind == 28 {
@@ -387,6 +394,7 @@ impl Parameters {
             (7, self.one_way),
             (8, self.both_ways),
             (9, self.ways),
+            (11, self.delay.as_millis() as u64),
             (14, self.ids),
         ] {
             put(&mut out, id);

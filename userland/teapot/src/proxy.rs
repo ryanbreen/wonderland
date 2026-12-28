@@ -690,7 +690,7 @@ impl Exchange {
             if OURS.contains(&lower) || is_set(lower) || cache.is_some() && is_ours(lower) {
                 continue;
             }
-            match lower == b"cookie" && self.request.version == 20 {
+            match lower == b"cookie" && self.request.is_framed() {
                 true => cookies.push(value),
                 false => line(name, value),
             }

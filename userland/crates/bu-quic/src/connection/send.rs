@@ -8,19 +8,26 @@ impl Connection {
     pub fn send(&mut self, now: Instant, out: &mut Vec<u8>) -> bool {
         out.clear();
         if std::mem::take(&mut self.says) {
+            self.to = self.way;
             self.farewell(out);
+            // An address that could be anyone's gets no more than its share, even now.
+            if self.server && !self.validated && out.len() > self.share() {
+                out.clear();
+            }
+            self.counts.1 += out.len();
             return !out.is_empty();
         }
         if self.over.is_some() || self.closing.is_some() {
             return false;
         }
-        // Section 8.1: a server sends no more than three times what came
-        // from an address that could be anyone's.
-        let most = self.path.size.max(SMALLEST);
-        if self.server && !self.validated && self.counts.1 + most > 3 * self.counts.0 {
+        if self.complete && self.lone(now, out) {
+            return true;
+        }
+        self.to = self.way;
+        self.resume = None;
+        if self.is_held() {
             return false;
         }
-        self.resume = None;
         if self.search(now, out) {
             return true;
         }
@@ -35,6 +42,62 @@ impl Connection {
         }
         self.counts.1 += out.len();
         !out.is_empty()
+    }
+    /// How many more bytes may go to an address that could be anyone's: three
+    /// times what came from there in all (section 8.1).
+    fn share(&self) -> usize {
+        (3 * self.counts.0).saturating_sub(self.counts.1)
+    }
+    /// Whether a server has to wait for more of its client before it sends more.
+    pub(super) fn is_held(&self) -> bool {
+        let most = self.path.size.max(SMALLEST);
+        self.server && !self.validated && most > self.share()
+    }
+    /// Build a datagram about a way, which has nothing else in it: the answers to
+    /// the challenges of a datagram, or a challenge (section 8.2). Each fills the
+    /// smallest datagram, unless so little came that this would be too much.
+    fn lone(&mut self, now: Instant, out: &mut Vec<u8>) -> bool {
+        // What a packet needs around its frames, and what each of these takes.
+        const AROUND: usize = 1 + 20 + 4 + TAG;
+        const FRAME: usize = 1 + 8;
+        let mut answers = None;
+        while let Some((data, way, came)) = self.answers.pop_front() {
+            let size = match (way == self.way, self.validated) {
+                (true, true) => SMALLEST,
+                // What went there before counts too.
+                (true, false) => self.share().min(3 * came),
+                (false, _) => 3 * came,
+            };
+            // The client can ask again if there is no room for the answers.
+            if size >= AROUND + data.len() * FRAME {
+                self.to = way;
+                answers = Some((27, data, size));
+                break;
+            }
+        }
+        let (kind, data, size) = if let Some(answers) = answers {
+            answers
+        } else {
+            let left = self.share();
+            let fits = left >= AROUND + FRAME;
+            let Some(own) = self.tried.as_mut().filter(|own| own.due && fits) else {
+                return false;
+            };
+            own.due = false;
+            self.to = self.way;
+            (26, vec![own.data], left)
+        };
+        let draft = self.begin(Level::Application, out);
+        for one in data {
+            out.push(kind);
+            out.extend(one);
+        }
+        draft.pad(out, size.min(SMALLEST));
+        self.end(now, draft, vec![Item::Control(Control::Ping)], out);
+        if self.to == self.way {
+            self.counts.1 += out.len();
+        }
+        true
     }
     /// Begin a packet at the end of the datagram.
     fn begin(&self, level: Level, out: &mut Vec<u8>) -> Draft {
@@ -81,15 +144,20 @@ impl Connection {
             self.drop_keys(Level::Initial);
         }
     }
+    /// The size of the datagram that should go out to look for a larger size.
+    fn sought(&self) -> Option<usize> {
+        const MUCH: u64 = 65536;
+        let ready = !self.path.trying && self.validated && self.sent.0 >= MUCH;
+        let size = *self.path.sizes.front().filter(|_| ready)?;
+        (2.0 * size as f64 <= self.congestion.window).then_some(size)
+    }
     /// Find out whether the path carries larger datagrams (section 14.3), once
     /// there is so much to send that this helps.
     fn search(&mut self, now: Instant, out: &mut Vec<u8>) -> bool {
-        const MUCH: u64 = 65536;
-        let Some(&size) = self.path.sizes.front() else {
+        let Some(size) = self.sought() else {
             return false;
         };
-        let fits = self.flying as f64 + size as f64 <= self.congestion.window;
-        if self.path.trying || self.sent.0 < MUCH || !fits {
+        if self.flying as f64 + size as f64 > self.congestion.window {
             return false;
         }
         self.path.trying = true;
@@ -104,7 +172,7 @@ impl Connection {
         if self.spaces[level as usize].send.waits(u64::MAX) {
             return true;
         }
-        let mut streams = self.streams.values();
+        let mut streams = self.ready.iter().filter_map(|id| self.streams.get(id));
         level == Level::Application
             && (!self.controls.is_empty()
                 || streams.any(|stream| {
@@ -124,7 +192,10 @@ impl Connection {
         let probe = space.probes > 0;
         let mut data = probe;
         if waits && !probe {
-            if (self.flying + most) as f64 > self.congestion.window {
+            // The window of a busy connection has no room for a larger datagram
+            // unless some is kept.
+            let kept = self.sought().unwrap_or(most);
+            if (self.flying + kept) as f64 > self.congestion.window {
                 self.full = true;
             } else if let Some(time) = self.congestion.pause(now, &self.trip) {
                 (self.full, self.resume) = (true, Some(time));
@@ -145,15 +216,12 @@ impl Connection {
         let end = most - TAG;
         let mut items = Vec::new();
         self.answer(now, level, out, end, &mut items);
-        let mut least = if level == Level::Initial { SMALLEST } else { 0 };
+        let least = if level == Level::Initial { SMALLEST } else { 0 };
         if data {
             let before = items.len();
             self.handshake(level, out, end, &mut items);
             if app {
-                if self.controls(out, end, &mut items) {
-                    // Section 8.2.2.
-                    least = SMALLEST;
-                }
+                self.controls(out, end, &mut items);
                 self.data(out, end, &mut items);
             }
             if items.len() == before && probe {
@@ -204,11 +272,10 @@ impl Connection {
             items.push(Item::Crypto(part));
         }
     }
-    /// Append the frames that wait. The result tells whether one of them wants
-    /// a full datagram.
-    fn controls(&mut self, out: &mut Vec<u8>, end: usize, items: &mut Vec<Item>) -> bool {
-        const LARGEST: usize = 1 + 3 * 8;
-        let mut full = false;
+    /// Append the frames that wait.
+    fn controls(&mut self, out: &mut Vec<u8>, end: usize, items: &mut Vec<Item>) {
+        // A token has fewer bytes than this, and all others have less.
+        const LARGEST: usize = 128;
         while out.len() + LARGEST <= end {
             let Some(control) = self.controls.pop_first() else {
                 break;
@@ -216,18 +283,25 @@ impl Connection {
             if self.control(control, out) {
                 items.push(Item::Control(control));
             }
-            full |= matches!(control, Control::Response(_));
         }
-        full
     }
     /// Append a frame, unless its time is over.
     fn control(&self, control: Control, out: &mut Vec<u8>) -> bool {
         let mut frame = |numbers: &[u64]| numbers.iter().for_each(|n| put(out, *n));
         match control {
             Control::Done => frame(&[30]),
-            Control::Response(data) => {
-                out.push(27);
-                out.extend(data);
+            Control::Name(number) => {
+                let own = self.names.iter().find(|name| name.0 == number);
+                let Some((_, id, token)) = own else {
+                    return false;
+                };
+                frame(&[24, number, 0, id.len() as u64]);
+                out.extend(id);
+                out.extend(token);
+            }
+            Control::Gift => {
+                frame(&[7, self.gift.len() as u64]);
+                out.extend(&self.gift);
             }
             Control::Retire(number) => frame(&[25, number]),
             Control::MaxData => frame(&[16, self.window]),
@@ -264,16 +338,28 @@ impl Connection {
     /// carry little and what the others need. The others take turns.
     fn data(&mut self, out: &mut Vec<u8>, end: usize, items: &mut Vec<Item>) {
         let next = self.served + 1;
-        for (one_way, ids) in [(2, 0..u64::MAX), (0, next..u64::MAX), (0, 0..next)] {
-            for (&id, stream) in self.streams.range_mut(ids) {
-                let Some(send) = stream.send.as_mut().filter(|_| id & 2 == one_way) else {
+        for (one_way, mut ids) in [(2, 0..u64::MAX), (0, next..u64::MAX), (0, 0..next)] {
+            while let Some(&id) = self.ready.range(ids.clone()).next() {
+                ids.start = id + 1;
+                if id & 2 != one_way {
+                    continue;
+                }
+                let stream = self.streams.get_mut(&id);
+                let send = stream.and_then(|own| Some((own.send.as_mut()?, own.limit)));
+                let Some((send, own_limit)) = send else {
+                    self.ready.remove(&id);
                     continue;
                 };
                 loop {
                     let head = 1 + size(id) + size(send.sent()) + 4;
                     let room = end.saturating_sub(out.len() + head);
                     let before = send.sent();
-                    let limit = stream.limit.min(before + (self.sent.1 - self.sent.0));
+                    if !send.waits(own_limit) {
+                        // Nothing goes until there is more, or a higher limit.
+                        self.ready.remove(&id);
+                        break;
+                    }
+                    let limit = own_limit.min(before + (self.sent.1 - self.sent.0));
                     if room == 0 || !send.waits(limit) {
                         break;
                     }
@@ -291,6 +377,9 @@ impl Connection {
                         self.served = id;
                     }
                 }
+                if end < out.len() + 8 {
+                    return;
+                }
             }
         }
     }
@@ -303,7 +392,8 @@ impl Connection {
         let has = |level: &Level| self.spaces[*level as usize].keys.is_some();
         let levels = [Level::Initial, Level::Handshake, Level::Application];
         let levels: Vec<Level> = levels.into_iter().filter(has).collect();
-        let padded = levels.first() == Some(&Level::Initial);
+        // Section 14.1: a server fills only datagrams that ask for an answer.
+        let padded = !self.server && levels.first() == Some(&Level::Initial);
         for (at, &level) in levels.iter().enumerate() {
             let draft = self.begin(level, out);
             if application && level == Level::Application {

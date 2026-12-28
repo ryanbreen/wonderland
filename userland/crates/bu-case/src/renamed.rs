@@ -43,7 +43,7 @@ pub fn expected(program: &str, golden: Vec<u8>) -> Vec<u8> {
 /// The pages that nginx makes itself, by their code and length. teapot's name is at the foot
 /// of its own, which are one letter longer. The second page of 400 is for a request that came
 /// without TLS to a port that has it.
-const PAGES: [(u16, usize); 13] = [
+const PAGES: [(u16, usize); 14] = [
     (301, 162),
     (302, 138),
     (308, 164),
@@ -51,6 +51,7 @@ const PAGES: [(u16, usize); 13] = [
     (400, 248),
     (401, 172),
     (403, 146),
+    (404, 146),
     (405, 150),
     (412, 166),
     (413, 176),

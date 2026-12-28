@@ -4,7 +4,7 @@
 
 Copy files into an archive, out of one, or to another directory.
 
-Compared with **GNU cpio 2.15**, the version in Debian 13, in 138 of its [152 test cases](../../userland/cpio/suite).
+Compared with **GNU cpio 2.15**, the version in Debian 13, in 140 of its [154 test cases](../../userland/cpio/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 

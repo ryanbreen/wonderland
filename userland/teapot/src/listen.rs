@@ -1,14 +1,15 @@
 //! The addresses of listen, and the sockets that wait there.
-use crate::{log::cause, names::ServerNames, owned::Owned, tls, units};
+use crate::{log::cause, names::ServerNames, owned::Owned, quic::Port, tls, units};
 use bu_sys::{
     shell,
     socket::{self, Kind, Setting},
+    udp,
 };
 use std::{
     cell::{Cell, RefCell},
     ffi::OsStr,
     fmt, fs, io,
-    net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs},
+    net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs, UdpSocket},
     os::{
         fd::{AsFd, BorrowedFd, OwnedFd},
         unix::{
@@ -57,6 +58,7 @@ pub struct Listen {
     pub is_default: bool,
     pub has_tls: bool,
     pub has_h2: bool,
+    pub is_quic: bool,
     pub is_proxied: bool,
 }
 
@@ -72,6 +74,8 @@ pub struct Site {
     pub tls: Option<tls::Table>,
     /// Whether all its servers speak HTTP/2, whatever they say themselves.
     pub has_h2: bool,
+    /// Whether it is for QUIC, over UDP. Another site can have the same address over TCP.
+    pub is_quic: bool,
     /// Whether each connection begins with a header that says whose it is.
     pub is_proxied: bool,
 }
@@ -83,39 +87,46 @@ impl Site {
 
 pub enum Socket {
     Net(TcpListener),
+    Quic(Rc<UdpSocket>),
     Local(UnixListener, Rc<Owned>),
 }
 impl Socket {
     pub fn fd(&self) -> BorrowedFd<'_> {
         match self {
             Self::Net(socket) => socket.as_fd(),
+            Self::Quic(socket) => socket.as_fd(),
             Self::Local(socket, _) => socket.as_fd(),
         }
     }
     fn copy(&self) -> io::Result<Self> {
         Ok(match self {
             Self::Net(socket) => Self::Net(socket.try_clone()?),
+            Self::Quic(socket) => Self::Quic(Rc::clone(socket)),
             Self::Local(socket, name) => Self::Local(socket.try_clone()?, Rc::clone(name)),
         })
     }
 }
 
-/// A connection, of either kind.
+/// A connection, of any kind.
 pub enum Stream {
     Net(TcpStream),
     Local(UnixStream),
+    /// It has no socket of its own, and its bytes go another way than through here.
+    Quic(Rc<Port>),
 }
 impl Stream {
     pub fn fd(&self) -> BorrowedFd<'_> {
         match self {
             Self::Net(stream) => stream.as_fd(),
             Self::Local(stream) => stream.as_fd(),
+            Self::Quic(port) => port.socket.as_fd(),
         }
     }
     pub fn read(&self, bytes: &mut [u8]) -> io::Result<usize> {
         match self {
             Self::Net(stream) => io::Read::read(&mut &*stream, bytes),
             Self::Local(stream) => io::Read::read(&mut &*stream, bytes),
+            Self::Quic(_) => Err(io::ErrorKind::WouldBlock.into()),
         }
     }
     /// Put up to so many bytes behind those that are in `out`.
@@ -126,6 +137,7 @@ impl Stream {
         match self {
             Self::Net(stream) => io::Write::write(&mut &*stream, bytes),
             Self::Local(stream) => io::Write::write(&mut &*stream, bytes),
+            Self::Quic(_) => Err(io::ErrorKind::WouldBlock.into()),
         }
     }
     /// Say that nothing more comes, while the other end may still send.
@@ -133,6 +145,7 @@ impl Stream {
         let _ = match self {
             Self::Net(stream) => stream.shutdown(std::net::Shutdown::Write),
             Self::Local(stream) => stream.shutdown(std::net::Shutdown::Write),
+            Self::Quic(_) => Ok(()),
         };
     }
 }
@@ -149,6 +162,25 @@ pub struct Listener {
 impl Listener {
     pub fn address(&self) -> &Address {
         &self.sites[0].address
+    }
+    pub fn is_quic(&self) -> bool {
+        self.sites[0].is_quic
+    }
+    /// Whether this one of another configuration is for the same clients.
+    pub fn is_same(&self, other: &Self) -> bool {
+        self.address() == other.address() && self.is_quic() == other.is_quic()
+    }
+    /// The sockets for QUIC that a worker looks after. There can be more than workers, since each
+    /// one of before may have clients.
+    pub fn ports(&self, worker: usize, workers: usize) -> Vec<Rc<UdpSocket>> {
+        let sockets = self.sockets.borrow();
+        let own = sockets.iter().enumerate();
+        let own = own.filter(|(at, _)| self.is_shared() || at % workers.max(1) == worker);
+        own.filter_map(|(_, socket)| match socket {
+            Some(Socket::Quic(socket)) => Some(Rc::clone(socket)),
+            _ => None,
+        })
+        .collect()
     }
     /// Do something with the socket of a worker.
     pub fn with<T>(
@@ -167,10 +199,15 @@ impl Listener {
         self.sockets.borrow().len() == 1
     }
     /// Keep only the socket of this worker, where each has its own.
-    pub fn keep(&self, worker: usize) {
+    pub fn keep(&self, worker: usize, workers: usize) {
+        let workers = if self.is_quic() {
+            workers.max(1)
+        } else {
+            usize::MAX
+        };
         if !self.is_shared() {
             for (number, socket) in self.sockets.borrow_mut().iter_mut().enumerate() {
-                if number != worker {
+                if number % workers != worker {
                     *socket = None;
                 }
             }
@@ -178,10 +215,17 @@ impl Listener {
     }
     /// Close the socket of a worker that is gone for good, if it had its own. The system then
     /// gives its clients to the others.
-    pub fn give_up(&self, worker: usize) {
+    pub fn give_up(&self, worker: usize, workers: usize) {
+        let workers = if self.is_quic() {
+            workers.max(1)
+        } else {
+            usize::MAX
+        };
         if !self.is_shared() {
-            if let Some(socket) = self.sockets.borrow_mut().get_mut(worker) {
-                *socket = None;
+            for (number, socket) in self.sockets.borrow_mut().iter_mut().enumerate() {
+                if number % workers == worker {
+                    *socket = None;
+                }
             }
         }
     }
@@ -208,6 +252,10 @@ impl Listener {
         }
     }
     fn listen(&self, socket: &Socket) -> io::Result<()> {
+        // Whatever comes to a socket of UDP waits there from the beginning.
+        if self.is_quic() {
+            return Ok(());
+        }
         socket::set_listening(socket.fd(), backlog(&self.sites[0].options))
     }
     pub fn is_closed(&self) -> bool {
@@ -231,6 +279,7 @@ impl Listener {
                 stream.set_nonblocking(true)?;
                 Ok((Stream::Local(stream), None))
             }
+            Socket::Quic(_) => Err(io::ErrorKind::WouldBlock.into()),
         })
     }
     /// The site of a connection to LOCAL.
@@ -321,8 +370,11 @@ pub fn parse(words: &[Vec<u8>]) -> Result<Listen, String> {
         is_default: false,
         has_tls: false,
         has_h2: false,
+        is_quic: false,
         is_proxied: false,
     };
+    // What only a stream of bytes can have.
+    let mut other = None;
     let options = &mut listen.options;
     for word in &words[1..] {
         let text = String::from_utf8_lossy(word);
@@ -341,14 +393,21 @@ pub fn parse(words: &[Vec<u8>]) -> Result<Listen, String> {
             }
             ("ssl", None) => {
                 listen.has_tls = true;
+                other = Some("ssl");
                 continue;
             }
             ("http2", None) => {
                 listen.has_h2 = true;
+                other = Some("http2");
+                continue;
+            }
+            ("quic", None) => {
+                listen.is_quic = true;
                 continue;
             }
             ("proxy_protocol", None) => {
                 listen.is_proxied = true;
+                other = Some("proxy_protocol");
                 continue;
             }
             ("bind", None) => (),
@@ -360,13 +419,14 @@ pub fn parse(words: &[Vec<u8>]) -> Result<Listen, String> {
                     "the \"{name}\" parameter of the \"listen\" directive is not supported on this platform"
                 ));
             }
-            ("deferred", None) => options.deferred = true,
+            ("deferred", None) => (options.deferred, other) = (true, Some("deferred")),
             ("reuseport", None) => options.reuse_port = true,
             ("backlog", Some(_)) => {
                 let number = value.and_then(|value| value.parse().ok());
                 let is_whole = |number: &i32| *number > 0 || *number == -1;
                 let number = number.filter(is_whole);
                 options.backlog = Some(number.ok_or(format!("invalid backlog \"{text}\""))?);
+                other = Some("backlog");
             }
             ("rcvbuf", Some(_)) => {
                 options.receive = Some(number().ok_or(format!("invalid rcvbuf \"{text}\""))?);
@@ -376,6 +436,7 @@ pub fn parse(words: &[Vec<u8>]) -> Result<Listen, String> {
             }
             ("fastopen", Some(_)) => {
                 options.fast_open = Some(number().ok_or(format!("invalid fastopen \"{text}\""))?);
+                other = Some("fastopen");
             }
             ("ipv6only", Some(value)) => {
                 options.only_six = Some(match value {
@@ -385,6 +446,7 @@ pub fn parse(words: &[Vec<u8>]) -> Result<Listen, String> {
                 });
             }
             ("so_keepalive", Some(value)) => {
+                other = Some("so_keepalive");
                 options.keep_alive = Some(match value {
                     "on" => Some([0; 3]),
                     "off" => None,
@@ -394,7 +456,7 @@ pub fn parse(words: &[Vec<u8>]) -> Result<Listen, String> {
                     ),
                 });
             }
-            ("quic" | "setfib" | "accept_filter" | "multipath", _) => {
+            ("setfib" | "accept_filter" | "multipath", _) => {
                 return Err(format!(
                     "the \"{name}\" parameter of the \"listen\" directive is not supported"
                 ));
@@ -403,6 +465,19 @@ pub fn parse(words: &[Vec<u8>]) -> Result<Listen, String> {
         }
         options.own = true;
     }
+    if let Some(name) = other.filter(|_| listen.is_quic) {
+        return Err(format!(
+            "\"listen\" directive \"{name}\" parameter is incompatible with \"quic\""
+        ));
+    }
+    if listen.is_quic && matches!(listen.addresses[..], [Address::Local(_), ..]) {
+        return Err(
+            "the \"quic\" parameter of the \"listen\" directive is not supported for a \
+                    unix domain socket"
+                .into(),
+        );
+    }
+    listen.has_tls |= listen.is_quic;
     Ok(listen)
 }
 /// IDLE:INTERVAL:COUNT, any of which can be missing.
@@ -435,6 +510,7 @@ pub fn gather(sites: Vec<Site>) -> Vec<Listener> {
                 .find(|listener| match (listener.address(), &site.address) {
                     (Address::Net(wide), Address::Net(address)) => {
                         !site.options.own
+                            && listener.sites[0].is_quic == site.is_quic
                             && wide.ip().is_unspecified()
                             && wide.port() == address.port()
                             && wide.is_ipv4() == address.is_ipv4()
@@ -469,19 +545,18 @@ pub fn open(
     tell: &dyn Fn(crate::conf::Level, &str),
 ) -> Result<(), String> {
     use crate::conf::Level;
-    let old = |listener: &Listener| {
-        before
-            .iter()
-            .find(|old| old.address() == listener.address())
-    };
+    let old = |listener: &Listener| before.iter().find(|old| old.is_same(listener));
     // Each worker has a socket, unless there is one already that shares its address with none.
+    // One for QUIC stays while there are clients whose datagrams the system still puts there.
     let wanted = |listener: &Listener| {
         let is_split = |listener: &Listener| listener.sites[0].options.reuse_port;
         let is_net = matches!(listener.address(), Address::Net(_));
-        match is_split(listener) && is_net && old(listener).is_none_or(is_split) {
+        let count = match is_split(listener) && is_net && old(listener).is_none_or(is_split) {
             true => workers.max(1),
             false => 1,
-        }
+        };
+        let known = old(listener).filter(|_| listener.is_quic());
+        known.map_or(count, |old| count.max(old.sockets.borrow().len()))
     };
     for listener in listeners {
         let sockets = old(listener).map(|old| old.sockets.borrow());
@@ -501,7 +576,12 @@ pub fn open(
             let mut sockets = listener.sockets.borrow_mut();
             while sockets.len() < wanted(listener) {
                 let address = listener.address();
-                match bind(address, &listener.sites[0].options, when) {
+                match bind(
+                    address,
+                    listener.is_quic(),
+                    &listener.sites[0].options,
+                    when,
+                ) {
                     Ok(socket) => sockets.push(Some(socket)),
                     Err((call, error)) => {
                         let is_taken = error.kind() == io::ErrorKind::AddrInUse;
@@ -538,6 +618,7 @@ fn backlog(options: &Options) -> i32 {
 }
 fn bind(
     address: &Address,
+    is_quic: bool,
     options: &Options,
     when: When,
 ) -> Result<Socket, (&'static str, io::Error)> {
@@ -553,6 +634,21 @@ fn bind(
             };
             ready().map_err(|error| ("listen() to", error))?;
             Ok(Socket::Local(socket, Rc::new(name)))
+        }
+        Address::Net(address) if is_quic => {
+            let fd =
+                socket::create(*address, Kind::Datagram).map_err(|error| ("socket()", error))?;
+            prepare(&fd, *address, options).map_err(|error| ("setsockopt()", error))?;
+            let socket = UdpSocket::from(fd);
+            let six = address.is_ipv6();
+            udp::whole(&socket, six)
+                .and_then(|()| udp::tell_local(&socket, six))
+                .map_err(|error| ("setsockopt()", error))?;
+            socket::set_local(socket.as_fd(), *address).map_err(|error| ("bind() to", error))?;
+            socket
+                .set_nonblocking(true)
+                .map_err(|error| ("ioctl()", error))?;
+            Ok(Socket::Quic(Rc::new(socket)))
         }
         Address::Net(address) => {
             let fd = socket::create(*address, Kind::Stream).map_err(|error| ("socket()", error))?;

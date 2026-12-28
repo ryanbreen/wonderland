@@ -1,9 +1,12 @@
 //! Requests and replies over HTTP/3 (RFC 9114), many at a time over one
-//! connection. As with HTTP/2 in bu-http, the caller writes the request of
-//! HTTP/1.1 and reads a reply that looks like one of HTTP/1.1. Everything that a
-//! server sizes or repeats has a limit here.
-mod qpack;
+//! connection. As with HTTP/2 in bu-http, the caller of a client writes the
+//! request of HTTP/1.1 and reads a reply that looks like one of HTTP/1.1.
+//! Everything that the other side sizes or repeats has a limit here.
+mod control;
 #[cfg(any(test, feature = "fixture"))]
+pub mod fixture;
+mod frames;
+mod qpack;
 pub mod server;
 #[cfg(test)]
 mod tests;
@@ -12,6 +15,8 @@ use bu_http::fields::{self, Field, LIST};
 use bu_http::h2::Got;
 use bu_quic::{put, Endpoint, Input, Read as Part, Wire};
 use bu_tls::quic::Settled;
+use control::Control;
+use frames::{Frames, Piece};
 use std::collections::BTreeMap;
 use std::io;
 use std::time::{Duration, Instant};
@@ -22,6 +27,8 @@ pub const NAME: &[u8] = b"h3";
 /// The codes of section 8.1, and of RFC 9204 section 6.
 pub mod code {
     pub const NO_ERROR: u64 = 0x100;
+    pub const GENERAL: u64 = 0x101;
+    pub const INTERNAL: u64 = 0x102;
     pub const STREAM_CREATION: u64 = 0x103;
     pub const CLOSED_CRITICAL: u64 = 0x104;
     pub const FRAME_UNEXPECTED: u64 = 0x105;
@@ -32,10 +39,12 @@ pub mod code {
     pub const MISSING_SETTINGS: u64 = 0x10a;
     pub const REJECTED: u64 = 0x10b;
     pub const CANCELED: u64 = 0x10c;
+    pub const INCOMPLETE: u64 = 0x10d;
     pub const MESSAGE: u64 = 0x10e;
     pub const VERSION_FALLBACK: u64 = 0x110;
     pub const QPACK_DECOMPRESSION: u64 = 0x200;
     pub const QPACK_ENCODER: u64 = 0x201;
+    pub const QPACK_DECODER: u64 = 0x202;
 }
 /// The kinds of frames of section 7.2, and of streams of section 6.2.
 const DATA: u64 = 0;
@@ -52,8 +61,6 @@ const DECODER: u64 = 3;
 
 /// The most bytes of interim replies before the reply.
 const INTERIM: usize = 65536;
-/// Frames in a row that do not move the reply along.
-const IDLE: usize = 1000;
 
 /// Why an exchange failed. It is inside the `io::Error`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -108,22 +115,15 @@ fn ensure(ok: bool, code: u64, reason: &'static str) -> Result<(), Fault> {
     }
 }
 
+fn pairs(fields: &[Field]) -> impl Iterator<Item = (&[u8], &[u8])> {
+    fields.iter().map(|(name, value)| (&name[..], &value[..]))
+}
 /// Append a frame.
 pub fn frame(out: &mut Vec<u8>, kind: u64, payload: &[u8]) {
     put(out, kind);
     put(out, payload.len() as u64);
     out.extend(payload);
 }
-/// This side's settings (section 7.2.4.1, and RFC 9204 section 5).
-fn settings() -> Vec<u8> {
-    let mut out = Vec::new();
-    for (id, value) in [(1, qpack::CAPACITY), (6, LIST as u64), (7, qpack::BLOCKED)] {
-        put(&mut out, id);
-        put(&mut out, value);
-    }
-    out
-}
-
 /// Bytes of a stream that no one took yet.
 #[derive(Default)]
 pub(crate) struct Buffer {
@@ -158,34 +158,17 @@ impl Buffer {
     }
 }
 
-/// A stream that the server opened.
-struct Peer {
-    id: u64,
-    kind: Option<u64>,
-    input: Buffer,
-    /// The bytes to pass over.
-    skip: u64,
-}
-
 /// A request and its reply.
 #[derive(Default)]
 struct Stream {
-    input: Buffer,
-    /// The frame that is open, and the bytes that are left of it.
-    open: Option<(u64, u64)>,
-    /// A header that waits for entries of the table.
-    block: Option<Vec<u8>>,
+    frames: Frames,
     /// Each side is done with the stream.
     sent: bool,
     ended: bool,
-    replied: bool,
-    trailed: bool,
     /// The reply has no body, whatever length it gives.
     bare: bool,
     /// The bytes that content-length still promises.
     expected: Option<u64>,
-    /// Frames in a row that did not move the reply along.
-    idle: usize,
     /// The bytes of interim replies.
     interim: usize,
     /// The reply, as far as no one took it. It looks like one of HTTP/1.1.
@@ -204,69 +187,17 @@ impl Stream {
         qpack: &mut qpack::Decoder,
         after: Option<Part>,
     ) -> Result<(), Fault> {
-        loop {
-            if let Some(block) = &self.block {
-                let Some(fields) = qpack.decode(id, block)? else {
-                    break;
-                };
-                self.block = None;
-                self.fields(&fields)?;
-            }
-            let Some((kind, left)) = self.open else {
-                let Some((kind, size)) = self.input.head() else {
-                    break;
-                };
-                self.idle += 1;
-                ensure(
-                    self.idle <= IDLE,
-                    code::EXCESSIVE,
-                    "too many frames without a reply",
-                )?;
-                match kind {
-                    DATA => {
-                        let fits = self.replied && !self.trailed;
-                        ensure(fits, code::FRAME_UNEXPECTED, "a body out of place")?;
+        while let Some(piece) = self.frames.next(id, qpack, LIST as u64)? {
+            match piece {
+                Piece::Fields(fields) => self.fields(&fields)?,
+                Piece::Data(data) => {
+                    if let Some(expected) = &mut self.expected {
+                        let rest = expected.checked_sub(data.len() as u64);
+                        let bad = Fault::Protocol(code::MESSAGE, "a body of another length");
+                        *expected = rest.ok_or(bad)?;
                     }
-                    HEADERS => {
-                        ensure(
-                            !self.trailed,
-                            code::FRAME_UNEXPECTED,
-                            "a header out of place",
-                        )?;
-                        let fits = size <= LIST as u64;
-                        ensure(fits, code::EXCESSIVE, "header fields too large")?;
-                    }
-                    PUSH_PROMISE => ensure(false, code::ID, "a pushed reply")?,
-                    CANCEL_PUSH | SETTINGS | GOAWAY | MAX_PUSH_ID | 2 | 6 | 8 | 9 => {
-                        ensure(false, code::FRAME_UNEXPECTED, "a frame in the wrong stream")?;
-                    }
-                    // Section 9: unknown kinds mean nothing.
-                    _ => {}
+                    self.out.extend(data);
                 }
-                self.open = Some((kind, size));
-                continue;
-            };
-            let here = self.input.rest();
-            let count = (here.len() as u64).min(left) as usize;
-            if kind == HEADERS {
-                if (count as u64) < left {
-                    break;
-                }
-                self.block = Some(here[..count].to_vec());
-            } else if kind == DATA && count > 0 {
-                if let Some(expected) = &mut self.expected {
-                    let rest = expected.checked_sub(count as u64);
-                    let bad = Fault::Protocol(code::MESSAGE, "a body of another length");
-                    *expected = rest.ok_or(bad)?;
-                }
-                self.idle = 0;
-                self.out.extend(&here[..count]);
-            }
-            self.input.at += count;
-            let left = left - count as u64;
-            self.open = (left > 0).then_some((kind, left));
-            if left > 0 {
-                break;
             }
         }
         match after {
@@ -278,11 +209,15 @@ impl Stream {
                 qpack.cancel(id);
                 Err(Fault::Stream(id, code))
             }
-            Some(Part::End) if self.block.is_some() => Ok(()),
+            Some(Part::End) if self.frames.waits() => Ok(()),
             Some(Part::End) => {
-                let whole = self.open.is_none() && self.input.rest().is_empty();
+                let whole = self.frames.is_whole();
                 ensure(whole, code::FRAME, "a frame that is cut off")?;
-                ensure(self.replied, code::MESSAGE, "a stream without a reply")?;
+                ensure(
+                    self.frames.headed,
+                    code::MESSAGE,
+                    "a stream without a reply",
+                )?;
                 if self.expected.is_some_and(|left| left > 0) {
                     return Err(Fault::Cut);
                 }
@@ -293,8 +228,7 @@ impl Stream {
     }
     /// The fields of a reply, of an interim one, or of a trailer.
     fn fields(&mut self, fields: &[Field]) -> Result<(), Fault> {
-        if self.replied {
-            self.trailed = true;
+        if self.frames.headed {
             let bad = Fault::Protocol(code::MESSAGE, "invalid trailer");
             self.trailer = fields::trailer(fields).ok_or(bad)?;
             return Ok(());
@@ -308,8 +242,8 @@ impl Stream {
             let few = self.interim <= INTERIM;
             return ensure(few, code::EXCESSIVE, "too many interim replies");
         }
-        self.idle = 0;
-        self.replied = true;
+        self.frames.moves();
+        self.frames.headed = true;
         self.bare |= head.bare();
         if !self.bare {
             self.expected = head.length;
@@ -328,13 +262,7 @@ pub const STREAMS: usize = 100;
 /// the error of `turn`. What arrived before it is still there to read.
 pub struct Mux<W: Wire> {
     end: Endpoint<W, Settled>,
-    qpack: qpack::Decoder,
-    /// This side's stream for what the decoder has to say.
-    answers: u64,
-    peers: Vec<Peer>,
-    /// The kinds of control streams that there were, a bit for each.
-    kinds: u64,
-    settled: bool,
+    control: Control,
     /// The server takes no more requests.
     leaving: bool,
     /// Why this side ended the connection.
@@ -344,24 +272,10 @@ pub struct Mux<W: Wire> {
 impl<W: Wire> Mux<W> {
     /// Go on after the handshake of QUIC.
     pub fn new(mut end: Endpoint<W, Settled>) -> io::Result<Self> {
-        let mut open = |start: &[u8]| {
-            let id = end.connection.open_stream(false);
-            let reason = "the server allows no control streams";
-            let id = id.ok_or(Fault::Protocol(code::MISSING_SETTINGS, reason))?;
-            end.connection.write(id, start);
-            Ok::<_, Fault>(id)
-        };
-        let mut start = vec![CONTROL as u8];
-        frame(&mut start, SETTINGS, &settings());
-        open(&start)?;
-        let answers = open(&[DECODER as u8])?;
+        let control = Control::open(&mut end.connection, false, LIST as u64)?;
         Ok(Self {
             end,
-            qpack: qpack::Decoder::new(qpack::CAPACITY),
-            answers,
-            peers: Vec::new(),
-            kinds: 0,
-            settled: false,
+            control,
             leaving: false,
             broken: None,
             streams: BTreeMap::new(),
@@ -410,7 +324,7 @@ impl<W: Wire> Mux<W> {
         let id = id.ok_or_else(bad)?;
         tell(id);
         let mut out = Vec::new();
-        frame(&mut out, HEADERS, &qpack::encode(&fields));
+        frame(&mut out, HEADERS, &qpack::encode(pairs(&fields)));
         self.end.connection.write(id, &out);
         if !body {
             self.end.connection.finish(id);
@@ -440,7 +354,7 @@ impl<W: Wire> Mux<W> {
         self.end.connection.write(id, &head);
         self.end.connection.write(id, data);
         if let Some(stream) = self.streams.get_mut(&id) {
-            stream.idle = 0;
+            stream.frames.moves();
         }
     }
     /// End a body.
@@ -452,8 +366,7 @@ impl<W: Wire> Mux<W> {
     }
     /// Send what waits, as far as the network takes it now.
     pub fn flush(&mut self) -> io::Result<()> {
-        let answer = self.qpack.answer();
-        self.end.connection.write(self.answers, &answer);
+        self.control.answer(&mut self.end.connection);
         self.end.push()
     }
 
@@ -471,7 +384,7 @@ impl<W: Wire> Mux<W> {
     pub fn heard(&self, id: u64) -> (bool, bool) {
         let stream = self.streams.get(&id);
         stream.map_or((true, true), |stream| {
-            (self.end.connection.begun(id), stream.replied)
+            (self.end.connection.begun(id), stream.frames.headed)
         })
     }
     /// Take the reply of a stream as far as it is there. `out` is empty, and
@@ -511,7 +424,7 @@ impl<W: Wire> Mux<W> {
             self.end.connection.reset_stream(id, code);
         }
         if !stream.over() {
-            self.qpack.cancel(id);
+            self.control.qpack.cancel(id);
         }
         if !stream.ended {
             self.end.connection.stop_stream(id, code::CANCELED);
@@ -525,8 +438,7 @@ impl<W: Wire> Mux<W> {
         if let Some(fault) = self.broken {
             return Err(fault.into());
         }
-        let answer = self.qpack.answer();
-        self.end.connection.write(self.answers, &answer);
+        self.control.answer(&mut self.end.connection);
         let result = self.end.pump(wait);
         let others = self.others();
         self.say(others)?;
@@ -556,13 +468,13 @@ impl<W: Wire> Mux<W> {
             let connection = &mut self.end.connection;
             // What follows a header that waits for the table stays with the
             // connection, whose limits then hold the server back.
-            let waits = stream.block.is_some() && !connection.failed(id);
+            let waits = stream.frames.waits() && !connection.failed(id);
             let part = if waits {
                 None
             } else {
-                Some(connection.read(id, stream.input.room()))
+                Some(connection.read(id, stream.frames.input.room()))
             };
-            let result = stream.take(id, &mut self.qpack, part);
+            let result = stream.take(id, &mut self.control.qpack, part);
             match result {
                 Ok(()) => {}
                 // These are about one reply (section 4.1.2).
@@ -578,7 +490,7 @@ impl<W: Wire> Mux<W> {
                 Err(fault) => stream.fault = Some(fault),
             }
             let more = match part {
-                None => stream.block.is_none(),
+                None => !stream.frames.waits(),
                 part => part == Some(Part::Data),
             };
             if !more {
@@ -591,133 +503,20 @@ impl<W: Wire> Mux<W> {
     /// Take what arrived on the streams that the server opened (section 6.2).
     fn others(&mut self) -> Result<(), Fault> {
         while let Some(id) = self.end.connection.accept() {
-            self.peers.push(Peer {
-                id,
-                kind: None,
-                input: Buffer::default(),
-                skip: 0,
-            });
+            self.control.meet(id);
         }
-        let mut peers = std::mem::take(&mut self.peers);
-        let mut kept = Vec::new();
-        for mut peer in peers.drain(..) {
-            if self.other(&mut peer)? {
-                kept.push(peer);
+        self.control.take(&mut self.end.connection)?;
+        if let Some(last) = self.control.goodbye.take() {
+            self.leaving = true;
+            // An open stream goes on, unless the server says otherwise.
+            for (&id, stream) in self.streams.range_mut(last..) {
+                if !stream.over() && !stream.frames.headed {
+                    (stream.sent, stream.fault) = (true, Some(Fault::Refused(id)));
+                }
             }
         }
-        self.peers = kept;
         Ok(())
     }
-    /// Take what arrived on one of them, and tell whether it goes on.
-    fn other(&mut self, peer: &mut Peer) -> Result<bool, Fault> {
-        let connection = &mut self.end.connection;
-        let part = connection.read(peer.id, peer.input.room());
-        if peer.kind.is_none() {
-            if let Some(kind) = peer.input.take(|input| input.number()) {
-                if matches!(kind, CONTROL | ENCODER | DECODER) {
-                    let new = self.kinds & 1 << kind == 0;
-                    ensure(new, code::STREAM_CREATION, "a second control stream")?;
-                } else {
-                    ensure(kind != PUSH, code::ID, "a pushed reply")?;
-                    connection.stop_stream(peer.id, code::STREAM_CREATION);
-                    return Ok(false);
-                }
-                self.kinds |= 1 << kind;
-                peer.kind = Some(kind);
-            }
-        }
-        match peer.kind {
-            Some(CONTROL) => self.control(peer)?,
-            Some(ENCODER) => {
-                self.qpack.instructions(peer.input.rest())?;
-                peer.input.at = peer.input.bytes.len();
-            }
-            // This side's encoder has no table that the server could answer to.
-            Some(_) => peer.input.at = peer.input.bytes.len(),
-            None => {}
-        }
-        let over = matches!(part, Part::End | Part::Reset(_));
-        let critical = over && peer.kind.is_some();
-        ensure(
-            !critical,
-            code::CLOSED_CRITICAL,
-            "a control stream that ends",
-        )?;
-        Ok(!over)
-    }
-    fn control(&mut self, peer: &mut Peer) -> Result<(), Fault> {
-        // No frame that counts here comes near this size.
-        const MOST: u64 = 16384;
-        loop {
-            let here = peer.input.rest().len() as u64;
-            let count = here.min(peer.skip);
-            peer.input.at += count as usize;
-            peer.skip -= count;
-            let start = peer.input.at;
-            let Some((kind, size)) = peer.input.head().filter(|_| peer.skip == 0) else {
-                return Ok(());
-            };
-            let first = !self.settled;
-            ensure(
-                !first || kind == SETTINGS,
-                code::MISSING_SETTINGS,
-                "the server did not start with its settings",
-            )?;
-            match kind {
-                SETTINGS | GOAWAY => {
-                    ensure(size <= MOST, code::EXCESSIVE, "a frame too large")?;
-                }
-                DATA | HEADERS | PUSH_PROMISE | MAX_PUSH_ID | 2 | 6 | 8 | 9 => {
-                    ensure(false, code::FRAME_UNEXPECTED, "a frame in the wrong stream")?;
-                }
-                CANCEL_PUSH => ensure(false, code::ID, "a push that no one allowed")?,
-                _ => {
-                    peer.skip = size;
-                    continue;
-                }
-            }
-            let Some(payload) = peer.input.rest().get(..size as usize) else {
-                peer.input.at = start;
-                return Ok(());
-            };
-            if kind == SETTINGS {
-                ensure(first, code::FRAME_UNEXPECTED, "settings that change")?;
-                check(payload)?;
-                self.settled = true;
-            } else {
-                let mut input = Input(payload);
-                let last = input.number().filter(|_| input.is_empty());
-                let last = last.ok_or(Fault::Protocol(code::FRAME, "invalid goodbye"))?;
-                ensure(last % 4 == 0, code::ID, "invalid goodbye")?;
-                self.leaving = true;
-                // An open stream goes on, unless the server says otherwise.
-                for (&id, stream) in self.streams.range_mut(last..) {
-                    if !stream.over() && !stream.replied {
-                        (stream.sent, stream.fault) = (true, Some(Fault::Refused(id)));
-                    }
-                }
-            }
-            peer.input.at += size as usize;
-        }
-    }
-}
-/// The server's settings. None of them changes what this side does, whose
-/// encoder has no table.
-fn check(payload: &[u8]) -> Result<(), Fault> {
-    let bad = Fault::Protocol(code::SETTINGS, "invalid settings");
-    let mut input = Input(payload);
-    let mut seen = Vec::new();
-    while !input.is_empty() {
-        let (Some(id), Some(_)) = (input.number(), input.number()) else {
-            return Err(Fault::Protocol(code::FRAME, "invalid settings"));
-        };
-        // Section 7.2.4.1: these belong to HTTP/2.
-        if matches!(id, 0 | 2..=5) || seen.contains(&id) || seen.len() == 64 {
-            return Err(bad);
-        }
-        seen.push(id);
-    }
-    Ok(())
 }
 impl<W: Wire> Drop for Mux<W> {
     /// Section 5.2: a client can leave at any time.

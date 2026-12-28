@@ -214,7 +214,7 @@ impl Shell {
         let Some(name) = name.filter(|name| name.is_file()) else {
             return Ok(());
         };
-        file::replace(&name, b"", None)
+        file::replace(&name, b"")
             .map_err(|error| format!("{}: {}", name.display(), file_error(&error)))
     }
 

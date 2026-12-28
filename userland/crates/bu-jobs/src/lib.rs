@@ -528,8 +528,14 @@ impl Jobs {
         let changed = job.state() != before;
         job.held |= job.ended() && matches!(before, State::Stopped(_));
         job.changed |= changed;
+        let stopped = matches!(job.state(), State::Stopped(_));
+        let number = job.number;
         if ended {
             self.count_end(pid);
+        }
+        // Also a job that stopped by itself is the last one that stopped, which is the current one.
+        if changed && stopped {
+            self.touch(number);
         }
         changed
     }

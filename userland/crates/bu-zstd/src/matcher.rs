@@ -14,6 +14,7 @@ use crate::{
     params::{Long, Params},
     BLOCK,
 };
+use bu_sys::Slots;
 
 /// Literal bytes to copy, then a match. The offset is the value that section
 /// 3.1.1.5 defines: 1 to 3 name a recent offset.
@@ -187,11 +188,15 @@ pub fn before(data: &[u8], old: usize, at: usize, most: usize) -> usize {
 pub const UNKNOWN: u32 = u32::MAX;
 
 pub const MIX: u64 = 0x9e37_79b9_7f4a_7c15;
-/// A hash of the first `width` bytes of a word, with `log` bits.
+/// A hash of the first `width` bytes of a word. The highest bits are the best.
+#[inline(always)]
+fn mix(word: u64, width: u32) -> u64 {
+    word.wrapping_shl(64 - 8 * width).wrapping_mul(MIX)
+}
+/// The highest `log` bits of it.
 #[inline(always)]
 pub fn hash(word: u64, width: u32, log: u32) -> usize {
-    let some = word.wrapping_shl(64 - 8 * width);
-    some.wrapping_mul(MIX).wrapping_shr(64 - log) as usize
+    mix(word, width).wrapping_shr(64 - log) as usize
 }
 
 /// The offset value that names `dist` after `run` literals, and the change it
@@ -217,33 +222,26 @@ pub fn name(recent: &mut [u32; 3], dist: u32, run: usize) -> u32 {
     }
 }
 
-/// Put a position into a table, and take out what was there.
-#[inline(always)]
-fn swap(table: &mut [u32], slot: usize, position: u32) -> u32 {
-    std::mem::replace(&mut table[slot], position)
-}
-
 /// How much faster a search goes through text without repeats: one byte more
 /// for each 2^n bytes since the last match.
 const HURRY: u32 = 6;
 
+/// The recent offsets, the text, where the last match in it ended, and what the search has found.
+type Rest<'a> = (&'a mut [u32; 3], Part<'a>, usize, &'a mut Sequences);
+
 /// One table, and the first match.
+#[inline(always)]
 fn fast<const W: u32>(
-    table: &mut [u32],
-    step: usize,
-    recent: &mut [u32; 3],
-    part: Part,
-    mut anchor: usize,
-    out: &mut Sequences,
+    (mut table, step): (Slots, usize),
+    (recent, part, mut anchor, out): Rest,
 ) -> usize {
     let Part { data, end, .. } = part;
-    let log = table.len().ilog2();
     let last = part.last(8);
     let mut at = part.start + usize::from(part.start == part.low);
-    let hash = |v: u64| hash(v, W, log);
+    let hash = |v: u64| mix(v, W);
     while at < last {
         let v = word(data, at);
-        let old = part.index(swap(table, hash(v), part.position(at)));
+        let old = part.index(table.swap(hash(v), part.position(at)));
         let dist = recent[0];
         let mut len;
         let offset;
@@ -263,7 +261,7 @@ fn fast<const W: u32>(
             if peek(data, old, last) != Some(v as u32) || !part.has(at, old) {
                 // The next place is worth as much.
                 let v = word(data, at + 1);
-                from = part.index(swap(table, hash(v), part.position(at + 1)));
+                from = part.index(table.swap(hash(v), part.position(at + 1)));
                 if peek(data, from, last) != Some(v as u32) || !part.has(at + 1, from) {
                     at = at
                         .wrapping_add(step)
@@ -285,8 +283,8 @@ fn fast<const W: u32>(
         if at >= last {
             break;
         }
-        table[hash(word(data, from))] = part.position(from);
-        table[hash(word(data, at - 2))] = part.position(at - 2);
+        table.put(hash(word(data, from)), part.position(from));
+        table.put(hash(word(data, at - 2)), part.position(at - 2));
         // The offset before the last one often comes back at once.
         while at < last {
             let dist = recent[1];
@@ -295,7 +293,7 @@ fn fast<const W: u32>(
                 break;
             }
             let len = common(data, at - dist as usize, at, end);
-            table[hash(v)] = part.position(at);
+            table.put(hash(v), part.position(at));
             recent.swap(0, 1);
             out.push(data, at, at, 1, len);
             at += len;
@@ -306,24 +304,21 @@ fn fast<const W: u32>(
 }
 
 /// Two tables, of long and of short matches.
+#[inline(always)]
 fn double<const W: u32>(
-    (longs, shorts): (&mut [u32], &mut [u32]),
-    recent: &mut [u32; 3],
-    part: Part,
-    mut anchor: usize,
-    out: &mut Sequences,
+    (mut longs, mut shorts): (Slots, Slots),
+    (recent, part, mut anchor, out): Rest,
 ) -> usize {
     let Part { data, end, .. } = part;
-    let (long_log, short_log) = (longs.len().ilog2(), shorts.len().ilog2());
     let last = part.last(9);
     let mut at = part.start + usize::from(part.start == part.low);
-    let long = |v: u64| hash(v, 8, long_log);
-    let short = |v: u64| hash(v, W, short_log);
+    let long = |v: u64| mix(v, 8);
+    let short = |v: u64| mix(v, W);
     while at < last {
         let v = word(data, at);
         let position = part.position(at);
-        let far = part.index(swap(longs, long(v), position));
-        let near = part.index(swap(shorts, short(v), position));
+        let far = part.index(longs.swap(long(v), position));
+        let near = part.index(shorts.swap(short(v), position));
         let dist = recent[0];
         let mut len;
         let offset;
@@ -342,7 +337,7 @@ fn double<const W: u32>(
                 len = common(data, from, at, end);
                 // A long match one byte later is worth a literal.
                 let v = word(data, at + 1);
-                let far = part.index(swap(longs, long(v), position.wrapping_add(1)));
+                let far = part.index(longs.swap(long(v), position.wrapping_add(1)));
                 if peek(data, far, last) == Some(v as u32) && part.has(at + 1, far) {
                     let n = common(data, far, at + 1, end);
                     if n > len {
@@ -370,10 +365,10 @@ fn double<const W: u32>(
             break;
         }
         let v = word(data, from);
-        longs[long(v)] = part.position(from);
-        shorts[short(v)] = part.position(from);
-        longs[long(word(data, at - 2))] = part.position(at - 2);
-        shorts[short(word(data, at - 1))] = part.position(at - 1);
+        longs.put(long(v), part.position(from));
+        shorts.put(short(v), part.position(from));
+        longs.put(long(word(data, at - 2)), part.position(at - 2));
+        shorts.put(short(word(data, at - 1)), part.position(at - 1));
         while at < last {
             let dist = recent[1];
             let v = word(data, at);
@@ -381,8 +376,8 @@ fn double<const W: u32>(
                 break;
             }
             let len = common(data, at - dist as usize, at, end);
-            longs[long(v)] = part.position(at);
-            shorts[short(v)] = part.position(at);
+            longs.put(long(v), part.position(at));
+            shorts.put(short(v), part.position(at));
             recent.swap(0, 1);
             out.push(data, at, at, 1, len);
             at += len;
@@ -1192,12 +1187,13 @@ impl Matcher {
                 }
             }
             Search::Double(longs, shorts) => {
-                let (long, short) = (self.p.hash, self.p.chain);
-                for at in from..end {
-                    longs[hash(v(at), 8, long)] = part.position(at);
-                    if at % 2 == 0 {
-                        let slot = hash(v(at), self.p.min_match.max(4), short);
-                        shorts[slot] = part.position(at);
+                let mut longs = Slots::new(&mut longs[..1 << self.p.hash]);
+                let mut shorts = Slots::new(&mut shorts[..1 << self.p.chain]);
+                let width = self.p.min_match.max(4);
+                for at in (from..end).step_by(2) {
+                    longs.put(mix(v(at), 8), part.position(at));
+                    if at % 4 == 0 {
+                        shorts.put(mix(v(at), width), part.position(at));
                     }
                 }
             }
@@ -1257,27 +1253,27 @@ impl Matcher {
         let (recent, out) = (&mut self.recent, &mut self.found);
         let width = self.p.min_match;
         let depth = (self.p.strategy as usize).clamp(3, 5) - 3;
+        let rest = (&mut *recent, part, anchor, &mut *out);
         match &mut self.search {
             Search::Fast(table) => {
-                let table = &mut table[..1 << self.p.hash];
-                let step = 1 + self.p.target as usize;
+                let table = Slots::new(&mut table[..1 << self.p.hash]);
+                let args = ((table, 1 + self.p.target as usize), rest);
                 match width {
-                    ..=4 => fast::<4>(table, step, recent, part, anchor, out),
-                    5 => fast::<5>(table, step, recent, part, anchor, out),
-                    6 => fast::<6>(table, step, recent, part, anchor, out),
-                    _ => fast::<7>(table, step, recent, part, anchor, out),
+                    ..=4 => bu_sys::newer_of(args, |(a, b)| fast::<4>(a, b)),
+                    5 => bu_sys::newer_of(args, |(a, b)| fast::<5>(a, b)),
+                    6 => bu_sys::newer_of(args, |(a, b)| fast::<6>(a, b)),
+                    _ => bu_sys::newer_of(args, |(a, b)| fast::<7>(a, b)),
                 }
             }
             Search::Double(longs, shorts) => {
-                let tables = (
-                    &mut longs[..1 << self.p.hash],
-                    &mut shorts[..1 << self.p.chain],
-                );
+                let longs = Slots::new(&mut longs[..1 << self.p.hash]);
+                let shorts = Slots::new(&mut shorts[..1 << self.p.chain]);
+                let args = ((longs, shorts), rest);
                 match width {
-                    ..=4 => double::<4>(tables, recent, part, anchor, out),
-                    5 => double::<5>(tables, recent, part, anchor, out),
-                    6 => double::<6>(tables, recent, part, anchor, out),
-                    _ => double::<7>(tables, recent, part, anchor, out),
+                    ..=4 => bu_sys::newer_of(args, |(a, b)| double::<4>(a, b)),
+                    5 => bu_sys::newer_of(args, |(a, b)| double::<5>(a, b)),
+                    6 => bu_sys::newer_of(args, |(a, b)| double::<6>(a, b)),
+                    _ => bu_sys::newer_of(args, |(a, b)| double::<7>(a, b)),
                 }
             }
             Search::Rows(rows) => {

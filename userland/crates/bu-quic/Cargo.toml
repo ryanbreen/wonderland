@@ -6,9 +6,10 @@ license = "MIT OR Apache-2.0"
 publish.workspace = true
 
 [features]
-fixture = ["bu-tls/fixture"]
+fixture = []
 
 [dependencies]
+bu-cipher = { path = "../bu-cipher" }
 bu-sys = { path = "../bu-sys" }
 bu-tls = { path = "../bu-tls" }
 

@@ -52,6 +52,8 @@ pub(super) struct Asked<'a> {
     pub(super) shares: Option<Vec<(u16, &'a [u8])>>,
     /// Whether it knows of renegotiation (RFC 5746).
     pub(super) guarded: bool,
+    /// Its transport parameters, if it comes over QUIC (RFC 9001 section 8.2).
+    pub(super) parameters: Option<&'a [u8]>,
 }
 
 /// The host name of a server_name extension (RFC 6066 section 3), in small letters and without
@@ -108,6 +110,7 @@ impl<'a> Asked<'a> {
         Ok(asked)
     }
     fn extension(&mut self, kind: usize, value: &'a [u8]) -> io::Result<()> {
+        const QUIC: usize = PARAMETERS as usize;
         let mut rest = value;
         match kind {
             0 => {
@@ -166,6 +169,10 @@ impl<'a> Asked<'a> {
                     shares.push((group, vector(&mut list, 2)?));
                 }
                 self.shares = Some(shares);
+            }
+            QUIC => {
+                self.parameters = Some(value);
+                return Ok(());
             }
             // A client that has not agreed to anything yet has nothing to repeat.
             0xff01 => {

@@ -338,6 +338,8 @@ impl Socket {
         let error = match &self.raw.stream {
             Stream::Net(stream) => stream.take_error()?,
             Stream::Local(stream) => stream.take_error()?,
+            // No other server gets its requests that way.
+            Stream::Quic(_) => None,
         };
         error.map_or(Ok(()), Err)?;
         Ok(self.raw.place(|place| place.has_room))

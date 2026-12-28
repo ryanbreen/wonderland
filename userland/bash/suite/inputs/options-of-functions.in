@@ -1,0 +1,16 @@
+v=outer; declare -i n=5; declare -a a=(x y); declare -A m=([k]=v); declare -x e=env; declare -r ro=1; declare -u up=big
+f() { local v n a m e up; declare -p v n a m e up; }
+f; shopt -s localvar_inherit; f
+g() { local -a a; declare -p a; local a=new; declare -p a; local n=3+4; declare -p n; local -i up=3; declare -p up; local ro; echo $?; }; g
+g() { local -a m; declare -p m; }; g
+g() { local -A a; declare -p a; }; g
+shopt -u localvar_inherit
+g() { local -I v n a e; declare -p v n a e; v=in; local -I v; echo $v; declare -I zz; declare -p zz; }; g; echo $v
+o() { local v=1; p; echo "o $v"; }; p() { unset v; echo "p ${v-none}"; v=2; }
+o; echo $v; shopt -s localvar_unset; o; echo $v
+g() { local -t z=1; local -l w=ABC; declare -p z w; local -u w; declare -p w; }; g
+declare -t v; declare -p v; declare +t v; declare -p v
+readonly -A R=([a]=1); declare -p R; readonly -x; echo $?
+type -f g; type -ft echo; type g
+FUNCNEST=5; g() { echo -n "$1 "; g $(($1+1)); echo no; }; g 1; echo "s $?"
+FUNCNEST=0; g() { (($1)) && g $(($1-1)); }; g 50; echo $?

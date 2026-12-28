@@ -1,8 +1,9 @@
-//! Options of UDP sockets that QUIC and tracepath need and the standard library
-//! lacks.
+//! What QUIC and tracepath need of UDP sockets and the standard library lacks.
 use crate::socket::set_bytes;
 use std::{io, net::UdpSocket, os::fd::AsFd};
 
+mod batch;
+pub use batch::{send, tell_local, Inbox};
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
 mod trouble;
 #[cfg(any(target_os = "linux", target_os = "breenix"))]

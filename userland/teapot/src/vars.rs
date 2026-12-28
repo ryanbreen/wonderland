@@ -171,10 +171,10 @@ impl Exchange {
             Var::RemoteAddr => text(self.client()),
             Var::RemotePort => match self.real {
                 Some((_, port)) => text(port.map_or(String::new(), |port| port.to_string())),
-                None => port(self.link.peer),
+                None => port(self.link.peer.get()),
             },
             Var::RealipAddr => text(self.link.client()),
-            Var::RealipPort => port(self.link.peer),
+            Var::RealipPort => port(self.link.peer.get()),
             Var::Connections(doing) => text(self.connected(*doing).to_string()),
             Var::InvalidReferer => Some(if self.is_referred() { "" } else { "1" }.into()),
             Var::RemoteUser => {
@@ -208,6 +208,11 @@ impl Exchange {
             Var::Http2 => Some(match (request.version, self.link.has_tls()) {
                 (20, true) => b"h2".into(),
                 (20, false) => b"h2c".into(),
+                _ => Vec::new(),
+            }),
+            Var::Http3 => Some(match request.version {
+                9 | 30 if self.link.is_plain.get() => b"hq".into(),
+                30 => b"h3".into(),
                 _ => Vec::new(),
             }),
             Var::Scheme => Some(self.link.scheme().into()),

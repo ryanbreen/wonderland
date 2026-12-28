@@ -136,6 +136,13 @@ impl Pieces {
 }
 
 impl Value {
+    /// Make this a text of one byte, which it mostly is already.
+    #[inline(always)]
+    pub(super) fn become_byte(&mut self, byte: u8) {
+        if !matches!(self, Short { input: false, len: 1, data: [first, ..] } if *first == byte) {
+            *self = Self::text(&[byte]);
+        }
+    }
     /// Drop this, without a call for what holds no memory.
     #[inline(always)]
     pub(super) fn discard(self) {

@@ -565,6 +565,8 @@ pub(super) struct Scanner {
     any: Option<Automaton>,
     lines: Option<Automaton>,
     longest: Option<Automaton>,
+    /// The entry of the state behind a bare prefix of the program, for `longest`.
+    behind: Option<u32>,
     /// The latest search made attempts, and there was no match.
     barren: bool,
     walk: Walk,
@@ -582,6 +584,7 @@ impl Scanner {
             any: None,
             lines: None,
             longest: None,
+            behind: None,
             barren: false,
             walk: Walk::default(),
         })
@@ -682,6 +685,52 @@ impl Scanner {
         };
         let (end, reached) = Self::longest(a, p, text, at, entry)?;
         Some((end.is_some(), reached - at))
+    }
+
+    /// Whether a match starts at HIT, where a prefix is, and how far a search went to rule it out.
+    /// A BARE prefix leads to the same state everywhere.
+    pub(super) fn begins(
+        &mut self,
+        p: &Prog,
+        text: &[u8],
+        hit: &Range<usize>,
+        bare: bool,
+    ) -> Option<(bool, usize)> {
+        let a = ready(&mut self.longest, p, &self.kinds, Starts::One)?;
+        let mut pos = hit.start;
+        let mut entry = match (pos, self.behind) {
+            (_, Some(entry)) => {
+                pos = hit.end;
+                entry
+            }
+            (0, _) => a.first,
+            _ => a.later[a.class_before(p, text, pos)],
+        };
+        loop {
+            if bare && pos == hit.end {
+                self.behind = Some(entry);
+            }
+            let row = entry & !FLAGS;
+            if entry & NOTED != 0 {
+                let state = a.state(row);
+                if state.accept() || state.last() {
+                    return Some((state.accept(), pos));
+                }
+            }
+            if pos == text.len() {
+                return Some((a.state(row).accept_end, pos));
+            }
+            let known = a.table[a.place(row, text[pos])];
+            let (next, width) = match known {
+                UNKNOWN => a.next(p, row, text, pos)?,
+                _ => (known, 1),
+            };
+            if next & EARLY != 0 {
+                return Some((true, pos));
+            }
+            entry = next;
+            pos += width;
+        }
     }
 
     /// The leftmost longest match at FROM or later. None if this takes too

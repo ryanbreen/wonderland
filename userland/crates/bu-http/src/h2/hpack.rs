@@ -125,19 +125,19 @@ impl Default for Huffman {
 }
 impl Huffman {
     /// The one that all connections share.
-    fn shared() -> &'static Self {
+    pub fn shared() -> &'static Self {
         static SHARED: OnceLock<Huffman> = OnceLock::new();
         SHARED.get_or_init(Self::default)
     }
     /// How many bytes a text takes.
-    fn size(text: &[u8]) -> usize {
+    pub fn size(text: &[u8]) -> usize {
         let bits: usize = text
             .iter()
             .map(|b| usize::from(WIDTHS[usize::from(*b)]))
             .sum();
         bits.div_ceil(8)
     }
-    fn encode(&self, text: &[u8], out: &mut Vec<u8>) {
+    pub fn encode(&self, text: &[u8], out: &mut Vec<u8>) {
         let (mut bits, mut count) = (0u64, 0);
         for byte in text.iter().map(|b| usize::from(*b)) {
             bits = bits << WIDTHS[byte] | u64::from(self.codes[byte]);

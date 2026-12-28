@@ -162,8 +162,9 @@ impl Editor {
                 if list && end > 0 {
                     return self.complete(PossibleCompletions, Kind::Any, host);
                 }
-                // The key that ends the input does so only as the first one.
-                if end == 0 && keys == [4] {
+                // The key that ends the input does so only as the first one, and
+                // not after a count.
+                if end == 0 && keys == [4] && self.count.is_none() {
                     return Ask(Step::End);
                 }
                 self.delete_characters(count)
