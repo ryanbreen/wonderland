@@ -738,6 +738,10 @@ impl Visual {
                 self.asking = Some(EXPRESSION);
                 return Ok(());
             }
+            if name < b' ' {
+                // No register has such a name.
+                return self.refuse(NO_COMMAND);
+            }
             let (lines, shape) = match self.contents(name) {
                 Ok(found) => found,
                 Err(why) => {

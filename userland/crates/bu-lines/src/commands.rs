@@ -1060,6 +1060,21 @@ impl Editor {
         }
         Ok(())
     }
+    /// What is wrong with a line whose range is not there: first of all a command that does not
+    /// exist, as measured.
+    fn unheard(&mut self, error: &'static str, line: &[u8], rest: &[u8]) -> &'static str {
+        let rest = rest.trim_ascii_start();
+        let named = self.options.ex && rest.first().is_some_and(u8::is_ascii_alphabetic);
+        if error != ADDRESS
+            || !named
+            || more::command(&mut &rest[..]).is_some()
+            || ex_command(&mut &rest[..]).is_ok()
+        {
+            return error;
+        }
+        self.detail = line.trim_ascii_end().to_vec();
+        UNKNOWN
+    }
     /// Keep where a command of a line left the cursor, for the ones after it.
     fn land(
         &mut self,
@@ -1148,7 +1163,13 @@ impl Editor {
         let counted = if ex { self.counted(&mut s)? } else { None };
         let range = match counted {
             Some(range) => Some(range),
-            None => match self.addresses(&mut s)? {
+            None => match self
+                .addresses(&mut s)
+                .map_err(|e| self.unheard(e, start, s))?
+            {
+                Some((low, high)) if low > high && self.unheard(ADDRESS, start, s) == UNKNOWN => {
+                    return Err(UNKNOWN);
+                }
                 Some(range) => Some(self.turned(range, s.trim_ascii_start(), out)?),
                 None => None,
             },

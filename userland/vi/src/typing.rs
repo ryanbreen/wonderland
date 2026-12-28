@@ -1,4 +1,5 @@
 //! How keys come in: as they are typed, from a mapping, from a register, or from :normal.
+use crate::console::ESCAPE as ESCAPE_WAIT;
 use crate::edit::{word, Cut, Look, Result, Visual, ESCAPE, MAX_COUNT};
 use crate::motion::Pos;
 use bu_bytes::ByteSlice;
@@ -173,13 +174,13 @@ impl Visual {
     }
 
     /// How long an Escape waits for the rest of the bytes that some keys send: Vim's
-    /// reference manual, ttimeoutlen. Below 0 it is as short as people do not notice.
+    /// reference manual, ttimeoutlen. Below 0 it is what it is at first.
     pub fn key_patience(&self) -> Duration {
         let long = self.editor.num("ttimeoutlen") as isize;
         match u64::try_from(long) {
             Ok(_) if !self.editor.flag("ttimeout") && !self.editor.flag("timeout") => Duration::MAX,
             Ok(long) => Duration::from_millis(long),
-            Err(_) => Duration::from_millis(50),
+            Err(_) => ESCAPE_WAIT,
         }
     }
 
