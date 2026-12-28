@@ -561,10 +561,14 @@ impl Settings {
     }
 }
 impl Onward {
+    /// Whether a cache keeps answers. "off" is an empty name.
+    pub fn has_cache(&self) -> bool {
+        self.cache.as_ref().is_some_and(|name| !name.0.is_empty())
+    }
     /// The same for that of an answer, where X-Accel-Buffering has a say.
     pub fn keeps_answers(&self) -> bool {
         let may_ask = self.ignore_headers & crate::proxy::ignored::BUFFERING == 0;
-        (self.max_temp_file_size > 0 || self.cache.is_some()) && (self.buffering || may_ask)
+        (self.max_temp_file_size > 0 || self.has_cache()) && (self.buffering || may_ask)
     }
 }
 

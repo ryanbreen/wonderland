@@ -403,8 +403,7 @@ impl Reader<'_> {
                 .filter(|own| *own != Protocol::Http);
             for protocol in programs {
                 let onward = node.settings.onward(protocol);
-                let has_cache = onward.cache.as_ref().is_some_and(|name| !name.0.is_empty());
-                if has_cache && onward.cache_key.is_none() {
+                if onward.has_cache() && onward.cache_key.is_none() {
                     let own = protocol.prefix();
                     let text = format!("no \"{own}_cache_key\" for \"{own}_cache\"");
                     (self.tell)(Level::Warn, &(text + &self.http_end));
