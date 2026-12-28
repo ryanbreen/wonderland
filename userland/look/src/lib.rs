@@ -62,8 +62,8 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         std::env::var_os("WORDLIST").unwrap_or_else(|| "/usr/share/dict/words".into())
     };
     let file = rest.first().copied().unwrap_or(&default);
-    let input = match std::fs::File::open(file) {
-        Ok(f) => BufReader::new(bu_diag::Labeled::new(bu_diag::input_name(file), f)),
+    let input = match File::open(file) {
+        Ok(f) => f,
         // The reference names the file by its exact bytes and exits 1
         // (bcapture, util-linux 2.41.5).
         Err(e) => {
@@ -87,31 +87,90 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         raw = &raw[..i + u.width()];
     }
     let prefix: Vec<_> = raw.units().filter(accept).collect();
+    let bare = !dictionary && !fold;
+    // Where a line stands beside those that begin with the prefix.
+    let order = |line: &[u8]| {
+        if bare {
+            return line[..line.len().min(raw.len())].cmp(raw);
+        }
+        let mut chars = line.units().filter(accept);
+        let differs = prefix.iter().find_map(|&wanted| {
+            let Some(found) = chars.next() else {
+                return Some(Ordering::Less);
+            };
+            let same = |a: char, b| a == b || fold && a.to_lowercase().eq(b.to_lowercase());
+            (!found.equal(wanted, same)).then(|| place(found, fold).cmp(&place(wanted, fold)))
+        });
+        differs.unwrap_or(Ordering::Equal)
+    };
     let mut found = false;
     let result = bu_diag::stdout(|out| {
-        for line in input.split(b'\n') {
-            let line = line?;
-            let mut chars = line.units().filter(accept);
-            if prefix.iter().all(|u| {
-                chars.next().is_some_and(|v| {
-                    v.equal(*u, |a, b| {
-                        a == b || fold && a.to_lowercase().eq(b.to_lowercase())
-                    })
-                })
-            }) {
-                found = true;
-                out.write_all(&line)?;
-                writeln!(out)?;
-            } else if found {
+        let label = |e| bu_diag::labeled(bu_diag::input_name(file), e);
+        let start = first(&input, &order).map_err(label)?;
+        for sorted in [true, false] {
+            if !sorted && start == 0 || found {
                 break;
+            }
+            if start > 0 {
+                let start = if sorted { start } else { 0 };
+                (&input).seek(SeekFrom::Start(start)).map_err(label)?;
+            }
+            let (mut lines, mut line) = (BufReader::with_capacity(BLOCK, &input), Vec::new());
+            while lines.read_until(b'\n', &mut line).map_err(label)? != 0 {
+                let text = line.strip_suffix(b"\n").unwrap_or(&line);
+                let place = order(text);
+                if place.is_eq() {
+                    found = true;
+                    out.write_all(text)?;
+                    out.write_all(b"\n")?;
+                } else if found || sorted && start > 0 && place.is_gt() {
+                    break;
+                }
+                line.clear();
             }
         }
         Ok(())
     });
     diag.finish(result, u8::from(!found))
 }
+
+const BLOCK: usize = 64 * 1024;
+
+/// A line of a sorted file that stands before all that the caller looks for, and so near them
+/// that reading from there is quick. In a file that is not sorted, it may be any line.
+fn first(file: &File, order: impl Fn(&[u8]) -> Ordering) -> io::Result<u64> {
+    let about = file.metadata()?;
+    let (mut low, mut high) = (0, if about.is_file() { about.len() } else { 0 });
+    let mut input = BufReader::with_capacity(4096, file);
+    let mut line = Vec::new();
+    while low + (BLOCK as u64) < high {
+        let middle = low + (high - low) / 2;
+        input.seek(SeekFrom::Start(middle))?;
+        let start = middle + input.skip_until(b'\n')? as u64;
+        line.clear();
+        let length = input.read_until(b'\n', &mut line)? as u64;
+        if start < high && order(line.strip_suffix(b"\n").unwrap_or(&line)).is_lt() {
+            low = start + length;
+        } else {
+            high = middle;
+        }
+    }
+    input.seek(SeekFrom::Start(0))?;
+    Ok(low)
+}
+
+fn place(unit: Unit, fold: bool) -> u32 {
+    match unit {
+        Unit::Scalar(c) if fold => c.to_lowercase().next().unwrap_or(c).into(),
+        Unit::Scalar(c) => c.into(),
+        Unit::Invalid(b) => u32::from(char::MAX) + u32::from(b),
+    }
+}
+
 use bu_bytes::{ByteSlice, Unit};
 use std::{
-    io::{BufRead, BufReader, Write},
+    cmp::Ordering,
+    fs::File,
+    io::{self, BufRead, BufReader, Seek, SeekFrom, Write},
     os::unix::ffi::OsStrExt,
 };

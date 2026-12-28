@@ -46,7 +46,14 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     if let Err(e) = input.read_to_end(&mut data) {
         return diag.error(bu_diag::labeled(reading, e), 1);
     }
-    let mut graph = BTreeMap::<&[u8], Node>::new();
+    let mut numbers = HashMap::<&[u8], usize>::new();
+    let mut graph = Vec::<Node>::new();
+    let mut number = |word, graph: &mut Vec<Node>| {
+        *numbers.entry(word).or_insert_with(|| {
+            graph.push(Node::default());
+            graph.len() - 1
+        })
+    };
     let mut words = data
         .split(u8::is_ascii_whitespace)
         .filter(|s| !s.is_empty());
@@ -60,85 +67,96 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 1,
             );
         };
-        graph.entry(a).or_default();
+        let from = number(a, &mut graph);
         if a != b {
-            graph.entry(b).or_default().incoming += 1;
-            graph.get_mut(a).unwrap().next.push(b);
+            let to = number(b, &mut graph);
+            graph[to].incoming += 1;
+            graph[from].next.push(to);
         }
     }
-    let mut ready: VecDeque<_> = graph
-        .iter()
-        .filter(|(_, n)| n.incoming == 0)
-        .map(|(&k, _)| k)
-        .collect();
+    // What nothing holds back comes in the order of the names, and so does the choice of a loop.
+    let mut names: Vec<(&[u8], usize)> = numbers.into_iter().collect();
+    names.sort_unstable();
+    let mut words = vec![&b""[..]; names.len()];
+    for &(word, i) in &names {
+        words[i] = word;
+    }
+    let mut ready: VecDeque<_> = names.iter().map(|&(_, i)| i).collect();
+    ready.retain(|&i| graph[i].incoming == 0);
+    let mut waiting = names.iter().map(|&(_, i)| i).peekable();
+    // The words that hold back each one, once there is a loop.
+    let mut holders: Vec<VecDeque<usize>> = Vec::new();
     let mut failed = false;
     let result = bu_diag::stdout(|out| {
-        while !graph.is_empty() {
-            while let Some(key) = ready.pop_front() {
-                let node = graph.remove(key).unwrap();
-                out.write_all(key)?;
-                writeln!(out)?;
-                for dst in node.next.into_iter().rev() {
-                    let target = graph.get_mut(dst).unwrap();
-                    target.incoming -= 1;
-                    if target.incoming == 0 {
-                        ready.push_back(dst);
+        loop {
+            while let Some(i) = ready.pop_front() {
+                graph[i].done = true;
+                out.write_all(words[i])?;
+                out.write_all(b"\n")?;
+                for to in std::mem::take(&mut graph[i].next).into_iter().rev() {
+                    graph[to].incoming -= 1;
+                    if graph[to].incoming == 0 {
+                        ready.push_back(to);
                     }
                 }
             }
-            if graph.is_empty() {
-                break;
-            }
+            while waiting.next_if(|&i| graph[i].done).is_some() {}
+            let Some(&first) = waiting.peek() else {
+                return Ok(());
+            };
             failed = true;
-            // Every remaining node has a predecessor. Following those links
-            // must revisit a node, even if the first one is downstream of a loop.
-            let mut pred = BTreeMap::new();
-            for (&src, n) in &graph {
-                for &dst in &n.next {
-                    pred.entry(dst).or_insert(src);
+            if holders.is_empty() {
+                holders.resize_with(graph.len(), VecDeque::new);
+                for &(_, i) in &names {
+                    for &to in &graph[i].next {
+                        holders[to].push_back(i);
+                    }
                 }
             }
-            let mut key = *graph.keys().next().unwrap();
-            let mut seen = BTreeMap::new();
+            // Something holds back every word that is left. Going back from one to the next
+            // must come to a word again, even if the first one is behind a loop.
             let mut chain = Vec::new();
+            let mut seen = HashMap::new();
+            let mut at = first;
             let start = loop {
-                if let Some(pos) = seen.insert(key, chain.len()) {
-                    break pos;
+                if let Some(place) = seen.insert(at, chain.len()) {
+                    break place;
                 }
-                chain.push(key);
-                key = pred[key];
+                chain.push(at);
+                while holders[at].front().is_some_and(|&from| graph[from].done) {
+                    holders[at].pop_front();
+                }
+                at = holders[at][0];
             };
             diag.error(
                 format_args!("{}: input contains a loop:", bu_diag::input_name(path)),
                 1,
             );
             let mut err = std::io::stderr().lock();
-            for word in std::iter::once(&key).chain(chain[start + 1..].iter().rev()) {
+            for &i in std::iter::once(&at).chain(chain[start + 1..].iter().rev()) {
                 err.write_all(b"tsort: ")?;
-                err.write_all(word)?;
+                err.write_all(words[i])?;
                 writeln!(err)?;
             }
-            let from = graph.get_mut(pred[key]).unwrap();
-            let before = from.next.len();
-            from.next.retain(|&dst| dst != key);
-            let removed = before - from.next.len();
-            let target = graph.get_mut(key).unwrap();
-            target.incoming -= removed;
-            if target.incoming == 0 {
-                ready.push_back(key);
+            let from = holders[at][0];
+            holders[at].retain(|&holder| holder != from);
+            graph[from].next.retain(|&to| to != at);
+            graph[at].incoming = holders[at].iter().filter(|&&i| !graph[i].done).count();
+            if graph[at].incoming == 0 {
+                ready.push_back(at);
             }
         }
-        Ok(())
     });
     diag.finish(result, failed.into())
 }
 use std::{
-    collections::{BTreeMap, VecDeque},
+    collections::{HashMap, VecDeque},
     ffi::OsStr,
     io::{Read, Write},
 };
 #[derive(Default)]
-struct Node<'a> {
+struct Node {
     incoming: usize,
-    next: Vec<&'a [u8]>,
+    next: Vec<usize>,
+    done: bool,
 }
