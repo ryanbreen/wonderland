@@ -433,7 +433,10 @@ impl Session {
                 // Over UDP, one message has the changes, or the SOA record that
                 // tells the client to ask over TCP (RFC 1995 section 2).
                 if let Some(s) = stream.filter(|_| l.transfer()) {
-                    return Ok(self.transfer(&l, reply, s, check));
+                    match self.transfer(&l, reply, s, check) {
+                        Some(outcome) => return Ok(outcome),
+                        None => continue,
+                    }
                 }
                 return Ok(Outcome::Reply(reply.into()));
             }
@@ -442,14 +445,15 @@ impl Session {
         none();
         Ok(Outcome::Silent)
     }
-    /// Show a zone as it comes, message by message, until its end.
+    /// Show a zone as it comes, message by message, until its end. There is no outcome if the
+    /// connection ends before that, which is told.
     fn transfer(
         &self,
         l: &Lookup,
         mut reply: Reply,
         mut stream: Line,
         mut check: Option<Check>,
-    ) -> Outcome {
+    ) -> Option<Outcome> {
         let start = Instant::now() - reply.elapsed;
         let brief = l.brief || self.short;
         let mut state = End::default();
@@ -493,25 +497,20 @@ impl Session {
             }
             if !fine {
                 say("; Transfer failed.\n");
-                return Outcome::Told;
+                return Some(Outcome::Told);
             }
             if whole {
                 reply.elapsed = start.elapsed();
                 reply.size = totals[1];
                 reply.transfer = Some([totals[0], count]);
-                return Outcome::Reply(reply.into());
+                return Some(Outcome::Reply(reply.into()));
             }
             self.clock.start(Some(self.timeout));
             let bytes = match stream.message() {
                 Ok(bytes) => bytes,
                 Err(e) => {
-                    match self.yaml {
-                        true => self.refuse(
-                            talk::trouble(reply.address, &e).trim_matches([';', ' ', '\n']),
-                        ),
-                        false => say(&talk::trouble(reply.address, &e)),
-                    }
-                    return Outcome::Told;
+                    self.trouble(&talk::trouble(reply.address, &e));
+                    return None;
                 }
             };
             reply.message = Message::read(&bytes);
@@ -519,7 +518,7 @@ impl Session {
             reply.size = bytes.len();
             if let Some(fault) = reply.message.broken {
                 self.unread(&bytes, fault.why);
-                return Outcome::Told;
+                return Some(Outcome::Told);
             }
             if let Err(why) = check
                 .as_mut()

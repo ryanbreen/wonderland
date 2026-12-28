@@ -771,10 +771,11 @@ fn hwclock(
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
-    let (out, err) = (&mut bu_sys::stdout(), &mut io::stderr().lock());
-    let (status, written) = hwclock(&args, &mut Machine::default(), out, err);
+    let mut out = bu_diag::Output::new(bu_sys::stdout());
+    let err = &mut io::stderr().lock();
+    let (status, written) = hwclock(&args, &mut Machine::default(), &mut out, err);
     match written {
-        Ok(()) => status.into(),
+        Ok(()) => out.finish(NAME, status, 1),
         Err(e) => {
             complain(err, bu_diag::write_error(&e));
             ExitCode::FAILURE

@@ -307,7 +307,7 @@ International names are for a UTF-8 locale, and not when `IDN_DISABLE` is in the
 
 ## Exit status
 
-0 when a server replied, whatever its reply said, 1 for a mistake on the command line, 8 when the batch file cannot be read, 9 when no server replied, and 10 for another error. The last query of several gives the status.
+0 when a server replied, whatever its reply said, 1 for a mistake on the command line, 8 when the batch file cannot be read, 9 when no server replied or a transfer ended before the whole zone was there, and 10 for another error, such as output that cannot be written. The last query of several gives the status.
 
 ## Files
 

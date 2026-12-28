@@ -292,7 +292,8 @@ xn\-\- form (UTS 46), and one that has no such form as it is.
 In a reply, a label whose xn\-\- form is wrong stays as it is. The original leaves it empty.
 .SH EXIT STATUS
 0 when a server replied, whatever its reply said, 1 for a mistake on the command line,
-8 when the batch file cannot be read, 9 when no server replied, and 10 for another error.
+8 when the batch file cannot be read, 9 when no server replied or a transfer ended before the whole
+zone was there, and 10 for another error, such as output that cannot be written.
 The last query of several gives the status.
 .SH FILES
 .TP

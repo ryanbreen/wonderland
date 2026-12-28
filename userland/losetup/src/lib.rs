@@ -547,7 +547,9 @@ pub fn run(args: &[OsString], root: &Path, kernel: &mut dyn Kernel, out: &mut dy
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::restore_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
-    run(&args, Path::new("/"), &mut System, &mut bu_sys::Stdout, &mut io::stderr().lock()).into()
+    let mut out = bu_diag::Output::new(bu_sys::Stdout);
+    let status = run(&args, Path::new("/"), &mut System, &mut out, &mut io::stderr().lock());
+    out.finish(NAME, status, 1)
 }
 
 #[cfg(test)]

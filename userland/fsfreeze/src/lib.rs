@@ -147,7 +147,9 @@ fn mount_root(here: (u64, u64), parent: (u64, u64)) -> bool {
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
-    run(&args, &mut System, &mut bu_sys::Stdout, &mut bu_sys::messages().lock()).into()
+    let mut out = bu_diag::Output::new(bu_sys::Stdout);
+    let status = run(&args, &mut System, &mut out, &mut bu_sys::messages().lock());
+    out.finish(NAME, status, 1)
 }
 
 #[cfg(test)]

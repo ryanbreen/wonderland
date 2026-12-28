@@ -585,6 +585,31 @@ mod tests {
         assert_eq!(worker.join().unwrap(), [source; 2]);
         assert!(matches!(outcome, Ok(Outcome::Reply(_))));
     }
+    /// A part of a zone is no success, and dig asks for all of it again.
+    #[test]
+    fn a_transfer_that_ends_early_is_no_reply() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let worker = std::thread::spawn(move || {
+            for stream in listener.incoming().take(2) {
+                let mut stream = talk::Stream(stream.unwrap());
+                let mut reply = stream.message().unwrap();
+                // The question, and one SOA record of the zone.
+                reply.truncate(12 + 5 + 4);
+                (reply[2], reply[7], reply[11]) = (0x84, 1, 0);
+                reply.extend([0xc0, 12, 0, 6, 0, 1, 0, 0, 0, 60, 0, 22, 0, 0]);
+                reply.extend([0; 20]);
+                stream.send(&reply).unwrap();
+            }
+        });
+        let mut lookup = Lookup::default();
+        (lookup.ty, lookup.tries) = (wire::AXFR, 2);
+        let name = Server { address, name: "one".into() };
+        let session = Session { port: Some(address.port()), short: true, ..Session::default() };
+        let outcome = session.ask(&lookup, b"\x03one\0", "one", &[name]);
+        worker.join().unwrap();
+        assert!(matches!(outcome, Ok(Outcome::Silent)));
+    }
     /// As in the original, whose replies to class ANY have the class of the zone.
     #[test]
     fn any_class_takes_the_class_of_the_first_record() {

@@ -174,14 +174,10 @@ fn exec_error(program: &OsStr, error: &io::Error) -> (String, u8) {
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
-    let end = run(&args, &mut Kernel, &mut bu_sys::stdout(), &mut bu_sys::messages().lock());
+    let mut out = bu_diag::Output::new(bu_sys::stdout());
+    let end = run(&args, &mut Kernel, &mut out, &mut bu_sys::messages().lock());
     match end {
-        End::Exit(status) => {
-            if bu_sys::stdout().flush().is_err() {
-                return ExitCode::FAILURE;
-            }
-            status.into()
-        }
+        End::Exit(status) => out.finish(NAME, status, 1),
         End::Run(words) => {
             let error = bu_sys::preserve_sigpipe(Command::new(&words[0]).args(&words[1..])).exec();
             let (message, status) = exec_error(&words[0], &error);
