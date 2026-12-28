@@ -79,6 +79,8 @@ pub use file_status::Mount;
 pub use file_status::{fstatfs, statfs};
 #[cfg(target_os = "linux")]
 mod memfile;
+#[cfg(all(target_os = "linux", target_env = "musl"))]
+mod memory;
 mod newer;
 #[cfg(target_arch = "x86_64")]
 pub use newer::fetch;
