@@ -28,7 +28,7 @@ def setUpModule():
         return
     programs = [word for name in ("sftp", "scp", "sftp-server", "ssh-keygen", "ssh-copy-id") for word in ("-p", name)]
     subprocess.run(
-        ["cargo", "build", "--manifest-path", ROOT / "userland/Cargo.toml", "--offline", "--locked",
+        ["cargo", "build", "--manifest-path", ROOT / "userland/Cargo.toml", "--locked",
          "--quiet", "--target-dir", ROOT / "userland/target", *programs],
         check=True, timeout=600)
 
