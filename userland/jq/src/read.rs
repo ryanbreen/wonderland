@@ -80,7 +80,11 @@ pub struct Reader<S> {
     ended: bool,
     /// Whether the byte after a word was looked at. An error counts it.
     past: bool,
-    /// The lines that ended in the text that is no longer in the buffer, and the bytes since.
+    /// Whether the rest of a line was left out, which an error does.
+    skipped: bool,
+    /// Where the text begins that the next two do not have.
+    base: usize,
+    /// The lines that ended in the text before that, and the bytes since.
     lines: usize,
     column: usize,
     /// The lines that ended in this file before this place in the buffer.
@@ -119,7 +123,8 @@ pub fn parse(text: &str) -> Result<Value> {
 fn fault(fault: Fault) -> &'static str {
     match fault {
         Fault::Escape => "Invalid escape",
-        Fault::Digits => "Invalid \\uXXXX escape",
+        Fault::Short => "Invalid \\uXXXX escape",
+        Fault::Digits => "Invalid characters in \\uXXXX escape",
         Fault::Pair => "Invalid \\uXXXX\\uXXXX surrogate pair escape",
         Fault::Control => {
             "Invalid string: control characters from U+0000 through U+001F must be escaped"
@@ -149,6 +154,8 @@ impl<S: Source> Reader<S> {
             end: 0,
             ended: false,
             past: false,
+            skipped: false,
+            base: 0,
             lines: 0,
             column: 0,
             counted: 0,
@@ -168,6 +175,7 @@ impl<S: Source> Reader<S> {
         }
         let gone = &self.buffer[..self.at];
         (self.lines, self.column) = self.position(self.at);
+        self.base = 0;
         self.file_lines += newlines(&gone[self.counted.min(self.at)..]);
         self.counted = self.counted.saturating_sub(self.at);
         self.buffer.copy_within(self.at..self.end, 0);
@@ -188,17 +196,17 @@ impl<S: Source> Reader<S> {
 
     /// The lines before a place in the buffer, and the bytes since the last one.
     fn position(&self, place: usize) -> (usize, usize) {
-        let text = &self.buffer[..place];
+        let text = &self.buffer[self.base..place];
         match text.iter().rposition(|byte| *byte == b'\n') {
-            None => (self.lines, self.column + place),
-            Some(last) => (self.lines + newlines(text), place - last - 1),
+            None => (self.lines, self.column + text.len()),
+            Some(last) => (self.lines + newlines(text), text.len() - last - 1),
         }
     }
 
     /// The lines of this file that were read, with the one that holds this place unless each
     /// line is a value.
     pub fn line_number(&mut self, whole: bool) -> usize {
-        if !whole {
+        if !whole || self.skipped {
             self.file_lines += newlines(&self.buffer[self.counted..self.at.max(self.counted)]);
             self.counted = self.at.max(self.counted);
             return self.file_lines;
@@ -222,6 +230,7 @@ impl<S: Source> Reader<S> {
     #[inline]
     fn token(&mut self) -> Result<Token> {
         self.past = false;
+        self.skipped = false;
         loop {
             if self.at == self.end && !self.fill() {
                 return Ok(Token::End);
@@ -353,19 +362,23 @@ impl<S: Source> Reader<S> {
         self.inside &= value.is_ok();
         value
     }
-    /// Go on after an error with the next line.
+    /// Go on after an error with the next line. What is left out has no part in later places.
     pub fn skip(&mut self) {
         self.events = Events::default();
+        self.skipped = true;
+        let place = self.position((self.at + usize::from(self.past)).min(self.end));
         loop {
             if let Some(more) = find_byte(&self.buffer[self.at..self.end], b'\n') {
                 self.at += more + 1;
-                return;
+                break;
             }
             self.at = self.end;
             if !self.fill() {
-                return;
+                break;
             }
         }
+        self.base = self.at;
+        (self.lines, self.column) = place;
     }
 
     /// Whether a number has ended, and was not cut off.
@@ -384,10 +397,11 @@ impl<S: Source> Reader<S> {
         Err(self.error("Potentially truncated top-level numeric value"))
     }
 
-    /// Whether a word at the top is followed by what cannot be there.
+    /// Whether a word at the top is followed by what cannot be there, which is an error soon.
     #[inline]
     fn is_joined(&self) -> bool {
-        self.past && matches!(self.buffer[self.at..self.end].first(), Some(b',' | b':'))
+        let next = self.buffer[self.at..self.end].first();
+        self.past && matches!(next, Some(b',' | b':' | b']' | b'}'))
     }
 
     fn whole(&mut self) -> Result<Option<Value>> {

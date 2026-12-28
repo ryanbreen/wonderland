@@ -50,6 +50,8 @@ pub fn plain<const DELETE: bool>(bytes: &[u8]) -> (usize, bool) {
 pub enum Fault {
     /// There is no such escape.
     Escape,
+    /// `\u` with less than four bytes after it.
+    Short,
     /// `\u` without four hexadecimal digits.
     Digits,
     /// The first half of a pair without the second one.
@@ -77,7 +79,8 @@ pub fn unescape(mut text: &[u8], out: &mut Vec<u8>) -> Result<(), Fault> {
         };
         text = rest;
         if *letter == b'u' {
-            let mut code = unit(text).ok_or(Fault::Digits)?;
+            let wrong = if text.len() < 4 { Fault::Short } else { Fault::Digits };
+            let mut code = unit(text).ok_or(wrong)?;
             text = &text[4..];
             if (0xd800..0xdc00).contains(&code) {
                 let second = text.strip_prefix(b"\\u").and_then(unit);
@@ -180,7 +183,8 @@ fn escapes_come_back_from_their_text() {
     for (bad, fault) in [
         ("\\x", Fault::Escape),
         ("\\", Fault::Escape),
-        ("\\u12", Fault::Digits),
+        ("\\u12", Fault::Short),
+        ("\\u12x4", Fault::Digits),
         ("\\ud800x", Fault::Pair),
         ("\\ud800\\u0041", Fault::Pair),
         ("\n", Fault::Control),

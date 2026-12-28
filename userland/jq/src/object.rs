@@ -71,6 +71,9 @@ impl Object {
     pub fn get(&self, name: &[u8]) -> Option<&Value> {
         self.place(name).map(|place| &self.entries[place].1)
     }
+    pub fn get_mut(&mut self, name: &[u8]) -> Option<&mut Value> {
+        self.place(name).map(|place| &mut self.entries[place].1)
+    }
     /// The value of a name, which is null if it is new.
     pub fn entry(&mut self, name: &Text) -> &mut Value {
         let place = match self.place(name.as_bytes()) {

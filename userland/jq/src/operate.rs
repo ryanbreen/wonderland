@@ -327,7 +327,7 @@ pub fn places(array: &[Value], part: &[Value]) -> Value {
 type Change<'a> = &'a mut dyn FnMut(Value) -> Result<Option<Value>>;
 
 /// Change the value at a path, and tell whether there still is one. What is missing on the way
-/// to it is made.
+/// to it is made, but only for a value.
 pub fn update(root: &mut Value, path: &[Value], change: Change<'_>) -> Result<bool> {
     let Some((key, rest)) = path.split_first() else {
         let changed = change(std::mem::take(root))?;
@@ -340,7 +340,40 @@ pub fn update(root: &mut Value, path: &[Value], change: Change<'_>) -> Result<bo
             return update_slice(root, bounds, rest, change);
         }
     }
-    update(child(root, key)?, rest, change)
+    if let Some(child) = present(root, key) {
+        return update(child, rest, change);
+    }
+    fill(root, key, &mut |new| update(new, rest, change))
+}
+
+/// The value in an array or an object, if it is there.
+pub fn present<'a>(of: &'a mut Value, key: &Value) -> Option<&'a mut Value> {
+    match (of, key.kind()) {
+        (Value::Object(object), Kind::String) => {
+            std::rc::Rc::make_mut(object).get_mut(key.text()?.as_bytes())
+        }
+        (Value::Array(array), Kind::Number) => {
+            let at = at(key.number()?, array.as_slice().len());
+            if at < 0.0 {
+                return None;
+            }
+            array.unshared().get_mut(at as usize)
+        }
+        _ => None,
+    }
+}
+/// Put what MAKE makes of null in a place that has nothing, and tell whether it made a value.
+pub fn fill(
+    of: &mut Value,
+    key: &Value,
+    make: &mut dyn FnMut(&mut Value) -> Result<bool>,
+) -> Result<bool> {
+    let mut new = index(of, key)?;
+    let made = make(&mut new)?;
+    if made {
+        *child(of, key)? = new;
+    }
+    Ok(made)
 }
 
 /// The value in an array or an object, which is made if it is missing.
@@ -393,10 +426,10 @@ fn update_slice(
     change: Change<'_>,
 ) -> Result<bool> {
     let mut part = slice_at(root, key)?;
-    if root.text().is_some() {
-        return fail("Cannot update string slices");
-    }
     let there = update(&mut part, rest, change)?;
+    if root.text().is_some() {
+        return if there { fail("Cannot update string slices") } else { Ok(false) };
+    }
     let new = match (part, there) {
         (Value::Array(new), _) => new.into_vec(),
         (Value::Null, false) => Vec::new(),

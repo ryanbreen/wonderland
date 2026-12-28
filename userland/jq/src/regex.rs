@@ -26,6 +26,7 @@ fn translated(pattern: &str) -> Result<Translated> {
         letters.into_iter().any(|letter| letter == b'm')
     });
     let mut class = false;
+    let mut called = None;
     let mut rest = pattern;
     while let Some(next) = rest.chars().next() {
         let after = &rest[next.len_utf8()..];
@@ -43,6 +44,20 @@ fn translated(pattern: &str) -> Result<Translated> {
                     break;
                 };
                 match letter {
+                    'k' if !class => {
+                        let name = after[1..].strip_prefix('<');
+                        called = called.or(name.and_then(|name| name.split('>').next()));
+                        text.push_str("\\k");
+                    }
+                    // Capital letters are those also where the case of others says nothing.
+                    'p' | 'P' if !class && after[1..].starts_with('{') => {
+                        let end = after.find('}').map_or(after.len(), |end| end + 1);
+                        text.push_str("(?-i:\\");
+                        text.push_str(&after[..end]);
+                        text.push(')');
+                        rest = &after[end..];
+                        continue;
+                    }
                     'v' => text.push_str("\\x0b"),
                     'O' if !class => text.push_str("(?s:.)"),
                     'h' | 'H' | 'V' | 'i'..='j' | 'I'..='J' | 'l'..='m' | 'L'..='M' | 'q' | 'T'
@@ -79,6 +94,10 @@ fn translated(pattern: &str) -> Result<Translated> {
                 continue;
             }
             '{' if !class && after.starts_with(',') => text.push('\\'),
+            '(' if !class && after.starts_with("?#") && after.contains(')') => {
+                rest = after.split_once(')').map_or("", |(_, rest)| rest);
+                continue;
+            }
             '(' if !class => {
                 let name = after.strip_prefix("?<").or_else(|| after.strip_prefix("?'"));
                 if let Some(name) = name.filter(|name| !name.starts_with(['=', '!'])) {
@@ -107,7 +126,12 @@ fn translated(pattern: &str) -> Result<Translated> {
         text.push(next);
         rest = after;
     }
-    Ok(all)
+    match called.filter(|called| !all.names.iter().any(|(_, name)| name == called)) {
+        Some(name) if name.starts_with(char::is_alphabetic) => {
+            fail(format!("Regex failure: undefined name <{name}> reference"))
+        }
+        _ => Ok(all),
+    }
 }
 
 /// A pattern with the flags that say how to use it.
@@ -116,7 +140,6 @@ pub struct Pattern {
     /// The name of each group.
     names: Vec<Value>,
     all: bool,
-    not_empty: bool,
     source: (Text, Option<Text>),
 }
 /// The last patterns that were used, so that each is read only once.
@@ -142,6 +165,7 @@ fn reason(error: Error) -> String {
         "unrecognized character after (? or (?-" => "undefined group option",
         "reference to non-existent subpattern" => "invalid backref number/name",
         "unknown POSIX class name" => "invalid POSIX bracket type",
+        "length of lookbehind assertion is not limited" => "invalid pattern in look-behind",
         other => other,
     };
     known.into()
@@ -202,6 +226,9 @@ impl Pattern {
         // Classes know all letters. Saying so costs time where there are none.
         let classes = text.as_str().contains('\\') || text.as_str().contains("[:");
         let mut source = String::from(if classes { "(*UCP)" } else { "" });
+        if not_empty {
+            source.push_str("(*NOTEMPTY)");
+        }
         if !inner.is_empty() {
             source.push_str(&format!("(?{inner})"));
         }
@@ -217,7 +244,7 @@ impl Pattern {
             let known = translated.names.iter().find(|(own, _)| own == name);
             names[group - 1] = known.map_or(name, |(_, name)| name).as_str().into();
         }
-        Ok(Self { regex, names, all, not_empty, source: (text, known) })
+        Ok(Self { regex, names, all, source: (text, known) })
     }
 
     /// Call DONE with each match.
@@ -234,9 +261,7 @@ impl Pattern {
             if whole.is_empty() {
                 from += text[from..].chars().next().map_or(1, char::len_utf8);
             }
-            if !(whole.is_empty() && self.not_empty) {
-                done(captures)?;
-            }
+            done(captures)?;
             if !self.all {
                 break;
             }
@@ -359,14 +384,7 @@ impl Patterns {
     pub fn test(&self, value: &Value, pattern: &Value, flags: Option<&Value>) -> Result<Value> {
         let text = text_of(value)?;
         let pattern = self.found(pattern, flags)?;
-        if pattern.not_empty {
-            let mut any = false;
-            pattern.each(text, |_| {
-                any = true;
-                Ok(())
-            })?;
-            return Ok(any.into());
-        }
+
         match pattern.regex.is_match(text) {
             Ok(is) => Ok(is.into()),
             Err(error) => fail(format!("Regex failure: {}", reason(error))),

@@ -1095,7 +1095,8 @@ pub fn descend<W: Way>(value: Value, way: W, out: Out<'_, W>) -> Result<()> {
     iterate(value, way, &mut |value, way| descend(value, way, out))
 }
 
-/// Change the values at the end of some steps, and tell whether there still is one.
+/// Change the values at the end of some steps. Without a step, tell whether there still is a
+/// value, and otherwise, whether there was a place for one.
 fn walk(
     value: &mut Value,
     legs: &[Leg],
@@ -1111,12 +1112,15 @@ fn walk(
     if matches!(key, Value::Object(_)) {
         let mut inner = |old: Value| {
             let mut old = old;
-            Ok(walk(&mut old, rest, change)?.then_some(old))
+            Ok((walk(&mut old, rest, change)? || !rest.is_empty()).then_some(old))
         };
         operate::update(value, std::slice::from_ref(key), &mut inner)?;
         return Ok(true);
     }
-    if !walk(operate::child(value, key)?, rest, change)? {
+    let Some(child) = operate::present(value, key) else {
+        return operate::fill(value, key, &mut |new| walk(new, rest, change));
+    };
+    if !walk(child, rest, change)? && rest.is_empty() {
         *value = operate::delete(std::mem::take(value), &vec![vec![key.clone()].into()].into())?;
     }
     Ok(true)
@@ -1130,14 +1134,14 @@ fn walk_all(
     match value {
         Value::Array(array) => {
             for (at, item) in array.unshared().iter_mut().enumerate() {
-                if !walk(item, legs, change)? {
+                if !walk(item, legs, change)? && legs.is_empty() {
                     gone.push(vec![at.into()].into());
                 }
             }
         }
         Value::Object(object) => {
             for (name, item) in Rc::make_mut(object).iter_mut() {
-                if !walk(item, legs, change)? {
+                if !walk(item, legs, change)? && legs.is_empty() {
                     gone.push(vec![name.clone().into()].into());
                 }
             }

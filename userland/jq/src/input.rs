@@ -146,10 +146,7 @@ impl Inputs {
             }
             if self.report {
                 let place = self.reader.place();
-                self.form = Form::Json;
-                self.report = false;
-                self.reader.records = false;
-                self.reader.rest();
+                self.reader.skip();
                 return Ok(Some(vec![message.into(), place].into()));
             }
             if !self.reader.records {

@@ -283,13 +283,13 @@ const NATIVE: &[(&str, usize, Native)] = &[
     }),
     ("infinite", 0, |_, _, _| Ok(f64::INFINITY.into())),
     ("nan", 0, |_, _, _| Ok(f64::NAN.into())),
-    ("isinfinite", 0, |_, value, _| Ok(math::argument(&value)?.is_infinite().into())),
-    ("isnan", 0, |_, value, _| Ok(math::argument(&value)?.is_nan().into())),
-    ("isnormal", 0, |_, value, _| Ok(math::argument(&value)?.is_normal().into())),
-    ("abs", 0, |_, value, _| match value.number() {
-        Some(number) if number < 0.0 => Ok((-number).into()),
-        Some(_) => Ok(value),
-        None => fail(format!("{} has no absolute value", told(&value))),
+    ("isinfinite", 0, |_, value, _| Ok(value.number().is_some_and(f64::is_infinite).into())),
+    ("isnan", 0, |_, value, _| Ok(value.number().is_some_and(f64::is_nan).into())),
+    ("isnormal", 0, |_, value, _| Ok(value.number().is_some_and(f64::is_normal).into())),
+    // What is not less than zero, in the order of all values, is its own absolute value.
+    ("abs", 0, |_, value, _| match value.order(&0.0.into()) {
+        Ordering::Less if !value.number().is_some_and(f64::is_nan) => operate::negate(&value),
+        _ => Ok(value),
     }),
     ("get_search_list", 0, |machine, _, _| Ok(machine.search.clone())),
     ("get_prog_origin", 0, |machine, _, _| Ok(machine.origin.clone())),
@@ -532,13 +532,16 @@ fn sort(value: Value) -> Result<Value> {
 fn unique(value: Value) -> Result<Value> {
     let mut items = match value {
         Value::Array(array) => array.into_vec(),
-        value => return not_both(&value, Ok, "sorted, as they are not both arrays"),
+        value => {
+            let own = |item| Ok(vec![item].into());
+            return not_both(&value, own, "sorted, as they are not both arrays");
+        }
     };
     items.sort_by(Value::order);
     items.dedup_by(|b, a| !is_nan(a) && a.order(b).is_eq());
     Ok(items.into())
 }
-/// The message about a value that is no array, and the keys of its elements.
+/// The message about a value that is no array, and the keys of its elements, each a list.
 fn not_both<T>(
     value: &Value,
     mut key: impl FnMut(Value) -> Result<Value>,
@@ -548,7 +551,7 @@ fn not_both<T>(
     for item in members(value)? {
         keys.push(key(item)?);
     }
-    let keys = keys.into_iter().map(|key| vec![key].into()).collect::<Vec<Value>>();
+
     fail(format!("{} and {} cannot be {what}", told(value), told(&keys.into())))
 }
 fn is_nan(value: &Value) -> bool {
@@ -989,7 +992,7 @@ impl Machine {
     fn listed(&self, tree: Tree, env: &Env, value: Value, what: &str) -> Result<Vec<Value>> {
         match value {
             Value::Array(array) => Ok(array.into_vec()),
-            other => not_both(&other, |item| self.key(tree, env, &item), what),
+            other => not_both(&other, |item| self.collect(tree, env, item), what),
         }
     }
 }
