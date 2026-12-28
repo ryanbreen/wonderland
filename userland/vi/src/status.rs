@@ -1,6 +1,6 @@
 //! The lines that statusline, rulerformat, and tabline make.
 use crate::display::{one_row, PLAIN};
-use bu_lines::status::{Item, Size};
+use bu_lines::status::{Item, Mark, Size};
 
 pub(crate) enum Value {
     Text(Vec<u8>),
@@ -20,8 +20,37 @@ pub(crate) fn asked_width(items: &[Item]) -> Option<usize> {
         _ => None,
     }
 }
+
+/// A line, and from which bytes on it looks like something else.
+#[derive(Clone, Default)]
+pub(crate) struct Shown {
+    pub text: Vec<u8>,
+    pub marks: Vec<(usize, Mark)>,
+}
+
+impl From<Vec<u8>> for Shown {
+    fn from(text: Vec<u8>) -> Self {
+        let marks = Vec::new();
+        Self { text, marks }
+    }
+}
+
+impl Shown {
+    /// The parts of the line that have one look.
+    pub fn parts(&self) -> Vec<(&[u8], &Mark)> {
+        let mut parts = Vec::new();
+        let (mut from, mut look) = (0, &Mark::Usual);
+        for (at, mark) in &self.marks {
+            parts.push((&self.text[from..*at], look));
+            (from, look) = (*at, mark);
+        }
+        parts.push((&self.text[from..], look));
+        parts
+    }
+}
+
 /// The line that the format makes, in so many columns.
-pub(crate) fn show(items: &[Item], columns: usize, value: &dyn Fn(&Key<'_>) -> Value) -> Vec<u8> {
+pub(crate) fn show(items: &[Item], columns: usize, value: &dyn Fn(&Key<'_>) -> Value) -> Shown {
     let mut line = Line::default();
     line.put(items, value);
     let cells = PLAIN.width(&line.text);
@@ -31,12 +60,16 @@ pub(crate) fn show(items: &[Item], columns: usize, value: &dyn Fn(&Key<'_>) -> V
         // Measured: each gets the same share, and the last one the rest.
         let share = (columns - cells) / count;
         let rest = (columns - cells) - share * (count - 1);
-        for (n, &at) in line.spreads.iter().enumerate().rev() {
+        for (n, &(at, marks)) in line.spreads.iter().enumerate().rev() {
             let blanks = if n + 1 == count { rest } else { share };
             line.text.splice(at..at, vec![b' '; blanks]);
+            for mark in &mut line.marks[marks..] {
+                mark.0 += blanks;
+            }
         }
     }
-    line.text
+    let Line { text, marks, .. } = line;
+    Shown { text, marks }
 }
 
 /// The text of some items, and where the special ones are in it.
@@ -45,7 +78,9 @@ struct Line {
     text: Vec<u8>,
     /// The last item that shows is the value of a field.
     valued: bool,
-    spreads: Vec<usize>,
+    /// Where each of them is, and after how many marks.
+    spreads: Vec<(usize, usize)>,
+    marks: Vec<(usize, Mark)>,
     cut: Option<usize>,
 }
 
@@ -60,9 +95,10 @@ impl Line {
                     self.valued = false;
                 }
                 Item::Spread => {
-                    self.spreads.push(self.text.len());
+                    self.spreads.push((self.text.len(), self.marks.len()));
                     self.valued = false;
                 }
+                Item::Look(mark) => self.marks.push((self.text.len(), mark.clone())),
                 // Measured: the first one counts.
                 Item::Cut => self.cut = self.cut.or(Some(self.text.len())),
                 Item::Field(key, size) => {
@@ -87,12 +123,16 @@ impl Line {
                 }
                 Item::Group(items, size) => {
                     let start = (self.text.len(), self.spreads.len());
+                    let marks = self.marks.len();
                     let before = self.cut;
-                    let some = self.put(items, value);
+                    let some = self.put(items, value) || !asks(items);
                     if !some && size.least == 0 {
                         // Vim's reference manual: a group without a value has no text either.
                         self.text.truncate(start.0);
                         self.spreads.truncate(start.1);
+                        for mark in &mut self.marks[marks..] {
+                            mark.0 = start.0;
+                        }
                         continue;
                     }
                     shows |= some;
@@ -100,6 +140,13 @@ impl Line {
                         let text = self.text.split_off(start.0);
                         let old = text.len();
                         let text = sized(text, *size);
+                        if !size.left || text.len() < old {
+                            // The blanks or what is missing are before them.
+                            for mark in &mut self.marks[marks..] {
+                                let at = (mark.0 + text.len()).saturating_sub(old);
+                                mark.0 = at.max(start.0);
+                            }
+                        }
                         // A cut in the group stays with the text after it.
                         if let (None, Some(at), false) =
                             (before, self.cut, size.left && text.len() > old)
@@ -123,13 +170,30 @@ impl Line {
         if from >= columns {
             self.text = one_row(&text, 0, columns.saturating_sub(1));
             self.text.push(b'>');
+            let end = self.text.len();
+            self.marks.retain(|mark| mark.0 < end);
             return;
         }
         self.text = one_row(&text, 0, from);
+        let least = self.text.len();
         self.text.push(b'<');
         self.text
             .extend(one_row(&text, cells + from + 1 - columns, cells));
+        for mark in self.marks.iter_mut().filter(|mark| mark.0 >= at) {
+            mark.0 = (mark.0 + self.text.len())
+                .saturating_sub(text.len())
+                .max(least);
+        }
     }
+}
+
+/// Whether some items show values, and not only text.
+fn asks(items: &[Item]) -> bool {
+    items.iter().any(|item| match item {
+        Item::Field(..) | Item::Value(..) => true,
+        Item::Group(items, _) => asks(items),
+        _ => false,
+    })
 }
 
 /// A number, or its first digits and how many more there are.
@@ -168,6 +232,37 @@ fn sized(mut text: Vec<u8>, size: Size) -> Vec<u8> {
 mod tests {
     use super::*;
     use bu_lines::status::parse;
+
+    #[test]
+    fn a_look_goes_with_the_text_after_it() {
+        // Measured: Vim's screens of these formats, 20 columns wide.
+        for (format, wanted) in [
+            ("a%#T#b%*c%1*d", "[a]T[b][c]1[d]"),
+            ("%#S#x%=%#T#y", "S[x                  ]T[y]"),
+            ("%5(%#T#ab%)c", "[   ]T[abc]"),
+            ("%.4(%#T#abcdef%)", "T[<def]"),
+            ("%(%#T#%m%)a", "T[a]"),
+            (
+                "%#S#abcdefghijkl%<mnop%#T#qrstuvwxyz",
+                "S[abcdefghijkl]T[<tuvwxyz]",
+            ),
+        ] {
+            let items = parse(format.as_bytes()).unwrap();
+            let line = show(&items, 20, &|_| Value::Text(Vec::new()));
+            let mut out = String::new();
+            for (text, mark) in line.parts() {
+                match mark {
+                    Mark::Usual => {}
+                    Mark::User(n) => out += &n.to_string(),
+                    Mark::Group(name) => out += &String::from_utf8_lossy(name),
+                }
+                if !text.is_empty() {
+                    out += &format!("[{}]", String::from_utf8_lossy(text));
+                }
+            }
+            assert_eq!(out, wanted, "{format}");
+        }
+    }
 
     #[test]
     fn a_format_makes_the_line_that_vim_shows() {
@@ -219,7 +314,7 @@ mod tests {
             ),
             ("%.40(%f%f%f%<%)", "a/f.txta/f.txta/f.t>"),
         ] {
-            let shown = parse(format.as_bytes()).map(|items| show(&items, 20, &value));
+            let shown = parse(format.as_bytes()).map(|items| show(&items, 20, &value).text);
             assert_eq!(shown.as_deref(), Ok(line.as_bytes()), "{format}");
         }
         for (format, error) in [

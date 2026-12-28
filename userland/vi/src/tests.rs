@@ -257,11 +257,8 @@ fn no_control_sequence_of_a_text_reaches_the_terminal() {
     for (text, shown) in [(text, "a<9b>2Jb<85>"), (b"a\x9b2J\xff", "a<9b>2J<ff>")] {
         for keys in [&b""[..], b":set list\r"] {
             let mut vi = edit(text, keys);
-            let (lines, ..) = vi.frame(5, 40);
-            assert_eq!(
-                lines[0].strip_suffix(b"$").unwrap_or(&lines[0]),
-                shown.as_bytes()
-            );
+            let line = crate::display::bare(&vi.frame(5, 40).0[0]);
+            assert_eq!(line.strip_suffix(b"$").unwrap_or(&line), shown.as_bytes());
             vi.message = text.to_vec();
             assert!(vi.frame(5, 40).0[4].starts_with(shown.as_bytes()));
         }

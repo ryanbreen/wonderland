@@ -15,6 +15,8 @@ use std::{
 #[derive(Clone, Copy, PartialEq)]
 pub enum Use {
     Sessions,
+    /// What responders said of the certificates of clients.
+    Statuses,
     Requests,
     Connections,
     /// The keys of a cache for the answers of one kind of server.

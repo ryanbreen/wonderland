@@ -1,0 +1,17 @@
+[package]
+name = "bu-rsync"
+version = "0.1.0"
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+publish.workspace = true
+
+[dependencies]
+bu-sys = { path = "../bu-sys" }
+bu-flate = { path = "../bu-flate" }
+bu-hash = { path = "../bu-hash" }
+bu-lz4 = { path = "../bu-lz4" }
+bu-ntlm = { path = "../bu-ntlm" }
+bu-zstd = { path = "../bu-zstd" }
+
+[lints]
+workspace = true

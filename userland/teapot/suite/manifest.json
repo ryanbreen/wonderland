@@ -1446,20 +1446,6 @@
       "fixture": "config"
     },
     {
-      "id": "unsupported-directive",
-      "argv": [
-        "-t",
-        "-e",
-        "log",
-        "-p",
-        ".",
-        "-c",
-        "unsupported-directive"
-      ],
-      "source": "manual",
-      "fixture": "config"
-    },
-    {
       "id": "unsupported-word",
       "argv": [
         "-t",

@@ -18,6 +18,7 @@ use crate::{
 use bu_flate::{GzipPacker, GzipUnpacker};
 use std::{
     cell::RefCell,
+    collections::VecDeque,
     fs::File,
     io,
     os::unix::fs::FileExt,
@@ -890,10 +891,22 @@ fn suits_range(x: &Exchange, reply: &Reply) -> bool {
         _ => bu_http::date::parse(field).is_some_and(|date| Some(date) == reply.modified),
     }
 }
+/// The pieces of a body from one place to another.
+fn part(pieces: &VecDeque<Piece>, start: u64, end: u64) -> impl Iterator<Item = Piece> + '_ {
+    let mut at = 0;
+    pieces.iter().filter_map(move |piece| {
+        let size = piece.size();
+        let (from, to) = (start.saturating_sub(at), end.saturating_sub(at).min(size));
+        at += size;
+        (from < to).then(|| match piece {
+            Piece::Bytes(bytes) => Piece::Bytes(bytes[from as usize..to as usize].into()),
+            Piece::File(base, _) => Piece::File(base + from, base + to),
+        })
+    })
+}
 /// Leave only parts of the file in the body, and give the field for one part.
 fn cut(reply: &mut Reply, parts: &[(u64, u64)], size: u64) -> Option<String> {
     let range = |(start, end): (u64, u64)| format!("bytes {start}-{}/{size}", end - 1);
-    let base = reply.body.base;
     if let [(start, end)] = *parts {
         reply.length = Some(end - start);
         if let Some(slices) = &mut reply.body.slices {
@@ -904,13 +917,13 @@ fn cut(reply: &mut Reply, parts: &[(u64, u64)], size: u64) -> Option<String> {
             reply.body.window = Some((start, end - start));
             return Some(range((start, end)));
         }
-        reply.body.pieces = [Piece::File(base + start, base + end)].into();
+        reply.body.pieces = part(&reply.body.pieces, start, end).collect();
         return Some(range((start, end)));
     }
     let boundary = format!("{:020}", BOUNDARY.fetch_add(1, Ordering::Relaxed) + 1);
     let kind = reply.kind.take().unwrap_or_default();
     let mut length = 0;
-    reply.body.pieces.clear();
+    let whole = std::mem::take(&mut reply.body.pieces);
     for &(start, end) in parts {
         let mut text = format!("\r\n--{boundary}\r\n").into_bytes();
         if !kind.is_empty() {
@@ -919,10 +932,7 @@ fn cut(reply: &mut Reply, parts: &[(u64, u64)], size: u64) -> Option<String> {
         text.extend(format!("Content-Range: {}\r\n\r\n", range((start, end))).as_bytes());
         length += text.len() as u64 + end - start;
         reply.body.pieces.push_back(Piece::Bytes(text));
-        reply
-            .body
-            .pieces
-            .push_back(Piece::File(base + start, base + end));
+        reply.body.pieces.extend(part(&whole, start, end));
     }
     let end = format!("\r\n--{boundary}--\r\n").into_bytes();
     length += end.len() as u64;
@@ -1187,10 +1197,7 @@ impl Output {
     }
     /// Whether nothing follows the head.
     pub fn is_empty(&self) -> bool {
-        let is_empty = |piece: &Piece| match piece {
-            Piece::Bytes(bytes) => bytes.is_empty(),
-            Piece::File(start, end) => start == end,
-        };
+        let is_empty = |piece: &Piece| piece.size() == 0;
         !self.is_made() && !self.body.is_open && self.body.pieces.iter().all(is_empty)
     }
     /// Look whether there is something for `fill`, where another server has it.
@@ -1486,17 +1493,13 @@ impl Output {
         if self.is_made() || self.is_chunked || self.has_ended {
             return Ok(());
         }
-        let size = |piece: &Piece| match piece {
-            Piece::Bytes(bytes) => bytes.len() as u64,
-            Piece::File(start, end) => end - start,
-        };
         // Above that, sendfile(2) costs less than to copy a file twice.
         let small = if self.uses_sendfile {
             8 << 10
         } else {
             32 << 10
         };
-        if self.body.pieces.iter().map(size).sum::<u64>() > small {
+        if self.body.pieces.iter().map(Piece::size).sum::<u64>() > small {
             return Ok(());
         }
         if self.body.reader.is_some() {

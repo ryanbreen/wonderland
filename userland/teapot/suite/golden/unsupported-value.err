@@ -1,2 +1,2 @@
-{prog}: [emerg] "ssl_early_data" directive is not supported, except as "off" in ./unsupported-value:7
+{prog}: [emerg] "engine:" in "ssl_certificate_key" is not supported in ./unsupported-value:8
 {prog}: configuration file ./unsupported-value test failed

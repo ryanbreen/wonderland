@@ -278,6 +278,93 @@ fn sessions_go_on() {
     }
 }
 
+#[derive(Default)]
+struct Seen(RefCell<Vec<[u8; 32]>>);
+impl Once for Seen {
+    fn is_new(&self, name: &[u8; 32]) -> bool {
+        let mut own = self.0.borrow_mut();
+        let is_new = !own.contains(name);
+        own.push(*name);
+        is_new
+    }
+}
+
+/// Early data counts once, and only under the terms that the client knows.
+#[test]
+fn data_ahead_of_the_handshake() {
+    let once: Rc<dyn Once> = Rc::new(Seen::default());
+    let site = |terms: Option<&[u8]>, group: u16| Site {
+        tickets: Some(Rc::new(Fixed)),
+        groups: vec![group],
+        early: terms.map(|terms| Early {
+            once: Rc::clone(&once),
+            terms: terms.to_vec(),
+        }),
+        ..both()
+    };
+    let heard = Arc::new(Heard::default());
+    let watch: Arc<dyn Watch> = heard.clone();
+    let first = peer(site(Some(b"terms"), 29));
+    let own = Settings {
+        watch: Some(&watch),
+        ..settings()
+    };
+    talk(&first, &own).unwrap();
+    let session = heard.0.lock().unwrap().pop().expect("a session");
+    assert_eq!(session.early(), MOST);
+    let own = Settings {
+        session: Some(&session),
+        early: Some(b"early"),
+        watch: None,
+        ..own
+    };
+    let again = |site: Site| {
+        let peer = peer(site);
+        let mut client = Client::connect(End(&peer), b"localhost", &own).unwrap();
+        client
+            .write_all(&b"early question"[client.early()..])
+            .unwrap();
+        client.flush().unwrap();
+        assert!(peer.borrow().server.agreed.is_resumed);
+        assert_eq!(peer.borrow().server.plain, b"early question");
+        assert!(!peer.borrow().server.is_early());
+        peer.borrow_mut().server.send(b"answer", 6).unwrap();
+        let mut answer = [0; 6];
+        client.read_exact(&mut answer).unwrap();
+        let count = client.early();
+        drop(client);
+        (count, peer.into_inner().came)
+    };
+    let (count, came) = again(site(Some(b"terms"), 29));
+    assert_eq!(count, 5);
+    for (terms, group) in [(None, 29), (Some(&b"other"[..]), 29), (Some(b"terms"), 24)] {
+        assert_eq!(again(site(terms, group)).0, 0, "{terms:?} {group}");
+    }
+
+    // The first of its messages come again, to a server that has them already and to one that
+    // does not. The second one answers before the handshake is over.
+    let end = |came: &[u8]| 5 + usize::from(came[3]) * 256 + usize::from(came[4]);
+    let mut hello = end(&came);
+    while came[hello] != 23 {
+        hello += end(&came[hello..]);
+    }
+    let ahead = &came[..hello + end(&came[hello..])];
+    for is_new in [false, true] {
+        let mut site = site(Some(b"terms"), 29);
+        if is_new {
+            site.early = Some(Early {
+                once: Rc::new(Seen::default()),
+                terms: b"terms".to_vec(),
+            });
+        }
+        let mut server = Server::default();
+        server.take(ahead, &One(Rc::new(site))).unwrap();
+        assert_eq!((server.is_open(), server.is_early()), (is_new, is_new));
+        assert_eq!(server.plain, [&b""[..], b"early"][usize::from(is_new)]);
+        assert_eq!(server.send(b"answer", 6).is_ok(), is_new);
+    }
+}
+
 /// What becomes of a client that shows a certificate, and of its session.
 #[test]
 fn clients_with_certificates() {

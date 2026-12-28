@@ -2,12 +2,14 @@
 use crate::{
     conf::*,
     log::{failure, shown},
+    mp4::{Film, Wish},
     opened::{self, Opened},
     request::{encode, Escaped},
     serve::{as_path, is_unsafe, Body, Exchange, Location, Outcome, Piece, Reply},
+    vars::argument,
 };
 use bu_time::{Timestamp, Zone};
-use std::{fs, io, os::unix::fs::MetadataExt};
+use std::{collections::VecDeque, fs, io, os::unix::fs::MetadataExt};
 
 /// The type of the answer: by the end of the URI, or the one for all others.
 pub fn kind(x: &Exchange) -> Option<Vec<u8>> {
@@ -78,7 +80,8 @@ pub fn find(x: &mut Exchange) -> Outcome {
         );
         return Outcome::Status(403);
     }
-    if reads && x.settings().gzip_static != Extent::Off {
+    let maker = x.config.nodes[x.node].maker;
+    if reads && maker.is_none() && x.settings().gzip_static != Extent::Off {
         if let Some(outcome) = twin(x, &file) {
             return outcome;
         }
@@ -99,13 +102,94 @@ pub fn find(x: &mut Exchange) -> Outcome {
     if posts {
         return Outcome::Status(405);
     }
-    give(x, found, false)
+    let pieces = match maker {
+        Some(Maker::Mp4) => film(x, &found, &shown(&file)),
+        Some(Maker::Flv) => Ok(flash(x, &found)),
+        _ => Ok(None),
+    };
+    match pieces {
+        Ok(pieces) => give(x, found, pieces, false),
+        Err(text) => {
+            x.log(Level::Error, &text);
+            Outcome::Status(500)
+        }
+    }
+}
+/// The parts of a film in MP4 for the arguments start and end, which are in seconds.
+fn film(x: &Exchange, found: &Opened, name: &str) -> Result<Option<[Piece; 2]>, String> {
+    let time = |name| {
+        let text = argument(x.args.as_deref()?, name)?;
+        thousandths(text)
+    };
+    let (start, end) = (time(b"start"), time(b"end").filter(|end| *end > 0));
+    let begin = start.unwrap_or(0);
+    let length = end
+        .and_then(|end| end.checked_sub(begin))
+        .filter(|length| *length > 0);
+    let Some(file) = found
+        .file
+        .as_ref()
+        .filter(|_| start.is_some() || length.is_some())
+    else {
+        return Ok(None);
+    };
+    let settings = x.settings();
+    let film = Film {
+        file,
+        align: match found.is_direct {
+            true => settings.directio_alignment,
+            false => 0,
+        },
+        size: found.facts.size,
+        name,
+        most: settings.mp4_max_buffer_size.max(settings.mp4_buffer_size),
+    };
+    let part = film.cut(&Wish {
+        start: begin,
+        length,
+        from_key: settings.mp4_start_key_frame,
+    })?;
+    Ok(part.map(|part| [Piece::Bytes(part.head), Piece::File(part.from, part.to)]))
+}
+/// A number of seconds in thousandths, with up to three digits behind a point that count.
+fn thousandths(text: &[u8]) -> Option<u64> {
+    let point = text.iter().position(|byte| *byte == b'.');
+    let (whole, part) = text.split_at(point.unwrap_or(text.len()));
+    let part = part.get(1..).unwrap_or_default();
+    let digits = [whole, part].concat();
+    if digits.is_empty() || !digits.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    let count = whole.len() + 3;
+    let digits = digits.iter().chain(b"000").take(count);
+    digits.fold(Some(0u64), |all, digit| {
+        all?.checked_mul(10)?.checked_add(u64::from(digit - b'0'))
+    })
+}
+/// The parts of a film in FLV from the byte on that the argument start names: its usual head, and
+/// the rest of the file.
+fn flash(x: &Exchange, found: &Opened) -> Option<[Piece; 2]> {
+    let start = argument(x.args.as_deref()?, b"start")?;
+    let start = std::str::from_utf8(start)
+        .ok()
+        .filter(|text| !text.starts_with('+'))?;
+    let start = start.parse().ok()?;
+    // Sound and pictures, and the size of the head, which nothing is in front of.
+    let head = b"FLV\x01\x05\0\0\0\x09\0\0\0\0".to_vec();
+    let is_there = (1..found.facts.size).contains(&start);
+    is_there.then(|| [Piece::Bytes(head), Piece::File(start, found.facts.size)])
 }
 
-/// Answer with a file, or with less of an answer, as the conditions of the client have it.
-fn give(x: &mut Exchange, found: Opened, is_packed: bool) -> Outcome {
+/// Answer with a file, or with these pieces of it, or with less of an answer, as the conditions of
+/// the client have it.
+fn give(x: &mut Exchange, found: Opened, pieces: Option<[Piece; 2]>, is_packed: bool) -> Outcome {
     let settings = x.settings();
     let (size, modified) = (found.facts.size, found.facts.modified);
+    let pieces: VecDeque<_> = match pieces {
+        Some(pieces) => pieces.into(),
+        None => [Piece::File(0, size)].into(),
+    };
+    let size = pieces.iter().map(Piece::size).sum();
     let etag = settings.etag.then(|| format!("\"{modified:x}-{size:x}\""));
     let reply = Reply {
         status: 200,
@@ -122,7 +206,7 @@ fn give(x: &mut Exchange, found: Opened, is_packed: bool) -> Outcome {
                 true => settings.directio_alignment,
                 false => 0,
             },
-            pieces: [Piece::File(0, size)].into(),
+            pieces,
             ..Body::default()
         },
         may_have_trailer: false,
@@ -217,7 +301,7 @@ fn twin(x: &mut Exchange, file: &[u8]) -> Option<Outcome> {
     let found = opened::find(x, &path, true).ok();
     let found = found.filter(|found| found.facts.is_file)?;
     x.varies = settings.gzip_static == Extent::On;
-    is_taken.then(|| give(x, found, true))
+    is_taken.then(|| give(x, found, None, true))
 }
 
 /// Go to any file of the folder, with random_index.

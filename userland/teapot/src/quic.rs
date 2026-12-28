@@ -346,12 +346,16 @@ impl Port {
                     fields: size.saturating_mul(count),
                 };
                 Next::Accept(Box::new(Line {
-                    tls: bu_tls::server::Server::over_quic(connection.parameters()),
+                    tls: bu_tls::server::Server::over_quic(
+                        connection.parameters(),
+                        connection.terms(),
+                    ),
                     server: Server::new(*connection, limits),
                     port: Rc::clone(self),
                     ready: Vec::new(),
                     way,
                     later: None,
+                    is_over: false,
                     has_begun: false,
                     made: names.clone(),
                     gone: Vec::new(),
@@ -405,6 +409,7 @@ pub struct Line {
     way: Way,
     /// When the system may have room for them, if it had none.
     later: Option<Instant>,
+    is_over: bool,
     has_begun: bool,
     /// Its connection IDs, those of them that the worker does not know yet, and those that count
     /// no longer.
@@ -437,11 +442,19 @@ impl Line {
     pub fn has_begun(&self) -> bool {
         self.has_begun
     }
-    /// Go on with the handshake.
+    /// Whether the last `greet` or one before it said that the handshake is over.
+    pub fn is_over(&self) -> bool {
+        self.is_over
+    }
+    /// Whether the client sent data ahead of the handshake, which is not over.
+    pub fn is_early(&self) -> bool {
+        self.server.connection.is_early()
+    }
+    /// Go on with the handshake. With early data it counts as over before that, and still goes on.
     pub fn greet(&mut self, choice: &Choice<'_>) -> Greeting {
         let connection = &mut self.server.connection;
         connection.tick(Instant::now());
-        if self.has_begun {
+        if connection.complete() {
             return Greeting::Over;
         }
         while let Some((level, data)) = connection.crypto() {
@@ -460,7 +473,8 @@ impl Line {
                 }
             }
         }
-        match connection.complete() {
+        self.is_over |= connection.complete() || connection.is_early();
+        match self.is_over {
             true => Greeting::Over,
             false => Greeting::Wait,
         }
@@ -517,7 +531,7 @@ impl Line {
                 return false;
             }
             if !is_full {
-                return self.server.connection.waiting() == 0;
+                return self.server.connection.waiting(u8::MAX) == 0;
             }
         }
     }

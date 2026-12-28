@@ -7,6 +7,7 @@ mod arguments;
 mod buffer;
 mod buffers;
 pub mod classes;
+pub mod colors;
 mod columns;
 pub mod command_line;
 mod commands;
@@ -48,6 +49,8 @@ mod sources;
 mod startup;
 pub mod status;
 mod substitute;
+mod syntax;
+pub use syntax::Span;
 mod tabs;
 mod tags;
 #[cfg(test)]
@@ -278,6 +281,9 @@ pub struct Editor {
     /// Which of them the window has.
     pub index: usize,
     settings: settings::Settings,
+    /// The colors of code and of the screen, and what :match marks in this window.
+    pub colors: colors::Colors,
+    pub matches: Vec<colors::Match>,
     recovery: recovery::Recovery,
     maps: maps::Maps,
     events: events::Registry,
