@@ -2574,6 +2574,7 @@ dependencies = [
  "bu-case",
  "bu-crc",
  "bu-hash",
+ "bu-sys",
 ]
 
 [[package]]

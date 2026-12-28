@@ -82,9 +82,10 @@ mod memfile;
 #[cfg(all(target_os = "linux", target_env = "musl"))]
 mod memory;
 mod newer;
-#[cfg(target_arch = "x86_64")]
 pub use newer::fetch;
 pub use newer::{alike, newer, newer_of};
+mod split;
+pub use split::Splits;
 mod settled;
 pub use settled::Settled;
 #[cfg(target_os = "linux")]
