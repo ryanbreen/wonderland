@@ -451,7 +451,8 @@ pub fn finish(
         let (kind, own) = x.recoded(&kind, is_plain);
         (reply.kind, recoder) = (Some(kind), own);
         if recoder.as_ref().is_some_and(|own| !own.keeps_size()) {
-            x.become_another(&mut reply, &mut etag);
+            // It is the same text, and keeps its tag.
+            x.lose_size(&mut reply);
         }
     }
     let is_packable = settings.gzip
@@ -743,16 +744,22 @@ impl Exchange {
                 etag.splice(..0, *b"W/");
             }
         };
-        (reply.length, reply.has_ranges) = (None, false);
+        self.lose_size(reply);
         etag.iter_mut().for_each(weaken);
+        if let Some(theirs) = &mut reply.theirs {
+            let tags = theirs.fields.iter_mut();
+            tags.filter(|(name, _)| name.eq_ignore_ascii_case(b"etag"))
+                .for_each(|(_, etag)| weaken(etag));
+        }
+    }
+    /// The answer has a size that nobody knows, and no parts that a client can ask for.
+    fn lose_size(&mut self, reply: &mut Reply) {
+        (reply.length, reply.has_ranges) = (None, false);
         // X-Accel-Redirect can have brought the ranges of another body.
         self.carried
             .retain(|(name, _)| !name.eq_ignore_ascii_case(b"accept-ranges"));
         if let Some(theirs) = &mut reply.theirs {
             theirs.remove("accept-ranges");
-            let tags = theirs.fields.iter_mut();
-            tags.filter(|(name, _)| name.eq_ignore_ascii_case(b"etag"))
-                .for_each(|(_, etag)| weaken(etag));
         }
     }
 }

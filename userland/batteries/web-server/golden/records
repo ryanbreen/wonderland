@@ -2673,3 +2673,232 @@ stderr 41
 cat: web.sock: No such file or directory
 
 end
+step 185
+line 12
+mkdir linked
+status 0
+stdout 0
+
+stderr 0
+
+dir 0755 linked
+end
+step 186
+line 42
+ln -s ../site/index.html linked/index.html
+status 0
+stdout 0
+
+stderr 0
+
+link ../site/index.html linked/index.html
+end
+step 187
+line 40
+nginx -t -p . -e error.log -c small.conf
+status 0
+stdout 0
+
+stderr 114
+nginx: the configuration file ./small.conf syntax is ok
+nginx: configuration file ./small.conf test is successful
+
+file 0644 encoded packed.log
+file 0644 encoded small.pid
+end
+step 188
+line 37
+nginx -p . -e error.log -c small.conf
+status 0
+stdout 0
+
+stderr 0
+
+file 0666 special door.sock
+end
+step 189
+line 42
+curl -sS http://127.0.0.1:18099/about.html
+status 0
+stdout 13
+<p>about</p>
+
+stderr 0
+
+end
+step 190
+line 39
+mv site/docs/guide.html site/about.html
+status 0
+stdout 0
+
+stderr 0
+
+file 0644 3c4ce245f648db975c9387078ad7af1d870eef278c7596670cd46115c08a53c9 site/about.html
+gone site/docs/guide.html
+end
+step 191
+line 42
+curl -sS http://127.0.0.1:18099/about.html
+status 0
+stdout 13
+<p>about</p>
+
+stderr 0
+
+end
+step 192
+line 77
+curl -sS -r 3-20 -i http://127.0.0.1:18099/read/letters.txt | grep -v '^Date'
+status 0
+stdout 240
+HTTP/1.1 206 Partial Content
+Server: nginx/1.26.3
+Content-Type: text/plain
+Content-Length: 18
+Last-Modified: Thu, 01 Jan 2026 00:00:00 GMT
+Connection: keep-alive
+ETag: "6955b900-1b"
+Content-Range: bytes 3-20/27
+
+defghijklmnopqrstu
+
+stderr 0
+
+end
+step 193
+line 68
+curl -sS -i http://127.0.0.1:18099/letters/abc.txt | grep -v '^Date'
+status 0
+stdout 211
+HTTP/1.1 200 OK
+Server: nginx/1.26.3
+Content-Type: text/plain; charset=utf-8
+Last-Modified: Thu, 01 Jan 2026 00:00:00 GMT
+Transfer-Encoding: chunked
+Connection: keep-alive
+ETag: "6955b900-8"
+
+abc абв
+
+stderr 0
+
+end
+step 194
+line 81
+curl -sS -o none.txt -w '%{http_code}\n' http://127.0.0.1:18099/linked/index.html
+status 0
+stdout 4
+403
+
+stderr 0
+
+file 0644 c5ec3f7f3f1555d2c54912500da7cb11b3a4998e6cd9181251e1998fafa032db none.txt
+end
+step 195
+line 46
+curl -sS http://127.0.0.1:18099/own/index.html
+status 0
+stdout 22
+<p>the first page</p>
+
+stderr 0
+
+end
+step 196
+line 52
+curl -sSk --unix-socket door.sock https://door.test/
+status 0
+stdout 37
+NONE  TLS_AES_128_GCM_SHA256
+, from 
+
+stderr 0
+
+end
+step 197
+line 83
+curl -sSk --unix-socket door.sock --cert anna.pem --key anna.key https://door.test/
+status 0
+stdout 82
+SUCCESS 07 TLS_AES_128_GCM_SHA256
+CN=anna,O=Example, from /O=Example/CN=Authority
+
+stderr 0
+
+end
+step 198
+line 100
+curl -sSk --unix-socket door.sock --cert anna.pem --key anna.key --tls-max 1.2 https://door.test/app
+status 0
+stdout 21
+CN=anna,O=Example 07
+
+stderr 0
+
+end
+step 199
+line 101
+curl -sSk --unix-socket door.sock --cert two.pem --key two.key -w '%{http_code}\n' https://door.test/
+status 0
+stdout 35
+FAILED:self-signed certificate
+403
+
+stderr 0
+
+end
+step 200
+line 83
+curl -sSk --unix-socket door.sock --cert anna.pem --key anna.key https://shut.test/
+status 0
+stdout 8
+come in
+
+stderr 0
+
+end
+step 201
+line 72
+curl -sSk --unix-socket door.sock -w '%{http_code}\n' https://shut.test/
+status 0
+stdout 17
+who are you?
+400
+
+stderr 0
+
+end
+step 202
+line 57
+nginx -s quit -p . -e error.log -c small.conf | sleep 0.5
+status 0
+stdout 0
+
+stderr 0
+
+gone door.sock
+gone small.pid
+end
+step 203
+line 22
+gunzip -c < packed.log
+status 0
+stdout 526
+GET /about.html HTTP/1.1 200 - "-"
+GET /about.html HTTP/1.1 200 - "-"
+GET /read/letters.txt HTTP/1.1 206 - "-"
+GET /letters/abc.txt HTTP/1.1 200 - "-"
+GET /linked/index.html HTTP/1.1 403 - "-"
+GET /own/index.html HTTP/1.1 200 - "-"
+GET / HTTP/1.1 200 NONE "-"
+GET / HTTP/1.1 200 SUCCESS "CN=anna,O=Example"
+GET /who HTTP/1.0 200 - "-"
+GET /app HTTP/1.1 200 SUCCESS "CN=anna,O=Example"
+GET / HTTP/1.1 403 FAILED:self-signed certificate "CN=*.two.test"
+GET / HTTP/1.1 200 SUCCESS "CN=anna,O=Example"
+GET / HTTP/1.1 400 NONE "-"
+
+stderr 0
+
+end

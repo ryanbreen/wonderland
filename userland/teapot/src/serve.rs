@@ -1260,7 +1260,7 @@ impl Exchange {
             if let Some(page) = page {
                 self.has_failed = !settings.recursive_error_pages;
                 self.over = match page.answer {
-                    Answer::Same => Some(code),
+                    Answer::Same => Some(self.status),
                     Answer::Own => None,
                     Answer::Code(code) => Some(code),
                 };
