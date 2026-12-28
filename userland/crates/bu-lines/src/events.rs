@@ -1,6 +1,8 @@
 //! Commands that run by themselves: :autocmd and :augroup, and with them :filetype. Vim's
 //! reference manual, autocmd.txt and filetype.txt.
-use super::{kinds, names::matches, seen, settings::Scope, Editor, Input, Result, WRITE};
+use super::{
+    kinds, names::matches, seen, settings::Scope, startup::Source, Editor, Input, Result, WRITE,
+};
 use std::{
     fs,
     io::{self, Write},
@@ -68,6 +70,8 @@ struct Auto {
     file: Option<usize>,
     once: bool,
     nested: bool,
+    /// The file that has it.
+    from: Option<Vec<u8>>,
     action: Action,
 }
 
@@ -80,8 +84,12 @@ pub(crate) struct Registry {
     /// How many events lead to the command that runs, and whether it is one of a file type.
     depth: usize,
     typing: bool,
-    /// The file of the event whose commands run.
+    /// The file of the event whose commands run, and what their patterns are for: its full
+    /// name, or a type.
     pub file: Option<Vec<u8>>,
+    /// The number that the file had when the event came. A command can go to another one.
+    pub number: usize,
+    pub about: Option<Vec<u8>>,
     /// The command that runs is one of an event, and leads to no other.
     off: bool,
     /// :noautocmd is in front of the command that runs. Measured: then the option filetype
@@ -291,6 +299,7 @@ impl Editor {
             });
         }
         if !s.is_empty() {
+            let from = self.sources.last().and_then(|source| source.file.clone());
             for &event in &chosen {
                 for (pattern, file) in &own {
                     self.events.list.push(Auto {
@@ -300,6 +309,7 @@ impl Editor {
                         file: *file,
                         once,
                         nested,
+                        from: from.clone(),
                         action: Action::Command(s.to_vec()),
                     });
                 }
@@ -438,7 +448,13 @@ impl Editor {
             return Ok(());
         }
         self.events.list.retain(|auto| !(auto.once && wanted(auto)));
-        let before = std::mem::replace(&mut self.events.file, Some(file.to_vec()));
+        let own = match name {
+            "FileType" => self.name.clone(),
+            _ => file.to_vec(),
+        };
+        let before = std::mem::replace(&mut self.events.file, Some(own));
+        let about = std::mem::replace(&mut self.events.about, Some(full));
+        let number = std::mem::replace(&mut self.events.number, number);
         let branches = std::mem::take(&mut self.branches);
         // Its ++ff and the like, and :finish, are those of the command that led here.
         let forced = std::mem::take(&mut self.forced);
@@ -456,7 +472,10 @@ impl Editor {
                 Action::Command(command) => {
                     let place = format!("{name} Autocommands for \"");
                     let place = [place.as_bytes(), &auto.pattern, b"\""].concat();
-                    self.sources.push((place, 0));
+                    self.sources.push(Source {
+                        file: auto.from.clone(),
+                        ..Source::other(&place)
+                    });
                     let mut nobody = io::empty();
                     let mut typed = Input::typed(&mut nobody);
                     let mut nothing = io::empty();
@@ -485,7 +504,8 @@ impl Editor {
         self.reported = None;
         (self.forced, self.ended) = (forced, ended);
         self.branches = branches;
-        self.events.file = before;
+        (self.events.file, self.events.about) = (before, about);
+        self.events.number = number;
         self.note = note;
         result
     }
@@ -571,6 +591,7 @@ impl Editor {
                     file: None,
                     once: false,
                     nested: false,
+                    from: None,
                     action,
                 });
             }
@@ -691,6 +712,9 @@ impl Editor {
             b"b:did_indent"
         };
         self.forget_variable(last_word);
+        if !plugin && !self.value("indentexpr").is_empty() {
+            self.set_options(Scope::Local, b"indentexpr=", out)?;
+        }
         self.read_own(&[&first], out)?;
         if !settings.is_empty() && !self.has_variable(last_word) {
             self.set_options(Scope::Local, settings.as_bytes(), out)?;

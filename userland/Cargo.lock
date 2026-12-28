@@ -859,6 +859,7 @@ dependencies = [
  "bu-screen",
  "bu-sys",
  "bu-time",
+ "libvt",
 ]
 
 [[package]]
@@ -1064,6 +1065,7 @@ dependencies = [
  "bu-locale",
  "bu-sys",
  "bu-terminfo",
+ "libvt",
 ]
 
 [[package]]

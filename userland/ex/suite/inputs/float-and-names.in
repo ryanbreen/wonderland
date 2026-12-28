@@ -1,0 +1,13 @@
+if 1.5 > 2 | s/one/BAD/ | endif
+if 2.5 > 2 | s/$/ good/ | endif
+let half = 7 / 2.0
+let big = 1.5e20
+exe 's/$/ ' . half . ' ' . (half * 2 + 1) . ' ' . floor(2.75) . ' ' . float2nr(half) . ' ' . big . '/'
+2
+exe 's/$/ ' . expand('<cword>') . ' ' . expand('<cWORD>') . ' ' . expand('<abuf>') . '/'
+s/two/one,x two.y/
+norm 05l
+exe 's/$/ ' . expand('<cword>') . ' ' . expand('<cWORD>') . ' ' . expand('<cfile>') . '/'
+au FileType * exe '$s/$/ ' . expand('<amatch>') . ' ' . expand('<afile>:t') . '/'
+setl ft=conf
+x

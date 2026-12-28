@@ -35,6 +35,21 @@ const MESSAGES: &[(&str, &str, bool)] = &[
         "E739: Cannot create directory",
         true,
     ),
+    (
+        super::script::FLOAT_NUMBER,
+        "E805: Using a Float as a Number",
+        false,
+    ),
+    (
+        super::script::FLOAT_REST,
+        "E804: Cannot use '%' with Float",
+        false,
+    ),
+    (
+        super::script::TEXT_FLOAT,
+        "E892: Using a String as a Float",
+        false,
+    ),
     (super::script::ARGUMENTS, super::script::ARGUMENTS, true),
     (
         super::script::LOCKED,
@@ -392,6 +407,26 @@ const MESSAGES: &[(&str, &str, bool)] = &[
     (
         "No file name under the cursor",
         "E446: No file name under cursor",
+        false,
+    ),
+    (
+        "No string under the cursor",
+        "E348: No string under cursor",
+        false,
+    ),
+    (
+        super::here::NO_FILE,
+        "E495: No autocommand file name to substitute for \"<afile>\"",
+        false,
+    ),
+    (
+        super::here::NO_MATCH,
+        "E497: No autocommand match name to substitute for \"<amatch>\"",
+        false,
+    ),
+    (
+        super::here::NO_BUFFER,
+        "E496: No autocommand buffer number to substitute for \"<abuf>\"",
         false,
     ),
     (

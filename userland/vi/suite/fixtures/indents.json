@@ -1,0 +1,1 @@
+{"entries": [{"kind": "file", "path": "doc", "text": "one\n"}, {"kind": "file", "path": "vimrc", "text": "set nocompatible noswapfile hidden shiftwidth=4 softtabstop=4 expandtab|filetype plugin indent on\nlet e=\"\"\nau BufEnter * let e.=\"B\"\nau BufLeave * let e.=\"b\"\nau WinEnter * let e.=\"W\"\nau WinLeave * let e.=\"w\"\nau BufWinEnter * let e.=\"S\"\n"}]}

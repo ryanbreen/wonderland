@@ -3,8 +3,12 @@
 use crate::cindent::{Reader, Rules};
 use crate::edit::{control, word, Result, Text, Visual};
 use crate::motion::{blank, first, Pos};
+use crate::nesting::Nesting;
+use crate::styles::{self, FARTHEST};
 use bu_lines::Columns;
 use bu_screen::Key;
+use std::cell::OnceCell;
+use std::collections::HashMap;
 
 /// One of the keys of cinkeys.
 struct Trigger<'a> {
@@ -91,7 +95,45 @@ impl Visual {
         (row + 1..=self.end()).map(|row| self.line(row))
     }
 
-    /// The operator =: give lines the indent of C, or send them to the program of equalprg.
+    /// Whether a word is alone on a line below another one, perhaps with tabs in front of it.
+    fn words_below(&self) -> impl Fn(usize, &[u8], bool) -> bool + '_ {
+        let found = OnceCell::new();
+        move |row, word, tabs| {
+            // The last line of each kind, for which the text is read once.
+            let last = found.get_or_init(|| {
+                let mut last = HashMap::new();
+                for row in 1..=self.end() {
+                    let line = self.line(row);
+                    last.insert((false, line), row);
+                    let start = line.iter().take_while(|&&b| b == b'\t').count();
+                    if start > 0 {
+                        last.insert((true, &line[start..]), row);
+                    }
+                }
+                last
+            });
+            let is_below = |tabs| last.get(&(tabs, word)).is_some_and(|&last| last > row);
+            is_below(false) || tabs && is_below(true)
+        }
+    }
+
+    /// The rules of the option indentexpr, after the lines in front of a line.
+    fn styled(&self, row: usize) -> Option<styles::Reader> {
+        let kind = self.editor.value("indentexpr");
+        if kind.is_empty() {
+            return None;
+        }
+        let columns = self.rules().columns;
+        let mut reader = styles::Reader::new(kind, columns, self.editor.shift_width())?;
+        let below = self.words_below();
+        for at in row.saturating_sub(FARTHEST).max(1)..row {
+            reader.read(self.line(at), None, &|word, tabs| below(at, word, tabs));
+        }
+        Some(reader)
+    }
+
+    /// The operator =: give lines the indent of the language, or that of C, or send them to the
+    /// program of equalprg.
     pub(crate) fn reindent(&mut self, from: usize, to: usize) -> Result<()> {
         let program = self.editor.value("equalprg").to_vec();
         if !program.is_empty() {
@@ -107,22 +149,49 @@ impl Visual {
             }
             return Ok(());
         }
-        let mut reader = self.reader(from);
+        let mut styled = self.styled(from);
+        let mut reader = self.reader(if styled.is_some() { 1 } else { from });
+        let columns = self.columns();
+        let below = self.words_below();
         let mut lines = Vec::with_capacity(to + 1 - from);
-        let mut same = true;
         for row in from..=to {
             if bu_lines::interrupted() {
                 return Err("Interrupted");
             }
             let line = self.line(row);
-            let text = &line[line.iter().take_while(|b| blank(b)).count()..];
-            let indent = reader.indent(text, self.lines_below(row)).unwrap_or(0);
-            let new = [self.editor.gap(0, indent).as_slice(), text].concat();
-            reader.read(&new, self.lines_below(row));
-            same &= new == line;
+            let blanks = match &styled {
+                Some(reader) => reader.blanks(line),
+                None => line.iter().take_while(|b| blank(b)).count(),
+            };
+            let (blanks, text) = line.split_at(blanks);
+            let indented = |indent| [self.editor.gap(0, indent).as_slice(), text].concat();
+            let new = match &mut styled {
+                Some(reader) => {
+                    let was = columns.width(blanks);
+                    let new = match reader.indent(text, was, false) {
+                        _ if text.is_empty() && !reader.in_text() => Vec::new(),
+                        Some(indent) if !line.is_empty() => indented(indent),
+                        _ => line.to_vec(),
+                    };
+                    reader.read(&new, Some(was), &|word, tabs| below(row, word, tabs));
+                    new
+                }
+                None => {
+                    let new = indented(reader.indent(text, self.lines_below(row)).unwrap_or(0));
+                    reader.read(&new, self.lines_below(row));
+                    new
+                }
+            };
             lines.push(Text::from(new));
         }
-        if same {
+        if matches!(styled, Some(styles::Reader::Yaml(_))) {
+            self.keep_nesting(from, to, &mut lines)?;
+        }
+        drop(below);
+        if (from..)
+            .zip(&lines)
+            .all(|(row, new)| self.line(row) == &new[..])
+        {
             self.editor.buffer.touch_lines(from, to);
         } else {
             self.editor.buffer.edit(from - 1, lines.len(), lines)?;
@@ -137,9 +206,52 @@ impl Visual {
         Ok(())
     }
 
+    /// Take back the new indents of each entry of a YAML text that would say something else with
+    /// them, or whose lines are not certain.
+    fn keep_nesting(&self, from: usize, to: usize, lines: &mut [Text]) -> Result<()> {
+        let start = from.saturating_sub(FARTHEST).max(1);
+        let (mut old, mut new) = (Nesting::new(start == 1), Nesting::new(start == 1));
+        for row in start..=self.end() {
+            if bu_lines::interrupted() {
+                return Err("Interrupted");
+            }
+            let line = self.line(row);
+            old.read(line);
+            if row > to && old.starts() {
+                break;
+            }
+            if row > to + FARTHEST {
+                old.doubt();
+                break;
+            }
+            let there = row.checked_sub(from).and_then(|at| lines.get(at));
+            new.read(there.map_or(line, |new| new));
+        }
+        old.end();
+        for entry in old.changed(&new) {
+            for row in (entry.start + start).max(from)..(entry.end + start).min(to + 1) {
+                lines[row - from] = self.line(row).into();
+            }
+        }
+        Ok(())
+    }
+
     /// Whether cindent indents what is typed.
     pub(crate) fn indents_code(&self) -> bool {
-        self.editor.flag("cindent")
+        self.editor.flag("cindent") && !self.indents_own()
+    }
+    /// Whether indentexpr does. With paste nothing changes what is typed.
+    pub(crate) fn indents_own(&self) -> bool {
+        !self.editor.value("indentexpr").is_empty() && !self.editor.flag("paste")
+    }
+
+    /// The indent of the line with some text by the rules of indentexpr. Without one it keeps
+    /// what it has.
+    fn own_indent(&self, reader: &styles::Reader, text: &[u8]) -> usize {
+        let line = self.line(self.pos.row);
+        let blanks = line.iter().take_while(|b| blank(b)).count();
+        let now = self.columns().width(&line[..blanks]);
+        reader.indent(text, now, true).unwrap_or(now)
     }
 
     /// Give the line that is typed the indent of C. The cursor stays at its character.
@@ -148,11 +260,11 @@ impl Visual {
         let line = self.line(row).to_vec();
         let old = line.iter().take_while(|b| blank(b)).count();
         let text = &line[old..];
-        let reader = self.reader(row);
-        let indent = match text {
+        let indent = match (self.styled(row), text) {
+            (Some(reader), _) => Some(self.own_indent(&reader, text)),
             // A new line goes where a statement would.
-            b"" => reader.indent(b"x", self.lines_below(row)),
-            _ => reader.indent(text, self.lines_below(row)),
+            (None, b"") => self.reader(row).indent(b"x", self.lines_below(row)),
+            _ => self.reader(row).indent(text, self.lines_below(row)),
         };
         let blanks = self.editor.gap(0, indent.unwrap_or(0));
         let start = &mut self.insertion.start;
@@ -178,15 +290,47 @@ impl Visual {
             true => matches!(on, On::Below),
             false => matches!(on, On::Above),
         };
-        match self.indents_code() && keys.any(|key| opens(&key.on)) {
+        match self.indents_own() || self.indents_code() && keys.any(|key| opens(&key.on)) {
             true => self.indent_typed(),
             false => Ok(()),
         }
     }
 
+    /// Indent the line if its first word, with the key, goes elsewhere than without it. Ctrl-F
+    /// indents it as it is.
+    fn own_indent_for(&mut self, key: &Key, before: bool) -> Result<bool> {
+        let asked = *key == Key::Byte(control(b'F'));
+        if before || asked {
+            if before && asked {
+                self.indent_typed()?;
+            }
+            return Ok(asked);
+        }
+        let Pos { row, col } = self.pos;
+        let typed = &self.line(row)[..col];
+        let text = &typed[typed.iter().take_while(|b| blank(b)).count()..];
+        let whole = matches!(key, Key::Byte(b':' | b'>'));
+        // The longest word with an indent of its own has 11 letters.
+        let short = (1..13).contains(&text.len());
+        if self.insertion.own_indent || text.is_empty() || !short && !whole {
+            return Ok(false);
+        }
+        let Some(reader) = self.styled(row) else {
+            return Ok(false);
+        };
+        let less = &text[..crate::motion::prev(text, text.len())];
+        if self.own_indent(&reader, text) != self.own_indent(&reader, less) {
+            self.indent_typed()?;
+        }
+        Ok(false)
+    }
+
     /// Indent the line for a key that cinkeys names. Before the key is typed this says
     /// whether it is only for that.
     pub(crate) fn indent_for(&mut self, key: &Key, before: bool) -> Result<bool> {
+        if self.indents_own() {
+            return self.own_indent_for(key, before);
+        }
         if !self.indents_code() {
             return Ok(false);
         }
