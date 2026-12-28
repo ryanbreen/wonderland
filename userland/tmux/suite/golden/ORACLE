@@ -38,8 +38,12 @@ shell	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tm
 grouped	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
 no-server	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
 no-target	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
+bad-flag	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux -z	tmux 3.5a-3; manual: ours lists fewer flags, and names the one that is wrong
 unknown	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
+version	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux --version	tmux 3.5a-3; manual: the version is our own
 short-version	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
+help	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux --help	tmux 3.5a-3; manual: help text is written fresh, never copied, and bcapture refuses help cases
+control	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux -S s -C new-session	tmux 3.5a-3; manual: ours has no control mode
 first	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
 split	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
 window-keys	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
@@ -71,7 +75,3 @@ old-terminal	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91
 keys-screen	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
 ends	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
 detach	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
-bad-flag	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux -z	tmux 3.5a-3; manual: ours lists fewer flags, and names the one that is wrong
-control	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux -S s -C new-session	tmux 3.5a-3; manual: ours has no control mode
-help	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux --help	tmux 3.5a-3; manual: help text is written fresh, never copied, and bcapture refuses help cases
-version	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux --version	tmux 3.5a-3; manual: the version is our own
