@@ -4,14 +4,14 @@
 
 Show sockets.
 
-Compared with **iproute2 6.15.0**, the version in Debian 13, in all of its [56 test cases](../../userland/ss/suite).
+Compared with **iproute2 6.15.0**, the version in Debian 13, in 56 of its [58 test cases](../../userland/ss/suite).
 
 **[Where it works](#where-it-works):** Linux: yes · macOS: no · FreeBSD: yes · Breenix: yes
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [States](#states) · [Expressions](#expressions) · [Names of sockets and processes](#names-of-sockets-and-processes) · [Limits](#limits) · [Where it works](#where-it-works) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [States](#states) · [Expressions](#expressions) · [Environment](#environment) · [Names of sockets and processes](#names-of-sockets-and-processes) · [Limits](#limits) · [Where it works](#where-it-works) · [Related](#related)
 
 ## Examples
 
@@ -161,6 +161,11 @@ An expression joins tests with and, or, not (or !), and parentheses. A test besi
 
 - **`cgroup OP PATH`**\
   The control group whose directory is PATH. OP is = or !=.
+
+## Environment
+
+- **`COLUMNS`**\
+  The width that the columns share out when standard output is no terminal. A terminal says its own. Without either, each column is as wide as what it holds.
 
 ## Names of sockets and processes
 

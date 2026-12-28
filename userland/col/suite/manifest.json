@@ -32,6 +32,8 @@
     {"id": "bad-lines", "argv": ["-l", "x"], "source": "gnu"},
     {"id": "bad-lines-bytes", "argv": ["-l", {"hex": "61ff62"}], "source": "gnu"},
     {"id": "missing-lines", "argv": ["-l"], "source": "gnu"},
-    {"id": "extra-operand", "argv": ["extra"], "source": "gnu"}
+    {"id": "extra-operand", "argv": ["extra"], "source": "gnu"},
+    {"id": "struck-over", "argv": ["-b"], "source": "gnu"},
+    {"id": "struck-over-kept", "argv": [], "source": "gnu"}
   ]
 }

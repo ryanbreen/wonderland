@@ -98,13 +98,20 @@ impl Printer {
                 width[column] += left / line.len() + usize::from(i < left % line.len())
             }
         };
-        let (mut line, mut used, mut first) = (vec![], 0, true);
-        for i in (0..COLUMNS).filter(|&i| self.shown[i] && self.width[i] > 0) {
-            let need = self.width[i] + usize::from(APART[i] && !first);
-            first = false;
-            if used + need > room && !line.is_empty() {
-                fill(&line, used);
+        let shown = (0..COLUMNS).filter(|&i| self.shown[i] && self.width[i] > 0);
+        let mut shown = shown.peekable();
+        let first = shown.peek().copied();
+        // The place where a column begins that no blank sets apart, not even one of its
+        // own, belongs to the line before it.
+        let lent = |i: usize| usize::from(!APART[i] && i < Column::Process as usize);
+        let (mut line, mut used) = (vec![], 0);
+        while let Some(i) = shown.next() {
+            let mut need = self.width[i] + usize::from(APART[i] && Some(i) != first);
+            let after = shown.peek().map_or(0, |&next| lent(next));
+            if used + need + after > room && !line.is_empty() {
+                fill(&line, used + lent(i));
                 line.clear();
+                need -= lent(i);
                 used = 0
             }
             line.push(i);

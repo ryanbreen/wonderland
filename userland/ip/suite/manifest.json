@@ -2823,6 +2823,7 @@
       "env": {
         "BU_NETCFG_ROOT": "."
       }
-    }
+    },
+    {"id": "color-dark", "argv": ["-c", "-4", "addr", "show", "lo"], "source": "gnu", "fixture": "net", "env": {"BU_NETCFG_ROOT": ".", "LOOPBACK_PEER": "1", "COLORFGBG": "15;0"}}
   ]
 }
