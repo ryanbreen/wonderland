@@ -91,7 +91,7 @@ fn report(pieces: &[&[u8]]) {
         .and_then(|_| pieces.iter().try_for_each(|p| err.write_all(p)))
         .and_then(|_| err.write_all(b"\n"));
 }
-use bu_bytes::ByteSlice;
+use bu_bytes::{ByteSlice, Unit};
 use std::{
     collections::BTreeMap,
     io::{self, Write},
@@ -104,10 +104,37 @@ const LOWERED: u8 = 16;
 
 #[derive(Default)]
 struct Cell {
-    glyph: Vec<u8>,
+    glyph: Option<Unit>,
+    /// What takes up no room and belongs to the character before it.
+    marks: Vec<u8>,
     mode: u8,
     width: usize,
 }
+/// Whether the line has only blanks and characters that each take up room, one after another.
+fn is_plain(line: &[u8]) -> bool {
+    line.unit_indices().all(|(i, u)| match u.scalar() {
+        Some('\t' | '\n' | ' '..='~') => true,
+        Some(c) => !c.is_control() && bu_screen::columns(&line[i..i + u.width()]) > 0,
+        None => false,
+    })
+}
+
+/// Write a plain line with blanks for its tabs.
+fn print(out: &mut impl Write, line: &[u8]) -> io::Result<()> {
+    let mut column = 0;
+    let mut parts = line.split(|&b| b == b'\t').peekable();
+    while let Some(part) = parts.next() {
+        out.write_all(part)?;
+        if parts.peek().is_some() {
+            column += bu_screen::columns(part);
+            let blanks = 8 - column % 8;
+            bu_io::pad(out, b' ', blanks)?;
+            column += blanks;
+        }
+    }
+    Ok(())
+}
+
 /// The line being put together, and where the paper is.
 struct Page {
     /// None gives the marks below the text, and no other emphasis.
@@ -150,6 +177,9 @@ impl Page {
     }
     /// Add one line of input, with its newline if it has one.
     fn read(&mut self, out: &mut impl Write, line: &[u8]) -> io::Result<()> {
+        if self.is_clear() && line.ends_with(b"\n") && is_plain(line) {
+            return print(out, line);
+        }
         let mut units = line.unit_indices();
         while let Some((i, u)) = units.next() {
             let bytes = &line[i..i + u.width()];
@@ -170,33 +200,43 @@ impl Page {
                     self.escape(out, next.and_then(|u| u.scalar()))?;
                 }
                 Some(c) if c.is_control() => continue,
-                _ => self.put(bytes),
+                _ => self.put(u, bytes),
             }
             self.length = self.length.max(self.column);
         }
         Ok(())
     }
-    fn put(&mut self, bytes: &[u8]) {
-        let width = bu_screen::columns(bytes);
+    /// Whether a line would lie on clear paper.
+    fn is_clear(&self) -> bool {
+        let used = self.length + self.filled + self.column;
+        used == 0 && self.mode == 0 && self.half == 0 && self.over == 0
+    }
+    fn put(&mut self, glyph: Unit, bytes: &[u8]) {
+        let width = match bytes {
+            [b' '..=b'~'] => 1,
+            _ => bu_screen::columns(bytes),
+        };
         if width == 0 {
             if let Some((_, prev)) = self.cells.range_mut(..self.column).next_back() {
-                prev.glyph.extend_from_slice(bytes);
+                prev.marks.extend_from_slice(bytes);
             }
             return;
         }
         let cell = self.cells.entry(self.column).or_default();
-        let (first, underscore) = (cell.glyph.is_empty(), bytes == b"_");
-        match cell.glyph.as_slice() {
+        let (line, underscore) = (Unit::Scalar('_'), bytes == b"_");
+        // An underscore that has marks is a character like others.
+        let was = cell.glyph.map(|was| (was, cell.marks.is_empty()));
+        match was {
             // An underscore by itself is not raised, lowered, or alternate.
-            b"" if underscore => {}
-            b"" => cell.mode = self.mode,
-            _ if underscore => cell.mode |= UNDERLINE | self.mode,
-            b"_" => cell.mode |= UNDERLINE | self.mode,
-            glyph if glyph == bytes => cell.mode |= BOLD | self.mode,
-            _ => cell.mode = self.mode,
+            None if underscore => {}
+            None => cell.mode = self.mode,
+            Some(_) if underscore => cell.mode |= UNDERLINE | self.mode,
+            Some((was, true)) if was == line => cell.mode |= UNDERLINE | self.mode,
+            Some((was, true)) if was == glyph => cell.mode |= BOLD | self.mode,
+            Some(_) => cell.mode = self.mode,
         }
-        if first || cell.glyph == b"_" {
-            cell.glyph = bytes.to_vec();
+        if was.is_none() || was == Some((line, true)) {
+            cell.glyph = Some(glyph);
         }
         cell.width = width;
         self.column += width;
@@ -304,7 +344,14 @@ impl Page {
                 marks.resize(x + cell.map_or(1, |c| c.width), mark);
             }
             if let Some(cell) = cell {
-                out.write_all(&cell.glyph)?;
+                match cell.glyph {
+                    Some(Unit::Scalar(c)) => {
+                        out.write_all(c.encode_utf8(&mut [0; 4]).as_bytes())?;
+                    }
+                    Some(Unit::Invalid(b)) => out.write_all(&[b])?,
+                    None => {}
+                }
+                out.write_all(&cell.marks)?;
                 x += cell.width;
             } else {
                 if self.over > 0 {

@@ -85,6 +85,9 @@ pub(crate) struct Script<'a> {
     pub(crate) tty: &'a Terminal,
     pub(crate) typed: Rc<Typed>,
     pub(crate) bytes: Rc<Vec<u8>>,
+    /// How much one read may take. A pipe takes nothing back, so ed reads single bytes from
+    /// it, and what follows its last command stays there for the next program.
+    pub(crate) step: usize,
 }
 impl Read for Script<'_> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
@@ -96,7 +99,7 @@ impl Read for Script<'_> {
 impl BufRead for Script<'_> {
     fn fill_buf(&mut self) -> io::Result<&[u8]> {
         if self.typed.used.get() >= self.typed.bytes.borrow().len() {
-            let mut block = vec![0; 8192];
+            let mut block = vec![0; self.step];
             let count = self.tty.read(&mut block)?;
             block.truncate(count);
             self.typed.hold(block);

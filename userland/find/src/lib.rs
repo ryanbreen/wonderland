@@ -986,6 +986,34 @@ pub fn search_as(
     }
 }
 
+/// Standard output. When it fails, the search goes on for the sake of its other actions, and
+/// that is told once at the end, not for each file.
+struct Told<'a> {
+    out: &'a mut dyn Write,
+    failed: Option<io::Error>,
+}
+impl Told<'_> {
+    fn keep(&mut self, result: io::Result<()>) {
+        self.failed = self.failed.take().or(result.err());
+    }
+}
+impl Write for Told<'_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if self.failed.is_none() {
+            let result = self.out.write_all(bytes);
+            self.keep(result);
+        }
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        if self.failed.is_none() {
+            let result = self.out.flush();
+            self.keep(result);
+        }
+        Ok(())
+    }
+}
+
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     if let Err(e) = bu_sys::default_sigpipe() {
         return diag().error(e, 1);
@@ -998,8 +1026,9 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     };
     let mut success = false;
     let result = bu_diag::stdout(|out| {
-        success = search(&plan, &mut expr, out)?;
-        Ok(())
+        let mut out = Told { out, failed: None };
+        success = search(&plan, &mut expr, &mut out)?;
+        out.failed.map_or(Ok(()), Err)
     });
     if let Some(reason) = result.as_ref().err().and_then(bu_diag::write_reason) {
         diag().error(format!("‘standard output’: {reason}"), 1);
