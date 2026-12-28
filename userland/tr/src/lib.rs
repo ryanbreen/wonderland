@@ -347,10 +347,12 @@ fn check(
 fn remove(text: &mut [u8], goes: impl Fn(u8) -> bool) -> usize {
     const PIECE: usize = 32;
     let (mut at, mut used) = (0, 0);
+    // Whether the last piece had nothing to remove. The next one likely has not either, and to
+    // look at a piece first is a loss where every one has.
+    let mut stays = true;
     while at < text.len() {
         let end = text.len().min(at + PIECE);
-        if let Some(piece) = text[at..end].first_chunk::<PIECE>() {
-            // Most pieces have nothing to remove, and move as a whole.
+        if let Some(piece) = text[at..end].first_chunk::<PIECE>().filter(|_| stays) {
             let piece = *piece;
             if !piece.iter().fold(false, |any, &b| any | goes(b)) {
                 text[used..used + PIECE].copy_from_slice(&piece);
@@ -359,11 +361,13 @@ fn remove(text: &mut [u8], goes: impl Fn(u8) -> bool) -> usize {
             }
         }
         // Store every byte, and step past only the ones that stay.
+        let before = used;
         for i in at..end {
             let c = text[i];
             text[used] = c;
             used += usize::from(!goes(c));
         }
+        stays = used - before == end - at;
         at = end;
     }
     used
