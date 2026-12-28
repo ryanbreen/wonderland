@@ -180,11 +180,9 @@ pub fn main(mut argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::restore_sigpipe();
     let argv0 = argv.next().map_or_else(|| NAME.to_owned(), |a| a.to_string_lossy().into_owned());
     let args: Vec<_> = argv.collect();
-    let status = run(&argv0, &args, &mut kernel::System, &mut io::stdout().lock(), &mut io::stderr().lock());
-    if io::stdout().flush().is_err() {
-        return ExitCode::FAILURE;
-    }
-    status.into()
+    let mut out = bu_diag::Output::new(io::stdout().lock());
+    let status = run(&argv0, &args, &mut kernel::System, &mut out, &mut io::stderr().lock());
+    out.finish(NAME, status, 125)
 }
 
 #[cfg(test)]

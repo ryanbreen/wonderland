@@ -122,7 +122,9 @@ pub fn run_with_args(
         1 => false,
         _ => return diag.error("cannot print \"only\" of more than one choice", 1),
     };
-    let name_of = |id, user| if user { Table::Users } else { Table::Groups }.name_of(id);
+    let name_of = |id, user| if user { Table::Users } else { Table::Groups }.find_name(id);
+    // Why nobody can say that an account is not there.
+    let unknown = |why: &std::io::Error| format!(": {}", bu_diag::file_error(why));
     let login = if name == "logname" {
         let owner = (0..=2).find_map(|fd| {
             login_owner(
@@ -132,9 +134,10 @@ pub fn run_with_args(
                 || session::terminal_owner(fd),
             )
         });
-        match owner.filter(|uid| name_of(*uid, true).is_some()) {
-            Some(uid) => Some(uid),
-            None => return diag.error("no login name", 1),
+        match owner.map(|uid| (uid, name_of(uid, true))) {
+            Some((uid, Ok(Some(_)))) => Some(uid),
+            Some((_, Err(why))) => return diag.error(format!("no login name{}", unknown(&why)), 1),
+            _ => return diag.error("no login name", 1),
         }
     } else {
         None
@@ -144,25 +147,23 @@ pub fn run_with_args(
         for index in 0..operands.len().max(1) {
             let (uid, euid, gid, egid, supplementary) = if let Some(arg) = operands.get(index) {
                 let key = arg.as_encoded_bytes();
-                let account = accounts::user(key).or_else(|| {
-                    if name == "groups" {
-                        return None;
-                    }
+                let mut account = accounts::find_user(key);
+                if name != "groups" && !matches!(account, Ok(Some(_))) {
                     // Only the operand syntax permits a leading plus.
-                    let number = id(key.strip_prefix(b"+").unwrap_or(key))?;
-                    accounts::user_by_id(number)
-                });
-                let Some(account) = account else {
-                    diag.error(
-                        format!(
-                            "{}: no such user",
-                            String::from_utf8(Style::Locale.quote_bytes(key))
-                                .expect("locale quoting escapes invalid bytes")
-                        ),
-                        1,
-                    );
-                    failed = true;
-                    continue;
+                    if let Some(number) = id(key.strip_prefix(b"+").unwrap_or(key)) {
+                        account = accounts::find_user_by_id(number);
+                    }
+                }
+                let account = match account {
+                    Ok(Some(account)) => account,
+                    missing => {
+                        let why = missing.err().map(|why| unknown(&why)).unwrap_or_default();
+                        let key = String::from_utf8(Style::Locale.quote_bytes(key))
+                            .expect("locale quoting escapes invalid bytes");
+                        diag.error(format!("{key}: no such user{why}"), 1);
+                        failed = true;
+                        continue;
+                    }
                 };
                 if name == "groups" {
                     out.write_all(key)?;
@@ -198,12 +199,13 @@ pub fn run_with_args(
                     ids.push(g);
                 }
             }
-            let mut display = |id: u32, is_user: bool| match name_of(id, is_user).as_deref() {
-                Some(s) if names => s.to_vec(),
-                Some(s) if default => [format!("{id}(").as_bytes(), s, b")"].concat(),
-                None if names => {
+            let mut display = |id: u32, is_user: bool| match name_of(id, is_user) {
+                Ok(Some(s)) if names => s,
+                Ok(Some(s)) if default => [format!("{id}(").as_bytes(), &s, b")"].concat(),
+                missing if names => {
                     let kind = if is_user { "user" } else { "group" };
-                    diag.error(format!("cannot find name for {kind} ID {id}"), 1);
+                    let why = missing.err().map(|why| unknown(&why)).unwrap_or_default();
+                    diag.error(format!("cannot find name for {kind} ID {id}{why}"), 1);
                     failed = true;
                     if matches!(name, "whoami" | "logname") {
                         Vec::new()

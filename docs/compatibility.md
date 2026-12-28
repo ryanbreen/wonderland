@@ -65,11 +65,11 @@ the one that these cases were run from.
 | [XZ Utils](https://github.com/tukaani-project/xz/releases) | 5.8.1 | same | xz-utils 5.8.1-1+deb13u2, xzdec 5.8.1-1+deb13u2 | 478 | `lzcat lzcmp lzdiff lzegrep lzfgrep lzgrep lzless lzma lzmadec lzmainfo lzmore unlzma unxz xz xzcat xzcmp xzdec xzdiff xzegrep xzfgrep xzgrep xzless xzmore` |
 | [Zstandard](https://github.com/meta/zstd/releases) | 1.5.7 | same | zstd 1.5.7+dfsg-1+deb13u1 | 194 | `unzstd zstd zstdcat zstdgrep zstdless zstdmt` |
 | [Zip](https://infozip.sourceforge.net/Zip.html) | 3.0 | same | zip 3.0-15+deb13u1 | 113 | `zip zipnote zipsplit` |
-| [UnZip](https://infozip.sourceforge.net/UnZip.html) | 6.0 | same | unzip 6.0-29+deb13u1 | 204 | `funzip unzip zip zipinfo` |
+| [UnZip](https://infozip.sourceforge.net/UnZip.html) | 6.0 | same | unzip 6.0-29+deb13u1 | 212 | `funzip unzip zip zipinfo` |
 | [GNU cpio](https://ftp.gnu.org/gnu/cpio/) | 2.15 | same | cpio 2.15+dfsg-2 | 138 | `cpio` |
 | [lzop](https://www.lzop.org/) | 1.04 | same | lzop 1.04-2+b1 | 99 | `lzop` |
 | [GNU Sharutils](https://ftp.gnu.org/gnu/sharutils/) | 4.15.2 | same | sharutils 1:4.15.2-12 | 79 | `shar unshar uudecode uuencode` |
-| [GNU Bash](https://ftp.gnu.org/gnu/bash/) | 5.2.37 | same | bash 5.2.37-2+b10 | 281 | `bash` |
+| [GNU Bash](https://ftp.gnu.org/gnu/bash/) | 5.2.37 | same | bash 5.2.37-2+b10 | 282 | `bash` |
 | [Vim](https://github.com/vim/vim/tags) | 9.1.1230 | same | vim 2:9.1.1230-2+deb13u2, xxd 2:9.1.1230-2+deb13u2 | 177 | `ex vi view xxd` |
 | [GNU nano](https://ftp.gnu.org/gnu/nano/) | 8.4 | same | nano 8.4-1+deb13u1 | 118 | `nano rnano` |
 | [GNU ed](https://ftp.gnu.org/gnu/ed/) | 1.21.1 | same | ed 1.21.1-1 | 82 | `ed red` |
@@ -112,7 +112,7 @@ the one that these cases were run from.
 | [GNU Wget](https://ftp.gnu.org/gnu/wget/) | 1.25.0 | same | wget 1.25.0-2 | 240 | `wget` |
 | [nginx](https://nginx.org/en/CHANGES-1.26) | 1.26.3 | same | nginx 1.26.3-3+deb13u12 | 93 | `teapot` |
 | [Certbot](https://eff-certbot.readthedocs.io/) | 4.0.0 | same | certbot 4.0.0-2+deb13u1 | 87 | `waxseal` |
-| [OpenSSH](https://www.openssh.org/releasenotes.html) | 10.0p1 | same | openssh-client 1:10.0p1-7+deb13u4, openssh-server 1:10.0p1-7+deb13u4, openssh-sftp-server 1:10.0p1-7+deb13u4 | 115 | `scp sftp sftp-server ssh ssh-add ssh-agent ssh-copy-id ssh-keygen ssh-keyscan sshd` |
+| [OpenSSH](https://www.openssh.org/releasenotes.html) | 10.0p1 | same | openssh-client 1:10.0p1-7+deb13u4, openssh-server 1:10.0p1-7+deb13u4, openssh-sftp-server 1:10.0p1-7+deb13u4 | 117 | `scp sftp sftp-server ssh ssh-add ssh-agent ssh-copy-id ssh-keygen ssh-keyscan sshd` |
 | [iproute2](https://www.kernel.org/pub/linux/utils/net/iproute2/) | 6.15.0 | same | iproute2 6.15.0-1 | 243 | `ip ss` |
 | [net-tools](https://sourceforge.net/projects/net-tools/files/) | 2.10 | same | net-tools 2.10-1.3 | 230 | `arp ifconfig ipmaddr iptunnel nameif netstat route` |
 | [iputils](https://github.com/iputils/iputils/releases) | 20240905 | same | iputils-arping 3:20240905-3, iputils-clockdiff 3:20240905-3, iputils-ping 3:20240905-3, iputils-tracepath 3:20240905-3 | 57 | `arping clockdiff ping6 tracepath` |
@@ -199,11 +199,13 @@ original does. Some cases of `dnsdomainname`, `groups`, `hostname`, `logname`, a
 
 | Program | System | Cases | Version | Where the output came from |
 |---|---|---|---|---|
-| `bash` | FreeBSD | 1 | unknown | No record says. |
+| `bash` | FreeBSD | 2 | unknown | No record says. |
 | `chcon` | FreeBSD | 3 | unknown | GNU's output with the system's own error for a file without a security context. |
 | `chcon` | macOS | 3 | unknown | GNU's output with the system's own error for a file without a security context. |
 | `df` | FreeBSD | 2 | FreeBSD 15.2 | GNU's output with the system's own root device name, which widens a column. |
 | `du` | FreeBSD | 1 | unknown | GNU's output with the system's own disk use. |
+| `findfs` | FreeBSD | 2 | unknown | No record says. |
+| `gawk` | x86-64 | 2 | unknown | No record says. |
 | `getconf` | FreeBSD | 1 | FreeBSD 15.2 | The system's own value of `PATH_MAX`. |
 | `getconf` | macOS | 2 | unknown | The system's own values. |
 | `getent` | FreeBSD | 1 | unknown | GNU's output with the system's own `/etc/hosts`. |
@@ -242,6 +244,7 @@ original does. Some cases of `dnsdomainname`, `groups`, `hostname`, `logname`, a
 | `su` | macOS | 1 | unknown | No record says. |
 | `sudo` | macOS | 1 | unknown | No record says. |
 | `sulogin` | macOS | 1 | unknown | No record says. |
+| `sysctl` | FreeBSD | 1 | unknown | No record says. |
 | `uname` | Linux | 2 | unknown | No record says. |
 | `utmpdump` | x86-64 | 1 | util-linux 2.38.1-5+deb12u3 | The original on x86-64, where a record is shorter. |
 | `xzcmp` | FreeBSD | 6 | unknown | The original's output with the system's own name for a pipe. |
@@ -295,7 +298,7 @@ written by hand.
 | `sysctl` | procps 4.0.4 | 24 | `roundtrip quiet config help` |
 | `syslogd` | GNU Inetutils 2.6 | 7 | `inet` |
 | `top` | procps 4.0.4 | 49 | `help geometry once keys` |
-| `unzip` | none | 117 | `password-ask password-ask-none password-ask-empty` |
+| `unzip` | none | 125 | `password-ask password-ask-none password-ask-empty` |
 | `uptime` | procps 4.0.4 | 2 | `operand` |
 | `vi` | none | 77 | `recover-edit term hangup window-long scriptout-joined` |
 | `watchdog` | watchdog 5.16 | 13 | `stop` |

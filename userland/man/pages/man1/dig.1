@@ -292,7 +292,8 @@ xn\-\- form (UTS 46), and one that has no such form as it is.
 In a reply, a label whose xn\-\- form is wrong stays as it is. The original leaves it empty.
 .SH EXIT STATUS
 0 when a server replied, whatever its reply said, 1 for a mistake on the command line,
-8 when the batch file cannot be read, 9 when no server replied, and 10 for another error.
+8 when the batch file cannot be read, 9 when no server replied or a transfer ended before the whole
+zone was there, and 10 for another error, such as output that cannot be written.
 The last query of several gives the status.
 .SH FILES
 .TP
@@ -347,6 +348,11 @@ none could be reached after one that answered.
 An address record of the class CH is read as the four bytes of one of the class IN. The
 original reads another form there, so it shows other text for such a reply, or calls it a
 bad packet.
+.PP
+When a zone transfer breaks off, the next try starts from the beginning, as with the original, so the output has the
+records of both, with a message between them. The exit status is then 9 however the next try ends, even if the zone was
+whole in the end, where the original's is 0. +tries=1 asks once. A transfer that the server refuses before it sends any
+record gives 0, as with the original.
 .PP
 When output is lost, for example on a full disk, the exit status is 10. The original's is not changed.
 For both, a reader that closes the pipe early is no error.

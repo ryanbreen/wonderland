@@ -550,6 +550,11 @@ pub fn command(
         // Each member of a group is looked up.
         allow(&rules, Path::new("/etc/passwd"), READ_FILE)?;
     }
+    // It says which sources of accounts there are beside those two files.
+    let sources = Path::new("/etc/nsswitch.conf");
+    if sources.exists() {
+        allow(&rules, sources, READ_FILE)?;
+    }
     if matches!(program, "newgrp" | "sg" | "pwck" | "wall") {
         // The group is looked up in the group file before any privilege check.
         // pwck looks up the group of each user of its operands, and wall that of -g.

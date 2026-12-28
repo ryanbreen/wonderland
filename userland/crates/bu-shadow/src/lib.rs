@@ -10,6 +10,7 @@ mod defaults;
 mod edit;
 mod failure;
 mod options;
+mod others;
 mod store;
 mod subids;
 use bu_accounts::{self as ac, parse};
@@ -297,6 +298,9 @@ pub fn main(tool: &str, version: &str, argv: impl Iterator<Item = OsString>) -> 
         None if matches!(tool, "pwck" | "grpck") => check::run(tool, &args),
         None => execute(tool, &args),
     };
+    if let Some(why) = others::warning() {
+        bu_sys::eprintln!("{tool}: warning: {why}");
+    }
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(why) => {

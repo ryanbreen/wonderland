@@ -9,8 +9,7 @@ tar	CVE-2025-46394	On a terminal, shows control characters in owner names as esc
 tar	CVE-2025-45582	Refuses a member that passes through an existing symbolic link.	Follows the link and can replace a file outside the target directory.	tar/cve-2025-45582-second-archive
 tar	CVE-2006-6097	Refuses an obsolete names record.	Warns, then extracts it as a regular file.	tar/cve-2006-6097-names-record
 unzip	CVE-2025-46394	On a terminal, shows every control character in names and comments as an escape.	Shows the ASCII ones in a listed name, and only ESC in a comment.	unzip/cve-2025-46394-extract-name
-unzip	CVE-2025-11001	Refuses a member that passes through an existing symbolic link.	Follows the link and can replace a file outside the target directory.	unzip/cve-2025-11001-existing-link
-unzip	CVE-2025-11001	Leaves out a symbolic link that leads outside the target directory.	Makes the link.	unzip/cve-2025-11001-link-member
+unzip	CVE-2025-11001	Refuses a member that passes through a symbolic link of an earlier archive in the same run.	Follows the link and can replace a file outside the target directory.	unzip/cve-2025-11001-second-archive
 unzip	CVE-2019-13232	Extracts nothing if members share the same packed data.	Extracts the first of them, then stops.	unzip/cve-2019-13232-shared-data
 unzip	CVE-2015-9261	Does not write a damaged file, and keeps an older one of that name.	Leaves what it could unpack in its place.	unzip/cve-2015-9261-far-match
 uudecode	CVE-2002-0178	Refuses to write through a symbolic link.	Follows the link and can replace a file elsewhere.	uudecode/cve-2002-0178-link

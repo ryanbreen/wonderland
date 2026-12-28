@@ -51,5 +51,8 @@ stat -c '%n %s %y' report
 With QUOTING_STYLE=escape, %N puts a backslash before a space, as
 .BR ls (1)
 does. The original leaves the space alone.
+.PP
+An owner or a group whose name cannot be found is shown as UNKNOWN. id(1) says which sources of
+names a static program can ask on Linux.
 .SH SEE ALSO
 ls(1), df(1)

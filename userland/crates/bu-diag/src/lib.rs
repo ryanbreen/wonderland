@@ -162,6 +162,47 @@ pub fn write_error(error: &io::Error) -> String {
         format!("write error: {reason}")
     }
 }
+/// The output of a command that goes on after a failed write, or that has nobody to tell of
+/// one, such as its help. The first failure is kept, and [`Output::finish`] tells it.
+pub struct Output<W> {
+    to: W,
+    failed: Option<io::Error>,
+}
+impl<W: Write> Output<W> {
+    pub fn new(to: W) -> Self {
+        Self { to, failed: None }
+    }
+    fn keep<T>(&mut self, result: io::Result<T>) -> io::Result<T> {
+        if let Err(e) = &result {
+            if e.kind() != io::ErrorKind::Interrupted {
+                self.failed.get_or_insert_with(|| io::Error::new(e.kind(), file_error(e)));
+            }
+        }
+        result
+    }
+    /// The status of the command `name`: `status`, or `failure` after a message where that
+    /// says success and not all of the output was written.
+    pub fn finish(mut self, name: &str, status: u8, failure: u8) -> ExitCode {
+        let _ = self.flush();
+        match self.failed {
+            Some(e) if status == 0 => {
+                let _ = writeln!(bu_sys::messages(), "{name}: {}", write_error(&e));
+                failure.into()
+            }
+            _ => status.into(),
+        }
+    }
+}
+impl<W: Write> Write for Output<W> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let written = self.to.write(bytes);
+        self.keep(written)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        let written = self.to.flush();
+        self.keep(written)
+    }
+}
 pub struct FilterOutput;
 impl Write for FilterOutput {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {

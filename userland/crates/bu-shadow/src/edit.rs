@@ -167,21 +167,22 @@ impl Defaults {
     }
     pub(super) fn id(
         &self,
-        rows: &Table,
+        db: &Db,
         kind: &str,
         system: bool,
         explicit: Option<u32>,
     ) -> Result<u32> {
+        let rows = if kind == "UID" { &db.users } else { &db.groups };
         let used: BTreeSet<_> = rows.iter().map(|r| number(&r[2])).collect::<Result<_>>()?;
         if let Some(id) = explicit {
-            if id == 0 || used.contains(&id) {
+            if id == 0 || used.contains(&id) || db.others.has(kind, id) {
                 return Err(Kind::IdTaken.with("ID reserved or already in use"));
             }
             return Ok(id);
         }
         let range = self.range(kind, system)?;
-        let result = if system {
-            range.rev().find(|n| !used.contains(n))
+        let mut rest: Box<dyn Iterator<Item = u32>> = if system {
+            Box::new(range.rev().filter(|n| !used.contains(n)))
         } else {
             let (min, max) = range.into_inner();
             let next = used
@@ -189,9 +190,9 @@ impl Defaults {
                 .next_back()
                 .map_or(1, |id| id.saturating_add(1))
                 .max(min);
-            (next <= max && next != u32::MAX).then_some(next)
+            Box::new((next..=max).filter(|n| *n != u32::MAX))
         };
-        result.ok_or_else(|| {
+        rest.find(|id| !db.others.has(kind, *id)).ok_or_else(|| {
             Kind::IdTaken.with(format!("Can't get unique {kind} (no more available {kind}s)"))
         })
     }
@@ -266,7 +267,7 @@ pub fn group(db: &mut Db, tool: &str, a: &Args, root: &Path, old: &[u8]) -> Resu
     let shared = a.has("non-unique");
     if tool == "groupadd" {
         new_group(old).map_err(|_| Kind::Value.with(format!("'{}' is not a valid group name", shown(old))))?;
-        if index(&db.groups, old).is_some() {
+        if index(&db.groups, old).is_some() || db.others.gid_of(old).is_some() {
             return if a.has("force") {
                 Ok(())
             } else {
@@ -275,9 +276,9 @@ pub fn group(db: &mut Db, tool: &str, a: &Args, root: &Path, old: &[u8]) -> Resu
         }
         let config = Defaults::load(root)?.keyed(a)?;
         let gid = match id {
-            Some(id) if shared || free(&db.groups, id) => id,
+            Some(id) if shared || free(db, "GID", id) => id,
             Some(id) if !a.has("force") => return Err(Kind::IdTaken.with(format!("GID '{id}' already exists"))),
-            _ => config.id(&db.groups, "GID", a.has("system"), None)?,
+            _ => config.id(db, "GID", a.has("system"), None)?,
         };
         add_group(db, old, gid);
         return group_fields(db, a, old);
@@ -285,12 +286,16 @@ pub fn group(db: &mut Db, tool: &str, a: &Args, root: &Path, old: &[u8]) -> Resu
     let i = group_row(&db.groups, old)?;
     let gid = db.groups[i][2].clone();
     if tool == "groupdel" {
-        let primary = |r: &&Row| r[3] == gid && !a.has("force");
-        if let Some(user) = db.users.iter().find(primary) {
-            return Err(Kind::InUse.with(format!(
-                "cannot remove the primary group of user '{}'",
-                shown(&user[0])
-            )));
+        if !a.has("force") {
+            let user = match db.users.iter().find(|row| row[3] == gid) {
+                Some(row) => Some(row[0].clone()),
+                None => others::of_group(db.others.users(None), number(&gid)?)
+                    .map_err(|why| format!("cannot remove group '{}': {why}", shown(old)))?,
+            };
+            if let Some(user) = user {
+                let text = format!("cannot remove the primary group of user '{}'", shown(&user));
+                return Err(Kind::InUse.with(text));
+            }
         }
         if number(&gid)? == 0 {
             return Err("protected group".into());
@@ -304,7 +309,7 @@ pub fn group(db: &mut Db, tool: &str, a: &Args, root: &Path, old: &[u8]) -> Resu
     group_fields(db, a, old)?;
     if let Some(new) = a.get("new-name").filter(|v| *v != old) {
         new_group(new)?;
-        if index(&db.groups, new).is_some() {
+        if index(&db.groups, new).is_some() || db.others.gid_of(new).is_some() {
             return Err(present("group", new));
         }
         db.groups[i][0] = new.to_vec();
@@ -317,7 +322,7 @@ pub fn group(db: &mut Db, tool: &str, a: &Args, root: &Path, old: &[u8]) -> Resu
         }
     }
     if let Some(id) = id {
-        if id.to_string().as_bytes() != gid && !shared && !free(&db.groups, id) {
+        if id.to_string().as_bytes() != gid && !shared && !free(db, "GID", id) {
             return Err(Kind::IdTaken.with(format!("GID '{id}' already exists")));
         }
         let new = id.to_string().into_bytes();
@@ -341,9 +346,24 @@ pub(super) fn group_index(db: &Db, value: &[u8]) -> Result<usize> {
         .position(|g| g[0] == value || g[2] == value)
         .ok_or_else(|| absent("group", value))
 }
-/// Whether no record has the ID. 0 is never free.
-fn free(rows: &Table, id: u32) -> bool {
-    id != 0 && !rows.iter().any(|r| parse::id(&r[2]) == Some(id))
+/// The ID of a group, which another source of the system can have.
+pub(super) fn group_id(db: &Db, value: &[u8]) -> Result<u32> {
+    match group_index(db, value) {
+        Ok(i) => number(&db.groups[i][2]),
+        Err(absent) => {
+            if let Some(gid) = db.others.gid_of(value) {
+                return Ok(gid);
+            }
+            let gid = parse::id(value).ok_or(absent)?;
+            if db.others.has("GID", gid) { Ok(gid) } else { Err(self::absent("group", value)) }
+        }
+    }
+}
+/// Whether no account or group has the ID, which `kind` says as in login.defs(5). 0 is
+/// never free.
+pub(super) fn free(db: &Db, kind: &str, id: u32) -> bool {
+    let rows = if kind == "UID" { &db.users } else { &db.groups };
+    id != 0 && !rows.iter().any(|r| parse::id(&r[2]) == Some(id)) && !db.others.has(kind, id)
 }
 /// A number that the original names by its kind when it is none.
 pub(super) fn typed(kind: &str, value: &[u8]) -> Result<u32> {
@@ -720,18 +740,18 @@ pub(super) fn add(db: &mut Db, a: &Args, root: &Path, user: &[u8]) -> Result<Fil
             db.need_shadow(Kind::Combination, &text)?;
         }
     }
-    if index(&db.users, user).is_some() {
+    if index(&db.users, user).is_some() || db.others.uid_of(user).is_some() {
         return Err(present("user", user));
     }
     login(a, "useradd", user)?;
     db.reserve_login(user)?;
     db.passwords.retain(|row| row[0] != user);
     let uid = match explicit {
-        Some(id) if !a.has("non-unique") && !free(&db.users, id) => {
+        Some(id) if !a.has("non-unique") && !free(db, "UID", id) => {
             return Err(Kind::IdTaken.with(format!("UID {id} is not unique")));
         }
         Some(id) => id,
-        None => c.id(&db.users, "UID", system, None).map_err(|e| e.and("can't create user".into()))?,
+        None => c.id(db, "UID", system, None).map_err(|e| e.and("can't create user".into()))?,
     };
     let (min, max) = (c.number("UID_MIN", 1000)?, c.number("UID_MAX", 60000)?);
     let system_max = c.number("SYS_UID_MAX", min.saturating_sub(1))?;
@@ -747,24 +767,24 @@ pub(super) fn add(db: &mut Db, a: &Args, root: &Path, user: &[u8]) -> Result<Fil
     let private = a.has("user-group")
         || !a.has("no-user-group") && c.value("USERGROUPS_ENAB", b"yes") != b"no";
     let gid = if let Some(value) = a.get("gid") {
-        number(&db.groups[group_index(db, value)?][2])?
+        group_id(db, value)?
     } else if !private {
-        number(&db.groups[group_index(db, c.value("GROUP", b"100"))?][2])?
+        group_id(db, c.value("GROUP", b"100"))?
     } else {
-        if index(&db.groups, user).is_some() {
+        if index(&db.groups, user).is_some() || db.others.gid_of(user).is_some() {
             return Err(Kind::Exists.with(format!(
                 "group {} exists - if you want to add this user to that group, use -g.",
                 shown(user)
             )));
         }
         let gid = if !system
-            && free(&db.groups, uid)
             && uid >= c.number("GID_MIN", 1000)?
             && uid <= c.number("GID_MAX", 60000)?
+            && free(db, "GID", uid)
         {
             uid
         } else {
-            let id = c.id(&db.groups, "GID", system, None);
+            let id = c.id(db, "GID", system, None);
             id.map_err(|e| e.and("can't create group".into()))?
         };
         add_group(db, user, gid);
@@ -953,15 +973,22 @@ impl Removal {
     /// Why the home that would go is not this account's alone: it is another's too,
     /// or has another's in it, or has something mounted in it, which would go as
     /// well. One that stays in any case is not looked at. Without `mounts`, only what one
-    /// user owns goes, whatever is mounted there.
-    pub(super) fn shares_home(&self, db: &Db, root: &Path, mounts: bool) -> Result<Option<String>> {
+    /// user owns goes, whatever is mounted there. The `known` accounts are those of the other
+    /// sources. If there can be more of them, the home can be one of theirs.
+    pub(super) fn shares_home(&self, db: &Db, root: &Path, mounts: bool, known: &others::Known) -> Result<Option<String>> {
         let (home, Some(Ok(place))) = &self.home else {
             return Ok(None);
         };
-        let others: Vec<_> = db.users.iter().map(|u| path(&u[5])).collect();
-        if let Some(at) = ac::home_in_use(root, path(home), &others)? {
-            let (user, home) = (shown(&db.users[at][0]), place.display());
+        let (theirs, unasked) = known;
+        let theirs = theirs.iter().map(|user| (&user.name, &user.home));
+        let others: Vec<_> = db.users.iter().map(|u| (&u[0], &u[5])).chain(theirs).collect();
+        let homes: Vec<_> = others.iter().map(|(_, home)| path(home)).collect();
+        if let Some(at) = ac::home_in_use(root, path(home), &homes)? {
+            let (user, home) = (shown(others[at].0), place.display());
             return Ok(Some(format!("user '{user}' has a home in {home} too")));
+        }
+        if let Some(why) = unasked {
+            return Ok(Some(format!("another user can have {} too: {why}", place.display())));
         }
         // Of a link only the link goes.
         if mounts && fs::symlink_metadata(place).is_ok_and(|m| m.is_dir()) {
@@ -1056,6 +1083,13 @@ pub(super) fn user(
         if let Some(k) = index(&db.groups, user) {
             // The reference says why the group of the user's name stays.
             let theirs = db.users.iter().any(|u| u[3] == db.groups[k][2]);
+            let others = match theirs || a.has("force") {
+                true => None,
+                false => match others::of_group(db.others.users(Some(&row)), number(&row[3])?) {
+                    Ok(other) => other.map(|_| b" is the primary group of another user and is not removed.".to_vec()),
+                    Err(why) => Some(format!(" is not removed: {why}").into_bytes()),
+                },
+            };
             let stays: Option<&[u8]> = if db.groups[k][2] != row[3] {
                 Some(b" not removed because it is not the primary group of user ")
             } else if !db.groups[k][3].is_empty() {
@@ -1063,7 +1097,7 @@ pub(super) fn user(
             } else if theirs && !a.has("force") {
                 Some(b" is the primary group of another user and is not removed.")
             } else {
-                None
+                others.as_deref()
             };
             if Defaults::load(root)?.value("USERGROUPS_ENAB", b"yes") != b"yes" {
                 // It is a group like any other.
@@ -1081,7 +1115,11 @@ pub(super) fn user(
         if a.has("remove") {
             let mut removal = Removal::find(tool, root, user, &home, uid)?;
             removal.tree = a.get("prefix").map(<[u8]>::to_vec);
-            if let Some(why) = removal.shares_home(db, root, true)? {
+            let mut known = db.others.users(Some(&row));
+            if a.has("force") {
+                known.1 = None;
+            }
+            if let Some(why) = removal.shares_home(db, root, true, &known)? {
                 return Err(format!("shared home: {why}").into());
             }
             files.removal = Some(removal);
@@ -1093,7 +1131,7 @@ pub(super) fn user(
     let new = a.get("login").unwrap_or(user);
     if new != user {
         login(a, tool, new)?;
-        if index(&db.users, new).is_some() {
+        if index(&db.users, new).is_some() || db.others.uid_of(new).is_some() {
             return Err(present("user", new));
         }
         if index(&db.passwords, new).is_some() {
@@ -1107,11 +1145,11 @@ pub(super) fn user(
         Some(v) => typed("user ID", v)?,
         None => uid,
     };
-    if new_uid != uid && !a.has("non-unique") && !free(&db.users, new_uid) {
+    if new_uid != uid && !a.has("non-unique") && !free(db, "UID", new_uid) {
         return Err(Kind::IdTaken.with(format!("UID '{new_uid}' already exists")));
     }
     let new_gid = match a.get("gid") {
-        Some(v) => number(&db.groups[group_index(db, v)?][2])?,
+        Some(v) => group_id(db, v)?,
         None => gid,
     };
     change_ranges(db, a, root, user)?;

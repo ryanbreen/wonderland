@@ -1491,6 +1491,27 @@ fn system_accounts_of_newusers_age_like_the_others() {
     fs::remove_dir_all(root).unwrap();
 }
 
+/// The files here lack user 1 and group 1, which this system has: another source of accounts.
+#[test]
+fn newusers_gives_no_user_id_that_another_source_has() {
+    let root = tree("other-source", false);
+    let input = root.join("input");
+    let add = |line: &str| {
+        fs::write(&input, line).unwrap();
+        let mut db = snapshot(&root).unwrap();
+        db.users.clear();
+        db.groups.clear();
+        db.others = crate::others::Others::of(Path::new("/"));
+        let args = Args(bu_opt::Parsed { options: vec![], operands: vec![input.as_os_str()] });
+        batch::users(&root, &mut db, &args).map(|_| (db.users, db.groups))
+    };
+    assert!(add("kim:x:1::::/bin/sh\n").is_err_and(|why| why.kind == Kind::IdTaken));
+    // The group is there already, so the account joins it, and no second one gets its ID.
+    let (users, groups) = add("kim:x:4000000001:1:::/bin/sh\n").ok().unwrap();
+    assert_eq!((&users[0][3][..], groups.len()), (&b"1"[..], 0));
+    fs::remove_dir_all(root).unwrap();
+}
+
 /// No copy of shadow stays, so nothing goes while a line that cannot move would
 /// take a password with it.
 #[test]
@@ -1520,7 +1541,7 @@ fn pwunconv_loses_no_password() {
     fs::remove_dir_all(root).unwrap();
 }
 
-/// Without the password or the lock the account would open to everybody.
+/// Without the password or the lock the account would be open to everybody for good.
 #[test]
 fn pwconv_keeps_what_shadow_has_behind_an_empty_field() {
     let root = tree("kept", false);
