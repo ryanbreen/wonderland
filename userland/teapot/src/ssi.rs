@@ -54,6 +54,8 @@ const AHEAD: usize = 1 << 16;
 /// How deep requests can be in each other, and how many one answer can have.
 const DEPTH: usize = 50;
 const REQUESTS: usize = 1 << 14;
+/// How long the text of a block can be.
+const BLOCK: usize = 1 << 20;
 /// The form of a time without `timefmt`.
 pub const FORM: &[u8] = b"%A, %d-%b-%Y %H:%M:%S %Z";
 const FAULT: &[u8] = b"[an error occurred while processing the directive]";
@@ -283,8 +285,8 @@ pub struct Page {
     has_all: bool,
     /// Whether what comes up to the end of a command belongs to one that is wrong.
     is_wrong: bool,
-    /// The block that is under way: its name, and its text so far.
-    block: Option<(Vec<u8>, Vec<u8>)>,
+    /// The block that is under way: its name, and its text so far, unless that was too long.
+    block: Option<(Vec<u8>, Option<Vec<u8>>)>,
     stage: If,
     /// Whether what comes now is for the client.
     shows: bool,
@@ -339,9 +341,20 @@ impl Page {
         self.has_all |= is_last;
         self.go(x);
     }
-    fn put(&mut self, bytes: &[u8]) {
-        if let Some((_, text)) = &mut self.block {
-            return text.extend(bytes);
+    fn put(&mut self, x: &Exchange, bytes: &[u8]) {
+        if let Some((name, mut text)) = self.block.take() {
+            if let Some(kept) = &mut text {
+                if kept.len() + bytes.len() <= BLOCK {
+                    kept.extend(bytes);
+                } else {
+                    let name = shown(&name);
+                    log(x, &format!("the text of the \"{name}\" block is too long"));
+                    self.show_fault(x);
+                    text = None;
+                }
+            }
+            self.block = Some((name, text));
+            return;
         }
         if !self.shows || bytes.is_empty() {
             return;
@@ -377,17 +390,17 @@ impl Page {
                 };
                 at += end + CLOSE.len();
                 self.is_wrong = false;
-                self.show_fault();
+                self.show_fault(x);
                 continue;
             }
             let (start, is_whole) = beginning(rest);
 
-            self.put(&rest[..start]);
+            self.put(x, &rest[..start]);
             at += start;
             if !is_whole {
                 // Only what comes next can tell.
                 if self.has_all {
-                    self.put(&rest[start..]);
+                    self.put(x, &rest[start..]);
                     at = input.len();
                 }
                 break;
@@ -402,11 +415,11 @@ impl Page {
                 Read::Part => break,
                 // Within a block, all but its end is text.
                 Read::Whole(command, _) if self.block.is_some() && command.name != b"endblock" => {
-                    self.put(OPEN);
+                    self.put(x, OPEN);
                     at += OPEN.len();
                 }
                 Read::Wrong(..) if self.block.is_some() => {
-                    self.put(OPEN);
+                    self.put(x, OPEN);
                     at += OPEN.len();
                 }
                 Read::Wrong(text, end) => {
@@ -418,7 +431,7 @@ impl Page {
                     at += OPEN.len() + end;
                     if let Err(text) = self.run(x, &command) {
                         log(x, &text);
-                        self.show_fault();
+                        self.show_fault(x);
                     }
                 }
             }
@@ -430,11 +443,11 @@ impl Page {
     }
 
     /// Say that a command is wrong, where the page does not show, too.
-    fn show_fault(&mut self) {
+    fn show_fault(&mut self, x: &Exchange) {
         if !self.settings.ssi_silent_errors {
             let shows = std::mem::replace(&mut self.shows, true);
             let fault = self.fault.clone();
-            self.put(&fault);
+            self.put(x, &fault);
             self.shows = shows;
         }
     }
@@ -499,11 +512,12 @@ impl Page {
                     let default = get(b"default").map(plain);
                     default.unwrap_or_else(|| b"(none)".into())
                 });
-                self.put(&match encoding {
+                let shown = match encoding {
                     b"none" => value,
                     b"url" => value.iter().flat_map(|byte| in_address(*byte)).collect(),
                     _ => entities(&value),
-                });
+                };
+                self.put(x, &shown);
             }
             b"config" => {
                 if let Some(raw) = get(b"errmsg") {
@@ -527,10 +541,10 @@ impl Page {
             }
             b"block" => {
                 let name = plain(given(b"name"));
-                self.block = Some((name, Vec::new()));
+                self.block = Some((name, Some(Vec::new())));
             }
             b"endblock" => {
-                if let Some((name, text)) = self.block.take() {
+                if let Some((name, Some(text))) = self.block.take() {
                     let blocks = &mut x.pages().blocks;
                     if !blocks.iter().any(|(known, _)| *known == name) {
                         blocks.push((name, Rc::new(text)));

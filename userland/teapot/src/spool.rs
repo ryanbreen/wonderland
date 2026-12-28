@@ -19,7 +19,7 @@ use std::{
 pub struct Spool {
     memory: Vec<u8>,
     /// The name of the file, if it keeps that. It goes before the file does, whose number is that of
-    /// no other file until then. Copies of a body that others can see share it.
+    /// no other file until then. Copies of a body that others can see share it, as `file_all` says.
     name: Option<Rc<Held>>,
     file: Option<File>,
     /// How much is in the file, and how much of all was read.
@@ -42,8 +42,8 @@ pub struct Held {
     id: Id,
     /// Whose turn it takes to go, unless it goes at once.
     names: Option<Names>,
-    /// Whether it does not go at all.
-    stays: Cell<bool>,
+    /// Whether it does not go at all, once a location has said so.
+    stays: Cell<Option<bool>>,
 }
 impl Held {
     /// Take over what was made by a name.
@@ -52,7 +52,7 @@ impl Held {
             path,
             id,
             names: names.cloned(),
-            stays: Cell::new(false),
+            stays: Cell::new(None),
         }
     }
     /// The same for an open file, which another one can have replaced by that name since.
@@ -61,6 +61,12 @@ impl Held {
     }
     pub fn path(&self) -> &Path {
         as_path(&self.path)
+    }
+    /// Whether it is right for a location that has its files in this folder, and lets them stay or not.
+    fn suits(&self, folder: &[u8], stays: bool) -> bool {
+        let slash = self.path.iter().rposition(|byte| *byte == b'/');
+        slash.is_some_and(|slash| self.path[..slash] == *folder)
+            && [None, Some(stays)].contains(&self.stays.get())
     }
     /// Leave it where it is.
     pub fn leave(mut self) {
@@ -87,7 +93,7 @@ impl Held {
 }
 impl Drop for Held {
     fn drop(&mut self) {
-        if self.path.is_empty() || self.stays.get() {
+        if self.path.is_empty() || self.stays.get() == Some(true) {
             return;
         }
         let turn = self.names.as_ref().map(Names::turn).transpose();
@@ -329,10 +335,13 @@ impl Spool {
             self.keep = Keep::Seen;
         }
     }
-    /// Have all of the body in a file with a name, which stays there with STAYS.
+    /// Have all of the body in a file with a name, which stays there with STAYS. Copies share one only
+    /// where both are the same.
     pub fn file_all(&mut self, folder: &[u8], stays: bool) -> io::Result<()> {
-        if self.file.is_some() && self.name.is_none() {
-            // It had no need of a name so far, and nothing can give the file one now.
+        let is_seen = matches!(self.keep, Keep::Seen);
+        let suits = |name: &Rc<Held>| !is_seen || name.suits(folder, stays);
+        if self.file.is_some() && !self.name.as_ref().is_some_and(suits) {
+            // Nothing can give a file a name that had none, and the one of another location is its own.
             let mut own = Self::default();
             own.show_name();
             own.spill(folder, 0)?;
@@ -348,7 +357,7 @@ impl Spool {
             .as_ref()
             .filter(|_| matches!(self.keep, Keep::Seen))
         {
-            name.stays.set(name.stays.get() || stays);
+            name.stays.set(Some(stays));
         }
         Ok(())
     }
@@ -433,7 +442,8 @@ fn a_body_in_two_places() {
     assert!(spool.swap(&mut out));
     assert_eq!((out, spool.len()), (b"h".to_vec(), 0));
 }
-/// A body whose file lost its name gets another one, which its copies share. It goes with the last.
+/// A body whose file lost its name gets another one, which its copies share where they need the same
+/// of it. It goes with the last.
 #[test]
 fn a_body_gets_a_file_with_a_name() {
     let folder = std::env::temp_dir();
@@ -457,6 +467,19 @@ fn a_body_gets_a_file_with_a_name() {
     let mut out = Vec::new();
     copy.read(&mut out, 9).unwrap();
     assert_eq!((&out[..], path.exists()), (&b"abcde"[..], true));
+    // Where it stays, or belongs in another folder, a copy has a file of its own.
+    let other = [folder, b"/."].concat();
+    for (folder, stays) in [(folder, true), (&other, true), (&other, false)] {
+        let mut own = copy.copy().unwrap();
+        own.file_all(folder, stays).unwrap();
+        let path = name(&own);
+        assert_eq!(fs::read(&path).unwrap(), b"abcde");
+        assert!(own.path().unwrap().starts_with(&[folder, b"/"].concat()));
+        drop(own);
+        assert_eq!(path.exists(), stays);
+        let _ = fs::remove_file(path);
+    }
+    assert!(path.exists());
     drop(copy);
     assert!(!path.exists());
 }

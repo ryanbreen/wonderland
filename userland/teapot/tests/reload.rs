@@ -2570,8 +2570,18 @@ fn parts_of_a_page_come_at_the_same_time() {
         format!("{set}{hidden}{block}{stub}."),
     )
     .unwrap();
+    // A block that is too large is none, and what is hidden in it or behind it stays hidden.
+    let long = " ".repeat(1 << 20);
+    let hidden = "<!--# if expr=\"\" -->hidden<!--# endif -->";
+    let large =
+        format!("1<!--# block name=\"b\" -->{long}{hidden}<!--# endblock -->2{hidden}{stub}3");
+    fs::write(folder.join("site/block"), large).unwrap();
     let server = Server::new(&folder);
     wait_for("the start", || ask(port).is_some());
+    let fault = "[an error occurred while processing the directive]";
+    let answer = ask_for(port, "/block", "").unwrap();
+    let wanted = format!("\r\n\r\n1{fault}2{fault}3");
+    assert!(answer.ends_with(&wanted), "{}", answer.len());
     let answer = ask_for(port, "/both", "").unwrap();
     assert!(answer.ends_with("\r\n\r\n1b2b3"), "{answer}");
     let answer = ask_for(port, "/slow", "").unwrap();
@@ -2582,6 +2592,10 @@ fn parts_of_a_page_come_at_the_same_time() {
     assert!(answer.ends_with("\r\n\r\n1"), "{answer}");
     let log = fs::read_to_string(folder.join("error.log")).unwrap();
     assert!(log.contains("too big subrequest response: 200"), "{log}");
+    assert!(
+        log.contains("the text of the \"b\" block is too long"),
+        "{log}"
+    );
     drop(server);
     fs::remove_dir_all(folder).unwrap();
 }
