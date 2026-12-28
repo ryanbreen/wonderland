@@ -11,8 +11,9 @@ source, and [CLEAN-ROOM.md](CLEAN-ROOM.md) says how we hold to it.
   [Every one is listed below](#every-command).
 - **937,000 lines of Rust**, tests included, not counting blank lines and comments. No
   command uses a third-party crate.
-- **Each command is a program of its own**, and builds as one static binary on Linux. Take
-  the one you want, or [take them all](#build).
+- **Take one command, or all of them.** [Any of them builds alone](#one-command), as a static
+  binary on Linux, and [all of them together](#all-of-them) as one program that has the code
+  they share only once, 49 MB.
 - **A JavaScript engine**, about 37,000 of those lines of Rust, written from the published
   standard. It passes 43,718 of the 43,802 tests in its scope in test262, the test suite of
   the standard, which is 99.8%. `bsh` runs on it, and any other Rust program can use it.
@@ -506,17 +507,23 @@ compiler, whose linker Rust uses: `apt install gcc` on Debian and Ubuntu.
 
 ### All of them
 
-This builds every command, each as a file of its own, and copies them into DIR, which has
-to be new or empty:
+`bu` is one program that holds every command, so the code that they share is there only once,
+and it makes a link for each of them. For Linux, with `target` as above:
 
 ```sh
-sh scripts/install.sh DIR
+cargo build --manifest-path userland/Cargo.toml --release --locked -p bu \
+  --target $target --config "target.$target.linker='rust-lld'"
+mkdir -p DIR
+cp userland/target/$target/release/bu DIR
+DIR/bu --install DIR --symlink
 export MANPATH="$PWD/userland/man/pages:"
 ```
 
-On Linux they're static, and need the target that `rustup` added above. Most are smaller than
-1 MB, and `curl`, the largest, is 6 MB. All of them together are 560 MB, and took 19 minutes
-to build on a busy laptop.
+For the system you're on, leave out `--target` and `--config`, and copy
+`userland/target/release/bu`. The static `bu` is 49 MB. `--hardlink` makes hard links instead of
+symbolic ones, and `bu --list` prints the names. The commands in `bu` are as fast as in binaries
+of their own: `grep`, `wc`, `sort`, `gzip`, `shuf`, `tac`, and `xxd` took at most 5 percent
+longer.
 
 Put DIR on your PATH to use the commands by name. With MANPATH set as above, `man ls`
 shows Wonderland's page. `mandb "$PWD/userland/man/pages"` makes the index that `man -k`
@@ -544,29 +551,25 @@ left out too, unless you add `--object-tools`. They handle ELF files. Apple's li
 the archives they write, and they cannot read macOS object files, so with DIR first in PATH
 they would break builds of C code, including the C code in Rust crates.
 
-### One file with every command
+To the system, all the commands in `bu` are one file. Our `start-stop-daemon --exec`, and our
+`killall`, `pidof`, and `fuser` with the path of a command, tell its processes apart by the
+command that each one runs. Debian's own `start-stop-daemon --exec`, and its `killall` with a
+path, go by the file alone, so they take each process of `bu` for the command that you name, and
+can end them all.
 
-If you'd rather have a single file, `bu` is one program that holds them all, and it makes a
-link for each command. For Linux, with `target` as above, or elsewhere without `--target` and
-`--config`, which leaves it in `userland/target/release/`:
+### Each as a file of its own
+
+If you'd rather have a separate program for every command, this builds them, and copies them
+into DIR, which has to be new or empty:
 
 ```sh
-cargo build --manifest-path userland/Cargo.toml --release --locked -p bu \
-  --target $target --config "target.$target.linker='rust-lld'"
-userland/target/$target/release/bu --list
-userland/target/$target/release/bu --install DIR --symlink
+sh scripts/install.sh DIR
 ```
 
-`bu` is 49 MB. The separate programs take more room because each has its own copy of the code
-that they share. `--hardlink` makes hard links instead of symbolic ones. `bu` leaves out the
-same names as `scripts/install.sh`, and has the same three options to add them. The commands
-in it are as fast as in binaries of their own: `grep`, `wc`, `sort`, `gzip`, `shuf`, `tac`,
-and `xxd` took at most 5 percent longer.
-
-To the system, all the commands in `bu` are one file. Our `start-stop-daemon --exec` and `pidof`
-with a path tell its processes apart by the command that each one runs. `killall` with a path,
-ours too, and Debian's `start-stop-daemon --exec` go by the file alone, so with links to `bu` they
-take each of its processes for the command that you name, and can end them all.
+On Linux they're static, and need the target that `rustup` added above. Most are smaller than
+1 MB, and `curl`, the largest, is 6 MB. All of them together are 560 MB, because each has its
+own copy of the code that they share, and took 19 minutes to build on a busy laptop. The script
+leaves out the same names as `bu`, and has the same three options to add them.
 
 ### Passwords and static binaries
 
@@ -604,7 +607,7 @@ tools/breplay/target/release/breplay --package bu --all userland/target/links us
 
 On Linux, run the suites in the container that recorded the goldens, because many of them
 read the system: its accounts, its processes, and its network. This works on macOS too,
-with Docker. Build `bu` as [a static binary](#one-file-with-every-command), and breplay the same
+with Docker. Build `bu` as [a static binary](#all-of-them), and breplay the same
 way, with `tools/breplay/Cargo.toml` and `-p breplay`. With TARGET as it is there:
 
 ```sh
