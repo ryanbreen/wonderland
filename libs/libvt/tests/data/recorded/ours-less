@@ -1,0 +1,133 @@
+> 
+< \e[?1049h\e[22;0;0t\e[?1h\e=\e[1;24r\e(B\e[m\e[4l\e[?7h\e[39;49m\e[39;49m\e(B\e[m\e[H\e[2Jline 1 \e[31mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[2;1Hline 2 \e[32mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[3;1Hline 3 \e[33mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[4;1Hline 4 \e[34mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[5;1Hline 5 \e[35mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[6;1Hline 6 \e[36mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[7;1Hline 7 \e[37mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[8;1Hline 8 \e[30mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[9;1Hline 9 \e[31mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[10;1Hline 10 \e[32mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta thetaalpha beta gamma\e[11;1H delta epsilon zeta eta thetaalpha beta gamma delta epsilon zeta eta theta\e[m\e[12;1Hline 11 \e[33mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[13;1Hline 12 \e[34mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[14;1Hline 13 \e[35mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[15;1Hline 14 \e[36mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[16;1Hline 15 \e[37mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[17;1Hline 16 \e[30mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[18;1Hline 17 \e[31mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[19;1Hline 18 \e[32mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[20;1Hline 19 \e[33mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[21;1Hline 20 \e[34mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta thetaalpha beta gamma\e[22;1H delta epsilon zeta eta thetaalpha beta gamma delta epsilon zeta eta theta\e[m\e[23;1Hline 21 \e[35mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[24;1H\e[7mlong.txt\e[m\e[24;9H
+= 8 23
+0 line 1 \e[31mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+1 line 2 \e[32mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+2 line 3 \e[33mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+3 line 4 \e[34mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+4 line 5 \e[35mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+5 line 6 \e[36mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+6 line 7 \e[37mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+7 line 8 \e[30mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+8 line 9 \e[31mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+9 line 10 \e[32mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta thetaalpha beta gamma
+10  delta epsilon zeta eta thetaalpha beta gamma delta epsilon zeta eta theta
+11 line 11 \e[33mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+12 line 12 \e[34mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+13 line 13 \e[35mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+14 line 14 \e[36mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+15 line 15 \e[37mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+16 line 16 \e[30mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+17 line 17 \e[31mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+18 line 18 \e[32mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+19 line 19 \e[33mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+20 line 20 \e[34mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta thetaalpha beta gamma
+21  delta epsilon zeta eta thetaalpha beta gamma delta epsilon zeta eta theta
+22 line 21 \e[35mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+23 \e[7mlong.txt\e[0m
+>  
+< \e[Hline 22 \e[36mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[2;1Hline 23 \e[37mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[3;1Hline 24 \e[30mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[4;1Hline 25 \e[31mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[5;1Hline 26 \e[32mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[6;1Hline 27 \e[33mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[7;1Hline 28 \e[34mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[8;1Hline 29 \e[35mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[9;1Hline 30 \e[36mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta thetaalpha beta gamma\e[10;1H delta epsilon zeta eta thetaalpha beta gamma delta epsilon zeta eta theta\e[m\e[K\e[11;1Hline 31 \e[37mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[K\e[12;1Hline 32 \e[30mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[13;1Hline 33 \e[31mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[14;1Hline 34 \e[32mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[15;1Hline 35 \e[33mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[16;1Hline 36 \e[34mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[17;1Hline 37 \e[35mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[18;1Hline 38 \e[36mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[19;1Hline 39 \e[37mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[20;1Hline 40 \e[30mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta thetaalpha beta gamma\e[21;1H delta epsilon zeta eta thetaalpha beta gamma delta epsilon zeta eta theta\e[m\e[K\e[22;1Hline 41 \e[31mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[K\e[23;1Hline 42 \e[32mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[24;1H:\e[K\e[24;2H
+= 1 23
+0 line 22 \e[36mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+1 line 23 \e[37mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+2 line 24 \e[30mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+3 line 25 \e[31mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+4 line 26 \e[32mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+5 line 27 \e[33mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+6 line 28 \e[34mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+7 line 29 \e[35mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+8 line 30 \e[36mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta thetaalpha beta gamma
+9  delta epsilon zeta eta thetaalpha beta gamma delta epsilon zeta eta theta
+10 line 31 \e[37mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+11 line 32 \e[30mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+12 line 33 \e[31mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+13 line 34 \e[32mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+14 line 35 \e[33mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+15 line 36 \e[34mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+16 line 37 \e[35mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+17 line 38 \e[36mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+18 line 39 \e[37mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+19 line 40 \e[30mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta thetaalpha beta gamma
+20  delta epsilon zeta eta thetaalpha beta gamma delta epsilon zeta eta theta
+21 line 41 \e[31mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+22 line 42 \e[32mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+23 :
+> j
+< \e[Hline 23 \e[37mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[2;1Hline 24 \e[30mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[3;1Hline 25 \e[31mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[4;1Hline 26 \e[32mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[5;1Hline 27 \e[33mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[6;1Hline 28 \e[34mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[7;1Hline 29 \e[35mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[8;1Hline 30 \e[36mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta thetaalpha beta gamma\e[9;1H delta epsilon zeta eta thetaalpha beta gamma delta epsilon zeta eta theta\e[m\e[K\e[10;1Hline 31 \e[37mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[K\e[11;1Hline 32 \e[30mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[12;1Hline 33 \e[31mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[13;1Hline 34 \e[32mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[14;1Hline 35 \e[33mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[15;1Hline 36 \e[34mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[16;1Hline 37 \e[35mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[17;1Hline 38 \e[36mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[18;1Hline 39 \e[37mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[19;1Hline 40 \e[30mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta thetaalpha beta gamma\e[20;1H delta epsilon zeta eta thetaalpha beta gamma delta epsilon zeta eta theta\e[m\e[K\e[21;1Hline 41 \e[31mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[K\e[22;1Hline 42 \e[32mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[23;1Hline 43 \e[33mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[24;2H
+= 1 23
+0 line 23 \e[37mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+1 line 24 \e[30mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+2 line 25 \e[31mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+3 line 26 \e[32mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+4 line 27 \e[33mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+5 line 28 \e[34mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+6 line 29 \e[35mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+7 line 30 \e[36mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta thetaalpha beta gamma
+8  delta epsilon zeta eta thetaalpha beta gamma delta epsilon zeta eta theta
+9 line 31 \e[37mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+10 line 32 \e[30mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+11 line 33 \e[31mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+12 line 34 \e[32mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+13 line 35 \e[33mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+14 line 36 \e[34mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+15 line 37 \e[35mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+16 line 38 \e[36mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+17 line 39 \e[37mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+18 line 40 \e[30mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta thetaalpha beta gamma
+19  delta epsilon zeta eta thetaalpha beta gamma delta epsilon zeta eta theta
+20 line 41 \e[31mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+21 line 42 \e[32mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+22 line 43 \e[33mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+> /line 9\x0d
+< \x0d\e[K/\x0d\e[K/l\x0d\e[K/li\x0d\e[K/lin\x0d\e[K/line\x0d\e[K/line \x0d\e[K/line 9\e[1;24r\e(B\e[m\e[4l\e[?7h\e[39;49m\e[39;49m\e(B\e[m\e[H\e[2J\e[7ml\e[27m\e[7mi\e[27m\e[7mn\e[27m\e[7me\e[27m\e[7m \e[27m\e[7m9\e[27m0 \e[32mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta thetaalpha beta gamma\e[2;1H delta epsilon zeta eta thetaalpha beta gamma delta epsilon zeta eta theta\e[m\e[3;1H\e[7ml\e[27m\e[7mi\e[27m\e[7mn\e[27m\e[7me\e[27m\e[7m \e[27m\e[7m9\e[27m1 \e[33mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[4;1H\e[7ml\e[27m\e[7mi\e[27m\e[7mn\e[27m\e[7me\e[27m\e[7m \e[27m\e[7m9\e[27m2 \e[34mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[5;1H\e[7ml\e[27m\e[7mi\e[27m\e[7mn\e[27m\e[7me\e[27m\e[7m \e[27m\e[7m9\e[27m3 \e[35mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[6;1H\e[7ml\e[27m\e[7mi\e[27m\e[7mn\e[27m\e[7me\e[27m\e[7m \e[27m\e[7m9\e[27m4 \e[36mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[7;1H\e[7ml\e[27m\e[7mi\e[27m\e[7mn\e[27m\e[7me\e[27m\e[7m \e[27m\e[7m9\e[27m5 \e[37mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[8;1H\e[7ml\e[27m\e[7mi\e[27m\e[7mn\e[27m\e[7me\e[27m\e[7m \e[27m\e[7m9\e[27m6 \e[30mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[9;1H\e[7ml\e[27m\e[7mi\e[27m\e[7mn\e[27m\e[7me\e[27m\e[7m \e[27m\e[7m9\e[27m7 \e[31mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[10;1H\e[7ml\e[27m\e[7mi\e[27m\e[7mn\e[27m\e[7me\e[27m\e[7m \e[27m\e[7m9\e[27m8 \e[32mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[11;1H\e[7ml\e[27m\e[7mi\e[27m\e[7mn\e[27m\e[7me\e[27m\e[7m \e[27m\e[7m9\e[27m9 \e[33mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[12;1Hline 100 \e[34mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta thetaalpha beta gamm\e[13;1Ha delta epsilon zeta eta thetaalpha beta gamma delta epsilon zeta eta theta\e[m\e[14;1Hline 101 \e[35mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[15;1Hline 102 \e[36mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[16;1Hline 103 \e[37mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[17;1Hline 104 \e[30mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[18;1Hline 105 \e[31mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[19;1Hline 106 \e[32mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[20;1Hline 107 \e[33mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[21;1Hline 108 \e[34mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[22;1Hline 109 \e[35mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta\e[m\e[23;1Hline 110 \e[36mcolor\e[m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta thetaalpha beta gamm\e[24;1H:\e[24;2H
+= 1 23
+0 \e[7mline 9\e[0m0 \e[32mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta thetaalpha beta gamma
+1  delta epsilon zeta eta thetaalpha beta gamma delta epsilon zeta eta theta
+2 \e[7mline 9\e[0m1 \e[33mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+3 \e[7mline 9\e[0m2 \e[34mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+4 \e[7mline 9\e[0m3 \e[35mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+5 \e[7mline 9\e[0m4 \e[36mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+6 \e[7mline 9\e[0m5 \e[37mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+7 \e[7mline 9\e[0m6 \e[30mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+8 \e[7mline 9\e[0m7 \e[31mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+9 \e[7mline 9\e[0m8 \e[32mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+10 \e[7mline 9\e[0m9 \e[33mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+11 line 100 \e[34mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta thetaalpha beta gamm
+12 a delta epsilon zeta eta thetaalpha beta gamma delta epsilon zeta eta theta
+13 line 101 \e[35mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+14 line 102 \e[36mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+15 line 103 \e[37mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+16 line 104 \e[30mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+17 line 105 \e[31mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+18 line 106 \e[32mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+19 line 107 \e[33mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+20 line 108 \e[34mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+21 line 109 \e[35mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta theta
+22 line 110 \e[36mcolor\e[39m \e[1mbold\e[0m alpha beta gamma delta epsilon zeta eta thetaalpha beta gamm
+> q
+< \e[24;1H\e[?1049l\e[23;0;0t\x0d\e[?1l\e>
+= 0 0
+0 
+1 
+2 
+3 
+4 
+5 
+6 
+7 
+8 
+9 
+10 
+11 
+12 
+13 
+14 
+15 
+16 
+17 
+18 
+19 
+20 
+21 
+22 
+23 
