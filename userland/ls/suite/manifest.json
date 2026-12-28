@@ -223,6 +223,7 @@
     {"id": "loop-messages", "argv": ["-RL", "l"], "source": "gnu", "fixture": "loop"},
     {"id": "variables-invalid", "argv": ["-C", "--color=always", "grid"], "source": "gnu", "fixture": "grid", "env": {"COLUMNS": "20k", "TABSIZE": "", "QUOTING_STYLE": "z", "LS_COLORS": "xx=1"}},
     {"id": "tab-variable", "argv": ["-C", "grid"], "source": "gnu", "fixture": "grid", "env": {"COLUMNS": " 036", "TABSIZE": "4"}},
-    {"id": "columns-of-short-names", "argv": ["-Cd", "-w", "4", ".", "/"], "source": "gnu"}
+    {"id": "columns-of-short-names", "argv": ["-Cd", "-w", "4", ".", "/"], "source": "gnu"},
+    {"id": "link-below-a-file", "argv": ["l", "f"], "source": "gnu", "fixture": "link-below-a-file"}
   ]
 }

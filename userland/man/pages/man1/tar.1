@@ -739,6 +739,9 @@ trusted archive on a compatible system.
 Drop matching names after applying the include list, regardless of option
 order. Either filter enables extended attributes. Quote patterns to keep
 the shell from expanding them.
+.SH LIMITS
+A file whose path is longer than the system takes in one call, which is 4,096 bytes on
+Linux, is reported as an error with status 2, and the archive leaves it out.
 .SH EXAMPLES
 Make an archive, compressed as its name says.
 .EX

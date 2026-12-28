@@ -47,8 +47,6 @@ A file that e cannot read leaves the buffer as it is, where the original empties
 
 w does not replace a file that is there and could not be read when it gave the buffer its name, not under another spelling of the name either, until e or r reads the file. The original replaces it. Write to another file, or add to this one with W.
 
-From a pipe, ed reads ahead. A program that goes on with the same pipe after ed has ended, as in (ed file; cat), misses what was read. The original leaves the rest there.
-
 ## Commands
 
 Use a to add lines after the address, i to insert before it or c to replace the selected lines. Finish input with a line containing only a period. Use p to print, d to delete, and u to undo a change.

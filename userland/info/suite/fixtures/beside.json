@@ -1,0 +1,13 @@
+{
+  "entries": [
+    {
+      "path": "info",
+      "kind": "directory"
+    },
+    {
+      "path": "info/beside.info",
+      "kind": "file",
+      "hex": "6265736964652e0a0a1f0a46696c653a206265736964652e696e666f2c20204e6f64653a20546f702c202055703a2028646972290a0a666f6f666f6f20666f6f0a636166c3a920636166c3a90a"
+    }
+  ]
+}

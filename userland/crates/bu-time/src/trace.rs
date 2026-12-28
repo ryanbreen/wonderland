@@ -89,11 +89,15 @@ impl Trace {
     }
     pub(super) fn slashes(&mut self, first: &str) {
         self.say(|| {
+            let value = match first.trim_start_matches('0') {
+                "" => "0",
+                value => value,
+            };
             if first.len() < 4 {
-                format!("warning: value {first} has less than 4 digits. Assuming MM/DD/YY[YY]")
+                format!("warning: value {value} has less than 4 digits. Assuming MM/DD/YY[YY]")
             } else {
                 let n = first.len();
-                format!("warning: value {first} has {n} digits. Assuming YYYY/MM/DD")
+                format!("warning: value {value} has {n} digits. Assuming YYYY/MM/DD")
             }
         });
     }

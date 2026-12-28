@@ -2,6 +2,8 @@ around	stdout	freebsd
 around	stdout	macos
 ascii-screen	stdout	freebsd
 ascii-screen	stdout	macos
+counts	stdout	freebsd
+counts	stdout	macos
 defaults	stdout	freebsd
 defaults	stdout	macos
 index	stdout	freebsd
@@ -22,3 +24,9 @@ scroll	stdout	freebsd
 scroll	stdout	macos
 search	stdout	freebsd
 search	stdout	macos
+search-around	stdout	freebsd
+search-around	stdout	macos
+search-beside	stdout	freebsd
+search-beside	stdout	macos
+search-typed	stdout	freebsd
+search-typed	stdout	macos

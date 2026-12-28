@@ -41,6 +41,15 @@ fn a_pipe_goes_on_after_an_error() {
     assert_eq!(String::from_utf8_lossy(&output.stdout), "?\none\n1\n?\n1\n");
 }
 
+/// What stands behind q belongs to the next command that reads the pipe.
+#[test]
+fn a_pipe_keeps_what_follows_the_last_command() {
+    let script = "printf 'a\\none\\n.\\n1p\\nQ\\nrest\\n' | { \"$0\" -s; cat; }";
+    let mut ed = Command::new("sh");
+    let output = ed.args(["-c", script, env!("CARGO_BIN_EXE_ed")]).output();
+    assert_eq!(output.unwrap().stdout, b"one\nrest\n");
+}
+
 /// u goes back over the last command that can change the text, also when that one changed
 /// nothing. Then there is nothing to undo.
 #[test]

@@ -43,6 +43,8 @@ pub struct Reference {
     pub line: Option<usize>,
     /// Where it starts in the text.
     pub start: usize,
+    /// Where its label ends.
+    pub label_end: usize,
     /// Where its target ends, which can be in the next line.
     pub end: usize,
 }
@@ -363,9 +365,12 @@ fn joined(bytes: &[u8]) -> String {
     string(&words.collect::<Vec<_>>().join(&b' '))
 }
 
-/// Read a label and a target after the star, and how far they go. In a menu, both end with
+/// A label, a target, a line, and where the label and the target end.
+type Parts = (String, String, Option<usize>, (usize, usize));
+
+/// Read a label and a target after the star, and how far each goes. In a menu, both end with
 /// the line.
-fn reference(text: &[u8], menu: bool) -> Option<(String, String, Option<usize>, usize)> {
+fn reference(text: &[u8], menu: bool) -> Option<Parts> {
     let label;
     let mut rest;
     if let Some(quoted) = text.strip_prefix(&[QUOTE]) {
@@ -394,8 +399,10 @@ fn reference(text: &[u8], menu: bool) -> Option<(String, String, Option<usize>, 
     if label.is_empty() {
         return None;
     }
+    let label_end = text.len() - rest.len() - 1;
     if rest.first() == Some(&b':') {
-        return Some((label.clone(), label, None, text.len() - rest.len() + 1));
+        let ends = (label_end, text.len() - rest.len() + 1);
+        return Some((label.clone(), label, None, ends));
     }
     rest = rest.trim_ascii_start();
     let mut target = String::new();
@@ -429,7 +436,12 @@ fn reference(text: &[u8], menu: bool) -> Option<(String, String, Option<usize>, 
             let close = n.iter().position(|&b| b == b')')?;
             string(&n[..close]).trim().parse().ok()
         });
-    Some((label, target, line, text.len() - rest.len() + end))
+    Some((
+        label,
+        target,
+        line,
+        (label_end, text.len() - rest.len() + end),
+    ))
 }
 
 fn references(text: &[u8], body: usize) -> Vec<Reference> {
@@ -440,14 +452,15 @@ fn references(text: &[u8], body: usize) -> Vec<Reference> {
         let end = line_end(text, at);
         let line = &text[at..end];
         let mut add = |start: usize, from: usize, menu: bool| {
-            if let Some((label, target, line, length)) = reference(&text[from..], menu) {
+            if let Some((label, target, line, ends)) = reference(&text[from..], menu) {
                 found.push(Reference {
                     menu,
                     label,
                     target,
                     line,
                     start,
-                    end: from + length,
+                    label_end: from + ends.0,
+                    end: from + ends.1,
                 });
             }
         };

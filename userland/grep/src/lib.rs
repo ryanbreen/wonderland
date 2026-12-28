@@ -679,6 +679,12 @@ impl<W: Write> Run<'_, W> {
             .lines()
             .filter(|_| lines.is_none() && o.delim == b'\n' && !o.invert);
         let mut near = 0;
+        // In a binary file, where the first match is all that counts, a copy of the block shows
+        // which lines cannot have it. A NUL ends a line there.
+        let ends_at_first = o.quiet || o.list.is_some() || !o.count;
+        let skip_binary =
+            (self.search.lines()).filter(|_| ends_at_first && o.delim == b'\n' && !o.invert);
+        let mut copy = Vec::new();
         let mut fresh = false;
         let mut ascii = false;
         'records: while count < limit || trailing > 0 {
@@ -699,7 +705,7 @@ impl<W: Write> Run<'_, W> {
                 if inspected == 0 {
                     inspected = buf.len();
                     fresh = true;
-                    if lines.or(skip).is_some() {
+                    if lines.or(skip).or(skip_binary).is_some() {
                         let last = buf.iter().rposition(|&b| b == b'\n');
                         partial = buf.len() - last.map_or(0, |i| i + 1);
                     }
@@ -761,6 +767,25 @@ impl<W: Write> Run<'_, W> {
                             continue;
                         }
                         near = end;
+                    }
+                }
+                if let Some(re) = skip_binary.filter(|_| binary && len == 0 && near == 0) {
+                    copy.clear();
+                    copy.extend_from_slice(&buf[..buf.len().saturating_sub(partial)]);
+                    if !copy.is_empty() {
+                        for byte in &mut copy {
+                            *byte = if *byte == 0 { b'\n' } else { *byte };
+                        }
+                        let line = re.line(&copy, 0)?;
+                        let (start, end) =
+                            line.map_or((copy.len(), copy.len()), |r| (r.start, r.end + 1));
+                        near = end - start;
+                        if start > 0 {
+                            offset += start as u64;
+                            input.consume(start);
+                            inspected -= start;
+                            continue;
+                        }
                     }
                 }
                 // A sparse extent can contain millions of identical empty records.

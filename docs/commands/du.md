@@ -6,6 +6,9 @@ Measure space under files and directories.
 
 Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [44 test cases](../../userland/du/suite).
 
+> [!NOTE]
+> **Limits:** A file whose path is longer than the system takes in one call, which is 4,096 bytes on Linux, is reported as an error with status 1, and the totals leave it out.
+
 ## Examples
 
 Show the size of each directory here, and of all together.
