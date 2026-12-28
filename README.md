@@ -375,7 +375,7 @@ either, it isn't here.
 |---|---|
 | **Shells, editors, and documents** | |
 | [`bash`](docs/commands/bash.md) | `enable -f`, which loads a built-in from a file. |
-| [`vi`](docs/commands/vi.md) | Folds, syntax colors, Vim scripts, plug-ins, `:help`, and some commands, such as `:tselect`. |
+| [`vi`](docs/commands/vi.md) | Folds, syntax colors, the mouse, functions and loops in Vim scripts, plug-ins, and `:help`. |
 | [`nano`](docs/commands/nano.md) | Colors for the bars and linters. |
 | [`less`](docs/commands/less.md) | The keys that open links. |
 | [`man`](docs/commands/man.md), [`nroff`](docs/commands/nroff.md) | Equations, pictures, and graphs. Output for a printer, or as HTML. |
