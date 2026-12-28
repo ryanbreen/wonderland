@@ -62,7 +62,7 @@ Change a password or inspect its status.
                 r#"Usage: chpasswd [OPTIONS]
 Read login:password pairs from standard input and commit them together.
   -e, --encrypted  Import stored password fields.
-  -c, --crypt-method METHOD  Choose SHA512, the default, SHA256, MD5, or DES.
+  -c, --crypt-method METHOD  Choose YESCRYPT, SHA512, SHA256, MD5, or DES.
   -m, --md5  Choose MD5.
   -s, --sha-rounds N  Set the SHA iteration count (default 500000).
   -P, --prefix DIR  Read and update account files below DIR.
@@ -242,7 +242,7 @@ Edit the group database under the password lock.
             Some((
                 r#"Usage: chgpasswd [OPTIONS]
 Set group passwords in one batch.
-  -c, --crypt-method METHOD  Choose SHA512, the default, SHA256, MD5, or DES.
+  -c, --crypt-method METHOD  Choose YESCRYPT, SHA512, SHA256, MD5, or DES.
   -e, --encrypted  Import stored fields directly.
   -m, --md5  Choose MD5.
   -s, --sha-rounds COUNT  Set the SHA iteration count (default 500000).

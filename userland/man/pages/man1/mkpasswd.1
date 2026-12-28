@@ -36,8 +36,11 @@ Show the options and exit.
 Show version information and exit.
 .SH METHODS
 .TP
+.B yescrypt
+yescrypt ($y$), the method when none is named on Linux. The cost is 1 to 11, and 5 is the usual one. It takes a salt only as part of a whole setting. Another program computes it, /usr/libexec/yescrypt\-hash. passwd(5) says how to install that. Without it, this method is an error, and mkpasswd says so and uses SHA512 when no method is named.
+.TP
 .B sha512crypt, sha\-512
-SHA512 ($6$), the method when none is named. The original uses yescrypt then. The salt has 8 to 16 characters. There are 5000 rounds, or 1000 to 999999999. Without SALT, a number outside these limits becomes the nearest one.
+SHA512 ($6$), the method when none is named on other systems. The salt has 8 to 16 characters. There are 5000 rounds, or 1000 to 999999999. Without SALT, a number outside these limits becomes the nearest one.
 .TP
 .B sha256crypt, sha\-256
 SHA256 ($5$), with the same limits.
@@ -60,7 +63,7 @@ Traditional DES, with a salt of 2 characters. It ignores what comes after 8 byte
 .B nt
 The NT hash ($3$), which has no salt. It is weak.
 .PP
-The original also has yescrypt, gost\-yescrypt, and sunmd5. This mkpasswd refuses them with an error.
+The original also has gost\-yescrypt and sunmd5. This mkpasswd refuses them with an error.
 .SH ENVIRONMENT
 .TP
 .B MKPASSWD_OPTIONS

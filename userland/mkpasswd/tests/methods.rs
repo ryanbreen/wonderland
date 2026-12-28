@@ -13,6 +13,7 @@ fn run(args: &[&str]) -> Output {
 
 #[test]
 fn a_random_salt_gives_a_whole_hash() {
+    let yescrypt = cfg!(target_os = "linux") && bu_crypt::has_yescrypt();
     for (args, start) in [
         (&["-m", "scrypt", "-R", "6"][..], "$7$BU..../...."),
         (&["-m", "bcrypt"], "$2b$05$"),
@@ -24,7 +25,7 @@ fn a_random_salt_gives_a_whole_hash() {
         (&["-m", "bsdicrypt", "-R", "2"], "_1..."),
         (&["-m", "descrypt"], ""),
         (&["-m", "nt"], "$3$$"),
-        (&[], "$6$"),
+        (&[], if yescrypt { "$y$j9T$" } else { "$6$" }),
     ] {
         let hash = || {
             let output = run(&[args, &["secret"]].concat());
@@ -44,10 +45,8 @@ fn a_random_salt_gives_a_whole_hash() {
 #[test]
 fn a_method_that_is_not_here_is_an_error() {
     for (args, name) in [
-        (&["-m", "yescrypt", "x"][..], "yescrypt"),
-        (&["-m", "GOST-Yescrypt", "x"], "gost-yescrypt"),
+        (&["-m", "GOST-Yescrypt", "x"][..], "gost-yescrypt"),
         (&["-m", "sunmd5", "x"], "sunmd5"),
-        (&["x", "$y$j9T$salt"], "yescrypt"),
         (&["-S", "$md5$salt", "x"], "sunmd5"),
     ] {
         let output = run(args);
@@ -56,6 +55,25 @@ fn a_method_that_is_not_here_is_an_error() {
         assert!(output.status.code() == Some(1) && output.stdout.is_empty(), "{args:?}");
         assert!(!String::from_utf8(run(&["-m", "help"]).stdout).unwrap().contains(name));
     }
+}
+
+/// The hashes are those of Debian 13's mkpasswd.
+#[test]
+fn yescrypt_needs_its_program() {
+    if !bu_crypt::has_yescrypt() {
+        let output = run(&["-m", "yescrypt", "x"]);
+        assert!(output.status.code() == Some(1) && output.stdout.is_empty(), "{output:?}");
+        assert!(output.stderr.starts_with(b"mkpasswd: /usr/libexec/yescrypt-hash is missing"), "{output:?}");
+        return;
+    }
+    let made = run(&["-m", "yescrypt", "pw", "$y$j9T$abcd"]).stdout;
+    assert_eq!(made, b"$y$j9T$abcd$m4rN8yJJ4tdD.J1IY61EvCGMH3ULkDSqWJ8omMKRyl0\n");
+    for (args, start) in [(&["-m", "yescrypt"][..], "$y$j9T$"), (&["-m", "yescrypt", "-R", "1"], "$y$j75$")] {
+        let made = String::from_utf8(run(&[args, &["pw"]].concat()).stdout).unwrap();
+        assert!(made.starts_with(start), "{made}");
+        assert!(bu_crypt::check(made.trim_end().as_bytes(), b"pw").matches, "{made}");
+    }
+    assert_eq!(run(&["-m", "yescrypt", "-R", "12", "pw"]).status.code(), Some(2));
 }
 
 /// The original makes the hash of an empty password here.

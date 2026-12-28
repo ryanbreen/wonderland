@@ -180,6 +180,7 @@ pub(super) fn users(root: &Path, db: &mut Db, a: &Args) -> Result<Vec<(usize, us
         edit::warning("newusers", &[text]);
     }
     let mut homes = Vec::new();
+    let mut method = None;
     for (line_no, line) in (1..).zip(data.0.split_inclusive(|b| *b == b'\n')) {
         let line = line.strip_suffix(b"\n").unwrap_or(line);
         let fields: Vec<_> = line.split(|b| *b == b':').take(8).collect();
@@ -248,7 +249,9 @@ pub(super) fn users(root: &Path, db: &mut Db, a: &Args) -> Result<Vec<(usize, us
         }
         if !password.is_empty() {
             let j = db.password(user, |user| aging(&c, user, b""))?;
-            db.passwords[j][1] = passwords::Method::default().hash(password)?;
+            db.passwords[j][1] = method
+                .get_or_insert_with(|| passwords::Method::usual("newusers"))
+                .hash(password)?;
             db.passwords[j][2] = change_day().to_string().into_bytes();
         }
     }

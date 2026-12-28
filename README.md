@@ -389,7 +389,7 @@ either, it isn't here.
 | [`ssh`](docs/commands/ssh.md) | Security keys, tunnels, and connections shared with an OpenSSH `ssh`. A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf), a program of its own. |
 | [`ssh-keygen`](docs/commands/ssh-keygen.md) | Lists of revoked keys, and security keys. A passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf) here too. |
 | [`ssh-agent`](docs/commands/ssh-agent.md), [`ssh-add`](docs/commands/ssh-add.md) | Security keys, smart cards, and limits of the hosts that a key can be used for (`-h`). |
-| [`sshd`](docs/commands/sshd.md) | Logins with security keys or through PAM, and tunnels. The yescrypt hashes that Debian's `passwd` makes are checked only on Linux, with the system's libcrypt. A [static build](#passwords-and-static-binaries) refuses a login with such a password. `sshd` warns about a setting that it cannot carry out, or refuses to start with it. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. |
+| [`sshd`](docs/commands/sshd.md) | Logins with security keys or through PAM, and tunnels. The yescrypt hashes that Debian's `passwd` makes need [another program](#passwords-of-debian). `sshd` warns about a setting that it cannot carry out, or refuses to start with it. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. |
 | [`teapot`](docs/commands/teapot.md), our nginx | HTTP/3, mail, and streams. It refuses a directive that it lacks, and names its line. |
 | [`waxseal`](docs/commands/waxseal.md), our Certbot | Plug-ins for nginx, Apache, and DNS, and so certificates for names with `*`. Challenges that you answer by hand (`--manual`). |
 | [`sendmail`](docs/commands/sendmail.md) | Receiving mail over the network, and delivery to other domains without a relay. A relay that takes only TLS from the start, as on port 465. Without a login, the certificate of the relay is not checked. |
@@ -399,10 +399,9 @@ either, it isn't here.
 | [`nc`](docs/commands/nc.md) | A user name for the proxy (`-P`), handing on the connected socket (`-F`), TCP MD5 signatures (`-S`), and DCCP (`-Z`). |
 | [`traceroute`](docs/commands/traceroute.md) | The names of the hops, and options for the first hop, the port, and the type of service. |
 | **Accounts** | |
-| [`sudo`](docs/commands/sudo.md), [`su`](docs/commands/su.md), [`login`](docs/commands/login.md), [`passwd`](docs/commands/passwd.md) | PAM. New passwords get a SHA-512 hash. The yescrypt hashes that Debian makes are checked only on Linux, with the system's libcrypt, and not in a [static build](#passwords-and-static-binaries). |
+| [`sudo`](docs/commands/sudo.md), [`su`](docs/commands/su.md), [`login`](docs/commands/login.md), [`passwd`](docs/commands/passwd.md) | PAM. The yescrypt hashes that Debian makes need [another program](#passwords-of-debian). |
 | [`last`](docs/commands/last.md), [`lslogins`](docs/commands/lslogins.md) | The newer login databases of Debian 13, `wtmpdb` and `lastlog2`. |
-| [`getent`](docs/commands/getent.md) | Accounts on a directory server. Of the sources in `/etc/nsswitch.conf` it asks `files`, `dns`, and `compat`, and passes over the others. |
-| [`useradd`](docs/commands/useradd.md), [`groupadd`](docs/commands/groupadd.md), [`adduser`](docs/commands/adduser.md), [`addgroup`](docs/commands/addgroup.md), [`newusers`](docs/commands/newusers.md) | New accounts and groups on Linux where `/etc/nsswitch.conf` names a directory, such as `ldap` or `sss`, and the directory is set up. A static build cannot tell for sure that the directory lacks a name or an ID, so it warns and can take one that is used there. |
+| [`getent`](docs/commands/getent.md) | The networks that name servers have. On Linux the `getent` of the system has to answer for the sources of `/etc/nsswitch.conf` other than `files`, `dns`, and `compat`. If ours takes its place, accounts on a directory server come only through `systemd-userdbd`. |
 | **Disks and file systems** | |
 | [`e2fsck`](docs/commands/e2fsck.md), [`debugfs`](docs/commands/debugfs.md), [`resize2fs`](docs/commands/resize2fs.md) | Volumes with encryption, quotas, case-insensitive names, and some other features, though `mke2fs` makes most of them. `e2fsck` refuses these, `debugfs` only reads them, and `resize2fs` can only make a mounted one larger. `e2fsck` takes away a damaged index of a directory, and does not rebuild it. |
 | [`mke2fs`](docs/commands/mke2fs.md) | Clusters (`bigalloc`), inline data, and journals on another device. |
@@ -545,12 +544,18 @@ left out too, unless you add `--object-tools`. They handle ELF files. Apple's li
 the archives they write, and they cannot read macOS object files, so with DIR first in PATH
 they would break builds of C code, including the C code in Rust crates.
 
-### Passwords and static binaries
+### Passwords of Debian
 
-A static binary cannot load the system's libcrypt. So `su`, `sudo`, `login`, `passwd`, and
-the other commands that ask for a password check most hashes of `crypt(5)` in it, and refuse
-the yescrypt ones that Debian makes. A build without `--target`, on a system with the GNU C
-library, checks those too. [`passwd(5)`](docs/commands/passwd.5.md) has the details.
+Debian hashes its passwords with yescrypt, and `su`, `sudo`, `login`, `passwd`, `sshd`, and the
+other commands that check or make one run a program for it that is no part of Wonderland. Build
+[yescrypt-hash](https://github.com/ryanbreen/yescrypt-hash) and install it as root:
+
+```sh
+install -D -m 755 target/release/yescrypt-hash /usr/libexec/yescrypt-hash
+```
+
+Without it, they refuse such a password, and new ones get a SHA-512 hash.
+[`passwd(5)`](docs/commands/passwd.5.md) has the details.
 
 ## Run the tests
 

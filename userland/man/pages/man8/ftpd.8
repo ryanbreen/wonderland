@@ -262,9 +262,9 @@ ftpd \-D \-A \-l
 On macOS and FreeBSD, ftpd serves only the anonymous account, because their
 passwords are not in files that it reads. It answers every other name with 530.
 .PP
-A static binary checks no yescrypt password, as
+A yescrypt password needs another program, /usr/libexec/yescrypt\-hash, as
 .BR passwd (5)
-tells. Such a login is refused.
+tells. Without it, such a login is refused, and the log says why.
 .PP
 Where ftpd differs from GNU Inetutils:
 .IP \(bu 2

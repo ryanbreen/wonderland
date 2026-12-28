@@ -8,7 +8,7 @@ Ordinary callers must verify their existing password, if they have one. Administ
 .PP
 The passwords are read from the terminal without echo. When standard input is no terminal, they are read from there, one line each, in the order of the questions: the current password, unless root calls, the new one, and the new one again. After an empty or a short password, or the present one, passwd asks up to two more times.
 .PP
-The new password is stored with the method SHA512 ($6$), not with the yescrypt of Debian's passwd. The current one can have a hash of another method. passwd(5) says which hashes the builds check. passwd says so when it cannot check one.
+On Linux, the new password is stored with the method yescrypt ($y$), as Debian's passwd does it. That needs another program, /usr/libexec/yescrypt\-hash. Without it, passwd says so and uses SHA512 ($6$), as it always does on other systems. The current password can have a hash of another method. passwd(5) says which hashes can be checked, and which program a yescrypt one needs.
 .PP
 Only a process without elevated IDs may select an offline tree.
 .PP

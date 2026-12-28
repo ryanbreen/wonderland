@@ -134,8 +134,9 @@ for one without an owner if the accounts cannot be read, so that \-nouser
 .PP
 On Linux, an owner can also have its name from another source of /etc/nsswitch.conf, such as a
 directory. If such a source cannot be asked and no other has the number, \-nouser and \-nogroup are
-that kind of error too, so that nothing is removed because of it. id(1) says which sources a static
-program can ask.
+that kind of error too, so that nothing is removed because of it. With a \-delete after them, a number without
+a name is such an error wherever that line names a directory, such as ldap or sss: the system says the same of an
+account that is not there and of a directory that is down. id(1) says how each source is asked.
 .PP
 The original looks at a starting point before the batch of \-execdir for the one
 before it runs. So a test can speak of a file as it was before the command changed it, and
