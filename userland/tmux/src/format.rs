@@ -359,9 +359,8 @@ impl Server {
             let limit: isize = modifier.args.first().and_then(|n| expand(n).parse().ok()).unwrap_or(0);
             let mark = modifier.args.get(1).map(|mark| expand(mark)).unwrap_or_default();
             let most = limit.unsigned_abs();
-            if limit != 0 && text::width(&value) > most {
-                value = if limit > 0 { text::first_columns(&value, most).to_owned() + &mark } else { mark + text::last_columns(&value, most) };
-            }
+            let short = match limit { 0 => value.clone(), 1.. => text::styled_start(&value, most), _ => text::styled_end(&value, most) };
+            value = if short == value { short } else if limit > 0 { short + &mark } else { mark + &short };
         }
         if let Some(modifier) = get("p") {
             let width: isize = modifier.args.first().and_then(|n| n.parse().ok()).unwrap_or(0);
@@ -369,7 +368,7 @@ impl Server {
             value = if width > 0 { value + &spaces } else { spaces + &value };
         }
         if has("n") { value = value.len().to_string(); }
-        if has("w") { value = text::width(&value).to_string(); }
+        if has("w") { value = text::styled_width(&value).to_string(); }
         Some(value)
     }
 

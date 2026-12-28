@@ -267,7 +267,8 @@ impl Server {
         client.send(Kind::Welcome, b"");
         self.ready = true;
         self.served = true;
-        if !self.read_config {
+        let first = !self.read_config;
+        if first {
             self.read_config = true;
             self.load_config();
         }
@@ -278,7 +279,8 @@ impl Server {
             self.clients.get_mut(&id)?.send(Kind::Exec, &fields.0);
             return Some(());
         }
-        let hold = self.config_hold();
+        // The commands of others run at once: they may come from a program that the configuration waits for.
+        let hold = if first { self.config_hold() } else { None };
         let state = State { queue: id, follows: true, ..State::default() };
         match self.parse_words(&words) {
             Ok(list) => self.append(&list, state),
@@ -425,7 +427,7 @@ impl Server {
         if client.force_256 { given |= crate::terminal::COLORS_256; }
         let overrides: Vec<String> = self.array(place, "terminal-overrides").iter().filter_map(|(_, entry)| applies(entry))
             .flat_map(|list| list.split(':').map(str::to_owned).collect::<Vec<_>>()).collect();
-        Terminal::new(&client.term, given, &overrides, |name| client.environment.get(name).map(str::to_owned), client.utf8)
+        Terminal::new(&client.term, given, &overrides, client.utf8)
     }
 
     /// Take the options into account that something else depends on.

@@ -5,7 +5,7 @@ use crate::{
     draw::{joint, View, DOWN, LEFT, RIGHT, UP},
     format::Context,
     history,
-    keys::{encode, Base, Key, Modes, Mouse, CTRL, META},
+    keys::{encode, Base, Key, Modes, Mouse, CTRL},
     model::{Place, Server},
     panes::Start,
     queue::{State, Timer},
@@ -228,19 +228,27 @@ impl Server {
             };
             let number = self.pane_number(id).to_string();
             let letters = Look { fg: colour, ..Look::default() };
+            // A pane whose number has two digits has a letter for its key.
+            let key = self.pane_key_of(id).filter(|key| key.is_alphabetic());
             let size = format!("{w}x{h}");
             if w < number.len() * 6 || h < 5 {
                 if w >= number.len() {
-                    let at = (w / 2).saturating_sub(number.len() / 2);
+                    let at = (w / 2).saturating_sub(number.len());
                     for (x, c) in number.chars().enumerate() { put(at + x, h / 2, Glyph::new(c, letters)); }
+                    let beside = at + number.len() + 2;
+                    if let Some(key) = key.filter(|_| beside < w) { put(beside, h / 2, Glyph::new(key, letters)); }
                 }
                 continue;
             }
             let (left, top) = ((w / 2).saturating_sub(number.len() * 3), (h / 2).saturating_sub(2));
             crate::clock::large(&number, |x, y| put(left + x, top + y, Glyph::space(Look { bg: colour, ..Look::default() })));
+            if let Some(key) = key.filter(|_| top + 5 < h) { put(left + number.len() * 6 - 2, top + 5, Glyph::new(key, letters)); }
             if h > 6 && w >= size.len() { for (x, c) in size.chars().enumerate() { put(w - size.len() + x, 0, Glyph::new(c, letters)); } }
         }
     }
+
+    /// What to press for a pane: its digit, or a letter from 10 on.
+    fn pane_key_of(&self, pane: u32) -> Option<char> { char::from_digit(u32::try_from(self.pane_number(pane)).ok()?, 36) }
 
     /// Where a box of this size goes, by `-x` and `-y`.
     pub fn box_place(&self, id: u32, command: &Command, state: &State, target: crate::model::Target, (w, h): (usize, usize)) -> (usize, usize) {
@@ -394,10 +402,9 @@ impl Server {
                 if numbers.ignores_keys { return; }
                 let (template, state) = (numbers.template.clone(), numbers.state.clone());
                 self.close_overlay(id);
-                let Base::Char(c) = key.base else { return };
+                let Key { mods: 0, base: Base::Char(c @ ('0'..='9' | 'a'..='z')) } = key else { return self.key_down(id, key, None, false) };
                 let window = self.current_of(id).window;
-                let digit = c.to_digit(10).map(i64::from).filter(|_| key.mods & (CTRL | META) == 0);
-                let found = window.and_then(|window| self.windows.get(&window)).and_then(|window| window.panes.iter().copied().find(|&pane| Some(self.pane_number(pane)) == digit));
+                let found = window.and_then(|window| self.windows.get(&window)).and_then(|window| window.panes.iter().copied().find(|&pane| self.pane_key_of(pane) == Some(c)));
                 if let Some(pane) = found { self.run_template(&template, &[format!("%{pane}")], state); }
             }
             None => {}

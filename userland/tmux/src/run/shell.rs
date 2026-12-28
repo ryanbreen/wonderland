@@ -113,7 +113,10 @@ impl Server {
 
     /// The commands of an argument, whether they were read already or not.
     pub fn list_of(&mut self, arg: &Arg, place: &Origin) -> Result<Rc<List>, String> {
-        match arg { Arg::List(list) => Ok(list.clone()), Arg::Text(text) => self.parse(text).map(Rc::new).map_err(|message| match place { Some((file, line)) => format!("{file}:{line}: {message}"), None => message }) }
+        let text = match arg { Arg::List(list) => return Ok(list.clone()), Arg::Text(text) => text };
+        let mut list = self.parse(text).map_err(|message| match place { Some((file, line)) => format!("{file}:{line}: {message}"), None => message })?;
+        for command in list.0.iter_mut().flatten() { Rc::make_mut(command).place = place.clone(); }
+        Ok(Rc::new(list))
     }
 
     /// The condition of an `if-shell` is known.

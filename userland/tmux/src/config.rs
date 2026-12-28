@@ -192,6 +192,7 @@ impl Reader<'_> {
             b"%if" | b"%elif" => {
                 let more = word == b"%elif";
                 self.skip_spaces();
+                if matches!(self.peek(), None | Some(b'\n')) { return Err(syntax(number)); }
                 let Some(Word::Text(condition)) = self.word()? else { return Err(syntax(number)) };
                 let before = if more { self.conditions.pop().ok_or_else(|| syntax(number))? } else { (false, false) };
                 let holds = self.counts() && !before.1 && self.world.holds(&condition);
@@ -316,9 +317,15 @@ impl Reader<'_> {
         let number = self.number;
         let braces = self.peek() == Some(b'{');
         if braces { self.take(); }
-        let start = self.at;
-        while self.peek().is_some_and(|byte| byte == b'_' || byte.is_ascii_alphanumeric()) { self.take(); }
-        let name = String::from_utf8_lossy(&self.text[start..self.at]).into_owned();
+        let mut name = String::new();
+        loop {
+            match self.peek() {
+                Some(byte) if byte == b'_' || byte.is_ascii_alphanumeric() => { name.push(char::from(byte)); self.take(); }
+                // The line goes on, and so does the name.
+                Some(b'\\') if self.after(1) == Some(b'\n') => { self.take(); self.take(); }
+                _ => break,
+            }
+        }
         if braces {
             if self.peek() != Some(b'}') { return Err(Problem(number, "invalid environment variable".to_owned())); }
             self.take();

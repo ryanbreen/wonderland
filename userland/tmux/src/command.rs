@@ -184,6 +184,7 @@ impl Arg {
     }
 }
 
+#[derive(Clone)]
 pub struct Command {
     pub spec: &'static Spec,
     pub flags: BTreeMap<char, Vec<Option<Arg>>>,

@@ -207,7 +207,9 @@ impl Server {
             let (w, h) = pane.size();
             (pane.x.saturating_sub(1)..=pane.x + w).contains(&x) && (pane.y.saturating_sub(1)..=pane.y + h).contains(&y)
         };
-        let beside = |x: usize, y: usize| around(own, x, y);
+        // A line with names belongs to the pane that it names.
+        let other_name = match names { Names::Off => None, Names::Top => Some(own.y + own_h), Names::Bottom => own.y.checked_sub(1) };
+        let beside = |x: usize, y: usize| around(own, x, y) && !(other_name == Some(y) && (own.x..own.x + own_w).contains(&x));
         let marked = self.marked().and_then(|marked| marked.pane).filter(|id| shown.contains(id)).and_then(|id| self.panes.get(&id));
         for y in 0..h + usize::from(below) {
             for x in 0..w + usize::from(right) {
@@ -219,12 +221,12 @@ impl Server {
                 let outside = x == w || y == h;
                 let mut is_active = !outside && beside(x, y);
                 // Of two panes, each has one half of the line between them.
-                if coloured && is_active && shown.len() == 2 && x < w && y < h {
+                if coloured && is_active && names == Names::Off && shown.len() == 2 && x < w && y < h {
                     let other = shown.iter().find(|&&id| id != active).and_then(|id| self.panes.get(id));
                     if let Some(other) = other {
                         let first = (own.x, own.y) < (other.x, other.y);
                         let across = own.x == other.x;
-                        let on_line = if across { x < w && y + usize::from(names == Names::Top) >= own.y.max(other.y) - 1 && y < own.y.max(other.y) } else { x + 1 == own.x.max(other.x) };
+                        let on_line = if across { x < w && y >= own.y.max(other.y) - 1 && y < own.y.max(other.y) } else { x + 1 == own.x.max(other.x) };
                         if on_line {
                             let in_first = if across { x <= w / 2 } else { y <= h / 2 };
                             is_active = in_first == first;

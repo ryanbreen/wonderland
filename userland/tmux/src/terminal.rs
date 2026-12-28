@@ -54,6 +54,8 @@ pub fn named(list: &str) -> u32 {
 #[derive(Default)]
 pub struct Terminal {
     pub has: u32,
+    /// What someone or the terminal said that it has. What its entry in terminfo says is not among it.
+    told: u32,
     pub colors: u32,
     /// What it answers when asked for its name (XTVERSION).
     pub kind: String,
@@ -82,13 +84,13 @@ const KEYS: [(&str, Base); 24] = [
 impl Terminal {
     /// Look a terminal up. `given` has the features that options and the command line name for it,
     /// and `overrides` the parts of `terminal-overrides` for it.
-    pub fn new(term: &str, given: u32, overrides: &[String], environment: impl Fn(&str) -> Option<String>, utf8: bool) -> Result<Self, String> {
+    pub fn new(term: &str, given: u32, overrides: &[String], utf8: bool) -> Result<Self, String> {
         let entry = Entry::load(OsStr::new(term)).map_err(|_| format!("missing or unsuitable terminal: {term}"))?;
         let text = |key: &str| entry.text(key).map(<[u8]>::to_vec);
         if !text("cup").is_some_and(|cup| cup.starts_with(b"\x1b[")) { return Err("terminal does not support cup".to_owned()); }
-        let mut own = Self { has: given, utf8, colors: entry.number("colors").and_then(|n| u32::try_from(n).ok()).unwrap_or(0), ..Self::default() };
+        let mut own = Self { has: given, told: given | PASTE | FOCUS | TITLE, utf8, colors: entry.number("colors").and_then(|n| u32::try_from(n).ok()).unwrap_or(0), ..Self::default() };
         if own.colors >= 256 { own.has |= COLORS_256; }
-        if matches!(environment("COLORTERM").as_deref(), Some("truecolor" | "24bit")) || own.colors >= 1 << 24 { own.has |= RGB; }
+        if own.colors >= 1 << 24 { own.has |= RGB; }
         let modern = term.starts_with("xterm") || term.starts_with("tmux") || term.starts_with("screen") || term.starts_with("rxvt");
         if text("kmous").is_some() || modern { own.has |= MOUSE | PASTE; }
         if text("smxx").is_some() || modern { own.has |= STRIKE; }
@@ -130,13 +132,13 @@ impl Terminal {
     pub fn keys(&self) -> Vec<(Vec<u8>, Key)> { self.known_keys.clone() }
 
     pub fn features(&self) -> String {
-        FEATURES.iter().enumerate().filter(|(at, _)| self.has >> at & 1 != 0).map(|(_, name)| *name).collect::<Vec<_>>().join(",")
+        FEATURES.iter().enumerate().filter(|(at, _)| self.told >> at & 1 != 0).map(|(_, name)| *name).collect::<Vec<_>>().join(",")
     }
 
     /// What the name that a terminal told says about it.
     pub fn learn(&mut self, kind: &str) {
         self.kind = kind.to_owned();
-        self.has |= match kind {
+        let has = match kind {
             _ if kind.starts_with("tmux ") => named("256,RGB,bpaste,ccolour,clipboard,cstyle,extkeys,focus,mouse,overline,strikethrough,title,usstyle,hyperlinks"),
             _ if kind.starts_with("XTerm(") => named("256,bpaste,ccolour,clipboard,cstyle,extkeys,focus,mouse,strikethrough,title"),
             _ if kind.starts_with("iTerm2 ") => named("256,RGB,bpaste,clipboard,cstyle,extkeys,focus,mouse,strikethrough,sync,title,usstyle,hyperlinks"),
@@ -144,6 +146,8 @@ impl Terminal {
             _ if kind.starts_with("foot(") => named("256,RGB,bpaste,ccolour,clipboard,cstyle,extkeys,focus,mouse,overline,strikethrough,sync,title,usstyle,hyperlinks"),
             _ => 0,
         };
+        self.has |= has;
+        self.told |= has;
         if self.has & RGB != 0 { self.colors = 1 << 24; }
     }
 

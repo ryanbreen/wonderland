@@ -47,6 +47,8 @@ pub struct Item {
 pub struct Queue {
     pub items: VecDeque<Item>,
     pub waiting: Option<u64>,
+    /// The list that the last command was of.
+    group: u64,
 }
 
 /// What is to happen when something that a queue waits for is there.
@@ -161,6 +163,7 @@ impl Server {
         let current = known.unwrap_or_else(|| self.current_of(id));
         let state = if current == state.current { state } else { Rc::new(State { current, ..(*state).clone() }) };
         if !state.config { self.log_command(id, &command, state.key); }
+        if let Some(queue) = self.queues.get_mut(&id) { queue.group = group; }
         match self.run(&command, &state) {
             Ok(flow) => {
                 if let Flow::Wait(token) = flow {
@@ -174,12 +177,16 @@ impl Server {
             }
             Err(message) => {
                 self.complain(&command, &state, &message);
-                if let Some(queue) = self.queues.get_mut(&id) {
-                    while queue.items.front().is_some_and(|item| item.group == group) { queue.items.pop_front(); }
-                }
+                self.end_list(id);
                 if !state.hook { self.run_hook("command-error", &state, &state.current); }
             }
         }
+    }
+
+    /// A command failed, so those after it in its list do not run.
+    pub fn end_list(&mut self, id: u32) {
+        let Some(queue) = self.queues.get_mut(&id) else { return };
+        while queue.items.front().is_some_and(|item| item.group == queue.group) { queue.items.pop_front(); }
     }
 
     fn is_there(&self, place: &Target) -> bool {

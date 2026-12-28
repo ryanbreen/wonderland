@@ -51,14 +51,65 @@ pub fn first_columns(text: &str, most: usize) -> &str {
     end.map_or(text, |(at, _)| &text[..at])
 }
 
-/// The end of a text that fits in so many columns.
-pub fn last_columns(text: &str, most: usize) -> &str {
-    let mut used = 0;
-    let before = text.char_indices().rev().find(|&(_, c)| {
-        used += columns(c);
-        used > most
-    });
-    before.map_or(text, |(at, c)| &text[at + c.len_utf8()..])
+/// The parts of a text with styles in it: what each is, and how wide it shows. A `#` that is written twice shows once.
+fn styled_parts(text: &str) -> Option<Vec<(&str, usize)>> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some(c) = rest.chars().next() {
+        if c != '#' {
+            let (one, after) = rest.split_at(c.len_utf8());
+            out.push((one, columns(c)));
+            rest = after;
+            continue;
+        }
+        let marks = rest.len() - rest.trim_start_matches('#').len();
+        let begins = rest[marks..].starts_with('[');
+        let pairs = if begins { marks / 2 } else { marks.div_ceil(2) };
+        out.extend(std::iter::repeat_n(if marks == 1 { "#" } else { "##" }, pairs).map(|pair| (pair, 1)));
+        rest = &rest[marks..];
+        if begins && marks % 2 == 1 {
+            let end = rest.find(']')? + 1;
+            // The style with the mark before it.
+            let at = text.len() - rest.len() - 1;
+            out.push((&text[at..at + end + 1], 0));
+            rest = &rest[end..];
+        }
+    }
+    Some(out)
+}
+
+/// How many columns a text takes without its styles.
+pub fn styled_width(text: &str) -> usize {
+    styled_parts(text).map_or(0, |parts| parts.iter().map(|part| part.1).sum())
+}
+
+/// The start of a text that shows in so many columns.
+pub fn styled_start(text: &str, most: usize) -> String {
+    let Some(parts) = styled_parts(text) else { return styled_start(&text[..text.rfind("#[").unwrap_or(0)], most) };
+    let (mut used, mut out) = (0, String::new());
+    let mut after_mark = false;
+    for (part, width) in parts {
+        let styles = width == 0 && part.len() > 1;
+        // A style and the marks right before it stay together.
+        if used + width > most || used >= most && !(styles && after_mark) { break; }
+        after_mark = part == "##";
+        used += width;
+        out.push_str(part);
+    }
+    out
+}
+
+/// The end of a text that shows in so many columns, and all styles before it.
+pub fn styled_end(text: &str, most: usize) -> String {
+    let skip = styled_width(text).saturating_sub(most);
+    let Some(parts) = styled_parts(text).filter(|_| skip > 0) else { return text.to_owned() };
+    let mut before = 0;
+    let mut out = String::new();
+    for (part, width) in parts {
+        if width == 0 && part.len() > 1 || before >= skip { out.push_str(part); }
+        before += width;
+    }
+    out
 }
 
 /// Text from a program or a user for a name: controls are shown, and do nothing.

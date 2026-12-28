@@ -183,6 +183,11 @@ impl Server {
     /// A key that was typed, or that the mouse made.
     pub fn key(&mut self, id: u32, key: Key, mouse: Option<Event>) {
         let fast = self.is_fast(id);
+        self.key_down(id, key, mouse, fast);
+    }
+
+    /// The same, when it is known whether it came at once after the one before it.
+    pub fn key_down(&mut self, id: u32, key: Key, mouse: Option<Event>, fast: bool) {
         if mouse.is_none() {
             let Some(client) = self.clients.get_mut(&id) else { return };
             if let Some(message) = &client.message {
@@ -201,7 +206,7 @@ impl Server {
         let is_usual = client.table == usual;
         if mouse.is_some() && !self.flag(place, "mouse") { return self.forward(id, &target, key, mouse); }
         // Text that comes at once was pasted.
-        if fast && is_usual && mouse.is_none() { return self.forward(id, &target, key, mouse); }
+        if fast && mouse.is_none() { return self.forward(id, &target, key, mouse); }
         let mode = target.pane.and_then(|pane| self.panes.get(&pane)).and_then(|pane| pane.mode()).and_then(|mode| mode.table(self, target.window));
         if is_usual && mouse.is_none() && (self.key_option_at(place, "prefix") == Some(key) || self.key_option_at(place, "prefix2") == Some(key)) {
             let time = self.number(Place::default(), "prefix-timeout") as u64;

@@ -22,11 +22,18 @@ pub enum Reads {
 
 /// The files that one `source-file` still has to read, and what it found.
 pub struct Source {
-    paths: VecDeque<String>,
+    /// Each with whether it is a pattern.
+    paths: VecDeque<(String, bool)>,
     lists: Vec<List>,
     quiet: bool,
     only_reads: bool,
     tells: bool,
+    /// Whether there was a file to read at all.
+    found: bool,
+    /// The last file that could not be read.
+    missing: Option<String>,
+    /// The line of the command, when the configuration has it.
+    place: String,
     state: State,
 }
 
@@ -83,8 +90,11 @@ impl Server {
             files.push("/etc/tmux.conf".to_owned());
             let home = self.environment.get("HOME").map(str::to_owned);
             let settings = self.environment.get("XDG_CONFIG_HOME").filter(|folder| !folder.is_empty()).map(str::to_owned);
-            let own = [home.as_ref().map(|home| format!("{home}/.tmux.conf")), settings.map(|folder| format!("{folder}/tmux/tmux.conf")), home.as_ref().map(|home| format!("{home}/.config/tmux/tmux.conf"))];
-            files.extend(own.into_iter().flatten().find(|path| Path::new(path).exists()));
+            files.extend(home.as_ref().map(|home| format!("{home}/.tmux.conf")));
+            files.extend(settings.map(|folder| format!("{folder}/tmux/tmux.conf")));
+            files.extend(home.map(|home| format!("{home}/.config/tmux/tmux.conf")).filter(|path| !files.contains(path)));
+            files.retain(|path| Path::new(&os(path)).exists());
+            self.config_files.clone_from(&files);
         }
         let state = State { queue: OWN, config: true, follows: true, ..State::default() };
         for path in files {
@@ -132,26 +142,29 @@ impl Server {
 
     pub fn source_file(&mut self, command: &Command, state: &State) -> Outcome {
         let target = self.target_pane(command.value('t'), state).unwrap_or(state.current);
-        let folder = self.folder_of(state).or_else(|| state.current.session.and_then(|id| self.sessions.get(&id)).map(|session| session.path.clone()));
         let mut paths = VecDeque::new();
         for word in command.rest(0) {
             let word = if command.has('F') { self.told_for(state, target, &word) } else { word };
-            if word == "-" { paths.push_back(word); continue; }
-            if !word.contains(['*', '?', '[']) { paths.push_back(word); continue; }
-            let found = glob(&within(folder.as_deref(), &word));
-            if found.is_empty() && !command.has('q') { self.tell_error(state, &format!("{word}: No such file or directory")); }
-            paths.extend(found);
+            let pattern = word != "-" && word.contains(['*', '?', '[']);
+            paths.push_back((word, pattern));
         }
-        let source = Source { paths, lists: Vec::new(), quiet: command.has('q'), only_reads: command.has('n'), tells: command.has('v'), state: if command.has('t') { state.at(target) } else { State { moved: Rc::new(Cell::new(state.moved.get())), ..state.clone() } } };
+        let place = command.place.as_ref().filter(|_| state.config).map(|(file, line)| format!("{file}:{line}: ")).unwrap_or_default();
+        let source = Source { paths, found: false, missing: None, place, lists: Vec::new(), quiet: command.has('q'), only_reads: command.has('n'), tells: command.has('v'), state: if command.has('t') { state.at(target) } else { State { moved: Rc::new(Cell::new(state.moved.get())), ..state.clone() } } };
         self.source_next(source)
     }
 
     /// Read the next file, or run what was read.
     fn source_next(&mut self, mut source: Source) -> Outcome {
-        while let Some(path) = source.paths.pop_front() {
+        while let Some((path, pattern)) = source.paths.pop_front() {
             let state = source.state.clone();
+            let folder = self.folder_of(&state).or_else(|| state.current.session.and_then(|id| self.sessions.get(&id)).map(|session| session.path.clone()));
+            if pattern {
+                let found = glob(&within(folder.as_deref(), &path));
+                if found.is_empty() { self.source_missing(&mut source, format!("{path}: No such file or directory")); }
+                for path in found.into_iter().rev() { source.paths.push_front((path, false)); }
+                continue;
+            }
             if self.reads_itself(&path, &state) {
-                let folder = self.folder_of(&state).or_else(|| state.current.session.and_then(|id| self.sessions.get(&id)).map(|session| session.path.clone()));
                 let full = within(folder.as_deref(), &path);
                 let read = read(&full);
                 self.source_read(&mut source, &full, read.map_err(|error| why(&path, &error)));
@@ -159,20 +172,42 @@ impl Server {
             }
             return Ok(self.ask_client(&path, Reads::Source(source), &state));
         }
+        // What the server could not read when it began, and no one has seen yet.
+        if self.clients.get(&source.state.queue).is_some_and(|client| client.session.is_none()) {
+            for message in std::mem::take(&mut self.config_errors) { self.print(&source.state, &message); }
+        }
+        if let Some(message) = source.missing {
+            if !source.found { return Err(message); }
+            self.tell_missing(&source.state, &source.place, &message);
+        }
         for list in source.lists.iter().rev() { self.insert(list, source.state.clone()); }
         Ok(Flow::Next)
     }
 
+    fn source_missing(&mut self, source: &mut Source, message: String) {
+        if source.quiet { return; }
+        if let Some(before) = source.missing.replace(message) { self.tell_missing(&source.state, &source.place, &before); }
+    }
+
+    /// Say it at once, and go on. Someone who looks at a session gets it as a message, not among what the commands print.
+    fn tell_missing(&mut self, state: &State, place: &str, message: &str) {
+        let looks = self.clients.get(&state.queue).is_some_and(|client| client.session.is_some());
+        if looks { self.show_message(state.queue, message, None, false); } else { self.tell_error(state, &format!("{place}{message}")); }
+    }
+
     fn source_read(&mut self, source: &mut Source, path: &str, read: Result<Vec<u8>, String>) {
         match read {
-            Ok(bytes) => match self.read_commands(path, &bytes, source.only_reads) {
+            Ok(bytes) => {
+                source.found = true;
+                match self.read_commands(path, &bytes, source.only_reads) {
                 Ok(list) => {
                     if source.tells { self.tell_commands(&list, &source.state); }
                     if !source.only_reads { source.lists.push(list); }
                 }
                 Err(message) => self.tell_unread(&source.state.clone(), &message),
-            },
-            Err(message) => if !source.quiet { self.tell_error(&source.state.clone(), &message); },
+                }
+            }
+            Err(message) => self.source_missing(source, message),
         }
     }
 
@@ -274,7 +309,14 @@ impl Server {
                 self.source_read(&mut source, &full, error.map_or(Ok(all), Err));
                 // It waits for the next file with another number.
                 self.resume(token);
-                if let Ok(Flow::Wait(token)) = self.source_next(source) { if let Some(queue) = self.queues.get_mut(&id) { queue.waiting = Some(token); } }
+                match self.source_next(source) {
+                    Ok(Flow::Wait(token)) => if let Some(queue) = self.queues.get_mut(&id) { queue.waiting = Some(token); },
+                    Ok(_) => {}
+                    Err(message) => {
+                        self.tell_error(&state, &message);
+                        self.end_list(id);
+                    }
+                }
                 return;
             }
             _ => match error { Some(message) => self.tell_error(&state, &message), None => self.have_read(reading, all) },

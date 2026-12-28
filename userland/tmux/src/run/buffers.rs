@@ -81,8 +81,7 @@ impl Server {
     /// What formats know of a buffer.
     pub fn buffer_context(&self, context: &Context, buffer: &Buffer) -> Context {
         let sample = text::from_bytes(&buffer.data[..buffer.data.len().min(1000)]);
-        let mut shown = String::new();
-        for c in sample.chars() { if c.is_control() { text::escape_control(c, &mut shown); } else { shown.push(c); } }
+        let shown = text::clean(&sample);
         let mut sample = text::first_columns(&shown, 200).to_owned();
         if sample.len() < shown.len() || buffer.data.len() > 1000 { sample.push_str("..."); }
         context.with("buffer_name", buffer.name.clone()).with("buffer_size", buffer.data.len().to_string()).with("buffer_created", buffer.created.to_string())

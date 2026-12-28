@@ -129,7 +129,10 @@ impl Server {
         self.take_pane(id);
         let title = self.first_command(id);
         let window = self.window_with(id, size, &title);
-        if let Some(name) = name { self.keep_name(window, &name); }
+        match name {
+            Some(name) => self.keep_name(window, &name),
+            None => self.after(std::time::Duration::from_millis(100), crate::queue::Timer::Rename(window)),
+        }
         let index = self.link(session, window, slot)?;
         if !command.has('d') {
             self.select_window(session, index);
