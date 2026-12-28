@@ -129,7 +129,7 @@ pub mod sha;
 pub mod shell;
 pub mod socket;
 mod started;
-pub use started::{again, started_by};
+pub use started::again;
 mod stdio;
 #[cfg(target_os = "macos")]
 mod trust;

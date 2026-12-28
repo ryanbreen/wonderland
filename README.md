@@ -574,29 +574,26 @@ each case that passed, failed, or is unsupported, such as one that needs root. S
 run a second command, which must be built too. The
 [breplay guide](tools/breplay/README.md) lists those.
 
-`--all` runs every suite and prints the totals and the failures. It takes a directory of
-commands, and `bu` makes one. `bu` is a tool of the tests, one program with the code of every
-command:
+`--all` runs every suite and prints the totals and the failures. It takes a new folder of
+programs from `scripts/install.sh`, and runs those very files:
 
 ```sh
-cargo build --manifest-path userland/Cargo.toml --release --locked -p bu
-userland/target/release/bu --install "$PWD/userland/target/links" --symlink --privileged --object-tools
-tools/breplay/target/release/breplay --package bu --all userland/target/links userland \
-  userland/target/work
+sh scripts/install.sh --privileged --object-tools userland/target/programs
+tools/breplay/target/release/breplay --all userland/target/programs userland userland/target/work
 ```
 
 On Linux, run the suites in the container that recorded the goldens, because many of them
 read the system: its accounts, its processes, and its network. This works on macOS too,
-with Docker. Build `bu` as a static binary, as `grep` is [above](#one-command), and breplay the same
-way, with `tools/breplay/Cargo.toml` and `-p breplay`. With TARGET as it is there:
+with Docker. Build breplay as a static binary, as `grep` is [above](#one-command), with
+`tools/breplay/Cargo.toml` and `-p breplay`. With TARGET as it is there:
 
 ```sh
+sh scripts/install.sh --target TARGET --privileged userland/target/programs
 docker build -t breenix-bcapture-linux -f tools/bcapture/linux.Dockerfile tools/bcapture
 docker run --rm --network=none --read-only --cap-drop=ALL \
   --security-opt=no-new-privileges --user=65534:65534 --tmpfs=/tmp:exec,mode=1777 \
-  --volume "$PWD:/w:ro" --workdir /w breenix-bcapture-linux sh -c '
-    userland/target/TARGET/release/bu --install /tmp/links --symlink --privileged --object-tools
-    tools/breplay/target/TARGET/release/breplay --package bu --all /tmp/links userland /tmp/work'
+  --volume "$PWD:/w:ro" --workdir /w breenix-bcapture-linux \
+  tools/breplay/target/TARGET/release/breplay --all userland/target/programs userland /tmp/work
 ```
 
 The kernel must be Linux 6.2 or later, for the Landlock rules that confine each case. The
@@ -609,8 +606,7 @@ The Rust tests of a command or a crate run with
 ## What is where
 
 - `userland/`: the Cargo workspace. Each top-level directory is a command package,
-  `userland/crates/` holds the crates the commands share, and `userland/crates/bu` is
-  `bu`, a tool of the tests, which holds the commands listed in `userland/core.tsv`.
+  and `userland/crates/` holds the crates the commands share.
 - `userland/man/`: the `man` command, with the manual pages in `userland/man/pages/`.
 - `userland/batteries/`: the shell batteries.
 - `libs/libvt/`: the terminal emulator library that breplay uses to play back

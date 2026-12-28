@@ -59,8 +59,6 @@ fn build(
         .args([
             "build",
             "--locked",
-            "-j",
-            "8",
             "--release",
             "--target",
             target,
