@@ -26,9 +26,14 @@ use std::{
 pub struct Kept {
     words: Common,
 }
-/// The words of a place: the checksum, the name, the time, and the state behind its length.
+/// The words of a place: the checksum, the name, the time, and the state behind its length. What
+/// does not fit there, as the certificate of a client does not, goes on in another place, whose
+/// name comes from that of the first.
 const PLACE: usize = 1 + 4 + 1 + STATE;
 const STATE: usize = 14;
+const PART: usize = 8 * (STATE - 1);
+/// The most that a session can have.
+const MOST: usize = 1 << 14;
 /// The places that a name can have.
 const WAYS: usize = 8;
 impl Kept {
@@ -53,16 +58,19 @@ fn checksum(words: &[u64]) -> u64 {
     let bytes: Vec<u8> = words.iter().flat_map(|word| word.to_ne_bytes()).collect();
     word(&hash(256, &bytes))
 }
-impl Sessions for Kept {
-    fn put(&self, name: &[u8; 32], state: &[u8]) {
-        if state.len() > 8 * (STATE - 1) {
-            return;
-        }
+/// Where a session goes on.
+fn next(name: &[u8; 32]) -> [u8; 32] {
+    let next = hash(256, &[&b"part"[..], name].concat());
+    next.try_into().unwrap_or(*name)
+}
+impl Kept {
+    /// Keep the first part of a state, with the size of all that is left of it.
+    fn put_part(&self, name: &[u8; 32], state: &[u8]) {
         let mut words: Vec<u64> = name.chunks_exact(8).map(word).collect();
         words.push(since_epoch().as_secs());
         words.push(state.len() as u64);
-        let mut state = state.to_vec();
-        state.resize(8 * (STATE - 1), 0);
+        let mut state = state[..state.len().min(PART)].to_vec();
+        state.resize(PART, 0);
         words.extend(state.chunks_exact(8).map(word));
         let oldest = self.places(name).min_by_key(|place| place[5].load(SeqCst));
         if let Some(place) = oldest {
@@ -73,8 +81,8 @@ impl Sessions for Kept {
             place[0].store(checksum(&words), SeqCst);
         }
     }
-    fn get(&self, name: &[u8]) -> Option<Vec<u8>> {
-        let name: &[u8; 32] = name.try_into().ok()?;
+    /// A part, and the size of all that was left when it came.
+    fn part(&self, name: &[u8; 32]) -> Option<(Vec<u8>, usize)> {
         self.places(name).find_map(|place| {
             let sum = place[0].load(SeqCst);
             let words: Vec<u64> = place[1..].iter().map(|word| word.load(SeqCst)).collect();
@@ -89,8 +97,34 @@ impl Sessions for Kept {
                 .iter()
                 .flat_map(|own| own.to_ne_bytes())
                 .collect();
-            Some(state.get(..words[5] as usize)?.to_vec())
+            let left = words[5] as usize;
+            Some((state.get(..left.min(PART))?.to_vec(), left))
         })
+    }
+}
+impl Sessions for Kept {
+    fn put(&self, name: &[u8; 32], state: &[u8]) {
+        if state.len() > MOST {
+            return;
+        }
+        let mut name = *name;
+        for at in (0..state.len()).step_by(PART) {
+            self.put_part(&name, &state[at..]);
+            name = next(&name);
+        }
+    }
+    fn get(&self, name: &[u8]) -> Option<Vec<u8>> {
+        let mut name: [u8; 32] = name.try_into().ok()?;
+        let (mut state, size) = self.part(&name)?;
+        while state.len() < size {
+            name = next(&name);
+            let (part, left) = self.part(&name)?;
+            if left != size - state.len() {
+                return None;
+            }
+            state.extend(part);
+        }
+        Some(state)
     }
 }
 
@@ -302,6 +336,32 @@ fn sessions_in_their_places() {
         assert_eq!(count(), (number + 1).min(WAYS));
     }
     assert_eq!(kept.get(b"short"), None);
+    // One with a certificate takes several places, and is gone with any of them.
+    let kept = Kept::new(1 << 16).unwrap();
+    let long: Vec<u8> = (0..2000).map(|at| at as u8).collect();
+    kept.put(&names[1], &long);
+    assert_eq!(kept.get(&names[1]), Some(long));
+    let count = || {
+        let places = kept.words.chunks_exact(PLACE);
+        places.filter(|place| place[5].load(SeqCst) != 0).count()
+    };
+    assert_eq!(count(), 2000usize.div_ceil(PART));
+    let last = kept
+        .words
+        .chunks_exact(PLACE)
+        .rposition(|place| place[5].load(SeqCst) != 0);
+    kept.words[last.unwrap() * PLACE].store(0, SeqCst);
+    assert_eq!(kept.get(&names[1]), None);
+    let kept = Kept::new(1).unwrap();
+    for (number, name) in names.iter().enumerate() {
+        kept.put(name, &[number as u8; 94]);
+    }
+    let count = || {
+        names
+            .iter()
+            .filter(|name| kept.get(&name[..]).is_some())
+            .count()
+    };
     // One that was only written in part.
     kept.words[PLACE - 1].fetch_xor(1, SeqCst);
     assert_eq!(count(), WAYS - 1);

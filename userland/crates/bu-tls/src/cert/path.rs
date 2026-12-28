@@ -8,6 +8,8 @@ pub(crate) const FINE: u8 = 0;
 /// The uses of a server's key, of which one is enough, whatever the suite: to
 /// sign, to take a secret, or to agree on one.
 const SERVER: u8 = SIGNER | 32 | 8;
+/// Those of a client's key.
+const CLIENT: u8 = SIGNER | 8;
 const SIGNER: u8 = 128;
 
 /// What a number says.
@@ -25,6 +27,7 @@ pub(crate) fn text(code: u8) -> &'static str {
         18 => "self-signed certificate",
         19 => "self-signed certificate in certificate chain",
         20 => "unable to get local issuer certificate",
+        21 => "unable to verify the first certificate",
         22 => "certificate chain too long",
         23 => "certificate revoked",
         25 => "path length constraint exceeded",
@@ -55,7 +58,7 @@ pub(crate) fn refusal(code: u8) -> u8 {
 
 impl Certificate<'_> {
     pub(super) fn valid(&self, now: i64) -> bool {
-        self.server && !self.strange && self.start <= now && now <= self.end
+        self.fits && !self.strange && self.start <= now && now <= self.end
     }
     /// Whether its key is shorter than what counts here.
     fn weak(&self) -> bool {
@@ -84,52 +87,66 @@ impl Certificate<'_> {
     }
 }
 
-fn parsed(raw: &[Vec<u8>], short: bool, strict: bool) -> Vec<Certificate<'_>> {
-    let own = raw.iter().filter_map(|raw| one(raw, short, strict));
+/// What counts for a chain.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Rules {
+    pub(crate) now: i64,
+    /// A key of 1024 bits is enough.
+    pub(crate) short: bool,
+    /// As `Trust::Noted` has it: the dates of the first certificate are looked at elsewhere, and
+    /// a signature with SHA-224 is not enough.
+    pub(crate) strict: bool,
+    /// The server has to sign with its key.
+    pub(crate) signs: bool,
+    /// The chain is that of a client.
+    pub(crate) client: bool,
+}
+
+fn parsed<'a>(raw: &'a [Vec<u8>], rules: &Rules) -> Vec<Certificate<'a>> {
+    let own = raw.iter().filter_map(|raw| one(raw, rules));
     own.collect()
 }
-/// A certificate for which a key of 1024 bits is enough, or not, and a signature
-/// with SHA-224 is not, or is.
-fn one(raw: &[u8], short: bool, strict: bool) -> Option<Certificate<'_>> {
+fn one<'a>(raw: &'a [u8], rules: &Rules) -> Option<Certificate<'a>> {
+    let own = Certificate::parse(raw)?;
     Some(Certificate {
-        short,
-        strict,
-        ..Certificate::parse(raw)?
+        short: rules.short,
+        strict: rules.strict,
+        fits: match rules.client {
+            true => own.asks_in,
+            false => own.fits,
+        },
+        ..own
     })
 }
 
-/// Whether a chain, whose first certificate is that of the server, leads to one
+/// Whether a chain, whose first certificate is that of the peer, leads to one
 /// of the anchors, and the certificates on the way. The number tells what is
-/// wrong. `strict` is what `Trust::Noted` says, which looks at the dates of the
-/// server's certificate on its own, and `signs` tells whether the server has to
-/// sign with its key.
-#[allow(clippy::too_many_arguments)]
+/// wrong.
 pub(super) fn judge(
     chain: &[Vec<u8>],
     anchors: &[Vec<u8>],
     lists: Option<&Revocations>,
-    now: i64,
-    short: bool,
-    strict: bool,
-    signs: bool,
+    rules: &Rules,
 ) -> Result<Vec<Vec<u8>>, u8> {
-    let certificates = parsed(chain.get(1..).unwrap_or_default(), short, strict);
-    let leaf = chain.first().and_then(|raw| one(raw, short, strict));
+    let &Rules { now, strict, .. } = rules;
+    let certificates = parsed(chain.get(1..).unwrap_or_default(), rules);
+    let leaf = chain.first().and_then(|raw| one(raw, rules));
     let mut leaf = leaf.ok_or(20)?;
     if strict {
         (leaf.start, leaf.end) = (i64::MIN, i64::MAX);
     }
-    let roots = parsed(anchors, short, strict);
-    if strict && signs && leaf.usage & SIGNER == 0 {
+    let roots = parsed(anchors, rules);
+    if strict && rules.signs && leaf.usage & SIGNER == 0 {
         return Err(26);
     }
     let named = !strict && anchors.contains(&chain[0]);
     // Lists of revoked certificates have to go all the way up, to an authority
-    // that answers for itself.
+    // that answers for itself, and so does the way from a client.
     let trust = Trust {
         roots: &roots,
         named,
-        whole: lists.is_some() && !strict,
+        whole: lists.is_some() && !strict || rules.client,
+        client: rules.client,
     };
     let found = path(&leaf, &certificates, &trust, now);
     let path = found.ok_or_else(|| trouble(&leaf, &certificates, &trust, now))?;
@@ -173,8 +190,13 @@ pub(super) struct Trust<'a, 'b> {
     /// Only an authority that vouches for itself ends a path. Any other one
     /// leads on.
     pub(super) whole: bool,
+    pub(super) client: bool,
 }
 impl Trust<'_, '_> {
+    /// Whether the first certificate can be that of such a peer, by the uses of its key.
+    fn takes(&self, leaf: &Certificate) -> bool {
+        leaf.usage & if self.client { CLIENT } else { SERVER } != 0
+    }
     fn ends(&self, own: &Certificate) -> bool {
         !self.whole || own.issuer == own.subject
     }
@@ -189,7 +211,7 @@ pub(super) fn path<'a, 'b>(
     trust: &Trust<'a, 'b>,
     now: i64,
 ) -> Option<Vec<&'b Certificate<'a>>> {
-    if intermediates.len() > 15 || leaf.usage & SERVER == 0 || !leaf.valid(now) || leaf.weak() {
+    if intermediates.len() > 15 || !trust.takes(leaf) || !leaf.valid(now) || leaf.weak() {
         return None;
     }
     if trust.named && trust.ends(leaf) {
@@ -229,22 +251,66 @@ pub(super) fn path<'a, 'b>(
 
 /// What keeps a chain from being trusted, but for a weak key: follow the names
 /// up, and tell what comes first of an authority that is missing, a wrong use, and a wrong date.
-pub(super) fn trouble(
-    leaf: &Certificate,
-    intermediates: &[Certificate],
-    trust: &Trust,
+pub(super) fn trouble<'a, 'b>(
+    leaf: &'b Certificate<'a>,
+    intermediates: &'b [Certificate<'a>],
+    trust: &Trust<'a, 'b>,
     now: i64,
 ) -> u8 {
     if leaf.weak() {
         return 66;
     }
     let mut line = vec![leaf];
+    let lacks = climb(&mut line, intermediates, trust);
+    // A server can take a client for which no one vouches, so what else is wrong with that one
+    // counts for more. Of a certificate that stands alone, only its dates do.
+    match lacks {
+        None => faults(&line, trust, now).unwrap_or(7),
+        Some(code) if !trust.client => code,
+        Some(code) if line.len() > 1 => faults(&line, trust, now).unwrap_or(code),
+        Some(code) => dates(&line, now).unwrap_or(if code == 20 { 21 } else { code }),
+    }
+}
+/// What is wrong within a line, whoever is at its end.
+fn faults(line: &[&Certificate], trust: &Trust, now: i64) -> Option<u8> {
+    let issuers = &line[1..];
+    if line.iter().any(|c| c.strange) {
+        return Some(34);
+    }
+    if issuers.iter().any(|c| !c.ca || c.usage & 4 == 0) {
+        return Some(79);
+    }
+    if line.iter().any(|c| !c.fits) || !trust.takes(line[0]) {
+        return Some(26);
+    }
+    if issuers.iter().zip(0..).any(|(c, depth)| c.limit < depth) {
+        return Some(25);
+    }
+    if issuers.iter().any(|c| c.weak()) {
+        return Some(67);
+    }
+    dates(line, now)
+}
+/// What is wrong with the dates of a line, from its end on.
+fn dates(line: &[&Certificate], now: i64) -> Option<u8> {
+    line.iter().rev().find_map(|c| match () {
+        _ if c.start > now => Some(9),
+        _ if c.end < now => Some(10),
+        _ => None,
+    })
+}
+/// Follow the names up from the first one of a line, and tell whether an authority is missing.
+fn climb<'a, 'b>(
+    line: &mut Vec<&'b Certificate<'a>>,
+    intermediates: &'b [Certificate<'a>],
+    trust: &Trust<'a, 'b>,
+) -> Option<u8> {
     // Whether the last one is trusted.
     let mut known = trust.named;
     loop {
         let last = line[line.len() - 1];
         if known && trust.ends(last) {
-            break;
+            return None;
         }
         let root = trust.roots.iter().find(|root| root.subject == last.issuer);
         if let Some(root) = root.filter(|_| line.len() < 16) {
@@ -253,7 +319,7 @@ pub(super) fn trouble(
             continue;
         }
         if last.issuer == last.subject {
-            return if line.len() == 1 { 18 } else { 19 };
+            return Some(if line.len() == 1 { 18 } else { 19 });
         }
         let mut more = intermediates.iter();
         match more.find(|c| c.subject == last.issuer) {
@@ -262,32 +328,7 @@ pub(super) fn trouble(
                 known = false;
             }
             // The issuer of an authority that is trusted, or any other.
-            _ => return if known && line.len() > 1 { 2 } else { 20 },
+            _ => return Some(if known && line.len() > 1 { 2 } else { 20 }),
         }
     }
-    let issuers = &line[1..];
-    if line.iter().any(|c| c.strange) {
-        return 34;
-    }
-    if issuers.iter().any(|c| !c.ca || c.usage & 4 == 0) {
-        return 79;
-    }
-    if line.iter().any(|c| !c.server) || leaf.usage & SERVER == 0 {
-        return 26;
-    }
-    if issuers.iter().zip(0..).any(|(c, depth)| c.limit < depth) {
-        return 25;
-    }
-    if issuers.iter().any(|c| c.weak()) {
-        return 67;
-    }
-    for c in line.iter().rev() {
-        if c.start > now {
-            return 9;
-        }
-        if c.end < now {
-            return 10;
-        }
-    }
-    7
 }

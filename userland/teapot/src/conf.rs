@@ -1,7 +1,9 @@
 //! What a configuration says, as the server uses it.
 use crate::{
+    callers::Demand,
     cgi::Param,
     charset::Table,
+    commands::Commands,
     geo::Geo,
     limits::Requests,
     listen::Listener,
@@ -241,6 +243,7 @@ settings! {
     param: Rc<Vec<Param>> = Rc::default();
     ssl_protocols: Rc<Vec<Version>> = Rc::new(vec![Version::Tls12, Version::Tls13]);
     ssl_ciphers: Rc<Vec<u8>> = Rc::new(b"DEFAULT".to_vec());
+    ssl_conf_command: Commands = Rc::default();
     ssl_name: Option<Value> = None;
     ssl_server_name: bool = false;
     ssl_session_reuse: bool = true;
@@ -436,7 +439,13 @@ settings! {
     ssl_password_file: Option<Vec<u8>> = None;
     ssl_protocols: Rc<Vec<Version>> = Rc::new(vec![Version::Tls12, Version::Tls13]);
     ssl_ciphers: Rc<Vec<u8>> = Rc::new(b"HIGH:!aNULL:!MD5".to_vec());
+    ssl_verify_client: Demand = Demand::Off;
+    ssl_verify_depth: usize = 1;
+    ssl_client_certificate: Option<Vec<u8>> = None;
+    ssl_trusted_certificate: Option<Vec<u8>> = None;
+    ssl_crl: Option<Vec<u8>> = None;
     ssl_prefer_server_ciphers: bool = false;
+    ssl_conf_command: Commands = Rc::default();
     ssl_ecdh_curve: Rc<Vec<u8>> = Rc::new(b"auto".to_vec());
     ssl_dhparam: Option<Vec<u8>> = None;
     ssl_buffer_size: usize = 16384;

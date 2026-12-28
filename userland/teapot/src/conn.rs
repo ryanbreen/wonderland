@@ -4,6 +4,7 @@ mod tunnel;
 
 use crate::{
     body::Intake,
+    callers::{admit, Refusal},
     channel::{Channel, Greeting},
     conf::*,
     listen::Stream,
@@ -698,12 +699,32 @@ impl Connection {
             self.intake = Intake::endless();
             x.log(Level::Info, "client sent plain HTTP request to HTTPS port");
             x.refuse(497)
+        } else if let Err(reply) = self.admit(&mut x) {
+            self.intake = Intake::endless();
+            reply
         } else {
             x.is_uploaded = self.intake.is_done();
             x.answer()
         };
         let reply = self.pass_over_body(&mut x, reply);
         self.reply(x, reply, shared)
+    }
+    /// Let a client in, or tell it what is wrong with the certificate that it showed or not.
+    fn admit(&self, x: &mut Exchange) -> Result<(), Result<Reply, Pending>> {
+        let Some(agreed) = self.link.agreed.get() else {
+            return Ok(());
+        };
+        let site = &self.config.listeners[self.place.0].sites[self.place.1];
+        let first = Choice(site).server(agreed.name.as_deref());
+        let [own, first] = [x.server, first].map(|number| self.config.settings(number));
+        let host = x.request.host.as_deref().unwrap_or_default();
+        admit(agreed, site, host, &own, &first).map_err(|Refusal(code, text)| {
+            x.log(
+                Level::Info,
+                &format!("{text} while reading client request headers"),
+            );
+            x.refuse(code)
+        })
     }
     /// Take away what is here of a body, where the answer is made: only another server has any
     /// use for it. A page that comes in place of the answer goes without it.

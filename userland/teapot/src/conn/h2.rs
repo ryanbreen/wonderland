@@ -692,10 +692,13 @@ impl Connection {
                 x.log(Level::Info, &format!("{text} {reading}"));
                 x.refuse(421)
             }
-            _ => {
-                x.is_uploaded = has_ended;
-                x.answer()
-            }
+            _ => match self.admit(&mut x) {
+                Err(reply) => reply,
+                Ok(()) => {
+                    x.is_uploaded = has_ended;
+                    x.answer()
+                }
+            },
         };
         let mut stream = Stream {
             id,

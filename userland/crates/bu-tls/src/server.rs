@@ -2,9 +2,10 @@
 //! many clients at once. Nothing here waits: `Server` takes the bytes that came, and has those
 //! that are to go out.
 //!
-//! Nothing older is accepted, no session is renegotiated, no client is asked for a certificate,
-//! and no data counts before the handshake is over.
+//! Nothing older is accepted, no session is renegotiated, and no data counts before the handshake
+//! is over.
 mod asked;
+mod caller;
 #[cfg(test)]
 mod tests;
 
@@ -13,6 +14,7 @@ use super::hello::{retried, RETRY};
 use super::older::{finished, master};
 use super::*;
 use asked::{Asked, Codes, Offered};
+pub use caller::{Caller, Callers};
 use std::{
     rc::Rc,
     time::{Duration, SystemTime},
@@ -109,6 +111,9 @@ pub struct Site {
     pub groups: Vec<u16>,
     /// Whether its order of the suites counts, and not that of the client.
     pub prefers_own: bool,
+    /// Whether ChaCha20 comes ahead in its own order for a client that has it first, which is one
+    /// without help from its processor for AES.
+    pub yields: bool,
     /// The modulus and the base for suites with DHE. Without one there are none.
     pub field: Option<[Vec<u8>; 2]>,
     /// The protocols that it speaks, the preferred one first (RFC 7301).
@@ -122,6 +127,8 @@ pub struct Site {
     /// What its sessions belong to, so that another site does not take one up.
     id: Vec<u8>,
     kinds: Vec<Kind>,
+    /// Whose clients it takes, if it asks for their certificates.
+    callers: Option<Rc<Callers>>,
 }
 /// What the key of a certificate is good for. A client can name thousands of schemes, so nothing
 /// reads the certificate for each of them.
@@ -155,6 +162,7 @@ impl Site {
             suites: suites.concat(),
             groups: USUAL.to_vec(),
             prefers_own: false,
+            yields: false,
             field: None,
             protocols: Vec::new(),
             life: Duration::from_secs(300),
@@ -162,7 +170,14 @@ impl Site {
             sessions: None,
             has_numbers: true,
             id,
+            callers: None,
         }
+    }
+    /// Ask each client for its certificate. One that shows none goes on all the same, as does one
+    /// whose certificate is worth nothing: `Agreed` has what to make of it.
+    pub fn ask(&mut self, callers: Rc<Callers>) {
+        self.id = hash(256, &[&self.id, callers.id()].concat());
+        self.callers = Some(callers);
     }
     fn has(&self, version: Version) -> bool {
         self.versions.contains(&version)
@@ -172,7 +187,17 @@ impl Site {
         let suite = |id: u16| all.iter().find(|suite| suite.id == id);
         if self.prefers_own {
             let own = self.suites.iter().filter(|id| asked.has(**id));
-            return own.filter_map(|id| suite(*id)).collect();
+            let mut own: Vec<_> = own.filter_map(|id| suite(*id)).collect();
+            // A client can put numbers ahead that stand for nothing (RFC 8701).
+            let first = asked.iter().find_map(|id| {
+                let mut all = MODERN.iter().chain(&OLDER);
+                all.find(|suite| suite.id == id)
+            });
+            let is_chacha = |suite: &Suite| suite.kind == record::Kind::ChaCha;
+            if self.yields && first.is_some_and(is_chacha) {
+                own.sort_by_key(|suite| !is_chacha(suite));
+            }
+            return own;
         }
         let own = asked.iter().filter(|id| self.suites.contains(id));
         own.filter_map(suite).collect()
@@ -199,6 +224,11 @@ impl Site {
         let age = now().checked_sub(past.since)?;
         let fits = past.version == version && past.site == self.id;
         (fits && age < self.life.as_secs()).then_some(past)
+    }
+    /// Whether a client that showed this may come back with its session.
+    fn keeps(&self, caller: &Option<Rc<Caller>>) -> bool {
+        let callers = self.callers.as_ref();
+        callers.is_none_or(|own| own.keeps(caller.as_deref()))
     }
     fn unsealed(&self, ticket: &[u8]) -> Option<Vec<u8>> {
         let keys = self.tickets.as_ref()?.keys();
@@ -234,6 +264,7 @@ struct Past {
     extended: bool,
     since: u64,
     site: Vec<u8>,
+    caller: Option<Rc<Caller>>,
     secret: Vec<u8>,
 }
 impl Drop for Past {
@@ -251,13 +282,22 @@ impl Past {
         out.extend(self.group.to_be_bytes());
         out.extend(self.since.to_be_bytes());
         out.extend(&self.site);
+        let caller = self.caller.as_ref();
+        out.push(caller.map_or(0, |own| own.verdict));
+        out.extend(sized(3, caller.map_or(&[], |own| &own.certificate)));
         out.extend(&self.secret);
         out
     }
     fn read(state: &[u8]) -> Option<Self> {
         let (head, rest) = state.split_first_chunk::<6>()?;
         let (since, rest) = rest.split_first_chunk()?;
-        let (site, secret) = rest.split_at_checked(32)?;
+        let (site, rest) = rest.split_at_checked(32)?;
+        let (verdict, mut secret) = rest.split_first()?;
+        let certificate = vector(&mut secret, 3).ok()?;
+        let caller = (!certificate.is_empty()).then(|| Caller {
+            certificate: certificate.to_vec(),
+            verdict: *verdict,
+        });
         let id = u16::from_be_bytes([head[2], head[3]]);
         let suite = MODERN.iter().chain(&OLDER).find(|own| own.id == id)?;
         Some(Self {
@@ -270,6 +310,7 @@ impl Past {
             extended: head[1] == 1,
             since: u64::from_be_bytes(*since),
             site: site.to_vec(),
+            caller: caller.map(Rc::new),
             secret: secret.to_vec(),
         })
     }
@@ -291,6 +332,8 @@ pub struct Agreed {
     /// The number of the session (RFC 5246 section 7.4.1.2). With TLS 1.3 it is one that only
     /// the server knows.
     pub session: Vec<u8>,
+    /// The client, if it showed a certificate, now or when the session began.
+    pub caller: Option<Rc<Caller>>,
 }
 impl Agreed {
     /// The name of the suite, or nothing before there is one.
@@ -344,6 +387,12 @@ enum Phase {
     /// Its first message, or the second one after a retry with this group.
     Hello(Option<u16>),
     Key(Box<Exchange>),
+    /// The certificate of the client, ahead of its half in TLS 1.2, and ahead of Finished in TLS
+    /// 1.3. Then comes the proof that it has the key.
+    OlderShown(Box<Exchange>),
+    OlderProof(Box<Older>, Box<Traffic>),
+    Shown(Box<Modern>),
+    Proof(Box<Modern>),
     /// The change of keys of TLS 1.2, to these.
     Change(Box<Older>, Box<Traffic>),
     OlderFinished(Box<Older>),
@@ -360,6 +409,8 @@ const EARLY: usize = 1 << 17;
 const KEPT: usize = 512;
 /// The largest first message.
 const HELLO: usize = 1 << 17;
+/// The largest message with the certificates of a client.
+const CHAIN: usize = 1 << 17;
 /// How much may wait to go out before a client that asks for new keys has to read.
 const WAITING: usize = 1 << 16;
 /// The most warnings, or changes of keys without a meaning, that a client can send.
@@ -373,6 +424,8 @@ pub struct Server {
     /// The part of a handshake message that is here.
     pending: Vec<u8>,
     log: Vec<u8>,
+    /// The certificates that the client showed, until it proves that they are its own.
+    chain: Vec<Vec<u8>>,
     rx: Option<Box<Traffic>>,
     tx: Option<Box<Traffic>>,
     /// The bytes that are still to be passed over if they do not open.
@@ -393,6 +446,7 @@ impl Default for Server {
             raw: Vec::new(),
             pending: Vec::new(),
             log: Vec::new(),
+            chain: Vec::new(),
             rx: None,
             tx: None,
             skip: 0,
@@ -472,7 +526,7 @@ impl Server {
     fn end(&mut self) {
         self.phase = Phase::Over;
         (self.rx, self.tx) = (None, None);
-        (self.raw, self.pending, self.log) = Default::default();
+        (self.raw, self.pending, self.log, self.chain) = Default::default();
     }
     fn alert(&mut self, level: u8, code: u8) -> io::Result<()> {
         match &mut self.tx {
@@ -597,6 +651,7 @@ impl Server {
             let size = 4 + number(&mut &self.pending[1..], 3)?;
             let most = match self.phase {
                 Phase::Hello(_) => HELLO,
+                Phase::OlderShown(_) | Phase::Shown(_) => CHAIN,
                 // Nothing that comes later is as long as this.
                 _ => 4096,
             };
@@ -627,6 +682,30 @@ impl Server {
         match std::mem::replace(&mut self.phase, Phase::Over) {
             Phase::Hello(group) if kind == 1 => self.hello(whole, group, sites),
             Phase::Key(own) if kind == 16 => self.key(*own, whole),
+            Phase::OlderShown(own) if kind == 11 => {
+                self.shown(&whole[4..], false)?;
+                self.log.extend(whole);
+                self.phase = Phase::Key(own);
+                Ok(())
+            }
+            Phase::OlderProof(own, rx) if kind == 15 => self.older_proof(own, rx, whole),
+            Phase::Shown(own) if kind == 11 => {
+                self.shown(&whole[4..], true)?;
+                self.log.extend(whole);
+                self.phase = match self.chain.is_empty() {
+                    true => Phase::Finished(own),
+                    false => Phase::Proof(own),
+                };
+                Ok(())
+            }
+            Phase::Proof(own) if kind == 15 => {
+                let bits = own.rx.suite.bits;
+                let text = signed("client", bits, &self.log);
+                self.proven(&own.site, &whole[4..], &text)?;
+                self.log.extend(whole);
+                self.phase = Phase::Finished(own);
+                Ok(())
+            }
             Phase::OlderFinished(own) if kind == 20 => self.older_finished(*own, whole),
             Phase::Finished(own) if kind == 20 => self.finished(*own, whole),
             Phase::Open if kind == 24 && self.agreed.version == Some(Version::Tls13) => {
@@ -655,6 +734,45 @@ impl Server {
             }
             _ => Err(Failure(47, "bad key update")),
         }
+    }
+
+    /// The certificates of the client, of which there may be none.
+    fn shown(&mut self, body: &[u8], modern: bool) -> Result<(), Failure> {
+        self.chain = match modern {
+            true => Shown::modern(body, false)?,
+            false => Shown::read(body, false, false)?,
+        }
+        .chain;
+        match self.chain.first() {
+            Some(own) if cert::leaf_key(own).is_none() => {
+                Err(Failure(43, "unsupported certificate of the client"))
+            }
+            _ => Ok(()),
+        }
+    }
+    /// The proof that the certificate of the client is its own, which signs this text.
+    fn proven(&mut self, site: &Site, body: &[u8], text: &[u8]) -> Result<(), Failure> {
+        let modern = self.agreed.version == Some(Version::Tls13);
+        caller::proven(&self.chain, body, modern, text)?;
+        if let Some(callers) = &site.callers {
+            self.agreed.caller = Some(Rc::new(callers.judge(&self.chain)?));
+        }
+        self.chain = Vec::new();
+        Ok(())
+    }
+    fn older_proof(
+        &mut self,
+        mut own: Box<Older>,
+        rx: Box<Traffic>,
+        whole: Vec<u8>,
+    ) -> Result<(), Failure> {
+        let text = std::mem::take(&mut self.log);
+        self.proven(&own.site, &whole[4..], &text)?;
+        self.log = text;
+        self.log.extend(whole);
+        own.past.caller.clone_from(&self.agreed.caller);
+        self.phase = Phase::Change(own, rx);
+        Ok(())
     }
 
     /// Answer the first message.
@@ -765,6 +883,7 @@ impl Server {
             _ => None,
         };
         self.agreed.is_resumed = past.is_some();
+        self.agreed.caller = past.as_ref().and_then(|(_, past)| past.caller.clone());
         self.agreed.session = random::<32>()?.to_vec();
         let signer = match past {
             Some(_) => None,
@@ -795,6 +914,8 @@ impl Server {
         }
         ext.extend(self.protocol());
         self.log.extend(message(8, &sized(2, &ext)));
+        let callers = site.callers.as_ref().filter(|_| signer.is_some());
+        let asks = callers.map(|own| self.log.extend(own.request(true)));
         if let Some(Signer { place, scheme }) = signer {
             let (own, staple) = &site.identities[place];
             let mut chain = Vec::new();
@@ -826,12 +947,16 @@ impl Server {
         if asked.early {
             self.skip = EARLY;
         }
-        self.phase = Phase::Finished(Box::new(Modern {
+        let next = Box::new(Modern {
             site,
             schedule,
             rx,
             has_modes: asked.modes == Some(true),
-        }));
+        });
+        self.phase = match asks {
+            Some(()) => Phase::Shown(next),
+            None => Phase::Finished(next),
+        };
         Ok(())
     }
     /// Ask for the first message again, with a half for a group that the client has none for
@@ -913,7 +1038,8 @@ impl Server {
         // One that goes on needs another one for the next time, and a new client can open two
         // connections at once.
         let count = if self.agreed.is_resumed { 1 } else { 2 };
-        let keeps = site.tickets.is_some() || site.sessions.is_some();
+        let caller = &self.agreed.caller;
+        let keeps = (site.tickets.is_some() || site.sessions.is_some()) && site.keeps(caller);
         let mut tickets = Vec::new();
         for nonce in 0..count {
             if !keeps || !has_modes || site.life.is_zero() {
@@ -926,6 +1052,7 @@ impl Server {
                 extended: true,
                 since: now(),
                 site: site.id.clone(),
+                caller: caller.clone(),
                 secret: label(bits, &master, b"resumption", &[nonce], bits / 8),
             };
             let name = match (&site.sessions, site.sealed(&past)?) {
@@ -1055,6 +1182,7 @@ impl Server {
         if let Some(past) = past {
             self.agreed.is_resumed = true;
             self.agreed.group = past.group;
+            self.agreed.caller.clone_from(&past.caller);
             self.agreed.session = asked.session.to_vec();
             self.log.extend(reply(&own, asked.session, suite, &ext));
             let (rx, tx) = keys(&past, &randoms, outside);
@@ -1118,10 +1246,12 @@ impl Server {
             let body = [exchange, extension(signer.scheme, &signature)].concat();
             self.log.extend(message(12, &body));
         }
+        let asks = site.callers.as_ref().map(|own| own.request(false));
+        self.log.extend(asks.iter().flatten());
         self.log.extend(message(14, &[]));
         let flight = self.log[start..].to_vec();
         self.say(&flight);
-        self.phase = Phase::Key(Box::new(Exchange {
+        let next = Box::new(Exchange {
             site,
             suite,
             half,
@@ -1130,7 +1260,11 @@ impl Server {
             extended: asked.extended,
             outside,
             has_ticket,
-        }));
+        });
+        self.phase = match asks {
+            Some(_) => Phase::OlderShown(next),
+            None => Phase::Key(next),
+        };
         Ok(())
     }
     /// The client's half of the secret (RFC 5246 section 7.4.7).
@@ -1163,6 +1297,7 @@ impl Server {
             extended: own.extended,
             since: now(),
             site: own.site.id.clone(),
+            caller: None,
             secret: master(own.suite.bits, &shared, log, client, server),
         };
         let (rx, tx) = keys(&past, &own.randoms, own.outside);
@@ -1172,7 +1307,11 @@ impl Server {
             tx: Some(tx),
             has_ticket: own.has_ticket,
         };
-        self.phase = Phase::Change(Box::new(own), Box::new(rx));
+        let (own, rx) = (Box::new(own), Box::new(rx));
+        self.phase = match self.chain.is_empty() {
+            true => Phase::Change(own, rx),
+            false => Phase::OlderProof(own, rx),
+        };
         Ok(())
     }
     /// The client seals what it says from now on.
@@ -1190,7 +1329,11 @@ impl Server {
     /// The server's last messages of TLS 1.2: a ticket, the change of keys, and Finished.
     fn last(&mut self, own: &Older, mut tx: Traffic) -> Result<(), Failure> {
         if own.has_ticket {
-            let ticket = own.site.sealed(&own.past)?.unwrap_or_default();
+            // An empty one stands for none (RFC 5077 section 3.3).
+            let ticket = match own.site.keeps(&own.past.caller) {
+                true => own.site.sealed(&own.past)?.unwrap_or_default(),
+                false => Vec::new(),
+            };
             let ticket = [&own.site.seconds()[..], &sized(2, &ticket)].concat();
             let ticket = message(4, &ticket);
             self.say(&ticket);
@@ -1214,7 +1357,9 @@ impl Server {
         self.log.extend(whole);
         if let Some(tx) = own.tx.take() {
             let name = self.agreed.session.as_slice().try_into();
-            if let (Some(sessions), Ok(name)) = (&own.site.sessions, name) {
+            let keeps = own.site.keeps(&own.past.caller);
+            let sessions = own.site.sessions.as_ref().filter(|_| keeps);
+            if let (Some(sessions), Ok(name)) = (sessions, name) {
                 sessions.put(name, &own.past.state());
             }
             self.last(&own, tx)?;

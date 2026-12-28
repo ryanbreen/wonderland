@@ -1348,6 +1348,48 @@
       "fixture": "config"
     },
     {
+      "id": "certificates-of-clients",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "certificates-of-clients"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "clients-of-nobody",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "clients-of-nobody"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "unknown-word-for-clients",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "unknown-word-for-clients"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
       "id": "unsupported-directive",
       "argv": [
         "-t",

@@ -1231,7 +1231,10 @@ impl Exchange {
 
     /// What error_page says of a code, or its page.
     fn fail(&mut self, code: u16) -> Outcome {
-        self.status = code;
+        self.status = match code {
+            494..=497 => 400,
+            code => code,
+        };
         // Nobody waits for the answer to a request that was never whole.
         if matches!(code, 408 | 444 | 499) {
             return Outcome::Reply(Reply {

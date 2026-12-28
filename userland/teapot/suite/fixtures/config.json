@@ -318,6 +318,24 @@
       "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    access_log syslog:tag=web;\n    server {\n        listen 127.0.0.1:18099;\n    }\n}\n"
     },
     {
+      "path": "certificates-of-clients",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099 ssl;\n        ssl_certificate one.pem;\n        ssl_certificate_key one.key;\n        ssl_client_certificate one.pem;\n        ssl_trusted_certificate one.pem;\n        ssl_verify_client optional;\n        ssl_verify_depth 3;\n        error_page 495 496 =403 /no.html;\n        error_page 497 =301 https://$host$request_uri;\n        ssl_conf_command Ciphersuites TLS_AES_256_GCM_SHA384;\n        ssl_conf_command Options KTLS,PrioritizeChaCha,-SessionTicket;\n        location / {\n            proxy_pass https://127.0.0.1:18098;\n            proxy_ssl_conf_command MinProtocol TLSv1.3;\n            proxy_set_header X-User \"$ssl_client_s_dn $ssl_client_verify\";\n        }\n    }\n}\n"
+    },
+    {
+      "path": "clients-of-nobody",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099 ssl;\n        ssl_certificate one.pem;\n        ssl_certificate_key one.key;\n        ssl_verify_client on;\n    }\n}\n"
+    },
+    {
+      "path": "unknown-word-for-clients",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099 ssl;\n        ssl_certificate one.pem;\n        ssl_certificate_key one.key;\n        ssl_verify_client maybe;\n    }\n}\n"
+    },
+    {
       "path": "unsupported-directive",
       "kind": "file",
       "mode": "0644",

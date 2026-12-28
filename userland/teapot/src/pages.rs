@@ -75,6 +75,8 @@ pub fn standard(x: &Exchange, code: u16) -> Reply {
     // A bad request for a reason of its own says so in its page.
     let (status, title, note) = match code {
         494 => (400, "Request Header Or Cookie Too Large", true),
+        495 => (400, "The SSL certificate error", true),
+        496 => (400, "No required SSL certificate was sent", true),
         497 => (400, "The plain HTTP request was sent to HTTPS port", true),
         302 => (302, "Found", false),
         401 => (401, "Authorization Required", false),

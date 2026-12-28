@@ -1,11 +1,13 @@
 //! What the configuration says of TLS: certificates, keys, and who gets which.
 use crate::{
+    callers::{self, Detail},
+    commands::Tuned,
     conf::{Level, Onward, Protocol, Settings},
     listen,
     log::cause,
     names::Match,
     outward::{self, Outward, Own, Trusted},
-    read::{Fault, Ways},
+    read::Ways,
     serve::as_path,
     sessions::{Given, Kept, Memory},
 };
@@ -15,6 +17,8 @@ use bu_tls::{
     Authorities, Identity, IdentityError, Revocations, Version,
 };
 use std::{collections::HashMap, fs, io, rc::Rc, time::Duration};
+
+pub use crate::read::Fault;
 
 /// What ssl_session_cache says.
 #[derive(Clone, PartialEq)]
@@ -76,14 +80,15 @@ pub struct Maker<'a> {
     pub ways: &'a Ways,
     /// The certificates that were read, by the paths of both files.
     pub known: HashMap<[Vec<u8>; 2], Rc<Identity>>,
+    pub callers: callers::Made,
     /// What the locations say of the servers behind this one, by all that it depends on.
     pub outward: HashMap<Vec<Vec<u8>>, Rc<Outward>>,
     pub tell: &'a dyn Fn(Level, &str),
 }
-fn fail<T>(text: String) -> Result<T, Fault> {
+pub fn fail<T>(text: String) -> Result<T, Fault> {
     Err(Fault::Placed(Level::Emerg, text))
 }
-fn text(bytes: &[u8]) -> std::borrow::Cow<'_, str> {
+pub fn text(bytes: &[u8]) -> std::borrow::Cow<'_, str> {
     String::from_utf8_lossy(bytes)
 }
 fn read(what: &str, path: &[u8]) -> Result<Vec<u8>, Fault> {
@@ -216,11 +221,12 @@ impl Maker<'_> {
                 "SSL_CTX_set1_curves_list(\"{list}\") failed (no such curve)"
             ));
         };
+        let tuned = Tuned::new(&settings.ssl_conf_command, &settings.ssl_protocols, true)?;
         let mut secure = Secure {
             site: None,
             rejects: settings.ssl_reject_handshake,
-            versions: settings.ssl_protocols.to_vec(),
-            groups,
+            versions: tuned.versions(),
+            groups: tuned.groups.unwrap_or(groups),
             has_h2: settings.http2,
         };
         let (certificates, keys) = (&settings.ssl_certificate, &settings.ssl_certificate_key);
@@ -253,8 +259,15 @@ impl Maker<'_> {
                 "SSL_CTX_set_cipher_list(\"{list}\") failed (no cipher match)"
             ));
         };
-        site.suites = [names::usual(Version::Tls13), suites].concat();
-        site.prefers_own = settings.ssl_prefer_server_ciphers;
+        let modern = tuned.modern.unwrap_or_else(|| names::usual(Version::Tls13));
+        let older = tuned.older.map_or(suites, |(suites, _)| suites);
+        site.suites = [modern, older].concat();
+        if let Some(callers) = self.callers.find(settings)? {
+            site.ask(callers);
+        }
+        let prefers_own = settings.ssl_prefer_server_ciphers;
+        site.prefers_own = tuned.prefers_own.unwrap_or(prefers_own);
+        site.yields = tuned.yields;
         if let Some(path) = &settings.ssl_dhparam {
             let field = server::field(&read("DH parameters", path)?);
             if field.is_none() {
@@ -271,7 +284,7 @@ impl Maker<'_> {
         site.life = settings.ssl_session_timeout;
         site.has_numbers = settings.ssl_session_cache != Cache::Off;
         site.sessions = self.sessions(&settings.ssl_session_cache)?;
-        site.tickets = match settings.ssl_session_tickets {
+        site.tickets = match tuned.tickets.unwrap_or(settings.ssl_session_tickets) {
             true => self.tickets(&settings.ssl_session_ticket_key)?,
             false => None,
         };
@@ -314,11 +327,21 @@ impl Maker<'_> {
                 }
             }
         };
-        let versions = settings.ssl_protocols.iter();
+        let tuned = Tuned::new(&settings.ssl_conf_command, &settings.ssl_protocols, false)?;
+        let versions = tuned.versions();
+        let (suites, is_short) = match (tuned.modern, tuned.older) {
+            (None, None) => (suites, is_short),
+            (modern, older) => outward::chosen(modern, older, (suites, is_short)),
+        };
         let own = Rc::new(Outward {
-            oldest: versions.clone().min().copied().unwrap_or(Version::Tls12),
-            newest: versions.max().copied().unwrap_or(Version::Tls13),
+            versions: versions
+                .iter()
+                .min()
+                .zip(versions.iter().max())
+                .map(|(a, b)| (*a, *b)),
             suites,
+            groups: tuned.groups.unwrap_or_default(),
+            schemes: tuned.schemes,
             is_short,
             trusted: match settings.ssl_verify {
                 true => Some(trusted(settings, protocol)?),
@@ -428,29 +451,37 @@ fn trusted(settings: &Onward, protocol: Protocol) -> Result<Trusted, Fault> {
             "no {prefix}_ssl_trusted_certificate for {prefix}_ssl_verify"
         ));
     };
-    let Some(authorities) = Authorities::read(&read("trusted certificates", path)?) else {
-        return fail(format!(
-            "cannot load trusted certificates \"{}\": it has none",
-            text(path)
-        ));
-    };
-    let revoked = match &settings.ssl_crl {
-        Some(path) => match Revocations::read(&read("revoked certificates", path)?) {
-            Some(lists) => Some(lists),
-            None => {
-                return fail(format!(
-                    "cannot load revoked certificates \"{}\": it has no list of them",
-                    text(path)
-                ))
-            }
-        },
-        None => None,
-    };
+    let file = authorities("trusted certificates", path)?;
     Ok(Trusted {
-        authorities,
-        revoked,
+        authorities: Authorities::read(&file).unwrap_or_default(),
+        revoked: match &settings.ssl_crl {
+            Some(path) => Some(revoked(path)?.1),
+            None => None,
+        },
         depth: settings.ssl_verify_depth,
     })
+}
+/// A file with certificates, of which it has one at least.
+pub fn authorities(what: &str, path: &[u8]) -> Result<Vec<u8>, Fault> {
+    let file = read(what, path)?;
+    match Authorities::read(&file) {
+        Some(_) => Ok(file),
+        None => {
+            let path = text(path);
+            fail(format!("cannot load {what} \"{path}\": it has none"))
+        }
+    }
+}
+/// A file with lists of revoked certificates, and those.
+pub fn revoked(path: &[u8]) -> Result<(Vec<u8>, Revocations), Fault> {
+    let file = read("revoked certificates", path)?;
+    match Revocations::read(&file) {
+        Some(lists) => Ok((file, lists)),
+        None => fail(format!(
+            "cannot load revoked certificates \"{}\": it has no list of them",
+            text(path)
+        )),
+    }
 }
 
 /// How long the longest of these sessions can go on.
@@ -487,7 +518,7 @@ pub enum Fact {
     Session,
     Reused,
     Chosen,
-    Verified,
+    Client(Detail),
 }
 impl Fact {
     pub fn of(self, agreed: &Agreed) -> Option<Vec<u8>> {
@@ -518,7 +549,7 @@ impl Fact {
             }
             .into(),
             Self::Chosen => return agreed.protocol.clone(),
-            Self::Verified => "NONE".into(),
+            Self::Client(detail) => return detail.of(agreed.caller.as_deref()),
         };
         Some(value.into_bytes()).filter(|value| !value.is_empty())
     }

@@ -274,6 +274,82 @@ fn sessions_go_on() {
     }
 }
 
+/// What becomes of a client that shows a certificate, and of its session.
+#[test]
+fn clients_with_certificates() {
+    let text = |own: &Identity| bu_cipher::pem::encode("CERTIFICATE", &own.chain[0]);
+    let other = |number| {
+        let all = include_str!("../../tests/data/keys.pem");
+        let own = all
+            .split_inclusive("-----END PRIVATE KEY-----\n")
+            .nth(number);
+        let own = own.unwrap().as_bytes();
+        Identity::read(own, own).unwrap()
+    };
+    let (known, stranger) = (fixture::rsa().unwrap(), other(0));
+    let memory: Rc<dyn Sessions> = Rc::new(Memory::default());
+    for newest in [Version::Tls13, Version::Tls12] {
+        let site = |any| {
+            let mut site = both();
+            site.tickets = Some(Rc::new(Fixed));
+            site.sessions = Some(Rc::clone(&memory));
+            let callers = Callers::new(text(&known).as_bytes(), b"", None, 1, any);
+            site.ask(Rc::new(callers.unwrap()));
+            site
+        };
+        // Whether the client got in, and whether it comes back with its session.
+        let go = |own: Option<&Identity>, any| {
+            let heard = Arc::new(Heard::default());
+            let watch: Arc<dyn Watch> = heard.clone();
+            let own = Settings {
+                newest,
+                watch: Some(&watch),
+                identity: own,
+                ..settings()
+            };
+            let first = peer(site(any));
+            talk(&first, &own).unwrap();
+            let caller = first.borrow().server.agreed.caller.clone();
+            let session = heard.0.lock().unwrap().pop();
+            let again = session.is_some_and(|session| {
+                let next = peer(site(any));
+                let own = Settings {
+                    session: Some(&session),
+                    identity: None,
+                    ..own
+                };
+                talk(&next, &own).unwrap();
+                let agreed = &next.borrow().server.agreed;
+                let known = caller.clone().filter(|_| agreed.is_resumed);
+                assert_eq!(agreed.caller, known);
+                agreed.is_resumed
+            });
+            (caller.map(|own| own.verdict), again)
+        };
+        for (own, any, found) in [
+            (None, false, (None, true)),
+            (Some(&known), false, (Some(0), true)),
+            (Some(&stranger), false, (Some(18), false)),
+            (Some(&stranger), true, (Some(18), true)),
+        ] {
+            assert_eq!(go(own, any), found, "{newest:?}");
+        }
+        // One with the certificate of someone else.
+        let mut thief = fixture::rsa().unwrap();
+        thief.chain.clone_from(&other(4).chain);
+        let peer = peer(site(true));
+        let own = Settings {
+            newest,
+            identity: Some(&thief),
+            ..settings()
+        };
+        let _ = Client::connect(End(&peer), b"localhost", &own);
+        let peer = peer.borrow();
+        assert_eq!(peer.failure, Some(Failure(51, "bad signature")));
+        assert_eq!(peer.server.agreed.caller, None);
+    }
+}
+
 #[test]
 fn refusals() {
     let refused = |site: Site, host: &[u8], settings: &Settings| {
@@ -372,6 +448,19 @@ fn damaged_clients() {
         came
     });
     let sites = One(Rc::new(both()));
+    // What a client answers when it is asked for a certificate, as TLS 1.2 has it: without keys.
+    let shown = rsa();
+    let list = sized(3, &sized(3, &shown.chain[0]));
+    let shown = [message(11, &list), message(11, &sized(3, &[]))];
+    bu_damage::run("certificates of clients", 800, 1 << 18, &shown, |bytes| {
+        let mut server = Server::default();
+        if server
+            .shown(bytes.get(4..).unwrap_or_default(), false)
+            .is_ok()
+        {
+            let _ = server.proven(&both(), bytes, b"");
+        }
+    });
     bu_damage::run("TLS clients", 400, 1 << 18, &flights, |bytes| {
         let mut server = Server::default();
         let _ = server.take(bytes, &sites);

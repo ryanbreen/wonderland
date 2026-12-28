@@ -11,6 +11,8 @@ pub mod proxy;
 mod userid;
 
 use crate::{
+    callers::Demand,
+    commands::Commands,
     conf::{place::*, *},
     lex::{End, Source},
     limits::{Requests, Use},
@@ -539,6 +541,9 @@ table! {
         put(&mut r.said().ssl_ciphers, "ssl_ciphers", Rc::new(w[0].clone()))
     });
     "ssl_prefer_server_ciphers" TOP, 1..1, Flag(|s| &mut s.ssl_prefer_server_ciphers);
+    "ssl_conf_command" TOP, 2..2, Simple(|r, _, w| {
+        command(&mut r.said().ssl_conf_command, w)
+    });
     "ssl_ecdh_curve" TOP, 1..1, Simple(|r, _, w| {
         put(&mut r.said().ssl_ecdh_curve, "ssl_ecdh_curve", Rc::new(w[0].clone()))
     });
@@ -559,7 +564,22 @@ table! {
         flag("ssl_stapling_verify", &w[0]).map(drop).map_err(Into::into)
     });
     "ssl_early_data" TOP, 1..1, Simple(|_, _, w| only_off("ssl_early_data", w));
-    "ssl_verify_client" TOP, 1..1, Simple(|_, _, w| only_off("ssl_verify_client", w));
+    "ssl_verify_client" TOP, 1..1, Simple(|r, _, w| {
+        let demand = choice(&w[0], &[
+            ("off", Demand::Off),
+            ("on", Demand::On),
+            ("optional", Demand::Optional),
+            ("optional_no_ca", Demand::Unknown),
+        ])?;
+        put(&mut r.said().ssl_verify_client, "ssl_verify_client", demand)
+    });
+    "ssl_verify_depth" TOP, 1..1, Simple(|r, _, w| {
+        let depth = proxy::number("ssl_verify_depth", &w[0])?;
+        put(&mut r.said().ssl_verify_depth, "ssl_verify_depth", depth)
+    });
+    "ssl_client_certificate" TOP, 1..1, Simple(|r, _, w| file(r, "ssl_client_certificate", w, |s| &mut s.ssl_client_certificate));
+    "ssl_trusted_certificate" TOP, 1..1, Simple(|r, _, w| file(r, "ssl_trusted_certificate", w, |s| &mut s.ssl_trusted_certificate));
+    "ssl_crl" TOP, 1..1, Simple(|r, _, w| file(r, "ssl_crl", w, |s| &mut s.ssl_crl));
 
     // The access log.
     "log_format" HTTP, 2..ANY, Simple(logs::log_format);
@@ -588,6 +608,9 @@ table! {
     });
     "ssl_ciphers" ALL_PLACES, 1..1, Shared(|r, _, w, of| {
         put(&mut of.said(r).ssl_ciphers, of.name, Rc::new(w[0].clone()))
+    });
+    "ssl_conf_command" ALL_PLACES, 2..2, Shared(|r, _, w, of| {
+        command(&mut of.said(r).ssl_conf_command, w)
     });
     "ssl_name" ALL_PLACES, 1..1, Shared(|r, _, w, of| {
         let name = Value::parse(&w[0], &mut r.names)?;
@@ -860,6 +883,12 @@ fn only_off(name: &str, words: Words<'_>) -> Outcome {
 /// One more of a list.
 fn more(slot: &mut Option<Paths>, path: Vec<u8>) -> Outcome {
     Rc::make_mut(slot.get_or_insert_default()).push(path);
+    Ok(())
+}
+/// One more command for TLS. What it says is looked at once the certificates are there.
+fn command(slot: &mut Option<Commands>, words: Words<'_>) -> Outcome {
+    let own = [words[0].clone(), words[1].clone()];
+    Rc::make_mut(slot.get_or_insert_default()).push(own);
     Ok(())
 }
 /// The file of a directive that comes once.
