@@ -140,3 +140,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends nginx \
 RUN apt-get update && apt-get install -y --no-install-recommends certbot=4.0.0-2+deb13u1 \
     && dpkg-query -W -f='${Package}\t${Version}\n' certbot >> /usr/share/bcapture-versions \
     && rm -rf /var/lib/apt/lists/*
+
+# htop. Some of its cases show made-up processes, which bcapture mounts over /proc.
+RUN apt-get update && apt-get install -y --no-install-recommends htop \
+    && dpkg-query -W -f='${Package}\t${Version}\n' htop >> /usr/share/bcapture-versions \
+    && rm -rf /var/lib/apt/lists/*
