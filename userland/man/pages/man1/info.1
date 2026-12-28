@@ -168,7 +168,10 @@ Do the next move that many times: by a line, a character, a word, a node with ] 
 or a link with TAB. The keys that move by a screen move by that many lines, and < and > go to
 the node with that number. A minus sign goes the other way, and C\-u without a number is 4. With
 .BR \-\-vi\-keys ,
-a number by itself does this.
+a number by itself does this. Such a move goes to at most as many nodes as the manual has, and
+C\-g ends it. After it,
+.B l
+goes to the last node that it passed.
 .TP
 .B =
 Show the manual's file and the line of the cursor.

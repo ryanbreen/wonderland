@@ -1,6 +1,6 @@
 //! The search that goes on with each letter that is typed (C-s and C-r). What each key does
 //! follows what the reference showed for the same keys; suite/README.md has the notes.
-use super::{Found, Reader, Search};
+use super::{Last, Reader, Search};
 use bu_screen::Key;
 use std::ops::Range;
 
@@ -13,6 +13,7 @@ struct Step {
     failing: bool,
     found: Range<usize>,
     history: usize,
+    last: Option<Last>,
     top: usize,
     point: usize,
 }
@@ -41,7 +42,8 @@ impl Typed {
 
 impl Reader<'_> {
     pub(super) fn start_typed(&mut self, back: bool) {
-        let point = self.view.point;
+        let side = self.last.as_ref().and_then(|last| last.side);
+        let point = side.unwrap_or(self.view.point);
         self.typed = Some(Typed {
             text: Vec::new(),
             back,
@@ -64,6 +66,7 @@ impl Reader<'_> {
             failing: typed.failing,
             found: typed.found.clone(),
             history: self.history.len(),
+            last: self.last.clone(),
             top: self.view.top,
             point: self.view.point,
         };
@@ -78,7 +81,15 @@ impl Reader<'_> {
                 typed.steps.push(step);
                 if !typed.text.is_empty() {
                     // The text of the last search can be at the cursor, for C-r too.
-                    let from = self.view.point + usize::from(typed.back && is_first);
+                    let at_cursor = usize::from(typed.back && is_first);
+                    let from = match &self.last {
+                        Some(Last { at, side: None, .. }) if typed.back => at.start,
+                        Some(Last { at, side: None, .. }) => at.end,
+                        last => {
+                            let side = last.as_ref().and_then(|last| last.side);
+                            side.unwrap_or(self.view.point) + at_cursor
+                        }
+                    };
                     self.seek(&mut typed, from, true);
                 }
             }
@@ -128,8 +139,6 @@ impl Reader<'_> {
                 if self.search.is_none() {
                     self.search = typed.before;
                 }
-                let is_behind = !typed.back && !typed.found.is_empty();
-                self.behind = is_behind.then_some(typed.found.end);
                 return;
             }
         }
@@ -143,27 +152,20 @@ impl Reader<'_> {
         typed.failing = match self.pattern(&text, false) {
             Ok(pattern) => {
                 self.search = Some(Search { text, pattern });
-                let mut found = self.look(!typed.back, from);
-                let here = self.view.point;
-                let stays = |f: &Found| f.node.is_none() && f.at == (here..here);
-                if again && found.as_ref().is_some_and(stays) {
-                    let next = if typed.back {
-                        here
-                    } else {
-                        let next = self.view.step(here, true);
-                        next.unwrap_or(self.view.page.text.len())
-                    };
-                    found = self.look(!typed.back, next);
-                }
+                let found = if again {
+                    self.look_on(!typed.back, from)
+                } else {
+                    self.look(!typed.back, from)
+                };
                 match found {
                     Some(found) => {
                         typed.found = found.at.clone();
-                        let point = if typed.back {
+                        let side = if typed.back {
                             found.at.start
                         } else {
                             found.at.end
                         };
-                        self.jump(found.node, point);
+                        self.arrive(&found, Some(side));
                         false
                     }
                     None => true,
@@ -182,6 +184,7 @@ impl Reader<'_> {
             };
             self.view = view;
         }
+        self.last = step.last;
         self.view.point = step.point;
         self.view.top = step.top.min(self.view.rows.len() - 1);
         let height = self.height();

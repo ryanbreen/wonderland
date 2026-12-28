@@ -140,7 +140,7 @@ On a terminal, `info` lets you read the manual with the keys below. Otherwise, i
   Find an entry in the index, and the next one. Entries that are the text come first, then those that start with it, and then those that have it in another place or with other capital letters. No text opens the index.
 
 - **`C-u number`**, **`M-number`**\
-  Do the next move that many times: by a line, a character, a word, a node with ] or \[, or a link with TAB. The keys that move by a screen move by that many lines, and \< and > go to the node with that number. A minus sign goes the other way, and C-u without a number is 4. With `--vi-keys`, a number by itself does this.
+  Do the next move that many times: by a line, a character, a word, a node with ] or \[, or a link with TAB. The keys that move by a screen move by that many lines, and \< and > go to the node with that number. A minus sign goes the other way, and C-u without a number is 4. With `--vi-keys`, a number by itself does this. Such a move goes to at most as many nodes as the manual has, and C-g ends it. After it, `l` goes to the last node that it passed.
 
 - **`=`**\
   Show the manual's file and the line of the cursor.
