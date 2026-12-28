@@ -2,11 +2,11 @@
 //! say what an application hears.
 use super::*;
 use crate::{
-    fastcgi::Param,
+    cgi::Param,
     proxy::{has_variables, Pass, To, Url},
 };
 
-/// fastcgi_pass and grpc_pass. The scheme may be missing.
+/// fastcgi_pass, uwsgi_pass, scgi_pass, and grpc_pass.
 pub fn pass(reader: &mut Reader<'_>, source: &Source, words: Words<'_>, of: &Of<'_>) -> Outcome {
     if proxy::is_double(&reader.nodes[reader.at], of.protocol) {
         return Err(duplicate(of.name).into());
@@ -43,6 +43,11 @@ pub fn param(reader: &mut Reader<'_>, _: &Source, words: Words<'_>, of: &Of<'_>)
         needs_value,
     };
     proxy::push(&mut of.said(reader).param, param)
+}
+/// uwsgi_modifier1 and uwsgi_modifier2.
+pub fn modifier(name: &str, words: Words<'_>) -> Result<u8, String> {
+    let number = proxy::number(name, &words[0])?;
+    u8::try_from(number).map_err(|_| "value must be between 0 and 255".into())
 }
 /// The last one of a block counts. Names that it gives to its groups are not variables.
 pub fn split_path_info(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {

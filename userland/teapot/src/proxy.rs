@@ -293,6 +293,12 @@ impl Head {
             }
         }
     }
+    /// The status and the reason of a line that holds.
+    pub fn of_line(line: &[u8]) -> Option<(u16, Vec<u8>)> {
+        let mut head = Self::default();
+        head.first(line)?;
+        Some((head.status, head.reason))
+    }
     fn first(&mut self, line: &[u8]) -> Option<()> {
         let rest = line.strip_prefix(b"HTTP/")?;
         let space = rest.iter().position(|byte| *byte == b' ')?;
@@ -511,7 +517,7 @@ impl Exchange {
         let uri = match pass.protocol {
             Protocol::Http | Protocol::Grpc => only_plain(uri),
             // The parameters say what is asked for.
-            Protocol::FastCgi => Vec::new(),
+            Protocol::FastCgi | Protocol::Uwsgi | Protocol::Scgi => Vec::new(),
         };
         if is_http {
             (self.proxy_host, self.proxy_port) = (Some(host.clone()), Some(port));
@@ -722,7 +728,7 @@ impl Exchange {
                     | b"x-accel-charset"
             ) || match is_server {
                 true => matches!(&lower[..], b"date" | b"server") || is_http && lower == b"x-pad",
-                false => lower == b"status",
+                false => lower == b"status" && pass.protocol != Protocol::Uwsgi,
             };
             if is_hidden && !shows(&onward.pass_header) || shows(&onward.hide_header) {
                 continue;

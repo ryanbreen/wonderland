@@ -163,6 +163,33 @@ server {
 }
 ```
 
+A site in Python, which uwsgi `--plugin` python3 `--wsgi-file` app.py `--socket` `/run/app.sock` runs. Files below /static/ need no Python. An application of SCGI needs the same lines with `scgi_` in place of `uwsgi_`, and `scgi_param` SCGI 1:
+
+```
+server {
+    listen 80;
+    client_max_body_size 20m;
+    location /static/ {
+        root /srv/app;
+    }
+    location / {
+        uwsgi_pass unix:/run/app.sock;
+        uwsgi_param REQUEST_METHOD  $request_method;
+        uwsgi_param PATH_INFO       $document_uri;
+        uwsgi_param QUERY_STRING    $query_string;
+        uwsgi_param REQUEST_URI     $request_uri;
+        uwsgi_param CONTENT_TYPE    $content_type;
+        uwsgi_param CONTENT_LENGTH  $content_length;
+        uwsgi_param SERVER_PROTOCOL $server_protocol;
+        uwsgi_param SERVER_NAME     $server_name;
+        uwsgi_param SERVER_PORT     $server_port;
+        uwsgi_param REMOTE_ADDR     $remote_addr;
+        uwsgi_param REQUEST_SCHEME  $scheme;
+        uwsgi_param HTTPS           $https if_not_empty;
+    }
+}
+```
+
 A gRPC server behind TLS. A call may be silent for an hour, one that the server cannot take gets the status that gRPC has for that, and other calls go to a second server by the name of their service:
 
 ```
@@ -367,7 +394,7 @@ server {
 
 Quotes of either kind keep a word with spaces together. A backslash keeps the next character from ending a word or a quoted text. In quotes and outside, \\t, \\r, and \\n are a tab, a carriage return, and a line feed.
 
-A size is a number of bytes, or one with k or m behind it. Only `client_max_body_size`, `worker_rlimit_core`, `proxy_cache_max_range_offset`, `fastcgi_cache_max_range_offset`, and the `max_size` and `min_free` of a cache can have g as well, as in the original. A time has ms, s, m, h, d, w, M (30 days), or y behind each of its numbers, as in 1h 30m, and is in seconds without them. on and off say whether something is done.
+A size is a number of bytes, or one with k or m behind it. Only `client_max_body_size`, `worker_rlimit_core`, `proxy_cache_max_range_offset`, the same for fastcgi, uwsgi, and scgi, and the `max_size` and `min_free` of a cache can have g as well, as in the original. A time has ms, s, m, h, d, w, M (30 days), or y behind each of its numbers, as in 1h 30m, and is in seconds without them. on and off say whether something is done.
 
 `include FILE` may stand anywhere, and puts the directives of FILE there. With \*, ?, or \[ in it, it stands for all files that match, in the order of their names, or none.
 
@@ -393,7 +420,7 @@ A directive that is not on this page stops the start, with an error that names t
   A location that only `error_page`, `try_files`, and X-Accel-Redirect lead to.
 
 - **`limit_except METHOD ... { }`**\
-  In a location: allow, deny, `auth_basic`, `auth_basic_user_file`, `access_log`, and `proxy_pass` for all other methods. `fastcgi_pass` and `grpc_pass` cannot stand there. GET includes HEAD. A request with another method gets none of the steps of the location, such as return and rewrite, and no `try_files`.
+  In a location: allow, deny, `auth_basic`, `auth_basic_user_file`, `access_log`, and `proxy_pass` for all other methods. `fastcgi_pass`, `uwsgi_pass`, `scgi_pass`, and `grpc_pass` cannot stand there. GET includes HEAD. A request with another method gets none of the steps of the location, such as return and rewrite, and no `try_files`.
 
 - **`if (CONDITION) { }`**\
   In a server and a location: settings and steps for the requests for which CONDITION holds. It is a variable, which holds unless it is empty or 0; `$VARIABLE` = TEXT or != TEXT; `$VARIABLE` \~ PATTERN, or \~\* without regard to case; or `-f`, `-d`, `-e`, or `-x` and the path of a file, a directory, one of either, or an executable one. A ! ahead of \~, \~\*, and the last four turns them around.
@@ -576,7 +603,7 @@ These stand in events.
 
 ### Files that clients write
 
-These answer some methods of WebDAV (RFC 4918), and curl `-T`. All of them are off until `dav_methods` names them. Only a location that gives files itself has them, not one with `proxy_pass`, `grpc_pass`, or `fastcgi_pass`. Say there who may use them, too: see `Who may`.
+These answer some methods of WebDAV (RFC 4918), and curl `-T`. All of them are off until `dav_methods` names them. Only a location that gives files itself has them, not one that gives its requests to another server, as with `proxy_pass`. Say there who may use them, too: see `Who may`.
 
 - **`dav_methods off|METHOD...`**\
   The methods to answer: PUT, DELETE, MKCOL, COPY, and MOVE (default off). More than one line adds up.
@@ -825,7 +852,7 @@ teapot can give the requests of a location to another server that speaks HTTP, s
   Take the whole body of a request before the server hears of it (default on). With off, it goes on as it comes, and what went on is gone: no other server gets the request then, and where `error_page` leads to one, that is for GET and HEAD alone, without the body.
 
 - **`client_body_buffer_size SIZE`**, **`client_body_temp_path DIRECTORY [LEVEL ...]`**, **`client_body_timeout TIME`**\
-  The room for such a body (default 16k), the directory for a longer one (default `/var/lib/nginx/body`), and how long a client may wait between two parts of it (default 60s, and then 408). At the start, the server makes the last directory of this path, of `proxy_temp_path`, and of `fastcgi_temp_path`, but none above it. Wonderland does not bring `/var/lib/nginx`, so make that, or name other directories. Without it, a configuration whose bodies can go there does not start: one with a `proxy_pass`, a `fastcgi_pass`, or `dav_methods` with PUT.
+  The room for such a body (default 16k), the directory for a longer one (default `/var/lib/nginx/body`), and how long a client may wait between two parts of it (default 60s, and then 408). At the start, the server makes the last directory of this path, of `proxy_temp_path`, and of `fastcgi_temp_path`, `uwsgi_temp_path`, and `scgi_temp_path`, but none above it. Wonderland does not bring `/var/lib/nginx`, so make that, or name other directories. Without it, a configuration whose bodies can go there does not start: one with a `proxy_pass`, a `fastcgi_pass`, a `uwsgi_pass`, a `scgi_pass`, or `dav_methods` with PUT.
 
 - **`proxy_intercept_errors on|off`**\
   Let `error_page` answer for a status of 300 or more from the server (default off).
@@ -926,7 +953,22 @@ Many applications, those in PHP above all, speak FastCGI and not HTTP. They get 
 
 These do the same as the ones with `proxy_` in place of `fastcgi_`: `fastcgi_bind`, `fastcgi_buffer_size`, `fastcgi_buffering`, `fastcgi_buffers`, `fastcgi_busy_buffers_size`, `fastcgi_connect_timeout`, `fastcgi_force_ranges`, `fastcgi_hide_header`, `fastcgi_ignore_client_abort`, `fastcgi_ignore_headers`, `fastcgi_intercept_errors`, `fastcgi_limit_rate`, `fastcgi_max_temp_file_size`, `fastcgi_next_upstream`, `fastcgi_next_upstream_timeout`, `fastcgi_next_upstream_tries`, `fastcgi_pass_header`, `fastcgi_pass_request_body`, `fastcgi_pass_request_headers`, `fastcgi_read_timeout`, `fastcgi_request_buffering`, `fastcgi_send_timeout`, `fastcgi_socket_keepalive`, `fastcgi_temp_file_write_size`, and `fastcgi_temp_path` (default `/var/lib/nginx/fastcgi`). `fastcgi_next_upstream` does not have `http_502` and `http_504`, and of the fields of an answer only Status and those that begin with X-Accel- are kept back. With `fastcgi_request_buffering` off, a body whose length the client does not say still has to be here first, in `client_body_temp_path` if it is long, because `$content_length` has to tell the application how much to read.
 
-So do these for a cache: `fastcgi_cache`, `fastcgi_cache_background_update`, `fastcgi_cache_bypass`, `fastcgi_cache_key`, `fastcgi_cache_lock`, `fastcgi_cache_lock_age`, `fastcgi_cache_lock_timeout`, `fastcgi_cache_max_range_offset`, `fastcgi_cache_methods`, `fastcgi_cache_min_uses`, `fastcgi_cache_path`, `fastcgi_cache_revalidate`, `fastcgi_cache_use_stale`, `fastcgi_cache_valid`, and `fastcgi_no_cache`. `fastcgi_cache_key` has no default. Without one, a warning says so, and nothing is kept. A HEAD goes to the application as it is, and what comes of it is not kept, so `$request_method` need not be in the key. A cache keeps the answers of `proxy_pass` or of `fastcgi_pass`, but not of both.
+So do these for a cache: `fastcgi_cache`, `fastcgi_cache_background_update`, `fastcgi_cache_bypass`, `fastcgi_cache_key`, `fastcgi_cache_lock`, `fastcgi_cache_lock_age`, `fastcgi_cache_lock_timeout`, `fastcgi_cache_max_range_offset`, `fastcgi_cache_methods`, `fastcgi_cache_min_uses`, `fastcgi_cache_path`, `fastcgi_cache_revalidate`, `fastcgi_cache_use_stale`, `fastcgi_cache_valid`, and `fastcgi_no_cache`. `fastcgi_cache_key` has no default. Without one, a warning says so, and nothing is kept. A HEAD goes to the application as it is, and what comes of it is not kept, so `$request_method` need not be in the key. A cache keeps the answers of `proxy_pass`, of `fastcgi_pass`, of `uwsgi_pass`, or of `scgi_pass`, but not of two of them.
+
+### Applications (uwsgi and SCGI)
+
+uWSGI, which runs applications in Python above all, and others speak uwsgi or SCGI. An application behind one of these hears the same as one behind FastCGI, on a connection of its own for each request, and its answer ends where the connection does.
+
+- **`uwsgi_pass [uwsgi://]HOST:PORT|unix:PATH|GROUP`**, **`uwsgi_pass suwsgi://HOST:PORT`**, **`scgi_pass HOST:PORT|unix:PATH|GROUP`**\
+  In a location, and in an if in a location: give the requests to the application there, as with `fastcgi_pass`. suwsgi:// goes over TLS. Then `uwsgi_ssl_certificate`, `uwsgi_ssl_certificate_key`, `uwsgi_ssl_ciphers`, `uwsgi_ssl_crl`, `uwsgi_ssl_name`, `uwsgi_ssl_password_file`, `uwsgi_ssl_protocols`, `uwsgi_ssl_server_name`, `uwsgi_ssl_session_reuse`, `uwsgi_ssl_trusted_certificate`, `uwsgi_ssl_verify`, and `uwsgi_ssl_verify_depth` do the same as the ones with `proxy_`. See `Servers with TLS`.
+
+- **`uwsgi_param NAME VALUE [if_not_empty]`**, **`scgi_param NAME VALUE [if_not_empty]`**\
+  One parameter for the application, as with `fastcgi_param`. Only fields of the client go there without a line of these. An application of SCGI looks for the parameter SCGI with the value 1. The size of the body goes there as `CONTENT_LENGTH` in any case, and a line for that name counts for nothing.
+
+- **`uwsgi_modifier1 NUMBER`**, **`uwsgi_modifier2 NUMBER`**\
+  The two bytes, from 0 to 255 (default 0), that tell uWSGI which of its plugins the request is for. The first is 0 for Python, 5 for Perl, 7 for Ruby, and 14 for PHP.
+
+All of the directives above that begin with `fastcgi_` are there with `uwsgi_` and with `scgi_` as well, and do the same, except for `fastcgi_index`, `fastcgi_split_path_info`, `fastcgi_keep_conn`, `fastcgi_catch_stderr`, and `fastcgi_send_lowat`. The directories for bodies are `/var/lib/nginx/uwsgi` and `/var/lib/nginx/scgi`. An application can begin its answer with a status line, as a server does, in place of a Status field. That field gets to the client from `uwsgi_pass`, but not from `scgi_pass`.
 
 ### gRPC
 
@@ -947,9 +989,6 @@ A client learns of a server that fails from the status 502 or 504, which its lib
 
 These do the same as the ones with `proxy_` in place of `grpc_`: `grpc_bind`, `grpc_buffer_size` (the largest head of an answer), `grpc_connect_timeout`, `grpc_hide_header`, `grpc_ignore_headers`, `grpc_intercept_errors`, `grpc_next_upstream`, `grpc_next_upstream_timeout`, `grpc_next_upstream_tries`, `grpc_pass_header`, `grpc_socket_keepalive`, `grpc_ssl_certificate`, `grpc_ssl_certificate_key`, `grpc_ssl_ciphers`, `grpc_ssl_crl`, `grpc_ssl_name`, `grpc_ssl_password_file`, `grpc_ssl_protocols`, `grpc_ssl_server_name`, `grpc_ssl_session_reuse`, `grpc_ssl_trusted_certificate`, `grpc_ssl_verify`, and `grpc_ssl_verify_depth`. A call is a POST, so only `non_idempotent` in `grpc_next_upstream` lets another server have one that the first one could have seen.
 
-- **`scgi_temp_path DIRECTORY [LEVEL ...]`**, **`uwsgi_temp_path DIRECTORY [LEVEL ...]`**\
-  Make DIRECTORY at the start. Nothing goes there, since `scgi_pass` and `uwsgi_pass` are missing.
-
 ### Copies of requests
 
 - **`mirror URI|off`**\
@@ -961,7 +1000,7 @@ These do the same as the ones with `proxy_` in place of `grpc_`: `grpc_bind`, `g
 ### Groups of servers
 
 - **`upstream GROUP { }`**\
-  In http: several servers for one `proxy_pass` or `fastcgi_pass`. They take turns, each by its weight. These directives stand in it.
+  In http: several servers for one `proxy_pass`, or for one of the others such as `fastcgi_pass`. They take turns, each by its weight. These directives stand in it.
 
 - **`server ADDRESS[:PORT]|unix:PATH [WORD ...]`**\
   A server, with `weight=NUMBER` (default 1), `max_conns=NUMBER` (default 0 for any number), `max_fails=NUMBER` and `fail_timeout=TIME` (after 1 failure within 10s it gets nothing for 10s, and 0 never leaves it out), backup (only when no other one is left), and down (not at all). A failure is an error, a time that ran out, or a head that is wrong. A status is one where `proxy_next_upstream` names it and another server gets the request, but 403 and 404 never are. An answer that goes to the client is none, whatever its status.
@@ -1135,7 +1174,8 @@ These are missing, and stop the start:
 - of upstream: sticky, state, queue, ntlm, `least_time`, and the words resolve, service, `slow_start`, route, and drain of server, which Debian's nginx 1.26 does not know either
 - of FastCGI: `fastcgi_store` except as off, `fastcgi_store_access`, `fastcgi_cache_purge`, with purger= in `fastcgi_cache_path`, `fastcgi_allow_upstream`, `fastcgi_bind_dynamic`, `fastcgi_request_dynamic`, `fastcgi_socket_rcvbuf`, `fastcgi_socket_sndbuf`, and transparent in `fastcgi_bind`
 - of gRPC: `grpc_ssl_certificate_cache`, `grpc_ssl_conf_command`, `grpc_ssl_key_log`, data:, engine:, and store: in `grpc_ssl_certificate` and `grpc_ssl_certificate_key`, `grpc_allow_upstream`, `grpc_bind_dynamic`, `grpc_request_dynamic`, `grpc_socket_rcvbuf`, `grpc_socket_sndbuf`, and transparent in `grpc_bind`
-- other kinds of servers: `memcached_*`, and `uwsgi_*` and `scgi_*` except `uwsgi_temp_path` and `scgi_temp_path`
+- of uwsgi and of SCGI: the same as of FastCGI, `uwsgi_ssl_certificate_cache`, `uwsgi_ssl_conf_command`, `uwsgi_ssl_key_log`, `uwsgi_string`, and data:, engine:, and store: in `uwsgi_ssl_certificate` and `uwsgi_ssl_certificate_key`
+- `memcached_*`
 - ssi, flv, mp4, `image_filter`, xslt, and perl
 - `modern_browser`, `ancient_browser`, `modern_browser_value`, and `ancient_browser_value`
 - the blocks mail and stream, and `load_module`
@@ -1157,7 +1197,7 @@ A few directives have nothing to do here, are checked, and change nothing: the s
 
 Some of what the original lets through to another server does not go there. A space or a control character that a variable puts into a URI is sent as %XX, so that nobody can add a line to a request, and a fragment (#...) that a client sends stays here. The body of a request that is refused with 400 or 413 goes to no server that has the page for that, and a body of which one server got a part goes to no other. A request that lost its body goes to a server only with GET or HEAD. With any other method, such as a PUT with `error_page` 413 = `@NAME`, the client gets the error in place of the page. The original sends that PUT on with an empty body, which can take the place of a file there. A kept connection serves only locations with the same `proxy_bind` and the same settings for TLS. Where `proxy_method` makes HEAD of a request, the client gets an empty body, and no length of one that never comes. `proxy_set_header` cannot give Content-Length or Transfer-Encoding a value, because they say where the body ends; an empty value leaves them out. An answer in HTTP/0.9, or with a status below 100, or with a bare carriage return in its reason phrase, gets 502, and so does a 101 for a protocol that the client did not ask for. The original passes the last two on. Answers ahead of the real one, such as 100 and 103, are not passed on. hash and `ip_hash` give a key to a server in a way of their own, so that this server and the original send the same client to different ones. X-Accel-Charset counts for text of any type. The question of `auth_request`, and a copy without the body, say nothing of a length, where the original sends the Content-Length of the client without the body that it speaks of, unless `proxy_set_header` takes it away. Where `auth_request` fails with an error, and a password was asked for too, the page that `error_page` names comes with the status that belongs to it, and with WWW-Authenticate. The original answers 401 with a page of its own then. `$upstream_response_length` counts what was read of the answer to a copy, or to the question of `auth_request`, where the original has 0.
 
-An application behind `fastcgi_pass` gets no Proxy field as `HTTP_PROXY`, because many programs take that for the proxy of their own requests, and a client could then choose it. The original sends it, unless `fastcgi_param` `HTTP_PROXY` "" takes it away. A body whose length the client does not say goes to an application once it is whole, whatever `fastcgi_request_buffering` says. With off, the original sends it on as it comes, with `$content_length` empty, and PHP then takes it for an empty body: a PUT could empty a file. An answer whose connection closes before the application says that it is over is cut, even where it has all of its Content-Length: no cache keeps it, and over [Http/2](#http2) the client learns that. Over HTTP/1.1 it has all that the head promised, and cannot tell. The original takes it for a whole one. A Status that is not a number of three digits from 200 on gets 502, where the original sends 100, 101, and longer ones on. Without `fastcgi_cache_key`, the original keeps one answer for all requests, and it keeps the answer to a HEAD, without its body, for a GET with the same key. Neither is kept here. The text of standard error is one line in `error_log`, with ? for the end of each of its lines.
+An application behind `fastcgi_pass`, `uwsgi_pass`, or `scgi_pass` gets no Proxy field as `HTTP_PROXY`, because many programs take that for the proxy of their own requests, and a client could then choose it. The original sends it, unless a line such as `fastcgi_param` `HTTP_PROXY` "" takes it away. A body whose length the client does not say goes to an application once it is whole, whatever `fastcgi_request_buffering` and its like say. With off, the original sends it on as it comes, with `$content_length` empty, and PHP then takes it for an empty body: a PUT could empty a file. With FastCGI, an answer whose connection closes before the application says that it is over is cut, even where it has all of its Content-Length: no cache keeps it, and over [Http/2](#http2) the client learns that. Over HTTP/1.1 it has all that the head promised, and cannot tell. The original takes it for a whole one. A Status that is not a number of three digits from 200 on gets 502, where the original sends 100, 101, and longer ones on. A line of its head that is no field gets 502 too, and so does a status line with 101, while one with another code below 200 is passed over with its fields. The original sends all of these on. Without `fastcgi_cache_key`, or that of the other two, the original keeps one answer for all requests, and it keeps the answer to a HEAD, without its body, for a GET with the same key. Neither is kept here. The `CONTENT_LENGTH` of SCGI is always that of the body which follows. The original sends a second one if `scgi_param` has it, and says what came so far, or what does not come, with `scgi_request_buffering` or `scgi_pass_request_body` off. The application then waits, or cuts the body. uWSGI hangs up without a word when its answer over TLS is over, so `uwsgi_ssl_verify`, unlike `proxy_ssl_verify`, does not tell an answer that someone cut from a whole one, unless that has a Content-Length. The original does not either. The text of standard error is one line in `error_log`, with ? for the end of each of its lines.
 
 With `grpc_pass`, interim answers such as 100 and 103 are passed over, where the original answers 502. An answer to HEAD, and a 304, have no Content-Length unless the server gives one, where the original has 0. A call that the server says it did not look at, on a connection that an earlier call left, goes out once more on another one, unless some of its body is gone already. The original answers 502. What a client sends behind the body of its request goes to no server, as with the original, which ends the connection of the client.
 
@@ -1169,7 +1209,7 @@ With slice, the original goes on with the next slice where one ends early, and l
 
 Where an answer goes to a cache, the request to the server goes on when its client leaves, as with the original, and the log has 499 for a client that left before the answer began. Such an answer is kept here, and the original does not keep it. The request still counts for `worker_connections`, `limit_conn`, and `http2_max_concurrent_streams`. Where `worker_connections` has no place left, it ends, and nothing is kept. An answer whose first line is wrong is an error for `proxy_cache_use_stale`.
 
-Where the server block refuses a request with 403, and its body is above `client_max_body_size`, the page of the 403 comes without the body, where the original answers 413. The page for a range that a file does not have (416) has no ETag, where the original sends that of the file. Without `/var/lib/nginx` the original never starts, and this server does where no `proxy_pass`, no `fastcgi_pass`, and no PUT of `dav_methods` can write there.
+Where the server block refuses a request with 403, and its body is above `client_max_body_size`, the page of the 403 comes without the body, where the original answers 413. The page for a range that a file does not have (416) has no ETag, where the original sends that of the file. Without `/var/lib/nginx` the original never starts, and this server does where no request can write there, as one for `proxy_pass` or the PUT of `dav_methods` can.
 
 Two listen lines of one address can both have a word such as `backlog=NUMBER` or `rcvbuf=SIZE`, if they say the same. The original takes such words at one of them only.
 

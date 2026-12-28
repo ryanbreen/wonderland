@@ -1,8 +1,8 @@
 //! The values of variables for one request.
 use crate::{
     caching::Kept,
+    cgi::Script,
     conf::{Level, Lookup},
-    fastcgi::Script,
     listen::Address,
     log::{escape, since_epoch, Format},
     serve::Exchange,

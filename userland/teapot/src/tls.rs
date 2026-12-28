@@ -327,7 +327,7 @@ impl Maker<'_> {
             own,
             says_name: settings.ssl_server_name,
             reuses: settings.ssl_session_reuse,
-            offers: protocol.offers(),
+            protocol,
         });
         self.outward.insert(key, Rc::clone(&own));
         Ok(own)

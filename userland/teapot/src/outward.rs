@@ -53,15 +53,15 @@ pub struct Outward {
     pub own: Own,
     pub says_name: bool,
     pub reuses: bool,
-    /// The protocols that this side can speak inside.
-    pub offers: &'static [&'static [u8]],
+    /// What this side speaks inside.
+    pub protocol: Protocol,
 }
 /// All that this side's part of a location depends on, to tell equal ones.
 pub fn key(settings: &Onward, protocol: Protocol) -> Vec<Vec<u8>> {
     let file = |own: &Option<Named>| own.as_ref().map(|own| own.word.clone());
     let numbers = format!(
-        "{:?} {:?} {} {} {} {}",
-        protocol.offers(),
+        "{} {:?} {} {} {} {}",
+        protocol.prefix(),
         settings.ssl_protocols,
         settings.ssl_verify,
         settings.ssl_verify_depth,
@@ -201,7 +201,7 @@ impl Safe {
                 short: own.is_short,
                 unnamed: true,
                 silent: !own.says_name || !is_sound,
-                protocols: own.offers,
+                protocols: own.protocol.offers(),
                 session: session.as_ref(),
                 watch: watch.as_ref(),
                 ..Default::default()
@@ -258,8 +258,9 @@ impl Safe {
     /// Put up to so many bytes behind those that are in `out`.
     pub fn read(&mut self, out: &mut Vec<u8>, most: usize) -> io::Result<usize> {
         // Without a word of the server, the end can be that of someone in between. That says
-        // little of a server that nobody checks, and many servers just hang up.
-        let is_strict = self.safety.outward.trusted.is_some();
+        // little of a server that nobody checks, and many servers just hang up. uWSGI always does.
+        let own = &self.safety.outward;
+        let is_strict = own.trusted.is_some() && own.protocol != Protocol::Uwsgi;
         let start = out.len();
         let mut error = self.late.take();
         while error.is_none() && out.len() - start < most {

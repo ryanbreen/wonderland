@@ -380,8 +380,9 @@ impl Reader<'_> {
         let groups = self.gather_groups()?;
         for node in self.nodes.iter().filter(|node| node.is_place) {
             let settings = &node.settings;
-            for (settings, prefix) in [(&settings.proxy, "proxy"), (&settings.fastcgi, "fastcgi")] {
-                proxy::check_buffers(settings, prefix, &self.http_end)?;
+            for protocol in Protocol::KEEPING {
+                let own = settings.onward(protocol);
+                proxy::check_buffers(own, protocol.prefix(), &self.http_end)?;
             }
         }
         let is_made = |name: &Vec<u8>| self.caches.iter().any(|(plan, _)| plan.name == *name);
@@ -389,21 +390,25 @@ impl Reader<'_> {
         if let Some(zone) = self.zones.iter().find(missing) {
             let (name, place) = (crate::log::shown(&zone.name), &self.http_end);
             let own = match zone.kind {
-                Use::Cache(Protocol::FastCgi) => "fastcgi_cache",
-                _ => "proxy_cache",
+                Use::Cache(protocol) => protocol.prefix(),
+                _ => "proxy",
             };
-            return fail(&format!("\"{own}\" zone \"{name}\" is unknown{place}"));
+            return fail(&format!(
+                "\"{own}_cache\" zone \"{name}\" is unknown{place}"
+            ));
         }
         for node in self.nodes.iter().filter(|node| node.is_place) {
-            let settings = &node.settings;
-            let has_cache = settings
-                .fastcgi
-                .cache
-                .as_ref()
-                .is_some_and(|name| !name.0.is_empty());
-            if has_cache && settings.fastcgi.cache_key.is_none() {
-                let text = "no \"fastcgi_cache_key\" for \"fastcgi_cache\"";
-                (self.tell)(Level::Warn, &(text.to_owned() + &self.http_end));
+            let programs = Protocol::KEEPING
+                .into_iter()
+                .filter(|own| *own != Protocol::Http);
+            for protocol in programs {
+                let onward = node.settings.onward(protocol);
+                let has_cache = onward.cache.as_ref().is_some_and(|name| !name.0.is_empty());
+                if has_cache && onward.cache_key.is_none() {
+                    let own = protocol.prefix();
+                    let text = format!("no \"{own}_cache_key\" for \"{own}_cache\"");
+                    (self.tell)(Level::Warn, &(text + &self.http_end));
+                }
             }
         }
         self.name_sites();
@@ -438,17 +443,12 @@ impl Reader<'_> {
                 None => settings.dav_methods & crate::dav::methods::PUT != 0,
             };
             let bodies = (&settings.client_body_temp_path, keeps_bodies);
-            let answers = [Protocol::Http, Protocol::FastCgi].map(|protocol| {
+            let answers = Protocol::KEEPING.map(|protocol| {
                 let onward = settings.onward(protocol);
                 let is_used = own == Some(protocol) && onward.keeps_answers();
                 (&onward.temp_path, is_used)
             });
-            // No request goes to these, but they are there as the directives say.
-            let others = [&settings.scgi_temp_path, &settings.uwsgi_temp_path];
-            let others = others.into_iter().flatten().map(|folder| (folder, false));
-            for (Folder(path, is_asked), is_used) in
-                [bodies].into_iter().chain(answers).chain(others)
-            {
+            for (Folder(path, is_asked), is_used) in [bodies].into_iter().chain(answers) {
                 if done.contains(path) || !is_asked && !is_used {
                     continue;
                 }

@@ -4,6 +4,7 @@ mod access;
 mod body;
 mod cache;
 mod caching;
+mod cgi;
 mod channel;
 mod client;
 mod conf;
@@ -85,6 +86,8 @@ pub const PID: &str = "/run/nginx.pid";
 pub const BODIES: &str = "/var/lib/nginx/body";
 pub const ANSWERS: &str = "/var/lib/nginx/proxy";
 pub const FASTCGI: &str = "/var/lib/nginx/fastcgi";
+pub const UWSGI: &str = "/var/lib/nginx/uwsgi";
+pub const SCGI: &str = "/var/lib/nginx/scgi";
 
 fn usage() -> String {
     let name = called();

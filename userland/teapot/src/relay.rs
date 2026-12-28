@@ -800,13 +800,14 @@ impl Relay {
         self.choice.key = x.choice_key(&self.target.group.way);
         self.is_idempotent = !matches!(&self.method[..], b"POST" | b"LOCK" | b"PATCH");
         self.is_head = self.method == b"HEAD";
+        let has_records = matches!(self.target.protocol, Protocol::FastCgi | Protocol::Grpc);
         let own = settings.proxy_set_body.as_ref().filter(|_| is_http);
         let own = own.map(|body| x.expand(body));
         self.framing = match &own {
             Some(own) => Framing::Length(own.len() as u64),
             None if !self.onward.pass_request_body => Framing::None,
             None => match framing(x.request.body, x.uploaded, x.is_uploaded) {
-                Framing::Length(_) | Framing::Chunked if !is_http => Framing::Records,
+                Framing::Length(_) | Framing::Chunked if has_records => Framing::Records,
                 framing => framing,
             },
         };
@@ -852,6 +853,23 @@ impl Relay {
                 x.request_head(&settings, &self.method, &self.target, self.framing, cache)
             }
             Protocol::FastCgi => (x.fastcgi_head(&settings, cache), false),
+            Protocol::Uwsgi => match x.uwsgi_head(&settings, cache) {
+                Ok(head) => (head, false),
+                Err(size) => {
+                    let text = format!("uwsgi request is too big: {size}");
+                    return Err(Failure {
+                        status: 500,
+                        ..Failure::new(0, Level::Alert, text)
+                    });
+                }
+            },
+            Protocol::Scgi => {
+                let size = match self.framing {
+                    Framing::Length(size) => size,
+                    _ => 0,
+                };
+                (x.scgi_head(&self.onward, cache, size), false)
+            }
             // That depends on the connection.
             Protocol::Grpc => (Vec::new(), false),
         };
@@ -1210,9 +1228,9 @@ impl Relay {
                     return Ok(self.connect_again(x));
                 }
             } else if !self.input.is_empty() {
-                let head = match self.inside {
-                    Some(_) => Head::of_cgi(&self.input),
-                    None => Head::read(&self.input),
+                let head = match self.target.protocol {
+                    Protocol::Http | Protocol::Grpc => Head::read(&self.input),
+                    protocol => Head::of_cgi(&self.input, protocol != Protocol::FastCgi),
                 };
                 match head.map_err(wrong)? {
                     // Behind the head it is too late for another answer.

@@ -431,13 +431,13 @@ table! {
     "fastcgi_catch_stderr" ALL_PLACES, 1..1, Simple(|r, _, w| {
         proxy::push(&mut r.said().fastcgi_catch_stderr, w[0].clone())
     });
-    "scgi_temp_path" ALL_PLACES, 1..4, Simple(|r, _, w| {
-        let folder = proxy::folder(r, "scgi_temp_path", w)?;
-        put(&mut r.said().scgi_temp_path, "scgi_temp_path", Some(folder))
+    "uwsgi_modifier1" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        let number = program::modifier("uwsgi_modifier1", w)?;
+        put(&mut r.said().uwsgi_modifier1, "uwsgi_modifier1", number)
     });
-    "uwsgi_temp_path" ALL_PLACES, 1..4, Simple(|r, _, w| {
-        let folder = proxy::folder(r, "uwsgi_temp_path", w)?;
-        put(&mut r.said().uwsgi_temp_path, "uwsgi_temp_path", Some(folder))
+    "uwsgi_modifier2" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        let number = program::modifier("uwsgi_modifier2", w)?;
+        put(&mut r.said().uwsgi_modifier2, "uwsgi_modifier2", number)
     });
 
     // TLS.
@@ -638,6 +638,8 @@ fn is_for(protocol: Protocol, name: &str) -> bool {
         // This one has a rule of its own for the address.
         Protocol::Http => !matches!(name, "pass" | "param"),
         Protocol::FastCgi => !is_about_tls && name != "set_header",
+        Protocol::Uwsgi => !matches!(name, "set_header" | "send_lowat"),
+        Protocol::Scgi => !is_about_tls && !matches!(name, "set_header" | "send_lowat"),
         Protocol::Grpc => {
             is_about_tls
                 || matches!(

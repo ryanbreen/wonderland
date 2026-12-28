@@ -1,6 +1,6 @@
 //! What a configuration says, as the server uses it.
 use crate::{
-    fastcgi::Param,
+    cgi::Param,
     geo::Geo,
     limits::Requests,
     listen::Listener,
@@ -268,6 +268,8 @@ settings! {
     Said, Settings; [
         proxy: SaidOnward, Onward = |said| settled(said, crate::ANSWERS);
         fastcgi: SaidOnward, Onward = |said| settled(said, crate::FASTCGI);
+        uwsgi: SaidOnward, Onward = |said| settled(said, crate::UWSGI);
+        scgi: SaidOnward, Onward = |said| settled(said, crate::SCGI);
         grpc: SaidOnward, Onward = |said| settled(as_it_comes(said), crate::ANSWERS);
     ]
     root: Root = Root { value: Value::text(b"html"), strip: Strip::Nothing };
@@ -319,8 +321,8 @@ settings! {
     fastcgi_split_path_info: Option<Rc<Pattern>> = None;
     fastcgi_keep_conn: bool = false;
     fastcgi_catch_stderr: Paths = Rc::default();
-    scgi_temp_path: Option<Folder> = None;
-    uwsgi_temp_path: Option<Folder> = None;
+    uwsgi_modifier1: u8 = 0;
+    uwsgi_modifier2: u8 = 0;
     ignore_invalid_headers: bool = true;
     underscores_in_headers: bool = false;
     merge_slashes: bool = true;
@@ -441,27 +443,42 @@ fn as_it_comes(mut said: SaidOnward) -> SaidOnward {
 pub enum Protocol {
     Http,
     FastCgi,
+    Uwsgi,
+    Scgi,
     Grpc,
 }
 impl Protocol {
-    pub const ALL: [Self; 3] = [Self::Http, Self::FastCgi, Self::Grpc];
+    pub const ALL: [Self; 5] = [
+        Self::Http,
+        Self::FastCgi,
+        Self::Uwsgi,
+        Self::Scgi,
+        Self::Grpc,
+    ];
+    /// Those with settings for answers in memory, in files, and in a cache.
+    pub const KEEPING: [Self; 4] = [Self::Http, Self::FastCgi, Self::Uwsgi, Self::Scgi];
     /// What its directives begin with.
     pub fn prefix(self) -> &'static str {
         match self {
             Self::Http => "proxy",
             Self::FastCgi => "fastcgi",
+            Self::Uwsgi => "uwsgi",
+            Self::Scgi => "scgi",
             Self::Grpc => "grpc",
         }
     }
-    /// What an address begins with, without TLS and with it.
+    /// What an address begins with in the log, without TLS and with it.
     pub fn schemes(self) -> (&'static str, Option<&'static str>) {
         match self {
             Self::Http => ("http://", Some("https://")),
             Self::FastCgi => ("fastcgi://", None),
+            Self::Uwsgi => ("uwsgi://", Some("suwsgi://")),
+            Self::Scgi => ("scgi://", None),
             Self::Grpc => ("grpc://", Some("grpcs://")),
         }
     }
-    /// An address without its scheme, which may be missing, and whether that asks for TLS.
+    /// An address without its scheme, which may be missing, and whether that asks for TLS. Where
+    /// TLS cannot be had, no address has one.
     pub fn without_scheme(self, word: &[u8]) -> (&[u8], bool) {
         let behind = |scheme: &str| {
             let (start, rest) = word.split_at_checked(scheme.len())?;
@@ -469,8 +486,10 @@ impl Protocol {
                 .eq_ignore_ascii_case(scheme.as_bytes())
                 .then_some(rest)
         };
-        let (plain, safe) = self.schemes();
-        match (behind(plain), safe.and_then(behind)) {
+        let (plain, Some(safe)) = self.schemes() else {
+            return (word, false);
+        };
+        match (behind(plain), behind(safe)) {
             (Some(rest), _) => (rest, false),
             (None, Some(rest)) => (rest, true),
             (None, None) => (word, false),
@@ -489,6 +508,8 @@ impl Said {
         match protocol {
             Protocol::Http => &mut self.proxy,
             Protocol::FastCgi => &mut self.fastcgi,
+            Protocol::Uwsgi => &mut self.uwsgi,
+            Protocol::Scgi => &mut self.scgi,
             Protocol::Grpc => &mut self.grpc,
         }
     }
@@ -507,6 +528,8 @@ impl Settings {
         match protocol {
             Protocol::Http => &self.proxy,
             Protocol::FastCgi => &self.fastcgi,
+            Protocol::Uwsgi => &self.uwsgi,
+            Protocol::Scgi => &self.scgi,
             Protocol::Grpc => &self.grpc,
         }
     }
@@ -515,6 +538,8 @@ impl Settings {
         Rc::get_mut(match protocol {
             Protocol::Http => &mut self.proxy,
             Protocol::FastCgi => &mut self.fastcgi,
+            Protocol::Uwsgi => &mut self.uwsgi,
+            Protocol::Scgi => &mut self.scgi,
             Protocol::Grpc => &mut self.grpc,
         })
     }
@@ -524,7 +549,9 @@ impl Settings {
     pub fn needs_size(&self, protocol: Protocol) -> bool {
         match protocol {
             Protocol::Http => self.proxy_http_version == 10,
-            Protocol::FastCgi => self.fastcgi.pass_request_body,
+            Protocol::FastCgi | Protocol::Uwsgi | Protocol::Scgi => {
+                self.onward(protocol).pass_request_body
+            }
             Protocol::Grpc => false,
         }
     }
