@@ -73,14 +73,15 @@ pub struct Lines {
     text: Vec<u8>,
     at: usize,
     levels: Vec<Level>,
-    /// The here-documents that the text does not have yet: the delimiter,
-    /// and whether tabs can come before it.
-    documents: VecDeque<(Vec<u8>, bool)>,
+    /// The here-documents that the text does not have yet.
+    documents: VecDeque<Document>,
     /// Whether the text goes on with the first of them.
     reading: bool,
     last: Last,
     /// Whether a command can start here.
     starts: bool,
+    /// Whether only assignments came before this in a command.
+    assigned: bool,
     /// Words of `for`, `select`, or `case` that are before its `in`.
     names: Option<(usize, bool)>,
     /// The next word is the name of a function, or it can be one of a
@@ -91,7 +92,17 @@ pub struct Lines {
     alone: bool,
     /// Whether empty lines came after such a line.
     parted: bool,
+    /// Whether a backslash at the end of the last line joins the next one to it.
     joins: bool,
+}
+
+/// A here-document that is still to come.
+struct Document {
+    delimiter: Vec<u8>,
+    /// Whether tabs can come before the delimiter.
+    tabs: bool,
+    /// Whether a quoted delimiter keeps the text as it is.
+    exact: bool,
 }
 
 impl Default for Lines {
@@ -104,6 +115,7 @@ impl Default for Lines {
             reading: false,
             last: Last::GoesOn,
             starts: true,
+            assigned: false,
             names: None,
             named: None,
             commented: false,
@@ -116,6 +128,15 @@ impl Default for Lines {
 
 fn is_meta(b: u8) -> bool {
     b" \t\n;&|()<>".contains(&b)
+}
+
+/// Whether a word gives a variable its value.
+fn assigns(word: &[u8]) -> bool {
+    let name = word.iter().position(|&b| b == b'=').map(|end| &word[..end]);
+    name.is_some_and(|name| {
+        let letter = |b: &u8| b.is_ascii_alphanumeric() || *b == b'_';
+        !name.is_empty() && !name[0].is_ascii_digit() && name.iter().all(letter)
+    })
 }
 
 impl Lines {
@@ -165,7 +186,8 @@ impl Lines {
             )
         };
         let inside = self.reading || self.levels.iter().any(holds);
-        let between = if self.joins {
+        // Inside quotes and expansions the entry keeps the backslash and the newline.
+        let between = if self.joins && !self.levels.iter().any(holds) {
             Between::Nothing
         } else if inside || self.commented || self.levels.contains(&Level::Brace) {
             Between::Newline
@@ -187,6 +209,16 @@ impl Lines {
             named: self.names == Some((1, false)),
             commented: self.commented && !self.alone,
             elements: self.levels.last() == Some(&Level::Array),
+        }
+    }
+
+    /// Whether the next line can start with the name of a command.
+    pub fn starts_command(&self) -> bool {
+        match self.levels.last() {
+            _ if self.reading => false,
+            Some(Level::Case(true)) => true,
+            Some(Level::Array | Level::Condition) => false,
+            _ => self.in_code() && (self.starts || self.assigned),
         }
     }
 
@@ -260,6 +292,10 @@ impl Lines {
     fn word(&mut self, word: &[u8]) {
         let starts = std::mem::replace(&mut self.starts, false);
         self.last = Last::Ends;
+        // The rest of a word after a quote has no name.
+        if !word.is_empty() {
+            self.assigned = (starts || self.assigned) && assigns(word);
+        }
         if let Some(function) = self.named.take() {
             if function || !KEYWORDS.contains(&word) {
                 // A compound command can come after the name.
@@ -315,9 +351,10 @@ impl Lines {
             b'\n' => {
                 self.at += 1;
                 if self.last == Last::Ends {
-                    self.starts = true;
+                    (self.starts, self.assigned) = (true, false);
                 }
                 self.reading = !self.documents.is_empty();
+                self.joins = false;
             }
             b'#' if word_starts && level != Some(Level::Math) => {
                 self.commented = true;
@@ -392,7 +429,7 @@ impl Lines {
         } else {
             Last::GoesOn
         };
-        self.starts = true;
+        (self.starts, self.assigned) = (true, false);
         if operator.starts_with(b";;") || operator == *b";&" {
             if let Some(Level::Case(pattern)) = self.levels.last_mut() {
                 *pattern = true;
@@ -411,6 +448,7 @@ impl Lines {
         }
         let mut word = Vec::new();
         let mut quote = None;
+        let start = self.at;
         while let Some(b) = self.peek(0) {
             match quote {
                 None if is_meta(b) => break,
@@ -425,7 +463,14 @@ impl Lines {
             self.at += 1;
         }
         self.at = self.at.min(self.text.len());
-        self.documents.push_back((word, tabs));
+        let exact = self.text[start..self.at]
+            .iter()
+            .any(|b| b"'\"\\".contains(b));
+        self.documents.push_back(Document {
+            delimiter: word,
+            tabs,
+            exact,
+        });
         self.last = Last::Ends;
     }
 
@@ -437,11 +482,15 @@ impl Lines {
             return false;
         };
         let mut line = &rest[..end];
-        let ends = self.documents.front().is_none_or(|(delimiter, tabs)| {
-            while let (true, Some(rest)) = (*tabs, line.strip_prefix(b"\t")) {
+        // The end of a line that began before is no delimiter.
+        let joined = std::mem::take(&mut self.joins);
+        let slashes = line.iter().rev().take_while(|&&b| b == b'\\').count();
+        let ends = self.documents.front().is_none_or(|document| {
+            self.joins = !document.exact && slashes % 2 == 1;
+            while let (true, Some(rest)) = (document.tabs, line.strip_prefix(b"\t")) {
                 line = rest;
             }
-            line == delimiter
+            !joined && line == document.delimiter
         });
         self.at += end + 1;
         if ends {
@@ -460,7 +509,7 @@ mod tests {
     #[test]
     fn lines_join_as_the_language_allows() {
         use Between::{Blank, Newline, Nothing, Semicolon};
-        let cases: [(&str, Between); 29] = [
+        let cases = [
             ("for i in 1 2\n", Semicolon),
             ("if false; then :; elif\n", Semicolon),
             ("if\n", Blank),
@@ -482,6 +531,13 @@ mod tests {
             ("{ echo \"$(echo x)\"\n", Semicolon),
             ("echo ${x:-a\n", Newline),
             ("echo a\\\n", Nothing),
+            ("echo \"a\\\n", Newline),
+            ("echo $(echo \\\n", Newline),
+            ("echo ${x:-a\\\n", Nothing),
+            ("cat <<E\na\\\n", Nothing),
+            ("cat <<E\na\\\nE\n", Newline),
+            ("cat <<E\na\\\\\n", Newline),
+            ("cat <<'E'\na\\\n", Newline),
             ("for i in 1; do # c\n", Newline),
             ("cat <<E\nx\n", Newline),
             ("{ cat <<-'A B' <<C\n\tA B\nC\n", Blank),
@@ -497,6 +553,41 @@ mod tests {
                 lines.add(line.as_bytes());
             }
             assert_eq!(lines.open().between, between, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_command_can_start_some_lines() {
+        let cases = [
+            ("if true\n", true),
+            ("if\n", true),
+            ("case a in\n", true),
+            ("case a in\na)\n", true),
+            ("f() {\n", true),
+            ("true &&\n", true),
+            ("ls |\\\n", true),
+            ("echo \"$(\n", true),
+            ("for i in a; do\n", true),
+            ("ls \\\n", false),
+            ("if true; then ls \\\n", false),
+            ("A=1 B='2 3' \\\n", true),
+            ("A=1 ls \\\n", false),
+            ("ls A=1 \\\n", false),
+            ("for i in \\\n", false),
+            ("echo \"a\n", false),
+            ("echo `\n", false),
+            ("echo ${x:-\n", false),
+            ("x=(\n", false),
+            ("[[ a &&\n", false),
+            ("cat <<E\n", false),
+            ("cat <<E\nE\n", true),
+        ];
+        for (text, starts) in cases {
+            let mut lines = Lines::default();
+            for line in text.split_inclusive('\n') {
+                lines.add(line.as_bytes());
+            }
+            assert_eq!(lines.starts_command(), starts, "{text:?}");
         }
     }
 }

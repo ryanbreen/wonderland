@@ -1053,7 +1053,9 @@ shortens the file at once. A limit from a startup file holds right before the fi
 and only if
 .B HISTFILE
 still names the file that it named when the limit was set. A prompt also shortens the file that
-it reads then, and a shell the file that it saves to at the end.
+it reads then, and a shell the file that it saves to at the end. After that, and after
+.BR "history \-w" ,
+only its owner can read the file.
 .TP
 .B HISTCONTROL
 Words with colons between:

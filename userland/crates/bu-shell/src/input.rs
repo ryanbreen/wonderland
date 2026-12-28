@@ -333,7 +333,7 @@ impl Input {
         self.buf[self.pos..].contains(&b'\n')
     }
 
-    /// Read on after the end that a here-document took. At a terminal, only
+    /// Read on after the end that a command or a here-document took. At a terminal, only
     /// that key ended.
     pub fn reopen(&mut self) {
         if self.is_stdin() {

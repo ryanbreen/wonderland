@@ -4,7 +4,7 @@
 
 Run shell commands in the language of bash.
 
-Compared with **GNU Bash 5.2.37**, the version in Debian 13, in 284 of its [286 test cases](../../userland/bash/suite).
+Compared with **GNU Bash 5.2.37**, the version in Debian 13, in 284 of its [287 test cases](../../userland/bash/suite).
 
 > [!NOTE]
 > **What's missing:** `enable -f`, which loads a built-in from a file. [Limits](#limits) has more.
@@ -455,7 +455,7 @@ A shell at a prompt keeps its commands, and reads and writes them in the file `H
 The history has the lines of the script or of the prompt. Those of `-c`, of a startup file, of a file read with a period, and of `eval` come into it only after `set -o history` in the same text.
 
 - **`HISTSIZE`**, **`HISTFILESIZE`**\
-  How many commands to keep, and how many lines in the file: 500 and the same number, or 500 for both after `-o history`. A negative number is no limit. A new value of `HISTFILESIZE` shortens the file at once. A limit from a startup file holds right before the first command, and only if `HISTFILE` still names the file that it named when the limit was set. A prompt also shortens the file that it reads then, and a shell the file that it saves to at the end.
+  How many commands to keep, and how many lines in the file: 500 and the same number, or 500 for both after `-o history`. A negative number is no limit. A new value of `HISTFILESIZE` shortens the file at once. A limit from a startup file holds right before the first command, and only if `HISTFILE` still names the file that it named when the limit was set. A prompt also shortens the file that it reads then, and a shell the file that it saves to at the end. After that, and after `history -w`, only its owner can read the file.
 
 - **`HISTCONTROL`**\
   Words with colons between: `ignorespace` leaves out a line that starts with a space, `ignoredups` one that repeats the line before, `ignoreboth` is both, and `erasedups` removes older copies of the line.

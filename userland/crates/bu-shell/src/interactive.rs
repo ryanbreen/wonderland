@@ -52,6 +52,8 @@ pub struct Typing {
     unseen: bool,
     /// Whether the user edits a line now.
     busy: bool,
+    /// Whether the line goes on with a command, and cannot start with one.
+    pub goes_on: bool,
     /// The rows and columns that `LINES` and `COLUMNS` have.
     size: (usize, usize),
 }
@@ -272,15 +274,17 @@ impl Shell {
             // A command in the prompt can outlive a job.
             self.notify();
         }
-        self.type_command(prompt, limit)
+        self.type_command(first, prompt, limit)
     }
 
     /// Edit a line of commands, for so long.
     pub fn type_command(
         &mut self,
+        first: bool,
         prompt: Bytes,
         limit: Option<Duration>,
     ) -> io::Result<Option<Bytes>> {
+        self.typing.goes_on = !first && !self.past.reading.starts_command();
         let asked = Asked {
             prompt,
             start: self.typing.draft.take().unwrap_or_default(),

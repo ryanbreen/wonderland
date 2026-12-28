@@ -5,7 +5,7 @@ use std::{
     io::{self, Write},
     os::{
         fd::AsFd,
-        unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
+        unix::fs::{MetadataExt, OpenOptionsExt},
     },
     path::Path,
     time::{Duration, SystemTime},
@@ -106,14 +106,13 @@ pub fn append(name: &Path, text: &[u8]) -> io::Result<()> {
 }
 
 /// Replace the text of a file. Whoever reads it meanwhile, and a failure,
-/// find the old text.
-pub fn replace(name: &Path, text: &[u8], mode: Option<u32>) -> io::Result<()> {
+/// find the old text. Only its owner can read the new one.
+pub fn replace(name: &Path, text: &[u8]) -> io::Result<()> {
     let name = fs::canonicalize(name).unwrap_or_else(|_| name.into());
     let old = fs::metadata(&name).ok();
     let own = old
         .as_ref()
         .is_none_or(|old| old.uid() == bu_sys::user_ids().1);
-    let mode = mode.or(old.as_ref().map(|old| old.mode() & 0o7777));
     if own
         && old
             .as_ref()
@@ -127,11 +126,7 @@ pub fn replace(name: &Path, text: &[u8], mode: Option<u32>) -> io::Result<()> {
             .mode(0o600)
             .open(&new);
         if let Ok(mut file) = made {
-            let mode = fs::Permissions::from_mode(mode.unwrap_or(0o600));
-            let done = file
-                .write_all(text)
-                .and_then(|()| file.set_permissions(mode))
-                .and_then(|()| fs::rename(&new, &name));
+            let done = file.write_all(text).and_then(|()| fs::rename(&new, &name));
             if done.is_err() {
                 // Nothing else is there to do about it.
                 let _ = fs::remove_file(&new);
@@ -173,13 +168,13 @@ pub fn shorten(name: &Path, most: usize) -> io::Result<usize> {
     if !kept.is_empty() {
         kept.push(b'\n');
     }
-    replace(name, &kept, None).map(|()| start)
+    replace(name, &kept).map(|()| start)
 }
 
 #[cfg(test)]
 mod tests {
     use super::{append, shorten};
-    use std::{fs, thread};
+    use std::{fs, os::unix::fs::MetadataExt, thread};
 
     #[test]
     fn shells_that_shorten_the_file_at_once_lose_no_line() {
@@ -198,7 +193,9 @@ mod tests {
             }
         });
         let text = fs::read_to_string(&name).unwrap();
+        let mode = fs::metadata(&name).unwrap().mode();
         fs::remove_file(&name).unwrap();
+        assert_eq!(mode & 0o777, 0o600);
         assert_eq!(text.lines().count(), 4 * LINES);
         assert!(!text.contains("old"));
     }

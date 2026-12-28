@@ -487,7 +487,8 @@ impl Words<'_> {
         let mut place = Place::find(line, breaks.as_deref().unwrap_or(BREAKS));
         // A backslash is there to avoid the aliases, and names no command.
         place.command |= shell.bash && Around::starts_command(line, place.start);
-        place.command &= self.command && !line[place.start..].starts_with(b"\\");
+        let goes_on = shell.typing.goes_on && line[..place.start].trim_ascii().is_empty();
+        place.command &= self.command && !goes_on && !line[place.start..].starts_with(b"\\");
         let word = Known(Word::new(line, place, settings));
         let some = |found: Option<Matches>| found.filter(|found| !found.names.is_empty());
         match kind {

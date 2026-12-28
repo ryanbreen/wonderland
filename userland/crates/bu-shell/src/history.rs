@@ -63,7 +63,7 @@ pub struct Past {
     /// How many lines of the file have been read.
     lines: usize,
     /// The lines of the command that is being read.
-    reading: Lines,
+    pub reading: Lines,
     /// Whether that command is the last one in the list.
     recorded: bool,
     /// Whether `fc -s` runs the line again. A list that this one writes has
@@ -242,7 +242,7 @@ impl Shell {
             self.append_history(&name)
         } else {
             let text = self.history_text(usize::MAX);
-            replace(&path(&name), &text, None)
+            replace(&path(&name), &text)
         };
         (self.past.fresh, self.past.found) = (0, 0);
         self.shorten_history();
@@ -661,7 +661,7 @@ fn with_file(shell: &mut Shell, has: impl Fn(u8) -> bool, name: Option<Bytes>) -
         let text = shell.history_text(usize::MAX);
         let path = path(&name);
         if path.exists() {
-            replace(&path, &text, None)
+            replace(&path, &text)
         } else {
             let new = OpenOptions::new()
                 .write(true)
