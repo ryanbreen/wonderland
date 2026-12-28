@@ -277,7 +277,8 @@ fn reject(opt: &Options, reason: &str, url: &Url, link: &[u8], page: &Url) -> Re
             Scheme::Ftps => "SCHEME_FTPS",
         };
         let (path, query) = split(&url.target[1..], b'?');
-        row.extend(format!("\t{}\t{name}\t", show(url).replace(':', "%3A")).bytes());
+        let shown = show(url).replace('%', "%25").replace(':', "%3A");
+        row.extend(format!("\t{shown}\t{name}\t").bytes());
         row.extend(&url.host);
         row.extend(format!("\t{}\t", url.port).bytes());
         row.extend([path, b"\t\t", query, b"\t"].concat());

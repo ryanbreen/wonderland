@@ -924,15 +924,18 @@ fn quoted(line: &[u8]) -> Option<Vec<u8>> {
         }
     }
 }
-/// The path of a URL without a ";type=X" at its end, and that letter.
+/// The path of a URL up to a ";type=X", and that letter as a small one. Any other letter
+/// than a and d stands for the bytes as they are.
 fn kind(url: &Url) -> (Vec<u8>, Option<u8>) {
-    let path = url.path().strip_prefix(b"/").unwrap_or_default();
-    match path {
-        [path @ .., b';', b't', b'y', b'p', b'e', b'=', kind @ (b'a' | b'i' | b'd')] => {
-            (decode(path), Some(*kind))
-        }
-        _ => (decode(path), None),
-    }
+    const WORD: &[u8] = b";type=";
+    let path = url.target.strip_prefix(b"/").unwrap_or_default();
+    let Some(at) = path.windows(WORD.len()).position(|part| part == WORD) else {
+        let path = url.path().strip_prefix(b"/").unwrap_or_default();
+        return (decode(path), None);
+    };
+    let letter = path.get(at + WORD.len());
+    let letter = letter.map_or(b'i', |b| b.to_ascii_lowercase());
+    (decode(&path[..at]), Some(letter))
 }
 /// The directories of a path to go to, and the name of the file there.
 fn route(opts: &Options, path: &[u8]) -> (Vec<Vec<u8>>, Vec<u8>) {

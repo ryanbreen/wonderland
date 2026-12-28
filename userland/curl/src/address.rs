@@ -257,9 +257,19 @@ pub(crate) fn onward(from: &Url, text: &[u8]) -> Result<Url> {
         Some((name, rest)) => plain(&[&name, &b"://"[..], rest].concat()),
         None => text.to_vec(),
     };
+    let mut next = from
+        .resolve_typed(&coded(text.trim_ascii()))
+        .map_err(|_| MALFORMED)?;
+    if next.target.iter().position(|b| *b == b'?') == Some(next.target.len() - 1) {
+        next.target.pop();
+    }
+    Ok(next)
+}
+/// The bytes of a Location as a URL has them.
+pub(crate) fn coded(text: &[u8]) -> Vec<u8> {
     let mut query = false;
     let mut out = Vec::new();
-    for &byte in text.trim_ascii() {
+    for &byte in text {
         query |= byte == b'?';
         match byte {
             b' ' if query => out.push(b'+'),
@@ -267,11 +277,7 @@ pub(crate) fn onward(from: &Url, text: &[u8]) -> Result<Url> {
             _ => out.extend(format!("%{byte:02x}").bytes()),
         }
     }
-    let mut next = from.resolve_typed(&out).map_err(|_| MALFORMED)?;
-    if next.target.iter().position(|b| *b == b'?') == Some(next.target.len() - 1) {
-        next.target.pop();
-    }
-    Ok(next)
+    out
 }
 /// A URL with the name of its host as DNS has it.
 pub(crate) fn plain(text: &[u8]) -> Vec<u8> {
