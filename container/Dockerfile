@@ -8,7 +8,8 @@ ARG DEBIAN=debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc
 ARG SNAPSHOT=20261226T000000Z
 ARG RUST=rust:1.91-slim-trixie@sha256:f75071363e7f4771769d4cf81b1b7b290e607f4d4459e8731f6abdcee9982dc8
 
-# Every command as a static program of its own, built as the README of the repository says.
+# bu, the static program that holds every command, built as the README of the repository says, and the
+# commands that also get a file of their own (own-files says why).
 FROM --platform=$BUILDPLATFORM ${RUST} AS compiled
 ARG TARGETARCH
 WORKDIR /src
@@ -16,10 +17,17 @@ COPY rust-toolchain.toml ./
 RUN rustup target add aarch64-unknown-linux-musl x86_64-unknown-linux-musl
 COPY libs libs
 COPY userland userland
-COPY scripts/install.sh scripts/
+COPY container/own-files ./
 RUN set -eu; \
+    own=$(grep -v '^#' own-files); \
     case $TARGETARCH in arm64) target=aarch64 ;; amd64) target=x86_64 ;; esac; \
-    sh scripts/install.sh --target $target-unknown-linux-musl --privileged --original-names /programs
+    target=$target-unknown-linux-musl; \
+    export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld; \
+    cargo build --manifest-path userland/Cargo.toml --release --locked -p bu --target $target; \
+    cargo build --manifest-path userland/Cargo.toml --release --locked $(printf ' -p %s' $own) --target $target; \
+    mkdir /programs; \
+    cd userland/target/$target/release; \
+    install -m 755 bu $own /programs/
 
 # With a folder that has these programs already, `--build-context wonderland=FOLDER` leaves the stage above out.
 FROM scratch AS wonderland
@@ -50,7 +58,7 @@ RUN set -eu; cd /tmp; \
 
 # Ours in their place.
 FROM originals AS swapped
-COPY README.md container/install.py container/starters.tsv /build/
+COPY README.md container/install.py container/starters.tsv container/own-files /build/
 COPY userland/man/pages /build/man
 COPY --from=wonderland / /build/programs/
 RUN set -eu; \
