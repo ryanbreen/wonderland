@@ -1425,8 +1425,9 @@ fn batch_cost_and_opaque_bytes() {
     let db = snapshot(&root).unwrap();
     assert_eq!(db.users[0][4], b"note\xfe");
     let group = &db.secrets.as_ref().unwrap()[0][1];
+    // The login.defs of an offline tree has a say in newusers, and this tree has none.
+    assert!(db.passwords[0][1].starts_with(b"$6$rounds=500000$"));
     for field in [&db.passwords[0][1], group] {
-        assert!(usual(field));
         passwords::verify(field, &Secret(b"abcdefgh\xff".to_vec())).unwrap();
     }
     assert_ne!(group, &db.passwords[0][1]);
