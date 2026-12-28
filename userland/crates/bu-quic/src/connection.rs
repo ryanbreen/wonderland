@@ -25,7 +25,7 @@ use streams::{Stream, WINDOW};
 const SMALLEST: usize = 1200;
 /// How long this side waits before it acknowledges one packet, and the unit
 /// of that time in its frames, as a power of two (section 18.2).
-const DELAY: Duration = Duration::from_millis(25);
+const DELAY: Duration = Duration::from_millis(10);
 const EXPONENT: u32 = 3;
 /// How long a connection stays without a packet.
 const IDLE: Duration = Duration::from_secs(30);
@@ -112,6 +112,8 @@ struct Space {
     /// How many packets this side has to acknowledge, and by when.
     owed: u32,
     due: Option<Instant>,
+    /// How many packets more get an answer at once, as some got lost.
+    quick: u8,
     send: Sender,
     receive: Receiver,
     /// How many bytes of the handshake went on to TLS.
@@ -136,7 +138,15 @@ impl Space {
         if eliciting {
             // Section 13.2.1.
             self.owed += 1;
-            let hurry = hurry || self.owed > 1 || number != expected;
+            // After a loss the window of the other side can be so small that
+            // it waits for each answer.
+            const QUICK: u8 = 16;
+            self.quick = if number == expected {
+                self.quick.saturating_sub(1)
+            } else {
+                QUICK
+            };
+            let hurry = hurry || self.owed > 1 || self.quick > 0;
             let due = if hurry { now } else { now + DELAY };
             self.due = Some(self.due.map_or(due, |old| old.min(due)));
         }
@@ -295,6 +305,7 @@ impl Connection {
         // Section 7.2: at least eight bytes that no one can guess.
         let first = random::<16>()?.to_vec();
         let local = Parameters {
+            delay: DELAY,
             idle: IDLE,
             data: 2 * WINDOW,
             own_stream: WINDOW,
@@ -323,6 +334,7 @@ impl Connection {
         limits: &Limits,
     ) -> Self {
         let local = Parameters {
+            delay: DELAY,
             idle: limits.idle,
             largest: limits.largest,
             data: (limits.streams * limits.window).clamp(limits.window, 2 * WINDOW),
@@ -452,6 +464,10 @@ impl Connection {
     /// Whether nothing of the other side made sense yet.
     pub(crate) fn is_strange(&self) -> bool {
         self.chosen.is_none()
+    }
+    /// Where a client is, as far as its server knows.
+    pub fn way(&self) -> Option<Way> {
+        self.way
     }
     /// Where the last datagram of `send` goes, for a server.
     pub fn to(&self) -> Option<Way> {
@@ -1291,20 +1307,26 @@ impl Connection {
         // The path may not carry the size that it did before.
         const TRIES: u32 = 3;
         if self.tries >= TRIES && self.path.size > SMALLEST {
-            self.path.size = SMALLEST;
-            self.path.sizes.clear();
+            // Loss alone can look like that too, so the search begins again.
+            self.path = Path::new(self.sizes());
             self.congestion.packet = SMALLEST as f64;
         }
-        let space = self.space(level);
-        space.probes = 2;
-        // Section 6.2.4: send again what is without an answer the longest.
-        let count = space.open.len().min(2);
-        let open: Vec<Sent> = space.open.drain(..count).collect();
-        for sent in &open {
-            sent.items.iter().for_each(|item| self.repeat(level, item));
-        }
-        for sent in open.into_iter().rev() {
-            self.space(level).open.push_front(sent);
+        // The other side may not have the keys for this level any more, so the
+        // last one goes along.
+        let last = Level::Application;
+        let also = level != last && !self.spaces[last as usize].open.is_empty();
+        for level in [Some(level), also.then_some(last)].into_iter().flatten() {
+            let space = self.space(level);
+            space.probes = 2;
+            // Section 6.2.4: send again what is without an answer the longest.
+            let count = space.open.len().min(2);
+            let open: Vec<Sent> = space.open.drain(..count).collect();
+            for sent in &open {
+                sent.items.iter().for_each(|item| self.repeat(level, item));
+            }
+            for sent in open.into_iter().rev() {
+                self.space(level).open.push_front(sent);
+            }
         }
     }
 }

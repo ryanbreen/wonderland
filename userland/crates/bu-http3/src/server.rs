@@ -21,7 +21,7 @@ const IDLE: u32 = 1000;
 const CANCELED: u32 = 4;
 const EARNED: u32 = 4;
 /// The start of a DATA frame, with a length of four bytes.
-const HEAD: usize = 5;
+pub const HEAD: usize = 5;
 
 #[derive(Default)]
 struct Stream {
@@ -43,6 +43,8 @@ pub struct Server {
     streams: BTreeMap<u32, Stream>,
     /// Those that can go on without news from the client.
     hungry: BTreeSet<u32>,
+    /// Streams with a whole answer, on which the client still sends its request.
+    unread: Vec<u64>,
     /// How many requests may still come, and how many streams that are over still count.
     left: usize,
     unsent: usize,
@@ -63,6 +65,7 @@ impl Server {
             is_plain: false,
             streams: BTreeMap::new(),
             hungry: BTreeSet::new(),
+            unread: Vec::new(),
             left: usize::MAX,
             unsent: 0,
             next: 0,
@@ -116,6 +119,16 @@ impl Server {
             return Ok(());
         }
         let result = self.look(events);
+        // The client need not send the rest of a body that nobody wants (section 4.1). A client
+        // that hears this before it has the answer can take it for a failure.
+        let connection = &mut self.connection;
+        self.unread.retain(|id| {
+            let has_answer = connection.flushed(*id);
+            if has_answer {
+                connection.stop_stream(*id, code::NO_ERROR);
+            }
+            !has_answer
+        });
         if let Some(control) = &mut self.control {
             control.answer(&mut self.connection);
         }
@@ -373,8 +386,7 @@ impl Server {
     fn end(&mut self, id: u32) {
         self.connection.finish(id.into());
         if self.streams.remove(&id).is_some_and(|own| !own.has_ended) {
-            // The client need not send the rest of a body that nobody wants (section 4.1).
-            self.connection.stop_stream(id.into(), code::NO_ERROR);
+            self.unread.push(id.into());
         }
     }
     /// Send the fields of an answer, or those behind its body. The result is how many bytes

@@ -362,6 +362,15 @@ fn the_size_of_the_path() {
         net.meet();
         talk(&mut net, 1_000_000, 10);
         assert_eq!(net.client.connection.path.size, want);
+        // A time in which nothing arrives does not end the search.
+        net.weather.lost = 1000;
+        let id = net.client.connection.open_stream(true).unwrap();
+        net.client.connection.write(id, &[1; 5000]);
+        net.until(Duration::from_secs(3), |_| false);
+        assert_eq!(net.client.connection.path.size, 1200);
+        net.weather.lost = 0;
+        talk(&mut net, 9_000_000, 10);
+        assert_eq!(net.client.connection.path.size, want);
         // The path gets smaller without a word.
         net.weather.most = 1200;
         talk(&mut net, 200_000, 10);
@@ -732,4 +741,19 @@ fn before_the_address_is_known() {
     hello[100] ^= 1;
     let met = net.host.meet(now, &mut hello, way).unwrap();
     assert!(matches!(met, First::Nothing));
+}
+
+/// The last answer of the handshake goes to an address that the client has
+/// left, and what the client then sends for the handshake means nothing to a
+/// server that is done with it.
+#[test]
+fn a_move_at_the_end_of_the_handshake() {
+    let roots = roots();
+    let mut net = Net::new(&roots, "localhost", host(false), Weather::default(), 1);
+    let limit = Duration::from_secs(5);
+    assert!(net.until(limit, |net| net.client.connection.complete));
+    net.place.set_port(6);
+    let id = net.client.connection.open_stream(true).unwrap();
+    net.client.connection.write(id, b"request");
+    assert!(net.until(limit, |net| net.client.connection.confirmed));
 }

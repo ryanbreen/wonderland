@@ -118,15 +118,20 @@ impl Connection {
             self.drop_keys(Level::Initial);
         }
     }
+    /// The size of the datagram that should go out to look for a larger size.
+    fn sought(&self) -> Option<usize> {
+        const MUCH: u64 = 65536;
+        let ready = !self.path.trying && self.validated && self.sent.0 >= MUCH;
+        let size = *self.path.sizes.front().filter(|_| ready)?;
+        (2.0 * size as f64 <= self.congestion.window).then_some(size)
+    }
     /// Find out whether the path carries larger datagrams (section 14.3), once
     /// there is so much to send that this helps.
     fn search(&mut self, now: Instant, out: &mut Vec<u8>) -> bool {
-        const MUCH: u64 = 65536;
-        let Some(&size) = self.path.sizes.front() else {
+        let Some(size) = self.sought() else {
             return false;
         };
-        let fits = self.flying as f64 + size as f64 <= self.congestion.window;
-        if self.path.trying || self.sent.0 < MUCH || !fits || !self.validated {
+        if self.flying as f64 + size as f64 > self.congestion.window {
             return false;
         }
         self.path.trying = true;
@@ -161,7 +166,10 @@ impl Connection {
         let probe = space.probes > 0;
         let mut data = probe;
         if waits && !probe {
-            if (self.flying + most) as f64 > self.congestion.window {
+            // The window of a busy connection has no room for a larger datagram
+            // unless some is kept.
+            let kept = self.sought().unwrap_or(most);
+            if (self.flying + kept) as f64 > self.congestion.window {
                 self.full = true;
             } else if let Some(time) = self.congestion.pause(now, &self.trip) {
                 (self.full, self.resume) = (true, Some(time));

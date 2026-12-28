@@ -7,20 +7,25 @@ use crate::{
     inner::Inner,
     listen::{Address, Listener, Stream},
     log::{cause, report, Clock},
+    quic::{self, open_letter, Line, Mail, Port, LARGEST},
     reads::Crews,
     serve::Link,
     signals::{self, Signals},
     tally::{Counter, Doing},
     upstream::{Group, Net, Whose, LOOKUP, UPSTREAM},
 };
-use bu_sys::events::{Event, Interest, Poller};
+use bu_quic::Way;
+use bu_sys::{
+    events::{Event, Interest, Poller},
+    udp::Inbox,
+};
 use std::{
     cell::{Cell, OnceCell},
     cmp::Reverse,
     collections::{hash_map::Entry, BinaryHeap, HashMap},
     io,
     net::SocketAddr,
-    os::fd::AsFd,
+    os::{fd::AsFd, unix::net::UnixDatagram},
     rc::Rc,
     time::{Duration, Instant},
 };
@@ -73,10 +78,23 @@ pub struct Worker {
     resume: Option<Instant>,
     /// When the last connections are broken off.
     last: Option<Instant>,
+    /// The sockets for QUIC, by the numbers in their tokens. One without clients to come stays for
+    /// as long as it has any.
+    ports: HashMap<u32, Rc<Port>>,
+    /// The connections over QUIC, by the IDs that their clients use.
+    lines: HashMap<Vec<u8>, u64>,
+    mail: Option<Mail>,
+    inbox: Option<Inbox>,
+    /// When it may say again that there is no place for a client.
+    silence: Option<Instant>,
 }
 
 /// The bit of a token that is for a listener.
 const LISTENER: u64 = 1 << 63;
+/// The bit of one that is for a socket with datagrams, and the token of the box where those come
+/// that other workers got.
+const PORT: u64 = LISTENER | 1 << 32;
+const BOX: u64 = LISTENER | 1 << 33;
 /// The token of files that threads have read.
 const READS: u64 = LISTENER | u32::MAX as u64;
 /// The bit of one that is for a request without a client.
@@ -90,6 +108,7 @@ impl Worker {
         number: usize,
         line: usize,
         title: Option<bu_sys::Title>,
+        mail: Option<Mail>,
     ) -> io::Result<Self> {
         let poller = match config.main.uses_poll {
             Some(true) => Poller::with_poll()?,
@@ -122,12 +141,24 @@ impl Worker {
             waits: 0,
             resume: None,
             last: None,
+            ports: HashMap::new(),
+            lines: HashMap::new(),
+            mail,
+            inbox: None,
+            silence: None,
             config,
         };
         let bell = worker.crews.bell.as_fd();
         let mut poller = worker.shared.net.poller.borrow_mut();
         poller.add(bell, READS, Interest::Read)?;
+        let own = |own: &UnixDatagram| poller.add(own.as_fd(), BOX, Interest::Read);
+        worker
+            .mail
+            .as_ref()
+            .and_then(|mail| mail.with(own))
+            .transpose()?;
         drop(poller);
+        worker.open_ports()?;
         worker.make_buffer();
         worker.look_after_caches();
         worker.accept_again()?;
@@ -314,6 +345,22 @@ impl Worker {
         }
         self.stop_accepting();
         self.config.listeners.iter().for_each(Listener::close);
+        for port in self.ports.values() {
+            port.is_ending.set(true);
+        }
+        // What comes to those of others is theirs, or finds its way back here.
+        let passed = |port: &Port| {
+            self.mail
+                .as_ref()
+                .is_some_and(|own| own.is_passed(port.number))
+        };
+        let passed: Vec<u32> = self
+            .ports
+            .iter()
+            .filter(|(_, port)| passed(port))
+            .map(|own| *own.0)
+            .collect();
+        passed.into_iter().for_each(|id| self.close_port(id));
         self.last = self.config.main.shutdown.map(|time| Instant::now() + time);
         self.let_go();
     }
@@ -353,7 +400,20 @@ impl Worker {
         self.look_after_caches();
         self.is_accepting = true;
         self.resume = None;
-        Ok(())
+        let old: Vec<(u32, Rc<Port>)> = self
+            .ports
+            .iter()
+            .map(|(id, own)| (*id, Rc::clone(own)))
+            .collect();
+        for (id, port) in old {
+            let mut new = self.config.listeners.iter().filter(|own| own.is_quic());
+            // The present ones have its socket too, and one poller takes it once.
+            match new.any(|own| *own.address() == Address::Net(port.address)) {
+                true => self.close_port(id),
+                false => port.is_ending.set(true),
+            }
+        }
+        self.open_ports()
     }
 
     fn accept_again(&mut self) -> io::Result<()> {
@@ -374,6 +434,9 @@ impl Worker {
     /// Wait for clients at all sockets of a configuration, or at none.
     fn watch(&mut self, config: &Config) -> io::Result<()> {
         for (index, listener) in config.listeners.iter().enumerate() {
+            if listener.is_quic() {
+                continue;
+            }
             let interest = match listener.is_shared() {
                 true => Interest::Accept,
                 false => Interest::Read,
@@ -391,7 +454,7 @@ impl Worker {
         Ok(())
     }
     fn leave(&mut self, listeners: &[Listener]) {
-        for listener in listeners {
+        for listener in listeners.iter().filter(|listener| !listener.is_quic()) {
             let _ = listener.with(self.number, |socket| {
                 self.shared.net.poller.borrow_mut().remove(socket.fd())
             });
@@ -419,6 +482,12 @@ impl Worker {
                 self.go_on(token);
             }
             return;
+        }
+        if event.token == BOX {
+            return self.empty_box();
+        }
+        if event.token & PORT == PORT {
+            return self.hear_port(event.token as u32);
         }
         if event.token & LISTENER != 0 {
             if self.is_accepting {
@@ -477,15 +546,22 @@ impl Worker {
         let listener = &config.listeners[number];
         loop {
             if self.is_full() && !self.make_room() {
-                let most = config.main.connections.unwrap_or(512);
-                self.log(
-                    Level::Alert,
-                    &format!("{most} worker_connections are not enough"),
-                );
+                self.say_full();
                 return self.pause();
             }
             match listener.accept(self.number) {
-                Ok((stream, peer)) => self.begin(number, stream, peer),
+                Ok((stream, peer)) => {
+                    // Where the listener is for all addresses, only the connection knows its own.
+                    let local = match (listener.address(), &stream) {
+                        (Address::Net(address), Stream::Net(stream))
+                            if address.ip().is_unspecified() =>
+                        {
+                            stream.local_addr().ok()
+                        }
+                        _ => None,
+                    };
+                    self.begin(number, stream, None, (peer, local));
+                }
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => return,
                 // The client was gone already.
                 Err(error) if error.kind() == io::ErrorKind::ConnectionAborted => (),
@@ -498,6 +574,11 @@ impl Worker {
                 return;
             }
         }
+    }
+    fn say_full(&self) {
+        let most = self.config.main.connections.unwrap_or(512);
+        let text = format!("{most} worker_connections are not enough");
+        self.log(Level::Alert, &text);
     }
     fn pause(&mut self) {
         self.stop_accepting();
@@ -521,20 +602,20 @@ impl Worker {
         }
         oldest.is_some()
     }
-    fn begin(&mut self, number: usize, stream: Stream, peer: Option<SocketAddr>) {
+    /// Take a connection. The answer is its token.
+    fn begin(
+        &mut self,
+        number: usize,
+        stream: Stream,
+        line: Option<Box<Line>>,
+        (peer, local): (Option<SocketAddr>, Option<SocketAddr>),
+    ) -> Option<u64> {
         let listener = &self.config.listeners[number];
-        // Where the listener is for all addresses, only the connection knows its own.
-        let local = match (listener.address(), &stream) {
-            (Address::Net(address), Stream::Net(stream)) if address.ip().is_unspecified() => {
-                stream.local_addr().ok()
-            }
-            _ => None,
-        };
         let site = listener.site(|| local.map(|local| local.ip()));
         self.count += 1;
         let link = Link {
             number: self.count,
-            peer,
+            peer: Cell::new(peer),
             local,
             address: listener.sites[site].address.clone(),
             started: Instant::now(),
@@ -543,6 +624,7 @@ impl Worker {
             doing: Cell::new(Doing::Waits),
             left: Cell::new(0),
             origin: OnceCell::new(),
+            is_plain: Cell::new(false),
             agreed: OnceCell::new(),
             token: Cell::new(0),
             crews: Rc::clone(&self.crews),
@@ -551,7 +633,8 @@ impl Worker {
                 rules => verdict(rules, peer.map(|peer| peer.ip())) == Some(true),
             },
         };
-        let mut connection = Connection::new(stream, link, Rc::clone(&self.config), (number, site));
+        let config = Rc::clone(&self.config);
+        let mut connection = Connection::new(stream, line, link, config, (number, site));
         let index = self
             .free
             .pop()
@@ -563,7 +646,10 @@ impl Worker {
         connection.token = token;
         connection.link.token.set(token);
         let mut poller = self.shared.net.poller.borrow_mut();
-        let added = poller.add(connection.stream.fd(), token, connection.interest);
+        let added = match connection.stream.is_quic() {
+            true => Ok(()),
+            false => poller.add(connection.stream.fd(), token, connection.interest),
+        };
         drop(poller);
         if let Err(error) = added {
             self.log(
@@ -571,12 +657,157 @@ impl Worker {
                 &format!("epoll_ctl() failed ({})", cause(&error)),
             );
             self.free.push(index as u32);
-            return;
+            return None;
         }
         self.open += 1;
         self.shared.counter.accept();
         self.slots[index].connection = Some(Box::new(connection));
         self.settle(index, Some(Interest::Read));
+        Some(token)
+    }
+
+    /// Look after the sockets for QUIC.
+    fn open_ports(&mut self) -> io::Result<()> {
+        for port in quic::ports(&self.config, self.number, self.mail.as_ref()) {
+            // One that is shared has news for all, as nobody can tell whose a datagram is.
+            let mut ids = 0..;
+            let Some(id) = ids.find(|id| !self.ports.contains_key(id)) else {
+                break;
+            };
+            let mut poller = self.shared.net.poller.borrow_mut();
+            poller.add(port.socket.as_fd(), PORT | u64::from(id), Interest::Read)?;
+            drop(poller);
+            self.ports.insert(id, port);
+        }
+        Ok(())
+    }
+    fn close_port(&mut self, id: u32) {
+        if let Some(port) = self.ports.remove(&id) {
+            let _ = (self.shared.net.poller.borrow_mut()).remove(port.socket.as_fd());
+        }
+    }
+    /// Give up the sockets that wait for no client, and whose last one is gone.
+    fn sweep_ports(&mut self) {
+        let is_done = |port: &Rc<Port>| port.is_ending.get() && Rc::strong_count(port) == 1;
+        let done: Vec<u32> = self
+            .ports
+            .iter()
+            .filter(|(_, port)| is_done(port))
+            .map(|own| *own.0)
+            .collect();
+        done.into_iter().for_each(|id| self.close_port(id));
+    }
+    /// Take the datagrams that came to a socket.
+    fn hear_port(&mut self, id: u32) {
+        /// How often it takes as many as there are, before others have their turn.
+        const TURNS: usize = 4;
+        let Some(port) = self.ports.get(&id).map(Rc::clone) else {
+            return;
+        };
+        let mut inbox = self.inbox.take().unwrap_or_else(|| Inbox::new(LARGEST + 1));
+        let mut touched = Vec::new();
+        for _ in 0..TURNS {
+            // What went wrong is over, or shows again.
+            let count = inbox.receive(&port.socket).unwrap_or(0);
+            for at in 0..count {
+                let (datagram, peer, local) = inbox.get(at);
+                let is_new = match self.find(datagram) {
+                    Some(token) => {
+                        self.give(token, Way { peer, local }, datagram, &mut touched);
+                        false
+                    }
+                    None => !port.pass_on(&mut self.mail, Way { peer, local }, datagram),
+                };
+                if is_new {
+                    self.meet(&port, Way { peer, local }, datagram, &mut touched);
+                }
+            }
+            if !inbox.is_full() {
+                break;
+            }
+        }
+        self.inbox = Some(inbox);
+        self.go_on_lines(touched);
+    }
+    /// Take the datagrams that other workers got.
+    fn empty_box(&mut self) {
+        /// How many it takes before others have their turn.
+        const TURN: usize = 128;
+        let mut touched = Vec::new();
+        let mut room = [0; 2 * LARGEST];
+        for _ in 0..TURN {
+            let read = |own: &UnixDatagram| own.recv(&mut room);
+            let Some(Ok(size)) = self.mail.as_ref().and_then(|mail| mail.with(read)) else {
+                break;
+            };
+            let Some((address, way, datagram)) = open_letter(&mut room[..size]) else {
+                continue;
+            };
+            if let Some(token) = self.find(datagram) {
+                self.give(token, way, datagram, &mut touched);
+                continue;
+            }
+            // Whoever sent it here knew no better, so it goes no further.
+            let port = self.ports.values().find(|port| port.address == address);
+            if let Some(port) = port.map(Rc::clone) {
+                self.meet(&port, way, datagram, &mut touched);
+            }
+        }
+        self.go_on_lines(touched);
+    }
+    /// The connection that a datagram is for.
+    fn find(&self, datagram: &[u8]) -> Option<u64> {
+        let id = bu_quic::server::target(datagram)?;
+        self.lines.get(id).copied()
+    }
+    fn give(&mut self, token: u64, way: Way, datagram: &mut [u8], touched: &mut Vec<u64>) {
+        let Some(index) = self.index(token) else {
+            return;
+        };
+        let connection = self.slots[index].connection.as_mut();
+        if let Some(line) = connection.and_then(|connection| connection.line()) {
+            line.receive(way, datagram);
+            if !touched.contains(&token) {
+                touched.push(token);
+            }
+        }
+    }
+    /// Take a datagram that no connection has.
+    fn meet(&mut self, port: &Rc<Port>, way: Way, datagram: &mut [u8], touched: &mut Vec<u64>) {
+        if bu_quic::server::begins(datagram) && self.is_full() && !self.make_room() {
+            let now = Instant::now();
+            if self.silence.is_none_or(|silence| silence <= now) {
+                self.silence = Some(now + PAUSE);
+                self.say_full();
+            }
+            return;
+        }
+        match port.meet(way, datagram) {
+            Ok(quic::Next::Nothing) => (),
+            Ok(quic::Next::Accept(line)) => {
+                let local = way.local.unwrap_or(port.address.ip());
+                let places = (Some(way.peer), Some((local, port.address.port()).into()));
+                let stream = Stream::Quic(Rc::clone(port));
+                touched.extend(self.begin(port.number, stream, Some(line), places));
+            }
+            Err(error) => {
+                let text = format!("a connection over QUIC failed ({})", cause(&error));
+                self.log(Level::Alert, &text);
+            }
+        }
+    }
+    /// Go on with the connections that got something.
+    fn go_on_lines(&mut self, touched: Vec<u64>) {
+        for token in touched {
+            self.shared.net.begin_turn();
+            let Some(index) = self.index(token) else {
+                continue;
+            };
+            if let Some(connection) = &mut self.slots[index].connection {
+                let next = connection.go(true, &mut self.shared);
+                self.settle(index, next);
+            }
+        }
     }
 
     fn token(&self, index: usize) -> u64 {
@@ -602,7 +833,14 @@ impl Worker {
         self.shared.counter.change(before, Some(doing));
         // The end of a client that is gone would be news without an end.
         let is_watched = !connection.is_gone || interest != Interest::Nothing;
-        if interest != connection.interest || is_watched != connection.is_watched {
+        if let Some(line) = connection.line() {
+            for name in line.gone.drain(..) {
+                self.lines.remove(&name);
+            }
+            for name in line.made.drain(..) {
+                self.lines.insert(name, token);
+            }
+        } else if interest != connection.interest || is_watched != connection.is_watched {
             (connection.interest, connection.changed) = (interest, self.waits);
             let before = std::mem::replace(&mut connection.is_watched, is_watched);
             let (mut poller, fd) = (self.shared.net.poller.borrow_mut(), connection.stream.fd());
@@ -628,10 +866,20 @@ impl Worker {
     }
     fn close(&mut self, index: usize) {
         let slot = &mut self.slots[index];
-        if let Some(connection) = slot.connection.take() {
+        if let Some(mut connection) = slot.connection.take() {
             let doing = connection.link.doing.get();
             self.shared.counter.change(doing, None);
-            let _ = (self.shared.net.poller.borrow_mut()).remove(connection.stream.fd());
+            match connection.line() {
+                Some(line) => {
+                    for name in line.names() {
+                        self.lines.remove(name);
+                    }
+                }
+                None => {
+                    let fd = connection.stream.fd();
+                    let _ = self.shared.net.poller.borrow_mut().remove(fd);
+                }
+            }
             slot.turn = (slot.turn + 1) & 0x1fff_ffff;
             self.free.push(index as u32);
             self.open -= 1;
@@ -696,6 +944,7 @@ impl Worker {
                 config.logs.flush(Some(now));
             }
         }
+        self.sweep_ports();
         self.before.retain(|config| {
             let is_used = Rc::strong_count(config) > 1;
             if !is_used {

@@ -313,6 +313,11 @@ impl Connection {
         let send = stream.and_then(|stream| stream.send.as_ref());
         send.is_none_or(Sender::gone)
     }
+    /// Whether each stream that the client opened both ways is over, and the client has all of
+    /// its answer.
+    pub fn is_settled(&self) -> bool {
+        !self.streams.keys().any(|id| id & 2 == 0)
+    }
     /// How many bytes a stream takes for now.
     pub fn room(&self, id: u64) -> usize {
         // Twice the window keeps the network busy between two calls.

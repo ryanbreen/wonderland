@@ -14,8 +14,10 @@ bu-dns = { path = "../crates/bu-dns" }
 bu-flate = { path = "../crates/bu-flate" }
 bu-hash = { path = "../crates/bu-hash" }
 bu-http = { path = "../crates/bu-http" }
+bu-http3 = { path = "../crates/bu-http3" }
 bu-nls = { path = "../crates/bu-nls" }
 bu-pcre = { path = "../crates/bu-pcre" }
+bu-quic = { path = "../crates/bu-quic" }
 bu-sys = { path = "../crates/bu-sys" }
 bu-syslog = { path = "../crates/bu-syslog" }
 bu-time = { path = "../crates/bu-time" }

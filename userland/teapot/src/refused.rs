@@ -2,11 +2,8 @@
 //! that it is not a mistake of theirs.
 #[rustfmt::skip]
 pub const DIRECTIVES: &[&str] = &[
-    "ancient_browser", "ancient_browser_value", "flv", "http3", "http3_hq",
-    "http3_max_concurrent_streams", "http3_stream_buffer_size",
-    "modern_browser", "modern_browser_value", "mp4", "mp4_buffer_size", "mp4_max_buffer_size",
-    "mp4_start_key_frame", "quic_active_connection_id_limit", "quic_bpf",
-    "quic_gso", "quic_host_key", "quic_retry",
+    "ancient_browser", "ancient_browser_value", "flv", "modern_browser", "modern_browser_value", "mp4",
+    "mp4_buffer_size", "mp4_max_buffer_size", "mp4_start_key_frame",
     "ssl_ocsp", "ssl_ocsp_cache", "ssl_ocsp_responder", "ssl_stapling_responder",
 ];
 

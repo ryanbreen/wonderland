@@ -6,6 +6,7 @@ use std::time::Duration;
 /// The codes of section 20.1 that this side uses.
 pub(crate) mod code {
     pub(crate) const INTERNAL: u64 = 1;
+    pub(crate) const CONNECTION_REFUSED: u64 = 2;
     pub(crate) const FLOW_CONTROL: u64 = 3;
     pub(crate) const STREAM_LIMIT: u64 = 4;
     pub(crate) const STREAM_STATE: u64 = 5;
@@ -393,6 +394,7 @@ impl Parameters {
             (7, self.one_way),
             (8, self.both_ways),
             (9, self.ways),
+            (11, self.delay.as_millis() as u64),
             (14, self.ids),
         ] {
             put(&mut out, id);

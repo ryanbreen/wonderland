@@ -146,6 +146,9 @@ pub enum First {
     Nothing,
 }
 
+/// Smaller ones are not for a client to begin with (section 14.1).
+const LEAST: usize = 1200;
+
 /// The connection ID that a datagram is for.
 pub fn target(datagram: &[u8]) -> Option<&[u8]> {
     Some(Head::read(datagram, ID)?.to)
@@ -176,8 +179,6 @@ impl Host {
     }
     /// Take a datagram for which there is no connection.
     pub fn meet(&self, now: Instant, datagram: &mut [u8], way: Way) -> io::Result<First> {
-        /// Smaller ones are not for a client to begin with (section 14.1).
-        const LEAST: usize = 1200;
         let size = datagram.len();
         let Some(head) = Head::read(datagram, ID) else {
             return Ok(First::Nothing);
@@ -222,6 +223,14 @@ impl Host {
             return Ok(First::Nothing);
         }
         Ok(First::Accept(Box::new(connection)))
+    }
+    /// Tell a client that comes with a datagram that no new one is welcome here any more.
+    pub fn turn_away(&self, datagram: &[u8]) -> First {
+        let head = Head::read(datagram, ID).filter(|_| datagram.len() >= LEAST);
+        let head = head.filter(|head| matches!(head.kind, Kind::Data(Level::Initial, _)));
+        head.map_or(First::Nothing, |head| {
+            First::Reply(refusal(&head, code::CONNECTION_REFUSED))
+        })
     }
     /// Give a connection what its client can still use, and tell its new names.
     pub fn tend(&self, connection: &mut Connection) -> io::Result<Vec<Vec<u8>>> {
