@@ -838,7 +838,13 @@ impl Exchange {
         match var {
             Var::Own(number) => self.set_own(*number, value),
             Var::Args => self.args = Some(value),
-            _ => self.rate = crate::units::size(&value),
+            _ => {
+                self.rate = crate::units::size(&value);
+                if self.rate.is_none() {
+                    let text = format!("invalid $limit_rate \"{}\"", shown(&value));
+                    self.log(Level::Error, &text);
+                }
+            }
         }
     }
     fn give(&mut self, code: u16, value: Option<Vec<u8>>) -> Outcome {

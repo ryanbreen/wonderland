@@ -1439,11 +1439,20 @@ fn timed_out() -> String {
 }
 /// What limit_rate says of an answer: the bytes for each second, and how many go out ahead.
 fn pace(x: &mut Exchange) -> Option<(u64, u64)> {
-    let settings = x.settings();
-    let mut size = |value: &crate::value::Value| units::size(&x.expand(value)).unwrap_or(0);
-    let (rate, after) = (size(&settings.limit_rate), size(&settings.limit_rate_after));
-    let rate = x.rate.unwrap_or(rate);
-    (rate != 0).then_some((rate, after))
+    let (settings, own) = (x.settings(), x.rate);
+    let mut size = |value: &crate::value::Value| {
+        let word = x.expand(value);
+        units::size(&word).unwrap_or_else(|| {
+            let text = format!("invalid size \"{}\"", shown(&word));
+            x.log(Level::Error, &(text + " while sending response to client"));
+            0
+        })
+    };
+    let rate = match own {
+        Some(rate) => rate,
+        None => size(&settings.limit_rate),
+    };
+    (rate != 0).then(|| (rate, size(&settings.limit_rate_after)))
 }
 pub fn is_early(error: &io::Error) -> bool {
     matches!(
