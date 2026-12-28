@@ -1214,9 +1214,13 @@ impl<'a> Fetch<'_, '_, 'a> {
                     false => format!("Read error at byte {at}{end} ({}).", reason(&error)),
                 };
                 opt.say(format_args!("{} ({speed}) - {what} ", clock()));
-                if error.kind() == io::ErrorKind::InvalidData && !cut && !packed {
+                let broken = error.kind() == io::ErrorKind::InvalidData && !cut && !packed;
+                // The server did what these two ask for, and would do it once more
+                // (RFC 9110 section 9.2.2, and RFC 5789).
+                let acts = fine && matches!(&self.verb[..], b"POST" | b"PATCH");
+                if broken || acts {
                     opt.say(format_args!("Giving up.\n\n"));
-                    return Err(told(7));
+                    return Err(told(if broken { 7 } else { 4 }));
                 }
                 return Err(retry(4));
             }

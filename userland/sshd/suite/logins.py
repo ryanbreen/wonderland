@@ -492,6 +492,24 @@ def files(lab):
         lab.serve(f"Subsystem sftp {server}", last=["Match User una", "ChrootDirectory /srv/files", "ForceCommand internal-sftp"])
         ask("una")
         lab.run("una", keys=["one"])
+        # Here only the directory has the program that the line names, and a shell for it.
+        jail = Path("/srv/jail")
+        inside = jail / "opt/inside/sftp-server"
+        for file, place in (("/bin/bash", jail / "bin/bash"), (server, inside)):
+            libraries = re.findall(r"(/\S+) \(", sh("ldd", file).decode())
+            for name, to in [(file, place), *((name, jail / name[1:]) for name in libraries)]:
+                to.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy(name, to)
+        # Debian's server wants both of these.
+        for folder in ("etc", "dev"):
+            (jail / folder).mkdir(exist_ok=True)
+        shutil.copy("/etc/passwd", jail / "etc")
+        sh("cp", "-a", "/dev/null", jail / "dev")
+        sh("usermod", "-s", "/bin/bash", "una")
+        lab.serve("Subsystem sftp /opt/inside/sftp-server", last=["Match User una", f"ChrootDirectory {jail}"])
+        ask("una")
+        inside.unlink()
+        ask("una")
     finally:
         sh("usermod", "-s", "/bin/bash", "una")
 

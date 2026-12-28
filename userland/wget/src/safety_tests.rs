@@ -379,6 +379,30 @@ fn a_connection_can_end_between_two_chunks() {
     assert_eq!(place.read("g"), "0123");
 }
 
+/// The server has the new record by then, and would make another one.
+#[test]
+fn a_post_with_an_answer_is_not_sent_again() {
+    for reply in [
+        "Transfer-Encoding: chunked\r\n\r\n4\r\n0123\r\n",
+        "Transfer-Encoding: chunked\r\n\r\n8\r\n0123",
+        "Content-Length: 8\r\n\r\n0123",
+    ] {
+        for (verb, want) in [("POST", 1), ("PATCH", 1), ("PUT", 2)] {
+            let turn = Arc::new(Mutex::new(0));
+            let turns = turn.clone();
+            let site = Site::new(move |_, _| {
+                *turns.lock().unwrap() += 1;
+                format!("HTTP/1.1 200 OK\r\n{reply}")
+            });
+            let url = format!("http://{}/f", site.origin);
+            let method = format!("--method={verb}");
+            let args = ["-qt2", "--waitretry=0", "-O/dev/null", &method, &url];
+            assert_eq!(wget(&args), 4, "{verb}");
+            assert_eq!(*turn.lock().unwrap(), want, "{verb} {reply}");
+        }
+    }
+}
+
 /// An FTP server, which has every file that a client asks for. What the client
 /// said comes when it is gone. `lost` comes whole, but the server calls it a
 /// failure, `short` lacks bytes that the server counted, `halves` comes in two

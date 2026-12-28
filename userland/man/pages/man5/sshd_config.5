@@ -150,7 +150,7 @@ channels once all of them have been silent for this long.
 Make DIRECTORY the root directory of the sessions (default none). Each part
 of the path must belong to root and be writable by no one else, or the session
 does not start. A shell or command must be there with what it needs.
-SFTP needs nothing there. The paths of forwarded Unix sockets, and the socket of the
+internal\-sftp needs nothing there. The paths of forwarded Unix sockets, and the socket of the
 client's agent, are in DIRECTORY too. The server must run as root.
 .TP
 .BR ClientAliveInterval " TIME *, " ClientAliveCountMax " N *"
@@ -374,7 +374,8 @@ A program for a subsystem, which the account's shell runs. An account whose shel
 no files that way. When COMMAND is internal\-sftp, the server's own SFTP server runs without a shell, also for such an account,
 with the options that COMMAND has: sftp\-server(8) explains
 them. For example, internal\-sftp \-R lets clients read only. The same server stands in, below the shell, for a program with
-the name sftp\-server that is not there. Quotes keep a path with spaces together, and then
+the name sftp\-server that is not there. With ChrootDirectory both the shell and the program have to be in that
+directory, and so does sshd if it is to stand in. internal\-sftp needs none of them. Quotes keep a path with spaces together, and then
 the arguments stand after the quoted path. What the program writes to its standard error
 goes nowhere. Subsystem lines in a Match block take
 the place of all others. With no Subsystem line, sshd offers sftp as if the line named a program sftp\-server, which OpenSSH

@@ -466,7 +466,7 @@ pub const TABLE: &[Keyword] = &[
     matched(
         "subsystem",
         Own(subsystem),
-        "sftp internal-sftp",
+        "sftp sftp-server",
         Judge(sftp),
     ),
     global("maxstartups", Own(startups), "10:30:100", Every),
