@@ -71,7 +71,7 @@ allowusers al@*.example.org
 allowusers root@10.0.0.0/8
 authenticationmethods any
 channeltimeout none
-subsystem sftp internal-sftp
+subsystem sftp sftp-server
 maxstartups 10:30:100
 persourcemaxstartups none
 persourcenetblocksize 32:128

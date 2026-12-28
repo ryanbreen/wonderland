@@ -83,37 +83,13 @@ impl<'a> Reach<'a> {
         })?;
         Ok(Self { visit, root })
     }
-    /// Do something with paths as the user. Nobody leaves a root directory again, so that another
-    /// process enters it. What that one does to a socket of ours is done for us too.
+    /// Do something with paths as the user. What another process does to a socket of ours is done
+    /// for us too.
     fn act(&self, what: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
-        let Visit { account, rules, .. } = self.visit;
         if self.root.is_none() && self.visit.jail().is_none() {
-            return as_user(account, what);
+            return as_user(&self.visit.account, what);
         }
-        let pid = match shell::fork()? {
-            Fork::Parent(pid) => pid,
-            Fork::Child => exit(match session::enter(account, self.root.as_deref(), rules.as_ref()) {
-                Ok(_) => match what() {
-                    Ok(()) => 0,
-                    Err(error) => error.raw_os_error().unwrap_or(FAULT),
-                },
-                Err(why) => {
-                    fault!("sshd: {why}");
-                    FAULT
-                }
-            }),
-        };
-        loop {
-            return match shell::wait(pid, true, false) {
-                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-                Err(e) => Err(e),
-                Ok(Some((_, status))) if status.success() => Ok(()),
-                Ok(status) => {
-                    let code = status.and_then(|(_, status)| status.code());
-                    Err(io::Error::from_raw_os_error(code.unwrap_or(FAULT)))
-                }
-            };
-        }
+        apart(self.visit, self.root.as_deref(), what)
     }
     /// Listen on a path, with this mask for the mode of its file, after `first`.
     fn listen(
@@ -134,8 +110,40 @@ impl<'a> Reach<'a> {
         Ok(socket.into())
     }
 }
+/// Do something as the user in another process, which begins as a session does: in the home, or in
+/// ROOT. Nobody leaves a root directory again, and the log is out of reach from there.
+pub fn apart(
+    visit: &Visit,
+    root: Option<&Path>,
+    what: impl FnOnce() -> io::Result<()>,
+) -> io::Result<()> {
+    let pid = match shell::fork()? {
+        Fork::Parent(pid) => pid,
+        Fork::Child => exit(match session::enter(&visit.account, root, visit.rules.as_ref()) {
+            Ok(_) => match what() {
+                Ok(()) => 0,
+                Err(error) => error.raw_os_error().unwrap_or(FAULT),
+            },
+            Err(why) => {
+                fault!("sshd: {why}");
+                FAULT
+            }
+        }),
+    };
+    loop {
+        return match shell::wait(pid, true, false) {
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => Err(e),
+            Ok(Some((_, status))) if status.success() => Ok(()),
+            Ok(status) => {
+                let code = status.and_then(|(_, status)| status.code());
+                Err(io::Error::from_raw_os_error(code.unwrap_or(FAULT)))
+            }
+        };
+    }
+}
 /// EINVAL, for an error that has no number, such as that of a path with a NUL byte.
-const FAULT: i32 = 22;
+pub const FAULT: i32 = 22;
 
 /// Whether forwarding of a kind is allowed, in the direction from the client or to it.
 fn allowed(visit: &Visit, name: &str, local: bool) -> bool {

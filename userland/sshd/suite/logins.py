@@ -466,6 +466,69 @@ def own_server(lab):
 
 
 @scene
+def files(lab):
+    """Who gets files over SFTP: the shell of the account decides, but not about internal-sftp."""
+    def ask(user):
+        words = ["sftp", "-q", "-b", "-", "-F", "none", "-P", PORT, "-o", "IdentitiesOnly=yes", "-i", KEYS / "one",
+                 "-o", f"UserKnownHostsFile={HOME}/known", f"{user}@127.0.0.1"]
+        done = subprocess.run([str(word) for word in words], input=b"pwd\n", capture_output=True, timeout=40)
+        print("$ sftp", user)
+        for line in (done.stdout + done.stderr).decode(errors="replace").splitlines():
+            print("  ", clean(line))
+        print("  =", done.returncode)
+
+    server = "/usr/lib/openssh/sftp-server"
+    lab.lets("root", (KEYS / "one.pub").read_text())
+    try:
+        for rule in (server, "internal-sftp"):
+            lab.serve(f"Subsystem sftp {rule}", "PermitRootLogin yes")
+            for shell in ("/bin/bash", "/usr/sbin/nologin"):
+                sh("usermod", "-s", shell, "una")
+                print("  shell", shell)
+                ask("una")
+            ask("root")
+        # Nothing in this directory can run, and every part of the way there is root's.
+        Path("/srv/files").mkdir(exist_ok=True)
+        lab.serve(f"Subsystem sftp {server}", last=["Match User una", "ChrootDirectory /srv/files", "ForceCommand internal-sftp"])
+        ask("una")
+        lab.run("una", keys=["one"])
+        # A program that begins in another folder than the usual server, at a path and on the PATH,
+        # first here and then in a directory that has a shell too.
+        jail = Path("/srv/jail")
+        for file in ("/bin/bash", server):
+            libraries = re.findall(r"(/\S+) \(", sh("ldd", file).decode())
+            for name in (file, *libraries):
+                to = jail / name[1:]
+                to.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy(name, to)
+        # Debian's server wants both of these.
+        for folder in ("etc", "dev"):
+            (jail / folder).mkdir(exist_ok=True)
+        shutil.copy("/etc/passwd", jail / "etc")
+        sh("cp", "-a", "/dev/null", jail / "dev")
+        for root, last in (Path("/"), []), (jail, ["Match User una", f"ChrootDirectory {jail}"]):
+            for folder, rule in ("opt/inside", "/opt/inside/sftp-server"), ("usr/local/bin", "sftp-server"):
+                program = root / folder / "sftp-server"
+                program.parent.mkdir(parents=True, exist_ok=True)
+                program.write_text(f"#!/bin/bash\nexec {server} -d /usr\n")
+                program.chmod(0o755)
+                sh("usermod", "-s", "/bin/bash", "una")
+                lab.serve(f"Subsystem sftp {rule}", last=last)
+                ask("una")
+                print("  closed to the account")
+                program.chmod(0o700)
+                ask("una")
+                program.unlink()
+                # Not in the directory, ours would use its own server here when there is a shell.
+                shell = "/bin/bash" if last else "/usr/sbin/nologin"
+                sh("usermod", "-s", shell, "una")
+                print("  gone, and the shell is", shell)
+                ask("una")
+    finally:
+        sh("usermod", "-s", "/bin/bash", "una")
+
+
+@scene
 def times(lab):
     """How long a refusal takes, which must not say whether there is such an account."""
     lab.serve()

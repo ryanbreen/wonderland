@@ -362,6 +362,47 @@ fn a_part_is_as_long_as_the_server_said() {
     assert_eq!(place.read("f"), "0123456789");
 }
 
+/// It is a loss as any other, not a reply that breaks the protocol.
+#[test]
+fn a_connection_can_end_between_two_chunks() {
+    let turn = Cell::new(0);
+    let site = Site::new(move |_, _| {
+        turn.set(turn.get() + 1);
+        let end = if turn.get() == 3 { "0\r\n\r\n" } else { "" };
+        format!("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\n0123\r\n{end}")
+    });
+    let place = Place::new("chunks");
+    let url = format!("http://{}/f", site.origin);
+    let dir = format!("-P{}", place.path(""));
+    assert_eq!(wget(&["-qt1", &dir, &url]), 4);
+    assert_eq!(wget(&["-qt2", "--waitretry=0", "-O", &place.path("g"), &url]), 0);
+    assert_eq!(place.read("g"), "0123");
+}
+
+/// The server has the new record by then, and would make another one. An error says no more about that.
+#[test]
+fn a_post_with_an_answer_is_not_sent_again() {
+    for reply in [
+        "Transfer-Encoding: chunked\r\n\r\n4\r\n0123\r\n",
+        "Transfer-Encoding: chunked\r\n\r\n8\r\n0123",
+        "Content-Length: 8\r\n\r\n0123",
+    ] {
+        for (verb, status, want) in [("POST", 200, 1), ("POST", 500, 1), ("PATCH", 200, 1), ("PUT", 500, 2)] {
+            let turn = Arc::new(Mutex::new(0));
+            let turns = turn.clone();
+            let site = Site::new(move |_, _| {
+                *turns.lock().unwrap() += 1;
+                format!("HTTP/1.1 {status} X\r\n{reply}")
+            });
+            let url = format!("http://{}/f", site.origin);
+            let method = format!("--method={verb}");
+            let args = ["-qt2", "--waitretry=0", "--content-on-error", "-O/dev/null", &method, &url];
+            assert_eq!(wget(&args), 4, "{verb} {status}");
+            assert_eq!(*turn.lock().unwrap(), want, "{verb} {status} {reply}");
+        }
+    }
+}
+
 /// An FTP server, which has every file that a client asks for. What the client
 /// said comes when it is gone. `lost` comes whole, but the server calls it a
 /// failure, `short` lacks bytes that the server counted, `halves` comes in two

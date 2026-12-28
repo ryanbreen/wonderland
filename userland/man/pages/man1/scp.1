@@ -5,7 +5,7 @@ scp \- copy files between computers
 .B scp
 .RB [ \-346ABCOpqRrsTv ]
 .RB [ \-c " CIPHER" ]
-.RB [ \-D " COMMAND" ]
+.RB [ \-D " PROGRAM" ]
 .RB [ \-F " FILE" ]
 .RB [ \-i " FILE" ]
 .br
@@ -102,8 +102,9 @@ buffer=SIZE is how many bytes one request reads or writes, and nrequests=NUMBER 
 .BI \-S " PROGRAM"
 Run PROGRAM in place of ssh, with the same options.
 .TP
-.BI \-D " COMMAND"
-Talk to a server that COMMAND starts on this computer, such as sftp\-server(8), whatever HOST says.
+.BI \-D " PROGRAM"
+Talk to PROGRAM on this computer, such as sftp\-server(8), whatever HOST says. It is the path of a program without arguments, and can have
+spaces in it. \-D of sftp(1) takes arguments too.
 .TP
 .BR \-f ", " \-t ", " \-d
 scp starts scp with these at the other end of a copy with \-O: to send files, to receive them, and to take only a folder as TARGET. They are not for people.
