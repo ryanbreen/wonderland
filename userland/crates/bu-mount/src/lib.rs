@@ -38,7 +38,10 @@ pub fn unescape(field: &[u8]) -> OsString {
     self::field(field)
 }
 fn field(mut s: &[u8]) -> OsString {
-    let mut b = Vec::new();
+    if !s.contains(&b'\\') {
+        return OsString::from_vec(s.to_vec());
+    }
+    let mut b = Vec::with_capacity(s.len());
     while let Some((&first, rest)) = s.split_first() {
         if let [b'\\', a @ b'0'..=b'3', m @ b'0'..=b'7', z @ b'0'..=b'7', tail @ ..] = s {
             b.push((a - b'0') * 64 + (m - b'0') * 8 + (z - b'0'));
@@ -91,12 +94,14 @@ fn parse_rows(
         false => b.is_ascii_whitespace(),
     };
     let mut out = Vec::new();
+    let mut f = Vec::new();
     for (index, line) in data.split(|&c| c == 10).enumerate() {
-        let mut f: Vec<_> = line
-            .split(separator)
-            .filter(|s| !s.is_empty())
-            .take(1025)
-            .collect();
+        f.clear();
+        f.extend(
+            line.split(separator)
+                .filter(|s| !s.is_empty())
+                .take(1025),
+        );
         // fstab(5): a comment has a line of its own.
         if f.is_empty() || !info && f[0].starts_with(b"#") {
             continue;
@@ -135,7 +140,8 @@ fn parse_rows(
                 _ if tags.contains(&&b"unbindable"[..]) => "private,unbindable",
                 _ => "private",
             };
-            let mut options = f[5].to_vec();
+            let mut options = Vec::with_capacity(f[5].len() + f[sep + 3].len() + 1);
+            options.extend_from_slice(f[5]);
             for opt in f[sep + 3].split(|&b| b == b',') {
                 match opt {
                     b"ro" if options.starts_with(b"rw") => options[1] = b'o',

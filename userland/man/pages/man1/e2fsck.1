@@ -229,6 +229,19 @@ as LINK COUNTS OF ZERO says
 .IP \(bu 2
 wrong counts of links, wrong maps of blocks and inodes, and wrong totals and
 checksums of a group or of the volume
+.IP \(bu 2
+the files of quota, when they are missing or damaged, or say something else than what each user,
+group, and project has: they are written again.
+.B \-p
+writes one only when all of the file can be read, and the index in it leads to every record once. It
+corrects the counts, adds a record for each who has files and none, and keeps every limit. Else it
+leaves the file as it is, says so, and stops with status 4, where the original writes it anew.
+.BR \-y ,
+or a yes, writes a damaged one again with the limits from every block that still reads as a list of
+them, also when the index no longer leads there, where the original loses them. It says for how many
+IDs limits were found, and that others may be lost. When there is no room for the new file, that is an error that is left. When the
+superblock names another inode for one of them than it can be, that inode is not touched, where the
+original takes it for the file and can clear a directory
 .PP
 A problem that this check cannot settle surely is told with
 .BR "LEFT AS IT IS." ,
@@ -361,7 +374,7 @@ e2fsck \-fck /dev/sdb1
 .SH LIMITS
 A volume with a feature that this check does not know is refused, and nothing is
 written: bigalloc, casefold, ea_inode, encrypt, inline_data, journal_dev, mmp,
-project, quota, shared_blocks, stable_inodes, and verity, and a journal with fast
+shared_blocks, stable_inodes, and verity, and a journal with fast
 commits to replay. A journal on another device is not looked for: the status is 12, as
 that of the original is when it cannot find one.
 .PP

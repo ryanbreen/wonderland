@@ -9,7 +9,7 @@ fn main() -> Result<()> {
     f.set_len(4 << 20)?;
 
     use bu_part::{Partition, Table};
-    let mut table = Table::new(8192, true)?;
+    let mut table = Table::new(8192, true, 512)?;
     table.slots[0] = Some(Partition {
         start: 2048,
         size: 2048,

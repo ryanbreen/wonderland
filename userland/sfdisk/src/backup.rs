@@ -10,26 +10,27 @@ use std::{
 
 /// What the parts of a table are called, and where they are, in bytes.
 fn parts(f: &mut std::fs::File, t: &Table) -> Result<Vec<(&'static str, usize, usize)>> {
+    let sector = t.sector;
     if !t.gpt {
-        let records = t.chain.iter().map(|&at| ("EBR", at * 512, 512));
+        let records = t.chain.iter().map(|&at| ("EBR", at * sector, 512));
         return Ok([("MBR", 0, 512)].into_iter().chain(records).collect());
     }
-    let (end, width) = (t.sectors, t.low() - 2);
+    let (end, width) = (t.sectors, t.width());
     // The headers say where the entries are, but for a damaged one.
     let mut entries = |header: usize, usual: usize| -> Result<usize> {
         let mut h = [0; 512];
-        f.seek(SeekFrom::Start(header as u64 * 512))?;
+        f.seek(SeekFrom::Start((header * sector) as u64))?;
         f.read_exact(&mut h)?;
         let at = u64::from_le_bytes(h[72..80].try_into().unwrap()) as usize;
         let fine = &h[..8] == b"EFI PART" && at < end - width;
-        Ok(if fine { at } else { usual } * 512)
+        Ok(if fine { at } else { usual } * sector)
     };
     Ok(vec![
         ("PMBR", 0, 512),
-        ("GPT Header", 512, 512),
-        ("GPT Entries", entries(1, 2)?, width * 512),
-        ("GPT Backup Entries", entries(end - 1, end - 1 - width)?, width * 512),
-        ("GPT Backup Header", (end - 1) * 512, 512),
+        ("GPT Header", sector, 512),
+        ("GPT Entries", entries(1, 2)?, width * sector),
+        ("GPT Backup Entries", entries(end - 1, end - 1 - width)?, width * sector),
+        ("GPT Backup Header", (end - 1) * sector, 512),
     ])
 }
 
@@ -44,10 +45,8 @@ pub fn save(
     quiet: bool,
     out: &mut impl Write,
 ) -> Result<u8> {
-    if bu_probe::sector(f)? != 512 {
-        return Err(Error::other("only 512-byte sectors are supported"));
-    }
-    let mut start = match prefix {
+    let mut start
+ = match prefix {
         Some(prefix) => prefix.to_owned(),
         None => match std::env::var_os("HOME") {
             Some(home) => PathBuf::from(home).join("sfdisk").into(),

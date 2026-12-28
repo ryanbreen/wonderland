@@ -87,7 +87,7 @@ pub(super) fn run(args: &[OsString], out: &mut impl Write) -> Result<()> {
     let opened = match fs::metadata(path) {
         Ok(meta) if meta.is_dir() => Err(io::ErrorKind::IsADirectory.into()),
         _ if looks || mounted.is_some() => File::open(path),
-        _ => bu_probe::image(Path::new(path), true),
+        _ => bu_probe::image(Path::new(path), true).and_then(crate::writable),
     };
     let mut f = opened.map_err(|e| {
         let why = bu_diag::file_error(&e);

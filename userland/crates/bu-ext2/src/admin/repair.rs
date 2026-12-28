@@ -59,7 +59,7 @@ pub(super) fn run(
         .ok_or_else(|| Error::other("expected an image"))?;
     let modify = flag(&p, "w") && !flag(&p, "c");
     let opened = if modify {
-        bu_probe::image(Path::new(path), true)
+        bu_probe::image(Path::new(path), true).and_then(crate::writable)
     } else {
         File::open(path)
     };

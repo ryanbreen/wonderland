@@ -4,12 +4,12 @@
 
 Change partition tables from scripts.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [110 test cases](../../userland/sfdisk/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [115 test cases](../../userland/sfdisk/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
 > [!NOTE]
-> **What's missing:** Disks with sectors of other sizes than 512 bytes, and SGI and Sun labels. [Limits](#limits) has more.
+> **What's missing:** SGI and Sun labels. [Limits](#limits) has more.
 
 ## Usage
 
@@ -57,7 +57,7 @@ Once every partition of the table is in use, sfdisk writes it and reads no furth
 
 A script without a partition line and without label: makes no new table. The one on the disk stays, and a disk without one is left alone with status 1.
 
-Before a disk is changed, sfdisk checks that nobody is using it or its partitions, and refuses otherwise. Afterward it has the kernel read the new table.
+Before a script changes a disk, sfdisk checks that nobody is using it or its partitions, and refuses otherwise. The commands that change one field of a table do not look, but `--delete` refuses to delete a partition that is in use, which the reference does. Afterward sfdisk has the kernel read the new table.
 
 A disk may hold a file system or something else of its own beside its table, and so may the place of a new partition. sfdisk names what it finds, and `--wipe` and `--wipe-partitions` say what becomes of it.
 
@@ -79,7 +79,7 @@ A disk may hold a file system or something else of its own beside its table, and
   Show headings in bold and warnings in red: always, never, or with auto, the default, when standard output is a terminal, `NO_COLOR` is not set, and TERM is not dumb
 
 - **`-f`**, **`--force`**\
-  Write to a disk that is in use
+  Write to a disk that is in use, and delete partitions that are
 
 - **`--lock[=yes|no|nonblock]`**\
   Before a change, take an exclusive flock(2) on the disk, so that udev and others that take it wait. yes, the default, also written as 1, waits for whoever has it; nonblock ends then with status 1; and no is also written as 0. Without `--lock`, the variable `LOCK_BLOCK_DEVICE` can hold the mode
@@ -104,6 +104,9 @@ A disk may hold a file system or something else of its own beside its table, and
 
 - **`-q`**, **`--quiet`**\
   Omit progress messages, and with `--list` and `--list-free` the lines on the disk
+
+- **`--sector-size SIZE`**\
+  Take sectors of 512, 1024, 2048, or 4096 bytes, whatever the disk says. This is for the image of a disk with larger sectors, as a file does not tell them: `sfdisk --sector-size 4096 -d disk.img`. A script counts in the sectors that its sector-size line names, and is converted for a disk with others. Its grain counts in bytes, and is rounded down to sectors of the disk, but to no less than one
 
 - **`-w`**, **`--wipe always|never|auto`**\
   Erase the signatures of file systems, RAID members, and swap areas that the disk itself holds. auto, the default, does so for a user at a terminal. What lies in one of the disk's partitions is not the disk's own and stays, such as the superblock of a RAID member in the last partition, which the reference takes for one of the disk and erases. A signature in the first 440 bytes, as of a FAT volume, goes only with a new table that clears the boot code. A script for a new table gives up the old partitions, and so removes that as well. Except with never, a new DOS table also removes the headers of an old GPT. With always, a new table clears the boot code in the first sector, which is kept otherwise
@@ -132,7 +135,7 @@ A disk may hold a file system or something else of its own beside its table, and
   List the bootable partitions, or make these the bootable ones. A `-` clears all. On a GPT disk, this is about the entries of the protective DOS table, which some firmware wants to see marked before it starts the disk. Only an entry that is in use can be marked, where the reference marks an empty one too
 
 - **`--delete DISK [N...]`**\
-  Delete these partitions, or all. Every N is a number that the disk has now, in any order. The reference counts again after each logical partition, so that 5 6 deletes 5 and 7. One that is not there, or given twice, is an error, and nothing is written
+  Delete these partitions, or all. Every N is a number that the disk has now, in any order. The reference counts again after each logical partition, so that 5 6 deletes 5 and 7. One that is not there, or given twice, is an error, and nothing is written. Nobody can mount a partition that goes. When another partition of the disk is in use, the kernel drops those that go right before the table is written, and gets them back when that fails. If it does not drop one, nothing is written
 
 - **`-d`**, **`--dump DISK`**\
   Print a reusable script
@@ -190,15 +193,15 @@ A disk may hold a file system or something else of its own beside its table, and
 
 ## Limits
 
-Disks must have sectors of 512 bytes. A DOS table has four primary partitions, of which one may be extended, with at most 60 logical ones in it. A logical partition needs one free sector before it for its boot record; the reference refuses some starts that are closer than 1 MiB to another partition. A second extended partition is refused, and so is a change that moves the extended partition, takes its type away, or leaves a logical one outside: the reference does all of this, and loses the logical partitions. When a boot record is damaged, the table can only be shown, dumped, and replaced by a new one.
+A DOS table has four primary partitions, of which one may be extended, with at most 60 logical ones in it. A logical partition needs one free sector before it for its boot record; the reference refuses some starts that are closer than 1 MiB to another partition. A second extended partition is refused, and so is a change that moves the extended partition, takes its type away, or leaves a logical one outside: the reference does all of this, and loses the logical partitions. When a boot record is damaged, the table can only be shown, dumped, and replaced by a new one.
 
 A GPT can have up to 131072 entries of 128 bytes each. When one of its copies is damaged, the other one is used, and the next change writes both. When its protective DOS table is damaged so that it looks like another one, the disk is shown as a DOS disk with a warning. Such a table can't be changed, not even with `--delete`; the reference changes it. A script for a new table still replaces it. The same is so for a disk that ends before its GPT does, such as a copy that was cut short.
 
 When a partition reaches past the end of the disk, nothing else changes before it is deleted or made smaller; the reference makes such changes.
 
-`--move-data` changes nothing, not even the table, when the partition gets smaller, also with the start that it had, when a boot record of a logical partition is where the data would go, or when the log can't be begun or is not a regular file. The same is so when the old place or any of the new one is in use, by whatever name DISK is given, also through a loop device over it, and when the system does not tell, as without `/sys`. This is looked at right before the first write, also with `--force`, `--no-act`, and `--no-reread`, and nobody can mount either place until the table is written. The reference writes the table in these cases, and leaves the data behind. It takes an extended partition too, which is refused here. Where the places overlap, each part of the data is on the disk itself before the next one goes over it, so a move by a small distance takes longer than with the reference. It shows no progress.
+`--move-data` changes nothing, not even the table, when the partition gets smaller, also with the start that it had, when a boot record of a logical partition is where the data would go, or when the log can't be begun or is not a regular file. The same is so when the old place or any of the new one is in use, by whatever name DISK is given, also through a loop device over it, and when the system does not tell, as without `/sys`. This is looked at right before the first write, also with `--force`, `--no-act`, and `--no-reread`, and nobody can mount either place until the table is written. When another partition of the disk is in use, the kernel drops the old one before its data moves, and gets it back when that fails. If it does not drop it, nothing is changed. The reference writes the table in these cases, and leaves the data behind. It takes an extended partition too, which is refused here. Where the places overlap, each part of the data is on the disk itself before the next one goes over it, so a move by a small distance takes longer than with the reference. It shows no progress.
 
-`--discard-free` refuses a disk that is in use as a whole, an image file behind a loop device, a disk with a signature of its own beside the table, such as a FAT file system without partitions, whose boot sector looks like a DOS table, a DOS table without partitions, a table with errors, and sectors of other than 512 bytes. It also refuses a disk where the kernel knows a partition that the table has not, or does not tell which it knows, and one where an area that the table leaves free is mounted or otherwise in use. It looks right before it discards, and after it has the lock. The reference takes such a FAT file system and such an empty table for free space and discards them, and it supports other sectors.
+`--discard-free` refuses a disk that is in use as a whole, an image file behind a loop device, a disk with a signature of its own beside the table, such as a FAT file system without partitions, whose boot sector looks like a DOS table, a DOS table without partitions, and a table with errors. It also refuses a disk where the kernel knows a partition that the table has not, or does not tell which it knows, and one where an area that the table leaves free is mounted or otherwise in use. It looks right before it discards, and after it has the lock. The reference takes such a FAT file system and such an empty table for free space and discards them.
 
 A partition with data in its first sector does not become an extended one, whose boot record goes there. Delete it first.
 
@@ -208,7 +211,7 @@ Scripts are limited to 64 KiB. GPT names use up to 36 units of UTF-16. A size of
 
 The reference also takes a partition number after DISK, and changes the partition one above it. That is refused here: use `--partno`.
 
-These options are not supported: `-Y` or `--label-nested`, `--move-use-fsync`, and `--sector-size`. In a script, the header grain: can only be 512 or 1M; the reference takes others, such as 4096. Without a DISK, `--list`, `--list-free`, `--verify`, `--show-geometry`, and `--show-size` leave out RAM disks. When one of several disks can't be opened, the others still follow; the reference stops there with `--verify` and `--show-geometry`. Every disk has 255 heads and 63 sectors here, where the reference shows what the kernel says of a device.
+These options are not supported: `-Y` or `--label-nested`, and `--move-use-fsync`. Without a DISK, `--list`, `--list-free`, `--verify`, `--show-geometry`, and `--show-size` leave out RAM disks. When one of several disks can't be opened, the others still follow; the reference stops there with `--verify` and `--show-geometry`. Every disk has 255 heads and 63 sectors here, where the reference shows what the kernel says of a device.
 
 ## Where it works
 

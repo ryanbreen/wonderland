@@ -287,6 +287,9 @@
     {"id": "progress", "argv": ["-fn", "-C", "1", "disk"], "fixture": "folders", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
     {"id": "damaged-blocks", "argv": ["-fp", "-L", "list", "disk"], "fixture": "image", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
     {"id": "packed", "argv": ["-fyD", "disk"], "fixture": "folders", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
-    {"id": "undo", "argv": ["-fy", "-z", "log", "disk"], "source": "gnu", "fixture": "typed", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000"}}
+    {"id": "undo", "argv": ["-fy", "-z", "log", "disk"], "source": "gnu", "fixture": "typed", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000"}},
+    {"id": "quota-read", "argv": ["-fn", "disk"], "fixture": "quota", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
+    {"id": "quota-repair", "argv": ["-fy", "disk"], "fixture": "quota", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
+    {"id": "another-volume", "argv": ["-fp", "disk"], "fixture": "luks", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"}
   ]
 }
