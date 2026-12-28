@@ -40,7 +40,7 @@ fn is_name(name: &[u8]) -> bool {
 impl Volume<'_> {
     /// Whether an entry with this inode, type, and name can be true.
     fn is_likely(&self, n: usize, kind: u8, name: &[u8]) -> bool {
-        if n == 0 || n > self.inodes() || !is_name(name) || self.orphan_file() == Some(n) {
+        if n == 0 || n > self.inodes() || !is_name(name) || self.is_kept(n) {
             return false;
         }
         let state = self.nodes.state(n);

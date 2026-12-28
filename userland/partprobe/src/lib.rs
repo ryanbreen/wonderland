@@ -89,12 +89,7 @@ fn inspect(path: &OsStr, summary: bool, dry: bool, out: &mut impl Write) -> io::
         // a loop device has changed. Without the right to drop it, it still serves.
         let _ = Block::Flush.apply(f.as_fd());
     }
-    // The kernel can read a table that counts in larger sectors, but we cannot.
-    let small = bu_probe::sector(&f)? == 512;
-    let table = match small {
-        true => bu_part::Table::load(&mut f)?,
-        false => None,
-    };
+    let table = bu_part::Table::load(&mut f)?;
     // That of a PC-98 ends as a DOS table does.
     let other = other_kind(&mut f)?.filter(|kind| table.is_none() || *kind == "pc98");
     let unread = |kind| {
@@ -117,7 +112,7 @@ fn inspect(path: &OsStr, summary: bool, dry: bool, out: &mut impl Write) -> io::
             writeln!(bu_sys::messages(), "Error: {note}")?;
         }
         if t.displaced {
-            let more = f.seek(io::SeekFrom::End(0))? / 512 - t.sectors as u64;
+            let more = f.seek(io::SeekFrom::End(0))? / t.sector as u64 - t.sectors as u64;
             let start = b"Warning: Not all of the space available to ";
             let line = [&start[..], std::fs::canonicalize(path)?.as_os_str().as_bytes()].concat();
             bu_sys::messages().write_all(&line)?;
@@ -134,11 +129,6 @@ fn inspect(path: &OsStr, summary: bool, dry: bool, out: &mut impl Write) -> io::
         let mut refused = match Block::Reread.apply(f.as_fd()) {
             Err(e) if one_by_one.contains(&e.kind()) => match &table {
                 Some(table) => table.inform(&f)?,
-                None if !small => {
-                    return Err(io::Error::other(
-                        "a disk in use can only be refreshed with sectors of 512 bytes",
-                    ))
-                }
                 // Its partitions are not known, and those that the kernel has can be good.
                 None => match other {
                     Some(kind) => return Err(unread(kind)),
@@ -159,9 +149,6 @@ fn inspect(path: &OsStr, summary: bool, dry: bool, out: &mut impl Write) -> io::
             )?;
             return Ok(false);
         }
-    }
-    if summary && !small {
-        return Err(io::Error::other("the summary needs sectors of 512 bytes"));
     }
     if let Some(kind) = other.filter(|_| summary) {
         return Err(unread(kind));

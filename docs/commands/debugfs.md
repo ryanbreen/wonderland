@@ -109,7 +109,7 @@ With `-l` in place of the operands, the last two list their fields. A value that
 
 ln, unlink, `kill_file`, clri, and the last two bypass consistency checks. Keep an independent backup, and run e2fsck afterward.
 
-No edit is possible while the journal holds changes that are not in their places yet, when a group descriptor is damaged, or on an image with a feature that [e2fsck(8)](e2fsck.md) does not know, such as encryption, quotas, bigalloc, or `inline_data`. When an image was not closed cleanly, its bitmaps may be wrong, and requests that need free blocks or inodes are refused. Run e2fsck first.
+No edit is possible while the journal holds changes that are not in their places yet, when a group descriptor is damaged, or on an image with a feature that [e2fsck(8)](e2fsck.md) does not know, such as encryption, bigalloc, or `inline_data`. The files that quota keeps are not changed with the others, so a disk that has them is marked for a check, which writes them again. When an image was not closed cleanly, its bitmaps may be wrong, and requests that need free blocks or inodes are refused. Run e2fsck first.
 
 ## Other options
 

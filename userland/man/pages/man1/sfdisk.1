@@ -75,9 +75,10 @@ too late: to try a script, use \-\-no\-act.
 A script without a partition line and without label: makes no new table. The one
 on the disk stays, and a disk without one is left alone with status 1.
 .PP
-Before a disk is changed, sfdisk checks that nobody is using it or its
-partitions, and refuses otherwise. Afterward it has the kernel read the new
-table.
+Before a script changes a disk, sfdisk checks that nobody is using it or its
+partitions, and refuses otherwise. The commands that change one field of a table do not look,
+but \-\-delete refuses to delete a partition that is in use, which the reference does. Afterward
+sfdisk has the kernel read the new table.
 .PP
 A disk may hold a file system or something else of its own beside its table, and so
 may the place of a new partition. sfdisk names what it finds, and \-\-wipe and
@@ -93,7 +94,9 @@ reference marks an empty one too
 .B \-\-delete DISK [N...]
 Delete these partitions, or all. Every N is a number that the disk has now, in any order. The
 reference counts again after each logical partition, so that 5 6 deletes 5 and 7. One that is
-not there, or given twice, is an error, and nothing is written
+not there, or given twice, is an error, and nothing is written. Nobody can mount a partition that goes.
+When another partition of the disk is in use, the kernel drops those that go right before the table is
+written, and gets them back when that fails. If it does not drop one, nothing is written
 .TP
 .B \-d, \-\-dump DISK
 Print a reusable script
@@ -185,7 +188,7 @@ Show headings in bold and warnings in red: always, never, or with auto, the defa
 standard output is a terminal, NO_COLOR is not set, and TERM is not dumb
 .TP
 .B \-f, \-\-force
-Write to a disk that is in use
+Write to a disk that is in use, and delete partitions that are
 .TP
 .B \-\-lock[=yes|no|nonblock]
 Before a change, take an exclusive flock(2) on the disk, so that udev and others that take
@@ -228,6 +231,13 @@ ones. fdisk(1) names them
 .B \-q, \-\-quiet
 Omit progress messages, and with \-\-list and \-\-list\-free the lines on the disk
 .TP
+.B \-\-sector\-size SIZE
+Take sectors of 512, 1024, 2048, or 4096 bytes, whatever the disk says. This is for the image of a
+disk with larger sectors, as a file does not tell them:
+.BR "sfdisk \-\-sector\-size 4096 \-d disk.img" .
+A script counts in the sectors that its sector\-size line names, and is converted for a disk with others.
+Its grain counts in bytes, and is rounded down to sectors of the disk, but to no less than one
+.TP
 .B \-w, \-\-wipe always|never|auto
 Erase the signatures of file systems, RAID members, and swap areas that the disk
 itself holds. auto, the default, does so for a user at a terminal. What lies in one of the disk's partitions is not the disk's own and stays,
@@ -259,7 +269,7 @@ Show this guide
 .B \-v, \-\-version
 Show the version
 .SH LIMITS
-Disks must have sectors of 512 bytes. A DOS table has four primary partitions, of
+A DOS table has four primary partitions, of
 which one may be extended, with at most 60 logical ones in it. A logical partition
 needs one free sector before it for its boot record; the reference refuses some
 starts that are closer than 1 MiB to another partition. A second extended
@@ -283,18 +293,19 @@ start that it had, when a boot record of a logical partition is where the data w
 log can't be begun or is not a regular file. The same is so when the old place or any of the new one is
 in use, by whatever name DISK is given, also through a loop device over it, and when the system does not
 tell, as without /sys. This is looked at right before the first write, also with \-\-force, \-\-no\-act, and
-\-\-no\-reread, and nobody can mount either place until the table is written. The reference writes the table
+\-\-no\-reread, and nobody can mount either place until the table is written. When another partition of the disk is in
+use, the kernel drops the old one before its data moves, and gets it back when that fails. If it does not
+drop it, nothing is changed. The reference writes the table
 in these cases, and leaves the data behind. It takes an extended partition too, which is refused
 here. Where the places overlap, each part of the data is on the disk itself before the next one
 goes over it, so a move by a small distance takes longer than with the reference. It shows no progress.
 .PP
 \-\-discard\-free refuses a disk that is in use as a whole, an image file behind a loop device, a disk
 with a signature of its own beside the table, such as a FAT file system without partitions, whose
-boot sector looks like a DOS table, a DOS table without partitions, a table with errors, and sectors
-of other than 512 bytes. It also refuses a disk where the kernel knows a partition that the table has
+boot sector looks like a DOS table, a DOS table without partitions, and a table with errors. It also refuses a disk where the kernel knows a partition that the table has
 not, or does not tell which it knows, and one where an area that the table leaves free is mounted
 or otherwise in use. It looks right before it discards, and after it has the lock. The reference takes such a FAT file system and such an empty
-table for free space and discards them, and it supports other sectors.
+table for free space and discards them.
 .PP
 A partition with data in its first sector does not become an extended one, whose
 boot record goes there. Delete it first.
@@ -311,8 +322,7 @@ where the reference makes a partition of one sector, or of type 0. The GPT comma
 The reference also takes a partition number after DISK, and changes the partition
 one above it. That is refused here: use \-\-partno.
 .PP
-These options are not supported: \-Y or \-\-label\-nested, \-\-move\-use\-fsync, and \-\-sector\-size.
-In a script, the header grain: can only be 512 or 1M; the reference takes others, such as 4096.
+These options are not supported: \-Y or \-\-label\-nested, and \-\-move\-use\-fsync.
 Without a DISK, \-\-list, \-\-list\-free, \-\-verify, \-\-show\-geometry, and \-\-show\-size leave out RAM
 disks. When one of several disks can't be opened, the others still follow; the reference stops there
 with \-\-verify and \-\-show\-geometry. Every disk has 255 heads and 63 sectors here, where the reference

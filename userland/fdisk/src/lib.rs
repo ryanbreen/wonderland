@@ -20,7 +20,8 @@ const HELP: &str = "Usage: fdisk [OPTIONS] DISK
        fdisk -l [OPTIONS] [DISK...]
        fdisk -s DISK...
 Show or edit the partition table of a disk, a block device or an image file.
-  -b, --sector-size 512     The size of a sector; no other is supported
+  -b, --sector-size SIZE    Take sectors of 512, 1024, 2048, or 4096 bytes,
+                            whatever the disk says
   -B, --protect-boot        Keep the boot code when a new table is written
       --bytes               Show sizes in bytes
   -c, --compatibility[=nondos]  Accepted; the DOS mode is not supported
@@ -139,14 +140,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<Option<u8>> {
                 _ => return refuse(format!("unknown compatibility mode '{value}'")),
             },
             "lock" => lock = Some(o.value),
-            "sector-size" => match value.parse::<u32>() {
-                Ok(512) => {}
-                Ok(1024 | 2048 | 4096) => {
-                    return refuse("only sectors of 512 bytes are supported".into())
-                }
-                Ok(_) => return refuse("invalid sector size argument".into()),
-                Err(_) => return refuse(format!("invalid sector size argument: '{value}'")),
-            },
+            "sector-size" => view.sector = Some(sfdisk::sector_size(value)?),
             _ => {}
         }
     }
@@ -176,15 +170,12 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<Option<u8>> {
             writeln!(out, "\n")?
         }
         let len = bu_probe::size(&f)? as usize;
+        let sector = sfdisk::sector(&f, view.sector)?;
         // A disk too small for a table has none.
-        let table = if len < 1024 {
-            None
-        } else {
-            Table::load(&mut f)?
-        };
+        let table = Table::load_as(&mut f, sector)?;
         let table = table.filter(|t| only.is_none_or(|gpt| gpt == t.gpt));
         sfdisk::notes(table.as_ref())?;
-        sfdisk::list(out, path.as_bytes(), len, table.as_ref(), view)?
+        sfdisk::list(out, path.as_bytes(), [len, sector], table.as_ref(), view)?
     }
     Ok(Some(status))
 }
@@ -234,7 +225,7 @@ fn start(
             "This disk is currently in use - repartitioning is probably a bad idea.\nIt's recommended to umount all file systems, and swapoff all swap\npartitions on this disk.\n",
         )?;
     }
-    let table = sfdisk::load_grown(&mut f)?;
+    let table = sfdisk::load_grown(&mut f, view.sector)?;
     sfdisk::notes(table.as_ref())?;
     if let (Some(gpt), Some(t)) = (only, &table) {
         if gpt != t.gpt {

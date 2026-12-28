@@ -301,7 +301,7 @@ impl Volume<'_> {
                 if state & USED != 0
                     && matches!(state & KIND, 1 | 2 | 7)
                     && usual
-                    && self.orphan_file() != Some(n)
+                    && !self.is_kept(n)
                 {
                     self.convert_file(n)?;
                 }

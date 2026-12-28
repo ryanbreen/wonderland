@@ -463,6 +463,9 @@
       "tree": [
         "disk"
       ]
-    }
+    },
+    {"id": "features", "argv": ["-O", "dir_nlink,^huge_file", "disk"], "fixture": "ext4-whole", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
+    {"id": "feature-refused", "argv": ["-O", "bigalloc", "disk"], "fixture": "ext4-whole", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
+    {"id": "journal-too-small", "argv": ["-j", "disk"], "fixture": "ext4-whole", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"}
   ]
 }
