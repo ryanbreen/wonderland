@@ -4,6 +4,7 @@ extern crate alloc;
 use alloc::{boxed::Box, collections::{BTreeMap, VecDeque}, format, string::String, vec, vec::Vec};
 
 mod composed;
+mod rewrap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Color { pub r: u8, pub g: u8, pub b: u8 }
@@ -63,6 +64,10 @@ const STRUCK: u8 = 2;
 const BLINK: u8 = 4;
 const RAW: u8 = 8;
 const MARKED: u8 = 16;
+/// In the last cell of a row: its text goes on in the next one, which began only because this one was full.
+const WRAPS: u8 = 32;
+/// The same cell has no text: a wide character had no place in it.
+const SPACER: u8 = 64;
 
 impl Cell {
     /// An empty place in the default colors.
@@ -78,11 +83,17 @@ impl Cell {
     pub fn raw_byte(&self) -> Option<u8> { (self.flags & RAW != 0).then_some(self.more as u8) }
 
     /// Whether nothing was ever put here, as far as one can see.
-    fn is_blank(&self) -> bool { self.ch == ' ' && self.bg == BG_COLOR && self.flags == 0 && !self.underline && !self.inverse }
+    fn is_blank(&self) -> bool { self.is_plain_space() && self.bg == BG_COLOR }
+
+    /// Whether only a background can be seen here.
+    fn is_plain_space(&self) -> bool { self.ch == ' ' && self.flags == 0 && !self.underline && !self.inverse }
+
+    /// Whether it has a character that takes the next cell too.
+    fn is_wide(&self) -> bool { !self.ch.is_ascii() && self.flags & RAW == 0 && bu_locale::wcwidth(self.ch) == 2 }
 
     /// Take a wide character away, the other half of which is lost.
     fn cut_wide(&mut self) {
-        if !self.ch.is_ascii() && self.flags & RAW == 0 && bu_locale::wcwidth(self.ch) == 2 {
+        if self.is_wide() {
             self.ch = ' ';
             self.flags &= !MARKED;
         }
@@ -329,6 +340,9 @@ pub struct TermEmu {
     /// The default colors change places (DECSCNM).
     reversed: bool,
     application_cursor_keys: bool,
+    application_keypad: bool,
+    /// With Num Lock on, the number pad types whatever a program asked for (1035).
+    num_lock_types: bool,
     bracketed_paste: bool,
     /// The mode that says what a program hears of the pointer (1000, 1002, or 1003), or 0.
     mouse: u16,
@@ -358,6 +372,8 @@ pub struct TermEmu {
     pub scrollback: Scrollback,
     /// Rows of the main screen below the last one, for which a shorter window has no place.
     below: Vec<Vec<Cell>>,
+    /// Rows at the end of the history that no output put there, but a smaller window.
+    lifted: usize,
     /// Answers to the program's questions, for the owner to send.
     pub replies: VecDeque<u8>,
 }
@@ -378,6 +394,8 @@ fn resized<'a>(rows: impl Iterator<Item = &'a [Cell]>, new_cols: usize, new_rows
         let width = old.len().min(new_cols);
         new[..width].copy_from_slice(&old[..width]);
         if wide_cells && width < old.len() { new[width - 1].cut_wide(); }
+        // In a row of another width this cell does not say any more how the text goes on.
+        if new_cols != old.len() { new[width - 1].flags &= !(WRAPS | SPACER); }
     }
     result
 }
@@ -475,6 +493,8 @@ impl TermEmu {
             cursor_color: None,
             reversed: false,
             application_cursor_keys: false,
+            application_keypad: false,
+            num_lock_types: true,
             bracketed_paste: false,
             mouse: 0,
             decimal_mouse: false,
@@ -496,6 +516,7 @@ impl TermEmu {
             screen_generation: 0,
             scrollback: Scrollback::default(),
             below: Vec::new(),
+            lifted: 0,
             replies: VecDeque::new(),
         }
     }
@@ -506,58 +527,46 @@ impl TermEmu {
         Self { wide_cells: true, ..Self::new(cols, rows) }
     }
 
-    /// Change the size. A shorter main screen gives up the empty rows below its text and its cursor.
-    /// If those are too few, rows leave at the top, into the history, until the cursor is in the first
-    /// row, and what is still too much waits below the screen. A taller one takes all of them back.
-    /// The alternate screen only keeps the row of the cursor: its program draws it again. A narrower
-    /// screen cuts its rows, and those of the history stay as they are.
+    /// Change the size. The main screen and its history are wrapped again at the new width, and get their
+    /// old look back at the old one. `Screen::resize` says which of the rows are on the screen then. The
+    /// alternate screen only keeps the row of the cursor, and cuts long rows: its program draws it again.
     pub fn resize(&mut self, new_cols: usize, new_rows: usize) {
         let (cols, rows) = (new_cols.max(1), new_rows.max(1));
-        let (old_cols, old_rows) = (self.cols, self.rows);
-        if (cols, rows) == (old_cols, old_rows) { return; }
-        let (wide, history, below) = (self.wide_cells, &mut self.scrollback.lines, &mut self.below);
-        let mut refit = |cells: &mut Vec<Cell>, cursor: &mut usize, saved: &mut SavedCursor, main: bool| {
-            let used = if !main {
-                *cursor
-            } else if !below.is_empty() {
-                old_rows - 1
-            } else {
-                let text = cells.chunks_exact(old_cols).rposition(|row| !row.iter().all(Cell::is_blank));
-                text.map_or(*cursor, |last| last.max(*cursor))
-            };
-            let up = (used + 1).saturating_sub(rows).min(*cursor);
-            let room = if main { rows.saturating_sub(old_rows) } else { 0 };
-            let risen: Vec<_> = below.drain(..room.min(below.len())).collect();
-            let down = (room - risen.len()).min(history.len());
-            let back = history.split_off(history.len() - down);
-            let old = back.iter().map(Vec::as_slice).chain(cells.chunks_exact(old_cols).skip(up)).chain(risen.iter().map(Vec::as_slice));
-            let new = resized(old, cols, rows, wide);
-            if main {
-                below.splice(..0, cells.chunks_exact(old_cols).take(used + 1).skip(up + rows).map(<[Cell]>::to_vec));
-                history.extend(cells.chunks_exact(old_cols).take(up).map(<[Cell]>::to_vec));
-                history.drain(..history.len().saturating_sub(HISTORY));
-                // Someone who looks at the history goes on looking at the same rows.
-                if self.view_offset != 0 { self.view_offset = (self.view_offset + up).saturating_sub(down).min(history.len()); }
-            }
-            *cells = new;
-            *cursor = *cursor + down - up;
-            saved.y += down as isize - up as isize;
+        let old_cols = self.cols;
+        if (cols, rows) == (old_cols, self.rows) { return; }
+        let mut here = self.cursor_state();
+        if self.alternate {
+            let up = (self.cursor_y + 1).saturating_sub(rows);
+            self.cells = resized(self.cells.chunks_exact(old_cols).skip(up), cols, rows, self.wide_cells);
+            here = SavedCursor { x: here.x.min(cols - 1), y: here.y - up as isize, pending_wrap: false, ..here };
+            self.saved_cursor.y -= up as isize;
             // The next graphic has a place now in a row that was full, or its last one was cut.
-            saved.pending_wrap &= cols == old_cols;
-        };
-        refit(&mut self.cells, &mut self.cursor_y, &mut self.saved_cursor, !self.alternate);
-        if let Some(main) = &mut self.main_screen {
-            let mut y = main.cursor.y as usize;
-            refit(&mut main.cells, &mut y, &mut main.saved_cursor, true);
-            (main.scroll_top, main.scroll_bottom) = (0, rows - 1);
-            (main.cursor.x, main.cursor.y) = (main.cursor.x.min(cols - 1), y as isize);
-            main.cursor.pending_wrap = false;
+            self.saved_cursor.pending_wrap &= cols == old_cols;
         }
+        let (cells, cursor, saved) = match &mut self.main_screen {
+            Some(main) => {
+                (main.scroll_top, main.scroll_bottom) = (0, rows - 1);
+                (&mut main.cells, &mut main.cursor, &mut main.saved_cursor)
+            }
+            None => (&mut self.cells, &mut here, &mut self.saved_cursor),
+        };
+        rewrap::Screen {
+            history: &mut self.scrollback.lines, lifted: &mut self.lifted, cells, below: &mut self.below,
+            cursor, saved, view_offset: &mut self.view_offset,
+        }.resize(old_cols, cols, rows, self.wide_cells);
         (self.cols, self.rows) = (cols, rows);
         (self.scroll_top, self.scroll_bottom) = (0, rows - 1);
         (self.left, self.right) = (0, cols - 1);
         self.tab_stops.extend((self.tab_stops.len()..cols).map(usual_tab_stop));
-        self.move_to(self.cursor_x, self.cursor_y);
+        (self.cursor_x, self.cursor_y, self.pending_wrap) = (here.x, here.y as usize, here.pending_wrap);
+    }
+
+    /// Whether the text of a row of the view goes on in the next one, which began only because this one was full.
+    pub fn view_wraps(&self, y: usize) -> bool {
+        let history = self.scrollback.lines.len();
+        let row = history - self.view_offset + y;
+        let last = if row < history { self.scrollback.lines[row].last() } else { self.cells.get((row - history + 1) * self.cols - 1) };
+        last.is_some_and(|cell| cell.flags & WRAPS != 0)
     }
 
     /// A cell of the live screen, from (0, 0) at the top left.
@@ -587,7 +596,9 @@ impl TermEmu {
     /// A wide glyph's second column contributes no character to copied text.
     /// Check the current pair so overwriting either column cannot leave a stale marker.
     pub fn view_text_char(&self, x: usize, y: usize) -> Option<char> {
-        let ch = self.view_cell(x, y).display_char();
+        let cell = self.view_cell(x, y);
+        let ch = cell.display_char();
+        if cell.flags & SPACER != 0 { return None; }
         if self.wide_cells && ch == ' ' && x > 0 && bu_locale::wcwidth(self.view_cell(x - 1, y).ch) == 2 {
             None
         } else {
@@ -609,6 +620,10 @@ impl TermEmu {
     pub fn alternate_screen(&self) -> bool { self.alternate }
     pub fn title(&self) -> &str { &self.title }
     pub fn application_cursor_keys(&self) -> bool { self.application_cursor_keys }
+    /// Whether the number pad's keys that type something send their codes (DECKPAM) in its place.
+    /// A program that asks for them, as each does that sends `smkx` of `xterm-256color`, gets them
+    /// only without Num Lock.
+    pub fn keypad_codes(&self, num_lock: bool) -> bool { self.application_keypad && !(num_lock && self.num_lock_types) }
     pub fn cursor_visible(&self) -> bool { self.cursor_visible }
     /// What the cursor looks like (DECSCUSR): 1 is a block, 2 a line below, 3 a line before the
     /// character, and 0 what no program chose. That is to be a line below too: a program that asks
@@ -814,6 +829,8 @@ impl TermEmu {
             b'8' => self.restore_cursor(self.saved_cursor),
             b'Z' => self.reply(ATTRIBUTES),
             b'c' => self.reset(),
+            // DECKPAM and DECKPNM.
+            b'=' | b'>' => self.application_keypad = byte == b'=',
             // HP's Memory Lock, for the rows above the cursor, and Unlock.
             b'l' if self.cursor_y < self.scroll_bottom => self.scroll_top = self.cursor_y,
             b'm' => self.scroll_top = 0,
@@ -1034,11 +1051,13 @@ impl TermEmu {
             12 => Some(self.cursor_blinks),
             25 => Some(self.cursor_visible),
             47 | 1047 | 1049 => Some(self.alternate),
+            66 => Some(self.application_keypad),
             69 => Some(self.side_margins),
             1000 | 1002 | 1003 => Some(self.mouse == mode),
             1004 => Some(self.focus_reports),
             1006 => Some(self.decimal_mouse),
             1007 => Some(self.wheel_keys),
+            1035 => Some(self.num_lock_types),
             2004 => Some(self.bracketed_paste),
             _ => None,
         }
@@ -1058,6 +1077,7 @@ impl TermEmu {
             }
             12 => self.cursor_blinks = on,
             25 => self.cursor_visible = on,
+            66 => self.application_keypad = on,
             69 => {
                 self.side_margins = on;
                 (self.left, self.right) = (0, self.cols - 1);
@@ -1075,6 +1095,7 @@ impl TermEmu {
             1004 => self.focus_reports = on,
             1006 => self.decimal_mouse = on,
             1007 => self.wheel_keys = on,
+            1035 => self.num_lock_types = on,
             2004 => self.bracketed_paste = on,
             _ => {}
         }
@@ -1094,20 +1115,28 @@ impl TermEmu {
             1 => 0..cursor + 1,
             2 => 0..self.cells.len(),
             // The history, which is xterm's own. The screen stays.
-            3 => return self.scrollback.lines.clear(),
+            3 => {
+                self.scrollback.lines.clear();
+                self.lifted = 0;
+                return;
+            }
             _ => return,
         };
         if part != 1 { self.forget_below(); }
+        if erased.start == 0 && part != 1 { self.part_from_above(0); }
         if erased.len() == self.cells.len() { self.screen_generation = self.screen_generation.wrapping_add(1); }
         self.cut_wide(erased.start);
         let blank = self.erased();
         self.cells[erased].fill(blank);
     }
 
-    /// The rows that a shorter window has no place for are gone: what is above them moved, or a program
-    /// erased the rest of the screen.
+    /// The rows that a smaller window has no place for are no part of the screen any more: what is next to
+    /// them moved, or a program erased the rest of the screen. The ones above it stay in the history.
     fn forget_below(&mut self) {
-        if !self.alternate { self.below.clear(); }
+        if !self.alternate {
+            self.below.clear();
+            self.lifted = 0;
+        }
     }
 
     /// A space in the look of the pen. A cell has no faint or hidden text, only the colors that make it so.
@@ -1192,6 +1221,10 @@ impl TermEmu {
     /// Go to the next row if the last graphic filled its own.
     fn wrap(&mut self) {
         if core::mem::take(&mut self.pending_wrap) && self.autowrap {
+            // Between margins at the sides a row is a piece of several texts.
+            if (self.first_column(), self.end_column()) == (0, self.cols) {
+                self.cells[(self.cursor_y + 1) * self.cols - 1].flags |= WRAPS;
+            }
             self.index(false);
             self.cursor_x = self.first_column();
         }
@@ -1276,6 +1309,7 @@ impl TermEmu {
         if wide && self.cursor_x == self.end_column() - 1 {
             // Both halves have to be in one row: in the next one, or without autowrap at the end of this one.
             if self.autowrap {
+                self.cells[self.cursor_y * self.cols + self.cursor_x].flags |= SPACER;
                 self.pending_wrap = true;
                 self.wrap();
             } else {
@@ -1335,7 +1369,22 @@ impl TermEmu {
         self.alternate = enabled;
     }
 
+    /// End the text of the row above this one with that row.
+    fn part_from_above(&mut self, row: usize) {
+        let above = match (row * self.cols).checked_sub(1) {
+            Some(last) => Some(&mut self.cells[last]),
+            None if self.alternate => None,
+            None => self.scrollback.lines.back_mut().and_then(|row| row.last_mut()),
+        };
+        if let Some(cell) = above { cell.flags &= !(WRAPS | SPACER); }
+    }
+
     fn scroll_region(&mut self, top: usize, bottom: usize, count: usize, down: bool) {
+        self.part_from_above(top);
+        self.move_rows(top, bottom, count, down);
+    }
+
+    fn move_rows(&mut self, top: usize, bottom: usize, count: usize, down: bool) {
         let n = count.min(bottom - top + 1);
         if n != 0 { self.scroll_generation = self.scroll_generation.wrapping_add(1); }
         self.forget_below();
@@ -1343,6 +1392,8 @@ impl TermEmu {
         let end = (bottom + 1) * self.cols;
         let shift = n * self.cols;
         let blank = self.erased();
+        // The text of the last row that moves down does not go on in what is below it then.
+        if down && end - shift > start { self.cells[end - shift - 1].flags &= !(WRAPS | SPACER); }
         if (self.left, self.right) != (0, self.cols - 1) {
             for i in 0..=bottom - top {
                 // The rows are taken in an order in which none is needed after it was written.
@@ -1377,9 +1428,11 @@ impl TermEmu {
     fn scroll_up(&mut self, count: usize) {
         if !self.alternate && (self.scroll_top, self.scroll_bottom) == (0, self.rows - 1) && (self.left, self.right) == (0, self.cols - 1) {
             for row in self.cells.chunks_exact(self.cols).take(count) {
-                if self.scrollback.lines.len() == HISTORY { self.scrollback.lines.pop_front(); }
+                // A narrower window can have made more rows of them.
+                while self.scrollback.lines.len() >= HISTORY { self.scrollback.lines.pop_front(); }
                 self.scrollback.lines.push_back(row.to_vec());
             }
+            return self.move_rows(0, self.rows - 1, count, false);
         }
         self.scroll_region(self.scroll_top, self.scroll_bottom, count, false);
     }
@@ -1390,10 +1443,14 @@ impl TermEmu {
         let end = self.cursor_y * self.cols + if cmd == b'X' { self.cols } else { self.end_column() };
         let n = count.min(end - start);
         let blank = self.erased();
+        // A row that text moves in still goes on in the next one, unless its last cell is empty then.
+        let goes_on = self.cells[end - 1].flags & WRAPS;
+        self.cells[end - 1].flags &= !(WRAPS | SPACER);
         match cmd {
             b'@' => {
                 self.cells.copy_within(start..end - n, start + n);
                 self.cells[start..start + n].fill(blank);
+                self.cells[end - 1].flags |= goes_on;
                 // Only half of a wide character may have reached the last column.
                 if self.wide_cells && self.cols > 1 { self.cells[end - 1].cut_wide(); }
             }
@@ -1442,7 +1499,7 @@ impl TermEmu {
         (self.scroll_top, self.scroll_bottom) = (0, self.rows - 1);
         (self.left, self.right, self.side_margins, self.origin) = (0, self.cols - 1, false, false);
         (self.insert, self.autowrap, self.cursor_visible) = (false, true, true);
-        self.application_cursor_keys = false;
+        (self.application_cursor_keys, self.application_keypad) = (false, false);
     }
 
     fn string_byte(&mut self, byte: u8) {

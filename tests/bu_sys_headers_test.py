@@ -96,6 +96,7 @@ KNOWN = {
        for name in ("loop_config", "cachestat", "sched_util_min", "sched_util_max", "open_how",
                     "mount_attr", "landlock_path_beneath_attr")},
     ("macos", "openpty"): "the modes and the size are only read: openpty(3)",
+    ("", "mmsghdr"): "only for recvmmsg of Linux; elsewhere it holds what recvmsg gave, one at a time",
 }
 
 # The C record of each `repr(C)` record, and its fields in the order of ours; `-` has none there.
@@ -122,6 +123,7 @@ Interface: <ifaddrs next=ifa_next name=ifa_name flags=ifa_flags address=ifa_addr
 Vector: iovec base=iov_base len=iov_len
 icmp6.rs/Header: msghdr name=msg_name name_len=msg_namelen vectors=msg_iov vectors_len=msg_iovlen
     control=msg_control control_len=msg_controllen flags=msg_flags
+Many: mmsghdr header=msg_hdr size=msg_len
 freebsd/Mask(): cpuset_t 0=-
 freebsd/Stat: >stat dev=st_dev ino=st_ino nlink=st_nlink mode=st_mode uid=st_uid gid=st_gid
     rdev=st_rdev accessed=st_atim modified=st_mtim changed=st_ctim birth=st_birthtim size=st_size
@@ -492,7 +494,13 @@ class Build:
         if known := self.kinds.get((path, last)) or (path, last) not in self.records and self.kinds.get(last):
             return self.kind(path, known)
         found = {where: name for (where, ours), name in self.records.items() if ours == last}
-        return found.get(path) or (found.popitem()[1] if len(found) == 1 else None)
+        # Of several with one name, it is that of this file, or of the module that it takes it from.
+        return found.get(path) or found.get(self.source(path, last)) or (found.popitem()[1] if len(found) == 1 else None)
+
+    def source(self, path, name):
+        """The file of the module that this one takes a name from."""
+        used = re.search(rf"\buse crate::(\w+)::[^;]*\b{name}\b", self.files[path][1])
+        return used and SYS / f"src/{used[1]}.rs"
 
     def functions(self):
         for path, block in self.items(r"\bextern\s+\{"):
@@ -557,7 +565,7 @@ class Build:
             # A record comes after those that it holds.
             _, path, found = todo.pop(next((n for n, (_, path, found) in enumerate(todo) if not any(
                 re.search(rf"\b{name}\b", self.body(path, found)) for name, where, one in todo
-                if where in (path, SYS / "src/types.rs") and one is not found)), 0))
+                if where in (path, SYS / "src/types.rs", self.source(path, name)) and one is not found)), 0))
             code, plain = self.files[path][1], found[4] == "("
             inside = self.body(path, found)
             fields = []

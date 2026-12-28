@@ -274,6 +274,7 @@ impl Reader<'_> {
                 is_default: false,
                 has_tls: false,
                 has_h2: false,
+                is_quic: false,
                 is_proxied: false,
             })?;
         }
@@ -283,7 +284,11 @@ impl Reader<'_> {
     pub fn listen(&mut self, listen: Listen) -> Outcome {
         let server = self.servers.len() - 1;
         for address in listen.addresses {
-            let Some(site) = self.sites.iter_mut().find(|site| site.address == address) else {
+            let Some(site) = self
+                .sites
+                .iter_mut()
+                .find(|site| site.address == address && site.is_quic == listen.is_quic)
+            else {
                 self.sites.push(Site {
                     address,
                     options: listen.options.clone(),
@@ -293,6 +298,7 @@ impl Reader<'_> {
                     has_tls: listen.has_tls,
                     tls: None,
                     has_h2: listen.has_h2,
+                    is_quic: listen.is_quic,
                     is_proxied: listen.is_proxied,
                 });
                 continue;

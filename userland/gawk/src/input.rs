@@ -4,7 +4,7 @@ use super::{
     cli,
     code::{Source, Target, ARGC, ARGIND, ARGV, ERRNO, FILENAME, FNR, NR, RT, SUBSEP},
     modules,
-    streams::{full, nameless, Patience, Reader},
+    streams::{full, nameless, Patience, Reader, Separator},
     table::Look,
     value::{prefix, Value},
     vm::{Place, Vm},
@@ -90,6 +90,16 @@ impl Vm {
         }
         Ok((!self.input.opened).then(|| "-".into()))
     }
+    /// Count a record.
+    #[inline(always)]
+    fn counted(&mut self) {
+        for slot in [NR, FNR] {
+            match &mut self.globals[slot as usize] {
+                Num(n) => *n += 1.,
+                n => *n = Num(n.num() + 1.),
+            }
+        }
+    }
     /// Keep the text that ended a record.
     #[inline]
     fn ended_by(&mut self, text: Value) {
@@ -115,6 +125,24 @@ impl Vm {
         }
         Ok(())
     }
+    /// Take the next record of the input files, if that needs nothing but a look at what was read.
+    #[inline(always)]
+    pub(super) fn quick_record(&mut self) -> bool {
+        let (Some(reader), Separator::Byte(byte)) = (&mut self.input.reader, &self.separator)
+        else {
+            return false;
+        };
+        let byte = *byte;
+        let Some((buf, part, ascii)) = reader.quick(byte) else {
+            return false;
+        };
+        self.record.point(buf, part, ascii);
+        if !self.cfg.traditional {
+            self.globals[RT as usize].become_byte(byte);
+        }
+        self.counted();
+        true
+    }
     /// Read the next record of the input files into the scratch buffer.
     pub(super) fn next_record(&mut self) -> Res<bool> {
         loop {
@@ -122,10 +150,7 @@ impl Vm {
                 let next = reader.next(&self.separator, self.cfg.bytes, &mut self.scratch)?;
                 if let Some(rt) = next {
                     self.ended_by(rt);
-                    for slot in [NR, FNR] {
-                        let n = &mut self.globals[slot as usize];
-                        *n = Num(n.num() + 1.);
-                    }
+                    self.counted();
                     return Ok(true);
                 }
                 self.end_file()?;

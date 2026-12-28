@@ -1087,19 +1087,19 @@ impl Session {
             wanted.push(n as usize);
         }
         writeln!(out, "Inode\tPathname")?;
+        let mut entries = Vec::new();
         let scan = d.each(f, ("ncheck", true), |f, dir, b| {
             if !is_directory(b) {
                 return Ok(true);
             }
-            let mut entries = Vec::new();
-            if let Err(e) = d.gather(f, dir, false, &mut entries) {
+            if let Err(e) = d.gather_of(f, (dir, b), false, &mut entries) {
                 writeln!(
                     bu_sys::messages(),
                     "ncheck: directory <{dir}>: {}",
                     reason(&e)
                 )?;
             }
-            for e in entries {
+            for e in entries.drain(..) {
                 if e.name == b"." || e.name == b".." {
                     continue;
                 }

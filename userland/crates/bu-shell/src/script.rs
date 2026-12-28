@@ -1,6 +1,7 @@
 //! Script files, read a block at a time. A command runs as soon as it is
 //! complete, so the writer of a FIFO can wait for its answer.
 use crate::{ast::Bytes, exec, redirect, shell::Shell};
+use bu_bytes::find_byte;
 use bu_sys::shell as sys;
 use std::{
     ffi::OsStr,
@@ -57,20 +58,23 @@ impl Script {
         Ok(exec::is_binary(&self.text))
     }
 
-    /// The next line with its newline, which the last one can lack.
-    fn line(&mut self) -> io::Result<Option<Bytes>> {
+    /// Add the next line with its newline, which the last one can lack, and report whether
+    /// there was one.
+    fn line(&mut self, to: &mut Bytes) -> io::Result<bool> {
         let mut seen = 0;
         loop {
             let rest = &self.text[self.next..];
-            if let Some(end) = rest[seen..].iter().position(|&b| b == b'\n') {
-                let line = rest[..=seen + end].to_vec();
+            if let Some(end) = find_byte(&rest[seen..], b'\n') {
+                let line = &rest[..=seen + end];
+                to.extend_from_slice(line);
                 self.next += line.len();
-                return Ok(Some(line));
+                return Ok(true);
             }
             seen = rest.len();
             if !self.fill()? {
                 let last = std::mem::take(&mut self.text);
-                return Ok((!last.is_empty()).then_some(last));
+                to.extend_from_slice(&last);
+                return Ok(!last.is_empty());
             }
         }
     }
@@ -83,11 +87,11 @@ impl Drop for Script {
 }
 
 impl Shell {
-    /// The next line of the innermost script.
-    pub fn script_line(&mut self) -> io::Result<Option<Bytes>> {
+    /// Add the next line of the innermost script, and report whether there was one.
+    pub fn script_line(&mut self, to: &mut Bytes) -> io::Result<bool> {
         match self.scripts.last_mut() {
-            Some(script) => script.line(),
-            None => Ok(None),
+            Some(script) => script.line(to),
+            None => Ok(false),
         }
     }
 

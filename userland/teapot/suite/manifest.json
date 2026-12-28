@@ -844,6 +844,62 @@
       "fixture": "config"
     },
     {
+      "id": "quic",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "quic"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "quic-and-tls-on-one-line",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "quic-and-tls-on-one-line"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "quic-without-a-certificate",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "quic-without-a-certificate"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "quic-without-its-protocol",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "quic-without-its-protocol"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
       "id": "proxy",
       "argv": [
         "-t",

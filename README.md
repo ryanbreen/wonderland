@@ -390,7 +390,7 @@ either, it isn't here.
 | [`ssh-keygen`](docs/commands/ssh-keygen.md) | Lists of revoked keys, and security keys. A passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf) here too. |
 | [`ssh-agent`](docs/commands/ssh-agent.md), [`ssh-add`](docs/commands/ssh-add.md) | Security keys, smart cards, and limits of the hosts that a key can be used for (`-h`). |
 | [`sshd`](docs/commands/sshd.md) | Logins with security keys or through PAM, and tunnels. The yescrypt hashes that Debian's `passwd` makes are checked only on Linux, with the system's libcrypt. A [static build](#passwords-and-static-binaries) refuses a login with such a password. `sshd` warns about a setting that it cannot carry out, or refuses to start with it. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. |
-| [`teapot`](docs/commands/teapot.md), our nginx | HTTP/3, mail, and streams. It refuses a directive that it lacks, and names its line. |
+| [`teapot`](docs/commands/teapot.md), our nginx | Mail and streams. It refuses a directive that it lacks, and names its line. |
 | [`waxseal`](docs/commands/waxseal.md), our Certbot | Plug-ins for nginx, Apache, and DNS, and so certificates for names with `*`. Challenges that you answer by hand (`--manual`). |
 | [`sendmail`](docs/commands/sendmail.md) | Receiving mail over the network, and delivery to other domains without a relay. A relay that takes only TLS from the start, as on port 465. Without a login, the certificate of the relay is not checked. |
 | [`ip`](docs/commands/ip.md) | MACsec, MPTCP, and L2TP. Making tunnels other than GENEVE and VXLAN. |
@@ -404,11 +404,11 @@ either, it isn't here.
 | [`getent`](docs/commands/getent.md) | Accounts on a directory server. Of the sources in `/etc/nsswitch.conf` it asks `files`, `dns`, and `compat`, and passes over the others. |
 | [`useradd`](docs/commands/useradd.md), [`groupadd`](docs/commands/groupadd.md), [`adduser`](docs/commands/adduser.md), [`addgroup`](docs/commands/addgroup.md), [`newusers`](docs/commands/newusers.md) | New accounts and groups on Linux where `/etc/nsswitch.conf` names a directory, such as `ldap` or `sss`, and the directory is set up. A static build cannot tell for sure that the directory lacks a name or an ID, so it warns and can take one that is used there. |
 | **Disks and file systems** | |
-| [`e2fsck`](docs/commands/e2fsck.md), [`debugfs`](docs/commands/debugfs.md), [`resize2fs`](docs/commands/resize2fs.md) | Volumes with encryption, quotas, case-insensitive names, and some other features, though `mke2fs` makes most of them. `e2fsck` refuses these, `debugfs` only reads them, and `resize2fs` can only make a mounted one larger. `e2fsck` takes away a damaged index of a directory, and does not rebuild it. |
+| [`e2fsck`](docs/commands/e2fsck.md), [`debugfs`](docs/commands/debugfs.md), [`resize2fs`](docs/commands/resize2fs.md) | Volumes with encryption, case-insensitive names, and some other features, though `mke2fs` makes most of them. `e2fsck` refuses these, `debugfs` only reads them, and `resize2fs` can only make a mounted one larger, also one with quotas. `e2fsck` takes away a damaged index of a directory, and does not rebuild it. |
 | [`mke2fs`](docs/commands/mke2fs.md) | Clusters (`bigalloc`), inline data, and journals on another device. |
-| [`tune2fs`](docs/commands/tune2fs.md) | Adding or removing features and journals, and changing a mounted disk. |
+| [`tune2fs`](docs/commands/tune2fs.md) | Checksums of metadata (`metadata_csum`) on or off, larger inodes (`-I`), and a journal on another device. |
 | [`blkid`](docs/commands/blkid.md) | Some file systems, such as ZFS, UDF, HFS+, and APFS, which it does not recognize. |
-| [`fdisk`](docs/commands/fdisk.md), [`sfdisk`](docs/commands/sfdisk.md), [`cfdisk`](docs/commands/cfdisk.md) | Disks with sectors of other sizes than 512 bytes, and SGI and Sun labels. |
+| [`fdisk`](docs/commands/fdisk.md), [`sfdisk`](docs/commands/sfdisk.md), [`cfdisk`](docs/commands/cfdisk.md) | SGI and Sun labels. |
 | **Programs and the system** | |
 | [`objdump`](docs/commands/objdump.md) | Disassembly for processors other than AArch64, and most SVE and SME instructions. 32-bit and big-endian files. |
 | [`readelf`](docs/commands/readelf.md), [`nm`](docs/commands/nm.md), [`size`](docs/commands/size.md), [`strip`](docs/commands/strip.md), [`objcopy`](docs/commands/objcopy.md), [`addr2line`](docs/commands/addr2line.md) | 32-bit and big-endian files. |
@@ -668,13 +668,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 15,829 cases. bcapture records the 14,558 marked
-`"source":"gnu"`, and the 1,271 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 15,185 rows, for 592 commands: 15,043 name a pinned reference
+The suites' manifests hold 15,861 cases. bcapture records the 14,589 marked
+`"source":"gnu"`, and the 1,272 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 15,216 rows, for 592 commands: 15,074 name a pinned reference
 program (542 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 680 of 15,829
-cases have no ORACLE row (680 of the 1,271 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 681 of 15,861
+cases have no ORACLE row (681 of the 1,272 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

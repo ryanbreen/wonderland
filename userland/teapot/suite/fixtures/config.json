@@ -288,6 +288,30 @@
       "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    http2_max_requests 100;\n    server {\n        listen 127.0.0.1:18099 http2;\n        http2_push /style.css;\n    }\n}\n"
     },
     {
+      "path": "quic",
+      "kind": "file",
+      "mode": "0644",
+      "text": "quic_bpf off;\npid n.pid;\nevents {}\nhttp {\n    access_log off;\n    http3 off;\n    quic_retry on;\n    quic_gso on;\n    http3_max_concurrent_streams 10;\n    http3_stream_buffer_size 32k;\n    quic_active_connection_id_limit 4;\n    server {\n        listen 127.0.0.1:18099 quic reuseport;\n        ssl_certificate one.pem;\n        ssl_certificate_key one.key;\n        ssl_protocols TLSv1.2 TLSv1.3;\n        http3_hq on;\n        quic_host_key one.key;\n    }\n}\n"
+    },
+    {
+      "path": "quic-and-tls-on-one-line",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099 quic ssl;\n        ssl_certificate one.pem;\n        ssl_certificate_key one.key;\n    }\n}\n"
+    },
+    {
+      "path": "quic-without-a-certificate",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099 quic;\n    }\n}\n"
+    },
+    {
+      "path": "quic-without-its-protocol",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099 quic;\n        ssl_certificate one.pem;\n        ssl_certificate_key one.key;\n        ssl_protocols TLSv1.2;\n    }\n}\n"
+    },
+    {
       "path": "small-directives",
       "kind": "file",
       "mode": "0644",
@@ -345,7 +369,7 @@
       "path": "unsupported-word",
       "kind": "file",
       "mode": "0644",
-      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server { listen 127.0.0.1:18099 quic; }\n}\n"
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server { listen unix:web.sock quic; }\n}\n"
     },
     {
       "path": "unsupported-value",

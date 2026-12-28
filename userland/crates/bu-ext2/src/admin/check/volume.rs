@@ -10,6 +10,7 @@ use super::resize::Room;
 use super::worn::Listed;
 use super::{Census, Event, Halt, Mode, Problem, Request, Tell};
 use crate::crc::{crc32c, inode_sum};
+use crate::make::quota::FILES;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// A directory: which inode, what its ".." says, and which directory names it.
@@ -136,6 +137,11 @@ pub(super) struct Volume<'a> {
     pub journal_inode: Option<Vec<u8>>,
     /// The inode with the room for more groups is made again.
     pub remake_room: bool,
+    /// The files that count users, groups, and projects which cannot be those that the
+    /// superblock names.
+    pub strange: [bool; 3],
+    /// Memory for an inode as it was before its check.
+    pub before: Vec<u8>,
     /// Entries that had no room in the block of their directory.
     pub homeless: Vec<(usize, Kept)>,
     /// The questions that were answered with a no, which are not asked again.
@@ -209,6 +215,8 @@ impl<'a> Volume<'a> {
             remake_journal: false,
             journal_inode: None,
             remake_room: false,
+            strange: [false; 3],
+            before: Vec::new(),
             homeless: Vec::new(),
             declined: BTreeSet::new(),
             nodes: Inodes::new(disk.ipg, disk.count),
@@ -405,9 +413,26 @@ impl<'a> Volume<'a> {
     pub fn orphan_file(&self) -> Option<usize> {
         (self.disk.compat() & ORPHAN_FILE != 0).then(|| long(&self.disk.sb, 0x280))
     }
+    /// The inode of the file that counts what users, groups, or projects have, if
+    /// there is one.
+    pub fn quota_file(&self, kind: usize) -> Option<usize> {
+        let on = self.disk.restrict() & QUOTA != 0 && !self.strange[kind];
+        let n = long(&self.disk.sb, FILES[kind].2);
+        (on && n != 0).then_some(n)
+    }
+    /// Whether an inode past the reserved ones belongs to the volume itself, so that no
+    /// directory names it.
+    pub fn is_kept(&self, n: usize) -> bool {
+        [self.orphan_file(), self.quota_file(2)].contains(&Some(n))
+    }
     pub fn group(&self, g: usize) -> Group {
         let at = g * self.disk.desc;
         self.disk.described(g, &self.table[at..at + self.disk.desc])
+    }
+    /// The same without the checksum that it should have.
+    pub fn unproved(&self, g: usize) -> Group {
+        let at = g * self.disk.desc;
+        self.disk.unproved(&self.table[at..at + self.disk.desc])
     }
     /// Change the descriptor of a group.
     pub fn describe(&mut self, g: usize, change: impl FnOnce(&mut Described)) {
@@ -424,6 +449,12 @@ impl<'a> Volume<'a> {
     }
     /// Blocks that follow each other, with the repairs that they will get.
     pub fn run(&mut self, first: usize, count: usize) -> Result<Vec<u8>> {
+        let mut data = Vec::new();
+        self.run_into(first, count, &mut data)?;
+        Ok(data)
+    }
+    /// The same into memory that is used again, which costs less than new memory.
+    pub fn run_into(&mut self, first: usize, count: usize, data: &mut Vec<u8>) -> Result<()> {
         if first
             .checked_add(count)
             .is_none_or(|end| end > self.disk.blocks)
@@ -433,17 +464,18 @@ impl<'a> Volume<'a> {
         let size = self.disk.size;
         let last = self.disk.copied.range(..first + count).next_back();
         if last.is_some_and(|(&at, &(_, copied))| at + copied > first) {
-            let mut data = Vec::with_capacity(count * size);
+            data.clear();
             for n in first..first + count {
                 data.extend(self.block(n)?);
             }
-            return Ok(data);
+            return Ok(());
         }
-        let mut data = read(self.f, first * size, count * size)?;
+        data.resize(count * size, 0);
+        read_into(self.f, first * size, data)?;
         for (n, block) in self.disk.staged.range(first..first + count) {
             data[(n - first) * size..(n - first + 1) * size].copy_from_slice(block);
         }
-        Ok(data)
+        Ok(())
     }
     pub fn stage(&mut self, n: usize, block: Vec<u8>) {
         debug_assert_eq!(block.len(), self.disk.size);
@@ -456,7 +488,7 @@ impl<'a> Volume<'a> {
     /// The block that holds an inode, and the place in it.
     pub fn inode_place(&self, n: usize) -> (usize, usize) {
         let i = (n - 1) % self.disk.ipg * self.disk.inode_bytes();
-        let table = self.group((n - 1) / self.disk.ipg).table;
+        let table = self.unproved((n - 1) / self.disk.ipg).table;
         (table + i / self.disk.size, i % self.disk.size)
     }
     pub fn inode(&mut self, n: usize) -> Result<Vec<u8>> {
@@ -576,6 +608,9 @@ impl<'a> Volume<'a> {
     }
     pub fn say(&mut self, text: &str) -> Result<()> {
         (self.tell)(&self.label, Event::Line(text)).map(|_| ())
+    }
+    pub fn warn(&mut self, text: &str) -> Result<()> {
+        (self.tell)(&self.label, Event::Warning(text)).map(|_| ())
     }
     pub fn told(&mut self, text: &str) -> Result<()> {
         (self.tell)(&self.label, Event::Told(text)).map(|_| ())

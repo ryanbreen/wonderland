@@ -122,9 +122,7 @@ impl Job<'_> {
                 }
                 if !r.is_empty() {
                     writeln!(out, "a{} {}", l.end, r.len()).unwrap();
-                    for s in &d.lines(false)[r] {
-                        out.extend_from_slice(s)
-                    }
+                    out.extend_from_slice(d.lines(false).text(r));
                 }
             }
             return out;
@@ -179,6 +177,13 @@ impl Job<'_> {
             Format::Context(n) | Format::Unified(n) => n,
             _ => 0,
         };
+        // Nothing below changes what these leave as it is.
+        let plain = !["suppress-blank-empty", "initial-tab", "expand-tabs"]
+            .iter()
+            .any(|name| self.has(name));
+        if plain && !self.color && self.functions.is_empty() {
+            return raw;
+        }
         let mut starts = d.hunk_starts(context);
         for line in raw.split_inclusive(|&c| c == b'\n') {
             let mut line = line;
@@ -208,7 +213,7 @@ impl Job<'_> {
             let hunk = line.starts_with(b"@@ ") || line.starts_with(b"***************");
             if hunk && !self.functions.is_empty() {
                 if let Some(start) = starts.next() {
-                    if let Some(s) = d.lines(true)[..start].iter().rev().find(|s| {
+                    if let Some(s) = d.lines(true).iter(0..start).rev().find(|s| {
                         self.functions.iter().any(|re| {
                             re.is_match_bytes(s.strip_suffix(b"\n").unwrap_or(s))
                                 .unwrap_or(false)
@@ -364,7 +369,7 @@ impl Job<'_> {
                     self.expand_tabs(&d.lines(old)[i], &mut expanded);
                     &expanded
                 } else {
-                    &*d.lines(old)[i]
+                    &d.lines(old)[i]
                 };
                 let Some(line) = line else {
                     // Without a format of its own, each line is a whole one.

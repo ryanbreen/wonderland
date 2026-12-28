@@ -216,3 +216,22 @@ fn colors_and_the_cursor_that_a_program_sets() {
     vt.feed(b"\x1b[ q\x1b]112\x07\x1b[?5l");
     assert_eq!((vt.cursor_shape(), vt.cursor_color(), vt.reversed()), (0, None, false));
 }
+
+#[test]
+fn the_number_pad_sends_codes_when_asked() {
+    // Without Num Lock, and with it.
+    for (modes, codes) in [
+        ("", [false, false]),
+        ("\x1b=", [true, false]),
+        ("\x1b=\x1b[?1035l", [true, true]),
+        ("\x1b[?1035l", [false, false]),
+        ("\x1b=\x1b>", [false, false]),
+        ("\x1b[?66h", [true, false]),
+        ("\x1b=\x1b[!p", [false, false]),
+        ("\x1b=\x1b[?1035l\x1bc\x1b=", [true, false]),
+    ] {
+        let vt = show(modes);
+        assert_eq!([false, true].map(|num_lock| vt.keypad_codes(num_lock)), codes, "{modes:?}");
+    }
+    assert_eq!(replies(&mut show("\x1b=\x1b[?66$p\x1b[?1035$p")), "\x1b[?66;1$y\x1b[?1035;1$y");
+}

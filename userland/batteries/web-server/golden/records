@@ -2751,9 +2751,9 @@ step 192
 line 77
 curl -sS -r 3-20 -i http://127.0.0.1:18099/read/letters.txt | grep -v '^Date'
 status 0
-stdout 240
+stdout 233
 HTTP/1.1 206 Partial Content
-Server: nginx/1.26.3
+Server: nginx
 Content-Type: text/plain
 Content-Length: 18
 Last-Modified: Thu, 01 Jan 2026 00:00:00 GMT
@@ -2770,9 +2770,9 @@ step 193
 line 68
 curl -sS -i http://127.0.0.1:18099/letters/abc.txt | grep -v '^Date'
 status 0
-stdout 211
+stdout 204
 HTTP/1.1 200 OK
-Server: nginx/1.26.3
+Server: nginx
 Content-Type: text/plain; charset=utf-8
 Last-Modified: Thu, 01 Jan 2026 00:00:00 GMT
 Transfer-Encoding: chunked
@@ -2793,7 +2793,7 @@ stdout 4
 
 stderr 0
 
-file 0644 c5ec3f7f3f1555d2c54912500da7cb11b3a4998e6cd9181251e1998fafa032db none.txt
+file 0644 32f2fa940d4b4fe19aca1e53a24e5aac29c57b7c5ee78588325b87f1b649c864 none.txt
 end
 step 195
 line 46
@@ -2870,6 +2870,83 @@ stderr 0
 
 end
 step 202
+line 214
+curl -sSk --http3-only --resolve fast.test:18099:127.0.0.1 -i -r 3-20 https://fast.test:18099/ https://fast.test:18099/nowhere https://fast.test:18099/files/letters.txt https://fast.test:18099/app | grep -v '^date'
+status 0
+stdout 731
+HTTP/3 200 
+server: nginx
+content-type: text/plain
+content-length: 46
+alt-svc: h3=":18099"; ma=60
+
+HTTP/3.0 h3 https TLSv1.3 fast.test 127.0.0.1
+HTTP/3 404 
+server: nginx
+content-type: text/html
+content-length: 146
+alt-svc: h3=":18099"; ma=60
+
+<html>
+<head><title>404 Not Found</title></head>
+<body>
+<center><h1>404 Not Found</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+HTTP/3 206 
+server: nginx
+content-type: text/plain
+content-length: 18
+last-modified: Thu, 01 Jan 2026 00:00:00 GMT
+etag: "6955b900-1b"
+alt-svc: h3=":18099"; ma=60
+content-range: bytes 3-20/27
+
+defghijklmnopqrstuHTTP/3 200 
+server: nginx
+content-type: text/plain
+content-length: 5
+alt-svc: h3=":18099"; ma=60
+
+GET 
+
+stderr 0
+
+end
+step 203
+line 149
+curl -sSk --http3-only --resolve fast.test:18099:127.0.0.1 -d 0123456789a -o none.txt -w '%{http_version} %{http_code}\n' https://fast.test:18099/app
+status 0
+stdout 6
+3 413
+
+stderr 0
+
+file 0644 fdf9229ad3bea8e754a94171f5a8059ccb142b9381400648b08abfad0cfeed28 none.txt
+end
+step 204
+line 129
+curl -sSk --http3-only --resolve fast.test:18099:127.0.0.1 -Z -o 'quick#1.txt' 'https://fast.test:18099/files/letters.txt#[1-12]'
+status 0
+stdout 0
+
+stderr 0
+
+file 0644 1010a7e761610980ac591359c871f724de150f23440ebb5959ac4c0724c91d91 quick1.txt
+file 0644 1010a7e761610980ac591359c871f724de150f23440ebb5959ac4c0724c91d91 quick10.txt
+file 0644 1010a7e761610980ac591359c871f724de150f23440ebb5959ac4c0724c91d91 quick11.txt
+file 0644 1010a7e761610980ac591359c871f724de150f23440ebb5959ac4c0724c91d91 quick12.txt
+file 0644 1010a7e761610980ac591359c871f724de150f23440ebb5959ac4c0724c91d91 quick2.txt
+file 0644 1010a7e761610980ac591359c871f724de150f23440ebb5959ac4c0724c91d91 quick3.txt
+file 0644 1010a7e761610980ac591359c871f724de150f23440ebb5959ac4c0724c91d91 quick4.txt
+file 0644 1010a7e761610980ac591359c871f724de150f23440ebb5959ac4c0724c91d91 quick5.txt
+file 0644 1010a7e761610980ac591359c871f724de150f23440ebb5959ac4c0724c91d91 quick6.txt
+file 0644 1010a7e761610980ac591359c871f724de150f23440ebb5959ac4c0724c91d91 quick7.txt
+file 0644 1010a7e761610980ac591359c871f724de150f23440ebb5959ac4c0724c91d91 quick8.txt
+file 0644 1010a7e761610980ac591359c871f724de150f23440ebb5959ac4c0724c91d91 quick9.txt
+end
+step 205
 line 57
 nginx -s quit -p . -e error.log -c small.conf | sleep 0.5
 status 0
@@ -2880,11 +2957,11 @@ stderr 0
 gone door.sock
 gone small.pid
 end
-step 203
+step 206
 line 22
 gunzip -c < packed.log
 status 0
-stdout 526
+stdout 1265
 GET /about.html HTTP/1.1 200 - "-"
 GET /about.html HTTP/1.1 200 - "-"
 GET /read/letters.txt HTTP/1.1 206 - "-"
@@ -2898,6 +2975,24 @@ GET /app HTTP/1.1 200 SUCCESS "CN=anna,O=Example"
 GET / HTTP/1.1 403 FAILED:self-signed certificate "CN=*.two.test"
 GET / HTTP/1.1 200 SUCCESS "CN=anna,O=Example"
 GET / HTTP/1.1 400 NONE "-"
+GET / HTTP/3.0 200 NONE "-"
+GET /nowhere HTTP/3.0 404 NONE "-"
+GET /files/letters.txt HTTP/3.0 206 NONE "-"
+GET /who HTTP/1.0 200 - "-"
+GET /app HTTP/3.0 200 NONE "-"
+POST /app HTTP/3.0 413 NONE "-"
+GET /files/letters.txt HTTP/3.0 200 NONE "-"
+GET /files/letters.txt HTTP/3.0 200 NONE "-"
+GET /files/letters.txt HTTP/3.0 200 NONE "-"
+GET /files/letters.txt HTTP/3.0 200 NONE "-"
+GET /files/letters.txt HTTP/3.0 200 NONE "-"
+GET /files/letters.txt HTTP/3.0 200 NONE "-"
+GET /files/letters.txt HTTP/3.0 200 NONE "-"
+GET /files/letters.txt HTTP/3.0 200 NONE "-"
+GET /files/letters.txt HTTP/3.0 200 NONE "-"
+GET /files/letters.txt HTTP/3.0 200 NONE "-"
+GET /files/letters.txt HTTP/3.0 200 NONE "-"
+GET /files/letters.txt HTTP/3.0 200 NONE "-"
 
 stderr 0
 

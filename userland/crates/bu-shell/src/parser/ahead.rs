@@ -68,13 +68,16 @@ impl Parser<'_> {
 
     /// A word with no other one around it.
     fn outer_word(&mut self, mode: Mode) -> Parsed<Vec<Part>> {
-        // Many words are only plain characters.
-        let plain = self.input.run(0, is_plain);
-        let next = self.input.byte_at(plain);
-        if mode == Mode::Word && plain > 0 && next.is_some_and(|b| b" \t\n;".contains(&b)) {
-            let start = self.input.pos;
-            self.skip(plain);
-            return Ok(vec![Part::Lit(self.input.slice(start).to_vec())]);
+        // Many words have no quotes and no expansions.
+        if mode == Mode::Word {
+            let len = self.input.run(0, |b| !is(b, ENDS | QUOTES | SINGLE));
+            // The others that end a word can start a group or `<(...)`.
+            let ends = |b| matches!(b, b' ' | b'\t' | b'\n' | b';' | b')' | b'|');
+            if len > 0 && self.input.byte_at(len).is_some_and(ends) {
+                let start = self.input.pos;
+                self.input.pass(len);
+                return Ok(vec![Part::Lit(self.input.slice(start).to_vec())]);
+            }
         }
         // Only bash has a word with two readings.
         if self.scanning || !self.dialect.bash {

@@ -479,12 +479,12 @@ fn run(p: Parsed) -> io::Result<u8> {
         .chain(std::iter::once((l.len()..l.len(), r.len()..r.len())))
     {
         // The two sides can still differ in what the options ignore.
-        let same = l[prior[0]..x.start].concat();
-        dest.write_all(&same)?;
+        let same = l.text(prior[0]..x.start);
+        dest.write_all(same)?;
         if !hide {
-            let other = r[prior[1]..y.start].concat();
+            let other = r.text(prior[1]..y.start);
             out.write_all(
-                &bu_diff::compare(&same, &other, &opts)
+                &bu_diff::compare(same, other, &opts)
                     .display_columns(width, left, false, tab, expand),
             )?
         }
@@ -492,20 +492,20 @@ fn run(p: Parsed) -> io::Result<u8> {
             break;
         }
         prior = [x.end, y.end];
-        let (lhs, rhs) = (l[x.clone()].concat(), r[y.clone()].concat());
+        let (lhs, rhs) = (l.text(x.clone()), r.text(y.clone()));
         out.write_all(
-            &bu_diff::compare(&lhs, &rhs, &opts).display_columns(width, false, false, tab, expand),
+            &bu_diff::compare(lhs, rhs, &opts).display_columns(width, false, false, tab, expand),
         )?;
         let sides = [
             Side {
                 name: a,
                 lines: x,
-                text: &lhs,
+                text: lhs,
             },
             Side {
                 name: b,
                 lines: y,
-                text: &rhs,
+                text: rhs,
             },
         ];
         if !choose(&mut out, &mut dest, &mut hide, sides)? {

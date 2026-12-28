@@ -1,0 +1,7 @@
+main: line 4: local: ro: readonly variable
+main: line 5: local: m: cannot convert associative to indexed array
+main: line 6: local: a: cannot convert indexed to associative array
+{prog}: line 13: readonly: -x: invalid option
+readonly: usage: readonly [-aAf] [name[=value] ...] or readonly -p
+{prog}: line 14: type: g: not found
+main: line 15: g: maximum function nesting level exceeded (5)

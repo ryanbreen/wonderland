@@ -163,6 +163,14 @@ fn input(name: &Path) -> Result<Vec<u8>> {
         .map_err(|e| file_error(name, e))?;
     Ok(data)
 }
+/// Make room for the rest of a file, and for the byte more that shows its end.
+fn reserve(data: &mut Vec<u8>, m: Option<&fs::Metadata>) {
+    if let Some(m) = m.filter(|m| m.is_file()) {
+        let rest = usize::try_from(m.len()).unwrap_or(0) + 1;
+        // A size that is wrong costs nothing here. The reading ends where the file does.
+        let _ = data.try_reserve_exact(rest.saturating_sub(data.len()));
+    }
+}
 fn differ(a: &mut dyn BufRead, b: &mut dyn BufRead) -> io::Result<bool> {
     loop {
         let (x, y) = (a.fill_buf()?, b.fill_buf()?);
@@ -744,16 +752,25 @@ impl Job<'_> {
                 && ma.as_ref().is_some_and(fs::Metadata::is_file)
                 && mb.as_ref().is_some_and(fs::Metadata::is_file)
             {
-                if !differ(&mut first, other).map_err(err)? {
-                    return report(out, false);
+                // Two sizes that differ say as much.
+                let known = |m: &Option<fs::Metadata>| {
+                    m.as_ref().filter(|m| pairs::is_sized(m)).map(|m| m.len())
+                };
+                let sizes = known(&ma).zip(known(&mb));
+                if sizes.is_none_or(|(one, other)| one == other) {
+                    if !differ(&mut first, other).map_err(err)? {
+                        return report(out, false);
+                    }
+                    first = open(left, ma.as_ref())?;
+                    *other = open(right, mb.as_ref())?;
+                    x.clear();
+                    y.clear();
                 }
-                first = open(left, ma.as_ref())?;
-                *other = open(right, mb.as_ref())?;
-                x.clear();
-                y.clear();
             }
+            reserve(&mut y, mb.as_ref());
             other.read_to_end(&mut y).map_err(err)?;
         }
+        reserve(&mut x, ma.as_ref());
         first.read_to_end(&mut x).map_err(err)?;
         if second.is_none() {
             if !self.has("text") && x.iter().take(4096).any(|&c| c == 0) {

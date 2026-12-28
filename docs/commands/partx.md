@@ -9,7 +9,7 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [48
 [Where it works](#where-it-works) says how the systems differ.
 
 > [!NOTE]
-> See [Bugs](#bugs) for what is missing or different.
+> **Bugs:** A disk that ends before its GPT does is refused in the same way, where util-linux's partx finds no partitions on it and says nothing.
 
 ## Usage
 
@@ -71,10 +71,6 @@ A control character or a malformed byte in the name of a partition is shown as \
 
 - **`-v`**, **`--verbose`**\
   Describe each step.
-
-## Bugs
-
-GPT is read only with 512-byte sectors. On a disk with 4096-byte logical sectors, or with `-S` 4096, listing, `-a`, and `-u` refuse a GPT table as "failed to read partition table" and change nothing. `-d` does not read the table, so it works on such a disk. DOS tables are read at any sector size. A disk that ends before its GPT does is refused in the same way, where util-linux's partx finds no partitions on it and says nothing.
 
 ## Exit status
 

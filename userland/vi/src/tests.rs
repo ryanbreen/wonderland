@@ -1092,3 +1092,435 @@ fn a_slash_in_another_line_is_no_end_of_a_comment() {
         assert_eq!(vi.editor.buffer.line(row), Some(line.as_bytes()));
     }
 }
+
+/// What = makes of a text of some type, and what keys make of a new one.
+fn reindented(kind: &str, text: &str) -> String {
+    let keys = format!(":set sw=4 et inde={kind}\rgg=G");
+    let text = edit(text.trim_end().as_bytes(), keys.as_bytes());
+    String::from_utf8(text.editor.buffer.bytes()).unwrap()
+}
+
+#[test]
+fn a_new_indent_keeps_what_a_text_of_the_shell_or_of_php_says() {
+    let text =
+        "if a; then\ncat << EOF\none\n  EOF\nEOF\ncat <<-'B C'; cat<<\\D\n\tb {\n\tB C\n   \nD\n\
+                echo $((1 << b)) $(( (1) << c ))\nd <<< e\nf\nfi\n";
+    let want = "if a; then\n    cat << EOF\none\n  EOF\nEOF\n    cat <<-'B C'; cat<<\\D\n\tb {\n\tB C\n   \nD\n    \
+                echo $((1 << b)) $(( (1) << c ))\n    d <<< e\n    f\nfi\n";
+    assert_eq!(reindented("sh", text), want);
+    let text = "if (a) {\nb(<<<EOT\n one {\n  EOT, 1);\nc(1 << d);\n}\n";
+    let want = "if (a) {\n    b(<<<EOT\n one {\n  EOT, 1);\n    c(1 << d);\n}\n";
+    assert_eq!(reindented("php", text), want);
+}
+
+/// In YAML and Python the indents are what the text says.
+#[test]
+fn a_new_indent_leaves_each_line_in_its_block() {
+    for text in ["password:\nport: 5432\n", "a:\n- b:\n  c: 'd'\n- e\nf:\n"] {
+        assert_eq!(reindented("yaml", text), text);
+    }
+    let text = "a:\n  b:\n  c: |\n    if d: e\n      f: g\n\n  h: [i,\n    j]\n  # k\n  l: \"m\n    n: o\"\n  p:\n  \
+                - |\n    \tq: r\n  -\n    s: 't\\'\n    u: v [\n  w: x\ny:\n";
+    let want = "a:\n    b:\n    c: |\n      if d: e\n        f: g\n\n    h: [i,\n      j]\n    # k\n    l: \"m\n      n: o\"\n    \
+                p:\n    - |\n      \tq: r\n    -\n        s: 't\\'\n        u: v [\n    w: x\ny:\n";
+    assert_eq!(reindented("yaml", text), want);
+    let text =
+        "for a in b:\n        if c:\n                d\n        e\n        return\n        f\ng\n";
+    let want = "for a in b:\n    if c:\n        d\n    e\n    return\n    f\ng\n";
+    assert_eq!(reindented("python", text), want);
+}
+
+#[test]
+fn paste_turns_the_indents_of_a_type_off() {
+    let keys = b":set sw=4 et inde=python paste\riif a:\r    b\rc\x1bod\x1b";
+    let text = edit(b"", keys).editor.buffer.bytes();
+    assert_eq!(text, b"if a:\n    b\nc\nd\n");
+}
+
+#[test]
+fn a_very_long_line_gets_its_indent_at_once() {
+    let start = std::time::Instant::now();
+    let text = format!("[{}]", "{\"a\": [1]},".repeat(200_000));
+    assert_eq!(reindented("json", &text).len(), text.len() + 1);
+    let text = "<pre a=\"b\">c</pre>".repeat(100_000);
+    assert_eq!(reindented("html", &text).len(), text.len() + 1);
+    assert!(start.elapsed().as_secs() < 20);
+}
+
+#[test]
+fn a_window_without_room_leads_to_no_event() {
+    let mut vi = edit(b"one", b"");
+    vi.frame(24, 40);
+    press(&mut vi, b":set noea\r:au WinLeave,WinEnter * normal Ax\r");
+    press(&mut vi, b":sp\r");
+    assert_eq!(vi.editor.buffer.bytes(), b"onexx\n");
+    vi.frame(5, 40);
+    press(&mut vi, b":res 1\r");
+    let before = (vi.windows.count(), vi.editor.buffer.bytes());
+    press(&mut vi, b":sp\r\x17v\x17s");
+    let after = (vi.windows.count(), vi.editor.buffer.bytes());
+    assert_eq!(before.0 + 1, after.0);
+    assert_eq!(after.1, b"onexxxx\n");
+}
+
+#[test]
+fn a_window_that_closes_keeps_the_text_that_an_event_leads_to() {
+    let mut vi = edit(b"one", b"");
+    vi.frame(24, 40);
+    press(
+        &mut vi,
+        b":new\r:new\riunsaved\x1b:hide\r:au BufLeave * b 3\r:close!\r",
+    );
+    assert_eq!(vi.windows.count(), 1);
+    assert!(vi.editor.is_unsaved(3));
+}
+
+/// Small texts that are the same in each run.
+struct Dice(u64);
+
+impl Dice {
+    fn below(&mut self, most: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 >> 20) as usize % most
+    }
+    fn pick<T: Copy>(&mut self, all: &[T]) -> T {
+        all[self.below(all.len())]
+    }
+}
+
+/// What the blanks in front of a line have to say. A place is a line, and how far into its text.
+#[derive(Clone, Copy)]
+enum Says {
+    Nothing,
+    Same(usize, usize),
+    Under(usize, usize),
+    /// A line of a block whose first text is in some line, with this many blanks of its own.
+    Text(usize, usize),
+}
+
+/// A YAML text with what it says.
+struct Yaml {
+    dice: Dice,
+    lines: Vec<String>,
+    says: Vec<Vec<Says>>,
+}
+
+impl Yaml {
+    fn line(&mut self, col: usize, text: &str, says: &[Says]) -> usize {
+        self.lines.push(" ".repeat(col) + text);
+        self.says.push(says.to_vec());
+        self.lines.len() - 1
+    }
+
+    /// Keys in some column, whose first can be behind a dash.
+    fn map(&mut self, col: usize, parent: Option<(usize, usize)>, mut dash: bool, deep: usize) {
+        let mut first = None;
+        for _ in 0..1 + self.dice.below(3) {
+            if !dash && self.dice.below(8) == 0 {
+                let at = self.dice.below(9);
+                self.line(at, "# a: \"b", &[Says::Nothing]);
+            }
+            let says = match (first, parent) {
+                (Some((row, at)), _) => Says::Same(row, at),
+                (None, Some((row, at))) => Says::Under(row, at),
+                _ => Says::Nothing,
+            };
+            let key = self.dice.pick(&["a", "\"b #\"", "'c: d'", "&e f", "g#h"]);
+            let row = self.lines.len();
+            let at = if dash { 2 } else { 0 };
+            self.value(col, key, (row, at), deep);
+            if dash {
+                self.lines[row].replace_range(col - 2..col, "- ");
+            } else {
+                self.says[row].push(says);
+            }
+            first.get_or_insert((row, at));
+            dash = false;
+        }
+    }
+
+    fn value(&mut self, col: usize, key: &str, place: (usize, usize), deep: usize) {
+        let under = Says::Under(place.0, place.1);
+        let kind = if deep == 0 {
+            self.dice.below(6)
+        } else {
+            self.dice.below(12)
+        };
+        match kind {
+            0..=2 => {
+                let value = self.dice.pick(&[
+                    "\"issue #1\"",
+                    "'it''s # \"x'",
+                    "\"a\\\" # b\" # \"c",
+                    "d #\"e",
+                    "f|",
+                    "[g, \"]#\", {h: 'i]'}] # [",
+                    "don't # it's",
+                    "http://j#k",
+                    "|-",
+                ]);
+                self.line(col, &format!("{key}: {value}"), &[]);
+            }
+            3 => {
+                // A text whose blanks count.
+                let mark = self.dice.pick(&["|", ">-", "|+ # \"l", "!!str |", "|2"]);
+                self.line(col, &format!("{key}: {mark}"), &[]);
+                let own = col
+                    + if mark == "|2" {
+                        2
+                    } else {
+                        1 + self.dice.below(5)
+                    };
+                let first = self.lines.len();
+                let text = self.dice.pick(&["m: \"n", "- o", "# p", "\tq"]);
+                self.line(own, text, &[under]);
+                if mark == "|2" {
+                    self.says[first].push(Says::Same(place.0, place.1 + 2));
+                }
+                for _ in 0..self.dice.below(4) {
+                    let more = self.dice.below(4);
+                    let text = self.dice.pick(&["", "r: 's", "}", "", "# t"]);
+                    self.line(own + more, text, &[Says::Text(first, more)]);
+                }
+            }
+            4 => {
+                let (start, middle, end) = self.dice.pick(&[
+                    ("\"u # v", "w: x", "\\\" y\" # z"),
+                    ("'a", "- b: |", "# c'"),
+                    ("[d, # ]", "\"e ]\", # \"", "f: 'g']"),
+                    ("{", "h: \"}\",", "}"),
+                ]);
+                self.line(col, &format!("{key}: {start}"), &[]);
+                for text in [middle, end] {
+                    let more = 1 + self.dice.below(6);
+                    self.line(col + more, text, &[under]);
+                }
+            }
+            5 => {
+                self.line(col, &format!("{key}:"), &[]);
+            }
+            6..=8 => {
+                self.line(col, &format!("{key}: # i"), &[]);
+                let more = 1 + self.dice.below(6);
+                self.map(col + more, Some(place), false, deep - 1);
+            }
+            _ => {
+                self.line(col, &format!("{key}:"), &[]);
+                let more = self.dice.below(5);
+                let mut first = None;
+                for _ in 0..1 + self.dice.below(3) {
+                    let row = self.lines.len();
+                    let says = match first {
+                        Some(first) => Says::Same(first, 0),
+                        None if more == 0 => Says::Same(place.0, place.1),
+                        None => under,
+                    };
+                    first.get_or_insert(row);
+                    if self.dice.below(2) == 0 {
+                        self.map(col + more + 2, None, true, deep - 1);
+                        self.says[row].push(says);
+                    } else {
+                        self.line(col + more, "- \"j # k\"", &[says]);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Whether the text still says the same with other blanks in front of its lines.
+    fn is_said_by(&self, text: &str) -> bool {
+        let lines: Vec<_> = text.lines().collect();
+        let blanks = |row: usize| lines[row].len() - lines[row].trim_start_matches(' ').len();
+        let same = |(row, line): (usize, &&str)| line.trim_start() == self.lines[row].trim_start();
+        let says = |row: usize, says: &Says| match *says {
+            Says::Nothing => true,
+            Says::Same(other, at) => blanks(row) == blanks(other) + at,
+            Says::Under(other, at) => blanks(row) > blanks(other) + at,
+            Says::Text(first, 0) if lines[row].is_empty() => blanks(first) > 0,
+            Says::Text(first, more) => {
+                let empty = more == 0 && lines[row].trim().is_empty();
+                let own = blanks(first) + more;
+                blanks(row) == own || empty && blanks(row) < own
+            }
+        };
+        lines.len() == self.lines.len()
+            && lines.iter().enumerate().all(same)
+            && (0..lines.len()).all(|row| self.says[row].iter().all(|what| says(row, what)))
+    }
+}
+
+#[test]
+fn a_new_indent_never_changes_what_a_yaml_text_says() {
+    let (mut dice, mut moved) = (Dice(621), 0);
+    for _ in 0..3000 {
+        let mut yaml = Yaml {
+            dice: Dice(dice.0),
+            lines: Vec::new(),
+            says: Vec::new(),
+        };
+        yaml.map(0, None, false, 3);
+        let text = yaml.lines.join("\n") + "\nend: 1";
+        yaml.line(0, "end: 1", &[Says::Same(0, 0)]);
+        yaml.says[0] = Vec::new();
+        yaml.says.last_mut().unwrap().clear();
+        assert!(yaml.is_said_by(&text), "wrong text:\n{text}");
+        dice.0 = yaml.dice.0;
+        let width = 2 + dice.below(4);
+        let rows = yaml.lines.len();
+        let (from, to) = match dice.below(3) {
+            0 => (1 + dice.below(rows), 1 + dice.below(rows)),
+            _ => (1, rows),
+        };
+        let keys = format!(":set sw={width} et inde=yaml\r{from}G={to}G");
+        let new = edit(text.as_bytes(), keys.as_bytes()).editor.buffer.bytes();
+        let new = String::from_utf8(new).unwrap();
+        assert!(
+            yaml.is_said_by(&new),
+            "sw={width} {from},{to}\n{text}\n\nis now\n\n{new}"
+        );
+        moved += usize::from(new.trim_end() != text);
+    }
+    assert!(moved > 1500, "{moved}");
+}
+
+/// Statements of a shell, and the same with the indents that they get.
+struct Script {
+    dice: Dice,
+    text: String,
+    want: String,
+}
+
+impl Script {
+    fn line(&mut self, deep: usize, text: &str) {
+        let blanks = self.dice.pick(&["", " ", "\t", "      "]);
+        self.text += &format!("{blanks}{text}\n");
+        self.want += &format!("{}{text}\n", "    ".repeat(deep));
+    }
+    /// A line that stays as it is.
+    fn keep(&mut self, text: &str) {
+        for all in [&mut self.text, &mut self.want] {
+            *all += text;
+            *all += "\n";
+        }
+    }
+
+    fn statements(&mut self, deep: usize) {
+        for _ in 0..1 + self.dice.below(4) {
+            match self.dice.below(if deep < 4 { 10 } else { 8 }) {
+                0..=2 => {
+                    let text = self.dice.pick(&[
+                        "echo $((1 << b)) $(( (1) << c ))",
+                        "(( x = 1 << b ))",
+                        "let x=1<<b",
+                        "echo '<<EOF' \"<<EOF\" \\\" <<< EOF",
+                        "# it's cat <<EOF",
+                        "echo a # \"b <<EOF",
+                        "echo '\\'",
+                        "echo $'\\'' \"\\\"\"",
+                        "x=${y#z} a[1]=c",
+                    ]);
+                    self.line(deep, text);
+                }
+                3..=7 => self.here(deep),
+                8 => {
+                    self.line(deep, "if a; then");
+                    self.statements(deep + 1);
+                    self.line(deep, "fi");
+                }
+                _ => {
+                    self.line(deep, "for a in b; do");
+                    self.statements(deep + 1);
+                    self.line(deep, "done");
+                }
+            }
+        }
+    }
+
+    fn here(&mut self, deep: usize) {
+        let (command, ends, last) = self.dice.pick(&[
+            ("cat <<EOF", &["EOF"][..], ""),
+            ("let n+=1; cat <<EOF", &["EOF"], ""),
+            ("let n+=1 && cat << 'E F' | wc", &["E F"], ""),
+            ("tr a '\\' <<\\EOF", &["EOF"], ""),
+            ("echo \"a # b\" 'c # d'; cat <<-\"EOF\"", &["\tEOF"], ""),
+            ("cat <<A <<B", &["A", "B"], ""),
+            ("a[1]=b; echo $((1<<2)); cat <<1", &["1"], ""),
+            ("x=\"$(cat <<EOF", &["EOF"], ")\""),
+            ("x=\"$(cat <<\"EOF\"", &["EOF"], ")\""),
+            ("x=$(let y=1; cat <<EOF; echo \"$(b)\")", &["EOF"], ""),
+            ("(( x <<= 1 )); let y=1<<2; cat <<'EOF'", &["EOF"], ""),
+        ]);
+        self.line(deep, command);
+        for end in ends {
+            for _ in 0..self.dice.below(5) {
+                let body = self.dice.pick(&[
+                    "if a; then",
+                    "fi",
+                    "",
+                    "   ",
+                    "\tb",
+                    "it's",
+                    "say \"hi",
+                    "  EOF",
+                    "EOF ",
+                    "cat <<B",
+                    "$(",
+                    " esac",
+                    "done",
+                    "# c",
+                    "let d",
+                    "`",
+                ]);
+                self.keep(body);
+            }
+            self.keep(end);
+        }
+        if !last.is_empty() {
+            self.keep(last);
+        }
+    }
+}
+
+#[test]
+fn a_new_indent_keeps_each_text_in_a_shell_script() {
+    let mut dice = Dice(621);
+    for _ in 0..3000 {
+        let mut script = Script {
+            dice: Dice(dice.0),
+            text: String::new(),
+            want: String::new(),
+        };
+        script.statements(0);
+        dice.0 = script.dice.0;
+        assert_eq!(
+            reindented("sh", &script.text),
+            script.want,
+            "from\n{}",
+            script.text
+        );
+    }
+}
+
+#[test]
+fn what_a_yaml_text_and_a_shell_script_say_stays() {
+    let yaml = |text: &str, width| {
+        let keys = format!(":set sw={width} et inde=yaml\rgg=G");
+        let text = edit(text.as_bytes(), keys.as_bytes()).editor.buffer.bytes();
+        String::from_utf8(text).unwrap()
+    };
+    let text = "server:\n    options:\n        title: \"issue #1\"\n    port: 5432";
+    let want = "server:\n  options:\n    title: \"issue #1\"\n  port: 5432\n";
+    assert_eq!(yaml(text, 2), want);
+    let text = "a:\n  b: |\n    c\n      \n    d";
+    let want = "a:\n    b: |\n      c\n        \n      d\n";
+    assert_eq!(yaml(text, 4), want);
+    // What is not certain stays, and only that.
+    let text = "a:\n  b: \"c\" d\n  e: 1\nf:\n  g: 1";
+    let want = "a:\n  b: \"c\" d\n  e: 1\nf:\n    g: 1\n";
+    assert_eq!(yaml(text, 4), want);
+    let text = "if a; then\nlet n+=1; cat <<EOF\nb\n  c\nEOF\nd\nfi\n";
+    let want = "if a; then\n    let n+=1; cat <<EOF\nb\n  c\nEOF\n    d\nfi\n";
+    assert_eq!(reindented("sh", text), want);
+}

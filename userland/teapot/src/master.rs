@@ -5,6 +5,7 @@ use crate::{
     listen::{self, Listener, When},
     log::{cause, failure, report, Clock, MODE},
     owned::{self, Owned},
+    quic::{Boxes, Mail},
     read::{self, Fault, Ways},
     serve::as_path,
     signals::{self, Signals},
@@ -52,6 +53,7 @@ struct Child {
     journal: Journal,
     /// Where it counts for stub_status.
     line: usize,
+    boxes: Option<Rc<Boxes>>,
 }
 impl Child {
     /// Tell it to end. One that does not serve yet may be stuck, and has no clients to lose.
@@ -70,6 +72,7 @@ impl Child {
 /// workers use.
 struct Reload {
     old: Rc<Config>,
+    boxes: Option<Rc<Boxes>>,
     until: Instant,
     /// The old workers that ended meanwhile, by their numbers.
     lost: Vec<usize>,
@@ -82,6 +85,9 @@ pub struct Master<'a> {
     /// Whether the server has left its terminal.
     is_daemon: bool,
     children: Vec<Child>,
+    /// Those of the present workers, and the number of the next one.
+    boxes: Option<Rc<Boxes>>,
+    next: u16,
     reload: Option<Reload>,
     /// Whether the logs are to be opened again. That waits for the end of a reload, since only
     /// then it is clear whose they are.
@@ -90,6 +96,18 @@ pub struct Master<'a> {
     reports: (PipeReader, PipeWriter),
 }
 
+/// Say that the workers of NEW look after each socket for QUIC that those of OLD had, where NEW
+/// has the address too.
+fn pass_ports(old: &Config, boxes: Option<&Boxes>, new: &Config) {
+    let Some(boxes) = boxes else {
+        return;
+    };
+    for (number, listener) in old.listeners.iter().enumerate() {
+        if listener.is_quic() && new.listeners.iter().any(|own| own.is_same(listener)) {
+            boxes.pass(number);
+        }
+    }
+}
 /// The logs of the top, and the clock to write to them with.
 fn tell(config: &Config, clock: &Clock, level: Level, text: &str) {
     let logs = config.main.error_log.as_deref();
@@ -217,6 +235,8 @@ pub fn run(ways: &Ways, config: Config, pid: File) -> io::Result<ExitCode> {
         clock,
         is_daemon,
         children: Vec::new(),
+        boxes: None,
+        next: 0,
         reload: None,
         is_reopening: false,
         reports: io::pipe()?,
@@ -235,7 +255,7 @@ impl Master<'_> {
     }
     /// Without a master this process does all of it.
     fn serve_alone(&mut self, signals: &mut Signals) -> io::Result<()> {
-        let mut worker = Worker::new(Rc::clone(&self.config), 0, 0, None)?;
+        let mut worker = Worker::new(Rc::clone(&self.config), 0, 0, None, None)?;
         loop {
             match worker.run(signals)? {
                 End::Reload => {
@@ -273,6 +293,7 @@ impl Master<'_> {
         let mut poller = Poller::new()?;
         poller.add(self.reports.0.as_fd(), 0, Interest::Read)?;
         let mut events = Vec::new();
+        self.boxes = self.make_boxes(&Rc::clone(&self.config))?;
         self.start_workers(signals);
         // Whether the server ends.
         let mut is_ending = false;
@@ -395,8 +416,16 @@ impl Master<'_> {
         let Some(config) = self.read_again() else {
             return;
         };
+        let boxes = match self.make_boxes(&config) {
+            Ok(boxes) => boxes,
+            Err(error) => {
+                let text = format!("socketpair() failed ({})", cause(&error));
+                return self.say(Level::Emerg, &text);
+            }
+        };
         self.reload = Some(Reload {
             old: self.change(config),
+            boxes: std::mem::replace(&mut self.boxes, boxes),
             until: Instant::now() + BEGINNING,
             lost: Vec::new(),
         });
@@ -419,6 +448,7 @@ impl Master<'_> {
         let Some(reload) = self.reload.take() else {
             return;
         };
+        pass_ports(&reload.old, reload.boxes.as_deref(), &self.config);
         self.take_over(&reload.old);
         for child in &mut self.children {
             if !std::mem::take(&mut child.is_new) && !child.is_leaving {
@@ -432,6 +462,8 @@ impl Master<'_> {
         let Some(reload) = self.reload.take() else {
             return;
         };
+        pass_ports(&self.config, self.boxes.as_deref(), &reload.old);
+        self.boxes = reload.boxes;
         for child in &mut self.children {
             if std::mem::take(&mut child.is_new) {
                 child.dismiss(signals::QUIT);
@@ -446,6 +478,15 @@ impl Master<'_> {
         for number in reload.lost {
             self.start_again(number, signals);
         }
+    }
+    /// Boxes for the workers of a configuration, if it has any use for them.
+    fn make_boxes(&mut self, config: &Config) -> io::Result<Option<Rc<Boxes>>> {
+        if !config.listeners.iter().any(Listener::is_quic) {
+            return Ok(None);
+        }
+        let boxes = Boxes::new(self.next, config.main.workers(), config.listeners.len())?;
+        self.next = boxes.next();
+        Ok(Some(Rc::new(boxes)))
     }
     fn start_workers(&mut self, signals: &mut Signals) {
         self.say(Level::Notice, "start worker processes");
@@ -469,7 +510,7 @@ impl Master<'_> {
     /// Go on without a worker. No client may wait at a socket that nobody looks after.
     fn give_up(&self, number: usize) {
         for listener in &self.config.listeners {
-            listener.give_up(number);
+            listener.give_up(number, self.config.main.workers());
         }
         let is_closed = self.config.listeners.iter().all(Listener::is_closed);
         if !is_closed && self.children.iter().all(|child| child.is_leaving) {
@@ -504,14 +545,22 @@ impl Master<'_> {
                     until: None,
                     journal,
                     line,
+                    boxes: self.boxes.clone(),
                 });
                 true
             }
             Ok(Fork::Child) => {
                 // Those of the other workers are the master's.
-                self.children.clear();
+                let mut before: Vec<Rc<Boxes>> = Vec::new();
+                for boxes in self.children.drain(..).filter_map(|child| child.boxes) {
+                    let own = self.boxes.iter().chain(&before);
+                    if !own.into_iter().any(|own| Rc::ptr_eq(own, &boxes)) {
+                        before.push(boxes);
+                    }
+                }
+                let mail = self.boxes.take().map(|own| Mail::new(own, number, before));
                 journal.begin();
-                std::process::exit(self.work(number, line, signals))
+                std::process::exit(self.work(number, line, mail, signals))
             }
             Err(error) => {
                 let text = format!(
@@ -524,7 +573,13 @@ impl Master<'_> {
         }
     }
     /// The whole life of a worker, and the code that it ends with.
-    fn work(&mut self, number: usize, line: usize, signals: &mut Signals) -> i32 {
+    fn work(
+        &mut self,
+        number: usize,
+        line: usize,
+        mail: Option<Mail>,
+        signals: &mut Signals,
+    ) -> i32 {
         owned::disown();
         let title = title(&self.config);
         title.set("teapot: worker process");
@@ -534,7 +589,7 @@ impl Master<'_> {
             reload.old.listeners.iter().for_each(Listener::close);
         }
         for listener in &self.config.listeners {
-            listener.keep(number);
+            listener.keep(number, self.config.main.workers());
         }
         if let Err(text) = self.settle(number) {
             self.say(Level::Emerg, &text);
@@ -545,7 +600,7 @@ impl Master<'_> {
             .listeners
             .iter()
             .try_for_each(Listener::begin)
-            .and_then(|()| Worker::new(Rc::clone(&self.config), number, line, Some(title)))
+            .and_then(|()| Worker::new(Rc::clone(&self.config), number, line, Some(title), mail))
             .and_then(|mut worker| {
                 // A master that is gone has no use for it.
                 let _ = self.reports.1.write_all(&std::process::id().to_ne_bytes());

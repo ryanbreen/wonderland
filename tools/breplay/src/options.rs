@@ -475,6 +475,10 @@ impl Inventory {
             }
             // A plus sign turns a setting off, and more options can follow.
             if shell && word.len() > 1 && word.starts_with(b"+") {
+                // The next argument is the name of a setting, as after -o.
+                for _ in word.iter().filter(|b| b"oO".contains(b)) {
+                    args.next();
+                }
                 continue;
             }
             if !word.starts_with(b"-") || word == b"-" {

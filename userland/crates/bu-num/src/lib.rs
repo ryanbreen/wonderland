@@ -2,6 +2,7 @@
 //! trailing zeroes. Operations follow POSIX bc (Expressions) and the GNU
 //! bc manual (Expressions, Basic Elements). Truncation discards low digits before applying the sign.
 #![forbid(unsafe_code)]
+mod burst;
 mod decimal;
 mod elementary;
 mod factor;

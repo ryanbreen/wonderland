@@ -559,7 +559,7 @@ impl Shell {
             let command = match command {
                 Ok(command) => command,
                 Err(error) => {
-                    self.syntax_error(error, "");
+                    self.syntax_error(&error, "");
                     return 1;
                 }
             };

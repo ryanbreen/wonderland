@@ -7,6 +7,7 @@ use std::{
     os::unix::fs::{symlink, MetadataExt, PermissionsExt},
     path::PathBuf,
     process::{Command, Output, Stdio},
+    time::{Duration, Instant},
 };
 
 struct Scratch(PathBuf);
@@ -224,6 +225,42 @@ fn a_closed_output_ends_the_work() {
     let out = cmd.current_dir(&dir.0).output().unwrap();
     assert_eq!(out.status.code(), Some(70));
     assert_eq!(out.stderr.iter().filter(|&&b| b == b'\n').count(), 1);
+}
+
+#[test]
+fn a_closed_output_ends_the_wait_for_more_input() {
+    let dir = Scratch::new("waiting");
+    dir.write("a", &vec![0; 5 << 19]);
+    let frame = dir.zstd(&["-c", "a"]).stdout;
+    let mut zstd = Command::new("sh")
+        .args(["-c", "trap '' PIPE; exec \"$0\" -dc"])
+        .arg(env!("CARGO_BIN_EXE_zstd"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = zstd.stdin.take().unwrap();
+    input.write_all(&frame).unwrap();
+    let mut out = zstd.stdout.take().unwrap();
+    // The first write takes so long that a thread does the rest.
+    out.read_exact(&mut [0]).unwrap();
+    std::thread::sleep(Duration::from_millis(50));
+    out.read_exact(&mut vec![0; 2 << 20]).unwrap();
+    // By now all blocks are restored, and zstd waits for another frame. The thread still writes.
+    std::thread::sleep(Duration::from_millis(200));
+    drop(out);
+    let start = Instant::now();
+    while zstd.try_wait().unwrap().is_none() && start.elapsed() < Duration::from_secs(20) {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let ended = zstd.try_wait().unwrap();
+    drop(input);
+    let said = zstd.wait_with_output().unwrap().stderr;
+    assert_eq!(ended.and_then(|status| status.code()), Some(70));
+    assert!(
+        String::from_utf8_lossy(&said).contains("Write error : cannot write block : Broken pipe")
+    );
 }
 
 #[test]

@@ -133,6 +133,7 @@ fn measure(
         window: o.window_limit(),
         dictionary: dict,
         check: o.check,
+        ..Limits::default()
     };
     let mut plain = input.data.len() as u64;
     let unknown = match o.display {

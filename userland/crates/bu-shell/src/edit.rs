@@ -2,6 +2,7 @@
 use crate::{
     ast::Bytes,
     input::Input,
+    joined::Lines,
     pattern::{Charset, Pattern},
     quote,
     shell::{write_all, Flow, Opt, Shell},
@@ -116,7 +117,12 @@ impl Shell {
                 self.notify();
             }
             let prompt = marked(&self.prompt(first));
-            self.type_command(prompt, None)
+            if first {
+                self.past.reading = Lines::default();
+            }
+            let line = self.type_command(first, prompt, None)?;
+            self.past.reading.add(line.as_deref().unwrap_or_default());
+            Ok(line)
         } else {
             self.read_plain(first)
         }
@@ -256,7 +262,7 @@ impl Shell {
     fn redraw(&self, display: &mut Display, prompt: &[u8], out: &mut Bytes) {
         let last = prompt.iter().rposition(|&b| b == b'\n');
         let last = &prompt[last.map_or(0, |i| i + 1)..];
-        display.clear(out);
+        display.clear(size().1, out);
         *display = Display::new(last, size(), out);
     }
 

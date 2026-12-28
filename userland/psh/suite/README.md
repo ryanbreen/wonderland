@@ -50,6 +50,8 @@ leave out or avoid.
   what people and scripts look for in a log of `sh`. The reference says
   `command not found` for a name, and `No such file or directory` for a path.
   `missing-commands` holds the words.
+- Ctrl-D in the middle of a command, as after an open quote, gives an error and a new
+  prompt, as in dash. The reference leaves the shell. `input-ended-at-prompt` shows it.
 - An unquoted `$*` drops empty parameters whatever `IFS` is.
 - `cd ""` is an error, as POSIX.1-2024 requires.
 - In a directory that was removed or renamed, `pwd` writes the path that it had, as other

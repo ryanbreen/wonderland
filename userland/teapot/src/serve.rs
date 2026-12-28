@@ -43,7 +43,8 @@ use std::{
 /// What a request needs to know of its connection.
 pub struct Link {
     pub number: u64,
-    pub peer: Option<SocketAddr>,
+    /// Over QUIC a client can move.
+    pub peer: Cell<Option<SocketAddr>>,
     pub local: Option<SocketAddr>,
     /// Where the server listens.
     pub address: Address,
@@ -57,6 +58,8 @@ pub struct Link {
     pub left: Cell<usize>,
     /// Whose connection it stands for, by the PROXY protocol.
     pub origin: OnceCell<Box<Origin>>,
+    /// Whether requests are of HTTP/0.9 over QUIC.
+    pub is_plain: Cell<bool>,
     /// What came of the handshake, with TLS.
     pub agreed: OnceCell<Agreed>,
     /// What its events have, and the threads that read files for it.
@@ -84,7 +87,7 @@ impl Link {
     }
     /// The address of the client, as the logs show it.
     pub fn client(&self) -> String {
-        match self.peer {
+        match self.peer.get() {
             Some(peer) => peer.ip().to_canonical().to_string(),
             None => "unix:".into(),
         }

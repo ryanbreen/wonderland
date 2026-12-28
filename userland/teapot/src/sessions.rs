@@ -3,6 +3,7 @@ use crate::{
     cache, dav,
     limits::{self, Table, Use},
     log::{cause, shown, since_epoch},
+    quic::Seed,
     tally::Tally,
     value::Value,
 };
@@ -218,6 +219,8 @@ pub struct Memory {
     /// Those of limit_req_zone and limit_conn_zone, by the numbers that the settings have.
     pub limits: Vec<Option<limits::Zone>>,
     pub caches: Vec<Arc<cache::Zone>>,
+    /// What the connection IDs of QUIC come from, and its tokens where no file says so.
+    pub quic: Rc<Seed>,
 }
 /// Memory that a directive names. One can speak of it ahead of the one that makes it.
 pub struct Declared {
@@ -247,6 +250,10 @@ impl Memory {
             keys: None,
             limits: Vec::new(),
             caches: Vec::new(),
+            quic: match before {
+                Some(before) => Rc::clone(&before.quic),
+                None => Rc::new(Seed::new().map_err(|error| cause(&error))?),
+            },
         };
         for plan in caches {
             let known = before.iter().flat_map(|before| &before.caches);

@@ -7,19 +7,20 @@ use std::{
 };
 
 /// Whether the disk has a GPT: a protective entry in its MBR, and a header.
-pub(super) fn is_there(f: &mut File, h: &[u8], sectors: usize) -> Result<bool> {
-    Ok(&h[..8] == b"EFI PART" || intact(f, sectors - 1)?)
+pub(super) fn is_there(f: &mut File, h: &[u8], sectors: usize, sector: usize) -> Result<bool> {
+    Ok(&h[..8] == b"EFI PART" || intact(f, sectors - 1, sector)?)
 }
 
 /// Whether the GPT of a disk that was larger is here: its second copy would lie behind
 /// the end.
-pub(super) fn is_cut(f: &mut File, sectors: usize) -> Result<bool> {
-    Ok(intact(f, 1)? && quad(&read(f, 512, 512)?, 32) >= sectors)
+pub(super) fn is_cut(f: &mut File, sectors: usize, sector: usize) -> Result<bool> {
+    Ok(intact(f, 1, sector)? && quad(&read(f, sector, 512)?, 32) >= sectors)
 }
 
-/// The sectors that a table of this many entries takes, each of 128 bytes.
-pub(super) fn width(entries: usize) -> usize {
-    entries.div_ceil(4)
+/// The sectors that a table of this many entries takes, each entry of 128 bytes.
+pub(super)
+ fn width(entries: usize, sector: usize) -> usize {
+    (entries * 128).div_ceil(sector)
 }
 
 /// More entries than this are neither read nor made. The usual number is 128.
@@ -28,13 +29,13 @@ const MOST: usize = 1 << 17;
 /// The header in sector AT and its entries, unless they are damaged. They follow the
 /// first header, and end before the second. One that is good and made otherwise is
 /// refused.
-fn copy(f: &mut File, at: usize) -> Result<Option<(Vec<u8>, Vec<u8>)>> {
-    if !intact(f, at)? {
+fn copy(f: &mut File, at: usize, sector: usize) -> Result<Option<(Vec<u8>, Vec<u8>)>> {
+    if !intact(f, at, sector)? {
         return Ok(None);
     }
-    let h = read(f, at * 512, 512)?;
+    let h = read(f, at * sector, 512)?;
     let count = long(&h, 80);
-    let pos = if at == 1 { 2 } else { at.saturating_sub(width(count)) };
+    let pos = if at == 1 { 2 } else { at.saturating_sub(width(count, sector)) };
     if long(&h, 12) != 92
         || quad(&h, 72) != pos
         || long(&h, 84) != 128
@@ -43,14 +44,14 @@ fn copy(f: &mut File, at: usize) -> Result<Option<(Vec<u8>, Vec<u8>)>> {
     {
         return Err(invalid());
     }
-    let entries = read(f, pos * 512, count * 128)?;
+    let entries = read(f, pos * sector, count * 128)?;
     let good = crc32(0, &entries) as usize == long(&h, 88);
     Ok(good.then_some((h, entries)))
 }
 
 /// Read the table behind the protective MBR M.
-pub(super) fn load(f: &mut File, m: &[u8], sectors: usize) -> Result<Table> {
-    let mut t = Table::empty(sectors, true)?;
+pub(super) fn load(f: &mut File, m: &[u8], sectors: usize, sector: usize) -> Result<Table> {
+    let mut t = Table::empty(sectors, true, sector)?;
     t.loaded = true;
     // Replacing a hybrid MBR would silently discard its other slots.
     if m[450] != 238 || m[462..510].iter().any(|&v| v != 0) {
@@ -62,17 +63,17 @@ pub(super) fn load(f: &mut File, m: &[u8], sectors: usize) -> Result<Table> {
             "GPT PMBR size mismatch ({told} != {whole}) will be corrected by write."
         ));
     }
-    let (h, entries) = match copy(f, 1)? {
+    let (h, entries) = match copy(f, 1, sector)? {
         Some((h, entries)) => {
             // Where the second copy is counts, and not where the disk ends: the
             // disk may have grown since.
             let end = quad(&h, 32);
-            if end < 2 * width(entries.len() / 128) + 3 || end >= sectors {
+            if end < 2 * width(entries.len() / 128, sector) + 3 || end >= sectors {
                 return Err(invalid());
             }
             t.sectors = end + 1;
             t.displaced = t.sectors != sectors;
-            let note = match copy(f, end)? {
+            let note = match copy(f, end, sector)? {
                 None => Some("The backup GPT table is corrupt, but the primary appears OK, so that will be used."),
                 Some((other, same)) if same != entries || other[40..72] != h[40..72] => {
                     Some("The backup GPT table is not the same as the primary, which will be used.")
@@ -85,7 +86,7 @@ pub(super) fn load(f: &mut File, m: &[u8], sectors: usize) -> Result<Table> {
         }
         None => {
             let end = sectors - 1;
-            let found = copy(f, end)?.filter(|(h, _)| quad(h, 32) == 1);
+            let found = copy(f, end, sector)?.filter(|(h, _)| quad(h, 32) == 1);
             t.notes.push("The primary GPT table is corrupt, but the backup appears OK, so that will be used.".into());
             found.ok_or_else(invalid)?
         }
@@ -153,7 +154,7 @@ impl Table {
         let last = last.ok_or_else(|| Error::other("there is no partition to put it behind"))?;
         let old = self.sectors - 1;
         // The reference leaves one sector between them.
-        let sectors = last + width(self.slots.len()) + 3;
+        let sectors = last + self.width() + 3;
         if sectors < self.sectors {
             self.sectors = sectors;
             self.last = self.high();
@@ -164,7 +165,7 @@ impl Table {
 
     /// Give a table without partitions room for this many.
     pub fn reserve(&mut self, entries: usize) -> Result<()> {
-        if entries > MOST || self.sectors < 2 * width(entries) + 4 {
+        if entries > MOST || self.sectors < 2 * width(entries, self.sector) + 4 {
             return Err(Error::other(CROWDED));
         }
         self.slots = vec![None; entries];
@@ -184,7 +185,7 @@ mod tests {
     #[test]
     fn a_table_has_as_many_entries_as_its_header_says() {
         let mut f = image("short-gpt", 65536, |_| ());
-        let mut t = Table::new(65536, true).unwrap();
+        let mut t = Table::new(65536, true, 512).unwrap();
         t.reserve(6).unwrap();
         assert_eq!((t.first, t.last), (2048, 65532));
         let part = |start| Partition {
@@ -216,7 +217,7 @@ mod tests {
         t.grow(65536);
         assert_eq!((t.last, t.displaced), (65502, false));
         assert!(t.reserve(200_000).is_err());
-        let mut large = Table::new(1 << 22, true).unwrap();
+        let mut large = Table::new(1 << 22, true, 512).unwrap();
         assert!(large.reserve(MOST).is_ok() && large.reserve(MOST + 1).is_err());
     }
 }

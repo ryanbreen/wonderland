@@ -1,21 +1,25 @@
 //! What tune2fs and e2label change: fields of the superblock, which every copy
 //! of it repeats.
+use super::check::Work;
 use super::layout::{
-    CASEFOLD, GROUP_SUMS, JOURNAL_DEVICE, METADATA_SUMS, MMP, NEEDS_RECOVERY, SEED, STABLE_INODES,
-    WIDE,
+    CASEFOLD, GROUP_SUMS, JOURNAL_DEVICE, MMP, NEEDS_RECOVERY, SEED, STABLE_INODES, WIDE,
 };
 use super::*;
 use std::os::unix::ffi::OsStringExt;
+mod features;
+use features::Wanted;
 
 pub(super) const USAGE: &str =
-    "Usage: tune2fs [-l] [-c max_mounts_count] [-C mount_count] [-e errors_behavior]
-	[-E extended-option[,...]] [-g group] [-i interval[d|m|s|w]]
-	[-L volume_label] [-m reserved_blocks_percent] [-M last_mounted_dir]
-	[-o [^]mount_options[,...]] [-r reserved_blocks_count]
-	[-T last_check_time] [-u user] [-U UUID] device
+    "Usage: tune2fs [-f] [-j] [-l] [-c max_mounts_count] [-C mount_count]
+	[-e errors_behavior] [-E extended-option[,...]] [-g group]
+	[-i interval[d|m|s|w]] [-J journal_options] [-L volume_label]
+	[-m reserved_blocks_percent] [-M last_mounted_dir]
+	[-o [^]mount_options[,...]] [-O [^]feature[,...]]
+	[-Q quota_options] [-r reserved_blocks_count] [-T last_check_time]
+	[-u user] [-U UUID] [-z undo_file] device
 ";
-/// Options of the original that this one lacks: flags, and those with a value.
-pub(super) const ABSENT: [&str; 2] = ["fj", "IJOQ"];
+/// The option of the original that this one lacks, which has a value.
+pub(super) const ABSENT: &str = "I";
 const EXTENDED: &str = "
 Bad options specified.
 
@@ -123,6 +127,7 @@ pub(super) struct Changes {
     uuid: Option<OsString>,
     mount: Option<OsString>,
     extended: Option<OsString>,
+    wanted: Wanted,
 }
 impl Changes {
     pub(super) fn label(label: &OsStr) -> Self {
@@ -134,6 +139,11 @@ impl Changes {
     pub(super) fn parse(p: &Parsed<'_>) -> Result<Self> {
         let mut changes = Self::default();
         for option in &p.options {
+            match option.name {
+                "f" => changes.wanted.force += 1,
+                "j" => changes.wanted.journal(None)?,
+                _ => {}
+            }
             let Some(value) = option.value else { continue };
             let text = value.to_str().unwrap_or_default();
             let bad = |what: &str| usage(&format!("bad {what} - {}", spelled(value.as_bytes())));
@@ -216,14 +226,28 @@ impl Changes {
                 }
                 "o" => changes.mount = Some(value.into()),
                 "E" => changes.extended = Some(value.into()),
+                "O" => changes
+                    .wanted
+                    .features(value.to_str().unwrap_or("\u{fffd}"))?,
+                "J" => changes.wanted.journal(Some(text))?,
+                "Q" => changes
+                    .wanted
+                    .quotas(value.to_str().unwrap_or("\u{fffd}"))?,
                 _ => {}
             }
         }
         Ok(changes)
     }
 
-    /// Make the changes in memory, and say so in the order of the original.
-    pub(super) fn apply(&self, disk: &mut Disk, out: &mut impl Write) -> Result<()> {
+    /// Make the changes in memory, and say so in the order of the original. The answer
+    /// is what more is to be done for them. `place` is the path of the disk, and
+    /// whether it is mounted.
+    pub(super) fn apply(
+        &self,
+        disk: &mut Disk,
+        place: (&OsStr, bool),
+        out: &mut impl Write,
+    ) -> Result<Work> {
         let blocks = disk.blocks;
         if let Some(most) = self.most {
             let most = if most == 0 { -1 } else { most };
@@ -290,13 +314,26 @@ impl Changes {
         if let Some(options) = &self.mount {
             mount(disk, options)?;
         }
+        let mut work = self.wanted.apply(disk, place, out)?;
         if let Some(uuid) = &self.uuid {
+            let was = disk.sb[104..120].to_vec();
             identify(disk, uuid)?;
+            // The older checksums of the groups start from it.
+            let sums = disk.restrict() & GROUP_SUMS != 0 && !disk.has_sums();
+            if sums && was != disk.sb[104..120] {
+                if place.1 {
+                    return Err(refused(
+                        "cannot change the UUID: the checksums of the groups start from it, and the \
+                         filesystem is mounted",
+                    ));
+                }
+                work.sums = true;
+            }
         }
         if let Some(options) = &self.extended {
             extend(disk, options, out)?;
         }
-        Ok(())
+        Ok(work)
     }
 }
 
@@ -373,22 +410,20 @@ fn mount(disk: &mut Disk, options: &OsStr) -> Result<()> {
     Ok(())
 }
 
+fn random() -> Result<[u8; 16]> {
+    let mut seed = [0; 16];
+    if bu_sys::random_bytes(&mut seed)? != 16 {
+        return Err(refused("short random read"));
+    }
+    Ok(seed)
+}
 /// Replace the identifier, unless other blocks have checksums that start from
 /// it.
 fn identify(disk: &mut Disk, value: &OsStr) -> Result<()> {
     let uuid = match value.as_bytes() {
         b"clear" | b"null" => Uuid([0; 16]),
-        kind @ (b"random" | b"time") => {
-            let mut seed = [0; 16];
-            if bu_sys::random_bytes(&mut seed)? != 16 {
-                return Err(refused("short random read"));
-            }
-            if kind == b"time" {
-                Uuid::v1(std::time::Duration::from_secs(now()? as u64), seed)
-            } else {
-                Uuid::v4(seed)
-            }
-        }
+        b"random" => Uuid::v4(random()?),
+        b"time" => Uuid::v1(std::time::Duration::from_secs(now()? as u64), random()?),
         // The original follows this message with an empty line.
         bytes => Uuid::parse(bytes).ok_or_else(|| refused("Invalid UUID format\n"))?,
     };
@@ -400,11 +435,10 @@ fn identify(disk: &mut Disk, value: &OsStr) -> Result<()> {
                     feature flag.\n";
         return Err(reported(text.into(), 1));
     }
-    let sums = disk.restrict() & (GROUP_SUMS | METADATA_SUMS) != 0;
-    if sums && disk.incompat() & SEED == 0 {
+    if disk.has_sums() && disk.incompat() & SEED == 0 {
         return Err(refused(
             "cannot change the UUID: checksums start from it, because the filesystem lacks the \
-             metadata_csum_seed feature",
+             metadata_csum_seed feature, which -O metadata_csum_seed gives it",
         ));
     }
     if long(&disk.sb, 0xe4) != 0 {
@@ -551,16 +585,51 @@ impl Disk {
             let text = OsString::from_vec(text);
             Err(refused(text.to_string_lossy()))
         };
-        if self.incompat() & NEEDS_RECOVERY != 0 {
-            // A replay would put the old superblock back.
-            return refuse(
-                ": its journal needs to be replayed first, which mounting and unmounting it does",
-            );
-        }
         if self.incompat() & MMP != 0 {
             return refuse(": multiple mount protection (the mmp feature) is not supported");
         }
         Ok(())
+    }
+    /// Write what the journal holds to its place, or else the superblock of old would
+    /// come back with it. The answer says whether there was something.
+    pub(super) fn replay(
+        &self,
+        f: &mut File,
+        log: Option<&mut Undo>,
+        changes: &Changes,
+        out: &mut impl Write,
+    ) -> Result<bool> {
+        if self.incompat() & NEEDS_RECOVERY == 0 {
+            return Ok(false);
+        }
+        if self.journal_is_elsewhere() {
+            if changes.wanted.drops_journal() {
+                return Ok(false);
+            }
+            return Err(refused(
+                "the journal on another device holds changes that are not in their places yet, \
+                 and is not replayed here: mount the filesystem once, which does that",
+            ));
+        }
+        writeln!(out, "Recovering journal.")?;
+        let request = Request {
+            // Files that were deleted while they were open are dealt with only where
+            // they must be.
+            replay: !changes.wanted.drops_orphans(),
+            log,
+            ..Request::new(Mode::Yes, now()?)
+        };
+        // What is damaged is left for a check that asks.
+        let report = check(f, request, |_, event| {
+            Ok(!matches!(event, Event::Problem(_)))
+        })?;
+        if report.errors || report.halted.is_some() {
+            return Err(refused("the journal is damaged: run e2fsck first"));
+        }
+        Ok(true)
+    }
+    fn journal_is_elsewhere(&self) -> bool {
+        self.sb[0xd0..0xe0] != [0; 16] || long(&self.sb, 0xe4) != 0
     }
     fn reserve(&mut self, blocks: usize) {
         put32(&mut self.sb, 8, blocks & 0xffff_ffff);
@@ -568,16 +637,10 @@ impl Disk {
             put32(&mut self.sb, 0x154, blocks >> 32);
         }
     }
-    /// Write the superblock to each of its copies, and then to its own place.
-    /// All copies are read before the first is written, so that a disk with one
-    /// that is not a copy stays as it was.
-    pub(super) fn commit(
-        &mut self,
-        f: &mut File,
-        old: &[u8],
-        log: Option<&mut Undo>,
-    ) -> Result<()> {
-        let sums = self.has_sums();
+    /// The groups that hold a copy of the superblock, which was `old` until now, and where.
+    /// This comes before anything is written, so that a disk with one that is not a copy
+    /// stays as it was.
+    pub(super) fn copies_of(&self, f: &mut File, old: &[u8]) -> Result<Vec<(usize, usize)>> {
         let mut copies = Vec::new();
         for g in (1..self.count).filter(|&g| self.backup(g)) {
             let at = self.start(g) * self.size;
@@ -595,6 +658,20 @@ impl Disk {
                      changed"
                 )));
             }
+            copies.push((g, at));
+        }
+        Ok(copies)
+    }
+    /// Write the superblock to each of its copies, and then to its own place.
+    pub(super) fn commit(
+        &mut self,
+        f: &mut File,
+        old: &[u8],
+        log: Option<&mut Undo>,
+    ) -> Result<()> {
+        let sums = self.has_sums();
+        let mut copies = Vec::new();
+        for (g, at) in self.copies_of(f, old)? {
             let mut copy = self.sb.clone();
             // Only the superblock in use says that the disk is clean.
             let state = word(&copy, 58) & !1;
@@ -618,6 +695,12 @@ impl Disk {
             write(f, at, &copy)?;
         }
         f.sync_all()?;
+        // The kernel writes to the superblock of a mounted disk as well.
+        let mut now = read(f, 1024, 1024)?;
+        for i in (0..1020).filter(|&i| self.sb[i] != old[i]) {
+            now[i] = self.sb[i];
+        }
+        self.sb = now;
         if sums {
             let sum = layout::superblock_sum(&self.sb);
             put32(&mut self.sb, 1020, sum);
@@ -646,6 +729,7 @@ fn copies_past_group_65535_are_written() {
     put32(&mut sb, 0x24c, last);
     let place = (1 + last * per) * 1024;
     write(&mut f, place, &sb).unwrap();
+    write(&mut f, 1024, &sb).unwrap();
     let mut disk = Disk {
         sb,
         size: 1024,

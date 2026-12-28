@@ -1,5 +1,6 @@
 //! One connection: its requests, one after the other, and their answers.
-mod h2;
+mod carrier;
+mod streams;
 mod tunnel;
 
 use crate::{
@@ -11,6 +12,7 @@ use crate::{
     log::{cause, report, shown, Clock},
     names::Match,
     proxied::{self, Start},
+    quic::Line,
     reply::{self, Output, Turn},
     request::{Next, Parser},
     serve::{Exchange, Link, Pending, Reply},
@@ -20,10 +22,13 @@ use crate::{
     upstream::Net,
     vars::is_wanted,
 };
+use bu_quic::Fault;
 use bu_sys::{
     events::{send_file, Interest},
     socket::{self, Setting},
 };
+use bu_tls::server::Agreed;
+use carrier::{Carrier, Flushed};
 use std::{
     io,
     rc::Rc,
@@ -61,8 +66,8 @@ enum State {
     Rest(Box<Exchange>),
     /// The answer said that the connection ends, and the client may still be sending.
     Linger,
-    /// Requests over HTTP/2.
-    Streams(Box<h2::Session>),
+    /// Requests over HTTP/2 or HTTP/3.
+    Streams(Box<streams::Session>),
 }
 
 pub struct Connection {
@@ -125,10 +130,17 @@ enum Sent {
 }
 
 impl Connection {
-    pub fn new(stream: Stream, link: Link, config: Rc<Config>, place: (usize, usize)) -> Self {
+    /// One for a stream of bytes, or for a line, which comes with a stream that has none.
+    pub fn new(
+        stream: Stream,
+        line: Option<Box<Line>>,
+        link: Link,
+        config: Rc<Config>,
+        place: (usize, usize),
+    ) -> Self {
         let site = &config.listeners[place.0].sites[place.1];
         let server = site.default_server();
-        let stream = Channel::new(stream, site.tls.is_some());
+        let stream = Channel::new(stream, site.tls.is_some() && line.is_none());
         let settings = config.settings(server);
         let began = link.started;
         // The parts of a handshake are small, and none may wait for the next.
@@ -136,10 +148,15 @@ impl Connection {
         if has_no_delay {
             let _ = socket::set(stream.fd(), Setting::NoDelay, 1);
         }
-        let state = match (site.is_proxied, stream.has_tls()) {
-            (true, _) => State::Preface,
-            (false, true) => State::Greeting,
-            (false, false) => State::Idle,
+        let deadline = began + settings.client_header_timeout;
+        let state = match (line, site.is_proxied, stream.has_tls()) {
+            (Some(line), ..) => State::Streams(Box::new(streams::Session::new(
+                Carrier::Three(line),
+                deadline,
+            ))),
+            (None, true, _) => State::Preface,
+            (None, false, true) => State::Greeting,
+            (None, false, false) => State::Idle,
         };
         Self {
             stream,
@@ -148,7 +165,7 @@ impl Connection {
             link: Rc::new(link),
             config,
             place,
-            deadline: began + settings.client_header_timeout,
+            deadline,
             settings,
             parser: Parser::default(),
             input: Vec::new(),
@@ -172,6 +189,13 @@ impl Connection {
             is_ending: false,
         }
     }
+    /// The line of a connection over QUIC.
+    pub fn line(&mut self) -> Option<&mut Line> {
+        match &mut self.state {
+            State::Streams(session) => session.line(),
+            _ => None,
+        }
+    }
     pub fn doing(&self) -> Doing {
         match &self.state {
             State::Preface | State::Greeting | State::Idle => Doing::Waits,
@@ -183,7 +207,7 @@ impl Connection {
     /// Whether it had requests, and waits for another.
     pub fn is_kept(&self) -> bool {
         let is_idle = match &self.state {
-            State::Streams(session) => session.is_idle() && !session.is_in_request(),
+            State::Streams(session) => session.is_over() && !session.is_in_request(),
             _ => self.is_idle(),
         };
         is_idle && self.link.requests.get() != 0
@@ -193,7 +217,7 @@ impl Connection {
         self.is_last = true;
         if let State::Streams(session) = &mut self.state {
             session.leave(&mut self.stream);
-            return session.is_idle();
+            return session.is_over();
         }
         self.is_kept()
     }
@@ -381,10 +405,8 @@ impl Connection {
         let text = match self.stream.greet(is_readable, &mut shared.room, &choice) {
             Greeting::Wait(interest) => return Some(Some(interest)),
             Greeting::Over => {
-                if let Some(agreed) = self.stream.agreed() {
-                    self.server = choice.server(agreed.name.as_deref());
-                    self.settings = config.settings(self.server);
-                    let _ = self.link.agreed.set(agreed.clone());
+                if let Some(agreed) = self.stream.agreed().cloned() {
+                    self.agree(&choice, &agreed);
                     self.stream.set_size(self.settings.ssl_buffer_size);
                 }
                 self.begin_requests();
@@ -405,11 +427,20 @@ impl Connection {
             Greeting::Broken(error) => format!("SSL_do_handshake() failed ({})", cause(&error)),
             Greeting::Failed(why) => format!("SSL_do_handshake() failed (SSL: {why})"),
         };
+        self.tell_greeting(shared, &text);
+        None
+    }
+    fn tell_greeting(&self, shared: &Shared, text: &str) {
         self.tell(
             shared,
             &format!("{text} while SSL handshaking{}", self.whom()),
         );
-        None
+    }
+    /// Go on with the server that the handshake named.
+    fn agree(&mut self, choice: &Choice<'_>, agreed: &Agreed) {
+        self.server = choice.server(agreed.name.as_deref());
+        self.settings = self.config.settings(self.server);
+        let _ = self.link.agreed.set(agreed.clone());
     }
     fn begin_requests(&mut self) {
         self.state = State::Idle;

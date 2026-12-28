@@ -87,11 +87,7 @@ which Linux and Breenix serve on a whole disk with root. macOS and FreeBSD
 have no BLKPG, and a kernel without loop devices adds nothing for an image
 file.
 .SH BUGS
-GPT is read only with 512-byte sectors. On a disk with 4096-byte
-logical sectors, or with \-S 4096, listing, \-a, and \-u refuse a GPT
-table as "failed to read partition table" and change nothing. \-d does
-not read the table, so it works on such a disk. DOS tables are read at
-any sector size. A disk that ends before its GPT does is refused in the same
+A disk that ends before its GPT does is refused in the same
 way, where util-linux's partx finds no partitions on it and says nothing.
 .SH SEE ALSO
 addpart(8), delpart(8), resizepart(8), partprobe(1)

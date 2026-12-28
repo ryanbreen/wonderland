@@ -57,6 +57,7 @@ pub mod persona;
 pub mod posix_ipc;
 pub mod privilege;
 pub mod procctl;
+pub mod products;
 pub mod procinfo;
 pub mod real_time;
 pub mod sched;
@@ -82,9 +83,12 @@ mod memfile;
 #[cfg(all(target_os = "linux", target_env = "musl"))]
 mod memory;
 mod newer;
-#[cfg(target_arch = "x86_64")]
 pub use newer::fetch;
 pub use newer::{alike, newer, newer_of};
+mod slots;
+pub use slots::Slots;
+mod split;
+pub use split::Splits;
 mod settled;
 pub use settled::Settled;
 #[cfg(target_os = "linux")]
@@ -107,6 +111,7 @@ pub type Mode = os::abi::Mode;
 mod children;
 pub use children::{children, children_into, visit_names, Child};
 pub mod front;
+pub mod places;
 mod handover;
 mod common;
 pub use common::Common;
