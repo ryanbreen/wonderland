@@ -1,0 +1,30 @@
+{
+  "entries": [
+    {
+      "kind": "directory",
+      "path": "d"
+    },
+    {
+      "kind": "file",
+      "path": "d/z",
+      "text": "in the tree\n"
+    },
+    {
+      "kind": "directory",
+      "path": "out"
+    },
+    {
+      "kind": "directory",
+      "path": "out/d"
+    },
+    {
+      "kind": "directory",
+      "path": "out/d/z"
+    },
+    {
+      "kind": "file",
+      "path": "f",
+      "text": "the next file\n"
+    }
+  ]
+}

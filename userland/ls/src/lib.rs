@@ -6,7 +6,6 @@ mod render;
 use bu_collate::Collation;
 use bu_diag::Diagnostics;
 use bu_nls::Numbers;
-use bu_sys::Directory;
 use bu_time::{TimeStyle, Times, Timestamp, Zone};
 use bu_walk::Follow;
 use options::*;
@@ -18,7 +17,7 @@ use std::{
     fs::{self, File, Metadata},
     io::{self, Write},
     os::unix::ffi::{OsStrExt, OsStringExt},
-    os::unix::fs::{MetadataExt, OpenOptionsExt},
+    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     process::ExitCode,
     time::SystemTime,
@@ -65,6 +64,26 @@ impl Look {
             group: m.gid(),
             device: m.rdev(),
             time: timestamp(m, time),
+        }
+    }
+    /// The same for a file looked at in its open directory, which does not say when the file
+    /// was made.
+    fn within(m: &bu_sys::Status, time: Time) -> Self {
+        let (seconds, rest) = match time {
+            Time::Access => (m.st_atime, m.st_atime_nsec),
+            Time::Change => (m.st_ctime, m.st_ctime_nsec),
+            Time::Modified | Time::Birth => (m.st_mtime, m.st_mtime_nsec),
+        };
+        let rest = u32::try_from(rest).ok();
+        Self {
+            inode: m.st_ino,
+            links: m.st_nlink,
+            size: m.st_size as u64,
+            space: u128::from(m.st_blocks as u64) * 512,
+            owner: m.st_uid,
+            group: m.st_gid,
+            device: m.st_rdev,
+            time: rest.and_then(|rest| Timestamp::new(seconds, rest).ok()),
         }
     }
 }
@@ -165,25 +184,32 @@ fn names_alone_need_no_kinds() {
 impl Listing<'_> {
     /// `kind` is what the directory says about one of its names, or 0 if it
     /// says nothing. An operand that cannot be looked at is an error. A name
-    /// in a directory is listed.
+    /// in a directory, which is open, is listed.
     fn read_entry<'n>(
         &mut self,
         path: &Path,
         name: &'n OsStr,
-        kind: Option<u32>,
+        within: Option<(&File, u32)>,
     ) -> io::Result<Entry<'n>> {
         let o = self.o;
+        let kind = within.map(|(_, kind)| kind);
         let operand = kind.is_none();
         let followed =
             o.follow == Some(Follow::Logical) || operand && o.follow == Some(Follow::Arguments);
         // To look at each file takes longer than to read the directory.
         let known = kind.filter(|&kind| !o.needs_look(kind));
-        let meta = if known.is_some() {
+        let seen = |m: Metadata| (Look::new(&m, o.time), m.mode());
+        let looked = if known.is_some() {
             None
         } else if followed {
-            Some(fs::metadata(path))
+            Some(fs::metadata(path).map(seen))
+        } else if let Some((dir, _)) = within.filter(|_| o.time != Time::Birth) {
+            // The system finds the name at once, and not every directory above it again.
+            let (parent, name) = (Some(dir), Path::new(name));
+            let status = bu_sys::Entry { parent, name }.status();
+            Some(status.map(|m| (Look::within(&m, o.time), m.st_mode)))
         } else {
-            Some(fs::symlink_metadata(path).map(|m| {
+            let m = fs::symlink_metadata(path).map(|m| {
                 if operand
                     && m.is_symlink()
                     && (o.follow == Some(Follow::Physical)
@@ -198,11 +224,12 @@ impl Listing<'_> {
                 } else {
                     m
                 }
-            }))
+            });
+            Some(m.map(seen))
         };
-        let (look, mode) = match (meta, kind) {
+        let (look, mode) = match (looked, kind) {
             (None, _) => (None, known.unwrap_or(0)),
-            (Some(Ok(m)), _) => (Some(Look::new(&m, o.time)), m.mode()),
+            (Some(Ok((look, mode))), _) => (Some(look), mode),
             (Some(Err(e)), None) => return Err(e),
             (Some(Err(e)), Some(kind)) => {
                 // A name in the directory . is shown without it.
@@ -325,6 +352,7 @@ fn emptied<'n>(mut entries: Vec<Entry<'_>>) -> Vec<Entry<'n>> {
 struct Listing<'a> {
     o: &'a Options,
     ranks: Vec<order::Rank>,
+    fields: render::Fields,
     diag: Diagnostics<'a>,
     zone: Zone,
     now: Timestamp,
@@ -371,37 +399,39 @@ impl Listing<'_> {
         Ok(())
     }
     fn open(&mut self, dir: &Path, operand: bool) -> Option<File> {
-        fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(bu_sys::OpenFlags::DIRECTORY as i32)
-            .open(dir)
-            .inspect_err(|e| {
+        let entry = bu_sys::Entry {
+            parent: None,
+            name: dir,
+        };
+        let open = entry.open_read(true, true);
+        open.inspect_err(|e| {
                 self.fail("open directory", dir, e, if operand { 2 } else { 1 });
             })
             .ok()
     }
     /// Read the names of a directory. It stays open with them, because one of
     /// the files in /proc/self/fd is this one.
-    fn names(&mut self, dir: &Path, open: File, names: &mut Names) -> Option<Directory> {
+    fn names(&mut self, dir: &Path, open: &File, names: &mut Names) {
         names.bytes.clear();
         names.ends.clear();
-        let mut open = Directory::new(open);
-        let read = match &mut open {
-            Err(_) => Ok(()),
-            Ok(open) => open.visit(|name, kind, _| {
-                let is_dot = name == "." || name == "..";
-                if (self.o.all || !is_dot) && self.o.visible(name) {
-                    names.push(name, kind);
-                }
-                Ok(true)
-            }),
-        };
-        let open = open
-            .and_then(|open| read.map(|()| open))
-            .inspect_err(|e| self.fail("read directory", dir, e, 1));
-        open.ok()
+        let read = bu_sys::visit_names(open, |name, kind, _| {
+            let is_dot = name == "." || name == "..";
+            if (self.o.all || !is_dot) && self.o.visible(name) {
+                names.push(name, kind);
+            }
+            Ok(true)
+        });
+        if let Err(e) = read {
+            self.fail("read directory", dir, &e, 1);
+        }
     }
-    fn entries<'n>(&mut self, dir: &Path, names: &'n Names, entries: &mut Vec<Entry<'n>>) {
+    fn entries<'n>(
+        &mut self,
+        dir: &Path,
+        open: &File,
+        names: &'n Names,
+        entries: &mut Vec<Entry<'n>>,
+    ) {
         entries.reserve(names.ends.len());
         // One buffer has the path of each file in turn.
         let mut path = dir.join("").into_os_string().into_vec();
@@ -410,7 +440,7 @@ impl Listing<'_> {
             path.truncate(start);
             path.extend_from_slice(name.as_bytes());
             let path = Path::new(OsStr::from_bytes(&path));
-            match self.read_entry(path, name, Some(kind)) {
+            match self.read_entry(path, name, Some((open, kind))) {
                 Ok(e) => entries.push(e),
                 Err(e) => self.fail("access", path, &e, 1),
             }
@@ -505,9 +535,10 @@ impl Listing<'_> {
                 self.position += name.len() + 2;
             }
             separate = true;
-            let _open = self.names(&dir, open, &mut names);
+            self.names(&dir, &open, &mut names);
             let mut entries = emptied(room);
-            self.entries(&dir, &names, &mut entries);
+            self.entries(&dir, &open, &names, &mut entries);
+            drop(open);
             self.report(out)?;
             self.render(&entries, &[], Some(&dir), out)?;
             if self.o.recurse {
@@ -640,6 +671,7 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
     let mut listing = Listing {
         o: &o,
         ranks: Vec::new(),
+        fields: render::Fields::default(),
         diag,
         zone,
         now,

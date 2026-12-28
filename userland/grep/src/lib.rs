@@ -6,46 +6,27 @@ mod search;
 
 use bu_bytes::Charset;
 use bu_diag::{file_error, write_error, Diagnostics, TROUBLE};
-use bu_walk::{Disk, Event, FileSystem, Follow, Node};
+use bu_walk::{
+    tree::{At, Event, Next},
+    Follow,
+};
 pub use options::TABLE as OPTIONS;
 use options::{Binary, Dirs, Options};
 use output::{Output, Palette, Row};
 use search::Search;
 use std::{
-    cell::Cell,
     collections::VecDeque,
     ffi::OsStr,
-    fs::{self, File},
-    io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write},
+    fs::{self, File, Metadata},
+    io::{self, Read, Seek, SeekFrom, Write},
     ops::Range,
     os::{fd::AsFd, unix::ffi::OsStrExt},
-    path::{Path, PathBuf},
+    path::Path,
     process::ExitCode,
 };
 
-// Filter before descending so excluded subtrees cannot produce spurious
-// lookup errors. Once -q succeeds the walker need not open another path.
-struct Tree<'a> {
-    opts: &'a Options,
-    done: Cell<bool>,
-}
-impl FileSystem for Tree<'_> {
-    fn stat(&self, path: &Path, follow: bool) -> io::Result<Node> {
-        Disk.stat(path, follow)
-    }
-    fn children(&self, path: &Path) -> io::Result<Vec<PathBuf>> {
-        if self.done.get() {
-            return Ok(vec![]);
-        }
-        let mut entries = Disk.children(path)?;
-        entries.retain(|child| self.opts.accepts(child, true, false) || !child.is_dir());
-        Ok(entries)
-    }
-}
-
-fn identity(file: &fs::File) -> Option<(u64, u64)> {
+fn identity(m: &Metadata) -> Option<(u64, u64)> {
     use std::os::unix::fs::MetadataExt;
-    let m = file.metadata().ok()?;
     m.is_file().then_some((m.dev(), m.ino()))
 }
 
@@ -73,6 +54,8 @@ struct Run<'a, W> {
     matched: bool,
     failed: bool,
     printed: bool,
+    /// Room for a block, which each file takes from the one before it.
+    room: Vec<u8>,
 }
 
 /// The size of a block. A NUL makes a file binary from the block that holds
@@ -80,18 +63,49 @@ struct Run<'a, W> {
 const BLOCK: usize = 96 * 1024;
 
 /// A file whose reads end at multiples of BLOCK, also after the shorter ones
-/// of a pipe. ROOM is how much is left before the next one.
+/// of a pipe.
 struct Blocks {
     file: File,
+    /// What is left before the next multiple.
     room: usize,
+    buffer: Vec<u8>,
+    /// What is there of the buffer and not taken yet.
+    ready: Range<usize>,
+    /// The bytes of a file whose size is known that are not read yet.
+    left: Option<u64>,
 }
 
-impl Read for Blocks {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let size = buf.len().min(self.room);
-        let n = self.file.read(&mut buf[..size])?;
-        self.room = if n == self.room { BLOCK } else { self.room - n };
-        Ok(n)
+impl Blocks {
+    fn new(file: File, mut buffer: Vec<u8>, size: Option<u64>) -> Self {
+        buffer.resize(BLOCK, 0);
+        Self {
+            file,
+            room: BLOCK,
+            buffer,
+            ready: 0..0,
+            left: size,
+        }
+    }
+
+    /// The bytes that are ready. There are none at the end of the file.
+    fn fill(&mut self) -> io::Result<&[u8]> {
+        if self.ready.is_empty() && self.left != Some(0) {
+            let n = loop {
+                match self.file.read(&mut self.buffer[..self.room]) {
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                    result => break result?,
+                }
+            };
+            self.room = if n == self.room { BLOCK } else { self.room - n };
+            self.ready = 0..n;
+            // A file that has become longer is read to its end.
+            self.left = self.left.and_then(|left| left.checked_sub(n as u64));
+        }
+        Ok(&self.buffer[self.ready.clone()])
+    }
+
+    fn consume(&mut self, count: usize) {
+        self.ready.start += count;
     }
 }
 
@@ -199,6 +213,16 @@ fn scan_matches(
     Ok(count)
 }
 
+/// The lines of TEXT, each with its end.
+fn whole_lines(mut text: &[u8]) -> impl Iterator<Item = &[u8]> {
+    std::iter::from_fn(move || {
+        let end = bu_regex::find_byte(text, b'\n').map_or(text.len(), |i| i + 1);
+        let (line, rest) = text.split_at(end);
+        text = rest;
+        (!line.is_empty()).then_some(line)
+    })
+}
+
 fn newlines(text: &[u8]) -> usize {
     bu_regex::count_byte(text, b'\n')
 }
@@ -221,7 +245,7 @@ fn write_lines(lines: &[u8], check: bool, printer: &mut Output<impl Write>) -> i
     if !check || valid(lines) {
         return printer.out.write_all(lines);
     }
-    for line in lines.split_inclusive(|&b| b == b'\n') {
+    for line in whole_lines(lines) {
         if valid(line) {
             printer.out.write_all(line)?;
         } else {
@@ -280,7 +304,7 @@ fn scan_lines(
                 ready.end = selected.end;
                 count += 1;
             } else {
-                for line in block[selected].split_inclusive(|&b| b == b'\n') {
+                for line in whole_lines(&block[selected]) {
                     *number += 1;
                     if check && !valid(line) {
                         printer.suppressed = true;
@@ -332,7 +356,7 @@ impl<W: Write> Nearby<'_, '_, W> {
             let (at, number) = self.counted;
             self.counted = (start, number + newlines(&self.block[at..start]));
         }
-        for line in text.split_inclusive(|&b| b == b'\n') {
+        for line in whole_lines(text) {
             self.gap(start)?;
             if clean || valid(line) {
                 self.printer.line(self.counted.1 + 1, line, mark)?;
@@ -455,7 +479,7 @@ impl<W: Write> Run<'_, W> {
         let path = Path::new(file);
         let show = o.filename.unwrap_or(o.files.len() > 1);
         if file == "-" {
-            return self.scan(file, &o.label, show, 0);
+            return self.scan(bu_sys::stdin_file(), &o.label, show, true);
         }
         let meta = match fs::metadata(path) {
             Ok(m) => m,
@@ -466,7 +490,7 @@ impl<W: Write> Run<'_, W> {
         };
         if !meta.is_dir() {
             if o.accepts(path, false, true) && (meta.is_file() || o.devices.unwrap_or(true)) {
-                self.scan(file, file, show, meta.len())?;
+                self.scan(File::open(file), file, show, false)?;
             }
             return Ok(());
         }
@@ -476,93 +500,112 @@ impl<W: Write> Run<'_, W> {
         match o.dirs {
             Dirs::Skip => return Ok(()),
             // The read fails. A name for -L or a count of 0 is written all the same.
-            Dirs::Read => return self.scan(file, file, show, 0),
+            Dirs::Read => return self.scan(File::open(file), file, show, false),
             Dirs::Recurse => {}
         }
-        let tree = Tree {
-            opts: o,
-            done: Cell::new(false),
-        };
+        let start = path;
         let mut result = Ok(());
         let follow = if o.logical {
             Follow::Logical
         } else {
             Follow::Arguments
         };
-        bu_walk::walk(
-            &tree,
-            path,
-            bu_walk::Options {
-                follow,
-                unsorted: true,
-                ..Default::default()
-            },
-            |path, event| {
-                if tree.done.get() {
-                    return;
+        let options = bu_walk::Options {
+            follow,
+            direct: true,
+            ..Default::default()
+        };
+        bu_walk::tree::walk(start, options, false, |path, at, event| {
+            let short = if o.implicit {
+                path.strip_prefix(".").unwrap_or(path)
+            } else {
+                path
+            };
+            let name = short.as_os_str();
+            match event {
+                // What is in an excluded directory cannot fail.
+                Event::Enter if path != start && !o.accepts(short, true, false) => {
+                    return Next::Skip;
                 }
-                let disk_path = path.as_os_str();
-                let path = if o.implicit {
-                    path.strip_prefix(".").unwrap_or(path)
-                } else {
-                    path
-                };
-                let name = path.as_os_str();
-                match event {
-                    Err(e) => self.error(name, e),
-                    Ok(Event::Cycle) => {
-                        if !o.silent {
-                            report(name, "warning: recursive directory loop");
-                        }
+                Event::Unread(e) => self.error(name, e),
+                // The walk does not enter it, so it comes without Enter.
+                Event::Cycle if path != start && !o.accepts(short, true, false) => {}
+                Event::Cycle => {
+                    if !o.silent {
+                        report(name, "warning: recursive directory loop");
                     }
-                    Ok(Event::Leaf(node)) if !node.symlink && o.accepts(path, false, false) => {
-                        match fs::metadata(path) {
-                            Ok(m) if m.is_file() || o.devices.unwrap_or(o.logical) => {
-                                result =
-                                    self.scan(disk_path, name, o.filename.unwrap_or(true), m.len())
-                            }
-                            Err(e) => self.error(name, e),
-                            _ => {}
-                        }
-                    }
-                    _ => {}
                 }
-                tree.done.set(result.is_err() || o.quiet && self.matched)
-            },
-        );
+                Event::Leaf(kind) => {
+                    result = self.leaf(kind, at, path, name);
+                }
+                _ => {}
+            }
+            // Once -q succeeds, there is no other file to open.
+            if result.is_err() || o.quiet && self.matched {
+                return Next::Stop;
+            }
+            Next::On
+        });
         result
     }
 
+    /// Search a file of a tree. KIND is what the walk knows of it, or 0.
+    fn leaf(&mut self, kind: u32, at: At, path: &Path, name: &OsStr) -> io::Result<()> {
+        let o = self.opts;
+        let devices = o.devices.unwrap_or(o.logical);
+        let show = o.filename.unwrap_or(true);
+        let file = match (kind, at.entry()) {
+            (bu_sys::S_IFLNK, _) => return Ok(()),
+            _ if kind != 0 && !o.accepts(Path::new(name), false, false) => return Ok(()),
+            // This does not wait for a pipe that took the place of the file.
+            (bu_sys::S_IFREG, Some(entry)) => entry.open_read(o.logical, false),
+            _ if kind == 0 || devices => File::open(path),
+            _ => return Ok(()),
+        };
+        self.scan(file, name, show, false)
+    }
+
     /// Search a file. A failed match is an error of its own kind, which names the file.
-    fn scan(&mut self, file: &OsStr, name: &OsStr, show: bool, size: u64) -> io::Result<()> {
-        self.scan_file(file, name, show, size)
+    fn scan(
+        &mut self,
+        file: io::Result<File>,
+        name: &OsStr,
+        show: bool,
+        stdin: bool,
+    ) -> io::Result<()> {
+        self.scan_file(file, name, show, stdin)
             .map_err(|e| match e.get_ref() {
                 Some(failed) => io::Error::other(format!("{}: {failed}", name.display())),
                 None => e,
             })
     }
 
-    fn scan_file(&mut self, file: &OsStr, name: &OsStr, show: bool, size: u64) -> io::Result<()> {
-        // Duplicate seekable stdin so -m can put the shared open file
-        // description back just after the last selected record, even with -A.
+    fn scan_file(
+        &mut self,
+        file: io::Result<File>,
+        name: &OsStr,
+        show: bool,
+        stdin: bool,
+    ) -> io::Result<()> {
         let o = self.opts;
-        let input_file = if file == "-" {
-            bu_sys::stdin_file()
-        } else {
-            fs::File::open(file)
-        };
-        let mut f = match input_file {
+        // Standard input is a duplicate, so -m can put the shared open file
+        // description back just after the last selected record, even with -A.
+        let mut f = match file {
             Ok(f) => f,
             Err(e) => {
                 self.error(name, e);
                 return Ok(());
             }
         };
+        let meta = f.metadata().ok();
+        let plain = meta.as_ref().is_some_and(Metadata::is_file);
+        let size = meta.as_ref().filter(|_| plain && !stdin);
+        let size = size.map_or(0, Metadata::len);
         if !o.quiet
             && !o.count
             && o.list.is_none()
             && self.output.is_some()
-            && identity(&f) == self.output
+            && meta.as_ref().and_then(identity) == self.output
         {
             self.failed = true;
             if !o.silent {
@@ -571,9 +614,8 @@ impl<W: Write> Run<'_, W> {
             return Ok(());
         }
         // One match says all there is to say of a file. A pipe is read to its end.
-        let plain = f.metadata().is_ok_and(|m| m.is_file());
         let first = o.quiet || o.list.is_some() || o.unseen && plain && o.max.is_none();
-        let start = if file == "-" && o.max.is_some() {
+        let start = if stdin && o.max.is_some() {
             f.stream_position().ok()
         } else {
             None
@@ -584,16 +626,14 @@ impl<W: Write> Run<'_, W> {
             0
         } else if size > 0 {
             size.to_string().len()
-        } else if f.metadata().is_ok_and(|m| !m.is_file()) {
+        } else if meta.is_some() && !plain {
             i64::MAX.to_string().len()
         } else {
             0
         };
-        let blocks = Blocks {
-            file: f,
-            room: BLOCK,
-        };
-        let mut input = BufReader::with_capacity(BLOCK, blocks);
+        // Some files of the kernel say that they are empty, and are not.
+        let known = Some(size).filter(|size| *size > 0);
+        let mut input = Blocks::new(f, std::mem::take(&mut self.room), known);
         let mut resume = None;
         let mut printer = Output {
             out: self.out,
@@ -606,6 +646,7 @@ impl<W: Write> Run<'_, W> {
             suppressed: false,
             first,
             printed: &mut self.printed,
+            head: Vec::new(),
         };
         let mut history = VecDeque::new();
         let (mut number, mut offset, mut count, mut trailing) = (0, 0, 0, 0);
@@ -645,7 +686,7 @@ impl<W: Write> Run<'_, W> {
             let mut len = 0;
             let mut repeats = 1;
             loop {
-                let buf = match input.fill_buf() {
+                let buf = match input.fill() {
                     Ok([]) if len == 0 => break 'records,
                     Ok([]) => break,
                     Ok(buf) => buf,
@@ -796,8 +837,9 @@ impl<W: Write> Run<'_, W> {
             }
         }
         if let (Some(start), Some(end)) = (start, resume) {
-            input.get_mut().file.seek(SeekFrom::Start(start + end))?;
+            input.file.seek(SeekFrom::Start(start + end))?;
         }
+        self.room = input.buffer;
         if printer.suppressed && o.binary == Binary::Detect {
             printer.out.flush()?;
             report(name, "binary file matches");
@@ -889,12 +931,13 @@ Try 'grep --help' for more information."
                 .as_fd()
                 .try_clone_to_owned()
                 .ok()
-                .and_then(|fd| identity(&fs::File::from(fd))),
+                .and_then(|fd| identity(&File::from(fd).metadata().ok()?)),
             palette: Palette::new(o.color),
             out,
             matched: false,
             failed: false,
             printed: false,
+            room: Vec::new(),
         };
         for file in &o.files {
             state.operand(file)?;

@@ -23,6 +23,8 @@
 //! here is the one that `frontiers` finds when it goes as deep as it takes: the first
 //! diagonal, in its order, on which the paths from the two ends meet.
 
+use crate::rows::Id;
+
 const NONE: u32 = u32::MAX;
 
 /// What is known of the number of edits between two sides.
@@ -64,8 +66,8 @@ impl Split {
 /// Memory for the search, which one comparison uses again and again.
 #[derive(Default)]
 pub(crate) struct Memory {
-    /// The kinds of the rows of each side, from the start and from the end.
-    rows: [Vec<u32>; 4],
+    /// The kinds of the rows of each side, from the end.
+    back: [Vec<Id>; 2],
     /// For each kind of row, how often each side has it.
     counts: Vec<[u32; 2]>,
     places: Places,
@@ -75,6 +77,8 @@ pub(crate) struct Memory {
     /// All pairs in a band.
     forward: Pairs,
     backward: Pairs,
+    /// What `frontiers` has.
+    pub fronts: [Vec<i32>; 2],
 }
 /// Where the second side has the rows of a kind.
 #[derive(Default)]
@@ -112,8 +116,8 @@ impl Memory {
     /// A step goes over 64 rows of `b`, or comes to one pair, or notes it.
     pub fn split(
         &mut self,
-        a: &[usize],
-        b: &[usize],
+        a: &[Id],
+        b: &[Id],
         kinds: usize,
         known: Option<Edits>,
         steps: &mut usize,
@@ -123,24 +127,20 @@ impl Memory {
             self.places.start.resize(kinds, NONE);
         }
         for (side, rows) in [a, b].into_iter().enumerate() {
-            let [there, back] = &mut self.rows[2 * side..][..2] else {
-                unreachable!("two for each side");
-            };
-            there.clear();
-            back.clear();
-            there.extend(rows.iter().map(|&id| id as u32));
-            back.extend(there.iter().rev());
+            self.back[side].clear();
+            self.back[side].extend(rows.iter().rev());
             for &id in rows {
-                self.counts[id][side] += 1;
+                self.counts[id as usize][side] += 1;
             }
         }
-        let found = self.divide(a.len(), b.len(), known, steps);
+        let found = self.divide(a, b, known, steps);
         for &id in a.iter().chain(b) {
-            self.counts[id] = [0; 2];
+            self.counts[id as usize] = [0; 2];
         }
         found
     }
-    fn divide(&mut self, n: usize, m: usize, known: Option<Edits>, steps: &mut usize) -> Found {
+    fn divide(&mut self, a: &[Id], b: &[Id], known: Option<Edits>, steps: &mut usize) -> Found {
+        let (n, m) = (a.len(), b.len());
         // The pairs of a kind of row are ranked one by one if all such kinds make no more
         // than this many for each row. Those with the fewest pairs come first.
         const FEW: usize = 2;
@@ -150,7 +150,7 @@ impl Memory {
         const PAIR: usize = 2;
         // The pairs, by how many their kind has: up to 1, 2, 4, and so on.
         let mut sizes = [0usize; usize::BITS as usize];
-        for &id in &self.rows[0] {
+        for &id in a {
             let [one, two] = self.counts[id as usize].map(|n| n as usize);
             if two > 0 {
                 sizes[(one * two).next_power_of_two().ilog2() as usize] += two;
@@ -167,7 +167,6 @@ impl Memory {
         }
         let every: usize = sizes.iter().sum();
         let mut all = every <= FEW * (n + m);
-        let [a, _, b, _] = &self.rows;
         self.few
             .rank(a, b, making(&self.counts, limit), &mut self.places);
         if !all {
@@ -181,10 +180,9 @@ impl Memory {
                 *steps -= 2 * one_way;
                 all = true;
                 limit = usize::MAX;
-                let [a, _, b, _] = &self.rows;
                 self.few
                     .rank(a, b, making(&self.counts, limit), &mut self.places);
-            } else if let Some(split) = self.dense(n, m, known, steps) {
+            } else if let Some(split) = self.dense(a, b, known, steps) {
                 return Found::Split(split);
             }
         }
@@ -204,18 +202,19 @@ impl Memory {
         if self.few.kept == 0 {
             return Found::Nothing;
         }
-        let [_, a_back, _, b_back] = &self.rows;
+        let [a_back, b_back] = &self.back;
         let takes = making(&self.counts, limit);
         self.backward.rank(a_back, b_back, takes, &mut self.places);
         Found::Split(middle(&self.few, &self.backward, n, m))
     }
     /// Split with all of the pairs, unless that takes too many steps.
-    fn dense(&mut self, n: usize, m: usize, known: Edits, steps: &mut usize) -> Option<Split> {
+    fn dense(&mut self, a: &[Id], b: &[Id], known: Edits, steps: &mut usize) -> Option<Split> {
+        let (n, m) = (a.len(), b.len());
         // Without room for all of the edits that there may be, the edits that a first try
         // allows for, and how much more the next one does.
         const FIRST: usize = 1024;
         const GROWTH: usize = 4;
-        let [a, a_back, b, b_back] = &self.rows;
+        let [a_back, b_back] = &self.back;
         let mut wide = known;
         if !known.exact && 2 * n * Band::new(n, m, known.most).words(m) > *steps {
             wide.most = known.most.min(n.abs_diff(m) + FIRST);
@@ -668,7 +667,7 @@ mod tests {
         for round in 0..3000 {
             let kinds = [2, 3, 9, 60, 400][round % 5];
             let size = [12, 90, 300][round % 3];
-            let mut row = |_| below(kinds);
+            let mut row = |_| below(kinds) as Id;
             let mut a: Vec<_> = (0..size).map(&mut row).collect();
             let mut b: Vec<_> = (0..size).map(&mut row).collect();
             if round % 2 == 0 {
@@ -676,15 +675,16 @@ mod tests {
                 b = a.clone();
                 b.rotate_left(below(size));
                 for _ in 0..size / 20 {
-                    b[below(size)] = below(kinds);
+                    b[below(size)] = below(kinds) as Id;
                 }
             }
             a.truncate(size - below(size / 2));
             // The ends differ, as they do in a search.
-            a.splice(0..0, [kinds]);
-            a.push(kinds);
+            a.splice(0..0, [kinds as Id]);
+            a.push(kinds as Id);
             let limit = (a.len() + b.len()).div_ceil(2);
-            let wanted = frontiers(&a, &b, limit).ok().map(parts);
+            let wanted = frontiers(&a, &b, limit, &mut Default::default());
+            let wanted = wanted.ok().map(parts);
             let mut steps = usize::MAX;
             match memory.split(&a, &b, kinds + 1, None, &mut steps) {
                 Found::Split(split) => {
@@ -702,8 +702,8 @@ mod tests {
     #[test]
     fn pairs_take_steps() {
         const ROWS: usize = 6000;
-        let mut a: Vec<_> = (0..ROWS).map(|i| i * i % 199 % 187).collect();
-        let mut b: Vec<_> = (0..ROWS).map(|i| i * i * i % 193 % 187).collect();
+        let mut a: Vec<_> = (0..ROWS).map(|i| (i * i % 199 % 187) as Id).collect();
+        let mut b: Vec<_> = (0..ROWS).map(|i| (i * i * i % 193 % 187) as Id).collect();
         a.push(187);
         b.push(188);
         a.insert(0, 187);

@@ -16,13 +16,6 @@ enum Visit {
     Within(fs::File, Level),
 }
 
-fn whole(path: &Path) -> Place<'_> {
-    Place {
-        parent: None,
-        name: path,
-    }
-}
-
 fn replaced() -> io::Error {
     io::Error::other("another file has taken its name")
 }

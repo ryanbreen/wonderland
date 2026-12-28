@@ -44,11 +44,28 @@ type Stamp = (i64, i64);
 const NOW: Stamp = (0, 0x3fff_ffff);
 const OMIT: Stamp = (0, 0x3fff_fffe);
 
+/// Make a file that is not there, whose times are then the time of this call. The kernel of
+/// Linux makes one without opening it.
+fn make(path: &Path) -> io::Result<()> {
+    const REGULAR: u32 = 0o100000;
+    let entry = bu_sys::Entry {
+        parent: None,
+        name: path,
+    };
+    if cfg!(target_os = "linux") {
+        entry.make_node(REGULAR | 0o666, 0)
+    } else {
+        entry.create_new(0o666).map(drop)
+    }
+}
+
+/// `missing` says whether the last name was not there. The next one often is not either.
 fn update(
     path: &Path,
     [a, m]: [Stamp; 2],
     no_create: bool,
     link: bool,
+    missing: &mut bool,
 ) -> Result<(), (&'static str, io::Error)> {
     if path == Path::new("-") {
         return match bu_sys::stdout_ready() {
@@ -57,6 +74,13 @@ fn update(
             ready => ready.and_then(|()| bu_sys::datetime::set_fd_times(1, a, m)),
         }
         .map_err(|e| ("setting times of", e));
+    }
+    // Whatever this fails for, the calls below find out and say.
+    if std::mem::take(missing) && [a, m].iter().all(|t| [NOW, OMIT].contains(t)) {
+        *missing = make(path).is_ok();
+        if *missing {
+            return Ok(());
+        }
     }
     match bu_sys::set_file_times(path, a, m, link) {
         Ok(()) => return Ok(()),
@@ -72,7 +96,7 @@ fn update(
                 _ => ("setting times of", e),
             });
         }
-        Err(_) => (),
+        Err(_) => *missing = true,
     }
     if path.as_os_str().as_encoded_bytes().ends_with(b"/") {
         return Err(("setting times of", io::Error::from_raw_os_error(2)));
@@ -261,8 +285,9 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         times[usize::from(access)] = OMIT;
     }
     let mut result = ExitCode::SUCCESS;
+    let mut missing = false;
     for name in parsed.operands {
-        if let Err((context, e)) = update(Path::new(name), times, no_create, link) {
+        if let Err((context, e)) = update(Path::new(name), times, no_create, link, &mut missing) {
             result = DIAG.error(
                 format!(
                     "{context} {}: {}",

@@ -27,6 +27,7 @@ pub(crate) mod number {
     pub const CAPGET: usize = 125;
     pub const CAPSET: usize = 126;
     pub const FSTATFS: usize = 138;
+    pub const GETDENTS64: usize = 217;
     pub const MLOCKALL: usize = 151;
     pub const PRCTL: usize = 157;
     pub const SWAPON: usize = 167;
@@ -70,6 +71,8 @@ pub(crate) mod number {
     pub const FCHMODAT: usize = 53;
     #[cfg(any(target_os = "linux", target_os = "breenix"))]
     pub const FCHOWNAT: usize = 54;
+    #[cfg(any(target_os = "linux", target_os = "breenix"))]
+    pub const GETDENTS64: usize = 61;
     pub const SENDFILE: usize = 71;
     pub const CAPGET: usize = 90;
     pub const CAPSET: usize = 91;
