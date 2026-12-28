@@ -4,7 +4,7 @@
 
 Compare files or directory trees line by line.
 
-Compared with **GNU Diffutils 3.10**, the version in Debian 13, in all of its [112 test cases](../../userland/diff/suite).
+Compared with **GNU Diffutils 3.10**, the version in Debian 13, in all of its [117 test cases](../../userland/diff/suite).
 
 ## Examples
 
