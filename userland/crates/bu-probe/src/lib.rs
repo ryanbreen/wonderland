@@ -11,7 +11,7 @@ mod target;
 mod window;
 use bu_uuid::Uuid;
 use std::io::{self, Read, Seek, SeekFrom, Write};
-pub use held::{held, Held, WHOLE};
+pub use held::{held, restore, Held, Known, WHOLE};
 pub use lock::lock;
 pub use target::{
     image, image_file, image_in_use, image_shared, in_use, is_behind_loop, is_divided, mount_point,

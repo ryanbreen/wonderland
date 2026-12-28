@@ -555,7 +555,7 @@ impl Volume<'_> {
             }
             return Ok(changed);
         }
-        let special = n < self.first_inode() && n != 2 || self.orphan_file() == Some(n);
+        let special = n < self.first_inode() && n != 2 || self.is_kept(n);
         if n > self.inodes() || special {
             let text = self.about(&named, &format!("has invalid inode #: {n}."));
             let gone = self.ask(Problem::new(text).line().clear().stop())?;
@@ -650,6 +650,11 @@ impl Volume<'_> {
     /// used. Then the group has to be read as a whole, and the check begins again.
     fn reached(&mut self, entry: &Named, n: usize) -> Result<()> {
         let (g, i) = ((n - 1) / self.disk.ipg, (n - 1) % self.disk.ipg);
+        // This is done for every name, so the checksum waits until it matters.
+        let group = self.unproved(g);
+        if group.flags & INODES_UNUSED == 0 && i + group.unused < self.disk.ipg {
+            return Ok(());
+        }
         let group = self.group(g);
         let what = if group.says(INODES_UNUSED) {
             format!("in group {g} where _INODE_UNINIT is set.")

@@ -102,10 +102,12 @@ impl Volume<'_> {
             }
             return Ok(true);
         }
+        // What the files of quota count changed with them.
+        let recount = !said.is_empty() && self.disk.restrict() & QUOTA != 0;
         for text in said {
             self.note(&text)?;
         }
-        Ok(false)
+        Ok(recount)
     }
     fn settle_orphans(
         &mut self,

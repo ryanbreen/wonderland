@@ -230,6 +230,9 @@ ending, :~ writes it from your home folder, and :. from the current one. So r %:
 %< is the name without its ending. :s?OLD?NEW? changes the first match of a pattern, and :gs?OLD?NEW? all of them, with any
 other character in place of ?, so w %:s?txt?bak? saves a copy with another ending. :S comes last, and puts the name in
 quotation marks for the shell, which gets any name as one word without it too. ## stands for all names of the argument list.
+<cword>, <cfile>, <afile>, and the other names of this form stand for what
+.BR vi (1)
+says under COMMANDS OF STARTUP FILES.
 .SH PATTERNS
 A pattern is a basic regular expression, as in
 .BR grep (1),

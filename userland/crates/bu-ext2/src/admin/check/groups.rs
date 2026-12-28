@@ -550,6 +550,10 @@ impl Volume<'_> {
         } else if !self.looks() {
             let features = self.disk.restrict() & !ORPHANS;
             put32(&mut self.disk.sb, 100, features);
+        } else if self.disk.restrict() & ORPHANS != 0 {
+            // A mounted volume has it, and one that was not unmounted.
+            let text = "Feature orphan_present is set but orphan file is clean.";
+            self.ask(Problem::new(text).line().clear().small())?;
         }
         Ok(())
     }

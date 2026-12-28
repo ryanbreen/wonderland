@@ -58,7 +58,7 @@ pub(super) fn load(f: &mut File, m: &[u8], t: &mut Table) -> Result<()> {
             t.notes.push(note);
             let at = p.start;
             if at < t.sectors {
-                t.odd |= read(f, at * 512 + 446, 64)?.iter().any(|&b| b != 0);
+                t.odd |= read(f, at * t.sector + 446, 64)?.iter().any(|&b| b != 0);
             }
         } else {
             outer = Some((i, p.start));
@@ -87,7 +87,7 @@ fn chain(f: &mut File, base: usize, t: &mut Table) -> Result<Vec<usize>> {
             t.odd = true;
             return Ok(seen);
         }
-        let record = read(f, at * 512, 512)?;
+        let record = read(f, at * t.sector, 512)?;
         let number = t.slots.len() + 1;
         let used = record[446..510].iter().any(|&b| b != 0);
         if record[510..] != [85, 170] {
@@ -198,7 +198,7 @@ pub(super) fn save(f: &mut File, t: &Table) -> Result<()> {
     // The records of the table that this one was read from.
     let mut old = Vec::new();
     if t.loaded {
-        old = Table::load(f)?.map(|t| t.chain).unwrap_or_default();
+        old = Table::load_as(f, t.sector)?.map(|t| t.chain).unwrap_or_default();
     }
     if outer.kept() {
         old.push(outer.start);
@@ -206,7 +206,7 @@ pub(super) fn save(f: &mut File, t: &Table) -> Result<()> {
     if t.records.is_empty() {
         let mut record = [0; 72];
         record[70..].copy_from_slice(&[85, 170]);
-        let place = outer.start * 512 + 440;
+        let place = outer.start * t.sector + 440;
         // An unused record stays as it is, without a signature too.
         if outer.kept() && read(f, place + 6, 64)?.iter().all(|&b| b == 0) {
             return Ok(());
@@ -221,13 +221,13 @@ pub(super) fn save(f: &mut File, t: &Table) -> Result<()> {
     // no record leads to one that is not there, whatever ends this halfway.
     let [new, changed] = steps(f, t, outer, &old)?;
     for (at, record) in new.iter().rev() {
-        write(f, at * 512, record)?;
+        write(f, at * t.sector, record)?;
     }
     if !new.is_empty() {
         f.sync_all()?;
     }
     for (at, record) in changed.iter().rev() {
-        write(f, at * 512, record)?;
+        write(f, at * t.sector, record)?;
     }
     Ok(())
 }
@@ -245,7 +245,7 @@ fn steps(f: &mut File, t: &Table, outer: &Partition, old: &[usize]) -> Result<[R
         let steps = records(f, t, &places, outer, old)?;
         let mut turned = Vec::new();
         for (at, record) in &steps[1] {
-            if leads(&read(f, at * 512, 512)?) != leads(record) {
+            if leads(&read(f, at * t.sector, 512)?) != leads(record) {
                 turned.push(*at);
             }
         }
@@ -307,7 +307,7 @@ fn records(
 ) -> Result<[Records; 2]> {
     let (mut new, mut changed) = (Vec::new(), Vec::new());
     for (k, &at) in places.iter().enumerate() {
-        let had = read(f, at * 512, 512)?;
+        let had = read(f, at * t.sector, 512)?;
         let mut record = [0; 512];
         if old.contains(&at) {
             record[..446].copy_from_slice(&had[..446]);
@@ -351,7 +351,7 @@ fn records(
 /// new table takes the place of all of them.
 pub(super) fn check(f: &mut File, t: &Table) -> Result<()> {
     for (i, p) in t.parts().filter(|(i, p)| !t.gpt && *i <= 4 && p.extended()) {
-        let sector = read(f, p.start * 512, 512)?;
+        let sector = read(f, p.start * t.sector, 512)?;
         if sector.iter().all(|&b| b == 0) {
             continue;
         }
@@ -926,7 +926,7 @@ mod tests {
     #[test]
     fn a_gpt_behind_a_damaged_mbr_is_not_a_dos_table() {
         let mut f = image("hidden", 131072, |_| ());
-        let mut t = Table::new(131072, true).unwrap();
+        let mut t = Table::new(131072, true, 512).unwrap();
         t.slots[0] = Some(Partition {
             start: 2048,
             size: 2048,
@@ -970,7 +970,7 @@ mod tests {
         t.set_id("0x1").unwrap();
         t.save(&mut f).unwrap();
         assert_eq!(read(&mut f, 512, 512).unwrap(), header);
-        Table::new(131072, false).unwrap().save(&mut f).unwrap();
+        Table::new(131072, false, 512).unwrap().save(&mut f).unwrap();
         for at in [1, 131071] {
             assert_eq!(read(&mut f, at * 512, 8).unwrap(), [0; 8]);
         }
@@ -980,7 +980,7 @@ mod tests {
     #[test]
     fn a_disk_that_ends_before_its_gpt_cannot_be_changed() {
         let mut f = image("cut", 131072, |_| {});
-        Table::new(131072, true).unwrap().save(&mut f).unwrap();
+        Table::new(131072, true, 512).unwrap().save(&mut f).unwrap();
         f.set_len(1000 * 512).unwrap();
         let t = Table::load(&mut f).unwrap().unwrap();
         assert!(!t.gpt && t.readable().is_err() && t.changeable().is_err());

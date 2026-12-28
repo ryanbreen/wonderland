@@ -57,6 +57,8 @@ Options:
   -W, --wipe-partitions WHEN
                         Remove what a new partition holds, in the same way
   -X, --label TYPE      Create a dos or gpt table if the script names none
+      --sector-size SIZE
+                        Take sectors of SIZE bytes, whatever the disk says
   -L, --Linux, -u, --unit S
                         For old scripts; sectors are the only unit
   -h, --help            Show this guide
@@ -93,6 +95,7 @@ const OPTIONS: &[Spec] = &[
     Spec::new("partno", Some('N'), Arg::Required),
     Spec::new("quiet", Some('q'), Arg::Flag),
     Spec::new("relocate", None, Arg::Required),
+    Spec::new("sector-size", None, Arg::Required),
     Spec::new("reorder", Some('r'), Arg::Flag),
     Spec::new("show-geometry", Some('g'), Arg::Flag),
     Spec::new("show-size", Some('s'), Arg::Flag),
@@ -221,8 +224,8 @@ pub fn kind(gpt: bool, s: &str) -> Result<String> {
 pub fn description(gpt: bool, s: &str) -> &'static str {
     bu_part::types::name(gpt, s).unwrap_or("unknown")
 }
-pub fn sectors(s: &str) -> Result<usize> {
-    amount(s.trim_start_matches('+')).map(|(n, _)| n)
+pub fn sectors(s: &str, sector: usize) -> Result<usize> {
+    amount(s.trim_start_matches('+'), [sector; 2]).map(|(n, _)| n)
 }
 /// The number that a text starts with, in decimal, and what follows it. As in the
 /// reference, it is hexadecimal after 0x, binary after 0b, and octal after 0, where 08
@@ -241,22 +244,28 @@ pub fn decimal(s: &str) -> Option<String> {
     (!split).then(|| format!("{number}{rest}"))
 }
 /// A number of sectors, and whether it was given as one: a size with a unit
-/// leaves the last sector to the alignment.
-fn amount(s: &str) -> Result<(usize, bool)> {
+/// leaves the last sector to the alignment. The number counts sectors of FROM bytes, and
+/// the result those of TO bytes.
+fn amount(s: &str, [from, to]: [usize; 2]) -> Result<(usize, bool)> {
     let s = &decimal(s).ok_or_else(invalid)?;
-    if let Ok(n) = s.parse() {
-        return Ok((n, true));
+    if let Ok(n) = s.parse::<usize>() {
+        let bytes = n.checked_mul(from).filter(|bytes| bytes % to == 0);
+        return match from == to {
+            true => Ok((n, true)),
+            false => Ok((bytes.ok_or_else(invalid)? / to, true)),
+        };
     }
     let lower = s.to_ascii_lowercase();
     let decimal = lower.strip_suffix('b').map(|s| format!("{s}B"));
     let binary = lower.strip_suffix("ib").or(decimal.as_deref());
     let bytes = bu_part::units::parse(binary.unwrap_or(s)).ok_or_else(invalid)?;
-    Ok(((bytes / 512).try_into().map_err(|_| invalid())?, false))
+    let sectors = usize::try_from(bytes).map_err(|_| invalid())? / to;
+    Ok((sectors, false))
 }
 /// A start or a size of a script line. With a sign it is a distance from the
 /// value of the partition that the line changes.
-fn moved(s: &str, old: Option<usize>) -> Result<(usize, bool)> {
-    let (n, exact) = amount(s.strip_prefix(['+', '-']).unwrap_or(s))?;
+fn moved(s: &str, old: Option<usize>, sizes: [usize; 2]) -> Result<(usize, bool)> {
+    let (n, exact) = amount(s.strip_prefix(['+', '-']).unwrap_or(s), sizes)?;
     // For a new partition there is nothing to count from, and the sign says
     // nothing, as in the reference.
     let Some(old) = old else {
@@ -362,6 +371,10 @@ fn attributes(s: &str) -> Result<usize> {
     }
     Ok(value)
 }
+/// The names of attributes, or all of them as a number when one has no name.
+fn attribute_text(value: usize) -> String {
+    attribute_names(value).unwrap_or_else(|_| format!("0x{value:x}"))
+}
 fn attribute_names(value: usize) -> Result<String> {
     if value & 0x0000_ffff_ffff_fff8 != 0 {
         return Err(invalid());
@@ -427,8 +440,9 @@ impl Made {
     }
 }
 /// Add the partition that a script line describes. `was` is the partition the
-/// line changes, whose fields it keeps where it is silent.
-fn add(t: &mut Table, slot: Option<usize>, was: Option<Partition>, line: &str) -> Result<Made> {
+/// line changes, whose fields it keeps where it is silent. Its numbers count sectors of UNIT
+/// bytes.
+fn add(t: &mut Table, slot: Option<usize>, was: Option<Partition>, line: &str, unit: usize) -> Result<Made> {
     let mut p = match &was {
         Some(p) => p.clone(),
         None => Partition {
@@ -445,6 +459,13 @@ fn add(t: &mut Table, slot: Option<usize>, was: Option<Partition>, line: &str) -
     // `+` takes all the room there is, even for a partition that has a size.
     let mut fill = was.is_none();
     let named = line.contains('=');
+    let place = |what: &str, v: &str, old: Option<usize>, sector: usize| {
+        moved(v, old, [unit, sector]).inspect_err(|_| {
+            if unit != sector && decimal(v.trim_start_matches(['+', '-'])).is_some_and(|v| v.parse::<usize>().is_ok()) {
+                let _ = paint::warn(&format!("Can't recalculate partition {what} to the device sectors"));
+            }
+        })
+    };
     let mut start = None;
     let mut size = None;
     for (j, field) in fields(line)?.into_iter().enumerate() {
@@ -470,9 +491,9 @@ fn add(t: &mut Table, slot: Option<usize>, was: Option<Partition>, line: &str) -
         };
         match key {
             "start" | "size" if v == "-" => {}
-            "start" => start = Some(moved(v, was.as_ref().map(|p| p.start))?.0),
+            "start" => start = Some(place("start", v, was.as_ref().map(|p| p.start), t.sector)?.0),
             "size" if v == "+" => fill = true,
-            "size" => size = Some(moved(v, was.as_ref().map(|p| p.size))?),
+            "size" => size = Some(place("size", v, was.as_ref().map(|p| p.size), t.sector)?),
             "type" | "Id" => p.kind = kind(t.gpt, v)?,
             // A GPT has no such flag, and the reference takes the word there too, as in a
             // dump of a DOS table that gets another label.
@@ -669,7 +690,7 @@ fn unescaped(text: &str) -> Option<String> {
     String::from_utf8(bytes).ok()
 }
 pub fn dump(out: &mut impl Write, t: &Table, path: &[u8], json: bool) -> Result<()> {
-    let small = t.grain() == 1;
+    let grain = Some(t.grain() * t.sector).filter(|&grain| grain != 1 << 20);
     if json {
         write!(out,"{{\n   \"partitiontable\": {{\n      \"label\": \"{}\",\n      \"id\": \"{}\",\n      \"device\": ",t.label(),t.id)?;
         quoted(out, path)?;
@@ -684,10 +705,10 @@ pub fn dump(out: &mut impl Write, t: &Table, path: &[u8], json: bool) -> Result<
                 writeln!(out, "      \"table-length\": \"{}\",", t.slots.len())?
             }
         }
-        if small {
-            writeln!(out, "      \"grain\": \"512\",")?
+        if let Some(grain) = grain {
+            writeln!(out, "      \"grain\": \"{grain}\",")?
         }
-        write!(out, "      \"sectorsize\": 512")?;
+        write!(out, "      \"sectorsize\": {}", t.sector)?;
         if t.parts().next().is_none() {
             return writeln!(out, "\n   }}\n}}");
         }
@@ -709,7 +730,7 @@ pub fn dump(out: &mut impl Write, t: &Table, path: &[u8], json: bool) -> Result<
                     quoted(out, p.name.as_bytes())?
                 }
                 if p.attributes != 0 {
-                    write!(out, ",\n            \"attrs\": \"0x{:x}\"", p.attributes)?
+                    write!(out, ",\n            \"attrs\": \"{}\"", attribute_text(p.attributes))?
                 }
             }
             if p.boot {
@@ -728,10 +749,10 @@ pub fn dump(out: &mut impl Write, t: &Table, path: &[u8], json: bool) -> Result<
                 writeln!(out, "table-length: {}", t.slots.len())?
             }
         }
-        if small {
-            writeln!(out, "grain: 512")?
+        if let Some(grain) = grain {
+            writeln!(out, "grain: {grain}")?
         }
-        writeln!(out, "sector-size: 512")?;
+        writeln!(out, "sector-size: {}", t.sector)?;
         if t.parts().next().is_some() {
             writeln!(out)?
         }
@@ -792,13 +813,33 @@ pub struct View<'a> {
     pub cylinders: bool,
     /// The columns asked for: a list, or one to add after a plus sign.
     pub output: Option<&'a OsStr>,
+    /// The bytes of a sector, where the user names them.
+    pub sector: Option<usize>,
+}
+/// The value of --sector-size.
+pub fn sector_size(value: &str) -> Result<usize> {
+    match value.parse() {
+        Ok(size @ (512 | 1024 | 2048 | 4096)) => Ok(size),
+        Ok(_) => Err(Error::other("invalid sector size argument")),
+        Err(_) => Err(Error::other(format!("invalid sector size argument: '{value}'"))),
+    }
+}
+/// The bytes of a sector of the disk, unless the user named them.
+pub fn sector(f: &std::fs::File, given: Option<usize>) -> Result<usize> {
+    given.map_or_else(|| bu_probe::sector(f).map(|size| size as usize), Ok)
+}
+/// The table of a disk.
+pub fn load(f: &mut std::fs::File, given: Option<usize>) -> Result<Option<Table>> {
+    let sector = sector(f, given)?;
+    Table::load_as(f, sector)
 }
 /// The sectors of a cylinder in the geometry that every disk is given.
 const CYLINDER: usize = 255 * 63;
+/// Show a disk with this many bytes, in sectors of SECTOR bytes, and its table.
 pub fn list(
     out: &mut impl Write,
     path: &[u8],
-    bytes: usize,
+    [bytes, sector]: [usize; 2],
     table: Option<&Table>,
     view: View<'_>,
 ) -> Result<()> {
@@ -806,7 +847,7 @@ pub fn list(
         return table.map_or(Ok(()), |t| parts(out, path, t, view));
     }
     // Only whole sectors count.
-    let bytes = bytes / 512 * 512;
+    let bytes = bytes / sector * sector;
     let [on, off] = paint::bold();
     write!(out, "{on}Disk ")?;
     out.write_all(path)?;
@@ -814,20 +855,19 @@ pub fn list(
         out,
         ": {}, {bytes} bytes, {} sectors\n{off}",
         human(bytes, true),
-        bytes / 512
+        bytes / sector
     )?;
     if view.cylinders {
-        writeln!(
-            out,
-            "Geometry: 255 heads, 63 sectors/track, {} cylinders\nUnits: cylinders of {CYLINDER} * 512 = {} bytes",
-            bytes / 512 / CYLINDER,
-            CYLINDER * 512
-        )?
+        if table.is_some() {
+            let cylinders = bytes / sector / CYLINDER;
+            writeln!(out, "Geometry: 255 heads, 63 sectors/track, {cylinders} cylinders")?;
+        }
+        writeln!(out, "Units: cylinders of {CYLINDER} * {sector} = {} bytes", CYLINDER * sector)?
     } else {
-        writeln!(out, "Units: sectors of 1 * 512 = 512 bytes")?
+        writeln!(out, "Units: sectors of 1 * {sector} = {sector} bytes")?
     }
-    let [physical, least, best] = sizes(path);
-    writeln!(out, "Sector size (logical/physical): 512 bytes / {physical} bytes\nI/O size (minimum/optimal): {least} bytes / {best} bytes")?;
+    let [physical, least, best] = sizes(path, sector);
+    writeln!(out, "Sector size (logical/physical): {sector} bytes / {physical} bytes\nI/O size (minimum/optimal): {least} bytes / {best} bytes")?;
     let Some(t) = table else { return Ok(()) };
     identity(out, t)?;
     if t.gpt && view.details {
@@ -844,8 +884,8 @@ pub fn list(
     parts(out, path, t, view)
 }
 /// The physical sector size of a disk, and its smallest and best sizes for
-/// reading and writing, as sysfs has them. An image file has sectors only.
-fn sizes(path: &[u8]) -> [u64; 3] {
+/// reading and writing, as sysfs has them. An image file has sectors only, of SECTOR bytes.
+fn sizes(path: &[u8], sector: usize) -> [usize; 3] {
     let read = |name: &str| {
         let file = std::fs::canonicalize(OsStr::from_bytes(path)).ok()?;
         let rest = file.strip_prefix("/dev").ok()?.file_name()?;
@@ -855,14 +895,14 @@ fn sizes(path: &[u8]) -> [u64; 3] {
         let text = [dir.join("queue"), dir.join("../queue")]
             .iter()
             .find_map(|d| std::fs::read_to_string(d.join(name)).ok())?;
-        text.trim().parse().ok().filter(|&n: &u64| n > 0)
+        text.trim().parse().ok().filter(|&n: &usize| n > 0)
     };
-    let physical = read("physical_block_size").unwrap_or(512);
-    let least = read("minimum_io_size").unwrap_or(physical);
+    let physical = read("physical_block_size").unwrap_or(0).max(sector);
+    let least = read("minimum_io_size").unwrap_or(0).max(physical);
     [physical, least, read("optimal_io_size").unwrap_or(least)]
 }
-fn head(out: &mut impl Write, path: &[u8], bytes: usize) -> Result<()> {
-    list(out, path, bytes, None, View::default())
+fn head(out: &mut impl Write, path: &[u8], sizes: [usize; 2]) -> Result<()> {
+    list(out, path, sizes, None, View::default())
 }
 fn identity(out: &mut impl Write, t: &Table) -> Result<()> {
     writeln!(
@@ -976,15 +1016,15 @@ pub fn cell(
         "End" => unit(last).to_string(),
         "Sectors" => p.size.to_string(),
         "Cylinders" => p.size.div_ceil(CYLINDER).to_string(),
-        "Size" if view.bytes => (p.size * 512).to_string(),
-        "Size" => human(p.size * 512, false),
+        "Size" if view.bytes => (p.size * t.sector).to_string(),
+        "Size" => human(p.size * t.sector, false),
         "Id" => p.kind.clone(),
         "Type" => description(t.gpt, &p.kind).to_string(),
         "Type-UUID" => p.kind.clone(),
         "Start-C/H/S" => return p.positions()[0].clone().into(),
         "End-C/H/S" => return p.positions()[1].clone().into(),
         "Attrs" if t.gpt => {
-            attribute_names(p.attributes).unwrap_or_else(|_| format!("0x{:x}", p.attributes))
+            attribute_text(p.attributes)
         }
         "Attrs" if p.boot => "80".into(),
         "Name" => plain(&p.name),
@@ -1056,19 +1096,18 @@ fn parts(out: &mut impl Write, path: &[u8], t: &Table, view: View<'_>) -> Result
 }
 /// What the table check has to say.
 pub fn verify(out: &mut impl Write, t: &Table) -> Result<()> {
-    let problems = t.problems();
-    if !t.gpt && !problems.is_empty() {
+    let mut problems = t.problems();
+    if t.gpt {
+        let wrong = "MyLBA mismatch with real position at backup header.";
+        problems = t.displaced.then(|| wrong.into()).into_iter().collect();
+    }
+    if !problems.is_empty() {
+        out.flush()?;
         for problem in &problems {
-            writeln!(out, "{problem}")?
+            paint::warn(problem)?;
         }
         let many = if problems.len() == 1 { "" } else { "s" };
-        return writeln!(out, "{} error{many} detected.", problems.len());
-    }
-    if t.displaced {
-        return writeln!(
-            out,
-            "MyLBA mismatch with real position at backup header.\n1 error detected."
-        );
+        return paint::warn(&format!("{} error{many} detected.", problems.len()));
     }
     writeln!(out, "No errors detected.")?;
     if t.gpt {
@@ -1092,7 +1131,7 @@ pub fn verify(out: &mut impl Write, t: &Table) -> Result<()> {
         if free.len() == 1 {
             return writeln!(out, ".");
         }
-        let most = free.iter().max().copied().unwrap_or(0) as u64 * 512;
+        let most = free.iter().max().copied().unwrap_or(0) as u64 * t.sector as u64;
         writeln!(out, "s (the largest is {}).", bu_part::units::long(most))
     } else {
         let (all, taken) = (t.sectors, t.taken());
@@ -1104,8 +1143,9 @@ pub fn verify(out: &mut impl Write, t: &Table) -> Result<()> {
             ),
             std::cmp::Ordering::Greater => writeln!(
                 out,
-                "Remaining {} unallocated 512-byte sectors.",
-                all - taken
+                "Remaining {} unallocated {}-byte sectors.",
+                all - taken,
+                t.sector
             ),
         }
     }
@@ -1153,6 +1193,10 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
             "wipe-partitions" => mode.wipe_partitions = wipe::Wipe::read(o.value)?,
             "bytes" => view.bytes = true,
             "output" => view.output = o.value,
+            "sector-size" => {
+                view.sector = Some(sector_size(&o.value.unwrap_or_default().to_string_lossy())?);
+                mode.sector = view.sector;
+            }
             "append" => append = true,
             "partno" => {
                 let value = o.value.unwrap_or_default();
@@ -1230,7 +1274,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
         let Some(mut f) = open(name, path, false)? else {
             return Ok(1);
         };
-        let table = Table::load(&mut f)?;
+        let table = load(&mut f, mode.sector)?;
         notes(table.as_ref())?;
         let Some(t) = table else {
             report(
@@ -1258,7 +1302,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
             let Some(mut f) = open(name, path, false)? else {
                 return Ok(1);
             };
-            if !change::changeable(name, path, Table::load(&mut f)?.as_ref(), n)? {
+            if !change::changeable(name, path, load(&mut f, mode.sector)?.as_ref(), n)? {
                 return Ok(1);
             }
         }
@@ -1269,7 +1313,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
             return Ok(1);
         };
         mode.claimed = claimed;
-        let table = match load_grown(&mut f) {
+        let table = match load_grown(&mut f, mode.sector) {
             // A new table takes the place of one that is damaged too.
             Err(_) if matches!(plan, change::Plan::Replace(_)) => None,
             table => table?,
@@ -1286,6 +1330,14 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
     let mut status = 0;
     let mut shown = false;
     for &path in &p.operands {
+        if action == "verify" {
+            // What is wrong goes to standard error, below the name of its disk.
+            if std::mem::replace(&mut shown, true) {
+                out.write_all(separator(action, view))?;
+            }
+            status = status.max(process(name, path, action, view, out)?);
+            continue;
+        }
         let mut text = Vec::new();
         let failed = process(name, path, action, view, &mut text)?;
         status = status.max(failed);
@@ -1343,9 +1395,9 @@ pub fn list_disks(name: &str, action: &str, view: View<'_>, out: &mut impl Write
 }
 /// Read the table of a disk that is to be changed. It gets all of a disk that
 /// has grown.
-pub fn load_grown(f: &mut std::fs::File) -> Result<Option<Table>> {
-    let sectors = bu_probe::size(f)? as usize / 512;
-    let mut table = Table::load(f)?;
+pub fn load_grown(f: &mut std::fs::File, given: Option<usize>) -> Result<Option<Table>> {
+    let sectors = bu_probe::size(f)? as usize / sector(f, given)?;
+    let mut table = load(f, given)?;
     if let Some(t) = &mut table {
         t.grow(sectors);
     }
@@ -1422,6 +1474,7 @@ fn process(
     let Some(mut f) = open(name, path, false)? else {
         return Ok(1);
     };
+    let sector = sector(&f, view.sector)?;
     let len = bu_probe::size(&f)? as usize;
     let path = path.as_bytes();
     if action == "show-geometry" {
@@ -1429,15 +1482,15 @@ fn process(
             return Ok(0);
         }
         out.write_all(path)?;
-        let cylinders = len / 512 / (255 * 63);
+        let cylinders = len / sector / (255 * 63);
         writeln!(out, ": {cylinders} cylinders, 255 heads, 63 sectors/track")?;
         return Ok(0);
     }
-    let table = Table::load(&mut f)?;
+    let table = Table::load_as(&mut f, sector)?;
     notes(table.as_ref())?;
     let Some(t) = &table else {
         if action == "list" {
-            return list(out, path, len, None, view).map(|_| 0);
+            return list(out, path, [len, sector], None, view).map(|_| 0);
         }
         // There is nothing between partitions that are not there.
         if action == "list-free" {
@@ -1458,7 +1511,7 @@ fn process(
         return Ok(1);
     };
     match action {
-        "list" => list(out, path, len, table.as_ref(), view)?,
+        "list" => list(out, path, [len, sector], table.as_ref(), view)?,
         "list-free" => free(out, t, path, view)?,
         "verify" if view.quiet => {}
         "verify" => {
@@ -1484,7 +1537,7 @@ pub fn gaps(t: &Table) -> Vec<(usize, usize)> {
     let grain = t.grain();
     let used = t.parts().filter(|(i, p)| p.size > 0 && (t.gpt || *i <= 4));
     let taken = used.map(|(_, p)| (p.start, p.start + p.size)).collect();
-    let first = t.first.next_multiple_of(grain);
+    let first = t.begin().next_multiple_of(grain);
     let mut found = between(taken, first, t.last + 1, grain, |end| end);
     found.retain(|&(start, n)| n >= grain || start + n <= t.last);
     found
@@ -1554,16 +1607,17 @@ fn width(data: usize, title: &str) -> usize {
 pub fn free(out: &mut impl Write, t: &Table, path: &[u8], view: View<'_>) -> Result<()> {
     let gaps = all_gaps(t);
     let total: usize = gaps.iter().map(|(_, n)| n).sum();
+    let sector = t.sector;
     if !view.quiet {
         let [on, off] = paint::bold();
         write!(out, "{on}Unpartitioned space ")?;
         out.write_all(path)?;
         writeln!(
             out,
-            ": {}, {} bytes, {total} sectors\n{off}Units: sectors of 1 * 512 = 512 bytes\nSector size (logical/physical): 512 bytes / {} bytes",
-            human(total * 512, true),
-            total * 512,
-            sizes(path)[0]
+            ": {}, {} bytes, {total} sectors\n{off}Units: sectors of 1 * {sector} = {sector} bytes\nSector size (logical/physical): {sector} bytes / {} bytes",
+            human(total * sector, true),
+            total * sector,
+            sizes(path, sector)[0]
         )?;
     }
     if gaps.is_empty() {
@@ -1577,8 +1631,8 @@ pub fn free(out: &mut impl Write, t: &Table, path: &[u8], view: View<'_>) -> Res
                 (at + n - 1).to_string(),
                 n.to_string(),
                 match view.bytes {
-                    true => (n * 512).to_string(),
-                    false => human(n * 512, false),
+                    true => (n * sector).to_string(),
+                    false => human(n * sector, false),
                 },
             ]
         })

@@ -1,5 +1,5 @@
 //! UEFI 2.10 chapter 5. Classic four-slot MBR and mirrored GPT with
-//! as many entries as its header says. Sectors are 512 bytes.
+//! as many entries as its header says. A sector has as many bytes as the disk says.
 //! The logical partitions of an MBR follow the four primary ones, each with a
 //! boot record of its own.
 #![forbid(unsafe_code)]
@@ -54,8 +54,8 @@ pub fn random() -> Result<Uuid> {
     Ok(Uuid::v4(b))
 }
 /// Whether sector AT has a GPT header that belongs there and is undamaged.
-fn intact(f: &mut File, at: usize) -> Result<bool> {
-    let mut h = read(f, at * 512, 512)?;
+fn intact(f: &mut File, at: usize, sector: usize) -> Result<bool> {
+    let mut h = read(f, at * sector, 512)?;
     let (size, check) = (long(&h, 12), long(&h, 16));
     put32(&mut h, 16, 0);
     Ok(&h[..8] == b"EFI PART"
@@ -92,6 +92,8 @@ impl Partition {
 pub struct Table {
     /// What `grain` tells.
     grain: usize,
+    /// The bytes of a sector.
+    pub sector: usize,
     pub sectors: usize,
     pub gpt: bool,
     pub id: String,
@@ -120,8 +122,9 @@ pub struct Table {
     hidden: Option<&'static str>,
 }
 impl Table {
-    pub fn new(sectors: usize, gpt: bool) -> Result<Self> {
-        let mut table = Self::empty(sectors, gpt)?;
+    /// A new table for a disk with this many sectors of SECTOR bytes.
+    pub fn new(sectors: usize, gpt: bool, sector: usize) -> Result<Self> {
+        let mut table = Self::empty(sectors, gpt, sector)?;
         let id = random()?;
         table.id = if gpt {
             id.to_string().to_ascii_uppercase()
@@ -130,25 +133,25 @@ impl Table {
         };
         Ok(table)
     }
-    fn empty(sectors: usize, gpt: bool) -> Result<Self> {
-        if sectors < if gpt { 68 } else { 2 } {
+    fn empty(sectors: usize, gpt: bool, sector: usize) -> Result<Self> {
+        let width = gpt::width(128, sector);
+        if sectors < if gpt { 2 * width + 4 } else { 2 } {
             return Err(invalid());
         }
+        let large = sectors > (4 << 20) / sector;
+        let grain = if large { (1 << 20) / sector } else { 1 };
         Ok(Self {
             sectors,
-            grain: if sectors > 8192 { 2048 } else { 1 },
+            sector,
+            grain,
             gpt,
             id: String::new(),
-            first: if gpt {
-                if sectors > 8192 {
-                    2048
-                } else {
-                    34
-                }
-            } else {
-                1
+            first: match gpt {
+                true if large => grain,
+                true => 2 + width,
+                false => 1,
             },
-            last: sectors - if gpt { 34 } else { 1 },
+            last: sectors - if gpt { 2 + width } else { 1 },
             slots: vec![None; if gpt { 128 } else { 4 }],
             records: Vec::new(),
             chain: Vec::new(),
@@ -164,6 +167,19 @@ impl Table {
     /// disk of at most 4 MiB.
     pub fn grain(&self) -> usize {
         self.grain
+    }
+    /// The first sector for a new partition. That of a DOS table begins behind 1 MiB,
+    /// however closely the partitions are aligned.
+    pub fn begin(&self) -> usize {
+        let usual = (1 << 20) / self.sector;
+        match self.gpt || self.sectors <= 4 * usual {
+            true => self.first,
+            false => self.first.max(usual),
+        }
+    }
+    /// Align new partitions to this many sectors.
+    pub fn align(&mut self, sectors: usize) {
+        self.grain = sectors.max(1)
     }
     /// Take a disk identifier: a GUID, or 32 bits in hexadecimal after 0x and
     /// in decimal otherwise.
@@ -192,6 +208,10 @@ impl Table {
             .iter()
             .enumerate()
             .filter_map(|(i, p)| p.as_ref().map(|p| (i + 1, p)))
+    }
+    /// The sectors that the entries of a GPT take.
+    pub fn width(&self) -> usize {
+        gpt::width(self.slots.len(), self.sector)
     }
     /// Refuse a protective table whose GPT cannot be read: its own entry is no partition.
     pub fn readable(&self) -> Result<()> {
@@ -223,7 +243,7 @@ impl Table {
     /// The first sector that the table leaves free.
     pub fn low(&self) -> usize {
         if self.gpt {
-            2 + gpt::width(self.slots.len())
+            2 + self.width()
         } else {
             1
         }
@@ -291,24 +311,28 @@ impl Table {
         dos::validate(self)
     }
     pub fn load(f: &mut File) -> Result<Option<Self>> {
-        let bytes = bu_probe::size(f)?;
-        let sectors = (bytes / 512) as usize;
+        let sector = bu_probe::sector(f)? as usize;
+        Self::load_as(f, sector)
+    }
+    /// The table of a disk whose sectors have this many bytes, whatever the disk says.
+    pub fn load_as(f: &mut File, sector: usize) -> Result<Option<Self>> {
+        let sectors = bu_probe::size(f)? as usize / sector;
         // One sector has no room for a partition after the table.
         if sectors < 2 {
             return Ok(None);
         }
         let m = read(f, 0, 512)?;
-        let h = read(f, 512, 512)?;
+        let h = read(f, sector, 512)?;
         let protective = m[446..510].chunks_exact(16).any(|e| e[4] == 0xee);
         // Without its signature an MBR shows nothing, a GPT behind it included.
         if m[510..] != [85, 170] {
             return Ok(None);
         }
-        let cut = protective && gpt::is_cut(f, sectors)?;
-        if protective && !cut && gpt::is_there(f, &h, sectors)? {
-            return gpt::load(f, &m, sectors).map(Some);
+        let cut = protective && gpt::is_cut(f, sectors, sector)?;
+        if protective && !cut && gpt::is_there(f, &h, sectors, sector)? {
+            return gpt::load(f, &m, sectors, sector).map(Some);
         }
-        let mut t = Self::empty(sectors, false)?;
+        let mut t = Self::empty(sectors, false, sector)?;
         t.loaded = true;
         dos::load(f, &m, &mut t)?;
         // The protective entry with a damaged type, or without its entry. A DOS
@@ -316,7 +340,9 @@ impl Table {
         if cut {
             t.hidden = Some("the disk ends before its GPT does; make it as long as it was, or replace the table");
             t.notes.push("The disk ends before its GPT does.".into());
-        } else if t.parts().all(|(_, p)| p.start == 1) && (intact(f, 1)? || intact(f, sectors - 1)?) {
+        } else if t.parts().all(|(_, p)| p.start == 1)
+            && (intact(f, 1, sector)? || intact(f, sectors - 1, sector)?)
+        {
             t.hidden = Some("the disk has a GPT that its MBR does not show; the MBR can only be replaced by a new table, not changed");
             t.notes.push("The disk has a GPT that its MBR does not show.".into());
         }
@@ -330,12 +356,9 @@ impl Table {
     pub fn check(&self, f: &mut File) -> Result<()> {
         self.validate()?;
         // Only a GPT can end before the disk does, with its second copy.
-        let sectors = bu_probe::size(f)? as usize / 512;
+        let sectors = bu_probe::size(f)? as usize / self.sector;
         if self.sectors != sectors && !(self.displaced && self.sectors < sectors) {
             return Err(invalid());
-        }
-        if bu_probe::sector(f)? != 512 {
-            return Err(Error::other("only 512-byte sectors are supported"));
         }
         dos::check(f, self)?;
         Ok(())
@@ -344,12 +367,13 @@ impl Table {
     /// again. What it refused comes back.
     pub fn inform(&self, f: &File) -> Result<Vec<bu_probe::Refused>> {
         let span = |(i, p): (usize, &Partition)| {
-            // Of an extended partition, the kernel only has the first 1024 bytes.
+            // Of an extended partition, the kernel only has the first 1024 bytes, or one
+            // larger sector.
             let size = match !self.gpt && i <= 4 && p.extended() {
-                true => p.size.min(2),
+                true => p.size.min(1024_usize.div_ceil(self.sector)),
                 false => p.size,
             };
-            (i as u32, [p.start as u64 * 512, size as u64 * 512])
+            (i as u32, [p.start, size].map(|n| (n * self.sector) as u64))
         };
         bu_probe::update(f, &self.parts().map(span).collect::<Vec<_>>())
     }
@@ -363,10 +387,10 @@ impl Table {
             let id = Uuid::parse(self.id.as_bytes()).ok_or_else(invalid)?;
             m[447..454].copy_from_slice(&[0, 2, 0, 238, 255, 255, 255]);
             put32(&mut m, 454, 1);
-            let disk = bu_probe::size(f)? as usize / 512;
+            let disk = bu_probe::size(f)? as usize / self.sector;
             put32(&mut m, 458, (disk - 1).min(u32::MAX as usize));
-            let (count, width) = (self.slots.len(), gpt::width(self.slots.len()));
-            let mut a = vec![0; width * 512];
+            let (count, width) = (self.slots.len(), self.width());
+            let mut a = vec![0; width * self.sector];
             for (i, p) in self.parts() {
                 let e = &mut a[(i - 1) * 128..i * 128];
                 e[..16].copy_from_slice(
@@ -381,7 +405,7 @@ impl Table {
                 }
             }
             for (here, other, pos) in [(n - 1, 1, n - 1 - width), (1, n - 1, 2)] {
-                let mut h = [0; 512];
+                let mut h = vec![0; self.sector];
                 h[..8].copy_from_slice(b"EFI PART");
                 put32(&mut h, 8, 65536);
                 put32(&mut h, 12, 92);
@@ -396,8 +420,8 @@ impl Table {
                 put32(&mut h, 88, crc32(0, &a[..count * 128]) as usize);
                 let check = crc32(0, &h[..92]);
                 put32(&mut h, 16, check as usize);
-                write(f, pos * 512, &a)?;
-                write(f, here * 512, &h)?;
+                write(f, pos * self.sector, &a)?;
+                write(f, here * self.sector, &h)?;
                 // One whole copy is on the disk before the other one changes.
                 f.sync_all()?;
             }
@@ -410,8 +434,9 @@ impl Table {
             }
             dos::save(f, self)?;
             for at in [n - 1, 1] {
-                if !self.loaded && !self.spare && read(f, at * 512, 8)? == b"EFI PART" {
-                    write(f, at * 512, &[0; 8])?
+                let at = at * self.sector;
+                if !self.loaded && !self.spare && read(f, at, 8)? == b"EFI PART" {
+                    write(f, at, &[0; 8])?
                 }
             }
         }

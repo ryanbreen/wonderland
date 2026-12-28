@@ -12,7 +12,7 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in 5 of its [9 te
 ## Usage
 
 ```
-cfdisk [-rz] [-L[WHEN]] [--lock[=MODE]] [-b 512] [IMAGE]
+cfdisk [-rz] [-L[WHEN]] [--lock[=MODE]] [-b SIZE] [IMAGE]
 ```
 
 Open the selected disk or image and list its partitions and free space in sector order. The default path is `/dev/sda`. Changes can be saved to an image file, and to a block device that is not in use: one that is opens for reading alone.
@@ -34,7 +34,7 @@ Choose dos or gpt for a new table. The signature of a file system, swap area, or
   Use an exclusive lock. Set MODE to yes or 1 to wait, which is also the default, nonblock to fail on contention, or no or 0 to proceed without a lock. The option overrides `LOCK_BLOCK_DEVICE`. Without either setting, no lock is taken.
 
 - **`-b`**, **`--sector-size SIZE`**\
-  Select the logical sector size. This editor supports 512 bytes.
+  Take sectors of 512, 1024, 2048, or 4096 bytes, whatever the disk says. This is for the image of a disk with larger sectors, as a file does not tell them.
 
 - **`-h`**, **`--help`**\
   Show command syntax and exit.

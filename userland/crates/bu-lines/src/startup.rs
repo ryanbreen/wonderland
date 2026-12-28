@@ -13,7 +13,7 @@ use std::{
     ffi::OsStr,
     fs,
     io::{self, Write},
-    os::unix::ffi::OsStrExt,
+    os::unix::ffi::{OsStrExt, OsStringExt},
     path::{Path, PathBuf},
     rc::Rc,
 };
@@ -156,7 +156,8 @@ impl Editor {
         self.starting = true;
         let mut result = Ok(());
         for command in &before {
-            result = result.and_then(|()| self.run_file(BEFORE, command, &mut wrong, out));
+            result = result
+                .and_then(|()| self.run_file(Source::other(BEFORE), command, &mut wrong, out));
         }
         if reads && !self.done() {
             result = result.and_then(|()| self.startup_files(&mut wrong, out));
@@ -193,7 +194,8 @@ impl Editor {
                 self.defaults(wrong, out)?;
             } else if file != "NONE" && file != "NORC" {
                 let text = fs::read(&file).map_err(|_| self.blame(file.as_bytes(), NO_FILE))?;
-                self.run_file(file.as_bytes(), &text, wrong, out)?;
+                let source = Source::file(file.as_bytes(), Path::new(&file));
+                self.run_file(source, &text, wrong, out)?;
             }
             return Ok(());
         }
@@ -211,7 +213,8 @@ impl Editor {
             let Some(commands) = env::var_os(name) else {
                 return Ok(false);
             };
-            editor.run_file(name.as_bytes(), commands.as_bytes(), wrong, out)?;
+            let source = Source::other(name.as_bytes());
+            editor.run_file(source, commands.as_bytes(), wrong, out)?;
             Ok::<_, &'static str>(true)
         };
         let config = match env::var_os("XDG_CONFIG_HOME").filter(|s| !s.is_empty()) {
@@ -251,7 +254,7 @@ impl Editor {
     /// Vim starts a user who has no file of his own with these.
     fn defaults(&mut self, wrong: &mut Vec<Vec<u8>>, out: &mut dyn Write) -> Result<()> {
         let text = b"set display=truncate incsearch nrformats=bin,hex scrolloff=5 showcmd wildmenu history=200\nnoremap Q gq\ninoremap <C-U> <C-G>u<C-U>";
-        self.run_file(b"", text, wrong, out)?;
+        self.run_file(Source::default(), text, wrong, out)?;
         self.filetype(b"plugin indent on", out)?;
         self.explains = true;
         Ok(())
@@ -273,7 +276,7 @@ impl Editor {
             .canonicalize()
             .and_then(|path| recovery::startup(&path))
         {
-            Ok(text) => self.run_file(name.as_bytes(), &text, wrong, out)?,
+            Ok(text) => self.run_file(Source::file(name.as_bytes(), path), &text, wrong, out)?,
             Err(_) => wrong.push(format!("{name}: {UNSAFE}").into_bytes()),
         }
         Ok(true)
@@ -290,7 +293,7 @@ impl Editor {
             return Ok(());
         }
         match recovery::startup(path) {
-            Ok(text) => self.run_file(b".exrc", &text, wrong, out),
+            Ok(text) => self.run_file(Source::file(b".exrc", path), &text, wrong, out),
             Err(_) => {
                 wrong.push(format!(".exrc: {UNSAFE}").into_bytes());
                 Ok(())
@@ -301,19 +304,20 @@ impl Editor {
     /// Run the commands of a startup file. Nobody is there yet to answer questions.
     fn run_file(
         &mut self,
-        name: &[u8],
+        source: Source,
         text: &[u8],
         wrong: &mut Vec<Vec<u8>>,
         out: &mut dyn Write,
     ) -> Result<()> {
         let mut nobody = io::empty();
-        self.run_lines(name, text, 1, wrong, &mut Input::typed(&mut nobody), out)
+        let input = &mut Input::typed(&mut nobody);
+        self.run_lines(source, text, 1, wrong, input, out)
     }
 
     /// Run the commands of a file from a line on, and collect what is wrong with it.
     pub(crate) fn run_lines(
         &mut self,
-        name: &[u8],
+        source: Source,
         text: &[u8],
         first: usize,
         wrong: &mut Vec<Vec<u8>>,
@@ -325,14 +329,15 @@ impl Editor {
             out,
             written: self.written.clone(),
         };
-        self.sources.push((name.to_vec(), 0));
+        let name = &source.name.clone()[..];
+        self.sources.push(source.clone());
         let open = self.branches.len();
         let result = self.run_from(name, text, first, wrong, input, out);
         // Measured: an :if may stay open where :finish or :q ends the file.
         let ended = std::mem::take(&mut self.ended) || self.done();
         if let Ok(Some(next)) = result {
             let sources = self.sources.pop();
-            self.wait(Later::Script(name.to_vec(), text.to_vec(), next));
+            self.wait(Later::Script(source, text.to_vec(), next));
             self.sources.extend(sources);
         } else if self.branches.len() > open && !ended && !self.waits() {
             self.wrong_line(name, OPEN_IF, wrong, out)?;
@@ -371,7 +376,7 @@ impl Editor {
             let rest: Vec<u8> = rest.flat_map(|line| [line, b"\n"].concat()).collect();
             let mut after = &rest[..];
             if let Some(source) = self.sources.last_mut() {
-                source.1 = *number;
+                source.row = *number;
             }
             let result = match self.sourced(line).filter(|_| !self.skips()) {
                 Some(path) => self.source_file(&path, wrong, input, out),
@@ -435,7 +440,7 @@ impl Editor {
         if !self.starting {
             return self.report(error, out);
         }
-        let line = self.sources.last().map_or(0, |source| source.1);
+        let line = self.sources.last().map_or(0, |source| source.row);
         let place = format!(" line {line}: ");
         wrong.push([name, place.as_bytes(), &self.explain(error)].concat());
         Ok(())
@@ -476,12 +481,12 @@ impl Editor {
     /// Where the error is that a command of a file has, in lines above it. Those that the last
     /// error had are not said again.
     fn place_of_error(&mut self) -> Vec<Vec<u8>> {
-        let line = self.sources.last().map_or(0, |source| source.1);
+        let line = self.sources.last().map_or(0, |source| source.row);
         let mut place = Vec::new();
-        for (i, (name, line)) in self.sources.iter().enumerate() {
+        for (i, Source { name, row, .. }) in self.sources.iter().enumerate() {
             place.extend_from_slice(name);
             if i + 1 < self.sources.len() {
-                place.extend(format!("[{line}]..").bytes());
+                place.extend(format!("[{row}]..").bytes());
             }
         }
         let mut lines = Vec::new();
@@ -556,7 +561,7 @@ impl Editor {
         {
             Ok(text) => self.source_text(path, &text, &mut Vec::new(), input, out),
             Err(_) => {
-                self.sources.push((path.to_vec(), 0));
+                self.sources.push(Source::file(path, file));
                 let result = self.report(UNSAFE, out);
                 self.sources.pop();
                 result
@@ -577,12 +582,39 @@ impl Editor {
         if self.sources.is_empty() {
             self.reported = None;
         }
-        let whole = std::path::absolute(OsStr::from_bytes(path));
-        let name = match &whole {
-            Ok(whole) if !self.starting => whole.as_os_str().as_bytes(),
-            _ => path,
-        };
-        self.run_lines(name, text, 1, wrong, input, out)
+        let mut source = Source::file(path, Path::new(OsStr::from_bytes(path)));
+        if let Some(whole) = source.file.as_ref().filter(|_| !self.starting) {
+            source.name.clone_from(whole);
+        }
+        self.run_lines(source, text, 1, wrong, input, out)
+    }
+}
+
+/// Where commands come from that nobody types.
+#[derive(Clone, Default, PartialEq)]
+pub(crate) struct Source {
+    /// What errors call it.
+    pub name: Vec<u8>,
+    /// Its whole name, if it is a file. That of an event's command is the file that has it.
+    pub file: Option<Vec<u8>>,
+    /// The line that runs.
+    pub row: usize,
+}
+
+impl Source {
+    pub(crate) fn file(name: &[u8], path: &Path) -> Self {
+        let whole = std::path::absolute(path).ok();
+        Self {
+            file: whole.map(|whole| whole.into_os_string().into_vec()),
+            ..Self::other(name)
+        }
+    }
+    /// One that is no file.
+    pub(crate) fn other(name: &[u8]) -> Self {
+        Self {
+            name: name.to_vec(),
+            ..Self::default()
+        }
     }
 }
 
@@ -603,13 +635,38 @@ mod tests {
         let mut wrong = Vec::new();
         editor.starting = true;
         editor
-            .run_file(b"rc", text, &mut wrong, &mut io::sink())
+            .run_file(Source::other(b"rc"), text, &mut wrong, &mut io::sink())
             .unwrap();
         let wrong = wrong
             .iter()
             .map(|line| String::from_utf8_lossy(line).into());
         let wrong = wrong.collect();
         (editor, wrong)
+    }
+
+    #[test]
+    fn a_startup_file_knows_its_whole_name() {
+        let path = env::temp_dir().join(format!("vi-startup-{}", std::process::id()));
+        let text =
+            "let a = expand('<sfile>:p')\nau BufEnter * let b = expand('<sfile>')\nfoo bar\n";
+        fs::write(&path, text).unwrap();
+        let mut editor = Editor::new(Options {
+            ex: true,
+            ..Default::default()
+        });
+        let (mut wrong, mut out) = (Vec::new(), Vec::new());
+        editor.starting = true;
+        let done = editor.startup_file(&path, "~/.vimrc", &mut wrong, &mut out);
+        assert_eq!(done, Ok(true));
+        // An error has the short name.
+        assert!(wrong[0].starts_with(b"~/.vimrc line 3: "));
+        (editor.starting, editor.sources) = (false, Vec::new());
+        editor.fire("BufEnter", b"doc", &mut out).unwrap();
+        let mut nothing = io::empty();
+        editor.command(b"echo a b", &mut nothing, &mut out).unwrap();
+        let name = path.display();
+        assert_eq!(String::from_utf8_lossy(&out), format!("{name} {name}\n"));
+        fs::remove_file(&path).unwrap();
     }
 
     #[test]

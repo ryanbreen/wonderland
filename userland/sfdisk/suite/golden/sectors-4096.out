@@ -1,0 +1,9 @@
+label: dos
+label-id: 0x12345678
+device: disk
+unit: sectors
+grain: 4096
+sector-size: 4096
+
+disk1 : start=           8, size=          24, type=83, bootable
+disk2 : start=          24, size=          40, type=83

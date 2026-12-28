@@ -1,7 +1,8 @@
 //! What else a disk and its new partitions seem to hold: the signatures of file systems,
 //! RAID members, and swap areas, which --wipe and --wipe-partitions remove.
-use bu_part::Table;
-use bu_probe::{Signature, Window};
+use bu_part::{Partition, Table};
+use bu_probe
+::{Signature, Window};
 use std::{
     ffi::OsStr,
     fs::File,
@@ -81,23 +82,28 @@ pub struct Found {
     kept: Signed,
 }
 
-/// The signatures of a disk or a partition.
-fn all(file: &File, start: usize, size: usize) -> Result<Vec<Signature>> {
-    let mut part = Window::new(file, start as u64 * 512, size as u64 * 512);
+/// The signatures in SIZE bytes from START on, a disk or a partition.
+fn all(file: &File, start: u64, size: u64) -> Result<Vec<Signature>> {
+    let mut part = Window::new(file, start, size);
     bu_probe::probe(&mut part)
 }
 
-/// The same, without those of a table.
-fn probe(file: &File, start: usize, size: usize) -> Result<Vec<Signature>> {
-    let mut found = all(file, start, size)?;
+/// The same of a partition, and without those of a table.
+fn probe(file: &File, t: &Table, p: &Partition) -> Result<Vec<Signature>> {
+    let mut found = all(file, bytes(t, p.start), bytes(t, p.size))?;
     found.retain(|s| !s.partition);
     Ok(found)
 }
 
+/// This many sectors of the disk in bytes.
+fn bytes(t: &Table, sectors: usize) -> u64 {
+    (sectors * t.sector) as u64
+}
+
 /// Zero these signatures, which are still there unless something else wrote to the disk.
-fn erase(mut file: &File, start: usize, signatures: &[&Signature]) -> Result<()> {
+fn erase(mut file: &File, start: u64, signatures: &[&Signature]) -> Result<()> {
     for s in signatures {
-        let at = SeekFrom::Start(start as u64 * 512 + s.offset);
+        let at = SeekFrom::Start(start + s.offset);
         let mut now = vec![0; s.bytes.len()];
         file.seek(at)?;
         file.read_exact(&mut now)?;
@@ -109,15 +115,15 @@ fn erase(mut file: &File, start: usize, signatures: &[&Signature]) -> Result<()>
     Ok(())
 }
 
-/// Partitions with a signature: where each one starts, in sectors, and what is there.
-type Signed = Vec<(usize, Vec<Signature>)>;
+/// Partitions with a signature: where each one starts, in bytes, and what is there.
+type Signed = Vec<(u64, Vec<Signature>)>;
 
 /// Put what was found at START on the side of the answer. One signature can end two
 /// partitions, an extended one and the last logical one, and the last answer about it
 /// counts, so that it goes from the other side.
-fn answer(other: &mut Signed, side: &mut Signed, start: usize, found: Vec<Signature>) {
-    let bytes = |start: usize, s: &Signature| {
-        let from = start as u64 * 512 + s.offset;
+fn answer(other: &mut Signed, side: &mut Signed, start: u64, found: Vec<Signature>) {
+    let bytes = |start: u64, s: &Signature| {
+        let from = start + s.offset;
         from..from + s.bytes.len() as u64
     };
     for (at, signatures) in other {
@@ -132,8 +138,7 @@ fn answer(other: &mut Signed, side: &mut Signed, start: usize, found: Vec<Signat
 
 impl Found {
     pub fn new(file: &File, old: Option<&Table>, manner: Manner) -> Result<Self> {
-        let sectors = bu_probe::size(file)? as usize / 512;
-        let mut disk = all(file, 0, sectors)?;
+        let mut disk = all(file, 0, bu_probe::size(file)? / 512 * 512)?;
         let left = old.is_none() && disk.iter().any(|s| s.partition && s.kind == "gpt");
         disk.retain(|s| !s.partition);
         Ok(Self {
@@ -143,10 +148,8 @@ impl Found {
             left,
             old: old.map(|t| t.gpt),
             held: old.map_or_else(Vec::new, |t| {
-                let parts = t.parts().map(|(_, p)| (p.start as u64, p.size as u64));
-                parts
-                    .map(|(start, size)| (start * 512, (start + size) * 512))
-                    .collect()
+                let place = |(_, p): (_, &Partition)| (bytes(t, p.start), bytes(t, p.start + p.size));
+                t.parts().map(place).collect()
             }),
             partitions: Vec::new(),
             kept: Vec::new(),
@@ -163,7 +166,7 @@ impl Found {
             !new && self.held.iter().any(held)
         };
         let kept = |s: &Signature| {
-            let same = |start: usize, k: &Signature| start as u64 * 512 + k.offset == s.offset;
+            let same = |start: u64, k: &Signature| start + k.offset == s.offset;
             self.kept
                 .iter()
                 .any(|(start, all)| all.iter().any(|k| same(*start, k)))
@@ -230,7 +233,7 @@ impl Found {
         // One from a script has its partitions already, and nobody is asked about them.
         if let Some(file) = &self.file {
             for (_, p) in new.parts() {
-                self.kept.push((p.start, probe(file, p.start, p.size)?));
+                self.kept.push((bytes(new, p.start), probe(file, new, p)?));
             }
         }
         Ok(())
@@ -248,9 +251,10 @@ impl Found {
         let (Some(file), Some(Some(p))) = (&self.file, t.slots.get(n - 1)) else {
             return Ok(false);
         };
-        self.partitions.retain(|(start, _)| *start != p.start);
-        self.kept.retain(|(start, _)| *start != p.start);
-        let found = probe(file, p.start, p.size)?;
+        let place = bytes(t, p.start);
+        self.partitions.retain(|(start, _)| *start != place);
+        self.kept.retain(|(start, _)| *start != place);
+        let found = probe(file, t, p)?;
         let Some(first) = found.first() else {
             return Ok(false);
         };
@@ -266,24 +270,25 @@ impl Found {
             if !self.manner.quiet {
                 writeln!(out, "The signature will be removed by a write command.")?;
             }
-            answer(&mut self.kept, &mut self.partitions, p.start, found);
+            answer(&mut self.kept, &mut self.partitions, place, found);
         } else {
-            answer(&mut self.partitions, &mut self.kept, p.start, found);
+            answer(&mut self.partitions, &mut self.kept, place, found);
         }
         Ok(!sure)
     }
 
-    /// The partitions that are still there, where they start, and the signatures that they
+    /// The partitions that are still there, where they start in bytes, and the signatures that they
     /// will lose. One that got smaller may not have all of them any more.
     fn lose<'a>(
         &'a self,
         t: &'a Table,
-    ) -> impl Iterator<Item = (usize, usize, Vec<&'a Signature>)> {
+    ) -> impl Iterator<Item = (usize, u64, Vec<&'a Signature>)> {
         t.parts().filter_map(|(n, p)| {
-            let found = self.partitions.iter().find(|(start, _)| *start == p.start)?;
-            let within = |s: &&Signature| s.offset + s.bytes.len() as u64 <= p.size as u64 * 512;
+            let place = bytes(t, p.start);
+            let found = self.partitions.iter().find(|(start, _)| *start == place)?;
+            let within = |s: &&Signature| s.offset + s.bytes.len() as u64 <= bytes(t, p.size);
             let found: Vec<_> = found.1.iter().filter(within).collect();
-            (!found.is_empty()).then_some((n, p.start, found))
+            (!found.is_empty()).then_some((n, place, found))
         })
     }
 
@@ -336,7 +341,7 @@ mod tests {
         let magic = [0xfc, 0x4e, 0x2b, 0xa9, 0, 0, 0, 0, 90];
         file.seek(SeekFrom::Start(at)).unwrap();
         file.write_all(&magic).unwrap();
-        let mut t = Table::new(83968, false).unwrap();
+        let mut t = Table::new(83968, false, 512).unwrap();
         let new = |kind: &str, start, size| Partition {
             start,
             size,

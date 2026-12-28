@@ -132,7 +132,7 @@ pub(crate) enum More {
 
 pub(crate) const SCRIPT: &str = "Vim's script language is not here";
 pub(crate) const COLORS: &str = "Syntax colors are not here";
-pub(crate) const PLUGINS: &str = "Plug-ins and file types are not here";
+pub(crate) const PLUGINS: &str = "Packages and runtime files of Vim are not here";
 const HELP: &str = "The reference manual is not here; see vi(1)";
 
 /// A command's name, how short it can be, and what it is.
@@ -1085,10 +1085,11 @@ impl Editor {
                 self.file_command(b'S', None, args, bang, out)?;
             }
             More::New => {
-                return self.new_buffer(Leaving {
+                let how = Leaving {
                     force: bang,
                     ..Default::default()
-                });
+                };
+                return self.new_buffer(how, true, out);
             }
             More::Buffer => {
                 // The argument can have a command in front of it.
@@ -1181,7 +1182,8 @@ impl Editor {
                     hide: true,
                     ..Default::default()
                 };
-                let result = self.new_buffer(how).and_then(|()| match &args[..] {
+                let result = self.new_buffer(how, args.is_empty(), out);
+                let result = result.and_then(|()| match &args[..] {
                     b"" => Ok(()),
                     _ => {
                         self.by_number = by_number;

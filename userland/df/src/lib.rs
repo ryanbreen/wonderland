@@ -312,6 +312,9 @@ fn percent(used: u128, total: u128) -> String {
 
 fn width(s: &std::ffi::OsStr) -> usize {
     use bu_bytes::ByteSlice;
+    if s.is_ascii() {
+        return s.len();
+    }
     s.as_encoded_bytes()
         .units()
         .map(|u| {
