@@ -1,0 +1,52 @@
+23:29:28.883443 IP localhost.57974 > localhost.http-alt: Flags [S], seq 3383739594, win 65495, options [mss 65495,sackOK,TS val 559370597 ecr 0,nop,wscale 10], length 0
+23:29:28.883468 IP localhost.http-alt > localhost.57974: Flags [S.], seq 2630625193, ack 3383739595, win 65483, options [mss 65495,sackOK,TS val 4165231780 ecr 559370597,nop,wscale 10], length 0
+23:29:28.883477 IP localhost.57974 > localhost.http-alt: Flags [.], ack 1, win 64, options [nop,nop,TS val 559370597 ecr 4165231780], length 0
+23:29:28.883539 IP localhost.57974 > localhost.http-alt: Flags [P.], seq 1:17, ack 1, win 64, options [nop,nop,TS val 559370597 ecr 4165231780], length 16: HTTP: GET / HTTP/1.1
+23:29:28.883543 IP localhost.http-alt > localhost.57974: Flags [.], ack 17, win 64, options [nop,nop,TS val 4165231780 ecr 559370597], length 0
+23:29:28.883549 IP localhost.57974 > localhost.http-alt: Flags [P.], seq 17:34, ack 1, win 64, options [nop,nop,TS val 559370597 ecr 4165231780], length 17: HTTP
+23:29:28.883552 IP localhost.http-alt > localhost.57974: Flags [.], ack 34, win 64, options [nop,nop,TS val 4165231780 ecr 559370597], length 0
+23:29:28.883555 IP localhost.57974 > localhost.http-alt: Flags [P.], seq 34:52, ack 1, win 64, options [nop,nop,TS val 559370597 ecr 4165231780], length 18: HTTP
+23:29:28.883557 IP localhost.http-alt > localhost.57974: Flags [.], ack 52, win 64, options [nop,nop,TS val 4165231780 ecr 559370597], length 0
+23:29:28.883559 IP localhost.57974 > localhost.http-alt: Flags [P.], seq 52:65, ack 1, win 64, options [nop,nop,TS val 559370597 ecr 4165231780], length 13: HTTP
+23:29:28.883569 IP localhost.http-alt > localhost.57974: Flags [.], ack 65, win 64, options [nop,nop,TS val 4165231780 ecr 559370597], length 0
+23:29:28.883575 IP localhost.57974 > localhost.http-alt: Flags [P.], seq 65:67, ack 1, win 64, options [nop,nop,TS val 559370597 ecr 4165231780], length 2: HTTP
+23:29:28.883577 IP localhost.http-alt > localhost.57974: Flags [.], ack 67, win 64, options [nop,nop,TS val 4165231780 ecr 559370597], length 0
+23:29:28.883609 IP localhost.http-alt > localhost.57974: Flags [P.], seq 1:6082, ack 67, win 64, options [nop,nop,TS val 4165231780 ecr 559370597], length 6081: HTTP: HTTP/1.1 200 OK
+23:29:28.883613 IP localhost.57974 > localhost.http-alt: Flags [.], ack 6082, win 106, options [nop,nop,TS val 559370597 ecr 4165231780], length 0
+23:29:28.883622 IP localhost.http-alt > localhost.57974: Flags [F.], seq 6082, ack 67, win 64, options [nop,nop,TS val 4165231780 ecr 559370597], length 0
+23:29:28.884191 IP localhost.57974 > localhost.http-alt: Flags [F.], seq 67, ack 6083, win 106, options [nop,nop,TS val 559370597 ecr 4165231780], length 0
+23:29:28.884200 IP localhost.http-alt > localhost.57974: Flags [.], ack 68, win 64, options [nop,nop,TS val 4165231780 ecr 559370597], length 0
+23:29:28.884801 IP localhost.57982 > localhost.http-alt: Flags [S], seq 3946624380, win 65495, options [mss 65495,sackOK,TS val 3926683399 ecr 0,nop,wscale 10], length 0
+23:29:28.884806 IP localhost.http-alt > localhost.57982: Flags [S.], seq 3125156350, ack 3946624381, win 65483, options [mss 65495,sackOK,TS val 3304643914 ecr 3926683399,nop,wscale 10], length 0
+23:29:28.884810 IP localhost.57982 > localhost.http-alt: Flags [.], ack 1, win 64, options [nop,nop,TS val 3926683399 ecr 3304643914], length 0
+23:29:28.884837 IP localhost.57982 > localhost.http-alt: Flags [P.], seq 1:27, ack 1, win 64, options [nop,nop,TS val 3926683399 ecr 3304643914], length 26: HTTP: GET /index.html HTTP/1.1
+23:29:28.884839 IP localhost.http-alt > localhost.57982: Flags [.], ack 27, win 64, options [nop,nop,TS val 3304643914 ecr 3926683399], length 0
+23:29:28.884843 IP localhost.57982 > localhost.http-alt: Flags [P.], seq 27:44, ack 1, win 64, options [nop,nop,TS val 3926683399 ecr 3304643914], length 17: HTTP
+23:29:28.884845 IP localhost.http-alt > localhost.57982: Flags [.], ack 44, win 64, options [nop,nop,TS val 3304643914 ecr 3926683399], length 0
+23:29:28.884847 IP localhost.57982 > localhost.http-alt: Flags [P.], seq 44:62, ack 1, win 64, options [nop,nop,TS val 3926683399 ecr 3304643914], length 18: HTTP
+23:29:28.884848 IP localhost.http-alt > localhost.57982: Flags [.], ack 62, win 64, options [nop,nop,TS val 3304643914 ecr 3926683399], length 0
+23:29:28.884851 IP localhost.57982 > localhost.http-alt: Flags [P.], seq 62:75, ack 1, win 64, options [nop,nop,TS val 3926683399 ecr 3304643914], length 13: HTTP
+23:29:28.884852 IP localhost.http-alt > localhost.57982: Flags [.], ack 75, win 64, options [nop,nop,TS val 3304643914 ecr 3926683399], length 0
+23:29:28.884855 IP localhost.57982 > localhost.http-alt: Flags [P.], seq 75:77, ack 1, win 64, options [nop,nop,TS val 3926683399 ecr 3304643914], length 2: HTTP
+23:29:28.884856 IP localhost.http-alt > localhost.57982: Flags [.], ack 77, win 64, options [nop,nop,TS val 3304643914 ecr 3926683399], length 0
+23:29:28.884880 IP localhost.http-alt > localhost.57982: Flags [P.], seq 1:6082, ack 77, win 64, options [nop,nop,TS val 3304643914 ecr 3926683399], length 6081: HTTP: HTTP/1.1 200 OK
+23:29:28.884887 IP localhost.57982 > localhost.http-alt: Flags [.], ack 6082, win 106, options [nop,nop,TS val 3926683399 ecr 3304643914], length 0
+23:29:28.884897 IP localhost.http-alt > localhost.57982: Flags [F.], seq 6082, ack 77, win 64, options [nop,nop,TS val 3304643914 ecr 3926683399], length 0
+23:29:28.885479 IP localhost.57982 > localhost.http-alt: Flags [F.], seq 77, ack 6083, win 106, options [nop,nop,TS val 3926683400 ecr 3304643914], length 0
+23:29:28.885502 IP localhost.http-alt > localhost.57982: Flags [.], ack 78, win 64, options [nop,nop,TS val 3304643915 ecr 3926683400], length 0
+23:29:28.887738 IP localhost.57994 > localhost.http-alt: Flags [S], seq 1593963640, win 65495, options [mss 65495,sackOK,TS val 767007065 ecr 0,nop,wscale 10], length 0
+23:29:28.887753 IP localhost.http-alt > localhost.57994: Flags [S.], seq 4286156146, ack 1593963641, win 65483, options [mss 65495,sackOK,TS val 1536820391 ecr 767007065,nop,wscale 10], length 0
+23:29:28.887761 IP localhost.57994 > localhost.http-alt: Flags [.], ack 1, win 64, options [nop,nop,TS val 767007065 ecr 1536820391], length 0
+23:29:28.887800 IP localhost.57994 > localhost.http-alt: Flags [P.], seq 1:27, ack 1, win 64, options [nop,nop,TS val 767007065 ecr 1536820391], length 26: HTTP: GET /search?q=1 HTTP/1.1
+23:29:28.887805 IP localhost.http-alt > localhost.57994: Flags [.], ack 27, win 64, options [nop,nop,TS val 1536820391 ecr 767007065], length 0
+23:29:28.887810 IP localhost.57994 > localhost.http-alt: Flags [P.], seq 27:44, ack 1, win 64, options [nop,nop,TS val 767007065 ecr 1536820391], length 17: HTTP
+23:29:28.887820 IP localhost.http-alt > localhost.57994: Flags [.], ack 44, win 64, options [nop,nop,TS val 1536820391 ecr 767007065], length 0
+23:29:28.887825 IP localhost.57994 > localhost.http-alt: Flags [P.], seq 44:77, ack 1, win 64, options [nop,nop,TS val 767007065 ecr 1536820391], length 33: HTTP
+23:29:28.887827 IP localhost.http-alt > localhost.57994: Flags [.], ack 77, win 64, options [nop,nop,TS val 1536820391 ecr 767007065], length 0
+23:29:28.887878 IP localhost.http-alt > localhost.57994: Flags [P.], seq 1:6082, ack 77, win 64, options [nop,nop,TS val 1536820391 ecr 767007065], length 6081: HTTP: HTTP/1.1 200 OK
+23:29:28.887882 IP localhost.57994 > localhost.http-alt: Flags [.], ack 6082, win 106, options [nop,nop,TS val 767007065 ecr 1536820391], length 0
+23:29:28.887891 IP localhost.http-alt > localhost.57994: Flags [F.], seq 6082, ack 77, win 64, options [nop,nop,TS val 1536820391 ecr 767007065], length 0
+23:29:28.888563 IP localhost.57994 > localhost.http-alt: Flags [F.], seq 77, ack 6083, win 106, options [nop,nop,TS val 767007066 ecr 1536820391], length 0
+23:29:28.888577 IP localhost.http-alt > localhost.57994: Flags [.], ack 78, win 64, options [nop,nop,TS val 1536820392 ecr 767007066], length 0
+23:29:29.813462 IP localhost > localhost: ICMP echo request, id 27, seq 0, length 64
+23:29:30.819276 IP localhost > localhost: ICMP echo request, id 27, seq 1, length 64

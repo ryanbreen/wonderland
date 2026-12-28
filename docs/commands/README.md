@@ -981,6 +981,7 @@ Commands of our own, with no counterpart package.
 - [`battery`](battery.md): Run an integration battery and compare it with its goldens
 - [`fixtured`](fixtured.md): Serve canned network replies for tests
 - [`htop`](htop.md): Watch and manage processes on one screen
+- [`tcpdump`](tcpdump.md): Show the packets of a network interface or of a file
 
 ## Files that the commands read
 

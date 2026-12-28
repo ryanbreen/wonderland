@@ -103,6 +103,7 @@ package	sysstat	sysstat	12.7.5-2+b2	iostat mpstat pidstat sadf sar
 package	sysvinit	sysvinit-core	3.14-4	halt poweroff reboot runlevel shutdown telinit
 package	sysvinit	sysvinit-utils	3.14-4	killall5 pidof
 package	GNU tar	tar	1.35+dfsg-3.1	tar
+package	tcpdump	tcpdump	4.99.5-2	tcpdump
 package	tftp-hpa	tftp-hpa	5.2+20240610-3	tftp
 package	tftp-hpa	tftpd-hpa	5.2+20240610-3	
 package	GNU Time	time	1.9-0.2+b1	time

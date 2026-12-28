@@ -330,8 +330,8 @@ fn is_connected(socket: &std::os::fd::OwnedFd, name: &[u8]) -> Option<bool> {
     const SIOCGIFMEDIA: usize = 0xc000_6938 | SIZE << 16;
     const KNOWN: u32 = 1;
     const ACTIVE: u32 = 2;
+    // SAFETY: the signature is that of ioctl(2).
     unsafe extern "C" {
-        // SAFETY: the signature is that of ioctl(2).
         fn ioctl(fd: i32, request: std::ffi::c_ulong, ...) -> i32;
     }
     let mut record = [0u64; 6];

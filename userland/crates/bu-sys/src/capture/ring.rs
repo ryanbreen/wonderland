@@ -46,8 +46,8 @@ const BLOCK_FIRST: usize = 16;
 const PACKET_HEADER: usize = 48;
 const ADDRESS: usize = 20;
 
+// SAFETY: the signatures are those of setsockopt(2), getsockopt(2), mmap(2), and munmap(2).
 unsafe extern "C" {
-    // SAFETY: the signatures are those of setsockopt(2), getsockopt(2), mmap(2), and munmap(2).
     fn setsockopt(fd: i32, level: i32, name: i32, value: *const c_void, size: u32) -> i32;
     fn getsockopt(fd: i32, level: i32, name: i32, value: *mut c_void, size: *mut u32) -> i32;
     fn mmap(place: *mut u8, size: usize, access: i32, kind: i32, fd: i32, at: i64) -> *mut u8;

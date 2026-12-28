@@ -112,6 +112,7 @@ project	vlock	https://tracker.debian.org/pkg/vlock	vlock
 project	fbset	https://tracker.debian.org/pkg/fbset	fbset
 project	beep	https://github.com/spkr-beep/beep/releases	beep
 project	htop	https://github.com/htop-dev/htop/releases	htop
+project	tcpdump	https://www.tcpdump.org/release/	tcpdump
 project	xterm	https://invisible-island.net/xterm/xterm.log.html	xterm
 project	Public Suffix List	https://publicsuffix.org/list/	publicsuffix
 image	sha256:74d3f23045ce	umockdev-run	usbutils 1:018-2

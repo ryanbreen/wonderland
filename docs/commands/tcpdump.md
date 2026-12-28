@@ -1,0 +1,240 @@
+<!-- Written by `python3 scripts/command-pages.py` from userland/man/pages/man8/tcpdump.8. Do not edit it by hand. -->
+
+# tcpdump
+
+Show the packets of a network interface or of a file.
+
+Compared with **tcpdump 4.99.5**, the version in Debian 13, in all of its [56 test cases](../../userland/tcpdump/suite).
+
+[Where it works](#where-it-works) says how the systems differ.
+
+> [!NOTE]
+> See [Limits](#limits) for what is missing or different.
+
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Expressions](#expressions) · [Exit status](#exit-status) · [Environment](#environment) · [Limits](#limits) · [Where it works](#where-it-works) · [Related](#related)
+
+## Examples
+
+Show the first ten packets to and from the web server of this host, with numbers in place of names.
+
+```sh
+tcpdump -n -i any -c 10 port 443
+```
+
+Write what a host sends and receives into a file, and look at the start of its connections later.
+
+```sh
+tcpdump -i eth0 -w day.pcap host 192.0.2.7
+tcpdump -nr day.pcap 'tcp[tcpflags] & tcp-syn != 0'
+```
+
+Show the names that are asked for.
+
+```sh
+tcpdump -l -n -i any udp port 53 | grep 'A?'
+```
+
+Keep the last ten files of 100 million bytes.
+
+```sh
+tcpdump -i eth0 -w ring -C 100 -W 10
+```
+
+## Usage
+
+```
+tcpdump [options] [expression]
+```
+
+Take the packets that pass a network interface, or read them from a file, and print a line for each one that *expression* matches, or write them into a file. Without an expression all packets match. The expression is the language of pcap-filter(7); tcpdump makes a program for the kernel's packet filter from it, so that other packets never reach tcpdump.
+
+It goes on until it is interrupted (SIGINT, SIGTERM, or SIGHUP), or until `-c` packets have come. Then it says on standard error how many packets it took, how many passed the filter, and how many the kernel dropped because there was no room for them. SIGUSR1 prints these counts at once, and so does SIGINFO (usually `Ctrl-T`) on macOS and FreeBSD. Under [nohup(1)](nohup.md), SIGHUP is ignored.
+
+Taking packets needs the rights of root, or `CAP_NET_RAW` on Linux. Reading a file needs none. When root starts tcpdump, it becomes the user `tcpdump` after it has opened the interface and the first file, or `nobody` where there is no such user. `-Z` names another one.
+
+## Options
+
+### Which packets
+
+- **`-i interface`**, **`--interface=interface`**\
+  Take packets from this interface. It can also be a number from the list of `-D`, and on Linux and Breenix `any`, which is all interfaces at once. Without it, tcpdump takes the first interface of that list.
+
+- **`-D`**, **`--list-interfaces`**\
+  List the interfaces, and stop.
+
+- **`-r file`**\
+  Read the packets from a file in the format of pcap or pcapng, or from standard input for `-`.
+
+- **`-V file`**\
+  Read the files whose names this file has, one on each line.
+
+- **`-c count`**\
+  Stop after so many packets.
+
+- **`--count`**\
+  Print only how many packets there are.
+
+- **`-F file`**\
+  Read the expression from a file. What follows a # is a comment.
+
+- **`-Q way`**, **`--direction=way`**\
+  Take only packets that come in (`in`), only those that go out (`out`), or both (`inout`).
+
+- **`-p`**, **`--no-promiscuous-mode`**\
+  Take only what is meant for this host, and do not ask the interface for more.
+
+- **`-s bytes`**, **`--snapshot-length=bytes`**\
+  Take only so much of each packet. 0 is the default of 262144.
+
+- **`-B KiB`**, **`--buffer-size=KiB`**\
+  The size of the buffer in which packets wait for tcpdump. The default is 4096.
+
+- **`--immediate-mode`**\
+  Get each packet as soon as it arrives. Otherwise it can wait for up to a tenth of a second, which costs less when there are many.
+
+- **`-y type`**, **`--linktype=type`**\
+  Take the packets with this link type, by its name in pcap-linktype(7). With `-d`, the filter is for that type.
+
+- **`-L`**, **`--list-data-link-types`**\
+  List the link types that the interface has, and stop.
+
+- **`-I`**, **`--monitor-mode`**\
+  Take all frames of a wireless channel. No interface does that here; see [Limits](#limits).
+
+- **`-j clock`**, **`--time-stamp-type=clock`**\
+  Take the times of packets from this clock. There is one, the `host`.
+
+- **`-J`**, **`--list-time-stamp-types`**\
+  List the clocks of the interface, and stop.
+
+- **`-O`**, **`--no-optimize`**\
+  Do not optimize the program of the filter.
+
+- **`-d`**\
+  Print the program of the filter, and stop. `-dd` prints it as C, and `-ddd` as numbers.
+
+### Writing
+
+- **`-w file`**\
+  Write the packets into a file in the format of pcap, and show nothing. With `-` they go to standard output. A name can have the conversions of strftime(3) with `-G`.
+
+- **`--print`**\
+  Show the packets too.
+
+- **`-U`**, **`--packet-buffered`**\
+  Write each packet at once.
+
+- **`-C size`**\
+  Start a new file when this one has more than so many million bytes. The files after the first have a number at their names.
+
+- **`-G seconds`**\
+  Start a new file after so many seconds.
+
+- **`-W count`**\
+  With `-C`, keep so many files, and write over the oldest one. With `-G` alone, stop after so many files.
+
+- **`-z command`**\
+  Run a command with the name of each finished file, for example `gzip`.
+
+- **`-Z user`**, **`--relinquish-privileges=user`**\
+  Become this user when root starts tcpdump. `root` keeps the rights.
+
+### Showing
+
+- **`-n`**\
+  Print addresses and ports as numbers, and ask no name server.
+
+- **`-N`**\
+  Print only the first part of a host's name.
+
+- **`-f`**\
+  Print addresses that are not of this host's network as numbers.
+
+- **`-v`**, **`-vv`**, **`-vvv`**\
+  Print more: the fields of the IP header, checks of the checksums, and what the protocols say in detail.
+
+- **`-q`**\
+  Print less.
+
+- **`-e`**\
+  Print the header of the link, such as Ethernet's addresses.
+
+- **`-t`**, **`-tt`**, **`-ttt`**, **`-tttt`**, **`-ttttt`**\
+  Print no time, seconds since 1970, the time since the line before, the date too, or the time since the first line.
+
+- **`-#`**, **`--number`**\
+  Number the packets.
+
+- **`-S`**, **`--absolute-tcp-sequence-numbers`**\
+  Print the sequence numbers of TCP as they are. Otherwise they count from the start of the connection.
+
+- **`-A`**\
+  Print the data as text, and with `-AA` the header of the link too.
+
+- **`-x`**\
+  Print the data in hex, and with `-xx` the header of the link too.
+
+- **`-X`**\
+  Print the data in hex and as text, and with `-XX` the header of the link too.
+
+- **`-K`**, **`--dont-verify-checksums`**\
+  Do not check the checksums. An interface that computes them itself leaves wrong ones in packets that this host sends.
+
+- **`-T type`**\
+  Take the data of the packets for `domain`, `radius`, `snmp`, `tftp`, or `vxlan`, whatever their ports.
+
+- **`-l`**\
+  Write each line at once. When tcpdump takes packets from an interface, it does that anyway as soon as none are waiting.
+
+- **`--micro`**, **`--nano`**, **`--time-stamp-precision=precision`**\
+  Print and write times in micro- or nanoseconds.
+
+- **`-a`**, **`-b`**\
+  Print AS numbers in other ways. They have no effect, because nothing that tcpdump decodes has such numbers.
+
+- **`-m file`**\
+  Say that this file of names for SNMP is ignored, as the original does without the library for it.
+
+- **`-h`**, **`--help`**, **`--version`**\
+  Print a help text or the version.
+
+## Expressions
+
+A word such as `host`, `net`, `port`, or `portrange` says what a name or a number is, `src` or `dst` on which side it is, and `ip`, `ip6`, `arp`, `tcp`, `udp`, `icmp`, or `ether` in which protocol. `and`, `or`, `not`, and parentheses join them. `not` binds closest, and `and` and `or` have the same precedence, from left to right. `vlan`, `mpls`, `pppoes`, and `geneve` also move what follows them behind that header. `protocol[start:size]` is a number from the packet, and can be compared with another after arithmetic. pcap-filter(7) describes all of it. Quote an expression that has characters of the shell.
+
+## Exit status
+
+0 when all went well, and 1 otherwise.
+
+## Environment
+
+- **`TZ`**\
+  The time zone of the times.
+
+## Limits
+
+- Of the protocols that the original decodes, these show as an unknown one, with its length: AFS (Rx), AppleTalk, Babel, BGP, CDP, DCCP, DECnet, DTP, EIGRP, Geneve, HSRP, IPComp, IPX, ISAKMP, IS-IS, Kerberos, L2TP, LACP, LDP, LISP, Mobile IP, OpenFlow, OSPF, PGM, PIM, PTP, RESP (Redis), RIP, RSVP, SCTP, sFlow, telnet, UDLD, VRRP, and the options of PPP. NFS shows its calls and replies without their arguments.
+- `-T` has none of the other types, such as rtp.
+- `-E` (decrypt ESP), `-M` (check TCP's MD5 digests), `-H` (draft headers of wireless meshes), and `-u` (NFS handles) are refused.
+- Packets show for the link types EN10MB, NULL, LOOP, RAW, IPV4, IPV6, PPP, `PPP_ETHER`, `LINUX_SLL`, `LINUX_SLL2`, `IEEE802_11`, and `IEEE802_11_RADIO`. For the others there is `-w`, and `-r` with `-w`.
+- `-I` is refused, because no interface is put into monitor mode. An interface that is in it already works on Linux.
+- Only network interfaces are on the list of `-D`. The original also has devices of Linux for Bluetooth, netfilter, D-Bus, and USB.
+- An expression that can match no packet, such as `ip and arp`, is an error. The original finds fewer of them.
+- `len`, `less`, and `greater` count the header that shows with `-i any`, as they do when the packets come from a file. The original leaves it out while it takes them.
+
+## Where it works
+
+- **`Linux`**\
+  The kernel shares a ring of memory with tcpdump. A kernel without it gives each packet through one call.
+
+- **`macOS`**, **`FreeBSD`**\
+  Packets come from the devices of bpf(4). There is no `any`, and on macOS no `-Q out`.
+
+- **`Breenix`**\
+  The kernel runs no filters, so tcpdump does it itself. It gives no packets of the loopback interface, and does not count those that it drops. The last line says so.
+
+## Related
+
+[ip(8)](ip.md), [nc(1)](nc.md), [ping(8)](ping.md), [ss(8)](ss.md), [traceroute(8)](traceroute.md)
+
+[Manual page](../../userland/man/pages/man8/tcpdump.8) · [All commands](README.md)

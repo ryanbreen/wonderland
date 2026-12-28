@@ -41,8 +41,8 @@ struct List {
 const LENGTHS: usize = if cfg!(target_os = "macos") { 8 } else { 16 };
 const ALIGNED: usize = if cfg!(target_os = "macos") { 4 } else { 8 };
 
+// SAFETY: the signature is that of ioctl(2).
 unsafe extern "C" {
-    // SAFETY: the signature is that of ioctl(2).
     fn ioctl(fd: i32, request: std::ffi::c_ulong, ...) -> i32;
 }
 

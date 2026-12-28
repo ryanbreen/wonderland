@@ -281,6 +281,12 @@ pub fn command(
         // The fixture sends to its own pathname inside the case directory.
         profile.push_str(r#"(allow network-bind network-outbound (subpath (param "CASE")))"#);
     }
+    if program == "tcpdump" && matches!(case.id.as_str(), "names" | "ports") {
+        // The names of this host and of its services stand in the output, or in the filter.
+        profile.push_str(
+            r#"(allow file-read-data (literal "/private/etc/hosts") (literal "/private/etc/services"))"#,
+        );
+    }
     if matches!(program, "newgrp" | "sg" | "pwck") {
         // The group is looked up in the group file before any privilege check.
         // pwck looks up the group of each user of its operands.

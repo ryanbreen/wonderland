@@ -54,15 +54,10 @@ impl Show {
         let kind = p.u8(0)?;
         if matches!(kind, 3 | 4 | 5 | 11 | 12) {
             let mut inner = p.skip(8);
-            let mut extension = p.skip(136);
-            let stated = usize::from(p.u8(5)?) * 4;
+            // Routers put it behind the first 128 bytes, whatever length they state.
+            let extension = p.skip(136);
             let extended = matches!(kind, 3 | 11 | 12) && p.len > 136;
             if extended {
-                // Many routers leave the length out, and put it behind the first 128 bytes.
-                let there = p.skip(8 + stated);
-                if stated > 0 && there.len > 0 && there.u8(0)? >> 4 == 2 {
-                    extension = there;
-                }
                 inner = inner.limit(p.len - 8 - extension.len);
             }
             self.o.s("\n\t");
@@ -78,7 +73,9 @@ impl Show {
                 self.cut();
             }
             self.proto = "icmp";
-            if extended {
+            // Without a length only the sum tells that this is no part of the packet.
+            let whole = extension.d.len() == extension.len;
+            if extended && (p.u8(5)? != 0 || whole && sum(&[extension.d]) == 0) {
                 self.icmp_extension(extension)?;
             }
         }
@@ -228,7 +225,7 @@ impl Show {
         let version = p.u8(0)? >> 4;
         say!(self, "\n\tICMP Multi-Part extension v{version}");
         if version != 2 {
-            self.o.s(", packet not supported");
+            self.o.s(" packet not supported");
             return Ok(());
         }
         let right = sum(&[p.d]) == 0;

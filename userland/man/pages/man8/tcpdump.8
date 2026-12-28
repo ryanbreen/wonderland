@@ -1,0 +1,341 @@
+.TH TCPDUMP 8 "December 2026" "Wonderland" "Administration"
+.SH NAME
+tcpdump \- show the packets of a network interface or of a file
+.SH SYNOPSIS
+.B tcpdump
+[options]
+.RI [ expression ]
+.SH DESCRIPTION
+Take the packets that pass a network interface, or read them from a file, and
+print a line for each one that
+.I expression
+matches, or write them into a file. Without an expression all packets match.
+The expression is the language of pcap-filter(7); tcpdump makes a program for
+the kernel's packet filter from it, so that other packets never reach
+tcpdump.
+.PP
+It goes on until it is interrupted (SIGINT, SIGTERM, or SIGHUP), or until \-c
+packets have come. Then it says on standard error how many packets it took,
+how many passed the filter, and how many the kernel dropped because there was
+no room for them. SIGUSR1 prints these counts at once, and so does SIGINFO
+(usually Ctrl\-T) on macOS and FreeBSD. Under nohup(1), SIGHUP is ignored.
+.PP
+Taking packets needs the rights of root, or CAP_NET_RAW on Linux. Reading a
+file needs none. When root starts tcpdump, it becomes the user
+.B tcpdump
+after it has opened the interface and the first file, or
+.B nobody
+where there is no such user. \-Z names another one.
+.SH OPTIONS
+.SS Which packets
+.TP
+.BI \-i " interface\fR, \fP" "\-\-interface=" interface
+Take packets from this interface. It can also be a number from the list of
+\-D, and on Linux and Breenix
+.BR any ,
+which is all interfaces at once. Without it, tcpdump takes the first interface
+of that list.
+.TP
+.BR \-D ", " \-\-list\-interfaces
+List the interfaces, and stop.
+.TP
+.BI \-r " file"
+Read the packets from a file in the format of pcap or pcapng, or from
+standard input for
+.BR \- .
+.TP
+.BI \-V " file"
+Read the files whose names this file has, one on each line.
+.TP
+.BI \-c " count"
+Stop after so many packets.
+.TP
+.B \-\-count
+Print only how many packets there are.
+.TP
+.BI \-F " file"
+Read the expression from a file. What follows a # is a comment.
+.TP
+.BI \-Q " way\fR, \fP" "\-\-direction=" way
+Take only packets that come in
+.RB ( in ),
+only those that go out
+.RB ( out ),
+or both
+.RB ( inout ).
+.TP
+.BR \-p ", " \-\-no\-promiscuous\-mode
+Take only what is meant for this host, and do not ask the interface for more.
+.TP
+.BI \-s " bytes\fR, \fP" "\-\-snapshot\-length=" bytes
+Take only so much of each packet. 0 is the default of 262144.
+.TP
+.BI \-B " KiB\fR, \fP" "\-\-buffer\-size=" KiB
+The size of the buffer in which packets wait for tcpdump. The default is 4096.
+.TP
+.B \-\-immediate\-mode
+Get each packet as soon as it arrives. Otherwise it can wait for up to a
+tenth of a second, which costs less when there are many.
+.TP
+.BI \-y " type\fR, \fP" "\-\-linktype=" type
+Take the packets with this link type, by its name in pcap\-linktype(7). With
+\-d, the filter is for that type.
+.TP
+.BR \-L ", " \-\-list\-data\-link\-types
+List the link types that the interface has, and stop.
+.TP
+.BR \-I ", " \-\-monitor\-mode
+Take all frames of a wireless channel. No interface does that here; see
+LIMITS.
+.TP
+.BI \-j " clock\fR, \fP" "\-\-time\-stamp\-type=" clock
+Take the times of packets from this clock. There is one, the
+.BR host .
+.TP
+.BR \-J ", " \-\-list\-time\-stamp\-types
+List the clocks of the interface, and stop.
+.TP
+.BR \-O ", " \-\-no\-optimize
+Do not optimize the program of the filter.
+.TP
+.B \-d
+Print the program of the filter, and stop.
+.B \-dd
+prints it as C, and
+.B \-ddd
+as numbers.
+.SS Writing
+.TP
+.BI \-w " file"
+Write the packets into a file in the format of pcap, and show nothing. With
+.B \-
+they go to standard output. A name can have the conversions of strftime(3)
+with \-G.
+.TP
+.B \-\-print
+Show the packets too.
+.TP
+.BR \-U ", " \-\-packet\-buffered
+Write each packet at once.
+.TP
+.BI \-C " size"
+Start a new file when this one has more than so many million bytes. The files
+after the first have a number at their names.
+.TP
+.BI \-G " seconds"
+Start a new file after so many seconds.
+.TP
+.BI \-W " count"
+With \-C, keep so many files, and write over the oldest one. With \-G alone,
+stop after so many files.
+.TP
+.BI \-z " command"
+Run a command with the name of each finished file, for example
+.BR gzip .
+.TP
+.BI \-Z " user\fR, \fP" "\-\-relinquish\-privileges=" user
+Become this user when root starts tcpdump.
+.B root
+keeps the rights.
+.SS Showing
+.TP
+.B \-n
+Print addresses and ports as numbers, and ask no name server.
+.TP
+.B \-N
+Print only the first part of a host's name.
+.TP
+.B \-f
+Print addresses that are not of this host's network as numbers.
+.TP
+.BR \-v ", " \-vv ", " \-vvv
+Print more: the fields of the IP header, checks of the checksums, and what
+the protocols say in detail.
+.TP
+.B \-q
+Print less.
+.TP
+.B \-e
+Print the header of the link, such as Ethernet's addresses.
+.TP
+.BR \-t ", " \-tt ", " \-ttt ", " \-tttt ", " \-ttttt
+Print no time, seconds since 1970, the time since the line before, the date
+too, or the time since the first line.
+.TP
+.BR \-# ", " \-\-number
+Number the packets.
+.TP
+.BR \-S ", " \-\-absolute\-tcp\-sequence\-numbers
+Print the sequence numbers of TCP as they are. Otherwise they count from the
+start of the connection.
+.TP
+.B \-A
+Print the data as text, and with
+.B \-AA
+the header of the link too.
+.TP
+.B \-x
+Print the data in hex, and with
+.B \-xx
+the header of the link too.
+.TP
+.B \-X
+Print the data in hex and as text, and with
+.B \-XX
+the header of the link too.
+.TP
+.BR \-K ", " \-\-dont\-verify\-checksums
+Do not check the checksums. An interface that computes them itself leaves
+wrong ones in packets that this host sends.
+.TP
+.BI \-T " type"
+Take the data of the packets for
+.BR domain ,
+.BR radius ,
+.BR snmp ,
+.BR tftp ,
+or
+.BR vxlan ,
+whatever their ports.
+.TP
+.BR \-l
+Write each line at once. When tcpdump takes packets from an interface, it does
+that anyway as soon as none are waiting.
+.TP
+.BR \-\-micro ", " \-\-nano ", " \-\-time\-stamp\-precision=\fIprecision
+Print and write times in micro- or nanoseconds.
+.TP
+.BR \-a ", " \-b
+Print AS numbers in other ways. They have no effect, because nothing that
+tcpdump decodes has such numbers.
+.TP
+.BI \-m " file"
+Say that this file of names for SNMP is ignored, as the original does without
+the library for it.
+.TP
+.BR \-h ", " \-\-help ", " \-\-version
+Print a help text or the version.
+.SH EXPRESSIONS
+A word such as
+.BR host ,
+.BR net ,
+.BR port ,
+or
+.B portrange
+says what a name or a number is,
+.B src
+or
+.B dst
+on which side it is, and
+.BR ip ,
+.BR ip6 ,
+.BR arp ,
+.BR tcp ,
+.BR udp ,
+.BR icmp ,
+or
+.B ether
+in which protocol.
+.BR and ,
+.BR or ,
+.BR not ,
+and parentheses join them.
+.B not
+binds closest, and
+.B and
+and
+.B or
+have the same precedence, from left to right.
+.BR vlan ,
+.BR mpls ,
+.BR pppoes ,
+and
+.B geneve
+also move what follows them behind that header.
+.IB protocol [ start : size ]
+is a number from the packet, and can be compared with another after
+arithmetic. pcap\-filter(7) describes all of it. Quote an expression that has
+characters of the shell.
+.SH EXIT STATUS
+0 when all went well, and 1 otherwise.
+.SH ENVIRONMENT
+.TP
+.B TZ
+The time zone of the times.
+.SH LIMITS
+.IP \(bu 2
+Of the protocols that the original decodes, these show as an unknown one, with
+its length: AFS (Rx), AppleTalk, Babel, BGP, CDP, DCCP, DECnet, DTP, EIGRP,
+Geneve, HSRP, IPComp, IPX, ISAKMP, IS\-IS, Kerberos, L2TP, LACP, LDP, LISP,
+Mobile IP, OpenFlow, OSPF, PGM, PIM, PTP, RESP (Redis), RIP, RSVP, SCTP,
+sFlow, telnet, UDLD, VRRP, and the options of PPP. NFS shows its calls and
+replies without their arguments.
+.IP \(bu 2
+\-T has none of the other types, such as rtp.
+.IP \(bu 2
+\-E (decrypt ESP), \-M (check TCP's MD5 digests), \-H (draft headers of
+wireless meshes), and \-u (NFS handles) are refused.
+.IP \(bu 2
+Packets show for the link types EN10MB, NULL, LOOP, RAW, IPV4, IPV6, PPP,
+PPP_ETHER, LINUX_SLL, LINUX_SLL2, IEEE802_11, and IEEE802_11_RADIO. For the
+others there is \-w, and \-r with \-w.
+.IP \(bu 2
+\-I is refused, because no interface is put into monitor mode. An interface
+that is in it already works on Linux.
+.IP \(bu 2
+Only network interfaces are on the list of \-D. The original also has devices
+of Linux for Bluetooth, netfilter, D\-Bus, and USB.
+.IP \(bu 2
+An expression that can match no packet, such as
+.BR "ip and arp" ,
+is an error. The original finds fewer of them.
+.IP \(bu 2
+.BR len ,
+.BR less ,
+and
+.B greater
+count the header that shows with
+.BR "\-i any" ,
+as they do when the packets come from a file. The original leaves it out while
+it takes them.
+.SH HOSTS
+.TP
+.B Linux
+The kernel shares a ring of memory with tcpdump. A kernel without it gives
+each packet through one call.
+.TP
+.B macOS, FreeBSD
+Packets come from the devices of bpf(4). There is no
+.BR any ,
+and on macOS no
+.BR "\-Q out" .
+.TP
+.B Breenix
+The kernel runs no filters, so tcpdump does it itself. It gives no packets of
+the loopback interface, and does not count those that it drops. The last line
+says so.
+.SH EXAMPLES
+Show the first ten packets to and from the web server of this host, with
+numbers in place of names.
+.EX
+tcpdump \-n \-i any \-c 10 port 443
+.EE
+.PP
+Write what a host sends and receives into a file, and look at the start of its
+connections later.
+.EX
+tcpdump \-i eth0 \-w day.pcap host 192.0.2.7
+tcpdump \-nr day.pcap \(aqtcp[tcpflags] & tcp\-syn != 0\(aq
+.EE
+.PP
+Show the names that are asked for.
+.EX
+tcpdump \-l \-n \-i any udp port 53 | grep \(aqA?\(aq
+.EE
+.PP
+Keep the last ten files of 100 million bytes.
+.EX
+tcpdump \-i eth0 \-w ring \-C 100 \-W 10
+.EE
+.SH SEE ALSO
+ip(8), nc(1), ping(8), ss(8), traceroute(8)
