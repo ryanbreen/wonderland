@@ -5,7 +5,7 @@
 //! Match offsets are bytes. Reuse a compiled pattern across records.
 #![forbid(unsafe_code)]
 use bu_bytes::Charset;
-use std::{fmt, ops::Range, sync::OnceLock};
+use std::{cell::Cell, fmt, ops::Range, sync::OnceLock};
 
 mod behind;
 mod class;
@@ -142,6 +142,8 @@ pub struct Regex {
     verbs: bool,
     /// Where an empty match does not count.
     not_empty: Empty,
+    /// The room for the places of a match, from a search that needs them no more.
+    spare: Cell<Captures>,
 }
 #[derive(Clone, Copy, PartialEq)]
 enum Empty {
@@ -217,9 +219,11 @@ impl Regex {
         offset: usize,
         steps: usize,
     ) -> Result<Option<Range<usize>>> {
-        Ok(self
-            .execute(text, offset, steps)?
-            .and_then(|mut v| v[0].take()))
+        Ok(self.execute(text, offset, steps)?.and_then(|mut v| {
+            let whole = v[0].take();
+            self.spare.set(v);
+            whole
+        }))
     }
     pub fn is_match(&self, text: &str) -> Result<bool> {
         self.is_match_bytes(text.as_bytes())

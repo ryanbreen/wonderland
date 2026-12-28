@@ -767,7 +767,12 @@ pub(super) fn bits(name: &str, values: &[Exact]) -> Res<Exact> {
     };
     // An infinity counts as 0.
     let refused = |n: &Exact| n.is_finite() && n.is_negative();
-    if let Some(i) = values.iter().position(refused) {
+    // Two for a shift are looked at in their order, and others from the last.
+    let found = match name {
+        "lshift" | "rshift" => values.iter().position(refused),
+        _ => values.iter().rposition(refused),
+    };
+    if let Some(i) = found {
         let n = shown(&values[i]);
         return Err(match name {
             "compl" if values[i].has_fraction() => {

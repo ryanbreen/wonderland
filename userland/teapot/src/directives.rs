@@ -2,6 +2,7 @@
 mod answers;
 mod cache;
 mod client;
+mod fastcgi;
 pub mod proxy;
 
 use crate::{
@@ -35,6 +36,8 @@ pub enum Does {
     Bytes(Slot<usize>),
     Number(Slot<usize>),
     Time(Slot<Duration>),
+    /// One of each kind of other server.
+    Shared(fn(&mut Reader<'_>, &Source, Words<'_>, &Of<'_>) -> Outcome),
     /// One without an effect that anybody could see.
     Nothing,
 }
@@ -53,8 +56,8 @@ const WITH_IF: u16 = ALL_PLACES | IF;
 const STEPS: u16 = SERVER | LOCATION | SERVER_IF | IF;
 
 macro_rules! table {
-    ($($name:literal $places:expr, $least:literal..$most:expr, $does:expr;)*) => {
-        pub const ALL: &[Directive] = &[$(Directive {
+    ($table:ident $($name:literal $places:expr, $least:literal..$most:expr, $does:expr;)*) => {
+        const $table: &[Directive] = &[$(Directive {
             name: $name,
             places: $places,
             least: $least,
@@ -63,8 +66,9 @@ macro_rules! table {
         }),*];
     };
 }
-use Does::{Block, Bytes, Flag, Nothing, Number, Simple, Time};
+use Does::{Block, Bytes, Flag, Nothing, Number, Shared, Simple, Time};
 table! {
+    ALL
     // The top.
     "daemon" MAIN, 1..1, Simple(|r, _, w| main_flag(&mut r.main.daemon, "daemon", w));
     "master_process" MAIN, 1..1, Simple(|r, _, w| main_flag(&mut r.main.master, "master_process", w));
@@ -175,7 +179,8 @@ table! {
     });
     "client_body_buffer_size" ALL_PLACES, 1..1, Bytes(|s| &mut s.client_body_buffer_size);
     "client_body_temp_path" ALL_PLACES, 1..4, Simple(|r, _, w| {
-        proxy::folder(r, "client_body_temp_path", w, |s| &mut s.client_body_temp_path)
+        let folder = proxy::folder(r, "client_body_temp_path", w)?;
+        put(&mut r.said().client_body_temp_path, "client_body_temp_path", folder)
     });
     "client_body_in_file_only" ALL_PLACES, 1..1, Simple(|_, _, w| only_off("client_body_in_file_only", w));
     // Memory here has a body in one piece in any case.
@@ -370,8 +375,6 @@ table! {
         let body = Value::parse(&w[0], &mut r.names)?;
         put(&mut r.said().proxy_set_body, "proxy_set_body", Some(body))
     });
-    "proxy_pass_request_headers" ALL_PLACES, 1..1, Flag(|s| &mut s.proxy_pass_request_headers);
-    "proxy_pass_request_body" ALL_PLACES, 1..1, Flag(|s| &mut s.proxy_pass_request_body);
     "proxy_redirect" ALL_PLACES, 1..2, Simple(proxy::redirect);
     "proxy_cookie_domain" ALL_PLACES, 1..2, Simple(|r, _, w| {
         proxy::cookie(r, "proxy_cookie_domain", w, |s| &mut s.proxy_cookie_domain)
@@ -380,50 +383,6 @@ table! {
         proxy::cookie(r, "proxy_cookie_path", w, |s| &mut s.proxy_cookie_path)
     });
     "proxy_cookie_flags" ALL_PLACES, 1..4, Simple(proxy::cookie_flags);
-    "proxy_hide_header" ALL_PLACES, 1..1, Simple(proxy::hide_header);
-    "proxy_pass_header" ALL_PLACES, 1..1, Simple(proxy::pass_header);
-    "proxy_ignore_headers" ALL_PLACES, 1..ANY, Simple(proxy::ignore_headers);
-    "proxy_connect_timeout" ALL_PLACES, 1..1, Time(|s| &mut s.proxy_connect_timeout);
-    "proxy_send_timeout" ALL_PLACES, 1..1, Time(|s| &mut s.proxy_send_timeout);
-    "proxy_read_timeout" ALL_PLACES, 1..1, Time(|s| &mut s.proxy_read_timeout);
-    "proxy_buffering" ALL_PLACES, 1..1, Flag(|s| &mut s.proxy_buffering);
-    "proxy_request_buffering" ALL_PLACES, 1..1, Flag(|s| &mut s.proxy_request_buffering);
-    "proxy_buffer_size" ALL_PLACES, 1..1, Bytes(|s| &mut s.proxy_buffer_size);
-    "proxy_buffers" ALL_PLACES, 2..2, Simple(|r, _, w| {
-        let buffers = buffers("proxy_buffers", w)?;
-        put(&mut r.said().proxy_buffers, "proxy_buffers", buffers)
-    });
-    "proxy_busy_buffers_size" ALL_PLACES, 1..1, Simple(|r, _, w| {
-        let size = units::size(&w[0]).ok_or(invalid("proxy_busy_buffers_size"))?;
-        put(&mut r.said().proxy_busy_buffers_size, "proxy_busy_buffers_size", Some(size as usize))
-    });
-    "proxy_max_temp_file_size" ALL_PLACES, 1..1, Simple(|r, _, w| {
-        let size = units::size(&w[0]).ok_or(invalid("proxy_max_temp_file_size"))?;
-        put(&mut r.said().proxy_max_temp_file_size, "proxy_max_temp_file_size", size)
-    });
-    "proxy_temp_file_write_size" ALL_PLACES, 1..1, Simple(|r, _, w| {
-        let size = units::size(&w[0]).ok_or(invalid("proxy_temp_file_write_size"))?;
-        let slot = &mut r.said().proxy_temp_file_write_size;
-        put(slot, "proxy_temp_file_write_size", Some(size as usize))
-    });
-    "proxy_temp_path" ALL_PLACES, 1..4, Simple(|r, _, w| {
-        proxy::folder(r, "proxy_temp_path", w, |s| &mut s.proxy_temp_path)
-    });
-    "proxy_intercept_errors" ALL_PLACES, 1..1, Flag(|s| &mut s.proxy_intercept_errors);
-    "proxy_ignore_client_abort" ALL_PLACES, 1..1, Flag(|s| &mut s.proxy_ignore_client_abort);
-    "proxy_limit_rate" ALL_PLACES, 1..1, Simple(|r, _, w| {
-        let rate = units::size(&w[0]).ok_or(invalid("proxy_limit_rate"))?;
-        put(&mut r.said().proxy_limit_rate, "proxy_limit_rate", rate)
-    });
-    "proxy_bind" ALL_PLACES, 1..2, Simple(proxy::bind);
-    "proxy_socket_keepalive" ALL_PLACES, 1..1, Flag(|s| &mut s.proxy_socket_keepalive);
-    "proxy_force_ranges" ALL_PLACES, 1..1, Flag(|s| &mut s.proxy_force_ranges);
-    "proxy_next_upstream" ALL_PLACES, 1..ANY, Simple(proxy::next_upstream);
-    "proxy_next_upstream_tries" ALL_PLACES, 1..1, Simple(|r, _, w| {
-        let name = "proxy_next_upstream_tries";
-        put(&mut r.said().proxy_next_upstream_tries, name, proxy::number(name, &w[0])?)
-    });
-    "proxy_next_upstream_timeout" ALL_PLACES, 1..1, Time(|s| &mut s.proxy_next_upstream_timeout);
     "proxy_ssl_protocols" ALL_PLACES, 1..ANY, Simple(|r, _, w| {
         let name = "proxy_ssl_protocols";
         put(&mut r.said().proxy_ssl_protocols, name, protocols(name, w)?)
@@ -455,40 +414,27 @@ table! {
     "proxy_ssl_password_file" ALL_PLACES, 1..1, Simple(|r, _, w| {
         passwords(r, "proxy_ssl_password_file", w, |s| &mut s.proxy_ssl_password_file)
     });
-    "proxy_send_lowat" ALL_PLACES, 1..1, Simple(|r, s, w| {
-        units::size(&w[0]).ok_or(invalid("proxy_send_lowat"))?;
-        r.warn(s, "\"proxy_send_lowat\" is not supported, ignored");
-        Ok(())
-    });
     "proxy_headers_hash_max_size" ALL_PLACES, 1..1, Simple(|_, _, w| table_size("proxy_headers_hash_max_size", w));
     "proxy_headers_hash_bucket_size" ALL_PLACES, 1..1, Simple(|_, _, w| table_size("proxy_headers_hash_bucket_size", w));
-    "proxy_cache_path" HTTP, 2..ANY, Simple(cache::path);
-    "proxy_cache" ALL_PLACES, 1..1, Simple(cache::cache);
-    "proxy_cache_key" ALL_PLACES, 1..1, Simple(|r, _, w| {
-        let key = Value::parse(&w[0], &mut r.names)?;
-        put(&mut r.said().proxy_cache_key, "proxy_cache_key", Some(key))
-    });
-    "proxy_cache_valid" ALL_PLACES, 1..ANY, Simple(cache::valid);
-    "proxy_cache_methods" ALL_PLACES, 1..ANY, Simple(cache::methods);
     "proxy_cache_convert_head" ALL_PLACES, 1..1, Flag(|s| &mut s.proxy_cache_convert_head);
-    "proxy_cache_min_uses" ALL_PLACES, 1..1, Simple(|r, _, w| {
-        let name = "proxy_cache_min_uses";
-        put(&mut r.said().proxy_cache_min_uses, name, proxy::number(name, &w[0])?)
+    "fastcgi_pass" LOCATION | IF, 1..1, Simple(fastcgi::pass);
+    "fastcgi_param" ALL_PLACES, 2..3, Simple(fastcgi::param);
+    "fastcgi_index" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        put(&mut r.said().fastcgi_index, "fastcgi_index", Some(w[0].clone()))
     });
-    "proxy_cache_use_stale" ALL_PLACES, 1..ANY, Simple(cache::use_stale);
-    "proxy_cache_background_update" ALL_PLACES, 1..1, Flag(|s| &mut s.proxy_cache_background_update);
-    "proxy_cache_revalidate" ALL_PLACES, 1..1, Flag(|s| &mut s.proxy_cache_revalidate);
-    "proxy_cache_lock" ALL_PLACES, 1..1, Flag(|s| &mut s.proxy_cache_lock);
-    "proxy_cache_lock_age" ALL_PLACES, 1..1, Time(|s| &mut s.proxy_cache_lock_age);
-    "proxy_cache_lock_timeout" ALL_PLACES, 1..1, Time(|s| &mut s.proxy_cache_lock_timeout);
-    "proxy_cache_max_range_offset" ALL_PLACES, 1..1, Simple(|r, _, w| {
-        let name = "proxy_cache_max_range_offset";
-        let size = units::size(&w[0]).ok_or(invalid(name))?;
-        put(&mut r.said().proxy_cache_max_range_offset, name, Some(size))
+    "fastcgi_split_path_info" ALL_PLACES, 1..1, Simple(fastcgi::split_path_info);
+    "fastcgi_keep_conn" ALL_PLACES, 1..1, Flag(|s| &mut s.fastcgi_keep_conn);
+    "fastcgi_catch_stderr" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        proxy::push(&mut r.said().fastcgi_catch_stderr, w[0].clone())
     });
-    "proxy_cache_bypass" ALL_PLACES, 1..ANY, Simple(|r, _, w| cache::values(r, w, |s| &mut s.proxy_cache_bypass));
-    "proxy_no_cache" ALL_PLACES, 1..ANY, Simple(|r, _, w| cache::values(r, w, |s| &mut s.proxy_no_cache));
-    "proxy_store" ALL_PLACES, 1..1, Simple(|_, _, w| only_off("proxy_store", w));
+    "scgi_temp_path" ALL_PLACES, 1..4, Simple(|r, _, w| {
+        let folder = proxy::folder(r, "scgi_temp_path", w)?;
+        put(&mut r.said().scgi_temp_path, "scgi_temp_path", Some(folder))
+    });
+    "uwsgi_temp_path" ALL_PLACES, 1..4, Simple(|r, _, w| {
+        let folder = proxy::folder(r, "uwsgi_temp_path", w)?;
+        put(&mut r.said().uwsgi_temp_path, "uwsgi_temp_path", Some(folder))
+    });
 
     // TLS.
     "ssl_certificate" TOP, 1..1, Simple(|r, _, w| secret(r, "ssl_certificate", w, |s| &mut s.ssl_certificate));
@@ -541,18 +487,132 @@ table! {
     "uninitialized_variable_warn" HTTP | STEPS, 1..1, Flag(|s| &mut s.uninitialized_variable_warn);
 }
 
+// What each kind of other server has, behind a prefix of its own.
+table! {
+    ONWARD
+    "pass_request_headers" ALL_PLACES, 1..1, Shared(|r, _, w, of| of.flag(r, w, |s| &mut s.pass_request_headers));
+    "pass_request_body" ALL_PLACES, 1..1, Shared(|r, _, w, of| of.flag(r, w, |s| &mut s.pass_request_body));
+    "hide_header" ALL_PLACES, 1..1, Shared(|r, _, w, of| proxy::push(&mut of.said(r).hide_header, w[0].clone()));
+    "pass_header" ALL_PLACES, 1..1, Shared(|r, _, w, of| proxy::push(&mut of.said(r).pass_header, w[0].clone()));
+    "ignore_headers" ALL_PLACES, 1..ANY, Shared(proxy::ignore_headers);
+    "connect_timeout" ALL_PLACES, 1..1, Shared(|r, _, w, of| of.time(r, w, |s| &mut s.connect_timeout));
+    "send_timeout" ALL_PLACES, 1..1, Shared(|r, _, w, of| of.time(r, w, |s| &mut s.send_timeout));
+    "read_timeout" ALL_PLACES, 1..1, Shared(|r, _, w, of| of.time(r, w, |s| &mut s.read_timeout));
+    "buffering" ALL_PLACES, 1..1, Shared(|r, _, w, of| of.flag(r, w, |s| &mut s.buffering));
+    "request_buffering" ALL_PLACES, 1..1, Shared(|r, _, w, of| of.flag(r, w, |s| &mut s.request_buffering));
+    "buffer_size" ALL_PLACES, 1..1, Shared(|r, _, w, of| {
+        let size = of.size(w)? as usize;
+        put(&mut of.said(r).buffer_size, of.name, size)
+    });
+    "buffers" ALL_PLACES, 2..2, Shared(|r, _, w, of| put(&mut of.said(r).buffers, of.name, buffers(of.name, w)?));
+    "busy_buffers_size" ALL_PLACES, 1..1, Shared(|r, _, w, of| {
+        let size = of.size(w)? as usize;
+        put(&mut of.said(r).busy_buffers_size, of.name, Some(size))
+    });
+    "max_temp_file_size" ALL_PLACES, 1..1, Shared(|r, _, w, of| {
+        put(&mut of.said(r).max_temp_file_size, of.name, of.size(w)?)
+    });
+    "temp_file_write_size" ALL_PLACES, 1..1, Shared(|r, _, w, of| {
+        let size = of.size(w)? as usize;
+        put(&mut of.said(r).temp_file_write_size, of.name, Some(size))
+    });
+    "temp_path" ALL_PLACES, 1..4, Shared(|r, _, w, of| {
+        let folder = proxy::folder(r, of.name, w)?;
+        put(&mut of.said(r).temp_path, of.name, folder)
+    });
+    "intercept_errors" ALL_PLACES, 1..1, Shared(|r, _, w, of| of.flag(r, w, |s| &mut s.intercept_errors));
+    "ignore_client_abort" ALL_PLACES, 1..1, Shared(|r, _, w, of| of.flag(r, w, |s| &mut s.ignore_client_abort));
+    "limit_rate" ALL_PLACES, 1..1, Shared(|r, _, w, of| put(&mut of.said(r).limit_rate, of.name, of.size(w)?));
+    "bind" ALL_PLACES, 1..2, Shared(proxy::bind);
+    "socket_keepalive" ALL_PLACES, 1..1, Shared(|r, _, w, of| of.flag(r, w, |s| &mut s.socket_keepalive));
+    "force_ranges" ALL_PLACES, 1..1, Shared(|r, _, w, of| of.flag(r, w, |s| &mut s.force_ranges));
+    "next_upstream" ALL_PLACES, 1..ANY, Shared(proxy::next_upstream);
+    "next_upstream_tries" ALL_PLACES, 1..1, Shared(|r, _, w, of| {
+        put(&mut of.said(r).next_upstream_tries, of.name, proxy::number(of.name, &w[0])?)
+    });
+    "next_upstream_timeout" ALL_PLACES, 1..1, Shared(|r, _, w, of| of.time(r, w, |s| &mut s.next_upstream_timeout));
+    "send_lowat" ALL_PLACES, 1..1, Shared(|r, s, w, of| {
+        of.size(w)?;
+        r.warn(s, &format!("\"{}\" is not supported, ignored", of.name));
+        Ok(())
+    });
+    "cache_path" HTTP, 2..ANY, Shared(cache::path);
+    "cache" ALL_PLACES, 1..1, Shared(cache::cache);
+    "cache_key" ALL_PLACES, 1..1, Shared(|r, _, w, of| {
+        let key = Value::parse(&w[0], &mut r.names)?;
+        put(&mut of.said(r).cache_key, of.name, Some(key))
+    });
+    "cache_valid" ALL_PLACES, 1..ANY, Shared(cache::valid);
+    "cache_methods" ALL_PLACES, 1..ANY, Shared(cache::methods);
+    "cache_min_uses" ALL_PLACES, 1..1, Shared(|r, _, w, of| {
+        put(&mut of.said(r).cache_min_uses, of.name, proxy::number(of.name, &w[0])?)
+    });
+    "cache_use_stale" ALL_PLACES, 1..ANY, Shared(cache::use_stale);
+    "cache_background_update" ALL_PLACES, 1..1, Shared(|r, _, w, of| of.flag(r, w, |s| &mut s.cache_background_update));
+    "cache_revalidate" ALL_PLACES, 1..1, Shared(|r, _, w, of| of.flag(r, w, |s| &mut s.cache_revalidate));
+    "cache_lock" ALL_PLACES, 1..1, Shared(|r, _, w, of| of.flag(r, w, |s| &mut s.cache_lock));
+    "cache_lock_age" ALL_PLACES, 1..1, Shared(|r, _, w, of| of.time(r, w, |s| &mut s.cache_lock_age));
+    "cache_lock_timeout" ALL_PLACES, 1..1, Shared(|r, _, w, of| of.time(r, w, |s| &mut s.cache_lock_timeout));
+    "cache_max_range_offset" ALL_PLACES, 1..1, Shared(|r, _, w, of| {
+        put(&mut of.said(r).cache_max_range_offset, of.name, Some(of.size(w)?))
+    });
+    "cache_bypass" ALL_PLACES, 1..ANY, Shared(|r, _, w, of| cache::values(r, w, of, |s| &mut s.cache_bypass));
+    "no_cache" ALL_PLACES, 1..ANY, Shared(|r, _, w, of| cache::values(r, w, of, |s| &mut s.no_cache));
+    "store" ALL_PLACES, 1..1, Shared(|_, _, w, of| only_off(of.name, w));
+}
+
+/// The directive that is carried out, and the kind of other server that it is about.
+pub struct Of<'a> {
+    pub name: &'a str,
+    pub protocol: Protocol,
+}
+type Part<T> = fn(&mut SaidOnward) -> &mut Option<T>;
+impl Of<'_> {
+    fn said<'b>(&self, reader: &'b mut Reader<'_>) -> &'b mut SaidOnward {
+        reader.said().onward(self.protocol)
+    }
+    fn flag(&self, reader: &mut Reader<'_>, words: Words<'_>, part: Part<bool>) -> Outcome {
+        put(
+            part(self.said(reader)),
+            self.name,
+            flag(self.name, &words[0])?,
+        )
+    }
+    fn time(&self, reader: &mut Reader<'_>, words: Words<'_>, part: Part<Duration>) -> Outcome {
+        let time = units::time(&words[0]).ok_or_else(|| invalid(self.name))?;
+        put(part(self.said(reader)), self.name, time)
+    }
+    fn size(&self, words: Words<'_>) -> Result<u64, String> {
+        units::size(&words[0]).ok_or_else(|| invalid(self.name))
+    }
+}
+/// The directives of a name, which can mean different things in different places, and the kind
+/// of other server that they are about.
+pub fn named(name: &str) -> impl Iterator<Item = (&'static Directive, Protocol)> + use<'_> {
+    let own = ALL.iter().filter(move |known| known.name == name);
+    let prefixes = [("proxy_", Protocol::Http), ("fastcgi_", Protocol::FastCgi)];
+    let shared = prefixes.into_iter().filter_map(move |(prefix, protocol)| {
+        let rest = name.strip_prefix(prefix)?;
+        let known = ONWARD.iter().find(|known| known.name == rest)?;
+        Some((known, protocol))
+    });
+    own.map(|known| (known, Protocol::Http)).chain(shared)
+}
+
 impl Directive {
     pub fn carry_out(
         &self,
         reader: &mut Reader<'_>,
         source: &mut Source,
         words: Words<'_>,
+        of: &Of<'_>,
     ) -> Outcome {
         let said = &mut reader.nodes[reader.at].said;
         let bad = || invalid(self.name);
         match self.does {
             Does::Block(run) => run(reader, source, words),
             Does::Simple(run) => run(reader, source, words),
+            Does::Shared(run) => run(reader, source, words, of),
             Does::Flag(slot) => put(slot(said), self.name, flag(self.name, &words[0])?),
             Does::Bytes(slot) => {
                 let size = units::size(&words[0]).ok_or_else(bad)?;

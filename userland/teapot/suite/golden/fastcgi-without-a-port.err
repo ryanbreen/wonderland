@@ -1,0 +1,2 @@
+{prog}: [emerg] no port in upstream "127.0.0.1" in ./fastcgi-without-a-port:7
+{prog}: configuration file ./fastcgi-without-a-port test failed

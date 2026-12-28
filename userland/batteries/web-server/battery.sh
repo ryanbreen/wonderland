@@ -13,6 +13,7 @@
 #   mv
 #   nc
 #   nginx
+#   setsid
 #   sleep
 #   sort
 #   tr
@@ -121,6 +122,11 @@ curl -sS -H 'Host: more.test' http://127.0.0.1:18099/any/
 curl -sS -H 'Host: more.test' -o point.gif -w '%{content_type} %header{last-modified}\n' http://127.0.0.1:18099/point.gif
 nc -U ahead.sock < ahead.req | grep -v '^Date'
 nc -U ahead.sock < old-version.req
+# An application behind FastCGI: its answer is made already, and what it got is in a file.
+setsid -f nc -l -U app.sock < answer.fcgi > asked.log 2> none.txt | sleep 0.5
+curl -sS -H 'Host: front.test' -d abc -i 'http://127.0.0.1:18099/app.php/a/b?c=d' | grep -v '^Date'
+sleep 0.3
+tr -c '[:print:]' '\n' < asked.log | grep -o 'SCRIPT_FILENAME/.*\|PATH_INFO/.*\|QUERY_STRING.*\|CONTENT_LENGTH.*\|abc'
 # A location that another server decides about, a copy of a request, and answers from a cache,
 # also in place of a server that is gone.
 curl -sS -H 'Host: front.test' -o none.txt -w '%{http_code}\n' http://127.0.0.1:18099/doors/x

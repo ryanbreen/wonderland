@@ -102,11 +102,12 @@ fn process(config: &Config, program: &script::Program, files: &[ByteString]) -> 
                         &mut input,
                         &mut Output::new(file, config),
                         &mut side,
+                        Some(&mut out.dest),
                     )?;
                     Ok(())
                 })?;
             } else {
-                quit = execute::run(config, program, &mut input, &mut out, &mut side)?;
+                quit = execute::run(config, program, &mut input, &mut out, &mut side, None)?;
             }
             failed |= input.failed;
             if let Some(code) = quit {

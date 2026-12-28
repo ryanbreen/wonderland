@@ -241,6 +241,10 @@ impl Exchange {
         (x.number, x.real, x.started) = (self.number, self.real, self.started);
         (x.path, x.args) = (path.into(), None);
         x.holds.clone_from(&self.holds);
+        x.asked_method = match self.is_inner {
+            true => self.asked_method.clone(),
+            false => self.method.clone(),
+        };
         x.drop_body();
         x.begin_inner();
         Box::new(x)
@@ -283,7 +287,14 @@ impl Exchange {
     }
     /// Whether auth_request has not said yet that the request may go on.
     pub fn is_asking(&self) -> bool {
-        matches!(self.beside.as_deref(), Some(own) if matches!(own.first, Some(First::Leave(..))))
+        self.question().is_some()
+    }
+    /// The request of auth_request, while it is not over.
+    pub fn question(&self) -> Option<&Self> {
+        match self.beside.as_deref()?.first.as_ref()? {
+            First::Leave(inner, _) => Some(&inner.x),
+            First::Body => None,
+        }
     }
     /// Whether its body has to be here for its mirrors.
     pub fn is_gathering(&self) -> bool {
@@ -301,10 +312,7 @@ impl Exchange {
     }
     /// What the server of auth_request was asked for when the client went away.
     pub fn doing_beside(&self) -> &'static str {
-        match self.beside.as_deref().and_then(|own| own.first.as_ref()) {
-            Some(First::Leave(inner, _)) => inner.x.doing(),
-            _ => "",
-        }
+        self.question().map_or("", Self::doing)
     }
 
     /// Ask auth_request, which can lift the code that access rules or a password have.

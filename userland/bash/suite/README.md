@@ -11,9 +11,9 @@ from the published Bash Reference Manual and from runs. Nobody read bash's sourc
 tests, or the scripts that it installs.
 
 The `manual` cases are the help and the version, which are our own text, and
-`subscript-commands`, `disown-status`, `child-in-trap`, `paste-keys`, and `keys-inside`, where
-we differ on purpose. bcapture does not record a final status over 123, so a script for such a status
-runs in another bash, whose status the case prints.
+`subscript-commands`, `disown-status`, `child-in-trap`, `history-kept`, `paste-keys`, and
+`keys-inside`, where we differ on purpose. bcapture does not record a final status over 123, so
+a script for such a status runs in another bash, whose status the case prints.
 
 psh has the same engine, and [its suite](../../psh/suite/README.md) covers what both share:
 the POSIX language and job lines at a prompt. The cases here cover what is only there when
@@ -94,8 +94,27 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
 - `jobs -x` finds the jobs of the shell inside `$( )`, and without job control it gives the
   number of the last process. The reference gives the group of the shell itself.
 - `%?text` is not ambiguous when two processes of one job have the text.
-- After `set -m` without a terminal, jobs still have their own process groups. The
-  reference turns job control off when it starts so.
+- At a prompt, a backslash at the very end of input from a pipe goes on with an empty line, and
+  the shell then says `exit`. The reference leaves without a word. When `HISTFILE` is set and
+  the history starts later than the shell, the file is read once, and in the reference twice.
+- When `history -n` brings more lines than the list has room for, the exit adds the list to the
+  history file. The reference writes the file anew, and the old lines in it are gone.
+- No history file gets shorter while the shell starts, unless a startup file writes it with
+  `history -w`. A limit from a startup file holds right before the first command, and only if
+  `HISTFILE` still names the file that it named when the limit was set. So a script or `-c`
+  leaves a file whole that a startup file names after `HISTFILESIZE`. A prompt shortens the file
+  that it reads then in any case, and a shell the one that it saves to at the end. The
+  reference shortens a file as soon as a startup file sets `HISTFILESIZE` or turns the history
+  on, so that `HISTFILESIZE=0; HISTFILE=/dev/null` empties `~/.bash_history`. We differ on
+  purpose, as that loses the old commands. The case `history-kept` shows it, and
+  `history-starts` has the starts in which both do the same.
+- Ctrl-Z does not stop a command substitution, in the reference too. But there `x=$(exec sleep 9)`,
+  `x=$( (sleep 9; echo a) )`, or a process substitution inside `$( )` stops, and the prompt never
+  comes back. Here they go on. Ctrl-C also ends what stopped itself there, as in
+  `x=$(bash -c 'kill -STOP $$')`, for which the reference waits.
+- On a busy Mac, `prompt-stops` times out about once in 100 runs. A Ctrl-Z in the moment when
+  `exec sleep 9` takes the place of the program is lost there, and the sleep runs on. The bash
+  that comes with macOS shows the same.
 - A trap for CHLD runs once for each child of the shell, also for one that ends while the action
   runs, but not for the children of the action. The reference can lose the first, and the
   second count there too, when the next command ends. The case `child-in-trap` shows it.
@@ -110,8 +129,8 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
 - After a here-document without its end whose last byte is a backslash, as in the text of
   `-c`, that byte is dropped. The reference writes it, and one more that is not in the text.
 - `unset "m[$k]"` works for a key with a `]`.
-- The message for a wrong `${ }` inside quotes, arithmetic, or another word names that
-  expansion. The reference names the whole text around it.
+- The message for a wrong `${ }` names the word that `declare` or a brace expansion made. The
+  reference names the text after the `=`, or the word before the expansion.
 - `set` lists `BASHPID`, `BASH_COMMAND`, and the other variables that the shell computes also
   before their first use, and the text of an exported function is one line in the environment.
 - `test` compares integers of any size, and `mapfile` reports a folder as its input.
@@ -148,8 +167,8 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
   run is not remembered.
 - In `{ prog </dev/fd/10; } <a`, the number is not open. The reference reads the standard
   input from before the group, which it keeps there.
-- `$( )` in `PS4` does not see `x=1` in the trace of `x=1 prog`. `unset BASH_XTRACEFD` after
-  `BASH_XTRACEFD=2` leaves the standard error open, which the reference closes.
+- `unset BASH_XTRACEFD` after `BASH_XTRACEFD=2` leaves the standard error open, which the
+  reference closes.
 - `hash` and `hash -l` list the commands by name. In the reference the order has no meaning.
 - `declare -in r=x` makes a reference to `x`. The reference fails, and makes no
   variable.
@@ -244,7 +263,8 @@ At a terminal:
 - A completion function also runs on the later lines of a command, and inside backquotes.
 - What the action for a key of QUIT or TSTP writes comes below the line, which is then drawn
   again with its prompt. In the reference it comes over the line, and no prompt follows.
-- After `kill` of a stopped job, the shell does not say once more that it has stopped.
+- After `kill` of a stopped job, `jobs` and `wait` in the same line see the job that goes on
+  and ends. The reference still calls it stopped there, and `wait` gives 148.
 - `bind` refuses a line without a colon. The reference takes a part of it as a key.
 - After Ctrl-C at a prompt with a trap for INT, the next `read` starts with an empty line.
 - `exit` in the action of a trap at a prompt says `exit`, as elsewhere.

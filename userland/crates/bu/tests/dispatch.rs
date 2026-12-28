@@ -315,7 +315,7 @@ fn the_originals_names_are_linked_when_asked_for() {
         ("nginx", &["-x"], "nginx: invalid option"),
         ("teapot", &["-x"], "teapot: invalid option"),
         ("nginx", &["--version"], "teapot (Wonderland) "),
-        ("certbot", &["--version"], "waxseal (Wonderland) "),
+        ("certbot", &["--version"], "certbot: waxseal (Wonderland) "),
         ("certbot", &["--help"], "usage: certbot ["),
         ("waxseal", &["--help"], "usage: waxseal ["),
     ] {

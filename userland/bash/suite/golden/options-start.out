@@ -1,0 +1,36 @@
+bhkpBPs
+braceexpand
+hashall
+interactive-comments
+keyword
+notify
+physical
+privileged
+2 2
+1 
+sleep 0
+0 bhmpBPs
+bash: cannot set terminal process group (): Inappropriate ioctl for device
+bash: no job control in this shell
+hBc
+bash: line 1: fg: no job control
+sleep 0
+= one command
+rc
+rc2
+a
+rc
+rc2
+a
+a
+rc
+rc2
+b
+= no commands
+0
+2
+1
+= at a prompt
+extdebug       	off
+hiBHc
+hiBHc

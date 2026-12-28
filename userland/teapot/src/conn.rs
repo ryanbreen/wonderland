@@ -474,7 +474,7 @@ impl Connection {
                 self.break_exchange(400);
             }
             State::Fetch(x) | State::Answer(x, _) if x.is_relaying() || x.is_asking() => {
-                if x.settings().proxy_ignore_client_abort {
+                if x.goes_on_alone() {
                     self.is_gone = true;
                     return;
                 }
@@ -1092,6 +1092,15 @@ impl Connection {
             let State::Fetch(x) = &mut self.state else {
                 return None;
             };
+            // The client left while auth_request had its say, or before an error. What it sent
+            // until then is here, and may be all of the request.
+            let lacks_body = x.needs_body() && self.input.is_empty();
+            let ends = lacks_body || x.is_relaying() && !x.goes_on_alone();
+            if self.is_gone && collected.is_ok() && !x.is_asking() && ends {
+                x.log(Level::Info, "client prematurely closed connection");
+                self.break_exchange(if lacks_body { 400 } else { 499 });
+                return None;
+            }
             let outcome = match collected {
                 Ok(()) => x.fetch(&shared.net, self.token),
                 Err(code) => {

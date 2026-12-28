@@ -787,6 +787,26 @@
     {"id": "debug-restart", "argv": ["-D", "-f", "eval.awk", "in.txt"], "source": "gnu", "fixture": "debug"},
     {"id": "debug-exact", "argv": ["-M", "-v", "PREC=200", "-v", "u=1e400", "-v", "v=0.1", "-v", "w=0x11", "-D", "-f", "exact.awk"], "source": "gnu", "fixture": "debug"},
     {"id": "debug-include", "argv": ["-D", "-f", "outer.awk", "in.txt"], "source": "gnu", "fixture": "debug"},
-    {"id": "errno", "argv": ["function show(r) { print r, PROCINFO[\"errno\"], ERRNO }\nBEGIN { print \"errno\" in PROCINFO; show(getline x < \"none\"); print typeof(PROCINFO[\"errno\"]); show(getline x < \".\"); show(close(\"none\")) }"], "source": "gnu"}
+    {"id": "errno", "argv": ["function show(r) { print r, PROCINFO[\"errno\"], ERRNO }\nBEGIN { print \"errno\" in PROCINFO; show(getline x < \"none\"); print typeof(PROCINFO[\"errno\"]); show(getline x < \".\"); show(close(\"none\")) }"], "source": "gnu"},
+    {"id": "lint-sources", "argv": ["--lint", "-f", "outer.awk", "-f", "empty.awk", "-f", "cut.awk"], "source": "gnu", "fixture": "lint"},
+    {"id": "lint-source-fatal", "argv": ["--lint=fatal", "-f", "cut.awk"], "source": "gnu", "fixture": "lint"},
+    {"id": "lint-empty", "argv": ["--lint", ""], "source": "gnu"},
+    {"id": "lint-last-record", "argv": ["--lint", "BEGIN { OFMT = \"abc\"; print 1.5 } { x = RT; print typeof(RT), RT == 0, x }"], "source": "gnu"},
+    {"id": "lint-no-record", "argv": ["--lint", "END { x = $0; print x \"|\" }", "/dev/null"], "source": "gnu"},
+    {"id": "lint-fractions", "argv": ["-M", "--lint", "BEGIN { print and(1.5, \"7\", 3.5), or(log(0), 4), lshift(1.5, 2.5), compl(1.5), xor(-1, 2.5) }"], "source": "gnu"},
+    {"id": "lint-old-rules", "argv": ["-t", "BEGIN { print 1 }\nBEGIN { print 2 }\nBEGIN { print 3 }\nEND { print 4 }"], "source": "gnu"},
+    {"id": "empty-source", "argv": ["-e", "", "BEGIN { print 1 }"], "source": "gnu"},
+    {"id": "begin-file-record", "argv": ["BEGINFILE { print \"[\" $0 \"]\", NF } ENDFILE { print $0 } END { print }", "a", "b"], "source": "gnu", "fixture": "files"},
+    {"id": "function-table-missing", "argv": ["BEGIN { print FUNCTAB[\"length\"]; print FUNCTAB[\"none\"] }"], "source": "gnu"},
+    {"id": "include-error", "argv": ["-f", "first.awk"], "source": "gnu", "fixture": "lint"},
+    {"id": "time-library", "argv": ["@load \"time\"\nBEGIN { print sleep(0) }"], "source": "gnu"},
+    {"id": "include-twice-error", "argv": ["-f", "twice.awk", "-f", "third.awk"], "source": "gnu", "fixture": "lint"},
+    {"id": "lint-old-file-rules", "argv": ["-t", "END { print 1 } BEGINFILE { print 2 }", "/dev/null"], "source": "gnu"},
+    {"id": "lint-shift-negative", "argv": ["-M", "--lint", "BEGIN { print lshift(-1, 2.5) }"], "source": "gnu"},
+    {"id": "rule-in-two-sources", "argv": ["-e", "BEGIN { print 1", "-e", "}"], "source": "gnu"},
+    {"id": "rule-in-two-files", "argv": ["-f", "open.awk", "-f", "close.awk"], "source": "gnu", "fixture": "lint"},
+    {"id": "include-in-a-rule", "argv": ["-f", "around.awk"], "source": "gnu", "fixture": "lint"},
+    {"id": "lint-not-defined", "argv": ["--lint", "function f(SYMTAB, FUNCTAB) { } function g() { } BEGIN { if (0) { b(); a() } f(1, 2) }"], "source": "gnu"},
+    {"id": "lint-number-of-fields", "argv": ["--lint", "{ n = NF } END { print n, NF }"], "source": "gnu"}
   ]
 }

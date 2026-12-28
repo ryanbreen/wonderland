@@ -1,0 +1,6 @@
+# A prompt whose lines come from a pipe. The first message names a process group.
+export PS1='% '; prompt() { bash --norc "$@" 2>&1 | { read -r line; echo "${line/(*)/()}"; cat; }; echo "= $?"; }
+printf 'echo $-\nf() { :; }\necho a !$\nhistory\n\nfor i in 1 2\ndo echo $i\ndone\necho "$IGNOREEOF"; IGNOREEOF=1\necho last' |
+    prompt -i -b +m -H -o ignoreeof -o nolog -o history -o emacs
+printf 'echo a # b\necho !$\nset -o history; echo $-\nhistory' | prompt -i +o history +H +o interactive-comments -o vi
+printf 'echo a\ncat <<E\nb' | prompt --noediting -i

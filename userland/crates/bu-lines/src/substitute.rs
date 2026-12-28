@@ -6,7 +6,7 @@ use super::{
     commands::ed_suffix,
     read_line,
     replace::{self, Asking},
-    seen, Editor, Input, Result, NO_MATCH, WRITE,
+    seen, Editor, Input, Result, EMPTY_CASE, NO_MATCH, NO_PATTERN, WRITE,
 };
 use bu_bytes::{ByteString, Charset, Unit::Scalar};
 use bu_regex::{Captures, Regex};
@@ -191,50 +191,53 @@ impl Confirmation<'_> {
     }
 }
 
+/// Whether what follows ed's s asks for the last substitution once more.
+pub(crate) fn repeats(args: &[u8]) -> bool {
+    matches!(args.first(), None | Some(b'1'..=b'9' | b'g' | b'p' | b'r'))
+}
+
 impl Substitution {
     /// ed's suffixes. Each stands once, in any order, and a count excludes g. Those of a
     /// repeated substitution turn g and p around, and r takes the last pattern of a search.
     fn suffixes(&mut self, mut s: &[u8], repeat: bool) -> Result<()> {
         const INVALID: &str = "Invalid command suffix";
         let mut seen = Vec::new();
+        let mut shows = Vec::new();
         while let Some(&b) = s.first() {
             let kind = match b {
-                b'1'..=b'9' => {
-                    self.which = number(&mut s).map_err(|_| INVALID)?.ok_or(INVALID)?;
-                    self.global = false;
-                    b'g'
-                }
-                b'g' => {
-                    self.which = 1;
-                    self.global = !(repeat && self.global);
-                    b'g'
-                }
-                b'p' if repeat => {
-                    self.print = self.print.is_none().then_some(b'p');
-                    b
-                }
-                b'r' if repeat => {
-                    self.pattern.clear();
-                    b
-                }
-                b'p' | b'l' | b'n' if !repeat => b,
-                b'i' | b'I' if !repeat => {
-                    self.icase = Some(true);
-                    b'I'
-                }
-                _ => return Err(INVALID),
+                b'1'..=b'9' => b'g',
+                b'i' => b'I',
+                _ => b,
             };
+            // Measured: one that stands there twice changes nothing.
             if seen.contains(&kind) {
                 return Err(INVALID);
             }
             seen.push(kind);
+            match b {
+                b'1'..=b'9' => {
+                    self.which = number(&mut s).map_err(|_| INVALID)?.ok_or(INVALID)?;
+                    self.global = false;
+                }
+                b'g' => {
+                    self.which = 1;
+                    self.global = !(repeat && self.global);
+                }
+                b'p' if repeat => {
+                    self.print = self.print.is_none().then_some(b'p');
+                }
+                b'r' if repeat => self.pattern.clear(),
+                b'p' | b'l' | b'n' if !repeat => {}
+                b'i' | b'I' if !repeat => self.icase = Some(true),
+                _ => return Err(INVALID),
+            }
             if !b.is_ascii_digit() {
                 s = &s[1..];
             }
-        }
-        if !repeat {
-            seen.retain(|b| matches!(b, b'p' | b'l' | b'n'));
-            self.print = ed_suffix(None, &seen)?.or(self.print);
+            if !repeat {
+                shows.extend(matches!(b, b'p' | b'l' | b'n').then_some(b));
+                self.print = ed_suffix(None, &shows)?.or(self.print);
+            }
         }
         Ok(())
     }
@@ -262,9 +265,10 @@ impl Editor {
         }
         let mut s = args;
         let mut continuation;
-        let repeat = matches!(s.first(), None | Some(b'1'..=b'9' | b'g' | b'p' | b'r'));
+        let repeat = repeats(s);
         let mut sub = if repeat {
-            self.last_sub.clone().ok_or("No previous substitution")?
+            // What is wrong with the suffixes is said first.
+            self.last_sub.clone().unwrap_or_default()
         } else {
             let delim = self.delimiter(&mut s)?;
             let (pattern, closed) = self.pattern_field(&mut s, delim)?;
@@ -285,6 +289,9 @@ impl Editor {
                 replacement.extend(part);
                 closed = end;
             }
+            if pattern.is_empty() && self.last_pattern.is_empty() {
+                return Err(NO_PATTERN);
+            }
             if replacement == b"%" && !self.options.traditional {
                 let last = self.last_sub.as_ref().ok_or("No previous substitution")?;
                 replacement.clone_from(&last.replacement);
@@ -298,9 +305,37 @@ impl Editor {
                 ..Default::default()
             }
         };
-        sub.suffixes(s, repeat)?;
+        let untyped = !repeat && sub.pattern.is_empty();
+        let suffixes = match sub.suffixes(s, repeat) {
+            Ok(()) if untyped && sub.icase.is_some() => Err(EMPTY_CASE),
+            result => result,
+        };
+        if let Err(error) = suffixes {
+            // Measured: the next s alone has the new text and the suffixes before the wrong
+            // one, and the pattern from before, if there is one.
+            if !repeat {
+                let last = self.last_sub.get_or_insert_default();
+                last.charset = sub.charset;
+                last.replacement = sub.replacement;
+                last.print = sub.print;
+            }
+            if let Some(last) = &mut self.last_sub {
+                (last.which, last.global) = (sub.which, sub.global);
+            }
+            return Err(error);
+        }
+        let known = |last: &Substitution| !last.pattern.is_empty();
+        if repeat && !self.last_sub.as_ref().is_some_and(known) {
+            return Err("No previous substitution");
+        }
+        let sought = (self.last_pattern.clone(), self.last_icase);
         let re = self.regex(&sub.pattern, sub.icase)?;
         sub.pattern.clone_from(&self.last_pattern);
+        sub.icase = self.last_icase;
+        if repeat {
+            // Measured: only a pattern that was typed is the last one.
+            (self.last_pattern, self.last_icase) = sought;
+        }
         self.last_sub = Some(sub.clone());
         self.start_over();
         let mut changes = Vec::new();

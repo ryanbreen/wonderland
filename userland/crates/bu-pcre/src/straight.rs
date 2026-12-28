@@ -1,7 +1,7 @@
 //! Patterns that never have to go back: what follows a repeated character
 //! cannot be that character, so there is one way at most to match from a place.
 use super::{
-    class::{high, High, Set},
+    class::{high, Fold, High, Part, Set},
     Atom, Branches, Piece,
 };
 use bu_bytes::Charset;
@@ -32,6 +32,52 @@ pub struct Straight {
     pub jump: bool,
     /// The bytes that can be before a match, if one has to be there.
     pub before: Option<Box<[bool; 256]>>,
+    /// What every match starts with, if that is more than one byte.
+    pub text: Option<Text>,
+}
+
+/// A text to look for by its rarest byte.
+pub struct Text {
+    bytes: Vec<u8>,
+    rare: usize,
+    /// How many characters it has.
+    pub chars: usize,
+}
+impl Text {
+    /// The text that STEPS start with.
+    fn new(steps: &[Step], charset: Charset) -> Option<Self> {
+        let mut bytes = Vec::new();
+        let mut chars = 0;
+        for step in steps {
+            let Step::Char(set, 1, 1) = step else { break };
+            let ([Part::Literal(c)], false, Fold::None) = (&set.parts[..], set.inverted, set.fold)
+            else {
+                break;
+            };
+            chars += 1;
+            match charset {
+                Charset::Bytes => bytes.push(*c as u8),
+                Charset::Utf8 => bytes.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes()),
+            }
+        }
+        // The most common ones in texts at large, and in names.
+        let common = b" etaoinsrhldcumfpgwybvk0123456789";
+        let rank = |b: &u8| common.iter().position(|c| c == b).unwrap_or(common.len());
+        let rare = (0..bytes.len()).max_by_key(|&i| rank(&bytes[i]))?;
+        (bytes.len() > 1).then_some(Self { bytes, rare, chars })
+    }
+    /// The first place of it at FROM or later.
+    pub fn find(&self, text: &[u8], from: usize) -> Option<usize> {
+        let mut at = from + self.rare;
+        loop {
+            at += bu_bytes::find_byte(text.get(at..)?, self.bytes[self.rare])?;
+            let start = at - self.rare;
+            if text[start..].starts_with(&self.bytes) {
+                return Some(start);
+            }
+            at += 1;
+        }
+    }
 }
 
 /// The most steps for a pattern whose groups are written out.
@@ -80,7 +126,9 @@ impl Straight {
         let jump = matches!(first, Some(Step::Char(_, 1.., usize::MAX)))
             && !steps.iter().any(|s| matches!(s, Step::Atom(Atom::Ref(..))));
         let before = first.and_then(before);
+        let text = Text::new(&steps, charset);
         Some(Self {
+            text,
             steps,
             jump,
             before,
@@ -250,6 +298,10 @@ mod tests {
             r"(?<=|=)\w",
             r"[^é]+é",
             r"a*[bé]",
+            r"ab=\K\d",
+            r"ab ab",
+            r"é1=x",
+            r"aab*",
         ] {
             for charset in [Charset::Utf8, Charset::Bytes] {
                 let quick = Regex::in_charset(pattern.as_bytes(), charset).unwrap();

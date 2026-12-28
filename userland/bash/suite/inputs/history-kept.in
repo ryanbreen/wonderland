@@ -1,0 +1,25 @@
+# What a start leaves of a history file. The last commands of the startup file say which one it is for the shell.
+unset HISTFILE HISTSIZE HISTFILESIZE
+echo 'echo in "$HISTFILESIZE"' > s
+old() { printf 'old %s\n' {1..600}; }
+left() { mapfile -t lines < $1; echo "  $1: ${#lines[@]} ${lines[@]: -1}"; }
+for start in 'bash -o history s' 'bash s' 'bash -o history -c :' 'bash --rcfile e -i' 'bash --rcfile e -i -c :'; do
+    while IFS= read -r line; do
+        old > .bash_history; old > h
+        echo "$line" > e
+        echo "= $start: $line"
+        BASH_ENV=./e $start < s 2> /dev/null
+        left .bash_history; left h
+    done <<'E'
+HISTFILESIZE=0; HISTFILE=/dev/null
+HISTFILE=/dev/null; HISTFILESIZE=0
+set -o history; HISTFILESIZE=10000; HISTFILE=/dev/null
+set -o history; HISTFILE=/dev/null; HISTFILESIZE=0
+HISTFILE=.bash_history; HISTFILESIZE=0; HISTFILE=h
+HISTFILE=h; HISTFILESIZE=0; HISTFILESIZE=550
+HISTFILE=h; HISTFILESIZE=2; set +o history
+HISTFILE=h; HISTFILESIZE=2; exit
+HISTFILE=h; HISTFILESIZE=2; set -o history; : new; exec cat /dev/null
+HISTFILESIZE=2; unset HISTFILE
+E
+done

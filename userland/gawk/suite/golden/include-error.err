@@ -1,0 +1,4 @@
+{prog}: In file included from second.awk:2,
+{prog}:                  from first.awk:2:
+{prog}: third.awk:1: BEGIN { print (}
+{prog}: third.awk:1:                ^ syntax error

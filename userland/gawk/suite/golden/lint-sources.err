@@ -1,0 +1,12 @@
+{prog}: outer.awk:1: warning: `include' is a gawk extension
+{prog}: In file included from outer.awk:1:
+{prog}: inner.awk:1: warning: statement has no effect
+{prog}: inner.awk:1: warning: source file does not end in newline
+{prog}: outer.awk:2: warning: `load' is a gawk extension
+{prog}: warning: source file `empty.awk' is empty
+{prog}: warning: source file does not end in newline
+{prog}: cut.awk:1: warning: source file does not end in newline
+{prog}: inner.awk:1: warning: reference to uninitialized variable `x'
+{prog}: outer.awk:3: warning: SYMTAB is a gawk extension
+{prog}: outer.awk:3: warning: FUNCTAB is a gawk extension
+{prog}: outer.awk:3: warning: assignment used in conditional context

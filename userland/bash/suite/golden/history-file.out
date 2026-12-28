@@ -1,0 +1,62 @@
+.bash_history
+declare -- HISTFILE
+b
+= 0
+.bash_history:
+echo "${HISTFILE##*/}"; v=$(declare -p HISTFILE); echo "${v%%=*}"; echo b
+
+
+b
+= 0
+.bash_history
+= 0
+rc .bash_history
+[]
+secret
+= 0
+rc .bash_history
+
+
+b
+= 0
+[]
+secret
+= 0
+= restricted
+.bash_history
+1
+1
+0
+s: line 1: HISTFILE: readonly variable
+s: /.bash_history: restricted
+= 0
+.bash_history:
+echo "${HISTFILE##*/}"; HISTFILE=h
+x
+h:
+echo "${HISTFILE##*/}"; HISTFILE=h
+x
+rc .bash_history
+
+1
+1
+0
+= 0
+h:
+echo "${HISTFILE##*/}"; HISTFILE=h
+x
+rc .bash_history
+[]
+= 0
+bash: /h: restricted
+1
+bash: /h: restricted
+1
+bash: /h: restricted
+1
+bash: /h: restricted
+1
+0
+1
+1
+0

@@ -1,0 +1,2 @@
+{prog}: third.awk:1: BEGIN { print (}
+{prog}: third.awk:1:                ^ syntax error

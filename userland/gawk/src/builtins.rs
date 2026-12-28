@@ -1018,7 +1018,7 @@ fn bits(name: &str, values: &[Value]) -> Res<Value> {
         }
         _ => {}
     }
-    if let Some(i) = values.iter().position(|v| v.num() < 0.0) {
+    if let Some(i) = values.iter().rposition(|v| v.num() < 0.0) {
         return Err(format!(
             "{name}: argument {} negative value {} is not allowed",
             i + 1,

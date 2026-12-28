@@ -427,6 +427,9 @@ impl Vm {
             float(&mut out, *n, b'g', digits);
             localize(&mut out);
         } else {
+            if self.lint {
+                self.format_noted(format)?;
+            }
             self.format(&mut out, format, std::slice::from_ref(v), true)?;
         }
         Ok(Text::Own(out))
@@ -508,7 +511,7 @@ impl Vm {
                 _ => self.format_number::<false>(out, spec, v, width, precision, left)?,
             }
         }
-        if self.lint && !plain && index < args.len() {
+        if self.lint && index < args.len() {
             self.remark("too many arguments supplied for format string")?;
         }
         Ok(())
