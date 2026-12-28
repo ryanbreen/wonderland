@@ -25,15 +25,11 @@ fn damaged_certificates() {
         // With Certificate::parse as the first test, only what it takes gets here.
         if let Some(own) = Certificate::parse(bytes) {
             assert!(own.raw.len() <= bytes.len());
-            let _ = path::judge(
-                &[bytes.to_vec()],
-                &chain[1..3],
-                None,
-                NOW,
-                false,
-                true,
-                true,
-            );
+            let rules = Rules {
+                strict: true,
+                ..tests::usual(NOW)
+            };
+            let _ = path::judge(&[bytes.to_vec()], &chain[1..3], None, &rules);
         }
     });
     run("certificate texts", 4000, 1 << 18, &good, |bytes| {
@@ -60,7 +56,7 @@ fn damaged_answers_about_certificates() {
         .collect();
     run("lists", 800, 1 << 18, &good, |bytes| {
         if let Some(lists) = Revocations::of(bytes.to_vec()) {
-            let _ = path::judge(&chain, &root, Some(&lists), NOW, false, false, true);
+            let _ = path::judge(&chain, &root, Some(&lists), &tests::usual(NOW));
         }
     });
     let own = [crate::fixture::identity()];

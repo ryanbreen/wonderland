@@ -955,7 +955,11 @@ fn run_case(
     if let Some(holder) = holder {
         holder.finish().op("release holder")?;
     }
-    peer.finish()?;
+    if let Err(e) = peer.finish() {
+        let (status, out, err) = &result;
+        let (out, err) = (out.escape_ascii(), err.escape_ascii());
+        return Err(format!("{e} ({status}, stdout \"{out}\", and stderr \"{err}\")").into());
+    }
     if let Some(workers) = tree {
         if program == "snice" && case.id == "change" {
             workers.check_nice(SNICE_CHANGE)?;

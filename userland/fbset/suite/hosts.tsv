@@ -6,3 +6,4 @@ timing	unsupported	console
 unknown	unsupported	console
 missing-device	run	unprivileged
 not-framebuffer	run	unprivileged
+broken-modes	run	unprivileged

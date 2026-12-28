@@ -390,7 +390,7 @@ either, it isn't here.
 | [`ssh-keygen`](docs/commands/ssh-keygen.md) | Lists of revoked keys, and security keys. A passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf) here too. |
 | [`ssh-agent`](docs/commands/ssh-agent.md), [`ssh-add`](docs/commands/ssh-add.md) | Security keys, smart cards, and limits of the hosts that a key can be used for (`-h`). |
 | [`sshd`](docs/commands/sshd.md) | Logins with security keys or through PAM, and tunnels. The yescrypt hashes that Debian's `passwd` makes are checked only on Linux, with the system's libcrypt. A [static build](#passwords-and-static-binaries) refuses a login with such a password. `sshd` warns about a setting that it cannot carry out, or refuses to start with it. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. |
-| [`teapot`](docs/commands/teapot.md), our nginx | HTTP/3, mail, streams, and logins with certificates of clients. It refuses a directive that it lacks, and names its line. |
+| [`teapot`](docs/commands/teapot.md), our nginx | HTTP/3, mail, and streams. It refuses a directive that it lacks, and names its line. |
 | [`waxseal`](docs/commands/waxseal.md), our Certbot | Plug-ins for nginx, Apache, and DNS, and so certificates for names with `*`. Challenges that you answer by hand (`--manual`). |
 | [`sendmail`](docs/commands/sendmail.md) | Receiving mail over the network, and delivery to other domains without a relay. A relay that takes only TLS from the start, as on port 465. Without a login, the certificate of the relay is not checked. |
 | [`ip`](docs/commands/ip.md) | MACsec, MPTCP, and L2TP. Making tunnels other than GENEVE and VXLAN. |
@@ -672,12 +672,12 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 15,805 cases. bcapture records the 14,534 marked
+The suites' manifests hold 15,813 cases. bcapture records the 14,542 marked
 `"source":"gnu"`, and the 1,271 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 15,161 rows, for 592 commands: 15,019 name a pinned reference
+ORACLE files hold 15,169 rows, for 592 commands: 15,027 name a pinned reference
 program (542 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 680 of 15,805
+no reference (`none`): Breenix-only cases with no reference golden. 680 of 15,813
 cases have no ORACLE row (680 of the 1,271 marked `manual`).
 <!-- goldens: end -->
 

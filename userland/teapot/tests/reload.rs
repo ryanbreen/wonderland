@@ -10,10 +10,10 @@
 //! and a cache whose body the client has in another coding. And an application that speaks FastCGI.
 //! And a gRPC server that talks while the client does.
 //! And clients that write files, and files that change while they go out in slices. And answers that
-//! become files.
+//! become files. And servers that ask for certificates, and bodies in parts.
 use bu_tls::{
     server::{self, Site, Sites},
-    Client, Identity, Settings, Trust,
+    Client, Identity, Piece, Session, Settings, Trust, Version, Watch,
 };
 use std::{
     cell::RefCell,
@@ -26,7 +26,7 @@ use std::{
     rc::Rc,
     sync::{
         atomic::{AtomicU8, Ordering},
-        Mutex,
+        Arc, Mutex,
     },
     time::{Duration, Instant},
 };
@@ -784,6 +784,321 @@ fn a_server_that_was_not_checked_is_checked_where_it_has_to_be() {
     fs::remove_dir_all(folder).unwrap();
 }
 
+/// What a client hears besides the answer: whether the server asks for its certificate, and the
+/// sessions that it may come back with.
+#[derive(Default)]
+struct Heard(Mutex<(bool, Vec<Session>)>);
+impl Watch for Heard {
+    fn session(&self, session: Session) {
+        self.0.lock().unwrap().1.push(session);
+    }
+    fn piece(&self, out: bool, _: Version, piece: Piece, data: &[u8]) {
+        if !out && piece == Piece::Message && data.first() == Some(&13) {
+            self.0.lock().unwrap().0 = true;
+        }
+    }
+}
+/// How a client of the table below asks. The name of the handshake is not that of the request.
+struct Caller<'a> {
+    port: u16,
+    newest: Version,
+    is_h2: bool,
+    identity: Option<&'a Identity>,
+}
+impl Caller<'_> {
+    /// Whether the server wanted a certificate, its answer, and a session if there is one.
+    fn ask(
+        &self,
+        name: &str,
+        host: &str,
+        session: Option<&Session>,
+    ) -> (bool, String, Option<Session>) {
+        let heard = Arc::new(Heard::default());
+        let watch: Arc<dyn Watch> = heard.clone();
+        let protocol: &[u8] = if self.is_h2 { b"h2" } else { b"http/1.1" };
+        let settings = Settings {
+            trust: Trust::Anyone,
+            protocols: &[protocol],
+            identity: self.identity,
+            newest: self.newest,
+            // The quick one, and that of the key of the server.
+            groups: &[29, 23],
+            session,
+            watch: Some(&watch),
+            ..Settings::default()
+        };
+        let stream = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        let mut client = Client::connect(stream, name.as_bytes(), &settings).unwrap();
+        assert_eq!(client.protocol(), Some(protocol));
+        let mut answer = Vec::new();
+        if self.is_h2 {
+            let mut input = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n\0\0\0\x04\0\0\0\0\0".to_vec();
+            // GET / for the host.
+            input.extend([0, 0, 5 + host.len() as u8, 1, 5, 0, 0, 0, 1]);
+            input.extend([0x82, 0x87, 0x84, 0x41, host.len() as u8]);
+            input.extend(host.as_bytes());
+            client.write_all(&input).unwrap();
+            client.flush().unwrap();
+            let mut head = [0; 9];
+            // The data of the stream, up to its end.
+            while head[4] & 1 == 0 || head[8] != 1 {
+                client.read_exact(&mut head).unwrap();
+                let mut body = vec![0; u32::from_be_bytes([0, head[0], head[1], head[2]]) as usize];
+                client.read_exact(&mut body).unwrap();
+                if head[3] == 0 {
+                    answer.extend(body);
+                }
+            }
+        } else {
+            write!(
+                client,
+                "GET / HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"
+            )
+            .unwrap();
+            client.flush().unwrap();
+            client.read_to_end(&mut answer).unwrap();
+        }
+        client.keep();
+        let (is_asked, sessions) = std::mem::take(&mut *heard.0.lock().unwrap());
+        (
+            is_asked,
+            String::from_utf8(answer).unwrap(),
+            sessions.into_iter().next(),
+        )
+    }
+}
+
+/// Whose certificates count is what the server says that the handshake names, whatever the server
+/// for unknown names says, and whoever has the certificate of the address. A request for another
+/// server gets in only where neither asks for one, and a session goes on only where it began.
+#[test]
+fn each_server_asks_for_certificates_of_its_own_clients() {
+    #[derive(Clone, Copy, PartialEq)]
+    struct Terms {
+        demand: &'static str,
+        authority: &'static str,
+    }
+    impl Terms {
+        fn asks(self) -> bool {
+            matches!(self.demand, "optional" | "on")
+        }
+        fn text(self) -> String {
+            let Self { demand, authority } = self;
+            match demand {
+                // What is not there is off.
+                "none" => format!("ssl_client_certificate {authority}.pem;"),
+                _ => format!("ssl_client_certificate {authority}.pem; ssl_verify_client {demand};"),
+            }
+        }
+    }
+    let _turn = TURN.lock();
+    let folder = std::env::temp_dir().join(format!("teapot-clients-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let input = concat!(env!("CARGO_MANIFEST_DIR"), "/../batteries/web-server/input");
+    for name in ["one.pem", "one.key", "two.pem", "authority.pem"] {
+        fs::copy(Path::new(input).join(name), folder.join(name)).unwrap();
+    }
+    let identity = |name: &str| {
+        let [chain, key] = ["pem", "key"].map(|kind| fs::read(format!("{input}/{name}.{kind}")));
+        Identity::read(&chain.unwrap(), &key.unwrap()).unwrap()
+    };
+    // The second one is its own authority.
+    let clients = [("authority", identity("anna")), ("two", identity("two"))];
+    let own = "ssl_certificate one.pem; ssl_certificate_key one.key;";
+    let answer = "return 200 '$server_name $ssl_client_verify $ssl_session_reused';";
+    let mut servers = Vec::new();
+    for demand in ["none", "off", "optional", "on"] {
+        for authority in ["authority", "two"] {
+            for has_own in [true, false] {
+                let terms = Terms { demand, authority };
+                if authority == "two" && !terms.asks() {
+                    continue;
+                }
+                servers.push((
+                    format!("{demand}-{authority}-{has_own}.test"),
+                    terms,
+                    has_own,
+                ));
+            }
+        }
+    }
+    let defaults = ["off", "optional", "on"].map(|demand| Terms {
+        demand,
+        authority: "authority",
+    });
+    let ports: [u16; 3] = ports();
+    let mut text = "daemon off; pid pid; error_log error.log; worker_processes 3; events {} http {
+        access_log off; client_body_temp_path b; http2 on; ssl_session_cache shared:s:4m;"
+        .to_owned();
+    for (port, first) in ports.iter().zip(defaults) {
+        let listen = format!("server {{ listen 127.0.0.1:{port} ssl; {answer} server_name");
+        text += &format!("{listen} first.test; {own} {} }}", first.text());
+        for (name, terms, has_own) in &servers {
+            let own = if *has_own { own } else { "" };
+            text += &format!("{listen} {name} also-{name}; {own} {} }}", terms.text());
+        }
+    }
+    fs::write(folder.join("nginx.conf"), text + "}").unwrap();
+    let server = Server::new(&folder);
+    for port in ports {
+        wait_for("the start", || {
+            TcpStream::connect(("127.0.0.1", port)).is_ok()
+        });
+    }
+    // What comes of a handshake with FIRST and a request to ASKED, a server with this name.
+    let want = |first: Terms, asked: Terms, is_same: bool, client: Option<&str>, name: &str| {
+        let verdict = match client.filter(|_| first.asks()) {
+            None => "NONE",
+            Some(authority) if authority == first.authority => "SUCCESS",
+            Some(_) => "FAILED",
+        };
+        match (asked.demand, verdict) {
+            _ if !is_same && (first.asks() || asked.asks()) => "421 Misdirected Request".into(),
+            ("on", "NONE") => "400 No required SSL certificate was sent".into(),
+            (_, "FAILED") => "400 The SSL certificate error".into(),
+            _ => format!("{name} {verdict}"),
+        }
+    };
+    let rows = |port, default: Terms| {
+        for (name, terms, _) in &servers {
+            for client in [None, Some(&clients[0]), Some(&clients[1])] {
+                for (newest, is_h2) in [
+                    (Version::Tls12, false),
+                    (Version::Tls12, true),
+                    (Version::Tls13, false),
+                    (Version::Tls13, true),
+                ] {
+                    let caller = Caller {
+                        port,
+                        newest,
+                        is_h2,
+                        identity: client.map(|(_, own)| own),
+                    };
+                    let client = client.map(|(authority, _)| *authority);
+                    let row = format!(
+                        "{}, {name}, {client:?}, {newest:?}, {is_h2}",
+                        default.demand
+                    );
+                    // First of all, and once more with the session. One that did not get in may
+                    // have a number in TLS 1.2, which nobody keeps.
+                    let (is_asked, answer, session) = caller.ask(name, name, None);
+                    let own = want(*terms, *terms, true, client, name);
+                    assert_eq!(is_asked, terms.asks(), "{row}");
+                    assert!(answer.contains(&own), "{row}: {answer}");
+                    let is_in = own.starts_with(name.as_str());
+                    assert!(!is_in || answer.ends_with(" ."), "{row}: {answer}");
+                    if !is_in {
+                        assert!(session.is_none() || newest == Version::Tls12, "{row}");
+                        let (is_asked, answer, _) = caller.ask(name, name, session.as_ref());
+                        assert!(is_asked && answer.contains(&own), "{row}: {answer}");
+                    } else {
+                        let session = &session.expect("a session");
+                        let (is_asked, answer, _) = caller.ask(name, name, Some(session));
+                        assert!(
+                            !is_asked && answer.ends_with(&format!("{own} r")),
+                            "{row}: {answer}"
+                        );
+                        // Its other name is that of the same server, which is not so for others.
+                        let also = format!("also-{name}");
+                        let (_, answer, _) = caller.ask(&also, name, Some(session));
+                        assert!(answer.ends_with(&format!("{own} r")), "{row}: {answer}");
+                        let (is_asked, answer, _) =
+                            caller.ask("first.test", "first.test", Some(session));
+                        let first = want(default, default, true, client, "first.test");
+                        assert_eq!(is_asked, default.asks(), "{row}");
+                        assert!(
+                            answer.contains(&first) && !answer.ends_with(" r"),
+                            "{row}: {answer}"
+                        );
+                    }
+                    // One server in the handshake, and another one in the request. A name that
+                    // nobody has stands for the first server.
+                    for (shown, asked) in [
+                        (name.as_str(), "first.test"),
+                        ("first.test", name),
+                        ("no.test", name),
+                    ] {
+                        let terms =
+                            [shown, asked].map(|one| if one == name { *terms } else { default });
+                        let (is_asked, answer, _) = caller.ask(shown, asked, None);
+                        let want = want(terms[0], terms[1], false, client, asked);
+                        assert_eq!(is_asked, terms[0].asks(), "{row}, {shown}");
+                        assert!(answer.contains(&want), "{row}, {shown}: {answer}");
+                    }
+                }
+            }
+        }
+    };
+    std::thread::scope(|threads| {
+        for (port, default) in ports.into_iter().zip(defaults) {
+            threads.spawn(move || rows(port, default));
+        }
+    });
+    drop(server);
+    // Without a certificate at the first server there is none to borrow.
+    let [port] = self::ports();
+    let text = format!(
+        "events {{}} http {{ server {{ listen 127.0.0.1:{port} ssl; }}
+        server {{ listen 127.0.0.1:{port} ssl; server_name own.test; {own} }} }}"
+    );
+    fs::write(folder.join("nginx.conf"), text).unwrap();
+    let check = Command::new(env!("CARGO_BIN_EXE_teapot"))
+        .args(["-t", "-c", "nginx.conf", "-p"])
+        .arg(&folder)
+        .output()
+        .unwrap();
+    let text = String::from_utf8(check.stderr).unwrap();
+    assert!(
+        !check.status.success() && text.contains("no \"ssl_certificate\" is defined"),
+        "{text}"
+    );
+    fs::remove_dir_all(folder).unwrap();
+}
+
+/// Two ranges of the same bytes come from one read of a thread, and an answer goes on where there is
+/// no room for as much as postpone_output waits for. A part of an answer in another character set
+/// stays in that.
+#[test]
+fn bodies_that_come_in_parts() {
+    let _turn = TURN.lock();
+    let folder = std::env::temp_dir().join(format!("teapot-parts-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let [port] = ports();
+    let text = format!(
+        "daemon off; pid pid; error_log error.log; events {{}} http {{ access_log off; root .;
+        client_body_temp_path b; proxy_temp_path p; charset_map koi8-r utf-8 {{ C1 D0B0; }}
+        server {{ listen 127.0.0.1:{port}; default_type 'text/html; charset=koi8-r';
+        location /text {{ aio threads; }}
+        location /large/ {{ postpone_output 128k; proxy_pass http://127.0.0.1:{port}/; }}
+        location /part/ {{ charset utf-8; override_charset on; proxy_set_header Range $http_range;
+        proxy_pass http://127.0.0.1:{port}/; }} }} }}"
+    );
+    fs::write(folder.join("nginx.conf"), text).unwrap();
+    let body: String = (0..30_000).map(|at| format!("{at:010}")).collect();
+    fs::write(folder.join("text"), &body).unwrap();
+    let server = Server::new(&folder);
+    wait_for("the start", || {
+        TcpStream::connect(("127.0.0.1", port)).is_ok()
+    });
+    let answer = ask_for(port, "/text", "Range: bytes=0-99,0-99,50-149\r\n").unwrap();
+    let parts: Vec<&str> = answer.split("/300000\r\n\r\n").skip(1).collect();
+    assert_eq!(parts.len(), 3, "{answer}");
+    for (part, want) in parts.iter().zip([0..100, 0..100, 50..150]) {
+        assert!(part.starts_with(&body[want]), "{answer}");
+    }
+    let answer = ask_for(port, "/large/text", "").unwrap();
+    assert!(answer.ends_with(&format!("\r\n\r\n{body}")));
+    for (field, name) in [("", "utf-8"), ("Range: bytes=0-9\r\n", "koi8-r")] {
+        let answer = ask_for(port, "/part/text", field).unwrap();
+        assert!(answer.contains(&format!("text/html; charset={name}\r\n")));
+    }
+    drop(server);
+    fs::remove_dir_all(folder).unwrap();
+}
+
 /// The end of TLS can come right behind an answer, and long before that of the connection, which
 /// then is no good for a request that goes out only once.
 #[test]
@@ -1234,7 +1549,7 @@ fn a_pause_does_not_end_a_client_that_had_something_to_say() {
     let text = format!(
         "daemon off; pid pid; error_log error.log; events {{}} http {{ access_log off;
         client_body_temp_path bodies; proxy_temp_path answers;
-        server {{ listen 127.0.0.1:{port}; limit_rate 20000;
+        server {{ listen 127.0.0.1:{port}; limit_rate 20000; postpone_output 0;
         location = /pid {{ return 200 $pid; }} location / {{ proxy_pass http://{to}; }} }} }}"
     );
     fs::write(folder.join("nginx.conf"), text).unwrap();

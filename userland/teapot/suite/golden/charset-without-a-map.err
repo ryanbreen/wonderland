@@ -1,0 +1,2 @@
+{prog}: [emerg] no "charset_map" between the charsets "koi8-r" and "utf-8"
+{prog}: configuration file ./charset-without-a-map test failed

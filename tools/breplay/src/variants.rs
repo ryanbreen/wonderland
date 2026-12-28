@@ -30,6 +30,8 @@ pub struct Variant<'a> {
     mount_root: bool,
     pub query: bool,
     pub account: Option<&'static str>,
+    /// The host's id(1) says which groups the user root has here.
+    members: bool,
 }
 
 #[test]
@@ -260,6 +262,13 @@ pub fn load<'a>(dir: &Path, suite: &'a Suite) -> Result<BTreeMap<&'a str, Varian
                     "groups" => "-Gn",
                     _ => return Err(format!("{id}: no account query").into()),
                 });
+            }
+            // A folder that a Mac shares adds a group, so no capture holds for each of them.
+            (Some("members"), Some("macos"), None)
+                if matches!(suite.program.as_str(), "id" | "groups")
+                    && case.argv.last().is_some_and(|a| a == "root") =>
+            {
+                variant.members = cfg!(target_os = "macos");
             }
             _ => return Err(format!("hosts.tsv: invalid declaration {line:?}").into()),
         }
@@ -496,6 +505,19 @@ impl Variant<'_> {
                 return Err(format!("id {query} failed: {}", id.status).into());
             }
             golden.out = id.stdout;
+        }
+        if self.members {
+            // The shared capture is from a system where root has one group of the same name.
+            let list = tool("/usr/bin/id", &["-Gn".into(), "root".into()])?;
+            let list = String::from_utf8(list)?;
+            golden.out = match &golden.out[..] {
+                b"root : root\n" => format!("root : {list}").into_bytes(),
+                b"root\0\0root\0\0" => {
+                    let names = list.trim_end().replace(' ', "\0");
+                    format!("{names}\0\0{names}\0\0").into_bytes()
+                }
+                _ => return Err("expected a capture of the groups of root".into()),
+            };
         }
         if let Some(host) = self.golden.or(self.stty.then_some(env::consts::OS)) {
             let native = Goldens::for_case(&suite.join("hosts").join(host), case)?;
