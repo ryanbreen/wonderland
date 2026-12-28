@@ -1,0 +1,30 @@
+> 
+< \e[?1049h\e[22;0;0t\e[1;24r\e(B\e[m\e[4l\e[?7h\e[39;49m\e[39;49m\e(B\e[m\e[H\e[2J\e[30m  30 \e(B\e[m\e[31m  31 \e(B\e[m\e[32m  32 \e(B\e[m\e[33m  33 \e(B\e[m\e[34m  34 \e(B\e[m\e[35m  35 \e(B\e[m\e[36m  36 \e(B\e[m\e[37m  37 \e[39m\e[2;1H\e[40m  40 \e(B\e[m\e[41m  41 \e(B\e[m\e[42m  42 \e(B\e[m\e[43m  43 \e(B\e[m\e[44m  44 \e(B\e[m\e[45m  45 \e(B\e[m\e[46m  46 \e(B\e[m\e[47m  47 \e(B\e[m\e[3;1H\e[90m  90 \e(B\e[m\e[91m  91 \e(B\e[m\e[92m  92 \e(B\e[m\e[93m  93 \e(B\e[m\e[94m  94 \e(B\e[m\e[95m  95 \e(B\e[m\e[96m  96 \e(B\e[m\e[97m  97 \e[39m\e[4;1H\e[100m 100 \e(B\e[m\e[101m 101 \e(B\e[m\e[102m 102 \e(B\e[m\e[103m 103 \e(B\e[m\e[104m 104 \e(B\e[m\e[105m 105 \e(B\e[m\e[106m 106 \e(B\e[m\e[107m 107 \e(B\e[m\e[5;1H\e[38;5;16m6\e(B\e[m\e[38;5;17m7\e(B\e[m\e[38;5;18m8\e(B\e[m\e[38;5;19m9\e(B\e[m\e[38;5;20m0\e(B\e[m\e[38;5;21m1\e(B\e[m\e[38;5;22m2\e(B\e[m\e[38;5;23m3\e(B\e[m\e[38;5;24m4\e(B\e[m\e[38;5;25m5\e(B\e[m\e[38;5;26m6\e(B\e[m\e[38;5;27m7\e(B\e[m\e[38;5;28m8\e(B\e[m\e[38;5;29m9\e(B\e[m\e[38;5;30m0\e(B\e[m\e[38;5;31m1\e(B\e[m\e[38;5;32m2\e(B\e[m\e[38;5;33m3\e(B\e[m\e[38;5;34m4\e(B\e[m\e[38;5;35m5\e(B\e[m\e[38;5;36m6\e(B\e[m\e[38;5;37m7\e(B\e[m\e[38;5;38m8\e(B\e[m\e[38;5;39m9\e(B\e[m\e[38;5;40m0\e(B\e[m\e[38;5;41m1\e(B\e[m\e[38;5;42m2\e(B\e[m\e[38;5;43m3\e(B\e[m\e[38;5;44m4\e(B\e[m\e[38;5;45m5\e(B\e[m\e[38;5;46m6\e(B\e[m\e[38;5;47m7\e(B\e[m\e[38;5;48m8\e(B\e[m\e[38;5;49m9\e(B\e[m\e[38;5;50m0\e(B\e[m\e[38;5;51m1\e(B\e[m\e[38;5;52m2\e(B\e[m\e[38;5;53m3\e(B\e[m\e[38;5;54m4\e(B\e[m\e[38;5;55m5\e(B\e[m\e[38;5;56m6\e(B\e[m\e[38;5;57m7\e(B\e[m\e[38;5;58m8\e(B\e[m\e[38;5;59m9\e(B\e[m\e[38;5;60m0\e(B\e[m\e[38;5;61m1\e(B\e[m\e[38;5;62m2\e(B\e[m\e[38;5;63m3\e(B\e[m\e[38;5;64m4\e(B\e[m\e[38;5;65m5\e(B\e[m\e[38;5;66m6\e(B\e[m\e[38;5;67m7\e(B\e[m\e[38;5;68m8\e(B\e[m\e[38;5;69m9\e(B\e[m\e[38;5;70m0\e(B\e[m\e[38;5;71m1\e(B\e[m\e[38;5;72m2\e(B\e[m\e[38;5;73m3\e(B\e[m\e[38;5;74m4\e(B\e[m\e[38;5;75m5\e(B\e[m\e[38;5;76m6\e(B\e[m\e[38;5;77m7\e(B\e[m\e[38;5;78m8\e(B\e[m\e[38;5;79m9\e[39m\e[6;1H\e[38;2;200;100;50mtrue\e(B\e[m\e[38;2;200;100;50m\e[48;2;20;40;90mcolor\e(B\e[m \e[7minverse\e(B\e[m \e[4munder\e(B\e[m \e[1m\e[32mbold\e(B\e[m plain\e[7;1H\e[44mto the end\e(B\e[m\e[8;1H\e[2mfaint\e(B\e[m \e[3mslanted\e(B\e[m \e[9mstruck\e(B\e[m \e[5mblink\e(B\e[m plain\e[9;1Ha link after it\e[10;1Hcafé cafe\xcc\x81 Mu\xcc\x88ller Ło\xcc\x81dz\xcc\x81\e[11;1H日本語|한글|Ａ|│┌─┐█░|€\e[12;1Ha       b       c|q\xcc\xa3\xcc\x87|\xe2\x80\x8b|end\e[24;80H\e(B\e[m
+= 79 23
+0 \e[30m  30 \e[31m  31 \e[32m  32 \e[33m  33 \e[34m  34 \e[35m  35 \e[36m  36 \e[37m  37 
+1 \e[37m\e[39m\e[40m  40 \e[41m  41 \e[42m  42 \e[43m  43 \e[44m  44 \e[45m  45 \e[46m  46 \e[47m  47 
+2 \e[47m\e[90m\e[49m  90 \e[91m  91 \e[92m  92 \e[93m  93 \e[94m  94 \e[95m  95 \e[96m  96 \e[97m  97 
+3 \e[97m\e[39m\e[100m 100 \e[101m 101 \e[102m 102 \e[103m 103 \e[104m 104 \e[105m 105 \e[106m 106 \e[107m 107 
+4 \e[107m\e[38;5;16m\e[49m6\e[38;5;17m7\e[38;5;18m8\e[38;5;19m9\e[38;5;20m0\e[38;5;21m1\e[38;5;22m2\e[38;5;23m3\e[38;5;24m4\e[38;5;25m5\e[38;5;26m6\e[38;5;27m7\e[38;5;28m8\e[38;5;29m9\e[38;5;30m0\e[38;5;31m1\e[38;5;32m2\e[38;5;33m3\e[38;5;34m4\e[38;5;35m5\e[38;5;36m6\e[38;5;37m7\e[38;5;38m8\e[38;5;39m9\e[38;5;40m0\e[38;5;41m1\e[38;5;42m2\e[38;5;43m3\e[38;5;44m4\e[38;5;45m5\e[38;5;46m6\e[38;5;47m7\e[38;5;48m8\e[38;5;49m9\e[38;5;50m0\e[38;5;51m1\e[38;5;52m2\e[38;5;53m3\e[38;5;54m4\e[38;5;55m5\e[38;5;56m6\e[38;5;57m7\e[38;5;58m8\e[38;5;59m9\e[38;5;60m0\e[38;5;61m1\e[38;5;62m2\e[38;5;63m3\e[38;5;64m4\e[38;5;65m5\e[38;5;66m6\e[38;5;67m7\e[38;5;68m8\e[38;5;69m9\e[38;5;70m0\e[38;5;71m1\e[38;5;72m2\e[38;5;73m3\e[38;5;74m4\e[38;5;75m5\e[38;5;76m6\e[38;5;77m7\e[38;5;78m8\e[38;5;79m9\e[39m
+5 \e[38;2;200;100;50mtrue\e[48;2;20;40;90mcolor\e[39m\e[49m \e[7minverse\e[0m \e[4munder\e[0m \e[1m\e[32mbold\e[0m plain
+6 \e[44mto the end\e[49m
+7 \e[2mfaint\e[0m \e[3mslanted\e[0m \e[9mstruck\e[0m \e[5mblink\e[0m plain
+8 a link after it
+9 café cafe\xcc\x81 Mu\xcc\x88ller Ło\xcc\x81dz\xcc\x81
+10 日本語|한글|Ａ|│┌─┐█░|€
+11 a       b       c|q\xcc\xa3\xcc\x87|\xe2\x80\x8b|end
+> q
+< \e[24;1H\e[?1049l\e[23;0;0t\x0d\e[?1l\e>
+= 0 0
+0 
+1 
+2 
+3 
+4 
+5 
+6 
+7 
+8 
+9 
+10 
+11 

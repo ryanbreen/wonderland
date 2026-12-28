@@ -1,0 +1,104 @@
+> 
+< \e[27m\e[24m\e[0m\e[H\e[2J\e[?25l\e[24;1H"code.c" 47L, 2026B\e[1;1H\e[33m  1 \e[0m#include <stdio.h>\x0d
+< \e[33m  2 \e[0m\x0d
+< \e[33m  3 \e[0m/* A comment. */\x0d
+< \e[33m  4 \e[0mint main(int argc, char **argv)\x0d
+< \e[33m  5 \e[0m{\x0d
+< \e[33m  6 \e[0m\e[6;13Hif (argc > 1) printf("line 1 of %d\\n", argc);\x0d
+< \e[33m  7 \e[0m\e[7;13Hif (argc > 2) printf("line 2 of %d\\n", argc);\x0d
+< \e[33m  8 \e[0m\e[8;13Hif (argc > 3) printf("\e[30m\e[43mline 3\e[0m of %d\\n", argc);\x0d
+< \e[33m  9 \e[0m\e[9;13Hif (argc > 4) printf("line 4 of %d\\n", argc);\x0d
+< \e[33m 10 \e[0m\e[10;13Hif (argc > 5) printf("line 5 of %d\\n", argc);\x0d
+< \e[33m 11 \e[0m\e[11;13Hif (argc > 6) printf("line 6 of %d\\n", argc);\x0d
+< \e[33m 12 \e[0m\e[12;13Hif (argc > 7) printf("line 7 of %d\\n", argc);\x0d
+< \e[33m 13 \e[0m\e[13;13Hif (argc > 8) printf("line 8 of %d\\n", argc);\x0d
+< \e[33m 14 \e[0m\e[14;13Hif (argc > 9) printf("line 9 of %d\\n", argc);\x0d
+< \e[33m 15 \e[0m\e[15;13Hif (argc > 10) printf("line 10 of %d\\n", argc);\x0d
+< \e[33m 16 \e[0m\e[16;13Hif (argc > 11) printf("line 11 of %d\\n", argc);\x0d
+< \e[33m 17 \e[0m\e[17;13Hif (argc > 12) printf("line 12 of %d\\n", argc);\x0d
+< \e[33m 18 \e[0m\e[18;13Hif (argc > 13) printf("line 13 of %d\\n", argc);\x0d
+< \e[33m 19 \e[0m\e[19;13Hif (argc > 14) printf("line 14 of %d\\n", argc);\x0d
+< \e[33m 20 \e[0m\e[20;13Hif (argc > 15) printf("line 15 of %d\\n", argc);\x0d
+< \e[33m 21 \e[0m\e[21;13Hif (argc > 16) printf("line 16 of %d\\n", argc);\x0d
+< \e[33m 22 \e[0m\e[22;13Hif (argc > 17) printf("line 17 of %d\\n", argc);\x0d
+< \e[1m\e[7mcode.c                                                        1,1            Top\e[0m\e[1;5H\e[?25h
+= 4 0
+0 \e[33m  1 \e[39m#include <stdio.h>
+1 \e[33m  2 \e[39m
+2 \e[33m  3 \e[39m/* A comment. */
+3 \e[33m  4 \e[39mint main(int argc, char **argv)
+4 \e[33m  5 \e[39m{
+5 \e[33m  6 \e[39m        if (argc > 1) printf("line 1 of %d\\n", argc);
+6 \e[33m  7 \e[39m        if (argc > 2) printf("line 2 of %d\\n", argc);
+7 \e[33m  8 \e[39m        if (argc > 3) printf("\e[30m\e[43mline 3\e[39m\e[49m of %d\\n", argc);
+8 \e[33m  9 \e[39m        if (argc > 4) printf("line 4 of %d\\n", argc);
+9 \e[33m 10 \e[39m        if (argc > 5) printf("line 5 of %d\\n", argc);
+10 \e[33m 11 \e[39m        if (argc > 6) printf("line 6 of %d\\n", argc);
+11 \e[33m 12 \e[39m        if (argc > 7) printf("line 7 of %d\\n", argc);
+12 \e[33m 13 \e[39m        if (argc > 8) printf("line 8 of %d\\n", argc);
+13 \e[33m 14 \e[39m        if (argc > 9) printf("line 9 of %d\\n", argc);
+14 \e[33m 15 \e[39m        if (argc > 10) printf("line 10 of %d\\n", argc);
+15 \e[33m 16 \e[39m        if (argc > 11) printf("line 11 of %d\\n", argc);
+16 \e[33m 17 \e[39m        if (argc > 12) printf("line 12 of %d\\n", argc);
+17 \e[33m 18 \e[39m        if (argc > 13) printf("line 13 of %d\\n", argc);
+18 \e[33m 19 \e[39m        if (argc > 14) printf("line 14 of %d\\n", argc);
+19 \e[33m 20 \e[39m        if (argc > 15) printf("line 15 of %d\\n", argc);
+20 \e[33m 21 \e[39m        if (argc > 16) printf("line 16 of %d\\n", argc);
+21 \e[33m 22 \e[39m        if (argc > 17) printf("line 17 of %d\\n", argc);
+22 \e[1;7mcode.c                                                        1,1            Top
+23 \e[1;7m\e[0m"code.c" 47L, 2026B
+> itext éà\e
+< \e[?25l\e[24;1H\e[1m-- INSERT --\e[0m\e[24;13H\e[K\e[24;1H\e[K\e[1;11H\e[1;5Htext é\e[1;11Hà\e[1;12H#include <stdio.h>\e[23;8H\e[1m\e[7m[+]\e[0m\e[23;66H\e[1m\e[7m0-8\e[0m\x0d
+< \e[1m-- INSERT --\e[0m\e[1;12H\e[24;70H^[\e[1;11H\e[?25h
+= 10 0
+0 \e[33m  1 \e[39mtext éà#include <stdio.h>
+22 \e[1;7mcode.c [+]                                                    1,10-8         Top
+23 \e[1;7m\e[0;1m-- INSERT --\e[0m                                                         ^[
+> jjddp
+< \e[?25l\e[24;70H  \e[1;12H\e[24;1H\e[K\e[23;65H\e[1m\e[7m8-7 \e[0m\e[1;11H\e[?25h\e[?25l\e[23;63H\e[1m\e[7m2,0-1\e[0m\e[2;5H\e[?25h\e[?25l\e[23;63H\e[1m\e[7m3,7  \e[0m\e[3;11H\e[?25h\e[?25l\e[3;5Hint main(int argc, char **argv)\e[4;5H{\e[4;6H\e[K\e[5;5H \e[5;13Hif (argc > 1) printf("line 1 of %d\\n", argc);\e[6;24H2\e[6;40H2\e[7;24H3\e[7;35H\e[30m\e[43mline 3\e[0m\e[8;24H4\e[8;35Hline 4\e[9;24H5\e[9;40H5\e[10;24H6\e[10;40H6\e[11;24H7\e[11;40H7\e[12;24H8\e[12;40H8\e[13;24H9\e[13;40H9\e[14;24H10) printf("line 10 of %d\\n", argc);\e[15;25H1\e[15;42H1\e[16;25H2\e[16;42H2\e[17;25H3\e[17;42H3\e[18;25H4\e[18;42H4\e[19;25H5\e[19;42H5\e[20;25H6\e[20;42H6\e[21;25H7\e[21;42H7\e[22;25H8\e[22;42H8\e[23;65H\e[1m\e[7m1\e[0m\e[3;5H\e[?25h\e[?25l\e[24;70Hp\e[3;5H\e[24;70H \e[4;5H\e[23;1H\e[K\e[4;5H/* A comment. */\e[5;5H{\e[5;13H\e[K\e[6;24H1\e[6;40H1\e[7;24H2\e[7;35Hline 2\e[8;24H3\e[8;35H\e[30m\e[43mline 3\e[0m\e[9;24H4\e[9;40H4\e[10;24H5\e[10;40H5\e[11;24H6\e[11;40H6\e[12;24H7\e[12;40H7\e[13;24H8\e[13;40H8\e[14;24H9) printf("line 9 of %d\\n", argc);\e[14;58H\e[K\e[15;25H0\e[15;42H0\e[16;25H1\e[16;42H1\e[17;25H2\e[17;42H2\e[18;25H3\e[18;42H3\e[19;25H4\e[19;42H4\e[20;25H5\e[20;42H5\e[21;25H6\e[21;42H6\e[22;25H7\e[22;42H7\x0d
+< \e[1m\e[7mcode.c [+]                                                    4,1            Top\e[0m\e[4;5H\e[?25h
+= 4 3
+2 \e[33m  3 \e[39mint main(int argc, char **argv)
+3 \e[33m  4 \e[39m/* A comment. */
+22 \e[1;7mcode.c [+]                                                    4,1            Top
+23 \e[1;7m\e[0m
+> /line 3\x0d
+< \e[?25l\e[24;1H/line 3\x0d\e[23;63H\e[1m\e[7m8,24-31\e[0m\e[8;35H\e[?25h
+= 34 7
+22 \e[1;7mcode.c [+]                                                    8,24-31        Top
+23 \e[1;7m\e[0m/line 3
+> gg
+< \e[?25l\e[24;70Hgg\e[8;35H\e[24;70H  \e[1;5H\e[23;63H\e[1m\e[7m1,1    \e[0m\e[1;5H\e[?25h
+= 4 0
+22 \e[1;7mcode.c [+]                                                    1,1            Top
+> yy3p
+< \e[?25l\e[24;70H3p\e[1;5H\e[24;1H3 more lines\e[24;70H\e[K\e[2;5H\e[21;1H\e[K\e[2;5Htext é\e[2;11Hà\e[2;12H#include <stdio.h>\e[3;5Htext é\e[3;11Hà\e[3;12H#include <stdio.h>\e[3;30H\e[K\e[4;5Htext é\e[4;11Hà\e[4;12H#include <stdio.h>\e[5;5H\e[K\e[6;5Hint main(int argc, char **argv)\e[6;36H\e[K\e[7;5H/* A comment. */\e[7;22H\e[K\e[8;5H{\e[8;13H\e[K\e[9;24H1\e[9;40H1\e[10;24H2\e[10;40H2\e[11;24H3\e[11;35H\e[30m\e[43mline 3\e[0m\e[12;24H4\e[12;40H4\e[13;24H5\e[13;40H5\e[14;24H6\e[14;40H6\e[15;24H7) printf("line 7 of %d\\n", argc);\e[15;58H\e[K\e[16;24H8) printf("line 8 of %d\\n", argc);\e[16;58H\e[K\e[17;24H9) printf("line 9 of %d\\n", argc);\e[17;58H\e[K\e[18;25H0\e[18;42H0\e[19;25H1\e[19;42H1\e[20;25H2\e[20;42H2\x0d
+< \e[33m 21 \e[0m\e[21;13Hif (argc > 13) printf("line 13 of %d\\n", argc);\e[22;25H4\e[22;42H4\e[23;63H\e[1m\e[7m2\e[0m\e[24;1H\e[K\e[24;1H3 more lines\e[2;5H\e[?25h
+= 4 1
+1 \e[33m  2 \e[39mtext éà#include <stdio.h>
+2 \e[33m  3 \e[39mtext éà#include <stdio.h>
+3 \e[33m  4 \e[39mtext éà#include <stdio.h>
+4 \e[33m  5 \e[39m
+5 \e[33m  6 \e[39mint main(int argc, char **argv)
+6 \e[33m  7 \e[39m/* A comment. */
+7 \e[33m  8 \e[39m{
+8 \e[33m  9 \e[39m        if (argc > 1) printf("line 1 of %d\\n", argc);
+9 \e[33m 10 \e[39m        if (argc > 2) printf("line 2 of %d\\n", argc);
+10 \e[33m 11 \e[39m        if (argc > 3) printf("\e[30m\e[43mline 3\e[39m\e[49m of %d\\n", argc);
+11 \e[33m 12 \e[39m        if (argc > 4) printf("line 4 of %d\\n", argc);
+12 \e[33m 13 \e[39m        if (argc > 5) printf("line 5 of %d\\n", argc);
+13 \e[33m 14 \e[39m        if (argc > 6) printf("line 6 of %d\\n", argc);
+14 \e[33m 15 \e[39m        if (argc > 7) printf("line 7 of %d\\n", argc);
+15 \e[33m 16 \e[39m        if (argc > 8) printf("line 8 of %d\\n", argc);
+16 \e[33m 17 \e[39m        if (argc > 9) printf("line 9 of %d\\n", argc);
+17 \e[33m 18 \e[39m        if (argc > 10) printf("line 10 of %d\\n", argc);
+18 \e[33m 19 \e[39m        if (argc > 11) printf("line 11 of %d\\n", argc);
+19 \e[33m 20 \e[39m        if (argc > 12) printf("line 12 of %d\\n", argc);
+20 \e[33m 21 \e[39m        if (argc > 13) printf("line 13 of %d\\n", argc);
+21 \e[33m 22 \e[39m        if (argc > 14) printf("line 14 of %d\\n", argc);
+22 \e[1;7mcode.c [+]                                                    2,1            Top
+23 \e[1;7m\e[0m3 more lines
+> :q!\x0d
+< \e[?25l\e[24;1H\e[K\e[24;1H:q!\x0d\e[?25h\e[24;1H\e[K\e[24;1H
+= 0 23
+23 \e[1;7m

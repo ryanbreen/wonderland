@@ -1,0 +1,334 @@
+> 
+< \e[?1049h\e[22;0;0t\e[?1h\e=\e[H\e[2J\e[?12l\e[?25h\e[?1000l\e[?1002l\e[?1003l\e[?1006l\e[?1005l\e[?2004h\e(B\e[m\e[?12l\e[?25h\e[?1006l\e[?1000l\e[?1002l\e[?1003l\e[1;1H\e[1;24r\e[c\e[>c\e[>q\e]10;?\e\\\e]11;?\e\\\e[1;1H\e[?25l\e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\e[30m\e[42m\x0d
+< [0] 0:PS1='$*                                                                   \e(B\e[m\e[?12l\e[?25h\e[1;1H\e(B\e[m\e[?12l\e[?25h\e[?1006l\e[?1000l\e[?1002l\e[?1003l\e[1;1H\e[1;24r\e[1;1H\e[?25l\e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\e[30m\e[42m\x0d
+< [0] 0:PS1='$*                                                                   \e(B\e[m\e[?12l\e[?25h\e[1;1H$ 
+= 2 0
+0 $
+23 \e[30m\e[42m[0] 0:PS1='$*                                                                   
+> ls --color=always\x0d
+< \e[?25l\e[30m\e[42m\e[24;1H[0] 0:bash*                                                                     \e(B\e[m\e[?12l\e[?25h\e[1;3Hls --color=always\x0d
+< Müller.txt  \e[34m\e[1mfolder\e(B\e[m    main.txt  page.1    text.txt\x0d
+< code.c      \e[36m\e[1mlink\e(B\e[m      man-one   \e[32m\e[1mrun.sh\e(B\e[m    wide.txt\x0d
+< colors.txt  long.txt  man-two   side.txt  日本.txt\x0d
+< $ 
+= 2 4
+0 $ ls --color=always
+1 Müller.txt  \e[1m\e[34mfolder\e[0m    main.txt  page.1    text.txt
+2 code.c      \e[1m\e[36mlink\e[0m      man-one   \e[1m\e[32mrun.sh\e[0m    wide.txt
+3 colors.txt  long.txt  man-two   side.txt  日本.txt
+4 $
+23 \e[30m\e[42m[0] 0:bash*                                                                     
+> \x02%
+< \e[?25l\e[1;41H│\e[2;41H│\e[3;41H│\e[4;41H│\e[5;41H│\e[6;41H│\e[7;41H│\e[8;41H│\e[9;41H│\e[10;41H│\e[11;41H│\e[12;41H│\e[13;41H\e[32m│\e[14;41H│\e[15;41H│\e[16;41H│\e[17;41H│\e[18;41H│\e[19;41H│\e[20;41H│\e[21;41H│\e[22;41H│\e[23;41H│\e(B\e[m\e[Hcode.c      \e[36m\e[1mlink\e(B\e[m      man-one   \e[32m\e[1mrun.sh\e(B\e[m  \e[2;40H\e[1K\x0d  wide.txt\x0d
+< colors.txt  long.txt  man-two   side.txt\e[4;40H\e[1K\x0d  日本.txt\e[5;40H\e[1K\x0d$ \e[6;40H\e[1K
+< \e[1K
+< \e[1K
+< \e[1K
+< \e[1K
+< \e[1K
+< \e[1K
+< \e[1K
+< \e[1K
+< \e[1K
+< \e[1K
+< \e[1K
+< \e[1K
+< \e[1K
+< \e[1K
+< \e[1K
+< \e[1K
+< \e[1K\e[1;42H\e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K\e[30m\e[42m\x0d
+< [0] 0:bash*                                                                     \e(B\e[m\e[?12l\e[?25h\e[1;42H\e[5;1H$ \e[38X\e[1;42H$ 
+= 43 0
+0 code.c      \e[1m\e[36mlink\e[0m      man-one   \e[1m\e[32mrun.sh\e[0m  │$
+1   wide.txt                              │
+2 colors.txt  long.txt  man-two   side.txt│
+3   日本.txt                              │
+4 $                                       │
+5                                         │
+6                                         │
+7                                         │
+8                                         │
+9                                         │
+10                                         │
+11                                         │
+12                                         \e[32m│\e[39m
+13                                         \e[32m│\e[39m
+14                                         \e[32m│\e[39m
+15                                         \e[32m│\e[39m
+16                                         \e[32m│\e[39m
+17                                         \e[32m│\e[39m
+18                                         \e[32m│\e[39m
+19                                         \e[32m│\e[39m
+20                                         \e[32m│\e[39m
+21                                         \e[32m│\e[39m
+22                                         \e[32m│\e[39m
+> cat colors.txt wide.txt\x0d
+< cat colors.txt wide.txt\e[2;42H\e[30m  30 \e[31m  31 \e[32m  32 \e[33m  33 \e[34m  34 \e[35m  35 \e[36m  36 \e[37m  37\e[3;42H \e[4;42H\e[39m\e[40m  40 \e[41m  41 \e[42m  42 \e[43m  43 \e[44m  44 \e[45m  45 \e[46m  46 \e[47m  47\e[5;42H \e[6;42H\e[49m\e[90m  90 \e[91m  91 \e[92m  92 \e[93m  93 \e[94m  94 \e[95m  95 \e[96m  96 \e[97m  97\e[7;42H \e[8;42H\e[39m\e[100m 100 \e[101m 101 \e[102m 102 \e[103m 103 \e[104m 104 \e[105m 105 \e[106m 106 \e[107m 107\e[9;42H \e[10;42H\e[49m\e[38;5;16m6\e(B\e[m\e[38;5;17m7\e(B\e[m\e[38;5;18m8\e(B\e[m\e[38;5;19m9\e(B\e[m\e[38;5;20m0\e(B\e[m\e[38;5;21m1\e(B\e[m\e[38;5;22m2\e(B\e[m\e[38;5;23m3\e(B\e[m\e[38;5;24m4\e(B\e[m\e[38;5;25m5\e(B\e[m\e[38;5;26m6\e(B\e[m\e[38;5;27m7\e(B\e[m\e[38;5;28m8\e(B\e[m\e[38;5;29m9\e(B\e[m\e[38;5;30m0\e(B\e[m\e[38;5;31m1\e(B\e[m\e[38;5;32m2\e(B\e[m\e[38;5;33m3\e(B\e[m\e[38;5;34m4\e(B\e[m\e[38;5;35m5\e(B\e[m\e[38;5;36m6\e(B\e[m\e[38;5;37m7\e(B\e[m\e[38;5;38m8\e(B\e[m\e[38;5;39m9\e(B\e[m\e[38;5;40m0\e(B\e[m\e[38;5;41m1\e(B\e[m\e[38;5;42m2\e(B\e[m\e[38;5;43m3\e(B\e[m\e[38;5;44m4\e(B\e[m\e[38;5;45m5\e(B\e[m\e[38;5;46m6\e(B\e[m\e[38;5;47m7\e(B\e[m\e[38;5;48m8\e(B\e[m\e[38;5;49m9\e(B\e[m\e[38;5;50m0\e(B\e[m\e[38;5;51m1\e(B\e[m\e[38;5;52m2\e(B\e[m\e[38;5;53m3\e(B\e[m\e[38;5;54m4\e[11;42H\e(B\e[m\e[38;5;55m5\e(B\e[m\e[38;5;56m6\e(B\e[m\e[38;5;57m7\e(B\e[m\e[38;5;58m8\e(B\e[m\e[38;5;59m9\e(B\e[m\e[38;5;60m0\e(B\e[m\e[38;5;61m1\e(B\e[m\e[38;5;62m2\e(B\e[m\e[38;5;63m3\e(B\e[m\e[38;5;64m4\e(B\e[m\e[38;5;65m5\e(B\e[m\e[38;5;66m6\e(B\e[m\e[38;5;67m7\e(B\e[m\e[38;5;68m8\e(B\e[m\e[38;5;69m9\e(B\e[m\e[38;5;70m0\e(B\e[m\e[38;5;71m1\e(B\e[m\e[38;5;72m2\e(B\e[m\e[38;5;73m3\e(B\e[m\e[38;5;74m4\e(B\e[m\e[38;5;75m5\e(B\e[m\e[38;5;76m6\e(B\e[m\e[38;5;77m7\e(B\e[m\e[38;5;78m8\e(B\e[m\e[38;5;79m9\e[12;42H\e(B\e[m\e[38;5;167mtrue\e[48;5;17mcolor\e[39m\e[49m \e[7minverse\e(B\e[m \e[4munder\e(B\e[m \e[32m\e[1mbold\e(B\e[m plain\e[13;42H\e[44mto the end\e[K\e[14;42H\e[49m\e[2mfaint\e(B\e[m \e[3mslanted\e(B\e[m \e[9mstruck\e(B\e[m \e[5mblink\e(B\e[m plain\e[15;42Ha link after it\e[16;42Hcafé cafe\x08e\xcc\x81 Mu\x08u\xcc\x88ller Ło\x08o\xcc\x81dz\x08z\xcc\x81\e[17;42H日本語|한글|Ａ|│┌─┐█░|€\e[18;42Ha\e[7Cb\e[7Cc|q\x08q\xcc\xa3\x08q\xcc\xa3\xcc\x87|\x08|\xe2\x80\x8b|end\e[19;42H$ 
+= 43 18
+0 code.c      \e[1m\e[36mlink\e[0m      man-one   \e[1m\e[32mrun.sh\e[0m  │$ cat colors.txt wide.txt
+1   wide.txt                              │\e[30m  30 \e[31m  31 \e[32m  32 \e[33m  33 \e[34m  34 \e[35m  35 \e[36m  36 \e[37m  37
+2 \e[37m\e[39mcolors.txt  long.txt  man-two   side.txt│\e[37m \e[39m
+3   日本.txt                              │\e[40m  40 \e[41m  41 \e[42m  42 \e[43m  43 \e[44m  44 \e[45m  45 \e[46m  46 \e[47m  47
+4 \e[47m\e[49m$                                       │\e[47m \e[49m
+5                                         │\e[90m  90 \e[91m  91 \e[92m  92 \e[93m  93 \e[94m  94 \e[95m  95 \e[96m  96 \e[97m  97
+6 \e[97m\e[39m                                        │\e[97m \e[39m
+7                                         │\e[100m 100 \e[101m 101 \e[102m 102 \e[103m 103 \e[104m 104 \e[105m 105 \e[106m 106 \e[107m 107
+8 \e[107m\e[49m                                        │\e[107m \e[49m
+9                                         │\e[38;5;16m6\e[38;5;17m7\e[38;5;18m8\e[38;5;19m9\e[38;5;20m0\e[38;5;21m1\e[38;5;22m2\e[38;5;23m3\e[38;5;24m4\e[38;5;25m5\e[38;5;26m6\e[38;5;27m7\e[38;5;28m8\e[38;5;29m9\e[38;5;30m0\e[38;5;31m1\e[38;5;32m2\e[38;5;33m3\e[38;5;34m4\e[38;5;35m5\e[38;5;36m6\e[38;5;37m7\e[38;5;38m8\e[38;5;39m9\e[38;5;40m0\e[38;5;41m1\e[38;5;42m2\e[38;5;43m3\e[38;5;44m4\e[38;5;45m5\e[38;5;46m6\e[38;5;47m7\e[38;5;48m8\e[38;5;49m9\e[38;5;50m0\e[38;5;51m1\e[38;5;52m2\e[38;5;53m3\e[38;5;54m4
+10 \e[38;5;54m\e[39m                                        │\e[38;5;55m5\e[38;5;56m6\e[38;5;57m7\e[38;5;58m8\e[38;5;59m9\e[38;5;60m0\e[38;5;61m1\e[38;5;62m2\e[38;5;63m3\e[38;5;64m4\e[38;5;65m5\e[38;5;66m6\e[38;5;67m7\e[38;5;68m8\e[38;5;69m9\e[38;5;70m0\e[38;5;71m1\e[38;5;72m2\e[38;5;73m3\e[38;5;74m4\e[38;5;75m5\e[38;5;76m6\e[38;5;77m7\e[38;5;78m8\e[38;5;79m9\e[39m
+11                                         │\e[38;5;167mtrue\e[48;5;17mcolor\e[39m\e[49m \e[7minverse\e[0m \e[4munder\e[0m \e[1m\e[32mbold\e[0m plain
+12                                         \e[32m│\e[39m\e[44mto the end                             
+13 \e[44m\e[49m                                        \e[32m│\e[2m\e[39mfaint\e[0m \e[3mslanted\e[0m \e[9mstruck\e[0m \e[5mblink\e[0m plain
+14                                         \e[32m│\e[39ma link after it
+15                                         \e[32m│\e[39mcafé cafe\xcc\x81 Mu\xcc\x88ller Ło\xcc\x81dz\xcc\x81
+16                                         \e[32m│\e[39m日本語|한글|Ａ|│┌─┐█░|€
+17                                         \e[32m│\e[39ma       b       c|q\xcc\xa3\xcc\x87|\xe2\x80\x8b|end
+18                                         \e[32m│\e[39m$
+> \x02"
+< \e[?25l\e[1;41H│\e[2;41H│\e[3;41H│\e[4;41H│\e[5;41H│\e[6;41H│\e[7;41H│\e[8;41H│\e[9;41H│\e[10;41H│\e[11;41H│\e[12;41H\e[32m├───────────────────────────────────────\e[13;41H│\e[14;41H│\e[15;41H│\e[16;41H│\e[17;41H│\e[18;41H│\e[19;41H│\e[20;41H│\e[21;41H│\e[22;41H│\e[23;41H│\e(B\e[m\e[Hcode.c      \e[36m\e[1mlink\e(B\e[m      man-one   \e[32m\e[1mrun.sh\e(B\e[m  \e[2;40H\e[1K\x0d  wide.txt\x0d
+< colors.txt  long.txt  man-two   side.txt\e[4;40H\e[1K\x0d  日本.txt\e[5;40H\e[1K\x0d$ \e[6;40H\e[1K
+< \e[1K
+< \e[1K
+< \e[1K
+< \e[1K
+< \e[1K
+< \e[1K
+< \e[1K
+< \e[1K
+< \e[1K
+< \e[1K
+< \e[1K
+< \e[1K
+< \e[1K
+< \e[1K
+< \e[1K
+< \e[1K
+< \e[1K\e[107m\e[1;42H \e[49m\e[K\e[38;5;16m\e[2;42H6\e(B\e[m\e[38;5;17m7\e(B\e[m\e[38;5;18m8\e(B\e[m\e[38;5;19m9\e(B\e[m\e[38;5;20m0\e(B\e[m\e[38;5;21m1\e(B\e[m\e[38;5;22m2\e(B\e[m\e[38;5;23m3\e(B\e[m\e[38;5;24m4\e(B\e[m\e[38;5;25m5\e(B\e[m\e[38;5;26m6\e(B\e[m\e[38;5;27m7\e(B\e[m\e[38;5;28m8\e(B\e[m\e[38;5;29m9\e(B\e[m\e[38;5;30m0\e(B\e[m\e[38;5;31m1\e(B\e[m\e[38;5;32m2\e(B\e[m\e[38;5;33m3\e(B\e[m\e[38;5;34m4\e(B\e[m\e[38;5;35m5\e(B\e[m\e[38;5;36m6\e(B\e[m\e[38;5;37m7\e(B\e[m\e[38;5;38m8\e(B\e[m\e[38;5;39m9\e(B\e[m\e[38;5;40m0\e(B\e[m\e[38;5;41m1\e(B\e[m\e[38;5;42m2\e(B\e[m\e[38;5;43m3\e(B\e[m\e[38;5;44m4\e(B\e[m\e[38;5;45m5\e(B\e[m\e[38;5;46m6\e(B\e[m\e[38;5;47m7\e(B\e[m\e[38;5;48m8\e(B\e[m\e[38;5;49m9\e(B\e[m\e[38;5;50m0\e(B\e[m\e[38;5;51m1\e(B\e[m\e[38;5;52m2\e(B\e[m\e[38;5;53m3\e(B\e[m\e[38;5;54m4\e(B\e[m\e[38;5;55m\e[3;42H5\e(B\e[m\e[38;5;56m6\e(B\e[m\e[38;5;57m7\e(B\e[m\e[38;5;58m8\e(B\e[m\e[38;5;59m9\e(B\e[m\e[38;5;60m0\e(B\e[m\e[38;5;61m1\e(B\e[m\e[38;5;62m2\e(B\e[m\e[38;5;63m3\e(B\e[m\e[38;5;64m4\e(B\e[m\e[38;5;65m5\e(B\e[m\e[38;5;66m6\e(B\e[m\e[38;5;67m7\e(B\e[m\e[38;5;68m8\e(B\e[m\e[38;5;69m9\e(B\e[m\e[38;5;70m0\e(B\e[m\e[38;5;71m1\e(B\e[m\e[38;5;72m2\e(B\e[m\e[38;5;73m3\e(B\e[m\e[38;5;74m4\e(B\e[m\e[38;5;75m5\e(B\e[m\e[38;5;76m6\e(B\e[m\e[38;5;77m7\e(B\e[m\e[38;5;78m8\e(B\e[m\e[38;5;79m9\e[39m\e[K\e[38;5;167m\e[4;42Htrue\e[48;5;17mcolor\e[39m\e[49m \e[7minverse\e(B\e[m \e[4munder\e(B\e[m \e[32m\e[1mbold\e(B\e[m plain\e[K\e[44m\e[5;42Hto the end\e[K\e[49m\e[2m\e[6;42Hfaint\e(B\e[m \e[3mslanted\e(B\e[m \e[9mstruck\e(B\e[m \e[5mblink\e(B\e[m plain\e[K\e[7;42Ha link after it\e[K\e[8;42Hcafé cafe\xcc\x81 Mu\xcc\x88ller Ło\xcc\x81dz\xcc\x81\e[K\e[9;42H日本語|한글|Ａ|│┌─┐█░|€\e[K\e[10;42Ha\e[7X\e[7Cb\e[7X\e[7Cc|q\xcc\xa3\xcc\x87|\xe2\x80\x8b|end\e[K\e[11;42H$ \e[K\e[13;42H\e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K\e[30m\e[42m\x0d
+< [0] 0:bash*                                                                     \e(B\e[m\e[?12l\e[?25h\e[13;42H\e[2A$ \e[K\e[13;42H$ 
+= 43 12
+0 code.c      \e[1m\e[36mlink\e[0m      man-one   \e[1m\e[32mrun.sh\e[0m  │\e[107m \e[49m
+1   wide.txt                              │\e[38;5;16m6\e[38;5;17m7\e[38;5;18m8\e[38;5;19m9\e[38;5;20m0\e[38;5;21m1\e[38;5;22m2\e[38;5;23m3\e[38;5;24m4\e[38;5;25m5\e[38;5;26m6\e[38;5;27m7\e[38;5;28m8\e[38;5;29m9\e[38;5;30m0\e[38;5;31m1\e[38;5;32m2\e[38;5;33m3\e[38;5;34m4\e[38;5;35m5\e[38;5;36m6\e[38;5;37m7\e[38;5;38m8\e[38;5;39m9\e[38;5;40m0\e[38;5;41m1\e[38;5;42m2\e[38;5;43m3\e[38;5;44m4\e[38;5;45m5\e[38;5;46m6\e[38;5;47m7\e[38;5;48m8\e[38;5;49m9\e[38;5;50m0\e[38;5;51m1\e[38;5;52m2\e[38;5;53m3\e[38;5;54m4
+2 \e[38;5;54m\e[39mcolors.txt  long.txt  man-two   side.txt│\e[38;5;55m5\e[38;5;56m6\e[38;5;57m7\e[38;5;58m8\e[38;5;59m9\e[38;5;60m0\e[38;5;61m1\e[38;5;62m2\e[38;5;63m3\e[38;5;64m4\e[38;5;65m5\e[38;5;66m6\e[38;5;67m7\e[38;5;68m8\e[38;5;69m9\e[38;5;70m0\e[38;5;71m1\e[38;5;72m2\e[38;5;73m3\e[38;5;74m4\e[38;5;75m5\e[38;5;76m6\e[38;5;77m7\e[38;5;78m8\e[38;5;79m9\e[39m
+3   日本.txt                              │\e[38;5;167mtrue\e[48;5;17mcolor\e[39m\e[49m \e[7minverse\e[0m \e[4munder\e[0m \e[1m\e[32mbold\e[0m plain
+4 $                                       │\e[44mto the end                             
+5 \e[44m\e[49m                                        │\e[2mfaint\e[0m \e[3mslanted\e[0m \e[9mstruck\e[0m \e[5mblink\e[0m plain
+6                                         │a link after it
+7                                         │café cafe\xcc\x81 Mu\xcc\x88ller Ło\xcc\x81dz\xcc\x81
+8                                         │日本語|한글|Ａ|│┌─┐█░|€
+9                                         │a       b       c|q\xcc\xa3\xcc\x87|\xe2\x80\x8b|end
+10                                         │$
+11                                         \e[32m├───────────────────────────────────────
+12 \e[32m\e[39m                                        \e[32m│\e[39m$
+13                                         \e[32m│\e[39m
+14                                         \e[32m│\e[39m
+15                                         \e[32m│\e[39m
+16                                         \e[32m│\e[39m
+17                                         \e[32m│\e[39m
+18                                         \e[32m│\e[39m
+> seq 1 30\x0d
+< seq 1 30\e[14;42H\e[?25l\e[A21\e[K\e[14;42H22\e[K\e[15;42H23\e[K\e[16;42H24\e[K\e[17;42H25\e[K\e[18;42H26\e[K\e[19;42H27\e[K\e[20;42H28\e[K\e[21;42H29\e[K\e[22;42H30\e[K\e[23;42H\e[K\e[?12l\e[?25h$ 
+= 43 22
+12 \e[32m\e[39m                                        \e[32m│\e[39m21
+13                                         \e[32m│\e[39m22
+14                                         \e[32m│\e[39m23
+15                                         \e[32m│\e[39m24
+16                                         \e[32m│\e[39m25
+17                                         \e[32m│\e[39m26
+18                                         \e[32m│\e[39m27
+19                                         \e[32m│\e[39m28
+20                                         \e[32m│\e[39m29
+21                                         \e[32m│\e[39m30
+22                                         \e[32m│\e[39m$
+> \x02z
+< \e[?25l\e[H9\e[K\x0d
+< 10\e[K\x0d
+< 11\e[K\x0d
+< 12\e[K\x0d
+< 13\e[K\x0d
+< 14\e[K\x0d
+< 15\e[K\x0d
+< 16\e[K\x0d
+< 17\e[K\x0d
+< 18\e[K\x0d
+< 19\e[K\x0d
+< 20\e[K\x0d
+< 21\e[K\x0d
+< 22\e[K\x0d
+< 23\e[K\x0d
+< 24\e[K\x0d
+< 25\e[K\x0d
+< 26\e[K\x0d
+< 27\e[K\x0d
+< 28\e[K\x0d
+< 29\e[K\x0d
+< 30\e[K\x0d
+< $ \e[K\e[30m\e[42m\x0d
+< [0] 0:bash*Z                                                                    \e(B\e[m\e[?12l\e[?25h\e[23;3H\x0d$ \e[K
+= 2 22
+0 9
+1 10
+2 11
+3 12
+4 13
+5 14
+6 15
+7 16
+8 17
+9 18
+10 19
+11 20
+12 21
+13 22
+14 23
+15 24
+16 25
+17 26
+18 27
+19 28
+20 29
+21 30
+22 $
+23 \e[30m\e[42m[0] 0:bash*Z                                                                    
+> \x02c
+< \e[?25l\e[H\e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\e[30m\e[42m\x0d
+< [0] 0:bash-Z 1:PS1='$*                                                          \e(B\e[m\e[?12l\e[?25h\e[1;1H\e[?25l\e[30m\e[42m\e[24d[0] 0:bash-Z 1:bash*                                                            \e(B\e[m\e[?12l\e[?25h\e[1;1H$ 
+= 2 0
+0 $
+1 
+2 
+3 
+4 
+5 
+6 
+7 
+8 
+9 
+10 
+11 
+12 
+13 
+14 
+15 
+16 
+17 
+18 
+19 
+20 
+21 
+22 
+23 \e[30m\e[42m[0] 0:bash-Z 1:bash*                                                            
+> echo two\x0d
+< echo two\x0d
+< two\x0d
+< $ 
+= 2 2
+0 $ echo two
+1 two
+2 $
+> \x02d
+< \e[1;24r\e(B\e[m\e[?1l\e>\e[H\e[2J\e[?12l\e[?25h\e[?1000l\e[?1002l\e[?1003l\e[?1006l\e[?1005l\e[?2004l\e[?7727l\e[?1004l\e[?1049l\e[23;0;0t[detached (from session 0)]\x0d
+< 
+= 0 1
+0 [detached (from session 0)]
+1 
+2 
+23 

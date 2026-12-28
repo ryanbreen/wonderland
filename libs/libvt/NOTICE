@@ -16,8 +16,8 @@ The license texts are the SPDX License List 3.27.0 texts of MIT and Apache-2.0
 Unicode data
 ------------
 
-The COMBINING table in src/lib.rs lists the Mn and Me ranges of the Unicode
-Character Database 17.0.0 file UnicodeData.txt
+src/composed.rs, made by generate.py, lists the canonical decompositions into
+two characters of the Unicode Character Database 17.0.0 file UnicodeData.txt
 (https://www.unicode.org/Public/17.0.0/ucd/). These terms apply to that data:
 
 UNICODE LICENSE V3
