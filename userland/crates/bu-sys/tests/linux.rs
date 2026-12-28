@@ -185,3 +185,32 @@ fn recorder_io() -> io::Result<()> {
     assert!(pty_closed(&err));
     Ok(())
 }
+
+/// Debian 13's env and xargs give the same: a file without `#!` is a script of /bin/sh, whatever C
+/// library this is linked with. One that is started without a fork of ours is none.
+#[test]
+fn a_file_without_an_interpreter_is_a_script() {
+    use std::os::unix::{fs::PermissionsExt, process::CommandExt};
+    let root = std::env::temp_dir().join(format!("bu-script-{}", std::process::id()));
+    let folder = |name: &str| root.join(name);
+    for (name, mode) in [("denied", 0o644), ("a", 0o755)] {
+        std::fs::create_dir_all(folder(name)).unwrap();
+        std::fs::write(folder(name).join("script"), "echo ${0##*/a/} $# $2\n").unwrap();
+        std::fs::set_permissions(folder(name).join("script"), PermissionsExt::from_mode(mode)).unwrap();
+    }
+    let path = format!("{0}/none:{0}/denied:{0}/a", root.display());
+    let run = |program: &str, path: &str| {
+        let mut command = std::process::Command::new(program);
+        command.args(["x", "y z"]).env("PATH", path).stdout(std::process::Stdio::piped());
+        // SAFETY: the callback does nothing.
+        unsafe { command.pre_exec(|| Ok(())) };
+        command.output().map(|done| String::from_utf8(done.stdout).unwrap()).map_err(|why| why.raw_os_error())
+    };
+    assert_eq!(run("script", &path), Ok("script 2 y z\n".into()));
+    assert_eq!(run(folder("a").join("script").to_str().unwrap(), ""), Ok("script 2 y z\n".into()));
+    assert_eq!(run("script", folder("denied").to_str().unwrap()), Err(Some(13)));
+    assert_eq!(run("script", folder("none").to_str().unwrap()), Err(Some(2)));
+    let plain = std::process::Command::new(folder("a").join("script")).spawn();
+    assert_eq!(plain.unwrap_err().raw_os_error(), Some(8));
+    std::fs::remove_dir_all(root).unwrap();
+}

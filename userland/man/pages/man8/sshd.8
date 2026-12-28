@@ -347,8 +347,8 @@ those of forwarded Unix sockets and of the socket of the client's agent. SFTP st
 Only a server that runs as root reads the files. See limits.conf(5).
 .SH LIMITS
 sshd has no PAM, and so no other way to check a password than shadow(5). It checks hashes of SHA512
-($6$), SHA256, bcrypt, scrypt, MD5, DES, and NT in every build. Only a Linux build that is not
-static also checks the yescrypt ($y$) that Debian's passwd writes. With any other hash, the
+($6$), SHA256, bcrypt, scrypt, MD5, DES, and NT. For the yescrypt ($y$) that Debian's passwd
+writes, it needs another program, /usr/libexec/yescrypt\-hash. With any other hash, the
 login is refused and the log says why. passwd(5) says more.
 .PP
 The answer to a wrong password waits for FAIL_DELAY, or for the check of the password if that takes

@@ -2,13 +2,15 @@
 //! Settings and cost bounds follow crypt(5). Passwords are limited to 1024 bytes.
 //!
 //! [`check`] is how a program compares a typed password with a stored hash. It
-//! computes most methods of crypt(5) here, and asks the system's library for
-//! the others: yescrypt, gost-yescrypt, SunMD5, and SHA1-crypt.
+//! computes most methods of crypt(5) here, and has a program of its own compute
+//! yescrypt. Nobody here has gost-yescrypt, SunMD5, and SHA1-crypt.
 #![forbid(unsafe_code)]
 mod bcrypt;
 mod older;
 mod scrypt;
-use bu_sys::libcrypt::{self, Refusal};
+mod yescrypt;
+pub use yescrypt::LONGEST_YESCRYPT;
+use yescrypt::Refusal;
 
 const ALPHABET: &[u8; 64] = b"./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 pub const MAX_PASSWORD: usize = 1024;
@@ -55,8 +57,8 @@ pub enum By {
     /// This crate, which has SHA-crypt ($5$ and $6$), MD5-crypt ($1$), bcrypt
     /// ($2a$, $2b$, and $2y$), the NT hash ($3$), scrypt ($7$), and DES.
     Own,
-    /// The system's libcrypt, for every other method.
-    System,
+    /// The program yescrypt-hash, for yescrypt ($y$).
+    Program,
 }
 
 /// What came of one typed password and one stored hash.
@@ -64,14 +66,23 @@ pub enum By {
 pub struct Checked {
     /// The password is the one that was hashed.
     pub matches: bool,
-    /// Who checked it, or nobody: the field holds no hash, or the system's
-    /// library is not there or does not take the hash. Nothing matches then.
+    /// Who checked it, or nobody: the field holds no hash, or the program that has the
+    /// method is not there or does not take the hash. Nothing matches then.
     pub by: Option<By>,
+    /// Nobody did, for want of the program.
+    pub lacks: bool,
+}
+impl Checked {
+    /// What to tell a caller whose stored hash nobody checked.
+    pub fn unchecked(self) -> &'static str {
+        if self.lacks { LACKING } else { UNCHECKED }
+    }
 }
 
 /// Compare a typed password with the password field of an account or a group.
 /// An empty field, a locked one, and one that nobody can check match nothing.
 pub fn check(stored: &[u8], password: &[u8]) -> Checked {
+    let mut lacks = false;
     let (matches, by) = match maker(stored) {
         Some(By::Own) => {
             let setting = own_setting(stored).unwrap_or_default();
@@ -82,17 +93,17 @@ pub fn check(stored: &[u8], password: &[u8]) -> Checked {
             }
         }
         // crypt(5): the whole hash is the setting that makes it again.
-        Some(By::System) => match libcrypt::crypt(password, stored) {
-            Ok(made) if made.0.len() == stored.len() => {
-                (same(&made.0, stored), Some(By::System))
+        Some(By::Program) => match yescrypt::hash(password, stored) {
+            Ok(made) => (same(&made.0, stored), Some(By::Program)),
+            Err(Refusal::Phrase) => (false, Some(By::Program)),
+            Err(why) => {
+                lacks = why == Refusal::Program;
+                (false, None)
             }
-            // The stored hash is cut short, or has more behind it.
-            Ok(_) | Err(Refusal::Setting) => (false, None),
-            Err(Refusal::Phrase) => (false, Some(By::System)),
         },
         None => (false, None),
     };
-    Checked { matches, by }
+    Checked { matches, by, lacks }
 }
 
 /// Compare a password with a hash that starts with `$apr1$`, the form of MD5-crypt that files
@@ -107,26 +118,33 @@ pub fn check_apr1(stored: &[u8], password: &[u8]) -> bool {
 }
 
 /// Whether some password could match the field, as far as its form tells. This
-/// may hash one with the system's library, and then takes as long as a check.
+/// may hash one with yescrypt, and then takes as long as a check.
 pub fn can_check(stored: &[u8]) -> bool {
     match maker(stored) {
         Some(By::Own) => true,
-        Some(By::System) => check(stored, b"").by.is_some(),
+        Some(By::Program) => check(stored, b"").by.is_some(),
         None => false,
     }
 }
 
-/// Whether this build and this system know the method of a hash, whole or not.
+/// Whether this system knows the method of a hash, whole or not.
 pub fn knows(stored: &[u8]) -> bool {
     let own = ["$1$", "$2a$", "$2b$", "$2y$", "$3$", "$5$", "$6$", "$7$"];
     own.iter().any(|kind| stored.starts_with(kind.as_bytes()))
         || !stored.starts_with(b"$")
-        || libcrypt::crypt(b"", b"$5$rounds=1000$salt$").is_ok()
+        || stored.starts_with(b"$y$") && yescrypt::is_there()
 }
 
-/// What to tell a caller whose stored password is a hash that nobody checked.
+/// For a hash that is damaged, or of an unknown method.
 pub const UNCHECKED: &str =
     "cannot check the password: its hash is damaged, or of a method that is not supported here";
+
+/// Why there is no yescrypt.
+pub const NO_PROGRAM: &str =
+    "/usr/libexec/yescrypt-hash is missing, fails, or is not root's alone to change";
+/// The same for a yescrypt hash without the program that has the method.
+pub const LACKING: &str = "cannot check the password: this needs /usr/libexec/yescrypt-hash, \
+     which is missing, fails, or is not root's alone to change";
 
 /// Whether the field looks like a hash, also one that nobody here can check.
 pub fn is_hash(stored: &[u8]) -> bool {
@@ -139,13 +157,7 @@ fn maker(stored: &[u8]) -> Option<By> {
     if own_setting(stored).is_some() {
         return Some(By::Own);
     }
-    let theirs = [b"$y$".as_slice(), b"$gy$", b"$md5", b"$sha1", b"$2x$"];
-    // crypt(5): the characters that no hash has, and those of its last part.
-    let printable = |b: &u8| b.is_ascii_graphic() && !b":;*!\\".contains(b);
-    let known = theirs.iter().any(|kind| stored.starts_with(kind))
-        && stored.iter().all(printable)
-        && stored.rsplit(|&b| b == b'$').next().is_some_and(digits);
-    (known && libcrypt::LOADS).then_some(By::System)
+    yescrypt::whole(stored).then_some(By::Program)
 }
 
 fn digits(text: &[u8]) -> bool {
@@ -242,6 +254,19 @@ fn push(out: &mut String, mut bits: u64, n: usize) {
 
 const PHRASE: &str = "invalid password length or NUL";
 
+/// Whether this system can make a yescrypt hash: the program that has the method is there.
+pub fn has_yescrypt() -> bool {
+    yescrypt::is_there()
+}
+/// A yescrypt hash of a password, with a new salt. The cost is 1 to 11, and Debian's is 5.
+pub fn yescrypt(password: &[u8], cost: u32) -> Result<String, &'static str> {
+    hash(password, &yescrypt_setting(cost)?)
+}
+/// The setting that such a hash starts with.
+pub fn yescrypt_setting(cost: u32) -> Result<String, &'static str> {
+    yescrypt::setting(cost)
+}
+
 /// The hash of a password by any method that this crate has. The setting is
 /// one of crypt(5), or a whole hash of a method other than SHA-crypt.
 pub fn hash(password: &[u8], setting: &str) -> Result<String, &'static str> {
@@ -254,6 +279,10 @@ pub fn hash(password: &[u8], setting: &str) -> Result<String, &'static str> {
         [b'$', b'2', ..] => bcrypt::crypt(password, setting),
         [b'$', b'3', ..] => older::nt(password, setting),
         [b'$', b'7', ..] => scrypt::crypt(password, setting),
+        [b'$', b'y', b'$', ..] => {
+            let made = yescrypt::hash(password, setting.as_bytes())?;
+            String::from_utf8(made.0.clone()).ok()
+        }
         [b'$', ..] => return Err("unsupported method"),
         [b'_', ..] => older::bsdi(password, setting),
         whole if is_bigcrypt(whole) => older::big(password, setting),
@@ -342,10 +371,11 @@ mod tests {
         pub(super) static WIPED: Cell<usize> = const { Cell::new(0) };
     }
 
-    /// What crypt(5) names and only the library has, each made from
-    /// `first-secret` by mkpasswd 5.6.3 with Debian 13's libcrypt.
-    const SYSTEM: [&[u8]; 3] = [
-        b"$y$j9T$9kcwJPSXjMavx2ZMUOzuF0$Qjl0a6NvpI3.OMS9k9mbcThr3EsBtFgsK3v0ugCshh0",
+    /// From `first-secret`, by mkpasswd 5.6.3 with Debian 13's libcrypt.
+    const YESCRYPT: &[u8] =
+        b"$y$j9T$9kcwJPSXjMavx2ZMUOzuF0$Qjl0a6NvpI3.OMS9k9mbcThr3EsBtFgsK3v0ugCshh0";
+    /// The same for methods that nobody here has.
+    const FOREIGN: [&[u8]; 2] = [
         b"$gy$j9T$IE0JEh26BsiFE4Iy/KcWo.$Fjlx/zRETBSyBM4emcu9vCxbYOP.0LTDyaFN8UVqt..",
         b"$md5,rounds=73301$hDHJZZGl$$lK2c2/Q1HgpuiXddzrRt9/",
     ];
@@ -367,35 +397,51 @@ mod tests {
         b"xYSrLTdUgwAjAH0zD0v57iI.",
         b"xYSrLTdUgwAjAlnfOZU6ZJLg6.NcNWPbYN./1L.OlJKHCchAXkxJmzUqUBRacvIeXdes6xv/diFf3kwNNwV6zwCTgwqeY9sE5B4S.lWR45fcTdSE5bLG4FI8Zbk1FuujT1.Yjo.VbY6fODz/UC83JvNbJYtgTflzOLgrmGkvkpTERuhJ.s",
     ];
-    const NOBODY: Checked = Checked { matches: false, by: None };
+    const NOBODY: Checked = Checked { matches: false, by: None, lacks: false };
+    fn by(by: By, matches: bool) -> Checked {
+        Checked { matches, by: Some(by), lacks: false }
+    }
 
     #[test]
-    fn our_own_methods_need_no_library() {
+    fn our_own_methods_need_no_program() {
         for hash in OWN {
-            assert_eq!(check(hash, b"first-secret"), Checked { matches: true, by: Some(By::Own) });
+            assert_eq!(check(hash, b"first-secret"), by(By::Own, true));
             // Traditional DES looks at eight characters, so change the first.
             for wrong in [&b"First-secret"[..], b"", b"first-secret\0", &[b'a'; 1025]] {
-                assert_eq!(check(hash, wrong), Checked { matches: false, by: Some(By::Own) });
+                assert_eq!(check(hash, wrong), by(By::Own, false));
             }
             assert!(can_check(hash) && is_hash(hash));
         }
+        for hash in FOREIGN {
+            assert_eq!(check(hash, b"first-secret"), NOBODY);
+            assert!(!can_check(hash) && is_hash(hash) && !knows(hash));
+        }
     }
 
-    /// Where the library is, the test's container has Debian 13's.
+    /// The program is where it was installed, and then it does all of this.
     #[test]
-    fn the_system_checks_the_other_methods() {
-        let there = libcrypt::crypt(b"", b"ab").is_ok();
-        assert!(!there || libcrypt::LOADS);
-        let by = there.then_some(By::System);
-        for hash in SYSTEM {
-            let shown = String::from_utf8_lossy(hash);
-            assert_eq!(check(hash, b"first-secret"), Checked { matches: there, by }, "{shown}");
-            for wrong in [&b"First-secret"[..], b"", b"first-secret\0"] {
-                assert!(!check(hash, wrong).matches, "{shown}");
-            }
-            assert_eq!(can_check(hash), there, "{shown}");
-            // Too long for the library, which says nothing about the hash.
-            assert_eq!(check(hash, &[b'a'; 1024]), Checked { matches: false, by }, "{shown}");
+    fn the_program_checks_yescrypt() {
+        let there = has_yescrypt();
+        assert_eq!((can_check(YESCRYPT), knows(YESCRYPT)), (there, there));
+        // No password of crypt(3), so nobody asks the program.
+        for wrong in [&b"first-secret\0"[..], &[b'a'; 512]] {
+            assert_eq!(check(YESCRYPT, wrong), by(By::Program, false));
+        }
+        if !there {
+            let lacking = Checked { lacks: true, ..NOBODY };
+            assert_eq!(check(YESCRYPT, b"first-secret"), lacking);
+            assert_eq!(lacking.unchecked(), LACKING);
+            assert_eq!(yescrypt(b"first-secret", 5), Err(NO_PROGRAM));
+            return;
+        }
+        assert_eq!(check(YESCRYPT, b"first-secret"), by(By::Program, true));
+        for wrong in [&b"First-secret"[..], b"", &[b'a'; 511]] {
+            assert_eq!(check(YESCRYPT, wrong), by(By::Program, false));
+        }
+        for (cost, start) in [(0, "$y$j75$"), (1, "$y$j75$"), (5, "$y$j9T$")] {
+            let made = yescrypt(b"p\xffq", cost).unwrap();
+            assert!(made.starts_with(start) && made.len() == 73, "{made}");
+            assert_eq!(check(made.as_bytes(), b"p\xffq"), by(By::Program, true));
         }
     }
 
@@ -442,13 +488,12 @@ mod tests {
     /// The length of a hash follows the typed password here.
     #[test]
     fn a_password_of_another_length_is_wrong_and_the_hash_is_whole() {
-        let (there, by) = (true, Some(By::Own));
         let long = b"first-secret".repeat(11);
         for (hash, right) in [(BIGCRYPT[0], &long[..12]), (BIGCRYPT[1], &long[..128])] {
-            assert!(can_check(hash) == there && is_hash(hash));
-            assert_eq!(check(hash, right), Checked { matches: there, by });
+            assert!(can_check(hash) && is_hash(hash));
+            assert_eq!(check(hash, right), by(By::Own, true));
             for wrong in [&b""[..], &long[..8], &long[..11], &long[..13], &long[..24], &long[..100]] {
-                assert_eq!(check(hash, wrong), Checked { matches: false, by }, "{wrong:?}");
+                assert_eq!(check(hash, wrong), by(By::Own, false), "{wrong:?}");
             }
             for end in [14, 20, hash.len() - 1] {
                 assert!(!can_check(&hash[..end]) && !is_hash(&hash[..end]), "{end}");
@@ -459,7 +504,7 @@ mod tests {
     /// A program that locks a terminal asks can_check first.
     #[test]
     fn a_damaged_hash_cannot_be_checked() {
-        for hash in SYSTEM.into_iter().chain(OWN) {
+        for hash in [YESCRYPT].into_iter().chain(OWN) {
             let end = hash.len();
             for cut in [end - 1, end - 2, end - 9] {
                 assert!(!can_check(&hash[..cut]), "{:?}", &hash[..cut]);
@@ -489,7 +534,7 @@ mod tests {
             }
             assert!(!can_check(field) && !is_hash(field), "{field:?}");
         }
-        for hash in SYSTEM.into_iter().chain(OWN) {
+        for hash in [YESCRYPT].into_iter().chain(OWN) {
             let matches = |field: &[u8]| check(field, b"first-secret").matches;
             for lock in [&b"!"[..], b"*", b"!!"] {
                 assert!(!matches(&[lock, hash].concat()));

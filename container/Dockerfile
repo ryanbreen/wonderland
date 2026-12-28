@@ -26,6 +26,20 @@ RUN set -eu; \
 FROM scratch AS wonderland
 COPY --from=compiled /programs/ /
 
+# What checks and makes Debian's yescrypt passwords for them. It is a port with a license of its own, so
+# it has a repository of its own.
+FROM --platform=$BUILDPLATFORM ${RUST} AS yescrypt
+ARG TARGETARCH
+ADD https://github.com/ryanbreen/yescrypt-hash.git#b766d3b79f2ae0a829f425970acc12fb804af84b /src
+WORKDIR /src
+RUN set -eu; \
+    case $TARGETARCH in arm64) target=aarch64-unknown-linux-musl ;; amd64) target=x86_64-unknown-linux-musl ;; esac; \
+    rustup target add $target; \
+    cargo build --release --locked --target $target --config "target.$target.linker='rust-lld'"; \
+    install -D -m 755 target/$target/release/yescrypt-hash /out/usr/libexec/yescrypt-hash; \
+    install -D -m 644 yescrypt-hash.1 /out/usr/local/share/man/man1/yescrypt-hash.1; \
+    install -D -m 644 -t /out/usr/share/doc/yescrypt-hash LICENSE README.md
+
 # Debian with the packages that have the originals.
 FROM ${DEBIAN} AS originals
 ARG SNAPSHOT
@@ -54,6 +68,7 @@ FROM originals AS swapped
 COPY README.md container/install.py container/starters.tsv /build/
 COPY userland/man/pages /build/man
 COPY --from=wonderland / /build/programs/
+COPY --from=yescrypt /out/ /
 RUN set -eu; \
     python3 /build/install.py /build/programs; \
     mv /build/debian.sources /etc/apt/sources.list.d/; \

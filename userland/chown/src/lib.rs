@@ -44,19 +44,23 @@ const OPTIONS: &[Spec] = &[
 ];
 
 /// A user by name, or by number when no user has that name (chown(1p)), and the
-/// group of the account.
-pub fn user(name: impl AsRef<OsStr>) -> Option<(u32, Option<u32>)> {
+/// group of the account. A name of digits is none if a directory has it and does not tell its ID.
+/// The error is what a message has after the name: nothing, or that reason.
+pub fn user(name: impl AsRef<OsStr>) -> Result<(u32, Option<u32>), String> {
     let name = name.as_ref().as_bytes();
     let id = number(name);
-    match accounts::user(name).or_else(|| accounts::user_by_id(id?)) {
-        Some(user) => Some((user.uid, Some(user.gid))),
-        None => Some((id?, None)),
+    match accounts::named_user(name).map_err(reason)?.or_else(|| accounts::user_by_id(id?)) {
+        Some(user) => Ok((user.uid, Some(user.gid))),
+        None => Ok((id.ok_or_else(String::new)?, None)),
     }
 }
 /// A group, in the same way.
-pub fn group(name: impl AsRef<OsStr>) -> Option<u32> {
+pub fn group(name: impl AsRef<OsStr>) -> Result<u32, String> {
     let name = name.as_ref().as_bytes();
-    Table::Groups.id_of(name).or_else(|| number(name))
+    Table::Groups.named_id(name).map_err(reason)?.or_else(|| number(name)).ok_or_else(String::new)
+}
+fn reason(why: io::Error) -> String {
+    format!(": {why}")
 }
 /// An ID, which may have blanks and a plus sign before it.
 fn number(name: &[u8]) -> Option<u32> {
@@ -123,7 +127,7 @@ impl Owner {
         if !u.is_empty() {
             let trailing = g == Some(&b""[..]);
             let (uid, primary) = user(OsStr::from_bytes(u))
-                .ok_or_else(|| invalid(if trailing { "spec" } else { "user" }))?;
+                .map_err(|why| invalid(if trailing { "spec" } else { "user" }) + &why)?;
             out.uid = Some(uid);
             names.0 = accounts::user(u).map(|_| OsStr::from_bytes(u).to_owned());
             if trailing {
@@ -136,7 +140,7 @@ impl Owner {
             }
         }
         if let Some(g) = g.filter(|g| !g.is_empty()) {
-            out.gid = Some(group(OsStr::from_bytes(g)).ok_or_else(|| invalid("group"))?);
+            out.gid = Some(group(OsStr::from_bytes(g)).map_err(|why| invalid("group") + &why)?);
             let named = Table::Groups.id_of(g).is_some();
             names.1 = named.then(|| OsStr::from_bytes(g).to_owned());
         }

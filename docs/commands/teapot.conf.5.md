@@ -1549,7 +1549,7 @@ A name from a variable that has a space or a control character in it gets 502, a
 
 Patterns are those of PCRE that grep `-P` has. One that takes too many steps for a text does not match it.
 
-A password hashed with yescrypt, which mkpasswd makes on Debian, is right only where the system's library checks it: on Linux, in a program that is not static.
+A password hashed with yescrypt, which mkpasswd makes on Debian, is right only where the program `/usr/libexec/yescrypt-hash` is installed, which checks it (see [passwd(5)](passwd.5.md)).
 
 ## Related
 

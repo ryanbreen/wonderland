@@ -9,7 +9,7 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in 18 of its [19 
 **[Where it works](#where-it-works):** Linux: yes · macOS: no · FreeBSD: cannot check the system's passwords · Breenix: yes
 
 > [!NOTE]
-> **What's missing:** PAM. New passwords get a SHA-512 hash. The yescrypt hashes that Debian makes are checked only on Linux, with the system's libcrypt, and not in a [static build](../../README.md#passwords-and-static-binaries).
+> **What's missing:** PAM. The yescrypt hashes that Debian makes need [another program](../../README.md#passwords-of-debian).
 >
 > **Limits:** The other files in `/etc/security` do not take effect.
 
@@ -46,7 +46,7 @@ The limits of the caller stay, except that nobody gets the caller's right to a b
 
 A command from `-c` runs in a session of its own, without a terminal to send input to. `--session-command` keeps the caller's session. `--pty` gives the command a terminal of its own.
 
-su checks passwords hashed with SHA512 (`$6$`), SHA256, bcrypt, scrypt, MD5, DES, or the NT hash in every build. Only a Linux build that is not static also checks the yescrypt (`$y$`) that Debian's passwd writes, with the system's libcrypt. With any other hash, su says that it cannot check the password, starts nothing, and records why. [passwd(5)](passwd.5.md) says more.
+su checks passwords hashed with SHA512 (`$6$`), SHA256, bcrypt, scrypt, MD5, DES, or the NT hash. For the yescrypt (`$y$`) that Debian's passwd writes, it needs another program, `/usr/libexec/yescrypt-hash`. With any other hash, su says that it cannot check the password, starts nothing, and records why. [passwd(5)](passwd.5.md) says more.
 
 An expired or inactive account is refused, also when root asks. su says so after the right password, and not before. When the password of USER is due for a change, su asks for the current one and for a new one before it starts anything, also when root asks, as Debian's su does. An account without a password gets none this way: only root can set the first one, with passwd. Debian's su lets the next caller choose it. su warns in the days before a change is due, on standard output as in Debian.
 

@@ -122,7 +122,7 @@ Where names with control characters or invalid bytes are written as they are, as
 
 The offsets of `-D` are those of the names in what is written, also with `--color` and `--hyperlink`. Those of the GNU program leave the bytes of colors and links out. `-D` with `--zero` is an error.
 
-An owner or a group whose name cannot be found is shown as its number. [id(1)](id.md) says which sources of names a static program can ask on Linux.
+An owner or a group whose name cannot be found is shown as its number. [id(1)](id.md) says which sources of names there are on Linux.
 
 ## Related
 

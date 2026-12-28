@@ -72,6 +72,8 @@ fn memberships() {
     }
 }
 
+/// Linux has a resolver of its own in bu-inet.
+#[cfg(not(target_os = "linux"))]
 #[test]
 fn resolver() {
     use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};

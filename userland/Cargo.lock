@@ -6587,6 +6587,7 @@ name = "watchdog"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-inet",
  "bu-initctl",
  "bu-mount",
  "bu-opt",

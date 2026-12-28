@@ -291,10 +291,10 @@ fn mode(s: &[u8]) -> Outcome<u32> {
         .ok_or_else(|| format!("invalid mode '{}'", lossy(s)))
 }
 fn user(s: &[u8]) -> Outcome<u32> {
-    account(Table::Users, s).ok_or_else(|| format!("unknown user '{}'", lossy(s)))
+    account(Table::Users, s).map_err(|why| format!("unknown user '{}'{why}", lossy(s)))
 }
 fn group(s: &[u8]) -> Outcome<u32> {
-    account(Table::Groups, s).ok_or_else(|| format!("unknown group '{}'", lossy(s)))
+    account(Table::Groups, s).map_err(|why| format!("unknown group '{}'{why}", lossy(s)))
 }
 fn tokens(s: &[u8]) -> Vec<&[u8]> {
     s.split(u8::is_ascii_whitespace)

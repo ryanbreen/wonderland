@@ -100,8 +100,9 @@ pub fn stored<'a>(file: &'a [u8], user: &[u8]) -> Option<(&'a [u8], bool)> {
     found.map(|field| (field, true)).or(other)
 }
 
-/// Whether a password is the one that is stored, by the forms that the documentation names.
-pub fn is_right(stored: &[u8], password: &[u8]) -> bool {
+/// Whether a password is the one that is stored, by the forms that the documentation names, or
+/// why this system cannot check what is stored.
+pub fn is_right(stored: &[u8], password: &[u8]) -> Result<bool, &'static str> {
     let sha1 = |parts: [&[u8]; 2]| {
         let mut digest = bu_hash::new("sha1", None)?;
         parts.iter().for_each(|part| digest.update(part));
@@ -113,28 +114,28 @@ pub fn is_right(stored: &[u8], password: &[u8]) -> bool {
         a.len() == b.len() && a.iter().zip(b).fold(0, differ) == 0
     };
     if let Some(plain) = stored.strip_prefix(b"{PLAIN}") {
-        return same(plain, password);
+        return Ok(same(plain, password));
     }
     if let Some(text) = stored.strip_prefix(b"{SSHA}") {
         let Some(bytes) = bu_http::auth::unbase64(text).filter(|bytes| bytes.len() > 20) else {
-            return false;
+            return Ok(false);
         };
         let (hash, salt) = bytes.split_at(20);
-        return sha1([password, salt]).is_some_and(|made| same(&made, hash));
+        return Ok(sha1([password, salt]).is_some_and(|made| same(&made, hash)));
     }
     if let Some(text) = stored.strip_prefix(b"{SHA}") {
         let bytes = bu_http::auth::unbase64(text).unwrap_or_default();
-        return sha1([password, b""]).is_some_and(|made| same(&made, &bytes));
+        return Ok(sha1([password, b""]).is_some_and(|made| same(&made, &bytes)));
     }
     if stored.starts_with(b"$apr1$") {
-        return bu_crypt::check_apr1(stored, password);
+        return Ok(bu_crypt::check_apr1(stored, password));
     }
-    bu_crypt::check(stored, password).matches
-}
-
-/// Whether this system can check a stored password at all.
-pub fn is_known(stored: &[u8]) -> bool {
-    !stored.starts_with(b"$") || stored.starts_with(b"$apr1$") || bu_crypt::can_check(stored)
+    let checked = bu_crypt::check(stored, password);
+    // One check is all, because the time of a second one would tell that the user exists.
+    match checked.by {
+        None if stored.starts_with(b"$") => Err(checked.unchecked()),
+        _ => Ok(checked.matches),
+    }
 }
 
 #[cfg(test)]
@@ -179,10 +180,11 @@ mod tests {
                 .is_some_and(|(field, is_own)| { field.starts_with(b"{") && !is_own }));
         }
         assert_eq!(stored(b"#a:x\n", b"a"), None);
-        assert!(is_right(b"{PLAIN}p w", b"p w") && !is_right(b"{PLAIN}", b"x"));
+        assert_eq!((is_right(b"{PLAIN}p w", b"p w"), is_right(b"{PLAIN}", b"x")), (Ok(true), Ok(false)));
+        assert_eq!((is_right(b"$none$x", b"x"), is_right(b"none", b"x")), (Err(bu_crypt::UNCHECKED), Ok(false)));
         // The digest of "abc" in RFC 3174.
-        assert!(is_right(stored(file, b"b").unwrap().0, b"abc"));
-        assert!(!is_right(b"{SSHA}qZk+NkcGgWq6PiVxeFDCbJzQ2J0=", b"abc"));
+        assert_eq!(is_right(stored(file, b"b").unwrap().0, b"abc"), Ok(true));
+        assert_eq!(is_right(b"{SSHA}qZk+NkcGgWq6PiVxeFDCbJzQ2J0=", b"abc"), Ok(false));
         assert_eq!(
             credentials(b"bAsic YTpiOmM="),
             Some((b"a".to_vec(), b"b:c".to_vec()))

@@ -46,7 +46,11 @@ pub fn system(key: i32) -> io::Result<Option<i64>> {
     else {
         return Ok(None);
     };
-    query(-1, || crate::numbers::sysconf(key))
+    match query(-1, || crate::numbers::sysconf(key)) {
+        // The table above knows the name, and the C library of this build does not.
+        Err(e) if cfg!(target_os = "linux") && e.kind() == io::ErrorKind::InvalidInput => Ok(None),
+        value => value,
+    }
 }
 
 /// Utility syntax follows the host's _SC_2_VERSION unless explicitly overridden.
