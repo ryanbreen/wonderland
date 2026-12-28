@@ -72,6 +72,8 @@ pub mod swap;
 mod sysctl;
 pub mod sysinfo;
 pub mod trace;
+#[cfg(target_os = "linux")]
+pub mod tracer;
 pub mod tunnel;
 pub mod tuntap;
 pub mod usb;

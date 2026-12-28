@@ -44,6 +44,10 @@ pub(crate) mod number {
     pub const SENDMMSG: usize = 307;
     pub const FCHMODAT: usize = 268;
     pub const SETNS: usize = 308;
+    #[cfg(target_os = "linux")]
+    pub const PROCESS_VM_READV: usize = 310;
+    #[cfg(target_os = "linux")]
+    pub const PROCESS_VM_WRITEV: usize = 311;
     pub const KCMP: usize = 312;
     pub const SECCOMP: usize = 317;
     pub const GETRANDOM: usize = 318;
@@ -105,6 +109,10 @@ pub(crate) mod number {
     pub const SENDMMSG: usize = 269;
     pub const WAIT4: usize = 260;
     pub const SETNS: usize = 268;
+    #[cfg(target_os = "linux")]
+    pub const PROCESS_VM_READV: usize = 270;
+    #[cfg(target_os = "linux")]
+    pub const PROCESS_VM_WRITEV: usize = 271;
     pub const KCMP: usize = 272;
     pub const SECCOMP: usize = 277;
     pub const GETRANDOM: usize = 278;
