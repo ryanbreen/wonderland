@@ -35,6 +35,11 @@ fn submit_to(offers: &str, args: &[&str], verdict: &str, input: &[u8]) -> (Optio
 
 /// Be the relay of one connection.
 fn serve(relay: &TcpListener, offers: &str, verdict: &str) -> Vec<u8> {
+    serve_and(relay, offers, verdict, || ())
+}
+
+/// The same, and do something before the answer to DATA.
+fn serve_and(relay: &TcpListener, offers: &str, verdict: &str, then: impl Fn()) -> Vec<u8> {
     let (stream, _) = relay.accept().unwrap();
     stream
         .set_read_timeout(Some(Duration::from_secs(10)))
@@ -64,6 +69,7 @@ fn serve(relay: &TcpListener, offers: &str, verdict: &str) -> Vec<u8> {
             _ if data => "",
             b"DATA\r\n" => {
                 data = true;
+                then();
                 "354 go on"
             }
             _ if line.starts_with(b"EHLO") => offers,
@@ -365,6 +371,39 @@ fn whoever_joins_a_list_of_two_aliases_has_not_had_the_message() {
         "{shown}"
     );
     assert_eq!(shown.matches("\t <").count(), 1, "{shown}");
+}
+
+/// The queue took room for a short note about staff, and the list of staff grows while the mail
+/// server has the message. Without a note, the next run would send it to staff again.
+#[test]
+fn a_list_that_outgrows_its_room_leads_to_no_second_copy() {
+    let mut post = Post::new(
+        "grown",
+        "staff: :include:LIST\n4team: one@example.invalid\n",
+    );
+    post.host = "127.0.0.1";
+    let list = post.folder.join("list");
+    std::os::unix::fs::symlink(&list, &list).unwrap();
+    let queue = post.folder.join("queue");
+    assert_eq!(put(&queue, &["staff", "4team"]), Some(0));
+    let port = post.relay.local_addr().unwrap().port();
+    let mut child = post.command(port, &["-q"]).spawn().unwrap();
+    let got = serve_and(&post.relay, "250 here", "250 OK", || {
+        std::fs::remove_file(&list).unwrap();
+        let members = (0..30_000).map(|i| format!("member{i}@example.invalid\n"));
+        std::fs::write(&list, members.collect::<String>()).unwrap();
+    });
+    assert!(child.wait().unwrap().success());
+    assert_eq!(count(&got, b"RCPT TO:<staff@"), 1);
+    let envelope = std::fs::read_dir(&queue).unwrap().find_map(|file| {
+        let path = file.unwrap().path();
+        let named = path.file_name().unwrap().to_string_lossy();
+        named.starts_with("qf").then(|| path.clone())
+    });
+    let text = std::fs::read_to_string(envelope.unwrap()).unwrap();
+    assert!(text.contains("\nBstaff@"), "{}", text.len());
+    assert!(text.contains("\nR4team@"), "{}", text.len());
+    assert!(!text.contains("\nRstaff@") && text.len() < 1000);
 }
 
 /// The limit of the file size is an error that the caller hears of. Its signal would end

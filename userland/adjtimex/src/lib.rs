@@ -21,8 +21,10 @@ use std::{
     ffi::{OsStr, OsString},
     fmt::Display,
     io::{self, BufRead, Write},
+    os::fd::AsFd,
     path::Path,
     process::ExitCode,
+    time::{Duration, Instant},
 };
 
 const HELP: &str = "\
@@ -71,6 +73,9 @@ trait Host: Clocks {
     fn append(&mut self, path: &Path, text: &str) -> io::Result<()>;
 }
 
+/// How long another adjtimex may take to write to the log.
+const PATIENCE: Duration = Duration::from_secs(10);
+
 impl Host for Machine {
     fn adjust(&mut self, t: &mut Timex) -> io::Result<i32> {
         klog::adjtimex(t)
@@ -83,11 +88,60 @@ impl Host for Machine {
         Ok((sample.offset as f64 / 1e9, delay as f64 / 2e9))
     }
     fn append(&mut self, path: &Path, text: &str) -> io::Result<()> {
-        let mut file = std::fs::File::options()
-            .append(true)
-            .create(true)
-            .open(path)?;
-        file.write_all(text.as_bytes())
+        use std::os::unix::fs::{FileExt, MetadataExt};
+        let start = Instant::now();
+        let mut seen = false;
+        let (mut file, end) = loop {
+            if seen {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            // A pipe that is opened for reading too would not wait for its reader.
+            let plain = std::fs::metadata(path).map_or(true, |named| named.is_file());
+            let mut options = std::fs::File::options();
+            let mut file = match options.read(plain).append(true).create(true).open(path) {
+                // A rotation takes the log away before it makes the new one, and only then lets
+                // others write to it. This user may have no right to make a file there.
+                Err(e)
+                    if seen
+                        && e.kind() == io::ErrorKind::PermissionDenied
+                        && start.elapsed() <= PATIENCE =>
+                {
+                    continue
+                }
+                opened => opened?,
+            };
+            seen = true;
+            if text.is_empty() || !file.metadata()?.is_file() {
+                return file.write_all(text.as_bytes());
+            }
+            // Until this entry is there or gone again, no other one may follow it.
+            match bu_sys::lock_exclusive(file.as_fd()) {
+                Ok(()) => {
+                    // A rotation of the logs can have given the name to another file meanwhile.
+                    let open = file.metadata()?;
+                    let place = (open.dev(), open.ino());
+                    if std::fs::metadata(path).is_ok_and(|now| (now.dev(), now.ino()) == place) {
+                        break (file, open.len());
+                    }
+                }
+                Err(e) if e.kind() != io::ErrorKind::WouldBlock => return Err(e),
+                Err(_) => {}
+            }
+            if start.elapsed() > PATIENCE {
+                let text = "another program has it locked";
+                return Err(io::Error::new(io::ErrorKind::WouldBlock, text));
+            }
+        };
+        // A line that a crash cut short would take this one with it.
+        let mut last = [b'\n'];
+        if let Some(at) = end.checked_sub(1) {
+            file.read_exact_at(&mut last, at)?;
+        }
+        let start = if last == [b'\n'] { "" } else { "\n" };
+        file.write_all(format!("{start}{text}").as_bytes())
+            .inspect_err(|_| {
+                let _ = file.set_len(end);
+            })
     }
 }
 
@@ -353,12 +407,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let (mut host, stdin) = (Machine::default(), io::stdin());
-    let done = start(
-        &args,
-        &mut host,
-        &mut stdin.lock(),
-        &mut bu_sys::stdout(),
-    );
+    let done = start(&args, &mut host, &mut stdin.lock(), &mut bu_sys::stdout());
     match done {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {

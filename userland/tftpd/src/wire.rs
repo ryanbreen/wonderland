@@ -10,9 +10,16 @@ use std::{
     io::{self, Read, Write},
     net::{IpAddr, SocketAddr, UdpSocket},
     os::fd::AsFd,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::{AtomicU8, Ordering},
     time::{Duration, Instant},
 };
+
+/// What another request can do to a transfer: it can take the place of one whose client has not
+/// confirmed the port yet, or has been quiet for too long.
+pub(super) const OPEN: u8 = 0;
+const LIVE: u8 = 1;
+pub(super) const QUIET: u8 = 2;
+pub(super) const TAKEN: u8 = 3;
 
 const ERROR: u8 = 5;
 const DATA: u8 = 3;
@@ -203,7 +210,7 @@ impl Request<'_> {
 }
 
 struct Transfer<'a> {
-    pending: std::cell::Cell<Option<&'a AtomicBool>>,
+    state: &'a AtomicU8,
     cancel: io::PipeReader,
     socket: UdpSocket,
     peer: SocketAddr,
@@ -240,11 +247,16 @@ impl Transfer<'_> {
                     return Err(Stop::Silent);
                 }
                 self.send(packet).map_err(silent)?;
+                if interval > self.timeout {
+                    // Two packets had no answer. This changes nothing until the places run out.
+                    let (old, new) = (Ordering::AcqRel, Ordering::Acquire);
+                    let _ = self.state.compare_exchange(LIVE, QUIET, old, new);
+                }
                 interval *= 2;
                 deadline = Instant::now() + interval;
                 continue;
             }
-            if self.pending.get().is_some() {
+            if self.state.load(Ordering::Acquire) != LIVE {
                 let ready = bu_sys::terminal::poll_inputs(
                     &[self.socket.as_fd(), self.cancel.as_fd()],
                     left.as_millis() as i32 + 1,
@@ -288,14 +300,13 @@ impl Transfer<'_> {
             }
             let n = u16::from_be_bytes([buf[2], buf[3]]);
             if n == block {
-                if self
-                    .pending
-                    .take()
-                    .is_some_and(|claim| claim.swap(true, Ordering::AcqRel))
-                {
-                    return Err(Stop::Silent);
-                }
-                return Ok(len);
+                let old = self.state.load(Ordering::Acquire);
+                let taken = old != LIVE
+                    && self
+                        .state
+                        .compare_exchange(old, LIVE, Ordering::AcqRel, Ordering::Acquire)
+                        .map_or(true, |old| old == TAKEN);
+                return if taken { Err(Stop::Silent) } else { Ok(len) };
             }
             if n != before {
                 return Err(Stop::tell(4, "Illegal TFTP operation"));
@@ -446,13 +457,13 @@ pub(super) fn serve(
     peer: SocketAddr,
     packet: &[u8],
     cancel: io::PipeReader,
-    claim: &AtomicBool,
+    state: &AtomicU8,
 ) -> io::Result<()> {
     if local.ip().is_unspecified() && peer.ip().is_loopback() {
         local.set_ip(peer.ip());
     }
     let mut transfer = Transfer {
-        pending: std::cell::Cell::new(Some(claim)),
+        state,
         cancel,
         socket: bind(local, peer, service.ports)?,
         peer,

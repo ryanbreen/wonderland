@@ -98,7 +98,7 @@ Without /etc/syslog.conf and with nothing in the directory, everything goes to /
 .SS Destinations
 .TP
 .B /FILE
-Add the lines to a file. It is made, with the mode 0640, when the rules are read. With a dash in front, \-S does not hold for it. If it is a terminal, control characters appear as for users. A file and a pipe get them as they came, so look at a log with less(1) or cat \-v.
+Add the lines to a file. It is made, with the mode 0640, when the rules are read. With a dash in front, \-S does not hold for it. In every destination, a control character of a message appears as ^X, except for a tab and the byte 127, which reach the file unchanged, as in the original. A line end or a zero byte inside a message appears as a blank.
 .TP
 .B |PIPE
 Write the lines to a named pipe. A line for which there is no pipe, no reader, or no room is lost. Nothing is said about a pipe that is missing or that nobody reads, as with /dev/xconsole before xconsole starts.
@@ -107,7 +107,7 @@ Write the lines to a named pipe. A line for which there is no pipe, no reader, o
 Send the messages to port 514 of a host. Up to 1024 messages, and 1 MiB of them, wait for a host that has no address yet, and it is looked up again every 30 seconds. The log says when messages beyond that are dropped, and how many did not reach the host: when others go out again, and when the program ends. A host with an address is looked up again too, when a message comes 30 seconds or more after the last time, so that messages follow it to a new address. Until there is an answer, and if there is none, they go to the old one. An IPv4 address is preferred.
 .TP
 .B USER,USER...
-Write the lines to the terminals of these users. * is for everybody who is logged in. Control characters appear as ^X or M\-^X, so that a message cannot act on a terminal.
+Write the lines to the terminals of these users. * is for everybody who is logged in. The byte 127 appears as ^?, and the control characters from 0x80 to 0x9f appear as M\-^X, here and in a terminal that a /FILE rule names, so that a message cannot act on a terminal.
 .TP
 .B \-
 Write only the text of the messages to standard output. This is our own, for \-\-input.
@@ -124,7 +124,7 @@ HUP reads the rules again. If a file cannot be read, the old ones hold. TERM, IN
 .SH EXIT STATUS
 0 when a signal ended the program, and 64 for an error in the options, the rules' files, or the sockets.
 .SH DIFFERENCES
-GNU Inetutils differs in these points. It sends to other hosts only with \-r. It goes on without a socket or an address that it cannot use, and removes a plain file that is in the socket's place. It counts copies for another host whatever their priority, so an error can go unseen among them, and it writes control characters to a terminal that a /FILE rule names. Ours ends with an error and removes only a socket that nobody listens on. It goes on without the FILE of \-f. Without rules, its errors go to the console and its emergencies to everybody. It makes files that all may read. It takes any 16 characters in the form of a time for one; ours wants the name of a month and digits. It turns \-d on and off with the signal USR1, which ends ours, and shows other lines for it.
+GNU Inetutils differs in these points. It sends to other hosts only with \-r. It goes on without a socket or an address that it cannot use, and removes a plain file that is in the socket's place. It counts copies for another host whatever their priority, so an error can go unseen among them, and it writes control characters from 0x80 to 0x9f, and the byte 127, to a terminal as they came. It cuts a message off after 1024 bytes. Ours ends with an error and removes only a socket that nobody listens on. It goes on without the FILE of \-f. Without rules, its errors go to the console and its emergencies to everybody. It makes files that all may read. It takes any 16 characters in the form of a time for one; ours wants the name of a month and digits. It turns \-d on and off with the signal USR1, which ends ours, and shows other lines for it.
 .SH FILES
 /etc/syslog.conf, /etc/syslog.d, /run/syslog.pid
 .SH SEE ALSO
