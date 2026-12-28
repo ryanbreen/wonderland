@@ -93,31 +93,17 @@ fn the_ipv6_tables_answer_for_addresses_and_routes() {
         row(PREFIX, "40", NONE, "00000100", "00440001"),
         row(NONE, "00", ROUTER, "00000400", "00450003"),
         row(OWN, "80", NONE, "00000000", "80200001"),
-        row(
-            "ff000000000000000000000000000000",
-            "08",
-            NONE,
-            "00000100",
-            "00000001",
-        ),
+        row("ff000000000000000000000000000000", "08", NONE, "00000100", "00000001"),
     ]
     .concat();
-    let addresses = format!(
-        "{OWN} 03 40 00 00    test0\nfe80000000000000000000fffe000003 03 40 20 c0    test0\n"
-    );
+    let addresses = format!("{OWN} 03 40 00 00    test0\nfe80000000000000000000fffe000003 03 40 20 c0    test0\n");
     let device = "Inter-|\n face |\n test0: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n";
     let files = [
         ("proc/net/ipv6_route", &routes[..]),
         ("proc/net/if_inet6", &addresses),
-        (
-            "proc/net/route",
-            "Iface Destination Gateway Flags RefCnt Use Metric Mask MTU Window IRTT\n",
-        ),
+        ("proc/net/route", "Iface Destination Gateway Flags RefCnt Use Metric Mask MTU Window IRTT\n"),
         ("proc/net/dev", device),
-        (
-            "ioctl",
-            "test0 3 43 1 1400 02:00:00:00:00:03 7f000001 ff000000 0\n",
-        ),
+        ("ioctl", "test0 3 43 1 1400 02:00:00:00:00:03 7f000001 ff000000 0\n"),
     ];
     let root = Root::new("six", &files);
     let shown = |args: &str| {
@@ -137,10 +123,7 @@ fn the_ipv6_tables_answer_for_addresses_and_routes() {
     );
     let addresses = shown("-6 -o addr show dev test0");
     let lines: Vec<_> = addresses.lines().collect();
-    assert!(
-        lines[0].contains("inet6 2001:db8::7/64 scope global dynamic"),
-        "{addresses}"
-    );
+    assert!(lines[0].contains("inet6 2001:db8::7/64 scope global dynamic"), "{addresses}");
     assert!(!lines[0].contains("forever"), "{addresses}");
     assert!(lines[1].contains("scope link tentative"), "{addresses}");
     assert!(lines[1].contains("valid_lft forever"), "{addresses}");

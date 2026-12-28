@@ -94,37 +94,31 @@ impl Ip<'_> {
         for row in lines(&self.net.table("dev")?).skip(2) {
             let dev = Device::parse(row)?.dev;
             let l = self.net.link(dev)?;
-            let mut add =
-                |ip, len: u32, (scope, flags): (u8, u32), broadcast: Option<std::net::Ipv4Addr>| {
-                    let bytes = octets(ip);
-                    let family = if bytes.len() == 4 { INET } else { INET6 };
-                    let mut header = vec![family, len as u8, flags as u8, scope];
-                    header.extend(l.index.to_ne_bytes());
-                    let mut r = Request::new(addr::NEW, 0, &header);
-                    r.attr(addr::ADDRESS, &bytes);
-                    if let Some(b) = broadcast {
-                        r.attr(addr::BROADCAST, &b.octets());
-                    }
-                    if family == INET {
-                        r.name(addr::LABEL, dev);
-                    }
-                    // The table does not tell how long an address of a router's
-                    // prefix lasts.
-                    if flags & PERMANENT != 0 {
-                        let forever = [u32::MAX, u32::MAX, 0, 0].map(u32::to_ne_bytes).concat();
-                        r.attr(addr::LIFETIMES, &forever);
-                    }
-                    list.push(r.message())
-                };
+            let mut add = |ip, len: u32, (scope, flags): (u8, u32), broadcast: Option<std::net::Ipv4Addr>| {
+                let bytes = octets(ip);
+                let family = if bytes.len() == 4 { INET } else { INET6 };
+                let mut header = vec![family, len as u8, flags as u8, scope];
+                header.extend(l.index.to_ne_bytes());
+                let mut r = Request::new(addr::NEW, 0, &header);
+                r.attr(addr::ADDRESS, &bytes);
+                if let Some(b) = broadcast {
+                    r.attr(addr::BROADCAST, &b.octets());
+                }
+                if family == INET {
+                    r.name(addr::LABEL, dev);
+                }
+                // The table does not tell how long an address of a router's
+                // prefix lasts.
+                if flags & PERMANENT != 0 {
+                    let forever = [u32::MAX, u32::MAX, 0, 0].map(u32::to_ne_bytes).concat();
+                    r.attr(addr::LIFETIMES, &forever);
+                }
+                list.push(r.message())
+            };
             if let Some(c) = l.address.filter(|_| family != INET6) {
                 let scope = if l.flags & IFF_LOOPBACK != 0 { 254 } else { 0 };
                 let broadcast = c.broadcast().filter(|_| l.flags & IFF_BROADCAST != 0);
-                add(
-                    c.address(),
-                    c.prefix_len().into(),
-                    (scope, PERMANENT),
-                    broadcast,
-                )
+                add(c.address(), c.prefix_len().into(), (scope, PERMANENT), broadcast)
             }
             if family != INET {
                 for (ip, len, scope, flags) in self.net.v6(dev)? {
