@@ -1038,3 +1038,39 @@ fn ex_mode_goes_on_at_the_cursor() {
         assert_eq!(vi.editor.buffer.current(), 2);
     }
 }
+
+/// Measured in Vim: a command that does not exist is an error before a range that does not.
+#[test]
+fn a_line_is_checked_for_its_command_first() {
+    for (keys, wanted) in [
+        (":10 pears\r", "E492: Not an editor command: 10 pears"),
+        (":2,1pears\r", "E492: Not an editor command: 2,1pears"),
+        (":'xpears\r", "E20: Mark not set"),
+        (":10print\r", "E16: Invalid range"),
+    ] {
+        let vi = edit(b"a\nb\n", keys.as_bytes());
+        let message = String::from_utf8_lossy(&vi.message);
+        assert_eq!(message, wanted, "{keys:?}");
+    }
+}
+
+/// Measured in Vim: with the offset e it is the end of a match that is before or after the cursor.
+#[test]
+fn a_search_for_an_end_says_when_it_went_around() {
+    for (keys, wanted) in [
+        ("$?wren\r//e\r", "/wren/e"),
+        ("/wren/e\rn", "search hit BOTTOM, continuing at TOP"),
+    ] {
+        let vi = edit(b"a wren\nb wren here", format!("G{keys}").as_bytes());
+        let message = String::from_utf8_lossy(&vi.message);
+        assert!(message.starts_with(wanted), "{keys:?}: {message}");
+    }
+}
+
+/// Measured in Vim: numbers in a block leave the cursor at its left column.
+#[test]
+fn a_block_of_numbers_ends_at_its_corner() {
+    let vi = edit(b"a = 1\nb = 2\nc = 3", b"0ww\x16jjhhh\x01");
+    assert_eq!(vi.editor.buffer.bytes(), b"a = 2\nb = 3\nc = 4\n");
+    assert_eq!((vi.pos.row, vi.pos.col), (1, 1));
+}

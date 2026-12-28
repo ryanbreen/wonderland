@@ -85,6 +85,9 @@ pub enum Error {
     Unsigned,
     /// The server broke the protocol.
     Wrong(&'static str),
+    /// A message of SFTP begins with this length, which none has. Mostly it is text that the shell of
+    /// the account prints.
+    Noise(u32),
     /// The server ended the session, and said why: the number of RFC 4253 section 11.1, and a text.
     Left(u32, String),
     /// The server refused a channel, or what it was to do.
@@ -113,6 +116,11 @@ impl fmt::Display for Error {
             Self::Altered => f.write_str("a packet was altered on its way"),
             Self::Unsigned => f.write_str("the server did not prove that it has its host key"),
             Self::Wrong(what) => write!(f, "the server sent {what}"),
+            Self::Noise(size) => write!(
+                f,
+                "Received message too long {size}\n\
+                 Ensure the remote shell produces no output for non-interactive sessions."
+            ),
             Self::Left(_, why) => write!(f, "the server ended the session: {why}"),
             Self::Refused(what) => write!(f, "the server refused {what}"),
         }

@@ -7,6 +7,7 @@ import fcntl
 import os
 from pathlib import Path
 import pty
+import re
 import select
 import signal
 import subprocess
@@ -23,12 +24,53 @@ os.chdir(Path(__file__).resolve().parents[1] / "suite/inputs")
 PAGES = Path("pipe.in")
 
 
+class Screen:
+    """The text on a terminal, as far as less moves on it."""
+
+    PART = re.compile(rb"\x1b\[([?\d;]*)([A-Za-z])|\x1b(.)|([\r\n\b\a])|([^\x1b\r\n\b\a]+)", re.S)
+
+    def __init__(self, rows):
+        self.rows = [b""] * rows
+        self.y = self.x = 0
+        self.part = b""
+
+    def feed(self, data):
+        # The end of a sequence can come with the next bytes.
+        data = self.part + data
+        self.part = re.search(rb"(\x1b(\[[?\d;]*)?)?$", data)[0]
+        data = data.removesuffix(self.part)
+        for args, final, escape, control, text in self.PART.findall(data):
+            row = self.rows[self.y]
+            if text:
+                self.rows[self.y] = row[:self.x].ljust(self.x) + text + row[self.x + len(text):]
+                self.x += len(text)
+            elif control == b"\r":
+                self.x = 0
+            elif control == b"\b" or final == b"D":
+                self.x = max(0, self.x - int(args or 1))
+            elif control == b"\n":
+                if self.y == len(self.rows) - 1:
+                    self.rows = self.rows[1:] + [b""]
+                self.y = min(self.y + 1, len(self.rows) - 1)
+            elif escape == b"M" and self.y == 0:
+                self.rows = [b""] + self.rows[:-1]
+            elif final == b"H":
+                self.y, self.x = (int(n) - 1 for n in (args or b"1;1").split(b";"))
+            elif final == b"d":
+                self.y = int(args) - 1
+            elif final == b"K":
+                self.rows[self.y] = row[:self.x]
+            elif final == b"J":
+                self.rows[self.y:] = [row[:self.x]] + [b""] * (len(self.rows) - self.y - 1)
+
+
 class Pager(unittest.TestCase):
     def launch(self, *args, pipe=False, less="", history="-", folder=None, **more):
         master, slave = pty.openpty()
         self.addCleanup(os.close, slave)
         termios.tcsetwinsize(slave, (6, 80))
         self.saved = termios.tcgetattr(slave)
+        self.screen = Screen(6)
         self.master = master
 
         def session():
@@ -606,9 +648,9 @@ class Pager(unittest.TestCase):
         self.launch("-Ps?nfirst:later.", pipe=True)
         self.child.stdin.write(b"one\ntwo\n")
         self.child.stdin.flush()
-        self.until(b"first")
+        self.until(b"Waiting for data")
         self.child.stdin.close()
-        self.assertIn(b"\x1b[4;1Hone", self.until(b"two"))
+        self.assertIn(b"\x1b[4;1Hone", self.until(b"first"))
         os.write(self.master, b"q")
         self.assertEqual(self.status(), 0)
 
@@ -626,6 +668,240 @@ class Pager(unittest.TestCase):
         self.until(b"<FF>\x1b[27mtwo")
         os.write(self.master, b"q")
         self.assertEqual(self.status(), 0)
+
+    def send(self, text):
+        self.child.stdin.write(text)
+        self.child.stdin.flush()
+
+    def shows(self, ready):
+        """Read until the screen is as `ready` wants it."""
+        end = time.monotonic() + 5
+        while not ready(self.screen.rows):
+            left = max(0, end - time.monotonic())
+            self.assertTrue(select.select([self.master], [], [], left)[0], self.screen.rows)
+            self.screen.feed(os.read(self.master, 65536))
+
+    def stays(self, seconds=0.3):
+        """The screen is the same after a while."""
+        before = self.screen.rows[:]
+        end = time.monotonic() + seconds
+        while (left := end - time.monotonic()) > 0:
+            if select.select([self.master], [], [], left)[0]:
+                self.screen.feed(os.read(self.master, 65536))
+        self.assertEqual(self.screen.rows, before)
+
+    @staticmethod
+    def lines(first, last):
+        return b"".join(b"line %d\n" % n for n in range(first, last + 1))
+
+    @staticmethod
+    def page(top, last=b":"):
+        """A page with `top` in its first row, and `last` in the row under the text."""
+        return lambda rows: rows[0] == top and rows[4] and rows[-1].startswith(last)
+
+    def takes_keys(self):
+        """Wait until less, and not the terminal, shows what is typed."""
+        end = time.monotonic() + 5
+        while termios.tcgetattr(self.master)[3] & termios.ECHO:
+            self.assertLess(time.monotonic(), end)
+            time.sleep(0.01)
+
+    def running(self, *args, text=b"", **more):
+        """less on a pipe that has sent `text`, and that sends more when it is told to."""
+        self.launch(*args, pipe=True, **more)
+        self.send(text or self.lines(1, 20))
+        self.takes_keys()
+        if not args or not args[0].startswith("+"):
+            self.shows(self.page((text or b"line 1\n").partition(b"\n")[0]))
+
+    # Every command that waits: what comes in two parts, whether the pipe must end then, the row at
+    # the top after the command, and after an interrupt with only the first 20 lines there, and
+    # what is said then.
+    WAITS = [
+        (b"G", (21, 60), (61, 70), True, b"line 66", b"line 16", b":"),
+        (b"50p", (21, 60), (61, 80), True, b"line 41", b"line 11", b":"),
+        (b"40g", (21, 39), (40, 50), False, b"line 40", b"line 1", b"Cannot seek to line number 40 "),
+        (b"235P", (21, 30), (31, 40), False, b"line 31", b"line 1", b"Cannot seek to that file position"),
+        (b"20j", (21, 24), (25, 30), False, b"line 21", b"line 16", b":"),
+        # What shows a match needs what is lit up to 7168 bytes behind it.
+        (b"/ 31$\r", (21, 500), (501, 2000), False, b"line 31", b"line 1", b":"),
+        (b"2/ .1$\r", (21, 60), (61, 70), True, b"line 21", b"line 1", b":"),
+        (b"/\x17 3\r", (21, 60), (61, 70), True, b"line 3", b"line 1", b":"),
+    ]
+
+    def test_a_command_waits_for_its_text(self):
+        for keys, some, rest, close, top, _, _ in self.WAITS:
+            with self.subTest(keys=keys):
+                self.running()
+                # The keys that come meanwhile are for what comes after the wait.
+                os.write(self.master, keys + b"k")
+                stay = b"line 16" if keys == b"20j" else b"line 1"
+                self.shows(self.page(stay, b"Waiting for data"))
+                self.send(self.lines(*some))
+                if keys == b"20j":
+                    self.shows(self.page(b"line 20", b"Waiting for data"))
+                self.stays()
+                self.send(self.lines(*rest))
+                if close:
+                    self.stays()
+                    self.child.stdin.close()
+                before = b"line %d" % (int(top.split()[1]) - 1)
+                self.shows(self.page(before))
+                self.stays()
+                self.quit()
+
+    def test_what_ends_a_wait(self):
+        for keys, *_, top, said in self.WAITS:
+            # An interrupt drops the keys in line.
+            for stop in b"\x03", b"\x18":
+                with self.subTest(keys=keys, stop=stop):
+                    self.running()
+                    os.write(self.master, keys + b"k")
+                    self.shows(lambda rows: rows[-1].startswith(b"Waiting for data"))
+                    os.write(self.master, stop)
+                    self.shows(self.page(top, said))
+                    self.send(self.lines(21, 3000))
+                    self.stays()
+                    self.quit()
+            # A q leaves, also behind other keys, and one that belongs to a line does not.
+            with self.subTest(keys=keys, stop=b"q"):
+                self.running()
+                os.write(self.master, keys + b"k/q\r?\x1bq\r-Pq\r:eq\rm")
+                self.shows(lambda rows: rows[-1].startswith(b"Waiting for data"))
+                os.write(self.master, b"q")
+                self.stays()
+                self.quit()
+
+        # A new size and ^Z end it as well.
+        self.running()
+        os.write(self.master, b"G")
+        self.shows(self.page(b"line 1", b"Waiting for data"))
+        termios.tcsetwinsize(self.master, (8, 80))
+        self.screen = Screen(8)
+        self.shows(lambda rows: rows[-2:] == [b"line 20", b":"])
+        os.write(self.master, b"40g")
+        self.shows(lambda rows: rows[-1].startswith(b"Waiting for data"))
+        os.write(self.master, b"\x1a")
+        self.assertTrue(os.WIFSTOPPED(os.waitpid(self.child.pid, os.WUNTRACED)[1]))
+        self.child.send_signal(signal.SIGCONT)
+        self.shows(lambda rows: rows[-1].startswith(b"Cannot seek to line number 40 "))
+        self.quit()
+
+    def test_waits_before_the_first_screen(self):
+        cases = [
+            (b"+Gk", True, b"line 65", b"line 16", b":"),
+            (b"+40g", False, b"line 40", b"", b"Cannot seek to line number 40 "),
+            (b"+40", False, b"line 40", b"", b"Cannot seek to line number 40 "),
+            (b"+/ 31$", True, b"line 31", b"line 1", b":"),
+        ]
+        for args, close, top, partial, said in cases:
+            with self.subTest(args=args):
+                self.running(args.decode())
+                os.write(self.master, b"j")
+                self.stays()
+                self.assertEqual(self.screen.rows, [b""] * 6)
+                self.send(self.lines(21, 70))
+                if close:
+                    self.stays()
+                    self.child.stdin.close()
+                self.shows(self.page(b"line %d" % (int(top.split()[1]) + 1), b""))
+                self.quit()
+            with self.subTest(args=args, stop=b"\x03"):
+                self.running(args.decode())
+                os.write(self.master, b"j")
+                self.stays()
+                os.write(self.master, b"\x03")
+                self.shows(lambda rows: rows[0] == partial and rows[-1].startswith(said))
+                self.quit()
+        # Without any text, all keys wait but a q, which leaves with others before it.
+        for args in [], ["+G"], ["+40"], ["+/hit"], ["+F"]:
+            with self.subTest(args=args, stop=b"q"):
+                self.launch(*args, pipe=True)
+                self.takes_keys()
+                os.write(self.master, b"Gk")
+                self.stays()
+                self.quit()
+
+    def test_a_pipe_without_an_end(self):
+        for args, keys in ([], b"Gk"), (["+Gk"], b""), (["+F"], b""), ([], b"/hit\rk"):
+            for stop in b"\x03", b"q":
+                with self.subTest(args=args, keys=keys, stop=stop):
+                    self.launch(*args, pipe=True)
+                    writer = subprocess.Popen(
+                        ["sh", "-c", "i=0; while :; do i=$((i+1)); echo line $i; done"],
+                        stdout=self.child.stdin, stderr=subprocess.DEVNULL)
+                    self.addCleanup(writer.wait)
+                    self.addCleanup(writer.kill)
+                    if keys:
+                        self.shows(self.page(b"line 1"))
+                        os.write(self.master, keys)
+                        self.shows(self.page(b"line 1", b"Waiting for data"))
+                        self.stays()
+                    else:
+                        self.takes_keys()
+                    if stop == b"\x03":
+                        os.write(self.master, stop)
+                        self.shows(lambda rows: rows[0].startswith(b"line") and rows[-1] == b":")
+                        self.stays()
+                    self.quit()
+
+    def test_following_ends_with_an_interrupt(self):
+        for keys in b"F", b"/none\r\x03\x1bF":
+            with self.subTest(keys=keys):
+                self.running()
+                os.write(self.master, keys)
+                self.shows(self.page(b"line 16", b"Waiting for data"))
+                os.write(self.master, b"k")
+                self.send(self.lines(21, 30))
+                self.shows(self.page(b"line 26", b"Waiting for data"))
+                self.child.stdin.close()
+                self.stays()
+                os.write(self.master, b"\x18")
+                self.shows(lambda rows: rows[0] == b"line 26" and not rows[-1].startswith(b"Waiting"))
+                self.quit()
+
+    def test_a_line_that_grows(self):
+        # ESC-F finds what a line becomes.
+        self.running(text=b"hit\n" + self.lines(1, 2000) + b"prefix: ")
+        os.write(self.master, b"/hit\r\x1bF")
+        self.shows(lambda rows: rows[4].startswith(b"prefix:") and rows[-1].startswith(b"Waiting"))
+        self.send(b"hit\n")
+        self.shows(lambda rows: rows[4] == b"prefix: hit" and rows[-1] == b":")
+        self.quit()
+        # A line that was found is behind the search, whatever becomes of it.
+        self.running("-g", text=self.lines(1, 20) + b"hit " + b"x" * 2000)
+        os.write(self.master, b"/x$\r")
+        self.shows(lambda rows: rows[0].startswith(b"hit x") and rows[-1] == b":")
+        # It no longer matches when the search goes on, and does so again later.
+        self.send(b"y")
+        self.stays()
+        os.write(self.master, b"n")
+        self.shows(lambda rows: rows[-1].startswith(b"Waiting for data"))
+        self.send(b"x\n" + self.lines(21, 30))
+        self.stays()
+        self.send(b"next x\n" + self.lines(1, 20))
+        self.shows(self.page(b"next x"))
+        self.quit()
+
+    def test_keys_while_a_pattern_is_typed(self):
+        with tempfile.TemporaryDirectory() as root:
+            keys = Path(root) / "keys"
+            keys.write_text("zz forw-search END\\nj\n")
+            self.running("--incsearch", text=self.lines(1, 3000))
+            os.write(self.master, b"/line 3")
+            self.shows(self.page(b"line 3", b"/line 3"))
+            # The keys that come while a letter waits for a match are for the line, a q too.
+            os.write(self.master, b"z\x7f8q")
+            self.shows(self.page(b"line 3", b"Waiting for data"))
+            self.stays()
+            os.write(self.master, b"\x03")
+            self.shows(lambda rows: rows[-1] == b":")
+            self.quit()
+            # The rest of a binding does not keep q from leaving.
+            self.running(LESSKEYIN=str(keys))
+            os.write(self.master, b"zz")
+            self.shows(lambda rows: rows[-1].startswith(b"Waiting for data"))
+            self.quit()
 
 
 if __name__ == "__main__":

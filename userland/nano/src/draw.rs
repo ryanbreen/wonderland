@@ -23,7 +23,7 @@ pub(super) fn view_geometry(e: &Editor, (rows, cols): (usize, usize)) -> Geometr
     let o = &e.o;
     let page = e.viewer.is_some() || e.browser.is_some();
     let bars = !o.zero || page;
-    let help = rows >= 5 && (!o.hide || page);
+    let help = rows >= 5 && (!o.hide || e.viewer.is_some());
     let title = rows > 2 && (page || !o.zero && !o.minibar);
     let empty = title && o.empty && rows > 3;
     let below = if help { 2 } else { 0 };
@@ -57,9 +57,11 @@ pub(super) fn view_geometry(e: &Editor, (rows, cols): (usize, usize)) -> Geometr
 /// The state flags of the title bar and the minibar, each in its own place.
 fn flags(e: &Editor) -> String {
     let b = e.shown();
+    // The marked text of a replacement, which gets its mark back at the end.
+    let replacing = matches!(&e.ask, Some(editor::Ask::Each(_, sweep)) if sweep.mark.is_some());
     [
         (e.o.indent, 'I'),
-        (b.mark.is_some(), 'M'),
+        (b.mark.is_some() || replacing, 'M'),
         (e.o.hard_wrap, 'L'),
         (e.recording, 'R'),
         (e.o.wrap, 'S'),
@@ -73,16 +75,21 @@ fn title(e: &Editor, cols: usize) -> Row {
     let mut row = Row::default();
     row.paint(0..cols, o.bar_style());
     let bar = o.bar_style();
-    if let Some(b) = &e.browser {
+    if let Some(b) = e.browser.as_ref().filter(|_| e.viewer.is_none()) {
         let name = view::tail(b.dir.as_os_str().as_bytes(), cols.saturating_sub(7));
         let end = if name.ends_with(b"/") { &b""[..] } else { b"/" };
         let text = [b"DIR: ", &name[..], end].concat();
-        row.put(cols.saturating_sub(width(&text)) / 2, &text, cols, bar);
+        row.put(
+            cols.saturating_sub(width(&text)).div_ceil(2),
+            &text,
+            cols,
+            bar,
+        );
         return row;
     }
     if e.viewer.is_some() {
         let text = b"Main nano help text";
-        row.put(cols.saturating_sub(text.len()) / 2, text, cols, bar);
+        row.put(cols.saturating_sub(text.len()).div_ceil(2), text, cols, bar);
         return row;
     }
     let b = e.shown();
@@ -233,7 +240,7 @@ fn prompt(e: &Editor, cols: usize) -> (Row, usize) {
     let style = e.o.bar_style();
     row.paint(0..cols, style);
     let label = e.label();
-    let start = row.put(0, &label, cols, style);
+    let mut start = row.put(0, &label, cols, style);
     let choice = e.ask.as_ref().is_some_and(|a| e.menu_is_choice(a));
     if choice {
         let gap = usize::from(!matches!(
@@ -242,19 +249,25 @@ fn prompt(e: &Editor, cols: usize) -> (Row, usize) {
         ));
         return (row, (start + gap).min(cols - 1));
     }
-    // A long answer shows the part around the cursor.
-    let room = cols.saturating_sub(start).max(1);
+    if start + 3 > cols && cols > 5 {
+        // A few columns stay for the answer.
+        row = Row::default();
+        row.paint(0..cols, style);
+        let end = row.put(0, &label, cols - 5, style);
+        row.glyph(end, b":", 1, style);
+        start = cols - 3
+    }
+    // A long answer shows the part with the cursor, between marks that say that there is more.
+    let room = cols.saturating_sub(start + 2).max(1);
     let x = width(&e.prompt[..e.caret]);
-    let skip = if x + 1 < room {
-        0
-    } else {
-        (x + 2).saturating_sub(room)
-    };
+    let skip = x.saturating_sub(1) / room * room;
     let (mut col, mut seen) = (start, 0);
+    let more = width(&e.prompt) > skip + cols - start.min(cols);
     for (i, u) in e.prompt.unit_indices() {
         let (text, w) = glyph(&e.prompt[i..i + u.width()]);
         if seen >= skip {
-            if col + w > cols {
+            if col + w >= cols && more {
+                row.glyph(cols - 1, b">", 1, style);
                 break;
             }
             row.glyph(col, &text, w, style);
@@ -262,8 +275,8 @@ fn prompt(e: &Editor, cols: usize) -> (Row, usize) {
         }
         seen += w
     }
-    if skip > 0 && start < cols {
-        row.glyph(start, b"<", 1, style)
+    if skip > 0 && start > 0 && start <= cols {
+        row.glyph(start - 1, b"<", 1, style)
     }
     (row, (start + x - skip).min(cols - 1))
 }
@@ -474,7 +487,7 @@ pub(super) fn draw(e: &mut Editor, size: (usize, usize)) -> (Vec<Vec<u8>>, (usiz
         // No text is open yet.
         let (row, col) = prompt(e, cols);
         screen[geo.status] = row;
-        if rows >= 5 {
+        if geo.help {
             for (i, row) in menus::help_rows(e.menu(), &e.o, cols)
                 .into_iter()
                 .enumerate()
@@ -489,7 +502,7 @@ pub(super) fn draw(e: &mut Editor, size: (usize, usize)) -> (Vec<Vec<u8>>, (usiz
     if geo.title {
         screen[0] = title(e, cols);
     }
-    let mut cursor = match &e.browser {
+    let mut cursor = match e.browser.as_ref().filter(|_| e.viewer.is_none()) {
         Some(b) => browser(b, &geo, &mut screen, cols, &e.o),
         None => text(e, &geo, &mut screen, cols),
     };

@@ -29,16 +29,11 @@ impl Number {
 }
 
 impl Natural {
-    /// Whether this is a prime number, by the same tests as `Number::factors`. The time
-    /// depends on the number.
-    pub fn is_prime(&self) -> bool {
-        let limbs = self.limbs();
-        let small = self.to_u64().filter(|&n| n < u64::from(TRIAL));
-        if let Some(n) = small {
-            return n > 1 && (2..n).take_while(|d| d * d <= n).all(|d| n % d != 0);
-        }
-        let mut divisors = std::iter::once(2).chain((3..TRIAL).step_by(2));
-        divisors.all(|d| remainder(limbs, d) != 0) && prime(&Modulus::<Vec<u64>>::new(limbs))
+    /// Whether an odd number above 2^64 passes the strong Lucas test, as each prime does.
+    /// `Number::factors` calls a number prime that passes this and the strong tests to the first
+    /// 13 primes. The time depends on the number.
+    pub fn passes_lucas(&self) -> bool {
+        lucas(&Modulus::<Vec<u64>>::new(self.limbs()))
     }
 }
 

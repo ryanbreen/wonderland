@@ -185,7 +185,8 @@ impl History {
 
     /// Write the file again with what is new, if it can be written.
     pub fn save(&self, opt: &Options, marks: &[Mark]) {
-        if let Some(path) = &self.path {
+        let new = !self.new_search.is_empty() || !self.new_shell.is_empty() || opt.save_marks;
+        if let Some(path) = self.path.as_ref().filter(|_| new) {
             let _ = self.write(path, opt, marks);
         }
     }

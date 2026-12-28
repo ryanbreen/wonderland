@@ -156,8 +156,8 @@ const OPTIONS: &[Entry] = &[
     ("timeout", "to", Flag(true)),
     ("timeoutlen", "tm", Number(1000)),
     ("title", "", Flag(false)),
-    ("ttimeout", "", Flag(false)),
-    ("ttimeoutlen", "ttm", Number(usize::MAX)),
+    ("ttimeout", "", Flag(true)),
+    ("ttimeoutlen", "ttm", Number(100)),
     ("ttyfast", "tf", Flag(true)),
     ("undolevels", "ul", Number(1000)),
     ("undoreload", "ur", Number(10_000)),
@@ -394,15 +394,9 @@ const PASTED: &[&str] = &[
 ];
 
 fn lookup(key: &[u8]) -> Option<Entry> {
-    // Each key asks for many options by name. OPTIONS is in the order of the names, so those
-    // with one first letter are together.
-    let first = key.first();
-    let start = OPTIONS.partition_point(|(name, ..)| name.as_bytes().first() < first);
-    let mut near = OPTIONS[start..].iter().copied();
-    let named = near
-        .by_ref()
-        .take_while(|(name, ..)| name.as_bytes().first() == first)
-        .find(|(name, ..)| name.as_bytes() == key);
+    // Each key asks for many options by name, and OPTIONS is in the order of the names.
+    let named = OPTIONS.binary_search_by(|(name, ..)| name.as_bytes().cmp(key));
+    let named = named.ok().map(|at| OPTIONS[at]);
     named.or_else(|| {
         let mut all = OPTIONS.iter().copied();
         all.find(|(_, alias, _)| !key.is_empty() && alias.as_bytes() == key)

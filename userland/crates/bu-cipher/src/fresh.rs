@@ -2,6 +2,7 @@
 use super::{
     der::{integer, sequence, value},
     ec,
+    num::{Field, Num},
     private::{EC, RSA},
     random, rsa,
 };
@@ -109,10 +110,73 @@ fn inverse(a: &Natural, n: &Natural) -> Natural {
     }
     before
 }
+/// The odd primes below 2^13, as many together as have a product below 2^32.
+fn small_primes() -> Vec<(u64, Vec<u64>)> {
+    let mut groups = vec![(1, Vec::new())];
+    let is_prime = |n: &u64| (3..).step_by(2).take_while(|d| d * d <= *n).all(|d| n % d != 0);
+    for prime in (3..1 << 13).step_by(2).filter(is_prime) {
+        match groups.last_mut() {
+            Some((product, group)) if *product * prime >> 32 == 0 => {
+                *product *= prime;
+                group.push(prime);
+            }
+            _ => groups.push((prime, vec![prime])),
+        }
+    }
+    groups
+}
+/// Whether one of these primes divides a number.
+fn has_factor(limbs: &[u64], groups: &[(u64, Vec<u64>)]) -> bool {
+    groups.iter().any(|(product, group)| {
+        let rest = limbs.iter().rev().fold(0, |rest, limb| {
+            let high = (rest << 32 | limb >> 32) % product;
+            (high << 32 | limb & 0xffff_ffff) % product
+        });
+        group.iter().any(|prime| rest % prime == 0)
+    })
+}
+/// Whether an odd number above 41 passes the strong tests of Miller and Rabin to the first 13
+/// primes. Nearly each number that is no prime fails the first one.
+fn is_strong<const N: usize>(raw: &[u8]) -> bool {
+    let n = Num::<N>::read(raw);
+    let f = Field::new(n);
+    let (one, last) = (f.one(), f.negative(f.one()));
+    // Two to the half of what is one less than a prime is one or minus one (Euler's criterion),
+    // which takes no products but squares.
+    let mut power = one;
+    for bit in n.bits().take(64 * N - 1) {
+        power = f.square(power);
+        power = power.select(f.twice(power), bit);
+    }
+    if power != one && power != last {
+        return false;
+    }
+    let less = n.sub(Num::ONE).0;
+    let zeros = less.0.iter().take_while(|limb| **limb == 0).count();
+    let twos = 64 * zeros + less.0[zeros].trailing_zeros() as usize;
+    [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41].iter().all(|base| {
+        let mut own = Num::ZERO;
+        own.0[0] = *base;
+        let mut power = f.secret_power(f.encode(own), less.bits().take(64 * N - twos));
+        let mut left = twos;
+        while power != last && left > 1 && power != one {
+            power = f.square(power);
+            left -= 1;
+        }
+        power == last || power == one && left == twos
+    })
+}
 /// A prime of this many bits, whose two highest are set, so that the product of two has
 /// twice as many bits.
 fn prime(bits: usize) -> io::Result<Natural> {
     let one = Natural::from(1u64);
+    let small = small_primes();
+    let strong = |raw: &[u8]| match bits {
+        ..=1024 => is_strong::<16>(raw),
+        ..=1536 => is_strong::<24>(raw),
+        ..=2048 => is_strong::<32>(raw),
+        _ => is_strong::<64>(raw),
+    };
     loop {
         let mut raw = random::<512>()?[..bits.div_ceil(8)].to_vec();
         raw[0] &= 255 >> (raw.len() * 8 - bits);
@@ -120,7 +184,11 @@ fn prime(bits: usize) -> io::Result<Natural> {
         let found = number(&raw).combine(&highest, |a, b| a | b);
         let found = found.combine(&one, |a, b| a | b);
         // The exponent is prime, so it has to have no part in what is one less.
-        if found.sub(&one).div_small(EXPONENT).1 != 0 && found.is_prime() {
+        if !has_factor(found.limbs(), &small)
+            && found.sub(&one).div_small(EXPONENT).1 != 0
+            && strong(&bytes(&found))
+            && found.passes_lucas()
+        {
             return Ok(found);
         }
     }
@@ -263,16 +331,23 @@ mod tests {
         assert!(Rsa::new(512).is_err() && Rsa::new(16384).is_err());
     }
 
+    /// 2^127 - 1 and 2^255 - 19 are primes, as is 2^64 - 2^32 + 1, which is one after 32 twos.
     #[test]
-    fn small_primes() {
-        let found: Vec<u64> = (0..50).filter(|n| Natural::from(*n).is_prime()).collect();
-        assert_eq!(
-            found,
-            [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47]
-        );
-        // 2^127 - 1 is prime, and 2^128 + 1 has no small factor.
-        let one = Natural::from(1u64);
-        assert!(Natural::power_of_two(127).sub(&one).is_prime());
-        assert!(!Natural::power_of_two(128).add(&one).is_prime());
+    fn primes() {
+        let less = |bits, n: u64| Natural::power_of_two(bits).sub(&Natural::from(n));
+        for prime in [less(127, 1), less(255, 19), less(64, (1 << 32) - 1)] {
+            assert!(is_strong::<4>(&bytes(&prime)));
+            assert!(prime.bits() == 64 || prime.passes_lucas());
+        }
+        // 2047 passes the test to two, and the last one passes those to two, three, five, and seven.
+        let other = Natural::power_of_two(128).add(&Natural::from(1u64));
+        for odd in [other.clone(), Natural::from(2047u64), Natural::from(3_215_031_751u64)] {
+            assert!(!is_strong::<4>(&bytes(&odd)));
+        }
+        assert!(!other.passes_lucas());
+        let small = small_primes();
+        assert_eq!(small.iter().map(|(_, group)| group.len()).sum::<usize>(), 1027);
+        assert!(!has_factor(other.limbs(), &small));
+        assert!(has_factor(less(127, 1).mul_small(8191).limbs(), &small));
     }
 }

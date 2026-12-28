@@ -30,8 +30,9 @@ pub(crate) struct Parts {
     restricted: bool,
 }
 
-/// How long an Escape waits where nothing says how long.
-const ESCAPE: Duration = Duration::from_millis(50);
+/// How long an Escape waits for the rest of a key where nothing says how long. A slow line can
+/// bring the bytes of an arrow key one by one, and text would change if they came apart.
+pub(crate) const ESCAPE: Duration = Duration::from_millis(100);
 
 /// The name that the terminal has from the editor. It gets its own one back at the end.
 #[derive(Default)]
@@ -166,9 +167,6 @@ impl Console {
     }
 
     fn wait(&self, parts: &mut Parts, limit: Duration, escape: Duration) -> io::Result<Input> {
-        if self.record.is_none() && escape == ESCAPE && !parts.decoder.in_paste() {
-            return parts.decoder.read_distinct_lf(&mut parts.tty, limit);
-        }
         read_input(
             &mut parts.decoder,
             &mut parts.tty,
