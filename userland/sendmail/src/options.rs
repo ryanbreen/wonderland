@@ -13,7 +13,8 @@ const HELP: &str = "Usage: sendmail [OPTION]... [RECIPIENT]...
        mailq
        newaliases
 Send standard input as mail: to this host's mail server or another relay, or to
-the mailboxes of this host. SMTPHOST and SMTPPORT name the relay (port 25 here).
+the mailboxes of this host. SMTPHOST and SMTPPORT name the relay (port 25 here),
+or else /etc/mail/sendmail.cf does.
   -t             include recipients from To, Cc, and Bcc fields
   -f, -r ADDRESS  select the return address for the envelope
   -F NAME        give the sender's full name, for a message without a From field
@@ -40,6 +41,7 @@ the mailboxes of this host. SMTPHOST and SMTPPORT name the relay (port 25 here).
   -v             show the conversation with the relay
   -O NAME=VALUE, -oXVALUE  set AliasFile (A), DeliveryMode (d), ErrorMode (e),
                  IgnoreDots (i), MeToo (m), QueueDirectory (Q), or Verbose (v)
+  -C FILE        read this file in place of /etc/mail/sendmail.cf
   -Ac, -Am       choose a configuration, of which there is one here
 Blind addresses are removed from the message.";
 
@@ -99,6 +101,8 @@ pub struct Options {
     pub tag: String,
     pub queue: Option<PathBuf>,
     pub aliases: Option<PathBuf>,
+    /// The configuration.
+    pub settings: Option<PathBuf>,
     pub recipients: Vec<Vec<u8>>,
 }
 
@@ -130,6 +134,7 @@ pub fn read(argv: &[OsString]) -> io::Result<Option<Options>> {
         tag: "sendmail".into(),
         queue: None,
         aliases: None,
+        settings: None,
         recipients: Vec::new(),
     };
     let mut args = argv.iter().skip(1);
@@ -262,6 +267,7 @@ impl Options {
         let text = || String::from_utf8_lossy(value).into_owned();
         match (flag, value) {
             (b'A', b"c" | b"m") => {}
+            (b'C', _) => self.settings = Some(OsStr::from_bytes(value).into()),
             (b'F', _) => self.name = value.to_vec(),
             (b'f' | b'r', _) => self.sender = Some(value.to_vec()),
             (b'B', kind) if kind.eq_ignore_ascii_case(b"8BITMIME") => self.seven = false,

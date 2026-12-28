@@ -11,6 +11,7 @@ mod relay;
 mod report;
 mod rights;
 mod saved;
+mod settings;
 use address::{Found, Place, Recipient, Rights, Site, Stop};
 use message::{addresses, invalid};
 use options::{Mode, Options, Run};
@@ -18,6 +19,7 @@ use queue::{Envelope, Had, Queue};
 use relay::{Extras, Relay, Reply, Route};
 use report::{Fate, Report};
 use saved::Saved;
+use settings::Settings;
 use std::{
     cell::RefCell,
     collections::BTreeSet,
@@ -179,14 +181,15 @@ impl Service {
                 78,
             ));
         }
-        if !trusted && (set.queue.is_some() || set.aliases.is_some()) {
-            let text = "the queue and the aliases cannot be chosen with the rights of a group";
+        if !trusted && (set.queue.is_some() || set.aliases.is_some() || set.settings.is_some()) {
+            let text = "the queue, the aliases, and the configuration cannot be chosen with \
+                the rights of a group";
             return Err(usage(text.into()));
         }
         let directory = set.queue.clone().unwrap_or_else(|| queue::DIRECTORY.into());
         Ok(Self {
             site: Site::read(set.aliases.as_deref())?,
-            route: Route::new(trusted)?,
+            route: Route::new(trusted, Settings::read(set.settings.as_deref())?)?,
             queue: Queue { directory },
             aliases: !set.plain,
             verbose: set.verbose,

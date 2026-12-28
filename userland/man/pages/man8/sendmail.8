@@ -15,12 +15,12 @@ sendmail \- send a prepared message, or run and list the mail queue
 Read a message from standard input and send it. The options and what they print follow
 the sendmail command of Sendmail 8.18.1.
 .PP
-The message goes to the mail server of SMTPHOST and SMTPPORT, or to that of this host on
-port 25. A mail server on this host gets every message. When it does not answer, or when
-SMTPHOST names another host, mail for this host goes to its mailboxes, and mail for other
+The message goes to the mail server of SMTPHOST and SMTPPORT, to the relay of
+/etc/mail/sendmail.cf, or else to the server of this host on port 25. A mail server on this host gets every message. When it does not answer, or when
+the relay is another host, mail for this host goes to its mailboxes, and mail for other
 hosts goes to the relay. What the relay does not take now waits in the queue, and
 .B sendmail \-q
-tries it again. Use a trusted relay that accepts plain SMTP.
+tries it again. A relay that has TLS gets the message over TLS.
 .PP
 Mail is for this host if its address has no domain, or has the name of this host, its
 name without the domain, localhost, a loopback address in brackets, or a name in
@@ -128,12 +128,60 @@ Set an option by its name or its letter: AliasFile (A), DeliveryMode (d), ErrorM
 IgnoreDots (i), MeToo (m), QueueDirectory (Q), and Verbose (v). The queue needs an absolute
 path. MeToo can only be on, as with \-m.
 .TP
+.B \-C FILE
+Read this file in place of /etc/mail/sendmail.cf.
+.TP
 .B \-Ac, \-Am
 Choose the configuration for submission or for a mail server. There is one here, and both
 choose it.
 .TP
 .B \-m
 Send to the caller too when an alias names the caller, which is always done.
+.SH RELAY
+These lines of /etc/mail/sendmail.cf name a relay that is used for all users, and its port,
+which is 25 without the second line:
+.PP
+.nf
+    DS[mail.example.org]
+    Mrelay, P=[IPC], A=TCP $h 587
+.fi
+.PP
+A name before the host and a colon, such as esmtp:, chooses another line with M. These
+lines count too:
+.TP
+.B O CACertFile=FILE, O CACertPath=FOLDER
+The authorities that can vouch for the relay, in place of those of the system. The files in
+the folder have names that are hashes, as c_rehash makes them.
+.TP
+.B O ClientCertFile=FILE, O ClientKeyFile=FILE
+The certificate to show a relay that asks for one, and its key.
+.TP
+.B Kauthinfo hash FILE
+The file with the logins, in place of /etc/mail/authinfo.
+.PP
+No other line of that file has any effect here. The original reads all of them.
+.PP
+A line of /etc/mail/authinfo has a relay, by its name or its address, and how to sign in
+there:
+.PP
+.nf
+    AuthInfo:mail.example.org "U:ann" "P:secret"
+.fi
+.PP
+A line without a name counts for all relays that have none of their own. I: is the name that
+signs in, and U: the user to act as, if that is another one. P: is the password, and M: the
+mechanisms to use, of PLAIN, LOGIN, and CRAM-MD5. An equals sign in place of the colon means
+that the text is in Base64. R: is for a mechanism that is not here. This command reads the
+text itself, and not the table that makemap makes of it.
+.PP
+The password goes only over TLS, to a relay whose certificate is for that name and comes from
+an authority that counts, or to this host. Otherwise, and when the login fails, the message
+waits in the queue. A file that everybody can read is refused. Give it to root and the group
+mail, with the mode 640, if this command is installed with the rights of that group.
+Otherwise mail of other users to a relay waits until root runs the queue.
+.PP
+Without a login, TLS keeps others from listening, but the certificate is not looked at, as in
+the original.
 .SH ALIASES
 Each line of /etc/mail/aliases, or of /etc/aliases if that does not exist, has a name, a
 colon, and addresses with commas between them. A line that starts with a blank continues
@@ -196,13 +244,26 @@ the message waits in the queue. There is no lock file when an account is called 
 The mailbox must be a plain file with one link that belongs to the recipient. A new one is
 readable by its owner only.
 .PP
-sendmail writes with the rights of its caller. A user who may not write another user's
-mailbox needs a mail server on this host. A job of cron sends its output as the user of the
-job, who can write a mailbox of its own that exists.
+sendmail writes with the rights of its caller. A job of cron sends its output as the user of
+the job. So that this works for all users without a mail server on this host, install the
+command, the mailboxes, and the queue with the rights of the group mail, and let root run
+the queue, here every ten minutes from /etc/crontab:
+.PP
+.nf
+    chown root:mail /usr/sbin/sendmail /var/mail /var/spool/mqueue\-client
+    chmod 2755 /usr/sbin/sendmail
+    chmod 2775 /var/mail
+    chmod 2770 /var/spool/mqueue\-client
+
+    */10 * * * * root /usr/sbin/sendmail \-q
+.fi
+.PP
+A user's own mailbox then gets the mail at once. Mail to another user waits for the run of
+root.
 .SH ENVIRONMENT
 SMTPHOST and SMTPPORT name the relay, TMPDIR is the folder for the copy of the message, and
 TZ is the time zone. In a process that got the rights of another user or group with the
-command, they are ignored, and \-oQ and \-oA are refused.
+command, they are ignored, and \-C, \-oQ, and \-oA are refused.
 .SH FILES
 .TP
 .B /etc/mail/aliases, /etc/aliases
@@ -210,6 +271,9 @@ Aliases.
 .TP
 .B /etc/mail/local-host-names
 More names of this host, one on each line.
+.TP
+.B /etc/mail/sendmail.cf, /etc/mail/authinfo
+The relay, and how to sign in there.
 .TP
 .B /var/spool/mqueue-client
 The queue. It must exist, and its user must have the right to write it. Each message has two
@@ -219,11 +283,12 @@ system log. Their format is that of this command, and files
 of the original are refused.
 .SH LIMITS
 Refused with an error: the modes \-ba, \-bd, \-bD, \-bh, \-bH, \-bP, \-bs, and \-bt, \-N delay,
-\-qp, \-qG, \-qQ, the options \-c, \-C, \-d, \-D, \-e, \-M, \-p, \-P, \-Q, \-s, \-T, \-U, and
+\-qp, \-qG, \-qQ, the options \-c, \-d, \-D, \-e, \-M, \-p, \-P, \-Q, \-s, \-T, \-U, and
 \-X, and all other names and letters of \-O and \-o.
 .PP
 Mail does not go straight to the mail servers of other domains: a relay has to do that. The
-relay is spoken to without encryption and without a password.
+host in DS is called itself, and never a mail exchanger of its domain. A relay that starts
+with TLS, as on port 465, is not reached.
 Addresses in the message's own fields get a domain and are otherwise sent as written.
 .PP
 A message waits for at most five days, and then the sender gets it back. A report that
