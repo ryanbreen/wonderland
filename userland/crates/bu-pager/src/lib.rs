@@ -636,6 +636,7 @@ fn view(
         }
         if following && opt.close && src.pipe && src.eof {
             following = false;
+            to_end = true;
             changed = true
         }
         if !setup && (src.len != 0 || src.eof) {
@@ -987,6 +988,8 @@ fn view(
                 number.clear();
                 editor.take();
                 given_up = Some(top);
+                // The terminal drops what it had not shown yet when it sends the signal.
+                display.repaint();
                 display.resume()?;
                 display.bell(opt, false)?;
                 changed = true;

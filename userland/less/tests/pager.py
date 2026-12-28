@@ -32,8 +32,13 @@ class Screen:
     def __init__(self, rows):
         self.rows = [b""] * rows
         self.y = self.x = 0
+        self.part = b""
 
     def feed(self, data):
+        # The end of a sequence can come with the next bytes.
+        data = self.part + data
+        self.part = re.search(rb"(\x1b(\[[?\d;]*)?)?$", data)[0]
+        data = data.removesuffix(self.part)
         for args, final, escape, control, text in self.PART.findall(data):
             row = self.rows[self.y]
             if text:
