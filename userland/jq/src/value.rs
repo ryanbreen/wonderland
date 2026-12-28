@@ -371,30 +371,27 @@ impl Value {
             _ => false,
         }
     }
-    /// The digits of a number, if they say more than its double. All that is known of a small
-    /// whole number is its double, which has the same ones. Of what was calculated, only ALL
-    /// makes a text.
-    fn exact(&self, all: bool) -> Option<Cow<'_, [u8]>> {
-        let Self::Number(number) = self else { return self.digits().map(Cow::Borrowed) };
-        if !all && !(number.abs() < 1e15 && number.trunc() == *number) {
-            return None;
+    /// The digits of a number: those that it was written with, or else the text of its double.
+    fn exact(&self) -> Cow<'_, [u8]> {
+        if let Some(digits) = self.digits() {
+            return Cow::Borrowed(digits);
         }
         let mut text = Vec::new();
-        number::write(&mut text, *number);
-        Some(Cow::Owned(text))
+        if let Self::Number(number) = self {
+            // No written number is as large as an infinite one.
+            match number.is_infinite() {
+                true if *number > 0.0 => text.extend_from_slice(b"1E+9999999999"),
+                true => text.extend_from_slice(b"-1E+9999999999"),
+                false => number::write(&mut text, *number),
+            }
+        }
+        Cow::Owned(text)
     }
-    /// The order that comparisons use: null, false, true, numbers, strings, arrays, and objects.
-    /// A number that was calculated is equal to all written ones that have its double, which
-    /// need not be equal to each other.
+    /// The one order of all values, which everything that compares or sorts goes by: null, false,
+    /// true, numbers, strings, arrays, and objects. Numbers go by their doubles, and those with
+    /// the same double by their digits, also if only one of them was written. So two values that
+    /// are equal to a third one are equal.
     pub fn order(&self, other: &Self) -> Ordering {
-        self.compared(other, false)
-    }
-    /// The order to sort by. A number that was calculated has the place of its own text, so
-    /// that two values that are equal to a third one are equal.
-    pub fn rank(&self, other: &Self) -> Ordering {
-        self.compared(other, true)
-    }
-    pub fn compared(&self, other: &Self, all: bool) -> Ordering {
         if let (Self::Number(a), Self::Number(b)) = (self, other) {
             return number::order(*a, *b);
         }
@@ -405,17 +402,14 @@ impl Value {
             (Self::Bool(a), Self::Bool(b)) => a.cmp(b),
             (Self::Array(a), Self::Array(b)) => {
                 let (a, b) = (a.as_slice(), b.as_slice());
-                let pairs = a.iter().zip(b).map(|(a, b)| a.compared(b, all));
+                let pairs = a.iter().zip(b).map(|(a, b)| a.order(b));
                 let unequal = pairs.into_iter().find(|order| order.is_ne());
                 unequal.unwrap_or_else(|| a.len().cmp(&b.len()))
             }
-            (Self::Object(a), Self::Object(b)) => a.compared(b, all),
+            (Self::Object(a), Self::Object(b)) => a.order(b),
             _ => match (self.number(), other.number()) {
                 (Some(a), Some(b)) => match number::order(a, b) {
-                    Ordering::Equal => match (self.exact(all), other.exact(all)) {
-                        (Some(a), Some(b)) => number::order_digits(&a, &b),
-                        _ => Ordering::Equal,
-                    },
+                    Ordering::Equal => number::order_digits(&self.exact(), &other.exact()),
                     unequal => unequal,
                 },
                 _ => self.kind().cmp(&other.kind()),
@@ -440,4 +434,30 @@ impl PartialEq for Value {
             },
         }
     }
+}
+
+#[test]
+fn there_is_one_order() {
+    let written = |text: &str| number::canonical(text.as_bytes()).unwrap();
+    let near = "9007199254740995 9007199254740996 9007199254740996.0 9007199254740997";
+    let words = format!("{near} 0.5 0.50 0.50000000000000001 -0.0 1E-1000 1E+999 -1E+1000");
+    let mut all: Vec<Value> = words.split(' ').map(written).collect();
+    let made = [0.5, 0.0, 9007199254740996.0, f64::INFINITY, f64::NEG_INFINITY, f64::NAN];
+    all.extend(made.map(Value::from));
+    // Of any three values, each two have the order that the other two pairs ask for.
+    for a in &all {
+        for b in &all {
+            assert_eq!(a.order(b), b.order(a).reverse());
+            for c in &all {
+                if a.order(b).is_le() && b.order(c).is_le() {
+                    let equal = a.order(b).is_eq() && b.order(c).is_eq();
+                    assert!(a.order(c).is_le() && a.order(c).is_eq() == equal);
+                }
+            }
+        }
+    }
+    assert!(Value::from(0.5) == written("0.50"));
+    assert!(Value::from(0.5).order(&written("0.50000000000000001")).is_lt());
+    assert!(Value::from(9007199254740996.0) != written("9007199254740997"));
+    assert!(Value::from(f64::INFINITY).order(&written("1E+999999999")).is_gt());
 }

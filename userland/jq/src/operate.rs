@@ -495,7 +495,7 @@ pub fn delete(root: Value, paths: &Value) -> Result<Value> {
     Ok(root)
 }
 fn order_paths(a: &[Value], b: &[Value]) -> Ordering {
-    let pairs = a.iter().zip(b).map(|(a, b)| a.rank(b));
+    let pairs = a.iter().zip(b).map(|(a, b)| a.order(b));
     let unequal = pairs.into_iter().find(|order| order.is_ne());
     unequal.unwrap_or_else(|| a.len().cmp(&b.len()))
 }

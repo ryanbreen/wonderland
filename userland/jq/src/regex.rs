@@ -49,20 +49,29 @@ fn translated(pattern: &str) -> Result<Translated> {
                         let name = after[1..].strip_prefix('<').map(|name| (name, '>'));
                         let name = name.or(after[1..].strip_prefix('\'').map(|name| (name, '\'')));
                         let name = name.and_then(|(name, close)| name.split_once(close));
-                        text.push('\\');
-                        text.push(letter);
                         if let Some((name, after)) = name.filter(|name| begins_name(name.0)) {
-                            text.push('<');
-                            let own = all.names.iter().find(|(_, known)| known == name);
-                            if own.is_none() && letter == 'k' {
-                                missing = missing.or(Some(name));
+                            let own = all.names.iter().filter(|(_, known)| known == name);
+                            let to = |own: &str| format!("\\{letter}<{own}>");
+                            let mut ways: Vec<_> = own.map(|(own, _)| to(own)).collect();
+                            if ways.is_empty() {
+                                if letter == 'k' {
+                                    missing = missing.or(Some(name));
+                                }
+                                ways.push(to(&own_name(name)));
                             }
                             called = called.or(Some(name));
-                            text.push_str(&own.map_or_else(|| own_name(name), |own| own.0.clone()));
-                            text.push('>');
+                            if letter == 'k' && ways.len() > 1 {
+                                // The last group that has what comes here, and then no other one.
+                                ways.reverse();
+                                text.push_str(&format!("(?>{})", ways.join("|")));
+                            } else {
+                                text.push_str(&ways[0]);
+                            }
                             rest = after;
                             continue;
                         }
+                        text.push('\\');
+                        text.push(letter);
                     }
                     // Capital letters are those also where the case of others says nothing.
                     'p' | 'P' if !class && after[1..].starts_with('{') => {

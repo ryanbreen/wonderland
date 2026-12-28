@@ -4,7 +4,7 @@
 
 Filter, change, and format JSON.
 
-Compared with **jq 1.7.1**, the version in Debian 13, in 87 of its [91 test cases](../../userland/jq/suite).
+Compared with **jq 1.7.1**, the version in Debian 13, in 87 of its [92 test cases](../../userland/jq/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -305,7 +305,7 @@ These differ from the reference on purpose:
 - Times before 1970 with a fraction round down, strflocaltime names the zone and its offset from UTC as they are, and todate makes a valid date of a 14th month. So does strptime for a week or a day beyond the ends of its year. A format that is no string is an error that can be caught.
 - A pattern that can match nothing does so once at each place, also after characters of several bytes.
 - path(reduce ...) and path(foreach ...) give the path, however many steps there are.
-- A calculated whole number below 1e15 compares by its digits, as a written one does: 1.0000000000000000001 == (0 + 1) is false. sort, unique, and `group_by` have one order for all numbers. In the reference, a calculated number equals all written ones that round to it, and the result depends on where each one was.
+- All that compares or sorts has one order for all numbers, whether written or calculated. A calculated number has the value that jq prints for it, so that (1/2) == 0.5 is true. It is not equal to a written one that only rounds to it, as one of 17 digits or more can: for 1234567890123456789, . == floor is false, but (. + 0) == floor is true. The infinite number is greater than 1e1000. In the reference, a calculated number equals all written ones that round to it, also where these are not equal to each other, and the results of sort and `group_by` then depend on where each one was.
 - A name of a group that is no plain word, as in (?\<a-b>x), can also be used in \\k\<a-b>.
 - A program may have carriage returns at the ends of its lines, and jq says so when all it was given is a directory.
 

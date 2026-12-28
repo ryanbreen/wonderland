@@ -809,6 +809,15 @@
       "fixture": "shop"
     },
     {
+      "id": "group-twice",
+      "argv": [
+        "-c",
+        ". as [$t, $p] | [$t | match($p).string]"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
       "id": "weeks",
       "argv": [
         "-c",

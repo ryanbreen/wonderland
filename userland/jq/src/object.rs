@@ -138,11 +138,11 @@ impl Object {
         entries
     }
     /// By the lists of names first, and then by the values, name by name.
-    pub fn compared(&self, other: &Self, all: bool) -> Ordering {
+    pub fn order(&self, other: &Self) -> Ordering {
         let (a, b) = (self.sorted(), other.sorted());
         let names = a.iter().map(|entry| entry.0.as_bytes());
         names.cmp(b.iter().map(|entry| entry.0.as_bytes())).then_with(|| {
-            let orders = a.iter().zip(&b).map(|(a, b)| a.1.compared(&b.1, all));
+            let orders = a.iter().zip(&b).map(|(a, b)| a.1.order(&b.1));
             orders.into_iter().find(|order| order.is_ne()).unwrap_or(Ordering::Equal)
         })
     }

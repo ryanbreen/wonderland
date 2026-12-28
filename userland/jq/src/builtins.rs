@@ -526,7 +526,7 @@ fn array_of(value: Value) -> Result<Vec<Value>> {
 }
 fn sort(value: Value) -> Result<Value> {
     let mut items = array_of(value)?;
-    items.sort_by(Value::rank);
+    items.sort_by(Value::order);
     Ok(items.into())
 }
 fn unique(value: Value) -> Result<Value> {
@@ -537,7 +537,7 @@ fn unique(value: Value) -> Result<Value> {
             return not_both(&value, own, "sorted, as they are not both arrays");
         }
     };
-    items.sort_by(Value::rank);
+    items.sort_by(Value::order);
     items.dedup_by(|b, a| !is_nan(a) && a.order(b).is_eq());
     Ok(items.into())
 }
@@ -631,10 +631,17 @@ fn search(value: &Value, wanted: &Value) -> Result<Value> {
             _ => index(value, &0.0.into()),
         };
     };
-    Ok(match items.binary_search_by(|item| item.order(wanted)) {
-        Ok(at) => at.into(),
-        Err(at) => (-1.0 - at as f64).into(),
-    })
+    // The middle first, which decides which one of several equal elements it is.
+    let (mut from, mut to) = (0, items.len());
+    while from < to {
+        let at = (from + to - 1) / 2;
+        match items[at].order(wanted) {
+            Ordering::Less => from = at + 1,
+            Ordering::Equal => return Ok(at.into()),
+            Ordering::Greater => to = at,
+        }
+    }
+    Ok((-1.0 - from as f64).into())
 }
 
 fn cased(value: Value, change: fn(&mut str)) -> Result<Value> {
@@ -987,7 +994,7 @@ impl Machine {
         for item in self.listed(tree, env, value, "sorted, as they are not both arrays")? {
             entries.push((self.key(tree, env, &item)?, item));
         }
-        entries.sort_by(|a, b| a.0.rank(&b.0));
+        entries.sort_by(|a, b| a.0.order(&b.0));
         Ok(entries)
     }
     /// The elements of an array.

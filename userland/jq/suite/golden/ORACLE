@@ -77,6 +77,7 @@ places	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 j
 close-numbers	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 jq	jq 1.7.1-6+deb13u4
 ragged	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 jq	jq 1.7.1-6+deb13u4
 group-names	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 jq	jq 1.7.1-6+deb13u4
+group-twice	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 jq	jq 1.7.1-6+deb13u4
 weeks	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 jq	jq 1.7.1-6+deb13u4
 far-dates	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 jq	jq 1.7.1-6+deb13u4
 nul-formats	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 jq	jq 1.7.1-6+deb13u4
