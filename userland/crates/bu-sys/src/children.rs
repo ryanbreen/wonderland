@@ -1,6 +1,9 @@
 //! The names in a directory, for the programs that walk a tree.
-use crate::Directory;
-use std::{ffi::OsString, fs::File, io};
+use std::{
+    ffi::{OsStr, OsString},
+    fs::File,
+    io,
+};
 
 /// A name in a directory, and what the directory says about its file.
 pub struct Child {
@@ -27,7 +30,7 @@ pub fn children(dir: &File) -> io::Result<Vec<Child>> {
 /// The same, for a program that reads many directories with one list. What the list had is gone.
 pub fn children_into(dir: &File, children: &mut Vec<Child>) -> io::Result<()> {
     children.clear();
-    Directory::new(dir.try_clone()?)?.visit(|name, kind, inode| {
+    visit_names(dir, |name, kind, inode| {
         if name != "." && name != ".." {
             children.push(Child {
                 name: name.to_owned(),
@@ -41,6 +44,79 @@ pub fn children_into(dir: &File, children: &mut Vec<Child>) -> io::Result<()> {
         children.sort_by_key(|child| child.inode);
     }
     Ok(())
+}
+
+/// What `Directory::visit` does, for a directory that stays with the caller.
+#[cfg(not(any(target_os = "linux", target_os = "breenix")))]
+fn visit_names(
+    dir: &File,
+    visit: impl FnMut(&OsStr, u32, u64) -> io::Result<bool>,
+) -> io::Result<()> {
+    crate::Directory::new(dir.try_clone()?)?.visit(visit)
+}
+
+/// What `Directory::visit` does, for a directory that stays with the caller. The C library
+/// would ask for the names in small pieces, and has more calls for each directory.
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+pub(crate) fn visit_names(
+    dir: &File,
+    visit: impl FnMut(&OsStr, u32, u64) -> io::Result<bool>,
+) -> io::Result<()> {
+    thread_local! {
+        /// Room for the names, which the next directory uses again.
+        static ROOM: std::cell::Cell<Vec<u8>> = const { std::cell::Cell::new(Vec::new()) };
+    }
+    let mut room = ROOM.take();
+    room.resize(32768, 0);
+    let result = visit_with(dir, &mut room, visit);
+    ROOM.set(room);
+    result
+}
+
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+fn visit_with(
+    dir: &File,
+    room: &mut [u8],
+    mut visit: impl FnMut(&OsStr, u32, u64) -> io::Result<bool>,
+) -> io::Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    loop {
+        let len = entries(dir, room)?;
+        if len == 0 {
+            return Ok(());
+        }
+        let mut records = &room[..len];
+        while !records.is_empty() {
+            let (name, kind, inode, rest) =
+                record(records).ok_or(io::ErrorKind::InvalidData)?;
+            if !visit(OsStr::from_bytes(name), kind, inode)? {
+                return Ok(());
+            }
+            records = rest;
+        }
+    }
+}
+
+/// The next records of a directory, and how many bytes they are.
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+fn entries(dir: &File, room: &mut [u8]) -> io::Result<usize> {
+    use crate::calls::{call, number};
+    use std::os::fd::AsRawFd;
+    let (fd, start) = (dir.as_raw_fd() as usize, room.as_mut_ptr() as usize);
+    // SAFETY: the kernel writes at most room.len() bytes to that exclusive buffer.
+    unsafe { call(number::GETDENTS64, [fd, start, room.len(), 0, 0, 0]) }
+}
+
+/// Split one linux_dirent64: two u64s, a u16 record length, a type byte, and
+/// the NUL-terminated name.
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+fn record(bytes: &[u8]) -> Option<(&[u8], u32, u64, &[u8])> {
+    let len = u16::from_ne_bytes([*bytes.get(16)?, *bytes.get(17)?]) as usize;
+    let field = bytes.get(19..len)?;
+    let end = field.iter().position(|&b| b == 0)?;
+    let kind = u32::from(*bytes.get(18)?) << 12;
+    let inode = u64::from_ne_bytes(bytes.get(..8)?.try_into().ok()?);
+    Some((&field[..end], kind, inode, &bytes[len..]))
 }
 
 #[cfg(target_os = "breenix")]

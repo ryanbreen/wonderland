@@ -5,6 +5,7 @@ use libbreenix::fs::{
     Stat, AT_SYMLINK_NOFOLLOW, O_CREAT, O_DIRECTORY, O_EXCL, O_NOFOLLOW, O_NONBLOCK, O_PATH,
     O_WRONLY, W_OK,
 };
+use crate::children::visit_names;
 use libbreenix::syscall::{nr, raw};
 use std::{
     ffi::{CStr, CString, OsStr, OsString},
@@ -301,7 +302,7 @@ fn done(value: u64) -> io::Result<()> {
 /// The remaining names in an open directory, without dot and dot-dot.
 pub fn directory_names(dir: &File) -> io::Result<Vec<OsString>> {
     let mut names = Vec::new();
-    read_entries(dir, |name, _, _| {
+    visit_names(dir, |name, _, _| {
         if name != "." && name != ".." {
             names.push(name.to_owned());
         }
@@ -326,47 +327,6 @@ impl Directory {
         &mut self,
         visit: impl FnMut(&OsStr, u32, u64) -> io::Result<bool>,
     ) -> io::Result<()> {
-        read_entries(&self.0, visit)
+        visit_names(&self.0, visit)
     }
-}
-
-fn read_entries(
-    dir: &File,
-    mut visit: impl FnMut(&OsStr, u32, u64) -> io::Result<bool>,
-) -> io::Result<()> {
-    let mut buffer = vec![0u8; 32768];
-    loop {
-        // SAFETY: the kernel writes at most buffer.len() bytes to that private buffer.
-        let len = result(unsafe {
-            raw::syscall3(
-                nr::GETDENTS64,
-                dir.as_raw_fd() as u64,
-                buffer.as_mut_ptr() as u64,
-                buffer.len() as u64,
-            )
-        })?;
-        if len == 0 {
-            return Ok(());
-        }
-        let mut records = &buffer[..len as usize];
-        while !records.is_empty() {
-            let (name, kind, inode, rest) =
-                record(records).ok_or(io::ErrorKind::InvalidData)?;
-            if !visit(OsStr::from_bytes(name), kind, inode)? {
-                return Ok(());
-            }
-            records = rest;
-        }
-    }
-}
-
-/// Split one linux_dirent64: two u64s, a u16 record length, a type byte, and
-/// the NUL-terminated name.
-fn record(bytes: &[u8]) -> Option<(&[u8], u32, u64, &[u8])> {
-    let len = u16::from_ne_bytes([*bytes.get(16)?, *bytes.get(17)?]) as usize;
-    let field = bytes.get(19..len)?;
-    let end = field.iter().position(|&b| b == 0)?;
-    let kind = u32::from(*bytes.get(18)?) << 12;
-    let inode = u64::from_ne_bytes(bytes.get(..8)?.try_into().ok()?);
-    Some((&field[..end], kind, inode, &bytes[len..]))
 }

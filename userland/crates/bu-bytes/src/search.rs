@@ -21,6 +21,8 @@ pub fn copy(to: &mut [u8], text: &[u8]) {
         4..=8 => two::<4>(to, text),
         9..=16 => two::<8>(to, text),
         17..=32 => two::<16>(to, text),
+        33..=64 => two::<32>(to, text),
+        65..=128 => two::<64>(to, text),
         _ => to.copy_from_slice(text),
     }
 }

@@ -13,6 +13,7 @@ use std::{
     path::{Path, PathBuf},
 };
 mod pattern;
+pub mod tree;
 pub use pattern::{
     matches, matches_bytes, matches_components, matches_in, matches_in_locale, matches_path_suffix,
 };
@@ -23,8 +24,11 @@ pub fn verify_directory(dir: &fs::File, expected: (u64, u64)) -> io::Result<()> 
     if (found.dev(), found.ino()) == expected {
         Ok(())
     } else {
-        Err(io::Error::other("directory changed during traversal"))
+        Err(changed())
     }
+}
+fn changed() -> io::Error {
+    io::Error::other("directory changed during traversal")
 }
 
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
@@ -44,6 +48,9 @@ pub struct Options {
     pub preserve_root: bool,
     /// Visit the names of a directory as the file system gives them, unsorted.
     pub unsorted: bool,
+    /// Only for `tree::walk`: open what the directory above calls a directory without a look
+    /// at it first. Enter comes before that. It has no effect with `preserve_root`.
+    pub direct: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
