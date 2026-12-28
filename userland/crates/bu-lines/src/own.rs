@@ -53,7 +53,7 @@ impl Editor {
             from: self
                 .sources
                 .last()
-                .map_or(Vec::new(), |source| source.0.clone()),
+                .map_or(Vec::new(), |source| source.name.clone()),
         };
         let mut s = args.trim_ascii_start();
         while let Some(rest) = s.strip_prefix(b"-") {
