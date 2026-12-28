@@ -189,6 +189,18 @@ pub fn get(id: u16) -> &'static Field {
 pub fn named(name: &str) -> Option<u16> {
     FIELDS.iter().find(|f| f.name == name).map(|f| f.id)
 }
+/// Whether macOS and FreeBSD tell the values of a column. They have no more than these.
+fn is_native(id: u16) -> bool {
+    matches!(
+        id,
+        PID..=TPGID | MINFLT | MAJFLT | UTIME | STIME | PRIORITY | NICE | STARTTIME | M_VIRT
+            | M_RESIDENT | ST_UID | PERCENT_CPU..=PERCENT_NORM_CPU | ELAPSED | COMM..=CWD
+    )
+}
+/// The columns that have values on this system.
+pub fn offered(native: bool) -> impl Iterator<Item = &'static Field> {
+    FIELDS.iter().filter(move |f| !native || is_native(f.id))
+}
 /// A column by its number in the file.
 pub fn numbered(number: i32) -> Option<u16> {
     FIELDS
@@ -311,6 +323,19 @@ impl View<'_> {
         let right = |line: &mut Line, n: i64, width: usize| {
             line.push(&format!("{n:width$} "), c.plain);
         };
+        // Of the processes of other users, macOS keeps the counters to itself.
+        let counted = |id| {
+            matches!(
+                id,
+                MINFLT..=STIME | M_VIRT | M_RESIDENT | PERCENT_CPU | PERCENT_MEM | TIME | NLWP
+                    | PERCENT_NORM_CPU
+            )
+        };
+        let hidden = || task.number(20) == 0 && counted(id);
+        if self.settings.native && (!is_native(id) || hidden()) {
+            let width = columns_of(&self.title(id)).saturating_sub(1);
+            return line.push(&format!("{:>width$} ", "N/A"), c.zero);
+        }
         match id {
             PID => right(line, task.pid.into(), self.pid_width),
             PPID => right(line, task.parent_shown(), self.pid_width),

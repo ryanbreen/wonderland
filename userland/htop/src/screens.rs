@@ -639,7 +639,8 @@ impl App {
             ("kernel", El::CpuSystem),
         ];
         let processor = [&processor, detailed].concat();
-        let bars: [(&str, &[(&str, El)], &str); 3] = [
+        type Bar<'a> = (&'a str, &'a [(&'a str, El)], &'a str);
+        let bars: [Bar; 3] = [
             ("CPU usage bar: ", &processor, "used%"),
             (
                 "Memory bar:    ",
@@ -697,7 +698,16 @@ impl App {
             line.push(&format!(" {about}"), text);
         }
         lines.extend([line, Line::default()]);
-        for [left, right] in KEYS {
+        // What these keys show or change is only there on Linux and Breenix.
+        const LINUX: [&str; 8] = ["O:", "K:", "a:", "i:", "x:", "Y:", "S-F7 }:", "S-F8 {:"];
+        let there = |keys: &str| !self.settings.native || !LINUX.contains(&keys);
+        let side = |n: usize| {
+            let mut side = KEYS.map(|row| row[n]).to_vec();
+            side.retain(|(keys, _)| there(keys));
+            side.resize(KEYS.len(), ("", ""));
+            side
+        };
+        for (left, right) in side(0).into_iter().zip(side(1)) {
             let mut line = Line::default();
             for (keys, about) in [left, right] {
                 let width = if line.0.is_empty() {
@@ -912,8 +922,7 @@ fn locks(proc: &Proc, pid: u32) -> Vec<String> {
             let mut line = format!("{fd:5} {kind:<10} {exclusion:<10} {access:<10} ");
             let _ = write!(
                 line,
-                "{:>#6x} {node:>10} {start:>19} {end:>19}  {name}",
-                device
+                "{device:>#6x} {node:>10} {start:>19} {end:>19}  {name}"
             );
             lines.push(line);
         }

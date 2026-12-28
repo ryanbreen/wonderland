@@ -65,15 +65,28 @@ pub const METERS: [(&str, &str, &str, u8); 44] = [
     ("CPU", "CPU", "CPU average", BAR),
 ];
 
+/// The meters that have a source on this system. macOS and FreeBSD have none for the others.
+pub fn offered(native: bool) -> impl Iterator<Item = &'static str> {
+    let names = METERS.iter().map(|m| m.0);
+    names.filter(move |name| known(name, native))
+}
+pub fn known(name: &str, native: bool) -> bool {
+    let linux = || {
+        name.starts_with("PressureStall")
+            || name.starts_with("ZFS")
+            || name.starts_with("Systemd")
+            || ["HugePages", "Battery", "Zram", "DiskIO", "NetworkIO"].contains(&name)
+            || ["SELinux", "FileDescriptors", "GPU"].contains(&name)
+    };
+    (listed(name).is_some() || processor(name).is_some()) && (!native || !linux())
+}
+
 /// The number of the processor in `CPU(1)`.
 fn processor(name: &str) -> Option<usize> {
     name.strip_prefix("CPU(")?.strip_suffix(')')?.parse().ok()
 }
 fn listed(name: &str) -> Option<&'static (&'static str, &'static str, &'static str, u8)> {
     METERS.iter().find(|m| m.0 == name)
-}
-pub fn known(name: &str) -> bool {
-    listed(name).is_some() || processor(name).is_some()
 }
 pub fn default_mode(name: &str) -> u8 {
     listed(name).map_or(BAR, |m| m.3)
@@ -227,7 +240,7 @@ impl Header<'_> {
 
     pub fn height(&self, name: &str, mode: u8) -> usize {
         let one = match mode {
-            _ if !known(name) => 0,
+            _ if !known(name, self.settings.native) => 0,
             _ if name == "Blank" => 1,
             LED if has_digits(name) => 3,
             GRAPH if !text_only(name) => 4,
@@ -251,7 +264,7 @@ impl Header<'_> {
         key: usize,
         sample: bool,
     ) {
-        if !known(name) {
+        if !known(name, self.settings.native) {
             return;
         }
         let mut one = |place: (usize, usize), size: (usize, usize), reading, n| {

@@ -296,11 +296,13 @@ impl Table {
         } else {
             self.counts[1] += threads.saturating_sub(1);
         }
-        if threads < 2 || !how.threads || proc.native() {
+        if threads < 2 || !how.threads {
             return;
         }
         for tid in proc.tasks(pid).unwrap_or_default() {
-            if tid != pid {
+            // On macOS and FreeBSD threads have numbers above those of processes.
+            let another = || self.tasks.get(&tid).is_some_and(|t| !t.is_thread());
+            if tid != pid && !(proc.native() && another()) {
                 let place = format!("{pid}/task/{tid}");
                 self.read_task(proc, tid, pid, &place, how, elapsed);
                 let runs = self.tasks.get(&tid).is_some_and(|t| t.state == b'R');
@@ -325,11 +327,13 @@ impl Table {
             proc.stat(pid)
         };
         let stat = stat.ok()?;
-        let uid = if pid == tgid {
+        let uid = if pid != tgid {
+            self.tasks.get(&tgid)?.uid
+        } else if proc.native() {
+            user(proc, pid)?
+        } else {
             use std::os::unix::fs::MetadataExt;
             proc.metadata(pid.to_string()).ok()?.uid()
-        } else {
-            self.tasks.get(&tgid)?.uid
         };
         let mut numbers = [0; LAST - FIRST + 1];
         for (into, n) in numbers.iter_mut().zip(stat.numbers()) {
@@ -437,6 +441,16 @@ fn command(proc: &Proc, place: &str, comm: &str, kernel: bool) -> Rc<Command> {
     let raw = proc.text(format!("{place}/cmdline")).unwrap_or_default();
     let exe = proc.read_link(format!("{place}/exe")).ok();
     Command::new(&raw, comm, exe.map(|p| p.to_string_lossy().into_owned())).into()
+}
+
+/// The user whose rights a process has, where its folder does not tell.
+fn user(proc: &Proc, pid: u32) -> Option<u32> {
+    let raw = proc.record(format!("{pid}/status")).ok()?;
+    let line = raw
+        .split(|&b| b == b'\n')
+        .find_map(|l| l.strip_prefix(b"Uid:\t"))?;
+    let effective = line.split(|&b| b == b'\t').nth(1)?;
+    std::str::from_utf8(effective).ok()?.parse().ok()
 }
 
 /// Whether a process that is not root's has a right of root, or may take one.

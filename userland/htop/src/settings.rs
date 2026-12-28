@@ -83,7 +83,18 @@ pub struct Screen {
     pub collapsed: bool,
     unknown: Vec<String>,
 }
+/// The screens of an htop without a file. Only one shows what the kernel tells of disks.
+fn screens(main: Screen, native: bool) -> Vec<Screen> {
+    let disks = (!native).then(|| Screen::new("I/O", &DISKS, fields::IO_RATE));
+    [main].into_iter().chain(disks).collect()
+}
+
 impl Screen {
+    fn main(native: bool) -> Self {
+        let mut main = Self::new("Main", &MAIN, fields::PERCENT_CPU);
+        main.columns.retain(|&c| !native || c != fields::M_SHARE);
+        main
+    }
     pub fn new(name: &str, columns: &[u16], sort: u16) -> Self {
         Self {
             name: name.into(),
@@ -200,6 +211,8 @@ pub struct Settings {
     /// Lines that this program does not know.
     unknown: Vec<String>,
     path: Option<PathBuf>,
+    /// On macOS and FreeBSD, whose kernels tell less about a process.
+    pub native: bool,
     /// Set by whatever changes a setting that the file keeps.
     pub changed: bool,
 }
@@ -216,7 +229,7 @@ fn number(text: &str) -> i32 {
 
 impl Settings {
     /// What an htop without a file starts with.
-    pub fn new(processors: usize) -> Self {
+    pub fn new(processors: usize, native: bool) -> Self {
         let mut left = Vec::new();
         let mut right = Vec::new();
         let meter = |name: &str| Meter {
@@ -228,9 +241,9 @@ impl Settings {
             129.. => left.push(meter("CPU")),
             n => {
                 let columns = match n {
-                    ..=8 => "",
-                    ..=16 => "2",
-                    ..=32 => "4",
+                    5..=8 => "",
+                    9..=16 => "2",
+                    17..=32 => "4",
                     _ => "8",
                 };
                 left.push(meter(&format!("LeftCPUs{columns}")));
@@ -243,13 +256,11 @@ impl Settings {
             values: KEYS.iter().map(|k| k.1).collect(),
             layout: TWO,
             header: vec![left, right],
-            screens: vec![
-                Screen::new("Main", &MAIN, fields::PERCENT_CPU),
-                Screen::new("I/O", &DISKS, fields::IO_RATE),
-            ],
+            screens: screens(Screen::main(native), native),
             active: 0,
             unknown: Vec::new(),
             path: None,
+            native,
             changed: false,
         }
     }
@@ -325,8 +336,8 @@ impl Settings {
         let mut version = 0;
         let mut newer = false;
         let tabs = std::mem::take(&mut self.values[Opt::ScreenTabs as usize]);
-        let mut main = Screen::new("Main", &MAIN, fields::PERCENT_CPU);
-        let mut screens: Vec<Screen> = Vec::new();
+        let mut main = Screen::main(self.native);
+        let mut listed: Vec<Screen> = Vec::new();
         let mut names: Vec<Option<Vec<&str>>> = Vec::new();
         let mut modes: Vec<Option<Vec<&str>>> = Vec::new();
         let mut layout = None;
@@ -350,11 +361,11 @@ impl Settings {
                     value.split_whitespace().filter_map(fields::named).collect();
                 let screen = Screen::new(name, &columns, fields::PID);
                 if !value.is_empty() {
-                    screens.push(screen);
+                    listed.push(screen);
                 }
                 continue;
             }
-            if let (Some(own), Some(screen)) = (key.strip_prefix('.'), screens.last_mut()) {
+            if let (Some(own), Some(screen)) = (key.strip_prefix('.'), listed.last_mut()) {
                 if !screen.set(own, value) {
                     screen.unknown.push(line.into());
                 }
@@ -380,7 +391,7 @@ impl Settings {
                         .filter_map(|w| fields::numbered(number(w)));
                     main.columns = known.collect();
                     if main.columns.is_empty() {
-                        main.columns = MAIN.to_vec();
+                        main.columns = Screen::main(self.native).columns;
                     }
                 }
                 "header_layout" => {
@@ -437,10 +448,10 @@ impl Settings {
         }
         let layout = layout.unwrap_or(TWO);
         self.set_layout(layout);
-        if screens.is_empty() {
-            screens = vec![main, Screen::new("I/O", &DISKS, fields::IO_RATE)];
-        }
-        self.screens = screens;
+        self.screens = match listed.is_empty() {
+            true => screens(main, self.native),
+            false => listed,
+        };
         let schemes = crate::theme::SCHEMES.len() as i32;
         let scheme = &mut self.values[Opt::ColorScheme as usize];
         if !(0..schemes).contains(scheme) {

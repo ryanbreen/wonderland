@@ -239,9 +239,8 @@ pub fn read(args: impl Iterator<Item = OsString>, proc: &bu_proc::Proc) -> Resul
 }
 
 /// The columns, for `--sort-key=help`.
-pub fn columns() -> String {
-    let named = fields::FIELDS.iter();
-    named
+pub fn columns(native: bool) -> String {
+    fields::offered(native)
         .map(|f| format!("{:>19} {}\n", f.name, f.about))
         .collect()
 }

@@ -36,7 +36,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let wanted = match options::read(argv.skip(1), &proc) {
         Ok(Run::Help) => return NAME.report_help(options::HELP, 0),
         Ok(Run::Version) => return NAME.report_version(env!("CARGO_PKG_VERSION"), 0),
-        Ok(Run::Columns) => return NAME.report_help(&options::columns(), 0),
+        Ok(Run::Columns) => return NAME.report_help(&options::columns(proc.native()), 0),
         Ok(Run::Screen(wanted)) => wanted,
         Err(message) => {
             let _ = io::stderr().write_all(&[message.as_encoded_bytes(), b"\n"].concat());
@@ -45,7 +45,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     };
     let mut system = System::default();
     system.read(&proc, &[], 0.);
-    let mut settings = Settings::new(system.processors());
+    let mut settings = Settings::new(system.processors(), proc.native());
     settings.load();
     wanted.apply(&mut settings);
     let mut app = match App::new(proc, system, settings, wanted.asked) {

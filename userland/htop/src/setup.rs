@@ -243,15 +243,14 @@ impl App {
             },
             (3, 1) => self.settings.screens.len(),
             (3, 2) => self.settings.screens[at.at(1)].columns.len(),
-            (3, _) => fields::FIELDS.len(),
+            (3, _) => fields::offered(self.settings.native).count(),
             _ => SCHEMES.len(),
         }
     }
     fn available_meters(&self) -> Vec<String> {
         let one = (1..=self.system.processors()).map(|n| format!("CPU({n})"));
-        meters::METERS
-            .iter()
-            .map(|m| m.0.into())
+        meters::offered(self.settings.native)
+            .map(String::from)
             .chain(one)
             .collect()
     }
@@ -332,7 +331,7 @@ impl App {
                 ("Active Columns".into(), items.collect())
             }
             (3, _) => {
-                let items = fields::FIELDS.iter();
+                let items = fields::offered(settings.native);
                 let items = items.map(|f| plain(&format!("{} - {}", f.name, f.about)));
                 ("Available Columns".into(), items.collect())
             }
@@ -486,8 +485,11 @@ impl App {
             (3, 2) => self.column_key(at, key),
             (3, 3) if matches!(key, Key::Enter | Key::Function(5)) => {
                 let (screen, before) = (at.at(1), at.at(2));
+                let Some(field) = fields::offered(self.settings.native).nth(line) else {
+                    return true;
+                };
                 let screen = &mut self.settings.screens[screen];
-                screen.columns.insert(before, fields::FIELDS[line].id);
+                screen.columns.insert(before, field.id);
                 at.places[2].selected += 1;
                 self.settings.changed = true;
                 self.complete();
