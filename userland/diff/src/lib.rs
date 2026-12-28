@@ -717,6 +717,13 @@ impl Job<'_> {
         let mut x = vec![];
         let mut y = vec![];
         if let Some(other) = second.as_mut() {
+            // As in the original, two sizes are enough for -q.
+            if let (true, Some(ma), Some(mb)) = (brief && exact, &ma, &mb) {
+                let sized = pairs::is_sized(ma) && pairs::is_sized(mb);
+                if sized && ma.len() != mb.len() && (!names.contains(&&b"-"[..]) || whole_input()) {
+                    return report(out, true);
+                }
+            }
             if brief && exact
                 || ma.as_ref().is_some_and(fs::Metadata::is_symlink)
                     && mb.as_ref().is_some_and(fs::Metadata::is_symlink)
@@ -858,9 +865,9 @@ impl Job<'_> {
             && !self.has("ifdef")
             && !self.has("label")
             && !self.p.options.iter().any(|o| o.name.ends_with("-format"));
-        // The open directories, one pair for each level, up to this many levels.
-        const HELD: usize = 40;
-        let quick = quick && self.active.len() < 2 * HELD;
+        // A pair of directories stays open for each level of these. Deeper ones are closed
+        // before those in them are opened.
+        let quick = quick && self.active.len() <= bu_sys::shell::most_open();
         let fold = self
             .p
             .options
@@ -903,7 +910,10 @@ impl Job<'_> {
         let pairs = pairs::pairs(&mut lists, fold);
         let held = match held {
             [Some(l), Some(r)] if quick => Some([l, r]),
-            _ => None,
+            held => {
+                drop(held);
+                None
+            }
         };
         let identical = self.has("report-identical-files");
         let mut status = 0;

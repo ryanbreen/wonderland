@@ -104,7 +104,11 @@ fn entries(dir: &File, room: &mut [u8]) -> io::Result<usize> {
     use std::os::fd::AsRawFd;
     let (fd, start) = (dir.as_raw_fd() as usize, room.as_mut_ptr() as usize);
     // SAFETY: the kernel writes at most room.len() bytes to that exclusive buffer.
-    unsafe { call(number::GETDENTS64, [fd, start, room.len(), 0, 0, 0]) }
+    match unsafe { call(number::GETDENTS64, [fd, start, room.len(), 0, 0, 0]) } {
+        // Somebody has removed the directory (getdents64(2)), so it has no more names.
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(0),
+        result => result,
+    }
 }
 
 /// Split one linux_dirent64: two u64s, a u16 record length, a type byte, and

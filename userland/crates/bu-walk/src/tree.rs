@@ -72,7 +72,8 @@ impl<'a> At<'a> {
 
 type Id = (u64, u64);
 
-/// How many directories are open at once. Another one above is opened again when its turn comes.
+/// How many directories are open at once, if the process may have so many files open. Another
+/// one above is opened again when its turn comes.
 const OPEN: usize = 16;
 
 /// A directory whose files are being visited.
@@ -141,6 +142,7 @@ pub fn walk(
         }
     };
     let (_, me) = bu_sys::user_ids();
+    let open_at_once = bu_sys::shell::most_open().min(OPEN);
     let mut ancestors = HashSet::new();
     let mut levels: Vec<Level> = Vec::new();
     let mut path = OsString::from(start).into_vec();
@@ -212,7 +214,7 @@ pub fn walk(
         }
         if let Some(level) = entered {
             levels.push(level);
-            let far = levels.len().checked_sub(OPEN + 1);
+            let far = levels.len().checked_sub(open_at_once + 1);
             if let Some(level) = far.and_then(|i| levels.get_mut(i)) {
                 level.dir.file = None;
             }

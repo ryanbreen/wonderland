@@ -245,6 +245,7 @@
     {"id": "locale-format", "argv": ["-f", "%'.1f", "999.5", "1000.5"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_NUMERIC": "xx_YY"}},
     {"id": "across-zero", "argv": ["-s,", "-11", "3", "4"], "source": "gnu"},
     {"id": "carry", "argv": ["-s,", "98", "101"], "source": "gnu"},
-    {"id": "down", "argv": ["-s,", "1002", "-1", "998"], "source": "gnu"}
+    {"id": "down", "argv": ["-s,", "1002", "-1", "998"], "source": "gnu"},
+    {"id": "largest-step", "argv": ["0", "18446744073709551615", "18446744073709551615"], "source": "gnu"}
   ]
 }

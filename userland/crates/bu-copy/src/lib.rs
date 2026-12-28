@@ -583,7 +583,8 @@ impl Engine {
         // apply source timestamps last. A parent that is there already is no
         // copy, so it stays as it is, which runs of Debian 13's cp do too.
         let mut restore = Vec::new();
-        let open = tree::most_open();
+        // The tree below them needs some too.
+        let open = bu_sys::shell::most_open() / 2;
         let result = (|| {
             for (from, to, meta) in dirs.iter().rev() {
                 self.leave_dots(to);
@@ -1415,8 +1416,11 @@ impl Engine {
                 buffer.resize(BUFFER, 0);
                 let go_on = || self.caught.as_ref().map_or(Ok(()), |caught| caught.check());
                 let size = Some(m.len()).filter(|_| m.is_file());
-                // The report of --debug says that the kernel does not do it.
-                let kernel = !self.options.apart && !self.options.debug;
+                // The report of --debug says that the kernel does not do it. A copy without
+                // holes needs each zero written, where the kernel can leave out what is a hole
+                // or was never written.
+                let opts = &self.options;
+                let kernel = !opts.apart && !opts.debug && opts.sparse != Sparse::Never;
                 let ways = Ways {
                     holes,
                     size,

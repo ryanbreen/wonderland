@@ -30,6 +30,9 @@ entries only. A link that leads nowhere is an error below a directory, not a
 missing file, and so is a file that is not in the directory it is compared with.
 Below a directory, a device, FIFO, or socket is never opened, and one
 that a single side has is reported as only there, even with -N.
+With -q, two files of different sizes differ unread, unless an option ignores some
+changes. A file in /sys has the size of a page of memory, whatever is in it, so with -q
+it differs from its copy, as with the original.
 .TP
 .B \-x GLOB, \-\-exclude=GLOB, \-X FILE, \-S NAME
 Exclude names by pattern or list, or start a directory comparison at NAME.

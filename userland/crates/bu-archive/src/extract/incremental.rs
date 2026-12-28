@@ -120,7 +120,7 @@ impl Root {
         let (to, new) = self.parent(target, false)?;
         // Refuse to move a symlink into a later traversal path.
         let _source = directory(&from, &old, false)?;
-        self.trail.take();
+        self.trail.borrow_mut().clear();
         rename(&from, &old, &to, &new)
     }
 

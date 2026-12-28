@@ -103,9 +103,10 @@ fn add_within(digits: &mut [u8], mut more: u64) -> u64 {
         if more == 0 {
             break;
         }
-        more += u64::from(*digit - b'0');
-        *digit = b'0' + (more % 10) as u8;
-        more /= 10;
+        // MORE itself can be too large for another digit.
+        let sum = (more % 10) as u8 + (*digit - b'0');
+        *digit = b'0' + sum % 10;
+        more = more / 10 + u64::from(sum / 10);
     }
     more
 }
@@ -183,6 +184,9 @@ fn blocks_have_the_numbers_one_by_one() {
         (5, 123_456_789, 999_999_999_999, 0),
         (u64::MAX - 5_000, 1, u64::MAX, 0),
         (u64::MAX - 5_000, 7, u64::MAX, 24),
+        (0, u64::MAX, u64::MAX, 0),
+        (9, u64::MAX - 9, u64::MAX, 0),
+        (1, u64::MAX, u64::MAX, 0),
     ] {
         for sep in ["\n", "", ", "] {
             let mut out = Vec::new();

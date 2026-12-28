@@ -126,14 +126,6 @@ struct Frame {
 fn rename(from: &Path, to: &Path) -> io::Result<()> {
     fs::rename(from, to)
 }
-/// How many directories of the copy stay open, the innermost ones of a tree. The
-/// others are opened again for what comes after the directories in them. A low
-/// limit of descriptors (ulimit -n) has to be enough for the files too.
-pub(super) fn most_open() -> usize {
-    use bu_sys::shell::{limit, Limit};
-    let most = limit(Limit::Files).ok().and_then(|[soft, _]| soft);
-    most.map_or(64, |most| (most / 4).clamp(1, 64) as usize)
-}
 
 impl Engine {
     // Resolve aliases before creating anything, including a move's staging area.
@@ -212,7 +204,9 @@ impl Engine {
         let mut no_prompt = |_: &Existing<'_>| unreachable!();
         let confirm = confirm.unwrap_or(&mut no_prompt);
         let mut stack: Vec<Frame> = Vec::new();
-        let open = most_open();
+        // How many directories of the copy stay open, the innermost ones of a tree. The
+        // others are opened again for what comes after the directories in them.
+        let open = bu_sys::shell::most_open();
         let above = self.dir.clone();
         // What this copy has created. It can lie inside the source.
         let mut created = HashSet::new();
@@ -225,7 +219,11 @@ impl Engine {
                 && self.options.overwrite == Overwrite::Replace
                 && matches!(self.options.backup, Backup::None)
                 && !self.options.update,
-            most: open,
+            most: match self.options.parents {
+                // The parents take the other half.
+                true => (open / 2).max(1),
+                false => open,
+            },
             ..Traversal::default()
         };
         let mut failure = None;
@@ -395,7 +393,11 @@ impl Engine {
                 Event::Leaf(_) => {
                     let m = traversal.seen();
                     self.input.replace(traversal.input.take().map(Rc::new));
-                    self.replace(path, &out, &m, confirm, false, None)?;
+                    let done = self.replace(path, &out, &m, confirm, false, None);
+                    // It can have failed before it came to the contents, and the next file has
+                    // others.
+                    self.input.take();
+                    done?;
                 }
                 Event::Boundary => {
                     if lookup(&out)?.is_none() {
@@ -558,6 +560,27 @@ impl Engine {
         fs::remove_dir(&stage)?;
         Ok(true)
     }
+}
+
+/// The walk opens a file whose copy fails before it comes to the contents. The next operand is
+/// another file.
+#[test]
+fn a_file_that_fails_leaves_nothing_to_the_next() {
+    let dir = std::env::temp_dir().join(format!("bu-copy-next-{}", std::process::id()));
+    fs::create_dir_all(dir.join("out/src/x")).unwrap();
+    fs::create_dir(dir.join("src")).unwrap();
+    fs::write(dir.join("src/x"), "first").unwrap();
+    fs::write(dir.join("next"), "second").unwrap();
+    let mut engine = Engine::new(Options::recursive());
+    let mut copy = |name: &str| {
+        let out = dir.join("out").join(name);
+        engine.run(&dir.join(name), &out, |_| Ok(true)).is_ok()
+    };
+    let results = [copy("src"), copy("next")];
+    let found = fs::read_to_string(dir.join("out/next"));
+    fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(results, [false, true]);
+    assert_eq!(found.unwrap(), "second");
 }
 
 /// Another program took the place of a directory before it was made. The backup is then the

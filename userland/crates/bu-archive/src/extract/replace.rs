@@ -130,7 +130,7 @@ impl Root {
             return Ok(Action::Skip);
         }
         // The target of a hard link can have been looked for below this name.
-        self.trail.take();
+        self.trail.borrow_mut().clear();
         let mut prefix = e.name.clone();
         prefix.push(b'/');
         if is_dir && p.recursive {

@@ -3,7 +3,7 @@ use bu_sys::{Child, Entry};
 use std::{
     collections::BTreeMap,
     ffi::{OsStr, OsString},
-    fs::File,
+    fs::{File, Metadata},
     io::{self, Read},
     os::unix::fs::MetadataExt,
     path::Path,
@@ -96,6 +96,12 @@ fn names_pair_with_the_same_case_first() {
     }
 }
 
+/// Whether the size of a file counts as what it says. Files that the kernel makes up have a
+/// size of 0, or that of a page of memory. The original takes the latter for true.
+pub fn is_sized(m: &Metadata) -> bool {
+    m.is_file() && m.len() > 0
+}
+
 /// The size of a block of a file.
 const ROOM: usize = 64 * 1024;
 
@@ -119,8 +125,7 @@ impl Rooms {
         if (a.dev(), a.ino()) == (b.dev(), b.ino()) {
             return Some(true);
         }
-        // Files that the kernel makes up have a size of 0.
-        let known = a.len() > 0 && b.len() > 0;
+        let known = is_sized(&a) && is_sized(&b);
         if known && a.len() != b.len() {
             return sizes.then_some(false);
         }

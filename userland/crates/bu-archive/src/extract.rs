@@ -447,6 +447,40 @@ fn lookup_beyond_archive_extension_limit() {
     assert_eq!(id, 42);
 }
 
+/// The directory of a name that starts at the root is found from there each time.
+#[test]
+fn a_rooted_name_stays_whole() {
+    let top = std::env::temp_dir().join(format!("tar-rooted-{}", std::process::id()));
+    std::fs::create_dir_all(top.join("a/b")).unwrap();
+    let options = Options {
+        absolute: true,
+        ..Options::default()
+    };
+    let root = Root::new(Path::new("."), &options).unwrap();
+    let top = top.canonicalize().unwrap();
+    let place = |file: &File| file.metadata().map(|m| (m.dev(), m.ino())).unwrap();
+    let mut found = Vec::new();
+    let mut expected = Vec::new();
+    // Each directory is looked at as with an incremental archive, and then what is in it.
+    for dir in ["", "a", "a/b"].map(|name| top.join(name)) {
+        let name = dir.as_os_str().as_bytes();
+        let name = name.strip_suffix(b"/").unwrap_or(name);
+        found.push(place(&root.folder(name).unwrap()));
+        let (parent, _) = root.parent(&[name, b"/file"].concat(), true).unwrap();
+        found.push(place(&parent));
+        expected.extend([place(&File::open(&dir).unwrap()); 2]);
+    }
+    // The first part of the name alone, which is where this went wrong.
+    let first = top.iter().take(2).collect::<std::path::PathBuf>();
+    let name = first.as_os_str().as_bytes();
+    root.folder(name).unwrap();
+    let (parent, _) = root.parent(&[name, b"/file"].concat(), false).unwrap();
+    found.push(place(&parent));
+    expected.push(place(&File::open(&first).unwrap()));
+    std::fs::remove_dir_all(top).unwrap();
+    assert_eq!(found, expected);
+}
+
 struct PendingLink {
     target: Vec<u8>,
     attr: Attr,
@@ -502,16 +536,26 @@ struct Habit {
 /// The directories on the way to the last name, each with the end of its own name there. Only
 /// what is above that name is in here, so nothing that happens to the name itself, or below
 /// it, makes one of them another directory than its name says.
-#[derive(Default)]
 struct Trail {
     name: Vec<u8>,
     dirs: Vec<(usize, Rc<Folder>)>,
+    /// Deeper directories are opened again each time, because a run can have only so many open.
+    most: usize,
 }
 impl Trail {
-    /// Deeper directories are opened again each time, because a run can have only so many open.
-    const MOST: usize = 64;
+    fn new(most: usize) -> Self {
+        Self {
+            name: Vec::new(),
+            dirs: Vec::new(),
+            most,
+        }
+    }
     fn end(&self) -> usize {
         self.dirs.last().map_or(0, |(end, _)| *end)
+    }
+    fn clear(&mut self) {
+        self.dirs.clear();
+        self.name.clear();
     }
     /// Close all that are not `name` or above it.
     fn keep(&mut self, name: &[u8]) {
@@ -523,7 +567,7 @@ impl Trail {
     /// Add the directory `name`, which is in the last one.
     fn add(&mut self, name: &[u8], dir: &Rc<Folder>) {
         let above = name.iter().rposition(|&b| b == b'/').unwrap_or(0);
-        if self.end() == above && self.dirs.len() < Self::MOST {
+        if self.end() == above && self.dirs.len() < self.most {
             self.name.extend_from_slice(&name[above..]);
             self.dirs.push((name.len(), dir.clone()));
         }
@@ -585,7 +629,12 @@ impl Root {
                 .then(|| opts.zone().clone()),
             dirs: BTreeMap::new(),
             active: vec![],
-            trail: Default::default(),
+            // With -P, a link can lead to a directory that another name removes, and a name can
+            // start at the root, so none stays open.
+            trail: RefCell::new(Trail::new(match opts.absolute {
+                true => 0,
+                false => bu_sys::shell::most_open(),
+            })),
             source: None,
             shown: BTreeMap::new(),
             prefix: vec![],
@@ -611,7 +660,7 @@ impl Root {
             dir = component(&dir, &CString::new(part)?, true, true, |err| err)?;
         }
         self.root = Rc::new(dir.into());
-        self.trail.take();
+        self.trail.get_mut().clear();
         Ok(())
     }
     /// The directory that a name is in, and its name there. The directories on the way stay
@@ -655,10 +704,7 @@ impl Root {
                 }
             })?;
             dir = Rc::new(found.into());
-            // With -P, a link can lead to a directory that another name removes.
-            if !self.follow {
-                trail.add(&prefix, &dir);
-            }
+            trail.add(&prefix, &dir);
         }
         Ok((dir, CString::new(leaf)?))
     }
@@ -1095,9 +1141,7 @@ impl Root {
         }
         if e.kind() == DIR {
             let dir = Rc::new(new.map_or_else(|| directory(&parent, &leaf, true), Ok)?.into());
-            if !self.follow {
-                self.trail.borrow_mut().add(&e.name, &dir);
-            }
+            self.trail.get_mut().add(&e.name, &dir);
             if !self.tar {
                 // The members below may need the mode that a folder gets only at the end.
                 let now = dir.metadata()?.mode();

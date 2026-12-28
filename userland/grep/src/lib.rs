@@ -528,6 +528,8 @@ impl<W: Write> Run<'_, W> {
                     return Next::Skip;
                 }
                 Event::Unread(e) => self.error(name, e),
+                // The walk does not enter it, so it comes without Enter.
+                Event::Cycle if path != start && !o.accepts(short, true, false) => {}
                 Event::Cycle => {
                     if !o.silent {
                         report(name, "warning: recursive directory loop");

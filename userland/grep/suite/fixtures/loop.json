@@ -1,0 +1,14 @@
+{
+  "entries": [
+    {
+      "kind": "file",
+      "path": "a",
+      "text": "x\n"
+    },
+    {
+      "kind": "symlink",
+      "path": "loop",
+      "target": "."
+    }
+  ]
+}

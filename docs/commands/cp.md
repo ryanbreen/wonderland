@@ -4,7 +4,7 @@
 
 Copy files or directory trees.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 96 of its [97 test cases](../../userland/cp/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 98 of its [99 test cases](../../userland/cp/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -55,7 +55,7 @@ Copy one file to a new name or collect sources in a directory. A directory sourc
   Make hard links, make symbolic links or copy metadata without transferring file contents. The source of `--attributes-only` must be readable all the same. A link, or with `-r` a special file, does not take the place of an existing file then: use `--remove-destination`, or `-f` for a link. With `-l` or `-s`, `--attributes-only` changes nothing. Where links are kept too, as with `-a`, and SOURCE is a second name of a file that was copied, an existing file at its destination keeps its contents, and the original makes it a link to the first copy.
 
 - **`--sparse=WHEN`**, **`--reflink[=WHEN]`**\
-  Choose auto, always, or never for hole creation. On Linux the kernel copies the contents, and the file system can let the copy share them until one of the two changes, as with `--reflink=auto`. With `--reflink=never` they never share.
+  Choose auto, always, or never for hole creation. On Linux the kernel copies the contents, and the file system can let the copy share them until one of the two changes, as with `--reflink=auto`. With `--reflink=never` they never share. With `--sparse=never` cp writes every byte itself, so the copy has no holes and shares nothing.
 
 - **`--remove-destination`**, **`--copy-contents`**\
   Unlink the destination first, or read special files during recursion.
