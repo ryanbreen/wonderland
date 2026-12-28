@@ -611,14 +611,13 @@ fn a_full_disk_during_an_in_place_write_keeps_and_names_the_copy() {
 #[test]
 fn an_interrupted_in_place_write_keeps_the_copy() {
     let s = Scratch::new("interrupted");
-    // A write that stops part way without returning, as when the process dies.
-    let died = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        save_in_place_with(&s, |out, bytes| {
-            out.write_all(&bytes[..3]).unwrap();
-            panic!("interrupted")
-        })
-    }));
-    assert!(died.is_err());
+    // What there is part way through the write, which is what a process that dies there leaves.
+    let (_, result) = save_in_place_with(&s, |out, bytes| {
+        out.write_all(&bytes[..3])?;
+        assert_eq!(fs::read(only_copy(&s)).unwrap(), b"new old\n");
+        Err(io::ErrorKind::Interrupted.into())
+    });
+    assert!(result.is_err());
     assert_eq!(fs::read(only_copy(&s)).unwrap(), b"new old\n");
     // A failed sync, which can report an interruption, keeps it too.
     let s = Scratch::new("sync");
@@ -630,6 +629,21 @@ fn an_interrupted_in_place_write_keeps_the_copy() {
     let copy = only_copy(&s);
     assert_eq!(fs::read(&copy).unwrap(), b"new old\n");
     assert!(save_failure(Path::new("doc"), &e).ends_with(copy.as_os_str().as_bytes()));
+}
+
+/// Where a panic unwinds, nothing on its way out may take the copy along.
+#[cfg(panic = "unwind")]
+#[test]
+fn a_panic_in_an_in_place_write_keeps_the_copy() {
+    let s = Scratch::new("panic");
+    let died = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        save_in_place_with(&s, |out, bytes| {
+            out.write_all(&bytes[..3]).unwrap();
+            panic!("interrupted")
+        })
+    }));
+    assert!(died.is_err());
+    assert_eq!(fs::read(only_copy(&s)).unwrap(), b"new old\n");
 }
 
 #[test]
