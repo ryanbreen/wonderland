@@ -1,0 +1,296 @@
+//! Commands wait in queues, one for each client and one for the server, and run one after the other.
+use crate::{
+    command::{Command, List},
+    format::Context,
+    keys::Key,
+    model::{Server, Target},
+    mode::Mode,
+    mouse,
+    wire::Kind,
+};
+use std::{collections::VecDeque, rc::Rc, time::{Duration, Instant}};
+
+/// The queue that belongs to no client.
+pub const OWN: u32 = 0;
+
+/// What commands know besides their arguments.
+#[derive(Clone, Debug, Default)]
+pub struct State {
+    pub queue: u32,
+    /// Where the commands are, without a target of their own.
+    pub current: Target,
+    pub key: Option<Key>,
+    pub mouse: Option<mouse::Event>,
+    pub extra: Rc<Vec<(String, String)>>,
+    /// They come from a configuration file that is read at the start.
+    pub config: bool,
+    /// They run for a hook, so no hook runs for them.
+    pub hook: bool,
+}
+
+pub struct Item {
+    pub command: Rc<Command>,
+    pub state: Rc<State>,
+    /// When one command of a group fails, the others do not run.
+    group: u64,
+}
+
+#[derive(Default)]
+pub struct Queue {
+    pub items: VecDeque<Item>,
+    pub waiting: Option<u64>,
+}
+
+/// What is to happen when something that a queue waits for is there.
+pub struct Waiter {
+    pub queue: u32,
+}
+
+/// How a command ended.
+pub enum Flow {
+    Next,
+    /// The queue goes on when this is resumed.
+    Wait(u64),
+    /// The rest of the queue does not run.
+    Stop,
+}
+
+pub type Outcome = Result<Flow, String>;
+
+#[derive(Clone, Debug)]
+pub enum Timer {
+    /// A message goes.
+    Message(u32, u64),
+    /// The key table of a client is the usual one again.
+    Table(u32, u64),
+    /// An escape was a key of its own.
+    Escape(u32, u64),
+    /// The status line of a client is due.
+    Status(u32),
+    Draw(u32),
+    /// A window takes the name of its command.
+    Rename(u32),
+    Silence(u32),
+    Lock(u32),
+    /// The numbers of the panes go.
+    Numbers(u32, u64),
+    /// Run what a `run-shell` is for.
+    Delayed(Rc<crate::run::Later>),
+    Clock(u32),
+    Click(u32, u64),
+    /// The terminal of a pane has closed, and its program should have ended.
+    Gone(u32),
+    Nothing,
+    Shown(String),
+}
+
+impl Server {
+    pub fn after(&mut self, time: Duration, timer: Timer) {
+        let number = self.counted();
+        self.timers.insert((Instant::now() + time, number), timer);
+    }
+
+    /// Put commands at the end of a queue.
+    pub fn append(&mut self, list: &List, state: State) {
+        let items = self.items(list, state);
+        if let Some(first) = items.first() { self.queues.entry(first.state.queue).or_default().items.extend(items); }
+    }
+
+    /// Put commands before all others of a queue.
+    pub fn insert(&mut self, list: &List, state: State) {
+        let items = self.items(list, state);
+        let Some(first) = items.first() else { return };
+        let queue = self.queues.entry(first.state.queue).or_default();
+        for item in items.into_iter().rev() { queue.items.push_front(item); }
+    }
+
+    fn items(&mut self, list: &List, state: State) -> Vec<Item> {
+        let state = Rc::new(state);
+        let mut items = Vec::new();
+        for group in &list.0 {
+            let number = self.counted();
+            items.extend(group.iter().map(|command| Item { command: command.clone(), state: state.clone(), group: number }));
+        }
+        items
+    }
+
+    /// Make a queue wait until this number is resumed.
+    pub fn hold(&mut self, queue: u32) -> u64 {
+        let token = self.counted();
+        self.waiters.insert(token, Waiter { queue });
+        token
+    }
+
+    pub fn resume(&mut self, token: u64) {
+        let Some(waiter) = self.waiters.remove(&token) else { return };
+        if let Some(queue) = self.queues.get_mut(&waiter.queue).filter(|queue| queue.waiting == Some(token)) { queue.waiting = None; }
+    }
+
+    /// Run all commands that can run now.
+    pub fn run_queues(&mut self) {
+        loop {
+            let ready = self.queues.iter().find(|(_, queue)| queue.waiting.is_none() && !queue.items.is_empty()).map(|(&id, _)| id);
+            let Some(id) = ready else {
+                if self.release_held() { continue; }
+                break;
+            };
+            let Some(item) = self.queues.get_mut(&id).and_then(|queue| queue.items.pop_front()) else { continue };
+            self.run_item(id, item);
+        }
+        // A client without a session ends when its commands have.
+        let done: Vec<u32> = self.clients.values().filter(|client| client.greeted && client.session.is_none() && !client.ending)
+            .filter(|client| self.queues.get(&client.id).is_none_or(|queue| queue.items.is_empty() && queue.waiting.is_none()))
+            .map(|client| client.id).collect();
+        for id in done {
+            if let Some(client) = self.clients.get_mut(&id) { client.end(""); }
+        }
+    }
+
+    fn run_item(&mut self, id: u32, item: Item) {
+        let Item { command, state, group } = item;
+        // The place where it runs may be gone.
+        let mut state = state;
+        if state.current.session.is_some_and(|session| !self.sessions.contains_key(&session)) || state.current.pane.is_some_and(|pane| !self.panes.contains_key(&pane)) {
+            let mut fresh = (*state).clone();
+            fresh.current = self.current_of(id);
+            state = Rc::new(fresh);
+        }
+        if !state.config { self.log_command(id, &command, state.key); }
+        match self.run(&command, &state) {
+            Ok(flow) => {
+                if let Flow::Wait(token) = flow {
+                    // It may have been resumed already.
+                    if self.waiters.contains_key(&token) {
+                        if let Some(queue) = self.queues.get_mut(&id) { queue.waiting = Some(token); }
+                    }
+                }
+                if matches!(flow, Flow::Stop) { if let Some(queue) = self.queues.get_mut(&id) { queue.items.clear(); } }
+                if !state.hook { self.run_hook(&format!("after-{}", command.name()), &state, &self.after_target(&command, &state)); }
+            }
+            Err(message) => {
+                self.complain(&command, &state, &message);
+                if let Some(queue) = self.queues.get_mut(&id) {
+                    while queue.items.front().is_some_and(|item| item.group == group) { queue.items.pop_front(); }
+                }
+                if !state.hook { self.run_hook("command-error", &state, &state.current); }
+            }
+        }
+    }
+
+    fn log_command(&mut self, id: u32, command: &Command, key: Option<Key>) {
+        let name = self.clients.get(&id).map(|client| client.name.clone()).filter(|name| !name.is_empty());
+        let text = command.text();
+        self.log(&match name { Some(name) => match key { Some(key) => format!("{name} key {key}: {text}"), None => format!("{name} command: {text}") }, None => format!("command: {text}") });
+    }
+
+    /// The place for the hook of a command.
+    fn after_target(&self, command: &Command, state: &State) -> Target {
+        command.value('t').and_then(|name| self.target_pane(Some(name), state).ok()).unwrap_or(state.current)
+    }
+
+    /// Run the commands of a hook next.
+    pub fn run_hook(&mut self, name: &str, state: &State, target: &Target) {
+        let Some(crate::options::Value::Array(all)) = self.option((*target).into(), name) else { return };
+        if all.is_empty() { return; }
+        let all: Vec<String> = all.values().cloned().collect();
+        let mut extra = (*state.extra).clone();
+        extra.push(("hook".to_owned(), name.to_owned()));
+        if let Some(client) = self.clients.get(&state.queue) { extra.push(("hook_client".to_owned(), client.name.clone())); }
+        for text in all.iter().rev() {
+            match self.parse(text) {
+                Ok(list) => self.insert(&list, State { hook: true, current: *target, extra: Rc::new(extra.clone()), ..state.clone() }),
+                Err(message) => self.log(&message),
+            }
+        }
+    }
+
+    /// Tell of an event with its hook. It runs in the server's own queue.
+    pub fn notify(&mut self, name: &str, target: Target) {
+        self.follow(name, target);
+        let mut extra = vec![("hook".to_owned(), name.to_owned())];
+        let mut add = |name: &str, value: String| extra.push((name.to_owned(), value));
+        if let Some(session) = target.session.and_then(|id| self.sessions.get(&id)) {
+            add("hook_session", format!("${}", session.id));
+            add("hook_session_name", session.name.clone());
+        }
+        if let Some(window) = target.window.and_then(|id| self.windows.get(&id)) {
+            add("hook_window", format!("@{}", window.id));
+            add("hook_window_name", window.name.clone());
+        }
+        if let Some(pane) = target.pane { add("hook_pane", format!("%{pane}")); }
+        let Some(crate::options::Value::Array(all)) = self.option(target.into(), name) else { return };
+        let all: Vec<String> = all.values().cloned().collect();
+        for text in all {
+            match self.parse(&text) {
+                Ok(list) => self.append(&list, State { queue: OWN, hook: true, current: target, extra: Rc::new(extra.clone()), ..State::default() }),
+                Err(message) => self.log(&message),
+            }
+        }
+    }
+
+    /// What shows an event besides the hooks: the name of a window, and lists to choose from.
+    fn follow(&mut self, name: &str, target: Target) {
+        if let (Some(window), "pane-mode-changed" | "window-pane-changed" | "window-resized") = (target.window, name) { self.check_name(window); }
+        if name.starts_with("client-") || name.starts_with("pane-") { return; }
+        let choosing: Vec<u32> = self.panes.iter().filter(|(_, pane)| matches!(pane.mode(), Some(Mode::Choose(_)))).map(|(_, pane)| pane.window).collect();
+        for window in choosing {
+            self.refresh_choosers(window);
+            self.redraw_window(window);
+        }
+    }
+
+    /// What a format in a command is about.
+    pub fn context(&self, state: &State, target: Target) -> Context {
+        let client = self.client_of(state);
+        Context { target, client, extra: state.extra.clone(), mouse: state.mouse, ..Context::default() }
+    }
+
+    /// The client that runs these commands, or the best one for them.
+    pub fn client_of(&self, state: &State) -> Option<u32> {
+        if self.clients.get(&state.queue).is_some_and(|client| client.session.is_some()) { return Some(state.queue); }
+        let own = self.clients.get(&state.queue).and_then(|client| client.environment.get("TMUX_PANE").map(str::to_owned));
+        let session = own.and_then(|_| state.current.session);
+        let best = |session: Option<u32>| {
+            let all = self.clients.values().filter(|client| client.session.is_some() && (session.is_none() || client.session == session));
+            all.max_by_key(|client| client.used).map(|client| client.id)
+        };
+        session.and_then(|session| best(Some(session))).or_else(|| best(None))
+    }
+
+    /// Print a line for whoever ran a command.
+    pub fn print(&mut self, state: &State, text: &str) { self.print_bytes(state, format!("{text}\n").as_bytes()); }
+
+    pub fn print_bytes(&mut self, state: &State, bytes: &[u8]) {
+        match self.clients.get_mut(&state.queue) {
+            Some(client) if client.session.is_none() => client.print(&crate::text::to_bytes(&crate::text::from_bytes(bytes))),
+            Some(client) => {
+                let session = client.session;
+                let pane = session.map(|session| self.target_of(session)).and_then(|target| target.pane);
+                if let Some(pane) = pane { self.show_text(pane, &crate::text::from_bytes(bytes)); }
+            }
+            None => {
+                if state.config { self.config_errors.extend(crate::text::from_bytes(bytes).lines().map(str::to_owned)); }
+            }
+        }
+    }
+
+    fn complain(&mut self, command: &Command, state: &State, message: &str) {
+        if message.is_empty() { return; }
+        let place = command.place.as_ref().map(|(file, line)| format!("{file}:{line}: ")).unwrap_or_default();
+        match self.clients.get_mut(&state.queue) {
+            Some(client) if client.session.is_none() => {
+                client.status = 1;
+                client.send(Kind::PrintError, &crate::text::to_bytes(&format!("{message}\n")));
+            }
+            Some(_) => {
+                let mut letters = message.chars();
+                let first = letters.next().map(|first| first.to_uppercase().collect::<String>()).unwrap_or_default();
+                self.show_message(state.queue, &(first + letters.as_str()), None, false);
+            }
+            None => {
+                if state.config { self.config_errors.push(place + message); }
+                self.log(message);
+            }
+        }
+    }
+}

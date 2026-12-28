@@ -1,0 +1,314 @@
+//! What a client sees: the panes of a window, the lines between them, the status line, and what lies over all that.
+use crate::{
+    cell::{self, Colour, Glyph, Look},
+    format::Context,
+    history,
+    layout::Names,
+    model::{Place, Server, Target},
+    panes::cells,
+    status,
+    terminal::{self, Screen},
+};
+
+/// The part of a window that a client shows.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct View {
+    pub bigger: bool,
+    pub x: usize,
+    pub y: usize,
+    pub w: usize,
+    pub h: usize,
+    /// The first row for the window on the terminal.
+    pub top: usize,
+}
+
+pub const UP: usize = 1;
+pub const DOWN: usize = 2;
+pub const LEFT: usize = 4;
+pub const RIGHT: usize = 8;
+
+/// The signs for a line that goes to these sides.
+pub fn joint(kind: &str, sides: usize) -> char {
+    let set = match kind {
+        "double" => "║═╔╗╚╝╠╣╦╩╬",
+        "heavy" => "┃━┏┓┗┛┣┫┳┻╋",
+        "simple" => "|-+++++++++",
+        _ => "│─┌┐└┘├┤┬┴┼",
+    };
+    let at = match sides {
+        _ if sides & (LEFT | RIGHT) == 0 => 0,
+        _ if sides & (UP | DOWN) == 0 => 1,
+        _ if sides == DOWN | RIGHT => 2,
+        _ if sides == DOWN | LEFT => 3,
+        _ if sides == UP | RIGHT => 4,
+        _ if sides == UP | LEFT => 5,
+        _ if sides == UP | DOWN | RIGHT => 6,
+        _ if sides == UP | DOWN | LEFT => 7,
+        _ if sides == DOWN | LEFT | RIGHT => 8,
+        _ if sides == UP | LEFT | RIGHT => 9,
+        _ => 10,
+    };
+    set.chars().nth(at).unwrap_or(' ')
+}
+
+impl Server {
+    /// Which part of its window a client shows, and where.
+    pub fn view(&self, id: u32) -> Option<View> {
+        let client = self.clients.get(&id)?;
+        let session = client.session?;
+        let rows = self.status_rows_of(client);
+        let window = self.windows.get(&self.sessions.get(&session)?.window()?)?;
+        let (w, h) = (client.width, client.height.saturating_sub(rows));
+        let top = if self.text(Place { session: Some(session), ..Place::default() }, "status-position") == "top" { rows } else { 0 };
+        if window.w <= w && window.h <= h { return Some(View { bigger: false, x: 0, y: 0, w: window.w, h: window.h, top }); }
+        let (seen_w, seen_h) = (w.min(window.w), h.min(window.h));
+        let (most_x, most_y) = (window.w - seen_w, window.h - seen_h);
+        let (x, y) = match client.pan {
+            Some((x, y)) => (x.min(most_x), y.min(most_y)),
+            None => {
+                let pane = self.panes.get(&self.current_of(id).pane?)?;
+                let (cx, cy) = pane.vt.cursor();
+                let follow = |at: usize, seen: usize, most: usize| if at < seen { 0 } else if at > most { most } else { at - seen / 2 };
+                (follow(pane.x + cx, seen_w, most_x), follow(pane.y + cy, seen_h, most_y))
+            }
+        };
+        Some(View { bigger: true, x, y, w: seen_w, h: seen_h, top })
+    }
+
+    /// Bring the terminal of a client up to date.
+    pub fn draw(&mut self, id: u32) {
+        self.status_lines(id);
+        if let Some(window) = self.current_of(id).window { self.refresh_choosers(window); }
+        let Some(screen) = self.picture(id) else { return };
+        let Some(client) = self.clients.get_mut(&id) else { return };
+        let bytes = terminal::update(&client.terminal, client.screen.as_ref(), &screen);
+        client.screen = Some(screen);
+        if !bytes.is_empty() { client.send(crate::wire::Kind::Output, &bytes); }
+    }
+
+    fn picture(&self, id: u32) -> Option<Screen> {
+        let client = self.clients.get(&id)?;
+        let _ = client.session?;
+        let target = self.current_of(id);
+        let place: Place = target.into();
+        let context = Context { client: Some(id), ..Context::of(target) };
+        let mut screen = Screen::new(client.width, client.height);
+        if client.width == 0 || client.height == 0 { return Some(screen); }
+        let view = self.view(id)?;
+        self.draw_window(&mut screen, &view, &context);
+        let rows = self.status_rows_of(client);
+        let at = if view.top > 0 { 0 } else { client.height - rows };
+        for (row, line) in client.lines.iter().take(rows).enumerate() { screen.put(0, at + row, client.width, &line.glyphs); }
+        if let Some(pane) = target.pane.and_then(|pane| self.panes.get(&pane)) {
+            let (w, _) = pane.size();
+            let cursor = match pane.mode() {
+                Some(mode) => mode.cursor(self, pane),
+                None if pane.vt.cursor_visible() && !pane.is_dead() || pane.empty && pane.vt.cursor_visible() => {
+                    let (x, y) = pane.vt.cursor();
+                    Some((x.min(w - 1) + usize::from(pane.vt.row_is_full()), y))
+                }
+                None => None,
+            };
+            let on_screen = |(x, y): (usize, usize)| {
+                let (x, y) = ((pane.x + x).checked_sub(view.x)?, (pane.y + y).checked_sub(view.y)?);
+                let x = if x == view.w && x == pane.x + w - view.x { x - 1 } else { x };
+                (x < view.w && y < view.h).then_some((x, y + view.top))
+            };
+            screen.cursor = cursor.and_then(on_screen);
+            if pane.modes.is_empty() {
+                let own = pane.vt.cursor_shape();
+                screen.shape = if own != 0 { own } else { shape(self.text(place, "cursor-style")) };
+                let option = Colour::parse(self.text(place, "cursor-colour")).and_then(Colour::value);
+                screen.cursor_colour = pane.vt.cursor_color().map(|color| Colour::Rgb(color.r, color.g, color.b)).and_then(Colour::value).or(option);
+            }
+        }
+        let line = (self.text(place, "message-line").parse().unwrap_or(0)).min(rows.saturating_sub(1));
+        let line = if rows == 0 { client.height - 1 } else { at + line };
+        if let Some(prompt) = &client.prompt {
+            screen.put(0, line, client.width, &prompt.draw(self, &context, client.width));
+            screen.cursor = None;
+        } else if let Some(message) = &client.message {
+            let base = self.look(&context, "message-style");
+            screen.put(0, line, client.width, &status::lay_out(&message.text, &base, client.width).glyphs);
+            screen.cursor = None;
+        }
+        if let Some(overlay) = &client.overlay { overlay.draw(self, &context, &view, &mut screen); }
+        if self.flag(place, "set-titles") {
+            screen.title = Some(self.expand_time(&context, self.text(place, "set-titles-string")));
+            screen.path = target.pane.and_then(|pane| self.panes.get(&pane)).map(|pane| pane.reported_path.clone()).filter(|path| !path.is_empty());
+        }
+        screen.mouse = self.mouse_wish(id, target);
+        Some(screen)
+    }
+
+    /// What the terminal is to tell of its mouse.
+    fn mouse_wish(&self, id: u32, target: Target) -> u16 {
+        let on = self.flag(target.into(), "mouse");
+        let own = target.pane.and_then(|pane| self.panes.get(&pane)).map_or(0, |pane| pane.vt.mouse_mode());
+        let overlay = self.clients.get(&id).and_then(|client| client.overlay.as_ref()).map_or(0, |overlay| overlay.mouse(on));
+        if overlay != 0 { return overlay; }
+        if !on { return own; }
+        let window = target.window.and_then(|window| self.windows.get(&window));
+        let all = window.into_iter().flat_map(|window| &window.panes).filter_map(|pane| self.panes.get(pane)).map(|pane| pane.vt.mouse_mode());
+        all.max().unwrap_or(0).max(1002)
+    }
+
+    fn draw_window(&self, screen: &mut Screen, view: &View, context: &Context) {
+        let Some(window) = context.target.window.and_then(|id| self.windows.get(&id)) else { return };
+        let place: Place = context.target.into();
+        let mut shown = Vec::new();
+        cells(&window.layout, &mut |pane, _| shown.push(pane));
+        // A window that is smaller has a border, and dots behind that.
+        let rows = context.client.and_then(|id| self.clients.get(&id)).map_or(0, |client| self.status_rows_of(client));
+        let area = screen.h.saturating_sub(rows);
+        let dot = self.text(place, "fill-character").chars().next().unwrap_or('·');
+        if !view.bigger { screen.fill(0, view.top, screen.w, area, Glyph::new(dot, Look::default())); }
+        else if view.w < screen.w || view.h < area {
+            screen.fill(view.w, view.top, screen.w - view.w, area, Glyph::new(dot, Look::default()));
+            screen.fill(0, view.top + view.h, screen.w, area - view.h, Glyph::new(dot, Look::default()));
+        }
+        self.draw_borders(screen, view, context, &shown, area);
+        for id in shown { self.draw_pane(screen, view, id, context); }
+    }
+
+    fn draw_borders(&self, screen: &mut Screen, view: &View, context: &Context, shown: &[u32], area: usize) {
+        let Some(window) = context.target.window.and_then(|id| self.windows.get(&id)) else { return };
+        let place: Place = context.target.into();
+        let (w, h) = (window.w, window.h);
+        // One more row and column for the border of a window that is smaller than the terminal.
+        let (all_w, all_h) = (w + 1, h + 1);
+        let mut owner: Vec<Option<u32>> = vec![None; all_w * all_h];
+        for &id in shown {
+            let Some(pane) = self.panes.get(&id) else { continue };
+            let (pane_w, pane_h) = pane.size();
+            for y in pane.y..(pane.y + pane_h).min(h) {
+                owner[y * all_w + pane.x.min(w)..y * all_w + (pane.x + pane_w).min(w)].fill(Some(id));
+            }
+        }
+        let (right, below) = (screen.w > w && !view.bigger, area > h && !view.bigger);
+        let is_border = |x: isize, y: isize| {
+            if x < 0 || y < 0 { return false; }
+            let (x, y) = (x as usize, y as usize);
+            let inside = x < w + usize::from(right) && y < h + usize::from(below);
+            inside && owner[y * all_w + x].is_none()
+        };
+        let active = window.active;
+        let of = |pane: u32| Context { target: Target { pane: Some(pane), ..context.target }, ..context.clone() };
+        let looks: Vec<(u32, Look)> = shown.iter().map(|&pane| (pane, self.look(&of(pane), if pane == active { "pane-active-border-style" } else { "pane-border-style" }))).collect();
+        let plain = self.look(context, "pane-border-style");
+        let look_of = |pane: u32| looks.iter().find(|(id, _)| *id == pane).map_or(plain, |(_, look)| *look);
+        let kind = self.text(place, "pane-border-lines");
+        let marks = self.text(place, "pane-border-indicators");
+        let (coloured, arrows) = (matches!(marks, "colour" | "both"), matches!(marks, "arrows" | "both"));
+        let names = self.names(window.id);
+        let Some(own) = self.panes.get(&active) else { return };
+        let (own_w, own_h) = own.size();
+        let around = |pane: &crate::model::Pane, x: usize, y: usize| {
+            let (w, h) = pane.size();
+            (pane.x.saturating_sub(1)..=pane.x + w).contains(&x) && (pane.y.saturating_sub(1)..=pane.y + h).contains(&y)
+        };
+        let beside = |x: usize, y: usize| around(own, x, y);
+        let marked = self.marked().and_then(|marked| marked.pane).filter(|id| shown.contains(id)).and_then(|id| self.panes.get(&id));
+        for y in 0..h + usize::from(below) {
+            for x in 0..w + usize::from(right) {
+                let (ix, iy) = (x as isize, y as isize);
+                if !is_border(ix, iy) { continue; }
+                let mut sides = 0;
+                for (side, dx, dy) in [(UP, 0, -1), (DOWN, 0, 1), (LEFT, -1, 0), (RIGHT, 1, 0)] { if is_border(ix + dx, iy + dy) { sides |= side; } }
+                // What is around a small window belongs to no pane.
+                let outside = x == w || y == h;
+                let mut is_active = !outside && beside(x, y);
+                // Of two panes, each has one half of the line between them.
+                if coloured && is_active && shown.len() == 2 && x < w && y < h {
+                    let other = shown.iter().find(|&&id| id != active).and_then(|id| self.panes.get(id));
+                    if let Some(other) = other {
+                        let first = (own.x, own.y) < (other.x, other.y);
+                        let across = own.x == other.x;
+                        let on_line = if across { x < w && y + usize::from(names == Names::Top) >= own.y.max(other.y) - 1 && y < own.y.max(other.y) } else { x + 1 == own.x.max(other.x) };
+                        if on_line {
+                            let in_first = if across { x <= w / 2 } else { y <= h / 2 };
+                            is_active = in_first == first;
+                        }
+                    }
+                }
+                let mut look = if is_active { look_of(active) } else { plain };
+                if !outside && marked.is_some_and(|pane| around(pane, x, y)) { look.attrs ^= cell::REVERSE; }
+                let mut c = if outside { joint(if kind == "number" { "single" } else { kind }, sides) } else if kind == "number" {
+                    let near = [(x.checked_sub(1), Some(y)), (Some(x), y.checked_sub(1)), (Some(x + 1), Some(y)), (Some(x), Some(y + 1))];
+                    let pane = near.iter().filter_map(|&(x, y)| owner.get(y? * all_w + x?).copied().flatten()).next();
+                    pane.and_then(|pane| char::from_digit((self.pane_number(pane) % 10) as u32, 10)).unwrap_or('*')
+                } else { joint(kind, sides) };
+                if arrows && !outside && beside(x, y) {
+                    if y + 1 == own.y && x == own.x + 1 { c = '↓'; }
+                    if y == own.y + own_h && x == own.x + 1 { c = '↑'; }
+                    if x + 1 == own.x && y == own.y + 1 { c = '→'; }
+                    if x == own.x + own_w && y == own.y + 1 { c = '←'; }
+                }
+                self.put_seen(screen, view, x, y, Glyph::new(c, look), right || below);
+            }
+        }
+        if names == Names::Off { return; }
+        for &id in shown {
+            let Some(pane) = self.panes.get(&id) else { continue };
+            let (pane_w, pane_h) = pane.size();
+            let row = if names == Names::Top { pane.y.checked_sub(1) } else { Some(pane.y + pane_h).filter(|&row| row < h) };
+            let Some(row) = row else { continue };
+            let base = if id == active { look_of(active) } else { plain };
+            let context = of(id);
+            let text = self.expand_time(&context, self.text(context.target.into(), "pane-border-format"));
+            let room = pane_w.saturating_sub(2 + usize::from(pane_w > 4) * 2);
+            let used = status::pieces(&text).iter().filter_map(|piece| piece.ok()).map(crate::text::columns).sum::<usize>();
+            // A name with an alignment has all of the room.
+            let width = if text.contains("align=") || text.contains("fill=") { room } else { used.min(room) };
+            for (at, glyph) in status::lay_out(&text, &base, width).glyphs.iter().enumerate() {
+                let line = Glyph::new(joint(kind, LEFT | RIGHT), base);
+                let glyph = if glyph.ch == ' ' && at >= used { line } else { *glyph };
+                self.put_seen(screen, view, pane.x + 2 + at, row, glyph, false);
+            }
+        }
+    }
+
+    fn put_seen(&self, screen: &mut Screen, view: &View, x: usize, y: usize, glyph: Glyph, past: bool) {
+        let (Some(x), Some(y)) = (x.checked_sub(view.x), y.checked_sub(view.y)) else { return };
+        if !past && (x >= view.w || y >= view.h) { return; }
+        screen.put(x, y + view.top, screen.w, &[glyph]);
+    }
+
+    fn draw_pane(&self, screen: &mut Screen, view: &View, id: u32, context: &Context) {
+        let Some(pane) = self.panes.get(&id) else { return };
+        let (w, h) = pane.size();
+        let context = Context { target: Target { pane: Some(id), ..context.target }, ..context.clone() };
+        let own = pane.vt.own_colors().map(|color| color.map(|color| Colour::Rgb(color.r, color.g, color.b)));
+        let mut base = self.look(&context, "window-style");
+        if self.windows.get(&pane.window).is_some_and(|window| window.active == id) { base = cell::over(self.look(&context, "window-active-style"), &base); }
+        base = Look { fg: own[0].unwrap_or(base.fg), bg: own[1].unwrap_or(base.bg), ..Look::default() };
+        let picture = pane.mode().map(|mode| mode.picture(self, pane, &context));
+        for y in 0..h {
+            let Some(row) = (pane.y + y).checked_sub(view.y).filter(|&row| row < view.h) else { continue };
+            let mut glyphs = match &picture { Some(picture) => picture.row(y).to_vec(), None => history::glyphs(&pane.vt, pane.row(y)) };
+            for glyph in &mut glyphs {
+                if picture.is_none() {
+                    for colour in [&mut glyph.look.fg, &mut glyph.look.bg] {
+                        let (Colour::Basic(n) | Colour::Indexed(n)) = *colour else { continue };
+                        if let Some(color) = pane.vt.changed_color(n) { *colour = Colour::Rgb(color.r, color.g, color.b); }
+                    }
+                    if pane.vt.reversed() { glyph.look.attrs ^= cell::REVERSE; }
+                    if glyph.look.link != 0 {
+                        let link = id << 16 | glyph.look.link;
+                        if let Some((_, address)) = pane.vt.link(glyph.look.link) { screen.links.entry(link).or_insert_with(|| crate::text::from_bytes(address)); }
+                        glyph.look.link = link;
+                    }
+                }
+                glyph.look = cell::over(glyph.look, &base);
+            }
+            let skip = view.x.saturating_sub(pane.x);
+            if skip >= w { continue; }
+            screen.put(pane.x + skip - view.x, row + view.top, view.w, &glyphs[skip..]);
+        }
+    }
+}
+
+/// DECSCUSR for a style of the cursor.
+fn shape(name: &str) -> u8 {
+    ["default", "blinking-block", "block", "blinking-underline", "underline", "blinking-bar", "bar"].iter().position(|&known| known == name).unwrap_or(0) as u8
+}

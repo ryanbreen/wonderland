@@ -7221,6 +7221,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "tmux"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-glob",
+ "bu-locale",
+ "bu-proc",
+ "bu-regex",
+ "bu-sys",
+ "bu-terminfo",
+ "bu-time",
+ "libvt",
+]
+
+[[package]]
 name = "toe"
 version = "0.1.1"
 dependencies = [
