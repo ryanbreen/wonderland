@@ -94,6 +94,7 @@ pub enum Var {
     SentField(Vec<u8>),
     /// A field, or a cookie, of the answer of another server.
     UpstreamField(Vec<u8>),
+    UpstreamTrailer(Vec<u8>),
     UpstreamCookie(Vec<u8>),
     SentTrailer(Vec<u8>),
     /// One that the configuration makes, by its number.
@@ -237,7 +238,7 @@ fn by_prefix(name: &str) -> Option<Var> {
         ("sent_trailer_", Var::SentTrailer),
         ("upstream_http_", Var::UpstreamField),
         ("upstream_cookie_", Var::UpstreamCookie),
-        ("upstream_trailer_", |_| Var::Absent),
+        ("upstream_trailer_", Var::UpstreamTrailer),
     ];
     kinds.iter().find_map(|(prefix, make)| {
         let rest = name.strip_prefix(prefix).filter(|rest| !rest.is_empty())?;

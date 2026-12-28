@@ -1,0 +1,36 @@
+before 8x40 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 8x40 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+during 8x40 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 8x40 cursor 8 6 visible true
+1|line 54
+2|line 55
+3|line 56
+4|line 57
+5|line 58
+6|line 59
+7|line 60
+8|(END)
+during 8x40 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 8x40 cursor 8 2 visible true
+1|line 1
+2|line 2
+3|line 3
+4|line 4
+5|line 5
+6|line 6
+7|line 7
+8|:
+during 8x40 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+during 8x40 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+during 8x40 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 8x40 cursor 8 2 visible true
+1|line 21
+2|line 22
+3|line 23
+4|line 24
+5|line 25
+6|line 26
+7|line 27
+8|:
+after 8x40 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 8x40 cursor 1 1 visible true

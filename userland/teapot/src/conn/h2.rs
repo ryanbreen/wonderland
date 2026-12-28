@@ -235,16 +235,21 @@ impl Stream {
             let reply = self.x.finish(outcome);
             self.answer(reply, server);
         }
+        let is_awaited = self.let_send(server);
+        if matches!(self.work, Work::Fetch) {
+            let limit = Instant::now() + self.x.settings().client_body_timeout;
+            self.until = is_awaited.then(|| self.until.unwrap_or(limit));
+        }
+    }
+    /// Let the client send more of the request, if there is room for that.
+    fn let_send(&mut self, server: &mut Server) -> bool {
         let is_awaited = self.x.takes_body();
         if is_awaited {
             let held = u32::try_from(self.x.upload.held()).unwrap_or(u32::MAX);
             // What is here may fill the memory just so, and goes to a file once more comes.
             server.grant(self.id, UPLOAD.saturating_sub(held).max(PART as u32));
         }
-        if matches!(self.work, Work::Fetch) {
-            let limit = Instant::now() + self.x.settings().client_body_timeout;
-            self.until = is_awaited.then(|| self.until.unwrap_or(limit));
-        }
+        is_awaited
     }
     /// Begin to send an answer, or wait with it.
     fn answer(&mut self, reply: Result<Reply, Pending>, server: &mut Server) {
@@ -266,8 +271,7 @@ impl Stream {
             self.work = Work::Done(server.out.len());
             return;
         };
-        let has_trailer = output.has_trailer;
-        let is_last = output.is_empty() && !has_trailer;
+        let is_last = output.is_empty() && !output.has_trailer(x);
         let head = std::mem::take(&mut x.head);
         let status = x.status.to_string();
         let first = Some((&b":status"[..], status.as_bytes()));
@@ -325,11 +329,10 @@ impl Stream {
             // What went wrong shows again below.
             _ => (),
         }
-        let has_trailer = output.has_trailer;
         let mut is_over = false;
         let sent = server.send(self.id, most, |out, most| {
             is_over = output.fill(x, out, most)?;
-            Ok(is_over && !has_trailer)
+            Ok(is_over && !output.has_trailer(x))
         });
         (self.until, self.is_paused) = (None, false);
         match sent {
@@ -345,7 +348,7 @@ impl Stream {
             }
         }
         if is_over {
-            if has_trailer {
+            if output.has_trailer(x) {
                 let trailer = output.trailer(x);
                 let names = names(&trailer);
                 let mut fields = fields(&trailer, &names).peekable();
@@ -493,6 +496,10 @@ impl Connection {
         loop {
             session.fetch(&shared.net, self.token);
             let has_any = session.fill();
+            // That can have taken a part of a request to another server.
+            for stream in &mut session.streams {
+                stream.let_send(&mut session.server);
+            }
             let size = session.server.out.len() - session.gone;
             match session.flush(&mut self.stream) {
                 Ok(true) => session.stuck = None,

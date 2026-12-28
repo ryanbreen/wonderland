@@ -455,12 +455,35 @@ const PASTE: &[u8] = b"\x80PS";
 const PASTED: &[u8] = b"\x80PE";
 const SHIFT_TAB: &[u8] = b"\x80kB";
 
+/// The key that one with modifiers stands for, if another one does the same. Alt adds nothing.
+/// Vim's reference manual, <S-Up>, <S-Right>, <C-Right>, <C-Home>, and their relatives.
+pub(crate) fn meaning(key: Key) -> Key {
+    let Key::Modified(base, bits) = key else {
+        return key;
+    };
+    let (shift, ctrl) = (bits & 1 != 0, bits & 4 != 0);
+    match *base {
+        Key::Up if shift && !ctrl => Key::PageUp,
+        Key::Down if shift && !ctrl => Key::PageDown,
+        Key::Up | Key::Down | Key::Insert | Key::Delete if !shift => *base,
+        Key::PageUp | Key::PageDown | Key::Home | Key::End if !ctrl => *base,
+        Key::Left | Key::Right if !shift && !ctrl => *base,
+        Key::Enter | Key::Backspace | Key::Escape => *base,
+        _ => Key::Modified(base, bits & 5),
+    }
+}
+
 pub(crate) fn encode(key: &Key, bytes: &mut Vec<u8>) {
     match key {
         Key::Byte(b) => bytes.push(*b),
         Key::Escape => bytes.push(ESCAPE),
         Key::Enter => bytes.push(b'\r'),
         Key::Modified(key, 1) if **key == Key::Byte(b'\t') => bytes.extend(SHIFT_TAB),
+        Key::Modified(key, bits) => {
+            if let Some((_, name)) = SPECIAL.iter().find(|(special, _)| special == &**key) {
+                bytes.extend(bu_lines::modified_key(*bits, name));
+            }
+        }
         Key::Paste(data) => {
             // Text with the end mark in it is two pastes, so that none of it is keys.
             let mut rest = &data[..];
@@ -507,6 +530,15 @@ fn decode(bytes: &mut &[u8]) -> Option<Key> {
     if let Some(rest) = bytes.strip_prefix(SHIFT_TAB) {
         *bytes = rest;
         return Some(Key::Modified(Box::new(Key::Byte(b'\t')), 1));
+    }
+    if let [0x80, 0xfc, bits, 0x80, a, b, rest @ ..] = bytes {
+        if let Some((key, _)) = SPECIAL.iter().find(|(_, name)| **name == [*a, *b]) {
+            *bytes = rest;
+            return Some(Key::Modified(
+                Box::new(key.clone()),
+                bu_lines::modifiers(*bits),
+            ));
+        }
     }
     if let [0x80, a, b, rest @ ..] = bytes {
         if let Some((key, _)) = SPECIAL.iter().find(|(_, name)| **name == [*a, *b]) {

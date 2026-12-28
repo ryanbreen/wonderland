@@ -879,7 +879,9 @@ impl Visual {
         (rows, cols): (usize, usize),
     ) -> Option<(usize, usize)> {
         let mut pending = self.pending();
-        if let Some(c) = self.asking {
+        // The note about a paste takes the place of the line that it goes into.
+        let noted = self.message == crate::PASTING.as_bytes();
+        if let Some(c) = self.asking.filter(|_| !noted) {
             let sign = usize::from(c != TEXT);
             let column = PLAIN.width(&with_carets(self.prompt.before_cursor())) + sign;
             let shift = (column + 1).saturating_sub(cols);

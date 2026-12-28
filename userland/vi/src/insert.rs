@@ -1,8 +1,10 @@
 //! Insert and replace mode, as Vim's reference manual describes them (insert.txt).
 use crate::complete::{Completion, Prefix};
 use crate::digraph::{Pair, Taken};
-use crate::edit::{word, Result, Text, Visual, ESCAPE, EXPRESSION, LEAVE, NOT_HERE, NO_CHARACTER};
-use crate::motion::{blank, next, prev, Keys, Pos};
+use crate::edit::{
+    word, Result, Text, Visual, ESCAPE, EXPRESSION, LEAVE, NOT_HERE, NO_CHARACTER, NO_COMMAND,
+};
+use crate::motion::{blank, next, prev, Keys, Pos, Shape};
 use crate::operate::{MOST_TEXT, TOO_LONG};
 use bu_bytes::ByteSlice;
 use bu_lines::{settings::pairs, RegisterShape};
@@ -585,8 +587,15 @@ impl Visual {
                 let row = match key {
                     Key::Up => p.row.saturating_sub(1).max(1),
                     Key::Down => (p.row + 1).min(self.end()),
-                    Key::PageUp => self.scroll_screen(2, 1)?.row,
-                    _ => self.scroll_screen(6, 1)?.row,
+                    _ => {
+                        let page = if key == Key::PageUp { 2 } else { 6 };
+                        // Where there is no page more, the insertion goes on.
+                        self.pos = self.scroll_screen(page, 1).unwrap_or(p);
+                        self.insertion.start = self.pos;
+                        self.place();
+                        self.goal = None;
+                        return Ok(());
+                    }
                 };
                 let line = self.line(row);
                 let col = match rows.place(line, line.len()).start > goal {
@@ -598,6 +607,34 @@ impl Visual {
                 self.place();
                 self.goal = Some(goal);
                 return Ok(());
+            }
+            Key::Modified(base, bits) => {
+                let end = Pos::new(self.end(), self.line(self.end()).len());
+                let there = match *base {
+                    Key::Left => self.motion((0, b'b'), 1, None).map(|found| found.0),
+                    // After the last word is the end of the text.
+                    Key::Right => Ok(self.seek_word(p, false, false, false).unwrap_or(end)),
+                    Key::Home if bits == 4 => Ok(Pos::new(1, 0)),
+                    Key::End if bits == 4 => Ok(end),
+                    Key::Home => Ok(Pos::new(p.row, 0)),
+                    Key::End => Ok(Pos::new(p.row, self.line(p.row).len())),
+                    _ => Ok(p),
+                };
+                let back = matches!(*base, Key::Left | Key::Home);
+                match there
+                    .ok()
+                    .filter(|there| (*there < p) == back && *there != p)
+                {
+                    None => {
+                        self.keys.pop();
+                    }
+                    Some(there) => {
+                        self.pause();
+                        self.pos = there;
+                        self.insertion.start = self.pos;
+                        self.place();
+                    }
+                }
             }
             _ => (),
         }
@@ -625,6 +662,7 @@ impl Visual {
                 | Key::End
                 | Key::PageUp
                 | Key::PageDown
+                | Key::Modified(..)
         )
     }
 
@@ -1342,16 +1380,77 @@ impl Visual {
         }
         if self.inserting {
             self.insertion.indented = false;
+            if self.insertion.replace {
+                // It takes the place of characters, as typed text does, but not of the end of
+                // a line.
+                for line in text.split_inclusive(|&b| b == b'\n') {
+                    let plain = line.strip_suffix(b"\n").unwrap_or(line);
+                    self.type_plain(plain)?;
+                    if plain.len() < line.len() {
+                        self.insert(b"\n")?;
+                        self.insertion.typed.push(b'\n');
+                        self.insertion.replaced.clear();
+                    }
+                }
+                return Ok(());
+            }
             self.insert(&text)?;
             self.insertion.typed.extend_from_slice(&text);
             return Ok(());
         }
-        self.reset();
         self.editor.modifiable()?;
+        if self.is_mid_command() {
+            return Err(NO_COMMAND);
+        }
+        let selected = self
+            .anchor
+            .map(|(anchor, shape)| (anchor.min(self.pos), shape));
+        if let Some((start, shape)) = selected {
+            return self.paste_over(start, shape, data, &text);
+        }
+        self.reset();
         self.keys.push(Key::Paste(data.to_vec()));
-        let line = self.line(self.pos.row);
-        self.pos.col = next(line, self.pos.col);
+        if self.pos.col > 0 {
+            let line = self.line(self.pos.row);
+            self.pos.col = next(line, self.pos.col);
+        }
         self.insert(&text)?;
+        self.pos.col = prev(self.line(self.pos.row), self.pos.col);
+        Ok(())
+    }
+
+    /// Paste in place of the selection, which goes into a register as if it was deleted.
+    /// Measured: in place of lines, it goes in at the place of the cursor after the deletion, which
+    /// is behind the blanks of the next line. At the end of the text it gets a line of its own,
+    /// or the empty line that is there.
+    fn paste_over(&mut self, start: Pos, shape: Shape, data: &[u8], text: &[u8]) -> Result<()> {
+        let left = match (shape, self.anchor) {
+            (Shape::Block, Some((anchor, _))) => {
+                self.block_between(anchor, self.pos, self.selected_to_end)
+                    .left
+            }
+            _ => 0,
+        };
+        self.selection_command((0, b'd'), 0)?;
+        self.keys = vec![Key::Paste(data.to_vec())];
+        self.size = None;
+        if self.editor.buffer.is_empty() {
+            self.unsay();
+        } else if start.row > self.end() && !self.line(self.end()).is_empty() {
+            let end = self.end();
+            self.editor
+                .buffer
+                .edit(end, 0, vec![Text::from(&b""[..])])?;
+        }
+        let row = start.row.min(self.end());
+        let line = self.line(row);
+        let col = match shape {
+            Shape::Block => self.columns().reach(line, left).0,
+            Shape::Lines => self.pos.col,
+            _ => start.col,
+        };
+        self.pos = Pos::new(row, col.min(line.len()));
+        self.insert(text)?;
         self.pos.col = prev(self.line(self.pos.row), self.pos.col);
         Ok(())
     }

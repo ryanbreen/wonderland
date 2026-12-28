@@ -251,7 +251,19 @@ impl Connection {
                     }
                 }
                 State::Answer(..) => match self.send() {
-                    Sent::Wait(interest) => return Some(interest),
+                    Sent::Wait(interest) => {
+                        // What went to the other server meanwhile made room for more.
+                        let State::Answer(x, _) = &self.state else {
+                            return Some(interest);
+                        };
+                        if self.input.is_empty() || self.intake.is_done() || !x.takes_body() {
+                            return Some(interest);
+                        }
+                        if let Err(code) = self.collect(shared) {
+                            self.break_exchange(code);
+                            return None;
+                        }
+                    }
                     Sent::All => self.sent(shared)?,
                     Sent::Broken => {
                         self.close_exchange();

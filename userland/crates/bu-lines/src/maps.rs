@@ -281,6 +281,39 @@ pub const SPECIAL: &[(&str, &[u8; 2])] = &[
     ("f12", b"F2"),
 ];
 
+/// The modifiers of a special key in the registers of Vim, with the letters of their names. A
+/// terminal counts Shift as 1, Alt as 2, and Control as 4.
+const MODIFIERS: [(char, u8, u8); 3] = [('S', 2, 1), ('C', 4, 4), ('M', 8, 2)];
+
+/// A special key with modifiers, which a terminal gives as bits, in the form in which Vim's
+/// registers show it.
+pub fn modified_key(bits: u8, name: &[u8; 2]) -> [u8; 6] {
+    let mask = MODIFIERS.iter().filter(|m| bits & m.2 != 0).map(|m| m.1);
+    [0x80, 0xfc, mask.sum(), 0x80, name[0], name[1]]
+}
+
+/// The bits of a terminal for the modifiers of such a key.
+pub fn modifiers(mask: u8) -> u8 {
+    let bits = MODIFIERS.iter().filter(|m| mask & m.1 != 0).map(|m| m.2);
+    bits.sum()
+}
+
+/// A special key whose name has modifiers before it, such as c-left.
+fn modified(name: &str) -> Option<Vec<u8>> {
+    let (mut bits, mut rest) = (0, name);
+    while let Some((before, after)) = rest.split_once('-') {
+        bits |= match before {
+            "s" => 1,
+            "a" | "m" => 2,
+            "c" => 4,
+            _ => return None,
+        };
+        rest = after;
+    }
+    let (_, key) = SPECIAL.iter().find(|(known, _)| *known == rest)?;
+    (bits != 0).then(|| modified_key(bits, key).to_vec())
+}
+
 /// The keys that a name between < and > stands for.
 pub(crate) fn named(name: &str) -> Option<Vec<u8>> {
     let lower = name.to_ascii_lowercase();
@@ -300,7 +333,9 @@ pub(crate) fn named(name: &str) -> Option<Vec<u8>> {
             Some([b'?']) => return Some(b"\x80kb".to_vec()),
             Some([b @ (b'a'..=b'z' | b'@' | b'[' | b'\\' | b']' | b'^' | b'_')]) => b & 0x1f,
             _ => {
-                let (_, key) = SPECIAL.iter().find(|(known, _)| *known == lower)?;
+                let Some((_, key)) = SPECIAL.iter().find(|(known, _)| *known == lower) else {
+                    return modified(&lower);
+                };
                 return Some(vec![0x80, key[0], key[1]]);
             }
         },
@@ -353,7 +388,14 @@ pub fn shown(keys: &[u8]) -> Vec<u8> {
     let mut rest = keys;
     while let Some((&b, tail)) = rest.split_first() {
         rest = tail;
-        if let ([a, c, after @ ..], 0x80) = (tail, b) {
+        let mut before = String::new();
+        let mut key = tail;
+        if let ([0xfc, mask, 0x80, name @ ..], 0x80) = (tail, b) {
+            let held = MODIFIERS.iter().rev().filter(|m| mask & m.1 != 0);
+            before = held.flat_map(|m| [m.0, '-']).collect();
+            key = name;
+        }
+        if let ([a, c, after @ ..], 0x80) = (key, b) {
             if let Some((name, _)) = SPECIAL.iter().find(|(_, key)| **key == [*a, *c]) {
                 let shown = match *name {
                     "bs" => "BS".to_string(),
@@ -362,7 +404,7 @@ pub fn shown(keys: &[u8]) -> Vec<u8> {
                     "s-tab" => "S-Tab".to_string(),
                     _ => name[..1].to_ascii_uppercase() + &name[1..],
                 };
-                out.extend(format!("<{shown}>").bytes());
+                out.extend(format!("<{before}{shown}>").bytes());
                 rest = after;
                 continue;
             }

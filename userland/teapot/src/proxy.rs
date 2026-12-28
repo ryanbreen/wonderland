@@ -222,6 +222,8 @@ pub struct Flags {
 pub struct Target {
     pub group: Rc<Group>,
     pub uri: Vec<u8>,
+    /// The value of $proxy_host.
+    pub host: Vec<u8>,
     pub is_safe: bool,
     pub protocol: Protocol,
     /// Who knows the addresses that the group does not have yet.
@@ -229,11 +231,8 @@ pub struct Target {
 }
 impl Target {
     pub fn scheme(&self) -> &'static [u8] {
-        match (self.protocol, self.is_safe) {
-            (Protocol::Http, true) => b"https://",
-            (Protocol::Http, false) => b"http://",
-            (Protocol::FastCgi, _) => b"fastcgi://",
-        }
+        let (plain, safe) = self.protocol.schemes();
+        safe.filter(|_| self.is_safe).unwrap_or(plain).as_bytes()
     }
 }
 
@@ -293,6 +292,12 @@ impl Head {
                 head.line(line)?;
             }
         }
+    }
+    /// The status and the reason of a line that holds.
+    pub fn of_line(line: &[u8]) -> Option<(u16, Vec<u8>)> {
+        let mut head = Self::default();
+        head.first(line)?;
+        Some((head.status, head.reason))
     }
     fn first(&mut self, line: &[u8]) -> Option<()> {
         let rest = line.strip_prefix(b"HTTP/")?;
@@ -392,7 +397,7 @@ pub enum Framing {
     None,
     Length(u64),
     Chunked,
-    /// In records of FastCGI.
+    /// In records of FastCGI, or in frames of HTTP/2.
     Records,
 }
 
@@ -450,19 +455,16 @@ impl Exchange {
             }
             To::Open(value) => {
                 let text = self.expand(value);
-                let starts = |scheme: &[u8]| {
-                    let start = text.get(..scheme.len());
-                    start.is_some_and(|start| start.eq_ignore_ascii_case(scheme))
-                };
-                is_safe = is_http && starts(b"https://");
-                if is_http && !is_safe && !starts(b"http://") {
+                let (address, own_safe) = pass.protocol.without_scheme(&text);
+                is_safe = own_safe;
+                if is_http && address.len() == text.len() {
                     let text = crate::log::shown(&text);
                     self.log(Level::Error, &format!("invalid URL prefix in \"{text}\""));
                     return Err(500);
                 }
                 let url = match is_http {
                     true => Url::behind(&text, is_safe),
-                    false => Url::of_program(&text),
+                    false => Url::of_program(address),
                 };
                 let url = match url {
                     Ok(url) => url,
@@ -512,17 +514,18 @@ impl Exchange {
                 (group, host, port, uri)
             }
         };
-        let uri = match is_http {
-            true => only_plain(uri),
+        let uri = match pass.protocol {
+            Protocol::Http | Protocol::Grpc => only_plain(uri),
             // The parameters say what is asked for.
-            false => Vec::new(),
+            Protocol::FastCgi | Protocol::Uwsgi | Protocol::Scgi => Vec::new(),
         };
         if is_http {
-            (self.proxy_host, self.proxy_port) = (Some(host), Some(port));
+            (self.proxy_host, self.proxy_port) = (Some(host.clone()), Some(port));
         }
         Ok(Target {
             group,
             uri,
+            host,
             is_safe,
             protocol: pass.protocol,
             unknown,
@@ -537,13 +540,7 @@ impl Exchange {
         }
     }
     /// How a connection to a server begins.
-    pub fn ways(
-        &mut self,
-        settings: &Settings,
-        protocol: Protocol,
-        is_safe: bool,
-    ) -> Result<Ways, String> {
-        let onward = settings.onward(protocol);
+    pub fn ways(&mut self, onward: &Onward, target: &Target) -> Result<Ways, String> {
         let from = match &onward.bind {
             Some(value) => {
                 let text = self.expand(value);
@@ -555,22 +552,22 @@ impl Exchange {
             None => None,
         };
         Ok(Ways {
-            protocol,
+            protocol: target.protocol,
             from,
             keeps_alive: onward.socket_keepalive,
-            safety: match is_safe {
-                true => Some(self.safety(settings)?),
+            safety: match target.is_safe {
+                true => Some(self.safety(onward, &target.host)?),
                 false => None,
             },
         })
     }
-    fn safety(&mut self, settings: &Settings) -> Result<Safety, String> {
-        let outward = settings.proxy_tls.as_ref().ok_or("no settings for TLS")?;
+    fn safety(&mut self, onward: &Onward, host: &[u8]) -> Result<Safety, String> {
+        let outward = onward.tls.as_ref().ok_or("no settings for TLS")?;
         let mut name = Vec::new();
         if outward.trusted.is_some() || outward.says_name {
-            name = match &settings.proxy_ssl_name {
+            name = match &onward.ssl_name {
                 Some(value) => self.expand(value),
-                None => self.proxy_host.clone().unwrap_or_default(),
+                None => host.into(),
             };
             name = outward::host(&name).into();
         }
@@ -593,7 +590,7 @@ impl Exchange {
         &mut self,
         settings: &Settings,
         method: &[u8],
-        uri: &[u8],
+        target: &Target,
         framing: Framing,
         cache: Option<&Caching>,
     ) -> (Vec<u8>, bool) {
@@ -602,74 +599,101 @@ impl Exchange {
             _ => "1.1",
         };
         let mut head = Vec::with_capacity(512);
-        head.extend([method, b" ", uri, b" HTTP/", version.as_bytes(), b"\r\n"].concat());
-        let mut line = |name: &[u8], value: &[u8]| {
+        for part in [
+            method,
+            b" ",
+            &target.uri,
+            b" HTTP/",
+            version.as_bytes(),
+            b"\r\n",
+        ] {
+            head.extend(part);
+        }
+        let mut own: Vec<(&[u8], Vec<u8>, bool)> = vec![
+            (b"Host", target.host.clone(), false),
+            (b"Connection", b"close".into(), false),
+        ];
+        match framing {
+            Framing::Length(size) => {
+                own.push((b"Content-Length", size.to_string().into(), size > 0));
+            }
+            Framing::Chunked => own.push((b"Transfer-Encoding", b"chunked".into(), true)),
+            _ => (),
+        }
+        let mut upgrades = false;
+        self.send_fields(&settings.proxy, cache, &own, true, &mut |name, value| {
             for part in [name, b": ", value, b"\r\n"] {
                 head.extend(part);
             }
-        };
+            // That of the client stays here, so this one is from proxy_set_header.
+            upgrades |= name.eq_ignore_ascii_case(b"upgrade");
+        });
+        head.extend(b"\r\n");
+        (head, upgrades)
+    }
+    /// Give each field of a request for another server to `line`: those of the directives, those
+    /// of this side, unless a directive has them and they are not needed all the same, and those
+    /// of the client. `is_framed` tells whether they say how long the body is.
+    pub fn send_fields(
+        &mut self,
+        onward: &Onward,
+        cache: Option<&Caching>,
+        own: &[(&[u8], Vec<u8>, bool)],
+        is_framed: bool,
+        line: &mut dyn FnMut(&[u8], &[u8]),
+    ) {
         let mut set: Vec<&[u8]> = Vec::new();
-        let mut upgrades = false;
-        for (name, value) in settings.proxy_set_header.iter() {
+        for (name, value) in onward.set_header.iter() {
             set.push(name);
-            let is_frame = [&b"content-length"[..], b"transfer-encoding"]
-                .iter()
-                .any(|known| name.eq_ignore_ascii_case(known));
+            let is_frame = is_framed
+                && [&b"content-length"[..], b"transfer-encoding"]
+                    .iter()
+                    .any(|known| name.eq_ignore_ascii_case(known));
             let value = on_one_line(self.expand(value));
             if !value.is_empty() && !name.is_empty() && !is_frame {
                 line(name, &value);
-                upgrades |= name.eq_ignore_ascii_case(b"upgrade");
             }
         }
         let is_set = |name: &[u8]| set.iter().any(|known| known.eq_ignore_ascii_case(name));
-        if !is_set(b"host") {
-            line(b"Host", self.proxy_host.as_deref().unwrap_or_default());
-        }
-        if !is_set(b"connection") {
-            line(b"Connection", b"close");
-        }
-        match framing {
-            Framing::Length(size) if !is_set(b"content-length") || size > 0 => {
-                line(b"Content-Length", size.to_string().as_bytes());
+        for (name, value, is_needed) in own {
+            if *is_needed || !is_set(name) {
+                line(name, value);
             }
-            Framing::Chunked => line(b"Transfer-Encoding", b"chunked"),
-            _ => (),
         }
         for (name, value) in cache.map(|own| own.questions(self)).unwrap_or_default() {
             if !is_set(name) {
                 line(name, value);
             }
         }
-        if settings.proxy.pass_request_headers {
-            // HTTP/2 lets a client cut its cookies up, and before HTTP/2 there is one field of
-            // them: RFC 9113 section 8.2.3.
-            let mut cookies: Vec<&[u8]> = Vec::new();
-            for (name, lower, value) in self.request.raw_fields() {
-                const OURS: [&[u8]; 9] = [
-                    b"host",
-                    b"connection",
-                    b"keep-alive",
-                    b"te",
-                    b"transfer-encoding",
-                    b"upgrade",
-                    b"expect",
-                    b"content-length",
-                    b"http2-settings",
-                ];
-                if OURS.contains(&lower) || is_set(lower) || cache.is_some() && is_ours(lower) {
-                    continue;
-                }
-                match lower == b"cookie" && self.request.version == 20 {
-                    true => cookies.push(value),
-                    false => line(name, value),
-                }
+        if !onward.pass_request_headers {
+            return;
+        }
+        // HTTP/2 lets a client cut its cookies up, and before HTTP/2 there is one field of
+        // them: RFC 9113 section 8.2.3.
+        let mut cookies: Vec<&[u8]> = Vec::new();
+        for (name, lower, value) in self.request.raw_fields() {
+            const OURS: [&[u8]; 9] = [
+                b"host",
+                b"connection",
+                b"keep-alive",
+                b"te",
+                b"transfer-encoding",
+                b"upgrade",
+                b"expect",
+                b"content-length",
+                b"http2-settings",
+            ];
+            if OURS.contains(&lower) || is_set(lower) || cache.is_some() && is_ours(lower) {
+                continue;
             }
-            if !cookies.is_empty() {
-                line(b"cookie", &cookies.join(&b"; "[..]));
+            match lower == b"cookie" && self.request.version == 20 {
+                true => cookies.push(value),
+                false => line(name, value),
             }
         }
-        head.extend(b"\r\n");
-        (head, upgrades)
+        if !cookies.is_empty() {
+            line(b"cookie", &cookies.join(&b"; "[..]));
+        }
     }
     pub fn upstream_method(&mut self, settings: &Settings, protocol: Protocol) -> Vec<u8> {
         let method = settings.proxy_method.as_ref();
@@ -690,6 +714,7 @@ impl Exchange {
         };
         let onward = settings.onward(pass.protocol);
         let is_http = pass.protocol == Protocol::Http;
+        let is_server = is_http || pass.protocol == Protocol::Grpc;
         let mut fields = Vec::with_capacity(head.fields.len());
         for (name, value) in &head.fields {
             let lower = name.to_ascii_lowercase();
@@ -701,9 +726,9 @@ impl Exchange {
                     | b"x-accel-limit-rate"
                     | b"x-accel-buffering"
                     | b"x-accel-charset"
-            ) || match is_http {
-                true => matches!(&lower[..], b"date" | b"server" | b"x-pad"),
-                false => lower == b"status",
+            ) || match is_server {
+                true => matches!(&lower[..], b"date" | b"server") || is_http && lower == b"x-pad",
+                false => lower == b"status" && pass.protocol != Protocol::Uwsgi,
             };
             if is_hidden && !shows(&onward.pass_header) || shows(&onward.hide_header) {
                 continue;

@@ -4,7 +4,7 @@
 
 Page through text and follow growing files.
 
-Compared with **GNU less 668**, the version in Debian 13, in 161 of its [167 test cases](../../userland/less/suite).
+Compared with **GNU less 668**, the version in Debian 13, in 164 of its [170 test cases](../../userland/less/suite).
 
 > [!NOTE]
 > **What's missing:** The keys that open links. [Limits](#limits) has more.
@@ -86,7 +86,7 @@ When standard output is not a terminal, less copies the files to it.
   Keep the marks for the next time, in the history file.
 
 - **`--mouse`**\
-  Scroll with the wheel of the mouse. A click with the left button sets the mark #, and one with the right button goes back to it. `--MOUSE` turns the direction of the wheel around, and `--wheel-lines=N` sets how many lines it moves.
+  Scroll with the wheel of the mouse. A click with the left button sets the mark #, and one with the right button goes back to it. `--MOUSE` turns the direction of the wheel around, and `--wheel-lines=N` sets how many lines it moves. Without these options a click does nothing, and the wheel scrolls where another program left the reports of the mouse on.
 
 - **`+COMMAND`**\
   Run a command at the start. `+G` starts at the end, `+F` follows the file, `+N` starts at line N, and `+/PATTERN` at a match. `++` does so for every file.

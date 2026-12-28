@@ -4,7 +4,7 @@
 
 Edit files in a terminal.
 
-Compared with **GNU nano 8.4**, the version in Debian 13, in 69 of its [75 test cases](../../userland/nano/suite).
+Compared with **GNU nano 8.4**, the version in Debian 13, in 73 of its [79 test cases](../../userland/nano/suite).
 
 > [!NOTE]
 > **What's missing:** Your own key bindings, colors for the bars, and linters. [Limits](#limits) has more.
@@ -26,9 +26,9 @@ nano [options] [[+line[,column]] file ...]
 nano [options] [[+[crCR](/|?)text] file ...]
 ```
 
-The arrow keys, Ctrl+P, and Ctrl+N move the cursor. Ctrl+A and Ctrl+E go to the ends of a line. Ctrl+Left and Ctrl+Right move by words, and Ctrl+Up and Ctrl+Down by blocks of lines. Ctrl+/ jumps to a line and column, both counted from one. Ctrl+F searches forward, Ctrl+B searches backward, and Ctrl+backslash replaces. At the search prompt, Alt+C matches case and Alt+R takes a regular expression. Ctrl+K cuts a line, Ctrl+U pastes, and Alt+U and Alt+E undo and redo. Ctrl+^ or Alt+A sets the mark, and Alt+6 copies the marked text.
+The arrow keys, Ctrl+P, and Ctrl+N move the cursor. Ctrl+A and Ctrl+E go to the ends of a line. Ctrl+Left and Ctrl+Right move by words, and Ctrl+Up and Ctrl+Down by blocks of lines. Ctrl+/ jumps to a line and column, both counted from one. Ctrl+F searches forward, Ctrl+B searches backward, and Ctrl+backslash replaces. At the search prompt, Alt+C matches case and Alt+R takes a regular expression. Ctrl+K cuts a line, Ctrl+U pastes, and Alt+U and Alt+E undo and redo. Text that the terminal pastes shows when all of it is there. If its end is lost on the way, Ctrl+C with a second of quiet before and after it ends the paste, and what came goes in. Ctrl+^ or Alt+A sets the mark, and Alt+6 copies the marked text. Shift with a key that moves the cursor marks the text that it passes, until text is typed or the cursor moves without Shift.
 
-Ctrl+O writes a file under a name you can change, and Ctrl+S saves the file. With marked text, Ctrl+O writes only that, and asks before it replaces a file, also the one that is open. Ctrl+R inserts another file. Ctrl+T runs a command and inserts its output, and Alt+backslash at its prompt sends the command the marked text, or all of the text. Ctrl+J justifies a paragraph. Ctrl+X closes a buffer and asks about unsaved changes. Ctrl+C cancels a prompt, and shows the position of the cursor elsewhere. Ctrl+G shows the keys of the place where it is pressed.
+Ctrl+O writes a file under a name you can change, and Ctrl+S saves the file. With marked text, Ctrl+O writes only that, and asks before it replaces a file, also the one that is open. Ctrl+R inserts another file. Ctrl+T runs a command and inserts its output, and Alt+backslash at its prompt sends the command the marked text, or all of the text. Ctrl+J justifies a paragraph. Ctrl+X closes a buffer and asks about unsaved changes. Ctrl+C cancels a prompt, and shows the position of the cursor elsewhere. At a prompt for a file, a name may start with \~/ or \~USER/, and Tab completes it. Ctrl+G shows the keys of the place where it is pressed.
 
 A file named `-` is read from standard input. That text counts as unsaved, so leaving asks whether to save it, also after an undo, where the original does not ask.  A number after a plus sign, before a file, is the line to start at, and a negative one counts from the end. A slash after the plus sign, or a question mark for a backward search, starts at the text that follows, with c before it to match case and r for a regular expression.
 
@@ -64,7 +64,7 @@ A file named `-` is read from standard input. That text counts as unsaved, so le
   Restrict the editor as [rnano(1)](rnano.md) does.
 
 - **`-t`**, **`--saveonexit`**\
-  Save changes on exit without a question.
+  Save changes on exit without a question, except for text without a name.
 
 - **`-u`**, **`--unix`**\
   Save files in Unix format, also those read from DOS or Mac format.
@@ -215,11 +215,11 @@ A file named `-` is read from standard input. That text counts as unsaved, so le
 
 ## Limits
 
-The settings bind and unbind are not supported, and a file with them is reported as having a mistake. The colors of the bars, such as titlecolor, are checked and not used. There is no built-in spelling checker, so Ctrl+T Ctrl+S needs `-s` or the speller setting. Linters are not run. Syntaxes are chosen by name and by first line, not by libmagic, so -! and `--magic` are not options, as in the Debian build of nano 8.4 that the tests compare with. `-1` (`--solosidescroll`) came after nano 8.4, and is not an option either. Justifying marked text can leave leading blanks that differ from GNU nano's when the mark starts within an indented line.
+The settings bind and unbind are not supported, and a file with them is reported as having a mistake. The colors of the bars, such as titlecolor, are checked and not used. There is no built-in spelling checker, so Ctrl+T Ctrl+S needs `-s` or the speller setting. Linters are not run. The wheel of the mouse does nothing, where GNU nano scrolls, and a click counts when the button goes down, where GNU nano waits until it comes up. Syntaxes are chosen by name and by first line, not by libmagic, so -! and `--magic` are not options, as in the Debian build of nano 8.4 that the tests compare with. `-1` (`--solosidescroll`) came after nano 8.4, and is not an option either. Justifying marked text can leave leading blanks that differ from GNU nano's when the mark starts within an indented line.
 
 ## Settings
 
-nano reads `/etc/nanorc`, and then the first of `~/.nanorc`, `$XDG_CONFIG_HOME/nano/nanorc`, and `~/.config/nano/nanorc` that exists. A line of the form set NAME or unset NAME changes the option with that long name, and one that takes a value has it after the name, in double quotes when it holds blanks. Settings without an option are casesensitive, regexp, brackets, matchbrackets, punct, and whitespace. The lines syntax, header, magic, comment, tabgives, color, icolor, formatter, linter, include, and extendsyntax define the colors of files.
+nano reads `/etc/nanorc`, and then the first of `~/.nanorc`, `$XDG_CONFIG_HOME/nano/nanorc`, and `~/.config/nano/nanorc` that exists. For root, \~ is the home of the account and not `$HOME`, so that nano under sudo leaves the files of the calling user alone. A line of the form set NAME or unset NAME changes the option with that long name, and one that takes a value has it after the name, in double quotes when it holds blanks. Settings without an option are casesensitive, regexp, brackets, matchbrackets, punct, and whitespace. The lines syntax, header, magic, comment, tabgives, color, icolor, formatter, linter, include, and extendsyntax define the colors of files.
 
 ## Files
 
@@ -230,7 +230,7 @@ nano reads `/etc/nanorc`, and then the first of `~/.nanorc`, `$XDG_CONFIG_HOME/n
   The lock file of `-G` for the file NAME.
 
 - **`NAME.save`**\
-  The text of a changed buffer when a signal or the loss of the terminal ends nano.
+  The text of a changed buffer when a signal or the loss of the terminal ends nano. Later ones are NAME.save.1, NAME.save.2, and so on, and text without a name goes to nano.PID.save. When the directory refuses the file, it goes to TMPDIR, or `/tmp`. Only the account that runs nano can read it, where GNU nano gives it the mode of NAME. With `-R` nothing is kept, as in [rnano(1)](rnano.md).
 
 ## Saving
 

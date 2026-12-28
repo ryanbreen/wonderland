@@ -291,7 +291,7 @@
       "path": "unsupported-directive",
       "kind": "file",
       "mode": "0644",
-      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        location / { grpc_pass 127.0.0.1:9000; }\n    }\n}\n"
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        location / { mp4; }\n    }\n}\n"
     },
     {
       "path": "unsupported-word",
@@ -490,6 +490,18 @@
       "kind": "file",
       "mode": "0644",
       "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        location / { fastcgi_split_path_info ^(.+\\.php); }\n    }\n}\n"
+    },
+    {
+      "path": "grpc-uwsgi-and-scgi",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    uwsgi_request_buffering off;\n    uwsgi_max_temp_file_size 0;\n    uwsgi_pass_request_body off;\n    scgi_request_buffering off;\n    scgi_max_temp_file_size 0;\n    scgi_pass_request_body off;\n    upstream app { server unix:app.sock; server 127.0.0.1:9001 backup; keepalive 4; }\n    server {\n        listen 127.0.0.1:18099;\n        location / { grpc_pass app; if ($arg_a) { grpc_pass $arg_a; } }\n        location /a {\n            grpc_pass grpcs://127.0.0.1:9002;\n            grpc_ssl_name one.test;\n            grpc_ssl_server_name on;\n            grpc_set_header X-A \"\";\n            grpc_read_timeout 1h;\n            grpc_next_upstream error http_502 http_504 non_idempotent;\n        }\n        location /b {\n            uwsgi_pass UWSGI://app;\n            uwsgi_modifier1 255;\n            uwsgi_modifier2 0;\n            uwsgi_param HTTPS $https if_not_empty;\n            uwsgi_next_upstream error http_503 updating;\n            uwsgi_hide_header X-Powered-By;\n        }\n        location /c { uwsgi_pass suwsgi://127.0.0.1:9003; uwsgi_ssl_protocols TLSv1.3; }\n        location /d { scgi_pass app; scgi_param SCGI 1; scgi_buffers 4 8k; scgi_cache off; }\n    }\n}\n"
+    },
+    {
+      "path": "scgi-with-a-scheme",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        location / { scgi_pass scgi://127.0.0.1:9001; }\n    }\n}\n"
     },
     {
       "path": "parts-and-clients",

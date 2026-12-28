@@ -1,6 +1,6 @@
 //! What a configuration says, as the server uses it.
 use crate::{
-    fastcgi::Param,
+    cgi::Param,
     geo::Geo,
     limits::Requests,
     listen::Listener,
@@ -234,6 +234,21 @@ settings! {
     next_upstream: u16 = next::ERROR | next::TIMEOUT;
     next_upstream_tries: usize = 0;
     next_upstream_timeout: Duration = Duration::ZERO;
+    set_header: Rc<Vec<(Vec<u8>, Value)>> = Rc::default();
+    param: Rc<Vec<Param>> = Rc::default();
+    ssl_protocols: Rc<Vec<Version>> = Rc::new(vec![Version::Tls12, Version::Tls13]);
+    ssl_ciphers: Rc<Vec<u8>> = Rc::new(b"DEFAULT".to_vec());
+    ssl_name: Option<Value> = None;
+    ssl_server_name: bool = false;
+    ssl_session_reuse: bool = true;
+    ssl_verify: bool = false;
+    ssl_verify_depth: usize = 1;
+    ssl_trusted_certificate: Option<Vec<u8>> = None;
+    ssl_crl: Option<Vec<u8>> = None;
+    ssl_certificate: Option<Named> = None;
+    ssl_certificate_key: Option<Named> = None;
+    ssl_password_file: Option<Vec<u8>> = None;
+    tls: Option<Rc<Outward>> = None;
     cache: Option<Value> = None;
     cache_key: Option<Value> = None;
     cache_valid: Rc<Vec<(RangeInclusive<u16>, Duration)>> = Rc::default();
@@ -253,6 +268,9 @@ settings! {
     Said, Settings; [
         proxy: SaidOnward, Onward = |said| settled(said, crate::ANSWERS);
         fastcgi: SaidOnward, Onward = |said| settled(said, crate::FASTCGI);
+        uwsgi: SaidOnward, Onward = |said| settled(said, crate::UWSGI);
+        scgi: SaidOnward, Onward = |said| settled(said, crate::SCGI);
+        grpc: SaidOnward, Onward = |said| settled(as_it_comes(said), crate::ANSWERS);
     ]
     root: Root = Root { value: Value::text(b"html"), strip: Strip::Nothing };
     index: Rc<Vec<Value>> = Rc::new(vec![Value::text(b"index.html")]);
@@ -291,7 +309,6 @@ settings! {
     client_body_temp_path: Folder = Folder::of(crate::BODIES);
     resolver: Option<Rc<Resolver>> = None;
     resolver_timeout: Duration = seconds(30);
-    proxy_set_header: Rc<Vec<(Vec<u8>, Value)>> = Rc::default();
     proxy_http_version: u16 = 10;
     proxy_method: Option<Value> = None;
     proxy_set_body: Option<Value> = None;
@@ -300,26 +317,12 @@ settings! {
     proxy_cookie_path: Rc<Vec<Swap>> = Rc::default();
     proxy_cookie_flags: Rc<Vec<Flags>> = Rc::default();
     proxy_cache_convert_head: bool = true;
-    proxy_ssl_protocols: Rc<Vec<Version>> = Rc::new(vec![Version::Tls12, Version::Tls13]);
-    proxy_ssl_ciphers: Rc<Vec<u8>> = Rc::new(b"DEFAULT".to_vec());
-    proxy_ssl_name: Option<Value> = None;
-    proxy_ssl_server_name: bool = false;
-    proxy_ssl_session_reuse: bool = true;
-    proxy_ssl_verify: bool = false;
-    proxy_ssl_verify_depth: usize = 1;
-    proxy_ssl_trusted_certificate: Option<Vec<u8>> = None;
-    proxy_ssl_crl: Option<Vec<u8>> = None;
-    proxy_ssl_certificate: Option<Named> = None;
-    proxy_ssl_certificate_key: Option<Named> = None;
-    proxy_ssl_password_file: Option<Vec<u8>> = None;
-    proxy_tls: Option<Rc<Outward>> = None;
-    fastcgi_param: Rc<Vec<Param>> = Rc::default();
     fastcgi_index: Option<Vec<u8>> = None;
     fastcgi_split_path_info: Option<Rc<Pattern>> = None;
     fastcgi_keep_conn: bool = false;
     fastcgi_catch_stderr: Paths = Rc::default();
-    scgi_temp_path: Option<Folder> = None;
-    uwsgi_temp_path: Option<Folder> = None;
+    uwsgi_modifier1: u8 = 0;
+    uwsgi_modifier2: u8 = 0;
     ignore_invalid_headers: bool = true;
     underscores_in_headers: bool = false;
     merge_slashes: bool = true;
@@ -427,17 +430,87 @@ fn settled(mut said: SaidOnward, folder: &str) -> Onward {
     said.temp_path.get_or_insert_with(|| Folder::of(folder));
     said.settle()
 }
+/// The settings for a server of gRPC, for which both bodies go on as they come. Only two of the
+/// X-Accel fields count for it.
+fn as_it_comes(mut said: SaidOnward) -> SaidOnward {
+    use crate::proxy::ignored::{BUFFERING, LIMIT_RATE};
+    (said.buffering, said.request_buffering) = (Some(false), Some(false));
+    *said.ignore_headers.get_or_insert(0) |= BUFFERING | LIMIT_RATE;
+    said
+}
 /// How another server is spoken to.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Protocol {
     Http,
     FastCgi,
+    Uwsgi,
+    Scgi,
+    Grpc,
+}
+impl Protocol {
+    pub const ALL: [Self; 5] = [
+        Self::Http,
+        Self::FastCgi,
+        Self::Uwsgi,
+        Self::Scgi,
+        Self::Grpc,
+    ];
+    /// Those with settings for answers in memory, in files, and in a cache.
+    pub const KEEPING: [Self; 4] = [Self::Http, Self::FastCgi, Self::Uwsgi, Self::Scgi];
+    /// What its directives begin with.
+    pub fn prefix(self) -> &'static str {
+        match self {
+            Self::Http => "proxy",
+            Self::FastCgi => "fastcgi",
+            Self::Uwsgi => "uwsgi",
+            Self::Scgi => "scgi",
+            Self::Grpc => "grpc",
+        }
+    }
+    /// What an address begins with in the log, without TLS and with it.
+    pub fn schemes(self) -> (&'static str, Option<&'static str>) {
+        match self {
+            Self::Http => ("http://", Some("https://")),
+            Self::FastCgi => ("fastcgi://", None),
+            Self::Uwsgi => ("uwsgi://", Some("suwsgi://")),
+            Self::Scgi => ("scgi://", None),
+            Self::Grpc => ("grpc://", Some("grpcs://")),
+        }
+    }
+    /// An address without its scheme, which may be missing, and whether that asks for TLS. Where
+    /// TLS cannot be had, no address has one.
+    pub fn without_scheme(self, word: &[u8]) -> (&[u8], bool) {
+        let behind = |scheme: &str| {
+            let (start, rest) = word.split_at_checked(scheme.len())?;
+            start
+                .eq_ignore_ascii_case(scheme.as_bytes())
+                .then_some(rest)
+        };
+        let (plain, Some(safe)) = self.schemes() else {
+            return (word, false);
+        };
+        match (behind(plain), behind(safe)) {
+            (Some(rest), _) => (rest, false),
+            (None, Some(rest)) => (rest, true),
+            (None, None) => (word, false),
+        }
+    }
+    /// The protocols that TLS offers: RFC 7301.
+    pub fn offers(self) -> &'static [&'static [u8]] {
+        match self {
+            Self::Grpc => &[b"h2"],
+            _ => &[],
+        }
+    }
 }
 impl Said {
     pub fn onward(&mut self, protocol: Protocol) -> &mut SaidOnward {
         match protocol {
             Protocol::Http => &mut self.proxy,
             Protocol::FastCgi => &mut self.fastcgi,
+            Protocol::Uwsgi => &mut self.uwsgi,
+            Protocol::Scgi => &mut self.scgi,
+            Protocol::Grpc => &mut self.grpc,
         }
     }
 }
@@ -455,7 +528,20 @@ impl Settings {
         match protocol {
             Protocol::Http => &self.proxy,
             Protocol::FastCgi => &self.fastcgi,
+            Protocol::Uwsgi => &self.uwsgi,
+            Protocol::Scgi => &self.scgi,
+            Protocol::Grpc => &self.grpc,
         }
+    }
+    /// The same while nothing but a block has them.
+    pub fn onward_mut(&mut self, protocol: Protocol) -> Option<&mut Onward> {
+        Rc::get_mut(match protocol {
+            Protocol::Http => &mut self.proxy,
+            Protocol::FastCgi => &mut self.fastcgi,
+            Protocol::Uwsgi => &mut self.uwsgi,
+            Protocol::Scgi => &mut self.scgi,
+            Protocol::Grpc => &mut self.grpc,
+        })
     }
     /// Whether another server takes no body whose size is not known. An application learns the
     /// size from a parameter ahead of the body, and many, such as those in PHP, read no more of it
@@ -463,7 +549,10 @@ impl Settings {
     pub fn needs_size(&self, protocol: Protocol) -> bool {
         match protocol {
             Protocol::Http => self.proxy_http_version == 10,
-            Protocol::FastCgi => self.fastcgi.pass_request_body,
+            Protocol::FastCgi | Protocol::Uwsgi | Protocol::Scgi => {
+                self.onward(protocol).pass_request_body
+            }
+            Protocol::Grpc => false,
         }
     }
     /// Whether another server can have the body of a request written to a file.
@@ -472,10 +561,14 @@ impl Settings {
     }
 }
 impl Onward {
+    /// Whether a cache keeps answers. "off" is an empty name.
+    pub fn has_cache(&self) -> bool {
+        self.cache.as_ref().is_some_and(|name| !name.0.is_empty())
+    }
     /// The same for that of an answer, where X-Accel-Buffering has a say.
     pub fn keeps_answers(&self) -> bool {
         let may_ask = self.ignore_headers & crate::proxy::ignored::BUFFERING == 0;
-        (self.max_temp_file_size > 0 || self.cache.is_some()) && (self.buffering || may_ask)
+        (self.max_temp_file_size > 0 || self.has_cache()) && (self.buffering || may_ask)
     }
 }
 

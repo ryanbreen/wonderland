@@ -56,7 +56,7 @@ cat	-n	text-pipeline
 cat	-s	bytes-tar,text-pipeline
 cat	-t	bytes-tar
 cat	-u	bytes-tar
-cat	-v	bytes-tar
+cat	-v	bytes-tar,web-server
 chmod	-	archive-roundtrip,file-trees
 chmod	--reference	file-trees
 chmod	-R	file-trees
@@ -156,9 +156,10 @@ curl	-I	net-edit,web-server
 curl	-L	net-edit,web-server
 curl	-O	net-edit
 curl	-S	net-edit,web-server
-curl	-T	net-edit
+curl	-T	net-edit,web-server
 curl	-X	net-edit,web-server
 curl	-Z	web-server
+curl	-b	web-server
 curl	-d	net-edit,web-server
 curl	-e	web-server
 curl	-f	net-edit
@@ -769,8 +770,8 @@ tee	-a	bytes-tar
 tee	-p	bytes-tar
 telnet	-	net-edit
 tftp	-	net-edit
+tftp	-c	net-edit
 tftp	-m	net-edit
-tftp	?-c	net-edit
 touch	-	archive-roundtrip,bytes-tar,file-trees
 touch	-c	file-trees
 touch	-d	archive-roundtrip,bytes-tar,file-trees
@@ -893,7 +894,7 @@ zstdcat	-	archive-roundtrip
 #total	cp	full 12/29	daily 8/12
 #total	cpio	full 11/24	daily 7/9
 #total	csplit	full 7/7	daily 4/4
-#total	curl	full 29/269	daily 13/16
+#total	curl	full 30/269	daily 13/16
 #total	cut	full 9/9	daily 6/6
 #total	date	full 8/11	daily 5/6
 #total	dd	full 0/13	daily 0/7
@@ -967,7 +968,7 @@ zstdcat	-	archive-roundtrip
 #total	teapot	full 7/11	daily 5/6
 #total	tee	full 2/3	daily 2/2
 #total	telnet	full 0/19	daily 0/2
-#total	tftp	full 1/1	daily 1/1
+#total	tftp	full 2/7	daily 1/1
 #total	touch	full 6/10	daily 5/6
 #total	tr	full 4/4	daily 3/3
 #total	truncate	full 3/4	daily 3/3
@@ -992,4 +993,4 @@ zstdcat	-	archive-roundtrip
 #total	zipinfo	full 1/15	daily 1/5
 #total	zstd	full 7/87	daily 6/9
 #total	zstdcat	full 0/87	daily 0/1
-#total	all 119 commands	full 747/2718	daily 406/734
+#total	all 119 commands	full 749/2724	daily 406/734

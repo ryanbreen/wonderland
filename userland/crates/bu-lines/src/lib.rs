@@ -57,7 +57,8 @@ pub use endings::Ending;
 pub use folders::Folder;
 pub use interrupt::{begin_work, end_work, interrupted, rest, sleep};
 pub use maps::{
-    shown as shown_keys, Mapping, Side, Size, TabCommand, Typist, WindowCommand, SPECIAL,
+    modified_key, modifiers, shown as shown_keys, Mapping, Side, Size, TabCommand, Typist,
+    WindowCommand, SPECIAL,
 };
 pub use messages::{CANNOT_OPEN, UNWRITABLE};
 pub use modifiers::unmodified;
@@ -242,6 +243,8 @@ pub struct Editor {
     pub table: bool,
     /// Whether the last command ran one that says nothing.
     pub hushed: bool,
+    /// Whether the screen editor is to stop as for Ctrl-Z, after :stop.
+    pub stopping: bool,
     /// Whether the command that runs is one of :confirm.
     confirming: bool,
     /// Whether it asked for the screen to be drawn.

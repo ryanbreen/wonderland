@@ -3,14 +3,14 @@
 //! answer.
 use crate::{display::one_row, notice};
 use bu_lines::{Answer, Asks, Opener};
-use bu_screen::{Decoder, Event, Input, InputMode, Key, Screen, Terminal};
+use bu_screen::{Decoder, Event, Input, InputMode, Key, Screen, Terminal, PASTE_END};
 use bu_sys::signal::{SIGINT, SIGQUIT};
 use std::{
     cell::{Cell, RefCell, RefMut},
     fs::File,
     io::{self, Write},
     process::ExitCode,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 pub(crate) type Display = Screen<io::BufWriter<io::StdoutLock<'static>>>;
@@ -113,7 +113,7 @@ impl Console {
         let own = match parts.take() {
             Some(own) => own,
             None => {
-                let mut decoder = Decoder::default();
+                let mut decoder = Decoder::whole_csi();
                 decoder.push(&self.keys.take());
                 let tty = Terminal::open_in(InputMode::Editor)?;
                 Parts {
@@ -148,8 +148,25 @@ impl Console {
 
     /// The next key, or what else comes, for as long as `limit` says. An Escape waits for
     /// `escape`, because it can be the start of the bytes of another key.
+    /// While a paste goes on, a second in which nothing comes counts as a timeout, and so does
+    /// what comes after it, because the note about the first is wrong then.
     pub fn input(&self, parts: &mut Parts, limit: Duration, escape: Duration) -> io::Result<Input> {
-        if self.record.is_none() && escape == ESCAPE {
+        const SECOND: Duration = Duration::from_secs(1);
+        let start = Instant::now();
+        loop {
+            let left = limit.saturating_sub(start.elapsed());
+            let lull = parts.decoder.lull();
+            let next = lull.filter(|lull| !lull.is_zero()).unwrap_or(SECOND);
+            let input = self.wait(parts, left.min(next), escape)?;
+            let paused = [lull, parts.decoder.lull()].contains(&Some(Duration::ZERO));
+            if input != Input::Timeout || left <= next || paused {
+                return Ok(input);
+            }
+        }
+    }
+
+    fn wait(&self, parts: &mut Parts, limit: Duration, escape: Duration) -> io::Result<Input> {
+        if self.record.is_none() && escape == ESCAPE && !parts.decoder.in_paste() {
             return parts.decoder.read_distinct_lf(&mut parts.tty, limit);
         }
         read_input(
@@ -444,7 +461,26 @@ impl Write for ExOutput<'_> {
 }
 
 // With -w FILE or -W FILE, each byte read from the terminal is also written
-// to the script output before it is decoded.
+// to the script output. A Ctrl-C that may end a paste waits until that is known.
+fn take_in(decoder: &mut Decoder, record: Option<&File>, byte: u8) -> io::Result<()> {
+    let mut held = vec![3; decoder.interrupts()];
+    decoder.push(&[byte]);
+    if let Some(mut file) = record.filter(|_| decoder.interrupts() == 0) {
+        held.push(byte);
+        file.write_all(&held)?;
+    }
+    Ok(())
+}
+
+// A script has no pauses, so there the end that was lost stands for the Ctrl-C that came in its
+// place. Then -s has the same paste, and the same keys behind it.
+fn end_paste(decoder: &mut Decoder, record: Option<&File>) -> io::Result<Option<Key>> {
+    if let Some(mut file) = record {
+        file.write_all(PASTE_END)?;
+    }
+    Ok(decoder.end_paste())
+}
+
 fn read_input(
     decoder: &mut Decoder,
     tty: &mut Terminal,
@@ -458,24 +494,72 @@ fn read_input(
             return Ok(Input::Key(key));
         }
         let wait = if decoder.is_waiting() { escape } else { limit };
-        match tty.wait(wait)? {
+        let quiet = decoder.quiet();
+        match tty.wait(wait.min(quiet))? {
             Event::Key(b) => {
-                if let Some(mut file) = record {
-                    file.write_all(&[b])?;
+                let paused = decoder.lull() == Some(Duration::ZERO) || decoder.interrupts() > 0;
+                take_in(decoder, record, b)?;
+                if paused && decoder.interrupts() == 0 {
+                    return Ok(Input::Timeout);
                 }
-                decoder.push(&[b]);
                 expired = false;
+            }
+            Event::Timeout if quiet <= wait => {
+                if let Some(key) = end_paste(decoder, record)? {
+                    return Ok(Input::Key(key));
+                }
             }
             Event::Timeout if !decoder.is_waiting() => return Ok(Input::Timeout),
             Event::Timeout => expired = true,
             Event::Resize => return Ok(Input::Resize),
             Event::Suspend => return Ok(Input::Suspend),
-            Event::Signal(n) => return Ok(Input::Signal(n)),
+            Event::Signal(n) => {
+                if decoder.in_paste() {
+                    *decoder = Decoder::whole_csi();
+                }
+                return Ok(Input::Signal(n));
+            }
             Event::Eof => {
                 return Ok(decoder
                     .take_distinct_lf(true)
                     .map_or(Input::Eof, Input::Key))
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_script_has_the_end_of_a_paste_that_ctrl_c_ended() -> io::Result<()> {
+        let path = std::env::temp_dir().join(format!("vi-script-{}", std::process::id()));
+        let file = File::create_new(&path)?;
+        let mut live = Decoder::whole_csi();
+        let type_in = |decoder: &mut Decoder, bytes: &[u8]| {
+            bytes
+                .iter()
+                .try_for_each(|&b| take_in(decoder, Some(&file), b))
+        };
+        type_in(&mut live, b"i\x1b[200~a\x03b")?;
+        assert_eq!(live.take(false), Some(Key::Byte(b'i')));
+        assert_eq!(live.take(false), None);
+        std::thread::sleep(Duration::from_secs(1));
+        type_in(&mut live, b"\x03")?;
+        assert_eq!(live.interrupts(), 1);
+        let pasted = Some(Key::Paste(b"a\x03b".to_vec()));
+        assert_eq!(end_paste(&mut live, Some(&file))?, pasted);
+        type_in(&mut live, b"\x1bdd")?;
+        let script = std::fs::read(&path)?;
+        std::fs::remove_file(&path)?;
+        assert_eq!(script, b"i\x1b[200~a\x03b\x1b[201~\x1bdd");
+        let mut replayed = Decoder::whole_csi();
+        replayed.push(&script);
+        assert_eq!(replayed.take(false), Some(Key::Byte(b'i')));
+        assert_eq!(replayed.take(false), pasted);
+        assert_eq!(replayed.take(false), live.take(false));
+        assert!(!replayed.in_paste());
+        Ok(())
     }
 }
