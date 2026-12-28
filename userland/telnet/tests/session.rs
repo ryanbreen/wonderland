@@ -177,3 +177,25 @@ fn a_server_that_does_not_stop_is_left() {
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(output.stderr, b"Connection closed by foreign host.\n");
 }
+
+/// Whoever can write the file could run programs as the user.
+#[test]
+fn a_startup_file_that_others_can_write_does_nothing() {
+    use std::{fs, os::unix::fs::PermissionsExt};
+    let home = std::env::temp_dir().join(format!("telnet-home-{}", std::process::id()));
+    fs::create_dir_all(&home).unwrap();
+    let file = home.join(".telnetrc");
+    fs::write(&file, "DEFAULT !echo it ran\n").unwrap();
+    for (mode, runs) in [(0o644, true), (0o666, false)] {
+        fs::set_permissions(&file, PermissionsExt::from_mode(mode)).unwrap();
+        let (port, server) = server(drop);
+        let mut telnet = command(&["127.0.0.1", &port]);
+        let out = telnet.env("HOME", &home).output().unwrap();
+        server.join().unwrap();
+        let text = [out.stdout, out.stderr].concat();
+        let text = String::from_utf8_lossy(&text);
+        assert_eq!(text.contains("it ran"), runs, "{text}");
+        assert_eq!(text.contains("is not used"), !runs, "{text}");
+    }
+    fs::remove_dir_all(home).unwrap();
+}

@@ -11,9 +11,10 @@ use crate::{
 use std::{
     ffi::OsStr,
     fs::File,
-    io::{self, Write},
+    io::{self, Read, Write},
     os::unix::{
         ffi::{OsStrExt, OsStringExt},
+        fs::MetadataExt,
         process::CommandExt,
     },
     path::PathBuf,
@@ -194,9 +195,20 @@ impl Client {
     /// The commands in ~/.telnetrc for the host.
     pub fn startup(&mut self) -> io::Result<Next> {
         let home = std::env::var_os("HOME").map(PathBuf::from);
-        let Some(data) = home.and_then(|home| std::fs::read(home.join(".telnetrc")).ok()) else {
+        let Some(Ok(mut file)) = home.map(|home| File::open(home.join(".telnetrc"))) else {
             return Ok(Next::Resume);
         };
+        let known = file.metadata()?;
+        // It can run programs, so whoever can write it would act as this user.
+        if known.mode() & 0o002 != 0 || ![0, bu_sys::user_ids().1].contains(&known.uid()) {
+            let text = "telnet: ~/.telnetrc is not used, as somebody else can write it\n";
+            bu_sys::messages().write_all(text.as_bytes())?;
+            return Ok(Next::Resume);
+        }
+        let mut data = Vec::new();
+        if file.read_to_end(&mut data).is_err() {
+            return Ok(Next::Resume);
+        }
         for line in tables::commands_for(&self.host, &data) {
             if self.command(line, true)? == Next::Exit {
                 return Ok(Next::Exit);
