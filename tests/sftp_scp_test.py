@@ -5,6 +5,7 @@ Run with a word behind it, this file is that bad server.
 """
 import os
 from pathlib import Path
+import platform
 import pty
 import select
 import shlex
@@ -17,7 +18,10 @@ import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-binary = ROOT / "userland/target/debug"
+# Linux has one kind of program, which is static.
+STATIC = f"{platform.machine()}-unknown-linux-musl" if sys.platform == "linux" else ""
+TARGET = ["--target", STATIC, "--config", ROOT / ".cargo/static.toml"] if STATIC else []
+binary = ROOT / "userland/target" / STATIC / "debug"
 SERVER = binary / "sftp-server"
 # Cargo starts programs with this command where it is set: some Macs run them in a machine of their own.
 RUNNER = shlex.split(os.environ.get("CARGO_TARGET_AARCH64_APPLE_DARWIN_RUNNER", "")) if sys.platform == "darwin" else []
@@ -29,7 +33,7 @@ def setUpModule():
     programs = [word for name in ("sftp", "scp", "sftp-server", "ssh-keygen", "ssh-copy-id") for word in ("-p", name)]
     subprocess.run(
         ["cargo", "build", "--manifest-path", ROOT / "userland/Cargo.toml", "--locked",
-         "--quiet", "--target-dir", ROOT / "userland/target", *programs],
+         "--quiet", "--target-dir", ROOT / "userland/target", *TARGET, *programs],
         check=True, timeout=600)
 
 

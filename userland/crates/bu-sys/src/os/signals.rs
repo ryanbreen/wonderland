@@ -54,7 +54,7 @@ const FIRST: i32 = 34;
 
 /// Whether only the kernel can act on a signal here.
 fn kept(sig: i32) -> bool {
-    cfg!(target_env = "musl") && sig == FIRST
+    cfg!(target_os = "linux") && sig == FIRST
 }
 
 /// The action of `FIRST`, by the system call that sigaction(2) describes under C
