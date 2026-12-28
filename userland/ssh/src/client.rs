@@ -22,7 +22,7 @@ use crate::{
     terminal::Terminal,
     trust::{print, Book, News, Trusted},
     veil::Veil,
-    x11::{self, Display, X11},
+    x11::{self, Display, Guard, X11},
 };
 use bu_ssh::{
     certificate::Certificate,
@@ -192,8 +192,9 @@ pub struct Client<'a> {
     status: Option<u8>,
     /// The socket of the agent that programs on the far side may reach.
     agent: Option<PathBuf>,
-    /// The display that programs on the far side may reach, once somebody has asked for it.
-    display: Option<Option<Display>>,
+    /// The display that programs on the far side may reach, once somebody has asked for it. For
+    /// those that are not trusted, it is there once for each session, whose time begins with it.
+    displays: Vec<Display>,
     terminal: Terminal,
     /// The session has a terminal.
     typed: bool,
@@ -296,7 +297,7 @@ impl<'a> Client<'a> {
             status: None,
             // Without an agent there is nothing to reach.
             agent: agent.filter(|path| forward::local(path).is_ok()),
-            display: None,
+            displays: Vec::new(),
             terminal: Terminal::new(),
             typed: plan.terminal,
             veil: Veil::new(settings.word("obscurekeystroketiming")),
@@ -745,11 +746,17 @@ impl<'a> Client<'a> {
         }
         let (plan, sure) = (self.plan, self.trusted.sure);
         let wanted = sure && plan.settings.yes("forwardx11");
-        let find = || wanted.then(|| Display::find(plan)).flatten();
-        self.display
-            .get_or_insert_with(find)
-            .as_ref()
-            .map(Display::request)
+        if !wanted {
+            return None;
+        }
+        self.displays.retain(|display| !display.is_late());
+        if let Some(display) = self.displays.last().filter(|display| !display.ends()) {
+            return Some(display.request());
+        }
+        let display = Display::find(plan)?;
+        let request = display.request();
+        self.displays.push(display);
+        Some(request)
     }
     /// The server gave us a session: ask for all that belongs to it.
     fn start(&mut self, own: u32) -> Result<()> {
@@ -1204,17 +1211,17 @@ impl<'a> Client<'a> {
             X11 => {
                 fields.string()?;
                 fields.number()?;
-                let Some(Some(display)) = &self.display else {
+                let Some(display) = self.displays.last() else {
                     log::error("Warning: the server wants to reach the display, and may not");
                     return self.refuse(theirs, PROHIBITED, "not requested");
                 };
-                if display.is_late() {
+                if self.displays.iter().all(Display::is_late) {
                     let line = "Rejected X11 connection after ForwardX11Timeout expired";
                     log::at(Level::Verbose, line);
                     return self.refuse(theirs, PROHIBITED, "too late");
                 }
                 channel.limit = self.timeout(x11::TIMEOUT);
-                channel.guard = Some(display.guard());
+                channel.guard = Some(Guard::new(&self.displays));
                 (dial(self.plan, &display.place), Some(display.place.clone()))
             }
             _ => return self.refuse(theirs, UNKNOWN, "unknown channel type"),

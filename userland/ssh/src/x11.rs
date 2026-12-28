@@ -28,12 +28,22 @@ const LONGER: u32 = 60;
 pub struct Display {
     pub place: Place,
     screen: u32,
+    key: Key,
+}
+/// How the programs of the far side get in.
+#[derive(Clone)]
+struct Key {
     method: Vec<u8>,
     /// What the display wants to hear, and what the programs of the far side say.
     real: Vec<u8>,
     fake: Vec<u8>,
     /// When no program that is not trusted gets in any more.
     until: Option<Instant>,
+}
+impl Key {
+    fn is_late(&self) -> bool {
+        self.until.is_some_and(|until| Instant::now() >= until)
+    }
 }
 impl Display {
     /// The display of DISPLAY. The log says why there is none.
@@ -84,31 +94,29 @@ impl Display {
         Some(Self {
             place,
             screen,
-            method,
-            real,
-            fake,
-            until,
+            key: Key {
+                method,
+                real,
+                fake,
+                until,
+            },
         })
     }
     /// What the request for it says: any number of connections, how they log in, and the screen.
     pub fn request(&self) -> Vec<u8> {
         let mut message = vec![0];
-        message.string(&self.method);
-        let digits = self.fake.iter().map(|byte| format!("{byte:02x}"));
+        message.string(&self.key.method);
+        let digits = self.key.fake.iter().map(|byte| format!("{byte:02x}"));
         message.string(digits.collect::<String>().as_bytes());
         message.number(self.screen);
         message
     }
-    pub fn is_late(&self) -> bool {
-        self.until.is_some_and(|until| Instant::now() >= until)
+    /// Whether its time has an end, and whether that is over.
+    pub fn ends(&self) -> bool {
+        self.key.until.is_some()
     }
-    pub fn guard(&self) -> Guard {
-        Guard {
-            method: self.method.clone(),
-            real: self.real.clone(),
-            fake: self.fake.clone(),
-            seen: Vec::new(),
-        }
+    pub fn is_late(&self) -> bool {
+        self.key.is_late()
     }
 }
 
@@ -185,10 +193,12 @@ fn made(settings: &Settings, name: &OsStr, time: u32) -> Option<(Vec<u8>, Vec<u8
     let mut command = xauth(settings);
     command.arg("-f").arg(&file).arg("generate").arg(name);
     command.args([COOKIE, "untrusted"]);
-    if time > 0 {
-        let time = time.saturating_add(LONGER);
-        command.args(["timeout", &time.to_string()]);
-    }
+    // Without a word about it, the display takes 60 seconds. 0 is without an end there too.
+    let time = match time {
+        0 => 0,
+        time => time.saturating_add(LONGER),
+    };
+    command.args(["timeout", &time.to_string()]);
     let done = command.stdout(Stdio::null()).status().ok()?.success();
     cookie(settings, Some(&file), name).filter(|_| done)
 }
@@ -216,12 +226,10 @@ impl Drop for Folder {
     }
 }
 
-/// What looks at the first bytes of a connection to the display: they have to show the cookie that
-/// the far side was given.
+/// What looks at the first bytes of a connection to the display: they have to show a cookie that
+/// the far side was given, in its time.
 pub struct Guard {
-    method: Vec<u8>,
-    real: Vec<u8>,
-    fake: Vec<u8>,
+    keys: Vec<Key>,
     seen: Vec<u8>,
 }
 #[derive(Debug, PartialEq)]
@@ -233,6 +241,12 @@ pub enum Judged {
     Wrong,
 }
 impl Guard {
+    pub fn new(displays: &[Display]) -> Self {
+        Self {
+            keys: displays.iter().map(|one| one.key.clone()).collect(),
+            seen: Vec::new(),
+        }
+    }
     /// Take the next bytes. The first message of X11 has the order of bytes, the version, and the
     /// sizes of a name and of the data for it in 12 bytes, and then both of those, each filled up
     /// to 4 bytes (X Window System Protocol, section 8).
@@ -256,20 +270,24 @@ impl Guard {
         let (Some(name), Some(data), true) = (number(6), number(8), seen.len() >= HEAD) else {
             return Judged::More;
         };
-        if (name, data) != (self.method.len(), self.fake.len()) {
+        let sized = |key: &Key| (name, data) == (key.method.len(), key.fake.len());
+        if !self.keys.iter().any(sized) {
             return Judged::Wrong;
         }
         let from = HEAD + name.next_multiple_of(4);
         if seen.len() < from + data.next_multiple_of(4) {
             return Judged::More;
         }
-        let fits = seen[HEAD..HEAD + name] == self.method
-            && bu_cipher::ct_eq(&seen[from..from + data], &self.fake);
-        if !fits {
+        let fits = |key: &&Key| {
+            !key.is_late()
+                && seen[HEAD..HEAD + name] == key.method
+                && bu_cipher::ct_eq(&seen[from..from + data], &key.fake)
+        };
+        let Some(key) = self.keys.iter().find(fits) else {
             return Judged::Wrong;
-        }
+        };
         let mut all = std::mem::take(&mut self.seen);
-        all[from..from + data].copy_from_slice(&self.real);
+        all[from..from + data].copy_from_slice(&key.real);
         Judged::Good(all)
     }
 }
@@ -302,10 +320,21 @@ mod tests {
 
     #[test]
     fn only_the_cookie_of_the_far_side_becomes_the_real_one() {
-        let guard = || Guard {
+        let key = |real, first, until| Key {
             method: COOKIE.into(),
-            real: vec![7; 16],
-            fake: (0..16).collect(),
+            real: vec![real; 16],
+            fake: (first..first + 16).collect(),
+            until,
+        };
+        // One session has no end, the time of another is over, and that of a third is not.
+        let now = Instant::now();
+        let later = now + Duration::from_secs(3600);
+        let guard = || Guard {
+            keys: vec![
+                key(7, 0, None),
+                key(8, 100, Some(now)),
+                key(9, 200, Some(later)),
+            ],
             seen: Vec::new(),
         };
         let first = |order: u8, method: &str, cookie: &[u8]| {
@@ -324,6 +353,13 @@ mod tests {
             all
         };
         let fake: Vec<u8> = (0..16).collect();
+        let third: Vec<u8> = (200..216).collect();
+        assert_eq!(
+            guard().hear(&first(b'l', COOKIE, &third)),
+            Judged::Good(first(b'l', COOKIE, &[9; 16]))
+        );
+        let over: Vec<u8> = (100..116).collect();
+        assert_eq!(guard().hear(&first(b'l', COOKIE, &over)), Judged::Wrong);
         for order in *b"Bl" {
             let want = first(order, COOKIE, &[7; 16]);
             let mut said = first(order, COOKIE, &fake);

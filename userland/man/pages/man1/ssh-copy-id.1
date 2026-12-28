@@ -93,6 +93,8 @@ lines, and looks afterward whether they are there.
 With \-s, ssh\-copy\-id ends with an error when the file is there and cannot be read. The original writes a new one in its place when the account may write it, and the old keys are gone.
 .IP \(bu 2
 A folder that was there keeps its rights with \-s. The original gives it new ones.
+.IP \(bu 2
+\-s ends with an error, and adds nothing, when the line of a key is longer than the 32768 bytes that a server has to take at once. In parts, it could be mixed with a line of another program.
 .PP
 It differs from the original here too:
 .IP \(bu 2
@@ -103,6 +105,8 @@ When a key that ~/.ssh/config names logs in, the original takes the key of \-i f
 The original looks at the version of the server first, for some that keep the keys elsewhere. This one does not. Use \-t for these.
 .IP \(bu 2
 Of several keys in one FILE.pub, the original tries the first private key for all. So it leaves out the others when the first one logs in.
+.IP \(bu 2
+A host with RemoteCommand in ssh_config(5), such as one that starts tmux, takes keys. The original ends with an error there, unless \-f and \-s are both given.
 .IP \(bu 2
 A HOST that begins with \- is refused, because ssh would take it for an option.
 .SH SEE ALSO

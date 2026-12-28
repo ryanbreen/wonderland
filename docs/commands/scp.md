@@ -163,7 +163,7 @@ A folder with more than about two million files is an error, so that a server wi
 
 These differ from the original on purpose, because it can lose a file or a part of one:
 
-- A file that is copied onto itself, as in scp h:a h:a, stays as it is, with what another program adds to its end in the meantime. The original leaves an empty file.
+- A file that is copied onto itself, as in scp h:a h:a, stays as it is, with what another program adds to its end in the meantime. The original leaves an empty file. With `-O`, what comes in the moment before the copy begins to arrive is lost.
 - A file of a server that ends before the size that the server told is an error, and what arrived stays. The original ends with 0. The files of `/sys` always have less in them than their size says, and are no error.
 
 It differs from the original here too:

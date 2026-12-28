@@ -423,6 +423,9 @@ or that it refused. The original does that only with ExitOnForwardFailure yes.
 When a program on the server has closed its half of a connection to your display, ssh still hands on what the display answers. The original closes the
 connection at once, and that answer is lost. ssh in turn stays until the display closes the connection too.
 .IP \(bu 2
+With ForwardX11Trusted no, each session that shares a connection has all the time of ForwardX11Timeout for its programs. The original gives all of them the time of the first,
+and one that begins later opens no window. ForwardX11Timeout 0 is without an end, where with the original the first window has to come within a minute.
+.IP \(bu 2
 An ssh:// address can have an IPv6 address in brackets, which the original refuses.
 .IP \(bu 2
 When a host has several addresses, ssh tries the next one a quarter of a second after one that does not answer, and ConnectTimeout counts

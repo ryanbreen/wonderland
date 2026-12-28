@@ -704,6 +704,7 @@ impl<C: Carrier> Sftp<C> {
             asked: VecDeque::new(),
             ahead: 1,
             over: false,
+            early: true,
             guessed: false,
         };
         let piece = file.sftp.pace.piece;
@@ -758,6 +759,8 @@ pub struct Download<'a, C> {
     /// How many can be, which grows as the answers come.
     ahead: usize,
     over: bool,
+    /// Whether nothing came yet but the answer to the request of `look`.
+    early: bool,
     /// Whether the size that is known of the file is that of its path, where another
     /// one can be by now.
     pub guessed: bool,
@@ -829,6 +832,7 @@ impl<C: Carrier> Download<'_, C> {
     }
     /// Wait for what is on its way, for which no one has a use.
     fn drain(&mut self) -> Result<()> {
+        self.early = false;
         while let Some((id, ..)) = self.asked.pop_front() {
             self.sftp.answer(id)?;
         }
@@ -844,7 +848,7 @@ impl<C: Carrier> Download<'_, C> {
     }
     /// The same as a part of `memory`, which holds the message then.
     pub fn next(&mut self, memory: &mut Vec<u8>) -> Result<Range<usize>> {
-        if !self.over {
+        while !self.over {
             while self.asked.len() < self.ahead && self.left != Some(0) {
                 let size = self.size(self.left);
                 self.request(self.next, size, false)?;
@@ -857,7 +861,14 @@ impl<C: Carrier> Download<'_, C> {
             };
             self.ahead = (self.ahead * 2).min(self.sftp.pace.ahead);
             let answer = self.sftp.answer_in(id, std::mem::take(memory))?;
+            let early = std::mem::take(&mut self.early);
             if answer.status()? == Some(END) {
+                if early {
+                    // That was the end before the caller looked at the target, which can be the same
+                    // file, and can have something by now.
+                    self.request(from, size, true)?;
+                    continue;
+                }
                 self.over = true;
                 return Ok(0..0);
             }
@@ -969,9 +980,20 @@ impl<C: Carrier> Upload<'_, C> {
     }
     /// Ask how long the file is before anything is written. If the copy covers all of that, what is
     /// behind the copy at its end came from another program, or the file is a device, and then
-    /// `trim` and `cut` leave it alone.
+    /// `trim` and `cut` leave it alone. That holds only for a copy whose source came to its end
+    /// after the answer, because the source can be the same file: see `measured`.
     pub fn measure(&mut self) -> Result<()> {
         self.ask_size(Job::Began)
+    }
+    /// Wait for the answer to `measure`. The answer here is whether there was one to wait for, and
+    /// then the source can have more by now.
+    pub fn measured(&mut self) -> Result<bool> {
+        let waits = |this: &Self| this.sent.iter().any(|(_, job)| matches!(job, Job::Began));
+        let waited = waits(self);
+        while waits(self) {
+            self.take()?;
+        }
+        Ok(waited)
     }
     fn ask_size(&mut self, job: Job) -> Result<()> {
         let handle = &self.handle.0;

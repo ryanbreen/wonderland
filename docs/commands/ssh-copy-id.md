@@ -101,6 +101,7 @@ These differ from the original on purpose, because it can lose keys:
 - With `-s`, the original reads the file, and writes all of it again. Keys can get lost when the disk is full, or when another program adds one at the same time. This one only adds lines, and looks afterward whether they are there.
 - With `-s`, ssh-copy-id ends with an error when the file is there and cannot be read. The original writes a new one in its place when the account may write it, and the old keys are gone.
 - A folder that was there keeps its rights with `-s`. The original gives it new ones.
+- `-s` ends with an error, and adds nothing, when the line of a key is longer than the 32768 bytes that a server has to take at once. In parts, it could be mixed with a line of another program.
 
 It differs from the original here too:
 
@@ -108,6 +109,7 @@ It differs from the original here too:
 - When a key that `~/.ssh/config` names logs in, the original takes the key of `-i` for one that is there, and does not add it. This one asks the server about the key itself.
 - The original looks at the version of the server first, for some that keep the keys elsewhere. This one does not. Use `-t` for these.
 - Of several keys in one FILE.pub, the original tries the first private key for all. So it leaves out the others when the first one logs in.
+- A host with RemoteCommand in [ssh\_config(5)](ssh_config.5.md), such as one that starts tmux, takes keys. The original ends with an error there, unless `-f` and `-s` are both given.
 - A HOST that begins with `-` is refused, because ssh would take it for an option.
 
 ## Related

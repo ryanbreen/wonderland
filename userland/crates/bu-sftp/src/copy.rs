@@ -205,10 +205,8 @@ impl Copy<'_> {
         self.meter
             .begin(paths::base(path), from, known.size.unwrap_or(0));
         let result = match self.fill(&mut file, &mut own, path, to) {
-            Ok(true) => own
-                .stream_position()
-                .map_or(Ok(true), |end| whole(&mut file, path, end, known.size)),
-            result => result,
+            Ok(Some(size)) => whole(&mut file, path, from + size, known.size),
+            result => result.map(|_| false),
         };
         self.meter.end();
         // Also when the server is gone, or the program has to end.
@@ -251,25 +249,28 @@ impl Copy<'_> {
             }
         }
     }
+    /// Write what comes from a server. The answer is how much that was, or None after an error, which
+    /// has been told. A device does not know it: it can say that it is still at its start.
     fn fill(
         &mut self,
         file: &mut Download<'_, crate::pipe::Pipe>,
         own: &mut File,
         path: &[u8],
         to: &Path,
-    ) -> Result<bool> {
+    ) -> Result<Option<u64>> {
         let mut memory = Vec::new();
+        let mut size = 0;
         loop {
             if stop::interrupted() {
-                return Ok(false);
+                return Ok(None);
             }
             let piece = match file.next(&mut memory) {
-                Ok(place) if place.is_empty() => return Ok(true),
+                Ok(place) if place.is_empty() => return Ok(Some(size)),
                 Ok(place) => &memory[place],
                 Err(error) => {
                     let why = why(error)?;
                     say(&format!("read remote \"{}\": {why}", shown(path)));
-                    return Ok(false);
+                    return Ok(None);
                 }
             };
             if let Err(error) = own.write_all(piece) {
@@ -278,8 +279,9 @@ impl Copy<'_> {
                     local(to),
                     file_error(&error)
                 ));
-                return Ok(false);
+                return Ok(None);
             }
+            size += piece.len() as u64;
             self.meter.add(piece.len());
         }
     }
@@ -467,7 +469,11 @@ impl Copy<'_> {
                 break Ok(());
             }
             match file.read(&mut buffer) {
-                Ok(0) => break Ok(()),
+                // This can be the file at the server too, so its end counts only from here on.
+                Ok(0) => match upload.measured() {
+                    Ok(true) => {}
+                    done => break done.map(drop),
+                },
                 Ok(size) => {
                     if let Err(error) = upload.write(&buffer[..size]) {
                         break Err(error);
@@ -599,6 +605,7 @@ impl Copy<'_> {
         let mut upload = two.upload(handle, 0);
         if !new {
             upload.measure()?;
+            upload.measured()?;
         }
         self.meter
             .begin(paths::base(path), 0, known.size.unwrap_or(0));

@@ -1,6 +1,6 @@
 //! The account on the other computer, which ssh(1) reaches.
 use super::{fatal, quoted, Exit, Options, Result};
-use bu_sftp::{pipe::Pipe, why, Lost, Server, Told};
+use bu_sftp::{pipe::Pipe, reach::ALWAYS, why, Lost, Server, Told};
 use bu_ssh::{
     log, own,
     sftp::{Attributes, Error, APPENDS, CREATES, MISSING, WRITES},
@@ -10,6 +10,7 @@ use bu_sys::{
     signal::{sigaction, Sigaction, SIGHUP, SIGINT, SIGTERM},
 };
 use std::{
+    collections::HashSet,
     env,
     ffi::OsStr,
     fs,
@@ -26,6 +27,10 @@ const ADD: &str = "cd && umask 077 && mkdir -p -- \"$1\" && \
 { if [ -s \"$2\" ] && [ -n \"$(tail -c 1 \"$2\")\" ]; then echo; fi && cat; } >>\"$2\" && \
 { if command -v restorecon >/dev/null 2>&1; then restorecon -F \"$1\" \"$2\"; fi; }";
 
+/// ssh is there for the command that follows, whatever its configuration says.
+const PLAIN: [&str; 2] = ["-oRemoteCommand=none", "-oRequestTTY=no"];
+/// The most that is read behind the old end of a file, in bytes. More than that is no list of keys.
+const MOST: usize = 16 << 20;
 /// These end the program, but not before it has cleaned up at both ends.
 const ENDS: [i32; 3] = [SIGINT, SIGTERM, SIGHUP];
 
@@ -129,9 +134,9 @@ impl<'a> Remote<'a> {
         };
         run().map_err(|error| fatal(&format!("{}: {}", name.display(), super::why(&error))))
     }
-    fn ssh(&self) -> Command {
+    fn ssh(&self, options: &[&str]) -> Command {
         let mut command = Command::new("ssh");
-        command.args(["-a", "-x"]);
+        command.args(["-a", "-x"]).args(options);
         command
     }
     /// With -p, -o, and -F, and the host after them.
@@ -147,7 +152,7 @@ impl<'a> Remote<'a> {
         // The agent can have another key that logs in before this one is offered. Without an agent
         // this one is the first, and the server says whether it takes it before anybody signs.
         for alone in [false, true] {
-            let mut command = self.ssh();
+            let mut command = self.ssh(&PLAIN);
             command.arg("-i").arg(key);
             // An open connection that is shared would let any key in.
             for option in [
@@ -196,7 +201,7 @@ impl<'a> Remote<'a> {
     }
     pub fn add(&self, keys: &[u8]) -> Result<()> {
         let (folder, _) = parts(self.target());
-        let mut command = self.ssh();
+        let mut command = self.ssh(&PLAIN);
         self.there(&mut command);
         let mut words = b"exec sh -c ".to_vec();
         for word in [ADD.as_bytes(), b"sh", folder, self.target()] {
@@ -214,7 +219,7 @@ impl<'a> Remote<'a> {
     }
     pub fn add_with_sftp(&self, keys: &[u8]) -> Result<()> {
         bu_sftp::name("ssh-copy-id: ERROR: ");
-        let mut command = self.ssh();
+        let mut command = self.ssh(&ALWAYS);
         command.arg("-s");
         self.there(&mut command);
         command.arg("sftp");
@@ -269,11 +274,22 @@ fn append(server: &mut Server, target: &[u8], keys: &[u8]) -> std::result::Resul
         true => Vec::new(),
         false => tail(server, target, from).map_err(|error| said(unread, error))?,
     };
-    let mut lines = keys.to_vec();
-    if end.last().is_some_and(|last| *last != b'\n') {
-        lines.insert(0, b'\n');
-    }
     // The server puts each write behind all that is there then, so that nobody's line gets lost.
+    // Another program can add its own between two of them, so that no line is in two.
+    let most = server.pace.piece;
+    let mut writes = vec![Vec::new()];
+    if end.last().is_some_and(|last| *last != b'\n') {
+        writes[0].push(b'\n');
+    }
+    for line in keys.split_inclusive(|byte| *byte == b'\n') {
+        if line.len() >= most {
+            return Err(format!("takes no line of more than {most} bytes"));
+        }
+        match writes.last_mut() {
+            Some(last) if last.len() + line.len() <= most => last.extend(line),
+            _ => writes.push(line.to_vec()),
+        }
+    }
     let handle = server.open(target, WRITES | APPENDS | CREATES, Some(0o600));
     let handle = handle.map_err(|error| said("cannot be written", error))?;
     if new {
@@ -281,7 +297,7 @@ fn append(server: &mut Server, target: &[u8], keys: &[u8]) -> std::result::Resul
         set.map_err(|error| said("took no rights", error))?;
     }
     let mut upload = server.upload(handle, from + end.len() as u64);
-    let sent = upload.write(&lines);
+    let sent = writes.iter().try_for_each(|lines| upload.write(lines));
     let closed = upload.close();
     let done = sent.and(closed);
     done.map_err(|error| said("did not take the keys", error))?;
@@ -292,9 +308,12 @@ fn append(server: &mut Server, target: &[u8], keys: &[u8]) -> std::result::Resul
             error,
         )
     })?;
-    match text.windows(keys.len()).any(|part| part == keys) {
+    // Only a whole line is a key.
+    let lines = |text| <[u8]>::split_inclusive(text, |byte| *byte == b'\n');
+    let there: HashSet<&[u8]> = lines(&text).collect();
+    match lines(keys).all(|line| there.contains(line)) {
         true => Ok(()),
-        false => Err("was changed by another program, and does not have the keys now".into()),
+        false => Err("was changed by another program, and does not have all the keys now".into()),
     }
 }
 /// What a file at a server has from one byte on.
@@ -308,6 +327,9 @@ fn tail(server: &mut Server, path: &[u8], from: u64) -> bu_ssh::sftp::Result<Vec
             return Ok(all);
         }
         all.extend(piece);
+        if all.len() > MOST {
+            return Err(bu_ssh::Error::Wrong("a file without an end").into());
+        }
     }
 }
 impl Drop for Remote<'_> {

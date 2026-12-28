@@ -102,7 +102,7 @@ The SFTP server is part of sshd, and serves version 3 of the protocol. The words
 
 sshd connects to hosts, ports, and Unix sockets for the client (ssh `-L`, `-D`, and `-W`), listens on ports and Unix sockets for it (ssh `-R`), and leads programs to its agent (ssh `-A`) and to its display (ssh `-X`). It does all of that as the account. [sshd\_config(5)](sshd_config.5.md) and the options of a key say what is allowed. The file of a Unix socket stays when its forwarding ends, as with OpenSSH. sshd makes no tunnels.
 
-For a client's display, sshd listens at port 6010, or at the next one that is free, and gives the programs DISPLAY and a cookie in `~/.Xauthority` that is good for this one session. Other users of the machine reach the port too, but have no cookie, and the client turns them away. root can read the cookie. The display is there as long as its session.
+For a client's display, sshd listens at port 6010, or at the next one that is free, and gives the programs DISPLAY and a cookie in `~/.Xauthority` that is good for this one session. Other users of the machine reach the port too, but have no cookie, and the client turns them away. root can read the cookie. The display is there as long as its session. With AddressFamily inet or inet6, sshd also takes the port at the addresses of the other family, and does not listen there. A program of another user cannot have it then, and so gets no cookie from a program that tries that address first. With OpenSSH's sshd it can.
 
 ### authorized\_keys
 

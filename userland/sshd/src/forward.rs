@@ -2,7 +2,7 @@
 //! this side makes, and sockets on which it listens for the client. The user makes all of them,
 //! and not the server.
 use crate::{
-    door::listen,
+    door::{hold, listen},
     grant,
     journal::{fault, note},
     session::{self, Visit},
@@ -212,6 +212,8 @@ impl Dial {
 }
 /// EHOSTUNREACH, for a name with no address.
 const NOT_KNOWN: i32 = 113;
+/// EAFNOSUPPORT, of a Linux without IPv6.
+const NO_FAMILY: i32 = 97;
 
 /// Connect to where the client asks: a host and a port, and then where that client is.
 pub fn to_tcp(visit: &Visit, mut fields: Fields) -> bu_ssh::Result<Result<Reached, No>> {
@@ -493,6 +495,8 @@ pub struct Display {
     /// How connections to it log in.
     method: String,
     digits: String,
+    /// Its port, held at the addresses where it does not listen.
+    _held: Vec<OwnedFd>,
 }
 impl Display {
     /// What ~/.ssh/rc reads.
@@ -558,7 +562,7 @@ pub fn display(
     let gateway: &[u8] = if near { b"no" } else { b"yes" };
     let mut last = String::from("X11DisplayOffset is too high");
     for number in visit.number("x11displayoffset")..DISPLAYS {
-        let heard = match all_listeners(
+        let (heard, held) = match all_listeners(
             visit,
             addresses(gateway, b"localhost")?,
             6000 + number as u16,
@@ -585,35 +589,44 @@ pub fn display(
             own: format!("{own}:{number}.{screen}"),
             method,
             digits,
+            _held: held,
         }));
     }
     refuse(&last)
 }
 /// A listener for each address that this machine can have, or none at all: at a port that another
-/// program has for one of them, programs could take that one for the display.
+/// program has for one of them, programs could take that one for the display, and tell it the
+/// cookie. So the port is held at an address that AddressFamily leaves out too, and nobody listens
+/// there.
 fn all_listeners(
     visit: &Visit,
     addresses: Vec<SocketAddr>,
     port: u16,
-) -> io::Result<Vec<TcpListener>> {
-    let mut found = Vec::new();
+) -> io::Result<(Vec<TcpListener>, Vec<OwnedFd>)> {
+    let (mut found, mut held) = (Vec::new(), Vec::new());
     let mut absent = io::Error::from_raw_os_error(NOT_KNOWN);
     for mut address in addresses {
         address.set_port(port);
-        if !visit.config.has_family(&address) {
-            continue;
-        }
-        match as_user(&visit.account, || listen(address, 128)) {
-            Ok(socket) => found.push(socket),
+        let made = as_user(&visit.account, || {
+            if visit.config.has_family(&address) {
+                found.push(listen(address, 128)?);
+            } else {
+                held.push(hold(address)?);
+            }
+            Ok(())
+        });
+        match made {
+            Ok(()) => {}
             Err(error) => match error.kind() {
                 io::ErrorKind::AddrNotAvailable | io::ErrorKind::Unsupported => absent = error,
+                _ if error.raw_os_error() == Some(NO_FAMILY) => absent = error,
                 _ => return Err(error),
             },
         }
     }
     match found.is_empty() {
         true => Err(absent),
-        false => Ok(found),
+        false => Ok((found, held)),
     }
 }
 
@@ -640,7 +653,11 @@ impl<'a> Steps<'a> {
                 .create_new(true)
                 .mode(0o600)
                 .open(&path)?;
-            file.write_all(&visit.steps)
+            let done = file.write_all(&visit.steps);
+            if done.is_err() {
+                let _ = fs::remove_file(&path);
+            }
+            done
         })?;
         Ok(Self { reach, path })
     }

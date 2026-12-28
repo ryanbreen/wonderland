@@ -377,7 +377,7 @@ HOSTS has names, addresses, and patterns, with commas between them. ! before one
   yes, which is the usual value, as with Debian's ssh: these programs can do all that programs here can. no: the display treats them as untrusted. ssh then has xauth(1) make a cookie for them, for which the display needs the extension SECURITY.
 
 - **`ForwardX11Timeout`**\
-  How long untrusted programs can begin to use the display, counted from the start of the session: a time such as 20m, which is the usual one. 0 is without an end.
+  How long untrusted programs can begin to use the display, counted from the start of the session, also of one that shares a connection: a time such as 20m, which is the usual one. 0 is without an end.
 
 - **`XAuthLocation`**\
   Where xauth(1) is (usually `/usr/bin/xauth`). On macOS, /opt/X11/bin/xauth stands for the usual one when it is there.

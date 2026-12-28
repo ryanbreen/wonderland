@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""What a recorded case cannot hold of sftp and scp: copies with a server, and what a bad server does.
+"""What a recorded case cannot hold of sftp, scp, and ssh-copy-id -s: copies with a server, and what a bad server does.
 
 Run with a word behind it, this file is that bad server.
 """
@@ -26,7 +26,7 @@ RUNNER = shlex.split(os.environ.get("CARGO_TARGET_AARCH64_APPLE_DARWIN_RUNNER", 
 def setUpModule():
     if "SFTP_TESTS_BUILT" in os.environ:
         return
-    programs = [word for name in ("sftp", "scp", "sftp-server", "ssh-keygen") for word in ("-p", name)]
+    programs = [word for name in ("sftp", "scp", "sftp-server", "ssh-keygen", "ssh-copy-id") for word in ("-p", name)]
     subprocess.run(
         ["cargo", "build", "--manifest-path", ROOT / "userland/Cargo.toml", "--offline", "--locked",
          "--quiet", "--target-dir", ROOT / "userland/target", *programs],
@@ -129,8 +129,17 @@ class Between:
                 return refused
         if what == "device" and kind in (8, 10):
             return refused
+        # The question for the length of a file comes late, and another program was faster.
+        if (self.kind, kind, self.seen) == ("add-slow", 8, 0):
+            self.seen = 1
+            time.sleep(0.3)
+            with open("log", "a") as log:
+                log.write("more\n")
         answer = pass_on(body)
         self.seen += what == "page" and kind == 8
+        if self.kind == "add-key" and kind == 6:
+            with open("there/keys", "a") as keys:
+                keys.write("ssh-ed25519 other\n")
         # Another program writes to the same file, once the copy is in it, or has all of it.
         if (self.kind, kind, answer[0], self.seen) in (("add-put", 6, 101, 0), ("add-get", 5, 101, 0)):
             self.seen = 1
@@ -294,10 +303,10 @@ class Copies(unittest.TestCase):
                 self.assertEqual((done.returncode, "the file ended after" in done.stderr), (status, status == 1), (words, done.stderr))
 
     def test_what_another_program_adds_to_a_file_that_is_copied_onto_itself_stays(self):
-        def lay():
+        def lay(text="data\n"):
             for path in ("log", "there/log"):
                 Path(path).unlink(missing_ok=True)
-            Path("log").write_text("data\n")
+            Path("log").write_text(text)
             os.link("log", "there/log")
 
         send = "printf 'C0644 5 log\\n'; cat log; echo more >>log; printf '\\0'; head -c 3 >/dev/null"
@@ -309,9 +318,40 @@ class Copies(unittest.TestCase):
             done = subprocess.run(words, input=text, capture_output=True, text=True, timeout=60)
             self.assertEqual((done.returncode, done.stderr), (0, ""), words)
             self.assertEqual(Path("log").read_text(), "data\nmore\n", words)
+        # What comes before the copy is done is there too, and also when the file was empty.
+        slow, end = self.bad("add-slow"), self.bad("add-get")
+        for text, *words in (("data\n", "-p", "-D", slow, "log", self.there("log")), ("", "-D", end, self.there("log"), "log")):
+            lay(text)
+            done = subprocess.run([binary / "scp", *words], capture_output=True, text=True, timeout=60)
+            self.assertEqual((done.returncode, done.stderr), (0, ""), words)
+            self.assertEqual(Path("log").read_text(), text + "more\n", words)
+        # Between two servers, there is one more line from each.
+        lay()
+        self.assertEqual(subprocess.run([binary / "scp", "-D", slow, self.there("log"), self.there("log")], timeout=60).returncode, 0)
+        self.assertEqual(Path("log").read_text(), "data\nmore\nmore\n")
+
+    def test_no_key_of_ssh_copy_id_is_in_two_writes(self):
+        subprocess.run([binary / "ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", "key"], check=True, timeout=60)
+        words = " ".join(Path("key.pub").read_text().split()[:2])
+        keys = [f"{words} {number} {'x' * 1500}\n" for number in range(100)]
+        Path("key.pub").write_text("".join(keys))
+        Path("there/keys").write_text("old")
+        self.old(f'printf "%s\\n" "$@" >words; exec {self.bad("add-key")}')
+        program = Path("in-place-of-ssh").rename("ssh")
+        program.write_text(program.read_text().replace('while [ "$1" != -- ]; do shift; done\nshift 2\n', ""))
+        done = subprocess.run([binary / "ssh-copy-id", "-f", "-s", "-t", "there/keys", "-i", "key.pub", "h"], capture_output=True, text=True,
+                              env={**os.environ, "PATH": f"{self.here}:{os.environ['PATH']}"}, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        there = Path("there/keys").read_text().splitlines(True)
+        self.assertEqual([line for line in there if line != "ssh-ed25519 other\n"], ["old\n", *keys])
+        self.assertGreater(there.count("ssh-ed25519 other\n"), 1)
+        # A command that the configuration has for this host does not run in place of the server.
+        self.assertIn("-oRemoteCommand=none", Path("words").read_text().split())
 
     def test_a_copy_to_a_device_is_a_copy(self):
         Path("report").write_text("data\n")
+        for done in (self.sftp("get report /dev/null"), self.scp(f"h:{self.here}/report", "/dev/null")):
+            self.assertEqual((done.returncode, done.stderr), (0, ""))
         self.assertEqual(self.sftp("put report /dev/null").returncode, 0)
         self.assertEqual(self.scp("report", "h:/dev/null").returncode, 0)
 
