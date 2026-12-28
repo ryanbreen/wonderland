@@ -1,6 +1,7 @@
 //! The servers behind this one: their groups, whose turn it is, and the connections to them.
 use crate::{
     conf::Protocol,
+    grpc::Link,
     inner::Inner,
     listen::{Address, Stream},
     outward::{Safe, Safety, Slot},
@@ -169,6 +170,8 @@ pub struct Socket {
     interest: Interest,
     ways: Ways,
     safe: Option<Box<Safe>>,
+    /// What the frames of earlier requests left behind, while the connection is kept.
+    pub link: Option<Box<Link>>,
 }
 /// The part of it that TLS uses too.
 pub struct Raw {
@@ -315,6 +318,7 @@ impl Socket {
             token,
             interest: Interest::Nothing,
             ways: ways.clone(),
+            link: None,
         })
     }
     pub fn is_safe(&self) -> bool {
@@ -386,7 +390,33 @@ impl Socket {
         if !self.has_input() {
             return true;
         }
-        self.safe.as_mut().is_some_and(|safe| safe.is_quiet())
+        match self.link.take() {
+            Some(mut link) => {
+                let is_free = self.hear(&mut link).unwrap_or(false);
+                self.link = Some(link);
+                is_free
+            }
+            None => self.safe.as_mut().is_some_and(|safe| safe.is_quiet()),
+        }
+    }
+    /// Take what a server of HTTP/2 says between two requests, such as a ping. False means that
+    /// the connection is of no more use.
+    fn hear(&mut self, link: &mut Link) -> io::Result<bool> {
+        loop {
+            match self.read(link.end(), 1 << 14) {
+                Ok(0) => return Ok(false),
+                Ok(_) => (),
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => (),
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                Err(error) => return Err(error),
+            }
+            let mut out = Vec::new();
+            link.take(&mut Vec::new(), &mut out);
+            if !link.is_free() || !out.is_empty() && self.write(&out)? < out.len() {
+                return Ok(false);
+            }
+        }
+        self.flush()
     }
     /// Give it to a client, or keep it for none.
     pub fn give(&mut self, owner: Option<u64>) {

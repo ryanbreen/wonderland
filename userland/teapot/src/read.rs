@@ -326,15 +326,17 @@ impl Reader<'_> {
             before,
         );
         let memory = memory.map_err(|text| Fault::Placed(Level::Emerg, text))?;
-        let is_outward = |node: &&mut Node| {
-            let pass = node.pass.as_ref();
-            let pass = pass.filter(|pass| pass.protocol == Protocol::Http);
-            pass.is_some_and(|pass| pass.is_safe || matches!(pass.to, To::Open(_)))
+        // The kinds of servers that speak TLS here, by the block that names them.
+        let outward = |node: &Node| {
+            let pass = node.pass.as_ref()?;
+            let has_tls = pass.protocol.schemes().1.is_some();
+            let is_used = has_tls && (pass.is_safe || matches!(pass.to, To::Open(_)));
+            is_used.then_some(pass.protocol)
         };
         let has_keys = has_keys
-            || self.nodes.iter_mut().filter(is_outward).any(|node| {
-                let settings = &node.settings;
-                settings.proxy_ssl_certificate.is_some()
+            || self.nodes.iter().any(|node| {
+                let settings = outward(node).map(|protocol| node.settings.onward(protocol));
+                settings.is_some_and(|settings| settings.ssl_certificate.is_some())
             });
         if has_keys {
             if let Err(error) = tls::guard() {
@@ -354,11 +356,15 @@ impl Reader<'_> {
             tell: self.tell,
         };
         maker.furnish(&mut self.sites, &servers)?;
-        for node in self.nodes.iter_mut().filter(is_outward) {
-            let outward = maker.outward(&node.settings)?;
+        for node in &mut self.nodes {
+            let Some(protocol) = outward(node) else {
+                continue;
+            };
+            let made = maker.outward(node.settings.onward(protocol), protocol)?;
             // Nothing but the block has the settings of a location yet.
-            if let Some(settings) = Rc::get_mut(&mut node.settings) {
-                settings.proxy_tls = Some(outward);
+            let settings = Rc::get_mut(&mut node.settings);
+            if let Some(settings) = settings.and_then(|own| own.onward_mut(protocol)) {
+                settings.tls = Some(made);
             }
         }
         Ok((memory, has_keys))

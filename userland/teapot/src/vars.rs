@@ -297,6 +297,9 @@ impl Exchange {
             Var::ProxyPort => self.proxy_port.clone(),
             Var::Upstream(tell) => self.attempted(*tell),
             Var::UpstreamField(name) => join(upstream_fields(&self.upstream_fields), name, b", "),
+            Var::UpstreamTrailer(name) => {
+                join(upstream_fields(&self.upstream_trailer), name, b", ")
+            }
             Var::UpstreamCookie(name) => {
                 let is_cookie = |(known, _): &(&[u8], _)| known.eq_ignore_ascii_case(b"set-cookie");
                 let mut cookies = upstream_fields(&self.upstream_fields).filter(is_cookie);

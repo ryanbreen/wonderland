@@ -163,6 +163,39 @@ server {
 }
 ```
 
+A gRPC server behind TLS. A call may be silent for an hour, one that the server cannot take gets the status that gRPC has for that, and other calls go to a second server by the name of their service:
+
+```
+upstream calls {
+    server 127.0.0.1:50051;
+    keepalive 16;
+}
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name rpc.example.com;
+    ssl_certificate     /etc/ssl/rpc.pem;
+    ssl_certificate_key /etc/ssl/rpc.key;
+    location / {
+        grpc_pass grpc://calls;
+        grpc_read_timeout 1h;
+        error_page 502 504 = @unavailable;
+    }
+    location /billing.Billing/ {
+        grpc_pass grpcs://billing.example.com:443;
+        grpc_ssl_server_name on;
+        grpc_ssl_verify on;
+        grpc_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
+    }
+    location @unavailable {
+        default_type application/grpc;
+        add_header grpc-status 14 always;
+        add_header grpc-message unavailable always;
+        return 204;
+    }
+}
+```
+
 The same site behind a load balancer with the address 10.0.0.2. Its pages show the address of the client's own machine to the application and in the log, and only the machine itself sees how busy the server is:
 
 ```
@@ -360,7 +393,7 @@ A directive that is not on this page stops the start, with an error that names t
   A location that only `error_page`, `try_files`, and X-Accel-Redirect lead to.
 
 - **`limit_except METHOD ... { }`**\
-  In a location: allow, deny, `auth_basic`, `auth_basic_user_file`, `access_log`, and `proxy_pass` for all other methods. `fastcgi_pass` cannot stand there. GET includes HEAD. A request with another method gets none of the steps of the location, such as return and rewrite, and no `try_files`.
+  In a location: allow, deny, `auth_basic`, `auth_basic_user_file`, `access_log`, and `proxy_pass` for all other methods. `fastcgi_pass` and `grpc_pass` cannot stand there. GET includes HEAD. A request with another method gets none of the steps of the location, such as return and rewrite, and no `try_files`.
 
 - **`if (CONDITION) { }`**\
   In a server and a location: settings and steps for the requests for which CONDITION holds. It is a variable, which holds unless it is empty or 0; `$VARIABLE` = TEXT or != TEXT; `$VARIABLE` \~ PATTERN, or \~\* without regard to case; or `-f`, `-d`, `-e`, or `-x` and the path of a file, a directory, one of either, or an executable one. A ! ahead of \~, \~\*, and the last four turns them around.
@@ -543,7 +576,7 @@ These stand in events.
 
 ### Files that clients write
 
-These answer some methods of WebDAV (RFC 4918), and curl `-T`. All of them are off until `dav_methods` names them. Only a location that gives files itself has them, not one with `proxy_pass` or `fastcgi_pass`. Say there who may use them, too: see `Who may`.
+These answer some methods of WebDAV (RFC 4918), and curl `-T`. All of them are off until `dav_methods` names them. Only a location that gives files itself has them, not one with `proxy_pass`, `grpc_pass`, or `fastcgi_pass`. Say there who may use them, too: see `Who may`.
 
 - **`dav_methods off|METHOD...`**\
   The methods to answer: PUT, DELETE, MKCOL, COPY, and MOVE (default off). More than one line adds up.
@@ -895,6 +928,25 @@ These do the same as the ones with `proxy_` in place of `fastcgi_`: `fastcgi_bin
 
 So do these for a cache: `fastcgi_cache`, `fastcgi_cache_background_update`, `fastcgi_cache_bypass`, `fastcgi_cache_key`, `fastcgi_cache_lock`, `fastcgi_cache_lock_age`, `fastcgi_cache_lock_timeout`, `fastcgi_cache_max_range_offset`, `fastcgi_cache_methods`, `fastcgi_cache_min_uses`, `fastcgi_cache_path`, `fastcgi_cache_revalidate`, `fastcgi_cache_use_stale`, `fastcgi_cache_valid`, and `fastcgi_no_cache`. `fastcgi_cache_key` has no default. Without one, a warning says so, and nothing is kept. A HEAD goes to the application as it is, and what comes of it is not kept, so `$request_method` need not be in the key. A cache keeps the answers of `proxy_pass` or of `fastcgi_pass`, but not of both.
 
+### gRPC
+
+A program that speaks gRPC calls another one with a request of [Http/2](#http2), and each of the two can send parts for as long as the call goes on. So both sides need [Http/2](#http2): http2 on for the clients, and `grpc_pass` for the server behind. Every part goes on as soon as it is there, in both directions, and nothing goes to a file. A server that takes a body more slowly than the client sends it makes the client wait.
+
+- **`grpc_pass [grpc://|grpcs://]HOST:PORT|unix:PATH|GROUP`**\
+  In a location, and in an if in a location: give the requests to the gRPC server there, or to those of a group of upstream, as the client sent them. grpcs:// goes over TLS, and grpc:// or nothing does not. The port is needed, and no URI may stand behind it, since the URI is the name of the call. rewrite with break changes that. With variables, it is worked out for each request, as with `proxy_pass`.
+
+  What the server sends behind the body, such as grpc-status, goes to the client, and `add_trailer` adds to that. A client of HTTP/1.1 gets it behind the chunks, and one of HTTP/1.0 does not. Groups need only keepalive to use a connection again. Each one has one call at a time.
+
+- **`grpc_set_header NAME VALUE`**\
+  Send this field to the server, as `proxy_set_header` does. The name of the server in `grpc_pass` goes as `:authority`, unless a Host is set here, and the client's Content-Length and its TE: trailers go along. A field of the client that belongs to its connection does not.
+
+- **`grpc_read_timeout TIME`**, **`grpc_send_timeout TIME`**\
+  How long the server may say nothing (default 60 seconds), and how long it may take none of the request. A call whose server is silent for longer needs more. An answer to a ping counts for both.
+
+A client learns of a server that fails from the status 502 or 504, which its library turns into UNAVAILABLE. A page for them can say more, and has to have a 204 or no body. It is in EXAMPLES. A server that breaks off in the middle of an answer makes the client's stream end with `INTERNAL_ERROR`.
+
+These do the same as the ones with `proxy_` in place of `grpc_`: `grpc_bind`, `grpc_buffer_size` (the largest head of an answer), `grpc_connect_timeout`, `grpc_hide_header`, `grpc_ignore_headers`, `grpc_intercept_errors`, `grpc_next_upstream`, `grpc_next_upstream_timeout`, `grpc_next_upstream_tries`, `grpc_pass_header`, `grpc_socket_keepalive`, `grpc_ssl_certificate`, `grpc_ssl_certificate_key`, `grpc_ssl_ciphers`, `grpc_ssl_crl`, `grpc_ssl_name`, `grpc_ssl_password_file`, `grpc_ssl_protocols`, `grpc_ssl_server_name`, `grpc_ssl_session_reuse`, `grpc_ssl_trusted_certificate`, `grpc_ssl_verify`, and `grpc_ssl_verify_depth`. A call is a POST, so only `non_idempotent` in `grpc_next_upstream` lets another server have one that the first one could have seen.
+
 - **`scgi_temp_path DIRECTORY [LEVEL ...]`**, **`uwsgi_temp_path DIRECTORY [LEVEL ...]`**\
   Make DIRECTORY at the start. Nothing goes there, since `scgi_pass` and `uwsgi_pass` are missing.
 
@@ -1069,9 +1121,9 @@ Other settings count for [Http/2](#http2) too: `large_client_header_buffers` for
 
 `$fastcgi_script_name` and `$fastcgi_path_info` are the two parts of the URI that `fastcgi_split_path_info` and `fastcgi_index` make.
 
-`$proxy_host` is the name in `proxy_pass`, with the port if it has one there, and `$proxy_port` is the port alone. `$upstream_addr`, `$upstream_status`, `$upstream_connect_time`, `$upstream_header_time`, `$upstream_response_time`, `$upstream_response_length`, `$upstream_bytes_received`, and `$upstream_bytes_sent` are about the other server, and have a value for each one that was asked, with a comma between them, and a colon where the request went on to another URI, such as that of `error_page`. With `fastcgi_pass`, `$upstream_response_length` has the frames of the records too. `$upstream_http_NAME` and `$upstream_cookie_NAME` are a field and a cookie of the last answer. `$request_body` is a body that is in memory. `$upstream_cache_status` says what came of the cache: HIT, MISS, EXPIRED, BYPASS, STALE, UPDATING, or REVALIDATED, and nothing without one. `$upstream_cache_last_modified` and `$upstream_cache_etag` are the time and the ETag of the kept answer, and have a value only with `proxy_cache_revalidate`, and where `$upstream_cache_status` is EXPIRED.
+`$proxy_host` is the name in `proxy_pass`, with the port if it has one there, and `$proxy_port` is the port alone. `$upstream_addr`, `$upstream_status`, `$upstream_connect_time`, `$upstream_header_time`, `$upstream_response_time`, `$upstream_response_length`, `$upstream_bytes_received`, and `$upstream_bytes_sent` are about the other server, and have a value for each one that was asked, with a comma between them, and a colon where the request went on to another URI, such as that of `error_page`. With `fastcgi_pass` and `grpc_pass`, `$upstream_response_length` has the frames of the records too. `$upstream_http_NAME` and `$upstream_cookie_NAME` are a field and a cookie of the last answer, and `$upstream_trailer_NAME` is a field behind the body of one from `grpc_pass`. `$request_body` is a body that is in memory. `$upstream_cache_status` says what came of the cache: HIT, MISS, EXPIRED, BYPASS, STALE, UPDATING, or REVALIDATED, and nothing without one. `$upstream_cache_last_modified` and `$upstream_cache_etag` are the time and the ETag of the kept answer, and have a value only with `proxy_cache_revalidate`, and where `$upstream_cache_status` is EXPIRED.
 
-The variables of certificates of clients, and of files and trailers (`$ssl_client_*`, `$ssl_early_data`, `$upstream_trailer_NAME`, and `$request_body_file`) are known and have no value, so that a `log_format` can have them.
+The variables of certificates of clients, and of a file (`$ssl_client_*`, `$ssl_early_data`, and `$request_body_file`) are known and have no value, so that a `log_format` can have them.
 
 ## Limits
 
@@ -1082,7 +1134,8 @@ These are missing, and stop the start:
 - of proxying: `proxy_ssl_certificate_cache`, `proxy_ssl_conf_command`, `proxy_ssl_key_log`, data:, engine:, and store: in `proxy_ssl_certificate` and `proxy_ssl_certificate_key`, `proxy_store` except as off, `proxy_store_access`, `proxy_cache_purge`, with purger= in `proxy_cache_path`, `proxy_pass_trailers`, `proxy_allow_upstream`, `proxy_bind_dynamic`, `proxy_request_dynamic`, `proxy_socket_rcvbuf`, `proxy_socket_sndbuf`, and transparent in `proxy_bind`
 - of upstream: sticky, state, queue, ntlm, `least_time`, and the words resolve, service, `slow_start`, route, and drain of server, which Debian's nginx 1.26 does not know either
 - of FastCGI: `fastcgi_store` except as off, `fastcgi_store_access`, `fastcgi_cache_purge`, with purger= in `fastcgi_cache_path`, `fastcgi_allow_upstream`, `fastcgi_bind_dynamic`, `fastcgi_request_dynamic`, `fastcgi_socket_rcvbuf`, `fastcgi_socket_sndbuf`, and transparent in `fastcgi_bind`
-- other kinds of servers: `grpc_*` and `memcached_*`, and `uwsgi_*` and `scgi_*` except `uwsgi_temp_path` and `scgi_temp_path`
+- of gRPC: `grpc_ssl_certificate_cache`, `grpc_ssl_conf_command`, `grpc_ssl_key_log`, data:, engine:, and store: in `grpc_ssl_certificate` and `grpc_ssl_certificate_key`, `grpc_allow_upstream`, `grpc_bind_dynamic`, `grpc_request_dynamic`, `grpc_socket_rcvbuf`, `grpc_socket_sndbuf`, and transparent in `grpc_bind`
+- other kinds of servers: `memcached_*`, and `uwsgi_*` and `scgi_*` except `uwsgi_temp_path` and `scgi_temp_path`
 - ssi, flv, mp4, `image_filter`, xslt, and perl
 - `modern_browser`, `ancient_browser`, `modern_browser_value`, and `ancient_browser_value`
 - the blocks mail and stream, and `load_module`
@@ -1105,6 +1158,8 @@ A few directives have nothing to do here, are checked, and change nothing: the s
 Some of what the original lets through to another server does not go there. A space or a control character that a variable puts into a URI is sent as %XX, so that nobody can add a line to a request, and a fragment (#...) that a client sends stays here. The body of a request that is refused with 400 or 413 goes to no server that has the page for that, and a body of which one server got a part goes to no other. A request that lost its body goes to a server only with GET or HEAD. With any other method, such as a PUT with `error_page` 413 = `@NAME`, the client gets the error in place of the page. The original sends that PUT on with an empty body, which can take the place of a file there. A kept connection serves only locations with the same `proxy_bind` and the same settings for TLS. Where `proxy_method` makes HEAD of a request, the client gets an empty body, and no length of one that never comes. `proxy_set_header` cannot give Content-Length or Transfer-Encoding a value, because they say where the body ends; an empty value leaves them out. An answer in HTTP/0.9, or with a status below 100, or with a bare carriage return in its reason phrase, gets 502, and so does a 101 for a protocol that the client did not ask for. The original passes the last two on. Answers ahead of the real one, such as 100 and 103, are not passed on. hash and `ip_hash` give a key to a server in a way of their own, so that this server and the original send the same client to different ones. X-Accel-Charset counts for text of any type. The question of `auth_request`, and a copy without the body, say nothing of a length, where the original sends the Content-Length of the client without the body that it speaks of, unless `proxy_set_header` takes it away. Where `auth_request` fails with an error, and a password was asked for too, the page that `error_page` names comes with the status that belongs to it, and with WWW-Authenticate. The original answers 401 with a page of its own then. `$upstream_response_length` counts what was read of the answer to a copy, or to the question of `auth_request`, where the original has 0.
 
 An application behind `fastcgi_pass` gets no Proxy field as `HTTP_PROXY`, because many programs take that for the proxy of their own requests, and a client could then choose it. The original sends it, unless `fastcgi_param` `HTTP_PROXY` "" takes it away. A body whose length the client does not say goes to an application once it is whole, whatever `fastcgi_request_buffering` says. With off, the original sends it on as it comes, with `$content_length` empty, and PHP then takes it for an empty body: a PUT could empty a file. An answer whose connection closes before the application says that it is over is cut, even where it has all of its Content-Length: no cache keeps it, and over [Http/2](#http2) the client learns that. Over HTTP/1.1 it has all that the head promised, and cannot tell. The original takes it for a whole one. A Status that is not a number of three digits from 200 on gets 502, where the original sends 100, 101, and longer ones on. Without `fastcgi_cache_key`, the original keeps one answer for all requests, and it keeps the answer to a HEAD, without its body, for a GET with the same key. Neither is kept here. The text of standard error is one line in `error_log`, with ? for the end of each of its lines.
+
+With `grpc_pass`, interim answers such as 100 and 103 are passed over, where the original answers 502. An answer to HEAD, and a 304, have no Content-Length unless the server gives one, where the original has 0. A call that the server says it did not look at, on a connection that an earlier call left, goes out once more on another one, unless some of its body is gone already. The original answers 502. What a client sends behind the body of its request goes to no server, as with the original, which ends the connection of the client.
 
 Of WebDAV, PROPFIND, PROPPATCH, LOCK, UNLOCK, and OPTIONS are missing, as they are in the original, so most programs that mount a WebDAV folder cannot. Where a client could lose or reach files that it did not name, this server does less than the original: DELETE removes a link, and never what it leads to, where the original empties a directory behind a link in the one that it deletes. COPY and MOVE take the place of a link, where the original writes the copy to the file behind it. A file, or a directory, can go neither to itself, nor to one that is in it, nor to one that it is in (403), where the original leaves an empty file, or deletes the directory first. Only MOVE of a file to its own name gets 204, and changes nothing. A new copy of a directory is whole before it takes the place of an old one, and a part that cannot be read stops it. Where the old one has a directory that this server cannot empty, the answer is 403, and all of it stays. The requests that change files take turns, those of all workers, so each finds the files as the one before left them. With Overwrite: F, one of several clients that ask for one name gets it, where the original can give it to two, and the copy of the first is lost. What a client uploads to the source of a MOVE goes along, or stays there, where the original can delete it. A copy is made before its turn. If a client has changed the source by then, MOVE to another file system copies it again in its turn, and the others wait for that. A worker that waits serves no other client meanwhile. Before it copies, it looks whether the rights of the source let all of it go, and if not, the answer is an error, and nothing changes. If the source still cannot be removed as a whole once the copy has its name, the answer is an error too: the copy is whole then, and a part of the source may be gone. What another program changes in the same files at that moment is not covered, as with the original. The original copies all that is in a directory for Depth: 0 as well. Where the Destination is in another location, the answer is 403, because that one can have other rules, or a server that runs its files. The original asks only for the same server, and puts the file below the root of the first location. A Destination with .. anywhere, or with a bad %XX, is wrong (400), and in a location with a pattern and an alias there is none, so COPY and MOVE get 403 there. The directory that root or alias names itself stays (403). A directory goes with all that is in it, also with what another location has to itself: COPY takes along what a location inside it denies, and whoever may read the copy can read that. So keep such files elsewhere. While a file or a directory is on its way, its name begins with `.teapot-`. No client can give such a name, or move or copy what has one (403), but DELETE removes it. COPY of a directory goes without what has such a name in there, and MOVE takes it along. One is left behind if the server is killed then, or if the directory around it is moved before all of it is there. An upload gets 500 then. One also stays, and `error_log` has its name, if a directory that was replaced cannot be removed after all. PUT with neither a Content-Length nor chunks gets 500, as from the original. With Content-Length: 0, it makes an empty file.
 

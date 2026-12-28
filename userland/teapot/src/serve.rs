@@ -260,6 +260,8 @@ pub struct Exchange {
     pub update: Option<Claim>,
     /// The fields of the last answer of one.
     pub upstream_fields: Vec<(Vec<u8>, Vec<u8>)>,
+    /// Those behind the body, from a server whose client gets them, too.
+    pub upstream_trailer: Vec<(Vec<u8>, Vec<u8>)>,
     /// The address there, for messages.
     pub toward: Vec<u8>,
     pub proxy_host: Option<Vec<u8>>,
@@ -353,6 +355,7 @@ impl Exchange {
             known: [None, None],
             update: None,
             upstream_fields: Vec::new(),
+            upstream_trailer: Vec::new(),
             toward: Vec::new(),
             proxy_host: None,
             proxy_port: None,

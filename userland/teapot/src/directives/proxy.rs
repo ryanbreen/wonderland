@@ -117,7 +117,7 @@ impl Reader<'_> {
                 found.extend(block.group.clone());
                 continue;
             }
-            let needs_port = own.protocol == Protocol::FastCgi && !own.url.is_local();
+            let needs_port = own.protocol != Protocol::Http && !own.url.is_local();
             if needs_port && own.url.port.is_none() {
                 let text = format!("no port in upstream \"{}\"", text(name));
                 return Err(Fault::Placed(Level::Emerg, text + place));
@@ -417,21 +417,20 @@ pub fn push<T>(slot: &mut Option<Rc<Vec<T>>>, item: T) -> Outcome {
     }
     Ok(())
 }
-pub fn set_header(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
+pub fn set_header(reader: &mut Reader<'_>, _: &Source, words: Words<'_>, of: &Of<'_>) -> Outcome {
     let value = Value::parse(&words[1], &mut reader.names)?;
     let name = &words[0];
     if !name.is_empty() && !bu_http::token(name) {
         return Err(format!("invalid name of a field \"{}\"", text(name)).into());
     }
-    push(&mut reader.said().proxy_set_header, (name.clone(), value))
+    push(&mut of.said(reader).set_header, (name.clone(), value))
 }
 /// A file with a certificate or a key, whose name can have variables.
 pub fn secret(
     reader: &mut Reader<'_>,
     name: &str,
     words: Words<'_>,
-    slot: Slot<Option<outward::Named>>,
-) -> Outcome {
+) -> Result<Option<outward::Named>, Fault> {
     let word = &words[0];
     is_file(name, word)?;
     let value = reader.path_value(word, true)?;
@@ -439,11 +438,7 @@ pub fn secret(
         word: word.clone(),
         value,
     };
-    put(
-        slot(reader.said()),
-        name,
-        Some(named).filter(|_| !word.is_empty()),
-    )
+    Ok(Some(named).filter(|_| !word.is_empty()))
 }
 
 /// A rule of two words, the first of which can be a pattern.
@@ -573,9 +568,11 @@ pub(super) fn bits(
 const OFF: u16 = 1 << 15;
 /// The words of proxy_next_upstream and of proxy_cache_use_stale. Each takes all of them, as in
 /// the original, although "non_idempotent" says nothing to the second and "updating" nothing to
-/// the first. An application is no gateway, so nobody asks for the codes of one.
+/// the first. An application is no gateway, so nobody asks for the codes of one, and gRPC has no
+/// cache.
 pub(super) fn kinds(protocol: Protocol) -> Vec<(String, u16)> {
-    let is_known = |code: u16| protocol == Protocol::Http || !matches!(code, 502 | 504);
+    let is_gateway = matches!(protocol, Protocol::Http | Protocol::Grpc);
+    let is_known = |code: u16| is_gateway || !matches!(code, 502 | 504);
     let codes = next::CODES.iter().filter(|(code, _)| is_known(*code));
     let mut known: Vec<(String, u16)> = codes
         .map(|(code, bit)| (format!("http_{code}"), *bit))
@@ -590,6 +587,7 @@ pub(super) fn kinds(protocol: Protocol) -> Vec<(String, u16)> {
     ] {
         known.push((name.into(), bit));
     }
+    known.retain(|(_, bit)| *bit != UPDATING || protocol != Protocol::Grpc);
     known
 }
 pub fn next_upstream(

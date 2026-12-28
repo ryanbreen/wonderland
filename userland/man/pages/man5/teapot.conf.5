@@ -44,7 +44,7 @@ Settings for the requests whose URI fits. It can be in a server and in another l
 A location that only error_page, try_files, and X\-Accel\-Redirect lead to.
 .TP
 .BR limit_except " METHOD ... { }"
-In a location: allow, deny, auth_basic, auth_basic_user_file, access_log, and proxy_pass for all other methods. fastcgi_pass cannot stand there.
+In a location: allow, deny, auth_basic, auth_basic_user_file, access_log, and proxy_pass for all other methods. fastcgi_pass and grpc_pass cannot stand there.
 GET includes HEAD. A request with another method gets none of the steps of the location, such as return and rewrite,
 and no try_files.
 .TP
@@ -261,7 +261,7 @@ Make error pages longer than 512 bytes for old browsers (default on).
 .BR chunked_transfer_encoding " on|off"
 Allow chunks for HTTP/1.1 (default on).
 .SS Files that clients write
-These answer some methods of WebDAV (RFC 4918), and curl \-T. All of them are off until dav_methods names them. Only a location that gives files itself has them, not one with proxy_pass or fastcgi_pass. Say there who may use them, too: see
+These answer some methods of WebDAV (RFC 4918), and curl \-T. All of them are off until dav_methods names them. Only a location that gives files itself has them, not one with proxy_pass, grpc_pass, or fastcgi_pass. Say there who may use them, too: see
 .BR "Who may" .
 .TP
 .BR dav_methods " off|" \fIMETHOD ...\fR
@@ -677,6 +677,30 @@ fastcgi_cache, fastcgi_cache_background_update, fastcgi_cache_bypass, fastcgi_ca
 fastcgi_cache_max_range_offset, fastcgi_cache_methods, fastcgi_cache_min_uses, fastcgi_cache_path, fastcgi_cache_revalidate, fastcgi_cache_use_stale, fastcgi_cache_valid, and fastcgi_no_cache.
 fastcgi_cache_key has no default. Without one, a warning says so, and nothing is kept. A HEAD goes to the application as it is, and what comes of it is not kept, so $request_method need not be in the key.
 A cache keeps the answers of proxy_pass or of fastcgi_pass, but not of both.
+.SS gRPC
+A program that speaks gRPC calls another one with a request of HTTP/2, and each of the two can send parts for as long as the call goes on. So both sides need HTTP/2: http2 on for the clients, and grpc_pass for the
+server behind. Every part goes on as soon as it is there, in both directions, and nothing goes to a file. A server that takes a body more slowly than the client sends it makes the client wait.
+.TP
+.BR grpc_pass " [grpc://|grpcs://]HOST:PORT|unix:PATH|GROUP"
+In a location, and in an if in a location: give the requests to the gRPC server there, or to those of a group of upstream, as the client sent them. grpcs:// goes over TLS, and grpc:// or nothing does not. The port is needed, and no
+URI may stand behind it, since the URI is the name of the call. rewrite with break changes that. With variables, it is worked out for each request, as with proxy_pass.
+.IP
+What the server sends behind the body, such as grpc\-status, goes to the client, and add_trailer adds to that. A client of HTTP/1.1 gets it behind the chunks, and one of HTTP/1.0 does not.
+Groups need only keepalive to use a connection again. Each one has one call at a time.
+.TP
+.BR grpc_set_header " NAME VALUE"
+Send this field to the server, as proxy_set_header does. The name of the server in grpc_pass goes as :authority, unless a Host is set here, and the client's Content\-Length and its TE: trailers go along. A field of the client that belongs to its connection does not.
+.TP
+.BR grpc_read_timeout " TIME, " grpc_send_timeout " TIME"
+How long the server may say nothing (default 60 seconds), and how long it may take none of the request. A call whose server is silent for longer needs more. An answer to a ping counts for both.
+.PP
+A client learns of a server that fails from the status 502 or 504, which its library turns into UNAVAILABLE. A page for them can say more, and has to have a 204 or no body. It is in EXAMPLES. A server that breaks off in the middle of an answer makes the client's stream end with INTERNAL_ERROR.
+.PP
+These do the same as the ones with proxy_ in place of grpc_:
+grpc_bind, grpc_buffer_size (the largest head of an answer), grpc_connect_timeout, grpc_hide_header, grpc_ignore_headers, grpc_intercept_errors, grpc_next_upstream, grpc_next_upstream_timeout,
+grpc_next_upstream_tries, grpc_pass_header, grpc_socket_keepalive, grpc_ssl_certificate, grpc_ssl_certificate_key, grpc_ssl_ciphers, grpc_ssl_crl, grpc_ssl_name, grpc_ssl_password_file, grpc_ssl_protocols,
+grpc_ssl_server_name, grpc_ssl_session_reuse, grpc_ssl_trusted_certificate, grpc_ssl_verify, and grpc_ssl_verify_depth.
+A call is a POST, so only non_idempotent in grpc_next_upstream lets another server have one that the first one could have seen.
 .TP
 .BR scgi_temp_path " DIRECTORY [LEVEL ...], " uwsgi_temp_path " DIRECTORY [LEVEL ...]"
 Make DIRECTORY at the start. Nothing goes there, since scgi_pass and uwsgi_pass are missing.
@@ -890,12 +914,12 @@ $fastcgi_script_name and $fastcgi_path_info are the two parts of the URI that fa
 .PP
 $proxy_host is the name in proxy_pass, with the port if it has one there, and $proxy_port is the port alone. $upstream_addr, $upstream_status, $upstream_connect_time, $upstream_header_time,
 $upstream_response_time, $upstream_response_length, $upstream_bytes_received, and $upstream_bytes_sent are about the other server, and have a value for each one that was asked,
-with a comma between them, and a colon where the request went on to another URI, such as that of error_page. With fastcgi_pass, $upstream_response_length has the frames of the records too. $upstream_http_NAME and $upstream_cookie_NAME are a field and a cookie of the last answer. $request_body is a body that is in memory.
+with a comma between them, and a colon where the request went on to another URI, such as that of error_page. With fastcgi_pass and grpc_pass, $upstream_response_length has the frames of the records too. $upstream_http_NAME and $upstream_cookie_NAME are a field and a cookie of the last answer, and $upstream_trailer_NAME is a field behind the body of one from grpc_pass. $request_body is a body that is in memory.
 $upstream_cache_status says what came of the cache: HIT, MISS, EXPIRED, BYPASS, STALE, UPDATING, or REVALIDATED, and nothing without one.
 $upstream_cache_last_modified and $upstream_cache_etag are the time and the ETag of the kept answer, and have a value only with proxy_cache_revalidate, and where $upstream_cache_status is EXPIRED.
 .PP
-The variables of certificates of clients, and of files and trailers ($ssl_client_*, $ssl_early_data,
-$upstream_trailer_NAME, and $request_body_file) are known and have no value, so that a log_format can have them.
+The variables of certificates of clients, and of a file ($ssl_client_*, $ssl_early_data,
+and $request_body_file) are known and have no value, so that a log_format can have them.
 .SH EXAMPLES
 A site with pages that a program made, whose addresses have no ending, and with files that never change. Wonderland
 brings no mime.types, so the example has its own types. With Debian's file beside the configuration, include mime.types; can
@@ -1061,6 +1085,41 @@ server {
         include fastcgi.conf;
         fastcgi_param PATH_INFO $rest;
         fastcgi_pass unix:/run/php/php\-fpm.sock;
+    }
+}
+.fi
+.RE
+.PP
+A gRPC server behind TLS. A call may be silent for an hour, one that the server cannot take gets the status that gRPC has for that, and other calls go to a second server by the name of their service:
+.PP
+.RS
+.nf
+upstream calls {
+    server 127.0.0.1:50051;
+    keepalive 16;
+}
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name rpc.example.com;
+    ssl_certificate     /etc/ssl/rpc.pem;
+    ssl_certificate_key /etc/ssl/rpc.key;
+    location / {
+        grpc_pass grpc://calls;
+        grpc_read_timeout 1h;
+        error_page 502 504 = @unavailable;
+    }
+    location /billing.Billing/ {
+        grpc_pass grpcs://billing.example.com:443;
+        grpc_ssl_server_name on;
+        grpc_ssl_verify on;
+        grpc_ssl_trusted_certificate /etc/ssl/certs/ca\-certificates.crt;
+    }
+    location @unavailable {
+        default_type application/grpc;
+        add_header grpc\-status 14 always;
+        add_header grpc\-message unavailable always;
+        return 204;
     }
 }
 .fi
@@ -1272,7 +1331,10 @@ of upstream: sticky, state, queue, ntlm, least_time, and the words resolve, serv
 of FastCGI: fastcgi_store except as off, fastcgi_store_access, fastcgi_cache_purge, with purger= in fastcgi_cache_path, fastcgi_allow_upstream, fastcgi_bind_dynamic, fastcgi_request_dynamic,
 fastcgi_socket_rcvbuf, fastcgi_socket_sndbuf, and transparent in fastcgi_bind
 .IP \(bu 2
-other kinds of servers: grpc_* and memcached_*, and uwsgi_* and scgi_* except uwsgi_temp_path and scgi_temp_path
+of gRPC: grpc_ssl_certificate_cache, grpc_ssl_conf_command, grpc_ssl_key_log, data:, engine:, and store: in grpc_ssl_certificate and grpc_ssl_certificate_key, grpc_allow_upstream, grpc_bind_dynamic,
+grpc_request_dynamic, grpc_socket_rcvbuf, grpc_socket_sndbuf, and transparent in grpc_bind
+.IP \(bu 2
+other kinds of servers: memcached_*, and uwsgi_* and scgi_* except uwsgi_temp_path and scgi_temp_path
 .IP \(bu 2
 ssi, flv, mp4, image_filter, xslt, and perl
 .IP \(bu 2
@@ -1335,6 +1397,9 @@ A body whose length the client does not say goes to an application once it is wh
 An answer whose connection closes before the application says that it is over is cut, even where it has all of its Content\-Length: no cache keeps it, and over HTTP/2 the client learns that. Over HTTP/1.1 it has all that the head promised, and cannot tell. The original takes it for a whole one. A Status that is not a number of three digits from 200 on gets 502, where the original sends
 100, 101, and longer ones on. Without fastcgi_cache_key, the original keeps one answer for all requests, and it keeps the answer to a HEAD, without its body, for a GET with the same key. Neither is kept here.
 The text of standard error is one line in error_log, with ? for the end of each of its lines.
+.PP
+With grpc_pass, interim answers such as 100 and 103 are passed over, where the original answers 502. An answer to HEAD, and a 304, have no Content\-Length unless the server gives one, where the original has 0.
+A call that the server says it did not look at, on a connection that an earlier call left, goes out once more on another one, unless some of its body is gone already. The original answers 502. What a client sends behind the body of its request goes to no server, as with the original, which ends the connection of the client.
 .PP
 Of WebDAV, PROPFIND, PROPPATCH, LOCK, UNLOCK, and OPTIONS are missing, as they are in the original, so most programs that mount a WebDAV folder cannot. Where a client could lose or reach files that it did not name, this server does less than the original:
 DELETE removes a link, and never what it leads to, where the original empties a directory behind a link in the one that it deletes. COPY and MOVE take the place of a link, where the original writes the copy to the file behind it.

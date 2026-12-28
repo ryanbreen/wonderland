@@ -234,6 +234,21 @@ settings! {
     next_upstream: u16 = next::ERROR | next::TIMEOUT;
     next_upstream_tries: usize = 0;
     next_upstream_timeout: Duration = Duration::ZERO;
+    set_header: Rc<Vec<(Vec<u8>, Value)>> = Rc::default();
+    param: Rc<Vec<Param>> = Rc::default();
+    ssl_protocols: Rc<Vec<Version>> = Rc::new(vec![Version::Tls12, Version::Tls13]);
+    ssl_ciphers: Rc<Vec<u8>> = Rc::new(b"DEFAULT".to_vec());
+    ssl_name: Option<Value> = None;
+    ssl_server_name: bool = false;
+    ssl_session_reuse: bool = true;
+    ssl_verify: bool = false;
+    ssl_verify_depth: usize = 1;
+    ssl_trusted_certificate: Option<Vec<u8>> = None;
+    ssl_crl: Option<Vec<u8>> = None;
+    ssl_certificate: Option<Named> = None;
+    ssl_certificate_key: Option<Named> = None;
+    ssl_password_file: Option<Vec<u8>> = None;
+    tls: Option<Rc<Outward>> = None;
     cache: Option<Value> = None;
     cache_key: Option<Value> = None;
     cache_valid: Rc<Vec<(RangeInclusive<u16>, Duration)>> = Rc::default();
@@ -253,6 +268,7 @@ settings! {
     Said, Settings; [
         proxy: SaidOnward, Onward = |said| settled(said, crate::ANSWERS);
         fastcgi: SaidOnward, Onward = |said| settled(said, crate::FASTCGI);
+        grpc: SaidOnward, Onward = |said| settled(as_it_comes(said), crate::ANSWERS);
     ]
     root: Root = Root { value: Value::text(b"html"), strip: Strip::Nothing };
     index: Rc<Vec<Value>> = Rc::new(vec![Value::text(b"index.html")]);
@@ -291,7 +307,6 @@ settings! {
     client_body_temp_path: Folder = Folder::of(crate::BODIES);
     resolver: Option<Rc<Resolver>> = None;
     resolver_timeout: Duration = seconds(30);
-    proxy_set_header: Rc<Vec<(Vec<u8>, Value)>> = Rc::default();
     proxy_http_version: u16 = 10;
     proxy_method: Option<Value> = None;
     proxy_set_body: Option<Value> = None;
@@ -300,20 +315,6 @@ settings! {
     proxy_cookie_path: Rc<Vec<Swap>> = Rc::default();
     proxy_cookie_flags: Rc<Vec<Flags>> = Rc::default();
     proxy_cache_convert_head: bool = true;
-    proxy_ssl_protocols: Rc<Vec<Version>> = Rc::new(vec![Version::Tls12, Version::Tls13]);
-    proxy_ssl_ciphers: Rc<Vec<u8>> = Rc::new(b"DEFAULT".to_vec());
-    proxy_ssl_name: Option<Value> = None;
-    proxy_ssl_server_name: bool = false;
-    proxy_ssl_session_reuse: bool = true;
-    proxy_ssl_verify: bool = false;
-    proxy_ssl_verify_depth: usize = 1;
-    proxy_ssl_trusted_certificate: Option<Vec<u8>> = None;
-    proxy_ssl_crl: Option<Vec<u8>> = None;
-    proxy_ssl_certificate: Option<Named> = None;
-    proxy_ssl_certificate_key: Option<Named> = None;
-    proxy_ssl_password_file: Option<Vec<u8>> = None;
-    proxy_tls: Option<Rc<Outward>> = None;
-    fastcgi_param: Rc<Vec<Param>> = Rc::default();
     fastcgi_index: Option<Vec<u8>> = None;
     fastcgi_split_path_info: Option<Rc<Pattern>> = None;
     fastcgi_keep_conn: bool = false;
@@ -427,17 +428,68 @@ fn settled(mut said: SaidOnward, folder: &str) -> Onward {
     said.temp_path.get_or_insert_with(|| Folder::of(folder));
     said.settle()
 }
+/// The settings for a server of gRPC, for which both bodies go on as they come. Only two of the
+/// X-Accel fields count for it.
+fn as_it_comes(mut said: SaidOnward) -> SaidOnward {
+    use crate::proxy::ignored::{BUFFERING, LIMIT_RATE};
+    (said.buffering, said.request_buffering) = (Some(false), Some(false));
+    *said.ignore_headers.get_or_insert(0) |= BUFFERING | LIMIT_RATE;
+    said
+}
 /// How another server is spoken to.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Protocol {
     Http,
     FastCgi,
+    Grpc,
+}
+impl Protocol {
+    pub const ALL: [Self; 3] = [Self::Http, Self::FastCgi, Self::Grpc];
+    /// What its directives begin with.
+    pub fn prefix(self) -> &'static str {
+        match self {
+            Self::Http => "proxy",
+            Self::FastCgi => "fastcgi",
+            Self::Grpc => "grpc",
+        }
+    }
+    /// What an address begins with, without TLS and with it.
+    pub fn schemes(self) -> (&'static str, Option<&'static str>) {
+        match self {
+            Self::Http => ("http://", Some("https://")),
+            Self::FastCgi => ("fastcgi://", None),
+            Self::Grpc => ("grpc://", Some("grpcs://")),
+        }
+    }
+    /// An address without its scheme, which may be missing, and whether that asks for TLS.
+    pub fn without_scheme(self, word: &[u8]) -> (&[u8], bool) {
+        let behind = |scheme: &str| {
+            let (start, rest) = word.split_at_checked(scheme.len())?;
+            start
+                .eq_ignore_ascii_case(scheme.as_bytes())
+                .then_some(rest)
+        };
+        let (plain, safe) = self.schemes();
+        match (behind(plain), safe.and_then(behind)) {
+            (Some(rest), _) => (rest, false),
+            (None, Some(rest)) => (rest, true),
+            (None, None) => (word, false),
+        }
+    }
+    /// The protocols that TLS offers: RFC 7301.
+    pub fn offers(self) -> &'static [&'static [u8]] {
+        match self {
+            Self::Grpc => &[b"h2"],
+            _ => &[],
+        }
+    }
 }
 impl Said {
     pub fn onward(&mut self, protocol: Protocol) -> &mut SaidOnward {
         match protocol {
             Protocol::Http => &mut self.proxy,
             Protocol::FastCgi => &mut self.fastcgi,
+            Protocol::Grpc => &mut self.grpc,
         }
     }
 }
@@ -455,7 +507,16 @@ impl Settings {
         match protocol {
             Protocol::Http => &self.proxy,
             Protocol::FastCgi => &self.fastcgi,
+            Protocol::Grpc => &self.grpc,
         }
+    }
+    /// The same while nothing but a block has them.
+    pub fn onward_mut(&mut self, protocol: Protocol) -> Option<&mut Onward> {
+        Rc::get_mut(match protocol {
+            Protocol::Http => &mut self.proxy,
+            Protocol::FastCgi => &mut self.fastcgi,
+            Protocol::Grpc => &mut self.grpc,
+        })
     }
     /// Whether another server takes no body whose size is not known. An application learns the
     /// size from a parameter ahead of the body, and many, such as those in PHP, read no more of it
@@ -464,6 +525,7 @@ impl Settings {
         match protocol {
             Protocol::Http => self.proxy_http_version == 10,
             Protocol::FastCgi => self.fastcgi.pass_request_body,
+            Protocol::Grpc => false,
         }
     }
     /// Whether another server can have the body of a request written to a file.

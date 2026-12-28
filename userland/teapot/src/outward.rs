@@ -1,6 +1,13 @@
-//! TLS to the servers behind this one: what the proxy_ssl_* directives say, and the client's side
-//! of a connection.
-use crate::{conf::Settings, log::cause, read::Fault as Wrong, tls, upstream::Raw, value::Value};
+//! TLS to the servers behind this one: what directives such as proxy_ssl_verify say, and the
+//! client's side of a connection.
+use crate::{
+    conf::{Onward, Protocol},
+    log::cause,
+    read::Fault as Wrong,
+    tls,
+    upstream::Raw,
+    value::Value,
+};
 use bu_tls::{
     names, Authorities, Client, Fault, Identity, Reason, Revocations, Session, Trust, Version,
     Watch,
@@ -46,26 +53,29 @@ pub struct Outward {
     pub own: Own,
     pub says_name: bool,
     pub reuses: bool,
+    /// The protocols that this side can speak inside.
+    pub offers: &'static [&'static [u8]],
 }
 /// All that this side's part of a location depends on, to tell equal ones.
-pub fn key(settings: &Settings) -> Vec<Vec<u8>> {
+pub fn key(settings: &Onward, protocol: Protocol) -> Vec<Vec<u8>> {
     let file = |own: &Option<Named>| own.as_ref().map(|own| own.word.clone());
     let numbers = format!(
-        "{:?} {} {} {} {}",
-        settings.proxy_ssl_protocols,
-        settings.proxy_ssl_verify,
-        settings.proxy_ssl_verify_depth,
-        settings.proxy_ssl_server_name,
-        settings.proxy_ssl_session_reuse,
+        "{:?} {:?} {} {} {} {}",
+        protocol.offers(),
+        settings.ssl_protocols,
+        settings.ssl_verify,
+        settings.ssl_verify_depth,
+        settings.ssl_server_name,
+        settings.ssl_session_reuse,
     );
     [
         Some(numbers.into_bytes()),
-        Some(settings.proxy_ssl_ciphers.to_vec()),
-        settings.proxy_ssl_trusted_certificate.clone(),
-        settings.proxy_ssl_crl.clone(),
-        file(&settings.proxy_ssl_certificate),
-        file(&settings.proxy_ssl_certificate_key),
-        settings.proxy_ssl_password_file.clone(),
+        Some(settings.ssl_ciphers.to_vec()),
+        settings.ssl_trusted_certificate.clone(),
+        settings.ssl_crl.clone(),
+        file(&settings.ssl_certificate),
+        file(&settings.ssl_certificate_key),
+        settings.ssl_password_file.clone(),
     ]
     .map(Option::unwrap_or_default)
     .into()
@@ -191,6 +201,7 @@ impl Safe {
                 short: own.is_short,
                 unnamed: true,
                 silent: !own.says_name || !is_sound,
+                protocols: own.offers,
                 session: session.as_ref(),
                 watch: watch.as_ref(),
                 ..Default::default()

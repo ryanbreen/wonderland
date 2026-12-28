@@ -13,6 +13,7 @@ mod dav;
 mod directives;
 mod fastcgi;
 mod geo;
+mod grpc;
 mod inner;
 mod lex;
 mod limits;

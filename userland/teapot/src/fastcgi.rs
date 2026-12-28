@@ -272,14 +272,15 @@ impl Exchange {
     /// parameters.
     pub fn fastcgi_head(&mut self, settings: &Settings, cache: Option<&Caching>) -> Vec<u8> {
         let mut params: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
-        for param in settings.fastcgi_param.iter() {
+        for param in settings.fastcgi.param.iter() {
             let value = self.expand(&param.value);
             if !(param.needs_value && value.is_empty()) {
                 params.push((param.name.clone(), value));
             }
         }
         let own: Vec<&[u8]> = settings
-            .fastcgi_param
+            .fastcgi
+            .param
             .iter()
             .map(|own| &own.name[..])
             .collect();

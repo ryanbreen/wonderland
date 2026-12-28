@@ -8,6 +8,7 @@
 //! would add a line to a request. And clients that leave while a server answers, or that ask for
 //! something else while a copy of their request is on its way. And variables that need themselves,
 //! and a cache whose body the client has in another coding. And an application that speaks FastCGI.
+//! And a gRPC server that talks while the client does.
 //! And clients that write files, and files that change while they go out in slices.
 use bu_tls::{
     server::{self, Site, Sites},
@@ -1612,6 +1613,112 @@ fn an_application_gets_requests_in_records() {
         log.contains("FastCGI sent in stderr: \"a warning\" while"),
         "{log}"
     );
+    drop(server);
+    fs::remove_dir_all(folder).unwrap();
+}
+
+/// Something in place of a gRPC server: it sends each part of a body back as it comes, and takes no
+/// more than five bytes before it has done that. Its trailer names the connection. On /leave it
+/// takes a second request of a connection for one too many.
+fn echo_in_frames() -> u16 {
+    use bu_http::h2::{self, hpack, Frame};
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let answer = |mut stream: TcpStream, number: usize| {
+        let mut out = Vec::new();
+        h2::frame(&mut out, h2::SETTINGS, 0, 0, b"\0\x04\0\0\0\x05");
+        stream.write_all(&out).unwrap();
+        stream.read_exact(&mut [0; h2::PREFACE.len()]).unwrap();
+        let block = |fields: &[(&str, &str)]| {
+            let mut out = Vec::new();
+            for (name, value) in fields {
+                hpack::encode(&mut out, name.as_bytes(), value.as_bytes());
+            }
+            out
+        };
+        let mut decoder = hpack::Decoder::default();
+        while let Ok(frame) = Frame::read(&mut stream) {
+            let (id, mut out) = (frame.stream, Vec::new());
+            if frame.kind == h2::HEADERS {
+                let fields = decoder.decode(&frame.payload).unwrap();
+                if id > 1 && fields.contains(&(b":path".to_vec(), b"/leave".to_vec())) {
+                    h2::frame(&mut out, h2::GOAWAY, 0, 0, &[0, 0, 0, 1, 0, 0, 0, 0]);
+                } else {
+                    h2::headers(&mut out, id, &block(&[(":status", "200")]), false);
+                }
+            }
+            if frame.kind == h2::DATA {
+                h2::frame(&mut out, h2::DATA, 0, id, &frame.payload);
+                let size = u32::try_from(frame.payload.len()).unwrap().to_be_bytes();
+                if size != [0; 4] {
+                    h2::frame(&mut out, h2::WINDOW_UPDATE, 0, id, &size);
+                }
+                if frame.flags & h2::END != 0 {
+                    let number = number.to_string();
+                    let last = [("grpc-status", "0"), ("x-connection", &number)];
+                    h2::headers(&mut out, id, &block(&last), true);
+                }
+            }
+            if stream.write_all(&out).is_err() {
+                break;
+            }
+        }
+    };
+    std::thread::spawn(move || {
+        for (number, stream) in listener.incoming().flatten().enumerate() {
+            std::thread::spawn(move || answer(stream, number));
+        }
+    });
+    port
+}
+/// Both sides of a stream talk at the same time, a part of a body waits until the server has room
+/// for it, and what is behind the answer gets to a client of HTTP/1.1. A server that takes no more
+/// requests on a connection gets the next one on another, although nobody may repeat a POST that
+/// the server could have seen.
+#[test]
+fn a_stream_goes_both_ways() {
+    let _turn = TURN.lock();
+    let folder = std::env::temp_dir().join(format!("teapot-streams-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let ([port], other) = (ports(), echo_in_frames());
+    let text = format!(
+        "daemon off; pid pid; error_log error.log; events {{}} http {{ access_log off;
+        client_body_temp_path body; upstream echo {{ server 127.0.0.1:{other}; keepalive 1; }}
+        server {{ listen 127.0.0.1:{port};
+        location /up {{ return 200 up; }} location / {{ grpc_pass grpc://echo; }} }} }}"
+    );
+    fs::write(folder.join("nginx.conf"), text).unwrap();
+    let server = Server::new(&folder);
+    wait_for("the start", || ask_for(port, "/up", "").is_some());
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    for (path, connection) in [("/a", 0), ("/b", 0), ("/leave", 1)] {
+        write!(
+            stream,
+            "POST {path} HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n"
+        )
+        .unwrap();
+        // The next part goes out once all of the last one is back.
+        let (mut got, mut buffer) = (String::new(), [0; 4096]);
+        for (sent, back) in [
+            ("8\r\nabcdefgh\r\n", "fgh\r\n"),
+            ("2\r\nij\r\n", "2\r\nij\r\n"),
+            ("0\r\n\r\n", "\r\n\r\n"),
+        ] {
+            stream.write_all(sent.as_bytes()).unwrap();
+            let start = got.len();
+            while !got[start..].contains(back) {
+                let count = stream.read(&mut buffer).unwrap_or(0);
+                assert!(count > 0, "{got}");
+                got.push_str(std::str::from_utf8(&buffer[..count]).unwrap());
+            }
+        }
+        assert!(got.starts_with("HTTP/1.1 200 OK\r\n"), "{got}");
+        let end = format!("0\r\ngrpc-status: 0\r\nx-connection: {connection}\r\n\r\n");
+        assert!(got.ends_with(&end), "{got}");
+    }
     drop(server);
     fs::remove_dir_all(folder).unwrap();
 }

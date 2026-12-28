@@ -266,8 +266,7 @@ impl Stream {
             self.work = Work::Done(server.out.len());
             return;
         };
-        let has_trailer = output.has_trailer;
-        let is_last = output.is_empty() && !has_trailer;
+        let is_last = output.is_empty() && !output.has_trailer(x);
         let head = std::mem::take(&mut x.head);
         let status = x.status.to_string();
         let first = Some((&b":status"[..], status.as_bytes()));
@@ -325,11 +324,10 @@ impl Stream {
             // What went wrong shows again below.
             _ => (),
         }
-        let has_trailer = output.has_trailer;
         let mut is_over = false;
         let sent = server.send(self.id, most, |out, most| {
             is_over = output.fill(x, out, most)?;
-            Ok(is_over && !has_trailer)
+            Ok(is_over && !output.has_trailer(x))
         });
         (self.until, self.is_paused) = (None, false);
         match sent {
@@ -345,7 +343,7 @@ impl Stream {
             }
         }
         if is_over {
-            if has_trailer {
+            if output.has_trailer(x) {
                 let trailer = output.trailer(x);
                 let names = names(&trailer);
                 let mut fields = fields(&trailer, &names).peekable();
