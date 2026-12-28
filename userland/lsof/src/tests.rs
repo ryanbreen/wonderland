@@ -262,6 +262,26 @@ fn device_and_mapping_columns() {
 }
 
 #[test]
+fn a_thread_shows_the_lock_of_its_process() {
+    let f = Fixture::new("thread-lock");
+    let lock = b"1: FLOCK  ADVISORY  WRITE 27 08:01:31 0 EOF\n";
+    std::fs::write(f.0.procfs().join("locks"), lock).unwrap();
+    let (dir, thread) = (f.0.process(27), f.0.process(28));
+    std::fs::create_dir_all(dir.join("task/27")).unwrap();
+    std::fs::create_dir_all(dir.join("task/28")).unwrap();
+    let stat = std::fs::read_to_string(dir.join("stat")).unwrap();
+    let two = stat.replace(" 0 1 0 412", " 0 2 0 412");
+    std::fs::write(dir.join("stat"), two).unwrap();
+    std::fs::write(dir.join("task/28/stat"), stat).unwrap();
+    std::fs::create_dir_all(thread.join("fd")).unwrap();
+    std::fs::copy(dir.join("maps"), thread.join("maps")).unwrap();
+    let (_, out, _) = check(&f.0, &[b"-K", b"-a", b"-p27", b"-dmem,txt"]);
+    let out = String::from_utf8_lossy(&out);
+    let locked = out.lines().filter(|row| row.contains("-W "));
+    assert_eq!(locked.count(), 2, "{out}");
+}
+
+#[test]
 fn and_requires_every_list() {
     let f = Fixture::new("and");
     let held = f.1.join("tree/sub/file");

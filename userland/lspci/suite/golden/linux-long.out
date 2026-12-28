@@ -1,0 +1,78 @@
+00:00.0 Host bridge: First Vendor Host Part
+	Control: I/O- Mem- BusMaster- SpecCycle- MemWINV- VGASnoop- ParErr- Stepping- SERR- FastB2B- DisINTx-
+	Status: Cap- 66MHz- UDF- FastB2B- ParErr- DEVSEL=fast >TAbort- <TAbort- <MAbort- >SERR- <PERR- INTx-
+
+00:02.0 Ethernet controller: Virtual Vendor Virtual Network (rev 01)
+	DeviceName: Onboard LAN
+	Subsystem: Virtual Vendor Device 0041
+	Physical Slot: 3
+	Control: I/O+ Mem+ BusMaster+ SpecCycle- MemWINV- VGASnoop- ParErr- Stepping- SERR- FastB2B- DisINTx-
+	Status: Cap+ 66MHz- UDF- FastB2B- ParErr- DEVSEL=fast >TAbort- <TAbort- <MAbort- >SERR- <PERR- INTx-
+	Latency: 0
+	Interrupt: pin A routed to IRQ 77
+	NUMA node: 1
+	IOMMU group: 14
+	Region 0: Memory at 280000000 (64-bit, non-prefetchable) [size=64K]
+	Region 2: Memory at 50000100 (32-bit, non-prefetchable) [size=64]
+	Region 3: I/O ports at c000 [size=32]
+	Expansion ROM at fb000000 [disabled] [size=512K]
+	Capabilities: [40] MSI-X: Enable+ Count=3 Masked-
+		Vector table: BAR=0 offset=00000000
+		PBA: BAR=0 offset=00000000
+	Kernel driver in use: virtio-net
+
+00:03.0 Non-Volatile memory controller: Device 3333:0010 (prog-if 02 [NVM Express])
+	Control: I/O- Mem- BusMaster- SpecCycle- MemWINV- VGASnoop- ParErr- Stepping- SERR- FastB2B- DisINTx-
+	Status: Cap- 66MHz- UDF- FastB2B- ParErr- DEVSEL=fast >TAbort- <TAbort- <MAbort- >SERR- <PERR- INTx-
+	Interrupt: pin ? routed to IRQ 9
+	NUMA node: 0
+	Region 0: Memory at fd000000 (32-bit, non-prefetchable) [disabled] [size=1536]
+	Expansion ROM at 000c0000 [virtual] [disabled] [size=128K]
+	Kernel driver in use: nvme
+
+00:04.0 Non-Volatile memory controller: Virtual Vendor Older Network (prog-if 02 [NVM Express])
+	Subsystem: Device 8086:0001
+	Control: I/O- Mem+ BusMaster+ SpecCycle- MemWINV- VGASnoop- ParErr- Stepping- SERR- FastB2B- DisINTx+
+	Status: Cap+ 66MHz- UDF- FastB2B- ParErr- DEVSEL=fast >TAbort- <TAbort- <MAbort- >SERR- <PERR- INTx-
+	Latency: 0
+	Interrupt: pin ? routed to IRQ 21
+	NUMA node: 0
+	Region 0: Memory at f3000000 (64-bit, non-prefetchable) [size=16K]
+	Capabilities: [40] Vital Product Data
+		Product Name: Made-up board
+		Read-only fields:
+			[PN] Part number: AB-1234
+			[SN] Serial number: 0001
+			[V0] Vendor specific: one\\two
+			[RV] Reserved: checksum good, 1 byte(s) reserved
+		Read/write fields:
+			[RW] Read-write area: 4 byte(s) free
+		End
+	Capabilities: [48] Express (v2) Endpoint, IntMsgNum 0
+		DevCap:	MaxPayload 512 bytes, PhantFunc 0, Latency L0s <512ns, L1 <64us
+			ExtTag- AttnBtn- AttnInd- PwrInd- RBE+ FLReset+ SlotPowerLimit 0W TEE-IO-
+		DevCtl:	CorrErr- NonFatalErr- FatalErr- UnsupReq-
+			RlxdOrd+ ExtTag+ PhantFunc- AuxPwr- NoSnoop+ FLReset-
+			MaxPayload 256 bytes, MaxReadReq 512 bytes
+		DevSta:	CorrErr- NonFatalErr- FatalErr- UnsupReq- AuxPwr- TransPend-
+		LnkCap:	Port #0, Speed 8GT/s, Width x8, ASPM L0s L1, Exit Latency L0s <1us, L1 <8us
+			ClockPM+ Surprise- LLActRep- BwNot- ASPMOptComp+
+		LnkCtl:	ASPM Disabled; RCB 64 bytes, LnkDisable- CommClk+
+			ExtSynch- ClockPM- AutWidDis- BWInt- AutBWInt-
+		LnkSta:	Speed 8GT/s, Width x4 (downgraded)
+			TrErr- Train- SlotClk+ DLActive- BWMgmt- ABWMgmt-
+		DevCap2: Completion Timeout: Not Supported, TimeoutDis- NROPrPrP- LTR-
+			 10BitTagComp- 10BitTagReq- OBFF Not Supported, ExtFmt- EETLPPrefix-
+			 EmergencyPowerReduction Not Supported, EmergencyPowerReductionInit-
+			 FRS- TPHComp- ExtTPHComp-
+			 AtomicOpsCap: 32bit- 64bit- 128bitCAS-
+		DevCtl2: Completion Timeout: 50us to 50ms, TimeoutDis-
+			 AtomicOpsCtl: ReqEn-
+			 IDOReq- IDOCompl- LTR- EmergencyPowerReductionReq-
+			 10BitTagReq- OBFF Disabled, EETLPPrefixBlk-
+		LnkSta2: Current De-emphasis Level: -6dB, EqualizationComplete- EqualizationPhase1-
+			 EqualizationPhase2- EqualizationPhase3- LinkEqualizationRequest-
+			 Retimer- 2Retimers- CrosslinkRes: unsupported
+	Capabilities: [100 v1] Device Serial Number 00-11-22-ff-33-44-55-66
+	Kernel modules: nvme, ifcvf
+

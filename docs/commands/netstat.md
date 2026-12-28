@@ -108,7 +108,7 @@ Only one of `-r`, `-i`, and `-s` can be given.
 
 ## Names
 
-The name of an address comes from `/etc/hosts`, then from a name server, which has two seconds for each address. The names of networks, ports, raw protocols, and users come from the files below.
+The name of an address comes from `/etc/hosts`, then from a name server, which has two seconds for each address. After ten seconds of waiting in vain, the other addresses stay numbers for the rest of that minute. A name is kept for a minute. The names of networks, ports, raw protocols, and users come from the files below.
 
 ## Files
 

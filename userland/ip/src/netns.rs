@@ -423,6 +423,7 @@ impl Ip<'_> {
             refuse(format!("Cannot watch {DIRECTORY}: {why}\n"), 1)
         };
         let mut watch = Watch::new(directory).map_err(failed)?;
+        self.w.flush()?;
         loop {
             for (change, name) in watch.next().map_err(failed)? {
                 let what: &[u8] = match change {

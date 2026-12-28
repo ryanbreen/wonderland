@@ -341,6 +341,7 @@
     {"id": "counters-second-place", "argv": ["--sysroot", "root", "--ct-filter", "PKNAME==\"sdb2\"", "--ct", "n", "-o", "NAME"], "source": "gnu", "fixture": "server"},
     {"id": "counters-list", "argv": ["--sysroot", "root", "-l", "--ct-filter", "PKNAME==\"sdb2\"", "--ct", "n", "--ct", "size:SIZE:sum", "-o", "NAME"], "source": "gnu", "fixture": "server"},
     {"id": "counters-list-first", "argv": ["--sysroot", "root", "-l", "--ct-filter", "PKNAME==\"sda2\"", "--ct", "n", "--ct", "size:SIZE:sum", "-o", "NAME"], "source": "manual", "fixture": "server"},
-    {"id": "copy-without-proc", "argv": ["--sysroot", "root", "-o", "NAME,MAJ:MIN,SIZE,RO,TYPE,MOUNTPOINT"], "fixture": "copy-without-proc", "source": "gnu"}
+    {"id": "copy-without-proc", "argv": ["--sysroot", "root", "-o", "NAME,MAJ:MIN,SIZE,RO,TYPE,MOUNTPOINT"], "fixture": "copy-without-proc", "source": "gnu"},
+    {"id": "padded-model", "argv": ["--sysroot", "root", "-d", "-J", "-o", "VENDOR,MODEL,REV,SERIAL"], "source": "gnu", "fixture": "padded"}
   ]
 }

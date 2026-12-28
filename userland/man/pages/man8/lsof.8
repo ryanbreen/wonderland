@@ -144,14 +144,20 @@ Leave out warnings, or show them, as is the default.
 Do not read the tables of Internet sockets.
 .SH COLUMNS
 After its number a descriptor has r, w, or u for reading, writing, or both, and
-then a lock: R or W for a whole file, and r or w for a part. DEVICE of an
+then a lock: R or W for a whole file, and r or w for a part. A lock counts for each
+row that the process has for the file, so a mapped one can be mem\-W. DEVICE of an
 Internet socket is its inode, and of a UNIX domain socket the kernel's address.
 .SH EXIT STATUS
 0 if everything asked for was found, and 1 if not or after an error. A process,
 user, command, or file name that selects nothing was not found. Descriptors that
 nothing has open do not count, as in other versions.
 .SH LIMITS
-Host names come from hosts(5) alone, without a query to a name server.
+A name server has two seconds for each address, and ten in a minute for all of them. The
+other addresses are shown as numbers. \-n asks for no names, and is faster. \-t and a \-F
+without the letter n show none, and ask for none. Whoever has an address chooses its name.
+One that has other characters than letters, digits, hyphens, underscores, and dots, or that
+is itself an address, is not shown.
+.PP
 The working directory, the root, or the program of a process can be on a file system that
 another one covers, or that was detached, as umount \-l does. lsof knows it by the number of
 its mount then. A server that keeps that back too has up to 2 seconds for each of these files,

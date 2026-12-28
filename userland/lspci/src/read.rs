@@ -1,8 +1,10 @@
 //! Where the functions come from: the kernel's /proc/bus/pci with what
 //! /sys/bus/pci adds to it (proc(5), sysfs-pci), or a dump of -x that -F names.
 use std::{
-    collections::HashMap,
-    fs, io,
+    collections::{HashMap, HashSet},
+    fs::{self, File},
+    io,
+    os::unix::fs::FileExt,
     path::{Path, PathBuf},
 };
 
@@ -32,6 +34,11 @@ pub struct System {
     pub interrupt: Option<u32>,
     /// Start, end, and flags: six base registers, then the expansion ROM.
     pub resources: Option<Vec<[u64; 3]>>,
+    /// What the modules of the kernel match to say that they drive it.
+    alias: Option<String>,
+    pub modules: Vec<String>,
+    /// The file of the vital product data, which takes the device a while.
+    pub product: Option<PathBuf>,
 }
 
 impl Function {
@@ -83,6 +90,55 @@ impl Function {
         }
         (found, Ending::Whole)
     }
+    /// Read registers that are not known yet, up to `end` or to where the file ends.
+    fn read(&mut self, file: &File, mut at: usize, end: usize) -> io::Result<()> {
+        self.raw.resize(self.raw.len().max(end), 0);
+        while at < end {
+            match file.read_at(&mut self.raw[at..end], at as u64) {
+                Ok(0) => break,
+                Ok(count) => {
+                    at += count;
+                    self.known = self.known.max(at);
+                }
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(())
+    }
+    /// A function takes its time to answer, so read no more than `need` asks for.
+    fn fill(&mut self, file: &File, need: Need) -> io::Result<()> {
+        self.read(file, 0, 64)?;
+        let bytes = match need.bytes {
+            // The codes of the board, which only the header of a device holds.
+            0..=64 if need.board && self.header() == 1 => 256,
+            0..=128 if self.header() == 2 => 128,
+            bytes => bytes,
+        };
+        self.read(file, 64, bytes)?;
+        let Some(each) = need.extended else {
+            return Ok(());
+        };
+        let (found, _) = self.capabilities();
+        if bytes > 256 || !found.iter().any(|&at| matches!(self.raw[at], 7 | 0x10)) {
+            return Ok(());
+        }
+        // Follow the list from header to header, and pass over what lies between.
+        let mut at = 256;
+        let mut seen = [false; 1024];
+        while at >= 256 && !std::mem::replace(&mut seen[at / 4], true) {
+            self.read(file, at, (at + each).min(4096))?;
+            match self.long(at) {
+                0 | 0xffff_ffff => break,
+                header => at = header as usize >> 20 & !3,
+            }
+        }
+        if self.known > 256 {
+            self.raw.resize(4096, 0);
+            self.known = 4096;
+        }
+        Ok(())
+    }
     /// The codes of the board that the chip is on (PCI Local Bus 3.0 section
     /// 6.2.4, and the subsystem capability of a bridge).
     pub fn board(&self) -> Option<(u16, u16)> {
@@ -99,6 +155,20 @@ impl Function {
         let board = (self.word(at), self.word(at + 2));
         (!matches!(board.0, 0 | 0xffff)).then_some(board)
     }
+}
+
+/// What an answer needs.
+#[derive(Clone, Copy)]
+pub struct Need {
+    pub bytes: usize,
+    pub board: bool,
+    /// How many bytes of each extended capability, where the details are shown.
+    pub extended: Option<usize>,
+    /// The drivers, and what the machine calls each function.
+    pub drivers: bool,
+    /// The slots, nodes, and groups.
+    pub place: bool,
+    pub modules: bool,
 }
 
 pub enum Ending {
@@ -195,34 +265,93 @@ fn labeled(root: &Path) -> HashMap<String, String> {
         .collect()
 }
 
-fn system(at: &Path) -> System {
-    let resources = text(at.join("resource")).map(|rows| {
-        rows.lines()
-            .map(|row| {
-                let mut row = row.split_whitespace().map(|n| {
-                    u64::from_str_radix(n.trim_start_matches("0x"), 16).unwrap_or_default()
-                });
-                [(); 3].map(|()| row.next().unwrap_or_default())
-            })
-            .collect()
-    });
-    System {
+fn system(at: &Path, need: Need) -> System {
+    let mut known = System {
         driver: link(at.join("driver")),
         label: text(at.join("label")).filter(|s| !s.is_empty()),
-        slot: None,
-        numa: text(at.join("numa_node")).filter(|s| !s.starts_with('-')),
-        group: link(at.join("iommu_group")),
-        interrupt: text(at.join("irq")).and_then(|s| s.parse().ok()),
-        resources,
+        alias: text(at.join("modalias"))
+            .and_then(|alias| Some(alias.strip_prefix("pci:v")?.to_owned())),
+        ..System::default()
+    };
+    if need.place {
+        known.numa = text(at.join("numa_node")).filter(|s| !s.starts_with('-'));
+        known.group = link(at.join("iommu_group"));
+    }
+    if need.extended.is_some() {
+        known.interrupt = text(at.join("irq")).and_then(|s| s.parse().ok());
+        known.product = Some(at.join("vpd"));
+        known.resources = text(at.join("resource")).map(|rows| {
+            rows.lines()
+                .map(|row| {
+                    let mut row = row.split_whitespace().map(|n| {
+                        u64::from_str_radix(n.trim_start_matches("0x"), 16).unwrap_or_default()
+                    });
+                    [(); 3].map(|()| row.next().unwrap_or_default())
+                })
+                .collect()
+        });
+    }
+    known
+}
+
+/// Give each function the modules that say they can drive it, in the kernel's
+/// order: a line of modules.alias(5) has a pattern, where `*` stands for any
+/// text, and a name. Few patterns name a maker and a chip that the machine has.
+fn modules(root: &Path, functions: &mut [Function]) {
+    let release = text(root.join("proc/sys/kernel/osrelease")).unwrap_or_default();
+    let list = root.join("lib/modules").join(release).join("modules.alias");
+    let list = fs::read_to_string(list).unwrap_or_default();
+    // The eight digits of the maker, a `d`, and the eight of the chip.
+    let chips: HashSet<String> = functions
+        .iter()
+        .filter_map(|f| Some(f.system.alias.as_ref()?.get(..17)?.to_owned()))
+        .collect();
+    for line in list.lines() {
+        let Some(line) = line.strip_prefix("alias pci:v") else {
+            continue;
+        };
+        if matches!(line.get(..17), Some(chip) if !chip.contains('*') && !chips.contains(chip)) {
+            continue;
+        }
+        let Some((pattern, name)) = line.split_once(' ') else {
+            continue;
+        };
+        for system in functions.iter_mut().map(|f| &mut f.system) {
+            let alias = system.alias.as_deref().unwrap_or_default();
+            if matches(pattern, alias) && !system.modules.iter().any(|known| known == name) {
+                system.modules.push(name.to_owned());
+            }
+        }
     }
 }
 
+fn matches(pattern: &str, mut text: &str) -> bool {
+    let Some((first, rest)) = pattern.split_once('*') else {
+        return pattern == text;
+    };
+    let Some(after) = text.strip_prefix(first) else {
+        return false;
+    };
+    text = after;
+    let (middle, last) = rest.rsplit_once('*').unwrap_or(("", rest));
+    for part in middle.split('*').filter(|part| !part.is_empty()) {
+        let Some(at) = text.find(part) else {
+            return false;
+        };
+        text = &text[at + part.len()..];
+    }
+    text.ends_with(last)
+}
+
 /// Breenix names a bus with two digits, and Linux adds the domain where there is one.
-pub fn kernel(root: &Path, drivers: bool) -> io::Result<Vec<Function>> {
+pub fn kernel(root: &Path, need: Need) -> io::Result<Vec<Function>> {
     let devices = root.join("sys/bus/pci/devices");
-    let slots = labeled(root);
+    let slots = match need.place {
+        true => labeled(root),
+        false => HashMap::new(),
+    };
     let table = match fs::read_to_string(root.join("proc/breenix/pci-drivers")) {
-        Err(e) if drivers && !devices.exists() => return Err(e),
+        Err(e) if need.drivers && !devices.exists() => return Err(e),
         table => table.unwrap_or_default(),
     };
     let mut found = Vec::new();
@@ -242,15 +371,18 @@ pub fn kernel(root: &Path, drivers: bool) -> io::Result<Vec<Function>> {
             let Some(address) = address(&format!("{bus_name}:{name}")) else {
                 continue;
             };
-            let raw = fs::read(file.path())?;
-            if raw.len() < 64 {
+            let mut function = Function::new(address, Vec::new());
+            function.fill(&File::open(file.path())?, need)?;
+            if function.known < 64 {
                 return Err(io::Error::other("short PCI configuration header"));
             }
-            let mut function = Function::new(address, raw);
             let (domain, bus, slot, number) = address;
             let place = format!("{domain:04x}:{bus:02x}:{slot:02x}");
-            function.system = system(&devices.join(format!("{place}.{number}")));
-            function.system.slot = slots.get(&place).cloned();
+            if need.drivers {
+                let at = devices.join(format!("{place}.{number}"));
+                function.system = system(&at, need);
+                function.system.slot = slots.get(&place).cloned();
+            }
             let short = format!("{bus:02x}:{slot:02x}.{number} ");
             if let Some(driver) = table.lines().find_map(|line| line.strip_prefix(&short)) {
                 function.system.driver = Some(driver.to_owned());
@@ -261,6 +393,9 @@ pub fn kernel(root: &Path, drivers: bool) -> io::Result<Vec<Function>> {
                 .take_if(|driver| matches!(driver.as_str(), "" | "-"));
             found.push(function);
         }
+    }
+    if need.modules {
+        modules(root, &mut found);
     }
     sort(&mut found);
     Ok(found)

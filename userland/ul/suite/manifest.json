@@ -39,6 +39,7 @@
     {"id": "half-lines-marked", "argv": ["-i", "-t", "xterm"], "source": "gnu"},
     {"id": "line-up", "argv": ["-t", "xterm"], "source": "gnu"},
     {"id": "no-dim", "argv": ["-t", "vt100"], "source": "gnu"},
-    {"id": "unknown-escape", "argv": ["-t", "xterm"], "source": "gnu"}
+    {"id": "unknown-escape", "argv": ["-t", "xterm"], "source": "gnu"},
+    {"id": "struck-over", "argv": ["-t", "xterm"], "source": "gnu"}
   ]
 }

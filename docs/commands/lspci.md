@@ -2,16 +2,16 @@
 
 # lspci
 
-List PCI functions and their bound drivers.
+List PCI functions, their drivers, and their registers.
 
-Compared with **pciutils 3.13.0**, the version in Debian 13, in 70 of its [75 test cases](../../userland/lspci/suite).
+Compared with **pciutils 3.13.0**, the version in Debian 13, in 75 of its [80 test cases](../../userland/lspci/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
 > [!NOTE]
-> **What's missing:** Decoded registers and capabilities: `-vv` and `-vvv` print what `-v` does. [Limits](#limits) has more.
+> **What's missing:** Asking for names over the network (`-q`), and the registers of PCI-X, HyperTransport, and AGP capabilities. [Limits](#limits) has more.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Exit status](#exit-status) · [Where it works](#where-it-works) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Exit status](#exit-status) · [Limits](#limits) · [Where it works](#where-it-works) · [Related](#related)
 
 ## Examples
 
@@ -19,6 +19,12 @@ List the devices with their codes and drivers.
 
 ```sh
 lspci -nnk
+```
+
+See everything about one card, such as whether its link has full speed.
+
+```sh
+lspci -vv -s 01:00.0
 ```
 
 List only the graphics cards.
@@ -56,8 +62,14 @@ Names come from the system's own list, `/usr/share/misc/pci.ids` or `/usr/share/
 - **`-v`**\
   Add the flags, the interrupt, the memory and port regions, the windows of a bridge, and the capabilities, along with what `-k` adds.
 
+- **`-vv`**\
+  Decode the registers in full: the command and status bits, what each capability offers, how it is set, and what state it is in. For PCI Express, that includes the speed and the width of the link, and the errors that were seen. A + after a name says that the bit is set, and a `-` that it is not. The product data that a board holds, such as its part and serial numbers, are read from the board, which can take a while.
+
+- **`-vvv`**\
+  Show also the windows of a bridge that are switched off.
+
 - **`-k`**\
-  Add the subsystem and the driver that is bound to the function.
+  Add the subsystem, the driver that is bound to the function, and the kernel modules that could drive it.
 
 - **`-x`**\
   Add the 64 bytes of the standard header in hexadecimal (128 for a CardBus bridge).
@@ -86,7 +98,7 @@ Names come from the system's own list, `/usr/share/misc/pci.ids` or `/usr/share/
   Print each function's fields in quotes on one line, for a script: the class, the vendor, the device, the revision (`-r`), the programming interface (`-p`), the vendor of the board, and the board. A quote or a backslash in a name follows a backslash.
 
 - **`-vmm`**\
-  Print a tag, a tab, and a value to a line, with an empty line after each function. The tags are Slot, Class, Vendor, Device, SVendor, SDevice, PhySlot, Rev, ProgIf, Driver (with `-k`), NUMANode, and IOMMUGroup. One that has no value is left out.
+  Print a tag, a tab, and a value to a line, with an empty line after each function. The tags are Slot, Class, Vendor, Device, SVendor, SDevice, PhySlot, Rev, ProgIf, Driver and Module (with `-k`), NUMANode, and IOMMUGroup. One that has no value is left out, and a function that several modules can drive has several lines with Module.
 
 - **`-m`**\
   The older form of `-mm`. With `-v`, it calls the address Device instead of Slot.
@@ -112,21 +124,25 @@ In a tree, the bridges that lead to what was chosen are drawn too, and so is eve
 - **`-F FILE`**\
   List the functions in FILE, which holds what lspci `-x`, `-xxx`, or `-xxxx` printed, perhaps on another machine.
 
+## Exit status
+
+0, or 1 when an option, a file, or the PCI list of the kernel is bad.
+
 ## Limits
 
-`-vv` and `-vvv` print what `-v` does: the registers in full, and the insides of a capability, are not decoded. The kernel modules that could drive a function are not listed, only the driver that has it. A compressed list of names is not read.
+With `-vv`, only the first line of a PCI-X, HyperTransport, AGP, or Enhanced Allocation capability is shown, and not its registers. Extended capabilities that are only named, such as those for data link features and lane margins, are only named by the original too. Nothing is said when the kernel's list of modules is missing. A compressed list of names is not read.
 
 The options that ask for names over the network (`-q`, `-qq`, and `-Q`), read a module map (`-p`), scan the bus directly (`-M`, `-H1`, and `-H2`), or choose and trace the way that the bus is read (`-A`, `-O`, and `-G`) are not known.
 
 With `-b` or `-F`, the original also lists the upper half of a 64-bit memory region as a region of its own. This one does not.
 
-## Exit status
+As the original does, lspci says 32-bit of each memory window behind a bridge that the kernel lists, also of one above 4 GiB. `-b` shows the width that the registers have.
 
-0, or 1 when an option, a file, or the PCI list of the kernel is bad.
+In the product data, bytes that are not UTF-8, and the control characters above 127, are shown by their numbers, such as \\xff, so that no device can send commands to a terminal. The original writes those as they are.
 
 ## Where it works
 
-lspci reads `/proc/bus/pci`, and `/sys/bus/pci` on Linux. macOS has neither, so there only `-F` works: anything else says that it is not supported and exits with status 1.
+lspci reads `/proc/bus/pci`, and on Linux also `/sys/bus/pci` and `/lib/modules/RELEASE/modules.alias`. Only root sees the capabilities. macOS has neither, so there only `-F` works: anything else says that it is not supported and exits with status 1.
 
 The same holds for FreeBSD, whose pciconf(8) lists the devices.
 

@@ -574,7 +574,8 @@ impl Ip<'_> {
         let Some(bytes) = r.attrs.get(attr).filter(|_| len != 0) else {
             return;
         };
-        let text = self.address_text(bytes);
+        // The original names no host in a rule, whatever -resolve says.
+        let text = Self::number_text(bytes);
         row.paint(Self::paint(bytes), &text);
         row.put(keys[0], text);
         if usize::from(len) != bytes.len() * 8 {

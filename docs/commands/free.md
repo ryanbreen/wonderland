@@ -30,7 +30,7 @@ Used memory is total minus available. Free memory counts unused pages. Use repea
   Use bytes, KiB, MiB, GiB or automatically scaled units. `--si` selects decimal scaling. Larger binary units include `--tebi` and `--pebi`. Select fixed decimal units with `--kilo`, `--mega`, `--giga`, `--tera` or `--peta`.
 
 - **`-w`**, **`-t`**, **`-l`**, **`-L`**, **`-v`**\
-  Separate buffers and cache, add totals, show low and high memory, condense to one line or include commitments.
+  Separate buffers and cache, add totals, show low and high memory, condense to one line or include commitments. The last number of the commitments is what may still be promised. It is negative when more than the limit is promised already, which the kernel allows in most settings.
 
 - **`-s SECONDS`**, **`-c COUNT`**\
   Set the interval between reports and the number of reports to produce.

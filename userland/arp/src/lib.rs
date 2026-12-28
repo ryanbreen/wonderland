@@ -202,7 +202,7 @@ fn show(n: &Net, o: &Options, name: Option<&[u8]>, w: &mut dyn Write) -> Result<
     let names = if o.numeric {
         Names::numeric()
     } else {
-        Names::load(n, |ip| bu_dns::name_of(ip, NAME_WAIT))?
+        Names::load(n, bu_dns::names::asker(NAME_WAIT))?
     };
     let (mut entries, mut found) = (0, 0);
     for line in lines(&n.table("arp")?).skip(1) {

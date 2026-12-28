@@ -19,3 +19,12 @@
 	Expansion ROM at 000c0000 [virtual] [disabled] [size=128K]
 	Kernel driver in use: nvme
 
+00:04.0 Non-Volatile memory controller: Virtual Vendor Older Network (prog-if 02 [NVM Express])
+	Subsystem: Device 8086:0001
+	Flags: bus master, fast devsel, latency 0, IRQ 21, NUMA node 0
+	Memory at f3000000 (64-bit, non-prefetchable) [size=16K]
+	Capabilities: [40] Vital Product Data
+	Capabilities: [48] Express Endpoint, IntMsgNum 0
+	Capabilities: [100] Device Serial Number 00-11-22-ff-33-44-55-66
+	Kernel modules: nvme, ifcvf
+

@@ -75,7 +75,7 @@ A process locks a file so that others wait for it, or give up. lslocks lists the
 
 ## Limits
 
-Only root sees the files of other users. For anyone else SIZE and HOLDERS are empty, and PATH is where the file system is mounted, followed by three dots.
+Only root sees the files of other users. For anyone else SIZE and HOLDERS are empty, and PATH is where the file system is mounted, followed by three dots, or empty for one that is mounted nowhere in sight, as the files of the host are in a container.
 
 In a container the kernel hides a lock whose process has ended, though another process still keeps it. Where the container also forbids kcmp(2), as Docker's do, processes that share an open file cannot be told from those that have one each.
 
