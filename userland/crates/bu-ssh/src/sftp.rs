@@ -319,6 +319,8 @@ pub struct Sftp<C> {
     early: HashMap<u32, Answer>,
     /// The bytes of these.
     waiting: usize,
+    /// The requests whose answers nothing waits for.
+    left: Vec<u32>,
     /// Whether the server takes the names of a new link the other way round than the
     /// draft has them. Those of OpenSSH do: the bytes that Debian 13's sftp sent, and what
     /// its sftp-server made of them, show it (`sftp-server/src/serve.rs`).
@@ -356,6 +358,7 @@ impl<C: Carrier> Sftp<C> {
             last: 0,
             early: HashMap::new(),
             waiting: 0,
+            left: Vec::new(),
             swapped,
             version: 0,
             extras: Vec::new(),
@@ -448,6 +451,10 @@ impl<C: Carrier> Sftp<C> {
             if number == id {
                 return Ok(Answer(message));
             }
+            if let Some(at) = self.left.iter().position(|left| *left == number) {
+                self.left.swap_remove(at);
+                continue;
+            }
             // No more can be early than are on their way, and none comes twice.
             self.waiting += message.len();
             let most = 2 * self.pace.ahead.max(1);
@@ -518,6 +525,53 @@ impl<C: Carrier> Sftp<C> {
     }
     pub fn close(&mut self, handle: Handle) -> Result<()> {
         self.ask(CLOSE, |message| message.string(&handle.0))?.fine()
+    }
+    /// Close a file that was only read, without a wait for the answer, which nobody needs.
+    pub fn leave(&mut self, handle: Handle) -> Result<()> {
+        let id = self.send(CLOSE, |message| message.string(&handle.0))?;
+        self.left.push(id);
+        Ok(())
+    }
+    fn ask_read(&mut self, handle: &Handle, from: u64, size: usize) -> Result<u32> {
+        self.send(READ, |message| {
+            message.string(&handle.0);
+            message.long(from);
+            message.number(size as u32);
+        })
+    }
+    /// Read these places of an open file, each with its size, and all asked for at once. That is for no
+    /// more of them, and no larger ones, than `pace` says. What comes of one is shorter only where
+    /// the file ends.
+    pub fn read_places(
+        &mut self,
+        handle: &Handle,
+        places: &[(u64, usize)],
+    ) -> Result<Vec<Vec<u8>>> {
+        let mut asked = Vec::new();
+        for (from, size) in places {
+            asked.push(self.ask_read(handle, *from, *size)?);
+        }
+        // All of them, also when one is an error, so that none comes when something else is asked.
+        let answers = asked.into_iter().map(|id| self.answer(id));
+        let answers = answers.collect::<Result<Vec<_>>>()?;
+        let mut pieces = Vec::new();
+        for (mut answer, (from, size)) in answers.into_iter().zip(places) {
+            let mut piece = Vec::new();
+            while answer.status()? != Some(END) {
+                let there = answer.of(DATA)?.string()?;
+                if there.is_empty() || there.len() > size - piece.len() {
+                    return Err(WRONG.into());
+                }
+                piece.extend_from_slice(there);
+                if piece.len() == *size {
+                    break;
+                }
+                let id = self.ask_read(handle, from + piece.len() as u64, size - piece.len())?;
+                answer = self.answer(id)?;
+            }
+            pieces.push(piece);
+        }
+        Ok(pieces)
     }
     /// The next entries of a directory, or none at the end.
     pub fn entries(&mut self, handle: &Handle) -> Result<Vec<Entry>> {
@@ -767,12 +821,7 @@ pub struct Download<'a, C> {
 }
 impl<C: Carrier> Download<'_, C> {
     fn request(&mut self, from: u64, size: usize, first: bool) -> Result<()> {
-        let handle = &self.handle.0;
-        let id = self.sftp.send(READ, |message| {
-            message.string(handle);
-            message.long(from);
-            message.number(size as u32);
-        })?;
+        let id = self.sftp.ask_read(&self.handle, from, size)?;
         match first {
             true => self.asked.push_front((id, from, size)),
             false => self.asked.push_back((id, from, size)),

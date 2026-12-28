@@ -10,7 +10,7 @@ Compared with **OpenSSH 10.0p1**, the version in Debian 13, in all of its [1 tes
 > See [Limits](#limits) for what is missing or different.
 
 > [!WARNING]
-> This program has had no outside audit. It writes over files of the same name without a question. When a copy breaks off, a file that was there never gets shorter: it has the first part of the new one, and the rest of the old one behind that. An error says so. Do not go on with `-a` then, but copy all of the file again. What another program adds to a longer file while a whole copy goes over it is lost with the old end.
+> This program has had no outside audit. It writes over files of the same name without a question. When a copy breaks off, a file that was there never gets shorter: it has the first part of the new one, and the rest of the old one behind that. An error says so. Copy all of the file again then. `-a` finds most such files, but it compares only some places. What another program adds to a longer file while a whole copy goes over it is lost with the old end.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Commands](#commands) · [Exit status](#exit-status) · [Limits](#limits) · [Related](#related)
 
@@ -73,7 +73,7 @@ DESTINATION is \[USER@]HOST\[:PATH] or `sftp://[USER@]HOST[:PORT][/PATH]`. An IP
   Keep times and rights. Without it, a file that is there keeps its own. A new file gets the rights of the source, less those that umask takes, and you can always write to one that comes here.
 
 - **`-a`**\
-  Go on with copies that broke off. What is there already has to be the beginning of the same file: sftp does not compare it. When a copy broke off and an error said that the file can be a mix, or can have a gap, copy all of it again without `-a`.
+  Go on with copies that broke off. Before that, sftp compares what is there with the source, also when both have the same size: the last 64 KiB, and 15 places of 4 KiB in front of that, or all of a file up to 124 KiB. If they differ, as after a copy over an older file that broke off, it says so and copies all of the file. If they cannot be compared, as when you can only write to the file at the server, it says that, and goes on at the end. A file that is longer than the source stays as it is, and that is an error. When the connection breaks again and again before a copy is past the end of the older file, each one begins anew. Remove the older file first then.
 
 - **`-f`**\
   Have each copy on the disk before the next one begins. A server has to support that for copies that go there.
@@ -210,12 +210,13 @@ Blanks separate the words of a command. A word with blanks in it needs quotes, o
 
 ## Limits
 
-The file `.editrc` is not read, so the keys cannot be changed. A folder with more than about two million files is an error, so that a server without an end does not fill the memory. Tab leaves out a name that has a control character in it, such as a newline.
+The file `.editrc` is not read, so the keys cannot be changed. A folder with more than about two million files is an error, so that a server without an end does not fill the memory. Tab leaves out a name that has a control character in it, such as a newline. `-a` cannot tell when a file differs only between the places that it compares, so when a copy over an older file broke off, or an error said that a file can have a gap, copy all of it again without `-a`.
 
 These differ from the original on purpose, because it can lose a file or a part of one:
 
 - A put or a get of a file onto itself, as with a server on this computer, leaves it as it is, with what another program adds to its end in the meantime. The original leaves an empty file.
 - When a copy breaks off, a file that was there keeps its length, with its old end behind the part that arrived, because it can be the source itself, or have something new from another program. The original cuts it.
+- `-a`, reget, and reput compare what is there with the source first, and copy all of a file that differs. The original goes on at its end, which makes a file of two when an older one was there, and says nothing.
 - A put of a file that another program makes shorter in the meantime is an error, and what arrived stays. The original says nothing.
 - A file of a server that ends before the size that the server told is an error, and what arrived stays. The original says nothing. The files of `/sys` always have less in them than their size says, and are no error.
 
