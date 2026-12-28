@@ -2,7 +2,7 @@
 use crate::failed;
 use std::{
     ffi::OsStr,
-    io::{self, Write},
+    io::{self, Read, Write},
     net::{SocketAddr, TcpStream, UdpSocket},
     os::unix::{
         ffi::OsStrExt,
@@ -111,6 +111,24 @@ fn socket(path: &Path, kind: Option<Kind>) -> io::Result<Open> {
     }
 }
 
+/// Whether the server has closed the connection. A message would still go into it without an
+/// error, and arrive nowhere.
+fn gone(stream: &mut TcpStream) -> io::Result<bool> {
+    stream.set_nonblocking(true)?;
+    let mut said = [0; 4096];
+    let gone = loop {
+        match stream.read(&mut said) {
+            Ok(0) => break true,
+            // A server has nothing to say here.
+            Ok(_) => {}
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => break e.kind() != io::ErrorKind::WouldBlock,
+        }
+    };
+    stream.set_nonblocking(false)?;
+    Ok(gone)
+}
+
 impl Target {
     pub fn new(place: Place, kind: Option<Kind>, strict: bool, counted: bool) -> io::Result<Self> {
         let mut target = Self {
@@ -185,7 +203,12 @@ impl Target {
                 sent => sent.map(drop),
             },
             Some(Open::LocalStream(stream)) => stream.write_all(&line()),
-            Some(Open::Tcp(stream)) => stream.write_all(&line()),
+            Some(Open::Tcp(stream)) => {
+                if gone(stream)? {
+                    return Err(io::ErrorKind::BrokenPipe.into());
+                }
+                stream.write_all(&line())
+            }
         }
     }
 

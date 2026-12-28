@@ -272,9 +272,8 @@ their own right:
 - **`ntpd`** keeps the clock by the servers that agree, serves the time to other hosts within
   the limits you set, checks answers with shared keys, and tells Debian's `ntpq` how it is
   doing.
-- **`sendmail`** delivers mail to the mailboxes of this host, follows aliases and `.forward`
-  files, and gives other mail to a relay, over TLS and with a password. What cannot go out
-  now waits in its queue.
+- **`sendmail`** delivers mail to the mailboxes of this host that its caller can write,
+  follows aliases, and queues what a relay does not take.
 - **`socat`** joins TCP, UDP, and Unix sockets, files, programs, terminals, and proxies, and
   can serve many clients at once.
 - **`fdisk`** and **`sfdisk`** edit DOS and GPT partition tables, logical partitions
@@ -392,7 +391,7 @@ either, it isn't here.
 | [`sshd`](docs/commands/sshd.md) | Logins with security keys or through PAM, X11 forwarding, and tunnels. The yescrypt hashes that Debian's `passwd` makes are checked only on Linux, with the system's libcrypt. A [static build](#passwords-and-static-binaries) refuses a login with such a password. `sshd` warns about a setting that it cannot carry out, or refuses to start with it. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. |
 | [`teapot`](docs/commands/teapot.md), our nginx | HTTP/3, gRPC, SCGI, uwsgi, WebDAV, and logins with certificates of clients. It refuses a directive that it lacks, and names its line. |
 | [`waxseal`](docs/commands/waxseal.md), our Certbot | Plug-ins for nginx, Apache, and DNS, and so certificates for names with `*`. Challenges that you answer by hand (`--manual`). |
-| [`sendmail`](docs/commands/sendmail.md) | Receiving mail over the network, and delivery to other domains without a relay. |
+| [`sendmail`](docs/commands/sendmail.md) | Receiving mail over the network, and delivery to other domains without a relay. The relay gets no encryption and no password. |
 | [`ip`](docs/commands/ip.md) | MACsec, MPTCP, and L2TP. Making tunnels other than GENEVE and VXLAN. |
 | [`ntpd`](docs/commands/ntpd.md) | Reference clocks, such as a GPS receiver, and Network Time Security (NTS). |
 | [`socat`](docs/commands/socat.md) | TLS, SCTP, raw IP, and network interfaces. |
