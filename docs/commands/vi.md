@@ -4,7 +4,7 @@
 
 Edit text on a terminal screen.
 
-Compared with **Vim 9.1.1230**, the version in Debian 13, in 85 of its [91 test cases](../../userland/vi/suite).
+Compared with **Vim 9.1.1230**, the version in Debian 13, in 86 of its [91 test cases](../../userland/vi/suite).
 
 > [!NOTE]
 > **What's missing:** Folds, syntax colors, the mouse, functions and loops in Vim scripts, plug-ins, and `:help`. [Limits](#limits) has more.
@@ -767,7 +767,7 @@ When another vi or ex has a file open, or ended without saving its edits, vi sho
 
 - Of the script language only what [Commands of startup files](#commands-of-startup-files) names is here. `:function`, `:for`, `:while`, `:try`, lists, dictionaries, and all other functions are refused, and so are \<expr> in a mapping, \\= in a replacement, `:put` =, the register =, and `Ctrl-R` = in text. `:com` takes no other `-complete`. So are plug-ins, `:packadd`, syntax colors, `:syntax`, `:highlight`, `:colorscheme`, and `:match`, and the reference manual, `:help`. The events of `:au` that are not named above are refused, each by its name.
 - About 200 types of files are known, and Vim knows more. A type sets only the options that are named above, and has no keys or commands of its own.
-- The rules of indentexpr are vi's own. For what is common they give the indents of Vim, and they can give others for chains of calls, lists in YAML, pipes in a shell script, and cells of tables. `=` leaves each line of YAML and Python in the block that it is in, and the texts after \<\< in a shell script as they are, where Vim can change what the file says. In Java, a line that starts with throws, extends, or implements can too. A type that is not named under indentexpr, and is not like C, keeps the indent of the line above, also where Vim has rules for it.
+- The rules of indentexpr are vi's own. For what is common they give the indents of Vim, and they can give others for chains of calls, lists in YAML, pipes in a shell script, and cells of tables. `=` leaves each line of YAML and Python in the block that it is in, and the texts after \<\< in a shell script as they are, where Vim can change what the file says. An entry at the top level of a YAML file that would say something else with new indents, or that vi cannot read for certain, keeps those that it has. In Java, a line that starts with throws, extends, or implements can too. A type that is not named under indentexpr, and is not like C, keeps the indent of the line above, also where Vim has rules for it.
 - Of the numbers with a point, pow, exp, log, fmod, and the functions of angles are missing. `expand()` refuses `<SID>`. `Ctrl-W` T, q:, and `:sball` run fewer or other events than in Vim.
 - A file for undo is not in the format of Vim, whose name for it is another one. `:wundo` and `:rundo` are missing. After such a file was read, `U` takes nothing back.
 - viminfo refuses `!` and `%`, which keep variables and the list of buffers. `:rviminfo` and `:wviminfo` are missing. What Vim has in its file for these stays there. The older name `"` of its part `<` is one here too, where Vim takes the rest for a comment.

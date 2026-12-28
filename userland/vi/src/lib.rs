@@ -13,6 +13,7 @@ mod insert;
 mod layout;
 mod line_window;
 mod motion;
+mod nesting;
 mod notice;
 mod object;
 mod operate;

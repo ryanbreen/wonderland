@@ -1965,3 +1965,25 @@ fn an_event_keeps_its_number_when_a_command_goes_elsewhere() {
         assert_eq!((printed(e, "echo n"), e.number()), ("1\n".into(), 2));
     });
 }
+
+/// Measured: a file that the commands of BufLeave went to is not entered again, also where they
+/// lead to no other event.
+#[test]
+fn a_file_that_an_event_went_to_is_entered_once() {
+    for (nested, want) in [("++nested ", &b"prefixtext\n"[..]), ("", b"text\n")] {
+        for hidden in [false, true] {
+            with_file("once", b"one\n", |e, dir| {
+                let other = format!("{}/other", dir.display());
+                fs::write(&other, "text\n").unwrap();
+                if hidden {
+                    run(e, format!("hide e {other}")).unwrap();
+                    run(e, "hide b 1").unwrap();
+                }
+                run(e, format!("au BufLeave doc ++once {nested}e {other}")).unwrap();
+                run(e, "au BufEnter other 1s/^/prefix/").unwrap();
+                run(e, format!("e {other}")).unwrap();
+                assert_eq!((e.number(), e.buffer.bytes()), (2, want.to_vec()));
+            });
+        }
+    }
+}

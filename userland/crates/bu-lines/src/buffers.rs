@@ -523,7 +523,11 @@ impl Editor {
         }
         match number == self.number && before != number {
             // The commands went there themselves, and to read it again would lose what they did.
-            true => (self.back, here) = (Back::default(), true),
+            // Measured: the file is not entered again.
+            true => {
+                self.back = Back::default();
+                return Ok(());
+            }
             false => self.take_file(number, &name, keep, out)?,
         }
         let taken = self.number;

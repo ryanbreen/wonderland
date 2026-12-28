@@ -179,6 +179,10 @@ fn string_end(rest: &[u8], mark: &[u8]) -> Option<usize> {
     None
 }
 
+/// Whether a word is alone on a line below the one that is read. The second argument says that
+/// tabs can be in front of it.
+pub(crate) type Below<'a> = &'a dyn Fn(&[u8], bool) -> bool;
+
 /// The rules for a line and those after it.
 pub(crate) enum Reader {
     Blocks(Blocks),
@@ -201,8 +205,7 @@ impl Reader {
                 text: None,
                 body: false,
                 lists: Vec::new(),
-                depth: 0,
-                quote: 0,
+                flow: Flow::default(),
                 any: false,
                 open: Vec::new(),
                 nests: false,
@@ -223,10 +226,10 @@ impl Reader {
     }
     /// Read the next line. `was` is the column of its text before it got the indent that it has
     /// now, if it had another one.
-    pub(crate) fn read(&mut self, line: &[u8], was: Option<usize>) {
+    pub(crate) fn read(&mut self, line: &[u8], was: Option<usize>, below: Below) {
         let was = was.map(|was| was as isize);
         match self {
-            Self::Blocks(blocks) => blocks.read(line, was),
+            Self::Blocks(blocks) => blocks.read(line, was, below),
             Self::Yaml(yaml) => yaml.read(line, was),
             Self::Markup(markup) => markup.read(line),
         }
@@ -241,7 +244,7 @@ impl Reader {
     pub(crate) fn in_text(&self) -> bool {
         match self {
             Self::Blocks(blocks) => blocks.in_text(),
-            Self::Yaml(yaml) => yaml.text.is_some() || yaml.quote != 0,
+            Self::Yaml(yaml) => yaml.text.is_some() || yaml.flow.quote != 0,
             Self::Markup(markup) => match &markup.code {
                 Some(code) => code.in_text(),
                 None => markup.within.is_some(),
@@ -286,8 +289,9 @@ struct Frame {
     used: bool,
     /// The parenthesis belongs to an if.
     condition: bool,
-    /// It is in a calculation of the shell, where << starts no text.
+    /// It is in a calculation of the shell, where << starts no text, or can be in one.
     sum: bool,
+    index: bool,
 }
 
 /// A text up to a line with a word.
@@ -307,6 +311,9 @@ impl Here {
         let ends = rest.is_empty() || self.goes_on && !letter(&rest[0]);
         ends.then_some(line.len() - rest.len())
     }
+    fn is_below(&self, below: Below) -> bool {
+        below(&self.end, !self.blanks.is_empty())
+    }
 }
 
 pub(crate) struct Blocks {
@@ -319,6 +326,11 @@ pub(crate) struct Blocks {
     frames: Vec<Frame>,
     /// The end of a comment or a string that goes on, and the column of a comment.
     inside: Option<(Vec<u8>, Option<isize>)>,
+    /// In a shell: a backslash is one more character of that string, a command in that string
+    /// can take a text, and all of this line was searched for such texts.
+    raw: bool,
+    expands: bool,
+    searched: bool,
     /// The texts that come next.
     here: Vec<Here>,
     /// Where the blocks go that this line opens.
@@ -351,6 +363,9 @@ impl Blocks {
             row: 0,
             frames: Vec::new(),
             inside: None,
+            raw: false,
+            expands: false,
+            searched: false,
             here: Vec::new(),
             line: 0,
             tail: b';',
@@ -390,6 +405,7 @@ impl Blocks {
             used: false,
             condition: false,
             sum: false,
+            index: false,
         });
     }
     /// Close the block that ends here, and those that are open in it.
@@ -541,21 +557,30 @@ impl Blocks {
         !self.here.is_empty() || matches!(self.inside, Some((_, None)))
     }
 
-    fn read(&mut self, line: &[u8], was: Option<isize>) {
+    fn read(&mut self, line: &[u8], was: Option<isize>, below: Below) {
         self.row += 1;
         if let Some(here) = self.here.first() {
             if let Some(end) = here.end(line) {
                 self.here.remove(0);
                 if end < line.len() {
-                    self.scan(line, end, false);
+                    self.scan(line, end, false, below);
                 }
             }
             return;
         }
         let blanks = line.iter().take_while(|b| b" \t".contains(b)).count();
         let mut at = blanks;
+        self.searched = false;
+        self.expands &= self.inside.is_some();
         if let Some((end, _)) = &self.inside {
-            let Some(found) = string_end(line, end) else {
+            let found = match self.raw {
+                true => find(line, end).map(|at| at + 1),
+                false => string_end(line, end),
+            };
+            if self.has(SHELL) && !self.raw {
+                self.search(line, found, below);
+            }
+            let Some(found) = found else {
                 return;
             };
             at = found;
@@ -568,7 +593,31 @@ impl Blocks {
             let indent = self.width(&line[..blanks]);
             self.start(text, indent, was.unwrap_or(indent));
         }
-        self.scan(line, at, at == blanks);
+        self.scan(line, at, at == blanks, below);
+    }
+
+    /// Look for the texts of a command within a string of the shell, whose end is known. Its
+    /// quotation marks and those of the command can be the same, so this goes up to the end of
+    /// the line, and counts only what ends in a line below.
+    fn search(&mut self, rest: &[u8], end: Option<usize>, below: Below) {
+        let string = &rest[..end.unwrap_or(rest.len())];
+        self.expands |= string.contains(&b'`') || find(string, b"$(").is_some();
+        if !self.expands || self.searched {
+            return;
+        }
+        self.searched = true;
+        let mut at = 0;
+        while let Some(found) = find(&rest[at..], b"<<") {
+            at += found + 2;
+            if rest[at..].starts_with(b"<") {
+                at += 1;
+            } else if let Some((here, length)) = here_of_shell(&rest[at..]) {
+                at += length;
+                if here.is_below(below) {
+                    self.here.push(here);
+                }
+            }
+        }
     }
 
     /// Whether a comment is here that takes the rest of the line.
@@ -615,7 +664,7 @@ impl Blocks {
         (top.next, top.used) = (indent, true);
     }
 
-    fn scan(&mut self, line: &[u8], from: usize, fresh: bool) {
+    fn scan(&mut self, line: &[u8], from: usize, fresh: bool, below: Below) {
         let mut at = from;
         // Whether a command, a statement, or a pattern can start here.
         let mut first = fresh;
@@ -624,14 +673,15 @@ impl Blocks {
         // The column of a place in the line, for which it is read once.
         let (mut col, mut measured) = (0, 0);
         let mut parts = 0;
+        // Where the last calculation of this line ends.
+        let sums = line.windows(2).rposition(|marks| marks == b"))");
         let text = &line[from..];
         let case = self.is_case(text);
         let level = self.frames.len();
         let pattern = self.has(SHELL) && self.last().close == b'c' && self.last().cases;
         let pattern = pattern && fresh && word(text) != b"esac";
         if pattern {
-            let end = text.iter().position(|&b| b == b')').unwrap_or(text.len());
-            at += (end + 1).min(text.len());
+            at += case_end(text);
             self.top().cases = false;
         }
         while at < line.len() {
@@ -652,7 +702,16 @@ impl Blocks {
             let long = long.filter(|(start, _)| rest.starts_with(start.as_bytes()));
             if let Some((start, end)) = long.max_by_key(|(start, _)| start.len()) {
                 let comment = start.starts_with('/') || start.starts_with("--");
-                match string_end(&rest[start.len()..], end.as_bytes()) {
+                let shell = self.has(SHELL);
+                self.raw = shell && rest[0] == b'\'' && (at == 0 || line[at - 1] != b'$');
+                let found = match self.raw {
+                    true => find(&rest[1..], b"'").map(|at| at + 1),
+                    false => string_end(&rest[start.len()..], end.as_bytes()),
+                };
+                if shell && rest[0] == b'"' {
+                    self.search(&rest[1..], found, below);
+                }
+                match found {
                     Some(end) => at += start.len() + end,
                     None => {
                         let col = comment.then(|| self.width(&line[..at]));
@@ -694,9 +753,14 @@ impl Blocks {
                 let long = rest.starts_with(b"<<<");
                 let found = match self.style.kinds {
                     "php" => long.then(|| here_of_php(&rest[3..])).flatten(),
-                    // Measured: in a calculation it moves bits.
-                    "sh zsh" if long || self.last().sum || leads == b"let" => None,
-                    "sh zsh" => here_of_shell(&rest[2..]),
+                    // Measured: in a calculation it moves bits. Where it only may be in one, a
+                    // text has its last line.
+                    "sh zsh" if long || self.searched || self.last().sum => None,
+                    "sh zsh" => here_of_shell(&rest[2..]).filter(|(here, _)| {
+                        let number = here.end.first().is_some_and(u8::is_ascii_digit);
+                        let sum = number || self.last().index || leads == b"let";
+                        !sum || here.is_below(below)
+                    }),
                     _ => here_of_perl(&rest[2..]).filter(|_| apart),
                 };
                 let mark = if long { 3 } else { 2 };
@@ -723,14 +787,15 @@ impl Blocks {
                             _ => b'}',
                         };
                         let before = at.checked_sub(1).map(|at| line[at]);
-                        let sum = match open {
+                        let index = match open {
                             b'(' => before == Some(b'('),
                             b'[' => before.is_some_and(|b| b == b'$' || letter(&b)),
                             _ => false,
                         };
-                        let sum = sum || self.last().sum;
+                        let sum = open == b'(' && index && sums.is_some_and(|end| at < end);
+                        let (sum, index) = (sum || self.last().sum, index || self.last().index);
                         self.open(close, hangs, col as isize);
-                        self.top().sum = sum;
+                        (self.top().sum, self.top().index) = (sum, index);
                         self.top().condition = open == b'(' && head == Head::Word;
                         if open == b'{' && has_word("switch select", leads) {
                             self.top().cases = true;
@@ -891,7 +956,7 @@ fn here_of_shell(rest: &[u8]) -> Option<(Here, usize)> {
         blanks,
         goes_on: false,
     };
-    (at > start && !rest[start].is_ascii_digit()).then_some((here, at))
+    (at > start).then_some((here, at))
 }
 /// A word that can be in quotation marks, and its length with them.
 fn quoted(rest: &[u8]) -> Option<(&[u8], usize)> {
@@ -933,6 +998,23 @@ fn here_of_php(rest: &[u8]) -> Option<(Here, usize)> {
     Some((here, blanks + length))
 }
 
+/// Where the pattern of a case in the shell ends, after its parenthesis.
+fn case_end(text: &[u8]) -> usize {
+    let mut at = usize::from(text.starts_with(b"("));
+    while at < text.len() {
+        let mark = text[at];
+        at += 1;
+        match mark {
+            b')' => return at,
+            b'\\' => at += 1,
+            b'\'' => at += find(&text[at..], b"'").map_or(0, |end| end + 1),
+            b'"' => at += string_end(&text[at..], b"\"").unwrap_or(0),
+            _ => {}
+        }
+    }
+    text.len()
+}
+
 /// Where a pattern between slashes ends, after the second one.
 fn pattern_end(rest: &[u8]) -> Option<usize> {
     let (mut at, mut set) = (0, false);
@@ -962,11 +1044,9 @@ pub(crate) struct Yaml {
     /// whether it has one of them.
     text: Option<(isize, isize)>,
     body: bool,
-    /// The columns of the lists that are open, how many brackets are, and the mark of a text
-    /// in quotation marks that goes on.
+    /// The columns of the lists that are open.
     lists: Vec<isize>,
-    depth: usize,
-    quote: u8,
+    flow: Flow,
     /// A line was there, and the columns of the dashes and the keys that are around the next
     /// one, as they were and are. The last of them has no value yet, and the last line went so
     /// far. So each line stays in the block that it belongs to, whatever indent that gets.
@@ -990,8 +1070,50 @@ fn quote_end(rest: &[u8], mark: u8) -> Option<usize> {
         at += 1;
     }
 }
+/// A list or a map in brackets, or a text in quotation marks, that can have more than one line:
+/// how many brackets are open, and the mark.
+#[derive(Default)]
+pub(crate) struct Flow {
+    depth: usize,
+    quote: u8,
+}
+
+impl Flow {
+    pub(crate) fn is_open(&self) -> bool {
+        self.depth > 0 || self.quote != 0
+    }
+    /// Read a value, or the next line of one. Says where it ends, if it does.
+    pub(crate) fn read(&mut self, text: &[u8]) -> Option<usize> {
+        let (mut at, mut before) = (0, b' ');
+        loop {
+            if self.quote != 0 {
+                at += quote_end(&text[at..], self.quote)?;
+                (self.quote, before) = (0, b'"');
+                if self.depth == 0 {
+                    return Some(at);
+                }
+            }
+            let b = *text.get(at)?;
+            at += 1;
+            match b {
+                b'"' | b'\'' if b" \t[{,:".contains(&before) => self.quote = b,
+                b'[' | b'{' => self.depth += 1,
+                b']' | b'}' => {
+                    self.depth = self.depth.saturating_sub(1);
+                    if self.depth == 0 {
+                        return Some(at);
+                    }
+                }
+                b'#' if b" \t".contains(&before) => return None,
+                _ => {}
+            }
+            before = b;
+        }
+    }
+}
+
 /// A value without a name for it, or its type, in front.
-fn bare(mut value: &[u8]) -> &[u8] {
+pub(crate) fn bare(mut value: &[u8]) -> &[u8] {
     while let Some(b'&' | b'!') = value.first() {
         let end = value.iter().position(|&b| b == b' ');
         value = value[end.unwrap_or(value.len())..].trim_ascii_start();
@@ -1002,14 +1124,23 @@ fn bare(mut value: &[u8]) -> &[u8] {
     value
 }
 
+/// A value that is no text in quotation marks, without the comment after it.
+pub(crate) fn plain(value: &[u8]) -> &[u8] {
+    match find(value, b" #") {
+        _ if value.starts_with(b"#") => b"",
+        Some(at) => value[..at].trim_ascii_end(),
+        None => value,
+    }
+}
+
 /// Where the value after a key starts, if there is a key.
-fn after_key(text: &[u8]) -> Option<usize> {
+pub(crate) fn after_key(text: &[u8]) -> Option<usize> {
     let from = match text.first()? {
         mark @ (b'"' | b'\'') => quote_end(&text[1..], *mark)? + 1,
         b'[' | b'{' | b'#' => return None,
         _ => 0,
     };
-    let rest = &text[from..];
+    let rest = plain(&text[from..]);
     let ends = |at: &usize| rest[*at] == b':' && matches!(rest.get(at + 1), None | Some(b' '));
     let at = (0..rest.len()).find(ends)?;
     Some(from + at + 1)
@@ -1024,22 +1155,6 @@ fn dashes(text: &[u8]) -> usize {
 }
 
 impl Yaml {
-    /// Count the brackets of a list or a map in them.
-    fn count(&mut self, text: &[u8]) {
-        let (mut quote, mut before) = (0, b' ');
-        for &b in text {
-            match b {
-                _ if quote != 0 => quote = if b == quote { 0 } else { quote },
-                b'"' | b'\'' if b" [{,:".contains(&before) => quote = b,
-                b'[' | b'{' => self.depth += 1,
-                b']' | b'}' => self.depth = self.depth.saturating_sub(1),
-                b'#' if before == b' ' => break,
-                _ => {}
-            }
-            before = b;
-        }
-    }
-
     fn read(&mut self, line: &[u8], was: Option<isize>) {
         let blanks = line.iter().take_while(|&&b| b == b' ').count();
         let text = line[blanks..].trim_ascii_end();
@@ -1048,14 +1163,9 @@ impl Yaml {
         if text.is_empty() {
             return;
         }
-        if self.quote != 0 {
-            if quote_end(text, self.quote).is_some() {
-                self.quote = 0;
-            }
+        if self.flow.is_open() {
+            self.flow.read(text);
             return;
-        }
-        if self.depth > 0 {
-            return self.count(text);
         }
         if self.text.is_some_and(|(parent, _)| was > parent) {
             self.body = true;
@@ -1083,10 +1193,9 @@ impl Yaml {
         (self.line, self.key) = (indent, indent + at as isize);
         let content = &text[at..];
         let value = after_key(content).map(|end| content[end..].trim_ascii());
-        let value = value.map(|value| match find(value, b" #") {
-            _ if value.starts_with(b"#") => b"",
-            Some(at) => value[..at].trim_ascii_end(),
-            None => value,
+        let value = value.map(|value| match bare(value) {
+            [b'"' | b'\'' | b'[' | b'{', ..] => value,
+            _ => plain(value),
         });
         self.keyed = value.is_some();
         // A name for the value, or its type, is no value.
@@ -1112,12 +1221,8 @@ impl Yaml {
         let place = self.open.last().copied();
         let folds = matches!(value, [b'|' | b'>', ..]);
         (self.text, self.body) = (place.filter(|_| folds), false);
-        match value {
-            [mark @ (b'"' | b'\''), rest @ ..] if quote_end(rest, *mark).is_none() => {
-                self.quote = *mark;
-            }
-            [b'[' | b'{', ..] => self.count(value),
-            _ => {}
+        if let [b'"' | b'\'' | b'[' | b'{', ..] = value {
+            self.flow.read(value);
         }
     }
 
@@ -1131,7 +1236,7 @@ impl Yaml {
                 return None;
             }
         }
-        if self.depth > 0 || self.quote != 0 {
+        if self.flow.is_open() {
             return None;
         }
         if self.opens {
@@ -1146,12 +1251,13 @@ impl Yaml {
     }
 
     /// The indent of a line that is there already. What the indents say is what the file says:
-    /// a line below a key without a value can belong to it, or come after it.
+    /// a line below a key without a value can belong to it, or come after it. Of lines of only
+    /// blanks, those of a text come here.
     fn move_to(&self, text: &[u8], now: isize) -> Option<isize> {
         // Text, and what goes on from the line above, goes as far as that line went.
         let along = Some(now + self.moved);
         let within = self.text.is_some_and(|(parent, _)| now > parent);
-        if within || self.depth > 0 || self.quote != 0 {
+        if within || text.is_empty() || self.flow.is_open() {
             return along;
         }
         let around = self.open.iter().rev().find(|(was, _)| *was <= now);
@@ -1210,7 +1316,7 @@ impl Markup {
         if let Some(end) = self.within {
             let Some(found) = find(line, end) else {
                 if let Some(code) = &mut self.code {
-                    code.read(line, None);
+                    code.read(line, None, &|_, _| false);
                 }
                 return;
             };
