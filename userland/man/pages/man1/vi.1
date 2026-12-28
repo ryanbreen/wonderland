@@ -844,7 +844,9 @@ with \e continues the one before, also in the text of :append. With \-u it does 
 A copy of the edits is kept here for \-r while a file has changes that are not saved. The option directory names
 other folders with commas between them, as in .,~/.vim/swap//,$HOME/tmp, where the dot is the folder of the
 file. The first one that exists and that no other user can change is used, and else /var/tmp or /tmp. When none
-takes a copy, vi says so and goes on. noswapfile keeps none, nor does updatecount=0.
+takes a copy, vi says so and goes on, and a signal that ends it leaves each unsaved text in ed.hup, as
+.BR ex (1)
+says under \-r. noswapfile keeps none, nor does updatecount=0.
 .IP
 Each key adds its change to the copy, also in the middle of an insertion, so \-r has everything after vi was killed. In
 case the whole system stops, the copy goes to the disk after as many keys as updatecount says, 200 at first, and when no

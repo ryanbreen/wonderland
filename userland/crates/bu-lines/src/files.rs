@@ -224,31 +224,66 @@ impl Editor {
     // POSIX.1-2024 ed, Asynchronous Events. Run after unwinding the
     // interrupted command, even if the terminal can no longer print.
     pub(crate) fn hangup(&mut self, out: &mut dyn Write) -> u8 {
-        // POSIX ex exits unsuccessfully. GNU ed's hangup capture exits 0.
-        let status = u8::from(self.options.ex);
         if self.options.ex {
-            // -r finds the text then. Where no folder takes a copy, it is still unsaved, and goes
-            // where that of ed does.
-            let _ = self.preserve_all();
+            // POSIX ex exits unsuccessfully. GNU ed's hangup capture exits 0.
+            let _ = self.rescue();
+            return 1;
         }
         if self.buffer.modified() && !self.buffer.is_empty() {
-            let text = self.buffer.bytes();
-            // A copy with other characters than the file is better than none.
-            let ends = self.buffer.form.ends;
-            let bytes = self.in_form(self.buffer.form, text.clone(), true);
-            let bytes = bytes.unwrap_or_else(|_| ends.encode(text));
-            let current = Path::new(OsStr::from_bytes(&self.name));
-            let save = |dir: &Path| file::save_recovery(dir, current, &bytes);
-            if save(Path::new(".")).is_err()
-                && std::env::var_os("HOME")
-                    .filter(|home| !home.is_empty())
-                    .is_none_or(|home| save(Path::new(&home)).is_err())
-            {
-                return 1;
+            match self.write_hup() {
+                Ok(bytes) => {
+                    let _ = self.count(bytes, out);
+                }
+                Err(_) => return 1,
             }
-            let _ = self.count(bytes.len(), out);
         }
-        status
+        0
+    }
+    /// Keep all unsaved text when a signal ends ex or vi. -r finds the copies, and what no folder
+    /// for copies takes goes where the text of ed does.
+    pub fn rescue(&mut self) -> Result<()> {
+        let mut result = self.preserve_all();
+        let leave = |editor: &mut Self| match editor.buffer.is_empty() {
+            true => Ok(0),
+            false => editor.write_hup(),
+        };
+        // A copy that was made leaves a text that counts as saved.
+        let mut left = Vec::new();
+        if self.buffer.modified() {
+            left.push(leave(self));
+        }
+        for number in self.unsaved() {
+            left.extend(self.within(number, leave));
+        }
+        if !left.is_empty() && left.iter().all(io::Result::is_ok) {
+            result = Err("No folder takes a copy for -r. The unsaved text is in ed.hup");
+        }
+        result
+    }
+    /// Write the text to ed.hup in the current folder, or else in the home directory, and say how
+    /// long it is. ex can have several texts, and leaves a file with that name as it is: the next
+    /// one is ed.hup.2.
+    fn write_hup(&self) -> io::Result<usize> {
+        let text = self.buffer.bytes();
+        // A copy with other characters than the file is better than none.
+        let ends = self.buffer.form.ends;
+        let bytes = self.in_form(self.buffer.form, text.clone(), true);
+        let bytes = bytes.unwrap_or_else(|_| ends.encode(text));
+        let current = Path::new(OsStr::from_bytes(&self.name));
+        let save = |dir: &Path| {
+            let mut target = dir.join("ed.hup");
+            let mut number = 1;
+            while self.options.ex && target.symlink_metadata().is_ok() {
+                number += 1;
+                target = dir.join(format!("ed.hup.{number}"));
+            }
+            file::save_recovery(dir, &target, current, &bytes)
+        };
+        save(Path::new(".")).or_else(|error| {
+            let home = std::env::var_os("HOME").filter(|home| !home.is_empty());
+            home.map_or(Err(error), |home| save(Path::new(&home)))
+        })?;
+        Ok(bytes.len())
     }
     pub(crate) fn checked(&self, name: &[u8]) -> Result<()> {
         if name.is_empty() {

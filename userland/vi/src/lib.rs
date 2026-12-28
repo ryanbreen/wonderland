@@ -538,7 +538,7 @@ pub fn run_with_args(
         let result = screen(&mut vi, &console);
         console.close();
         if !matches!(result, Ok(None)) && vi.editor.any_modified() {
-            if let Err(e) = vi.editor.preserve_all() {
+            if let Err(e) = vi.editor.rescue() {
                 let _ = writeln!(io::stderr(), "{e}");
             }
         }
