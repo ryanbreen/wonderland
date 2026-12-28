@@ -4,13 +4,16 @@ mod app;
 mod cells;
 mod cgroup;
 mod fields;
+mod keys;
 mod list;
 mod meters;
 mod number;
 mod options;
 mod panel;
 mod process;
+mod screens;
 mod settings;
+mod setup;
 mod system;
 mod theme;
 

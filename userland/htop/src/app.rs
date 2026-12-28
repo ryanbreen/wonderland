@@ -1,11 +1,12 @@
 //! The program while it runs: what it shows, and what each key and the mouse do.
 use crate::{
-    cells::{Grid, Line, Painter, Style, Terminal as Features},
-    fields::{self, View, Widths},
-    list::{self, Row, Selection},
+    cells::{Grid, Line, Painter, Terminal as Features},
+    fields::{View, Widths},
+    keys::{Finder, Typing},
+    list::{Row, Selection},
     meters::{self, Header, History},
     number::Colors,
-    panel::{self, Panel, Place, Rect},
+    panel::{self, Place, Rect},
     process::{Needs, Scan, Table, Task},
     settings::{Opt, Settings, LAYOUTS},
     system::System,
@@ -42,7 +43,7 @@ pub enum Event {
 
 /// The labels at the bottom: a key, and what it does.
 pub type Bar<'a> = &'a [(&'a str, &'a str)];
-const MAIN_BAR: [(&str, &str); 10] = [
+pub const MAIN_BAR: [(&str, &str); 10] = [
     ("F1", "Help  "),
     ("F2", "Setup "),
     ("F3", "Search"),
@@ -54,19 +55,14 @@ const MAIN_BAR: [(&str, &str); 10] = [
     ("F9", "Kill  "),
     ("F10", "Quit  "),
 ];
-const SEARCH_BAR: [(&str, &str); 4] = [
+pub const SEARCH_BAR: [(&str, &str); 4] = [
     ("F3", "Next  "),
     ("S-F3", "Prev   "),
     ("Esc", "Cancel "),
     ("  ", " Search: "),
 ];
-const FILTER_BAR: [(&str, &str); 3] = [("Enter", "Done  "), ("Esc", "Clear "), ("  ", " Filter: ")];
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Typing {
-    Search,
-    Filter,
-}
+pub const FILTER_BAR: [(&str, &str); 3] =
+    [("Enter", "Done  "), ("Esc", "Clear "), ("  ", " Filter: ")];
 
 /// What the command line asks for beyond the settings.
 #[derive(Default)]
@@ -91,7 +87,7 @@ pub struct App {
     pub proc: Proc,
     pub selection: Selection,
     history: History,
-    names: bu_proc::Names,
+    pub names: bu_proc::Names,
     zone: Zone,
     host: String,
     about: String,
@@ -103,21 +99,29 @@ pub struct App {
     tty: Terminal,
     keys: Decoder,
     start: Instant,
-    next: Instant,
+    /// When the processes are read again.
+    pub next: Instant,
+    /// While a page hides the list nothing is read, and what is on it is drawn this often.
+    pub still: Option<Duration>,
     /// Frames that are still to be shown, where the command line has a limit.
     left: Option<u64>,
     pub rows: Vec<Row>,
     pub place: Place,
     /// The process that the bar stays on.
-    following: Option<u32>,
-    typing: Option<Typing>,
-    search: String,
-    found: bool,
-    paused: bool,
-    no_meters: bool,
-    bar_hidden: bool,
-    /// The digits typed so far.
-    number: Option<u32>,
+    pub following: Option<u32>,
+    pub finder: Finder,
+    /// Whether the bar shows what a search has found, until the next key.
+    pub marked: bool,
+    pub paused: bool,
+    pub no_meters: bool,
+    /// Whether the last row has labels also where the settings hide them.
+    pub with_bar: bool,
+    /// Whether Esc was the last key, which can hide the labels.
+    pub bar_hidden: bool,
+    /// The number that the digits typed so far make.
+    pub number: u32,
+    /// The signal that was sent last.
+    pub signal: i32,
     /// Whether the graphs get another value.
     sample: bool,
     scanned: bool,
@@ -182,6 +186,8 @@ impl App {
         let zone = Zone::load(std::env::var("TZ").ok().as_deref()).unwrap_or_else(|_| Zone::utc());
         let mouse = settings.on(Opt::EnableMouse) && !asked.no_mouse;
         let now = Instant::now();
+        let mut finder = Finder::default();
+        finder.filter.clone_from(&asked.selection.filter);
         let mut app = Self {
             grid: Grid::new(rows, cols, theme.get(El::Screen)),
             theme,
@@ -206,17 +212,19 @@ impl App {
             keys: Decoder::whole(),
             start: now,
             next: now,
+            still: None,
             left: asked.iterations,
             rows: Vec::new(),
             place: Place::default(),
             following: None,
-            typing: None,
-            search: String::new(),
-            found: false,
+            finder,
+            marked: false,
             paused: false,
             no_meters: false,
+            with_bar: false,
             bar_hidden: false,
-            number: None,
+            number: 0,
+            signal: bu_sys::signal::SIGTERM,
             sample: false,
             scanned: false,
         };
@@ -285,6 +293,7 @@ impl App {
         let on = |option| self.settings.on(option);
         Scan {
             threads: !on(Opt::HideUserThreads),
+            no_containers: on(Opt::HideInContainer),
             needs: self.needs(),
             ticks: self.system.elapsed,
             limit: 100. * self.system.processors() as f32,
@@ -354,7 +363,9 @@ impl App {
     pub fn event(&mut self) -> Result<Event, End> {
         loop {
             let wait = self.next.saturating_duration_since(Instant::now());
+            let wait = self.still.unwrap_or(wait);
             match self.keys.read(&mut self.tty, wait)? {
+                Input::Timeout if self.still.is_some() => return Ok(Event::Redraw),
                 Input::Timeout => {
                     let delay = self.settings.get(Opt::Delay).max(1) as u64;
                     self.next = Instant::now() + Duration::from_millis(100 * delay);
@@ -519,7 +530,7 @@ impl App {
         })
     }
     /// What is after the labels.
-    fn end_bar(&mut self, col: usize) {
+    pub fn end_bar(&mut self, col: usize) {
         let look = self.theme.get(El::FunctionBar);
         self.grid.fill(
             self.grid.rows.saturating_sub(1),
@@ -530,7 +541,10 @@ impl App {
         );
     }
 
-    fn bar_shown(&self) -> bool {
+    pub fn bar_shown(&self) -> bool {
+        if self.with_bar || self.finder.typing.is_some() {
+            return true;
+        }
         match self.settings.get(Opt::HideFunctionBar) {
             0 => true,
             1 => !self.bar_hidden,
@@ -555,10 +569,13 @@ impl App {
         }
     }
 
+    pub fn tabs_shown(&self) -> bool {
+        self.settings.on(Opt::ScreenTabs) && !self.no_meters
+    }
+
     /// The place of the list, with its titles, when a menu takes `side` columns beside it.
     pub fn list_rect(&self, side: usize) -> Rect {
-        let tabs = usize::from(self.settings.on(Opt::ScreenTabs));
-        let row = self.header_rows() + tabs;
+        let row = self.header_rows() + usize::from(self.tabs_shown());
         let bottom = self.grid.rows.saturating_sub(usize::from(self.bar_shown()));
         Rect {
             row,
@@ -571,7 +588,7 @@ impl App {
     /// Draw the header and the list. A menu beside it has the focus.
     pub fn draw_list(&mut self, side: usize) {
         let top = self.draw_header();
-        if self.settings.on(Opt::ScreenTabs) {
+        if self.tabs_shown() {
             let names: Vec<_> = self
                 .settings
                 .screens
@@ -593,9 +610,10 @@ impl App {
         let look = self.theme.get(El::Header);
         let col = grid.line(rect.row, rect.col, grid.cols, &title, self.place.left);
         grid.fill(rect.row, col, grid.cols, ' ', look);
+        let found = self.finder.typing.is_some() && self.finder.found;
         let bar = if side > 0 {
             El::Unfocused
-        } else if self.following.is_some() || self.typing.is_some() && self.found {
+        } else if self.following.is_some() || self.marked || found {
             El::Followed
         } else {
             El::Selected
@@ -679,11 +697,10 @@ impl App {
 
     fn draw(&mut self) -> Result<(), End> {
         self.draw_list(0);
-        if !self.bar_shown() && self.typing.is_none() {
-            return self.paint(None);
-        }
-        let row = self.grid.rows.saturating_sub(1);
-        let Some(typing) = self.typing else {
+        let finder = std::mem::take(&mut self.finder);
+        let cursor = self.draw_typed(&finder);
+        self.finder = finder;
+        if cursor.is_none() && self.bar_shown() {
             let mut bar = MAIN_BAR;
             if self.settings.screen().tree {
                 bar[4].1 = "List  ";
@@ -697,25 +714,23 @@ impl App {
             let col = self.draw_bar(&bar);
             self.end_bar(col);
             if self.paused {
-                let look = self.theme.get(El::Paused);
+                let row = self.grid.rows.saturating_sub(1);
+                let look = crate::cells::Style {
+                    bg: self.theme.get(El::FunctionBar).bg,
+                    ..self.theme.get(El::Paused)
+                };
                 self.grid.text(row, col + 1, self.grid.cols, "PAUSED", look);
             }
-            return self.paint(None);
-        };
-        let (bar, text): (Bar, _) = match typing {
-            Typing::Search => (&SEARCH_BAR, self.search.clone()),
-            Typing::Filter => (&FILTER_BAR, self.selection.filter.clone()),
-        };
-        let col = self.draw_bar(bar);
-        let failed = typing == Typing::Search && !self.found && !text.is_empty();
-        let look = self.theme.get(if failed {
-            El::SearchFailed
-        } else {
-            El::FunctionBar
-        });
-        let col = self.grid.text(row, col, self.grid.cols, &text, look);
-        self.end_bar(col);
-        self.paint(Some((row, col.min(self.grid.cols.saturating_sub(1)))))
+        }
+        self.paint(cursor)
+    }
+    /// Draw all of the screen again, in case something else wrote on it.
+    pub fn redraw(&mut self) {
+        self.painter.forget();
+    }
+    /// The sound of the terminal, for what could not be done.
+    pub fn bell(&mut self) {
+        self.out.push(0x07);
     }
 
     pub fn run(&mut self) -> Result<(), End> {
@@ -737,26 +752,6 @@ impl App {
             self.draw()?;
         }
     }
-
-    fn key(&mut self, key: Key) -> Result<(), End> {
-        let rows = self.list_rect(0).rows.saturating_sub(1);
-        if self.place.key(&key, self.rows.len(), rows) {
-            self.following = None;
-            return Ok(());
-        }
-        match key {
-            Key::Byte(b'q') | Key::Function(10) => return Err(End::Quit),
-            Key::Byte(0x0c) => {
-                self.refresh();
-                self.painter.forget();
-            }
-            _ => (),
-        }
-        Ok(())
-    }
-    fn click(&mut self, _row: usize, _col: usize) -> Result<(), End> {
-        Ok(())
-    }
 }
 
 /// An SGR report of the mouse: a button, a column, and a row, both from 1.
@@ -775,9 +770,4 @@ fn mouse(bytes: &[u8]) -> Option<Event> {
         65 => Some(Event::Wheel(false)),
         _ => None,
     }
-}
-
-#[allow(dead_code)]
-fn unused(_: Panel, _: Style, _: fields::Field, _: fn(&str, &str) -> bool) {
-    let _ = list::matches;
 }

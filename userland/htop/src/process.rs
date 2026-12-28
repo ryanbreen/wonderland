@@ -12,7 +12,7 @@ const LAST: usize = 42;
 const KERNEL_THREAD: i64 = 0x20_0000;
 
 /// Text as the locale reads it. A locale of bytes shows a blank for what is not ASCII.
-fn decode(raw: &[u8]) -> String {
+pub fn decode(raw: &[u8]) -> String {
     if bu_bytes::Charset::of_locale() == bu_bytes::Charset::Bytes {
         let mut text = String::with_capacity(raw.len());
         for (n, &b) in raw.iter().enumerate() {
@@ -144,6 +144,10 @@ impl Task {
     pub fn number(&self, n: usize) -> i64 {
         self.numbers[n - FIRST]
     }
+    /// Show another nice value until the next look at the process.
+    pub fn set_nice(&mut self, nice: i32) {
+        self.numbers[18 - FIRST] = nice.into();
+    }
     /// A counter, which the kernel writes without a sign.
     pub fn counter(&self, n: usize) -> u64 {
         self.number(n) as u64
@@ -221,6 +225,8 @@ impl Needs {
 
 /// How a scan is done.
 pub struct Scan {
+    /// Leave out the processes in containers, also where they are counted.
+    pub no_containers: bool,
     pub threads: bool,
     pub needs: Needs,
     /// Ticks that one processor had since the last scan.
@@ -280,6 +286,9 @@ impl Table {
             return;
         };
         let task = &self.tasks[&pid];
+        if how.no_containers && task.extra.in_container == Some(true) {
+            return;
+        }
         self.counts[0] += 1;
         self.counts[3] += usize::from(task.state == b'R');
         if task.kernel {

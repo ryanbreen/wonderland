@@ -44,16 +44,8 @@ impl Place {
         match key {
             Key::Up | Key::Byte(0x10) => self.selected = self.selected.saturating_sub(1),
             Key::Down | Key::Byte(0x0e) => self.selected = (self.selected + 1).min(last),
-            Key::PageUp => {
-                let step = rows.saturating_sub(1).max(1);
-                self.top = self.top.saturating_sub(step);
-                self.selected = self.selected.saturating_sub(step);
-            }
-            Key::PageDown => {
-                let step = rows.saturating_sub(1).max(1);
-                self.top = (self.top + step).min(count.saturating_sub(rows));
-                self.selected = (self.selected + step).min(last);
-            }
+            Key::PageUp => self.jump(true, rows.max(1), count, rows),
+            Key::PageDown => self.jump(false, rows.max(1), count, rows),
             Key::Home => self.selected = 0,
             Key::End => self.selected = last,
             Key::Left | Key::Byte(0x02) => self.left = self.left.saturating_sub(SIDEWAYS),
@@ -65,12 +57,17 @@ impl Place {
     }
     pub fn wheel(&mut self, up: bool, count: usize, rows: usize) {
         const LINES: usize = 10;
+        self.jump(up, LINES, count, rows);
+    }
+    /// Move the bar and the list below it. The list stops two lines before its end, as that
+    /// of Debian does, unless the bar goes further.
+    fn jump(&mut self, up: bool, lines: usize, count: usize, rows: usize) {
         if up {
-            self.top = self.top.saturating_sub(LINES);
-            self.selected = self.selected.saturating_sub(LINES);
+            self.top = self.top.saturating_sub(lines);
+            self.selected = self.selected.saturating_sub(lines);
         } else {
-            self.top = (self.top + LINES).min(count.saturating_sub(rows));
-            self.selected = (self.selected + LINES).min(count.saturating_sub(1));
+            self.top = (self.top + lines).min(count.saturating_sub(rows + 2));
+            self.selected = (self.selected + lines).min(count.saturating_sub(1));
         }
     }
 }
