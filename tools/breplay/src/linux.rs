@@ -514,6 +514,22 @@ pub fn command(
             allow(&rules, settings, READ_FILE)?;
         }
     }
+    if program == "sendmail" {
+        // Without -C it reads the configuration, the aliases, and the names of this host, where
+        // the system has them. With a configuration that it cannot read it sends nothing.
+        for path in [
+            "/etc/mail/sendmail.cf",
+            "/etc/mail/local-host-names",
+            "/etc/mail/aliases",
+            "/etc/aliases",
+            "/etc/hosts",
+        ] {
+            let path = Path::new(path);
+            if path.exists() {
+                allow(&rules, path, READ_FILE)?;
+            }
+        }
+    }
     if matches!(program, "sa1" | "sa2") {
         // sysstat(5): a shell reads the settings, where the system has them.
         let settings = Path::new("/etc/sysstat/sysstat");

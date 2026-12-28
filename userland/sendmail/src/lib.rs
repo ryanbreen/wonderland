@@ -1084,7 +1084,7 @@ impl Envelope {
         }
         // Only an alias or a .forward file leads to somebody who has it.
         let leads = |r: &Recipient| {
-            r.failed.is_none() && !r.last && (!r.direct || site.local(&r.address).is_some())
+            r.failed.is_none() && !r.last && (!r.direct || site.maybe_local(&r.address))
         };
         if !self.recipients.iter().any(leads) {
             self.had = Had::default();

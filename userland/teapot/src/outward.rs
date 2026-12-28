@@ -42,10 +42,12 @@ pub struct Trusted {
 }
 /// What the settings of a location say.
 pub struct Outward {
-    pub oldest: Version,
-    pub newest: Version,
-    /// Nothing stands for all.
+    /// The oldest and the newest version, if any is left.
+    pub versions: Option<(Version, Version)>,
+    /// Nothing stands for all, in each of these.
     pub suites: Vec<u16>,
+    pub groups: Vec<u16>,
+    pub schemes: Vec<u16>,
     /// Whether keys of 1024 bits are enough.
     pub is_short: bool,
     /// Nothing where nobody has to.
@@ -60,13 +62,14 @@ pub struct Outward {
 pub fn key(settings: &Onward, protocol: Protocol) -> Vec<Vec<u8>> {
     let file = |own: &Option<Named>| own.as_ref().map(|own| own.word.clone());
     let numbers = format!(
-        "{} {:?} {} {} {} {}",
+        "{} {:?} {} {} {} {} {:?}",
         protocol.prefix(),
         settings.ssl_protocols,
         settings.ssl_verify,
         settings.ssl_verify_depth,
         settings.ssl_server_name,
         settings.ssl_session_reuse,
+        settings.ssl_conf_command,
     );
     [
         Some(numbers.into_bytes()),
@@ -187,6 +190,9 @@ impl Safe {
         let name = safety.name.clone();
         let pipe = Pipe(Rc::clone(raw));
         let greeting = async move {
+            let Some((oldest, newest)) = own.versions else {
+                return Err(io::Error::other("no protocols available"));
+            };
             let session = slot.as_ref().and_then(|slot| slot.session());
             let watch = slot.map(|slot| slot as Arc<dyn Watch>);
             // A name that the protocol has no room for stays here.
@@ -197,9 +203,11 @@ impl Safe {
                 revoked: trusted.and_then(|own| own.revoked.as_ref()),
                 depth: trusted.map(|own| own.depth),
                 identity: identity.as_deref(),
-                oldest: own.oldest,
-                newest: own.newest,
+                oldest,
+                newest,
                 suites: &own.suites,
+                groups: &own.groups,
+                schemes: &own.schemes,
                 short: own.is_short,
                 unnamed: true,
                 silent: !own.says_name || !is_sound,
@@ -342,6 +350,25 @@ pub fn suites(list: &[u8]) -> Option<(Vec<u16>, bool)> {
     }
     let (older, level) = names::older_suites(list)?;
     Some(([names::usual(Version::Tls13), older].concat(), level < 2))
+}
+
+/// The suites where commands name some, next to what the directive has.
+pub fn chosen(
+    modern: Option<Vec<u16>>,
+    older: Option<(Vec<u16>, u8)>,
+    (suites, is_short): (Vec<u16>, bool),
+) -> (Vec<u16>, bool) {
+    let (older, is_short) = match older {
+        Some((older, level)) => (older, level < 2),
+        None if suites.is_empty() => (names::usual(Version::Tls12), is_short),
+        None => {
+            let modern = names::usual(Version::Tls13);
+            let older = suites.into_iter().filter(|id| !modern.contains(id));
+            (older.collect(), is_short)
+        }
+    };
+    let modern = modern.unwrap_or_else(|| names::usual(Version::Tls13));
+    ([modern, older].concat(), is_short)
 }
 
 #[test]

@@ -10,6 +10,9 @@
 #   curl
 #   cut
 #   grep
+#   gunzip
+#   ln
+#   mkdir
 #   mv
 #   nc
 #   nginx
@@ -233,3 +236,25 @@ nginx -p . -e error.log -c site.conf
 curl -sS --unix-socket web.sock http://one.test/about
 nginx -s stop -p . -e error.log -c site.conf | sleep 0.5
 cat web.sock
+# The smaller directives: files that stay open, a file through threads, letters of another charset,
+# links that are refused, and a log in gzip.
+mkdir linked
+ln -s ../site/index.html linked/index.html
+nginx -t -p . -e error.log -c small.conf
+nginx -p . -e error.log -c small.conf
+curl -sS http://127.0.0.1:18099/about.html
+mv site/docs/guide.html site/about.html
+curl -sS http://127.0.0.1:18099/about.html
+curl -sS -r 3-20 -i http://127.0.0.1:18099/read/letters.txt | grep -v '^Date'
+curl -sS -i http://127.0.0.1:18099/letters/abc.txt | grep -v '^Date'
+curl -sS -o none.txt -w '%{http_code}\n' http://127.0.0.1:18099/linked/index.html
+curl -sS http://127.0.0.1:18099/own/index.html
+# Clients with a certificate, with that of a stranger, and without one.
+curl -sSk --unix-socket door.sock https://door.test/
+curl -sSk --unix-socket door.sock --cert anna.pem --key anna.key https://door.test/
+curl -sSk --unix-socket door.sock --cert anna.pem --key anna.key --tls-max 1.2 https://door.test/app
+curl -sSk --unix-socket door.sock --cert two.pem --key two.key -w '%{http_code}\n' https://door.test/
+curl -sSk --unix-socket door.sock --cert anna.pem --key anna.key https://shut.test/
+curl -sSk --unix-socket door.sock -w '%{http_code}\n' https://shut.test/
+nginx -s quit -p . -e error.log -c small.conf | sleep 0.5
+gunzip -c < packed.log

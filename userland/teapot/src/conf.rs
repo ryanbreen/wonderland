@@ -1,11 +1,15 @@
 //! What a configuration says, as the server uses it.
 use crate::{
+    callers::Demand,
     cgi::Param,
+    charset::Table,
+    commands::Commands,
     geo::Geo,
     limits::Requests,
     listen::Listener,
-    log::{Format, LogFile},
+    log::{self, Format, LogFile},
     names::ServerNames,
+    opened::{self, Links},
     outward::{Named, Outward},
     owned::Owned,
     proxy::{next, Flags, Pass, Swap},
@@ -137,13 +141,11 @@ pub enum Expires {
 pub struct AccessLog {
     pub file: LogTarget,
     pub format: Rc<Format>,
-    pub buffer: usize,
-    pub flush: Option<Duration>,
     pub only: Option<Value>,
 }
 pub enum LogTarget {
     File(usize),
-    /// A path with variables, which is opened for each line.
+    /// A path with variables, which is opened for each line, unless open_log_file_cache keeps it.
     Named(Value),
 }
 
@@ -241,6 +243,7 @@ settings! {
     param: Rc<Vec<Param>> = Rc::default();
     ssl_protocols: Rc<Vec<Version>> = Rc::new(vec![Version::Tls12, Version::Tls13]);
     ssl_ciphers: Rc<Vec<u8>> = Rc::new(b"DEFAULT".to_vec());
+    ssl_conf_command: Commands = Rc::default();
     ssl_name: Option<Value> = None;
     ssl_server_name: bool = false;
     ssl_session_reuse: bool = true;
@@ -295,6 +298,17 @@ settings! {
     etag: bool = true;
     if_modified_since: Since = Since::Exact;
     max_ranges: usize = usize::MAX;
+    disable_symlinks: Option<Rc<Links>> = None;
+    open_file_cache: Option<Rc<opened::Cache>> = None;
+    open_file_cache_valid: Duration = seconds(60);
+    open_file_cache_min_uses: usize = 1;
+    open_file_cache_errors: bool = false;
+    aio: Option<Value> = None;
+    directio: Option<u64> = None;
+    directio_alignment: usize = 4096;
+    read_ahead: usize = 0;
+    output_buffers: (usize, usize) = (2, 32768);
+    postpone_output: usize = 1460;
     sendfile: bool = false;
     sendfile_max_chunk: usize = 2 << 20;
     tcp_nopush: bool = false;
@@ -328,6 +342,7 @@ settings! {
     fastcgi_catch_stderr: Paths = Rc::default();
     uwsgi_modifier1: u8 = 0;
     uwsgi_modifier2: u8 = 0;
+    uwsgi_string: Vec<u8> = Vec::new();
     memcached_gzip_flag: usize = 0;
     ignore_invalid_headers: bool = true;
     underscores_in_headers: bool = false;
@@ -355,6 +370,7 @@ settings! {
     recursive_error_pages: bool = false;
     log_not_found: bool = true;
     msie_padding: bool = true;
+    msie_refresh: bool = false;
     server_tokens: Tokens = Tokens::On;
     absolute_redirect: bool = true;
     port_in_redirect: bool = true;
@@ -362,6 +378,7 @@ settings! {
     chunked_transfer_encoding: bool = true;
     satisfy_any: bool = false;
     auth_request: Option<Rc<Vec<u8>>> = None;
+    auth_delay: Duration = Duration::ZERO;
     auth_request_set: Rc<Vec<(Var, Value)>> = Rc::default();
     mirror: Rc<Vec<Vec<u8>>> = Rc::default();
     mirror_request_body: bool = true;
@@ -391,6 +408,8 @@ settings! {
     add_trailer: Rc<Vec<Added>> = Rc::default();
     expires: Expires = Expires::Off;
     charset: Option<Value> = None;
+    source_charset: Option<Value> = None;
+    override_charset: bool = false;
     charset_types: Rc<Kinds> = kinds(&["text/html", "text/xml", "text/plain",
         "text/vnd.wap.wml", "application/javascript", "application/rss+xml"]);
     gzip: bool = false;
@@ -420,7 +439,13 @@ settings! {
     ssl_password_file: Option<Vec<u8>> = None;
     ssl_protocols: Rc<Vec<Version>> = Rc::new(vec![Version::Tls12, Version::Tls13]);
     ssl_ciphers: Rc<Vec<u8>> = Rc::new(b"HIGH:!aNULL:!MD5".to_vec());
+    ssl_verify_client: Demand = Demand::Off;
+    ssl_verify_depth: usize = 1;
+    ssl_client_certificate: Option<Vec<u8>> = None;
+    ssl_trusted_certificate: Option<Vec<u8>> = None;
+    ssl_crl: Option<Vec<u8>> = None;
     ssl_prefer_server_ciphers: bool = false;
+    ssl_conf_command: Commands = Rc::default();
     ssl_ecdh_curve: Rc<Vec<u8>> = Rc::new(b"auto".to_vec());
     ssl_dhparam: Option<Vec<u8>> = None;
     ssl_buffer_size: usize = 16384;
@@ -432,6 +457,7 @@ settings! {
     ssl_stapling: bool = false;
     ssl_stapling_file: Option<Vec<u8>> = None;
     access_log: Rc<Vec<AccessLog>> = Rc::default();
+    open_log_file_cache: Option<Rc<log::Cache>> = None;
     error_log: Rc<Vec<(LogFile, Level)>> = Rc::default();
     rewrite_log: bool = false;
     uninitialized_variable_warn: bool = true;
@@ -848,6 +874,18 @@ pub struct Main {
     pub directory: Option<Vec<u8>>,
     pub shutdown: Option<Duration>,
     pub error_log: Option<Rc<Vec<(LogFile, Level)>>>,
+    /// The pools of thread_pool.
+    pub pools: Vec<Rc<Pool>>,
+    /// The clients of debug_connection.
+    pub debugged: Vec<Rule>,
+}
+/// Threads that read files.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pool {
+    pub name: Vec<u8>,
+    pub threads: usize,
+    /// How many tasks may wait for a thread.
+    pub most: usize,
 }
 impl Main {
     /// How many processes serve. Without a master there is one, whatever worker_processes says.
@@ -873,6 +911,7 @@ pub struct Config {
     pub nodes: Vec<Node>,
     pub servers: Vec<Server>,
     pub maps: Vec<Lookup>,
+    pub charsets: Rc<Vec<Table>>,
     pub names: Names,
     /// What the variables with a prefix stand for, by their numbers.
     pub stands: Vec<Option<Var>>,

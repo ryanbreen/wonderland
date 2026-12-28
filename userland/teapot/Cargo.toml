@@ -17,6 +17,7 @@ bu-http = { path = "../crates/bu-http" }
 bu-nls = { path = "../crates/bu-nls" }
 bu-pcre = { path = "../crates/bu-pcre" }
 bu-sys = { path = "../crates/bu-sys" }
+bu-syslog = { path = "../crates/bu-syslog" }
 bu-time = { path = "../crates/bu-time" }
 bu-tls = { path = "../crates/bu-tls" }
 

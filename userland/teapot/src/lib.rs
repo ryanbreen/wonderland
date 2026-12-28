@@ -4,9 +4,12 @@ mod access;
 mod body;
 mod cache;
 mod caching;
+mod callers;
 mod cgi;
 mod channel;
+mod charset;
 mod client;
+mod commands;
 mod conf;
 mod conn;
 mod content;
@@ -24,12 +27,15 @@ mod log;
 mod master;
 mod memcached;
 mod names;
+mod opened;
 mod outward;
 mod owned;
 mod pages;
 mod proxied;
 mod proxy;
 mod read;
+mod reads;
+mod recent;
 mod referer;
 mod refused;
 mod relay;
@@ -45,6 +51,7 @@ mod split;
 mod spool;
 mod ssi;
 mod sub;
+mod syslog;
 mod tally;
 mod tls;
 mod units;
@@ -77,7 +84,7 @@ const COMPATIBLE: &str = "nginx/1.26.3";
 /// Scripts look for the original's name at the start of a message, so there it is the name that
 /// this program was called by.
 static CALLED: OnceLock<&str> = OnceLock::new();
-fn called() -> &'static str {
+pub fn called() -> &'static str {
     CALLED.get_or_init(|| NAME)
 }
 /// The paths that Debian's package has.

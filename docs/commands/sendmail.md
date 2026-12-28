@@ -24,7 +24,7 @@ Read a message from standard input and send it. The options and what they print 
 
 The message goes to the mail server of SMTPHOST and SMTPPORT, to the relay of `/etc/mail/sendmail.cf`, or else to the server of this host on port 25. A mail server on this host gets every message. When it does not answer, or when the relay is another host, mail for this host goes to its mailboxes, and mail for other hosts goes to the relay. What the relay does not take now waits in the queue, and `sendmail -q` tries it again. A relay that has TLS gets the message over TLS.
 
-Mail is for this host if its address has no domain, or has the name of this host, its name without the domain, localhost, a loopback address in brackets, or a name in `/etc/mail/local-host-names`. The part of a name after a plus sign is left out when no alias and no account has the whole name.
+Mail is for this host if its address has no domain, or has the name of this host, its name without the domain, localhost, a loopback address in brackets, or a name in `/etc/mail/local-host-names`. The part of a name after a plus sign is left out when no alias and no account has the whole name. While `/etc/mail/local-host-names` or `/etc/hosts` exists and cannot be read, mail with another domain waits in the queue, unless a mail server on this host takes it.
 
 An address without a domain gets the name of this host, in full where `/etc/hosts` gives it. A message gets a Received field, and Date, From, and Message-Id fields if it has none. The name in From is that of `-F`, or that of the account. A user other than root who names another sender leaves an X-Authentication-Warning field. When some recipients do not get the message, the others still do, and the sender gets a report.
 

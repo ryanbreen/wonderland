@@ -1,11 +1,13 @@
 //! A process that serves connections, many at once in one thread.
 use crate::{
+    access::verdict,
     cache,
     conf::*,
     conn::{Connection, Shared},
     inner::Inner,
     listen::{Address, Listener, Stream},
     log::{cause, report, Clock},
+    reads::Crews,
     serve::Link,
     signals::{self, Signals},
     tally::{Counter, Doing},
@@ -18,6 +20,7 @@ use std::{
     collections::{hash_map::Entry, BinaryHeap, HashMap},
     io,
     net::SocketAddr,
+    os::fd::AsFd,
     rc::Rc,
     time::{Duration, Instant},
 };
@@ -50,6 +53,7 @@ pub struct Worker {
     /// Its name in the list of processes, if it works for a master.
     title: Option<bu_sys::Title>,
     shared: Shared,
+    crews: Rc<Crews>,
     slots: Vec<Slot>,
     free: Vec<u32>,
     open: usize,
@@ -73,6 +77,8 @@ pub struct Worker {
 
 /// The bit of a token that is for a listener.
 const LISTENER: u64 = 1 << 63;
+/// The token of files that threads have read.
+const READS: u64 = LISTENER | u32::MAX as u64;
 /// The bit of one that is for a request without a client.
 const ALONE: u64 = 1 << 61;
 /// How long nothing is accepted after a failure that only time can mend.
@@ -102,6 +108,7 @@ impl Worker {
                     line,
                 },
             },
+            crews: Rc::new(Crews::new()?),
             before: Vec::new(),
             slots: Vec::new(),
             free: Vec::new(),
@@ -117,6 +124,10 @@ impl Worker {
             last: None,
             config,
         };
+        let bell = worker.crews.bell.as_fd();
+        let mut poller = worker.shared.net.poller.borrow_mut();
+        poller.add(bell, READS, Interest::Read)?;
+        drop(poller);
         worker.make_buffer();
         worker.look_after_caches();
         worker.accept_again()?;
@@ -403,6 +414,12 @@ impl Worker {
             }
             return;
         }
+        if event.token == READS {
+            for token in self.crews.done() {
+                self.go_on(token);
+            }
+            return;
+        }
         if event.token & LISTENER != 0 {
             if self.is_accepting {
                 self.accept((event.token & !LISTENER) as usize);
@@ -527,6 +544,12 @@ impl Worker {
             left: Cell::new(0),
             origin: OnceCell::new(),
             agreed: OnceCell::new(),
+            token: Cell::new(0),
+            crews: Rc::clone(&self.crews),
+            is_debugged: match &self.config.main.debugged[..] {
+                [] => false,
+                rules => verdict(rules, peer.map(|peer| peer.ip())) == Some(true),
+            },
         };
         let mut connection = Connection::new(stream, link, Rc::clone(&self.config), (number, site));
         let index = self
@@ -538,6 +561,7 @@ impl Worker {
         }
         let token = self.token(index);
         connection.token = token;
+        connection.link.token.set(token);
         let mut poller = self.shared.net.poller.borrow_mut();
         let added = poller.add(connection.stream.fd(), token, connection.interest);
         drop(poller);
