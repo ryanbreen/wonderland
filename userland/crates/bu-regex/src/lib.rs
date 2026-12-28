@@ -264,6 +264,15 @@ impl Regex {
         capture::is_match(&self.0, text)
     }
 
+    /// What `is_match_bytes` would look for first.
+    fn leading(&self) -> Option<&prefix::Prefix> {
+        let plain = !self.0.backrefs && !self.0.fragments && self.1.ascii.is_none();
+        self.1.prefix.as_ref().filter(|_| plain)
+    }
+    /// What `is_match_bytes` says of a TEXT whose first PREFIX is at AT.
+    fn follows(&self, prefix: &prefix::Prefix, text: &[u8], at: usize) -> bool {
+        prefix.complete || self.matches_behind(prefix, text, at..at + prefix.len())
+    }
     /// Whether there is a match at HIT, where PREFIX is, or later.
     fn matches_behind(&self, prefix: &prefix::Prefix, text: &[u8], mut hit: Range<usize>) -> bool {
         // As long as attempts fail soon, they cost less than a search that looks at all the rest.

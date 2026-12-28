@@ -82,6 +82,14 @@ impl Prefix {
         })
     }
 
+    pub(super) fn len(&self) -> usize {
+        self.bytes.len()
+    }
+    /// Whether these are its bytes, in the same case.
+    pub(super) fn is(&self, bytes: &[u8]) -> bool {
+        self.fold.is_none() && self.bytes == bytes
+    }
+
     #[inline]
     pub(super) fn find(&self, text: &[u8]) -> Option<Range<usize>> {
         match self.fold {
