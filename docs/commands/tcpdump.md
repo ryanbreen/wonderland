@@ -231,7 +231,7 @@ A word such as `host`, `net`, `port`, or `portrange` says what a name or a numbe
   Packets come from the devices of bpf(4). There is no `any`, and on macOS no `-Q out`.
 
 - **`Breenix`**\
-  The kernel runs no filters, so tcpdump does it itself. It gives no packets of the loopback interface, and does not count those that it drops. The last line says so.
+  The kernel runs no filters, so tcpdump does it itself. It gives no packets of the loopback interface, of which tcpdump warns, and it does not count the packets that it drops, which the last line says. There is no promiscuous mode: only packets to and from this host, to all, and to its groups are shown. Packets that the network device cuts up by itself, as in a long transfer to another host, are missing.
 
 ## Related
 
