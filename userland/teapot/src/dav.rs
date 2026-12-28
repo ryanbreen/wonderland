@@ -3,6 +3,7 @@
 use crate::{
     conf::{Level, Strip},
     log::{cause, failure, shown},
+    owned::{id, id_of, Id},
     request::{decode_path, encode, hex, host_name, Escaped, Length},
     serve::{as_path, is_unsafe, Exchange, Location, Outcome, Reply},
     spool::{clear, new_file, unused, Held, UNDONE},
@@ -501,6 +502,9 @@ impl Ways<'_> {
                 Err(error) if error.kind() == ErrorKind::CrossesDevices => (),
                 result => return result.map_err(failed),
             }
+            can_go(&from)
+                .and_then(|()| can_leave(&from))
+                .map_err(failed)?;
         } else {
             self.look()?;
         }
@@ -521,7 +525,7 @@ impl Ways<'_> {
         let [from, to] = &ends;
         if self.moves {
             can_go(from)?;
-            is_writable(folder_of(from))?;
+            can_leave(from)?;
         }
         use ErrorKind::*;
         let of_change = [NotFound, NotADirectory, IsADirectory, InvalidInput];
@@ -531,7 +535,11 @@ impl Ways<'_> {
             // A client changed something meanwhile, which nobody can do now.
             tree => {
                 drop(tree);
-                Tree::new(self)?
+                let tree = Tree::new(self)?;
+                if !tree.is_whole()? {
+                    return Err(io::Error::other("another file has the name of the copy"));
+                }
+                tree
             }
         };
         notes.append(&mut tree.skipped);
@@ -627,7 +635,7 @@ impl Ways<'_> {
             true => fs::create_dir(as_path(&path)),
             false => File::create_new(as_path(&path)).map(drop),
         }?;
-        let empty = Held::new(path.clone(), Some(self.names))?;
+        let empty = Held::new(path.clone(), id(as_path(&path))?, Some(self.names));
         fs::rename(to, empty.path())?;
         empty.leave();
         let old = as_path(&path);
@@ -660,9 +668,14 @@ fn folder_of(path: &Path) -> &Path {
     let folder = path.parent().filter(|folder| *folder != Path::new(""));
     folder.unwrap_or(Path::new("."))
 }
-fn is_writable(name: &Path) -> io::Result<()> {
+/// See whether the rights of the folder around something let it go. Out of a sticky one goes only what
+/// this user has, unless the folder is this user's too.
+fn can_leave(path: &Path) -> io::Result<()> {
+    let (name, (_, user)) = (folder_of(path), bu_sys::user_ids());
+    let folder = fs::metadata(name)?;
+    let is_free = folder.mode() & 0o1000 == 0 || [0, folder.uid()].contains(&user);
     let entry = bu_sys::Entry { parent: None, name };
-    match entry.is_writable() {
+    match entry.is_writable() && (is_free || fs::symlink_metadata(path)?.uid() == user) {
         true => Ok(()),
         false => Err(ErrorKind::PermissionDenied.into()),
     }
@@ -672,15 +685,12 @@ fn can_go(path: &Path) -> io::Result<()> {
     if !fs::symlink_metadata(path)?.is_dir() {
         return Ok(());
     }
-    let mut is_empty = true;
     for entry in fs::read_dir(path)? {
-        can_go(&entry?.path())?;
-        is_empty = false;
+        let path = entry?.path();
+        can_go(&path)?;
+        can_leave(&path)?;
     }
-    match is_empty {
-        true => Ok(()),
-        false => is_writable(path),
-    }
+    Ok(())
 }
 
 /// What tells whether something is still the same as before: its number, its kind, and its rights,
@@ -708,8 +718,8 @@ struct Tree<'a> {
     around: Vec<(u64, u64)>,
     /// What there is to say of links that lead nowhere, which a copy goes without.
     skipped: Vec<String>,
-    /// What was copied by its path, and the path of its copy.
-    copied: HashMap<PathBuf, (Mark, PathBuf)>,
+    /// What was copied by its path, and the path of its copy, and what that is.
+    copied: HashMap<PathBuf, (Mark, PathBuf, Id)>,
 }
 impl<'a> Tree<'a> {
     fn new(ways: &'a Ways) -> io::Result<Self> {
@@ -732,20 +742,29 @@ impl<'a> Tree<'a> {
         let new = self.new.as_ref().ok_or(ErrorKind::NotFound)?;
         Ok(new.path())
     }
-    /// Take note of what is copied now that the copy is there.
-    fn note(&mut self, from: &Path, to: &Path, mark: Mark) -> io::Result<()> {
-        if self.new.is_none() {
-            let path = to.as_os_str().as_bytes().into();
-            self.new = Some(Held::new(path, Some(self.ways.names))?);
+    /// Whether all of it still has its names. A client can move the folder around it to another file
+    /// system and back, and then a file has the name of the one that was written, with a part of it.
+    fn is_whole(&self) -> io::Result<bool> {
+        for (_, copy, made) in self.copied.values() {
+            if id(copy)? != *made {
+                return Ok(false);
+            }
         }
-        self.copied.insert(from.into(), (mark, to.into()));
-        Ok(())
+        Ok(true)
+    }
+    /// Take note of what is copied now that the copy is there, and of what that is.
+    fn note(&mut self, from: &Path, to: &Path, mark: Mark, made: Id) {
+        let path = || to.as_os_str().as_bytes().into();
+        let names = Some(self.ways.names);
+        self.new
+            .get_or_insert_with(|| Held::new(path(), made, names));
+        self.copied.insert(from.into(), (mark, to.into(), made));
     }
     /// Whether the copy is still whole, and what it is to be: for a move all that is there, with
     /// nothing more in it, and else a folder if the request is about one, and only then.
     fn is_right(&self) -> io::Result<bool> {
-        for (_, copy) in self.copied.values() {
-            fs::symlink_metadata(copy)?;
+        if !self.is_whole()? {
+            return Ok(false);
         }
         if !self.ways.moves {
             return Ok(self.whole()?.is_dir() == self.ways.is_folder);
@@ -777,7 +796,8 @@ impl<'a> Tree<'a> {
         if found.is_symlink() {
             let leads_to = fs::read_link(from)?;
             std::os::unix::fs::symlink(&leads_to, to)?;
-            return self.note(from, to, mark(&found, Some(leads_to)));
+            self.note(from, to, mark(&found, Some(leads_to)), id(to)?);
+            return Ok(());
         }
         if found.is_dir() {
             return self.copy_folder(from, to, &found);
@@ -794,7 +814,7 @@ impl<'a> Tree<'a> {
         }
         let mut options = OpenOptions::new();
         let new = options.write(true).create_new(true).mode(0o600).open(to)?;
-        self.note(from, to, mark(&found, None))?;
+        self.note(from, to, mark(&found, None), id_of(&new.metadata()?));
         io::copy(&mut &file, &mut &new)?;
         dress(&new, found.mode(), found.modified().ok())
     }
@@ -806,7 +826,7 @@ impl<'a> Tree<'a> {
             )));
         }
         DirBuilder::new().mode(0o700).create(to)?;
-        self.note(from, to, mark(found, None))?;
+        self.note(from, to, mark(found, None), id(to)?);
         let new = File::open(to)?;
         if self.around.is_empty() {
             // The copy has no part in itself, by whatever link.
@@ -984,6 +1004,14 @@ fn what_came_meanwhile_counts() {
         remove(&copy.path().join("a")).unwrap();
     };
     check("/", &tree, &cut, whole);
+    // One moved that folder to another file system and back while a file in it was written, so another
+    // one has its name, with the part that was there then.
+    let away = || {
+        let copy = fs::read_dir(&right).unwrap().next().unwrap().unwrap();
+        fs::write(&kept, "o").unwrap();
+        fs::rename(&kept, copy.path().join("a/b")).unwrap();
+    };
+    check("/", &tree, &away, whole);
     check("", &file, &|| remove(&from).unwrap(), ["404:  | "; 2]);
     // A name like those of this server can be that of a file from before. A move loses none.
     let named = || {

@@ -1,5 +1,9 @@
 //! A body that waits: in memory, and beyond that in a file without a name.
-use crate::{dav::Names, owned::id, serve::as_path};
+use crate::{
+    dav::Names,
+    owned::{id, id_of, Id},
+    serve::as_path,
+};
 use std::{
     fs::{self, File, OpenOptions, Permissions},
     io::{self, Write},
@@ -32,18 +36,19 @@ pub struct Spool {
 /// which stays.
 pub struct Held {
     path: Vec<u8>,
-    id: (u64, u64),
+    id: Id,
     /// Whose turn it takes to go, unless it goes at once.
     names: Option<Names>,
 }
 impl Held {
-    /// Take over what is at a path now.
-    pub fn new(path: Vec<u8>, names: Option<&Names>) -> io::Result<Self> {
-        Ok(Self {
-            id: id(as_path(&path))?,
-            path,
-            names: names.cloned(),
-        })
+    /// Take over what was made by a name.
+    pub fn new(path: Vec<u8>, id: Id, names: Option<&Names>) -> Self {
+        let names = names.cloned();
+        Self { path, id, names }
+    }
+    /// The same for an open file, which another one can have replaced by that name since.
+    fn of(path: Vec<u8>, file: &File, names: Option<&Names>) -> io::Result<Self> {
+        Ok(Self::new(path, id_of(&file.metadata()?), names))
     }
     pub fn path(&self) -> &Path {
         as_path(&self.path)
@@ -262,7 +267,8 @@ pub fn new_file(beside: &[u8], names: Option<&Names>) -> io::Result<(File, Held)
     let mut options = OpenOptions::new();
     options.read(true).write(true).create_new(true).mode(0o600);
     let file = options.open(as_path(&path))?;
-    Ok((file, Held::new(path, names)?))
+    let held = Held::of(path, &file, names)?;
+    Ok((file, held))
 }
 
 #[test]
@@ -350,5 +356,13 @@ fn what_another_has_by_the_name_stays() {
             clear(&name).unwrap();
         }
     }
-    fs::remove_dir(folder).unwrap();
+    // It can have the name before the server has even looked at its own file.
+    let (path, moved) = (folder.join("x"), folder.join("moved"));
+    let file = File::create_new(&path).unwrap();
+    fs::rename(&path, moved).unwrap();
+    fs::write(&path, "theirs").unwrap();
+    let held = Held::of([bytes, b"/x"].concat(), &file, Some(&names)).unwrap();
+    assert!(held.become_file(&[bytes, b"/new"].concat()).is_err());
+    assert_eq!(fs::read_to_string(path).unwrap(), "theirs");
+    clear(&folder).unwrap();
 }
