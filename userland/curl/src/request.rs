@@ -215,6 +215,10 @@ pub(crate) fn build(opts: &Options, ask: &Ask) -> Result<(Vec<u8>, bool)> {
         } else {
             split(row, b':')
         };
+        // A row that names no field says nothing.
+        if key.is_empty() {
+            continue;
+        }
         let name = key.to_ascii_lowercase();
         if !bu_http::token(&name) || value.iter().any(|b| b.is_ascii_control() && *b != 9) {
             return Err(BAD);

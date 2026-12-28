@@ -483,6 +483,10 @@ pub(crate) fn fetch(job: &Job, shared: &Shared, pool: &mut Pool, board: Option<&
             if error.0 != 0 && told && !info.ended && !heard {
                 trace::info(error.1);
             }
+            // The last row of the meter comes ahead of what becomes of the connection.
+            if info.reached {
+                meter::last();
+            }
             if let Some(own) = info.connection.filter(|_| !info.ended) {
                 let word = match error.0 {
                     5 | 6 => "shutting down",
@@ -1477,7 +1481,7 @@ impl Try<'_, '_> {
                 .filter(|to| moved && !to.is_empty());
             let next = location.map(|location| address::onward(&url, location));
             if let Some(Ok(next)) = next.as_ref().filter(|_| !follows) {
-                self.info.elsewhere = Some(shown(next));
+                self.info.elsewhere = Some(target(next, location));
             }
             let next = next.filter(|_| follows);
             let mut again = false;
@@ -1555,7 +1559,7 @@ impl Try<'_, '_> {
                 }
             };
             if (again || next.is_some()) && self.info.hops == limit {
-                self.info.elsewhere = next.and_then(|next| Some(shown(&next.ok()?)));
+                self.info.elsewhere = next.and_then(|next| Some(target(&next.ok()?, location)));
                 self.info.size = line.skip(reply, false).map_or(0, |(_, size)| size);
                 return Err(message(47, format!("Maximum ({limit}) redirects followed")));
             }
@@ -1642,7 +1646,7 @@ impl Try<'_, '_> {
                 }
                 moves = true;
                 url = next;
-                self.info.effective = shown(&url);
+                self.info.effective = target(&url, location);
                 if !keeps(put) {
                     body = None;
                     put = false;
@@ -2158,6 +2162,15 @@ impl Try<'_, '_> {
 fn shown(url: &Url) -> Vec<u8> {
     let word = address::word(url.scheme).as_bytes();
     [word, b"://", &url.authority, &url.target].concat()
+}
+/// The URL that a Location gives, with the fragment there.
+fn target(url: &Url, location: Option<&[u8]>) -> Vec<u8> {
+    let location = address::coded(location.unwrap_or_default().trim_ascii());
+    let (_, fragment) = split(&location, b'#');
+    match fragment {
+        [] => shown(url),
+        _ => [&shown(url)[..], b"#", fragment].concat(),
+    }
 }
 
 /// The bytes of a body as they arrive, with their framing.

@@ -257,10 +257,12 @@ impl Origin {
             }
         }
     }
+    /// Connect to an address. `lost` hears why that failed, and from where it was tried.
     pub(crate) fn connect(
         &self,
         address: SocketAddr,
         limit: Option<Duration>,
+        lost: impl FnOnce(&io::Error, Option<SocketAddr>),
     ) -> io::Result<(TcpStream, SocketAddr)> {
         if limit == Some(Duration::ZERO) {
             return Err(io::ErrorKind::TimedOut.into());
@@ -276,8 +278,12 @@ impl Origin {
             }
             Ok(tcp)
         })?;
-        socket::set_remote(tcp.as_fd(), address, limit)?;
+        let gone = socket::set_remote(tcp.as_fd(), address, limit);
         let tcp = TcpStream::from(tcp);
+        if let Err(e) = gone {
+            lost(&e, tcp.local_addr().ok());
+            return Err(e);
+        }
         tcp.set_read_timeout(limit)?;
         tcp.set_write_timeout(limit)?;
         // The socket of --tcp-fastopen does not know its other end yet.

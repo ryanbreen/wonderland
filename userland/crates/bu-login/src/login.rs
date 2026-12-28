@@ -92,6 +92,7 @@ pub fn main(version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
         preserve: has(&parsed, "preserve"),
         shell: value(&parsed, "shell"),
         plain: has(&parsed, "no-host"),
+        apart: value(&parsed, "").is_some() && !root().join("etc/pam.d/remote").exists(),
     };
     let name = parsed.operands.first().map(|name| name.as_bytes().to_vec());
     match login.run(name, has(&parsed, "force")) {
@@ -121,6 +122,9 @@ struct Login<'a> {
     preserve: bool,
     shell: Option<&'a OsStr>,
     plain: bool,
+    /// The user comes from another host, and no file says that such a login gets the locale,
+    /// the environment, and the message of the day of one here.
+    apart: bool,
 }
 
 /// The answer to an attempt that starts no session.
@@ -223,8 +227,22 @@ impl Login<'_> {
         let failed = |why: String| Stop::Failed(why);
         let known = found.is_ok();
         let mut secret = None;
+        // As in Debian, the text goes to everyone who is asked for a password, and only root is
+        // asked at all. So the answer is the same for a name that does not exist.
+        let notice = root().join("etc/nologin");
+        let closed = !force && notice.exists();
+        if closed {
+            let mut text = files(&notice, "");
+            if !text.is_empty() {
+                text.push(b'\n');
+            }
+            input.print(&text);
+        }
+        let of_root = |status: &Status| status.entry.account.uid == 0;
         let checked = if force {
             found.and_then(su::current)
+        } else if closed && !found.as_ref().is_ok_and(of_root) {
+            Err("nologin".into())
         } else {
             let typed = input.secret(b"Password: ")?;
             let checked = su::check(found, &typed);
@@ -232,17 +250,10 @@ impl Login<'_> {
             checked
         };
         let checked = checked.and_then(|status| {
-            let uid = status.entry.account.uid;
-            if uid == 0 && !session::root_may_log_in(&self.defs, self.tty) {
+            if of_root(&status) && !session::root_may_log_in(&self.defs, self.tty) {
                 return Err("root-login".into());
             }
-            match files(&root().join("etc/nologin"), "") {
-                message if uid != 0 && root().join("etc/nologin").exists() => {
-                    input.print(&message);
-                    Err("nologin".into())
-                }
-                _ => Ok(status),
-            }
+            Ok(status)
         });
         let status = match checked {
             Ok(status) => status,
@@ -357,7 +368,12 @@ impl Login<'_> {
         if let Some(home) = std::env::var_os("HOME").filter(|_| self.preserve) {
             env.insert("HOME".into(), home);
         }
-        launch::add_system_variables(&mut env, account);
+        if self.apart {
+            let own = session::own_variables(&account.name).into_iter();
+            env.extend(own.map(|(name, value)| (name.into(), value.into())));
+        } else {
+            launch::add_system_variables(&mut env, account);
+        }
         let before = bu_sys::replace_umask(0o077);
         bu_sys::replace_umask(before);
         let file = self
@@ -427,6 +443,7 @@ impl Login<'_> {
             .config
             .value("MOTD_FILE")
             .unwrap_or(b"/usr/share/misc/motd:/run/motd:/etc/motd");
+        let list = if self.apart { b"" } else { list };
         for path in list.split(|&b| b == b':').filter(|path| !path.is_empty()) {
             let path = root().join(OsStr::from_bytes(path));
             out.extend(files(&path, ".motd"));

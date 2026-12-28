@@ -153,7 +153,7 @@ sign, add it as it is.
 .TP
 .B \-H, \-\-header FIELD
 Add a header or replace a default. Use a name followed by a colon
-to omit that field. End the name with a semicolon to send an empty value. An argument starting with @ reads lines from a file.
+to omit that field. End the name with a semicolon to send an empty value. A FIELD with no name does nothing. An argument starting with @ reads lines from a file.
 Each line of FIELD is a header of its own.
 A name with a blank or another character that no name of a field has ends the command with status 43, where the original
 sends it. A Cookie field takes the place of the text of
@@ -391,7 +391,7 @@ IPFS_GATEWAY or the file gateway in $IPFS_PATH or in .ipfs of the home directory
 .TP
 .B \-\-resolve HOST:PORT:ADDRESS
 Choose a connection address without changing the origin. Commas separate
-several addresses. A * stands for any host without an entry of its own, and - in
+several addresses, of which those of IPv6 are tried first. A * stands for any host without an entry of its own, and - in
 front with no address takes an earlier entry for the same host or * back.
 .TP
 .B \-\-alt\-svc FILE
@@ -998,6 +998,10 @@ Add an upload to the end of the file on the server.
 Transfer text, with the line ends of this machine. This works for TFTP too. For the web and for
 mail, this is
 .BR \-\-crlf .
+At the end of an ftp:// URL, ;type=A does the same for that one, ;type=D gives the names as with
+.BR \-l ,
+and ;type= with another letter transfers the file as it is. A question mark in such a URL ends the
+path, and what comes after it does nothing. Write %3F for one in a name.
 .TP
 .B \-Q, \-\-quote COMMAND
 Send COMMAND before the transfer. After a dash, send it afterward. After a plus
@@ -1861,6 +1865,16 @@ or the system's configuration.
 .TP
 .B \-\-engine NAME
 There are no engines, so this ends with status 53. The name list says so.
+.SS The notes of \-v
+A few notes differ from the original's. With
+.BR \-4 ,
+the addresses of localhost say "IPv6: (none)", where the original names ::1. After an empty reply the connection is closing,
+where the original says shutting down. A bad chunk, and a body in chunks that is larger than
+.B \-\-max\-filesize
+allows, give one note about the reason, where the original adds a second one. When a length in the header is above that size, the
+end of the header comes ahead of the note, and not after it. At the limit of
+.B \-\-max\-redirs
+the last note says that the connection is closing, where the original says first that it is left intact.
 .SS HTTP
 Compressed data that end too early give status 18, though the body has the length
 that the server named. The original curl reports success, and what is missing

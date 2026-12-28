@@ -407,12 +407,17 @@ impl Caller {
             return Ok(());
         };
         let (stdin, stderr) = (std::io::stdin(), std::io::stderr());
+        if status.age != PasswordAge::ChangeRequired {
+            // Only news, so it goes where the original's does, and nothing depends on it.
+            let stdout = std::io::stdout();
+            let output = Input::with_output(stdin.as_fd(), stdout.as_fd(), None, &ENDING);
+            output.print(notice.as_bytes());
+            output.print(b"\n");
+            return Ok(());
+        }
         let input = Input::with_output(stdin.as_fd(), stderr.as_fd(), None, &ENDING);
         input.print(notice.as_bytes());
         input.print(b"\n");
-        if status.age != PasswordAge::ChangeRequired {
-            return Ok(());
-        }
         let error = |e: std::io::Error| self.fail(&[bu_diag::file_error(&e).as_bytes()]);
         let _stop = Held::set(&[SIGTSTP], Sigaction::ignore()).map_err(error)?;
         let _ending = input.catch().map_err(error)?;

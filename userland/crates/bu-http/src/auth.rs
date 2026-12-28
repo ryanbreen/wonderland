@@ -373,11 +373,7 @@ pub fn unbase64(text: &[u8]) -> Option<Vec<u8>> {
 
 /// The best way to answer the challenges in these fields, and whether only
 /// the nonce of the last answer was stale.
-fn choose<'a>(
-    login: &Login,
-    fields: impl Iterator<Item = &'a [u8]>,
-    allow_basic: bool,
-) -> Result<(Method, bool)> {
+fn choose<'a>(fields: impl Iterator<Item = &'a [u8]>, allow_basic: bool) -> Result<(Method, bool)> {
     let mut challenges = Vec::new();
     for field in fields {
         parse(field, &mut challenges);
@@ -400,10 +396,6 @@ fn choose<'a>(
             "the server offers no authentication scheme this client supports",
         ));
     }
-    // RFC 7617 section 2: the first colon ends the user name.
-    if login.user.contains(&b':') {
-        return Err(denied("a user name with a colon cannot be sent as Basic"));
-    }
     Ok((Method::Basic, false))
 }
 
@@ -423,7 +415,7 @@ impl Gate {
     /// Take up the challenge of a 407 reply.
     pub fn challenge(&mut self, reply: &Response, allow_basic: bool) -> Result<()> {
         let fields = reply.headers(b"Proxy-Authenticate");
-        self.method = Some(choose(&self.login, fields, allow_basic)?.0);
+        self.method = Some(choose(fields, allow_basic)?.0);
         Ok(())
     }
     /// Answer with Basic, whatever else the proxy offers.
@@ -476,15 +468,8 @@ impl Auth {
     pub fn field(&mut self, url: &Url, head: bool) -> Option<Vec<u8>> {
         self.request_field(url, if head { b"HEAD" } else { b"GET" }, &[])
     }
-    pub fn start_basic(&mut self) -> Result<()> {
-        if self.login.as_ref().is_some_and(|l| l.user.contains(&b':')) {
-            return Err(denied("invalid Basic user name"));
-        }
-        self.send_basic();
-        Ok(())
-    }
-    /// As [`Auth::start_basic`], with any user name. The server cannot tell a
-    /// colon in the name from the one after it.
+    /// Answer with Basic before the server asks. The server cannot tell a colon in
+    /// the name of the user from the one after it (RFC 7617 section 2).
     pub fn send_basic(&mut self) {
         self.session = Some((Vec::new(), Method::Basic));
     }
@@ -519,16 +504,16 @@ impl Auth {
         allow_basic: bool,
     ) -> Result<()> {
         self.session = None;
-        let Some(login) = &self.login else {
+        if self.login.is_none() {
             return Err(denied("the server requires a user name and password"));
-        };
+        }
         if !self.covers(url) {
             return Err(denied(
                 "another server asks for a login; not sending it the one you gave",
             ));
         }
         let fields = reply.headers(b"WWW-Authenticate");
-        let (method, stale) = choose(login, fields, allow_basic)?;
+        let (method, stale) = choose(fields, allow_basic)?;
         if answers > usize::from(stale) {
             return Err(denied("the server refused the user name and password"));
         }
@@ -585,14 +570,13 @@ mod tests {
 
     #[test]
     fn only_auth_int_covers_the_body() {
-        let login = login(b"u", b"p");
         for (qop, covers) in [
             ("auth", false),
             ("auth-int", true),
             ("auth-int,auth", false),
         ] {
             let field = format!("Digest realm=\"r\", nonce=\"n\", qop=\"{qop}\"");
-            let (method, _) = choose(&login, [field.as_bytes()].into_iter(), false).unwrap();
+            let (method, _) = choose([field.as_bytes()].into_iter(), false).unwrap();
             assert_eq!(method.hashes_body(), covers, "{qop}");
         }
     }

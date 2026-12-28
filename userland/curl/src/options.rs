@@ -484,6 +484,18 @@ impl Parser {
                 }
             }
             Takes::Seconds => {
+                if !value.first().is_some_and(u8::is_ascii_digit) {
+                    return Err(Fault::Improper);
+                }
+                // The original has this message for a point without a digit behind it too.
+                let part = value.iter().position(|b| !b.is_ascii_digit());
+                let part = part.and_then(|at| value[at..].strip_prefix(b"."));
+                if part.is_some_and(|part| {
+                    let end = part.iter().take_while(|b| b.is_ascii_digit()).count();
+                    end == 0 || number(&part[..end]).is_none()
+                }) {
+                    return Err(Fault::Large);
+                }
                 super::transfer::duration(Some(value)).map_err(|_| Fault::Improper)?;
             }
             Takes::Size => size(value)
