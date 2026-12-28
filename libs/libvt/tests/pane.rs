@@ -1,0 +1,47 @@
+//! What a pane of a multiplexer asks of the emulator.
+use libvt::{Cell, Notice, Rows, TermEmu};
+
+fn text<'a>(cells: impl IntoIterator<Item = &'a Cell>) -> String { cells.into_iter().map(|cell| cell.ch).collect::<String>().trim_end().to_owned() }
+
+#[test]
+fn rows_leave_in_order_and_once() {
+    let mut vt = TermEmu::new_pane(10, 3);
+    let mut seen = Vec::new();
+    let mut spare = Rows::default();
+    for n in 0..500 {
+        vt.feed(format!("{n}\r\n").as_bytes());
+        if n % 7 == 0 {
+            spare = vt.left_rows(spare);
+            seen.extend(spare.iter().map(text));
+            spare.clear();
+        }
+    }
+    seen.extend(vt.left_rows(spare).iter().map(text));
+    assert_eq!(seen, (0..498).map(|n| n.to_string()).collect::<Vec<_>>());
+    let screen: Vec<String> = vt.main().cells.chunks_exact(10).map(text).collect();
+    assert_eq!(screen, ["498", "499", ""]);
+    // A cleared screen goes to the history too, and the other screen never does.
+    vt.feed(b"\x1b[H\x1b[J");
+    assert_eq!(vt.left_rows(Rows::default()).iter().map(text).collect::<Vec<_>>(), ["498", "499"]);
+    vt.feed(b"\x1b[?1049ha\r\nb\r\nc\r\nd\r\n");
+    assert!(vt.left_rows(Rows::default()).is_empty());
+}
+
+#[test]
+fn joined_characters_take_one_place() {
+    let mut vt = TermEmu::new_pane(20, 2);
+    vt.feed("👩\u{200d}💻🇺🇸e\u{301}!".as_bytes());
+    let cells: Vec<Cell> = vt.main().cells[..6].to_vec();
+    assert_eq!((cells[0].ch, cells[2].ch, cells[4].ch, cells[5].ch), ('👩', '🇺', 'e', '!'));
+    assert_eq!(vt.rare(&cells[0]).marks[..2], ['\u{200d}', '💻']);
+    assert_eq!(vt.rare(&cells[4]).marks[0], '\u{301}');
+}
+
+#[test]
+fn a_program_is_heard() {
+    let mut vt = TermEmu::new_pane(20, 2);
+    vt.feed(b"\x1b]2;name\x07\x1b]52;c;YWJj\x1b\\\x07");
+    let notices = vt.notices();
+    assert!(matches!(&notices[..], [Notice::Title(title), Notice::Clipboard(..), Notice::Bell] if title == b"name"));
+    assert!(vt.notices().is_empty());
+}

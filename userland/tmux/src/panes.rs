@@ -57,7 +57,7 @@ impl Server {
             id, window, pid: 0, terminal: None, tty: String::new(), vt: TermEmu::new_pane(size.0, size.1), history: History { limit, ..History::default() },
             options: Default::default(), path, command: if start.command.is_empty() { Vec::new() } else { command.clone() }, shell, title: self.host.clone(),
             reported_path: String::new(), modes: Vec::new(), search: None, ended: None, dead_since: 0, input_off: false, pipe: None,
-            waiting: VecDeque::new(), writes: false, x: 0, y: 0, unseen: false, used: 0, resize_due: false, focused: false, empty,
+            waiting: VecDeque::new(), writes: false, x: 0, y: 0, unseen: false, used: 0, resize_due: false, typed: false, focused: false, empty,
         };
         if !empty {
             self.launch(&mut pane, session, &command, &start.environment).map_err(|error| format!("create pane failed: {error}"))?;
@@ -200,7 +200,7 @@ impl Server {
     pub fn read_pane(&mut self, id: u32) -> bool {
         let Some(terminal) = self.panes.get_mut(&id).and_then(|pane| pane.terminal.as_mut()) else { return false };
         let mut buffer = std::mem::take(&mut self.buffer);
-        buffer.resize(65536, 0);
+        buffer.resize(32768, 0);
         // A program gets a turn like all others, whatever it writes.
         let mut there = true;
         let mut used = 0;
@@ -243,9 +243,13 @@ impl Server {
         if !naming && self.flag(Place { window: Some(window), ..Place::default() }, "automatic-rename") { self.after(Duration::from_millis(500), Timer::Rename(window)); }
         else if !naming { if let Some(own) = self.windows.get_mut(&window) { own.naming = false; } }
         let mut seen = false;
+        let typed = self.panes.get_mut(&id).is_some_and(|pane| std::mem::take(&mut pane.typed));
         if shown {
             for client in self.clients.values_mut() {
-                if client.session.and_then(|id| self.sessions.get(&id)).and_then(|session| session.window()) == Some(window) { client.dirty = true; seen = true; }
+                if client.session.and_then(|id| self.sessions.get(&id)).and_then(|session| session.window()) != Some(window) { continue; }
+                (client.dirty, seen) = (true, true);
+                // The echo of a key is not held back by what another pane writes.
+                if typed { (client.busy, client.draw_due) = (false, false); }
             }
         }
         if let Some(pane) = self.panes.get_mut(&id) { pane.unseen = !seen || !pane.modes.is_empty(); }

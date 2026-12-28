@@ -153,6 +153,9 @@ strip = "symbols"
 opt-level = 3
 strip = "symbols"
 
+[profile.release.package.libvt]
+opt-level = 3
+
 [profile.release.package.ls]
 opt-level = 3
 strip = "symbols"
@@ -190,6 +193,10 @@ opt-level = 3
 strip = "symbols"
 
 [profile.release.package.tail]
+opt-level = 3
+strip = "symbols"
+
+[profile.release.package.tmux]
 opt-level = 3
 strip = "symbols"
 

@@ -276,6 +276,7 @@ impl Server {
         let (extended, always) = (extended != "off", extended == "always");
         let (csi_u, backspace) = (self.text(place, "extended-keys-format") == "csi-u", self.key_option_at(place, "backspace"));
         let Some(pane) = self.panes.get_mut(&id).filter(|pane| pane.modes.is_empty() && !pane.input_off) else { return };
+        pane.typed = true;
         if let Some(event) = mouse {
             if let Some((x, y)) = event.in_pane(pane) { pane.vt.mouse(event.event, event.released, x, y); }
             let bytes: Vec<u8> = pane.vt.replies.drain(..).collect();

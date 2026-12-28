@@ -132,6 +132,8 @@ pub struct Pane {
     pub used: u64,
     /// The size that its terminal still has to get.
     pub resize_due: bool,
+    /// A key went to its program, which has not written since.
+    pub typed: bool,
     pub focused: bool,
     /// It has no program, and shows what commands give it.
     pub empty: bool,

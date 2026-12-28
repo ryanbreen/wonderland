@@ -110,12 +110,10 @@ impl Line {
 
     /// The line of a row that leaves the screen.
     fn of_cells(vt: &TermEmu, cells: &[Cell], plain: &mut Vec<u8>) -> Self {
+        if !cells.iter().all(|cell| cell.ch.is_ascii() & cell.is_plain()) { return Self::new(&text_of(vt, cells), continues(vt, cells)); }
         plain.clear();
         plain.push(0);
-        for cell in cells {
-            if !cell.ch.is_ascii() || !is_plain(cell) { return Self::new(&text_of(vt, cells), continues(vt, cells)); }
-            plain.push(cell.ch as u8);
-        }
+        plain.extend(cells.iter().map(|cell| cell.ch as u8));
         Self(plain[..].into())
     }
 
@@ -148,15 +146,8 @@ impl Line {
     }
 }
 
-/// Whether a cell has nothing but a character.
-fn is_plain(cell: &Cell) -> bool {
-    use libvt::Ink::Default;
-    !(cell.bold || cell.underline || cell.inverse || cell.is_rare() || cell.italic() || cell.struck() || cell.blinks() || cell.faint())
-        && cell.fg_ink() == Default && cell.bg_ink() == Default
-}
-
 pub fn look(vt: &TermEmu, cell: &Cell) -> (Look, [char; libvt::MARKS]) {
-    if is_plain(cell) { return (Look::default(), ['\0'; libvt::MARKS]); }
+    if cell.is_plain() { return (Look::default(), ['\0'; libvt::MARKS]); }
     let mut look = Look { fg: cell.fg_ink().into(), bg: cell.bg_ink().into(), ..Look::default() };
     let mut set = |on: bool, bit: u16| if on { look.attrs |= bit };
     set(cell.bold, cell::BOLD);
@@ -217,19 +208,26 @@ pub struct History {
     pub total: u64,
     /// When lines came: the number of the first line that came at a time.
     pub times: VecDeque<(u64, i64)>,
+    /// Memory for the next rows, and for one line.
+    pub spare: libvt::Rows,
     pub buffer: Vec<u8>,
 }
 
 impl History {
     /// Take the lines that left the screen since the last time.
     pub fn drain(&mut self, vt: &mut TermEmu) {
-        if vt.scrollback.lines.is_empty() { return; }
-        let rows = std::mem::take(&mut vt.scrollback.lines);
+        let mut rows = vt.left_rows(std::mem::take(&mut self.spare));
+        if rows.is_empty() {
+            self.spare = rows;
+            return;
+        }
         let time = crate::model::now();
         if self.times.back().is_none_or(|&(_, last)| last != time) { self.times.push_back((self.total, time)); }
         self.total += rows.len() as u64;
         let skip = rows.len().saturating_sub(self.limit);
         for row in rows.iter().skip(skip) { self.lines.push_back(Line::of_cells(vt, row, &mut self.buffer)); }
+        rows.clear();
+        self.spare = rows;
         self.trim();
     }
 

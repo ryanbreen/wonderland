@@ -1,6 +1,6 @@
 //! What the pane of a terminal multiplexer needs besides: the colors as the program named them, the
 //! kinds of underlines, links, which rows go on in the next one, and word of what the program asks
-//! of its terminal. The owner keeps the history: it takes the rows in `scrollback.lines`.
+//! of its terminal. The owner keeps the history: it takes the rows that left the screen.
 use super::*;
 
 // The bits that a pane's cell has besides: which of its two colors is one of 24 bits, and faint text.
@@ -98,6 +98,8 @@ pub struct Main<'a> {
 }
 
 pub(super) struct Pane {
+    /// Rows that left the main screen.
+    pub left: Rows,
     pub notices: Vec<Notice>,
     /// The first one is the rare thing that most cells have: nothing.
     rares: Vec<Rare>,
@@ -113,13 +115,36 @@ pub(super) struct Pane {
     pub key_mode: u8,
 }
 
+/// Rows of a screen, each as far as something is in it.
+#[derive(Default)]
+pub struct Rows {
+    cells: Vec<Cell>,
+    ends: Vec<usize>,
+}
+
+impl Rows {
+    pub(super) fn push(&mut self, row: &[Cell]) {
+        self.cells.extend_from_slice(row);
+        self.ends.push(self.cells.len());
+    }
+
+    pub fn len(&self) -> usize { self.ends.len() }
+    pub fn is_empty(&self) -> bool { self.ends.is_empty() }
+    pub fn clear(&mut self) { (self.cells.clear(), self.ends.clear()); }
+
+    pub fn iter(&self) -> impl Iterator<Item = &[Cell]> {
+        let mut start = 0;
+        self.ends.iter().map(move |&end| &self.cells[core::mem::replace(&mut start, end)..end])
+    }
+}
+
 /// Links that a pane keeps apart. Past that, text has none.
 const LINKS: usize = 20_000;
 
 impl Pane {
     pub fn new() -> Self {
         Self {
-            notices: Vec::new(), rares: vec![Rare::default()], places: BTreeMap::new(), links: Vec::new(), link_places: BTreeMap::new(),
+            left: Rows::default(), notices: Vec::new(), rares: vec![Rare::default()], places: BTreeMap::new(), links: Vec::new(), link_places: BTreeMap::new(),
             colors: [None; 2], outside: [None; 2], alternate_allowed: true, keeps_cleared: true, key_mode: 0,
         }
     }
@@ -157,7 +182,11 @@ pub(super) fn erased(bg: Ink) -> Cell {
 
 /// The cells of a row up to the last one in which something was put, or that says that the text goes on.
 pub fn used(row: &[Cell]) -> &[Cell] {
-    &row[..row.iter().rposition(|cell| cell.is_written() || cell.more != 0).map_or(0, |last| last + 1)]
+    let has = |cell: &Cell| cell.is_written() | (cell.more != 0);
+    let mut end = row.len();
+    // Most rows end in many empty cells: look at eight at once.
+    while end >= 8 && !row[end - 8..end].iter().fold(false, |any, cell| any | has(cell)) { end -= 8; }
+    &row[..row[..end].iter().rposition(has).map_or(0, |last| last + 1)]
 }
 
 /// A place in which nothing was put.
@@ -186,14 +215,19 @@ impl Cell {
     pub fn bg_ink(&self) -> Ink { ink(self.bg, self.flags & BG_FIXED != 0) }
     pub fn faint(&self) -> bool { self.flags & FAINT != 0 }
     /// Whether something is here, if only a space or a color.
-    pub fn is_written(&self) -> bool { self.flags & FG_FIXED != 0 || self.fg.g != NOTHING }
+    pub fn is_written(&self) -> bool { (self.flags & FG_FIXED != 0) | (self.fg.g != NOTHING) }
     /// Whether it has something that `TermEmu::rare` tells.
     pub fn is_rare(&self) -> bool { self.more != 0 }
+    /// Whether it has a character, and nothing else.
+    pub fn is_plain(&self) -> bool {
+        let named = |color: Color| (color.g == BASIC) | (color.g == INDEXED);
+        !((self.more != 0) | (self.flags != 0) | self.bold | self.underline | self.inverse | named(self.fg) | named(self.bg))
+    }
 }
 
 impl TermEmu {
     /// The terminal of a multiplexer's pane. It keeps no history: the owner takes the rows that leave
-    /// the screen from `scrollback.lines`, and asks for `notices`.
+    /// the screen from `left_rows`, and asks for `notices`.
     pub fn new_pane(cols: usize, rows: usize) -> Self {
         let mut pane = Self { pane: Some(Box::new(Pane::new())), charsets: Charsets::PLAIN, ..Self::new_wide(cols, rows) };
         pane.cells.fill(erased(Ink::Default));
@@ -299,10 +333,11 @@ impl TermEmu {
             let all = core::mem::replace(&mut pane.rares, vec![Rare::default()]);
             pane.places.clear();
             let screens = self.main_screen.iter_mut().map(|main| &mut main.cells).chain([&mut self.cells]);
-            let rows = self.scrollback.lines.iter_mut().flatten();
-            for cell in screens.flat_map(|cells| cells.iter_mut()).chain(rows).filter(|cell| cell.more != 0) {
+            let mut left = core::mem::take(&mut pane.left);
+            for cell in screens.flat_map(|cells| cells.iter_mut()).chain(&mut left.cells).filter(|cell| cell.more != 0) {
                 cell.more = pane.place(all[usize::from(cell.more)]);
             }
+            pane.left = left;
         }
         pane.place(rare)
     }
@@ -312,6 +347,12 @@ impl TermEmu {
         if self.pane.is_none() { return; }
         let Pen { rare, hidden, overline, line, .. } = self.pen;
         self.pen.place = self.rare_place(Rare { hidden, overline, line: if line > 1 { line } else { 0 }, ..rare });
+    }
+
+    /// The rows that left the screen since the last time, in exchange for memory for the next ones.
+    pub fn left_rows(&mut self, spare: Rows) -> Rows {
+        let Some(pane) = &mut self.pane else { return spare };
+        core::mem::replace(&mut pane.left, spare)
     }
 
     /// The row of the cursor goes on in the next one.
@@ -438,10 +479,11 @@ impl TermEmu {
 
     /// Put the screen in the history before it is cleared, up to its last row with text.
     pub(super) fn keep_cleared(&mut self) {
-        if self.alternate || !self.pane.as_ref().is_some_and(|pane| pane.keeps_cleared) { return; }
+        if self.alternate { return; }
+        let Some(pane) = self.pane.as_mut().filter(|pane| pane.keeps_cleared) else { return };
         let last = self.cells.chunks_exact(self.cols).rposition(|row| !used(row).is_empty());
         for row in self.cells.chunks_exact(self.cols).take(last.map_or(0, |last| last + 1)) {
-            self.scrollback.lines.push_back(used(row).to_vec());
+            pane.left.push(used(row));
         }
     }
 

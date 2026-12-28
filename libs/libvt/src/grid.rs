@@ -22,10 +22,10 @@ impl Grid {
             return;
         }
         // Room for as many rows as the screen has, so that each of them pays for one row here.
-        let mut memory = Vec::with_capacity(self.len * 2);
-        memory.extend_from_slice(&self[count..]);
-        memory.resize(self.len * 2, blank);
-        (self.memory, self.start) = (memory, 0);
+        self.memory.copy_within(self.start + count..end, 0);
+        self.memory.resize(self.len * 2, blank);
+        self.memory[self.len - count..self.len].fill(blank);
+        self.start = 0;
     }
 }
 

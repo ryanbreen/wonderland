@@ -222,8 +222,7 @@ impl Decoder {
             (Some(0x1b), Some(b'[')) if self.waiting.len() > 3 || !expired => self.control(2, META, expired),
             (Some(0x1b), Some(b'O')) if self.waiting.len() > 3 => self.single(2, META),
             (Some(0x1b), None) if !expired => Step::Wait,
-            (Some(0x1b), None) => self.took(2, Input::Key(Key { mods: META, base: Base::Char('\x1b') })),
-            (Some(0x1b), _) => self.took(1, Input::Key(Key::char('\x1b'))),
+            (Some(0x1b), _) => self.took(2, Input::Key(Key { mods: META, base: Base::Char('\x1b') })),
             _ => self.plain(1, META, expired),
         }
     }

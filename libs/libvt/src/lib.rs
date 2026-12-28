@@ -9,7 +9,7 @@ mod pane;
 mod rewrap;
 
 use grid::Grid;
-pub use pane::{is_regional, joins, unwritten, used, widens, Drawn, Main, Notice, Rare, MARKS};
+pub use pane::{is_regional, joins, unwritten, used, widens, Drawn, Main, Notice, Rare, Rows, MARKS};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Color { pub r: u8, pub g: u8, pub b: u8 }
@@ -1163,6 +1163,7 @@ impl TermEmu {
             3 => {
                 self.notify(Notice::ForgetHistory);
                 self.scrollback.lines.clear();
+                if let Some(pane) = &mut self.pane { pane.left.clear(); }
                 self.lifted = 0;
                 return;
             }
@@ -1500,8 +1501,8 @@ impl TermEmu {
         let whole = (self.scroll_top, self.scroll_bottom) == (0, self.rows - 1);
         if !self.alternate && (whole || self.pane.is_some()) && (self.left, self.right) == (0, self.cols - 1) {
             for row in self.cells.chunks_exact(self.cols).take(self.scroll_bottom + 1).skip(self.scroll_top).take(count) {
-                if self.pane.is_some() {
-                    self.scrollback.lines.push_back(pane::used(row).to_vec());
+                if let Some(pane) = &mut self.pane {
+                    pane.left.push(pane::used(row));
                     continue;
                 }
                 // A narrower window can have made more rows of them.
@@ -1557,13 +1558,8 @@ impl TermEmu {
     /// owner has yet to send, and signal a new screen to observers such as bterm.
     fn reset(&mut self) {
         // The owner of a pane keeps the screen that goes.
-        let mut kept = Scrollback::default();
-        if self.pane.is_some() {
-            self.keep_cleared();
-            core::mem::swap(&mut kept, &mut self.scrollback);
-        }
+        self.keep_cleared();
         *self = Self {
-            scrollback: kept,
             replies: core::mem::take(&mut self.replies),
             wide_cells: self.wide_cells,
             screen_generation: self.screen_generation.wrapping_add(1),
