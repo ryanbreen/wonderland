@@ -1,7 +1,7 @@
 //! Texts of which every match has to contain one, for the search of many lines
 //! at a time. Most lines hold none of them, and a scan for a few texts passes
 //! those far faster than any automaton can.
-use super::prefix::{chunk, find_last_byte, splat, zeros};
+use super::prefix::{chunk, find_last_byte, splat, zeros, Prefix};
 use super::windows::Window;
 use super::{Assert, Charset, Context, Inst, Item, Prog, Unit};
 
@@ -255,6 +255,13 @@ impl Needles {
         })
     }
 
+    /// Whether a place that `find` gives is always where the first PREFIX of its line starts.
+    pub(super) fn is(&self, prefix: &Prefix) -> bool {
+        match &self.list[..] {
+            [n] => !n.fold && n.sure && prefix.is(&n.bytes),
+            _ => false,
+        }
+    }
     /// Whether an automaton finds many of them faster.
     pub(super) fn slow(&self) -> bool {
         self.list.len() > 2

@@ -2,9 +2,11 @@
 //! without an archive between them.
 use super::*;
 use extract::{clean, Root};
+use std::cell::OnceCell;
 use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::os::unix::fs::MetadataExt;
+use std::path::PathBuf;
 
 fn failed(name: &[u8], action: &str, e: &io::Error) -> io::Error {
     let why = bu_diag::file_error(e);
@@ -47,6 +49,26 @@ pub fn run(o: &Options) -> Result<()> {
     failure.map_or(finish, Err)
 }
 
+/// The file that a member is made from.
+pub struct Original {
+    path: PathBuf,
+    /// The member is what the path leads to, even if that is a link.
+    followed: bool,
+}
+impl Original {
+    /// The path without links. The file itself is resolved only when it is a link to follow.
+    pub fn real(&self) -> Result<PathBuf> {
+        match (self.path.parent(), self.path.file_name()) {
+            (Some(dir), Some(leaf)) if !self.followed => {
+                let here = dir.as_os_str().is_empty();
+                let dir = if here { Path::new(".") } else { dir };
+                Ok(fs::canonicalize(dir)?.join(leaf))
+            }
+            _ => fs::canonicalize(&self.path),
+        }
+    }
+}
+
 /// Copy one file, and return the size of the data copied.
 fn copy(
     o: &Options,
@@ -79,21 +101,15 @@ fn copy(
         return Ok(0);
     }
     e.validate()?;
-    // Only the file itself is resolved when it is a link to follow.
-    let real = match (source.parent(), source.file_name()) {
-        (Some(dir), Some(leaf)) if !o.dereference => {
-            let dir = if dir.as_os_str().is_empty() {
-                Path::new(".")
-            } else {
-                dir
-            };
-            fs::canonicalize(dir)?.join(leaf)
-        }
-        _ => fs::canonicalize(&source)?,
+    let original = Original {
+        path: source.clone(),
+        followed: o.dereference,
     };
-    root.source = Some(real.clone());
+    let real = o.cpio.link && !matches!(e.kind(), DIR | SYM);
+    let real = real.then(|| original.real()).transpose()?;
+    root.source = Some(original);
     root.show(&e.name, shown.clone());
-    if o.cpio.link && !matches!(e.kind(), DIR | SYM) {
+    if let Some(real) = real {
         match root.link(o, &e, &real)? {
             Some(true) => {
                 if o.verbose {
@@ -106,8 +122,8 @@ fn copy(
             None => {}
         }
     }
+    let (file, mut opened) = (OnceCell::new(), None);
     let mut data: Box<dyn BufRead> = Box::new(io::empty());
-    let mut file = None;
     match e.kind() {
         SYM => e.link = fs::read_link(&source)?.as_os_str().as_bytes().to_vec(),
         FILE => {
@@ -122,8 +138,11 @@ fn copy(
                     return Err(bad("source changed before reading"));
                 }
                 (e.size, e.stored) = (now.len(), now.len());
-                data = Box::new(io::BufReader::with_capacity(1 << 16, input.try_clone()?));
-                file = Some(input);
+                let file = file.get_or_init(|| input);
+                // A small file takes one read.
+                let room = now.len().clamp(1 << 9, 1 << 16) as usize;
+                data = Box::new(io::BufReader::with_capacity(room, file));
+                opened = Some(file);
             }
         }
         _ => {}
@@ -133,7 +152,7 @@ fn copy(
         done(o, &e, &shown)?;
     }
     added?;
-    if let Some(file) = &file {
+    if let Some(file) = opened {
         o.metadata.restore(file, &m)?;
     }
     if root.skipped {
@@ -143,7 +162,7 @@ fn copy(
         if o.verbose {
             linked(&root.said(&e.link), &shown);
         }
-    } else if e.kind() == FILE {
+    } else if e.kind() == FILE && m.nlink() > 1 {
         links.insert(e.id, e.name.clone());
     }
     let size = e.stored;

@@ -177,12 +177,6 @@ impl Around {
         })
     }
 
-    /// Whether a word that starts here is the name of a command.
-    pub fn starts_command(line: &[u8], start: usize) -> bool {
-        let found = Self::find(line, line.len());
-        found.is_some_and(|own| own.is_initial(line.len()) && own.name.start == start)
-    }
-
     /// Whether the cursor is where the name of the command is.
     pub fn is_initial(&self, point: usize) -> bool {
         point <= self.name.end

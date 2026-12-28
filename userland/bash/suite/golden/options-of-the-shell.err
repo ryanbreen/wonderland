@@ -1,0 +1,9 @@
+{prog}: /usr/share/bashdb/bashdb-main.inc: No such file or directory
+{prog}: warning: cannot start debugger; debugging mode disabled
+{prog}: -c: option requires an argument
++ echo a
++ echo n b
++ echo a
+echo "a b"
++ echo 'a b'
+{prog}: line 1: nope: unbound variable

@@ -175,6 +175,7 @@ impl<W: Fill> Writer<'_, W> {
         // Keep padded short reads out of the link table and removal queue.
         let mut complete = true;
         let mut data = None;
+        let looks = self.o.tar || self.o.metadata.sets_atime();
         let labels = self.o.labels.acls || self.o.labels.selinux;
         let collect =
             (self.o.xattrs.enabled || labels) && matches!(e.kind(), FILE | DIR) && !e.hard;
@@ -191,11 +192,13 @@ impl<W: Fill> Writer<'_, W> {
                 }
                 Ok(file) => file,
             };
-            let source = file.metadata()?;
-            if (source.dev(), source.ino()) != e.id && self.o.tar {
+            // cpio compares nothing, and only needs the times to set one of them back.
+            let source = looks.then(|| file.metadata()).transpose()?;
+            let other = |m: &fs::Metadata| (m.dev(), m.ino()) != e.id;
+            if self.o.tar && source.as_ref().is_some_and(other) {
                 return Err(bad("source changed before reading"));
             }
-            if collect {
+            if let Some(source) = source.as_ref().filter(|_| collect) {
                 if self.o.xattrs.enabled {
                     e.xattrs = self.o.xattrs.collect(&file)?;
                 }
@@ -265,12 +268,13 @@ impl<W: Fill> Writer<'_, W> {
             } else {
                 self.out.copy(&mut file, e.size)
             };
-            let now = file.metadata();
-            let restored = self.o.metadata.restore(&file, &source);
+            let now = looks.then(|| file.metadata());
+            let restore = |m| self.o.metadata.restore(&file, m);
+            let restored = source.as_ref().map_or(Ok(()), restore);
             // The state is compared again when the file is removed, or named once more.
             let again = self.o.metadata.remove || self.o.files.len() > 1 || self.o.op != b'c';
             if again && self.o.metadata.sets_atime() {
-                if let (Ok(before), Ok(after)) = (&now, file.metadata()) {
+                if let (Some(Ok(before)), Ok(after)) = (&now, file.metadata()) {
                     self.o.metadata.touched(before, &after);
                 }
             }
@@ -312,7 +316,9 @@ impl<W: Fill> Writer<'_, W> {
             zeros(&mut self.out, pad(e.stored, self.format.align()))?;
             if self.o.tar
                 && complete
-                && now.is_ok_and(|now| changed(&source, &now, true) || now.len() != e.size)
+                && source.zip(now).is_some_and(|(source, now)| {
+                    now.is_ok_and(|now| changed(&source, &now, true) || now.len() != e.size)
+                })
             {
                 self.moved(original, "file-changed", CHANGED)?;
             }
@@ -784,17 +790,22 @@ pub(super) fn run(
             }
         })
         .transpose()?;
-    let mut dest = file
-        .as_ref()
-        .map(File::metadata)
-        .transpose()?
-        .map(|m| (m.dev(), m.ino()));
-    if o.tar && file.is_none() {
+    let id = |m: &fs::Metadata| (m.dev(), m.ino());
+    let plain = |m: &fs::Metadata| !matches!(m.mode() & TYPE, CHAR | BLOCK);
+    let dest = if let Some(file) = &file {
+        let m = file.metadata()?;
+        o.progress.whole.set(!o.tar && plain(&m));
+        Some(id(&m))
+    } else {
         use std::os::fd::AsFd;
-        let out = File::from(io::stdout().as_fd().try_clone_to_owned()?).metadata();
-        let out = out.ok().filter(fs::Metadata::is_file);
-        dest = out.map(|m| (m.dev(), m.ino()));
-    }
+        let out = io::stdout().as_fd().try_clone_to_owned();
+        let out = match out.and_then(|out| File::from(out).metadata()) {
+            Err(err) if o.tar => return Err(err),
+            out => out.ok(),
+        };
+        o.progress.whole.set(!o.tar && out.as_ref().is_some_and(plain));
+        out.filter(|m| o.tar && m.is_file()).as_ref().map(id)
+    };
     let mut left_out = None;
     let produce = |sink: &mut dyn Write| {
         archive(
@@ -845,7 +856,7 @@ pub(super) fn archive(
         .format
         .unwrap_or(if o.tar { Format::Gnu } else { Format::Bin });
     let bulk = o.op == b'c' && o.reads_ahead();
-    let piece = if bulk {
+    let piece = if bulk || o.progress.whole.get() {
         progress::BULK
     } else {
         o.blocking.buffer()

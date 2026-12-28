@@ -43,17 +43,17 @@ pub fn with<T: Send>(size: usize, f: impl Fn(Stack) -> T + Sync) -> T {
 
 #[test]
 fn deep_statements_and_functions_end_in_an_error() {
-    use crate::{parser, Machine, Scope};
+    use crate::{parser, Machine};
     let run = |text: &str, stack| {
         let mut m = Machine {
             ibase: 10,
             obase: 10,
-            scopes: vec![Scope::default()],
             stack,
             ..Default::default()
         };
         m.lexer.line(text.as_bytes(), 1, false);
-        let (notes, body) = parser::parse(&m.lexer, 2, &mut m.voids, stack, &mut None);
+        let (notes, body) =
+            parser::parse(&m.lexer, 2, (&mut m.voids, &mut m.names), stack, &mut None);
         let notes: Vec<_> = notes.into_iter().map(|note| note.message).collect();
         match body {
             None => Err(notes.concat()),

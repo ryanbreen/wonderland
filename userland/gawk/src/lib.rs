@@ -144,6 +144,7 @@ pub fn run_with_args(
     version: &'static str,
     argv: impl Iterator<Item = std::ffi::OsString>,
 ) -> ExitCode {
+    let _keeper = bu_sys::heap::keep();
     let cfg = match cli::parse(version, argv) {
         Ok(Some(c)) => c,
         Ok(None) => return ExitCode::SUCCESS,

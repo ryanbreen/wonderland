@@ -25,6 +25,7 @@ use bu_sys::{
     screen::poll_input,
     shell::{self as sys, Fork},
     signal::{SignalSet, SIGCHLD, SIGINT},
+    terminal_attributes,
 };
 use std::{
     borrow::Cow,
@@ -95,6 +96,12 @@ fn names_job(and_or: &AndOr) -> bool {
         _ => false,
     };
     named && and_or.rest.is_empty() && !and_or.first.bang
+}
+
+/// Whether the standard input is a terminal that has gone away, as when a connection is cut.
+fn terminal_is_gone() -> bool {
+    let error = terminal_attributes(std::io::stdin().as_fd()).err();
+    error.is_some_and(|error| error.raw_os_error() == Some(EIO))
 }
 
 /// What a command that is not a special built-in runs.
@@ -181,7 +188,13 @@ impl Shell {
                 self.record(&input.entry, function);
             }
             match command {
-                Ok(None) => break,
+                Ok(None) => {
+                    // On macOS the terminal can still answer then, but the signal is there.
+                    if typed && (self.traps.is_hung_up() || terminal_is_gone()) {
+                        self.wait_for_hangup()?;
+                    }
+                    break;
+                }
                 Ok(Some(list)) => {
                     let outer = self.levels == 0 && !self.starting && label.is_empty();
                     if self.skips() || list.0.is_empty() {
@@ -192,6 +205,10 @@ impl Shell {
                         continue;
                     }
                     input.ran = true;
+                    // An end of the input that ended this command does not end the shell.
+                    if typed && !self.bash {
+                        input.reopen();
+                    }
                     // The commands of a script count too, but not those of
                     // a file that it runs.
                     let own = self.bash && !self.session && outer;
@@ -227,7 +244,7 @@ impl Shell {
                     // the command before it, which ends a script.
                     let own = self.bash && self.levels == 0 && matches!(label, "" | "-c");
                     let stays = own && error.in_quotes && !light && self.status != 0;
-                    self.syntax_error(error, label);
+                    self.syntax_error(&error, label);
                     if !stays {
                         self.status = if light { FAILURE } else { TROUBLE }.into();
                     }
@@ -244,6 +261,10 @@ impl Shell {
                     // It ends a file, but not the session.
                     if self.bash && !typed {
                         return Ok(());
+                    }
+                    // Nor does one that left it without its rest.
+                    if !self.bash {
+                        input.reopen();
                     }
                 }
             }
@@ -262,7 +283,7 @@ impl Shell {
         self.error_text(&[self.short_name(), text, reason.as_bytes(), b"\n"].concat());
     }
 
-    /// When a terminal goes away, reading fails a moment before SIGHUP comes,
+    /// When a terminal goes away, reading fails or ends a moment before SIGHUP comes,
     /// which ends the shell and its jobs in the way that they expect.
     fn wait_for_hangup(&mut self) -> Flow {
         for _ in 0..50 {
@@ -271,10 +292,11 @@ impl Shell {
             }
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
+        self.traps.drop_hangup();
         self.run_traps()
     }
 
-    pub fn syntax_error(&mut self, error: SyntaxError, label: &str) {
+    pub fn syntax_error(&mut self, error: &SyntaxError, label: &str) {
         let mut prefix = self.shown_source().to_vec();
         let own = self.bash && self.session;
         // At a prompt a message names the file that has the error, and the
@@ -315,8 +337,8 @@ impl Shell {
         } else {
             text.extend([&prefix[..], &error.message, b"\n"].concat());
         }
-        if let Some(source) = error.source.filter(|_| lines && !brief) {
-            text.extend([&prefix[..], b"`", &source, b"'\n"].concat());
+        if let Some(source) = error.source.as_ref().filter(|_| lines && !brief) {
+            text.extend([&prefix[..], b"`", source, b"'\n"].concat());
         }
         self.error_text(&text);
     }
@@ -2664,7 +2686,8 @@ impl Shell {
             self.environment()
         };
         self.poll_before_start();
-        let pid = sys::start(&own_path, &arguments, &environment, defaults)?;
+        let endings = self.traps.endings();
+        let pid = sys::start(&own_path, &arguments, &environment, defaults, endings)?;
         self.jobs.started(pid);
         Ok(pid)
     }

@@ -15,28 +15,36 @@ use std::ptr;
 pub(crate) const STEP: usize = 16;
 /// How many such sizes there are.
 pub(crate) const SIZES: usize = 64;
-/// The most bytes that a thread puts aside.
-const MOST: usize = 256 << 10;
+/// Above them there are four sizes for each power of two, up to 2^LARGEST.
+const LARGEST: usize = 19;
+const ALL: usize = SIZES + 4 * (LARGEST - 10);
+/// The most bytes that a thread puts aside, in small blocks and in larger ones. The system
+/// takes the pages of a large block back, and clears them for the next one.
+const MOST: [usize; 2] = [256 << 10, 2 << 20];
 
 /// The blocks that a thread has put aside. This has no destructor, which an allocator may not
 /// have: [`Keeper`] empties the lists instead.
 struct Lists {
     on: Cell<bool>,
-    bytes: Cell<usize>,
+    bytes: [Cell<usize>; 2],
     /// The first block of each size, which begins with the address of the next one.
-    first: [Cell<*mut u8>; SIZES],
+    first: [Cell<*mut u8>; ALL],
 }
 thread_local! {
     static LISTS: Lists = const {
         Lists {
             on: Cell::new(false),
-            bytes: Cell::new(0),
-            first: [const { Cell::new(ptr::null_mut()) }; SIZES],
+            bytes: [const { Cell::new(0) }; 2],
+            first: [const { Cell::new(ptr::null_mut()) }; ALL],
         }
     };
 }
+/// Which of the bounds goes for a size.
+const SMALL: usize = 0;
+const LARGE: usize = 1;
 impl Lists {
-    fn take(&self, size: usize) -> Option<*mut u8> {
+    #[inline(always)]
+    fn take<const BOUND: usize>(&self, size: usize) -> Option<*mut u8> {
         let first = &self.first[size];
         let block = first.get();
         if block.is_null() {
@@ -45,8 +53,24 @@ impl Lists {
         // SAFETY: the block is on the list, so `put` wrote the next address to its start, and no
         // one else has used it since then. It is aligned to STEP, which is enough for a pointer.
         first.set(unsafe { block.cast::<*mut u8>().read() });
-        self.bytes.set(self.bytes.get() - layout(size).size());
+        let bytes = &self.bytes[BOUND];
+        bytes.set(bytes.get() - sized::<BOUND>(size).size());
         Some(block)
+    }
+    /// Return all blocks from the size FROM on to the system.
+    fn give_back(&self, from: usize) {
+        for size in from..SIZES {
+            while let Some(block) = self.take::<SMALL>(size) {
+                // SAFETY: `put` took the block only with this layout, and `take` gave it up.
+                unsafe { System.dealloc(block, sized::<SMALL>(size)) };
+            }
+        }
+        for size in SIZES..ALL {
+            while let Some(block) = self.take::<LARGE>(size) {
+                // SAFETY: as above.
+                unsafe { System.dealloc(block, sized::<LARGE>(size)) };
+            }
+        }
     }
     /// Put a block aside, or tell that there is no room for it.
     ///
@@ -54,9 +78,16 @@ impl Lists {
     ///
     /// The block is from the system's allocator with the layout of this size, and the caller
     /// gives it up.
-    unsafe fn put(&self, block: *mut u8, size: usize) -> bool {
-        let bytes = self.bytes.get() + layout(size).size();
-        if !self.on.get() || bytes > MOST {
+    #[inline(always)]
+    unsafe fn put<const BOUND: usize>(&self, block: *mut u8, size: usize) -> bool {
+        let kept = &self.bytes[BOUND];
+        let mut bytes = kept.get() + sized::<BOUND>(size).size();
+        if BOUND == LARGE && bytes > MOST[LARGE] {
+            // The few that fit must not be of sizes that are no longer asked for.
+            self.give_back(SIZES);
+            bytes = sized::<BOUND>(size).size();
+        }
+        if !self.on.get() || bytes > MOST[BOUND] {
             return false;
         }
         let first = &self.first[size];
@@ -64,7 +95,7 @@ impl Lists {
         // and belongs to this function now.
         unsafe { block.cast::<*mut u8>().write(first.get()) };
         first.set(block);
-        self.bytes.set(bytes);
+        kept.set(bytes);
         true
     }
 }
@@ -81,6 +112,26 @@ pub(crate) const fn layout(size: usize) -> Layout {
     }
 }
 
+/// The number of a size above the small ones, and what the system's allocator hears for it.
+fn large(asked: Layout) -> Option<usize> {
+    if asked.align() > STEP || !(SIZES * STEP..=1 << LARGEST).contains(&asked.size()) {
+        return None;
+    }
+    let last = asked.size() - 1;
+    let log = last.ilog2() as usize;
+    Some(SIZES + 4 * (log - 10) + (last >> (log - 2)) % 4)
+}
+#[inline(always)]
+fn sized<const BOUND: usize>(number: usize) -> Layout {
+    if BOUND == SMALL {
+        return layout(number);
+    }
+    let above = number - SIZES;
+    let quarters = 5 + above % 4;
+    // All sizes are multiples of 256.
+    layout((quarters << (above / 4 + 8)) / STEP - 1)
+}
+
 /// While this lives, its thread puts small blocks aside.
 pub struct Keeper(PhantomData<*const ()>);
 /// Let this thread put small blocks aside from here on.
@@ -92,12 +143,7 @@ impl Drop for Keeper {
     fn drop(&mut self) {
         LISTS.with(|lists| {
             lists.on.set(false);
-            for size in 0..SIZES {
-                while let Some(block) = lists.take(size) {
-                    // SAFETY: `put` took the block only with this layout, and `take` gave it up.
-                    unsafe { System.dealloc(block, layout(size)) };
-                }
-            }
+            lists.give_back(0);
         });
     }
 }
@@ -106,25 +152,31 @@ impl Drop for Keeper {
 pub struct Heap;
 // SAFETY: every block is one of the system's allocator. A small one always has the layout of
 // its size, whichever thread asks for it or frees it, and one that was put aside is given out
-// once. Nothing here unwinds, as the numbers of the sizes are below SIZES.
+// once. Nothing here unwinds, as the numbers of the sizes are below ALL.
 unsafe impl GlobalAlloc for Heap {
     /// # Safety
     ///
     /// As in the trait.
     unsafe fn alloc(&self, asked: Layout) -> *mut u8 {
-        let Some(size) = small(asked) else {
+        // Most blocks are small, and their way through here has to be short.
+        if let Some(size) = small(asked) {
+            let kept = LISTS.with(|lists| lists.take::<SMALL>(size));
+            // SAFETY: the layout of a size is not empty.
+            return kept.unwrap_or_else(|| unsafe { System.alloc(sized::<SMALL>(size)) });
+        }
+        let Some(size) = large(asked) else {
             // SAFETY: the caller keeps the rules of this very function.
             return unsafe { System.alloc(asked) };
         };
-        let kept = LISTS.with(|lists| lists.take(size));
-        // SAFETY: the layout of a size is not empty.
-        kept.unwrap_or_else(|| unsafe { System.alloc(layout(size)) })
+        let kept = LISTS.with(|lists| lists.take::<LARGE>(size));
+        // SAFETY: as above.
+        kept.unwrap_or_else(|| unsafe { System.alloc(sized::<LARGE>(size)) })
     }
     /// # Safety
     ///
     /// As in the trait.
     unsafe fn alloc_zeroed(&self, asked: Layout) -> *mut u8 {
-        if small(asked).is_none() {
+        if small(asked).or_else(|| large(asked)).is_none() {
             // SAFETY: the caller keeps the rules of this very function.
             return unsafe { System.alloc_zeroed(asked) };
         }
@@ -140,14 +192,23 @@ unsafe impl GlobalAlloc for Heap {
     ///
     /// As in the trait.
     unsafe fn dealloc(&self, block: *mut u8, asked: Layout) {
-        let Some(size) = small(asked) else {
-            // SAFETY: a large block came from the system with the same layout.
+        if let Some(size) = small(asked) {
+            // SAFETY: `alloc` got the block with the layout of its size, and the caller gives it
+            // up.
+            if !LISTS.with(|lists| unsafe { lists.put::<SMALL>(block, size) }) {
+                // SAFETY: as above, and `put` did not take it.
+                unsafe { System.dealloc(block, sized::<SMALL>(size)) };
+            }
+            return;
+        }
+        let Some(size) = large(asked) else {
+            // SAFETY: a block without a size came from the system with the same layout.
             return unsafe { System.dealloc(block, asked) };
         };
-        // SAFETY: `alloc` got the block with the layout of its size, and the caller gives it up.
-        if !LISTS.with(|lists| unsafe { lists.put(block, size) }) {
+        // SAFETY: as for a small one.
+        if !LISTS.with(|lists| unsafe { lists.put::<LARGE>(block, size) }) {
             // SAFETY: as above, and `put` did not take it.
-            unsafe { System.dealloc(block, layout(size)) };
+            unsafe { System.dealloc(block, sized::<LARGE>(size)) };
         }
     }
     /// # Safety
@@ -156,7 +217,8 @@ unsafe impl GlobalAlloc for Heap {
     unsafe fn realloc(&self, block: *mut u8, asked: Layout, size: usize) -> *mut u8 {
         // SAFETY: the caller promises that this is a valid layout.
         let new = unsafe { Layout::from_size_align_unchecked(size, asked.align()) };
-        match (small(asked), small(new)) {
+        let number = |asked| small(asked).or_else(|| large(asked));
+        match (number(asked), number(new)) {
             // SAFETY: a large block came from the system with the same layout.
             (None, None) => unsafe { System.realloc(block, asked, size) },
             (Some(old), Some(new)) if old == new => block,
@@ -192,8 +254,21 @@ fn blocks_stay_apart() {
         let bytes = unsafe { std::slice::from_raw_parts(block, size) };
         assert!(bytes.iter().all(|b| *b == byte), "{size}");
     };
-    let sizes = [1, 8, 15, 16, 17, 32, 1000, 1023, 1024, 1025, 5000];
+    let sizes = [
+        1, 8, 15, 16, 17, 32, 1000, 1023, 1024, 1025, 1280, 1281, 5000, 65_536, 65_537, 90_000,
+    ];
     let of = |size: usize| Layout::from_size_align(size, 8).unwrap();
+    for size in
+        (1..=ALL * STEP).chain([5120, 5121, 57_344, 57_345, 65_536, 65_537, 458_752, 524_288])
+    {
+        let known = |size| match small(of(size)) {
+            Some(size) => sized::<SMALL>(size).size(),
+            None => sized::<LARGE>(large(of(size)).unwrap()).size(),
+        };
+        let found = known(size);
+        assert!((size..=size + size / 4 + STEP).contains(&found), "{size}");
+        assert_eq!(known(found), found);
+    }
     // Miri runs this too, some thousand times slower.
     let (count, rounds) = if cfg!(miri) { (44, 2) } else { (200, 50) };
     let work = || {
@@ -225,8 +300,10 @@ fn blocks_stay_apart() {
                 // SAFETY: as before.
                 unsafe { Heap.dealloc(block, of(size)) };
             }
-            let kept = LISTS.with(|lists| lists.bytes.get());
-            assert!((1..=MOST).contains(&kept), "{kept}");
+            for (large, most) in MOST.into_iter().enumerate() {
+                let kept = LISTS.with(|lists| lists.bytes[large].get());
+                assert!((1..=most).contains(&kept), "{kept}");
+            }
         }
     };
     std::thread::scope(|scope| {
@@ -241,7 +318,7 @@ fn blocks_stay_apart() {
     // SAFETY: the block has this layout, and nothing uses it any more.
     unsafe { Heap.dealloc(block, of(8)) };
     LISTS.with(|lists| {
-        assert_eq!(lists.bytes.get(), 0);
+        assert!(lists.bytes.iter().all(|bytes| bytes.get() == 0));
         assert!(lists.first.iter().all(|first| first.get().is_null()));
     });
 }

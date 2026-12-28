@@ -6,6 +6,8 @@
 //! Schönhage and Strassen's paper of 1971 and Harvey's "Faster arithmetic for
 //! number-theoretic transforms" (2014) describe; the products are Montgomery's (1985).
 
+use std::cell::RefCell;
+
 /// The three largest primes c * 3 * 2^34 + 1 below 2^62, and a generator of each. The test
 /// below checks them.
 const PRIMES: [(u64, u64); 3] = [
@@ -15,6 +17,25 @@ const PRIMES: [(u64, u64); 3] = [
 ];
 /// The numbers that a transform keeps in the first cache of a processor.
 const NEAR: usize = 1 << 12;
+
+thread_local! {
+    /// The memory of transforms that are done, which costs time to give back and get again.
+    static SPARE: RefCell<Vec<Vec<u64>>> = const { RefCell::new(Vec::new()) };
+}
+/// SIZE numbers, all zero.
+fn zeros(size: usize) -> Vec<u64> {
+    let mut values = SPARE.with_borrow_mut(Vec::pop).unwrap_or_default();
+    values.clear();
+    if values.capacity() < size {
+        // Nothing of a short one has to be moved.
+        values = Vec::with_capacity(size);
+    }
+    values.resize(size, 0);
+    values
+}
+fn done(values: Vec<u64>) {
+    SPARE.with_borrow_mut(|spare| spare.push(values));
+}
 
 const fn high(a: u64, b: u64) -> u64 {
     ((a as u128 * b as u128) >> 64) as u64
@@ -261,7 +282,7 @@ impl Field {
         let length = size / parts;
         let factors = self.factors(generator, length / 2);
         let load = |digits: &[u64]| {
-            let mut values = vec![0; size];
+            let mut values = zeros(size);
             for (v, &d) in values.iter_mut().zip(digits) {
                 // 2^64 is a little more than 4P.
                 *v = self.halved(self.halved(d));
@@ -279,9 +300,10 @@ impl Field {
         let below = |v: u64| self.reduced(self.halved(v));
         match b.map(load) {
             Some(b) => {
-                for (x, y) in product.iter_mut().zip(b) {
+                for (x, &y) in product.iter_mut().zip(&b) {
                     *x = self.product(self.halved(*x), below(y));
                 }
+                done(b);
             }
             None => {
                 for x in &mut product {
@@ -415,6 +437,9 @@ pub(super) fn convolve(a: &[u64], b: Option<&[u64]>, mut f: impl FnMut([u64; 3])
         let sum = u128::from(base as u64) + u128::from(bottom as u64);
         let rest = (base >> 64) + (bottom >> 64) + top + (sum >> 64);
         f([sum as u64, rest as u64, (rest >> 64) as u64]);
+    }
+    for values in [first, second, third] {
+        done(values);
     }
 }
 

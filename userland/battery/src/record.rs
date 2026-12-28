@@ -135,16 +135,16 @@ pub fn diff(expected: &[u8], actual: &[u8]) -> String {
     };
     for (a, b) in result.edits() {
         let _ = writeln!(out, "@@ -{} +{} @@", a.start + 1, b.start + 1);
-        for line in &old[a.start.saturating_sub(2)..a.start] {
+        for line in old.iter(a.start.saturating_sub(2)..a.start) {
             show(&mut out, ' ', line);
         }
-        for line in &old[a.clone()] {
+        for line in old.iter(a.clone()) {
             show(&mut out, '-', line);
         }
-        for line in &new[b.clone()] {
+        for line in new.iter(b.clone()) {
             show(&mut out, '+', line);
         }
-        for line in old.iter().skip(a.end).take(2) {
+        for line in old.iter(a.end..old.len().min(a.end + 2)) {
             show(&mut out, ' ', line);
         }
         if out.len() > LIMIT {

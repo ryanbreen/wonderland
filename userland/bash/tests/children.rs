@@ -1,12 +1,15 @@
 //! How the shell waits for its children, which the suite cannot show: a stop that comes just
-//! as a program starts, and children that the shell did not start.
-use bu_sys::{launch, process, shell, signal};
+//! as a program starts, children that the shell did not start, and a connection that ends.
+use bu_sys::{launch, process, screen, shell, signal};
 use std::{
+    fs::{self, File},
     io::{Read, Write},
-    os::unix::process::{CommandExt, ExitStatusExt},
-    process::Command,
-    sync::mpsc,
-    thread::{self, sleep},
+    os::{
+        fd::AsFd,
+        unix::process::{CommandExt, ExitStatusExt},
+    },
+    process::{Child, Command, Stdio},
+    thread::sleep,
     time::{Duration, Instant},
 };
 
@@ -39,6 +42,30 @@ fn a_stop_reaches_a_shell_that_starts_programs() {
         child.wait().unwrap();
         assert!(stopped, "try {turn}");
     }
+}
+
+/// A signal for the shell alone, which has an action for it, does not end the program or the
+/// subshell that starts just then.
+#[test]
+fn a_signal_for_the_shell_spares_its_children() {
+    let script = "trap : HUP; echo; for i in {1..300}; do
+        /bin/sleep 0 || exit 3; (exit 5); (($? == 5)) || exit 4; done";
+    let mut child = Command::new(BASH)
+        .args(["-c", script])
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // The trap is there after this.
+    let mut output = child.stdout.take().unwrap();
+    output.read_exact(&mut [0]).unwrap();
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        signal::kill(child.id() as i32, signal::SIGHUP).unwrap();
+        sleep(Duration::from_micros(50));
+    };
+    assert_eq!(status.code(), Some(0), "{status}");
 }
 
 /// Each child runs the trap for CHLD once, also one that ends while the shell still starts the
@@ -76,53 +103,122 @@ fn children_of_others_leave_no_zombie() {
     assert_eq!(text.lines().filter(zombie).count(), 0, "{text}");
 }
 
+/// A shell at a terminal.
+struct Typed {
+    shell: Child,
+    terminal: File,
+    /// What it wrote after the text that `until` found last.
+    text: String,
+}
+
+impl Typed {
+    fn start() -> Self {
+        let (keyboard, terminal) = process::terminal_pair().unwrap();
+        let mut command = Command::new(BASH);
+        command.args(["--noprofile", "--norc", "-i"]).envs([
+            ("PS1", "ready> "),
+            ("TERM", "dumb"),
+            ("HISTFILE", "/dev/null"),
+        ]);
+        launch::give_terminal(&mut command, terminal, [true; 3]).unwrap();
+        launch::new_session(&mut command, false);
+        launch::controlling_stdout(&mut command);
+        let mut typed = Self {
+            shell: command.spawn().unwrap(),
+            terminal: keyboard,
+            text: String::new(),
+        };
+        typed.until("ready> ");
+        typed
+    }
+
+    fn keys(&mut self, keys: &str) {
+        self.terminal.write_all(keys.as_bytes()).unwrap();
+    }
+
+    fn until(&mut self, wanted: &str) {
+        let limit = Instant::now() + Duration::from_secs(10);
+        while !self.text.contains(wanted) {
+            let rest = limit.saturating_duration_since(Instant::now());
+            if !screen::poll_input(Some(self.terminal.as_fd()), rest).unwrap() {
+                panic!("no {wanted:?} in {:?}", self.text);
+            }
+            let mut part = [0; 4096];
+            let count = self.terminal.read(&mut part).unwrap();
+            self.text += &String::from_utf8_lossy(&part[..count]);
+        }
+        self.text = self
+            .text
+            .split_off(self.text.find(wanted).unwrap() + wanted.len());
+    }
+}
+
+/// A connection that ends while the shell waits at its prompt ends the shell and its jobs, as
+/// one does that ends while a program runs.
+#[test]
+fn a_cut_connection_ends_the_jobs() {
+    let name = std::env::temp_dir().join(format!("cut-{}", std::process::id()));
+    for keys in ["", "set +o emacs; "] {
+        let mut typed = Typed::start();
+        let name = name.display();
+        typed.keys(&format!(
+            "{keys}(trap 'echo end > {name}; exit' HUP; echo on; while :; do sleep 0.1; done) &\r"
+        ));
+        typed.until("on\r\n");
+        typed.keys("echo $((6 * 7))\r");
+        typed.until("42\r\n");
+        typed.until("ready> ");
+        let Typed {
+            mut shell,
+            terminal,
+            ..
+        } = typed;
+        drop(terminal);
+        assert_eq!(shell.wait().unwrap().signal(), Some(signal::SIGHUP));
+        let limit = Instant::now() + Duration::from_secs(10);
+        while fs::read_to_string(name.to_string()).unwrap_or_default() != "end\n" {
+            assert!(Instant::now() < limit, "the job goes on");
+            sleep(Duration::from_millis(10));
+        }
+        fs::remove_file(name.to_string()).unwrap();
+    }
+}
+
+/// An action for HUP runs when the connection ends at a prompt only if EXIT has one too, as in
+/// Debian's bash and dash.
+#[test]
+fn a_cut_connection_runs_an_action_before_that_for_exit() {
+    let name = std::env::temp_dir().join(format!("acted-{}", std::process::id()));
+    let name = name.display().to_string();
+    for (exit, expected) in [("", ""), ("trap 'echo exit >> $f' EXIT", "hup\nexit\n")] {
+        let mut typed = Typed::start();
+        typed.keys(&format!("f={name}; trap 'echo hup >> $f' HUP; {exit}\r"));
+        typed.until("ready> ");
+        let Typed {
+            mut shell,
+            terminal,
+            ..
+        } = typed;
+        drop(terminal);
+        assert_eq!(shell.wait().unwrap().code(), Some(0));
+        let found = fs::read_to_string(&name).unwrap_or_default();
+        assert_eq!(found, expected, "{exit}");
+    }
+    fs::remove_file(&name).unwrap();
+}
+
 /// Ctrl-Z that comes while the shell still sets a job up stops each process of the job, and
 /// the shell can read the terminal afterwards. Debian's loses the key.
 #[test]
 fn a_stop_typed_at_once_reaches_the_job() {
-    let (mut keyboard, terminal) = process::terminal_pair().unwrap();
-    let mut screen = keyboard.try_clone().unwrap();
-    let mut command = Command::new(BASH);
-    command.args(["--noprofile", "--norc", "-i"]).envs([
-        ("PS1", "ready> "),
-        ("TERM", "dumb"),
-        ("HISTFILE", "/dev/null"),
-    ]);
-    launch::give_terminal(&mut command, terminal, [true; 3]).unwrap();
-    launch::new_session(&mut command, false);
-    launch::controlling_stdout(&mut command);
-    let mut child = command.spawn().unwrap();
-    drop(command);
-    let (parts, shown) = mpsc::channel();
-    thread::spawn(move || {
-        let mut part = [0; 4096];
-        while let Ok(count @ 1..) = screen.read(&mut part) {
-            let text = String::from_utf8_lossy(&part[..count]).into_owned();
-            if parts.send(text).is_err() {
-                break;
-            }
-        }
-    });
-    let mut text = String::new();
-    let mut until = |wanted: &str| {
-        let limit = Instant::now() + Duration::from_secs(10);
-        while !text.contains(wanted) {
-            let rest = limit.saturating_duration_since(Instant::now());
-            let Ok(part) = shown.recv_timeout(rest) else {
-                panic!("no {wanted:?} in {text:?}");
-            };
-            text += &part;
-        }
-        text = text.split_off(text.find(wanted).unwrap() + wanted.len());
-    };
-    until("ready> ");
-    let shell = child.id().to_string();
+    let mut typed = Typed::start();
+    let shell = typed.shell.id().to_string();
     for _ in 0..20 {
-        keyboard.write_all(b"{ read x; } | read y\r").unwrap();
-        until("\n");
-        keyboard.write_all(b"\x1a").unwrap();
-        until("Stopped");
-        until("ready> ");
+        typed.keys("{ read x; } | read y\r");
+        typed.until("\n");
+        typed.keys("\x1a");
+        typed.until("Stopped");
+        typed.until("ready> ");
         let list = Command::new("ps")
             .args(["-A", "-o", "ppid=", "-o", "stat="])
             .output()
@@ -135,17 +231,15 @@ fn a_stop_typed_at_once_reaches_the_job() {
         let job: Vec<_> = own.collect();
         let stopped = job.iter().all(|state| state.starts_with('T'));
         assert!(job.len() == 2 && stopped, "{job:?}");
-        keyboard
-            .write_all(b"kill -9 %1; wait; jobs; echo $((6 * 7))\r")
-            .unwrap();
-        until("42\r\n");
-        until("ready> ");
+        typed.keys("kill -9 %1; wait; jobs; echo $((6 * 7))\r");
+        typed.until("42\r\n");
+        typed.until("ready> ");
     }
     // Without the editor, the news comes at once, also when an action has looked at the jobs.
-    keyboard
-        .write_all(b"set +o emacs -b; trap : CHLD; sleep 0.3 &\r")
-        .unwrap();
-    until("Done");
-    keyboard.write_all(b"exit 0\r").unwrap();
-    assert!(child.wait().unwrap().success());
+    typed.keys("set +o emacs -b; trap : CHLD; sleep 0.3 &\r");
+    typed.until("Done");
+    typed.keys("exit 0\r");
+    // On macOS a process does not end before somebody has read what it wrote.
+    typed.until("exit\r\n");
+    assert!(typed.shell.wait().unwrap().success());
 }

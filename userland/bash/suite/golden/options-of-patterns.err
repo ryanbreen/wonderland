@@ -1,0 +1,19 @@
+{prog}: line 7: c: cannot overwrite existing file
+set +o verbose; set -o xtrace; echo x "a b" $'\n'; set +o xtrace
++ echo x 'a b' '
+'
++ set +o xtrace
+{prog}: line 12: nope: unbound variable
+{prog}: line 13: ulimit: -y: invalid option
+ulimit: usage: ulimit [-SHabcdefiklmnpqrstuvxPRT] [limit]
+{prog}: line 13: ulimit: x: invalid number
+{prog}: line 14: cd: HOME not set
+{prog}: line 14: cd: too many arguments
+{prog}: line 14: cd: -x: invalid option
+cd: usage: cd [-L|[-P [-e]] [-@]] [dir]
+{prog}: line 14: pwd: -x: invalid option
+pwd: usage: pwd [-LP]
+{prog}: line 15: bind: warning: line editing not enabled
+{prog}: line 15: suspend: cannot suspend: no job control
+{prog}: line 15: logout: not login shell: use `exit'
+{prog}: line 15: let: expression expected
