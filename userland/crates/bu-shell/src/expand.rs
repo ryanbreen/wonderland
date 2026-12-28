@@ -870,7 +870,7 @@ impl Shell {
     fn values(&mut self, name: &Name, op: &Op) -> Flow<Values> {
         Ok(match name {
             Name::Special(b @ (b'@' | b'*')) => {
-                let mut list = self.parameters.clone();
+                let mut list = self.parameters.to_vec();
                 if let Op::Slice { .. } = op {
                     list.insert(0, self.name.clone());
                 }

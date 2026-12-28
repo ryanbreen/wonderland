@@ -365,7 +365,7 @@ pub fn set(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     }
     let rest = &args[1 + parsed.used..];
     if parsed.ended || !rest.is_empty() {
-        shell.parameters = rest.to_vec();
+        shell.parameters = rest.to_vec().into();
         shell.replaced = true;
     }
     match parsed.list {

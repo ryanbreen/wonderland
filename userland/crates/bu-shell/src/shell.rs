@@ -262,6 +262,53 @@ pub struct Saved {
     pub traced: bool,
 }
 
+/// The positional parameters. A script often takes one after the other from a long list, so those
+/// that are gone leave their places behind, until half of the places are such.
+#[derive(Default)]
+pub struct Parameters {
+    all: Vec<Bytes>,
+    gone: usize,
+}
+
+impl Parameters {
+    /// Drop the first COUNT, which are there.
+    pub fn shift(&mut self, count: usize) {
+        for one in &mut self.all[self.gone..][..count] {
+            *one = Bytes::new();
+        }
+        self.gone += count;
+        if self.gone * 2 >= self.all.len() {
+            self.all.drain(..self.gone);
+            self.gone = 0;
+        }
+    }
+}
+
+impl From<Vec<Bytes>> for Parameters {
+    fn from(all: Vec<Bytes>) -> Self {
+        Self { all, gone: 0 }
+    }
+}
+
+impl std::ops::Deref for Parameters {
+    type Target = [Bytes];
+    fn deref(&self) -> &[Bytes] {
+        &self.all[self.gone..]
+    }
+}
+
+#[test]
+fn parameters_go_from_the_front() {
+    let list: Vec<Bytes> = (0..100u8).map(|n| vec![n]).collect();
+    let mut parameters = Parameters::from(list.clone());
+    let mut gone = 0;
+    for count in [0, 1, 1, 3, 40, 10, 0, 44, 1, 0] {
+        parameters.shift(count);
+        gone += count;
+        assert_eq!(parameters[..], list[gone..]);
+    }
+}
+
 pub struct Shell {
     pub program: &'static Program,
     /// Whether the program is bash.
@@ -349,7 +396,7 @@ pub struct Shell {
     pub lines_before: usize,
     /// How many lines of the command that is read are there.
     pub typed_lines: usize,
-    pub parameters: Vec<Bytes>,
+    pub parameters: Parameters,
     /// Whether `set` replaced them since the function or file began.
     pub replaced: bool,
     pub variables: Names<Variable>,
@@ -567,7 +614,7 @@ impl Shell {
             failed_line: None,
             lines_before: 0,
             typed_lines: 0,
-            parameters,
+            parameters: parameters.into(),
             replaced: false,
             variables: Names::default(),
             foreign: Vec::new(),

@@ -7,6 +7,7 @@ use super::{
     value::Value,
     Res,
 };
+use bu_sys::places::{each, in_block, BLOCK};
 use std::{ops::Range, rc::Rc};
 
 pub(super) type Span = Range<usize>;
@@ -29,6 +30,37 @@ fn blank(b: u8) -> bool {
     matches!(b, b' ' | b'\t' | b'\n')
 }
 
+/// How long a text is that it pays to look through in blocks.
+const WIDE: usize = 32;
+
+/// Add all words of S from AT on to OUT, 64 bytes at a time.
+fn words(s: &[u8], at: usize, out: &mut Vec<Span>) {
+    let (blocks, rest) = s[at..].as_chunks::<BLOCK>();
+    let mut last = [b' '; BLOCK];
+    last[..rest.len()].copy_from_slice(rest);
+    // Where a word begins if one has, and whether the byte before a block is a blank.
+    let (mut start, mut before) = (None, 1);
+    let mut from = at;
+    for block in blocks.iter().chain([&last]) {
+        let blanks = in_block(block, b' ') | in_block(block, b'\t') | in_block(block, b'\n');
+        // The first byte of each word, and of the blanks behind it, in turns.
+        let mut edges = blanks ^ (blanks << 1 | before);
+        before = blanks >> (BLOCK - 1);
+        while edges != 0 {
+            let edge = from + edges.trailing_zeros() as usize;
+            edges &= edges - 1;
+            match start.take() {
+                Some(start) => out.push(start..edge),
+                None => start = Some(edge),
+            }
+        }
+        from += BLOCK;
+    }
+    if let Some(start) = start {
+        out.push(start..s.len());
+    }
+}
+
 impl Splitter {
     /// Add the fields of S that start at AT or later to OUT until it holds
     /// WANT of them. Whether S has no more.
@@ -44,6 +76,19 @@ impl Splitter {
             return Ok(true);
         }
         match self {
+            Self::Space if want == usize::MAX && s.len() - *at >= WIDE => {
+                words(s, *at, out);
+                return Ok(true);
+            }
+            Self::Byte(sep, false) if want == usize::MAX && s.len() - *at >= WIDE => {
+                let (mut start, from) = (*at, *at);
+                each(&s[from..], *sep, |end| {
+                    out.push(start..from + end);
+                    start = from + end + 1;
+                });
+                out.push(start..s.len());
+                return Ok(true);
+            }
             Self::Space => {
                 let mut i = *at;
                 while out.len() < want {
@@ -448,6 +493,32 @@ fn fields_are_the_same_however_they_are_asked_for() {
             want += 1;
         }
         assert_eq!(some, all);
+    }
+}
+
+#[test]
+fn words_are_the_same_in_blocks() {
+    let mut x = 5u64;
+    for size in (0..300).chain(0..300) {
+        let mut text = Vec::new();
+        for _ in 0..size {
+            x = x.wrapping_mul(6364136223846793005).wrapping_add(1);
+            // Runs that are longer and shorter than a block.
+            let runs = if size % 3 == 0 { 40 } else { 3 };
+            text.push(if (x >> 40) % runs > 0 {
+                b'x'
+            } else {
+                b" \t\n"[(x >> 50) as usize % 3]
+            });
+        }
+        for how in [Splitter::Space, Splitter::Byte(b' ', false)] {
+            let (mut one, mut all) = (Vec::new(), Vec::new());
+            how.split(&text, &mut 0, usize::MAX - 1, false, &mut one)
+                .unwrap();
+            how.split(&text, &mut 0, usize::MAX, false, &mut all)
+                .unwrap();
+            assert_eq!(one, all);
+        }
     }
 }
 
