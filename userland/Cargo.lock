@@ -5892,6 +5892,7 @@ dependencies = [
  "bu-hash",
  "bu-http",
  "bu-http3",
+ "bu-inet",
  "bu-nls",
  "bu-pcre",
  "bu-quic",
