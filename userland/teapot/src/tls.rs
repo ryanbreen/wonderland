@@ -1,6 +1,6 @@
 //! What the configuration says of TLS: certificates, keys, and who gets which.
 use crate::{
-    conf::{Level, Settings},
+    conf::{Level, Onward, Protocol, Settings},
     listen,
     log::cause,
     names::Match,
@@ -279,31 +279,29 @@ impl Maker<'_> {
         Ok(secure)
     }
     /// What a location says of TLS to the servers behind it.
-    pub fn outward(&mut self, settings: &Settings) -> Result<Rc<Outward>, Fault> {
-        let key = outward::key(settings);
+    pub fn outward(&mut self, settings: &Onward, protocol: Protocol) -> Result<Rc<Outward>, Fault> {
+        let key = outward::key(settings, protocol);
         if let Some(own) = self.outward.get(&key) {
             return Ok(Rc::clone(own));
         }
-        let list = &settings.proxy_ssl_ciphers;
+        let list = &settings.ssl_ciphers;
         let Some((suites, is_short)) = outward::suites(list) else {
             let list = text(list);
             return fail(format!(
                 "SSL_CTX_set_cipher_list(\"{list}\") failed (no cipher match)"
             ));
         };
-        let own = match (
-            &settings.proxy_ssl_certificate,
-            &settings.proxy_ssl_certificate_key,
-        ) {
+        let own = match (&settings.ssl_certificate, &settings.ssl_certificate_key) {
             (None, _) => Own::None,
             (Some(certificate), None) => {
                 return fail(format!(
-                    "no \"proxy_ssl_certificate_key\" is defined for certificate \"{}\"",
+                    "no \"{}_ssl_certificate_key\" is defined for certificate \"{}\"",
+                    protocol.prefix(),
                     text(&certificate.word)
                 ))
             }
             (Some(certificate), Some(key)) => {
-                let passwords = settings.proxy_ssl_password_file.as_deref();
+                let passwords = settings.ssl_password_file.as_deref();
                 match (certificate.value.plain(), key.value.plain()) {
                     (Some(certificate), Some(key)) => {
                         let paths = [certificate, key].map(<[u8]>::to_vec);
@@ -316,19 +314,20 @@ impl Maker<'_> {
                 }
             }
         };
-        let versions = settings.proxy_ssl_protocols.iter();
+        let versions = settings.ssl_protocols.iter();
         let own = Rc::new(Outward {
             oldest: versions.clone().min().copied().unwrap_or(Version::Tls12),
             newest: versions.max().copied().unwrap_or(Version::Tls13),
             suites,
             is_short,
-            trusted: match settings.proxy_ssl_verify {
-                true => Some(trusted(settings)?),
+            trusted: match settings.ssl_verify {
+                true => Some(trusted(settings, protocol)?),
                 false => None,
             },
             own,
-            says_name: settings.proxy_ssl_server_name,
-            reuses: settings.proxy_ssl_session_reuse,
+            says_name: settings.ssl_server_name,
+            reuses: settings.ssl_session_reuse,
+            protocol,
         });
         self.outward.insert(key, Rc::clone(&own));
         Ok(own)
@@ -422,9 +421,12 @@ impl Maker<'_> {
 }
 
 /// Who may vouch for the servers of a location that checks them.
-fn trusted(settings: &Settings) -> Result<Trusted, Fault> {
-    let Some(path) = &settings.proxy_ssl_trusted_certificate else {
-        return fail("no proxy_ssl_trusted_certificate for proxy_ssl_verify".into());
+fn trusted(settings: &Onward, protocol: Protocol) -> Result<Trusted, Fault> {
+    let Some(path) = &settings.ssl_trusted_certificate else {
+        let prefix = protocol.prefix();
+        return fail(format!(
+            "no {prefix}_ssl_trusted_certificate for {prefix}_ssl_verify"
+        ));
     };
     let Some(authorities) = Authorities::read(&read("trusted certificates", path)?) else {
         return fail(format!(
@@ -432,7 +434,7 @@ fn trusted(settings: &Settings) -> Result<Trusted, Fault> {
             text(path)
         ));
     };
-    let revoked = match &settings.proxy_ssl_crl {
+    let revoked = match &settings.ssl_crl {
         Some(path) => match Revocations::read(&read("revoked certificates", path)?) {
             Some(lists) => Some(lists),
             None => {
@@ -447,7 +449,7 @@ fn trusted(settings: &Settings) -> Result<Trusted, Fault> {
     Ok(Trusted {
         authorities,
         revoked,
-        depth: settings.proxy_ssl_verify_depth,
+        depth: settings.ssl_verify_depth,
     })
 }
 

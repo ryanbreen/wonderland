@@ -156,7 +156,10 @@ pub struct Output {
     pub at: usize,
     pub body: Body,
     is_chunked: bool,
-    pub has_trailer: bool,
+    /// Whether add_trailer has something for this answer, and whether anything behind the body
+    /// can reach the client.
+    adds_trailer: bool,
+    takes_trailer: bool,
     unpacker: Option<Unpacking>,
     filter: Option<Filter>,
     /// Where the body is among those of add_before_body and add_after_body.
@@ -460,14 +463,15 @@ pub fn finish(
     let has_no_body = matches!(status, 101 | 204 | 304) || x.is_head();
     // Nor does a part of the body of another answer have any around it.
     let has_frames = x.request.version == 20 || x.is_part;
-    let has_trailer = x.request.version >= 11
-        && !has_no_body
-        && !x.is_part
+    let takes_trailer = x.request.version >= 11 && !has_no_body && !x.is_part;
+    let adds_trailer = takes_trailer
         && settings
             .add_trailer
             .iter()
             .any(|added| added.always || is_usual(status));
-    if has_trailer && !has_frames {
+    // Only behind chunks is there a place for them: RFC 9112 section 7.1.2.
+    let may_have_trailer = takes_trailer && reply.may_have_trailer && can_chunk;
+    if (adds_trailer || may_have_trailer) && !has_frames {
         reply.length = None;
     }
     let is_chunked = reply.length.is_none() && !has_no_body && can_chunk && !has_frames;
@@ -623,7 +627,8 @@ pub fn finish(
         at: 0,
         body: reply.body,
         is_chunked,
-        has_trailer,
+        adds_trailer,
+        takes_trailer,
         room: Vec::new(),
         block: match packer {
             Some(_) => count.saturating_mul(buffer).clamp(4096, 1 << 20),
@@ -1020,6 +1025,11 @@ impl Output {
     pub fn is_drained(&self, x: &Exchange) -> bool {
         !self.is_made() && self.body.is_open && x.is_drained()
     }
+    /// Whether fields come behind the body. Those of another server are known once the body is
+    /// over.
+    pub fn has_trailer(&self, x: &Exchange) -> bool {
+        self.adds_trailer || self.takes_trailer && !x.upstream_trailer.is_empty()
+    }
     /// The fields behind the body, for a client that gets them in a frame of their own.
     pub fn trailer(&self, x: &mut Exchange) -> Vec<u8> {
         x.trailer = trailer(x);
@@ -1096,7 +1106,7 @@ impl Output {
                 self.has_ended = true;
                 if self.is_chunked {
                     self.ready.extend(b"0\r\n");
-                    if self.has_trailer {
+                    if self.has_trailer(x) {
                         x.trailer = trailer(x);
                         self.ready.extend(&x.trailer);
                     }
@@ -1286,6 +1296,9 @@ impl Output {
 fn trailer(x: &mut Exchange) -> Vec<u8> {
     let settings = x.settings();
     let mut out = Vec::new();
+    for (name, value) in &x.upstream_trailer {
+        out.extend([name, &b": "[..], value, b"\r\n"].concat());
+    }
     for added in settings.add_trailer.iter() {
         if added.always || is_usual(x.status) {
             let value = x.expand(&added.value);

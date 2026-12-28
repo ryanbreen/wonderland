@@ -131,6 +131,7 @@ fn give(x: &mut Exchange, file: File, found: &fs::Metadata, is_packed: bool) -> 
             pieces: [Piece::File(0, size)].into(),
             ..Body::default()
         },
+        may_have_trailer: false,
         theirs: None,
     };
     weigh(x, &settings, reply)

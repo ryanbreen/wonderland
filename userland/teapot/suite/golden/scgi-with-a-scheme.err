@@ -1,0 +1,2 @@
+{prog}: [emerg] invalid host in upstream "scgi://127.0.0.1:9001" in ./scgi-with-a-scheme:7
+{prog}: configuration file ./scgi-with-a-scheme test failed
