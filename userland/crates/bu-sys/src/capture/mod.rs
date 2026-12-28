@@ -103,6 +103,12 @@ impl Capture {
     pub fn set_link(&self, link: u32) -> io::Result<()> {
         self.0.set_link(link)
     }
+    /// Take only packets that this host sent, or only the others. For a packet socket
+    /// [`From`] tells.
+    #[cfg(any(target_os = "macos", target_os = "freebsd"))]
+    pub fn only(&self, sent: bool) -> io::Result<()> {
+        self.0.only(sent)
+    }
     /// Take the packets that the program lets through. `false` means that this kernel runs no
     /// program, and gives all packets.
     pub fn start(&mut self, program: &[Instruction]) -> io::Result<bool> {

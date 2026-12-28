@@ -56,11 +56,9 @@ impl Device {
 /// All interfaces, with those first that people most likely want.
 pub fn devices() -> io::Result<Vec<Device>> {
     let mut found = Vec::new();
-    for (name, flags) in system::links()? {
-        // A wire has a state that is of interest while the interface is on.
-        let wire = flags & UP != 0 && flags & LOOPBACK == 0;
+    for (name, flags, connected) in system::links()? {
         found.push(Device {
-            connected: wire.then_some(flags & RUNNING != 0),
+            connected: connected.filter(|_| flags & UP != 0 && flags & LOOPBACK == 0),
             name,
             flags,
         });
@@ -124,9 +122,10 @@ mod system {
             record[16], record[17], record[18], record[19],
         ]))
     }
-    /// The names of all interfaces with their flags. The table has a line for each, behind two
+    /// The names of all interfaces with their flags, and whether they have a wire that leads
+    /// somewhere. The table has a line for each, behind two
     /// lines of titles, and the name ends at the colon.
-    pub fn links() -> io::Result<Vec<(Vec<u8>, u32)>> {
+    pub fn links() -> io::Result<Vec<(Vec<u8>, u32, Option<bool>)>> {
         let table = std::fs::read("/proc/net/dev")?;
         let names = table
             .split(|b| *b == b'\n')
@@ -137,8 +136,8 @@ mod system {
         for name in names {
             // It can be gone by now.
             if let Ok(record) = ask(name, SIOCGIFFLAGS) {
-                let flags = u16::from_ne_bytes([record[16], record[17]]);
-                found.push((name.to_vec(), flags.into()));
+                let flags = u16::from_ne_bytes([record[16], record[17]]).into();
+                found.push((name.to_vec(), flags, Some(flags & super::RUNNING != 0)));
             }
         }
         Ok(found)
@@ -163,11 +162,11 @@ mod system {
 mod system {
     use std::io;
 
-    pub fn links() -> io::Result<Vec<(Vec<u8>, u32)>> {
+    pub fn links() -> io::Result<Vec<(Vec<u8>, u32, Option<bool>)>> {
         bu_sys::interface_flags()
     }
     pub fn index(name: &[u8]) -> io::Result<i32> {
-        match links()?.iter().any(|(link, _)| link == name) {
+        match links()?.iter().any(|(link, ..)| link == name) {
             true => Ok(0),
             false => Err(io::ErrorKind::NotFound.into()),
         }

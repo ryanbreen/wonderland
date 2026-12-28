@@ -24,8 +24,17 @@ const BIOCSETIF: usize = request(IN, 32, 108);
 const BIOCSRTIMEOUT: usize = request(IN, 16, 109);
 const BIOCGSTATS: usize = request(OUT, 8, 111);
 const BIOCIMMEDIATE: usize = request(IN, 4, 112);
+const BIOCSSEESENT: usize = request(IN, 4, 119);
 const BIOCSDLT: usize = request(IN, 4, 120);
-const BIOCGDLTLIST: usize = request(IN | OUT, 16, 121);
+const BIOCGDLTLIST: usize = request(IN | OUT, size_of::<List>(), 121);
+
+/// struct bpf_dltlist: how many link types there is room for, and where.
+#[cfg_attr(target_os = "macos", repr(C, packed(4)))]
+#[cfg_attr(target_os = "freebsd", repr(C))]
+struct List {
+    count: u32,
+    place: *mut u32,
+}
 
 /// Where struct bpf_hdr has the lengths, behind a time of two words of four or of eight bytes,
 /// and what a header is aligned to.
@@ -106,12 +115,6 @@ impl Capture {
     }
     pub fn links(&self) -> io::Result<Vec<u32>> {
         let mut found = vec![0u32; 64];
-        // struct bpf_dltlist: how many there is room for, and where.
-        #[repr(C)]
-        struct List {
-            count: u32,
-            place: *mut u32,
-        }
         let mut list = List {
             count: found.len() as u32,
             place: found.as_mut_ptr(),
@@ -130,6 +133,15 @@ impl Capture {
     }
     pub fn set_link(&self, link: u32) -> io::Result<()> {
         ask(&self.device, BIOCSDLT, &mut link.to_ne_bytes())
+    }
+    pub fn only(&self, sent: bool) -> io::Result<()> {
+        // FreeBSD has the number 2 for those that go out. macOS cannot leave out the others.
+        let way: u32 = match sent {
+            true if cfg!(target_os = "macos") => return Err(io::ErrorKind::Unsupported.into()),
+            true => 2,
+            false => 0,
+        };
+        ask(&self.device, BIOCSSEESENT, &mut way.to_ne_bytes())
     }
     pub fn start(&mut self, program: &[Instruction]) -> io::Result<bool> {
         // struct bpf_program: how many instructions there are, and where.

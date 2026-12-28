@@ -386,6 +386,16 @@ pub fn run(s: &Settings, expression: &str) -> Run {
             let _ = sigaction(signal, Some(&Sigaction::counted()), None);
         }
     }
+    #[cfg(any(target_os = "macos", target_os = "freebsd"))]
+    if let Some(way @ (Way::In | Way::Out)) = s.way {
+        it.capture.only(way == Way::Out).map_err(|e| {
+            if e.kind() == io::ErrorKind::Unsupported {
+                "this system cannot leave out the packets that come in".into()
+            } else {
+                refused(&it.name, &e)
+            }
+        })?;
+    }
     let here = match it.capture.start(&program) {
         Ok(true) => filters.here,
         // All packets come, and the choice is ours.
@@ -420,7 +430,13 @@ pub fn run(s: &Settings, expression: &str) -> Run {
             if sent && frame.from.hardware == 772 {
                 return true;
             }
-            if s.way == Some(Way::In) && sent || s.way == Some(Way::Out) && !sent {
+            // bpf(4) has done this by itself.
+            if host::HAS_ANY
+                && matches!(
+                    (s.way, sent),
+                    (Some(Way::In), true) | (Some(Way::Out), false)
+                )
+            {
                 return true;
             }
             let about = About {
