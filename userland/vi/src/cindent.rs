@@ -12,7 +12,7 @@ const FARTHEST: usize = 10_000;
 
 /// How the lines are indented.
 pub(crate) struct Rules {
-    columns: Columns,
+    pub(crate) columns: Columns,
     shift: isize,
     /// What cinoptions sets, by its letters.
     lengths: [Option<isize>; 128],
@@ -423,6 +423,30 @@ impl Block {
     }
 }
 
+/// Whether a line has only annotations of Java, such as @Override, which leave the place of a
+/// statement to the next line.
+fn is_annotation(line: &[u8]) -> bool {
+    let Some(rest) = line.strip_prefix(b"@") else {
+        return false;
+    };
+    let part = |b: &&u8| b.is_ascii_alphanumeric() || b"_.$".contains(b);
+    let (name, rest) = rest.split_at(rest.iter().take_while(part).count());
+    let (mut depth, mut quoted, mut end) = (0, false, 0);
+    while end < rest.len() {
+        match rest[end] {
+            b'\\' if quoted => end += 1,
+            b'"' => quoted = !quoted,
+            b'(' if !quoted => depth += 1,
+            b')' if !quoted => depth -= 1,
+            _ if depth == 0 => break,
+            _ => {}
+        }
+        end += 1;
+    }
+    let after = rest.get(end..).unwrap_or_default().trim_ascii_start();
+    name != b"interface" && depth == 0 && (after.is_empty() || is_annotation(after))
+}
+
 impl Reader {
     pub(crate) fn new(rules: Rules) -> Self {
         Self {
@@ -460,6 +484,9 @@ impl Reader {
     /// Read the next line, with the indent that it has.
     pub(crate) fn read<'a>(&mut self, line: &'a [u8], more: impl Iterator<Item = &'a [u8]>) {
         self.row += 1;
+        if self.comment.is_none() && !self.string && is_annotation(line.trim_ascii()) {
+            return;
+        }
         let blanks = line.iter().take_while(|b| blank(b)).count();
         let mut indent = self.rules.width(&line[..blanks]);
         let mut at = blanks;

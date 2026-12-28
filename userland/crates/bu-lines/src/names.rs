@@ -271,10 +271,17 @@ impl Editor {
     /// The same without the quotation marks of :S, and whether it asks for them.
     pub(crate) fn changed_name(&self, sign: u8, rest: &mut &[u8]) -> Result<(Vec<u8>, bool)> {
         let digits = rest.iter().take_while(|b| b.is_ascii_digit()).count();
+        let special;
         let name = match sign {
             b'%' => &self.name[..],
-            // <afile> is the file of the event whose command runs.
-            b'<' => self.events.file.as_deref().unwrap_or_default(),
+            b'<' => {
+                let (text, changes) = self.special(rest)?;
+                if !changes {
+                    return Ok((text, false));
+                }
+                special = text;
+                &special
+            }
             // Vim's reference manual, :_#<: a file that has marks from another session.
             _ if matches!(rest, [b'<', b'0'..=b'9', ..]) => {
                 let count = rest[1..].iter().take_while(|b| b.is_ascii_digit()).count();

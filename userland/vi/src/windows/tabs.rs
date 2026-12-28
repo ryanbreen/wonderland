@@ -96,6 +96,15 @@ impl Visual {
         if to == self.windows.page {
             return Ok(());
         }
+        // A page that is closed says so itself.
+        let stays = matches!(leave, Leave::Open) && !self.editor.first;
+        let other = self.is_other_page(to);
+        if stays {
+            self.leave_window(other, out);
+            if to == self.windows.page || to >= self.windows.pages.len() {
+                return Ok(());
+            }
+        }
         let old = self.windows.current;
         let (own, trail) = self.leave_for(self.windows.pages[to].current);
         let (own, force, hide) = match leave {
@@ -119,7 +128,17 @@ impl Visual {
         let Some(next) = windows.others.remove(&windows.current) else {
             return Ok(());
         };
-        self.arrive_in(&next, force, hide, out)
+        self.arrive_in(&next, force, hide, out)?;
+        if stays {
+            self.enter_window(other, out);
+        }
+        Ok(())
+    }
+    /// Whether the window that a page has the cursor in shows another file than this one.
+    fn is_other_page(&self, to: usize) -> bool {
+        let page = &self.windows.pages[to];
+        let window = page.windows.get(&page.current);
+        window.is_some_and(|window| window.file != self.editor.number())
     }
 
     /// Make the current window the only one of a new page, which comes after some others.
@@ -219,7 +238,18 @@ impl Visual {
     ) -> Result<()> {
         let row = |window: &Window| (window.file, window.line.row);
         let mut files: Vec<_>;
+        let mut entered = None;
         if at == self.windows.page {
+            let to = match at + 1 < self.windows.pages.len() {
+                true => at + 1,
+                false => at - 1,
+            };
+            let other = self.is_other_page(to);
+            let hide = self.leave_window(other, out) || hide;
+            if at != self.windows.page || to >= self.windows.pages.len() {
+                return Ok(());
+            }
+            entered = Some(other);
             let own = (self.editor.number(), self.pos.row);
             let others = std::mem::take(&mut self.windows.others);
             self.windows.layout = None;
@@ -228,10 +258,6 @@ impl Visual {
             others.keys().for_each(|id| {
                 self.editor.trails.remove(id);
             });
-            let to = match at + 1 < self.windows.pages.len() {
-                true => at + 1,
-                false => at - 1,
-            };
             self.go_to_page(to, Leave::Closed { force, hide }, out)?;
         } else {
             files = self.windows.pages[at].windows.values().map(row).collect();
@@ -251,6 +277,9 @@ impl Visual {
             self.editor.release(file);
             // Measured: :ls knows the line where a closed page had a file.
             self.editor.left_at.entry(file).or_insert(row);
+        }
+        if let Some(other) = entered {
+            self.enter_window(other, out);
         }
         Ok(())
     }

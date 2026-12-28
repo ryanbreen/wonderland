@@ -125,7 +125,7 @@ impl Visual {
 
     /// The mode whose mappings a key has now, if any.
     fn map_mode(&self) -> Option<u8> {
-        if self.literal || !self.editor.flag("remap") && self.expansion > 0 {
+        if self.literal || self.expansion > 0 && !self.editor.flag("remap") {
             return None;
         }
         let asks = self.editor.question().is_some() || self.editor.picks();

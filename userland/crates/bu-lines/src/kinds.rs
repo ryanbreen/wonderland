@@ -31,6 +31,12 @@ macro_rules! hash {
 }
 const PLAIN: &str = "autoindent";
 const BRACES: &str = "cindent";
+/// The rules of the type itself, which vi has.
+macro_rules! own {
+    ($kind:literal) => {
+        concat!("autoindent indentexpr=", $kind)
+    };
+}
 
 const KINDS: &[Kind] = &[
     Kind(
@@ -51,12 +57,12 @@ const KINDS: &[Kind] = &[
     ),
     Kind(
         "sh",
-        "sh bash ksh env bats ebuild",
-        ".bashrc .bash_profile .bash_login .bash_logout .bash_aliases .profile .kshrc .env \
+        "sh bash ksh env bats ebuild eclass install",
+        ".bashrc .bash_profile .bash_login .bash_logout .bash_aliases .profile .kshrc .env .envrc .xprofile \
          bashrc profile bash.bashrc PKGBUILD APKBUILD",
         "sh bash dash ksh mksh ash",
         hash!(),
-        PLAIN,
+        own!("sh"),
     ),
     Kind(
         "zsh",
@@ -64,7 +70,7 @@ const KINDS: &[Kind] = &[
         ".zshrc .zshenv .zprofile .zlogin .zlogout zshrc zshenv zprofile",
         "zsh",
         hash!(),
-        PLAIN,
+        own!("zsh"),
     ),
     Kind(
         "python",
@@ -72,7 +78,7 @@ const KINDS: &[Kind] = &[
         "SConstruct SConscript .pythonrc",
         "python python2 python3 pypy pypy3",
         r"expandtab shiftwidth=4 softtabstop=4 tabstop=4 comments=b:#,fb:- ",
-        PLAIN,
+        own!("python"),
     ),
     Kind(
         "rust",
@@ -83,7 +89,7 @@ const KINDS: &[Kind] = &[
             "expandtab shiftwidth=4 softtabstop=4 textwidth=99 formatoptions-=t \
              formatoptions+=croqnlj comments=s0:/*!,ex:*/,s1:/*,mb:*,ex:*/,:///,://!,://"
         ),
-        BRACES,
+        own!("rust"),
     ),
     Kind(
         "go",
@@ -91,7 +97,7 @@ const KINDS: &[Kind] = &[
         "",
         "",
         "noexpandtab shiftwidth=0 softtabstop=0 formatoptions-=t comments=s1:/*,mb:*,ex:*/,://",
-        BRACES,
+        own!("go"),
     ),
     Kind(
         "gomod",
@@ -107,7 +113,7 @@ const KINDS: &[Kind] = &[
         "",
         "node nodejs bun",
         concat!(code!(), blocks!(), ",://"),
-        BRACES,
+        own!("javascript"),
     ),
     Kind(
         "javascriptreact",
@@ -115,7 +121,7 @@ const KINDS: &[Kind] = &[
         "",
         "",
         concat!(code!(), blocks!(), ",://"),
-        BRACES,
+        own!("javascriptreact"),
     ),
     Kind(
         "typescript",
@@ -123,7 +129,7 @@ const KINDS: &[Kind] = &[
         "",
         "deno ts-node",
         concat!(code!(), blocks!(), ",://"),
-        BRACES,
+        own!("typescript"),
     ),
     Kind(
         "typescriptreact",
@@ -131,7 +137,7 @@ const KINDS: &[Kind] = &[
         "",
         "",
         concat!(code!(), blocks!(), ",://"),
-        BRACES,
+        own!("typescriptreact"),
     ),
     Kind(
         "java",
@@ -139,23 +145,23 @@ const KINDS: &[Kind] = &[
         "",
         "",
         concat!(code!(), blocks!(), ",://"),
-        BRACES,
+        "cindent cinoptions=j1",
     ),
     Kind(
         "json",
         "json webmanifest geojson ipynb har",
-        ".babelrc .eslintrc .prettierrc composer.lock flake.lock",
+        ".prettierrc .stylelintrc Pipfile.lock composer.lock flake.lock",
         "",
         "formatoptions-=t comments=",
-        BRACES,
+        own!("json"),
     ),
     Kind(
         "jsonc",
-        "jsonc json5",
-        "tsconfig.json jsconfig.json",
+        "jsonc",
+        "tsconfig.json jsconfig.json .babelrc .eslintrc",
         "",
         "formatoptions-=t comments=s1:/*,mb:*,ex:*/,://",
-        BRACES,
+        own!("jsonc"),
     ),
     Kind(
         "yaml",
@@ -163,7 +169,7 @@ const KINDS: &[Kind] = &[
         ".clang-format .clang-tidy .clangd",
         "",
         "expandtab shiftwidth=2 softtabstop=2 formatoptions-=t formatoptions+=croql comments=:#",
-        PLAIN,
+        own!("yaml"),
     ),
     Kind(
         "toml",
@@ -213,15 +219,15 @@ const KINDS: &[Kind] = &[
         "",
         "",
         r"comments=s:<!--,m:\ \ \ \ ,e:-->",
-        PLAIN,
+        own!("html"),
     ),
     Kind(
         "xml",
-        "xml xsl xslt rss atom plist",
+        "xml rss atom plist csproj ui",
         "",
         "",
         "formatoptions-=t formatoptions+=croql comments=s:<!--,e:-->",
-        PLAIN,
+        own!("xml"),
     ),
     Kind(
         "svg",
@@ -229,7 +235,7 @@ const KINDS: &[Kind] = &[
         "",
         "",
         "formatoptions-=t formatoptions+=croql comments=s:<!--,e:-->",
-        PLAIN,
+        own!("svg"),
     ),
     Kind(
         "css",
@@ -237,7 +243,7 @@ const KINDS: &[Kind] = &[
         "",
         "",
         "iskeyword+=- formatoptions-=t formatoptions+=croql comments=s1:/*,mb:*,ex:*/",
-        BRACES,
+        own!("css"),
     ),
     Kind(
         "scss",
@@ -245,7 +251,7 @@ const KINDS: &[Kind] = &[
         "",
         "",
         "expandtab shiftwidth=2 softtabstop=2 comments=s1:/*,mb:*,ex:*/,://",
-        BRACES,
+        own!("scss"),
     ),
     Kind(
         "sql",
@@ -395,7 +401,7 @@ const KINDS: &[Kind] = &[
         "",
         "perl",
         "formatoptions-=t formatoptions+=croql comments=:#",
-        PLAIN,
+        own!("perl"),
     ),
     Kind(
         "php",
@@ -403,7 +409,7 @@ const KINDS: &[Kind] = &[
         "",
         "php",
         r"formatoptions-=t formatoptions+=croql comments=s1:/*,mb:*,ex:*/,://,:#",
-        PLAIN,
+        own!("php"),
     ),
     Kind(
         "lua",
@@ -411,7 +417,7 @@ const KINDS: &[Kind] = &[
         "",
         "lua luajit",
         "formatoptions-=t formatoptions+=croql comments=:---,:--",
-        PLAIN,
+        own!("lua"),
     ),
     Kind("awk", "awk gawk", "", "awk gawk mawk nawk", hash!(), PLAIN),
     Kind("sed", "sed", "", "sed", hash!(), PLAIN),
@@ -442,12 +448,197 @@ const KINDS: &[Kind] = &[
     Kind(
         "text",
         "txt text",
-        "README INSTALL LICENSE",
+        "README INSTALL LICENSE COPYING AUTHORS",
         "",
         "comments=fb:-,fb:*,n:>",
         "",
     ),
 ];
+
+/// Types with little of their own: their options, those for :filetype indent, and with each type
+/// what its names end in, and after a slash its whole names.
+const MORE: &[(&str, &str, &str)] = &[
+    (
+        concat!(code!(), blocks!(), ",:///,://"),
+        BRACES,
+        "arduino=ino,pde cuda=cu,cuh thrift=thrift",
+    ),
+    (
+        concat!(code!(), blocks!(), ",:///,://"),
+        "cindent cinoptions=j1",
+        "cs=cs,csx",
+    ),
+    (
+        concat!(code!(), blocks!(), ",://"),
+        own!("kotlin"),
+        "kotlin=kt,kts,ktm",
+    ),
+    (
+        concat!(code!(), blocks!(), ",://"),
+        own!("groovy"),
+        "groovy=groovy,gradle,/Jenkinsfile",
+    ),
+    (
+        concat!("expandtab shiftwidth=4 softtabstop=4 ", blocks!(), ",:///,://"),
+        own!("swift"),
+        "swift=swift",
+    ),
+    (
+        concat!("expandtab shiftwidth=2 softtabstop=2 ", code!(), blocks!(), ",://"),
+        own!("scala"),
+        "scala=scala,sc",
+    ),
+    (blocks!(), own!("dart"), "dart=dart"),
+    (
+        concat!("expandtab shiftwidth=4 softtabstop=4 ", code!(), "comments=:///,://!,://"),
+        own!("zig"),
+        "zig=zig,zon",
+    ),
+    (
+        concat!("expandtab shiftwidth=2 ", code!(), "comments=s1:/*,mb:*,ex:*/,://"),
+        BRACES,
+        "proto=proto",
+    ),
+    (concat!(code!(), "comments=://"), own!("less"), "less=less"),
+    (
+        concat!(code!(), blocks!(), ",://"),
+        PLAIN,
+        "verilog=v,vh systemverilog=sv,svh dts=dts,dtsi,dtso,its yacc=y,yy typst=typ \
+         ld=ld,lds",
+    ),
+    (
+        concat!(code!(), blocks!(), ",://"),
+        own!("json"),
+        "json5=json5",
+    ),
+    ("", BRACES, "glsl=glsl,vert,frag,comp,geom,tesc,tese"),
+    (
+        concat!(code!(), "comments=s1fl:{-,mb:-,ex:-},:--"),
+        "",
+        "haskell=hs,hsc,hs-boot",
+    ),
+    (
+        "expandtab formatoptions+=croql comments=fb:..",
+        PLAIN,
+        "rst=rst",
+    ),
+    (
+        "formatoptions-=t formatoptions+=cq comments=:#',:###,:##,:#",
+        PLAIN,
+        "r=r,rprofile,/.Rprofile rmd=rmd",
+    ),
+    (
+        "expandtab shiftwidth=2 softtabstop=2 formatoptions-=t comments=:#",
+        PLAIN,
+        "elixir=ex,exs graphql=graphql,gql,graphqls hcl=hcl meson=/meson.build,/meson_options.txt",
+    ),
+    (
+        "expandtab shiftwidth=2 softtabstop=2 formatoptions-=t comments=n:;",
+        PLAIN,
+        "clojure=clj,cljs,cljc,edn",
+    ),
+    (
+        "formatoptions-=t comments=:;;;;,:;;;,:;;,:;,sr:#|,mb:|,ex:|#",
+        PLAIN,
+        "lisp=el,lisp,cl,lsp,/.emacs scheme=scm,ss racket=rkt",
+    ),
+    (
+        hash!(),
+        PLAIN,
+        "automake=am julia=jl config=/configure.ac,/configure.in bzl=bzl,bazel,/BUILD,/WORKSPACE \
+         readline=/.inputrc,/inputrc eruby=erb kconfig=/Kconfig,/Kconfig.debug tcsh=tcsh,/.tcshrc \
+         fish=fish just=just,/justfile,/Justfile",
+    ),
+    (
+        hash!(),
+        "",
+        "apache=/.htaccess,/httpd.conf,/apache2.conf csh=csh,/.cshrc,/.login nanorc=/.nanorc \
+         muttrc=/.muttrc nix=nix nim=nim,nimble tmux=/.tmux.conf,/tmux.conf wget=/.wgetrc \
+         gitattributes=/.gitattributes screen=/.screenrc debcontrol=/control services=/services \
+         protocols=/protocols exports=/exports debsources=/sources.list modconf=/modules \
+         netrc=/.netrc spec=spec po=po,pot crystal=cr mailcap=/.mailcap,/mailcap \
+         requirements=/requirements.txt logindefs=/login.defs robots=/robots.txt",
+    ),
+    (
+        "formatoptions-=t formatoptions+=croql comments=:;,:#",
+        "",
+        "samba=/smb.conf sysctl=/sysctl.conf",
+    ),
+    (
+        "comments=:;,s1:/*,mb:*,ex:*/,://",
+        "",
+        "asm=asm,s nasm=nasm wat=wat,wast",
+    ),
+    (
+        "comments=:%%%,:%%,:%",
+        PLAIN,
+        "erlang=erl,hrl tex=tex,latex,sty,ltx postscr=ps,eps matlab=m",
+    ),
+    (
+        "expandtab comments=sr:(*,mb:*,ex:*)",
+        PLAIN,
+        "ocaml=ml,mli,mll,mly fsharp=fs,fsx,fsi sml=sml",
+    ),
+    (
+        "formatoptions-=t comments=b:rem,b:@rem,b:REM,b:@REM",
+        PLAIN,
+        "dosbatch=bat,cmd",
+    ),
+    (
+        concat!(code!(), "comments=:'"),
+        PLAIN,
+        "vb=vb,vbs,bas",
+    ),
+    (
+        "formatoptions-=t comments=:!,:*,:C",
+        PLAIN,
+        "fortran=f90,f95,f03,f,for",
+    ),
+    ("comments=:--", PLAIN, "ada=adb,ads,ada vhdl=vhd,vhdl elm=elm purescript=purs"),
+    (
+        concat!(code!(), "comments=s:<!--,e:-->"),
+        PLAIN,
+        "vue=vue svelte=svelte astro=astro",
+    ),
+    (
+        concat!(code!(), "comments=s:<!--,e:-->"),
+        own!("html"),
+        "xhtml=xhtml",
+    ),
+    (
+        concat!(code!(), "comments=s:<!--,e:-->"),
+        own!("xml"),
+        "xslt=xsl,xslt xsd=xsd",
+    ),
+    (
+        "",
+        PLAIN,
+        "pascal=pas,dpr sass=sass stylus=styl solidity=sol cobol=cob,cbl gdscript=gd kdl=kdl",
+    ),
+    (
+        "",
+        "",
+        "asciidoc=adoc,asciidoc bib=bib bindzone=zone cabal=cabal cfg=cfg changelog=/ChangeLog \
+         cmakecache=/CMakeCache.txt coffee=coffee csv=csv cue=cue debchangelog=/changelog dot=dot,gv \
+         gn=gn,gni gnuplot=gnuplot gosum=/go.sum gowork=/go.work haml=haml handlebars=hbs hlsl=hlsl \
+         http=http jinja=jinja,j2 jproperties=properties jsonl=jsonl jsonnet=jsonnet,libsonnet jsp=jsp \
+         ledger=ledger lhaskell=lhs luau=luau m4=m4 man=man mustache=mustache mysql=mysql \
+         named=/named.conf nroff=me,mm,1,2,3,4,5,6,7,8 nu=nu org=org pamconf=/pam.conf pem=pem,crt \
+         pod=pod prolog=prolog ps1=ps1,psm1,psd1 pug=pug pyrex=pyx,pxd qml=qml raku=raku ron=ron \
+         sbt=sbt srt=srt texinfo=texi,texinfo tsv=tsv vala=vala,vapi wgsl=wgsl \
+         xdefaults=/.Xresources,/.Xdefaults",
+    ),
+];
+/// The types of a part of that table, each with what tells it.
+fn listed(list: &'static str) -> impl Iterator<Item = (&'static str, &'static str)> {
+    let words = list.split_ascii_whitespace();
+    words.filter_map(|word| word.split_once('='))
+}
+fn more_named(test: impl Fn(&str) -> bool) -> Option<&'static str> {
+    let mut all = MORE.iter().flat_map(|(.., list)| listed(list));
+    let found = all.find(|(_, marks)| marks.split(',').any(&test));
+    found.map(|(kind, _)| kind)
+}
 
 fn has(words: &str, wanted: &str) -> bool {
     words.split_ascii_whitespace().any(|word| word == wanted)
@@ -472,7 +663,8 @@ pub(crate) fn type_of(name: &[u8], first: &[u8], second: &[u8]) -> Option<&'stat
     }
     let base = path.rsplit('/').next().unwrap_or_default();
     let named = |test: &dyn Fn(&Kind) -> bool| KINDS.iter().find(|kind| test(kind)).map(|k| k.0);
-    if let Some(kind) = named(&|kind| has(kind.2, base)) {
+    let exact = |mark: &str| mark.strip_prefix('/') == Some(base);
+    if let Some(kind) = named(&|kind| has(kind.2, base)).or_else(|| more_named(exact)) {
         return Some(kind);
     }
     // What a folder says of its files.
@@ -483,6 +675,9 @@ pub(crate) fn type_of(name: &[u8], first: &[u8], second: &[u8]) -> Option<&'stat
         ("cron.d", _) => Some("crontab"),
         (".ssh", "config") => Some("sshconfig"),
         (".git", "config") => Some("gitconfig"),
+        ("logrotate.d", _) => Some("logrotate"),
+        ("pam.d", _) => Some("pamconf"),
+        ("rules.d", _) => Some("udevrules"),
         _ if base.starts_with("crontab.") => Some("crontab"),
         _ if base.starts_with("Dockerfile.") => Some("dockerfile"),
         _ if base.starts_with("bash-fc") => Some("sh"),
@@ -496,8 +691,14 @@ pub(crate) fn type_of(name: &[u8], first: &[u8], second: &[u8]) -> Option<&'stat
     if let Some((_, end)) = base.rsplit_once('.') {
         // The names of some systems are in capitals.
         let small = end.to_ascii_lowercase();
-        if let Some(kind) = named(&|kind| has(kind.1, end) || has(kind.1, &small)) {
-            return Some(kind);
+        let known = named(&|kind| has(kind.1, end) || has(kind.1, &small));
+        let known = known.or_else(|| more_named(|mark| mark == end || mark == small));
+        // Measured: a file of Objective-C, which has the ending of Matlab too, starts as C.
+        let c = [&b"#i"[..], b"//", b"/*", b"@"]
+            .iter()
+            .any(|start| first.starts_with(start));
+        if known.is_some() {
+            return known.map(|kind| if kind == "matlab" && c { "objc" } else { kind });
         }
     }
     by_line(first, second, &|program| {
@@ -554,17 +755,31 @@ fn by_line(
 fn kind(name: &str) -> Option<&'static Kind> {
     KINDS.iter().find(|kind| kind.0 == name)
 }
+fn options(name: &str) -> (&'static str, &'static str) {
+    let has = |list| listed(list).any(|(kind, _)| kind == name);
+    let more = || MORE.iter().find(|(.., list)| has(list));
+    let own = kind(name).map(|kind| (kind.4, kind.5));
+    own.or_else(|| more().map(|more| (more.0, more.1)))
+        .unwrap_or_default()
+}
 /// The options that :filetype plugin gives the files of a type, as :setlocal takes them.
 pub(crate) fn settings(name: &str) -> &'static str {
-    kind(name).map_or("", |kind| kind.4)
+    options(name).0
 }
 /// The options that :filetype indent gives them.
 pub(crate) fn indents(name: &str) -> &'static str {
-    kind(name).map_or("", |kind| kind.5)
+    options(name).1
+}
+/// Whether vi has rules for the indents of a type, which the option indentexpr can name.
+pub(crate) fn is_indented(name: &[u8]) -> bool {
+    let named = |name: &str| indents(name).split_once("indentexpr=") == Some(("autoindent ", name));
+    std::str::from_utf8(name).is_ok_and(named)
 }
 /// The types that have a name here, for the command line.
 pub(crate) fn names() -> impl Iterator<Item = &'static str> {
-    KINDS.iter().map(|kind| kind.0)
+    let more = MORE.iter().flat_map(|(.., list)| listed(list));
+    let own = KINDS.iter().map(|kind| kind.0);
+    own.chain(more.map(|(kind, _)| kind))
 }
 
 #[cfg(test)]
@@ -573,7 +788,7 @@ mod tests {
 
     #[test]
     fn a_name_a_folder_or_the_first_line_tells_the_type() {
-        let cases: [(&str, &str, Option<&str>); 14] = [
+        let cases: [(&str, &str, Option<&str>); 18] = [
             ("src/main.rs", "", Some("rust")),
             ("a.H", "", Some("cpp")),
             ("Makefile", "", Some("make")),
@@ -588,6 +803,10 @@ mod tests {
             ("x", "text", None),
             (".git/config", "", Some("gitconfig")),
             ("config", "", None),
+            ("a.kt", "", Some("kotlin")),
+            ("/home/a/.tmux.conf", "", Some("tmux")),
+            ("a.m", "% a comment", Some("matlab")),
+            ("a.m", "#import <a.h>", Some("objc")),
         ];
         for (name, line, kind) in cases {
             assert_eq!(
