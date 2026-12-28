@@ -158,7 +158,7 @@ impl<'a> Editor<'a> {
     }
     /// An inode that the volume keeps for a purpose of its own is no file.
     fn ordinary(&mut self, n: usize) -> Result<()> {
-        if n < self.v.first_inode() || self.v.orphan_file() == Some(n) {
+        if n < self.v.first_inode() || self.v.is_kept(n) {
             return refuse(format!("inode {n} belongs to the file system itself"));
         }
         Ok(())
@@ -536,6 +536,12 @@ impl<'a> Editor<'a> {
     pub fn finish(mut self) -> Result<()> {
         if self.refused.is_some() {
             return Ok(());
+        }
+        let v = &mut self.v;
+        if v.disk.restrict() & QUOTA != 0 && !v.disk.staged.is_empty() {
+            // The files of quota do not count what was changed by hand.
+            let state = word(&v.disk.sb, 58) & !1;
+            put(&mut v.disk.sb, 58, state);
         }
         self.v.commit(End::Skipped)
     }

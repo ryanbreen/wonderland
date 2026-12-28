@@ -10,6 +10,7 @@ use super::resize::Room;
 use super::worn::Listed;
 use super::{Census, Event, Halt, Mode, Problem, Request, Tell};
 use crate::crc::{crc32c, inode_sum};
+use crate::make::quota::FILES;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// A directory: which inode, what its ".." says, and which directory names it.
@@ -136,6 +137,9 @@ pub(super) struct Volume<'a> {
     pub journal_inode: Option<Vec<u8>>,
     /// The inode with the room for more groups is made again.
     pub remake_room: bool,
+    /// The files that count users, groups, and projects which cannot be those that the
+    /// superblock names.
+    pub strange: [bool; 3],
     /// Entries that had no room in the block of their directory.
     pub homeless: Vec<(usize, Kept)>,
     /// The questions that were answered with a no, which are not asked again.
@@ -209,6 +213,7 @@ impl<'a> Volume<'a> {
             remake_journal: false,
             journal_inode: None,
             remake_room: false,
+            strange: [false; 3],
             homeless: Vec::new(),
             declined: BTreeSet::new(),
             nodes: Inodes::new(disk.ipg, disk.count),
@@ -404,6 +409,18 @@ impl<'a> Volume<'a> {
     /// The inode of the file that lists orphans, if there is one.
     pub fn orphan_file(&self) -> Option<usize> {
         (self.disk.compat() & ORPHAN_FILE != 0).then(|| long(&self.disk.sb, 0x280))
+    }
+    /// The inode of the file that counts what users, groups, or projects have, if
+    /// there is one.
+    pub fn quota_file(&self, kind: usize) -> Option<usize> {
+        let on = self.disk.restrict() & QUOTA != 0 && !self.strange[kind];
+        let n = long(&self.disk.sb, FILES[kind].2);
+        (on && n != 0).then_some(n)
+    }
+    /// Whether an inode past the reserved ones belongs to the volume itself, so that no
+    /// directory names it.
+    pub fn is_kept(&self, n: usize) -> bool {
+        [self.orphan_file(), self.quota_file(2)].contains(&Some(n))
     }
     pub fn group(&self, g: usize) -> Group {
         let at = g * self.disk.desc;

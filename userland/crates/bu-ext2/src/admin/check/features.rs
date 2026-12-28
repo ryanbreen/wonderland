@@ -5,6 +5,7 @@ use super::super::*;
 use super::edit::{refuse, Editor};
 use super::volume::End;
 use crate::make::orphan_blocks;
+use crate::make::quota::{FILES, IMMUTABLE};
 
 const JOURNAL_INODE: usize = 8;
 
@@ -18,6 +19,8 @@ pub(in crate::admin) struct Work {
     pub orphans: bool,
     /// The descriptors of groups have other checksums.
     pub sums: bool,
+    /// The files that count users, groups, and projects, to be made or removed.
+    pub quotas: [Option<bool>; 3],
 }
 
 /// Give a volume a superblock with other bits, and do the work for them. The copies of
@@ -95,6 +98,26 @@ impl Editor<'_> {
             if work.orphans {
                 ed.make_orphan_file()?;
             }
+            let mut new = [None; 3];
+            for (kind, (number, _, at)) in FILES.into_iter().enumerate() {
+                match work.quotas[kind] {
+                    Some(true) if kind < 2 => new[kind] = Some(number),
+                    // One without a name has any inode that is free.
+                    Some(true) => new[kind] = Some(ed.take(2, false)?),
+                    Some(false) => {
+                        let n = long(&ed.v.disk.sb, at);
+                        put32(&mut ed.v.disk.sb, at, 0);
+                        ed.empty(n)?;
+                        if kind == 2 {
+                            ed.v.free_inode(n, false)?;
+                        }
+                    }
+                    None => {}
+                }
+            }
+            if new != [None; 3] {
+                ed.v.make_quotas(new)?;
+            }
             Ok(())
         })
     }
@@ -163,6 +186,5 @@ impl Editor<'_> {
         Ok(())
     }
 }
-/// What a program must not change.
-const IMMUTABLE: usize = 0x10;
+
 const FULL: &str = "Could not allocate block in ext2 filesystem ";

@@ -15,11 +15,11 @@ pub(super) const USAGE: &str =
 	[-i interval[d|m|s|w]] [-J journal_options] [-L volume_label]
 	[-m reserved_blocks_percent] [-M last_mounted_dir]
 	[-o [^]mount_options[,...]] [-O [^]feature[,...]]
-	[-r reserved_blocks_count] [-T last_check_time] [-u user]
-	[-U UUID] [-z undo_file] device
+	[-Q quota_options] [-r reserved_blocks_count] [-T last_check_time]
+	[-u user] [-U UUID] [-z undo_file] device
 ";
-/// Options of the original that this one lacks, which all have a value.
-pub(super) const ABSENT: &str = "IQ";
+/// The option of the original that this one lacks, which has a value.
+pub(super) const ABSENT: &str = "I";
 const EXTENDED: &str = "
 Bad options specified.
 
@@ -230,6 +230,9 @@ impl Changes {
                     .wanted
                     .features(value.to_str().unwrap_or("\u{fffd}"))?,
                 "J" => changes.wanted.journal(Some(text))?,
+                "Q" => changes
+                    .wanted
+                    .quotas(value.to_str().unwrap_or("\u{fffd}"))?,
                 _ => {}
             }
         }

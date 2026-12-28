@@ -155,8 +155,8 @@ fn run(name: &str, version_line: &str, args: &[OsString], out: &mut impl Write) 
     }
     let (usage, flags, values) = match name {
         "tune2fs" => (
-            "[-fjl] [-c MAX] [-C COUNT] [-e POLICY] [-E OPTIONS] [-g GID] [-i INTERVAL] [-J OPTIONS] [-L NAME] [-m PERCENT] [-M PATH] [-o OPTIONS] [-O FEATURES] [-r BLOCKS] [-T TIME] [-u UID] [-U UUID] [-z LOG] IMAGE\nList the settings of ext2, ext3, or ext4, or change them, its features, and its journal.",
-            "fjl", "cCeEgiJLmMoOrTuUz",
+            "[-fjl] [-c MAX] [-C COUNT] [-e POLICY] [-E OPTIONS] [-g GID] [-i INTERVAL] [-J OPTIONS] [-L NAME] [-m PERCENT] [-M PATH] [-o OPTIONS] [-O FEATURES] [-Q QUOTAS] [-r BLOCKS] [-T TIME] [-u UID] [-U UUID] [-z LOG] IMAGE\nList the settings of ext2, ext3, or ext4, or change them, its features, and its journal.",
+            "fjl", "cCeEgiJLmMoOQrTuUz",
         ),
         "dumpe2fs" => (
             "[-b | -h | -g | -m] [-fix] [-o superblock=BLOCK] [-o blocksize=BYTES] IMAGE\nShow the header (-h), group table (-g), or both with free ranges, or the blocks known as bad (-b), or tell whether another host uses it (-m). Use -x for hexadecimal addresses, and -i for an image that e2image wrote.",
@@ -347,7 +347,7 @@ fn run(name: &str, version_line: &str, args: &[OsString], out: &mut impl Write) 
                 // These change nothing, and the time of writing stays: a group
                 // that is there already, and no extended option.
                 let idle = |o: &bu_opt::OptionValue<'_>| {
-                    matches!(o.name, "f" | "g" | "l" | "O" | "z")
+                    matches!(o.name, "f" | "g" | "l" | "O" | "Q" | "z")
                         || o.name == "E" && o.value == Some(OsStr::new(""))
                 };
                 if has("l") {

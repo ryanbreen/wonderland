@@ -201,6 +201,7 @@ impl Volume<'_> {
         }
         self.pass(1)?;
         self.check_orphan_file()?;
+        self.check_quota_files()?;
         self.claim_damaged();
         let bytes = self.disk.inode_bytes();
         let mut orphans = None;
@@ -420,7 +421,17 @@ impl Volume<'_> {
             // The kernel can put a file for a boot loader there, which no name leads to.
             let loader = n == 5 && mode(inode) >> 12 == 8;
             let has_data = inode[28..32].iter().chain(&inode[40..112]).any(|&b| b != 0);
-            let expected = loader && has_data || long(&self.disk.sb, 0xe0) == n;
+            let counts = matches!(n, 3 | 4) && self.quota_file(n - 3).is_some();
+            if counts && kind(inode) != 1 {
+                let text = "Quota inode is not a regular file.";
+                if self.ask(Problem::new(text).clear())? {
+                    // It is made again after the last pass.
+                    inode.fill(0);
+                    self.stage_inode(n, inode.clone())?;
+                }
+                return Ok(false);
+            }
+            let expected = loader && has_data || counts || long(&self.disk.sb, 0xe0) == n;
             // Measured: garbage without data counts too, but each number has its own rule.
             let odd = match n {
                 3 | 4 | 8 => word(inode, 26) != 0,
@@ -486,7 +497,7 @@ impl Volume<'_> {
                 let text = "Root inode has dtime set (probably due to old mke2fs).";
                 done = self.ask(Problem::new(text))?;
             }
-            if !done && (n == 2 || n >= first && self.orphan_file() != Some(n)) {
+            if !done && (n == 2 || n >= first && !self.is_kept(n)) {
                 let text = format!("Inode {n} is in use, but has dtime set.");
                 done = self.ask(Problem::new(text))?;
             }
@@ -690,7 +701,7 @@ impl Volume<'_> {
     /// and its attributes.
     fn content(&mut self, n: usize, mut inode: Vec<u8>, resize: bool) -> Result<()> {
         let before = inode.clone();
-        if n >= self.first_inode() && self.orphan_file() != Some(n) && !self.looks() {
+        if n >= self.first_inode() && !self.is_kept(n) && !self.looks() {
             // The names can still say that it is a pipe or a device.
             let special = matches!(kind(&inode), 3..=6);
             let junk = self.is_junk(&inode) && !(special && self.confirmed(n, kind(&inode))?);
@@ -731,7 +742,7 @@ impl Volume<'_> {
                 put32(&mut inode, 32, flags);
             }
         }
-        if self.orphan_file() == Some(n) {
+        if self.is_kept(n) {
             self.nodes.link(n);
         }
         flags = self.stray_flags(n, &mut inode)?;
@@ -889,7 +900,7 @@ impl Volume<'_> {
     fn take_census(&mut self, n: usize, inode: &[u8], scattered: bool) {
         let kind = usize::from(kind(inode));
         let own = n == 2 || n >= self.first_inode();
-        let listed = self.orphan_file() != Some(n);
+        let listed = !self.is_kept(n);
         let fast = self.disk.fast_link(inode).is_some();
         let census = &mut self.census;
         // The inode that has the room for more groups can be one.
@@ -1067,7 +1078,7 @@ impl Volume<'_> {
     /// repaired only if every name confirms the type. Of the others, a file and a
     /// symbolic link can stand for each other, whose blocks mean different things.
     fn confirmed(&mut self, n: usize, kind: u8) -> Result<bool> {
-        if n < self.first_inode() || self.orphan_file() == Some(n) {
+        if n < self.first_inode() || self.is_kept(n) {
             return Ok(true);
         }
         if self.disk.incompat() & FILETYPE == 0 {

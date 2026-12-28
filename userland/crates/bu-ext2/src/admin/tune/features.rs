@@ -6,6 +6,7 @@ use super::super::layout::*;
 use super::*;
 use crate::crc::crc32c;
 use crate::make::journal_blocks;
+use crate::make::quota::FILES;
 
 const EXTRA_FIELDS: usize = 1 << 6;
 /// The kernel mounts it only for reading.
@@ -14,16 +15,26 @@ const FROZEN: usize = 1 << 12;
 const SETTABLE: [usize; 3] = [
     JOURNAL | INDEXES | FAST_COMMIT | ORPHAN_FILE,
     FILETYPE | EXTENTS | FLEX | SEED | LARGE_FOLDERS,
-    LARGE_FILE | HUGE_FILE | GROUP_SUMS | MANY_FOLDERS | EXTRA_FIELDS | FROZEN,
+    LARGE_FILE | HUGE_FILE | GROUP_SUMS | MANY_FOLDERS | EXTRA_FIELDS | FROZEN | QUOTA | PROJECT,
 ];
 const CLEARABLE: [usize; 3] = [
     JOURNAL | INDEXES | FAST_COMMIT | ORPHAN_FILE | RESIZE,
     FILETYPE | SEED,
-    LARGE_FILE | HUGE_FILE | MANY_FOLDERS | EXTRA_FIELDS | FROZEN,
+    LARGE_FILE | HUGE_FILE | MANY_FOLDERS | EXTRA_FIELDS | FROZEN | QUOTA | PROJECT,
 ];
 /// Files or directories have to be looked at after one of these was cleared.
 const CHECKED: [usize; 3] = [RESIZE, FILETYPE, LARGE_FILE | HUGE_FILE];
 
+const QUOTA_OPTIONS: &str = "
+Bad quota options specified.
+
+Following valid quota options are available (pass by separating with comma):
+\t[^]usr[quota]
+\t[^]grp[quota]
+\t[^]prj[quota]
+
+
+";
 const JOURNAL_OPTIONS: &str = "
 Bad journal options specified.
 
@@ -43,6 +54,8 @@ pub(in crate::admin) struct Wanted {
     features: Option<Vec<(usize, usize, bool)>>,
     /// A journal of so many MiB, or of the usual size.
     journal: Option<Option<usize>>,
+    /// Which files of quota to have or not to have.
+    quotas: [Option<bool>; 3],
     /// How often -f was given.
     pub force: usize,
 }
@@ -67,6 +80,50 @@ impl Wanted {
         }
         self.features = Some(list);
         Ok(())
+    }
+    pub fn quotas(&mut self, text: &str) -> Result<()> {
+        for word in text.split(',').filter(|word| !word.is_empty()) {
+            let name = word.strip_prefix('^').unwrap_or(word);
+            let kind = ["usr", "grp", "prj"]
+                .iter()
+                .position(|&known| name.strip_suffix("quota").unwrap_or(name) == known);
+            let kind = kind.ok_or_else(|| reported(QUOTA_OPTIONS.into(), 1))?;
+            self.quotas[kind] = Some(name == word);
+        }
+        Ok(())
+    }
+    /// Which of these files are to be made, and which are to go.
+    fn quota_work(
+        &self,
+        disk: &Disk,
+        (was, bits): (usize, &mut usize),
+    ) -> Result<[Option<bool>; 3]> {
+        let mut wanted = self.quotas;
+        let has = FILES.map(|(_, _, at)| was & QUOTA != 0 && long(&disk.sb, at) != 0);
+        if was & !*bits & QUOTA != 0 {
+            if wanted != [None; 3] {
+                writeln!(
+                    bu_sys::messages(),
+                    "\nWarning: '^quota' option overrides '-Q'arguments."
+                )?;
+            }
+            wanted = [Some(false); 3];
+        } else if *bits & !was & QUOTA != 0 && wanted == [None; 3] {
+            wanted = [Some(true), Some(true), None];
+        }
+        if (was ^ *bits) & PROJECT != 0 {
+            wanted[2] = Some(*bits & PROJECT != 0);
+        }
+        if wanted[2] == Some(true) && disk.inode_bytes() < 256 {
+            let text = "Cannot enable project feature; inode size too small.\n";
+            return Err(reported(text.into(), 1));
+        }
+        let work = std::array::from_fn(|kind| wanted[kind].filter(|&on| on != has[kind]));
+        let after = |kind: usize| work[kind].unwrap_or(has[kind]);
+        *bits &= !(QUOTA | PROJECT);
+        *bits |= if (0..3).any(after) { QUOTA } else { 0 };
+        *bits |= if after(2) { PROJECT } else { 0 };
+        Ok(work)
     }
     /// Whether the list of files that wait for their end goes, by itself or with the
     /// journal.
@@ -129,7 +186,10 @@ impl Wanted {
             // These take the place of the older ones.
             bits[2] &= !(GROUP_SUMS & !was[2]);
         }
-        let mut work = Work::default();
+        let mut work = Work {
+            quotas: self.quota_work(disk, (was[2], &mut bits[2]))?,
+            ..Work::default()
+        };
         let on: [usize; 3] = std::array::from_fn(|i| bits[i] & !was[i]);
         let off: [usize; 3] = std::array::from_fn(|i| was[i] & !bits[i]);
         for (changed, known, what) in [(off, CLEARABLE, "Clearing"), (on, SETTABLE, "Setting")] {
@@ -174,6 +234,7 @@ impl Wanted {
         if mounted && (checked || work != Work::default() || size.is_some()) {
             let names = super::super::header::names(std::array::from_fn(|i| on[i] | off[i]));
             let name = match names.first() {
+                _ if work.quotas != [None; 3] => "quota",
                 Some(name) if size.is_none() => name,
                 _ => "has_journal",
             };

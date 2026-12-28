@@ -18,6 +18,7 @@ mod names;
 mod orphans;
 mod pack;
 mod pages;
+mod quota;
 mod remade;
 mod resize;
 mod tree;
@@ -321,7 +322,9 @@ const RESTRICT: usize = SPARSE
     | MANY_FOLDERS
     | 1 << 6 // extra_isize
     | METADATA_SUMS
+    | QUOTA
     | 1 << 12 // read-only
+    | PROJECT
     | ORPHANS;
 
 /// Refuse a superblock with a feature that this check does not know.
@@ -330,10 +333,11 @@ fn understood(sb: &[u8]) -> Result<()> {
     if unknown.is_empty() {
         return Ok(());
     }
-    Err(Error::new(
-        ErrorKind::Unsupported,
-        format!("the filesystem has features that are not supported here: {unknown}"),
-    ))
+    Err(unsupported(&unknown))
+}
+fn unsupported(features: &str) -> Error {
+    let text = format!("the filesystem has features that are not supported here: {features}");
+    Error::new(ErrorKind::Unsupported, text)
 }
 /// What is asked of a check.
 pub struct Request<'a> {
@@ -504,13 +508,14 @@ impl<'a> Volume<'a> {
         Ok(false)
     }
     fn passes(&mut self) -> Result<()> {
-        let passes: [fn(&mut Self) -> Result<()>; 6] = [
+        let passes: [fn(&mut Self) -> Result<()>; 7] = [
             Self::inodes_pass,
             Self::folders_pass,
             Self::tree_pass,
             Self::names_pass,
             Self::links_pass,
             Self::groups,
+            Self::quotas,
         ];
         let mut next = 0;
         let mut rounds = 0;
@@ -579,9 +584,6 @@ impl<'a> Volume<'a> {
                     desc,
                     desc != 0 && !(desc.is_power_of_two() && desc <= 1024),
                 ),
-                ("usr_quota_inum", long(sb, 576), long(sb, 576) != 0),
-                ("grp_quota_inum", long(sb, 580), long(sb, 580) != 0),
-                ("prj_quota_inum", long(sb, 620), long(sb, 620) != 0),
                 (
                     "orphan_file_inum",
                     long(sb, 640),

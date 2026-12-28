@@ -232,7 +232,7 @@ impl Volume<'_> {
             .map(|_| ())
     }
     /// Take free blocks for a file, in as few pieces as there can be.
-    fn largest(&mut self, count: usize) -> Result<Vec<Part>> {
+    pub fn largest(&mut self, count: usize) -> Result<Vec<Part>> {
         let mut free = Vec::new();
         for g in 0..self.count() {
             let span = self.disk.span(g);

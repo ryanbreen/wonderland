@@ -555,7 +555,7 @@ impl Volume<'_> {
             }
             return Ok(changed);
         }
-        let special = n < self.first_inode() && n != 2 || self.orphan_file() == Some(n);
+        let special = n < self.first_inode() && n != 2 || self.is_kept(n);
         if n > self.inodes() || special {
             let text = self.about(&named, &format!("has invalid inode #: {n}."));
             let gone = self.ask(Problem::new(text).line().clear().stop())?;
