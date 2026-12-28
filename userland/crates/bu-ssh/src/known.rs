@@ -70,7 +70,7 @@ impl Known {
         Self(lines.filter(|line| line.mark != Mark::Authority).collect())
     }
     /// The lines about a host. One without a port is about each port, but only as
-    /// long as no line names this one and has a key for it. A pattern that is like any
+    /// long as no line names this one and has a key for it, also when it revokes a key. A pattern that is like any
     /// port, such as `*`, names none. A line that takes the host out does so for both
     /// of its names.
     fn about(&self, host: &str, port: u16) -> Vec<&Line> {
@@ -99,7 +99,7 @@ impl Known {
                 .any(|(line, whole)| *whole && line.mark != Mark::Revoked && names(&line.hosts));
         let lines = lines.into_iter();
         lines
-            .filter(|(line, exact)| !own || *exact || line.mark == Mark::Revoked)
+            .filter(|(_, exact)| !own || *exact)
             .map(|(line, _)| line)
             .collect()
     }
