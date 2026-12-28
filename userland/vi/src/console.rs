@@ -25,6 +25,7 @@ pub(crate) struct Parts {
     /// What the screen shows.
     pub drawn: Vec<Vec<u8>>,
     pub title: Title,
+    pub shape: Shape,
     /// What ends the program, though a question was open.
     pub signal: Option<i32>,
     restricted: bool,
@@ -65,6 +66,45 @@ impl Title {
 impl Drop for Title {
     fn drop(&mut self) {
         let _ = self.set(None);
+    }
+}
+
+/// The shape of the cursor, which t_SI, t_SR, and t_EI change for insert and replace mode.
+#[derive(Default)]
+pub(crate) struct Shape {
+    changed: bool,
+    last: Vec<u8>,
+    end: Vec<u8>,
+}
+
+impl Shape {
+    /// Send what an option has for the mode, and keep what goes back to the usual shape.
+    pub fn set(&mut self, editor: &bu_lines::Editor) -> io::Result<()> {
+        let name = match editor.mode {
+            "i" => "t_SI",
+            "R" if editor.value("t_SR").is_empty() => "t_SI",
+            "R" => "t_SR",
+            _ => "t_EI",
+        };
+        let (inside, text) = (name != "t_EI", editor.value(name));
+        if !inside && !self.changed || inside && self.changed && self.last == text {
+            return Ok(());
+        }
+        self.changed = inside;
+        self.last = text.to_vec();
+        self.end = editor.value("t_EI").to_vec();
+        let mut stdout = io::stdout().lock();
+        stdout.write_all(text)?;
+        stdout.flush()
+    }
+}
+
+impl Drop for Shape {
+    fn drop(&mut self) {
+        if self.changed {
+            let mut stdout = io::stdout().lock();
+            let _ = stdout.write_all(&self.end).and_then(|()| stdout.flush());
+        }
     }
 }
 
@@ -123,6 +163,7 @@ impl Console {
                     tty,
                     drawn: Vec::new(),
                     title: Title::default(),
+                    shape: Shape::default(),
                     decoder,
                     signal: None,
                     restricted: self.restricted,

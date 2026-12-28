@@ -52,6 +52,14 @@ impl Editor {
             self.drop_files(args, force, out)?;
             return self.run_first(first, input, out);
         }
+        if let Opens::Buffer(step) = what {
+            let mut rest = args;
+            let count = number(&mut rest)?.or(count).unwrap_or(1);
+            let to = self.step_to(step, count)?;
+            if self.finds_window(to, out)? {
+                return self.run_first(first, input, out);
+            }
+        }
         let from = self.number;
         self.make_window(false, None, b"", out)?;
         let result = self.open_one(what, force, count, args, out);
@@ -110,16 +118,14 @@ impl Editor {
             let mut files = self.numbers_of_arguments(usize::MAX);
             self.open_these(&mut files, usize::MAX, true, out)?;
             if let Some(&file) = files.first() {
-                self.window_command(WindowCommand::Find(file), out)?;
+                self.find_window(file, true, out)?;
             }
             self.note = self.describe();
         } else {
             let file = self.number_of(&first).unwrap_or(0);
             let shown = file == self.number || self.elsewhere.contains(&file);
             if shown {
-                if file != self.number {
-                    self.window_command(WindowCommand::Find(file), out)?;
-                }
+                self.find_window(file, true, out)?;
             } else {
                 let kept = self.flag("hidden") || self.elsewhere.contains(&self.number);
                 if self.buffer.modified() && !kept && !force {
@@ -191,7 +197,7 @@ impl Editor {
         } else {
             // Measured: the first window of the page that the buffers end on.
             let to = match files.first() {
-                Some(&file) if arguments => WindowCommand::Find(file),
+                Some(&file) if arguments => WindowCommand::Find { file, pages: true },
                 _ => WindowCommand::Go(1),
             };
             self.window_command(to, out)?;

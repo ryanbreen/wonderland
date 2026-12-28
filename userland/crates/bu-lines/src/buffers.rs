@@ -196,6 +196,10 @@ fn lists_of<'a>(
     std::iter::once(own).chain(trails.values_mut().map(|trail| &mut trail.0))
 }
 
+/// From here on a number is that of a file that has a mark or a jump of another session, and
+/// that nobody has opened in this one.
+const KNOWN: usize = usize::MAX / 2;
+
 /// The place at the start of a text.
 const TOP: Option<(usize, usize)> = Some((1, 0));
 
@@ -236,6 +240,9 @@ impl Editor {
     }
     /// A file's name, if there is a file with this number.
     pub fn name_of(&self, number: usize) -> Option<&[u8]> {
+        if let Some(at) = number.checked_sub(KNOWN) {
+            return self.session.files.get(at).map(Vec::as_slice);
+        }
         if number == self.number {
             return Some(&self.name);
         }
@@ -495,8 +502,61 @@ impl Editor {
         };
         self.arrive_at((self.buffer.dot, col));
     }
-    /// Make a file the one that is edited: a known one by its number, or with 0 a new one.
+    /// Make a file the one that is edited, and run the commands for that.
     fn enter(&mut self, number: usize, name: &[u8], keep: bool, out: &mut dyn Write) -> Result<()> {
+        let (before, old) = (self.number, self.name.clone());
+        let here = self
+            .other_file(number)
+            .is_some_and(|other| other.text.is_some());
+        let mut name = name.to_vec();
+        if before != number && !self.opening && self.awaits("BufLeave") {
+            name = self.fire_before("BufLeave", &old, &name, out)?;
+        }
+        self.take_file(number, &name, keep, out)?;
+        let taken = self.number;
+        // Where the cursor goes is known, and a command can take it elsewhere.
+        let name = self.name.clone();
+        if !here && !name.is_empty() {
+            let new = self.disk == Disk::Missing;
+            let event = if new { "BufNewFile" } else { "BufReadPost" };
+            self.with_place(|editor| editor.fire(event, &name, out))?;
+            // The commands can have gone to another file.
+            if self.number == taken {
+                self.follow_modelines(out)?;
+            }
+        }
+        if before != self.number || !here {
+            self.with_place(|editor| {
+                editor.fire("BufEnter", &name, out)?;
+                match editor.showing {
+                    // A window has the file already.
+                    true => Ok(()),
+                    false => editor.fire("BufWinEnter", &name, out),
+                }
+            })?;
+        }
+        Ok(())
+    }
+    /// Run commands with the cursor where it goes, and keep the place that they leave it at.
+    fn with_place(&mut self, run: impl FnOnce(&mut Self) -> Result<()>) -> Result<()> {
+        let before = (self.buffer.dot, self.cursor);
+        let state = (self.typed, self.moved, self.jumped, self.loaded);
+        let went = self.went.take();
+        let result = run(self);
+        self.went = match (self.buffer.dot, self.cursor) == before {
+            true => went,
+            false => Some((self.buffer.dot, Some(self.cursor))),
+        };
+        (self.typed, self.moved, self.jumped, self.loaded) = state;
+        result
+    }
+    fn take_file(
+        &mut self,
+        number: usize,
+        name: &[u8],
+        keep: bool,
+        out: &mut dyn Write,
+    ) -> Result<()> {
         let back = std::mem::take(&mut self.back);
         self.not_aside()?;
         self.quiet = true;
@@ -565,6 +625,7 @@ impl Editor {
             self.set_flag("swapfile", false);
         }
         self.went = None;
+        self.open_known(name);
         let (data, form) = match &reading {
             Some(reading) => (&reading.data[..], reading.form),
             None => (&b""[..], self.fresh_form()),
@@ -584,8 +645,12 @@ impl Editor {
             // From now on another editor asks, and this one does not.
             self.mark_open();
         }
-        if let Some(past) = before.flatten() {
-            self.buffer.follow(past, self.place);
+        match before.flatten() {
+            Some(past) => self.buffer.follow(past, self.place),
+            None => self.read_changes(name),
+        }
+        if !again {
+            self.take_known_marks(name);
         }
         self.disk = disk;
         if let Some(reading) = reading.as_ref().filter(|reading| !reading.lossy) {
@@ -644,6 +709,9 @@ impl Editor {
     /// Put the file that is edited with the others, and take one of them or a new one in its
     /// place, whose text is not read here.
     pub(crate) fn make_room(&mut self, number: usize, name: &[u8], keep: bool) {
+        if let Some((row, col)) = self.here().filter(|_| self.options.ex) {
+            let _ = self.buffer.mark(b'"', row, col);
+        }
         if number == self.number {
             self.leave_jump(self.buffer.dot, self.cursor);
             self.place = self.here();
@@ -866,12 +934,23 @@ impl Editor {
             write: true,
             ..Default::default()
         };
+        let known = file.checked_sub(KNOWN).and_then(|_| self.name_of(file));
+        let name = known.map(|name| {
+            let here = std::env::current_dir().unwrap_or_default();
+            names::under(name, here.as_os_str().as_bytes(), b"")
+        });
+        let number = name
+            .as_ref()
+            .map_or(Some(file), |name| self.number_of(name));
         let back = if self.jumping {
             Back::Exact
         } else {
             Back::Text
         };
-        let result = self.turn_to(file, how, back, out);
+        let result = match (number, &name) {
+            (None, Some(name)) => self.visit(name, how, out),
+            (number, _) => self.turn_to(number.unwrap_or(file), how, back, out),
+        };
         self.jumping = false;
         result?;
         if let Some(place) = place {
@@ -881,10 +960,18 @@ impl Editor {
     }
     /// The file and the place of a mark with an uppercase name that is in another file.
     pub fn far_mark(&self, key: u8) -> Option<(usize, (usize, usize))> {
-        if !key.is_ascii_uppercase() || self.buffer.marks.contains_key(&key) {
+        if self.buffer.marks.contains_key(&key) {
             return None;
         }
-        self.others.iter().find_map(|other| {
+        let known = || {
+            let (name, row, col) = self.known_mark(key)?;
+            let at = self.session.files.iter().position(|file| file == name)?;
+            Some((KNOWN + at, (*row, *col)))
+        };
+        if !key.is_ascii_uppercase() {
+            return known();
+        }
+        let found = self.others.iter().find_map(|other| {
             let place = match &other.text {
                 Some(text) => text.marked(key).ok()?,
                 None => {
@@ -893,7 +980,91 @@ impl Editor {
                 }
             };
             Some((other.number, place))
-        })
+        });
+        found.or_else(known)
+    }
+    /// Start the list of jumps with those of another session.
+    pub(crate) fn start_jumps<'a>(
+        &mut self,
+        places: impl Iterator<Item = &'a (Vec<u8>, usize, usize)>,
+    ) {
+        let files = &self.session.files;
+        let jumps = places.filter_map(|(name, row, col)| {
+            let at = files.iter().position(|file| file == name)?;
+            let (file, line, col) = (KNOWN + at, Spot::Row(*row), *col);
+            Some(Jump { file, line, col })
+        });
+        self.jumps = jumps.collect();
+    }
+    /// The number of the file that is about to have its text stands for it from now on.
+    fn open_known(&mut self, name: &[u8]) {
+        let Ok(name) = recovery::key(name) else {
+            return;
+        };
+        let files = &self.session.files;
+        let Some(at) = files.iter().position(|file| *file == name) else {
+            return;
+        };
+        let lists = lists_of(&mut self.jumps, &mut self.trails);
+        for jump in lists.flatten().filter(|jump| jump.file == KNOWN + at) {
+            jump.file = self.number;
+        }
+    }
+    /// Give the text the marks that it had in another session, unless it was open in this one.
+    /// A user without a startup file of his own starts where he was: Vim's reference manual,
+    /// last-position-jump, which leaves out messages that are written anew each time.
+    fn take_known_marks(&mut self, name: &[u8]) {
+        if self.buffer.marks.contains_key(&b'"') {
+            return;
+        }
+        for (key, row, col) in self.known_marks(name) {
+            let _ = self.buffer.mark(key, row, col);
+        }
+        let anew = [
+            &b"COMMIT_EDITMSG"[..],
+            b"MERGE_MSG",
+            b"TAG_EDITMSG",
+            b"git-rebase-todo",
+        ];
+        if self.explains && self.ask && !anew.iter().any(|end| name.ends_with(end)) {
+            let last = self.buffer.marks.contains_key(&b'"');
+            let last = last.then(|| self.buffer.marked(b'"').ok()).flatten();
+            self.place = self.place.or(last);
+        }
+    }
+    /// The files that were open in this session, the one that is edited first, with their
+    /// marks and where the cursor was last.
+    pub(crate) fn places_of_files(&self) -> Vec<(Vec<u8>, Vec<(u8, usize, usize)>)> {
+        let mut all = Vec::new();
+        let mut add = |name: &[u8], here: Option<(usize, usize)>, mut marks: Vec<_>| {
+            if let Some((row, col)) = here {
+                marks.retain(|mark: &(u8, usize, usize)| mark.0 != b'"');
+                marks.insert(0, (b'"', row, col));
+            }
+            let seen = marks.iter().any(|mark| mark.0 == b'"');
+            if let (true, Ok(name)) = (seen && !name.is_empty(), recovery::key(name)) {
+                all.push((name, marks));
+            }
+        };
+        if self.aside.is_none() {
+            add(&self.name, self.here(), self.buffer.mark_rows());
+        }
+        for other in self.others.iter().rev() {
+            match &other.text {
+                Some(text) => add(&other.name, other.place, text.mark_rows()),
+                None => add(&other.name, None, other.left.marks.clone()),
+            }
+        }
+        all
+    }
+    /// Where the jumps came from, the last one first.
+    pub(crate) fn places_of_jumps(&self) -> Vec<(Vec<u8>, usize, usize)> {
+        let jumps = (0..self.jumps.len()).rev().filter_map(|at| self.jump(at));
+        let named = jumps.filter_map(|(file, row, col)| {
+            let name = self.name_of(file).filter(|name| !name.is_empty())?;
+            Some((recovery::key(name).ok()?, row, col))
+        });
+        named.collect()
     }
     /// A mark with an uppercase name is in one file.
     pub fn forget_far_marks(&mut self, which: impl Fn(u8) -> bool) {
@@ -904,6 +1075,7 @@ impl Editor {
                 text.forget_marks(gone);
             }
         }
+        self.forget_known_marks(which);
     }
 
     /// The numbers of the files that :ls lists.
@@ -1563,7 +1735,9 @@ impl Editor {
         let name = self.name_of(number).ok_or(UNKNOWN)?.to_vec();
         let jumping = std::mem::replace(&mut self.jumping, true);
         let (note, left) = (std::mem::take(&mut self.note), self.number);
+        self.showing = true;
         let result = self.enter(number, &name, keep, out);
+        self.showing = false;
         self.jumping = jumping;
         self.note = note;
         (self.loaded, self.went) = (false, None);
@@ -1684,12 +1858,31 @@ impl Editor {
         if number == self.number || self.aside.is_some() {
             return Ok(());
         }
-        if !self.elsewhere.contains(&number)
-            || !self.window_command(WindowCommand::Find(number), out)?
-        {
+        if !self.find_window(number, true, out)? {
             self.enter(number, name, true, out)?;
         }
         Ok(())
+    }
+
+    /// Go to a window that shows a file, if there is one.
+    pub(crate) fn find_window(
+        &mut self,
+        file: usize,
+        pages: bool,
+        out: &mut dyn Write,
+    ) -> Result<bool> {
+        Ok(self.elsewhere.contains(&file)
+            && self.window_command(WindowCommand::Find { file, pages }, out)?)
+    }
+    /// Go to a window that shows a file if the option switchbuf wants that instead of
+    /// another window.
+    pub(crate) fn finds_window(&mut self, file: usize, out: &mut dyn Write) -> Result<bool> {
+        let has = |name: &[u8]| {
+            let mut parts = self.value("switchbuf").split(|&b| b == b',');
+            parts.any(|part| part == name)
+        };
+        let (here, pages) = (has(b"useopen"), has(b"usetab"));
+        Ok((here || pages) && (file == self.number || self.find_window(file, pages, out)?))
     }
 
     pub(crate) fn blame_file(&mut self, name: &[u8]) -> &'static str {

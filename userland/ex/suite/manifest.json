@@ -148,6 +148,7 @@
     {"id": "shift-empty", "argv": ["-s", "doc"], "source": "gnu", "fixture": "empty", "tree": ["doc"]},
     {"id": "filter-empty", "argv": ["-s", "doc"], "source": "gnu", "fixture": "empty", "tree": ["doc"]},
     {"id": "filter-nothing", "argv": ["-s", "doc"], "source": "gnu", "fixture": "empty", "tree": ["doc"]},
-    {"id": "binary-reload", "argv": ["-s", "doc"], "source": "gnu", "fixture": "formats", "tree": ["one", "two", "three"]}
+    {"id": "binary-reload", "argv": ["-s", "doc"], "source": "gnu", "fixture": "formats", "tree": ["one", "two", "three"]},
+    {"id": "event-commands", "argv": ["-s", "-N", "a.c"], "source": "gnu", "fixture": "names", "tree": ["a.c", "sub/deep.c", "deep.c", "dos", "part", "whole"]}
   ]
 }

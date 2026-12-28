@@ -5,9 +5,17 @@ use super::{
     buffers::Leaving,
     find,
     recovery::same,
-    seen, Editor, Result, ADDRESS, WRITE,
+    seen, Editor, Pattern, Result, ADDRESS, WRITE,
 };
-use std::{ffi::OsStr, fs, io::Write, os::unix::ffi::OsStrExt, path::Path, rc::Rc};
+use std::{
+    collections::{BTreeSet, HashMap, HashSet},
+    ffi::OsStr,
+    fs,
+    io::Write,
+    os::unix::ffi::OsStrExt,
+    path::Path,
+    rc::Rc,
+};
 
 const EMPTY: &str = "Tag stack empty";
 const FIRST: &str = "At the first matching tag";
@@ -17,8 +25,12 @@ const GUESSING: &str = "E435: Couldn't find tag, just guessing!";
 
 /// What a command does with the tags.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum Tags {
+pub enum Tags {
     Go,
+    /// List the definitions, and ask which of them to go to.
+    Select,
+    /// The same if there is more than one.
+    Jump,
     Back,
     Next,
     Previous,
@@ -28,13 +40,116 @@ pub(crate) enum Tags {
 }
 
 /// A place where a name is defined.
-#[derive(Clone)]
-struct Definition {
-    path: Vec<u8>,
+#[derive(Clone, Default)]
+pub(crate) struct Definition {
+    pub(crate) name: Vec<u8>,
+    pub(crate) path: Vec<u8>,
     /// A line's number or a pattern.
     address: Vec<u8>,
     /// Only for the file that it is in.
-    own: bool,
+    pub(crate) own: bool,
+    pub(crate) kind: Vec<u8>,
+    /// What else the file says of it.
+    pub(crate) fields: Vec<Vec<u8>>,
+    /// Whether it is in the file that is edited, and has the name as it was given.
+    pub(crate) here: bool,
+    pub(crate) exact: bool,
+}
+
+impl Definition {
+    /// From what a line has after the name and the file: Vim's reference manual,
+    /// tags-file-format.
+    fn new(name: &[u8], path: Vec<u8>, rest: &[u8]) -> Self {
+        let start = match rest.split_first() {
+            Some((mark @ (b'/' | b'?'), rest)) => 1 + super::pattern::end(rest, *mark, false),
+            _ => 0,
+        };
+        let more = rest[start..].windows(2).position(|two| two == b";\"");
+        let (address, more) = rest.split_at(more.map_or(rest.len(), |at| start + at));
+        let mut one = Self {
+            name: name.to_vec(),
+            path,
+            address: address.to_vec(),
+            ..Self::default()
+        };
+        let fields = more.strip_prefix(b";\"").unwrap_or_default();
+        for field in fields
+            .split(|&b| b == b'\t')
+            .filter(|field| !field.is_empty())
+        {
+            match field.strip_prefix(b"kind:") {
+                Some(kind) => one.kind = kind.to_vec(),
+                None if !field.contains(&b':') => one.kind = field.to_vec(),
+                None if field.starts_with(b"file:") => one.own = true,
+                None => one.fields.push(field.to_vec()),
+            }
+        }
+        one
+    }
+
+    /// The text of its line as the pattern has it, or its address.
+    pub(crate) fn shown(&self) -> Vec<u8> {
+        let mut text = &self.address[..];
+        let mark = text.first().filter(|b| b"/?".contains(b));
+        if mark.is_some() {
+            text = &text[1..];
+            text = text.strip_prefix(b"^").unwrap_or(text);
+            text = text
+                .strip_suffix(b"/")
+                .or(text.strip_suffix(b"?"))
+                .unwrap_or(text);
+            text = text.strip_suffix(b"$").unwrap_or(text);
+        }
+        let text = text.trim_ascii_start();
+        let mut shown = Vec::new();
+        for (at, &b) in text.iter().enumerate() {
+            let next = text.get(at + 1);
+            match b {
+                b'\\' if matches!(next, Some(b'\\' | b'/')) && shown.last() != Some(&b'\\') => {}
+                b'\t' => shown.push(b' '),
+                _ => shown.push(b),
+            }
+        }
+        shown
+    }
+}
+
+/// The names of tags that a command means.
+struct Wanted<'a> {
+    name: Option<&'a [u8]>,
+    any_case: bool,
+    /// As its case is, and for any case.
+    pattern: Option<[Pattern; 2]>,
+    /// How many bytes of a name count.
+    limit: usize,
+}
+
+/// A part of the rank of a tag that has the name but for its case.
+const ANY_CASE: u8 = 1;
+
+impl Wanted<'_> {
+    /// How well a name fits, where 0 is best. None if it does not.
+    fn rank(&self, key: &[u8]) -> Option<u8> {
+        let part = |name: &[u8]| name[..name.len().min(self.limit)].to_vec();
+        if let Some(name) = self.name {
+            let same = match key.len() == name.len() || self.limit < usize::MAX {
+                true => (part(key), part(name)),
+                false => (Vec::new(), vec![0]),
+            };
+            if same.0 == same.1 {
+                return Some(0);
+            }
+            if self.any_case && same.0.eq_ignore_ascii_case(&same.1) {
+                return Some(ANY_CASE);
+            }
+        }
+        let [exact, any] = self.pattern.as_ref()?;
+        let fits = |pattern: &Pattern| matches!(pattern.find_in(key, 1), Ok(Some(_)));
+        match () {
+            () if fits(exact) => Some(2),
+            () => fits(any).then_some(2 | ANY_CASE),
+        }
+    }
 }
 
 /// A tag that was gone to, and the place that this was from.
@@ -78,7 +193,7 @@ impl Editor {
         let n = count.unwrap_or(1).max(1);
         let stack = &self.tag_stack;
         match what {
-            Tags::List => return self.list_tags(out),
+            Tags::List | Tags::Select | Tags::Jump => return self.list_tags(out),
             Tags::Go if !name.is_empty() => return self.go_to_tag(name, n, force, out),
             _ if stack.visits.is_empty() => return Err(EMPTY),
             Tags::Go | Tags::Back => {}
@@ -141,12 +256,58 @@ impl Editor {
         force: bool,
         out: &mut dyn Write,
     ) -> Result<()> {
+        let (_, all, ..) = self.definitions_of(name)?;
+        let which = which.clamp(1, all.len());
+        self.go_to_definition(name, all, None, which, force, out)
+    }
+
+    /// The definitions of a name, or of the last tag that was gone to: with the name, the
+    /// place on the tag stack, and the number of the one that is current there.
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn definitions_of(
+        &mut self,
+        name: &[u8],
+    ) -> Result<(Vec<u8>, Rc<[Definition]>, Option<usize>, usize)> {
+        // A bar in a pattern has a backslash, as one that is no end of the command.
+        let mut plain = Vec::new();
+        for &b in name {
+            if b == b'|' && plain.last() == Some(&b'\\') {
+                plain.pop();
+            }
+            plain.push(b);
+        }
+        let name = &plain[..];
+        if name.is_empty() {
+            let at = self.tag_stack.at.saturating_sub(1);
+            let visit = self.tag_stack.visits.get(at).ok_or(EMPTY)?;
+            return Ok((visit.name.clone(), visit.all.clone(), Some(at), visit.which));
+        }
         let all: Rc<[Definition]> = self.definitions(name).into();
-        if all.is_empty() {
-            return Err(self.blame(name, "Tag not found"));
+        match all.is_empty() {
+            true => Err(self.blame(name.strip_prefix(b"/").unwrap_or(name), "Tag not found")),
+            false => Ok((name.to_vec(), all, None, 0)),
+        }
+    }
+
+    /// Go to one of some definitions, by its number, and keep that at a place of the tag
+    /// stack or on top of it.
+    pub(crate) fn go_to_definition(
+        &mut self,
+        name: &[u8],
+        all: Rc<[Definition]>,
+        visit: Option<usize>,
+        which: usize,
+        force: bool,
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        if let Some(at) = visit {
+            self.open_tag(&all[which - 1], force, out)?;
+            if let Some(visit) = self.tag_stack.visits.get_mut(at) {
+                visit.which = which;
+            }
+            return Ok(());
         }
         let row = self.buffer.dot.max(1);
-        let which = which.clamp(1, all.len());
         let visit = Visit {
             name: name.to_vec(),
             all: all.clone(),
@@ -240,18 +401,16 @@ impl Editor {
         Ok(None)
     }
 
-    /// The definitions of a name: those in this file come first, and of the others those that
-    /// all files can use. Vim's reference manual, tag-priority.
+    /// The definitions of a name, or with a / in front of it of all names that a pattern
+    /// matches: those in this file come first, and of the others those that all files can use.
+    /// Vim's reference manual, tag-priority and tag-regexp.
     fn definitions(&self, tag: &[u8]) -> Vec<Definition> {
-        let limit = self.num("taglength");
-        let same = |key: &[u8]| {
-            key == tag
-                || limit > 0
-                    && key.len() >= limit
-                    && tag.len() >= limit
-                    && key[..limit] == tag[..limit]
+        let Some(wanted) = self.wanted_tags(tag) else {
+            return Vec::new();
         };
-        let mut found: Vec<Definition> = Vec::new();
+        let mut found: Vec<(u8, Definition)> = Vec::new();
+        let mut known = HashSet::new();
+        let mut here = HashMap::new();
         for file in find::tag_files(self.value("tags"), &self.name) {
             let Ok(data) = std::fs::read(OsStr::from_bytes(&file)) else {
                 continue;
@@ -260,33 +419,95 @@ impl Editor {
             for line in data.split(|&b| b == b'\n') {
                 let line = line.strip_suffix(b"\r").unwrap_or(line);
                 let mut parts = line.splitn(3, |&b| b == b'\t');
-                let (Some(key), Some(path), Some(address)) =
+                let (Some(key), Some(path), Some(rest)) =
                     (parts.next(), parts.next(), parts.next())
                 else {
                     continue;
                 };
-                if key.starts_with(b"!_TAG_") || !same(key) {
+                if key.starts_with(b"!_TAG_") {
                     continue;
+                }
+                let Some(rank) = wanted.rank(key) else {
+                    continue;
+                };
+                if super::interrupted() {
+                    return Vec::new();
                 }
                 let path = find::plain(&match path.starts_with(b"/") {
                     true => path.to_vec(),
                     false => [folder, path].concat(),
                 });
-                let own = address.windows(6).any(|part| part == b"\tfile:");
-                let known = found
-                    .iter()
-                    .any(|other| other.path == path && other.address == address);
-                if !known {
-                    let address = address.to_vec();
-                    found.push(Definition { path, address, own });
+                let mut one = Definition::new(key, path, rest);
+                if known.insert((key.to_vec(), one.path.clone(), one.address.clone())) {
+                    let own = here.entry(one.path.clone());
+                    one.here = *own.or_insert_with(|| self.is_here(&one.path));
+                    one.exact = rank & ANY_CASE == 0;
+                    found.push((rank, one));
                 }
             }
         }
-        found.sort_by_cached_key(|one| match (self.is_here(&one.path), one.own) {
-            (true, own) => usize::from(!own),
-            (false, own) => 2 + usize::from(own),
+        found.sort_by_key(|(rank, one)| match (one.here, one.own) {
+            (true, own) => (*rank, u8::from(!own)),
+            (false, own) => (*rank, 2 + u8::from(own)),
         });
-        found
+        found.into_iter().map(|(_, one)| one).collect()
+    }
+
+    /// What names a command means. None if its pattern is none.
+    fn wanted_tags<'a>(&self, tag: &'a [u8]) -> Option<Wanted<'a>> {
+        let limit = match self.num("taglength") {
+            0 => usize::MAX,
+            limit => limit,
+        };
+        let Some(pattern) = tag.strip_prefix(b"/") else {
+            let small = !tag.iter().any(u8::is_ascii_uppercase);
+            let case = (self.value("tagcase"), self.ignore_case);
+            let any_case = match case {
+                (b"ignore", _) => true,
+                (b"match", _) => false,
+                (b"smart", _) => small,
+                (b"followscs", true) if self.flag("smartcase") => small,
+                (_, ignores) => ignores,
+            };
+            return Some(Wanted {
+                name: Some(tag),
+                any_case,
+                pattern: None,
+                limit,
+            });
+        };
+        // Measured: a pattern of only letters is a name too, and any case will do.
+        let name = pattern.strip_prefix(b"^").unwrap_or(pattern);
+        let name = name.strip_suffix(b"$").unwrap_or(name);
+        let plain = !name.iter().any(|b| b"\\.*[~^$".contains(b));
+        let text = if pattern.is_empty() { b"^" } else { pattern };
+        Some(Wanted {
+            name: Some(name).filter(|_| plain),
+            any_case: true,
+            pattern: Some([
+                self.compile(text, Some(false)).ok()?,
+                self.compile(text, Some(true)).ok()?,
+            ]),
+            limit,
+        })
+    }
+
+    /// The names of tags that start with a text, or that its pattern matches, for Tab.
+    pub(crate) fn tag_names(&self, start: &[u8]) -> Vec<Vec<u8>> {
+        let pattern = match start.strip_prefix(b"/") {
+            Some(pattern) => pattern.to_vec(),
+            None => {
+                let special = |&b: &u8| match b"\\.*[~^$".contains(&b) {
+                    true => vec![b'\\', b],
+                    false => vec![b],
+                };
+                let start: Vec<_> = start.iter().flat_map(special).collect();
+                [b"^", &start[..], b"\\C"].concat()
+            }
+        };
+        let all = self.definitions(&[b"/", &pattern[..]].concat());
+        let names: BTreeSet<_> = all.into_iter().map(|one| one.name).collect();
+        names.into_iter().collect()
     }
 
     fn list_tags(&mut self, out: &mut dyn Write) -> Result<()> {
@@ -308,7 +529,8 @@ impl Editor {
             text.extend(place);
             text.push(b'\n');
         }
-        if self.tag_stack.at == self.tag_stack.visits.len() {
+        let stack = &self.tag_stack;
+        if stack.at == stack.visits.len() {
             text.extend(b">\n");
         }
         self.table = true;

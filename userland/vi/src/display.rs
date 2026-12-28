@@ -4,7 +4,7 @@ use crate::edit::{Visual, ESCAPE, TEXT};
 use crate::motion::{next, Pos, Shape};
 use crate::rows::Rows;
 use bu_bytes::{ByteSlice, Unit};
-use bu_lines::{coded, Columns, ListChars};
+use bu_lines::{coded, settings::FillChars, Columns, ListChars};
 use bu_screen::Key;
 use std::borrow::Cow;
 
@@ -68,6 +68,8 @@ impl Shown<'_> {
 /// Puts cells in the rows of the screen, one after the other.
 struct Painter<'a> {
     rows: &'a Rows,
+    /// What the rows after the first one start with, and its cells.
+    lead: (Vec<u8>, usize),
     out: Vec<Painted>,
     /// How many rows there are for the line.
     most: usize,
@@ -103,9 +105,9 @@ impl Painter<'_> {
     /// Start a row, with what showbreak puts there.
     fn begin(&mut self) {
         let mut row = Painted::default();
-        if self.edge > 0 && self.rows.marked > 0 {
-            row.text.extend_from_slice(&self.rows.mark);
-            row.cells = self.rows.marked;
+        if self.edge > 0 {
+            row.text.extend_from_slice(&self.lead.0);
+            row.cells = self.lead.1;
         }
         self.col = self.edge + row.cells;
         self.edge += self.rows.width;
@@ -153,6 +155,10 @@ fn render(
 ) -> Vec<Painted> {
     let mut paint = Painter {
         rows,
+        lead: match rows.wrap {
+            true => (rows.lead(line), rows.marked(line)),
+            false => Default::default(),
+        },
         out: Vec::new(),
         most,
         col: from,
@@ -529,6 +535,14 @@ impl Visual {
         }
     }
 
+    pub(crate) fn fill_chars(&self) -> FillChars {
+        // The option takes no value that has a mistake.
+        FillChars::parse(self.editor.value("fillchars")).unwrap_or(FillChars {
+            vert: '|',
+            eob: '~',
+            lastline: '@',
+        })
+    }
     pub(crate) fn list_chars(&self) -> ListChars {
         ListChars::parse(self.editor.value("listchars")).unwrap_or_default()
     }
@@ -550,13 +564,15 @@ impl Visual {
         let block = self.block();
         let chars = self.list_chars();
         let list = Some(&chars).filter(|_| self.editor.flag("list"));
+        let fill = self.fill_chars();
+        let mut end = [0; 4];
         let mut out: Vec<Painted> = Vec::with_capacity(height);
         let mut cursor = (1, 1);
         let mut row = self.top;
         while out.len() < height {
             if row > self.end() {
                 out.push(Painted {
-                    text: b"~".to_vec(),
+                    text: fill.eob.encode_utf8(&mut end).as_bytes().to_vec(),
                     cells: 1,
                 });
                 continue;
@@ -567,7 +583,8 @@ impl Visual {
             let tall = self.tall(row).saturating_sub(skip);
             let cut = tall > room && row > self.top && here.row != row;
             if cut && !(truncated || last_line) {
-                out.resize(height, self.marks(b"@", number));
+                let last = fill.lastline.encode_utf8(&mut end);
+                out.resize(height, self.marks(last.as_bytes(), 1, number));
                 break;
             }
             room -= usize::from(cut && truncated);
@@ -600,7 +617,7 @@ impl Visual {
                 false => 0,
             };
             let above = if rows.wrap && from > 0 { 3 } else { 0 };
-            let aside = match rows.marked {
+            let aside = match rows.marked(text) {
                 0 => above.min(signs + number - kept.min(number)),
                 _ => 0,
             };
@@ -671,14 +688,17 @@ impl Visual {
             if room > 0 {
                 out.extend(painted);
             }
+            let last = fill.lastline.encode_utf8(&mut end);
             if cut && truncated {
-                out.push(self.marks(b"@@@", 0));
+                out.push(self.marks(last.as_bytes(), 3, 0));
             } else if let Some(last) = out.last_mut().filter(|_| cut) {
+                let lastline = fill.lastline.to_string();
                 let left = self.width().saturating_sub(3);
                 last.text = clip(&last.text, left);
                 let short = left.saturating_sub(last.cells);
                 last.text.resize(last.text.len() + short, b' ');
-                last.text.extend(&b"@@@"[..self.width() - left]);
+                let more = lastline.repeat(self.width() - left);
+                last.text.extend(more.bytes());
                 last.cells = self.width();
             }
             row += 1;
@@ -711,11 +731,11 @@ impl Visual {
     }
 
     /// Rows that show that a line does not fit.
-    fn marks(&self, text: &[u8], indent: usize) -> Painted {
-        let text = &text[..text.len().min(self.width() - indent)];
+    fn marks(&self, mark: &[u8], count: usize, indent: usize) -> Painted {
+        let count = count.min(self.width() - indent);
         Painted {
-            text: [&vec![b' '; indent], text].concat(),
-            cells: indent + text.len(),
+            text: [vec![b' '; indent], mark.repeat(count)].concat(),
+            cells: indent + count,
         }
     }
 
@@ -726,6 +746,15 @@ impl Visual {
         self.editor.set_screen(rows);
         self.editor.cols = Some(cols);
         self.fit();
+        self.editor.mode = match (self.asking, self.inserting, self.anchor) {
+            (Some(_), ..) => "c",
+            (_, true, _) if self.insertion.replacing() => "R",
+            (_, true, _) => "i",
+            (_, _, Some((_, Shape::Lines))) => "V",
+            (_, _, Some((_, Shape::Block))) => "\x16",
+            (_, _, Some(_)) => "v",
+            _ => "n",
+        };
 
         // While a search is typed, the screen shows where it goes.
         let shown = self.preview();
@@ -780,7 +809,10 @@ impl Visual {
             }
             self.drawn.resize(rows - 1, Vec::new());
             let mut screen = pager.screen(&self.drawn, rows, cols);
-            let prompt = pager.prompt();
+            let prompt = match self.editor.picks() && pager.is_at_end() {
+                true => [bu_lines::PICK, &self.picked].concat(),
+                false => pager.prompt().to_owned(),
+            };
             screen.push(one_row(prompt.as_bytes(), 0, cols));
             return (screen, rows, prompt.len().min(cols - 1) + 1);
         }
