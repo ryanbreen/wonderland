@@ -15,6 +15,97 @@ impl fmt::Display for Fault {
 impl std::error::Error for Fault {}
 pub type Result<T> = std::result::Result<T, Fault>;
 
+/// Where the numbers come from: bytes that are there, or a conversation that goes on.
+pub trait Source {
+    /// How many bytes were taken so far.
+    fn at(&self) -> usize;
+    /// The next N bytes, however long they take to come.
+    fn take(&mut self, n: usize) -> Result<&[u8]>;
+    fn fault<T>(&self, what: impl Into<String>) -> Result<T> {
+        Err(Fault { at: self.at(), what: what.into() })
+    }
+    fn array<const N: usize>(&mut self) -> Result<[u8; N]> {
+        let mut out = [0; N];
+        out.copy_from_slice(self.take(N)?);
+        Ok(out)
+    }
+    fn byte(&mut self) -> Result<u8> {
+        Ok(self.array::<1>()?[0])
+    }
+    fn short(&mut self) -> Result<u16> {
+        Ok(u16::from_le_bytes(self.array()?))
+    }
+    fn int(&mut self) -> Result<i32> {
+        Ok(i32::from_le_bytes(self.array()?))
+    }
+    /// A length or a count, which cannot be negative.
+    fn count(&mut self) -> Result<usize> {
+        let at = self.at();
+        let n = self.int()?;
+        usize::try_from(n).map_err(|_| Fault {
+            at,
+            what: format!("a length of {n}"),
+        })
+    }
+    /// The long number of protocols below 30: 4 bytes, or ff ff ff ff and 8 bytes.
+    fn long(&mut self) -> Result<i64> {
+        match self.int()? {
+            -1 => Ok(i64::from_le_bytes(self.array()?)),
+            n => Ok(i64::from(n)),
+        }
+    }
+    /// The number of a varying length of protocol 30 and up. LEAST is the bytes that it has at least.
+    /// The ones at the top of the first byte say how many bytes come on top of those, and the bits
+    /// below them are the highest of the number. The other bytes have the lowest first.
+    fn var(&mut self, least: usize) -> Result<i64> {
+        let first = self.byte()?;
+        let more = first.leading_ones() as usize;
+        let size = least - 1 + more;
+        if size > 8 {
+            return self.fault(format!("a number that begins with {first:02x}"));
+        }
+        let mut bytes = [0; 8];
+        bytes[..size].copy_from_slice(self.take(size)?);
+        let high = first & (0x7f_u8 >> more.min(7));
+        if size < 8 {
+            bytes[size] = high;
+        } else if high != 0 {
+            return self.fault("a number of more than 64 bits");
+        }
+        Ok(i64::from_le_bytes(bytes))
+    }
+    /// The same for a number of 32 bits.
+    fn varint(&mut self) -> Result<i32> {
+        let at = self.at();
+        let n = self.var(1)?;
+        // Four more bytes are all that 32 bits need.
+        if n >> 32 != 0 {
+            return Err(Fault {
+                at,
+                what: "a number of more than 32 bits".into(),
+            });
+        }
+        Ok(n as u32 as i32)
+    }
+    fn var_count(&mut self) -> Result<usize> {
+        let at = self.at();
+        let n = self.varint()?;
+        usize::try_from(n).map_err(|_| Fault {
+            at,
+            what: format!("a length of {n}"),
+        })
+    }
+    /// A string of up to 32,767 bytes after its length: one byte, or two if the first has the top bit set.
+    fn string(&mut self) -> Result<&[u8]> {
+        let first = usize::from(self.byte()?);
+        let size = match first & 0x80 {
+            0 => first,
+            _ => (first & 0x7f) << 8 | usize::from(self.byte()?),
+        };
+        self.take(size)
+    }
+}
+
 pub struct Reader<'a> {
     data: &'a [u8],
     at: usize,
@@ -47,85 +138,13 @@ impl<'a> Reader<'a> {
         self.at += n;
         Ok(taken)
     }
-    fn array<const N: usize>(&mut self) -> Result<[u8; N]> {
-        let mut out = [0; N];
-        out.copy_from_slice(self.take(N)?);
-        Ok(out)
+}
+impl Source for Reader<'_> {
+    fn at(&self) -> usize {
+        self.at
     }
-    pub fn byte(&mut self) -> Result<u8> {
-        Ok(self.array::<1>()?[0])
-    }
-    pub fn short(&mut self) -> Result<u16> {
-        Ok(u16::from_le_bytes(self.array()?))
-    }
-    pub fn int(&mut self) -> Result<i32> {
-        Ok(i32::from_le_bytes(self.array()?))
-    }
-    /// A length or a count, which cannot be negative.
-    pub fn count(&mut self) -> Result<usize> {
-        let at = self.at;
-        let n = self.int()?;
-        usize::try_from(n).map_err(|_| Fault {
-            at,
-            what: format!("a length of {n}"),
-        })
-    }
-    /// The long number of protocols below 30: 4 bytes, or ff ff ff ff and 8 bytes.
-    pub fn long(&mut self) -> Result<i64> {
-        match self.int()? {
-            -1 => Ok(i64::from_le_bytes(self.array()?)),
-            n => Ok(i64::from(n)),
-        }
-    }
-    /// The number of a varying length of protocol 30 and up. LEAST is the bytes that it has at least.
-    /// The ones at the top of the first byte say how many bytes come on top of those, and the bits
-    /// below them are the highest of the number. The other bytes have the lowest first.
-    pub fn var(&mut self, least: usize) -> Result<i64> {
-        let first = self.byte()?;
-        let more = first.leading_ones() as usize;
-        let size = least - 1 + more;
-        if size > 8 {
-            return self.fault(format!("a number that begins with {first:02x}"));
-        }
-        let mut bytes = [0; 8];
-        bytes[..size].copy_from_slice(self.take(size)?);
-        let high = first & (0x7f_u8 >> more.min(7));
-        if size < 8 {
-            bytes[size] = high;
-        } else if high != 0 {
-            return self.fault("a number of more than 64 bits");
-        }
-        Ok(i64::from_le_bytes(bytes))
-    }
-    /// The same for a number of 32 bits.
-    pub fn varint(&mut self) -> Result<i32> {
-        let at = self.at;
-        let n = self.var(1)?;
-        // Four more bytes are all that 32 bits need.
-        if n >> 32 != 0 {
-            return Err(Fault {
-                at,
-                what: "a number of more than 32 bits".into(),
-            });
-        }
-        Ok(n as u32 as i32)
-    }
-    pub fn var_count(&mut self) -> Result<usize> {
-        let at = self.at;
-        let n = self.varint()?;
-        usize::try_from(n).map_err(|_| Fault {
-            at,
-            what: format!("a length of {n}"),
-        })
-    }
-    /// A string of up to 32,767 bytes after its length: one byte, or two if the first has the top bit set.
-    pub fn string(&mut self) -> Result<&'a [u8]> {
-        let first = usize::from(self.byte()?);
-        let size = match first & 0x80 {
-            0 => first,
-            _ => (first & 0x7f) << 8 | usize::from(self.byte()?),
-        };
-        self.take(size)
+    fn take(&mut self, n: usize) -> Result<&[u8]> {
+        Reader::take(self, n)
     }
 }
 
@@ -204,7 +223,7 @@ impl Indexes {
             below: 1,
         }
     }
-    pub fn read(&mut self, r: &mut Reader<'_>) -> Result<i32> {
+    pub fn read(&mut self, r: &mut impl Source) -> Result<i32> {
         if self.old {
             return r.int();
         }

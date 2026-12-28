@@ -1,5 +1,5 @@
 //! The recordings of `reference/relay.py`.
-use crate::wire::{Reader, Result};
+use crate::wire::{Reader, Result, Source};
 
 #[derive(Debug, Clone, Default)]
 pub struct Recording {

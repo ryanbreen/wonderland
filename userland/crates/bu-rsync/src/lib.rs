@@ -12,3 +12,4 @@ pub mod plan;
 pub mod record;
 pub mod sums;
 pub mod wire;
+pub mod xxh;

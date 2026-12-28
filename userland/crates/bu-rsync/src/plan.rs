@@ -1,6 +1,6 @@
 //! What the two sides know before the list of files: the options in the server's arguments, the
 //! protocol, the server's flags, the kinds of sums and of compression, and the seed.
-use crate::wire::{Reader, Result};
+use crate::wire::{Reader, Result, Source};
 
 /// The bits of the server's flags (protocol 30 and up). A letter in the client's -e asks for some of them.
 pub mod can {

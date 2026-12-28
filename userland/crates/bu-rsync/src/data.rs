@@ -1,6 +1,6 @@
 //! What a sender says about the content of a file: bytes, and blocks that the receiver has.
 use crate::plan::{Agreed, Squeeze};
-use crate::wire::{Fault, Reader, Result, Writer};
+use crate::wire::{Fault, Reader, Result, Source, Writer};
 
 /// How the receiver's old file was cut into blocks.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -13,7 +13,7 @@ pub struct Head {
     pub rest: usize,
 }
 impl Head {
-    pub fn read(r: &mut Reader<'_>) -> Result<Self> {
+    pub fn read(r: &mut impl Source) -> Result<Self> {
         let head = Self { count: r.count()?, block: r.count()?, strong: r.count()?, rest: r.count()? };
         if head.strong > 64 || head.block > 1 << 29 || head.rest > head.block || head.count > 0 && head.block == 0 {
             return r.fault(format!("the blocks {head:?}"));

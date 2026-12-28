@@ -1,11 +1,11 @@
 //! Reads both directions of a conversation to the last byte, and says what each part is.
 use crate::data::{self, Head, Piece};
 use crate::frame::{kind, Frames, Message};
-use crate::list::{Entry, Lists, Next, FILE, FOLDER};
+use crate::list::{order, Entry, Lists, FILE, FOLDER};
 use crate::plan::{self, can, Agreed, Options, Squeeze, Start, Sum};
 use crate::record::Recording;
 use crate::sums;
-use crate::wire::{Fault, Indexes, Reader, Result, DELETED, DONE, LIST_OF, NO_MORE_LISTS};
+use crate::wire::{Fault, Indexes, Reader, Result, Source, DELETED, DONE, LIST_OF, NO_MORE_LISTS};
 use std::borrow::Cow;
 
 /// The bits of an item's flags (protocol 29 and up).
@@ -75,33 +75,6 @@ pub fn text(bytes: &[u8]) -> Cow<'_, str> {
 }
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
-/// Lists are put in this order before their files are counted. From protocol 29 on a folder's files
-/// come before its folders, and a folder is compared as if its name ended in a slash.
-pub fn order(protocol: i32, a: &Entry, b: &Entry) -> std::cmp::Ordering {
-    if protocol < 29 {
-        return a.name.cmp(&b.name);
-    }
-    let (a, b) = (key(a), key(b));
-    a.cmp(&b)
-}
-/// Each part of a path with whether it is a folder. "." comes first.
-fn key(e: &Entry) -> Vec<(bool, Vec<u8>)> {
-    if e.name == b"." {
-        return Vec::new();
-    }
-    let parts: Vec<&[u8]> = e.name.split(|b| *b == b'/').collect();
-    let last = parts.len() - 1;
-    parts
-        .iter()
-        .enumerate()
-        .map(|(i, part)| {
-            let folder = i < last || e.is_folder();
-            let slash: &[u8] = if folder { b"/" } else { b"" };
-            (folder, [part, slash].concat())
-        })
-        .collect()
 }
 
 pub fn explain(recording: &Recording) -> Explained {
@@ -412,13 +385,14 @@ impl Side<'_, '_> {
         let mut entries: Vec<Entry> = Vec::new();
         loop {
             let at = self.r.at();
-            match lists.read(&mut self.r, self.a, start, &entries)? {
-                Next::Entry(e) => {
+            let mut e = Entry::default();
+            match lists.read(&mut self.r, self.a, start, |n| entries.get(n).cloned(), &mut e)? {
+                None => {
                     let what = describe(&e, self.a);
                     self.say(at, what);
-                    entries.push(*e);
+                    entries.push(e);
                 }
-                Next::End(error) => {
+                Some(error) => {
                     let error = if error == 0 { String::new() } else { format!(", with error {error}") };
                     self.say(at, format!("end of the list at {start} of {} entries{error}", entries.len()));
                     break;
@@ -426,7 +400,7 @@ impl Side<'_, '_> {
             }
         }
         if !self.a.options.iconv {
-            entries.sort_by(|a, b| order(self.a.protocol, a, b));
+            entries.sort_by(|a, b| order(self.a.protocol, (&a.name, a.is_folder()), (&b.name, b.is_folder())));
         }
         self.it.lists.push(List { start, folder, entries });
         Ok(())
@@ -634,7 +608,7 @@ impl Side<'_, '_> {
             return Ok(());
         }
         let size = self.it.entry(sent.index).map(|e| e.size);
-        sent.proven = sums::whole(self.a, &all).map(|sum| sum == sent.sum && size == Some((all.len() + sent.had) as i64));
+        sent.proven = Some(sums::whole(self.a, &all) == sent.sum && size == Some((all.len() + sent.had) as i64));
         Ok(())
     }
     /// All pieces of a conversation are one frame of zstd, which has no end.

@@ -1,6 +1,6 @@
 //! Frames: a little-endian number of 32 bits, whose low 24 are the length and whose high 8 are 7 and
 //! the kind, and the bytes.
-use crate::wire::{Fault, Reader, Result, Writer};
+use crate::wire::{Fault, Reader, Result, Source, Writer};
 
 pub mod kind {
     /// A frame of data without any byte only says that the side is still there.

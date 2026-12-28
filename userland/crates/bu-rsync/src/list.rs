@@ -1,7 +1,8 @@
 //! The list of files: an entry, with what it leaves out because the one before had it too.
 use crate::plan::{can, Agreed};
-use crate::wire::{Reader, Result, Writer};
 use crate::attrs::{self, Attrs};
+use std::cmp::Ordering;
+use crate::wire::{Result, Source, Writer};
 
 /// The bits of an entry's flags.
 pub mod flag {
@@ -74,12 +75,6 @@ impl Entry {
     }
 }
 
-pub enum Next {
-    Entry(Box<Entry>),
-    /// The list ends, with the error number that protocol 30 and up put there.
-    End(i32),
-}
-
 /// What an entry can leave out because the one before had it.
 #[derive(Clone, Default)]
 pub struct Lists {
@@ -87,6 +82,8 @@ pub struct Lists {
     /// The device number that protocol 27 compares with.
     packed: u32,
     sets: attrs::Tables,
+    /// Nothing was written yet. The first entry has its user and group even if they are 0.
+    first: bool,
 }
 
 fn packed(major: u32, minor: u32) -> u32 {
@@ -115,10 +112,10 @@ fn unexplained(flags: u32, a: &Agreed, e: &Entry, numbered: bool) -> Option<u32>
 
 impl Lists {
     pub fn new() -> Self {
-        Self::default()
+        Self { first: true, ..Self::default() }
     }
     /// Read the flags of an entry, and tell whether the list goes on.
-    fn flags(&self, r: &mut Reader<'_>, a: &Agreed) -> Result<Option<u32>> {
+    fn flags(&self, r: &mut impl Source, a: &Agreed) -> Result<Option<u32>> {
         if a.has(can::NAMES) {
             let flags = r.varint()? as u32;
             return Ok((flags != 0).then_some(flags));
@@ -132,17 +129,23 @@ impl Lists {
             false => first,
         }))
     }
-    /// The next entry of a list that begins at index START and has the entries SO_FAR.
-    pub fn read(&mut self, r: &mut Reader<'_>, a: &Agreed, start: i32, so_far: &[Entry]) -> Result<Next> {
+    /// Read the next entry of a list that begins at index START into E, whose memory is used again. LEADER
+    /// gives an entry that came before in this list, by its number there. At the end of the list, give the
+    /// error number that protocol 30 and up put there, or 0.
+    pub fn read(
+        &mut self, r: &mut impl Source, a: &Agreed, start: i32, leader: impl FnOnce(usize) -> Option<Entry>,
+        e: &mut Entry,
+    ) -> Result<Option<i32>> {
         let (o, p) = (&a.options, a.protocol);
         let Some(flags) = self.flags(r, a)? else {
-            let error = if a.has(can::NAMES) { r.varint()? } else { 0 };
-            return Ok(Next::End(error));
+            return Ok(Some(if a.has(can::NAMES) { r.varint()? } else { 0 }));
         };
         if (p >= 31 || a.has(can::SAFE_LIST)) && !a.has(can::NAMES) && flags == flag::LONG | flag::FIRST_LINK {
-            return Ok(Next::End(r.varint()?));
+            return Ok(Some(r.varint()?));
         }
-        let mut e = Entry { flags, ..Entry::default() };
+        let mut name = std::mem::take(&mut e.name);
+        name.clear();
+        *e = Entry { flags, name, ..Entry::default() };
         let shared = if flags & flag::SAME_NAME != 0 { usize::from(r.byte()?) } else { 0 };
         let more = match (flags & flag::LONG_NAME != 0, p >= 30) {
             (false, _) => usize::from(r.byte()?),
@@ -162,15 +165,15 @@ impl Lists {
             e.link = Some((0, i64::from(first)));
             // The first one is in this list: it has said the rest.
             if first >= start {
-                let Some(leader) = so_far.get((first - start) as usize) else {
+                let Some(leader) = leader((first - start) as usize) else {
                     return r.fault(format!("a link to entry {first}, which is not there yet"));
                 };
                 let name = std::mem::take(&mut e.name);
                 let link = e.link;
-                e = Entry { flags, name, link, user: None, group: None, ..leader.clone() };
-                self.attrs(r, a, &mut e)?;
-                self.keep(&e);
-                return Ok(Next::Entry(Box::new(e)));
+                *e = Entry { flags, name, link, user: None, group: None, ..leader };
+                self.attrs(r, a, e)?;
+                self.keep(e);
+                return Ok(None);
             }
         }
         e.size = if p >= 30 { r.var(3)? } else { r.long()? };
@@ -203,7 +206,7 @@ impl Lists {
             }
         }
         let numbered = o.devices && e.is_device() || o.specials && e.is_special() && p < 31;
-        if let Some(bit) = unexplained(flags, a, &e, numbered) {
+        if let Some(bit) = unexplained(flags, a, e, numbered) {
             return r.fault(format!("the flag {bit:04x} on an entry of mode {:o}", e.mode));
         }
         e.device = self.last.device;
@@ -241,11 +244,11 @@ impl Lists {
         if o.checksum && (e.kind() == FILE || p < 28) {
             e.sum = r.take(a.list_sum.size())?.to_vec();
         }
-        self.attrs(r, a, &mut e)?;
-        self.keep(&e);
-        Ok(Next::Entry(Box::new(e)))
+        self.attrs(r, a, e)?;
+        self.keep(e);
+        Ok(None)
     }
-    fn attrs(&mut self, r: &mut Reader<'_>, a: &Agreed, e: &mut Entry) -> Result<()> {
+    fn attrs(&mut self, r: &mut impl Source, a: &Agreed, e: &mut Entry) -> Result<()> {
         if a.options.acls && e.kind() != LINK {
             let folder = e.is_folder();
             self.sets.read_acl(r, &mut e.attrs, folder)?;
@@ -257,15 +260,24 @@ impl Lists {
     }
     /// What the next entry is compared with.
     fn keep(&mut self, e: &Entry) {
-        let link = e.link.or(self.last.link);
-        self.last = Entry { link, target: Vec::new(), sum: Vec::new(), attrs: Attrs::default(), ..e.clone() };
+        let last = &mut self.last;
+        last.name.clear();
+        last.name.extend_from_slice(&e.name);
+        (last.time, last.mode, last.uid, last.gid, last.device) = (e.time, e.mode, e.uid, e.gid, e.device);
+        last.link = e.link.or(last.link);
+        if !e.is_folder() {
+            last.atime = e.atime;
+        }
     }
 
-    /// Write ENTRY, leaving out what the one before had. Its flags are worked out here, but for TOP.
-    pub fn write(&mut self, w: &mut Writer, a: &Agreed, entry: &Entry) {
+    /// Write ENTRY of a list that begins at index START, leaving out what the one before had. Of its flags
+    /// those count that say something of their own: TOP, SAME_MAJOR of a folder, LINKED, and FIRST_LINK. The
+    /// names of its user and group are written if they are there, which is once for each in lists that come in parts.
+    pub fn write(&mut self, w: &mut Writer, a: &Agreed, start: i32, entry: &Entry) {
         let (o, p) = (&a.options, a.protocol);
         let last = &self.last;
-        let mut flags = entry.flags & flag::TOP;
+        let own = flag::TOP | flag::LINKED | flag::FIRST_LINK | if entry.is_folder() { flag::SAME_MAJOR } else { 0 };
+        let mut flags = entry.flags & if p < 28 { flag::TOP } else { own };
         let mut same = |yes: bool, bit: u32| {
             if yes {
                 flags |= bit;
@@ -275,11 +287,19 @@ impl Lists {
         let rest = &entry.name[shared..];
         same(entry.mode == last.mode, flag::SAME_MODE);
         same(entry.time == last.time, flag::SAME_TIME);
-        same(!o.owner || entry.uid == last.uid, flag::SAME_UID);
-        same(!o.group || entry.gid == last.gid, flag::SAME_GID);
+        same(!o.owner || entry.uid == last.uid && !self.first, flag::SAME_UID);
+        same(!o.group || entry.gid == last.gid && !self.first, flag::SAME_GID);
         same(shared > 0, flag::SAME_NAME);
         same(rest.len() > 255, flag::LONG_NAME);
         same(p >= 31 && entry.nanos != 0, flag::NANOS);
+        same(o.atimes && !entry.is_folder() && entry.atime == last.atime, flag::SAME_ATIME);
+        if p >= 30 {
+            same(o.owner && (entry.uid != last.uid || self.first) && entry.user.is_some(), flag::USER_NAME);
+            same(o.group && (entry.gid != last.gid || self.first) && entry.group.is_some(), flag::GROUP_NAME);
+        } else if p >= 28 {
+            same(entry.link.is_some(), flag::LINKED);
+            same(entry.link.is_some_and(|link| last.link.is_some_and(|last| last.0 == link.0)), flag::USER_NAME);
+        }
         let numbered = o.devices && entry.is_device() || o.specials && entry.is_special() && p < 31;
         let device = if entry.is_special() { (last.device.0, 0) } else { entry.device };
         if numbered && p < 28 {
@@ -312,6 +332,14 @@ impl Lists {
             (true, false) => w.int(rest.len() as i32),
         }
         w.bytes(rest);
+        if p >= 30 && flags & flag::LINKED != 0 && flags & flag::FIRST_LINK == 0 {
+            let first = entry.link.map_or(0, |link| link.1 as i32);
+            w.varint(first);
+            if first >= start {
+                self.write_attrs(w, a, entry);
+                return self.keep(entry);
+            }
+        }
         if p >= 30 {
             w.var(entry.size, 3);
         } else {
@@ -328,10 +356,20 @@ impl Lists {
         if flags & flag::SAME_MODE == 0 {
             w.int(entry.mode as i32);
         }
-        for (wanted, bit, id) in [(o.owner, flag::SAME_UID, entry.uid), (o.group, flag::SAME_GID, entry.gid)] {
+        if o.atimes && !entry.is_folder() && flags & flag::SAME_ATIME == 0 {
+            w.var(entry.atime, 4);
+        }
+        for (wanted, bit, id, name) in [
+            (o.owner, flag::SAME_UID, entry.uid, &entry.user),
+            (o.group, flag::SAME_GID, entry.gid, &entry.group),
+        ] {
             if wanted && flags & bit == 0 {
                 if p >= 30 {
                     w.varint(id as i32);
+                    if let Some(name) = name {
+                        w.byte(name.len() as u8);
+                        w.bytes(name);
+                    }
                 } else {
                     w.int(id as i32);
                 }
@@ -362,20 +400,82 @@ impl Lists {
             }
             w.bytes(&entry.target);
         }
+        if let Some((dev, inode)) = entry.link.filter(|_| p < 30) {
+            if p < 28 || flags & flag::USER_NAME == 0 {
+                w.long(dev);
+            }
+            w.long(inode);
+        }
         if o.checksum && (entry.kind() == FILE || p < 28) {
-            let mut sum = entry.sum.clone();
-            sum.resize(a.list_sum.size(), 0);
-            w.bytes(&sum);
+            w.bytes(&entry.sum);
+            w.0.resize(w.0.len() + a.list_sum.size() - entry.sum.len(), 0);
         }
         let device = if numbered { device } else { last.device };
-        self.last = Entry { device, ..entry.clone() };
+        self.write_attrs(w, a, entry);
+        self.keep(entry);
+        self.last.device = device;
+    }
+    fn write_attrs(&mut self, w: &mut Writer, a: &Agreed, entry: &Entry) {
+        self.first = false;
+        if a.options.acls && entry.kind() != LINK {
+            self.sets.write_acl(w, &entry.attrs, entry.is_folder());
+        }
+        if a.options.xattrs {
+            self.sets.write_xattrs(w, &entry.attrs.xattrs);
+        }
     }
 
-    /// The end of a list, with an error number for protocol 30 and up.
-    pub fn end(w: &mut Writer, a: &Agreed, error: i32) {
-        w.byte(0);
+    /// The end of a list, with an error number for protocol 30 and up. Gives whether the number has a place there.
+    pub fn end(w: &mut Writer, a: &Agreed, error: i32) -> bool {
         if a.has(can::NAMES) {
+            w.varint(0);
             w.varint(error);
+        } else if error != 0 && (a.protocol >= 31 || a.has(can::SAFE_LIST)) {
+            w.bytes(&[flag::LONG as u8, (flag::FIRST_LINK >> 8) as u8]);
+            w.varint(error);
+        } else {
+            w.byte(0);
+            return error == 0;
+        }
+        true
+    }
+}
+
+/// The place of a name in a list: both sides put a list in this order before its entries are counted. From
+/// protocol 29 on "." is first, and a folder's files come ahead of the folders in it.
+pub fn order(protocol: i32, a: (&[u8], bool), b: (&[u8], bool)) -> Ordering {
+    if protocol < 29 {
+        return a.0.cmp(b.0);
+    }
+    match (a.0 == b".", b.0 == b".") {
+        (false, false) => {}
+        (a, b) => return b.cmp(&a),
+    }
+    let shared = std::iter::zip(a.0, b.0).take_while(|(a, b)| a == b).count();
+    // The parts of both paths where they first differ.
+    let from = a.0[..shared].iter().rposition(|b| *b == b'/').map_or(0, |n| n + 1);
+    let part = |(name, folder): (&[u8], bool)| {
+        let end = name[shared..].iter().position(|b| *b == b'/').map(|n| shared + n);
+        (end.is_some() || folder, end.unwrap_or(name.len()), end.is_some())
+    };
+    let (one, two) = (part(a), part(b));
+    if one.0 != two.0 {
+        return one.0.cmp(&two.0);
+    }
+    // A folder compares as if a slash ended its name.
+    let bytes = |name: &[u8], end: usize, at: usize| name[from..end].get(at).copied();
+    let end = |folder: bool| if folder { Some(b'/') } else { None };
+    let at = shared - from;
+    let (x, y) = (a.0, b.0);
+    let mut i = at;
+    loop {
+        let one_byte = bytes(x, one.1, i).or(if i == one.1 - from { end(one.0) } else { None });
+        let two_byte = bytes(y, two.1, i).or(if i == two.1 - from { end(two.0) } else { None });
+        match one_byte.cmp(&two_byte) {
+            Ordering::Equal if one_byte.is_some() => i += 1,
+            // One path is the folder of the other: what holds comes first.
+            Ordering::Equal => return one.2.cmp(&two.2),
+            other => return other,
         }
     }
 }

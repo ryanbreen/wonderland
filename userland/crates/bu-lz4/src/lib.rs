@@ -330,6 +330,24 @@ pub fn encode(input: &mut dyn Read, out: &mut dyn Write, settings: &Settings) ->
 }
 
 /// The ways to look for repeats.
+/// Packs blocks that know nothing of one another, without a frame around them.
+pub struct Blocks {
+    finder: fast::Finder<13>,
+    base: u32,
+}
+impl Default for Blocks {
+    fn default() -> Self {
+        Self { finder: fast::Finder::new(1), base: 0 }
+    }
+}
+impl Blocks {
+    /// Put DATA, which has less than 2^31 bytes, behind OUT as one block.
+    pub fn pack(&mut self, data: &[u8], out: &mut Vec<u8>) {
+        self.finder.pack(data, 0, self.base, out);
+        self.base = self.base.wrapping_add(data.len() as u32);
+    }
+}
+
 enum Finder {
     Fast(fast::Finder<13>),
     Second(fast::Finder<16>),
