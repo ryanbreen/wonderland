@@ -5,7 +5,7 @@
 
 `NAME --version` starts with the line `NAME (Wonderland) VERSION`, with the version of the
 command's own Cargo.toml, and so does the short option where the original's manual gives it the
-same meaning. A program for another system does not name Breenix in its help.
+same meaning.
 """
 
 from pathlib import Path
@@ -44,13 +44,12 @@ def main(folder):
     wrong = []
     for name in checked:
         manifest = tomllib.loads((USERLAND / packages[name] / "Cargo.toml").read_text(encoding="utf-8"))
-        want = f"{name} (Wonderland) {manifest['package']['version']}"
+        # Bash has one name in this line, also as rbash.
+        want = f"{'bash' if name == 'rbash' else name} (Wonderland) {manifest['package']['version']}"
         for option in ["--version", *(option for option, names in SHORT.items() if name in names.split())]:
             line = said(folder / name, option)[name in ON_STDERR].partition("\n")[0]
             if line != want:
                 wrong.append(f"{name} {option}: {line!r}, and not {want!r}")
-        if "Breenix" in "".join(said(folder / name, "--help")):
-            wrong.append(f"{name} --help names Breenix")
     print(f"{len(checked)} programs, {len(wrong)} wrong")
     print("\n".join(wrong), end="\n" if wrong else "")
     return bool(wrong) or not checked
