@@ -61,6 +61,11 @@ impl Cell {
         Self { ch: ' ', raw_byte: None, fg: FG_COLOR, bg: BG_COLOR, bold: false, underline: false, inverse: false }
     }
 
+    /// Take a wide character away, the other half of which is lost.
+    fn cut_wide(&mut self) {
+        if !self.ch.is_ascii() && self.raw_byte.is_none() && bu_locale::wcwidth(self.ch) == 2 { self.ch = ' '; }
+    }
+
     /// Display U+FFFD for undecodable bytes and retain the originals for captures.
     pub fn display_char(&self) -> char {
         if self.raw_byte.is_some() { char::REPLACEMENT_CHARACTER } else { self.ch }
@@ -91,7 +96,9 @@ impl Pen {
             Self { faint: true, fg, bg, .. } => Color::rgb(half(fg.r, bg.r), half(fg.g, bg.g), half(fg.b, bg.b)),
             _ => self.fg,
         };
-        Cell { ch: ' ', raw_byte: None, fg, bg: self.bg, bold: self.bold, underline: self.underline, inverse: self.inverse }
+        // A terminal can draw bold text in a brighter color, which would show what is hidden.
+        let bold = self.bold && !self.hidden;
+        Cell { ch: ' ', raw_byte: None, fg, bg: self.bg, bold, underline: self.underline, inverse: self.inverse }
     }
 
     /// What an erased place shows: the background, and nothing else of the look.
@@ -244,7 +251,8 @@ pub struct TermEmu {
     cells: Vec<Cell>,
     cursor_x: usize,
     cursor_y: usize,
-    /// The last column is filled, and the next graphic begins a new row.
+    /// The last graphic filled the last column, where the cursor stays. With autowrap the next
+    /// one begins a new row.
     pending_wrap: bool,
     pen: Pen,
     charsets: Charsets,
@@ -292,11 +300,12 @@ const ATTRIBUTES: &str = "\x1b[?1;2c";
 fn usual_tab_stop(column: usize) -> bool { column != 0 && column % 8 == 0 }
 
 /// A screen in another size, with the text that fits, from the top left.
-fn resized(cells: &[Cell], cols: usize, new_cols: usize, new_rows: usize) -> Vec<Cell> {
+fn resized(cells: &[Cell], cols: usize, new_cols: usize, new_rows: usize, wide_cells: bool) -> Vec<Cell> {
     let mut result = vec![Cell::blank(); new_cols * new_rows];
     let width = cols.min(new_cols);
     for (new, old) in result.chunks_exact_mut(new_cols).zip(cells.chunks_exact(cols)) {
         new[..width].copy_from_slice(&old[..width]);
+        if wide_cells && new_cols < cols { new[width - 1].cut_wide(); }
     }
     result
 }
@@ -393,9 +402,9 @@ impl TermEmu {
     pub fn resize(&mut self, new_cols: usize, new_rows: usize) {
         let (cols, rows) = (new_cols.max(1), new_rows.max(1));
         if (cols, rows) == (self.cols, self.rows) { return; }
-        self.cells = resized(&self.cells, self.cols, cols, rows);
+        self.cells = resized(&self.cells, self.cols, cols, rows, self.wide_cells);
         if let Some(main) = &mut self.main_screen {
-            main.cells = resized(&main.cells, self.cols, cols, rows);
+            main.cells = resized(&main.cells, self.cols, cols, rows, self.wide_cells);
             (main.scroll_top, main.scroll_bottom) = (0, rows - 1);
             main.cursor.x = main.cursor.x.min(cols - 1);
             main.cursor.y = main.cursor.y.min(rows - 1);
@@ -596,7 +605,9 @@ impl TermEmu {
                 return;
             }
             // Secondary DA: a VT100 without a version. XTVERSION. DECSTR. DECRQM.
-            (b'>', 0, b'c') if first == 0 => return self.reply("\x1b[>0;0;0c"),
+            // The answer has the form of the question with more parameters. A program that sends
+            // it back, as an echo does, gets no other one.
+            (b'>', 0, b'c') if sequence.parameters() == [0] => return self.reply("\x1b[>0;0;0c"),
             (b'>', 0, b'q') if first == 0 => return self.reply("\x1bP>|libvt\x1b\\"),
             (0, b'!', b'p') => return self.soft_reset(),
             (0 | b'?', b'$', b'p') => {
@@ -778,7 +789,7 @@ impl TermEmu {
     /// The column from which the rest of a row is erased. When the row is full, its last graphic
     /// stays, and the next one still begins a new row: `grep --color` erases the rest of the row
     /// after each match, and a match can end in the last column.
-    fn erased_from(&self) -> usize { self.cursor_x + usize::from(self.pending_wrap) }
+    fn erased_from(&self) -> usize { self.cursor_x + usize::from(self.pending_wrap && self.autowrap) }
 
     fn erase_display(&mut self, part: u16) {
         let cursor = self.cursor_y * self.cols + self.cursor_x;
@@ -859,7 +870,7 @@ impl TermEmu {
 
     /// Go to the next row if the last graphic filled its own.
     fn wrap(&mut self) {
-        if core::mem::take(&mut self.pending_wrap) {
+        if core::mem::take(&mut self.pending_wrap) && self.autowrap {
             self.index(false);
             self.cursor_x = 0;
         }
@@ -868,16 +879,13 @@ impl TermEmu {
     /// Go on after graphics that end before this column.
     fn advance_to(&mut self, x: usize) {
         self.cursor_x = x.min(self.cols - 1);
-        self.pending_wrap = x >= self.cols && self.autowrap;
+        self.pending_wrap = x >= self.cols;
     }
 
     /// If a wide character's second half is at this index, take the character away: what
     /// changes the half would leave the other one.
     fn cut_wide(&mut self, at: usize) {
-        if at % self.cols != 0 && self.wide_cells && !self.cells[at - 1].ch.is_ascii()
-            && self.cells[at - 1].raw_byte.is_none() && bu_locale::wcwidth(self.cells[at - 1].ch) == 2 {
-            self.cells[at - 1].ch = ' ';
-        }
+        if at % self.cols != 0 && self.wide_cells { self.cells[at - 1].cut_wide(); }
     }
 
     /// Put graphics of ASCII on the screen, as many at once as the row takes.
@@ -1036,6 +1044,8 @@ impl TermEmu {
             b'@' => {
                 self.cells.copy_within(start..end - n, start + n);
                 self.cells[start..start + n].fill(blank);
+                // Only half of a wide character may have reached the last column.
+                if self.wide_cells && self.cols > 1 { self.cells[end - 1].cut_wide(); }
             }
             b'P' => {
                 self.cells.copy_within(start + n..end, start);

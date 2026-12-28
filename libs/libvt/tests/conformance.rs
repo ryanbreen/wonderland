@@ -539,9 +539,29 @@ fn letters_with_marks_keep_their_place() {
         let vt = show(input, 12, 2);
         assert_eq!((row(&vt, 0).trim_end(), vt.cursor().0), (expected, column), "{input:?}");
     }
+    // Without autowrap too, unless the cursor was put there after it.
+    assert_eq!(row(&show("\x1b[?7lAe\u{301}", 2, 1), 0), "Aé");
+    assert_eq!(row(&show("\x1b[?7lAxe\u{301}", 2, 1), 0), "Aé");
+    assert_eq!(row(&show("\x1b[?7lAe\x1b[2G\u{301}", 2, 1), 0), "Áe");
     // Half of a wide letter is no letter.
     assert_eq!(row(&show("a界\x1b[3Gx", 5, 1), 0), "a x  ");
     assert_eq!(row(&show("a界b\x1b[2Gx", 5, 1), 0), "ax b ");
+    // At the right edge too, after an insertion, and in a narrower window.
+    assert_eq!(row(&show("ab界\r\x1b[@", 4, 1), 0), " ab ");
+    assert_eq!(row(&show("ab界\r\x1b[2@", 4, 1), 0), "  ab");
+    assert_eq!(row(&show("ab界\r\x1b[4hx", 4, 1), 0), "xab ");
+    assert_eq!(row(&show("a界b\r\x1b[@", 4, 1), 0), " a界 ");
+    let mut vt = show("ab界", 4, 1);
+    vt.resize(3, 1);
+    assert_eq!(row(&vt, 0), "ab ");
+}
+
+#[test]
+fn hidden_text_has_nothing_that_shows_it() {
+    let vt = show("\x1b[1;8;44ma\x1b[28mb", 4, 1);
+    let (hidden, shown) = (vt.cell(0, 0), vt.cell(1, 0));
+    assert_eq!((hidden.fg, hidden.bg, hidden.bold), (BLUE, BLUE, false));
+    assert_eq!((shown.fg, shown.bg, shown.bold), (FG, BLUE, true));
 }
 
 #[test]
@@ -577,6 +597,8 @@ fn questions_get_answers() {
     ] {
         let replies: Vec<u8> = show(input, 8, 2).replies.into_iter().collect();
         assert_eq!(String::from_utf8(replies).unwrap(), reply, "{input:?}");
+        // A program that echoes what it reads sends the answers back, and that has to end.
+        assert!(show(reply, 8, 2).replies.is_empty(), "the answers to {input:?} ask something");
     }
 }
 
