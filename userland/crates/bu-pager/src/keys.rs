@@ -1,10 +1,11 @@
 //! lesskey(1) FILE FORMAT. Translate text bindings into the pager's normal
 //! key events. Extra input is queued separately so a binding cannot recurse.
-use bu_screen::Key;
+use bu_screen::{Decoder, Input, Key, Terminal};
 use lesskey::{Entry, Section};
 use std::collections::{BTreeMap, VecDeque};
 use std::ffi::OsString;
 use std::os::unix::ffi::OsStringExt;
+use std::{io, time::Duration};
 
 #[derive(Clone, Default)]
 pub struct Bindings {
@@ -40,6 +41,48 @@ impl Pending {
         if std::mem::replace(&mut self.place, place) != place {
             self.partial.clear();
         }
+    }
+}
+/// All that is typed ahead of a command: the rest of a binding, the commands behind `+`, and what
+/// the terminal sent meanwhile. Nothing else knows whether there is more to read.
+pub struct Ahead<'a> {
+    /// The commands of `+`, and behind them the bytes of the terminal.
+    pub decoder: &'a mut Decoder,
+    pub pending: Pending,
+    /// Whether bytes of the terminal are among those that wait.
+    typed: bool,
+}
+impl<'a> Ahead<'a> {
+    pub fn new(decoder: &'a mut Decoder, commands: &[u8]) -> Self {
+        let typed = decoder.is_waiting();
+        // What was typed before the text was there comes after them.
+        decoder.push_front(commands);
+        Self {
+            decoder,
+            pending: Pending::default(),
+            typed,
+        }
+    }
+    /// Whether there is another key without waiting for one.
+    pub fn more(&self) -> bool {
+        !self.pending.queue.is_empty() || self.decoder.is_waiting() || self.decoder.in_paste()
+    }
+    /// Whether someone at the terminal has typed another key. The rest of a binding, and what
+    /// follows in `+`, belong to the command that runs.
+    pub fn typed(&self) -> bool {
+        self.decoder.in_paste() || self.typed && self.decoder.is_waiting()
+    }
+    /// Keep a byte of the terminal for later.
+    pub fn push(&mut self, byte: u8) {
+        self.typed = true;
+        self.decoder.push(&[byte]);
+    }
+    /// The next key, and whether it is what a binding stands for.
+    pub fn read(&mut self, tty: &mut Terminal, timeout: Duration) -> io::Result<(Input, bool)> {
+        Ok(match self.pending.queue.pop_front() {
+            Some(key) => (Input::Key(key), true),
+            None => (self.decoder.read(tty, timeout)?, false),
+        })
     }
 }
 pub(super) fn byte(c: u8) -> Key {

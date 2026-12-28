@@ -3,28 +3,50 @@
 use super::{
     filter,
     glyph::Ruler,
+    keys::Ahead,
     layout::{Layout, Page, Position},
     plain::{Plain, Seen},
-    Display, InputFile, Opened, Options, Source,
+    Display, InputFile, Opened, Options, Source, Until,
 };
-use crate::options::Amount;
+use crate::{options::Amount, Repeat};
 use bu_bytes::ByteSlice;
 use bu_regex::Regex;
-use bu_screen::{Decoder, Input, Key};
+use bu_screen::{Input, Key};
 use std::{cell::Cell, io, ops::Range, time::Duration};
 
 /// The input interval for / and ? differs from that for n and N.
-pub struct View<'a> {
+pub struct View<'a, 'd> {
     pub index: usize,
     pub top: Position,
     pub page: &'a Page,
     pub layout: &'a Layout<'a, 'a>,
     pub display: &'a mut Display,
-    pub decoder: &'a mut Decoder,
-    /// What was typed in place of going on with the other files. The key loop has it next.
-    pub left: &'a mut Option<Input>,
+    pub ahead: &'a mut Ahead<'d>,
+    /// What came in place of the end of the search. The key loop has it next.
+    pub stop: &'a mut Option<Input>,
     /// The pattern is still being typed.
     pub typing: bool,
+}
+
+/// How far a search has come, as places in the text. The screen has no part in it, so a search that
+/// waits for a pipe goes on from here whatever its size has become.
+#[derive(Clone, Copy, Debug)]
+pub struct Hunt {
+    /// Behind the last line that was looked at.
+    pub at: usize,
+    /// Where it began, for one that goes around the end.
+    from: usize,
+    /// How many matches are still to come.
+    left: usize,
+}
+impl Hunt {
+    pub fn new(at: usize, count: usize) -> Self {
+        Self {
+            at,
+            from: at,
+            left: count,
+        }
+    }
 }
 
 pub struct Search {
@@ -337,25 +359,22 @@ impl Search {
         Ok(None)
     }
 
-    pub fn navigate(
+    /// Where a search from the keyboard begins, and a match in the part of a long line that comes
+    /// before that.
+    fn start(
         &self,
         src: &mut Source,
-        view: View<'_>,
+        view: &View<'_, '_>,
         new_search: bool,
-        reverse: bool,
-    ) -> io::Result<Option<(usize, usize)>> {
-        let View {
-            index,
-            top,
-            page,
-            layout,
-            display,
-            decoder,
-            left,
-            typing,
+        backwards: bool,
+    ) -> io::Result<(usize, Option<usize>)> {
+        let &View {
+            top, page, layout, ..
         } = view;
         let opt = layout.opt;
-        let backwards = self.backwards ^ reverse;
+        if self.begin && new_search {
+            return Ok((if backwards { src.len } else { 0 }, None));
+        }
         // A search backwards from the bottom starts in the part of a long last
         // line that is on the screen.
         let edge = if page.next.row == 0 || backwards {
@@ -367,13 +386,7 @@ impl Search {
         let target = page.offsets.get(row).copied().unwrap_or(top.byte);
         // Where the search starts in the middle of a long line.
         let mut rest = None;
-        let at = if self.begin && new_search {
-            if backwards {
-                src.len
-            } else {
-                0
-            }
-        } else if opt.skip_screen {
+        let at = if opt.skip_screen {
             if backwards {
                 layout.covered(src, top)?.byte
             } else {
@@ -402,11 +415,11 @@ impl Search {
             let end = src.next(place.byte, false)?;
             let text = src.text(start, end)?;
             if self.range(&text, 0)?.is_some() != self.invert {
-                return Ok(Some((index, start)));
+                return Ok((at, Some(start)));
             }
         }
         // The part of a line whose first rows are above the place to start at.
-        if backwards && !(self.begin && new_search) && at < src.len {
+        if backwards && at < src.len {
             let place = if at == page.next.byte {
                 page.next
             } else if at == top.byte {
@@ -420,66 +433,99 @@ impl Search {
                 let end = src.next(at, false)?;
                 let line = src.text(at, end)?;
                 if self.in_first_rows(&rows, &line)? != self.invert {
-                    return Ok(Some((index, at)));
+                    return Ok((at, Some(at)));
                 }
             }
         }
-        let mut file = if self.begin && new_search {
-            if backwards {
-                opt.files.len() - 1
-            } else {
-                0
+        Ok((at, None))
+    }
+
+    /// Search from the screen, or go on with a `hunt` that waited. What ended a wait before there
+    /// was a match is in `view.stop`, and `hunt` tells then where to go on.
+    pub fn navigate(
+        &self,
+        src: &mut Source,
+        view: View<'_, '_>,
+        hunt: &mut Option<Hunt>,
+        new_search: bool,
+        repeat: Repeat,
+    ) -> io::Result<Option<(usize, usize)>> {
+        let index = view.index;
+        let opt = view.layout.opt;
+        let reverse = repeat.reverse;
+        let backwards = self.backwards ^ reverse;
+        let mut file = index;
+        let hunt = match hunt {
+            Some(hunt) => hunt,
+            None => {
+                let (at, near) = self.start(src, &view, new_search, backwards)?;
+                let hunt = hunt.insert(Hunt::new(at, repeat.count));
+                if let Some(pos) = near {
+                    hunt.left -= 1;
+                    if hunt.left == 0 {
+                        return Ok(Some((index, pos)));
+                    }
+                }
+                if self.begin && new_search {
+                    file = if backwards { opt.files.len() - 1 } else { 0 };
+                }
+                hunt
             }
-        } else {
-            index
         };
+        let View {
+            display,
+            ahead,
+            stop,
+            typing,
+            ..
+        } = view;
+        let until = if typing { Until::Key } else { Until::Text };
 
         loop {
             if file == index {
-                let mut from = at;
                 loop {
                     let more = !backwards && !src.eof;
                     // The end that ^W goes around is there when the pipe has ended.
                     let wrap = self.wrap && !more;
-                    if let Some(pos) = self.find(src, from, reverse, wrap, display, opt)? {
+                    if let Some(pos) = self.find(src, hunt, reverse, wrap, display, opt)? {
                         return Ok(Some((file, pos)));
                     }
                     if !more || display.tty.stopping() {
                         break;
                     }
-                    // The last line can still grow.
-                    from = from.max(src.prev(src.len, false)?);
                     // The pipe is still running, and what it sends next can have a match.
-                    if let Some(input) = super::arrives(src, opt, display, decoder, typing)? {
-                        *left = Some(input);
+                    *stop = super::arrives(src, opt, display, ahead, until)?;
+                    if stop.is_some() {
                         return Ok(None);
                     }
                 }
             } else if opt.files[file] != "-" {
                 let name = &opt.files[file];
-                match super::opened(InputFile::examine(name, opt), opt, display, decoder)? {
+                match super::opened(InputFile::examine(name, opt), opt, display, ahead.decoder)? {
                     Opened::File(input) => {
                         let mut other = Source::new(input, opt)?;
                         let start = if backwards { other.len } else { 0 };
+                        let mut there = Hunt::new(start, hunt.left);
                         let found =
-                            self.find(&mut other, start, reverse, self.wrap, display, opt)?;
+                            self.find(&mut other, &mut there, reverse, self.wrap, display, opt)?;
                         if let Some(pos) = found {
                             return Ok(Some((file, pos)));
                         }
+                        hunt.left = there.left;
                     }
                     Opened::Trouble(e) => {
                         display
                             .say(&super::say(super::open_trouble(name, &e)).unwrap_or_default())?;
-                        match decoder.read(&mut display.tty, Duration::MAX)? {
+                        match ahead.decoder.read(&mut display.tty, Duration::MAX)? {
                             Input::Key(Key::Enter) => (),
                             input => {
-                                *left = Some(input);
+                                *stop = Some(input);
                                 break;
                             }
                         }
                     }
                     Opened::Left(input) => {
-                        *left = Some(input);
+                        *stop = Some(input);
                         break;
                     }
                 }
@@ -499,11 +545,12 @@ impl Search {
         Ok(None)
     }
 
-    /// The next line with a match. With `wrap`, the search goes on at the other end of the text.
+    /// The line with the last match that `hunt` asks for. With `wrap`, the search goes on at the
+    /// other end of the text, up to where it began.
     pub fn find(
         &self,
         src: &mut Source,
-        mut at: usize,
+        hunt: &mut Hunt,
         reverse: bool,
         wrap: bool,
         display: &Display,
@@ -512,14 +559,16 @@ impl Search {
         let backwards = self.backwards ^ reverse;
         let mut wrapped = false;
         self.wrapped.set(false);
-        let origin = at;
         let floor = if opt.skip_lines {
             src.line(0, opt.header_start.saturating_add(opt.header))?
         } else {
             0
         };
+        let mut at = hunt.at;
         if !backwards {
-            at = at.max(floor)
+            // The rest of a line that has grown since it was looked at is no line of its own.
+            at = src.line_from(at)?.max(floor);
+            hunt.at = at;
         }
         while !display.tty.stopping() {
             // Lines that a filter hides are not there for a search.
@@ -543,9 +592,9 @@ impl Search {
             }
             if wrapped
                 && if backwards {
-                    at <= origin
+                    at <= hunt.from
                 } else {
-                    at >= origin
+                    at >= hunt.from
                 }
             {
                 break;
@@ -561,10 +610,18 @@ impl Search {
             } else {
                 0
             };
-            if self.range(&text, from)?.is_some() != self.invert {
-                return Ok(Some(start));
-            }
             at = if backwards { start } else { end };
+            if self.range(&text, from)?.is_some() != self.invert {
+                hunt.at = at;
+                hunt.left -= 1;
+                if hunt.left == 0 {
+                    return Ok(Some(start));
+                }
+            }
+        }
+        if !backwards {
+            // The last line can still grow, if there is no match in it yet.
+            hunt.at = hunt.at.max(src.prev(src.len, false)?);
         }
         Ok(None)
     }

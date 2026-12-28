@@ -7,6 +7,7 @@ import fcntl
 import os
 from pathlib import Path
 import pty
+import re
 import select
 import signal
 import subprocess
@@ -23,12 +24,46 @@ os.chdir(Path(__file__).resolve().parents[1] / "suite/inputs")
 PAGES = Path("pipe.in")
 
 
+class Screen:
+    """The text on a terminal, as far as less moves on it."""
+
+    PART = re.compile(rb"\x1b\[([?\d;]*)([A-Za-z])|\x1b(.)|([\r\n\b\a])|([^\x1b\r\n\b\a]+)", re.S)
+
+    def __init__(self, rows):
+        self.rows = [b""] * rows
+        self.y = self.x = 0
+
+    def feed(self, data):
+        for args, final, escape, control, text in self.PART.findall(data):
+            row = self.rows[self.y]
+            if text:
+                self.rows[self.y] = row[:self.x].ljust(self.x) + text + row[self.x + len(text):]
+                self.x += len(text)
+            elif control == b"\r":
+                self.x = 0
+            elif control == b"\b" or final == b"D":
+                self.x = max(0, self.x - int(args or 1))
+            elif control == b"\n":
+                if self.y == len(self.rows) - 1:
+                    self.rows = self.rows[1:] + [b""]
+                self.y = min(self.y + 1, len(self.rows) - 1)
+            elif escape == b"M" and self.y == 0:
+                self.rows = [b""] + self.rows[:-1]
+            elif final == b"H":
+                self.y, self.x = (int(n) - 1 for n in (args or b"1;1").split(b";"))
+            elif final == b"K":
+                self.rows[self.y] = row[:self.x]
+            elif final == b"J":
+                self.rows[self.y:] = [row[:self.x]] + [b""] * (len(self.rows) - self.y - 1)
+
+
 class Pager(unittest.TestCase):
     def launch(self, *args, pipe=False, less="", history="-", folder=None, **more):
         master, slave = pty.openpty()
         self.addCleanup(os.close, slave)
         termios.tcsetwinsize(slave, (6, 80))
         self.saved = termios.tcgetattr(slave)
+        self.screen = Screen(6)
         self.master = master
 
         def session():
@@ -627,39 +662,208 @@ class Pager(unittest.TestCase):
         os.write(self.master, b"q")
         self.assertEqual(self.status(), 0)
 
-    def test_keys_while_a_pipe_runs(self):
-        # The original waits for the end of the pipe in each of these.
-        self.launch("--incsearch", pipe=True)
+    def resize(self, rows):
+        if termios.tcgetwinsize(self.master)[0] != rows:
+            termios.tcsetwinsize(self.master, (rows, 80))
+            self.screen = Screen(rows)
 
-        def more(*lines):
-            self.child.stdin.write(b"".join(b"%s\n" % line for line in lines))
-            self.child.stdin.flush()
+    def send(self, *lines):
+        self.child.stdin.write(b"".join(line + b"\n" for line in lines))
+        self.child.stdin.flush()
 
-        more(*(b"line %d" % n for n in range(1, 41)))
-        self.until(b"line 5")
-        # Around the end, a match that has come is found at once.
-        os.write(self.master, b"/\x17e 12\r")
-        self.until(b"line 16")
-        # A letter without a match yet takes the next keys.
-        os.write(self.master, b"/z\x7fe 25")
-        self.until(b"line 29")
-        os.write(self.master, b"\r")
-        # A wait goes on after a change of the size.
-        os.write(self.master, b"/zebra\r")
-        time.sleep(0.2)
-        termios.tcsetwinsize(self.master, (7, 80))
-        self.until(b"line 30")
-        more(b"zebra", b"after")
-        self.until(b"after")
-        # A line that was gone to moves on with the text.
-        os.write(self.master, b"2gj=")
-        self.until(b"lines 3-8")
-        more(*(b"late %d" % n for n in range(9)))
-        time.sleep(0.2)
-        os.write(self.master, b"j=")
-        self.until(b"lines 4-9")
-        os.write(self.master, b"q")
-        self.assertEqual(self.status(), 0)
+    def shows(self, ready):
+        """Read until the screen is as `ready` wants it."""
+        end = time.monotonic() + 5
+        while not ready(self.screen.rows):
+            left = max(0, end - time.monotonic())
+            self.assertTrue(select.select([self.master], [], [], left)[0], self.screen.rows)
+            self.screen.feed(os.read(self.master, 4096))
+
+    def stays(self):
+        """The same text is on the screen when the pipe has sent more."""
+        before = self.screen.rows[:-1]
+        self.send(*(b"more %d" % n for n in range(20)))
+        end = time.monotonic() + 0.3
+        while (left := end - time.monotonic()) > 0:
+            if select.select([self.master], [], [], left)[0]:
+                self.screen.feed(os.read(self.master, 4096))
+        self.assertEqual(self.screen.rows[:-1], before)
+
+    def test_waits_for_a_pipe(self):
+        # The original waits for the end of the pipe in most of these.
+        def lines(first, last):
+            return [b"line %d" % n for n in range(first, last + 1)]
+
+        def top(text):
+            return lambda rows: rows[0] == text and rows[-1] == b":"
+
+        def bottom(text):
+            return lambda rows: rows[-2] == text
+
+        def asks(rows):
+            return rows[-1].startswith(b"Waiting for data")
+
+        def full(count):
+            return lambda rows: all(rows[:count])
+
+        late = lines(21, 30) + [b"hit 31"] + lines(32, 60)
+        for args, setup, keys, first in [
+            # What waits, and the line that is at the top when the text has come.
+            ([], b"", b"/hit\r", b"hit 31"),
+            ([], b"", b"3/hit|0$\r", b"line 30"),
+            ([], b"/9$\r", b"4n", b"line 49"),
+            ([], b"", b"/\x17hit\r", b"hit 31"),
+            (["-a"], b"", b"/hit\r", b"hit 31"),
+            (["--jump-target=-1"], b"/line 10\r", b"n", None),
+            ([], b"", b"40g", b"line 40"),
+            ([], b"", b"235P", b"hit 31"),
+            ([], b"20g", b"5j", b"line 25"),
+        ]:
+            with self.subTest(args=args, keys=keys):
+                self.launch(*args, pipe=True)
+                self.resize(11)
+                self.send(*lines(1, 20))
+                self.shows(full(10))
+                os.write(self.master, setup)
+                if args[:1] == ["--jump-target=-1"]:
+                    self.shows(bottom(b"line 10"))
+                # A new size before the wait and during it, and a key that is typed ahead.
+                self.resize(8)
+                os.write(self.master, keys)
+                self.shows(asks)
+                self.resize(5)
+                self.shows(asks)
+                if keys == b"40g":
+                    os.write(self.master, b"\x1a")
+                    self.assertTrue(os.WIFSTOPPED(os.waitpid(self.child.pid, os.WUNTRACED)[1]))
+                    self.child.send_signal(signal.SIGCONT)
+                self.resize(9)
+                self.shows(asks)
+                if first is None:
+                    self.send(b"line 21", b"line 10", b"line 23")
+                    self.shows(bottom(b"line 10"))
+                else:
+                    os.write(self.master, b"" if keys == b"5j" else b"kj")
+                    self.send(*late)
+                    self.shows(top(first))
+                    # Nothing moves the screen after that, whatever its size is.
+                    self.resize(12)
+                    self.shows(lambda rows: top(first)(rows) and full(11)(rows))
+                self.stays()
+                self.quit()
+
+        # A percentage is a part of the whole text.
+        self.launch(pipe=True)
+        self.resize(11)
+        self.send(*lines(1, 20))
+        self.shows(full(10))
+        os.write(self.master, b"50p")
+        self.shows(asks)
+        self.resize(6)
+        self.shows(asks)
+        self.send(*lines(21, 60))
+        self.child.stdin.close()
+        self.shows(top(b"line 31"))
+        self.quit()
+
+        # The end moves with the text and the size until a key comes, and only ^X ends F.
+        for keys, key, last in (
+            (b"G", b"k", b"line 29"),
+            (b"F", b"\x18", b"line 30"),
+            (b"/hit\x15\x7f\x1bF", b"\x18", b"line 30"),
+        ):
+            with self.subTest(keys=keys):
+                self.launch(pipe=True)
+                self.resize(11)
+                self.send(*lines(1, 20))
+                self.shows(full(10))
+                os.write(self.master, keys)
+                self.shows(bottom(b"line 20"))
+                self.resize(6)
+                self.shows(bottom(b"line 20"))
+                self.resize(9)
+                self.shows(bottom(b"line 20"))
+                self.send(*lines(21, 30))
+                self.shows(bottom(b"line 30"))
+                os.write(self.master, key)
+                self.shows(lambda rows: rows[-2:] == [last, b":"])
+                self.stays()
+                self.quit()
+
+        # A line that was gone to stays where it is, whether its screen was full or not.
+        for rows, keys in ((11, b"2g"), (6, b"2gj")):
+            self.launch(pipe=True)
+            self.resize(11)
+            self.send(*lines(1, 8))
+            self.shows(lambda rows: rows[7] == b"line 8")
+            os.write(self.master, keys[:2])
+            self.shows(top(b"line 2"))
+            self.resize(rows)
+            os.write(self.master, keys[2:])
+            self.shows(top(b"line %d" % len(keys)))
+            self.send(*lines(9, 12))
+            self.shows(lambda rows: rows[min(len(rows) - 2, 9)] != b"~")
+            self.shows(top(b"line %d" % len(keys)))
+            self.stays()
+            self.quit()
+
+        # What the first screen needs, and a key and an interrupt before that.
+        for args in ["+/hit"], ["+31"], ["+31g"]:
+            self.launch(*args, pipe=True)
+            self.resize(11)
+            self.send(*lines(1, 20))
+            time.sleep(0.2)
+            self.resize(9)
+            os.write(self.master, b"j")
+            self.send(*late)
+            self.shows(top(b"line 32"))
+            self.stays()
+            self.quit()
+            self.launch(*args, pipe=True)
+            self.resize(11)
+            self.send(*lines(1, 20))
+            time.sleep(0.2)
+            os.write(self.master, b"\x03")
+            self.shows(top(b"line 1"))
+            self.send(*late)
+            self.stays()
+            self.quit()
+
+    def test_a_growing_line_is_one_line(self):
+        self.launch(pipe=True)
+        self.child.stdin.write(b"one\nhit")
+        self.child.stdin.flush()
+        self.shows(lambda rows: b"hit" in rows)
+        os.write(self.master, b"/hit\rn")
+        self.shows(lambda rows: rows[-1].startswith(b"Waiting"))
+        self.send(b" hit", b"two hit", b"three", b"four", b"five", b"six")
+        self.shows(lambda rows: rows[0] == b"two hit")
+        self.quit()
+
+    def test_keys_while_a_pattern_is_typed(self):
+        with tempfile.TemporaryDirectory() as root:
+            keys = Path(root) / "keys"
+            keys.write_text("zz forw-search ERROR|WARN\\n\nyy forw-search END\\nj\n")
+            self.launch("--incsearch", pipe=True, LESSKEYIN=str(keys))
+            self.send(*(b"WARN %d" % n if n > 9 else b"%d" % n for n in range(40)))
+            self.shows(lambda rows: rows[4] == b"4")
+            # A binding goes on where no line has its first letter yet.
+            os.write(self.master, b"zz")
+            self.shows(lambda rows: rows[0] == b"WARN 10" and rows[-1] == b":")
+            # So does someone who types, and a new size leaves the pattern as it is.
+            os.write(self.master, b"/z\x7fN 25")
+            self.shows(lambda rows: rows[0] == b"WARN 25")
+            os.write(self.master, b"q")
+            self.resize(8)
+            self.shows(lambda rows: rows[-1] == b"/N 25q")
+            self.send(b"WARN 25q", b"after")
+            self.shows(lambda rows: rows[0] == b"WARN 25q")
+            os.write(self.master, b"\r")
+            self.shows(lambda rows: rows[-1] == b":")
+            # The rest of a binding does not keep q from leaving.
+            os.write(self.master, b"yy")
+            self.shows(lambda rows: rows[-1].startswith(b"Waiting"))
+            self.quit()
 
 
 if __name__ == "__main__":

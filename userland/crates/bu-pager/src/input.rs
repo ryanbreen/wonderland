@@ -378,6 +378,8 @@ pub(crate) struct Source {
     pub len: usize,
     pub pipe: bool,
     pub eof: bool,
+    /// Whether `update` found something new that the screen does not show yet.
+    pub fresh: bool,
 }
 
 impl Source {
@@ -498,6 +500,7 @@ impl Source {
             },
             pipe,
             eof: !pipe,
+            fresh: false,
         })
     }
 
@@ -519,6 +522,15 @@ impl Source {
             at = self.next(at, false)?;
         }
         Ok(at)
+    }
+
+    /// The start of a line at `at`, or else of the one behind it, as far as that is there.
+    pub fn line_from(&mut self, at: usize) -> io::Result<usize> {
+        if self.prev(at + 1, false)? == at {
+            Ok(at)
+        } else {
+            self.next(at, false)
+        }
     }
 
     pub fn count_lines(&mut self) -> io::Result<()> {
