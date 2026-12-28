@@ -199,6 +199,9 @@ window-unlinked";
 const PANE_HOOKS: &str = "pane-died pane-exited pane-focus-in pane-focus-out pane-mode-changed pane-set-clipboard pane-title-changed";
 const WINDOW_HOOKS: &str = "window-layout-changed window-pane-changed window-renamed window-resized";
 
+/// The names of all hooks.
+pub fn all_hooks() -> impl Iterator<Item = &'static str> { [SESSION_HOOKS, PANE_HOOKS, WINDOW_HOOKS].into_iter().flat_map(|list| list.split(' ')) }
+
 fn hook(name: &str) -> Option<Spec> {
     let in_list = |list: &'static str| list.split(' ').find(|&known| known == name);
     let (name, scope) = in_list(SESSION_HOOKS).map(|name| (name, SESSION))
@@ -224,7 +227,7 @@ pub fn find(name: &str) -> Option<Spec> {
 /// The name that a shorter one stands for.
 pub fn complete(name: &str) -> Result<String, String> {
     if name.starts_with('@') || find(name).is_some() { return Ok(name.to_owned()); }
-    let hooks = [SESSION_HOOKS, PANE_HOOKS, WINDOW_HOOKS].into_iter().flat_map(|list| list.split(' '));
+    let hooks = all_hooks();
     let mut like = TABLE.iter().map(|known| known.name).chain(hooks).filter(|known| known.starts_with(name));
     match (like.next(), like.next()) {
         (Some(one), None) => Ok(one.to_owned()),

@@ -352,10 +352,12 @@ impl Server {
                 if let Some(name) = word.strip_prefix("-t").or_else(|| word.strip_prefix("-s")) {
                     lead = &word[..2];
                     all.extend(targets(self, name, false));
-                } else if first {
+                } else if first || !word.starts_with('-') {
                     for spec in crate::command::SPECS { all.extend([spec.name, spec.alias].iter().filter(|name| !name.is_empty()).map(|&name| name.to_owned())); }
                     all.extend(self.array(Place::default(), "command-alias").iter().filter_map(|(_, alias)| alias.split_once('=')).map(|(name, _)| name.to_owned()));
-                } else if !word.starts_with('-') {
+                }
+                if lead.is_empty() && !first && !word.starts_with('-') {
+                    all.extend(options::all_hooks().map(str::to_owned));
                     all.extend(options::TABLE.iter().map(|spec| spec.name.to_owned()));
                     all.extend(crate::layout::PRESETS.iter().map(|&name| name.to_owned()));
                 }
