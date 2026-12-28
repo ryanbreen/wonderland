@@ -224,10 +224,12 @@ impl Editor {
     // POSIX.1-2024 ed, Asynchronous Events. Run after unwinding the
     // interrupted command, even if the terminal can no longer print.
     pub(crate) fn hangup(&mut self, out: &mut dyn Write) -> u8 {
+        // POSIX ex exits unsuccessfully. GNU ed's hangup capture exits 0.
+        let status = u8::from(self.options.ex);
         if self.options.ex {
-            // POSIX ex exits unsuccessfully, and -r finds the text.
+            // -r finds the text then. Where no folder takes a copy, it is still unsaved, and goes
+            // where that of ed does.
             let _ = self.preserve_all();
-            return 1;
         }
         if self.buffer.modified() && !self.buffer.is_empty() {
             let text = self.buffer.bytes();
@@ -246,8 +248,7 @@ impl Editor {
             }
             let _ = self.count(bytes.len(), out);
         }
-        // GNU ed's hangup capture exits 0.
-        0
+        status
     }
     pub(crate) fn checked(&self, name: &[u8]) -> Result<()> {
         if name.is_empty() {
