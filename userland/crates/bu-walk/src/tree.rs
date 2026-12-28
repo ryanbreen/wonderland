@@ -191,9 +191,7 @@ pub fn walk(
                         Ok((bu_sys::children(file)?, dir))
                     });
                     match read {
-                        Ok((_, dir)) if !ancestors.insert(dir.id) => {
-                            visit(here, at, Event::Cycle)
-                        }
+                        Ok((_, dir)) if !ancestors.insert(dir.id) => visit(here, at, Event::Cycle),
                         Ok((children, dir)) => {
                             entered = Some(Level {
                                 end: path.len(),

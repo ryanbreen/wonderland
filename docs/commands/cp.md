@@ -55,7 +55,7 @@ Copy one file to a new name or collect sources in a directory. A directory sourc
   Make hard links, make symbolic links or copy metadata without transferring file contents. The source of `--attributes-only` must be readable all the same. A link, or with `-r` a special file, does not take the place of an existing file then: use `--remove-destination`, or `-f` for a link. With `-l` or `-s`, `--attributes-only` changes nothing. Where links are kept too, as with `-a`, and SOURCE is a second name of a file that was copied, an existing file at its destination keeps its contents, and the original makes it a link to the first copy.
 
 - **`--sparse=WHEN`**, **`--reflink[=WHEN]`**\
-  Choose auto, always or never for hole creation. Cloning in auto mode falls back to a normal copy.
+  Choose auto, always or never for hole creation. On Linux the kernel copies the contents, and the file system can let the copy share them until one of the two changes, as with `--reflink=auto`. With `--reflink=never` they never share.
 
 - **`--remove-destination`**, **`--copy-contents`**\
   Unlink the destination first, or read special files during recursion.
@@ -82,7 +82,7 @@ Copy one file to a new name or collect sources in a directory. A directory sourc
   Name each file when its copy begins, and each one that is removed. When nobody reads these lines any more, as after a pipe to [head(1)](head.md), cp completes the file that it is at, gives the directories around it their attributes, copies nothing more, and ends.
 
 - **`--debug`**\
-  Report each operation as `-v` does, say which files were skipped, and add how the contents were copied. This cp copies with plain reads and writes, so that line always says no.
+  Report each operation as `-v` does, say which files were skipped, and add how the contents were copied. With `--debug` this cp copies with plain reads and writes, so that line always says no.
 
 ## Limits
 

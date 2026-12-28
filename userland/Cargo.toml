@@ -112,6 +112,10 @@ strip = "symbols"
 opt-level = 3
 strip = "symbols"
 
+[profile.release.package.cp]
+opt-level = 3
+strip = "symbols"
+
 [profile.release.package.cut]
 opt-level = 3
 strip = "symbols"

@@ -39,8 +39,9 @@ with -a, and SOURCE is a second name of a file that was copied, an existing file
 destination keeps its contents, and the original makes it a link to the first copy.
 .TP
 .B \-\-sparse=WHEN, \-\-reflink[=WHEN]
-Choose auto, always or never for hole creation. Cloning in auto mode falls
-back to a normal copy.
+Choose auto, always or never for hole creation. On Linux the kernel copies the
+contents, and the file system can let the copy share them until one of the two changes, as
+with --reflink=auto. With --reflink=never they never share.
 .TP
 .B \-\-remove\-destination, \-\-copy\-contents
 Unlink the destination first, or read special files during recursion.
@@ -90,7 +91,7 @@ directories around it their attributes, copies nothing more, and ends.
 .TP
 .B \-\-debug
 Report each operation as -v does, say which files were skipped, and add how the contents
-were copied. This cp copies with plain reads and writes, so that line always says no.
+were copied. With --debug this cp copies with plain reads and writes, so that line always says no.
 .SH LIMITS
 A directory cannot be copied into itself: everything but the new copy is
 copied, and then cp reports the problem and ends with status 1. If the

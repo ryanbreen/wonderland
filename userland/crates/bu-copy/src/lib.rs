@@ -22,6 +22,7 @@ use failure::{cannot, failed, just_created, said};
 pub use replacing::Replacing;
 
 use std::{
+    borrow::Cow,
     cell::{Cell, RefCell},
     collections::{HashMap, HashSet},
     ffi::{OsStr, OsString},
@@ -142,6 +143,8 @@ pub struct Options {
     pub debug: bool,
     /// Only clone, which this engine does not do.
     pub clone: bool,
+    /// Never let the file system share the data of a file with its copy.
+    pub apart: bool,
     pub parents: bool,
     pub operation: Operation,
     pub recursive: bool,
@@ -177,6 +180,7 @@ impl Default for Options {
             warn: None,
             debug: false,
             clone: false,
+            apart: false,
             parents: false,
             operation: Operation::Copy,
             recursive: false,
@@ -296,11 +300,14 @@ fn lookup(p: &Path) -> io::Result<Option<Metadata>> {
         Err(e) => Err(e),
     }
 }
+fn unopened(src: &Path) -> impl FnOnce(io::Error) -> io::Error + '_ {
+    move |e| {
+        let from = || bu_quote::diagnostic(src);
+        failed(e, || format!("cannot open {} for reading", from()))
+    }
+}
 fn open(src: &Path) -> io::Result<File> {
-    File::open(src).map_err(|e| {
-        let from = bu_quote::diagnostic(src);
-        failed(e, || format!("cannot open {from} for reading"))
-    })
+    File::open(src).map_err(unopened(src))
 }
 fn directory_conflict(src: &Path, dst: &Path, source_directory: bool) -> io::Error {
     let (from, to) = if source_directory {
@@ -373,9 +380,13 @@ pub struct Engine {
     /// The open directory that the names of a tree's copy are in at the moment.
     /// Without one, a name is looked up from the start.
     dir: Option<Rc<Held>>,
+    /// What is known of that directory if this tree's copy has made it.
+    new: Option<Rc<New>>,
     buffer: RefCell<Vec<u8>>,
     /// What a copy with a backup has made at the destination.
     made: Cell<Option<Id>>,
+    /// The regular file that is being copied, once it is open and known to be the right one.
+    input: RefCell<Option<Rc<File>>>,
 }
 type Report = fn(&Path, &Path, Option<&Path>, Action);
 /// A file that a question is about. Its name is the one for messages, which a move that came
@@ -419,8 +430,10 @@ impl Engine {
             detour: None,
             umask,
             dir: None,
+            new: None,
             buffer: RefCell::default(),
             made: Cell::new(None),
+            input: RefCell::default(),
         }
     }
 
@@ -457,10 +470,18 @@ impl Engine {
         if closed && !self.options.preserve.mode {
             new = new & 0o2000 | self.allowed(path, mode | 0o700);
         }
+        // Only a list for what is made in a directory gives a new file one on Linux.
+        let unlisted = cfg!(target_os = "linux")
+            && closed
+            && matches!(attributes::decode(dir.get(true)), Ok(None));
         Ok(Made {
             mode: (new | 0o1000) & mode | new & 0o2000,
             id: id(&made),
             dir,
+            new: Rc::new(New {
+                unlisted,
+                ..New::default()
+            }),
         })
     }
 
@@ -483,7 +504,7 @@ impl Engine {
     }
 
     /// The name that messages show for a path that can be in the stage or on the detour.
-    fn name(&self, path: &Path) -> PathBuf {
+    fn name<'a>(&self, path: &'a Path) -> Cow<'a, Path> {
         let stands_for = |(stage, name): &(PathBuf, PathBuf)| {
             let rest = path.strip_prefix(stage).ok()?;
             Some(if rest.as_os_str().is_empty() {
@@ -494,10 +515,10 @@ impl Engine {
         };
         let name = self.stage.as_ref().and_then(stands_for);
         let name = name.or_else(|| self.detour.as_ref().and_then(stands_for));
-        name.unwrap_or_else(|| path.to_owned())
+        name.map_or(Cow::Borrowed(path), Cow::Owned)
     }
     pub fn shown(&self, path: &Path) -> String {
-        bu_quote::diagnostic(self.name(path))
+        bu_quote::diagnostic(&*self.name(path))
     }
 
     /// The destination did not come to be.
@@ -811,7 +832,16 @@ impl Engine {
     ) -> io::Result<Outcome> {
         let opts = &self.options;
         let moving = opts.operation == Operation::Move;
-        let old = lookup(dst).map_err(cannot("stat", &self.name(dst)))?;
+        // A directory that this copy has made is empty until it puts something there. If
+        // something is there all the same, nothing can be made in its place, and it is looked at.
+        let vacant = self.new.is_some()
+            && opts.operation == Operation::Copy
+            && opts.report.is_none()
+            && (m.is_file() || m.is_symlink());
+        let old = match vacant {
+            true => None,
+            false => lookup(dst).map_err(cannot("stat", &self.name(dst)))?,
+        };
         let validate_link = || -> io::Result<()> {
             if opts.operation == Operation::SymbolicLink
                 && src.is_relative()
@@ -1036,7 +1066,7 @@ impl Engine {
         }
         // From here on a file at the destination of a move is another program's, which the
         // move must not replace: there was none before, or it has its backup.
-        let vacant = moving && (old.is_none() || backup.is_some());
+        let alone = moving && (old.is_none() || backup.is_some());
         let result = if opts.exchange {
             let done = bu_sys::storage::exchange(src, dst).map(|()| false);
             done.map_err(|e| {
@@ -1045,11 +1075,11 @@ impl Engine {
             })
         } else if moving {
             let held = caught.clone();
-            let moved = self.move_file(src, dst, m, cross, first.as_deref(), vacant, held);
+            let moved = self.move_file(src, dst, m, cross, first.as_deref(), alone, held);
             let came = |e: &io::Error| {
                 e.kind() == io::ErrorKind::AlreadyExists && matches!(lookup(dst), Ok(Some(_)))
             };
-            if vacant && moved.as_ref().is_err_and(came) {
+            if alone && moved.as_ref().is_err_and(came) {
                 // That file is the destination now, found anew, and the backup of the first
                 // one stays.
                 if let Some(path) = &backup {
@@ -1062,8 +1092,13 @@ impl Engine {
         } else {
             let existing = old.as_ref().filter(|_| backup.is_none());
             self.made.set(None);
-            self.leaf(src, dst, m, existing, first.as_deref(), backup.as_deref())
-                .map(|()| false)
+            let made = self.leaf(src, dst, m, existing, first.as_deref(), backup.as_deref());
+            self.input.take();
+            if vacant && matches!(&made, Err(e) if e.kind() == io::ErrorKind::AlreadyExists) {
+                self.new = None;
+                return self.replace(src, dst, m, confirm, cross, operand);
+            }
+            made.map(|()| false)
         };
         let remove_source = match (result, &backup) {
             (Err(e), Some(path)) => return Err(self.give_back(path, dst).err().unwrap_or(e)),
@@ -1215,6 +1250,25 @@ impl Engine {
         }
     }
 
+    /// Open the source with `m` for its data.
+    fn open(&self, src: &Path, m: &Metadata) -> io::Result<File> {
+        if !m.is_file() {
+            return open(src);
+        }
+        // Nobody waits for a FIFO that has come in between.
+        let input = whole(src).open_read(true, false).map_err(unopened(src))?;
+        // Where links are not followed, one can still have come in between.
+        if self.options.follow == Follow::Physical {
+            let from = input.metadata().map_err(cannot("stat", src))?;
+            if id(&from) != id(m) {
+                let from = bu_quote::diagnostic(src);
+                let text = format!("{from} was replaced before it was copied");
+                return Err(said(io::ErrorKind::Other, text));
+            }
+        }
+        Ok(input)
+    }
+
     fn leaf(
         &self,
         src: &Path,
@@ -1340,26 +1394,35 @@ impl Engine {
             if !replace {
                 begin()
             }
-            let mut input = open(src)?;
-            // Where links are not followed, one can still have come in between.
-            if m.is_file() && self.options.follow == Follow::Physical {
-                let from = input.metadata().map_err(cannot("stat", src))?;
-                if id(&from) != id(m) {
-                    let from = bu_quote::diagnostic(src);
-                    let text = format!("{from} was replaced before it was copied");
-                    return Err(said(io::ErrorKind::Other, text));
+            let input = self.input.borrow().clone();
+            let input = match input {
+                Some(input) => input,
+                None => {
+                    let input = Rc::new(self.open(src, m)?);
+                    if m.is_file() {
+                        self.input.replace(Some(input.clone()));
+                    }
+                    input
                 }
-            }
+            };
             if replace {
                 self.clear(dst)?;
                 begin()
             }
             let create = || self.new_file(src, dst, m).map_err(refused);
-            let transfer = |input: &mut File, output: &File, holes| {
+            let transfer = |input: &File, output: &File, holes| {
                 let mut buffer = self.buffer.borrow_mut();
                 buffer.resize(BUFFER, 0);
                 let go_on = || self.caught.as_ref().map_or(Ok(()), |caught| caught.check());
-                transfer(input, output, holes, &mut buffer, go_on).map_err(|(reading, e)| {
+                let size = Some(m.len()).filter(|_| m.is_file());
+                // The report of --debug says that the kernel does not do it.
+                let kernel = !self.options.apart && !self.options.debug;
+                let ways = Ways {
+                    holes,
+                    size,
+                    kernel,
+                };
+                transfer(input, output, ways, &mut buffer, go_on).map_err(|(reading, e)| {
                     failed(e, || match reading {
                         true => format!("error reading {}", bu_quote::diagnostic(src)),
                         false => format!("error writing {}", self.shown(dst)),
@@ -1374,7 +1437,7 @@ impl Engine {
                             return Err(invalid("invalid destination"));
                         }
                         if stream(&target) {
-                            return transfer(&mut input, &file, false);
+                            return transfer(&input, &file, false);
                         }
                         if !target.is_file() {
                             return Err(invalid("invalid destination"));
@@ -1395,7 +1458,7 @@ impl Engine {
             } else {
                 create()?
             };
-            transfer(&mut input, to.file()?, self.holes(m))?;
+            transfer(&input, to.file()?, self.holes(m))?;
             match &self.options.strip {
                 None => (to, made),
                 Some(program) => {
@@ -1452,21 +1515,57 @@ impl Engine {
         dst: &'a Path,
         m: &Metadata,
     ) -> io::Result<(Target<'a>, Option<u32>)> {
-        let (mode, made) = self.new_mode(src, dst, m);
+        let known = self.known(src, m);
+        let (mode, made) = match known.mode {
+            Some(mode) => (mode, None),
+            None => self.new_mode(src, dst, m),
+        };
         let file = self.at(dst).create_new(mode)?;
         self.has_made(dst);
-        let to = Target::made(dst, Held::from(file).into());
+        let held = Held::from(file);
+        if let Some(new) = self
+            .new
+            .as_ref()
+            .filter(|new| new.unlisted && new.habit.get().is_none())
+        {
+            let first = held.metadata()?;
+            new.habit.set(Some(Habit {
+                owner: (first.uid(), first.gid()),
+                kept: first.mode() & 0o7777 == mode & !self.umask,
+            }));
+        }
+        let mut to = Target::made(dst, held.into());
+        to.known = known;
         self.unlisted(&to);
         Ok((to, made))
     }
 
     fn link(&self, path: &Path, dst: &Path) -> io::Result<()> {
-        let from = Place {
-            parent: None,
-            name: path,
-        };
-        from.link_to(&self.at(dst))
+        whole(path).link_to(&self.at(dst))
     }
+}
+
+/// A name that is looked up from the start.
+fn whole(path: &Path) -> Place<'_> {
+    Place {
+        parent: None,
+        name: path,
+    }
+}
+
+/// A directory that this copy has made and is still filling.
+#[derive(Default)]
+struct New {
+    /// Whether nothing in it gets an access control list from it.
+    unlisted: bool,
+    /// How the first new file in it came out, which holds for the others too.
+    habit: Cell<Option<Habit>>,
+}
+#[derive(Clone, Copy)]
+struct Habit {
+    owner: (u32, u32),
+    /// It got the mode that was asked for, less the umask.
+    kept: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -1482,23 +1581,83 @@ struct Made {
     mode: u32,
     id: Id,
     dir: Rc<Held>,
+    new: Rc<New>,
 }
 
 const BUFFER: usize = 1 << 16;
+
+struct Ways {
+    /// Look for zeros to skip.
+    holes: bool,
+    /// Of a regular file, whose end is where a call that comes to it finds less than there is
+    /// room for.
+    size: Option<u64>,
+    /// The kernel may copy the data, and a file system may let the copy share them.
+    kernel: bool,
+}
+
+/// Let the kernel copy a file of SIZE bytes, which saves the way through our memory. Return
+/// how much that was, and whether it was all. The rest, and every error, is for `transfer`,
+/// because both files stand behind what was copied.
+fn hand_over(
+    input: &File,
+    output: &File,
+    size: u64,
+    go_on: &impl Fn() -> io::Result<()>,
+) -> io::Result<(u64, bool)> {
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (input, output, size, go_on);
+        Ok((0, false))
+    }
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::fd::AsFd;
+        let mut length = 0;
+        /// A signal is seen between two calls.
+        const PIECE: usize = 1 << 24;
+        // Some files of the kernel say that they are empty.
+        while size != 0 {
+            go_on()?;
+            match bu_sys::storage::copy_up_to(PIECE, input, output.as_fd()) {
+                Ok(count @ 1..) => {
+                    length += count as u64;
+                    if count < PIECE && length == size {
+                        return Ok((length, true));
+                    }
+                }
+                _ => break,
+            }
+        }
+        Ok((length, false))
+    }
+}
 
 // Only seek over blocks that were read and are zero, so that holes are kept
 // on every file system, and a hole that was full of data can become one. A seek
 // beyond EOF does not extend a file, so explicitly size a trailing hole.
 // An error says whether it came from reading.
 fn transfer(
-    input: &mut File,
+    mut input: &File,
     mut output: &File,
-    holes: bool,
+    ways: Ways,
     buffer: &mut [u8],
     go_on: impl Fn() -> io::Result<()>,
 ) -> Result<(), (bool, io::Error)> {
     let writing = |e| (false, e);
+    let Ways {
+        holes,
+        size,
+        kernel,
+    } = ways;
     let mut length = 0;
+    if let Some(size) = size.filter(|_| kernel && !holes) {
+        let done;
+        (length, done) = hand_over(input, output, size, &go_on).map_err(|e| (true, e))?;
+        if done {
+            return Ok(());
+        }
+    }
     loop {
         go_on().map_err(|e| (true, e))?;
         let count = match input.read(buffer) {
@@ -1510,8 +1669,12 @@ fn transfer(
         }
         length += count as u64;
         let bytes = &buffer[..count];
+        let last = Some(length) == size && count < buffer.len();
         if !holes {
             output.write_all(bytes).map_err(writing)?;
+            if last {
+                break;
+            }
             continue;
         }
         let mut start = 0;
@@ -1525,6 +1688,9 @@ fn transfer(
             }
         }
         output.write_all(&bytes[start..]).map_err(writing)?;
+        if last {
+            break;
+        }
     }
     if holes {
         output.set_len(length).map_err(writing)?

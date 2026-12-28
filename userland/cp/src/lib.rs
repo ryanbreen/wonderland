@@ -300,7 +300,8 @@ fn help(name: &str) -> String {
   --no-preserve=LIST  Exclude named attributes
   --parents  Append source paths to the target directory
   --sparse=WHEN  Seek over zeros (always, auto, never)
-  --reflink[=WHEN]  Use auto for ordinary copies without cloning
+  --reflink[=WHEN]  Let the two share their data where the system does so
+                      (auto) or not at all (never)
   --remove-destination  Unlink the old output before creating a file
   --keep-directory-symlink  Copy a directory into the one that a link of its
                       name leads to
@@ -496,7 +497,7 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
                 }
             }
             "reflink" => match choose("--reflink", val.unwrap_or("always"), REFLINK) {
-                Ok(when) => opts.clone = when == "always",
+                Ok(when) => (opts.clone, opts.apart) = (when == "always", when == "never"),
                 Err(e) => return d.usage(e, 1),
             },
             "force" => {

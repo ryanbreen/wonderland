@@ -49,7 +49,7 @@ head(1), mv completes the move that it is at and then ends.
 .TP
 .B \-\-debug
 Report each operation as -v does, say which files were skipped, and add how the contents
-were copied. A move across filesystems copies with plain reads and writes, so that line always says no.
+were copied. With --debug a move across filesystems copies with plain reads and writes, so that line always says no.
 A directory that moves is one operation, without that line.
 .SH LIMITS
 UFS, the usual file system of FreeBSD, cannot give two files each other's names in one step. There
