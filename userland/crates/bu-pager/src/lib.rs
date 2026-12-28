@@ -298,8 +298,8 @@ enum Wait {
     Pipe,
     /// ESC-^F or ESC-^B, and the first of the two brackets.
     Brackets(bool, Option<u8>),
-    /// What a mouse did, behind `ESC [`.
-    Mouse(mouse::Report),
+    /// What a mouse did, with nothing to wait for.
+    Mouse(mouse::Event),
 }
 impl Wait {
     fn label(&self) -> Option<Vec<u8>> {
@@ -940,7 +940,22 @@ fn view(
             }
             continue;
         }
-        let key = if mapped {
+        let idle = editing.is_none() && waiting.is_none();
+        let key = if let Key::Unknown(ref bytes) = key {
+            if let Some(event) =
+                mouse::report(bytes).filter(|e| idle && (opt.mouse != 0 || e.is_wheel()))
+            {
+                waiting = Some(Wait::Mouse(event));
+                key
+            } else {
+                // Only a key file can know it.
+                let keys = &opt.keys;
+                let Some(k) = keys.sequence(editing.is_some(), &mut pending_keys, bytes) else {
+                    continue;
+                };
+                k
+            }
+        } else if mapped {
             key
         } else {
             // A digit that goes on with a number is no command.
@@ -1360,41 +1375,33 @@ fn view(
                 }
                 (Wait::CtrlX, Key::Byte(22)) => editing = Some(Ask::Examine),
                 (Wait::Link, Key::Byte(14..=16)) => message = say(MISSING),
-                (Wait::Mouse(mut report), Key::Byte(c)) => match report.push(c) {
-                    Ok(None) => waiting = Some(Wait::Mouse(report)),
-                    Ok(Some(event)) => {
-                        let down = matches!(event, mouse::Event::Down) ^ (opt.mouse == 2);
-                        match event {
-                            mouse::Event::Up | mouse::Event::Down => {
-                                number = opt.wheel.to_string().into_bytes();
-                                let key = if down { b'j' } else { b'k' };
-                                pending_input = Some(Input::Key(Key::Byte(key)));
-                            }
-                            mouse::Event::Press(0, row) => {
-                                let at = page.offsets.get(row).filter(|_| page.lead == 0);
-                                if let Some(&at) = at {
-                                    clicked = row;
-                                    visit.marks.insert(b'#', (here.clone(), at, false));
-                                    marks = visit.marks_in(&here);
-                                }
-                            }
-                            mouse::Event::Release(2, _) => {
-                                if let Some(&(at, _)) = marks.get(&b'#') {
-                                    last = top;
-                                    // The line goes back to its row.
-                                    let to = Position::at(at);
-                                    top = layout.back(
-                                        src,
-                                        to,
-                                        clicked.saturating_sub(header_rows),
-                                    )?;
-                                }
-                            }
-                            _ => (),
+                (Wait::Mouse(event), _) => {
+                    let down = matches!(event, mouse::Event::Down) ^ (opt.mouse == 2);
+                    match event {
+                        mouse::Event::Up | mouse::Event::Down => {
+                            number = opt.wheel.to_string().into_bytes();
+                            let key = if down { b'j' } else { b'k' };
+                            pending_input = Some(Input::Key(Key::Byte(key)));
                         }
+                        mouse::Event::Press(0, row) => {
+                            let at = page.offsets.get(row).filter(|_| page.lead == 0);
+                            if let Some(&at) = at {
+                                clicked = row;
+                                visit.marks.insert(b'#', (here.clone(), at, false));
+                                marks = visit.marks_in(&here);
+                            }
+                        }
+                        mouse::Event::Release(2, _) => {
+                            if let Some(&(at, _)) = marks.get(&b'#') {
+                                last = top;
+                                // The line goes back to its row.
+                                let to = Position::at(at);
+                                top = layout.back(src, to, clicked.saturating_sub(header_rows))?;
+                            }
+                        }
+                        _ => (),
                     }
-                    Err(()) => display.bell(opt, false)?,
-                },
+                }
                 // Escape is no mark, and the question stays.
                 (Wait::Pipe, Key::Escape) => waiting = Some(Wait::Pipe),
                 (Wait::Pipe, key) => {
@@ -1478,6 +1485,11 @@ fn view(
                         (b'\'', b'$') => {
                             waiting_end = true;
                             last = top;
+                        }
+                        // The line that a click marked goes back to its row.
+                        (b'\'', b'#') if marks.contains_key(&id) => {
+                            let to = Position::at(marks[&id].0);
+                            top = layout.back(src, to, clicked.saturating_sub(header_rows))?;
                         }
                         (b'\'', b'a'..=b'z' | b'A'..=b'Z' | b'#') => match marks.get(&id) {
                             Some(&(at, true)) => {
@@ -1618,10 +1630,6 @@ fn view(
                                 search::toggle(&mut modifiers, b'E')
                             }
                             continue;
-                        }
-                        Key::Byte(b'[') if opt.mouse != 0 => {
-                            waiting = Some(Wait::Mouse(mouse::Report::default()));
-                            None
                         }
                         // The rest are other names of plain commands.
                         Key::Byte(b'v') => Some(Key::Byte(b'b')),
@@ -1850,7 +1858,6 @@ fn view(
                 }
                 Key::Byte(b'k' | b'y' | 11 | 16 | 25 | b'u' | 21 | b'b' | 2)
                 | Key::PageUp
-                | Key::Backspace
                 | Key::Up => {
                     top = layout.back(src, top, {
                         let delta = match key {
@@ -2632,7 +2639,7 @@ fn terminal<'a>(
 ) -> io::Result<(&'a mut Display, &'a mut Decoder)> {
     let (display, decoder) = match screen.take() {
         Some(both) => screen.insert(both),
-        None => screen.insert((Display::new(opt)?, Decoder::default())),
+        None => screen.insert((Display::new(opt)?, Decoder::whole())),
     };
     Ok((display, decoder))
 }

@@ -296,6 +296,17 @@ impl Bindings {
         out
     }
 
+    /// What stands for a sequence that no key of the terminal sends.
+    pub fn sequence(&self, edit: bool, p: &mut Pending, bytes: &[u8]) -> Option<Key> {
+        let mut typed = std::mem::take(&mut p.partial);
+        typed.extend(bytes.iter().map(|&b| byte(b)));
+        let mut known = self.bindings.iter().rev();
+        let b = known.find(|b| b.edit == edit && b.trigger == typed)?;
+        p.queue.extend(b.expansion.iter().cloned());
+        p.status = b.status.unwrap_or(0);
+        p.queue.pop_front()
+    }
+
     pub fn translate(&self, edit: bool, p: &mut Pending, key: Key) -> Option<Key> {
         if self.bindings.is_empty() && !self.stop[edit as usize] {
             return Some(key);
