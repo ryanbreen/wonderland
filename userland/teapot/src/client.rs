@@ -57,7 +57,7 @@ pub fn behind<'a>(
 impl Exchange {
     /// The address of the client, or nothing for one of a local socket.
     pub fn address(&self) -> Option<IpAddr> {
-        let own = self.link.peer.map(|peer| peer.ip());
+        let own = self.link.peer.get().map(|peer| peer.ip());
         self.real.map(|real| real.0).or(own)
     }
     /// The same, as the logs show it.
@@ -78,7 +78,7 @@ impl Exchange {
     pub fn find_client(&mut self) {
         let settings = self.settings();
         let trusted = &settings.set_real_ip_from;
-        let peer = self.link.peer.map(|peer| peer.ip());
+        let peer = self.link.peer.get().map(|peer| peer.ip());
         if self.real.is_some() || access::verdict(trusted, peer).is_none() {
             return;
         }

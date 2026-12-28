@@ -167,7 +167,7 @@ pub fn command(
     }
     if program == "teapot" {
         // -t opens the port of the configuration, and closes it again.
-        profile.push_str(r#"(allow network-bind network-inbound (local tcp "*:18099"))"#);
+        profile.push_str(r#"(allow network-bind network-inbound (local ip "*:18099"))"#);
     }
     if program == "ssh-agent" {
         // The agent listens at a socket in the case's own folder.

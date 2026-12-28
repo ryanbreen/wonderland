@@ -19,6 +19,7 @@ use crate::{
     listen,
     log::failure,
     names::{self, ServerNames},
+    quic::Seed,
     read::{duplicate, invalid, Fault, Outcome, Reader, ServerName},
     sessions::Declared,
     tls::Cache,
@@ -317,6 +318,19 @@ table! {
     "http2_push" ALL_PLACES, 1..1, Simple(|r, s, _| obsolete(r, s, "http2_push", ""));
     "http2_push_preload" ALL_PLACES, 1..1, Simple(|r, s, _| obsolete(r, s, "http2_push_preload", ""));
     "http2_max_concurrent_pushes" TOP, 1..1, Simple(|r, s, _| obsolete(r, s, "http2_max_concurrent_pushes", ""));
+    "http3" TOP, 1..1, Flag(|s| &mut s.http3);
+    "http3_hq" TOP, 1..1, Flag(|s| &mut s.http3_hq);
+    "http3_max_concurrent_streams" TOP, 1..1, Number(|s| &mut s.http3_max_concurrent_streams);
+    "http3_stream_buffer_size" TOP, 1..1, Bytes(|s| &mut s.http3_stream_buffer_size);
+    "quic_retry" TOP, 1..1, Flag(|s| &mut s.quic_retry);
+    "quic_gso" TOP, 1..1, Flag(|s| &mut s.quic_gso);
+    "quic_active_connection_id_limit" TOP, 1..1, Number(|s| &mut s.quic_active_connection_id_limit);
+    "quic_host_key" TOP, 1..1, Simple(|r, _, w| {
+        let path = r.path(&w[0], true);
+        put(&mut r.said().quic_host_key, "quic_host_key", Some(Rc::new(Seed::read(&path)?)))
+    });
+    // A connection ID says here whose the connection is, so that no program in the kernel has to.
+    "quic_bpf" MAIN, 1..1, Simple(|r, _, w| process::once(r, "quic_bpf", w, |w| flag("quic_bpf", w).map(drop)));
     "lingering_close" ALL_PLACES, 1..1, Simple(|r, _, w| {
         put(&mut r.said().lingering_close, "lingering_close", extent(&w[0])?)
     });

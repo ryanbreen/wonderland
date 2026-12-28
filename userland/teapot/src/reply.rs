@@ -252,7 +252,7 @@ fn keeps(x: &Exchange, settings: &Settings, is_ending: bool) -> bool {
     let is_barred = msie && x.request.method() == b"POST" && is_old_msie(agent)
         || safari && has(b"Safari/") && has(b"Mac OS X") && !has(b"Chrome/");
     // A connection with many requests at once has other ways to say that it ends.
-    x.request.version != 20
+    !x.request.is_framed()
         && x.request.keeps
         && !x.closes
         && !is_ending
@@ -502,7 +502,7 @@ pub fn finish(
 
     let has_no_body = matches!(status, 101 | 204 | 304) || x.is_head();
     // Nor does a part of the body of another answer have any around it.
-    let has_frames = x.request.version == 20 || x.is_part;
+    let has_frames = x.request.is_framed() || x.is_part;
     let takes_trailer = x.request.version >= 11 && !has_no_body && !x.is_part;
     let adds_trailer = takes_trailer
         && settings

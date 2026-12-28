@@ -1076,6 +1076,7 @@ dependencies = [
 name = "bu-quic"
 version = "0.1.0"
 dependencies = [
+ "bu-cipher",
  "bu-damage",
  "bu-sys",
  "bu-tls",
@@ -5877,13 +5878,17 @@ dependencies = [
  "bu-bytes",
  "bu-cipher",
  "bu-crypt",
+ "bu-damage",
  "bu-diag",
  "bu-dns",
+ "bu-fixture",
  "bu-flate",
  "bu-hash",
  "bu-http",
+ "bu-http3",
  "bu-nls",
  "bu-pcre",
+ "bu-quic",
  "bu-sys",
  "bu-syslog",
  "bu-time",
