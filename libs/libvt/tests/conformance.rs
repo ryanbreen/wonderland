@@ -432,7 +432,8 @@ fn resizing_keeps_both_screens_and_the_tab_stops() {
     vt.feed(b"\x1b[4;1H\n");
     assert_eq!(row(&vt, 0), "other ".to_owned() + &" ".repeat(14), "the margins are the whole screen");
     vt.feed(b"\x1b[?1049l");
-    assert_eq!(row(&vt, 0), "main t".to_owned() + &" ".repeat(14));
+    assert_eq!(row(&vt, 0), "main text".to_owned() + &" ".repeat(11));
+    vt.feed(b"\r");
     let stops: Vec<usize> = (0..5).map(|_| { vt.feed(b"\t"); vt.cursor().0 }).collect();
     assert_eq!(stops, [8, 11, 16, 19, 19]);
 }
@@ -546,14 +547,15 @@ fn letters_with_marks_keep_their_place() {
     // Half of a wide letter is no letter.
     assert_eq!(row(&show("a界\x1b[3Gx", 5, 1), 0), "a x  ");
     assert_eq!(row(&show("a界b\x1b[2Gx", 5, 1), 0), "ax b ");
-    // At the right edge too, after an insertion, and in a narrower window.
+    // At the right edge too, after an insertion.
     assert_eq!(row(&show("ab界\r\x1b[@", 4, 1), 0), " ab ");
     assert_eq!(row(&show("ab界\r\x1b[2@", 4, 1), 0), "  ab");
     assert_eq!(row(&show("ab界\r\x1b[4hx", 4, 1), 0), "xab ");
     assert_eq!(row(&show("a界b\r\x1b[@", 4, 1), 0), " a界 ");
+    // In a narrower window it goes to the next row.
     let mut vt = show("ab界", 4, 1);
     vt.resize(3, 1);
-    assert_eq!(row(&vt, 0), "ab ");
+    assert_eq!((row(&vt, 0).trim_end(), vt.scrollback.lines.len()), ("界", 1));
 }
 
 #[test]
