@@ -532,7 +532,7 @@ impl<'a> Show<'a> {
                 b' '..=b'~' if !marks.contains(&byte) => self.text.push(byte),
                 _ if self.config.hex == Hex::Characters => self.write(format_args!("\\x{byte:02x}")),
                 // The shortest form, unless a digit follows that would belong to it.
-                _ if bytes.get(at + 1).is_some_and(u8::is_ascii_digit) => self.write(format_args!("\\{byte:03o}")),
+                _ if bytes.get(at + 1).is_some_and(|next| matches!(next, b'0'..=b'7')) => self.write(format_args!("\\{byte:03o}")),
                 _ => self.write(format_args!("\\{byte:o}")),
             }
         }

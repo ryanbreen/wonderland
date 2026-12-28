@@ -136,11 +136,12 @@ fn forked<T>(error: io::Error) -> Result<T, Refusal> {
 
 pub fn start(config: &Config, operands: &[&OsStr]) -> Result<Program, Refusal> {
     let mut words = operands.to_vec();
+    let user = config.user.as_deref().map(user).transpose()?;
     let plan = Plan {
         file: find(words[0])?,
         environment: environment(&config.environment),
-        user: config.user.as_deref().map(user).transpose()?,
-        filter: config.filter.then(|| crate::filter::program(&config.wanted())),
+        user,
+        filter: config.filter.then(|| crate::filter::program(&config.traced)),
         words: {
             if let Some(first) = &config.first_word {
                 words[0] = first;

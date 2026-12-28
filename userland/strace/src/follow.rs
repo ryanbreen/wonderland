@@ -40,6 +40,8 @@ struct Call {
     given: u64,
     kept: Vec<u8>,
     is_delayed: bool,
+    /// Whether an injection wrote into the memory of the program.
+    is_poked: bool,
 }
 
 struct Thread {
@@ -671,6 +673,7 @@ impl<'a> Tracer<'a> {
             given: 0,
             kept: Vec::new(),
             is_delayed: false,
+            is_poked: false,
         };
         if !self.is_only_counted() {
             let show = &mut self.show;
@@ -718,7 +721,7 @@ impl<'a> Tracer<'a> {
     }
 
     /// Change what an injection changes where a call begins.
-    fn tamper_begin(&mut self, id: i32, index: usize, arguments: &[u64; 6], call: Call) -> i32 {
+    fn tamper_begin(&mut self, id: i32, index: usize, arguments: &[u64; 6], mut call: Call) -> i32 {
         let injection = &self.config.injections[index];
         if injection.answer.is_some() {
             let instead = injection.instead.map_or(-1, i64::from);
@@ -726,7 +729,7 @@ impl<'a> Tracer<'a> {
                 say(format_args!("Failed to change the call of process {id}: {}", bu_diag::file_error(&error)));
             }
         }
-        poke(id, &injection.poke_enter, arguments);
+        call.is_poked = poke(id, &injection.poke_enter, arguments);
         let signal = injection.signal.unwrap_or(0);
         if let Some(thread) = self.threads.get_mut(&id) {
             thread.call = Some(call);
@@ -737,8 +740,7 @@ impl<'a> Tracer<'a> {
         signal
     }
     /// The same where it ends, with what the program gets.
-    fn tamper_end(&mut self, id: i32, injection: &Injection, arguments: &[u64; 6], outcome: Outcome) -> Outcome {
-        poke(id, &injection.poke_exit, arguments);
+    fn tamper_end(&mut self, id: i32, injection: &Injection, outcome: Outcome) -> Outcome {
         let outcome = match injection.answer {
             None => outcome,
             Some(answer) => {
@@ -773,7 +775,8 @@ impl<'a> Tracer<'a> {
         }
         let injection = call.injection.map(|index| &self.config.injections[index]);
         if let Some(injection) = injection {
-            outcome = self.tamper_end(id, injection, &call.arguments, outcome);
+            call.is_poked |= poke(id, &injection.poke_exit, &call.arguments);
+            outcome = self.tamper_end(id, injection, outcome);
             call.is_delayed |= injection.delay_exit.is_some();
         }
         let signature = self.signature(&call);
@@ -781,6 +784,11 @@ impl<'a> Tracer<'a> {
             (Some(now), Some(start)) => now.saturating_duration_since(start),
             _ => Duration::ZERO,
         };
+        let wanted = if outcome.failed { status::FAILED } else { status::SUCCESSFUL };
+        if self.config.statuses & wanted == 0 {
+            return;
+        }
+        self.calls += 1;
         if let Some(summary) = self.config.summary.as_ref().filter(|_| signature.is_some()) {
             let time = if summary.wall { wall.as_nanos() as u64 } else { times.system.saturating_sub(call.system) };
             self.counts.add(call.number, time, outcome.failed);
@@ -788,11 +796,6 @@ impl<'a> Tracer<'a> {
                 return;
             }
         }
-        let wanted = if outcome.failed { status::FAILED } else { status::SUCCESSFUL };
-        if self.config.statuses & wanted == 0 {
-            return;
-        }
-        self.calls += 1;
         let show = &mut self.show;
         show.turn_to(id);
         show.number = call.number;
@@ -816,8 +819,11 @@ impl<'a> Tracer<'a> {
         self.align(id);
         self.result(signature, &call, outcome);
         let show = &mut self.show;
-        if injection.is_some_and(|injection| injection.answer.is_some()) {
-            show.put(" (INJECTED)");
+        match (injection.is_some_and(|injection| injection.answer.is_some()), call.is_poked) {
+            (true, false) => show.put(" (INJECTED)"),
+            (true, true) => show.put(" (INJECTED: args, retval)"),
+            (false, true) => show.put(" (INJECTED: args)"),
+            (false, false) => {}
         }
         if call.is_delayed {
             show.put(" (DELAYED)");
@@ -1073,16 +1079,10 @@ impl std::fmt::Display for Fraction {
     }
 }
 
-fn poke(id: i32, changes: &[(usize, Vec<u8>)], arguments: &[u64; 6]) {
-    for (argument, bytes) in changes {
-        if let Err(error) = tracer::write_memory(id, arguments[*argument], bytes) {
-            let argument = argument + 1;
-            say(format_args!(
-                "Failed to write to argument {argument} of process {id}: {}",
-                bu_diag::file_error(&error)
-            ));
-        }
-    }
+/// Write what an injection says where the arguments point to, and tell whether any of it went in.
+fn poke(id: i32, changes: &[(usize, Vec<u8>)], arguments: &[u64; 6]) -> bool {
+    let written = changes.iter().filter(|(argument, bytes)| tracer::write_memory(id, arguments[*argument], bytes).is_ok());
+    written.count() > 0
 }
 
 /// The call that a thread waits in.

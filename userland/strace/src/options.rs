@@ -18,7 +18,8 @@ pub const TABLE: &[Spec] = &[
     Spec::new("daemonize", None, Optional),
     Spec::short_value("e", 'e'),
     Spec::new("env", Some('E'), Required),
-    Spec::new("follow-forks", Some('f'), Flag),
+    Spec::short_only("f", 'f'),
+    Spec::new("follow-forks", None, Flag),
     Spec::short_only("F", 'F'),
     Spec::new("output-separately", None, Flag),
     Spec::new("help", Some('h'), Flag),
@@ -200,13 +201,6 @@ pub struct Config {
     pub debug: bool,
 }
 
-impl Config {
-    /// The calls at which a program has to stop.
-    pub fn wanted(&self) -> Calls {
-        self.injections.iter().fold(self.traced, |calls, injection| calls.with(&injection.calls))
-    }
-}
-
 pub enum Request {
     Help,
     Version,
@@ -312,7 +306,6 @@ const QUIET: &[(&[u8], u8)] = &[
     (b"attach", quiet::ATTACH),
     (b"exit", quiet::EXIT),
     (b"path-resolution", quiet::PATH),
-    (b"path-resolve", quiet::PATH),
     (b"personality", quiet::PERSONALITY),
     (b"thread-execve", quiet::THREAD),
     (b"superseded", quiet::THREAD),
@@ -332,6 +325,7 @@ const DECODE_FDS: &[(&[u8], u8)] = &[
     (b"pidfd", decode::PIDFD),
     (b"signalfd", decode::SIGNALFD),
 ];
+const NO_NAMESPACES: &str = "process IDs of another PID namespace (--decode-pids=pidns) are not supported";
 const DECODE_PIDS: &[(&[u8], u8)] = &[(b"comm", decode::COMMAND), (b"pidns", decode::NAMESPACE)];
 const ALL_QUIET: u8 = 31;
 
@@ -343,9 +337,14 @@ struct Reading {
     clock_count: usize,
     fork_count: usize,
     old_fork: bool,
+    children: bool,
+    /// The long options that have a short form of another shape, by name.
+    seen: Vec<&'static str>,
     hex_count: usize,
     fd_count: usize,
     tracer_count: u8,
+    /// What --daemonize says.
+    daemon: u8,
     filters: usize,
     overhead: u64,
     order: Option<Order>,
@@ -376,8 +375,16 @@ impl Reading {
                 config.quiet = words(text, "quiet", QUIET, ALL_QUIET)?;
                 self.quiet_given = true;
             }
-            "decode-fds" | "decode-fd" => config.fds = words(text, "decode-fds", DECODE_FDS, decode::ALL)?,
-            "decode-pids" | "decode-pid" => config.pids = words(text, "decode-pids", DECODE_PIDS, 3)?,
+            "decode-fds" | "decode-fd" => {
+                self.seen.push("decode-fds");
+                config.fds = words(text, "decode-fds", DECODE_FDS, decode::ALL)?;
+            }
+            "decode-pids" | "decode-pid" => {
+                config.pids = words(text, "decode-pids", DECODE_PIDS, 3)?;
+                if config.pids & decode::NAMESPACE != 0 {
+                    return refuse(NO_NAMESPACES);
+                }
+            }
             "inject" | "fault" => config.injections.push(Injection::parse(qualifier, text)?),
             "kvm" => {
                 if text != b"vcpu" {
@@ -406,6 +413,7 @@ impl Reading {
         let bytes = value.as_bytes();
         let bad = |name: &str| misused(about(&format!("invalid {name} argument: '"), bytes, "'"));
         let config = &mut self.config;
+        self.seen.push(option.name);
         match option.name {
             "columns" => match natural(value).filter(|&value| value <= 1 << 20) {
                 Some(column) => config.column = column as usize,
@@ -423,7 +431,7 @@ impl Reading {
             "debug" => config.debug = true,
             "D" => self.tracer_count += 1,
             "daemonize" => {
-                self.tracer_count = match option.value.map(OsStr::as_bytes) {
+                self.daemon = match option.value.map(OsStr::as_bytes) {
                     None | Some(b"grandchild") => 1,
                     Some(b"pgroup" | b"pgrp") => 2,
                     Some(b"session") => 3,
@@ -436,7 +444,8 @@ impl Reading {
                 let name = OsStr::from_bytes(&bytes[..at.unwrap_or(bytes.len())]).to_owned();
                 config.environment.push((name, at.map(|at| OsStr::from_bytes(&bytes[at + 1..]).to_owned())));
             }
-            "follow-forks" => self.fork_count += 1,
+            "f" => self.fork_count += 1,
+            "follow-forks" => self.children = true,
             "F" => self.old_fork = true,
             "output-separately" => config.separate = true,
             "instruction-pointer" => config.instruction = true,
@@ -537,7 +546,7 @@ impl Reading {
             }
             "y" => self.fd_count += 1,
             "Y" => config.pids |= decode::COMMAND,
-            "pidns-translation" => config.pids |= decode::NAMESPACE,
+            "pidns-translation" => return refuse(NO_NAMESPACES),
             "decode-fds" if option.value.is_none() => config.fds = decode::PATH,
             "successful-only" | "failed-only" => {
                 self.filters |= if option.name == "failed-only" { 2 } else { 1 };
@@ -549,7 +558,7 @@ impl Reading {
             "seccomp-bpf" => config.filter = true,
             "always-show-pid" => config.show_pid = true,
             "quiet" | "silent" | "silence" if option.value.is_none() => self.quiet_count += 1,
-            "secontext" => return refuse("security contexts (--secontext) are not supported"),
+            "secontext" => return refuse("SELinux context printing (--secontext option) is not supported by this build of strace"),
             "tips" => return refuse("--tips is not supported"),
             qualifier => return self.qualify(qualifier, bytes),
         }
@@ -618,9 +627,12 @@ pub fn read<'a>(
         clock_count: 0,
         fork_count: 0,
         old_fork: false,
+        children: false,
+        seen: Vec::new(),
         hex_count: 0,
         fd_count: 0,
         tracer_count: 0,
+        daemon: 0,
         filters: 0,
         overhead: 0,
         order: None,
@@ -654,6 +666,20 @@ pub fn read<'a>(
 /// Check what does not go together, and put the counted options in place.
 fn settle(mut reading: Reading, has_program: bool, warn: &mut dyn FnMut(&str)) -> Result<Config, Refusal> {
     let mut config = reading.config;
+    let together = |short: &str, long: &'static str| refuse(format!("-{short} and --{long} cannot be provided simultaneously"));
+    for (short, count, long) in [
+        ("f", reading.fork_count, "follow-forks"),
+        ("D", usize::from(reading.tracer_count), "daemonize"),
+        ("t", reading.clock_count, "absolute-timestamps"),
+        ("t", reading.clock_count, "timestamps"),
+        ("x", reading.hex_count, "strings-in-hex"),
+        ("y", reading.fd_count, "decode-fds"),
+    ] {
+        if count > 0 && reading.seen.contains(&long) {
+            return together(short, if long == "timestamps" { "absolute-timestamps" } else { long });
+        }
+    }
+    reading.tracer_count = reading.tracer_count.max(reading.daemon);
     if !has_program {
         if config.first_word.is_some() {
             return misused("PROG [ARGS] must be specified with --argv0");
@@ -677,7 +703,7 @@ fn settle(mut reading: Reading, has_program: bool, warn: &mut dyn FnMut(&str)) -
         warn("option -F is deprecated, please use -f/--follow-forks instead");
         reading.fork_count = reading.fork_count.max(1);
     }
-    config.children = reading.fork_count > 0;
+    config.children = reading.children || reading.fork_count > 0;
     config.separate |= reading.fork_count > 1;
     let summary = reading.only || reading.both;
     if summary && config.separate {
@@ -763,12 +789,18 @@ fn settle(mut reading: Reading, has_program: bool, warn: &mut dyn FnMut(&str)) -
         } else if config.limit.is_some() {
             warn("--seccomp-bpf is not enabled because it is not compatible with --syscall-limit");
             config.filter = false;
+        } else if has_program && config.traced == Calls::ALL {
+            warn("Seccomp filter is requested but there are no syscalls to filter.  See -e trace to filter syscalls.");
+            config.filter = false;
         }
         // A program under the filter fails without a tracer, so it must not be left behind.
         config.kill |= config.filter && config.attach.is_empty();
         config.filter &= config.kill;
     }
     let to_file = config.output.is_some();
+    if reading.quiet_given && reading.quiet_count > 0 {
+        return refuse("-q and -e quiet/--quiet cannot be provided simultaneously");
+    }
     if !reading.quiet_given {
         // A program's own output is not mixed with messages when the trace goes elsewhere.
         let given = reading.quiet_count + usize::from(to_file && has_program && config.attach.is_empty());
@@ -776,7 +808,7 @@ fn settle(mut reading: Reading, has_program: bool, warn: &mut dyn FnMut(&str)) -
             (0, _) => 0,
             (_, 0 | 1) => quiet::ATTACH | quiet::PERSONALITY,
             (_, 2) => quiet::ATTACH | quiet::PERSONALITY | quiet::EXIT,
-            _ => ALL_QUIET,
+            _ => ALL_QUIET & !quiet::PATH,
         };
     }
     config.show_pid |= config.children && to_file && !config.separate;

@@ -781,7 +781,11 @@ pub fn option_got(show: &mut Show<'_>) -> bool {
     let new = show.get_u32(length);
     match new {
         Some(new) if !show.failed() && show.follow => {
-            value(show, place, u64::from(new), false);
+            if new == 0 {
+                show.pointer(place);
+            } else {
+                value(show, place, u64::from(new), false);
+            }
             show.next();
             show.put("[");
             if new != given {
@@ -883,16 +887,24 @@ impl Show<'_> {
         self.number(u64::from(message.u32(0)));
         self.field("nlmsg_type");
         let is_route = protocol.0 == Some(ROUTE) && kind >= 16;
-        if is_route {
-            self.choice(RTM, u64::from(kind), "RTM_???");
-        } else {
-            self.choice(NLMSG, u64::from(kind), "NLMSG_???");
-        }
+        let (kinds, unknown) = match protocol.0 {
+            _ if kind < 16 => (NLMSG, "NLMSG_???"),
+            Some(ROUTE) => (RTM, "RTM_???"),
+            Some(4) => (SOCK_DIAG, "SOCK_DIAG_???"),
+            Some(6) => (XFRM_MSG, "XFRM_MSG_???"),
+            Some(9) => (AUDIT, "AUDIT_???"),
+            Some(16) => (&[("nlctrl", 16)][..], "GENERIC_FAMILY_???"),
+            _ => (NLMSG, "NLMSG_???"),
+        };
+        self.choice(kinds, u64::from(kind), unknown);
         self.field("nlmsg_flags");
         const CAPPED: Set = &[("NLM_F_CAPPED", 0x100), ("NLM_F_ACK_TLVS", 0x200)];
         // What the upper flags say depends on what the message asks for.
         let more: Set = match kind {
             ERROR => CAPPED,
+            _ if matches!(protocol.0, Some(4 | 16)) && kind >= 16 => NLM_GET,
+            // XFRM_MSG_GETSA and XFRM_MSG_GETPOLICY.
+            18 | 21 if protocol.0 == Some(6) => NLM_GET,
             _ if !is_route => &[],
             _ => [NLM_NEW, NLM_DEL, NLM_GET, &[]][usize::from(kind & 3)],
         };

@@ -31,13 +31,6 @@ impl Calls {
             *word |= 1 << (number % 64);
         }
     }
-    pub fn with(mut self, more: &Self) -> Self {
-        for (word, more) in self.known.iter_mut().zip(more.known) {
-            *word |= more;
-        }
-        self.others |= more.others;
-        self
-    }
     fn without(self) -> Self {
         Self { known: self.known.map(|word| !word), others: !self.others }
     }
