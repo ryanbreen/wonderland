@@ -18,6 +18,9 @@ struct State {
     waiting: Vec<u8>,
     /// Whether the thread has taken something that it has not written yet.
     busy: bool,
+    /// Whether the thread waits for more, and whether the caller waits for the thread.
+    idle: bool,
+    held: bool,
     ended: bool,
     error: Option<io::Error>,
 }
@@ -34,6 +37,22 @@ impl Shared {
         let state = self.changed.wait(state);
         state.unwrap_or_else(PoisonError::into_inner)
     }
+    /// The caller waits for the thread, until `ready`.
+    fn hold(&self, ready: impl Fn(&State) -> bool) -> MutexGuard<'_, State> {
+        let mut state = self.lock();
+        while !ready(&state) {
+            state.held = true;
+            state = self.wait(state);
+        }
+        state
+    }
+    /// The thread is done with something. Each call to the system for nobody costs both time.
+    fn tell(&self, mut state: MutexGuard<State>) {
+        if std::mem::take(&mut state.held) {
+            drop(state);
+            self.changed.notify_all();
+        }
+    }
     /// Write what comes, until no more will.
     fn write(&self, out: &mut impl Write) {
         let mut data = Vec::new();
@@ -43,22 +62,24 @@ impl Shared {
                 if state.ended {
                     return;
                 }
+                state.idle = true;
                 state = self.wait(state);
             }
+            state.idle = false;
             data.clear();
             mem::swap(&mut data, &mut state.waiting);
             // After an error, the rest is dropped.
             let fine = state.error.is_none();
             state.busy = true;
-            drop(state);
-            self.changed.notify_all();
+            self.tell(state);
             let done = if fine { out.write_all(&data) } else { Ok(()) };
             state = self.lock();
             state.busy = false;
             if let Err(e) = done {
                 state.error = Some(e);
             }
-            self.changed.notify_all();
+            self.tell(state);
+            state = self.lock();
         }
     }
 }
@@ -103,16 +124,16 @@ impl<W: Write + Send> Write for Behind<'_, '_, W> {
             self.written += n;
             return Ok(n);
         }
-        let mut state = self.shared.lock();
-        while state.waiting.len() >= MOST {
-            state = self.shared.wait(state);
-        }
+        let mut state = self.shared.hold(|state| state.waiting.len() < MOST);
         if let Some(e) = state.error.take() {
             return Err(e);
         }
         state.waiting.extend_from_slice(data);
+        let idle = state.idle;
         drop(state);
-        self.shared.changed.notify_all();
+        if idle {
+            self.shared.changed.notify_all();
+        }
         Ok(data.len())
     }
     /// Wait until all of it is written.
@@ -120,11 +141,8 @@ impl<W: Write + Send> Write for Behind<'_, '_, W> {
         if let Some(out) = &mut self.out {
             return out.flush();
         }
-        let mut state = self.shared.lock();
-        while state.busy || !state.waiting.is_empty() {
-            state = self.shared.wait(state);
-        }
-        state.error.take().map_or(Ok(()), Err)
+        let ready = |state: &State| state.waiting.is_empty() && !state.busy;
+        self.shared.hold(ready).error.take().map_or(Ok(()), Err)
     }
 }
 

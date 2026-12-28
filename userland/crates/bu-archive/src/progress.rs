@@ -24,6 +24,9 @@ pub struct Progress {
     /// Whether the archive is a plain file that was opened here, or goes through a filter of
     /// ours, so that its records are nobody else's concern.
     pub(super) own: Cell<bool>,
+    /// An archive of cpio goes to a file or a pipe, where nobody sees how much is written at
+    /// a time.
+    pub(super) whole: Cell<bool>,
     // Where the next record starts, and the number of records read before
     // the first one that `bytes` counts.
     next: Cell<u64>,

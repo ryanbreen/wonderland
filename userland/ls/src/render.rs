@@ -27,7 +27,7 @@ pub(super) fn quoted_name(style: bu_quote::Style, name: &OsStr) -> Cow<'_, [u8]>
     let is_plain = |b: &u8| b.is_ascii_alphanumeric() || b"+,-./:@_%".contains(b);
     let is_kept = match style {
         Literal => true,
-        Shell | ShellEscape | CMaybe => !name.is_empty() && name.iter().all(is_plain),
+        Shell | ShellEscape | CMaybe | Escape => !name.is_empty() && name.iter().all(is_plain),
         _ => false,
     };
     if is_kept {
@@ -696,6 +696,8 @@ impl Listing<'_> {
     }
 }
 
+const SPACES: [u8; 32] = [b' '; 32];
+
 // Evaluate candidate column counts against display widths, not encoded
 // byte counts. The final column needs neither a gap nor trailing padding.
 // `reset` goes before the first color.
@@ -719,16 +721,31 @@ fn columns(
     for cols in (1..=limit).rev() {
         let rows = n.div_ceil(cols);
         let across = o.format == Format::Across;
-        let col = |i: usize| if across { i % cols } else { i / rows };
+        let too_wide = |total| cols > 1 && o.width != 0 && total > 3 * cols && total >= o.width;
         let mut widths = vec![0; cols];
-        for (i, c) in cells.iter().enumerate() {
-            widths[col(i)] = widths[col(i)].max(c.width).max(least)
+        if across {
+            for (i, c) in cells.iter().enumerate() {
+                widths[i % cols] = widths[i % cols].max(c.width).max(least)
+            }
+        } else {
+            // The first columns often show that there are too many.
+            let mut total = 2 * (cols - 1);
+            for (width, column) in widths.iter_mut().zip(cells.chunks(rows)) {
+                *width = column.iter().fold(least, |most, c| most.max(c.width));
+                total += *width;
+                if too_wide(total) {
+                    break;
+                }
+            }
+            if too_wide(total) {
+                continue;
+            }
         }
         // The last column counts as three at least. Columns that are all as narrow as
         // that fit by the limit alone, so 27 of them also in 80.
         let last = 3_usize.saturating_sub(widths[cols - 1]);
         let total = widths.iter().sum::<usize>() + 2 * (cols - 1) + last;
-        if cols > 1 && o.width != 0 && total > 3 * cols && total >= o.width {
+        if too_wide(total) {
             continue;
         }
         for row in 0..rows {
@@ -747,8 +764,10 @@ fn columns(
                         out.write_all(b"\t")?;
                         pos += tab - pos % tab
                     } else {
-                        out.write_all(b" ")?;
-                        pos += 1
+                        // No stop is left on the way.
+                        let spaces = (next - pos).min(SPACES.len());
+                        out.write_all(&SPACES[..spaces])?;
+                        pos += spaces
                     }
                 }
                 let start = i.checked_sub(1).map_or(0, |before| cells[before].end);

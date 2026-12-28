@@ -207,7 +207,10 @@ pub(super) fn csv_fields(s: &[u8]) -> Vec<Vec<u8>> {
 
 #[derive(Debug, Default)]
 pub(super) struct Record {
-    text: Rc<Vec<u8>>,
+    /// The text is a part of this, which can be the buffer of a reader.
+    buf: Rc<Vec<u8>>,
+    start: usize,
+    end: usize,
     input: bool,
     spans: Vec<Span>,
     at: usize,
@@ -222,6 +225,8 @@ pub(super) struct Record {
     /// built from the fields.
     stale: Option<Value>,
     bytes: bool,
+    /// The text is known to be ASCII.
+    pub(super) ascii: bool,
 }
 
 impl Record {
@@ -236,24 +241,42 @@ impl Record {
     /// Take a new record, and leave a buffer to read the next one into.
     pub(super) fn load(&mut self, text: &mut Vec<u8>) {
         self.replace(text);
+        self.begin();
+    }
+    /// Take a new record that is a part of BUF.
+    #[inline]
+    pub(super) fn point(&mut self, buf: &Rc<Vec<u8>>, part: Span, ascii: bool) {
+        if !Rc::ptr_eq(&self.buf, buf) {
+            self.buf = buf.clone();
+        }
+        (self.start, self.end) = (part.start, part.end);
+        self.begin();
+        self.ascii = ascii;
+    }
+    #[inline]
+    fn begin(&mut self) {
         self.input = true;
+        self.ascii = false;
         self.spans.clear();
         self.at = 0;
-        self.values.clear();
-        self.changed = false;
+        if self.changed {
+            self.values.clear();
+            self.changed = false;
+        }
         self.split = false;
         self.counted = false;
         self.stale = None;
     }
     fn replace(&mut self, text: &mut Vec<u8>) {
-        match Rc::get_mut(&mut self.text) {
+        match Rc::get_mut(&mut self.buf) {
             Some(old) => std::mem::swap(old, text),
-            // A value holds the old text. The next one needs room as well.
+            // A value or a reader holds the old text. The next one needs room as well.
             None => {
                 let room = Vec::with_capacity(text.capacity());
-                self.text = Rc::new(std::mem::replace(text, room));
+                self.buf = Rc::new(std::mem::replace(text, room));
             }
         }
+        (self.start, self.end) = (0, self.buf.len());
     }
     /// Find fields until there are WANT, or all.
     fn find(&mut self, want: usize, how: &Splitter) -> Res<()> {
@@ -261,12 +284,13 @@ impl Record {
             return Ok(());
         }
         if matches!(how, Splitter::Csv) {
-            let fields = csv_fields(&self.text).into_iter();
+            let fields = csv_fields(self.text()).into_iter();
             self.values.extend(fields.map(|s| Value::input(&s)));
             self.changed = true;
             self.split = true;
         } else {
-            self.split = how.split(&self.text, &mut self.at, want, self.bytes, &mut self.spans)?;
+            let text = &self.buf[self.start..self.end];
+            self.split = how.split(text, &mut self.at, want, self.bytes, &mut self.spans)?;
         }
         self.counted = self.split;
         Ok(())
@@ -293,9 +317,18 @@ impl Record {
             return Ok(self.values.get(i - 1).cloned().unwrap_or(Value::Absent));
         }
         Ok(match self.spans.get(i - 1) {
-            Some(span) => Value::slice(&self.text, span.clone(), true),
+            Some(span) => self.part(span),
             None => Value::Absent,
         })
+    }
+    /// A part of the text.
+    #[inline]
+    fn part(&self, span: &Span) -> Value {
+        Value::slice(
+            &self.buf,
+            self.start + span.start..self.start + span.end,
+            true,
+        )
     }
     /// Find field I, so that it can be looked at.
     #[inline]
@@ -309,27 +342,33 @@ impl Record {
     #[inline]
     pub(super) fn known(&self, i: usize) -> Option<&[u8]> {
         if i == 0 {
-            let some = self.stale.is_none() && !self.text.is_empty();
+            let some = self.stale.is_none() && self.start < self.end;
             return some.then(|| self.text());
         }
         if self.changed {
             return self.values.get(i - 1)?.bytes();
         }
-        self.text.get(self.spans.get(i - 1)?.clone())
+        self.text().get(self.spans.get(i - 1)?.clone())
     }
     /// The fields as values that can be replaced. OFS is what will separate
     /// them in the text.
     pub(super) fn fields(&mut self, how: &Splitter, ofs: Value) -> Res<&mut Vec<Value>> {
         self.find_all(how)?;
         self.convert();
-        self.stale = Some(ofs);
+        (self.stale, self.ascii) = (Some(ofs), false);
         Ok(&mut self.values)
     }
     fn convert(&mut self) {
         if !self.changed {
             self.changed = true;
-            let field = |span: Span| Value::slice(&self.text, span, true);
-            self.values.extend(self.spans.drain(..).map(field));
+            let spans = std::mem::take(&mut self.spans);
+            self.values.clear();
+            self.values.extend(spans.iter().map(|span| {
+                let (start, end) = (self.start + span.start, self.start + span.end);
+                Value::slice(&self.buf, start..end, true)
+            }));
+            self.spans = spans;
+            self.spans.clear();
         }
     }
     /// Add fields without a value, and leave the text as it is.
@@ -348,17 +387,22 @@ impl Record {
     }
     pub(super) fn rebuilt(&mut self, text: &mut Vec<u8>) {
         self.replace(text);
+        self.ascii = false;
         self.input = false;
         self.stale = None;
     }
+    #[inline]
     pub(super) fn text(&self) -> &[u8] {
-        &self.text
+        &self.buf[self.start..self.end]
     }
     pub(super) fn value(&self) -> Value {
-        if self.text.is_empty() && !self.input && !self.changed {
+        if self.start == self.end && !self.input && !self.changed {
             return Value::Absent;
         }
-        Value::shared(&self.text, self.input)
+        if self.start > 0 || self.end < self.buf.len() {
+            return Value::slice(&self.buf, self.start..self.end, self.input);
+        }
+        Value::shared(&self.buf, self.input)
     }
 }
 
