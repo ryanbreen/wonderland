@@ -70,6 +70,12 @@ impl Request {
             .find(|(known, _)| *known == name.as_bytes())
             .map(|(_, value)| value)
     }
+    /// Go on without the fields that this picks by their names in small letters.
+    pub fn drop_fields(&mut self, is_one: impl Fn(&[u8]) -> bool) {
+        let bytes = &self.bytes;
+        self.fields
+            .retain(|(name, _)| !is_one(&bytes[name.0..name.1]));
+    }
     /// The first cookie of a name: its value, and what comes behind it in the field.
     pub fn cookie(&self, name: &[u8]) -> Option<&[u8]> {
         let fields = self.fields().filter(|(known, _)| *known == b"cookie");

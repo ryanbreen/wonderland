@@ -4,6 +4,7 @@
 use crate::{
     access::challenge,
     cache::Claim,
+    caching::is_ours,
     conf::Level,
     conn::write_logs,
     proxy::Pass,
@@ -383,6 +384,9 @@ impl Exchange {
     pub fn begin_part(&mut self, path: &[u8]) {
         let mut x = self.inner(path);
         x.method = b"GET".to_vec();
+        // What the client says of its copy, of a range, and of codings is about the whole answer.
+        let is_of_whole = |name: &[u8]| is_ours(name) || name == b"accept-encoding";
+        x.request.drop_fields(is_of_whole);
         self.have_part(x);
     }
     /// Begin the request for another slice of the same answer.

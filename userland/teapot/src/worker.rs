@@ -625,11 +625,16 @@ impl Worker {
     /// Look after everything whose time has come.
     fn ring(&mut self) {
         let now = Instant::now();
-        while let Some(&Reverse((when, token))) = self.alarms.peek() {
-            if when > now {
+        // One that is due again at once has its turn after the events of the others.
+        let mut due = Vec::new();
+        while let Some(&Reverse(alarm)) = self.alarms.peek() {
+            if alarm.0 > now {
                 break;
             }
             self.alarms.pop();
+            due.push(alarm);
+        }
+        for (when, token) in due {
             let Some(index) = self.index(token) else {
                 continue;
             };

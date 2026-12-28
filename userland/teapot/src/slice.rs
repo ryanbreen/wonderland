@@ -25,6 +25,9 @@ pub struct Slices {
     first: Option<Body>,
     /// Where the next byte is in the file.
     at: u64,
+    /// Whether the slice there is still to be asked for. The text of add_before_body, which goes
+    /// ahead of it, can be the part that is under way.
+    is_next: bool,
     /// The bytes that the client gets.
     from: u64,
     to: u64,
@@ -123,7 +126,7 @@ impl Slices {
         x.end_upstream();
         self.first = None;
         self.at = self.from / self.slice.size * self.slice.size;
-        self.ask(x);
+        self.is_next = true;
     }
     /// Ask for the slice that the next byte begins.
     fn ask(&mut self, x: &mut Exchange) {
@@ -137,6 +140,9 @@ impl Slices {
     /// Append at most so many bytes of what is here.
     pub fn read(&mut self, x: &mut Exchange, out: &mut Vec<u8>, most: usize) -> io::Result<Pulled> {
         while !self.is_over() {
+            if std::mem::take(&mut self.is_next) {
+                self.ask(x);
+            }
             let start = out.len();
             let pulled = match &mut self.first {
                 Some(first) => first.read(x, out, most)?,
@@ -166,7 +172,7 @@ impl Slices {
                 }
                 Pulled::End => {
                     self.first = None;
-                    self.ask(x);
+                    self.is_next = true;
                 }
                 pulled => return Ok(pulled),
             }
@@ -229,6 +235,7 @@ impl Exchange {
             slices: Some(Box::new(Slices {
                 first: Some(std::mem::take(&mut reply.body)),
                 at: slice.at,
+                is_next: false,
                 from: 0,
                 to: slice.total,
                 slice,

@@ -279,6 +279,10 @@ impl Exchange {
     /// Take what the server has while the client has no room for it.
     pub fn absorb(&mut self) {
         self.absorb_part();
+        self.absorb_own();
+    }
+    /// The same for the server of the body while a part around it is awaited.
+    pub fn absorb_own(&mut self) {
         if let Some(mut upstream) = self.upstream.take() {
             upstream.absorb(self);
             self.upstream = Some(upstream);
@@ -641,7 +645,8 @@ impl Relay {
     /// Answer with what a cache has.
     fn give_kept(&mut self, x: &mut Exchange, kept: Kept, entry: Entry) -> Outcome {
         x.kept = Some(kept);
-        (self.stage, self.cache) = (Stage::Over, None);
+        // Nothing has to come in time any more, neither the lock of another request nor an answer.
+        (self.stage, self.cache, self.until) = (Stage::Over, None, None);
         let settings = Rc::clone(&self.settings);
         let mut reply = match self.dress(x, &entry.head) {
             Ok(reply) => reply,

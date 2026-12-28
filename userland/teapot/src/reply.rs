@@ -284,14 +284,17 @@ pub fn finish(
         };
     // A part of a packed body cannot be unpacked without the parts ahead of it. A 304 speaks of the
     // body that the client has, and has the same fields as that.
-    let may_unpack = settings.gunzip
+    // A text of add_before_body or add_after_body goes into a body that is not packed.
+    let may_unpack = (settings.gunzip || x.is_part)
         && is_gzip
         && has_client
         && (reply.length != Some(0) || status == 304)
         && !matches!(reply.status, 206)
         && !matches!(status, 101 | 204);
     let unpacks = may_unpack
-        && !(takes_gzip(x, &settings) && suits_proxy(x, &settings, &Fields::default(), &reply));
+        && (x.is_part
+            || !(takes_gzip(x, &settings)
+                && suits_proxy(x, &settings, &Fields::default(), &reply)));
     // A 304 has no body, but it says the same of the page as an answer that has it.
     let filter = match (status, reply.length) {
         (101, _) | (_, Some(0)) => None,
@@ -1137,6 +1140,9 @@ impl Output {
                 Ok(Pulled::Some) => return Ok(Next::Bytes(block, false)),
                 Ok(Pulled::Dry) => {
                     self.room = block;
+                    // What comes of the body meanwhile would be news without an end, and its time
+                    // goes on.
+                    x.absorb_own();
                     return Ok(Next::Wait);
                 }
                 // One that breaks off is no fault of the others.
