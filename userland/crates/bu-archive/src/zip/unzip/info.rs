@@ -111,17 +111,26 @@ pub(super) fn parse(version: &str, args: Vec<Vec<u8>>) -> Result<Option<Options>
         return Ok(None);
     };
     o.archive = archive;
-    let mut list = &mut o.patterns;
-    let mut excluding = false;
-    for arg in args {
+    let (mut excluding, mut dir) = (false, false);
+    while let Some(arg) = args.next() {
         if arg == b"-x" && !excluding {
-            (list, excluding) = (&mut o.excluded, true);
+            excluding = true;
+        } else if arg.starts_with(b"-d") && !dir {
+            // It is an option of unzip, whose -Z this can be.
+            (dir, excluding) = (true, false);
+            if arg == b"-d" && args.next().is_none() {
+                return refuse(&[b"-d needs a directory behind it"]);
+            }
+            bu_sys::eprintln!("{}", options::NO_DIRECTORY);
+        } else if excluding {
+            o.excluded.push(arg);
         } else {
-            list.push(arg);
+            o.patterns.push(arg);
         }
     }
-    // -h and -t alone show no members, unless some are named.
-    let all = o.patterns.is_empty() && o.excluded.is_empty();
+    // -h and -t alone show no members, unless some are named. For the original, -d is such a
+    // name here.
+    let all = o.patterns.is_empty() && o.excluded.is_empty() && !dir;
     let names = matches!(format, Some(Format::Names | Format::Lines));
     let whole = all && !names && (format.is_some() || !asked);
     let info = &mut o.info;

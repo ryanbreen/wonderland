@@ -656,6 +656,44 @@
       ]
     },
     {
+      "id": "freshen-no-folder",
+      "argv": [
+        "-fo",
+        "files.zip",
+        "-d",
+        "new"
+      ],
+      "source": "gnu",
+      "fixture": "mixed",
+      "tree": [
+        "new"
+      ]
+    },
+    {
+      "id": "info-folder",
+      "argv": [
+        "-Z",
+        "-1",
+        "files.zip",
+        "-d",
+        "new",
+        "src/text"
+      ],
+      "source": "gnu",
+      "fixture": "mixed"
+    },
+    {
+      "id": "info-folder-all",
+      "argv": [
+        "-Z",
+        "-h",
+        "files.zip",
+        "-dnew"
+      ],
+      "source": "gnu",
+      "fixture": "mixed"
+    },
+    {
       "id": "damaged-link",
       "argv": [
         "z.zip",

@@ -94,7 +94,7 @@ fn ask(o: &mut Options, talk: &mut Talk, name: &[u8]) -> Result<Answer> {
 impl Extraction {
     pub fn new(o: &mut Options) -> std::result::Result<Self, Note> {
         Ok(Self {
-            dest: Destination::new(o.dir.as_deref().unwrap_or_default(), std::mem::take(&mut o.made))?,
+            dest: Destination::new(o.dir.as_deref().unwrap_or_default(), std::mem::take(&mut o.made), !o.freshen)?,
             links: Vec::new(),
             room: TARGETS_LIMIT,
             waiting: BTreeSet::new(),

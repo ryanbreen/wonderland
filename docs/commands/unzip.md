@@ -4,7 +4,7 @@
 
 List, test, or extract the members of a ZIP archive.
 
-Compared with **UnZip 6.0**, the version in Debian 13, in 122 of its [154 test cases](../../userland/unzip/suite).
+Compared with **UnZip 6.0**, the version in Debian 13, in 122 of its [157 test cases](../../userland/unzip/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -58,7 +58,7 @@ Files and new directories get the Unix permissions in the archive, whatever the 
 ## Options
 
 - **`-d directory`**\
-  Extract into this directory, which is created if its parent exists. It may follow the option directly, and the option may also stand behind the archive.
+  Extract into this directory, which is created if its parent exists, but not for `-f`. It may follow the option directly, and the option may also stand behind the archive.
 
 - **`-x pattern ...`**\
   Leave out what these patterns match. They end at a `-d` or at the end of the line.

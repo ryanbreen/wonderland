@@ -302,6 +302,6 @@ On Linux, names also come from the other sources of /etc/nsswitch.conf, such as 
 says which ones a static program can ask. If one cannot be asked and no other has the name,
 cpio says so once for each name, because the number in the archive can be another account's here. The
 file is made and keeps the owner that it gets, without a set-user-ID or set-group-ID bit, and the
-status is 2.
+status is 2. A member that is not made, such as one that \-\-rename\-batch\-file leaves out, does not count.
 .SH SEE ALSO
 find(1), tar(1)

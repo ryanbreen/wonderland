@@ -101,6 +101,8 @@ Of an archive in several parts, only the last one is looked at. It has the whole
 
 An archive on standard input may have up to 256 MiB.
 
+Behind the archive, `-d` and a directory have no effect but a warning, as in the original. They are for [unzip(1)](unzip.md).
+
 ## Environment
 
 - **`ZIPINFO`**, **`ZIPINFOOPT`**\

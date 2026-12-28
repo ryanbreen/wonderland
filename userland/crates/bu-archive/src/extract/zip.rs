@@ -23,7 +23,8 @@ pub(crate) struct Made {
 pub(crate) struct Destination {
     /// What stands in front of a member's name in a message.
     prefix: Vec<u8>,
-    root: File,
+    /// Without one, no file is there, and none is made.
+    root: Option<File>,
     mask: u32,
     /// The directories made here. They get their attributes last, because each
     /// file changes a directory's time and needs its write permission.
@@ -102,13 +103,14 @@ fn no_directory(shown: &[u8], whole: &[u8], err: &io::Error) -> Note {
 }
 
 impl Destination {
-    /// Only the last part of `base` is made, as in the reference.
-    pub fn new(base: &[u8], made: Made) -> Outcome<Self> {
+    /// Only the last part of `base` is made, as in the reference, and only on request.
+    pub fn new(base: &[u8], made: Made, create: bool) -> Outcome<Self> {
         let dir = if base.is_empty() { b"." } else { base };
         let open = || File::open(path(dir)).and_then(|f| f.metadata().map(|m| (f, m.is_dir())));
         let root = match open() {
-            Ok((root, true)) => Ok(root),
-            _ => std::fs::create_dir(path(dir)).and_then(|()| File::open(path(dir))),
+            Ok((root, true)) => Ok(Some(root)),
+            Err(err) if !create && err.kind() == io::ErrorKind::NotFound => Ok(None),
+            _ => std::fs::create_dir(path(dir)).and_then(|()| File::open(path(dir))).map(Some),
         };
         let root = root.map_err(|err| {
             let name = reporting::named(base);
@@ -146,7 +148,8 @@ impl Destination {
         if let Some((_, dir)) = self.last.borrow().as_ref().filter(|last| last.0 == above) {
             return Ok(Some(Place { parent: dir.clone(), leaf }));
         }
-        let mut dir = self.root.try_clone().map_err(failed)?;
+        let Some(root) = &self.root else { return Ok(None) };
+        let mut dir = root.try_clone().map_err(failed)?;
         let mut shown = self.prefix.clone();
         let parts = above.strip_suffix(b"/").into_iter();
         for part in parts.flat_map(|dir| dir.split(|&b| b == b'/')) {
@@ -446,7 +449,7 @@ fn nothing_takes_the_place_of_a_directory_made_here() {
         // The first one makes `site` for itself, and the second one for a file in it.
         for is_member in [true, false] {
             reset();
-            let mut to = Destination::new(name, Made::default()).ok().unwrap();
+            let mut to = Destination::new(name, Made::default(), true).ok().unwrap();
             if is_member {
                 assert!(matches!(to.directory(b"site", b"site", attr()), Ok(true)));
             }
@@ -456,7 +459,7 @@ fn nothing_takes_the_place_of_a_directory_made_here() {
             assert!(to.place(b"site/b/f", b"site/b/f", true).is_err());
             assert_eq!(to.finish().len(), usize::from(is_member));
             // Nor does the next archive go there.
-            let to = Destination::new(name, to.made).ok().unwrap();
+            let to = Destination::new(name, to.made, true).ok().unwrap();
             assert!(to.place(b"site/b/f", b"site/b/f", true).is_err());
             assert_eq!(std::fs::metadata(base.join("site")).unwrap().mode() & 0o777, 0o700);
             assert!(!base.join("site/b").exists());
@@ -464,7 +467,7 @@ fn nothing_takes_the_place_of_a_directory_made_here() {
     }
     reset();
     symlink(&away, base.join("site")).unwrap();
-    let to = Destination::new(name, Made::default()).ok().unwrap();
+    let to = Destination::new(name, Made::default(), true).ok().unwrap();
     assert!(matches!(to.place(b"site/sub/f", b"site/sub/f", true), Ok(Some(_))));
     std::fs::remove_dir_all(top).unwrap();
 }
