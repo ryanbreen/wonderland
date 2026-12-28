@@ -3276,6 +3276,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "jq"
+version = "0.1.0"
+dependencies = [
+ "bu-bytes",
+ "bu-json",
+ "bu-nls",
+ "bu-pcre",
+ "bu-sys",
+ "bu-time",
+]
+
+[[package]]
 name = "kbd_mode"
 version = "0.1.5"
 dependencies = [
