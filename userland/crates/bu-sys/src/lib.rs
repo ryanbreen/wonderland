@@ -84,6 +84,8 @@ mod memory;
 mod newer;
 pub use newer::fetch;
 pub use newer::{alike, newer, newer_of};
+mod slots;
+pub use slots::Slots;
 mod split;
 pub use split::Splits;
 mod settled;

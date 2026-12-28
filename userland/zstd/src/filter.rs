@@ -1,7 +1,7 @@
 //! Expand the formats that zstd -d reads: zstd, gzip, xz, lzma, and lz4. A file can join
 //! frames of all of them, in any order.
 use crate::convert::Done;
-use bu_zstd::{Fault, Limits};
+use bu_zstd::{Fault, Limits, Output, Plain};
 use std::io::{self, BufRead, BufWriter, Read, Write};
 
 /// The input. A reader of one format hands back what it read past its last frame.
@@ -86,8 +86,8 @@ impl BufRead for Source<'_> {
 
 /// Write in larger pieces. What precedes a fault is written.
 fn buffered<T>(
-    out: &mut dyn Write,
-    expand: impl FnOnce(&mut BufWriter<&mut dyn Write>) -> io::Result<T>,
+    out: &mut dyn Output,
+    expand: impl FnOnce(&mut BufWriter<&mut dyn Output>) -> io::Result<T>,
 ) -> io::Result<T> {
     let mut out = BufWriter::new(out);
     let result = expand(&mut out);
@@ -102,7 +102,7 @@ fn buffered<T>(
 /// the formats are copied, also behind a frame. The result names the last of them.
 pub fn expand(
     input: &mut dyn Read,
-    out: &mut dyn Write,
+    out: &mut dyn Output,
     limits: &Limits,
     copies: bool,
 ) -> io::Result<Done> {
@@ -126,7 +126,7 @@ pub fn expand(
         match *head {
             // This writes whole blocks.
             [0x28, 0xb5, 0x2f, 0xfd, ..] => {
-                let rest = bu_zstd::frames(&mut source, &mut *out, limits)?;
+                let rest = bu_zstd::frames(&mut source, out, limits)?;
                 source.back(rest);
                 done = Some(Done::Zstd);
                 continue;
@@ -168,8 +168,8 @@ pub fn expand(
 }
 
 /// `zstd -dcf` for the commands that search and compare.
-pub fn cat(mut input: impl Read, mut out: impl Write) -> io::Result<()> {
-    expand(&mut input, &mut out, &Limits::default(), true).map(drop)
+pub fn cat(mut input: impl Read, out: impl Write) -> io::Result<()> {
+    expand(&mut input, &mut Plain(out), &Limits::default(), true).map(drop)
 }
 /// Whether `cat` copies data that begin with these six bytes, or with all there are,
 /// unchanged.

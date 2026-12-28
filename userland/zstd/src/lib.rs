@@ -44,7 +44,7 @@ pub fn compress(input: impl Read, output: impl Write) -> Result<io::Result<()>, 
     let argv = ["zstd"].map(OsString::from);
     match Options::parse("zstd", "", argv.into_iter()) {
         Ok(Some(o)) => Ok(convert::Run::new(&o, None)
-            .convert(input, output, None)
+            .convert(input, bu_zstd::Plain(output), None, None)
             .map(|_| ())),
         Ok(None) => Err(0),
         Err(e) => {

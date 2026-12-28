@@ -563,11 +563,7 @@ fn parallel<R: Read>(
                 };
                 let data = lock(&shared.texts).pop().unwrap_or_default();
                 let history = &text.data[text.len - keep..text.len];
-                let mut next = Text::new(data, history, false, window);
-                if !last {
-                    // There is more than one job, so this one is likely full.
-                    next.load(source, size, Some(size as u64))?;
-                }
+                let next = Text::new(data, history, false, window);
                 let job = Job {
                     text: std::mem::replace(&mut text, next),
                     first: sent == 0,
@@ -583,6 +579,10 @@ fn parallel<R: Read>(
                 // A thread that is gone shows below.
                 let _ = send.send((sent, job));
                 sent += 1;
+                if !last {
+                    // There is more than one job, so this one is likely full.
+                    text.load(source, size, Some(size as u64))?;
+                }
             }
             if last {
                 done = None;
