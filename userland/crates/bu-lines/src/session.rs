@@ -694,9 +694,11 @@ impl Editor {
         now.registers.retain(|_, (text, _)| {
             // One byte more for the end of each line.
             let size = text.iter().map(|line| line.len() + 1).sum::<usize>();
-            !text.is_empty()
-                && wanted.lines.is_none_or(|most| text.len() <= most)
-                && wanted.size.is_none_or(|most| size <= most)
+            // Measured: the size of all of it counts, and then the first lines stay.
+            if let Some(most) = wanted.lines.filter(|&most| most < text.len()) {
+                *text = Rc::new(text[..most].to_vec());
+            }
+            !text.is_empty() && wanted.size.is_none_or(|most| size <= most)
         });
     }
     fn remember_places(&mut self, now: &mut Memory, wanted: &Wanted) {
@@ -777,6 +779,28 @@ mod tests {
             // Vim's list of buffers stays.
             assert_eq!(after.contains("%~/one\t3\t0\n"), text.contains('%'));
         }
+        fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn a_long_register_keeps_its_first_lines() {
+        let path = std::env::temp_dir().join(format!("vi-registers-{}", std::process::id()));
+        let name = path.clone().into_os_string();
+        let mut editor = Editor::new(crate::Options {
+            ex: true,
+            ..Default::default()
+        });
+        editor.set_text("viminfo", b"'20,<2,s1".to_vec());
+        editor.recall(Some(&name));
+        let mut text = &b"one\ntwo\nthree\n.\n"[..];
+        for line in [&b"a"[..], b"1,3y a"] {
+            let done = editor.command(line, &mut text, &mut std::io::sink());
+            assert_eq!(done, Ok(()));
+        }
+        editor.remember();
+        let after = fs::read_to_string(&path).unwrap();
+        assert!(after.contains("a\tLINE\t0\n\tone\n\ttwo\n"), "{after}");
+        assert!(!after.contains("three"), "{after}");
         fs::remove_file(&path).unwrap();
     }
 }

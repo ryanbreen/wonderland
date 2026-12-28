@@ -9,6 +9,7 @@ use super::{
     seen, Editor, Input, Result, WRITE,
 };
 use std::{
+    cmp::Ordering,
     ffi::OsStr,
     fs,
     io::Write,
@@ -32,6 +33,9 @@ pub(crate) const OPEN_IF: &str = "Missing :endif";
 pub(crate) const LOCKED: &str = "Cannot change read-only variable";
 pub(crate) const NO_FOLDER: &str = "Cannot create directory";
 pub(crate) const ARGUMENTS: &str = "Wrong number of arguments for function";
+pub(crate) const FLOAT_NUMBER: &str = "A floating-point number stands for no condition";
+pub(crate) const FLOAT_REST: &str = "No remainder of a floating-point number";
+pub(crate) const TEXT_FLOAT: &str = "A text beside a floating-point number";
 /// How deep parentheses and conditions go in each other.
 const DEPTH: usize = 100;
 /// The version of Vim that has what scripts can ask for here, and its last patch.
@@ -41,9 +45,10 @@ const PATCH: i64 = 1230;
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Value {
     Number(i64),
+    Float(f64),
     Text(Vec<u8>),
 }
-use Value::{Number, Text};
+use Value::{Float, Number, Text};
 
 impl From<bool> for Value {
     fn from(on: bool) -> Self {
@@ -56,6 +61,8 @@ impl Value {
     fn number(&self) -> i64 {
         let text = match self {
             Number(n) => return *n,
+            // Past the ends it is the largest number, with its sign.
+            Float(x) => return (*x as i64).max(-i64::MAX),
             Text(text) => &text[..],
         };
         let (sign, digits) = match text.strip_prefix(b"-") {
@@ -67,12 +74,93 @@ impl Value {
     pub(crate) fn text(&self) -> Vec<u8> {
         match self {
             Number(n) => n.to_string().into_bytes(),
+            Float(x) => shown(*x).into_bytes(),
             Text(text) => text.clone(),
         }
     }
-    fn is_true(&self) -> bool {
-        self.number() != 0
+    fn float(&self) -> f64 {
+        match self {
+            Float(x) => *x,
+            other => other.number() as f64,
+        }
     }
+    fn is_true(&self) -> Result<bool> {
+        match self {
+            Float(_) => Err(FLOAT_NUMBER),
+            other => Ok(other.number() != 0),
+        }
+    }
+    /// The sum, the difference, the product, the quotient, or the remainder of two values: a
+    /// floating-point number if one of them is.
+    fn with(&self, sign: u8, other: &Value) -> Result<Value> {
+        if let (Float(_), _) | (_, Float(_)) = (self, other) {
+            let (a, b) = (self.float(), other.float());
+            return Ok(Float(match sign {
+                b'+' => a + b,
+                b'-' => a - b,
+                b'*' => a * b,
+                b'/' => a / b,
+                _ => return Err(FLOAT_REST),
+            }));
+        }
+        let (a, b) = (self.number(), other.number());
+        // Vim's reference manual, expr-/: a division by 0 has the largest number.
+        Ok(Number(match (sign, b) {
+            (b'+', _) => a.wrapping_add(b),
+            (b'-', _) => a.wrapping_sub(b),
+            (b'*', _) => a.wrapping_mul(b),
+            (b'/', 0) if a == 0 => i64::MIN,
+            (b'/', 0) if a < 0 => -i64::MAX,
+            (b'/', 0) => i64::MAX,
+            (b'/', _) => a.wrapping_div(b),
+            (_, 0) => 0,
+            _ => a.wrapping_rem(b),
+        }))
+    }
+}
+
+/// A floating-point number with six digits after the point, but no zeros at the end past the
+/// first. Vim's reference manual, floating-point-precision, and measured.
+fn shown(x: f64) -> String {
+    if !x.is_finite() {
+        return x.to_string().to_lowercase();
+    }
+    let short = |text: &str| {
+        let text = text.trim_end_matches('0');
+        let last = if text.ends_with('.') { "0" } else { "" };
+        format!("{text}{last}")
+    };
+    if x == 0.0 || (0.001..1e7).contains(&x.abs()) {
+        return short(&format!("{x:.6}"));
+    }
+    let text = format!("{x:.6e}");
+    let (digits, power) = text.split_once('e').unwrap_or((&text, "0"));
+    format!("{}e{power}", short(digits))
+}
+
+/// How long the floating-point number is that a text starts with, or None if it is none:
+/// digits, a point, digits, and perhaps an exponent. Vim's reference manual,
+/// floating-point-format, and measured: with a letter or another point after it, it is none.
+fn float_length(s: &[u8]) -> Option<usize> {
+    let digits = |from: usize| s[from..].iter().take_while(|b| b.is_ascii_digit()).count();
+    let point = digits(0);
+    if point == 0 || s.get(point) != Some(&b'.') || digits(point + 1) == 0 {
+        return None;
+    }
+    let mut end = point + 1 + digits(point + 1);
+    if let Some(b'e' | b'E') = s.get(end) {
+        let sign = usize::from(matches!(s.get(end + 1), Some(b'+' | b'-')));
+        let power = s.get(end + 1 + sign).map_or(0, |_| digits(end + 1 + sign));
+        end += usize::from(power > 0) * (1 + sign + power);
+    }
+    let after = s.get(end);
+    after
+        .is_none_or(|b| !b.is_ascii_alphabetic() && *b != b'.')
+        .then_some(end)
+}
+fn parsed(s: &[u8]) -> f64 {
+    let text = std::str::from_utf8(s).unwrap_or_default();
+    text.parse().unwrap_or(0.0)
 }
 
 /// A number of a script: decimal, or hexadecimal, octal, and binary with their prefixes.
@@ -104,6 +192,17 @@ pub(crate) struct Branch {
     last: bool,
 }
 
+fn holds(sign: &[u8], order: Ordering) -> bool {
+    match sign {
+        b"==" => order.is_eq(),
+        b"!=" => order.is_ne(),
+        b">=" => order.is_ge(),
+        b"<=" => order.is_le(),
+        b">" => order.is_gt(),
+        _ => order.is_lt(),
+    }
+}
+
 fn is_name(b: &u8) -> bool {
     b.is_ascii_alphanumeric() || *b == b'_'
 }
@@ -132,6 +231,8 @@ struct Reader<'a, 'e> {
     editor: &'e Editor,
     idle: bool,
     depth: usize,
+    /// Whether a point comes before the next part, which is no floating-point number then.
+    joined: bool,
     /// What an error is about.
     about: Vec<u8>,
 }
@@ -157,7 +258,7 @@ impl Reader<'_, '_> {
         }
         let value = self.either()?;
         let value = if self.next_is(b"?") {
-            let yes = value.is_true();
+            let yes = value.is_true()?;
             let first = self.unless(!yes, Self::whole)?;
             if !self.next_is(b":") {
                 return Err(BAD_EXPRESSION);
@@ -177,18 +278,18 @@ impl Reader<'_, '_> {
     fn either(&mut self) -> Result<Value> {
         let mut value = self.both()?;
         while self.next_is(b"||") {
-            let yes = value.is_true();
+            let yes = value.is_true()?;
             let other = self.unless(yes, Self::both)?;
-            value = (yes || other.is_true()).into();
+            value = (yes || other.is_true()?).into();
         }
         Ok(value)
     }
     fn both(&mut self) -> Result<Value> {
         let mut value = self.compared()?;
         while self.next_is(b"&&") {
-            let yes = value.is_true();
+            let yes = value.is_true()?;
             let other = self.unless(!yes, Self::compared)?;
-            value = (yes && other.is_true()).into();
+            value = (yes && other.is_true()?).into();
         }
         Ok(value)
     }
@@ -220,29 +321,28 @@ impl Reader<'_, '_> {
         let order = match (&left, &right) {
             (Text(a), Text(b)) if any_case => a.to_ascii_lowercase().cmp(&b.to_ascii_lowercase()),
             (Text(a), Text(b)) => a.cmp(b),
+            (Float(_), Text(_)) | (Text(_), Float(_)) => return Err(TEXT_FLOAT),
+            (Float(_), _) | (_, Float(_)) => {
+                let order = left.float().partial_cmp(&right.float());
+                // What is not a number is only different.
+                return Ok(order
+                    .map_or(sign == b"!=", |order| holds(sign, order))
+                    .into());
+            }
             _ => left.number().cmp(&right.number()),
         };
-        let holds = match sign {
-            b"==" => order.is_eq(),
-            b"!=" => order.is_ne(),
-            b">=" => order.is_ge(),
-            b"<=" => order.is_le(),
-            b">" => order.is_gt(),
-            _ => order.is_lt(),
-        };
-        Ok(holds.into())
+        Ok(holds(sign, order).into())
     }
     fn sum(&mut self) -> Result<Value> {
         let mut value = self.product()?;
         loop {
             if self.next_is(b"..") || self.next_is(b".") {
+                self.joined = true;
                 value = Text([value.text(), self.product()?.text()].concat());
             } else if self.next_is(b"+") {
-                let other = self.product()?.number();
-                value = Number(value.number().wrapping_add(other));
+                value = value.with(b'+', &self.product()?)?;
             } else if self.next_is(b"-") {
-                let other = self.product()?.number();
-                value = Number(value.number().wrapping_sub(other));
+                value = value.with(b'-', &self.product()?)?;
             } else {
                 return Ok(value);
             }
@@ -256,21 +356,12 @@ impl Reader<'_, '_> {
                 return Ok(value);
             };
             self.s = &self.s[1..];
-            let (a, b) = (value.number(), self.single()?.number());
-            // Vim's reference manual, expr-/: a division by 0 has the largest number.
-            value = Number(match (sign, b) {
-                (b'*', _) => a.wrapping_mul(b),
-                (b'/', 0) if a == 0 => i64::MIN,
-                (b'/', 0) if a < 0 => -i64::MAX,
-                (b'/', 0) => i64::MAX,
-                (b'/', _) => a.wrapping_div(b),
-                (_, 0) => 0,
-                _ => a.wrapping_rem(b),
-            });
+            value = value.with(*sign, &self.single()?)?;
         }
     }
     fn single(&mut self) -> Result<Value> {
         blanks(&mut self.s);
+        let joined = std::mem::take(&mut self.joined);
         self.depth += 1;
         if self.depth > DEPTH {
             return Err(BAD_EXPRESSION);
@@ -278,15 +369,24 @@ impl Reader<'_, '_> {
         let value = match self.s {
             [b'!', rest @ ..] => {
                 self.s = rest;
-                (!self.single()?.is_true()).into()
+                match self.single()? {
+                    Float(x) => Float(f64::from(u8::from(x == 0.0))),
+                    other => (!other.is_true()?).into(),
+                }
             }
             [b'-', rest @ ..] => {
                 self.s = rest;
-                Number(self.single()?.number().wrapping_neg())
+                match self.single()? {
+                    Float(x) => Float(-x),
+                    other => Number(other.number().wrapping_neg()),
+                }
             }
             [b'+', rest @ ..] => {
                 self.s = rest;
-                Number(self.single()?.number())
+                match self.single()? {
+                    Float(x) => Float(x),
+                    other => Number(other.number()),
+                }
             }
             [b'(', rest @ ..] => {
                 self.s = rest;
@@ -297,7 +397,21 @@ impl Reader<'_, '_> {
                 value
             }
             [b'"' | b'\'', ..] => Text(self.quoted()?),
-            [b'0'..=b'9', ..] => Number(constant(&mut self.s).ok_or(BAD_EXPRESSION)?),
+            [b'0'..=b'9', ..] => match float_length(self.s).filter(|_| !joined) {
+                Some(length) => {
+                    let (digits, rest) = self.s.split_at(length);
+                    self.s = rest;
+                    Float(parsed(digits))
+                }
+                None => {
+                    let number = constant(&mut self.s).ok_or(BAD_EXPRESSION)?;
+                    // Measured: 1e5 and 1.5e are no numbers of either kind.
+                    match self.s.first() {
+                        Some(b'e' | b'E') => return Err(BAD_EXPRESSION),
+                        _ => Number(number),
+                    }
+                }
+            },
             [b'$', rest @ ..] => {
                 let count = rest.iter().take_while(|b| is_name(b)).count();
                 self.s = &rest[count..];
@@ -421,6 +535,9 @@ impl Reader<'_, '_> {
             true => Ok(Number(0)),
             false if !FUNCTIONS.contains(&name) => Err(self.blame(name, NO_FUNCTION)),
             false if name == b"mkdir" => self.make_folder(&given),
+            false if name == b"expand" && given.len() == 1 => {
+                self.editor.made_name(&given[0].text()).map(Text)
+            }
             false => {
                 let value = self.editor.call_function(name, &given);
                 value.ok_or_else(|| self.blame(name, ARGUMENTS))
@@ -467,7 +584,7 @@ fn has(feature: &[u8]) -> bool {
         };
     }
     const KNOWN: &str = "autocmd autochdir cindent cmdline_compl cmdline_hist cmdline_info \
-        comments digraphs eval ex_extra extra_search file_in_path insert_expand jumplist \
+        comments digraphs eval ex_extra extra_search file_in_path float insert_expand jumplist \
         linebreak listcmds modify_fname multi_byte multi_byte_encoding path_extra persistent_undo smartindent \
         statusline textobjects title unix vertsplit virtualedit visual visualextra vreplace \
         wildignore wildmenu windows writebackup";
@@ -489,6 +606,7 @@ impl Editor {
             editor: self,
             idle,
             depth: 0,
+            joined: false,
             about: Vec::new(),
         };
         let value = reader.whole();
@@ -509,6 +627,7 @@ impl Editor {
             editor: self,
             idle: false,
             depth: 0,
+            joined: false,
             about: Vec::new(),
         };
         let value = reader.whole()?;
@@ -604,19 +723,21 @@ impl Editor {
             name => self.variable(name).is_some(),
         }
     }
-    /// A name that a script makes from %, <afile>, ~, and a variable of the environment.
-    fn made_name(&self, text: &[u8]) -> Vec<u8> {
+    /// A name that a script makes from %, <cword> and the like, ~, and a variable of the
+    /// environment. Vim's reference manual, expand(): a name that stands for nothing now is an
+    /// empty text, without a message.
+    fn made_name(&self, text: &[u8]) -> Result<Vec<u8>> {
         let (sign, mut rest) = match text {
-            [sign @ (b'%' | b'#'), rest @ ..] => (*sign, rest),
-            _ => match text.strip_prefix(b"<afile>") {
-                Some(rest) => (b'<', rest),
-                None => return expanded(text),
-            },
+            // The functions of one script are not here.
+            _ if text.starts_with(b"<SID>") => return Err(SCRIPT),
+            [sign @ (b'%' | b'#' | b'<'), rest @ ..] => (*sign, rest),
+            _ => return Ok(expanded(text)),
         };
-        let name = self.changed_name(sign, &mut rest);
-        // Without a name there is none.
-        let name = name.map_or(Vec::new(), |(name, _)| name);
-        [name, rest.to_vec()].concat()
+        Ok(match self.changed_name(sign, &mut rest) {
+            Ok((name, _)) if sign == b'<' => name,
+            Ok((name, _)) => [name, rest.to_vec()].concat(),
+            Err(_) => Vec::new(),
+        })
     }
     /// What a function makes of what it is given, or None if that is not one value.
     fn call_function(&self, name: &[u8], given: &[Value]) -> Option<Value> {
@@ -637,8 +758,43 @@ impl Editor {
             b"getcwd" => return None,
             b"has" => has(&first).into(),
             b"exists" => self.exists(&first).into(),
+            b"abs" | b"ceil" | b"floor" | b"round" | b"sqrt" | b"trunc" => {
+                if let (b"abs", Number(_) | Text(_)) = (name, &given[0]) {
+                    return Some(Number(given[0].number().wrapping_abs()));
+                }
+                let x = given[0].float();
+                Float(match name {
+                    b"abs" => x.abs(),
+                    b"ceil" => x.ceil(),
+                    b"floor" => x.floor(),
+                    b"round" => x.round(),
+                    b"sqrt" => x.sqrt(),
+                    _ => x.trunc(),
+                })
+            }
+            b"float2nr" => Number(given[0].number()),
+            b"str2float" => {
+                let text = first.trim_ascii_start();
+                let (sign, digits) = match text {
+                    [b'-', digits @ ..] => (-1.0, digits),
+                    [b'+', digits @ ..] => (1.0, digits),
+                    digits => (1.0, digits),
+                };
+                // The most that is a number, with or without a point.
+                let mut end = digits
+                    .iter()
+                    .take_while(|b| b.is_ascii_digit() || b".eE+-".contains(b))
+                    .count();
+                let is_number = |end: &usize| {
+                    let text = std::str::from_utf8(&digits[..*end]).unwrap_or_default();
+                    text.parse::<f64>().is_ok()
+                };
+                end = (1..=end).rev().find(is_number).unwrap_or(0);
+                Float(sign * parsed(&digits[..end]))
+            }
             b"empty" => match &given[0] {
                 Number(n) => (*n == 0).into(),
+                Float(x) => (*x == 0.0).into(),
                 Text(text) => text.is_empty().into(),
             },
             b"filereadable" => {
@@ -662,7 +818,6 @@ impl Editor {
             b"len" | b"strlen" => Number(first.len() as i64),
             b"tolower" => Text(String::from_utf8_lossy(&first).to_lowercase().into()),
             b"toupper" => Text(String::from_utf8_lossy(&first).to_uppercase().into()),
-            b"expand" => Text(self.made_name(&first)),
             b"glob" => {
                 let pattern = self.pattern_of(&first).unwrap_or_default();
                 Text(pattern.files(&self.file_rules()).join(&b'\n'))
@@ -778,7 +933,7 @@ impl Editor {
         }
         // Whatever is wrong with the condition, no part of this one runs.
         self.branches.push(branch.clone());
-        let yes = self.last_value(args, next)?.is_true();
+        let yes = self.last_value(args, next)?.is_true()?;
         (branch.runs, branch.done) = (yes, yes);
         self.branches.pop();
         self.branches.push(branch);
@@ -803,7 +958,7 @@ impl Editor {
         self.branches.pop();
         self.branches.push(new.clone());
         let yes = match (asks, turn) {
-            (true, true) => self.last_value(args, next)?.is_true(),
+            (true, true) => self.last_value(args, next)?.is_true()?,
             (true, false) => {
                 *next = self.unread_condition(args);
                 false
@@ -882,17 +1037,12 @@ impl Editor {
             return Err(SCRIPT);
         };
         let value = self.last_value(&s[sign.len()..], next)?;
-        let before = |old: Option<Value>| match sign {
-            b"=" => value.clone(),
-            b"+=" => Number(
-                old.map_or(0, |old| old.number())
-                    .wrapping_add(value.number()),
-            ),
-            b"-=" => Number(
-                old.map_or(0, |old| old.number())
-                    .wrapping_sub(value.number()),
-            ),
-            _ => Text([old.map_or(Vec::new(), |old| old.text()), value.text()].concat()),
+        let before = |old: Option<Value>| {
+            Ok(match sign {
+                b"=" => value.clone(),
+                b"+=" | b"-=" => old.unwrap_or(Number(0)).with(sign[0], &value)?,
+                _ => Text([old.map_or(Vec::new(), |old| old.text()), value.text()].concat()),
+            })
         };
         match kind {
             b'&' => {
@@ -900,12 +1050,12 @@ impl Editor {
                     [b'g' | b'l', b':', name @ ..] => self.option_for(name),
                     name => self.option_for(name),
                 };
-                let value = before(old);
+                let value = before(old)?;
                 self.set_value(target, &value)
             }
             b'@' => {
                 let register = target.first().copied().unwrap_or(b'"');
-                let value = before(Some(Text(self.register_text(register)))).text();
+                let value = before(Some(Text(self.register_text(register))))?.text();
                 self.fill_register(register, &value)
             }
             b'$' => Err("Variables of the environment cannot be set here"),
@@ -913,7 +1063,7 @@ impl Editor {
                 if target.starts_with(b"v:") {
                     return Err(self.blame(target, LOCKED));
                 }
-                let value = before(self.variable(target));
+                let value = before(self.variable(target))?;
                 let name = self.variable_name(target);
                 if let b"g:mapleader" | b"g:maplocalleader" = &name[..] {
                     let which = usize::from(name.ends_with(b"localleader"));
@@ -959,12 +1109,16 @@ impl Editor {
 
 /// The functions that are here, each with one argument but mkdir.
 const FUNCTIONS: &[&[u8]] = &[
+    b"abs",
+    b"ceil",
     b"col",
     b"empty",
     b"executable",
     b"exists",
     b"expand",
     b"filereadable",
+    b"float2nr",
+    b"floor",
     b"getcwd",
     b"getline",
     b"glob",
@@ -974,8 +1128,12 @@ const FUNCTIONS: &[&[u8]] = &[
     b"line",
     b"mkdir",
     b"mode",
+    b"round",
+    b"sqrt",
+    b"str2float",
     b"strftime",
     b"strlen",
     b"tolower",
     b"toupper",
+    b"trunc",
 ];

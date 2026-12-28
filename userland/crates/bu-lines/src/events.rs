@@ -80,8 +80,10 @@ pub(crate) struct Registry {
     /// How many events lead to the command that runs, and whether it is one of a file type.
     depth: usize,
     typing: bool,
-    /// The file of the event whose commands run.
+    /// The file of the event whose commands run, and what their patterns are for: its full
+    /// name, or a type.
     pub file: Option<Vec<u8>>,
+    pub about: Option<Vec<u8>>,
     /// The command that runs is one of an event, and leads to no other.
     off: bool,
     /// :noautocmd is in front of the command that runs. Measured: then the option filetype
@@ -438,7 +440,12 @@ impl Editor {
             return Ok(());
         }
         self.events.list.retain(|auto| !(auto.once && wanted(auto)));
-        let before = std::mem::replace(&mut self.events.file, Some(file.to_vec()));
+        let own = match name {
+            "FileType" => self.name.clone(),
+            _ => file.to_vec(),
+        };
+        let before = std::mem::replace(&mut self.events.file, Some(own));
+        let about = std::mem::replace(&mut self.events.about, Some(full));
         let branches = std::mem::take(&mut self.branches);
         // Its ++ff and the like, and :finish, are those of the command that led here.
         let forced = std::mem::take(&mut self.forced);
@@ -485,7 +492,7 @@ impl Editor {
         self.reported = None;
         (self.forced, self.ended) = (forced, ended);
         self.branches = branches;
-        self.events.file = before;
+        (self.events.file, self.events.about) = (before, about);
         self.note = note;
         result
     }
@@ -691,6 +698,9 @@ impl Editor {
             b"b:did_indent"
         };
         self.forget_variable(last_word);
+        if !plugin && !self.value("indentexpr").is_empty() {
+            self.set_options(Scope::Local, b"indentexpr=", out)?;
+        }
         self.read_own(&[&first], out)?;
         if !settings.is_empty() && !self.has_variable(last_word) {
             self.set_options(Scope::Local, settings.as_bytes(), out)?;

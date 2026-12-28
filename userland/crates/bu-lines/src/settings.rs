@@ -87,6 +87,7 @@ const OPTIONS: &[Entry] = &[
     ("hlsearch", "hls", Flag(false)),
     ("ignorecase", "ic", Flag(false)),
     ("incsearch", "is", Flag(false)),
+    ("indentexpr", "inde", Text(b"")),
     ("iskeyword", "isk", Text(b"@,48-57,_,192-255")),
     ("joinspaces", "js", Flag(true)),
     ("keywordprg", "kp", Text(b"man")),
@@ -294,7 +295,7 @@ const ABSENT: &[(&str, &str)] = &[
         SCRIPT,
         "\
          balloonexpr bexpr charconvert ccv completefunc cfu diffexpr dex eventignore ei formatexpr \
-         fex includeexpr inex indentexpr inde indentkeys indk omnifunc ofu operatorfunc opfunc \
+         fex includeexpr inex indentkeys indk omnifunc ofu operatorfunc opfunc \
          patchexpr pex printexpr pexpr quickfixtextfunc qftf tagfunc tfu thesaurusfunc tsrfu",
     ),
 ];
@@ -413,11 +414,34 @@ const PASTED: &[&str] = &[
     "wrapmargin",
 ];
 
+/// The place of a name in SLOTS, where the search for it starts.
+const fn slot(name: &[u8]) -> usize {
+    let (mut sum, mut at) = (0, 0);
+    while at < name.len() {
+        sum = (sum ^ name[at] as u32).wrapping_mul(0x0100_0193);
+        at += 1;
+    }
+    (sum >> 22) as usize
+}
+/// Where each of OPTIONS is, by its name: each key asks for many of them.
+static SLOTS: [u16; 1024] = {
+    let mut slots = [u16::MAX; 1024];
+    let mut option = 0;
+    while option < OPTIONS.len() {
+        let mut at = slot(OPTIONS[option].0.as_bytes());
+        while slots[at] != u16::MAX {
+            at = (at + 1) % slots.len();
+        }
+        slots[at] = option as u16;
+        option += 1;
+    }
+    slots
+};
+
 fn lookup(key: &[u8]) -> Option<Entry> {
-    // Each key asks for many options by name, and OPTIONS is in the order of the names.
-    let named = OPTIONS.binary_search_by(|(name, ..)| name.as_bytes().cmp(key));
-    let named = named.ok().map(|at| OPTIONS[at]);
-    named.or_else(|| {
+    let slots = SLOTS[slot(key)..].iter().chain(&SLOTS);
+    let mut named = slots.map_while(|&at| OPTIONS.get(usize::from(at)).copied());
+    named.find(|(name, ..)| name.as_bytes() == key).or_else(|| {
         let mut all = OPTIONS.iter().copied();
         all.find(|(_, alias, _)| !key.is_empty() && alias.as_bytes() == key)
     })
@@ -443,6 +467,7 @@ const LOCAL: &[&str] = &[
     "filetype",
     "fixendofline",
     "formatoptions",
+    "indentexpr",
     "iskeyword",
     "linebreak",
     "list",
@@ -1504,6 +1529,8 @@ fn is_valid(key: &str, value: &[u8]) -> bool {
         "filetype" => value
             .iter()
             .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(b)),
+        // Vim has an expression here, and this one the name of a type.
+        "indentexpr" => value.is_empty() || super::kinds::is_indented(value),
         "nrformats" => value
             .split(|&b| b == b',')
             .all(|part| [&b""[..], b"bin", b"octal", b"hex"].contains(&part)),

@@ -23,6 +23,7 @@ mod files;
 mod find;
 mod folders;
 mod format;
+mod here;
 mod interrupt;
 mod journal;
 mod kinds;
@@ -232,6 +233,8 @@ pub struct Editor {
     pub mode: &'static str,
     /// Whether a window that has the file already is entered.
     showing: bool,
+    /// The file that is left now has run the commands for that already.
+    parted: bool,
     /// Whether the last file of the argument list was here, and for how many commands more
     /// one that ends the editor does not fail though it was not.
     all_seen: bool,
@@ -573,7 +576,9 @@ pub(crate) fn quoted_end(line: &[u8]) -> bool {
 }
 
 impl Editor {
-    /// Change places with another. Each :normal of a :g does this twice.
+    /// Change places with another. Each :normal of a :g does this twice, so it stays in this
+    /// crate, which is made for speed, where vi's is made to be small.
+    #[inline(never)]
     pub fn swap(&mut self, other: &mut Self) {
         std::mem::swap(self, other)
     }

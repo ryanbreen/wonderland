@@ -1414,7 +1414,10 @@ fn an_option_that_is_not_here_is_refused_by_a_plain_message() {
         ("set nosuch", "E518: Unknown option: nosuch"),
         ("set foldenable", "Folds are not here"),
         ("set background=dark", "Syntax colors are not here"),
-        ("set loadplugins", "Plug-ins and file types are not here"),
+        (
+            "set loadplugins",
+            "Packages and runtime files of Vim are not here",
+        ),
         (
             "set makeprg=ninja",
             "E519: Option not supported: makeprg=ninja",

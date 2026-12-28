@@ -23,6 +23,7 @@ mod prompt;
 mod reindent;
 mod rows;
 mod status;
+mod styles;
 #[cfg(test)]
 mod tests;
 mod typing;
@@ -540,6 +541,11 @@ pub fn run_with_args(
         }
     }
     let mut said = Vec::new();
+    if files.is_empty() && !input && !placed {
+        for event in ["BufWinEnter", "BufEnter"] {
+            vi.fire(event, &mut said);
+        }
+    }
     vi.fire("VimEnter", &mut said);
     match visual {
         true => vi.unseen.append(&mut said),

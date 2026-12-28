@@ -297,7 +297,7 @@ impl Visual {
         }
         if op == b'c' {
             self.begin(1, false);
-            if lines && self.indents_code() {
+            if lines && (self.indents_code() || self.indents_own()) {
                 self.indent_typed()?;
             }
             // Measured: the line says that text is typed now, and not how many lines are gone.

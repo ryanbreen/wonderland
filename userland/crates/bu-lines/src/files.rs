@@ -467,14 +467,9 @@ impl Editor {
                 b'%' | b'#' | b'<' => {
                     let rest: Vec<u8> = it.clone().collect();
                     let mut rest = &rest[..];
-                    if b == b'<' {
-                        let file = rest.strip_prefix(b"afile>");
-                        let Some(after) = file.filter(|_| self.events.file.is_some()) else {
-                            script.push(b);
-                            continue;
-                        };
-                        it.nth(5);
-                        rest = after;
+                    if b == b'<' && !Self::is_special(rest) {
+                        script.push(b);
+                        continue;
                     }
                     let before = rest.len();
                     let first = names.len();
@@ -918,10 +913,7 @@ impl Editor {
                     name.push(rest[0]);
                     rest = &rest[1..];
                 }
-                b'<' if rest.starts_with(b"afile>") && self.events.file.is_some() => {
-                    rest = &rest[6..];
-                    name.extend(self.name_for(b, &mut rest)?);
-                }
+                b'<' if Self::is_special(rest) => name.extend(self.name_for(b, &mut rest)?),
                 b'*' | b'?' | b'[' => {
                     pattern.wild.push(name.len());
                     name.push(b);

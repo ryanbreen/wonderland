@@ -4,7 +4,7 @@
 
 Edit text on a terminal screen.
 
-Compared with **Vim 9.1.1230**, the version in Debian 13, in 84 of its [89 test cases](../../userland/vi/suite).
+Compared with **Vim 9.1.1230**, the version in Debian 13, in 84 of its [90 test cases](../../userland/vi/suite).
 
 > [!NOTE]
 > **What's missing:** Folds, syntax colors, the mouse, functions and loops in Vim scripts, plug-ins, and `:help`. [Limits](#limits) has more.
@@ -299,6 +299,10 @@ A register's name comes before a command.
 
 `Ctrl-K` and two characters insert one that the keyboard lacks, as in `Ctrl-K a :` for ä, `Ctrl-K E u` for the Euro sign, and `Ctrl-K - >` for an arrow. They are those of RFC 1345 and some of Vim's, in either order. `Ctrl-K` works on the command line, and after `r`, `f`, `F`, `t`, and `T` too. `Ctrl-K` and a blank make a letter one with its highest bit set, and `Ctrl-K` and a special key insert its name, for `:map`. `:dig` lists the pairs, `:dig!` does so with headings, and `:dig ab 233` makes a pair stand for the character with a number. `ga` shows the pair of the character at the cursor. With the option `digraph`, a character, Backspace, and another make one too.
 
+### Indenting by the type of a file
+
+The option `indentexpr` (inde) names a type of files whose rules the lines get: css, dart, go, groovy, html, javascript, javascriptreact, json, jsonc, kotlin, less, lua, perl, php, python, rust, scala, scss, sh, svg, swift, typescript, typescriptreact, xml, yaml, zig, or zsh. A new line then gets its indent from what the lines above leave open, and a line gets another one when its first word or bracket ends a block. `Ctrl-F` in insert mode and `=` do the same for lines that are there. `:filet` indent on sets it for these types, and cindent for others that are like C. In Vim its value is an expression of the script language, which vi refuses.
+
 ### Indenting C code
 
 With the option `cindent`, each new line of C code gets its indent as it is typed, and a line gets another one after a key that `cinkeys` names, such as `}`, `#`, a colon after a label, or the `e` of else. In insert mode `Ctrl-F`, which `cinkeys` names too, indents the line again. `cinwords` names the words that indent the next statement, and `cinscopedecls` those that divide a class. `cinoptions` changes the amounts, with a letter and a number of columns, or of shiftwidths with `s`, as in `cinoptions=:0,(0,l1`:
@@ -517,7 +521,7 @@ Output that is longer than the screen stops at `-- More --`. The space bar shows
 A startup file, a file that `:so` reads, and the command line can have these commands too.
 
 - **`:if EXPRESSION`**, **`:elsei EXPRESSION`**, **`:el`**, **`:en`**\
-  Run the lines between them only if EXPRESSION is a number other than 0.
+  Run the lines between them only if EXPRESSION is a number other than 0. One with a point, such as 1.5, is refused here, and a comparison of such numbers is not.
 
 - **`:let NAME = EXPRESSION`**, **`:unl NAME`**\
   Give a variable a value, and take it away. NAME can be an option, as in `:let &ts = 4`, or a register, as in `:let @a = "x"`. `+=`, `-=`, and `.=` add to a value.
@@ -526,7 +530,7 @@ A startup file, a file that `:so` reads, and the command line can have these com
   Show a value, show it and keep it for `:mes`, run it as a command, and call a function.
 
 - **`:au EVENT PATTERN COMMAND`**, **`:au!`**, **`:aug NAME`**, **`:aug END`**, **`:do EVENT`**\
-  Run COMMAND each time that EVENT comes for a file whose name fits PATTERN, take such commands away, put those that follow into a group, and run them now. PATTERN is as for files, with commas between several, and `<buffer>` is this file. The events are BufRead, which is BufReadPost, BufNewFile, BufEnter, BufLeave, BufWinEnter, BufWritePre, which is BufWrite, BufWritePost, FileType, InsertEnter, InsertLeave, VimEnter, VimLeave, VimLeavePre, VimResized, WinEnter, and WinLeave. `++once` runs a command one time, and `++nested` lets it lead to other events. BufWritePre and BufWritePost come only for a write of the whole text to a file. What a command for BufWritePost or BufReadPost changes counts as not saved.
+  Run COMMAND each time that EVENT comes for a file whose name fits PATTERN, take such commands away, put those that follow into a group, and run them now. PATTERN is as for files, with commas between several, and `<buffer>` is this file. The events are BufRead, which is BufReadPost, BufNewFile, BufEnter, BufLeave, BufWinEnter, BufWritePre, which is BufWrite, BufWritePost, FileType, InsertEnter, InsertLeave, VimEnter, VimLeave, VimLeavePre, VimResized, WinEnter, and WinLeave. `++once` runs a command one time, and `++nested` lets it lead to other events. BufWritePre and BufWritePost come only for a write of the whole text to a file. What a command for BufWritePost or BufReadPost changes counts as not saved. A file that is left for another runs BufLeave, and with its window WinLeave. Then WinEnter, BufEnter, and BufWinEnter come, but for the first file BufWinEnter is before BufEnter.
 
 - **`:com NAME COMMAND`**, **`:delc NAME`**, **`:comc`**\
   Make a command of your own, whose name starts with a capital letter, take it away, and take all away. In COMMAND, `<args>`, `<q-args>`, `<f-args>`, `<bang>`, `<count>`, `<line1>`, `<line2>`, and `<range>` stand for what was typed. In front of the name, `-nargs`, `-range`, `-count`, `-bang`, `-bar`, `-buffer`, and `-complete=file` say what it takes.
@@ -537,7 +541,9 @@ A startup file, a file that `:so` reads, and the command line can have these com
 - **`:fini`**, **`:ru FILE`**\
   Read no more of this file, and read a file below `~/.vim`. The files that come with Vim are not here, and `:ru` says so.
 
-An expression has numbers, texts in ' or ", `$NAME`, &OPTION, `@a`, the variables v:progname, v:version, v:true, and v:false, the operators ? :, ||, &&, ==, !=, \<, >, \<=, >=, =\~, !\~, `..`, +, `-`, \*, /, %, and !, with `#` or `?` after a comparison for the case, and the functions col, empty, executable, exists, expand, filereadable, getcwd, getline, glob, has, isdirectory, len, line, mkdir, mode, strftime, strlen, tolower, and toupper. has("NAME") is 1 only for what is here.
+An expression has whole numbers and those with a point or an exponent, such as 1.5 and 1.0e-3, texts in ' or ", `$NAME`, &OPTION, `@a`, the variables v:progname, v:version, v:true, and v:false, the operators ? :, ||, &&, ==, !=, \<, >, \<=, >=, =\~, !\~, `..`, +, `-`, \*, /, %, and !, with `#` or `?` after a comparison for the case, and the functions abs, ceil, col, empty, executable, exists, expand, filereadable, float2nr, floor, getcwd, getline, glob, has, isdirectory, len, line, mkdir, mode, round, sqrt, str2float, strftime, strlen, tolower, toupper, and trunc. has("NAME") is 1 only for what is here.
+
+Besides % and #, these names stand for something in `expand()`, in the name of a file, and in a command for the shell: `<cword>` and `<cWORD>` for the word at the cursor, `<cexpr>` for the name of a variable with what is in front of it, and `<cfile>` for the name of a file there. In a command for an event, `<afile>` is the file, `<abuf>` its number, and `<amatch>` its whole name, or for FileType the type. In a file that `:so` reads, `<sfile>` and `<script>` are that file, and `<slnum>` and `<sflnum>` the line.
 
 ### Modelines
 
@@ -580,7 +586,7 @@ Short names are in parentheses.
 
 ### Indentation
 
-`autoindent` (ai), `copyindent` (ci), `preserveindent` (pi), `cindent` (cin), `cinkeys` (cink), `cinoptions` (cino), `cinscopedecls` (cinsd), `cinwords` (cinw), `equalprg` (ep), `expandtab` (et), `shiftround` (sr), `shiftwidth` (sw), `smartindent` (si), `smarttab` (sta), `softtabstop` (sts), and `tabstop` (ts)
+`autoindent` (ai), `copyindent` (ci), `preserveindent` (pi), `cindent` (cin), `cinkeys` (cink), `cinoptions` (cino), `cinscopedecls` (cinsd), `cinwords` (cinw), `equalprg` (ep), `expandtab` (et), `indentexpr` (inde), `shiftround` (sr), `shiftwidth` (sw), `smartindent` (si), `smarttab` (sta), `softtabstop` (sts), and `tabstop` (ts)
 
 ### Searching
 
@@ -745,7 +751,7 @@ When another vi or ex has a file open, or ended without saving its edits, vi sho
 - **`~/.viminfo`**\
   The last command lines and searches, the registers, the last pattern and substitution, the jumps, the marks in files, and where the cursor was in each of them. vi reads the file at the start and writes it at the end, together with what another vi wrote there meanwhile. It has the form of Vim's, which can read it. Only you can read it. A file that does not start as Vim or vi writes it, or has other lines too, is not read or written. Root does not write to one through a link that another user made, unless that user owns the file too. `` `0 `` to `` `9 `` go to where the last sessions ended, `` `" `` to the place where the cursor was when this file was left, and `:ol` lists the files. `viminfofile` names another file.
 
-  The option `viminfo` says what to keep, at first `'100,<50,s10,h`: the marks of 100 files, registers of up to 50 lines and 10 KB, and no highlighting of the last search at the start. `:` and `/` with a number are for the command lines and the searches, which are as many as history says without them, `f0` keeps no marks from file to file, `r/tmp` none for files in a folder, and `n` and a name at the end is the file. An empty value keeps nothing. With `-u` it is empty at first, and ex with `-s` keeps nothing.
+  The option `viminfo` says what to keep, at first `'100,<50,s10,h`: the marks of 100 files, the first 50 lines of each register of up to 10 KB, and no highlighting of the last search at the start. `:` and `/` with a number are for the command lines and the searches, which are as many as history says without them, `f0` keeps no marks from file to file, `r/tmp` none for files in a folder, and `n` and a name at the end is the file. An empty value keeps nothing. With `-u` it is empty at first, and ex with `-s` keeps nothing.
 
 - **`.NAME.vi.un~`**\
   With the option `undofile`, the changes of the file NAME, so that `u` goes on after it was closed and opened again. `undodir` names folders for it with commas between them, the first that there is counts, and the dot is the folder of the file. In another folder the name has the whole path with % in place of /. Everyone who can read the file can read this one, and nobody else, so it also has what was deleted from the text. If another program has changed the text since, or somebody else owns the file, it is not used.
@@ -760,9 +766,11 @@ When another vi or ex has a file open, or ended without saving its edits, vi sho
 ## Limits
 
 - Of the script language only what [Commands of startup files](#commands-of-startup-files) names is here. `:function`, `:for`, `:while`, `:try`, lists, dictionaries, and all other functions are refused, and so are \<expr> in a mapping, \\= in a replacement, `:put` =, the register =, and `Ctrl-R` = in text. `:com` takes no other `-complete`. So are plug-ins, `:packadd`, syntax colors, `:syntax`, `:highlight`, `:colorscheme`, and `:match`, and the reference manual, `:help`. The events of `:au` that are not named above are refused, each by its name.
-- Files of 50 types are known, and a type sets only the options that are named above. A type has no keys or commands of its own.
+- About 200 types of files are known, and Vim knows more. A type sets only the options that are named above, and has no keys or commands of its own.
+- The rules of indentexpr are vi's own. For what is common they give the indents of Vim, and they can give others for chains of calls, lists in YAML, pipes in a shell script, and cells of tables. In Java, a line that starts with throws, extends, or implements can too. A type that is not named under indentexpr, and is not like C, keeps the indent of the line above, also where Vim has rules for it.
+- Of the numbers with a point, pow, exp, log, fmod, and the functions of angles are missing. `expand()` refuses `<SID>`. `Ctrl-W` T, q:, and `:sball` run fewer or other events than in Vim.
 - A file for undo is not in the format of Vim, whose name for it is another one. `:wundo` and `:rundo` are missing. After such a file was read, `U` takes nothing back.
-- viminfo refuses `!` and `%`, which keep variables and the list of buffers. `:rviminfo` and `:wviminfo` are missing. What Vim has in its file for these stays there.
+- viminfo refuses `!` and `%`, which keep variables and the list of buffers. `:rviminfo` and `:wviminfo` are missing. What Vim has in its file for these stays there. The older name `"` of its part `<` is one here too, where Vim takes the rest for a comment.
 - Vim drops what a command for BufWritePost or BufReadPost changed when it closes the file, and vi asks for `:q!` as for all changes. After a command for BufWritePre that goes to another folder, a name given to `:w` is still that of a file in the folder where it was typed, and in Vim it is in the new one. If such a command goes to another file, nothing is written, and if it sets readonly, `:w` needs a !.
 - These commands of Vim are missing too, and a line fails at one: `:sandbox`, `:arglocal` and `:argglobal`, `:undojoin`, `:mkexrc` and `:mkvimrc`, `:balt`, `:behave`, `:fixdel`, `:horizontal`, `:iput`, `:intro`, `:language`, `:syncbind`, `:winpos` and `:winsize`, `:*`, maps for the modes that are not here, such as `:smap`, `:tmap`, and `:lmap`, and the l of `:sort`.
 - Of the options of Vim, `-C`, `-d`, `-g`, `-l`, `-q`, `-T`, `-V`, `-x`, `-y`, `--log`, `--remote`, and `--startuptime` are refused.

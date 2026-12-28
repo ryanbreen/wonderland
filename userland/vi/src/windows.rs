@@ -298,7 +298,8 @@ impl Visual {
         if !self.windows.others.contains_key(&id) {
             return Ok(());
         }
-        self.fire("WinLeave", out);
+        let other = self.windows.others[&id].file != self.editor.number();
+        self.leave_window(other, out);
         let Some(next) = self.windows.others.remove(&id) else {
             return Ok(());
         };
@@ -315,8 +316,42 @@ impl Visual {
         self.windows.before = old;
         self.windows.current = id;
         self.arrive_in(&next, force, hide, out)?;
-        self.fire("WinEnter", out);
+        self.enter_window(other, out);
         Ok(())
+    }
+
+    /// Run the commands for the window that is left, and for its file, if the next window has
+    /// another one. At the start no window is left.
+    pub(super) fn leave_window(&mut self, other: bool, out: &mut dyn io::Write) {
+        if self.editor.opening {
+            return;
+        }
+        if other {
+            self.fire("BufLeave", out);
+        }
+        self.fire("WinLeave", out);
+    }
+    /// The same for the window that is entered.
+    pub(super) fn enter_window(&mut self, other: bool, out: &mut dyn io::Write) {
+        self.fire("WinEnter", out);
+        if other {
+            self.fire("BufEnter", out);
+        }
+    }
+    /// Make a window as a command does, which runs commands of events too.
+    fn split_off(
+        &mut self,
+        across: bool,
+        side: bu_lines::Side,
+        size: Option<usize>,
+        out: &mut dyn io::Write,
+    ) -> Result<()> {
+        self.leave_window(false, out);
+        let result = self.split(across, side, size);
+        if !self.editor.opening {
+            self.enter_window(false, out);
+        }
+        result
     }
 
     /// Take what the current window has of its own, and give the editor the ways back of the
@@ -434,7 +469,9 @@ impl Visual {
     /// window that it could be done with.
     fn window_command(&mut self, command: WindowCommand, out: &mut dyn io::Write) -> Result<bool> {
         match command {
-            WindowCommand::Split { across, side, size } => self.split(across, side, size)?,
+            WindowCommand::Split { across, side, size } => {
+                self.split_off(across, side, size, out)?;
+            }
             WindowCommand::Close { force, hide } => return self.close(force, hide, out),
             WindowCommand::Only { force } => self.only(force)?,
             WindowCommand::Tab(command) => return self.tab_command(command, out),
@@ -647,8 +684,8 @@ impl Visual {
             None => name.to_owned(),
         };
         match key {
-            b's' | b'S' => self.split(false, bu_lines::Side::Usual, count)?,
-            b'v' => self.split(true, bu_lines::Side::Usual, count)?,
+            b's' | b'S' => self.split_off(false, bu_lines::Side::Usual, count, out)?,
+            b'v' => self.split_off(true, bu_lines::Side::Usual, count, out)?,
             b'n' => return self.run_quietly(numbered("new").as_bytes(), out),
             b'^' if count.is_none() && self.editor.alternate().is_none() => {
                 return Err("No alternate filename");
