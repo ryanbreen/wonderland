@@ -189,7 +189,10 @@ the same two files to name users and groups. So does the `owners` case of `find`
 macOS also allows, to look up the owner and the group of a file. The `pwck` suite can read
 `/etc/group`, and the `grpck` suite `/etc/passwd`, on both. The `mke2fs`,
 `mkfs-ext2`, `mkfs-ext3`, and `mkfs-ext4` suites can read `/etc/mke2fs.conf`, which has
-the settings of each type, where there is one.
+the settings of each type, where there is one. The `sendmail` suite can read
+`/etc/mail/sendmail.cf`, `/etc/mail/local-host-names`, the aliases, and `/etc/hosts`,
+where the system has them, because sendmail sends nothing with a configuration that it
+cannot read.
 
 On Linux the `choom` suite can read and write `/proc/self/oom_score_adj`,
 which its `run` cases read back through `cat`, and the `pipesz` suite can
@@ -259,6 +262,7 @@ tab-separated fields. Case IDs refer to the shared manifest.
 | `full-extract` | `create` | `tree-bytes` | Probe the single non-UTF-8 output name among several tree entries. |
 | `relative` | `nice` | `inherited` | Add the inherited niceness to the zero-baseline capture and apply the host ceiling. |
 | `effective` | `account` | `inherited` | Replace the guest account in the capture with what the host's `id -un` (`whoami`) or `id -Gn` (`groups`) prints. |
+| `named` | `members` | `macos` | On macOS, require the groups that the host's `id -Gn root` prints. Each folder that a Mac shares can add one. |
 | `version` | `run` | `unprivileged` | Run this case of a `BTEST_ROOT` suite as the invoking account. It ends before any privileged call. |
 | `invalid` | `run` | `inherited-name` | The same, for a case whose `BTEST_HOST_INITIAL` names the guest. The host keeps its own name in place of that one. |
 | `addresses` | `query` | `inherited` | For `hostname`, require what the host's own tools print instead of the guest golden. |

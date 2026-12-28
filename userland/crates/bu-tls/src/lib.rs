@@ -35,7 +35,7 @@ mod session;
 mod srp;
 mod wait;
 pub use bu_cipher::locked::Shut;
-pub use cert::{endpoint, printable, Naming, Revocations, Sheet, Status};
+pub use cert::{endpoint, printable, Card, Naming, Revocations, Sheet, Status};
 pub use client::{Authorities, Client, Grounds, Settings, Trust, Version};
 pub use identity::{Identity, IdentityError};
 pub use keylog::KeyLog;

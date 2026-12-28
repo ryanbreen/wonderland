@@ -2,15 +2,12 @@
 use crate::{
     conf::*,
     log::{failure, shown},
+    opened::{self, Opened},
     request::{encode, Escaped},
     serve::{as_path, is_unsafe, Body, Exchange, Location, Outcome, Piece, Reply},
 };
 use bu_time::{Timestamp, Zone};
-use std::{
-    fs::{self, File, OpenOptions},
-    io,
-    os::unix::fs::{MetadataExt, OpenOptionsExt},
-};
+use std::{fs, io, os::unix::fs::MetadataExt};
 
 /// The type of the answer: by the end of the URI, or the one for all others.
 pub fn kind(x: &Exchange) -> Option<Vec<u8>> {
@@ -40,6 +37,7 @@ fn trouble(error: &io::Error) -> (u16, Level) {
     match error.kind() {
         io::ErrorKind::NotFound => (404, Level::Error),
         io::ErrorKind::PermissionDenied => (403, Level::Error),
+        _ if error.raw_os_error() == Some(opened::LOOP) => (403, Level::Error),
         _ if is_no_name => (404, Level::Error),
         _ => (500, Level::Crit),
     }
@@ -50,13 +48,6 @@ fn give_up(x: &Exchange, call: &str, path: &[u8], error: &io::Error) -> Outcome 
         x.log(level, &failure(call, path, error));
     }
     Outcome::Status(code)
-}
-/// Open a file for reading. One that is a pipe does not hold the server up.
-fn open(path: &[u8]) -> io::Result<File> {
-    OpenOptions::new()
-        .read(true)
-        .custom_flags(bu_sys::OpenFlags::NONBLOCK as i32)
-        .open(as_path(path))
 }
 
 /// The content of the present URI.
@@ -92,16 +83,15 @@ pub fn find(x: &mut Exchange) -> Outcome {
             return outcome;
         }
     }
-    let opened = open(&file).and_then(|opened| Ok((opened.metadata()?, opened)));
-    let (found, opened) = match opened {
-        Ok(opened) => opened,
-        Err(error) => return give_up(x, "open()", &file, &error),
+    let found = match opened::find(x, &file, true) {
+        Ok(found) => found,
+        Err(missing) => return give_up(x, missing.call, &file, &missing.error),
     };
-    if found.is_dir() {
+    if found.facts.is_folder {
         x.location = Some(Location::new(x.with_slash()));
         return Outcome::Status(301);
     }
-    if !found.is_file() {
+    if !found.facts.is_file {
         let shown = shown(&file);
         x.log(Level::Crit, &format!("\"{shown}\" is not a regular file"));
         return Outcome::Status(404);
@@ -109,13 +99,13 @@ pub fn find(x: &mut Exchange) -> Outcome {
     if posts {
         return Outcome::Status(405);
     }
-    give(x, opened, &found, false)
+    give(x, found, false)
 }
 
 /// Answer with a file, or with less of an answer, as the conditions of the client have it.
-fn give(x: &mut Exchange, file: File, found: &fs::Metadata, is_packed: bool) -> Outcome {
+fn give(x: &mut Exchange, found: Opened, is_packed: bool) -> Outcome {
     let settings = x.settings();
-    let (size, modified) = (found.len(), found.mtime());
+    let (size, modified) = (found.facts.size, found.facts.modified);
     let etag = settings.etag.then(|| format!("\"{modified:x}-{size:x}\""));
     let reply = Reply {
         status: 200,
@@ -127,7 +117,11 @@ fn give(x: &mut Exchange, file: File, found: &fs::Metadata, is_packed: bool) -> 
         has_ranges: true,
         is_silent: false,
         body: Body {
-            file: Some(file),
+            file: found.file,
+            align: match found.is_direct {
+                true => settings.directio_alignment,
+                false => 0,
+            },
             pieces: [Piece::File(0, size)].into(),
             ..Body::default()
         },
@@ -220,10 +214,10 @@ fn twin(x: &mut Exchange, file: &[u8]) -> Option<Outcome> {
         return None;
     }
     let path = [file, b".gz"].concat();
-    let opened = open(&path).ok()?;
-    let found = opened.metadata().ok().filter(fs::Metadata::is_file)?;
+    let found = opened::find(x, &path, true).ok();
+    let found = found.filter(|found| found.facts.is_file)?;
     x.varies = settings.gzip_static == Extent::On;
-    is_taken.then(|| give(x, opened, &found, true))
+    is_taken.then(|| give(x, found, true))
 }
 
 /// Go to any file of the folder, with random_index.
@@ -283,10 +277,10 @@ fn index(x: &mut Exchange, folder: &[u8]) -> Option<Outcome> {
         if name.is_empty() || is_unsafe(&name) {
             continue;
         }
-        let error = match open(&file).and_then(|file| file.metadata()) {
-            Ok(found) if found.is_dir() => continue,
+        let error = match opened::find(x, &file, true) {
+            Ok(found) if found.facts.is_folder => continue,
             Ok(_) => return Some(Outcome::Uri([&x.path[..], &name].concat(), x.args.clone())),
-            Err(error) => error,
+            Err(missing) => missing.error,
         };
         let (code, level) = trouble(&error);
         // Without its folder no other index can be there either.

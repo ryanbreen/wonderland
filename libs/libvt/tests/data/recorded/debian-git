@@ -1,0 +1,134 @@
+> 
+< \e[?2004h$ 
+= 2 0
+0 $
+> git --no-pager log --oneline --graph --all --decorate --color\x0d
+< git --no-pager log --oneline --graph --all --decorate --color\x0d
+< \e[?2004l\x0d*   \e[33m2d61f19\e[m\e[33m (\e[m\e[1;36mHEAD\e[m\e[33m -> \e[m\e[1;32mmain\e[m\e[33m)\e[m Merge side\x0d
+< \e[31m|\e[m\e[32m\\\e[m  \x0d
+< \e[31m|\e[m * \e[33mf7ebd62\e[m\e[33m (\e[m\e[1;32mside\e[m\e[33m)\e[m On the side: café\x0d
+< * \e[32m|\e[m \e[33m2f9f201\e[m On main\x0d
+< \e[32m|\e[m\e[32m/\e[m  \x0d
+< * \e[33m0987c87\e[m First commit\x0d
+< \e[?2004h$ 
+= 2 7
+0 $ git --no-pager log --oneline --graph --all --decorate --color
+1 *   \e[33m2d61f19 (\e[1m\e[36mHEAD\e[0m\e[33m -> \e[1m\e[32mmain\e[0m\e[33m)\e[39m Merge side
+2 \e[31m|\e[32m\\\e[39m
+3 \e[31m|\e[39m * \e[33mf7ebd62 (\e[1m\e[32mside\e[0m\e[33m)\e[39m On the side: café
+4 * \e[32m|\e[39m \e[33m2f9f201\e[39m On main
+5 \e[32m|/\e[39m
+6 * \e[33m0987c87\e[39m First commit
+7 $
+> git diff\x0d
+< git diff\x0d
+< \e[?2004l\x0d\x0d\e[1mdiff --git a/text.txt b/text.txt\e[m\e[m\x0d
+< \e[1mindex b1eeb61..9f2eeb0 100644\e[m\e[m\x0d
+< \e[1m--- a/text.txt\e[m\e[m\x0d
+< \e[1m+++ b/text.txt\e[m\e[m\x0d
+< \e[36m@@ -1,6 +1,6 @@\e[m\e[m\x0d
+<  line 1 alpha\e[m\e[m\x0d
+<  line 2 alpha beta\e[m\e[m\x0d
+< \e[31m-line 3 alpha beta gamma\e[m\e[m\x0d
+< \e[32m+\e[m\e[32mline three alpha beta gamma\e[m\e[m\x0d
+<  line 4 alpha beta gamma delta\e[m\e[m\x0d
+<  line 5 alpha beta gamma delta epsilon\e[m\e[m\x0d
+<  line 6 alpha beta gamma delta epsilon zeta\e[m\e[m\x0d
+< \e[36m@@ -27,7 +27,7 @@\e[m \e[mline 26 alpha beta\e[m\e[m\x0d
+<  line 27 alpha beta gamma\e[m\e[m\x0d
+<  line 28 alpha beta gamma delta\e[m\e[m\x0d
+<  line 29 alpha beta gamma delta epsilon\e[m\e[m\x0d
+< \e[31m-line 30 alpha beta gamma delta epsilon zeta\e[m\e[m\x0d
+< \e[32m+\e[m\e[32mline thirty Müller alpha beta gamma delta epsilon zeta\e[m\e[m\x0d
+<  line 31 alpha beta gamma delta epsilon zeta eta\e[m\e[m\x0d
+<  line 32 \e[m\e[m\x0d
+<  line 33 alpha\e[m\e[m\x0d
+< \x0d\e[K\e[?2004h$ 
+= 2 23
+0 * \e[33m0987c87\e[39m First commit
+1 $ git diff
+2 \e[1mdiff --git a/text.txt b/text.txt\e[0m
+3 \e[1mindex b1eeb61..9f2eeb0 100644\e[0m
+4 \e[1m--- a/text.txt\e[0m
+5 \e[1m+++ b/text.txt\e[0m
+6 \e[36m@@ -1,6 +1,6 @@\e[39m
+7  line 1 alpha
+8  line 2 alpha beta
+9 \e[31m-line 3 alpha beta gamma\e[39m
+10 \e[32m+line three alpha beta gamma\e[39m
+11  line 4 alpha beta gamma delta
+12  line 5 alpha beta gamma delta epsilon
+13  line 6 alpha beta gamma delta epsilon zeta
+14 \e[36m@@ -27,7 +27,7 @@\e[39m line 26 alpha beta
+15  line 27 alpha beta gamma
+16  line 28 alpha beta gamma delta
+17  line 29 alpha beta gamma delta epsilon
+18 \e[31m-line 30 alpha beta gamma delta epsilon zeta\e[39m
+19 \e[32m+line thirty Müller alpha beta gamma delta epsilon zeta\e[39m
+20  line 31 alpha beta gamma delta epsilon zeta eta
+21  line 32
+22  line 33 alpha
+23 $
+> git status\x0d
+< git status\x0d
+< \e[?2004l\x0dOn branch main\x0d
+< Changes not staged for commit:\x0d
+<   (use "git add <file>..." to update what will be committed)\x0d
+<   (use "git restore <file>..." to discard changes in working directory)\x0d
+< \x09\e[31mmodified:   text.txt\e[m\x0d
+< \x0d
+< no changes added to commit (use "git add" and/or "git commit -a")\x0d
+< \e[?2004h$ 
+= 2 23
+0  line 2 alpha beta
+1 \e[31m-line 3 alpha beta gamma\e[39m
+2 \e[32m+line three alpha beta gamma\e[39m
+3  line 4 alpha beta gamma delta
+4  line 5 alpha beta gamma delta epsilon
+5  line 6 alpha beta gamma delta epsilon zeta
+6 \e[36m@@ -27,7 +27,7 @@\e[39m line 26 alpha beta
+7  line 27 alpha beta gamma
+8  line 28 alpha beta gamma delta
+9  line 29 alpha beta gamma delta epsilon
+10 \e[31m-line 30 alpha beta gamma delta epsilon zeta\e[39m
+11 \e[32m+line thirty Müller alpha beta gamma delta epsilon zeta\e[39m
+12  line 31 alpha beta gamma delta epsilon zeta eta
+13  line 32
+14  line 33 alpha
+15 $ git status
+16 On branch main
+17 Changes not staged for commit:
+18   (use "git add <file>..." to update what will be committed)
+19   (use "git restore <file>..." to discard changes in working directory)
+20         \e[31mmodified:   text.txt\e[39m
+21 
+22 no changes added to commit (use "git add" and/or "git commit -a")
+> git branch -v\x0d
+< git branch -v\x0d
+< \e[?2004l\x0d\x0d* \e[32mmain\e[m 2d61f19 Merge side\e[m\x0d
+<   side\e[m f7ebd62 On the side: café\e[m\x0d
+< \x0d\e[K\e[?2004h$ 
+= 2 23
+0  line 4 alpha beta gamma delta
+1  line 5 alpha beta gamma delta epsilon
+2  line 6 alpha beta gamma delta epsilon zeta
+3 \e[36m@@ -27,7 +27,7 @@\e[39m line 26 alpha beta
+4  line 27 alpha beta gamma
+5  line 28 alpha beta gamma delta
+6  line 29 alpha beta gamma delta epsilon
+7 \e[31m-line 30 alpha beta gamma delta epsilon zeta\e[39m
+8 \e[32m+line thirty Müller alpha beta gamma delta epsilon zeta\e[39m
+9  line 31 alpha beta gamma delta epsilon zeta eta
+10  line 32
+11  line 33 alpha
+12 $ git status
+13 On branch main
+14 Changes not staged for commit:
+15   (use "git add <file>..." to update what will be committed)
+16   (use "git restore <file>..." to discard changes in working directory)
+17         \e[31mmodified:   text.txt\e[39m
+18 
+19 no changes added to commit (use "git add" and/or "git commit -a")
+20 $ git branch -v
+21 * \e[32mmain\e[39m 2d61f19 Merge side
+22   side f7ebd62 On the side: café

@@ -487,7 +487,7 @@ pub(super) fn draw(e: &mut Editor, size: (usize, usize)) -> (Vec<Vec<u8>>, (usiz
         // No text is open yet.
         let (row, col) = prompt(e, cols);
         screen[geo.status] = row;
-        if rows >= 5 {
+        if geo.help {
             for (i, row) in menus::help_rows(e.menu(), &e.o, cols)
                 .into_iter()
                 .enumerate()

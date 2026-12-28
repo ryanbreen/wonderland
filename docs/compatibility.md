@@ -70,8 +70,8 @@ the one that these cases were run from.
 | [lzop](https://www.lzop.org/) | 1.04 | same | lzop 1.04-2+b1 | 99 | `lzop` |
 | [GNU Sharutils](https://ftp.gnu.org/gnu/sharutils/) | 4.15.2 | same | sharutils 1:4.15.2-12 | 79 | `shar unshar uudecode uuencode` |
 | [GNU Bash](https://ftp.gnu.org/gnu/bash/) | 5.2.37 | same | bash 5.2.37-2+b10 | 284 | `bash` |
-| [Vim](https://github.com/vim/vim/tags) | 9.1.1230 | same | vim 2:9.1.1230-2+deb13u2, xxd 2:9.1.1230-2+deb13u2 | 181 | `ex vi view xxd` |
-| [GNU nano](https://ftp.gnu.org/gnu/nano/) | 8.4 | same | nano 8.4-1+deb13u1 | 129 | `nano rnano` |
+| [Vim](https://github.com/vim/vim/tags) | 9.1.1230 | same | vim 2:9.1.1230-2+deb13u2, xxd 2:9.1.1230-2+deb13u2 | 184 | `ex vi view xxd` |
+| [GNU nano](https://ftp.gnu.org/gnu/nano/) | 8.4 | same | nano 8.4-1+deb13u1 | 130 | `nano rnano` |
 | [GNU ed](https://ftp.gnu.org/gnu/ed/) | 1.21.1 | same | ed 1.21.1-1 | 82 | `ed red` |
 | [hexedit](https://github.com/pixel/hexedit/tags) | 1.6 | same | hexedit 1.6-2 | 15 | `hexedit` |
 | [GNU less](https://www.greenwoodsoftware.com/less/) | 668 | same | less 668-1 | 180 | `less lessecho lesskey` |
@@ -110,7 +110,7 @@ the one that these cases were run from.
 | [GNU gettext](https://ftp.gnu.org/gnu/gettext/) | 0.23.1 | same | gettext-base 0.23.1-2 | 107 | `envsubst gettext ngettext` |
 | [curl](https://curl.se/changes.html) | 8.14.1 | same | curl 8.14.1-2+deb13u7 | 1,076 | `curl` |
 | [GNU Wget](https://ftp.gnu.org/gnu/wget/) | 1.25.0 | same | wget 1.25.0-2 | 245 | `wget` |
-| [nginx](https://nginx.org/en/CHANGES-1.26) | 1.26.3 | same | nginx 1.26.3-3+deb13u12 | 96 | `teapot` |
+| [nginx](https://nginx.org/en/CHANGES-1.26) | 1.26.3 | same | nginx 1.26.3-3+deb13u12 | 104 | `teapot` |
 | [Certbot](https://eff-certbot.readthedocs.io/) | 4.0.0 | same | certbot 4.0.0-2+deb13u1 | 87 | `waxseal` |
 | [OpenSSH](https://www.openssh.org/releasenotes.html) | 10.0p1 | same | openssh-client 1:10.0p1-7+deb13u4, openssh-server 1:10.0p1-7+deb13u4, openssh-sftp-server 1:10.0p1-7+deb13u4 | 117 | `scp sftp sftp-server ssh ssh-add ssh-agent ssh-copy-id ssh-keygen ssh-keyscan sshd` |
 | [iproute2](https://www.kernel.org/pub/linux/utils/net/iproute2/) | 6.15.0 | same | iproute2 6.15.0-1 | 243 | `ip ss` |
@@ -212,10 +212,9 @@ original does. Some cases of `dnsdomainname`, `groups`, `hostname`, `logname`, a
 | `getfacl` | FreeBSD | 1 | unknown | The original's output with the system's own group names. |
 | `getfacl` | macOS | 1 | unknown | The original's output with the system's own group names. |
 | `groups` | FreeBSD | 1 | FreeBSD 15.2 | The system's own accounts. |
-| `groups` | macOS | 1 | unknown | The system's own accounts. |
 | `setarch` | x86-64 | 7 | util-linux 2.41.5-0+deb13u1 | The original on an x86-64 kernel, with records of its own. |
 | `id` | FreeBSD | 2 | FreeBSD 15.2 | The system's own accounts. |
-| `id` | macOS | 2 | unknown | The system's own accounts. |
+| `id` | macOS | 1 | unknown | The system's own accounts. |
 | `info` | FreeBSD | 12 | unknown | GNU's output with the system's own value for a disabled terminal character. |
 | `info` | macOS | 12 | unknown | GNU's output with the system's own value for a disabled terminal character. |
 | `install` | FreeBSD | 2 | unknown | No record says. |
@@ -300,7 +299,7 @@ written by hand.
 | `top` | procps 4.0.4 | 49 | `help geometry once keys` |
 | `unzip` | none | 125 | `password-ask password-ask-none password-ask-empty` |
 | `uptime` | procps 4.0.4 | 2 | `operand` |
-| `vi` | none | 81 | `recover-edit term hangup window-long scriptout-joined` |
+| `vi` | none | 82 | `recover-edit term hangup window-long scriptout-joined` |
 | `watchdog` | watchdog 5.16 | 13 | `stop` |
 | `zip` | none | 102 | `sealed-ask sealed-differ` |
 
@@ -386,7 +385,7 @@ commands, not cases.
 | `numbers-dates` | GNU Coreutils 9.7 (24), GNU sed 4.9 (1), GNU Diffutils 3.10 (1), GNU bc 1.07.1 (1), dash 0.5.12 (1), GNU C Library 2.41 (1) |
 | `report-generator` | GNU Coreutils 9.7 (15), GNU Grep 3.11 (1), GNU sed 4.9 (1), GNU Awk 5.2.1 (1), dash 0.5.12 (1), util-linux 2.41.5 (1) |
 | `text-pipeline` | GNU Coreutils 9.7 (31), GNU Grep 3.11 (1), GNU sed 4.9 (1), GNU Awk 5.2.1 (1), GNU Diffutils 3.10 (2), dash 0.5.12 (1), util-linux 2.41.5 (2) |
-| `web-server` | GNU Coreutils 9.7 (9), GNU Grep 3.11 (1), dash 0.5.12 (1), util-linux 2.41.5 (1), curl 8.14.1 (1), nginx 1.26.3 (1), OpenBSD netcat 1.229 (1) |
+| `web-server` | GNU Coreutils 9.7 (11), GNU Grep 3.11 (1), GNU Gzip 1.13 (1), dash 0.5.12 (1), util-linux 2.41.5 (1), curl 8.14.1 (1), nginx 1.26.3 (1), OpenBSD netcat 1.229 (1) |
 
 ## Data that programs carry
 

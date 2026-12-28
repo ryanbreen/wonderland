@@ -1,0 +1,3 @@
+{prog}: the configuration file ./unknown-pool syntax is ok
+{prog}: [emerg] unknown thread pool "files" in ./unknown-pool:7
+{prog}: configuration file ./unknown-pool test failed

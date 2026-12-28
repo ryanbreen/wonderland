@@ -1,0 +1,2 @@
+{prog}: [emerg] no syslog server specified in ./syslog-without-a-server:5
+{prog}: configuration file ./syslog-without-a-server test failed

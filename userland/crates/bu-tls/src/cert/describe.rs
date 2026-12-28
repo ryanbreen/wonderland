@@ -321,6 +321,91 @@ fn name(mut sets: Der, style: Style) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// A name as RFC 2253 has it: from its end on, such as "CN=Name,O=Company\, Inc.,C=US".
+fn backwards(mut sets: Der) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    while sets.peek().is_some() {
+        let mut set = Der(sets.read(49)?);
+        let mut own = Vec::new();
+        while set.peek().is_some() {
+            let mut pair = set.seq()?;
+            let name = find(&PARTS, pair.oid()?);
+            let tag = pair.peek()?;
+            let (whole, raw) = pair.element(tag)?;
+            // What has no name here, or is no text, is shown as it is encoded.
+            let is_text = matches!(tag, 12 | 18 | 19 | 20 | 22 | 26 | 27 | 28 | 30);
+            let value = match name.starts_with(|c: char| c.is_ascii_digit()) || !is_text {
+                true => {
+                    let digits = whole.iter().map(|byte| format!("{byte:02X}"));
+                    format!("#{}", digits.collect::<String>()).into()
+                }
+                false => escaped(&text(tag, raw)),
+            };
+            own.push([name.as_bytes(), b"=", &value].concat());
+        }
+        own.reverse();
+        out.push(own.join(&b"+"[..]));
+    }
+    out.reverse();
+    Some(out.join(&b","[..]))
+}
+fn escaped(value: &str) -> Vec<u8> {
+    let mut out = Vec::new();
+    let last = value.len().wrapping_sub(1);
+    for (at, byte) in value.bytes().enumerate() {
+        match byte {
+            b',' | b'+' | b'"' | b'\\' | b'<' | b'>' | b';' => out.extend([b'\\', byte]),
+            b' ' if at == 0 || at == last => out.extend(b"\\ "),
+            b'#' if at == 0 => out.extend(b"\\#"),
+            32..127 => out.push(byte),
+            _ => out.extend(format!("\\{byte:02X}").bytes()),
+        }
+    }
+    out
+}
+
+/// What a certificate says about its holder, as a server passes it on to an application.
+pub struct Card {
+    /// The names from their end on, as RFC 2253 has them.
+    pub subject: Vec<u8>,
+    pub issuer: Vec<u8>,
+    /// The names as "/C=US/CN=Name".
+    pub old_subject: Vec<u8>,
+    pub old_issuer: Vec<u8>,
+    /// The number in pairs of digits.
+    pub serial: String,
+    pub start: String,
+    pub end: String,
+    /// The end in seconds since 1970.
+    pub until: i64,
+}
+impl Card {
+    /// Read a certificate. None when it is none.
+    pub fn read(raw: &[u8]) -> Option<Self> {
+        let mut own = Der::sequence(raw)?.seq()?;
+        if own.peek()? == 0xa0 {
+            own.read(0xa0)?;
+        }
+        let (negative, serial) = integer(own.read(2)?);
+        let serial: String = serial.iter().map(|byte| format!("{byte:02X}")).collect();
+        own.seq()?;
+        let issuer = own.seq()?;
+        let mut span = own.seq()?;
+        let (start, mut last) = (time(&mut span)?, span);
+        let subject = own.seq()?;
+        Some(Self {
+            subject: backwards(subject)?,
+            issuer: backwards(issuer)?,
+            old_subject: name(subject, Style::Slashes)?,
+            old_issuer: name(issuer, Style::Slashes)?,
+            serial: if negative { "-" } else { "" }.to_owned() + &serial,
+            start,
+            end: time(&mut span)?,
+            until: last.time()?,
+        })
+    }
+}
+
 const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];

@@ -38,8 +38,9 @@ case $1 in
         ;;
     term)
         # POSIX ex, Asynchronous Events: SIGTERM has SIGHUP semantics.
-        /pty 3000 '[{"wait":":","row":1,"col":1},
-          {"send":"1d\r"},{"wait":":","row":3,"col":1},
+        # No folder takes a copy for -r here, as only /work can be written, and ex says so after 1d.
+        /pty 3000 '[{"wait":":","row":3,"col":1},
+          {"send":"1d\r"},{"wait":":","row":6,"col":1},
           {"signal":15},{"exit":true}]' /ex tty doc >capture
         grep -Fx 'status 1' capture || { cat capture; exit 1; }
         cmp original doc
@@ -48,10 +49,10 @@ case $1 in
     cancel)
         # Signal the process directly with an unfinished destructive command.
         # Unlike a terminal-generated interrupt this leaves input queued.
-        /pty 3000 '[{"wait":":","row":1,"col":1},
-          {"send":"1d\r"},{"wait":":","row":3,"col":1},
-          {"send":"q!"},{"wait":":q!","row":3,"col":1},
-          {"signal":2},{"wait":":","row":4,"col":1},
+        /pty 3000 '[{"wait":":","row":3,"col":1},
+          {"send":"1d\r"},{"wait":":","row":6,"col":1},
+          {"send":"q!"},{"wait":":q!","row":6,"col":1},
+          {"signal":2},{"wait":":","row":7,"col":1},
           {"send":"wq\r"},{"exit":true}]' /ex tty doc
         printf 'two\377\n' | cmp - doc
         ;;

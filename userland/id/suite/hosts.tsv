@@ -1,4 +1,4 @@
 primary	stdout	macos
-members	stdout	macos
+members	members	macos
 primary	stdout	freebsd
 members	stdout	freebsd

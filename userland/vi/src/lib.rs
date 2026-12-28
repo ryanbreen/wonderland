@@ -804,11 +804,18 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                     vi.print(&text, rows);
                 }
                 let left = std::mem::take(&mut out.text);
-                vi.fold_message((rows, cols));
                 let changed = revision.1 != vi.editor.buffer.revision();
-                if !revision.0 && changed && !vi.said && vi.editor.readonly() {
-                    vi.say("W10: Warning: Changing a readonly file");
+                if !revision.0 && changed && vi.editor.readonly() {
+                    let warning = b"W10: Warning: Changing a readonly file";
+                    if !vi.said || vi.typed {
+                        // The command itself on the message line is no answer.
+                        vi.say(warning);
+                    } else if vi.noted && vi.cut == edit::Cut::Usual && vi.editor.buffer.modified()
+                    {
+                        vi.message.splice(0..0, [warning, &b"\n"[..]].concat());
+                    }
                 }
+                vi.fold_message((rows, cols));
                 if parts.screen.is_none() && std::mem::take(&mut vi.editor.hushed) {
                     parts.tty.raw()?;
                     parts.resume()?;

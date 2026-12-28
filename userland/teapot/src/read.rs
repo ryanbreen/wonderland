@@ -1,6 +1,7 @@
 //! Read a configuration: its blocks, its included files, and what comes of them at the end.
 use crate::{
     cache,
+    charset::Table,
     conf::*,
     directives::{
         self,
@@ -95,6 +96,7 @@ pub struct Reader<'a> {
     /// The names of each server, with their patterns.
     pub server_names: Vec<Vec<ServerName>>,
     pub maps: Vec<Lookup>,
+    pub charsets: Vec<Table>,
     pub names: Names,
     pub logs: Files,
     pub formats: Vec<Rc<Format>>,
@@ -104,6 +106,12 @@ pub struct Reader<'a> {
     /// The caches, each with where it is.
     pub caches: Vec<(cache::Plan, String)>,
     pub hostname: Vec<u8>,
+    /// The same as the system writes it.
+    pub host: Vec<u8>,
+    /// The directives without an effect that came, each with its block.
+    pub idle: Vec<(usize, &'static str)>,
+    /// The pools of threads that directives name, each with its place.
+    pub pools: Vec<(Vec<u8>, String)>,
     /// The block that directives go to, and its place.
     pub at: usize,
     pub place: u16,
@@ -311,14 +319,15 @@ impl Reader<'_> {
 
     /// Read what TLS needs. The answer has what the servers share, and whether there are keys.
     fn furnish(&mut self, before: Option<&Memory>) -> Result<(Memory, bool), Fault> {
-        let place = |server: &Server| {
-            let settings = Rc::clone(&self.nodes[server.node].settings);
-            (settings, server.place.clone())
+        let named = |server: &Server| tls::Named {
+            settings: Rc::clone(&self.nodes[server.node].settings),
+            names: server.names.clone(),
+            place: server.place.clone(),
         };
-        let servers: Vec<_> = self.servers.iter().map(place).collect();
-        let is_used = |(settings, _): &(Rc<Settings>, _)| !settings.ssl_certificate.is_empty();
+        let servers: Vec<_> = self.servers.iter().map(named).collect();
+        let is_used = |server: &tls::Named| !server.settings.ssl_certificate.is_empty();
         let has_keys = servers.iter().any(is_used);
-        let life = has_keys.then(|| tls::longest(servers.iter().map(|(settings, _)| settings)));
+        let life = has_keys.then(|| tls::longest(servers.iter().map(|server| &server.settings)));
         let memory = Memory::new(
             &self.zones,
             self.caches.iter().map(|(plan, _)| plan),
@@ -352,6 +361,7 @@ impl Reader<'_> {
             memory: &memory,
             ways: self.ways,
             known: Default::default(),
+            callers: Default::default(),
             outward: Default::default(),
             tell: self.tell,
         };
@@ -374,6 +384,7 @@ impl Reader<'_> {
         let fail = |text: &str| Err(Fault::Placed(Level::Emerg, text.into()));
         self.settle();
         self.check_referers()?;
+        directives::check_charsets(self).map_err(|text| Fault::Placed(Level::Emerg, text))?;
         let groups = self.gather_groups()?;
         if let Some(name) = self.names.unknown() {
             return fail(&format!("unknown \"{name}\" variable"));
@@ -420,6 +431,7 @@ impl Reader<'_> {
             self.main.user =
                 Some(directives::nobody().map_err(|text| Fault::Placed(Level::Emerg, text))?);
         }
+        directives::check_pools(self).map_err(|text| Fault::Placed(Level::Emerg, text))?;
         let opened = self.logs.open(None);
         opened.map_err(|text| Fault::Placed(Level::Emerg, text))?;
         if let Some(zone) = self.zones.iter().find(|zone| zone.size.is_none()) {
@@ -505,8 +517,6 @@ impl Reader<'_> {
                     Rc::new(vec![AccessLog {
                         file: LogTarget::File(self.logs.add(crate::ACCESS_LOG.as_bytes())),
                         format: self.formats[0].clone(),
-                        buffer: 0,
-                        flush: None,
                         only: None,
                     }])
                 });
@@ -712,6 +722,7 @@ pub fn configuration(
         servers: Vec::new(),
         server_names: Vec::new(),
         maps: Vec::new(),
+        charsets: Vec::new(),
         names,
         logs: Files::default(),
         formats: vec![combined],
@@ -719,6 +730,9 @@ pub fn configuration(
         zones: Vec::new(),
         caches: Vec::new(),
         hostname: hostname.to_ascii_lowercase(),
+        host: hostname.clone(),
+        idle: Vec::new(),
+        pools: Vec::new(),
         at: 0,
         place: place::MAIN,
         ways,
@@ -744,6 +758,7 @@ pub fn configuration(
         nodes: reader.nodes,
         servers: reader.servers,
         maps: reader.maps,
+        charsets: Rc::new(reader.charsets),
         stands: reader.names.stands(),
         names: reader.names,
         listeners: listen::gather(reader.sites),

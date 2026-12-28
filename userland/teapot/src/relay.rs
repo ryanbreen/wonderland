@@ -28,6 +28,7 @@ use std::{
     fs::File,
     io,
     rc::Rc,
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -534,7 +535,7 @@ impl Exchange {
     }
     /// The next part of an answer that goes to a cache, where it is large: the file, and from where
     /// to where.
-    pub fn kept_part(&mut self) -> Option<(File, u64, u64)> {
+    pub fn kept_part(&mut self) -> Option<(Arc<File>, u64, u64)> {
         if !self.upstream.as_deref().is_some_and(Relay::is_storing) {
             return None;
         }
@@ -614,7 +615,7 @@ impl Relay {
         x.add_beside(rest);
     }
     /// A large part of what is here, which the file of the cache has as well.
-    fn kept_part(&mut self, x: &Exchange) -> Option<(File, u64, u64)> {
+    fn kept_part(&mut self, x: &Exchange) -> Option<(Arc<File>, u64, u64)> {
         let size = self.spool.len();
         if size < PART as u64 / 2 {
             return None;
@@ -622,7 +623,7 @@ impl Relay {
         // Without it, the client still gets all of this from memory.
         let (file, end) = self.whole(x)?;
         self.spool.clear();
-        Some((file, end - size, end))
+        Some((Arc::new(file), end - size, end))
     }
     /// The file of a cache, or the one that the answer becomes, and how much is in it.
     fn whole(&mut self, x: &Exchange) -> Option<(File, u64)> {
@@ -827,7 +828,7 @@ impl Relay {
             false => Piece::File(entry.from, entry.to),
         };
         reply.body.pieces = [piece].into();
-        (reply.body.file, reply.body.base) = (Some(entry.file), entry.from);
+        (reply.body.file, reply.body.base) = (Some(Arc::new(entry.file)), entry.from);
         match x.have_slices(reply) {
             Outcome::Reply(reply) => weigh(x, &settings, reply),
             outcome => outcome,
@@ -1962,10 +1963,18 @@ impl Relay {
     }
     fn pull(&mut self, x: &mut Exchange) -> Pulled {
         self.spool.forget();
-        if self.spool.len() == 0 {
-            self.read_on(x, self.most().min(PART));
+        // Many small parts would cost more than they are worth.
+        let least = match self.is_buffered {
+            true => x.settings().postpone_output as u64,
+            false => 0,
+        };
+        let room = self.most().min(PART.max(least as usize));
+        if self.spool.len() == 0 || self.spool.len() < least {
+            self.read_on(x, room);
         }
         match self.stage {
+            // Where no more fits into memory, what is there has to go out first.
+            Stage::Relay if self.spool.len() < least && self.spool.held() < room => Pulled::Dry,
             _ if self.spool.len() > 0 => Pulled::Some,
             Stage::Broken => Pulled::Broken,
             Stage::Relay => Pulled::Dry,
