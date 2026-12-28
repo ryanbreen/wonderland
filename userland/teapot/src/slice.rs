@@ -131,7 +131,7 @@ impl Slices {
     /// Ask for the slice that the next byte begins.
     fn ask(&mut self, x: &mut Exchange) {
         self.slice.at = self.at;
-        x.slice = Some(self.slice.clone());
+        x.slice = Some(Box::new(self.slice.clone()));
         x.begin_slice(self.slice.clone());
     }
     pub fn is_over(&self) -> bool {
@@ -197,9 +197,9 @@ impl Exchange {
     pub fn slice_range(&mut self) -> Option<Vec<u8>> {
         let size = self.settings().slice;
         if self.slice.is_none() && !self.is_inner && self.status == 0 && size != 0 {
-            self.slice = Some(Slice::first(self, size));
+            self.slice = Some(Box::new(Slice::first(self, size)));
         }
-        self.slice.as_ref().map(Slice::range)
+        self.slice.as_deref().map(Slice::range)
     }
     /// Have the answer to the request for the first slice stand for the whole file. The answer
     /// says itself where it is no slice.
@@ -238,7 +238,7 @@ impl Exchange {
                 is_next: false,
                 from: 0,
                 to: slice.total,
-                slice,
+                slice: *slice,
             })),
             ..Body::default()
         };

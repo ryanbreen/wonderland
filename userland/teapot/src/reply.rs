@@ -17,6 +17,7 @@ use crate::{
 };
 use bu_flate::{GzipPacker, GzipUnpacker};
 use std::{
+    cell::RefCell,
     fs::File,
     io,
     os::unix::fs::FileExt,
@@ -1089,7 +1090,34 @@ impl Body {
     }
 }
 
+thread_local! {
+    /// Buffers that answers had for the parts of their bodies. It costs more to get a new one from
+    /// the system than to fill it.
+    static ROOMS: RefCell<Vec<Vec<u8>>> = const { RefCell::new(Vec::new()) };
+}
+/// Leave a buffer to the answers behind this one, unless there are many, or its size is one that
+/// the allocator has at hand, or a rare one.
+pub fn leave_room(mut room: Vec<u8>) {
+    ROOMS.with_borrow_mut(|rooms| {
+        if (1 << 10..=1 << 16).contains(&room.capacity()) && rooms.len() < 8 {
+            room.clear();
+            rooms.push(room);
+        }
+    });
+}
+impl Drop for Output {
+    fn drop(&mut self) {
+        leave_room(std::mem::take(&mut self.room));
+    }
+}
 impl Output {
+    fn take_room(&mut self) -> Vec<u8> {
+        let room = std::mem::take(&mut self.room);
+        match room.capacity() {
+            0 => ROOMS.with_borrow_mut(Vec::pop).unwrap_or_default(),
+            _ => room,
+        }
+    }
     /// The text of a block in a page, in place of an answer within that.
     pub fn of_stub(stub: Stub) -> Self {
         Self {
@@ -1310,7 +1338,7 @@ impl Output {
                 }
                 continue;
             }
-            let mut block = std::mem::take(&mut self.room);
+            let mut block = self.take_room();
             block.clear();
             match x.read_part(&mut block, self.block) {
                 Ok(Pulled::Some) => return Ok(Next::Bytes(block, false)),
@@ -1353,7 +1381,7 @@ impl Output {
     fn next_of_page(&mut self, x: &mut Exchange, page: &mut Page) -> io::Result<Next> {
         loop {
             let fed = self.feed(x, page)?;
-            let mut block = std::mem::take(&mut self.room);
+            let mut block = self.take_room();
             block.clear();
             let given = page.give(x, &mut block, self.block)?;
             if !matches!(given, Pulled::Broken) && (!block.is_empty() || page.is_over()) {
@@ -1373,7 +1401,7 @@ impl Output {
         }
     }
     fn next_piece(&mut self, x: &mut Exchange) -> io::Result<Next> {
-        let mut block = std::mem::take(&mut self.room);
+        let mut block = self.take_room();
         block.clear();
         match self.body.is_open {
             _ if self.unpacker.as_ref().is_some_and(|own| !own.is_done()) => (),

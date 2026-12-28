@@ -260,7 +260,7 @@ impl Inner {
         let x = &mut self.x;
         if let (Ok(reply), Some(slice), true) = (&result, x.slice.clone(), x.is_part) {
             let status = reply.status;
-            return self.take_slice(slice, status, result);
+            return self.take_slice(*slice, status, result);
         }
         let result = result.and_then(|reply| reply::finish(x, reply, true));
         let fails = result.is_ok() && !(200..300).contains(&x.status);
@@ -335,7 +335,7 @@ impl Exchange {
     fn inner(&self, path: &[u8]) -> Box<Self> {
         let clock = Rc::clone(&self.clock);
         let (config, link) = (Rc::clone(&self.config), Rc::clone(&self.link));
-        let mut x = Self::new(config, clock, link, self.request.clone(), self.server);
+        let mut x = Self::new(config, clock, link, Rc::clone(&self.request), self.server);
         (x.number, x.real, x.started) = (self.number, self.real, self.started);
         (x.path, x.args) = (path.into(), None);
         x.holds.clone_from(&self.holds);
@@ -436,7 +436,7 @@ impl Exchange {
         (x.method, x.is_part) = (b"GET".to_vec(), true);
         // What the client says of its copy, of a range, and of codings is about the whole answer.
         let is_of_whole = |name: &[u8]| is_ours(name) || name == b"accept-encoding";
-        x.request.drop_fields(is_of_whole);
+        Rc::make_mut(&mut x.request).drop_fields(is_of_whole);
         x
     }
     /// Begin a request whose answer has a place in a page, or the stub where that fails.
@@ -456,6 +456,12 @@ impl Exchange {
     /// How many of these are not over.
     pub fn included(&self) -> usize {
         self.beside.as_deref().map_or(0, |own| own.included.len())
+    }
+    /// Whether some of these have not begun, which they do before the client waits for them.
+    pub fn has_new(&self) -> bool {
+        let is_new = |part: &Inner| matches!(part.at, At::Start);
+        let own = self.beside.as_deref();
+        own.is_some_and(|own| own.included.iter().any(|part| is_new(part)))
     }
     /// Append at most so many bytes of the answer of the first of them, whose code is here too. It
     /// is over after its end, and after a fault.
@@ -484,7 +490,7 @@ impl Exchange {
     /// Begin the request for another slice of the same answer.
     pub fn begin_slice(&mut self, slice: Slice) {
         let mut x = self.again();
-        x.slice = Some(slice);
+        x.slice = Some(Box::new(slice));
         x.status = self.status;
         if self.request.body != Length::Nothing && self.is_uploaded {
             match self.upload.copy() {

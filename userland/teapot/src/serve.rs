@@ -205,7 +205,7 @@ pub struct Exchange {
     pub number: usize,
     /// The client, if a server that is trusted names another one than itself.
     pub real: Option<client::Real>,
-    pub request: Request,
+    pub request: Rc<Request>,
     pub server: usize,
     pub node: usize,
     pub method: Vec<u8>,
@@ -213,7 +213,7 @@ pub struct Exchange {
     pub path: Vec<u8>,
     pub args: Option<Vec<u8>>,
     pub own: Vec<Option<Vec<u8>>>,
-    pub groups: Option<(Vec<u8>, bu_pcre::Captures)>,
+    pub groups: Option<Box<(Vec<u8>, bu_pcre::Captures)>>,
     pub started: Instant,
     pub status: u16,
     /// The code that an error page has in place of its own.
@@ -281,7 +281,7 @@ pub struct Exchange {
     pub upstream: Option<Box<Relay>>,
     pub attempts: Vec<Attempt>,
     /// The slice of the answer that is under way.
-    pub slice: Option<Slice>,
+    pub slice: Option<Box<Slice>>,
     /// What came of the cache, and the right to get a new answer for it.
     pub kept: Option<Kept>,
     /// The Last-Modified and the ETag of an answer whose time is over, for the question whether it
@@ -298,7 +298,7 @@ pub struct Exchange {
     pub proxy_port: Option<Vec<u8>>,
     /// The body of the request, how much of it came, whether that is all, and whether another
     /// server has any use for it.
-    pub upload: Spool,
+    pub upload: Box<Spool>,
     pub uploaded: u64,
     pub is_uploaded: bool,
     pub has_upload: bool,
@@ -320,6 +320,9 @@ pub struct Exchange {
     pub link_end: Option<Vec<u8>>,
 }
 
+/// The allocator has blocks up to this size at hand, and asks the system for larger ones.
+const _: () = assert!(size_of::<Exchange>() <= 1024);
+
 /// How many times a request may go to another URI.
 const TURNS: usize = 10;
 
@@ -328,7 +331,7 @@ impl Exchange {
         config: Rc<Config>,
         clock: Rc<Clock>,
         link: Rc<Link>,
-        request: Request,
+        request: Rc<Request>,
         server: usize,
     ) -> Self {
         let node = config.servers[server].node;
@@ -392,7 +395,7 @@ impl Exchange {
             toward: Vec::new(),
             proxy_host: None,
             proxy_port: None,
-            upload: Spool::default(),
+            upload: Box::default(),
             uploaded: 0,
             is_uploaded: false,
             has_upload: false,
@@ -478,8 +481,11 @@ impl Exchange {
     /// Go on as if the request had no body. Nobody gets what is here of it, or what still comes.
     pub fn drop_body(&mut self) {
         self.is_lost |= !matches!(self.request.body, Length::Nothing | Length::Bytes(0));
-        (self.request.body, self.is_uploaded) = (Length::Nothing, true);
-        (self.upload, self.uploaded, self.is_spent) = (Spool::default(), 0, false);
+        if self.request.body != Length::Nothing {
+            Rc::make_mut(&mut self.request).body = Length::Nothing;
+        }
+        self.is_uploaded = true;
+        (self.upload, self.uploaded, self.is_spent) = (Box::default(), 0, false);
     }
     /// Be a request of this server.
     pub fn begin_inner(&mut self) {
@@ -487,8 +493,8 @@ impl Exchange {
     }
     /// Have a body that is here already.
     pub fn have_upload(&mut self, body: Length, upload: Spool, size: u64) {
-        self.request.body = body;
-        (self.upload, self.uploaded, self.is_uploaded) = (upload, size, true);
+        Rc::make_mut(&mut self.request).body = body;
+        (self.upload, self.uploaded, self.is_uploaded) = (Box::new(upload), size, true);
     }
     /// Whether the head names a body above client_max_body_size.
     fn is_too_large(&self) -> bool {

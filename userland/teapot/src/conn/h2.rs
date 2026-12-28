@@ -671,7 +671,7 @@ impl Connection {
         }
         let is_short = has_ended && matches!(x.request.body, Length::Bytes(1..));
         if !has_ended && x.request.body == Length::Nothing {
-            x.request.body = Length::Chunked;
+            Rc::make_mut(&mut x.request).body = Length::Chunked;
         }
         let reading = "while reading client request headers";
         let reply = match next {

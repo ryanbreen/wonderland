@@ -646,7 +646,13 @@ impl Connection {
         };
         let host = request.host.clone().unwrap_or_default();
         let (config, link) = (Rc::clone(&self.config), Rc::clone(&self.link));
-        let mut x = Exchange::new(config, Rc::clone(&shared.clock), link, request, server);
+        let mut x = Exchange::new(
+            config,
+            Rc::clone(&shared.clock),
+            link,
+            Rc::new(request),
+            server,
+        );
         x.started = self.began;
         if let Some((pattern, groups)) = groups {
             x.matched(&pattern, host, groups);
@@ -691,7 +697,7 @@ impl Connection {
             // What follows belongs to a request that nobody can tell the end of.
             self.intake = Intake::endless();
             if x.request.version == 0 {
-                x.request.size = 0;
+                Rc::make_mut(&mut x.request).size = 0;
             }
             x.log(Level::Info, &text);
             x.refuse(code)
@@ -770,7 +776,7 @@ impl Connection {
             Err(Pending::Upstream) => {
                 if must_ask {
                     let _ = self.stream.write(b"HTTP/1.1 100 Continue\r\n\r\n");
-                    x.request.expects = false;
+                    Rc::make_mut(&mut x.request).expects = false;
                 }
                 self.until = Instant::now() + x.settings().client_body_timeout;
                 self.state = State::Fetch(x);
@@ -1034,7 +1040,7 @@ impl Connection {
         write_logs(&mut x);
         self.deadline = Instant::now() + x.settings().keepalive_timeout.0;
         // Its buffers serve the next request.
-        self.parser.request = x.request;
+        self.parser.request = Rc::try_unwrap(x.request).unwrap_or_default();
         self.is_fresh = !self.input.is_empty();
         self.link.pipelined.set(self.is_fresh);
         if !self.is_fresh {
