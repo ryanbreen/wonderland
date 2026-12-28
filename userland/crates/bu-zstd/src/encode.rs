@@ -329,6 +329,7 @@ impl Worker {
         let number = dictionary.filter(|_| first).map(|d| d.number);
         if let Some(base) = number.and_then(|n| self.matcher.recall(n)) {
             text.base = base;
+            self.number(text);
             return;
         }
         text.base = self.base;
@@ -338,9 +339,11 @@ impl Worker {
             self.matcher.keep(number, text.base);
         }
     }
-    /// Keep the numbers of all positions within 32 bits.
+    /// Keep the numbers of all positions within the bits that the search has for them.
     fn number(&mut self, text: &mut Text) {
-        if u32::try_from(text.data.len()).is_ok_and(|n| text.base.checked_add(n).is_some()) {
+        let last = u32::try_from(text.data.len()).ok();
+        let last = last.and_then(|n| text.base.checked_add(n));
+        if last.is_some_and(|last| last <= self.matcher.last()) {
             return;
         }
         self.matcher.renumber(text.base - 1);

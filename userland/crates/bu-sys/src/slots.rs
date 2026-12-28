@@ -27,6 +27,11 @@ impl<'a> Slots<'a> {
     pub fn put(&mut self, hash: u64, value: u32) {
         *self.slot(hash) = value;
     }
+    /// The eight bits of a hash after those that choose the slot.
+    #[inline(always)]
+    pub fn mark(&self, hash: u64) -> u32 {
+        (hash >> (self.shift - 8)) as u32 & 0xff
+    }
     /// Put a value in, and take out what was there.
     #[inline(always)]
     pub fn swap(&mut self, hash: u64, value: u32) -> u32 {

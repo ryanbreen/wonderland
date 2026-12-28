@@ -800,12 +800,13 @@ impl<'a> Run<'a> {
             with(&|p| p.start());
         }
         let start = Instant::now();
-        // While data are restored, writing takes as long as the rest.
-        let apart = restores && self.o.workers != 0;
+        // While data are restored, writing takes as long as the rest. The reference writes in a
+        // thread then with --single-thread too.
+        let apart = restores;
         // Of a large file, the codes have a thread too, if there is a processor for each. The
         // machine is not asked for less.
         let file = apart && input.metadata().is_ok_and(|m| m.is_file());
-        let large = file && size.is_none_or(|n| n > 1 << 20);
+        let large = file && self.o.workers != 0 && size.is_none_or(|n| n > 1 << 20);
         let shares = large && available_parallelism().is_ok_and(|n| n.get() > 2);
         // A regular file never makes anyone wait.
         let pipe = if apart && !file {
