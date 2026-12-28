@@ -1694,6 +1694,7 @@ pub fn kill(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     }
     let mut status = 0;
     for word in words {
+        let mut subject = word.clone();
         let result = if word.starts_with(b"%") {
             shell.poll_jobs();
             let mut recalled = shell.jobs.recall_waited();
@@ -1715,6 +1716,7 @@ pub fn kill(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             let tells = shell.bash && shell.interactive && stopped && signal != SIGCONT;
             let again = tells.then(|| shell.news_line(job));
             let job = &mut shell.jobs.list[index];
+            subject = job.leader().to_string().into_bytes();
             let sent = job.signal(signal);
             job.again = again.filter(|_| sent.is_ok());
             // A stopped job could not act on these.
@@ -1748,7 +1750,7 @@ pub fn kill(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
                 Some(ESRCH) => "No such process".to_owned(),
                 _ => file_error(&error),
             };
-            shell.error(&[b"kill: (", &word[..], b") - ", reason.as_bytes()].concat());
+            shell.error(&[b"kill: (", &subject[..], b") - ", reason.as_bytes()].concat());
             status = 1;
         }
     }

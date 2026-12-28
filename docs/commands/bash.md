@@ -4,7 +4,7 @@
 
 Run shell commands in the language of bash.
 
-Compared with **GNU Bash 5.2.37**, the version in Debian 13, in 289 of its [291 test cases](../../userland/bash/suite).
+Compared with **GNU Bash 5.2.37**, the version in Debian 13, in 289 of its [292 test cases](../../userland/bash/suite).
 
 > [!NOTE]
 > **What's missing:** `enable -f`, which loads a built-in from a file. [Limits](#limits) has more.
@@ -579,7 +579,7 @@ Different from bash:
 - When `bind` turns horizontal-scroll-mode on at a prompt, a row shows one column less than the original's. In `~/.inputrc` there is no difference.
 - With `-i` and commands from a pipe, the line that tells that a background job is done comes on the standard error before the next command. The original does not write it.
 - `Ctrl-Z` that is typed in the moment when a job starts stops the job. The original loses such a key, and the job runs on. On a very busy Mac, a stop can still be lost while exec replaces a program.
-- A job that stops again by itself after `bg` does not become the current one. After `kill -9` of stopped jobs, the lines about them keep + and `-`, where the original can have others or none.
+- After `kill -9` of stopped jobs, the lines about them keep + and `-`, where the original can have others or none.
 - With `set -b`, the news of a job starts on a new line at a prompt, and the prompt comes again. The original writes it behind the prompt.
 - After C-x C-e, a syntax error leaves `$?` at 2, and the original leaves 0. An empty text adds no entry to the history.
 - Tab completes the names of commands after do, if, then, and ! too.

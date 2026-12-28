@@ -1,0 +1,20 @@
+# The current job is the last one that stopped, also if it did so by itself after bg.
+set -m
+stops() { kill -STOP "$BASHPID"; }
+until_stopped() {
+    until jobs "$1" > list; [[ $(<list) == *Stopped* ]]; do sleep 0.02; done
+}
+(stops; stops; exit 3) &
+until_stopped %1
+(stops; exit 4) &
+until_stopped %2
+jobs
+bg %1
+until_stopped %1
+jobs
+jobs %+
+fg
+echo "status $?"
+fg
+echo "status $?"
+jobs
