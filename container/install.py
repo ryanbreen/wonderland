@@ -2,10 +2,10 @@
 """Put Wonderland's commands in place of Debian's, and keep Debian's beside them: install.py FOLDER
 
 It runs once, while the image is built, after apt has installed the packages with the originals.
-FOLDER is what scripts/install.sh makes: a program for each command, and a link for each second name.
-It goes to /usr/lib/wonderland/bin. For each command NAME of the repository's README:
+FOLDER has bu, the program that holds all commands, and those that own-files names as programs of their
+own. For each command NAME of the repository's README:
 
-  /usr/bin/NAME               leads to our program there, or whatever the path of the original is
+  /usr/bin/NAME               leads to bu or the command's own program, or whatever the path of the original is
   /usr/lib/debian/bin/NAME    the original, moved there by dpkg-divert, which also makes dpkg put
                               every newer version there
   /usr/local/bin/debian-NAME  leads to the original, or is a line of shell where a link is not enough
@@ -44,7 +44,8 @@ RENAMED = {
     "rename": "/usr/bin/rename.ul",
     "tftpd": "/usr/sbin/in.tftpd",
 }
-# Names of Debian's for whatever program does the job. Here they lead to ours.
+# Names of Debian's for whatever program does the job. Here they start ours, by a line of shell, because
+# bu goes by the name that it is started with.
 JOBS = {"editor": "nano", "infobrowser": "info", "nawk": "gawk", "pager": "less", "pico": "nano"}
 # The originals in packages that cannot be installed beside another one. The Dockerfile unpacks them.
 UNPACKED = {
@@ -144,8 +145,8 @@ def divert(command, target):
         if not leads.startswith("/") and os.path.basename(leads) not in NAMES and not os.path.lexists(there):
             os.symlink(os.path.normpath(here), there)
     # When a new version of such a package is installed, its script gives /usr/bin/ssh-agent these rights
-    # again. Through our link that would be our program, which has no need of them. The script
-    # leaves a file alone that is in dpkg's list of rights, and dpkg gives them to the original.
+    # again. Through our link that would be bu, which refuses to run with them, and with it every command.
+    # The script leaves a file alone that is in dpkg's list of rights, and dpkg gives them to the original.
     rights = os.lstat(command.original)
     if rights.st_mode & 0o6000 and not os.path.islink(command.original):
         ask("dpkg-statoverride", "--force-statoverride-add", "--add", f"#{rights.st_uid}", f"#{rights.st_gid}",
@@ -195,7 +196,7 @@ def swap(found, target):
 
 
 def is_ours(path):
-    return os.path.realpath(path).startswith(OURS + "/bin/")
+    return os.path.realpath(path).startswith((OURS + "/bu", OURS + "/bin/"))
 
 
 def others(known):
@@ -210,7 +211,12 @@ def others(known):
             leads = os.readlink(path)
             if leads.startswith("/etc/alternatives/"):
                 original = f"{ORIGINALS}/{os.path.basename(os.readlink(leads))}"
-                chosen[name] = f"{OURS}/bin/{JOBS[name]}" if name in JOBS else original
+                if name in JOBS:
+                    original = f"{OURS}/jobs/{name}"
+                    os.makedirs(OURS + "/jobs", exist_ok=True)
+                    Path(original).write_text(f'#!/bin/sh\nexec {JOBS[name]} "$@"\n')
+                    os.chmod(original, 0o755)
+                chosen[name] = original
             elif leads in NAMES:
                 kept = f"{ORIGINALS}/{name}"
                 ask("dpkg-divert", "--local", "--no-rename", "--divert", kept, "--add", path)
@@ -220,9 +226,14 @@ def others(known):
         chosen["awk"] = OURS + "/bin/awk"  # nawk has no choice of its own, and follows awk.
     alternatives(chosen, chosen.get)
     left = [f"{folder}/{name}" for folder in FOLDERS for name in os.listdir(folder)
-            if name not in known and name not in JOBS and is_ours(f"{folder}/{name}")]
+            if name not in known and is_ours(f"{folder}/{name}")]
     if left:
-        sys.exit(f"install.py: these lead to ours, and are not names of ours: {' '.join(left)}")
+        sys.exit(f"install.py: bu does not know the name of {' '.join(left)}")
+
+
+def own_files():
+    lines = Path(BUILD, "own-files").read_text(encoding="utf-8").splitlines()
+    return [line for line in lines if line and not line.startswith("#")]
 
 
 def starters():
@@ -297,19 +308,28 @@ def program(built, path):
 
 def main():
     global NAMES
+    os.makedirs(OURS)
+    program(sys.argv[1] + "/bu", OURS + "/bu")
     found = plan()
     NAMES = {one.name for one in found}
-    missing = NAMES - set(os.listdir(sys.argv[1]))
-    if missing:
-        sys.exit(f"install.py: {sys.argv[1]} does not have {' '.join(sorted(missing))}")
-    shutil.copytree(sys.argv[1], OURS + "/bin", symlinks=True, copy_function=program,
-                    ignore=lambda *_: LEFT_OUT)
+    known = set(ask(OURS + "/bu", "--list").split()) | set(ANSWERS)
+    if not NAMES <= known:
+        sys.exit(f"install.py: bu does not have {' '.join(sorted(NAMES - known))}")
+    # update-alternatives wants a file for each choice, so its names get links in a folder.
+    os.makedirs(OURS + "/bin")
+    own = own_files()
     for one in found:
-        if one.name in ANSWERS:
-            ours = ANSWERS[one.name]
+        ours = ANSWERS.get(one.name, one.name)
+        if ours in own:
+            program(f"{sys.argv[1]}/{ours}", f"{OURS}/bin/{ours}")
+        else:
+            os.symlink("../bu", f"{OURS}/bin/{ours}")
+        if ours != one.name:
+            os.symlink(ours if ours in own else "../bu", f"{OURS}/bin/{one.name}")
             os.symlink(f"{OURS}/bin/{ours}", f"{os.path.dirname(one.ours)}/{ours}")
+    os.symlink(OURS + "/bu", "/usr/bin/bu")
     swap(found, lambda name: f"{OURS}/bin/{name}")
-    others(NAMES | set(ANSWERS.values()))
+    others(known | {"bu"})
     debian_names(found)
     manuals(found)
     with open(OURS + "/commands.tsv", "w") as out:

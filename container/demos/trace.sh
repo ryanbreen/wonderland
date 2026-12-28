@@ -16,9 +16,20 @@ step_begin() {
     step=$STEPS/$1.$pass
 }
 
+# The words of a command, as somebody would type them.
+as_typed() {
+    local word
+    for word; do
+        case $word in
+            '' | *[!A-Za-z0-9_./:=+-]*) if [[ $word = *\'* ]]; then printf '%q ' "$word"; else printf "'%s' " "$word"; fi ;;
+            *) printf '%s ' "$word" ;;
+        esac
+    done
+}
+
 step_run() {
     local from status
-    printf '%q ' "$@" > "$step.command"
+    as_typed "$@" > "$step.command"
     if [ "$(type -t "$1")" = file ]; then
         hash "$1"
         from=${EPOCHREALTIME/./}
