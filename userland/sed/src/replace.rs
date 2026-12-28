@@ -127,22 +127,23 @@ pub fn apply(
         // A zero-width match immediately following a match at the same
         // boundary does not count, even before the requested occurrence.
         if !span.is_empty() || previous != Some(span.start) {
-            count += 1;
-            if count >= sub.nth {
-                if let Some(dest) = trace.as_deref_mut() {
-                    writeln!(dest, "MATCHED REGEX REGISTERS")?;
-                    for (i, r) in groups.iter().enumerate() {
-                        if let Some(r) = r {
-                            writeln!(
-                                dest,
-                                "  regex[{i}] = {}-{} '{}'",
-                                r.start,
-                                r.end,
-                                text[r.clone()].diagnostic()
-                            )?
-                        }
+            // Measured: only the first match is shown, also when a later one is replaced.
+            if let Some(dest) = trace.take() {
+                writeln!(dest, "MATCHED REGEX REGISTERS")?;
+                for (i, r) in groups.iter().enumerate() {
+                    if let Some(r) = r {
+                        writeln!(
+                            dest,
+                            "  regex[{i}] = {}-{} '{}'",
+                            r.start,
+                            r.end,
+                            text[r.clone()].diagnostic()
+                        )?
                     }
                 }
+            }
+            count += 1;
+            if count >= sub.nth {
                 out.extend_from_slice(&text[copied..span.start]);
                 expand(out, &sub.replacement, text, &groups, config);
                 copied = span.end;

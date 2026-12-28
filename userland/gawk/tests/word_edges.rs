@@ -3,6 +3,7 @@ use std::{ffi::OsStr, os::unix::ffi::OsStrExt, process::Command};
 #[test]
 fn ignorecase_uses_lowercase_for_text_comparisons() {
     let result = Command::new(env!("CARGO_BIN_EXE_gawk"))
+        .env("LC_ALL", "C.UTF-8")
         .arg(
             r#"BEGIN {
             IGNORECASE=1
@@ -37,6 +38,7 @@ fn byte_mode_space_preserves_utf8_continuation_bytes() {
 fn latin1_ignorecase_preserves_byte_offsets() {
     for flags in [vec![], vec!["-b"]] {
         let result = Command::new(env!("CARGO_BIN_EXE_gawk"))
+            .env("LC_ALL", "C.UTF-8")
             .args(flags)
             .arg(r#"BEGIN{IGNORECASE=1; print ("\351"=="\311"), index("a\351","\311"), match("a\351",/\311/), RLENGTH}"#)
             .output().unwrap();

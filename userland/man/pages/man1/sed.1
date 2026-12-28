@@ -31,7 +31,8 @@ native byte streams.
 .TP
 .B \-l N, \-\-debug, \-\-posix
 Set the wrap width of the l command, trace execution, or keep to what
-POSIX defines. With --posix the commands e, F, Q, R, T, v, W, and z, the
+POSIX defines. The trace goes to standard output, also with \-i, so the files get
+nothing of it. With --posix the commands e, F, Q, R, T, v, W, and z, the
 flags I, M, and e, the addresses FIRST~STEP, 0, +N, and ~N, one-line text
 for a, c, and i, the case conversions, and the expression operators \ew,
 \eb, \e+, and their kind are not special, and N at the end of the input
@@ -90,6 +91,10 @@ U+10FFFF. In the original an expression such as a[^x]b matches the second kind.
 With the flag I, the nine old shapes of Cyrillic letters, U+1C80 to U+1C88, are letters
 without case. In the original one of them in an expression also stands for the letter of
 today, and that letter stands for it only in a line that has the letter of today too.
+.PP
+\-\-debug shows the commands as they are written. The original shows them as it reads them:
+with \ex41 as A, a new line in the new text as itself, and most backslashes of an expression
+twice. After g it shows the hold space, and here the pattern space.
 .PP
 \eb, \eB, \e<, and \e> take no operator such as *. The original accepts one in a
 basic expression, and then finds nothing.

@@ -26,6 +26,8 @@ pub(super) enum Once {
     Fewer,
     Untyped,
     Ending,
+    Symbols,
+    Functions,
     /// Six letters for sizes follow.
     Letter,
 }
@@ -124,8 +126,7 @@ impl Vm {
         if i > 0 {
             self.fields_used()?;
         }
-        // A BEGINFILE rule finds an empty record.
-        if matches!(v, Absent) && (i > 0 || !self.input.opened) {
+        if matches!(v, Absent) {
             self.remark(&format!("reference to uninitialized field `${i}'"))?;
         }
         Ok(())
@@ -174,13 +175,20 @@ impl Vm {
             }
             Builtin::Atan2 => two(numberless, "numeric"),
             Builtin::Lshift | Builtin::Rshift if self.exact.is_none() => two(numberless, "numeric"),
-            Builtin::And | Builtin::Or | Builtin::Xor | Builtin::Lshift | Builtin::Rshift => {
-                for (i, _) in args.iter().enumerate().filter(|(_, v)| numberless(v)) {
-                    let i = i + 1;
-                    self.remark(&match self.exact {
-                        Some(_) => format!("{word}: received non-numeric argument #{i}"),
-                        None => format!("{word}: argument {i} is non-numeric"),
-                    })?;
+            Builtin::Lshift | Builtin::Rshift => {
+                for (i, v) in args.iter().enumerate() {
+                    if !self.whole_argument(&word, i, v)? {
+                        break;
+                    }
+                }
+                Ok(())
+            }
+            // These take the last one first.
+            Builtin::And | Builtin::Or | Builtin::Xor => {
+                for i in (0..args.len()).rev() {
+                    if !self.whole_argument(&word, i, &args[i])? {
+                        break;
+                    }
                 }
                 Ok(())
             }
@@ -199,10 +207,45 @@ impl Vm {
             }
             _ => Ok(()),
         }?;
+        if let (Builtin::Compl, Some(context)) = (name, self.exact) {
+            let n = x.exact(context);
+            if n.is_finite() && n.has_fraction() && !n.is_negative() {
+                let n = general(x.num());
+                self.remark(&format!("comp({n}): fractional value will be truncated"))?;
+            }
+        }
         if self.exact.is_none() {
             self.bits(name, &word, x.num(), y.map_or(0., Value::num))?;
         }
         Ok(())
+    }
+    /// Look at V, the argument I of the function WORD for bits. A negative one is an error, and
+    /// nothing is said after it.
+    fn whole_argument(&self, word: &str, i: usize, v: &Value) -> Res<bool> {
+        let i = i + 1;
+        let Some(context) = self.exact else {
+            if numberless(v) {
+                self.remark(&format!("{word}: argument {i} is non-numeric"))?;
+            }
+            return Ok(v.num() >= 0.);
+        };
+        if numberless(v) {
+            self.remark(&format!("{word}: received non-numeric argument #{i}"))?;
+        }
+        let n = v.exact(context);
+        let shown = general(v.num());
+        if !n.is_finite() {
+            self.remark(&format!(
+                "{word}: argument #{i} has invalid value {shown}, using 0"
+            ))?;
+        } else if n.is_negative() {
+            return Ok(false);
+        } else if n.has_fraction() {
+            self.remark(&format!(
+                "{word}: argument #{i} fractional value {shown} will be truncated"
+            ))?;
+        }
+        Ok(true)
     }
     /// Look at the numbers of a function for bits. Negative ones are errors.
     fn bits(&self, name: Builtin, word: &str, x: f64, y: f64) -> Res<()> {

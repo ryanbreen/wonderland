@@ -104,9 +104,13 @@ impl Editor {
     /// Move down by whole lines, unless the file ends before that, and stay
     /// on the same digit.
     pub(super) fn down(&mut self, n: u64) {
-        if self.len - self.pos >= n {
+        if self.left_over() >= n {
             self.pos += n
         }
+    }
+    /// How many bytes there are from the cursor on.
+    pub(super) fn left_over(&self) -> u64 {
+        self.len - self.pos
     }
     /// Move up by whole lines, unless the file starts after that.
     pub(super) fn up(&mut self, n: u64) {

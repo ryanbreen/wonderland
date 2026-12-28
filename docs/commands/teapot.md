@@ -4,10 +4,10 @@
 
 Web server compatible with nginx: serve files over HTTP, and give requests to other servers.
 
-Compared with **nginx 1.26.3**, the version in Debian 13, in all of its [84 test cases](../../userland/teapot/suite).
+Compared with **nginx 1.26.3**, the version in Debian 13, in all of its [87 test cases](../../userland/teapot/suite).
 
 > [!NOTE]
-> **What's missing:** HTTP/3, FastCGI, gRPC, and logins with certificates of clients. It refuses a directive that it lacks, and names its line. [Limits](#limits) has more.
+> **What's missing:** HTTP/3, gRPC, SCGI, uwsgi, WebDAV, and logins with certificates of clients. It refuses a directive that it lacks, and names its line. [Limits](#limits) has more.
 
 > [!WARNING]
 > This server has had no outside audit. The workers have few rights, no path leads out of a root with .., and what clients send cannot begin a line in a log or a header.
@@ -57,6 +57,21 @@ server {
         proxy_pass http://127.0.0.1:3000;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+}
+```
+
+Give the pages of a site that end in `.php` to PHP. The lines for fastcgi.conf are in [teapot.conf(5)](teapot.conf.5.md):
+
+```
+server {
+    listen 80;
+    root /srv/site;
+    index index.php;
+    location ~ \.php$ {
+        try_files $uri =404;
+        include fastcgi.conf;
+        fastcgi_pass unix:/run/php/php-fpm.sock;
     }
 }
 ```
@@ -117,7 +132,7 @@ Once the server is in the background, its messages go to the error log only.
   Check the configuration, open the files and addresses that it names, and exit. An error names its file and line. Nothing listens, and a server that runs is left alone, and keeps all of its clients.
 
 - **`-V`**\
-  Display the version, and what the program was built with.
+  Display the version, and name the modules that are here by the parameters that build them into nginx, such as `--with-http_realip_module`. Those that nginx has without such a parameter, such as the one for FastCGI, are not in the list, and [teapot.conf(5)](teapot.conf.5.md) says which of them are missing.
 
 - **`-v`**, **`--version`**\
   Display the version. `-v` also names the version of nginx that this one is compatible with, on standard error as nginx does. Called nginx, it begins with "nginx version: ".
@@ -155,15 +170,15 @@ With `master_process` off, the one process takes TERM, INT, QUIT, HUP, and USR1 
 
 ## Files
 
-`/etc/nginx/nginx.conf`, `/var/log/nginx/access.log`, `/run/nginx.pid`, `/usr/share/nginx/html`, `/var/lib/nginx/body`, `/var/lib/nginx/proxy`
+`/etc/nginx/nginx.conf`, `/var/log/nginx/access.log`, `/run/nginx.pid`, `/usr/share/nginx/html`, `/var/lib/nginx/body`, `/var/lib/nginx/proxy`, `/var/lib/nginx/fastcgi`
 
-Wonderland brings no nginx.conf, no html directory, and no mime.types, which many configurations include. An include of a file that is not there stops the start. The first example needs none of them.
+Wonderland brings no nginx.conf, no html directory, and no mime.types, `fastcgi_params`, or fastcgi.conf, which many configurations include. An include of a file that is not there stops the start. The first example needs none of them, and [teapot.conf(5)](teapot.conf.5.md) has the lines for PHP.
 
-The last two are directories for bodies that are too large for memory, and the server makes them where there is a `proxy_pass`. Wonderland does not bring `/var/lib/nginx`, in which they are. Without it, such a configuration does not start: make it, or name other directories with `client_body_temp_path` and `proxy_temp_path`.
+The last three are directories for bodies that are too large for memory, and the server makes them where there is a `proxy_pass` or a `fastcgi_pass`. Wonderland does not bring `/var/lib/nginx`, in which they are. Without it, such a configuration does not start: make it, or name other directories with `client_body_temp_path`, `proxy_temp_path`, and `fastcgi_temp_path`.
 
 ## Limits
 
-teapot serves files and fixed answers over HTTP/2, HTTP/1.1, and older versions, plain or with TLS 1.3 and 1.2 (HTTPS). It gives requests to other servers over HTTP/1.1 and 1.0, plain or with TLS. HTTP/3, FastCGI, gRPC, mail, and other streams are missing. [teapot.conf(5)](teapot.conf.5.md) lists every directive that is there. The others stop the start with a message that names the file and the line, and so do parameters and values that are missing.
+teapot serves files and fixed answers over HTTP/2, HTTP/1.1, and older versions, plain or with TLS 1.3 and 1.2 (HTTPS). It gives requests to other servers over HTTP/1.1 and 1.0, plain or with TLS, and to applications such as those in PHP over FastCGI. HTTP/3, gRPC, mail, and other streams are missing. [teapot.conf(5)](teapot.conf.5.md) lists every directive that is there. The others stop the start with a message that names the file and the line, and so do parameters and values that are missing.
 
 The Server field, the pages for errors, and the list of processes name teapot, also where it was called nginx: teapot/0.1.0 (Wonderland), and "teapot: master process". A script that looks for "nginx: master process" there does not find it. The file with the process number is the better way, and has the name that it has with nginx. `$nginx_version` is the version of teapot. None of them says 1.26.3, the version of nginx whose behavior it follows.
 

@@ -1,0 +1,68 @@
+SED PROGRAM:
+  s/a/A/p
+  h
+  $! N
+  P
+  D
+INPUT:   'a' line 1
+PATTERN: alpha 11
+COMMAND: s/a/A/p
+MATCHED REGEX REGISTERS
+  regex[0] = 0-1 'a'
+PATTERN: Alpha 11
+COMMAND: h
+HOLD:    Alpha 11
+COMMAND: $! N
+PATTERN: Alpha 11\nBeta 22
+COMMAND: P
+COMMAND: D
+PATTERN: Beta 22
+COMMAND: s/a/A/p
+MATCHED REGEX REGISTERS
+  regex[0] = 3-4 'a'
+PATTERN: BetA 22
+COMMAND: h
+HOLD:    BetA 22
+COMMAND: $! N
+PATTERN: BetA 22\nalpha 3
+COMMAND: P
+COMMAND: D
+PATTERN: alpha 3
+COMMAND: s/a/A/p
+MATCHED REGEX REGISTERS
+  regex[0] = 0-1 'a'
+PATTERN: Alpha 3
+COMMAND: h
+HOLD:    Alpha 3
+COMMAND: $! N
+PATTERN: Alpha 3\nlast
+COMMAND: P
+COMMAND: D
+PATTERN: last
+COMMAND: s/a/A/p
+MATCHED REGEX REGISTERS
+  regex[0] = 1-2 'a'
+PATTERN: lAst
+COMMAND: h
+HOLD:    lAst
+COMMAND: $! N
+COMMAND: P
+COMMAND: D
+INPUT:   'b' line 1
+PATTERN: xy
+COMMAND: s/a/A/p
+PATTERN: xy
+COMMAND: h
+HOLD:    xy
+COMMAND: $! N
+PATTERN: xy\nzz
+COMMAND: P
+COMMAND: D
+PATTERN: zz
+COMMAND: s/a/A/p
+PATTERN: zz
+COMMAND: h
+HOLD:    zz
+COMMAND: $! N
+COMMAND: P
+COMMAND: D

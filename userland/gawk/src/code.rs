@@ -239,6 +239,8 @@ pub(super) enum Op {
     SubArray,
     /// The array that an element of SYMTAB is.
     SymbolArray,
+    /// An element of FUNCTAB.
+    FunctionNamed,
     /// SYMTAB, or else FUNCTAB.
     Table(bool),
     Join(u32),
@@ -340,6 +342,8 @@ pub(super) struct Code {
     pub(super) names: Vec<String>,
     pub(super) begin: usize,
     pub(super) begin_file: usize,
+    /// Whether there is a rule there.
+    pub(super) has_begin_file: bool,
     pub(super) records: usize,
     pub(super) end_file: usize,
     pub(super) end: usize,
@@ -591,6 +595,8 @@ impl<'a> Compiler<'a> {
         self.code.begin = self.rules(program, &[], |p| *p == Pattern::Begin)?;
         self.code.begin_file =
             self.rules(program, &inplace::AT_FILE, |p| *p == Pattern::BeginFile)?;
+        let begins = |(p, _): &(Pattern, _)| *p == Pattern::BeginFile;
+        self.code.has_begin_file = self.cfg.inplace.is_some() || program.rules.iter().any(begins);
         self.code.end_file = self.rules(program, &[], |p| *p == Pattern::EndFile)?;
         self.code.end = self.rules(program, &inplace::AT_END, |p| *p == Pattern::End)?;
         self.code.records = self.rules(program, &[], |p| {
@@ -1095,6 +1101,10 @@ impl<'a> Compiler<'a> {
                 };
                 self.code.ops.pop();
                 self.emit(op);
+            }
+            Expr::Index(base, keys) if self.is_table(base, false) => {
+                self.key(keys)?;
+                self.emit(Op::FunctionNamed);
             }
             Expr::Index(..) => {
                 let target = self.target(e)?;

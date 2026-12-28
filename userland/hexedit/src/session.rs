@@ -150,7 +150,7 @@ const HELP: &[&str] = &[
     "/, ^S   ^R            search forward or backward, Tab changes the format",
     "Esc L                 show the page from the cursor on",
     "Tab, ^T               change between hexadecimal and text",
-    "^Q                    enter the next key as a byte",
+    "^Q                    enter the next key as a byte of the text",
     "Backspace             undo the byte before, four of them after Esc",
     "^U                    undo everything that is not saved",
     "^Space, F9            set the mark, or take it away",
@@ -657,6 +657,7 @@ impl Session {
         } else {
             times
         };
+        let bytes = times as u64;
         let x = (self.ed.pos - self.base) % line;
         // Escape changes what a letter does.
         let key = match key {
@@ -708,6 +709,11 @@ impl Session {
             Key::Enter | Key::Function(4) | Key::Byte(7) => {
                 self.dialog = Some(Dialog::Goto(Prompt::default()))
             }
+            // Measured: many steps that would pass the start or the end are none.
+            Key::Left | Key::Byte(2) if many && self.ed.pos < bytes => (),
+            Key::Right | Key::Byte(6) if many && self.ed.left_over() < bytes => (),
+            Key::Up | Key::Byte(16) if many && self.ed.pos < bytes * line => (),
+            Key::Down | Key::Byte(14) if many && self.ed.left_over() < bytes * line => (),
             Key::Left | Key::Byte(2) => (0..steps).for_each(|_| self.ed.left()),
             Key::Right | Key::Byte(6) => (0..steps).for_each(|_| self.ed.right()),
             Key::Up | Key::Byte(16) => (0..times).for_each(|_| self.up(sizes)),
@@ -823,6 +829,11 @@ impl Session {
                 self.answer(dialog, key, &sizes)
             } else if std::mem::take(&mut self.quote) {
                 match key {
+                    // Measured: among the digits only a digit counts.
+                    Key::Byte(b) if !self.ed.ascii && b.is_ascii_hexdigit() => {
+                        self.digit(char::from(b).to_digit(16).unwrap() as u8)
+                    }
+                    _ if !self.ed.ascii => (),
                     Key::Byte(b) => self.enter(b),
                     Key::Enter => self.enter(13),
                     Key::Escape => self.enter(27),

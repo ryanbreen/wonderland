@@ -94,7 +94,9 @@ impl Vm {
     #[inline]
     fn ended_by(&mut self, text: Value) {
         if !self.cfg.traditional {
-            self.globals[RT as usize] = text;
+            // After the last record there may be nothing.
+            let none = text.bytes().is_some_and(<[u8]>::is_empty);
+            self.globals[RT as usize] = if none { Value::Blank } else { text };
         }
     }
     /// Keep the reason of a failure, or nothing, and the system's number for it. That is 0 for a
@@ -164,6 +166,10 @@ impl Vm {
             self.input.path.clone_from(&path);
             if self.cfg.inplace.is_some() {
                 self.input.folder = self.folder()?;
+            }
+            if self.code.has_begin_file {
+                // The rule finds an empty record.
+                self.set_record(&mut Vec::new());
             }
             let begun = self.hook(self.code.begin_file, "BEGINFILE");
             if matches!(begun, Err(Flow::NextFile | Flow::Exit)) {

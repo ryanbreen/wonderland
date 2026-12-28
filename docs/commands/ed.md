@@ -4,7 +4,7 @@
 
 Edit a file with numbered line commands.
 
-Compared with **GNU ed 1.21.1**, the version in Debian 13, in 69 of its [70 test cases](../../userland/ed/suite).
+Compared with **GNU ed 1.21.1**, the version in Debian 13, in 79 of its [80 test cases](../../userland/ed/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -47,6 +47,8 @@ A file that e cannot read leaves the buffer as it is, where the original empties
 
 w does not replace a file that is there and could not be read when it gave the buffer its name, not under another spelling of the name either, until e or r reads the file. The original replaces it. Write to another file, or add to this one with W.
 
+From a pipe, ed reads ahead. A program that goes on with the same pipe after ed has ended, as in (ed file; cat), misses what was read. The original leaves the rest there.
+
 ## Commands
 
 Use a to add lines after the address, i to insert before it or c to replace the selected lines. Finish input with a line containing only a period. Use p to print, d to delete, and u to undo a change.
@@ -55,9 +57,15 @@ x puts the lines behind the address that the last d, y, c, j, or s took away, co
 
 Run a shell command with ! followed by its text. A % in it is the name of the file, in single quotes where the shell would split the name or act on it, as it does with a number in front of > or \<; the original puts the bare name there. Write the buffer with w and leave with q. An unwritten change causes a warning on the first q.
 
-Commands in a file stop at the first error, and those from a pipe go on after it. Either way ed then ends with status 1. A last command without a newline runs, where the original leaves it out, and a w there writes nothing.
+A command after !, r !, or e ! reads its input where the script goes on, so !sort sorts the lines after it, and ed goes on after what the command read.
+
+Commands in a file stop at the first error, and those from a pipe go on after it. Either way ed then ends with status 1. A last command without a newline runs, where the original leaves it out, and a w there writes nothing. A script that ends inside a command that goes on to the next line is an error, and that command does not run.
 
 g/RE/COMMANDS runs its commands on each matching line, and one u then takes back all that g changed. A u or an e among those commands acts there. The commands after it in the list still run, for the text that is there then, and the lines after this one get no turn. V and G show each line and ask for its commands. They may be followed by p, l, or n, which says how a line is shown.
+
+A backslash at the end of a line takes the list of g and v, the text of s, a shell command, and the name of a file on to the next line. Where the address of g, v, or s is wrong, it does not, and the next line is a command of its own. In a list, z and an empty line start at the line that was found, so g/RE/z3 shows two more lines after each match.
+
+An I after a pattern, as in /two/I, g/two/I, and s/two/2/I, finds letters in either case. An empty pattern stands for the last one, and finds what that one does, so it takes no I.
 
 A FILE that is not there gives the buffer its name, and w writes it. The first change to a file that cannot be written brings a warning. s/RE/TEXT/ takes the suffixes g, I, a count in place of g, and p, l, and n, each once. A match of no characters does not move on, so s/x\*/-/g is refused as an infinite loop on a line where one stands before the end. s alone repeats the last substitution, and there g and p turn those suffixes around. Another character can stand for the slashes. Inside, a backslash before it stays in the expression, so with | the pattern a\\|b is a or b.
 

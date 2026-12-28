@@ -64,8 +64,12 @@ pub struct Config {
     /// What each of these files holds.
     pub texts: Vec<String>,
     pub lines: Vec<(usize, usize)>,
-    /// Whether the last source ended within a line.
-    pub cut: bool,
+    /// Where rules and functions have to be whole, in the order of the text.
+    pub ends: Vec<End>,
+    /// What --lint says of the sources themselves, in the order of the text.
+    pub notes: Vec<Note>,
+    /// For each source file, the file and the line that includes it.
+    pub included: Vec<Option<(usize, usize)>>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -281,8 +285,30 @@ pub fn unqualified(word: &[u8], traditional: bool) -> Option<String> {
     })
 }
 
+/// The end of a source, or of its part in front of a directive.
+#[derive(Clone, Default)]
+pub struct End {
+    pub at: usize,
+    /// Whether the source ended within a line.
+    pub cut: bool,
+    /// What is wrong if more has to come: the directive cannot stand there.
+    pub directive: Option<String>,
+}
+
+/// Something --lint says once the text up to AT is read.
+#[derive(Clone)]
+pub struct Note {
+    pub at: usize,
+    pub place: Option<String>,
+    pub text: String,
+    /// Only gawk has it.
+    pub extension: bool,
+}
+
 #[derive(Default)]
 struct Sources {
+    /// What gawk is called.
+    name: String,
     loaded: HashSet<PathBuf>,
     text: String,
     modules: Vec<String>,
@@ -298,7 +324,11 @@ struct Sources {
     ended: Vec<usize>,
     texts: Vec<String>,
     lines: Vec<(usize, usize)>,
-    cut: bool,
+    ends: Vec<End>,
+    notes: Vec<Note>,
+    included: Vec<Option<(usize, usize)>>,
+    /// Where the file is included that is read next.
+    from: Option<(usize, usize)>,
 }
 
 /// Find a source in the folders of AWKPATH. Without one the result is empty,
@@ -326,6 +356,10 @@ fn locate(name: &OsStr, traditional: bool) -> PathBuf {
     PathBuf::new()
 }
 
+const OBSOLETE: &str =
+    "The time extension is obsolete. Use the timex extension from gawkextlib instead.";
+const NO_NEWLINE: &str = "source file does not end in newline";
+
 fn load_error(module: &[u8]) -> Vec<u8> {
     [
         b"fatal: cannot open shared library \x60".as_slice(),
@@ -333,6 +367,14 @@ fn load_error(module: &[u8]) -> Vec<u8> {
         b"' for reading: No such file or directory",
     ]
     .concat()
+}
+
+/// Say that a directive of LINE cannot stand at PLACE, behind GAP.
+fn misplaced(name: &str, place: &str, line: &str, gap: &str) -> String {
+    let gap = gap.chars().map(|c| if c == '\t' { c } else { ' ' });
+    let gap: String = gap.collect();
+    let line = raw(line).diagnostic().to_string();
+    format!("{place}: {line}\n{name}: {place}: {gap}^ syntax error")
 }
 
 /// Read a namespace directive.
@@ -350,12 +392,32 @@ impl Sources {
         };
         format!("{name}:{line}")
     }
-    fn load(&mut self, module: &[u8]) -> Result<(), Vec<u8>> {
+    fn note(&mut self, place: Option<String>, text: &str, extension: bool) {
+        self.notes.push(Note {
+            at: self.text.len(),
+            place,
+            text: text.to_owned(),
+            extension,
+        });
+    }
+    /// Note the word of a directive that is the first of its kind.
+    fn note_directive(&mut self, word: &str, file: usize, line: usize) {
+        let text = format!("`{word}' is a gawk extension");
+        if self.notes.iter().all(|n| n.text != text) {
+            let place = self.place(file, line);
+            self.note(Some(place), &text, true);
+        }
+    }
+    /// Load MODULE for GAWK, which calls the place AT.
+    fn load(&mut self, module: &[u8], gawk: &str, at: &str) -> Result<(), Vec<u8>> {
         let name = module.diagnostic().to_string();
         if !modules::known(&name) {
             return Err(load_error(module));
         }
         if !self.modules.contains(&name) {
+            if name == "time" {
+                bu_sys::eprintln!("{gawk}: {at}warning: {OBSOLETE}");
+            }
             self.modules.push(name);
         }
         Ok(())
@@ -411,8 +473,21 @@ impl Sources {
         file.read_to_end(&mut src).map_err(unreadable)?;
         let file = self.files.len();
         self.files.push(name.as_bytes().diagnostic().to_string());
+        self.included.resize(file, None);
+        let from = self.from.take();
+        self.included.push(from);
         let text = syntax(&src);
+        if text.is_empty() {
+            let empty = format!("source file `{}' is empty", self.files[file]);
+            self.note(None, &empty, false);
+            self.note(None, NO_NEWLINE, false);
+        }
         self.append(&text, file, depth)?;
+        if !text.is_empty() && !text.ends_with('\n') {
+            let place = self.place(file, text.lines().count());
+            // The newline after it is ours.
+            self.note(Some(place), NO_NEWLINE, false);
+        }
         self.ended.push(file);
         self.texts.resize(self.files.len(), String::new());
         self.texts[file] = text;
@@ -421,7 +496,6 @@ impl Sources {
 
     fn append(&mut self, src: &str, file: usize, depth: usize) -> Result<(), Vec<u8>> {
         let mut space = "awk";
-        self.cut = !src.ends_with('\n');
         for (number, line) in src.lines().enumerate() {
             let place = (file, number + 1);
             if let Some(name) = namespace(line) {
@@ -450,17 +524,31 @@ impl Sources {
                 }
                 let tail = tail.trim_start_matches(';');
                 let name = raw(name);
+                let at = self.place(file, place.1);
+                let gap = &line[..line.len() - start.len() + 1];
+                self.ends.push(End {
+                    at: self.text.len(),
+                    cut: false,
+                    directive: Some(misplaced(&self.name, &at, line, gap)),
+                });
                 if self.directive.is_none() {
                     self.directive = Some((self.place(file, place.1), line.to_owned()));
                 }
+                let next = place.1 + usize::from(tail.is_empty());
+                let next = self.place(file, next);
                 if prefix == "load" && self.load.is_none() {
-                    let next = place.1 + usize::from(tail.is_empty());
-                    self.load = Some(self.place(file, next));
+                    self.load = Some(next.clone());
                 }
+                self.note_directive(prefix, file, place.1);
                 let read = if prefix == "load" {
-                    self.load(&name)
+                    let gawk = self.name.clone();
+                    self.load(&name, &gawk, &format!("{next}: "))
                 } else {
-                    self.library(OsStr::from_bytes(&name), depth + 1)
+                    self.from = (file > 0).then_some(place);
+                    let read = self.library(OsStr::from_bytes(&name), depth + 1);
+                    // One that is loaded already was not read.
+                    self.from = None;
+                    read
                 };
                 read.map_err(|e| {
                     let at = format!("{}: error: ", self.place(file, place.1));
@@ -478,6 +566,11 @@ impl Sources {
             self.text.push('\n');
             self.lines.push(place);
         }
+        self.ends.push(End {
+            at: self.text.len(),
+            cut: !src.ends_with('\n'),
+            directive: None,
+        });
         if space != "awk" {
             self.implied.push(self.text.len());
             self.text.push_str("@namespace \"awk\"\n");
@@ -543,6 +636,7 @@ fn parse_options(
     let mut assignments = Vec::new();
     let mut sources = Sources {
         files: vec![String::new()],
+        name: display.clone(),
         ..Sources::default()
     };
     let mut main = false;
@@ -615,6 +709,9 @@ fn parse_options(
                     }
                     config.exec = opt.name == "exec";
                 }
+                "source" if s.is_empty() => {
+                    bu_sys::eprintln!("{name}: warning: empty argument to `-e/--source' ignored");
+                }
                 "source" => {
                     sources.append(&s, 0, 0)?;
                     main = true;
@@ -630,7 +727,7 @@ fn parse_options(
                 "csv" => config.csv = true,
                 "characters-as-bytes" => config.bytes = true,
                 "load" => {
-                    sources.load(bytes)?;
+                    sources.load(bytes, name, "")?;
                     loads = true;
                 }
                 "debug" => config.debug = Some(value.to_owned()),
@@ -682,6 +779,11 @@ fn parse_options(
         let (program, remaining) = args
             .split_first()
             .ok_or_else(|| format!("missing program\nTry '{name} --help' for more information."))?;
+        if program.is_empty() {
+            for text in ["empty program text on command line", NO_NEWLINE] {
+                sources.note(Some(sources.place(0, 1)), text, false);
+            }
+        }
         sources.append(&syntax(program.as_bytes()), 0, 0)?;
         args = remaining;
     }
@@ -783,14 +885,7 @@ fn parse_options(
         }
         if let Some((place, line)) = sources.directive {
             let gap = line.len() - line.trim_ascii_start().len() + 1;
-            let gap: String = line[..gap]
-                .chars()
-                .map(|c| if c == '\t' { c } else { ' ' })
-                .collect();
-            let line = raw(&line).diagnostic().to_string();
-            return Err(
-                format!("{place}: {line}\n{name}: {place}: {gap}^ syntax error").into_bytes(),
-            );
+            return Err(misplaced(name, &place, &line, &line[..gap]).into_bytes());
         }
     }
     config.source = sources.text;
@@ -805,7 +900,9 @@ fn parse_options(
     config.ended = sources.ended;
     config.texts = sources.texts;
     config.lines = sources.lines;
-    config.cut = sources.cut;
+    config.ends = sources.ends;
+    config.notes = sources.notes;
+    config.included = sources.included;
     match config.lint {
         Lint::Off | Lint::Old => {}
         // It looks at the other assignments too.

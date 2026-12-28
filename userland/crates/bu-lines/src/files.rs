@@ -554,10 +554,13 @@ impl Editor {
         if warn && self.any_modified() && !self.writes_first() {
             writeln!(out, "[No write since last change]").map_err(|_| WRITE)?;
         }
-        let status = self
-            .shell(cmd, out)?
-            .status()
-            .map_err(|_| "Cannot execute shell")?;
+        let mut command = self.shell(cmd, out)?;
+        let mut run = |input| command.stdin(input).status();
+        let status = match self.options.ex {
+            true => run(Stdio::inherit()),
+            false => self.unread.lend(run),
+        }
+        .map_err(|_| "Cannot execute shell")?;
         if self.options.ex && !self.options.script && !status.success() {
             tell_status(status, out)?;
         } else if !self.options.script {
@@ -595,11 +598,11 @@ impl Editor {
             if self.options.ex {
                 return Ok(Reading::text(self.read_command(cmd)?));
             }
+            let mut command = self.shell(cmd, out)?;
+            command.stdout(Stdio::piped()).stderr(Stdio::inherit());
             let child = self
-                .shell(cmd, out)?
-                .stdout(Stdio::piped())
-                .stderr(Stdio::inherit())
-                .output()
+                .unread
+                .lend(|input| command.stdin(input).output())
                 .map_err(|_| "Cannot open input pipe")?;
             child.stdout
         } else {

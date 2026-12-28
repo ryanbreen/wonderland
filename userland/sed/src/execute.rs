@@ -11,6 +11,25 @@ use std::{
     process::{Command, Stdio},
 };
 
+/// TEXT on one line of ASCII, as --debug shows it.
+fn shown(text: &[u8]) -> String {
+    let mut out = String::new();
+    for &b in text {
+        match b {
+            b'\\' => out.push_str("\\\\"),
+            7 => out.push_str("\\a"),
+            9 => out.push_str("\\t"),
+            b'\n' => out.push_str("\\n"),
+            11 => out.push_str("\\v"),
+            12 => out.push_str("\\f"),
+            b'\r' => out.push_str("\\r"),
+            b' '..=b'~' => out.push(char::from(b)),
+            _ => out.push_str(&format!("\\o{b:03o}")),
+        }
+    }
+    out
+}
+
 struct Patterns<'a> {
     program: &'a Program,
     last: Option<usize>,
@@ -124,12 +143,24 @@ fn evaluate(record: &mut Record, end: u8) -> io::Result<()> {
     Ok(())
 }
 
+/// Where --debug writes: APART, which is standard output while a file is edited, or else OUT.
+fn trace<'a>(
+    apart: &'a mut Option<&mut dyn Write>,
+    out: &'a mut Output<impl Write>,
+) -> &'a mut dyn Write {
+    match apart {
+        Some(apart) => *apart,
+        None => &mut out.dest,
+    }
+}
+
 pub fn run(
     config: &Config,
     program: &Program,
     input: &mut Input,
     out: &mut Output<impl Write>,
     side: &mut SideFiles,
+    mut apart: Option<&mut dyn Write>,
 ) -> io::Result<Option<u8>> {
     let mut ranges = vec![Range::default(); program.code.len()];
     let mut patterns = Patterns {
@@ -150,6 +181,8 @@ pub fn run(
         let mut start = 0;
         let mut quit = None;
         let mut abrupt = false;
+        // Measured: --debug names no end after a D that finds no newline.
+        let mut ended = config.debug;
         if config.debug {
             let name = if input.name == b"-" {
                 "'STDIN'".to_owned()
@@ -157,9 +190,10 @@ pub fn run(
                 format!("'{}'", input.name.diagnostic())
             };
             writeln!(
-                out.dest,
+                trace(&mut apart, out),
                 "INPUT:   {name} line {}\nPATTERN: {}",
-                input.line, space.text
+                input.line,
+                shown(&space.text)
             )?;
         }
         while let Some(cmd) = program.code.get(pc) {
@@ -167,7 +201,7 @@ pub fn run(
             pc += 1;
             let selected = ranges[index].select(cmd, input, &space.text[start..], &mut patterns)?;
             if config.debug {
-                writeln!(out.dest, "COMMAND: {}", cmd.display)?
+                writeln!(trace(&mut apart, out), "COMMAND: {}", cmd.display)?
             }
             if !selected {
                 if let Action::Jump('{', target) = cmd.action {
@@ -197,14 +231,14 @@ pub fn run(
                     }
                 }
                 Action::Replace(sub) => {
-                    let trace = config.debug.then_some(&mut out.dest as &mut dyn Write);
+                    let debug = config.debug.then(|| trace(&mut apart, out));
                     if replace::apply(
                         sub,
                         patterns.get(sub.pattern)?,
                         &mut space.text,
                         &mut scratch,
                         config,
-                        trace,
+                        debug,
                     )? {
                         success = true;
                         replaced = true;
@@ -219,6 +253,7 @@ pub fn run(
                         }
                         if let Some(name) = &sub.write {
                             out.dest.flush()?;
+                            trace(&mut apart, out).flush()?;
                             side.write(name, &space, false)?
                         }
                     }
@@ -240,8 +275,13 @@ pub fn run(
                         if let Some(i) = space.text[start..].iter().position(|&b| b == sep) {
                             start += i + 1;
                             pc = 0;
+                            if config.debug {
+                                let text = shown(&space.text[start..]);
+                                writeln!(trace(&mut apart, out), "PATTERN: {text}")?
+                            }
                             continue;
                         }
+                        ended = false;
                     }
                     print = false;
                     break;
@@ -338,6 +378,7 @@ pub fn run(
                 }
                 Action::Text(kind @ ('w' | 'W'), name) => {
                     out.dest.flush()?;
+                    trace(&mut apart, out).flush()?;
                     side.write(name, &space, *kind == 'W')?
                 }
                 Action::Text('e', command) => {
@@ -368,15 +409,15 @@ pub fn run(
                         | Action::Replace(_)
                         | Action::Simple('g' | 'G' | 'x' | 'z' | 'n' | 'N')
                 ) {
-                    writeln!(out.dest, "PATTERN: {}", space.text)?
+                    writeln!(trace(&mut apart, out), "PATTERN: {}", shown(&space.text))?
                 }
                 if matches!(cmd.action, Action::Simple('h' | 'H' | 'x')) {
-                    writeln!(out.dest, "HOLD:    {}", hold.text)?
+                    writeln!(trace(&mut apart, out), "HOLD:    {}", shown(&hold.text))?
                 }
             }
         }
-        if config.debug && quit.is_none() {
-            writeln!(out.dest, "END-OF-CYCLE:")?
+        if ended && quit.is_none() {
+            writeln!(trace(&mut apart, out), "END-OF-CYCLE:")?
         }
         if print {
             out.print_slice(&space.text[start..], space.terminated, false)?

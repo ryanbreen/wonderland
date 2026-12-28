@@ -10,6 +10,7 @@ mod conf;
 mod conn;
 mod content;
 mod directives;
+mod fastcgi;
 mod geo;
 mod inner;
 mod lex;
@@ -79,6 +80,7 @@ pub const PID: &str = "/run/nginx.pid";
 /// Where parts of the bodies of requests go, and of the answers of other servers.
 pub const BODIES: &str = "/var/lib/nginx/body";
 pub const ANSWERS: &str = "/var/lib/nginx/proxy";
+pub const FASTCGI: &str = "/var/lib/nginx/fastcgi";
 
 fn usage() -> String {
     let name = called();
@@ -235,7 +237,10 @@ pub fn main(args: impl Iterator<Item = OsString>) -> ExitCode {
                 std::io::stderr(),
                 "TLS SNI support enabled\n\
                  configure arguments: --with-http_ssl_module --with-http_v2_module \
-                 --with-http_gzip_static_module"
+                 --with-http_realip_module --with-http_auth_request_module \
+                 --with-http_stub_status_module --with-http_sub_module \
+                 --with-http_gzip_static_module --with-http_gunzip_module \
+                 --with-http_secure_link_module --with-http_random_index_module"
             );
         }
         if asked.help {

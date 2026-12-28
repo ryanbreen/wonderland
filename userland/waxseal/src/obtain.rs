@@ -207,8 +207,9 @@ fn authorize(
     )))
 }
 fn report(run: &Run, plugin: &str, refused: &[(String, Problem)]) -> String {
+    let own = crate::title();
     let mut text = format!(
-        "\nwaxseal failed to authenticate some domains (authenticator: {plugin}). The Certificate \
+        "\n{own} failed to authenticate some domains (authenticator: {plugin}). The Certificate \
          Authority reported these problems:"
     );
     for (name, problem) in refused {
@@ -219,17 +220,18 @@ fn report(run: &Run, plugin: &str, refused: &[(String, Problem)]) -> String {
     }
     let hint = if plugin == "standalone" {
         format!(
-            "the challenge files from the temporary standalone webserver started by waxseal on \
+            "the challenge files from the temporary standalone webserver started by {own} on \
              {}:{}. Ensure that the listed domains point to this machine and that it can accept \
              inbound connections from the internet.",
             run.options.text("http01_address").unwrap_or_default(),
             run.options.number("http01_port").unwrap_or(80),
         )
     } else {
-        "the temporary challenge files created by waxseal. Ensure that the listed domains serve \
-         their content from the provided --webroot-path/-w and that files created there can be \
-         downloaded from the internet."
-            .into()
+        format!(
+            "the temporary challenge files created by {own}. Ensure that the listed domains serve \
+             their content from the provided --webroot-path/-w and that files created there can be \
+             downloaded from the internet."
+        )
     };
     text + "\nHint: The Certificate Authority failed to download " + &hint + "\n"
 }
@@ -356,9 +358,10 @@ fn issue(
         }
         if !found {
             run.talk.warning(&format!(
-                "waxseal has been configured to prefer certificate chains with issuer '{wish}', but \
-                 no chain from the CA matched this issuer. Using the default certificate chain \
-                 instead."
+                "{} has been configured to prefer certificate chains with issuer '{wish}', but no \
+                 chain from the CA matched this issuer. Using the default certificate chain \
+                 instead.",
+                crate::title()
             ));
         }
     }
@@ -690,9 +693,11 @@ pub fn certonly(run: &Run) -> Result<(), Failure> {
     saved.map_err(|error| Failure::io(&shown(&lineage.conf_path), &error))?;
     run.hooks.after(run.talk);
     let next = if run.options.on("preconfigured_renewal") {
-        "waxseal has set up a scheduled task to automatically renew this certificate in the \
-         background."
-            .into()
+        format!(
+            "{} has set up a scheduled task to automatically renew this certificate in the \
+             background.",
+            crate::title()
+        )
     } else {
         format!(
             "NEXT STEPS:\n- Have \"{} renew\" run once or twice a day, as by cron(8). It renews \
@@ -1016,12 +1021,13 @@ fn with_request(run: &Run, plugin: &str, path: &Path) -> Result<(), Failure> {
         paths.push(path.map_err(|error| Failure::io(usual, &error))?);
     }
     run.hooks.after(run.talk);
+    let own = crate::title();
     run.talk.notice(&format!(
         "\nSuccessfully received certificate.\nCertificate is saved at:            \
          {}\nIntermediate CA chain is saved at:  {}\nFull certificate chain is saved at: {}\nThis \
          certificate expires on {}.\nNEXT STEPS:\n- Certificates created using --csr will not be \
-         renewed automatically by waxseal. You will need to renew the certificate before it \
-         expires, by running the same waxseal command again.",
+         renewed automatically by {own}. You will need to renew the certificate before it \
+         expires, by running the same {own} command again.",
         shown(&paths[0]),
         shown(&paths[1]),
         shown(&paths[2]),
