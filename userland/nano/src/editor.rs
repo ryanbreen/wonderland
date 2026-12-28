@@ -99,8 +99,23 @@ pub(super) struct Browser {
     back: Ask,
     answer: Vec<u8>,
 }
-/// A question that the help text covers, its answer so far, and the place in that.
-type Asked = (Ask, Vec<u8>, usize);
+/// What a search in the help text must not change below it.
+struct Covered {
+    case: bool,
+    regex: bool,
+    backward: bool,
+    asked: Option<Asked>,
+}
+/// A question that the help text covers, and its answer so far.
+struct Asked {
+    ask: Ask,
+    prompt: Vec<u8>,
+    caret: usize,
+    old: Option<usize>,
+    draft: Vec<u8>,
+    /// What a replacement that is being asked about replaces.
+    query: Vec<u8>,
+}
 pub(super) struct Entry {
     pub name: Vec<u8>,
     pub path: PathBuf,
@@ -161,7 +176,7 @@ pub(super) struct Editor {
     chord: usize,
     /// How many bound texts are being typed, one in another.
     depth: usize,
-    asked: Option<Asked>,
+    covered: Option<Covered>,
     /// Draw the whole screen again, as something else may have written on it.
     pub redraw: bool,
     clicked: Option<usize>,
@@ -225,7 +240,7 @@ impl Editor {
             macros: vec![],
             chord: 0,
             depth: 0,
-            asked: None,
+            covered: None,
             redraw: false,
             clicked: None,
             checked: 0,
@@ -525,6 +540,7 @@ impl Editor {
             None => Menu::Main {
                 several: self.bufs.len() > 1,
             },
+            Some(Ask::Find { .. }) if self.viewer.is_some() => Menu::SearchHelp,
             Some(Ask::Find { replace: false }) => Menu::Search,
             Some(Ask::Find { replace: true }) => Menu::SearchToReplace,
             Some(Ask::With) => Menu::ReplaceWith,
@@ -868,7 +884,7 @@ impl Editor {
                 b.pos = r.start;
                 b.aim = Aim::Reveal;
                 self.status = None;
-                self.o.post = true;
+                self.o.post = self.viewer.is_none();
                 self.spot = Some(r.clone());
                 self.goal = None;
                 if r.start == here {
@@ -1021,8 +1037,16 @@ impl Editor {
         self.caret = 0;
     }
     fn choice_key(&mut self, key: Key) -> Outcome {
+        if key == Key::Escape {
+            self.meta ^= true;
+            return Outcome::Key;
+        }
+        let meta = std::mem::take(&mut self.meta);
         let answer = match key {
-            Key::Escape => return Outcome::Key,
+            Key::Byte(b'x' | b'X') if meta => {
+                self.o.hide ^= true;
+                return Outcome::Key;
+            }
             Key::Byte(12) => {
                 self.redraw = true;
                 return Outcome::Key;
@@ -1120,6 +1144,18 @@ impl Editor {
             }
             key => key,
         };
+        // A search in the help text is a plain one, and only for the text that is shown.
+        if self.menu() == menus::Menu::SearchHelp {
+            let other = match key {
+                Key::Byte(c) if meta => matches!(c.to_ascii_lowercase(), b'c' | b'r' | b'b' | b'x'),
+                Key::Byte(c) => matches!(c, 18 | 20 | 31),
+                _ => false,
+            };
+            if other {
+                self.bell = true;
+                return Outcome::Key;
+            }
+        }
         let named = self.o.restricted
             && matches!(ask, Ask::Write { .. })
             && !self.bufs[self.at].path.as_os_str().is_empty();
@@ -1199,9 +1235,16 @@ impl Editor {
                     return Outcome::Key;
                 }
                 let menu = self.menu();
-                self.asked = Some((ask, self.prompt.clone(), self.caret));
+                let asked = Asked {
+                    ask,
+                    prompt: self.prompt.clone(),
+                    caret: self.caret,
+                    old: self.old,
+                    draft: self.draft.clone(),
+                    query: self.query.clone(),
+                };
                 self.leave_prompt();
-                self.open_help(menu)
+                self.open_help(menu, Some(asked))
             }
             Key::Byte(12) => self.redraw = true,
             Key::Byte(c @ (25 | 22)) if ask == Ask::FindName => return self.first_or_last(c == 22),
@@ -1442,7 +1485,13 @@ impl Editor {
         }
         done
     }
-    fn open_help(&mut self, menu: menus::Menu) {
+    fn open_help(&mut self, menu: menus::Menu, asked: Option<Asked>) {
+        self.covered = Some(Covered {
+            case: std::mem::take(&mut self.case),
+            regex: std::mem::take(&mut self.regex),
+            backward: std::mem::take(&mut self.backward),
+            asked,
+        });
         self.viewer = Some(Buffer {
             data: menus::help_text(&self.o, menu),
             saved: Some(0),
@@ -1578,12 +1627,11 @@ impl Editor {
         (widest, ((cols + 2) / (widest + 2)).max(1))
     }
     fn browser_key(&mut self, key: Key, meta: bool, modern: bool) -> Outcome {
-        let (rows, cols) = self.size;
+        let height = view_geometry(self, self.size).height;
         let Some(b) = &mut self.browser else {
             return Outcome::Key;
         };
-        let across = Self::browser_columns(b, cols).1;
-        let height = rows.saturating_sub(4).max(1);
+        let across = Self::browser_columns(b, self.size.1).1;
         let page = across * height;
         let last = b.entries.len() - 1;
         let column = b.at % across;
@@ -1591,6 +1639,8 @@ impl Editor {
             (Key::Byte(b's' | b'S'), false) => Some(Cmd::Enter),
             (Key::Byte(b'g' | b'G'), false) => Some(Cmd::GoTo),
             (Key::Byte(b'?'), false) => Some(Cmd::Help),
+            // The key that opened it.
+            (Key::Byte(20), false) => Some(Cmd::Exit),
             _ => page_command(&key, meta, modern),
         };
         let to = match cmd {
@@ -1635,7 +1685,7 @@ impl Editor {
                 }
                 return Outcome::Key;
             }
-            Some(Cmd::Exit | Cmd::Execute) => {
+            Some(Cmd::Exit) => {
                 let (back, answer) = (b.back.clone(), std::mem::take(&mut b.answer));
                 self.browser = None;
                 self.start_prompt(back, answer);
@@ -1655,12 +1705,20 @@ impl Editor {
                 return Outcome::Key;
             }
             Some(Cmd::Cycle) => {
+                let chosen = b.entries[b.at].path.clone();
                 self.redraw = true;
                 self.enter_directory(PathBuf::from("."));
+                if let Some(b) = &mut self.browser {
+                    b.at = b.entries.iter().position(|e| e.path == chosen).unwrap_or(0)
+                }
+                return Outcome::Key;
+            }
+            Some(Cmd::Toggle(menus::Toggle::NoHelp)) => {
+                self.o.hide ^= true;
                 return Outcome::Key;
             }
             Some(Cmd::Help) => {
-                self.open_help(self.menu());
+                self.open_help(self.menu(), None);
                 return Outcome::Key;
             }
             _ => {
@@ -2689,9 +2747,14 @@ impl Editor {
                 _ if !cmd.pages() => return Outcome::Key,
                 Exit | Help => {
                     self.viewer = None;
-                    if let Some((ask, prompt, caret)) = self.asked.take() {
-                        self.start_prompt(ask, prompt);
-                        self.caret = caret
+                    self.status = None;
+                    if let Some(c) = self.covered.take() {
+                        (self.case, self.regex, self.backward) = (c.case, c.regex, c.backward);
+                        if let Some(a) = c.asked {
+                            self.start_prompt(a.ask, a.prompt);
+                            (self.caret, self.old, self.draft) = (a.caret, a.old, a.draft);
+                            self.query = a.query
+                        }
                     }
                     return Outcome::Key;
                 }
@@ -2705,7 +2768,7 @@ impl Editor {
         let o = self.o.clone();
         let geo = view_geometry(self, self.size);
         match cmd {
-            Help => self.open_help(self.menu()),
+            Help => self.open_help(self.menu(), None),
             Exit => {
                 let b = &self.bufs[self.at];
                 if !b.dirty() || o.view {

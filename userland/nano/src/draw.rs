@@ -23,7 +23,7 @@ pub(super) fn view_geometry(e: &Editor, (rows, cols): (usize, usize)) -> Geometr
     let o = &e.o;
     let page = e.viewer.is_some() || e.browser.is_some();
     let bars = !o.zero || page;
-    let help = rows >= 5 && (!o.hide || page);
+    let help = rows >= 5 && (!o.hide || e.viewer.is_some());
     let title = rows > 2 && (page || !o.zero && !o.minibar);
     let empty = title && o.empty && rows > 3;
     let below = if help { 2 } else { 0 };

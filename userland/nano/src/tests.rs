@@ -782,3 +782,13 @@ fn no_file_takes_away_the_last_way_out() {
     e.key(Key::Byte(1));
     assert!(e.bufs[0].data.starts_with(b"xx"));
 }
+#[test]
+fn a_bound_key_cancels_a_yes_or_no_question() {
+    let mut e = typed(&["bind M-N cancel yesno"], "one\n");
+    for key in [Key::Byte(b'x'), Key::Byte(24), Key::Escape] {
+        assert!(e.key(key) == Outcome::Key);
+    }
+    assert!(e.key(Key::Byte(b'n')) == Outcome::Key);
+    assert_eq!(e.status.as_ref().unwrap().text, b"Cancelled");
+    assert_eq!(e.bufs[0].data, b"xone\n");
+}

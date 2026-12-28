@@ -390,15 +390,21 @@ pub(super) type Hint = (&'static str, &'static str);
 /// Which help lines to show.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Menu {
-    Main { several: bool },
+    Main {
+        several: bool,
+    },
     Search,
     SearchToReplace,
+    /// A search in the help text.
+    SearchHelp,
     ReplaceWith,
     Write,
     Insert,
     Execute,
     GoTo,
-    YesNo { all: bool },
+    YesNo {
+        all: bool,
+    },
     Viewer,
     Browser,
     GoToDirectory,
@@ -409,7 +415,7 @@ impl Menu {
     pub fn bit(self) -> keymap::Menus {
         match self {
             Self::Main { .. } => keymap::MAIN,
-            Self::Search => keymap::SEARCH,
+            Self::Search | Self::SearchHelp => keymap::SEARCH,
             Self::SearchToReplace => keymap::REPLACE,
             Self::ReplaceWith => keymap::WITH,
             Self::Write => keymap::WRITE,
@@ -584,6 +590,7 @@ pub(super) fn hints(menu: Menu, o: &Config) -> Vec<Hint> {
             ("^P", "Older"),
             ("^N", "Newer"),
         ],
+        Menu::SearchHelp => vec![("^C", "Cancel")],
         Menu::ReplaceWith => vec![
             ("^G", "Help"),
             ("^C", "Cancel"),
@@ -683,15 +690,24 @@ pub(super) fn hints(menu: Menu, o: &Config) -> Vec<Hint> {
             ("▸", "Forward"),
             ("^P", "Prev Line"),
             ("^N", "Next Line"),
+            ("^Y", "Prev Page"),
+            ("^V", "Next Page"),
+            ("M-\\", "First File"),
+            ("M-/", "Last File"),
+            ("^◂", "Left Column"),
+            ("^▸", "Right Column"),
+            ("^▴", "Top Row"),
+            ("^▾", "Bottom Row"),
         ],
     };
-    if o.modern && menu == Menu::Viewer {
+    if o.modern && matches!(menu, Menu::Viewer | Menu::Browser) {
         modernize(&mut all)
-    } else if o.modern && !matches!(menu, Menu::YesNo { .. }) {
+    }
+    if o.modern && all[0].0 == "^G" {
         all[0].0 = "^H";
-        if menu == Menu::Execute {
-            all[6].0 = "^T"
-        }
+    }
+    if o.modern && menu == Menu::Browser {
+        all[1].0 = "^Q"
     }
     all
 }

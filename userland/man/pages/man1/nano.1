@@ -355,6 +355,10 @@ Linters are not run.
 The menus spell and linter can be named in bind and unbind, but nano never shows them.
 A mistake in the regular expression of a syntax is named when nano starts, where GNU nano names it
 when a file first needs the syntax, and the words about the expression differ.
+A key such as M\-N that a file binds in yesno does what it is bound to, where GNU nano takes its
+letter as the answer, and so may close a file without saving it.
+A search in the help text leaves the pattern of the question below it as it was, where GNU nano
+goes on with the new one after a question for a search.
 The wheel of the mouse does nothing, where GNU nano scrolls, and a click counts when the button goes
 down, where GNU nano waits until it comes up.
 Syntaxes are chosen by name and by first line, not by libmagic, so \-! and \-\-magic are not
