@@ -4,8 +4,10 @@
 mod config;
 mod names;
 mod read;
+mod registers;
 mod select;
 mod tree;
+mod vpd;
 use bu_opt::{Arg::Flag, Spec};
 use names::{Mode, Names};
 use read::Function;
@@ -23,7 +25,9 @@ List PCI functions in address order.
   -m       the older form of -mm
   -t       draw the buses and bridges as a tree
   -v       add configuration details, and include -k
-  -k       include the subsystem and the bound driver
+  -vv      decode the registers and the capabilities too, and -vvv shows
+           also what is switched off
+  -k       include the subsystem, the bound driver, and the kernel modules
   -x       add the standard header in hexadecimal
   -xxx     add all 256 bytes, and -xxxx all 4096
   -b       show addresses and interrupts as the registers give them
@@ -110,6 +114,25 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     }
     let root = env::var_os("BREENIX_BUS_ROOT").map(PathBuf::from);
     let base = root.as_deref().unwrap_or(Path::new("/"));
+    let details = if count("machine") == 0 { count("verbose") } else { 0 };
+    let need = read::Need {
+        bytes: match (count("hex"), details) {
+            (4.., _) => 4096,
+            (0..=2, 0) => 64,
+            _ => 256,
+        },
+        board: count("kernel") + count("machine") > 0,
+        // No decoder looks at more than a virtual channel's 112 bytes.
+        extended: match details {
+            0 => None,
+            1 => Some(12),
+            _ => Some(112),
+        },
+        drivers: count("kernel") + count("verbose") > 0,
+        place: count("verbose") > 0,
+        // The records of -vmm name a driver and its modules only with -k.
+        modules: count("kernel") > 0 || details > 0,
+    };
     let functions = match last("dump") {
         Some(file) => {
             let text = match fs::read(file) {
@@ -130,7 +153,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         None if root.is_none() && cfg!(target_os = "freebsd") => {
             return diag.error("not supported on FreeBSD", 1);
         }
-        None => match read::kernel(base, count("kernel") + count("verbose") > 0) {
+        None => match read::kernel(base, need) {
             Ok(found) => found,
             Err(e) => return diag.finish(Err(e), 0),
         },
@@ -141,7 +164,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         _ => Mode::Both,
     };
     let (file, text) = match last("names") {
-        _ if mode == Mode::Numbers && count("verbose") == 0 => (PathBuf::new(), Vec::new()),
+        _ if count("verbose") == 0 && (mode == Mode::Numbers || count("tree") > 0) => (PathBuf::new(), Vec::new()),
         Some(file) => (file.to_owned(), fs::read(file).unwrap_or_default()),
         None => names::LISTS
             .iter()
@@ -247,10 +270,17 @@ impl List {
             if let Some(slot) = &f.system.slot {
                 writeln!(out, "\tPhysical Slot: {slot}")?;
             }
-            config::show(out, f, names, self.registers)?;
+            let shown = config::Shown {
+                registers: self.registers,
+                verbose: self.verbose,
+            };
+            config::show(out, f, names, &shown)?;
         }
         if let Some(driver) = f.system.driver.as_ref().filter(|_| kernel) {
             writeln!(out, "\tKernel driver in use: {driver}")?;
+        }
+        if kernel && !f.system.modules.is_empty() {
+            writeln!(out, "\tKernel modules: {}", f.system.modules.join(", "))?;
         }
         Ok(())
     }
@@ -285,6 +315,10 @@ impl List {
         // The older form calls the address a device too.
         let slot = if self.machine > 1 { "Slot" } else { "Device" };
         let two = |byte: u8| format!("{byte:02x}");
+        let mut show = |tag: &str, value: Option<String>| match value {
+            Some(value) => writeln!(out, "{tag}:\t{value}"),
+            None => Ok(()),
+        };
         for (tag, value) in [
             (slot, Some(address.to_owned())),
             ("Class", Some(names.class(f.word(10)))),
@@ -296,14 +330,14 @@ impl List {
             ("Rev", (f.raw[8] != 0).then(|| two(f.raw[8]))),
             ("ProgIf", Some(two(f.raw[9]))),
             ("Driver", f.system.driver.clone().filter(|_| self.kernel)),
-            ("NUMANode", f.system.numa.clone()),
-            ("IOMMUGroup", f.system.group.clone()),
         ] {
-            if let Some(value) = value {
-                writeln!(out, "{tag}:\t{value}")?;
-            }
+            show(tag, value)?;
         }
-        Ok(())
+        for module in f.system.modules.iter().filter(|_| self.kernel) {
+            show("Module", Some(module.clone()))?;
+        }
+        show("NUMANode", f.system.numa.clone())?;
+        show("IOMMUGroup", f.system.group.clone())
     }
 
     fn bytes(&self, out: &mut dyn Write, f: &Function) -> io::Result<()> {

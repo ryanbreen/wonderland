@@ -68,3 +68,8 @@ details-rare	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f
 details-more	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lspci	pciutils 1:3.13.0-2
 details-hex	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lspci	pciutils 1:3.13.0-2
 registers	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lspci	pciutils 1:3.13.0-2
+long	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lspci manual: lspci -i names -F express -vv; the container has no kernel modules, and the line on stderr that says so was taken out	pciutils 1:3.13.0-2
+long-numbers	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lspci manual: lspci -i names -F express -vvvnn -s 1:; the container has no kernel modules, and the line on stderr that says so was taken out	pciutils 1:3.13.0-2
+long-card	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lspci manual: lspci -i names -F rare -vv -s 1; the container has no kernel modules, and the line on stderr that says so was taken out	pciutils 1:3.13.0-2
+linux-long	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lspci manual: lspci -A linux-sysfs -O sysfs.path=DIR -i LIST -vv; ran on a machine whose kernel has an index of modules, which the pinned image lacks	pciutils 1:3.13.0-2
+linux-modules	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lspci manual: lspci -A linux-sysfs -O sysfs.path=DIR -i LIST -k; ran on a machine whose kernel has an index of modules, which the pinned image lacks	pciutils 1:3.13.0-2

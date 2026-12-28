@@ -419,7 +419,7 @@ either, it isn't here.
 | [`infocmp`](docs/commands/infocmp.md) | Comparing two sources (`-F`), and explaining the strings that start and reset a terminal (`-i`). |
 | [`sadc`](docs/commands/sadc.md) | The file format of sysstat. It writes its own, which only Wonderland's `sar` and `sadf` can read. |
 | [`sadf`](docs/commands/sadf.md) | SVG pictures (`-g`), raw counters (`-r`), and converting the files of older versions (`-c`). |
-| [`lspci`](docs/commands/lspci.md) | Decoded registers and capabilities: `-vv` and `-vvv` print what `-v` does. |
+| [`lspci`](docs/commands/lspci.md) | Asking for names over the network (`-q`), and the registers of PCI-X, HyperTransport, and AGP capabilities. |
 
 ### Where a command works
 

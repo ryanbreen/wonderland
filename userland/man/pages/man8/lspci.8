@@ -1,6 +1,6 @@
 .TH LSPCI 8 "December 2026" "Wonderland" "Administration"
 .SH NAME
-lspci \- list PCI functions and their bound drivers
+lspci \- list PCI functions, their drivers, and their registers
 .SH SYNOPSIS
 .B lspci
 .RI [ OPTION ]...
@@ -18,8 +18,20 @@ not name, or everything when there is no list, is shown by its numeric code.
 Add the flags, the interrupt, the memory and port regions, the windows of a
 bridge, and the capabilities, along with what \-k adds.
 .TP
+.B \-vv
+Decode the registers in full: the command and status bits, what each capability
+offers, how it is set, and what state it is in. For PCI Express, that includes
+the speed and the width of the link, and the errors that were seen. A + after a
+name says that the bit is set, and a \- that it is not. The product data that a
+board holds, such as its part and serial numbers, are read from the board, which
+can take a while.
+.TP
+.B \-vvv
+Show also the windows of a bridge that are switched off.
+.TP
 .B \-k
-Add the subsystem and the driver that is bound to the function.
+Add the subsystem, the driver that is bound to the function, and the kernel
+modules that could drive it.
 .TP
 .B \-x
 Add the 64 bytes of the standard header in hexadecimal (128 for a CardBus
@@ -57,8 +69,9 @@ backslash.
 .B \-vmm
 Print a tag, a tab, and a value to a line, with an empty line after each
 function. The tags are Slot, Class, Vendor, Device, SVendor, SDevice, PhySlot,
-Rev, ProgIf, Driver (with \-k), NUMANode, and IOMMUGroup. One that has no value
-is left out.
+Rev, ProgIf, Driver and Module (with \-k), NUMANode, and IOMMUGroup. One that has
+no value is left out, and a function that several modules can drive has several
+lines with Module.
 .TP
 .B \-m
 The older form of \-mm. With \-v, it calls the address Device instead of Slot.
@@ -94,6 +107,11 @@ List the devices with their codes and drivers.
 lspci \-nnk
 .EE
 .PP
+See everything about one card, such as whether its link has full speed.
+.EX
+lspci \-vv \-s 01:00.0
+.EE
+.PP
 List only the graphics cards.
 .EX
 lspci \-d ::0300
@@ -109,9 +127,11 @@ Save all that a machine says, and read it later, also somewhere else.
 lspci \-xxxx > machine.txt; lspci \-F machine.txt \-v
 .EE
 .SH LIMITS
-\-vv and \-vvv print what \-v does: the registers in full, and the insides of a
-capability, are not decoded. The kernel modules that could drive a function are
-not listed, only the driver that has it. A compressed list of names is not read.
+With \-vv, only the first line of a PCI-X, HyperTransport, AGP, or Enhanced
+Allocation capability is shown, and not its registers. Extended capabilities that
+are only named, such as those for data link features and lane margins, are only
+named by the original too. Nothing is said when the kernel's list of modules is
+missing. A compressed list of names is not read.
 .PP
 The options that ask for names over the network (\-q, \-qq, and \-Q), read a
 module map (\-p), scan the bus directly (\-M, \-H1, and \-H2), or choose and
@@ -120,7 +140,8 @@ trace the way that the bus is read (\-A, \-O, and \-G) are not known.
 With \-b or \-F, the original also lists the upper half of a 64-bit memory
 region as a region of its own. This one does not.
 .SH HOSTS
-lspci reads /proc/bus/pci, and /sys/bus/pci on Linux. macOS has neither, so there
+lspci reads /proc/bus/pci, and on Linux also /sys/bus/pci and
+/lib/modules/RELEASE/modules.alias. Only root sees the capabilities. macOS has neither, so there
 only \-F works: anything else says that it is not supported and exits with
 status 1.
 .PP
