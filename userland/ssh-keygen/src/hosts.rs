@@ -77,10 +77,10 @@ impl Hosts {
     fn change(&self, lines: &[Vec<u8>]) -> Result<()> {
         let file = self.file.display();
         let old = beside(&self.file, ".old");
-        let text: Vec<u8> = lines
-            .iter()
-            .flat_map(|line| [line, &b"\n"[..]].concat())
-            .collect();
+        let mut text = lines.join(&b"\n"[..]);
+        if !lines.is_empty() {
+            text.push(b'\n');
+        }
         let done = own::replace(&self.file, &text, self.mode, || {
             // What others added in the meantime is in neither text.
             if fs::read(&self.file)? != self.text {

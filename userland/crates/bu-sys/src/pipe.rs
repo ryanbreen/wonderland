@@ -4,7 +4,7 @@ use std::{
     fs::{self, DirBuilder, File},
     io,
     os::{
-        fd::{AsRawFd, OwnedFd},
+        fd::{AsFd, AsRawFd, OwnedFd},
         unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt},
     },
     path::{Path, PathBuf},
@@ -47,6 +47,32 @@ impl AsRef<OsStr> for PipeOperand {
     fn as_ref(&self) -> &OsStr {
         &self.path
     }
+}
+
+/// Write as much as goes without a wait, though other programs share the descriptor and it waits
+/// for them. `WouldBlock` says that nothing goes. None says that this system cannot do so with
+/// this descriptor: some kernels cannot with a pipe, and none can with a terminal.
+#[cfg(target_os = "linux")]
+pub fn write_at_once(to: impl AsFd, bytes: &[u8]) -> Option<io::Result<usize>> {
+    /// RWF_NOWAIT, and the offset that stands for the place of the descriptor (pwritev2(2)).
+    const NO_WAIT: usize = 8;
+    const HERE: usize = usize::MAX;
+    const ENOSYS: i32 = 38;
+    const EOPNOTSUPP: i32 = 95;
+    let vector = [bytes.as_ptr().addr(), bytes.len()];
+    let fd = to.as_fd().as_raw_fd() as usize;
+    let args = [fd, vector.as_ptr().expose_provenance(), 1, HERE, 0, NO_WAIT];
+    // SAFETY: the kernel only reads the one vector, which has the start and the size of `bytes`,
+    // and both live until the call returns.
+    let done = unsafe { crate::calls::call(crate::calls::number::PWRITEV2, args) };
+    match done {
+        Err(e) if matches!(e.raw_os_error(), Some(ENOSYS | EOPNOTSUPP)) => None,
+        done => Some(done),
+    }
+}
+#[cfg(not(target_os = "linux"))]
+pub fn write_at_once(_: impl AsFd, _: &[u8]) -> Option<io::Result<usize>> {
+    None
 }
 
 /// The name of an open descriptor, if the host provides one.
