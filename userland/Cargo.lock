@@ -5897,6 +5897,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "tcpdump"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-dns",
+ "bu-inet",
+ "bu-nls",
+ "bu-opt",
+ "bu-sys",
+ "bu-time",
+ "libbreenix",
+]
+
+[[package]]
 name = "teapot"
 version = "0.1.0"
 dependencies = [

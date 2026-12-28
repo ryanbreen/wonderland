@@ -145,3 +145,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends certbot=4.0.0-2
 RUN apt-get update && apt-get install -y --no-install-recommends htop \
     && dpkg-query -W -f='${Package}\t${Version}\n' htop >> /usr/share/bcapture-versions \
     && rm -rf /var/lib/apt/lists/*
+
+# tcpdump, with its libpcap. Its cases read packets from files, so no container captures any.
+RUN apt-get update && apt-get install -y --no-install-recommends tcpdump \
+    && dpkg-query -W -f='${Package}\t${Version}\n' tcpdump libpcap0.8t64 >> /usr/share/bcapture-versions \
+    && rm -rf /var/lib/apt/lists/*
