@@ -437,14 +437,16 @@ impl Rules {
         mut passed: impl FnMut(&Reply, &Name),
     ) -> Option<(Reply, usize)> {
         let given = &names.last()?.text;
+        let mut rules = self.clone();
         for (at, name) in names.iter().enumerate() {
             if names.len() > 1 {
                 self.step(|| format!("name {} of {}: {}", at + 1, names.len(), name.text));
             }
-            let reply = self.ask(servers, &name.wire, given, ty)?;
+            let reply = rules.ask(servers, &name.wire, given, ty)?;
             if reply.message.rcode() != 3 || at + 1 == names.len() {
                 return Some((reply, at));
             }
+            rules.tcp |= reply.tcp;
             passed(&reply, name);
         }
         None
@@ -649,6 +651,33 @@ mod tests {
         let reply = rules.ask(&[address.into()], &name, "a.test", 1).unwrap();
         assert!(reply.tcp && reply.rest.is_none());
         worker.join().unwrap();
+    }
+
+    #[test]
+    fn the_next_name_of_a_search_goes_where_the_last_one_had_to() {
+        let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let address = socket.local_addr().unwrap();
+        let listener = std::net::TcpListener::bind(address).unwrap();
+        std::thread::spawn(move || {
+            let mut bytes = [0; 512];
+            let (size, from) = socket.recv_from(&mut bytes).unwrap();
+            bytes[2] = 0x82;
+            socket.send_to(&bytes[..size], from).unwrap();
+            // Over TCP, the first name does not exist, and the second does.
+            for code in [3, 0] {
+                let mut stream = Stream(listener.accept().unwrap().0);
+                let mut bytes = stream.message().unwrap();
+                (bytes[2], bytes[3]) = (0x80, code);
+                stream.send(&bytes).unwrap();
+            }
+        });
+        let mut rules = Rules::new(address.port(), 1);
+        rules.wait = Wait::Seconds(2);
+        let names = names(b"a", 1, &[b"one.test".to_vec()]).unwrap();
+        let (reply, at) = rules
+            .search(&[address.into()], &names, 1, |_, _| {})
+            .unwrap();
+        assert!(reply.tcp && at == 1);
     }
 
     /// A message of a transfer, with these records of the root.

@@ -34,17 +34,19 @@ impl Names {
     }
     pub fn of(&mut self, ip: IpAddr) -> Option<Vec<u8>> {
         let wait = self.wait;
-        self.at(Instant::now(), ip, || {
+        self.at(Instant::now(), ip, |left| {
             let start = Instant::now();
-            (crate::name_of(ip, wait), start.elapsed())
+            let name = crate::find_name_until(ip, wait, Some(start + left));
+            (name.ok().flatten(), start.elapsed())
         })
     }
-    /// `ask` gives the name, and the time that it took.
+    /// `ask` hears how much time is left, and gives the name and the time that it
+    /// took.
     fn at(
         &mut self,
         now: Instant,
         ip: IpAddr,
-        ask: impl FnOnce() -> (Option<Vec<u8>>, Duration),
+        ask: impl FnOnce(Duration) -> (Option<Vec<u8>>, Duration),
     ) -> Option<Vec<u8>> {
         if now.saturating_duration_since(self.since) >= KEPT {
             *self = Self {
@@ -55,10 +57,11 @@ impl Names {
         if let Some(name) = self.found.get(&ip) {
             return name.clone();
         }
-        if self.spent >= PATIENCE {
+        let left = PATIENCE.saturating_sub(self.spent);
+        if left.is_zero() {
             return None;
         }
-        let (name, time) = ask();
+        let (name, time) = ask(left);
         if self.strict || name.is_none() {
             self.spent += time;
         }
@@ -87,7 +90,10 @@ mod tests {
             let mut count = 0;
             for i in 0..100 {
                 let ip = Ipv4Addr::new(192, 0, 2, i).into();
-                names.at(now, ip, || {
+                names.at(now, ip, |left| {
+                    if name.is_none() {
+                        assert_eq!(left, PATIENCE - count * second);
+                    }
                     count += 1;
                     (name.map(<[u8]>::to_vec), second)
                 });

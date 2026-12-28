@@ -259,18 +259,9 @@ impl Machine {
         };
         machine.kinds(&records);
         let mut caches: BTreeMap<String, Vec<Cache>> = BTreeMap::new();
-        // The machines with the last two levels are those that give a processor a
-        // polarization, too.
-        let polarized = |&id| top.cpu(id).0.join("polarization").exists();
-        let special = present.iter().any(polarized);
-        let levels = if special {
-            &LEVELS[..]
-        } else {
-            &LEVELS[..BOOK]
-        };
         for cpu in &mut machine.cpus {
             let dir = top.cpu(cpu.id);
-            for (level, (masks, id)) in levels.iter().enumerate() {
+            for (level, (masks, id)) in LEVELS.iter().enumerate() {
                 cpu.physical[level] = dir.number(&format!("topology/{id}")).filter(|&id| id >= 0);
                 let group = masks
                     .iter()
@@ -289,11 +280,9 @@ impl Machine {
             cpu.most = mhz("cpuinfo_max_freq");
             cpu.least = mhz("cpuinfo_min_freq");
             cpu.mhz = cpu.scaling.or(cpu.mhz);
-            if special {
-                cpu.polarization = dir.text("polarization");
-                cpu.address = dir.text("address");
-                cpu.configured = dir.number("configure").map(|n| n != 0);
-            }
+            cpu.polarization = dir.text("polarization");
+            cpu.address = dir.text("address");
+            cpu.configured = dir.number("configure").map(|n| n != 0);
             for index in 0.. {
                 let dir = Dir(dir.0.join(format!("cache/index{index}")));
                 let Some((name, cache)) = dir.cache(&caches) else {
