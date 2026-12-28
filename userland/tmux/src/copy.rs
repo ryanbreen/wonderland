@@ -38,6 +38,10 @@ struct Selection {
     /// Where it ends when it no longer follows the cursor.
     end: Option<Spot>,
     unit: Unit,
+    /// For words and lines: the cursor went out of them at their top.
+    above: bool,
+    /// The start follows the cursor, and not the end.
+    flipped: bool,
 }
 
 /// A match: where it begins, and how many columns it takes, maybe in more than one row.
@@ -78,8 +82,8 @@ pub struct Copy {
     y: usize,
     /// How many lines are below what is shown.
     pub scroll: usize,
-    /// The column that moves up and down keep to, and the length of the line where it was.
-    keeps: Option<(usize, usize)>,
+    /// The column that moves up and down keep to, and the length of the line where it was. A place at the end of a line does not change it.
+    keeps: (usize, usize),
     selection: Option<Selection>,
     rectangle: bool,
     mark: Option<Spot>,
@@ -105,7 +109,7 @@ enum Then {
 impl Copy {
     pub fn new(pane: &Pane, w: usize, h: usize) -> Self {
         let mut copy = Self {
-            view: false, source: pane.id, lines: Vec::new(), times: Vec::new(), w, h, x: 0, y: 0, scroll: 0, keeps: None, selection: None,
+            view: false, source: pane.id, lines: Vec::new(), times: Vec::new(), w, h, x: 0, y: 0, scroll: 0, keeps: (0, 0), selection: None,
             rectangle: false, mark: None, search: None, began: None, jump: None, hides: false, leaves: false, printed: 0, count: None,
         };
         copy.take(pane);
@@ -118,7 +122,7 @@ impl Copy {
     /// An empty one, for what commands print.
     pub fn new_view(pane: u32, w: usize, h: usize) -> Self {
         Self {
-            view: true, source: pane, lines: vec![Line::new(&[], false); h], times: Vec::new(), w, h, x: 0, y: 0, scroll: 0, keeps: None, selection: None,
+            view: true, source: pane, lines: vec![Line::new(&[], false); h], times: Vec::new(), w, h, x: 0, y: 0, scroll: 0, keeps: (0, 0), selection: None,
             rectangle: false, mark: None, search: None, began: None, jump: None, hides: false, leaves: false, printed: 0, count: None,
         }
     }
@@ -212,12 +216,13 @@ impl Copy {
 
     /// Move up or down by lines, in the same column if the line has it.
     fn vertical(&mut self, to: impl FnOnce(&mut Self)) {
-        let (at, len) = *self.keeps.get_or_insert((self.x, 0));
-        let len = if len == 0 { self.len(self.line()) } else { len };
-        self.keeps = Some((at, len));
+        let len = self.len(self.line());
+        if self.x != len { self.keeps = (self.x, len); }
+        let (at, len) = self.keeps;
         to(self);
         if self.free() { return; }
-        let new = self.len(self.line());
+        let line = self.line();
+        let new = self.len(line);
         self.x = if at >= len || at > new { new } else { at };
         self.leave_half();
     }
@@ -228,22 +233,26 @@ impl Copy {
         while self.x > 0 && glyphs.get(self.x).is_some_and(|glyph| glyph.width == 0) { self.x -= 1; }
     }
 
+    /// Whole lines are selected up to the side where the cursor went out of them.
+    fn at_side(&mut self) {
+        let line = self.line();
+        let Some(Selection { unit: Unit::Line(from, to) | Unit::Word(from, to), end: None, above, .. }) = &mut self.selection else { return };
+        if line < from.1 { *above = true; } else if line > to.1 { *above = false; }
+        self.x = if *above { 0 } else { self.len(line) };
+    }
+
     fn up(&mut self, scrolls_only: bool) {
         self.vertical(|copy| {
-            if copy.y > 0 && !scrolls_only { copy.y -= 1; } else if copy.scroll < copy.past() {
-                copy.scroll += 1;
-                if scrolls_only && copy.y < copy.h - 1 { copy.y += 1; }
-            }
+            if copy.y > 0 && !scrolls_only { copy.y -= 1; } else if copy.scroll < copy.past() { copy.scroll += 1; }
         });
+        self.at_side();
     }
 
     fn down(&mut self, scrolls_only: bool) {
         self.vertical(|copy| {
-            if copy.y < copy.h - 1 && !scrolls_only { copy.y += 1; } else if copy.scroll > 0 {
-                copy.scroll -= 1;
-                if scrolls_only && copy.y > 0 { copy.y -= 1; }
-            }
+            if copy.y < copy.h - 1 && !scrolls_only { copy.y += 1; } else if copy.scroll > 0 { copy.scroll -= 1; }
         });
+        self.at_side();
     }
 
     fn page(&mut self, down: bool, half: bool) {
@@ -307,10 +316,11 @@ impl Copy {
     /// Whether a word can go on from one place to the next one.
     fn joins(&self, from: Spot, to: Spot) -> bool { from.1 == to.1 || self.is_wrapped(from.1.min(to.1)) }
 
-    fn next_word(&mut self, separators: &str) {
+    fn next_word(&mut self, rules: &Rules, separators: &str) {
         let mut at = self.spot();
         let first = Self::class(self.at(at), separators);
-        let end = (self.len(self.last()), self.last());
+        // In emacs the cursor stays behind the last place.
+        let end = (self.len(self.last()).max(usize::from(!rules.vi)), self.last());
         if first != 0 && at.0 < self.len(at.1) {
             loop {
                 let Some(next) = self.after(at) else { return self.go(end) };
@@ -325,37 +335,44 @@ impl Copy {
         self.go(at);
     }
 
-    fn next_word_end(&mut self, rules: &Rules, separators: &str) {
+    /// Where the word ends that comes from a place on: on its last character with vi keys, and behind it without.
+    fn word_end(&self, from: Spot, rules: &Rules, separators: &str) -> Spot {
         let end = (self.len(self.last()), self.last());
-        let mut at = self.spot();
+        let mut at = from;
         // In vi the cursor is on the last character, and moves on from there.
-        if rules.vi { match self.after(at) { Some(next) => at = next, None => return } }
+        if rules.vi { match self.after(at) { Some(next) => at = next, None => return end } }
         while Self::class(self.at(at), separators) == 0 {
-            match self.after(at) { Some(next) => at = next, None => return self.go(end) }
+            match self.after(at) { Some(next) => at = next, None => return end }
         }
         let class = Self::class(self.at(at), separators);
         while let Some(next) = self.after(at) {
             if !self.joins(at, next) || Self::class(self.at(next), separators) != class { break; }
             at = next;
         }
-        self.go(if rules.vi { at } else { (at.0 + 1, at.1) });
+        if rules.vi { at } else { (at.0 + 1, at.1) }
     }
 
-    fn previous_word(&mut self, separators: &str) {
-        let Some(mut at) = self.before(self.spot()) else { return };
+    /// Where the word starts that is before a place.
+    fn word_start(&self, from: Spot, separators: &str) -> Spot {
+        let Some(mut at) = self.before(from) else { return from };
         while Self::class(self.at(at), separators) == 0 {
-            match self.before(at) { Some(next) => at = next, None => return self.go((0, 0)) }
+            match self.before(at) { Some(next) => at = next, None => return (0, 0) }
         }
         let class = Self::class(self.at(at), separators);
         while let Some(next) = self.before(at) {
             if !self.joins(next, at) || Self::class(self.at(next), separators) != class { break; }
             at = next;
         }
-        self.go(at);
+        at
     }
+
+    fn next_word_end(&mut self, rules: &Rules, separators: &str) { self.go(self.word_end(self.spot(), rules, separators)); }
+    fn previous_word(&mut self, separators: &str) { self.go(self.word_start(self.spot(), separators)); }
 
     /// The word around a place: its first character, and the one after its last.
     fn word_at(&self, spot: Spot, separators: &str) -> (Spot, Spot) {
+        // Between words it is the one before.
+        let spot = if Self::class(self.at(spot), separators) == 0 { self.word_start(spot, separators) } else { spot };
         let class = Self::class(self.at(spot), separators);
         let (mut from, mut to) = (spot, spot);
         while let Some(next) = self.before(from).filter(|&next| self.joins(next, from) && Self::class(self.at(next), separators) == class) { from = next; }
@@ -369,11 +386,11 @@ impl Copy {
         if down {
             while line < self.last() && empty(self, line) { line += 1; }
             while line < self.last() && !empty(self, line) { line += 1; }
-            self.go((self.len(line), line));
+            self.go_far((self.len(line), line));
         } else {
             while line > 0 && empty(self, line) { line -= 1; }
             while line > 0 && !empty(self, line) { line -= 1; }
-            self.go((0, line));
+            self.go_far((0, line));
         }
     }
 
@@ -382,15 +399,22 @@ impl Copy {
         let opens = |c: char| PAIRS.iter().find(|(open, _)| *open == c).copied();
         let closes = |c: char| PAIRS.iter().find(|(_, close)| *close == c).copied();
         let mut at = self.spot();
+        if self.len(at.1) == 0 { return; }
+        let mut up = up;
+        if rules.vi && !up {
+            // The first bracket of the line from the cursor on.
+            loop {
+                let c = self.at(at);
+                if opens(c).is_some() { break; }
+                if closes(c).is_some() { up = true; break; }
+                match self.after(at) { Some(next) if self.joins(at, next) => at = next, _ => return }
+            }
+        }
+        // One is looked for under the cursor, and beside it. Without one it is a move by a word.
         if up {
-            // In emacs the cursor is after the bracket.
-            if closes(self.at(at)).is_none() { match self.before(at) { Some(before) => at = before, None => return } }
-            let Some((open, close)) = closes(self.at(at)) else {
-                if rules.vi { return; }
-                while let Some(next) = self.before(at) { at = next; if closes(self.at(at)).is_some() || at.1 != self.line() { break; } }
-                if at.1 == self.line() && closes(self.at(at)).is_some() { self.go(at); }
-                return;
-            };
+            if rules.vi && closes(self.at(at)).is_none() { return; }
+            if closes(self.at(at)).is_none() && at.0 > 0 { at.0 -= 1; }
+            let Some((open, close)) = closes(self.at(at)) else { return self.previous_word("}])") };
             let mut depth = 1;
             while let Some(next) = self.before(at) {
                 at = next;
@@ -400,29 +424,14 @@ impl Copy {
             }
             return;
         }
-        if rules.vi {
-            if let Some((open, close)) = closes(self.at(at)) {
-                let mut depth = 1;
-                while let Some(next) = self.before(at) {
-                    at = next;
-                    let c = self.at(at);
-                    if c == close { depth += 1; } else if c == open { depth -= 1; }
-                    if depth == 0 { return self.go(at); }
-                }
-                return;
-            }
-        }
-        let line = self.line();
-        let (open, close) = loop {
-            if let Some(pair) = opens(self.at(at)) { break pair; }
-            match self.after(at) { Some(next) if next.1 == line || self.is_wrapped(at.1) => at = next, _ => return }
-        };
+        if opens(self.at(at)).is_none() { at.0 += 1; }
+        let Some((open, close)) = opens(self.at(at)) else { return self.next_word_end(rules, "{[(") };
         let mut depth = 1;
         while let Some(next) = self.after(at) {
             at = next;
             let c = self.at(at);
             if c == open { depth += 1; } else if c == close { depth -= 1; }
-            if depth == 0 { return self.go(if rules.vi { at } else { (at.0 + 1, at.1) }); }
+            if depth == 0 { return self.go(at); }
         }
     }
 
@@ -525,32 +534,30 @@ impl Copy {
         })
     }
 
-    /// The selected part: the first place, and the one after the last.
-    fn range(&self, rules: &Rules) -> Option<(Spot, Spot)> {
+    /// Where the selection begins and ends. Whole words and lines have what they began with, and all up to the cursor.
+    fn ends(&self, rules: &Rules) -> Option<(Spot, Spot)> {
         let selection = self.selection?;
         let key = |(x, line): Spot| (line, x);
-        let end = selection.end.unwrap_or(self.spot());
-        let past = |(x, line): Spot| (x + usize::from(rules.vi), line);
-        match selection.unit {
-            Unit::Char => {
-                if key(end) >= key(selection.start) { Some((selection.start, past(end))) } else { Some((end, past(selection.start))) }
-            }
-            Unit::Word(from, to) => {
-                let (own_from, own_to) = if key(end) >= key(from) && key(end) <= key(to) { (from, to) } else { self.word_at(end, &rules.separators) };
-                Some((if key(own_from) < key(from) { own_from } else { from }, if key(own_to) > key(to) { own_to } else { to }))
-            }
-            Unit::Line(from, to) => {
-                let (first, last) = (self.first_of(end.1).min(from.1), self.last_of(end.1).max(to.1));
-                Some(((0, first), (self.len(last), last)))
-            }
-        }
+        let spot = selection.end.unwrap_or(self.spot());
+        let (from, to) = match selection.unit { Unit::Char => return Some(if selection.flipped { (spot, selection.start) } else { (selection.start, spot) }), Unit::Word(from, to) | Unit::Line(from, to) => (from, to) };
+        let lines = matches!(selection.unit, Unit::Line(..));
+        Some(if key(spot) < key(from) {
+            let begins = |spot: Spot| spot.0 == 0 || Self::class(self.at((spot.0 - 1, spot.1)), &rules.separators) != Self::class(self.at(spot), &rules.separators);
+            let starts = if lines { (0, spot.1) } else if self.len(spot.1) > 0 && begins(spot) { spot } else { self.word_start(spot, &rules.separators) };
+            (starts, to)
+        } else if key(spot) > key(to) { (from, if selection.end.is_some() { spot } else if lines { (self.len(spot.1), spot.1) } else { self.word_end(spot, rules, &rules.separators) }) } else { (from, to) })
+    }
+
+    /// The selected part: the first place, and the one after the last.
+    fn range(&self, rules: &Rules) -> Option<(Spot, Spot)> {
+        let (a, b) = self.ends(rules)?;
+        let (first, last) = if (b.1, b.0) >= (a.1, a.0) { (a, b) } else { (b, a) };
+        Some((first, (last.0 + usize::from(rules.vi), last.1)))
     }
 
     /// The selected columns of a rectangle, and its lines.
-    fn block(&self) -> Option<(usize, usize, usize, usize)> {
-        let selection = self.selection?;
-        let end = selection.end.unwrap_or(self.spot());
-        let (a, b) = (selection.start, end);
+    fn block(&self, rules: &Rules) -> Option<(usize, usize, usize, usize)> {
+        let (a, b) = self.ends(rules)?;
         Some((a.0.min(b.0), a.0.max(b.0) + 1, a.1.min(b.1), a.1.max(b.1)))
     }
 
@@ -564,9 +571,11 @@ impl Copy {
     /// The text that is selected.
     fn selected(&self, rules: &Rules) -> Option<String> {
         if self.rectangle {
-            let (left, right, first, last) = self.block()?;
+            let (left, right, first, last) = self.block(rules)?;
             let rows: Vec<String> = (first..=last).map(|line| self.part(line, left, right.min(self.len(line).max(left)))).collect();
-            return Some(rows.join("\n"));
+            // As if the end of the last line was selected too, when the rectangle goes beyond it.
+            let past = rules.vi && right > self.len(last);
+            return Some(rows.join("\n") + if past { "\n" } else { "" });
         }
         let ((from, first), (to, last)) = self.range(rules)?;
         let mut out = String::new();
@@ -577,11 +586,11 @@ impl Copy {
             out.push_str(&self.part(line, from, to.max(from)));
             if line != last && !self.is_wrapped(line) { out.push('\n'); }
         }
-        if to > self.len(last) && !self.is_wrapped(last) || matches!(self.selection?.unit, Unit::Line(..)) && rules.vi { out.push('\n'); }
+        if to > self.len(last) && !self.is_wrapped(last) { out.push('\n'); }
         Some(out)
     }
 
-    fn select(&mut self, unit: Unit, start: Spot) { self.selection = Some(Selection { start, end: None, unit }); }
+    fn select(&mut self, unit: Unit, start: Spot) { self.selection = Some(Selection { start, end: None, unit, above: false, flipped: false }); }
 
     fn clear(&mut self) { self.selection = None; self.rectangle = false; }
 
@@ -655,8 +664,10 @@ impl Copy {
                 }
             }
         }
+        // At the end of a full row the cursor has no column of its own.
+        if self.x >= self.w { if let Some(glyph) = screen.cells.get_mut((self.y + 1) * self.w - 1) { glyph.ch = '$'; } }
         if self.rectangle {
-            if let Some((left, right, first, last)) = self.block() {
+            if let Some((left, right, first, last)) = self.block(rules) {
                 for line in first.max(top)..=last.min(top + self.h - 1) {
                     let row = (line - top) * self.w;
                     for glyph in &mut screen.cells[row + left.min(self.w)..row + right.min(self.w)] { wear(glyph, &chosen); }
@@ -691,10 +702,7 @@ impl Copy {
 
     pub fn variable(&self, name: &str, rules: &Rules) -> Option<String> {
         let flag = |on: bool| Some(if on { "1" } else { "0" }.to_owned());
-        let ends = || {
-            let selection = self.selection?;
-            Some((selection.start, selection.end.unwrap_or(self.spot())))
-        };
+        let ends = || self.ends(rules);
         let word = || {
             let spot = self.spot();
             if Self::class(self.at(spot), &rules.separators) != 2 { return String::new(); }
@@ -709,7 +717,7 @@ impl Copy {
             "copy_cursor_line" => self.part(self.line(), 0, self.len(self.line())),
             "copy_cursor_word" => word(),
             "copy_cursor_hyperlink" => return None,
-            "selection_present" => return flag(self.selection.is_some()),
+            "selection_present" => return flag(ends().is_some_and(|(start, end)| start != end)),
             "selection_active" => return flag(self.selection.is_some_and(|selection| selection.end.is_none())),
             "selection_start_x" => ends()?.0.0.to_string(),
             "selection_start_y" => ends()?.0.1.to_string(),
@@ -732,7 +740,6 @@ impl Copy {
     pub fn show_mouse(&mut self, x: usize, y: usize) {
         self.y = y.min(self.h - 1);
         self.x = x.min(self.len(self.line()));
-        self.keeps = None;
     }
 
     fn at_bottom(&self) -> bool { self.scroll == 0 && self.y == self.h - 1 }
@@ -880,6 +887,14 @@ impl Server {
             return Ok(());
         }
         let (short, leaves, keeps) = plain_name(name);
+        // With more words than it takes a command does nothing.
+        let most = match short {
+            _ if short.starts_with("copy-pipe") => 2,
+            _ if short.starts_with("copy-") || short.starts_with("pipe") || matches!(short, "goto-line" | "jump-forward" | "jump-backward" | "jump-to-forward" | "jump-to-backward") => 1,
+            _ if short.starts_with("search-forward") || short.starts_with("search-backward") => 1,
+            _ => 0,
+        };
+        if args.len() > most { return Ok(()); }
         let what = short.strip_prefix("copy-").or_else(|| short.strip_prefix("pipe").map(|_| "pipe"));
         let what = what.filter(|what| matches!(*what, "selection" | "end-of-line" | "line" | "pipe" | "pipe-end-of-line" | "pipe-line"));
         if let Some(what) = what {
@@ -890,12 +905,12 @@ impl Server {
             let Some(copy) = self.copy_of(id) else { return Ok(()) };
             let part = if what.ends_with("end-of-line") {
                 let start = copy.spot();
-                let end = copy.last_of(start.1).min(start.1 + count.saturating_sub(1));
-                copy.whole(start, (copy.len(end), end))
+                let end = copy.last_of((start.1 + count.saturating_sub(1)).min(copy.last()));
+                copy.whole(start, (copy.len(end), end)) + if rules.vi { "\n" } else { "" }
             } else if what.ends_with("line") {
                 let first = copy.first_of(copy.line());
                 let last = copy.last_of((copy.line() + count.saturating_sub(1)).min(copy.last()));
-                copy.whole((0, first), (copy.len(last), last))
+                copy.whole((0, first), (copy.len(last), last)) + if rules.vi { "\n" } else { "" }
             } else { copy.selected(&rules).unwrap_or_default() };
             if !keeps { copy.clear(); }
             if leaves { self.leave_mode(id); }
@@ -967,8 +982,6 @@ impl Copy {
     fn act(&mut self, name: &str, args: &[String], count: usize, rules: &Rules) -> Then {
         let first = args.first().map(String::as_str).unwrap_or_default();
         let (short, leaves, _) = plain_name(name);
-        let vertical = matches!(short, "cursor-up" | "cursor-down" | "scroll-up" | "scroll-down" | "page-up" | "page-down" | "halfpage-up" | "halfpage-down" | "scroll-middle" | "scroll-top" | "scroll-bottom");
-        if !vertical { self.keeps = None; }
         let left_bottom = |copy: &Self| copy.leaves || leaves;
         if !(short.starts_with("scroll") || short.contains("page") || short.starts_with("cursor")) { self.leaves = false; }
         let to_char = first.chars().next();
@@ -976,16 +989,32 @@ impl Copy {
             "cancel" => return Then::Leave,
             "begin-selection" => { let spot = self.spot(); self.select(Unit::Char, spot); }
             "clear-selection" => self.clear(),
-            "stop-selection" => { let spot = self.spot(); if let Some(selection) = &mut self.selection { selection.end.get_or_insert(spot); } }
+            "stop-selection" => if let Some((_, end)) = self.ends(rules) { if let Some(selection) = &mut self.selection { selection.end.get_or_insert(end); } },
             "other-end" => for _ in 0..count.max(1) % 2 {
                 let spot = self.spot();
                 let Some(mut selection) = self.selection else { break };
                 let end = selection.end.unwrap_or(spot);
                 let start = selection.start;
-                selection.start = end;
-                if selection.end.is_some() { selection.end = Some(start); }
+                if let (Unit::Line(from, to), None) = (selection.unit, selection.end) {
+                    // The line of the cursor stays selected, and the cursor goes to the far side of the other one.
+                    let (first, last) = (self.first_of(end.1), self.last_of(end.1));
+                    selection.unit = Unit::Line((0, first), (self.len(last), last));
+                    selection.start = (0, first);
+                    selection.above = end.1 >= from.1;
+                    self.selection = Some(selection);
+                    self.go(if end.1 < from.1 { to } else { from });
+                    continue;
+                }
+                let (start, end) = match selection.unit { Unit::Char => (start, end), _ => self.ends(rules).unwrap_or((start, end)) };
+                selection.unit = Unit::Char;
+                // One that no longer follows the cursor does so again, and the cursor goes to its end first.
+                let stopped = selection.end.take().is_some();
+                if !stopped {
+                    selection.start = end;
+                    selection.flipped = !selection.flipped;
+                }
                 self.selection = Some(selection);
-                self.go(start);
+                self.go(if stopped { end } else { start });
             },
             "rectangle-toggle" => self.rectangle = !self.rectangle,
             "rectangle-on" => self.rectangle = true,
@@ -994,7 +1023,8 @@ impl Copy {
             "set-mark" => self.mark = Some(self.spot()),
             "jump-to-mark" => if let Some(mark) = self.mark {
                 let spot = self.spot();
-                self.go_far(mark);
+                let top = mark.1.min(self.past());
+                (self.scroll, self.x, self.y) = (self.past() - top, mark.0, mark.1 - top);
                 self.mark = Some(spot);
             },
             "cursor-up" => for _ in 0..count { self.up(false); },
@@ -1032,6 +1062,7 @@ impl Copy {
             }
             "goto-line" => if let Ok(line) = first.parse::<usize>() {
                 self.scroll = line.min(self.past());
+                if let Some(search) = &mut self.search { search.shown = false; }
             },
             "start-of-line" => { let line = self.first_of(self.line()); self.go((0, line)); }
             "end-of-line" => { let line = self.last_of(self.line()); let x = self.len(line); self.go((x, line)); }
@@ -1040,8 +1071,8 @@ impl Copy {
                 let x = self.glyphs(line).iter().position(|glyph| glyph.ch != ' ').unwrap_or(0);
                 self.go((x, line));
             }
-            "next-word" => for _ in 0..count { self.next_word(&rules.separators); },
-            "next-space" => for _ in 0..count { self.next_word(""); },
+            "next-word" => for _ in 0..count { self.next_word(rules, &rules.separators); },
+            "next-space" => for _ in 0..count { self.next_word(rules, ""); },
             "next-word-end" => for _ in 0..count { self.next_word_end(rules, &rules.separators); },
             "next-space-end" => for _ in 0..count { self.next_word_end(rules, ""); },
             "previous-word" => for _ in 0..count { self.previous_word(&rules.separators); },
@@ -1061,8 +1092,9 @@ impl Copy {
             },
             "select-word" => {
                 let (from, to) = self.word_at(self.spot(), &rules.separators);
+                let to = if rules.vi { (to.0.saturating_sub(1), to.1) } else { to };
                 self.select(Unit::Word(from, to), from);
-                self.go(if rules.vi { (to.0.saturating_sub(1), to.1) } else { to });
+                self.go(to);
             }
             "select-line" => {
                 let (from, to) = (self.first_of(self.line()), self.last_of((self.line() + count.saturating_sub(1)).min(self.last())));
@@ -1096,6 +1128,7 @@ impl Copy {
                     return Then::Stay;
                 }
                 let up = match sign { '+' => false, '-' => true, _ => up };
+                if let Some(search) = &mut self.search { search.up = up; }
                 if !same || sign == '=' { self.search = Some(Search { text: text.to_owned(), regular: false, up, hits: Vec::new(), shown: false, passed: false }); }
                 self.search(up, rules, same && sign != '=');
             }
