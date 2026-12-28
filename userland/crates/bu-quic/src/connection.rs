@@ -202,9 +202,12 @@ struct Tried {
     until: Instant,
     before: Before,
 }
-/// An answer to a challenge, which goes back to where that came from, and the
-/// size of its datagram.
-type Answer = ([u8; 8], Option<Way>, usize);
+/// The answers to the challenges of one datagram, which go back together to where
+/// that came from, and its size.
+type Answer = (Vec<[u8; 8]>, Option<Way>, usize);
+/// More gaps than this between the bytes that arrived, on all streams together,
+/// mean an attack on the memory of this side.
+const GAPS: usize = 10_000;
 
 pub struct Connection {
     server: bool,
@@ -228,6 +231,8 @@ pub struct Connection {
     since: Option<Instant>,
     tried: Option<Tried>,
     answers: VecDeque<Answer>,
+    /// Whether the last of them is for the present datagram.
+    is_asked: bool,
     /// Where the client sent its first packet, and the ID of the server that
     /// answered with a Retry.
     first: Vec<u8>,
@@ -292,6 +297,8 @@ pub struct Connection {
     window: u64,
     /// How many may wait for a reader on each stream, and on all of them.
     windows: (u64, u64),
+    /// How many parts wait behind a gap on all streams.
+    gaps: usize,
 
     over: Option<Fault>,
     /// The code to end the connection with, and whether that has to go out.
@@ -333,15 +340,19 @@ impl Connection {
         is_there: bool,
         limits: &Limits,
     ) -> Self {
+        /// The most streams there can be (section 4.6), and enough for a window.
+        const MANY: u64 = 1 << 60;
+        let (streams, window) = (limits.streams.min(MANY), limits.window.min(MANY));
+        let all = streams.saturating_mul(window).min(2 * WINDOW);
         let local = Parameters {
             delay: DELAY,
             idle: limits.idle,
             largest: limits.largest,
-            data: (limits.streams * limits.window).clamp(limits.window, 2 * WINDOW),
-            own_stream: limits.window,
-            their_stream: limits.window,
-            one_way: limits.window,
-            both_ways: limits.streams,
+            data: all.max(window),
+            own_stream: window,
+            their_stream: window,
+            one_way: window,
+            both_ways: streams,
             // HTTP/3 needs three, and a client can have others that mean
             // nothing (RFC 9114 section 6.2).
             ways: 10,
@@ -389,6 +400,7 @@ impl Connection {
             since: None,
             tried: None,
             answers: VecDeque::new(),
+            is_asked: false,
             theirs: Names {
                 list: vec![(0, theirs, None)],
                 retired: 0,
@@ -433,6 +445,7 @@ impl Connection {
             arrived: 0,
             window,
             windows,
+            gaps: 0,
             over: None,
             closing: None,
             says: false,
@@ -465,9 +478,10 @@ impl Connection {
     pub(crate) fn is_strange(&self) -> bool {
         self.chosen.is_none()
     }
-    /// Where a client is, as far as its server knows.
+    /// Where a client is, as far as it has shown. A packet from elsewhere can have a forged
+    /// address, so until the client answers from there, it is where it was before (section 9.3).
     pub fn way(&self) -> Option<Way> {
-        self.way
+        self.tried.as_ref().map_or(self.way, |own| own.before.way)
     }
     /// Where the last datagram of `send` goes, for a server.
     pub fn to(&self) -> Option<Way> {
@@ -619,6 +633,12 @@ impl Connection {
     }
     /// Take one that came this way.
     pub fn receive_by(&mut self, now: Instant, datagram: &mut [u8], way: Option<Way>) {
+        if self.is_strange() {
+            self.way = way;
+        }
+        if self.way == way {
+            self.counts.0 += datagram.len();
+        }
         if self.closing.is_some() {
             // Section 10.2.1: say it again, as the other side did not hear.
             self.says = true;
@@ -627,13 +647,7 @@ impl Connection {
         if self.over.is_some() {
             return;
         }
-        if self.is_strange() {
-            self.way = way;
-        }
-        self.came = (way, datagram.len());
-        if self.way == way {
-            self.counts.0 += datagram.len();
-        }
+        (self.came, self.is_asked) = ((way, datagram.len()), false);
         self.packets(now, datagram);
     }
     fn packets(&mut self, now: Instant, datagram: &mut [u8]) {
@@ -943,6 +957,7 @@ impl Connection {
                     return broken(code::CRYPTO_BUFFER, "too much of a handshake");
                 }
                 space.receive.add(offset, data, false)?;
+                self.check_gaps()?;
             }
             Frame::Stream {
                 stream,
@@ -989,10 +1004,17 @@ impl Connection {
             Frame::Challenge(data) => {
                 // More at once than these get no answer.
                 const MOST: usize = 4;
-                if self.answers.len() == MOST {
-                    self.answers.pop_front();
+                if !std::mem::replace(&mut self.is_asked, true) {
+                    if self.answers.len() == MOST {
+                        self.answers.pop_front();
+                    }
+                    self.answers
+                        .push_back((Vec::new(), self.came.0, self.came.1));
                 }
-                self.answers.push_back((data, self.came.0, self.came.1));
+                let last = self.answers.back_mut();
+                if let Some((all, ..)) = last.filter(|own| own.0.len() < MOST) {
+                    all.push(data);
+                }
             }
             Frame::Response(data) => {
                 if self.tried.take_if(|own| own.data == data).is_some() {
@@ -1006,6 +1028,14 @@ impl Connection {
                 return broken(code::PROTOCOL, "a client confirms the handshake");
             }
             Frame::Done => self.confirm(),
+        }
+        Ok(())
+    }
+    /// Flow control counts bytes, and not what many small parts cost beside them.
+    fn check_gaps(&self) -> Result<(), Fault> {
+        let handshake = self.spaces.iter().map(|space| space.receive.gaps());
+        if self.gaps + handshake.sum::<usize>() > GAPS {
+            return Err(Fault::Broken(code::INTERNAL, "too many gaps in streams"));
         }
         Ok(())
     }
@@ -1248,7 +1278,7 @@ impl Connection {
     fn nudge(&self) -> Option<Instant> {
         // A client that has an answer to come can be as quiet as it likes.
         let waits = !self.server || self.streams.keys().any(|id| id & 2 == 0);
-        let quiet = self.confirmed && waits && !self.asked;
+        let quiet = self.confirmed && waits && !self.asked && !self.is_held();
         quiet.then(|| self.active + (self.idle() - self.active) / 2)
     }
     /// When `tick` has something to do, or `send` has something to send.
@@ -1282,6 +1312,9 @@ impl Connection {
         }
         if self.nudge().is_some_and(|time| now >= time) {
             self.controls.insert(Control::Ping);
+            // It goes out even where the window has no room, or it would stay due.
+            let space = self.space(Level::Application);
+            space.probes = space.probes.max(1);
         }
         let wait = self.trip.patience();
         if self.tried.as_ref().is_some_and(|own| now >= own.until) {

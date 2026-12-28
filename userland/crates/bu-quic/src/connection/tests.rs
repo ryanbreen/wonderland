@@ -690,6 +690,8 @@ fn a_packet_from_elsewhere() {
     server.write(id, &text(500_000));
     server.receive_by(now, &mut packet, Some(elsewhere));
     assert_eq!(server.way, Some(elsewhere));
+    // Nobody showed to be there.
+    assert_eq!(server.way().map(|way| way.peer), Some(home));
     let (mut out, mut sent, mut time) = (Vec::new(), 0, now);
     while server.tried.is_some() {
         while server.send(time, &mut out) {
@@ -704,7 +706,8 @@ fn a_packet_from_elsewhere() {
     assert_eq!(server.way.map(|way| way.peer), Some(home));
     assert!(server.validated && sent <= 3 * size);
     // An answer to a question from there goes there, and changes nothing.
-    server.answers.push_back(([7; 8], Some(elsewhere), 40));
+    let question = (vec![[7; 8]], Some(elsewhere), 40);
+    server.answers.push_back(question);
     assert!(server.send(time, &mut out));
     assert!(out.len() <= 120 && server.to() == Some(elsewhere));
     assert_eq!(server.way.map(|way| way.peer), Some(home));
@@ -732,6 +735,10 @@ fn before_the_address_is_known() {
         sent += out.len();
     }
     assert!((3000..=3600).contains(&sent), "{sent}");
+    // The end of the connection counts too.
+    server.close(1, false);
+    server.send(now, &mut out);
+    assert!(sent + out.len() <= 3600, "{sent} {}", out.len());
     // Small ones, and those of nobody, get nothing.
     for size in [1100, 0] {
         let mut part = hello[..size].to_vec();
@@ -741,6 +748,148 @@ fn before_the_address_is_known() {
     hello[100] ^= 1;
     let met = net.host.meet(now, &mut hello, way).unwrap();
     assert!(matches!(met, First::Nothing));
+}
+
+/// However many challenges there are in a datagram, the address that it seems to
+/// come from gets three times its size, also when the client seems to be there.
+#[test]
+fn many_challenges() {
+    let roots = roots();
+    let mut net = Net::new(&roots, "localhost", host(false), Weather::default(), 1);
+    net.meet();
+    let (now, home) = (net.now, net.place);
+    let server = net.server();
+    while server.send(now, &mut Vec::new()) {}
+    let elsewhere = Way {
+        peer: "203.0.113.9:5".parse().unwrap(),
+        local: None,
+    };
+    let four = b"\x1a01234567".repeat(4);
+    let mut number = 1000;
+    for (size, moves) in [(73, false), (400, false), (400, true), (73, true)] {
+        let (mut out, mut sent, mut came) = (Vec::new(), 0, 0);
+        for _ in 0..5 {
+            (server.came, server.is_asked) = ((Some(elsewhere), size), false);
+            server
+                .frames(now, Level::Application, number, &four)
+                .unwrap();
+            number += 1;
+            came += size;
+            if server.way == Some(elsewhere) {
+                server.counts.0 += size;
+            } else if moves {
+                server.moved(now).unwrap();
+            }
+            while server.send(now, &mut out) {
+                if server.to() == Some(elsewhere) {
+                    sent += out.len();
+                }
+            }
+        }
+        assert!(sent > came && sent <= 3 * came, "{sent} {came}");
+        server.back();
+        assert_eq!(server.way.map(|way| way.peer), Some(home));
+    }
+}
+
+/// A server that has more to do than it may do now sleeps until it can do some of
+/// it, whatever its client leaves out.
+#[test]
+fn a_client_that_acknowledges_nothing() {
+    let roots = roots();
+    let mut net = Net::new(&roots, "localhost", host(false), Weather::default(), 1);
+    net.meet();
+    let id = net.client.connection.open_stream(true).unwrap();
+    net.client.connection.write(id, b"question");
+    net.until(Duration::from_secs(9), |net| {
+        net.server().accept() == Some(id)
+    });
+    let mut time = net.now;
+    let server = net.server();
+    let remote = server.remote.as_mut().unwrap();
+    (remote.delay, remote.idle) = (Duration::from_millis(16383), Duration::from_secs(10));
+    server.write(id, &text(500_000));
+    let mut count = 0;
+    while server.fault().is_none() {
+        server.tick(time);
+        while server.send(time, &mut Vec::new()) {}
+        if count == 0 {
+            // The window is full, and all that comes now is a PING.
+            assert!(server.full && server.waiting() > 0);
+            (server.active, server.asked) = (time, false);
+        }
+        if let Some(wake) = server.wake() {
+            assert!(wake > time, "due after {count} turns");
+            time = wake;
+        }
+        count += 1;
+    }
+    assert!(
+        server.fault() == Some(Fault::Idle) && count < 100,
+        "{count}"
+    );
+}
+
+/// The gaps of all streams together have a limit, and those of a stream that its
+/// sender gave up count no more.
+#[test]
+fn many_small_parts() {
+    let roots = roots();
+    let mut net = Net::new(&roots, "localhost", host(false), Weather::default(), 1);
+    net.meet();
+    let server = net.server();
+    let mut part = |number: u64| server.arrive(number % 90 * 4, number / 90 * 2 + 2, b"a", false);
+    for number in 0..9000 {
+        part(number).unwrap();
+    }
+    let count = (9000..).take_while(|number| part(*number).is_ok()).count();
+    assert_eq!(count, 1000);
+    assert_eq!(server.gaps, 10_001);
+    server.abort(0, 5, 5000).unwrap();
+    assert!(server.gaps < 9900);
+    server.arrive(4, 9000, b"a", false).unwrap();
+}
+
+/// The numbers of a configuration can be of any size.
+#[test]
+fn windows_of_any_size() {
+    let roots = roots();
+    for (streams, window) in [(128, 32 << 20), (u64::MAX, u64::MAX), (1, 1 << 16)] {
+        let mut host = host(false);
+        (host.limits.streams, host.limits.window) = (streams, window);
+        let mut net = Net::new(&roots, "localhost", host, Weather::default(), 1);
+        net.meet();
+        talk(&mut net, 200_000, 1000);
+    }
+}
+
+/// The token of a Retry is worth nothing with an ID that the client made up.
+#[test]
+fn an_id_of_its_own() {
+    let roots = roots();
+    for is_own in [false, true] {
+        let mut net = Net::new(&roots, "localhost", host(true), Weather::default(), 1);
+        let (now, mut out) = (net.now, Vec::new());
+        let way = Way {
+            peer: net.place,
+            local: None,
+        };
+        net.client.connection.send(now, &mut out);
+        let First::Reply(mut retry) = net.host.meet(now, &mut out, way).unwrap() else {
+            panic!("no Retry");
+        };
+        let client = &mut net.client.connection;
+        client.receive(now, &mut retry);
+        if is_own {
+            let id = b"0123456789abcdef".to_vec();
+            client.theirs.list[0].1.clone_from(&id);
+            client.retry = Some(id);
+            client.initial();
+        }
+        assert!(client.send(now, &mut out));
+        let met = net.host.meet(now, &mut out, way).unwrap();
+        assert_eq!(matches!(met, First::Accept(_)), !is_own);
+    }
 }
 
 /// The last answer of the handshake goes to an address that the client has

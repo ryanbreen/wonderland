@@ -114,10 +114,6 @@ impl Sender {
     }
 }
 
-/// More gaps than this between the bytes that arrived mean an attack on the
-/// memory of this side.
-const GAPS: usize = 10_000;
-
 /// What a side receives.
 #[derive(Default)]
 pub(crate) struct Receiver {
@@ -138,7 +134,7 @@ impl Receiver {
         self.finish(to, end)?;
         let more = to.saturating_sub(self.top);
         self.top += more;
-        self.insert(offset, data)?;
+        self.insert(offset, data);
         Ok(more)
     }
     /// Check an offset against the end of the stream (RFC 9000 section 4.5).
@@ -154,11 +150,11 @@ impl Receiver {
         }
         Ok(())
     }
-    fn insert(&mut self, mut offset: u64, mut data: &[u8]) -> Result<(), Fault> {
+    fn insert(&mut self, mut offset: u64, mut data: &[u8]) {
         let old = self.next.saturating_sub(offset).min(data.len() as u64);
         (offset, data) = (offset + old, &data[old as usize..]);
         if data.is_empty() {
-            return Ok(());
+            return;
         }
         if offset == self.next {
             self.append(data);
@@ -173,7 +169,7 @@ impl Receiver {
                 self.append(first);
                 self.append(second);
             }
-            return Ok(());
+            return;
         }
         // Fill the gaps around the parts that are here.
         let to = offset + data.len() as u64;
@@ -190,10 +186,6 @@ impl Receiver {
             self.join(offset, part);
             offset = stop;
         }
-        if self.later.len() > GAPS {
-            return Err(Fault::Broken(code::INTERNAL, "too many gaps in a stream"));
-        }
-        Ok(())
     }
 
     /// Add a part that fills a gap or a piece of one. Of two parts that touch
@@ -238,6 +230,15 @@ impl Receiver {
         }
         self.ready.clear();
         count
+    }
+    /// How many parts wait behind a gap.
+    pub(crate) fn gaps(&self) -> usize {
+        self.later.len()
+    }
+    /// Forget what nobody will read.
+    pub(crate) fn clear(&mut self) {
+        self.ready = Vec::new();
+        self.later.clear();
     }
     pub(crate) fn readable(&self) -> bool {
         !self.ready.is_empty()
@@ -314,9 +315,6 @@ mod tests {
         assert!(receiver.add(3, b"d", false).is_err());
         assert!(receiver.finish(4, true).is_err());
         assert_eq!(receiver.add(0, b"abc", true).unwrap(), 0);
-        let mut many = Receiver::default();
-        let result = (1..).find_map(|n| many.add(2 * n, b"a", false).err());
-        assert!(matches!(result, Some(Fault::Broken(code::INTERNAL, _))));
     }
 
     /// Parts get lost and acknowledged at random until all of them arrived.

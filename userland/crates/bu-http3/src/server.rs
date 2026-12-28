@@ -34,7 +34,8 @@ struct Stream {
 
 pub struct Server {
     pub connection: Connection,
-    limits: Limits,
+    /// Those of the fields can change until `begin`.
+    pub limits: Limits,
     /// What goes beside the requests, once the handshake is over. HTTP/0.9 has nothing there.
     control: Option<Control>,
     is_plain: bool,
@@ -191,8 +192,20 @@ impl Server {
     fn meet(&mut self, id: u64, events: &mut Vec<Event>) -> Result<(), Fault> {
         /// The caller counts in 32 bits, and a client takes later ones elsewhere.
         const LAST: u64 = 1 << 31;
+        // Streams whose requests are not here yet use up those that may come.
+        let begun = match self.streams.len() + 1 < self.left {
+            true => 0,
+            false => self
+                .streams
+                .values()
+                .filter(|own| !own.frames.headed)
+                .count(),
+        };
+        if begun >= self.left {
+            self.leave(code::NO_ERROR);
+        }
         self.next = self.next.max(id + 4);
-        if self.next >= LAST {
+        if self.next >= LAST || begun + 1 >= self.left {
             self.leave(code::NO_ERROR);
         }
         let is_full = self.streams.len() + self.unsent >= self.limits.streams as usize;
@@ -202,7 +215,8 @@ impl Server {
             if is_full {
                 events.push(Event::Refused);
             }
-            return self.spend(CANCELED);
+            // Who sends many at once cannot know yet which one is the last.
+            return self.spend(if is_full { CANCELED } else { 1 });
         }
         let credit = self.limits.window.into();
         let stream = Stream {

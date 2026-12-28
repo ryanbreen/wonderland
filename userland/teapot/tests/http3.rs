@@ -8,11 +8,13 @@ use bu_http3::{Fault, Mux};
 use bu_quic::{Connection, Endpoint, Wire};
 use bu_tls::{quic::Client, Settings, Trust};
 use std::{
+    cell::{Cell, RefCell},
     fs, io,
     net::{SocketAddr, UdpSocket},
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
+    rc::Rc,
     sync::Mutex,
     thread,
     time::{Duration, Instant},
@@ -22,12 +24,23 @@ use std::{
 static TURN: Mutex<()> = Mutex::new(());
 const PATIENCE: Duration = Duration::from_secs(20);
 
+/// What a client does with its network.
+#[derive(Default)]
+struct Ways {
+    /// It loses all that comes.
+    is_deaf: Cell<bool>,
+    /// It sends from here, and never looks at what comes back there.
+    forged: RefCell<Option<UdpSocket>>,
+}
 /// The client's end of the network.
-struct Line(UdpSocket);
+struct Line(UdpSocket, Rc<Ways>);
 impl Wire for Line {
     fn send(&mut self, datagram: &[u8]) -> io::Result<()> {
         // The network may lose it, and so may this.
-        let _ = self.0.send(datagram);
+        let _ = match &*self.1.forged.borrow() {
+            Some(other) => other.send(datagram),
+            None => self.0.send(datagram),
+        };
         Ok(())
     }
     fn receive(&mut self, buffer: &mut [u8], wait: Duration) -> io::Result<Option<usize>> {
@@ -35,13 +48,14 @@ impl Wire for Line {
         let wait = wait.clamp(Duration::from_micros(100), PATIENCE);
         self.0.set_read_timeout(Some(wait))?;
         match self.0.recv(buffer) {
+            Ok(_) if self.1.is_deaf.get() => Ok(None),
             Ok(size) => Ok(Some(size)),
             Err(_) if is_over => Err(io::ErrorKind::TimedOut.into()),
             Err(_) => Ok(None),
         }
     }
 }
-fn connect(to: SocketAddr) -> io::Result<Endpoint<Line, Client<'static>>> {
+fn connect(to: SocketAddr, ways: &Rc<Ways>) -> io::Result<Endpoint<Line, Client<'static>>> {
     let settings = Settings {
         trust: Trust::Anyone,
         protocols: &[bu_http3::NAME],
@@ -51,13 +65,17 @@ fn connect(to: SocketAddr) -> io::Result<Endpoint<Line, Client<'static>>> {
     let (tls, events) = Client::start(b"one.test", settings, &connection.parameters())?;
     let socket = UdpSocket::bind("127.0.0.1:0")?;
     socket.connect(to)?;
-    let mut end = Endpoint::new(Line(socket), tls, connection, events);
+    let line = Line(socket, Rc::clone(ways));
+    let mut end = Endpoint::new(line, tls, connection, events);
     end.meet()?;
     Ok(end)
 }
 type Requests = Mux<Line>;
 fn meet(to: SocketAddr) -> io::Result<Requests> {
-    Mux::new(connect(to)?.with(|line| line, Client::settled))
+    meet_by(to, &Rc::default())
+}
+fn meet_by(to: SocketAddr, ways: &Rc<Ways>) -> io::Result<Requests> {
+    Mux::new(connect(to, ways)?.with(|line| line, Client::settled))
 }
 /// The body of the answer to a request with this body.
 fn ask(mux: &mut Requests, path: &str, body: &[u8]) -> io::Result<Vec<u8>> {
@@ -158,6 +176,7 @@ fn configure(folder: &Path, address: SocketAddr, workers: u8, more: &str) {
         http {{ access_log off; client_body_temp_path body; ssl_certificate one.pem; ssl_certificate_key one.key; quic_retry on;
         server {{ listen {address} quic {more}; server_name one.test; root site;
         client_max_body_size 0; dav_methods PUT; location /pid {{ return 200 $pid; }}
+        location /port {{ return 200 $remote_port; }}
         location /slow/ {{ limit_rate 1m; alias site/; }} }} }}"
     );
     fs::write(folder.join("nginx.conf"), text).unwrap();
@@ -250,6 +269,86 @@ fn the_end_of_a_worker() {
     }
 }
 
+/// A request with a forged address counts as one from where the client has shown to be.
+#[test]
+fn a_forged_address() {
+    let _turn = TURN.lock();
+    let server = Server::new("forged", 1, "");
+    let ways = Rc::new(Ways::default());
+    let mut mux = meet_by(server.address, &ways).unwrap();
+    let port = ask(&mut mux, "/port", b"").unwrap();
+    let other = UdpSocket::bind("127.0.0.1:0").unwrap();
+    other.connect(server.address).unwrap();
+    assert!(port != other.local_addr().unwrap().port().to_string().as_bytes());
+    *ways.forged.borrow_mut() = Some(other);
+    let id = mux.ask(PORT, false, |_| ()).unwrap();
+    mux.flush().unwrap();
+    // The request is there by now, and the client goes on from its own address.
+    thread::sleep(Duration::from_millis(20));
+    *ways.forged.borrow_mut() = None;
+    let answer = finish(&mut mux, id).unwrap();
+    assert!(answer.ends_with(&port), "{}", answer.escape_ascii());
+}
+const PORT: &[u8] = b"GET /port HTTP/1.1\r\nHost: one.test\r\n\r\n";
+/// Wait for the end of an answer.
+fn finish(mux: &mut Requests, id: u64) -> io::Result<Vec<u8>> {
+    let mut answer = Vec::new();
+    loop {
+        match mux.read(id, &mut answer)? {
+            Got::Bytes => (),
+            Got::End => return Ok(answer),
+            Got::Nothing => drop(mux.turn(PATIENCE * 2)?),
+        }
+    }
+}
+
+/// The last answer of a connection comes also when the network loses it at first.
+#[test]
+fn the_last_answer_gets_lost() {
+    let _turn = TURN.lock();
+    let server = Server::new("lost", 1, "; keepalive_timeout 0");
+    let ways = Rc::new(Ways::default());
+    let mut mux = meet_by(server.address, &ways).unwrap();
+    let id = mux.ask(PORT, false, |_| ()).unwrap();
+    ways.is_deaf.set(true);
+    mux.flush().unwrap();
+    let begun = Instant::now();
+    while begun.elapsed() < Duration::from_millis(100) {
+        mux.turn(Duration::from_millis(10)).unwrap();
+    }
+    ways.is_deaf.set(false);
+    assert!(!finish(&mut mux, id).unwrap().is_empty());
+    // Then the server ends the connection by itself.
+    while mux.turn(Duration::from_secs(1)).is_ok() {
+        assert!(begun.elapsed() < Duration::from_secs(5), "no end");
+    }
+}
+
+/// The numbers of the configuration count as they stand there.
+#[test]
+fn requests_up_to_the_limits() {
+    let _turn = TURN.lock();
+    let more = "; keepalive_requests 2; large_client_header_buffers 8 16k; \
+                http3_stream_buffer_size 32m";
+    let server = Server::new("limits", 1, more);
+    let mut mux = meet(server.address).unwrap();
+    // The fields are larger than those that a client has to take.
+    let field = format!("X-Long: {}\r\n", "v".repeat(14 << 10)).repeat(5);
+    let large = format!("GET /port HTTP/1.1\r\nHost: one.test\r\n{field}\r\n");
+    let ids = [large.as_bytes(), PORT, PORT, PORT].map(|own| mux.ask(own, false, |_| ()).unwrap());
+    mux.flush().unwrap();
+    // Those behind the last one that counts were not looked at, and can go elsewhere.
+    for (at, id) in ids.into_iter().enumerate() {
+        match finish(&mut mux, id) {
+            Ok(answer) => assert!(at < 2 && answer.starts_with(b"HTTP/3 200"), "{at}"),
+            Err(error) => {
+                let is_refused = matches!(Fault::of(&error), Some(Fault::Refused(_)));
+                assert!(at >= 2 && is_refused, "{at} {error}");
+            }
+        }
+    }
+}
+
 /// Whatever comes on a stream, the worker goes on for the others.
 #[test]
 fn streams_that_make_no_sense() {
@@ -268,7 +367,7 @@ fn streams_that_make_no_sense() {
     ];
     let mut random = Random(1);
     for round in 0..40 {
-        let mut end = connect(server.address).unwrap();
+        let mut end = connect(server.address, &Rc::default()).unwrap();
         for _ in 0..8 {
             let data = changed(&good, &mut random);
             let is_whole = random.below(4) > 0;

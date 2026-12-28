@@ -871,7 +871,7 @@ impl Worker {
             self.shared.counter.change(doing, None);
             match connection.line() {
                 Some(line) => {
-                    for name in line.names() {
+                    for name in line.names().iter().chain(&line.gone) {
                         self.lines.remove(name);
                     }
                 }

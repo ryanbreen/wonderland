@@ -29,6 +29,8 @@ pub(super) struct Session {
     head: Option<Instant>,
     /// When another request has to have begun.
     idle: Option<Instant>,
+    /// When a client that has its answers has to have said so.
+    unsettled: Option<Instant>,
     /// Whether there is more to do at once, behind the turn of other connections.
     is_busy: bool,
 }
@@ -85,6 +87,7 @@ impl Session {
             stuck: None,
             head: None,
             idle: Some(idle),
+            unsettled: None,
             is_busy: false,
         }
     }
@@ -144,7 +147,7 @@ impl Session {
         // The rest of a head has its time also while an answer waits for the client.
         let limit = self.stuck.into_iter().chain(self.head).min();
         times
-            .chain(limit.or(self.idle))
+            .chain(limit.or(self.idle).or(self.unsettled))
             .chain(self.carrier.wake())
             .min()
     }
@@ -594,8 +597,12 @@ impl Connection {
         if !was_there && matches!(greeting, quic::Greeting::Over) {
             let agreed = line.agreed().clone();
             self.link.is_plain.set(line.is_plain());
-            let begun = line.begin();
             self.agree(&choice, &agreed);
+            // As over HTTP/2, those of the server that the client named count.
+            let (count, size) = self.settings.large_client_header_buffers;
+            line.server.limits.field = size;
+            line.server.limits.fields = size.saturating_mul(count);
+            let begun = line.begin();
             session.idle = Some(Instant::now() + self.settings.client_header_timeout);
             if let Err(failure) = begun {
                 self.tell_streams(session, shared, &failure.why);
@@ -690,7 +697,7 @@ impl Connection {
                 }
                 Event::Refused => {
                     let most = match session.line() {
-                        Some(_) => self.settings.http3_max_concurrent_streams,
+                        Some(line) => line.server.limits.streams as usize,
                         None => self.settings.http2_max_concurrent_streams,
                     };
                     self.tell_streams(
@@ -830,13 +837,21 @@ impl Connection {
             return Next::Wait(Interest::Read);
         }
         if !session.is_idle() {
-            session.idle = None;
+            (session.idle, session.unsettled) = (None, None);
             return Next::Wait(Interest::Read);
         }
-        // An answer can still get lost on its way.
-        if session.carrier.is_ending() && session.carrier.is_settled() {
+        let is_settled = session.carrier.is_settled();
+        if session.carrier.is_ending() && is_settled {
             return Next::End;
         }
+        // An answer can still get lost on its way, and nobody could send it again after the end.
+        if !is_settled && session.idle.is_none() {
+            let limit = now + self.settings.send_timeout;
+            if *session.unsettled.get_or_insert(limit) > now {
+                return Next::Wait(Interest::Read);
+            }
+        }
+        session.unsettled = None;
         if session.idle.is_some_and(|limit| limit <= now) {
             if session.line().is_some_and(|line| !line.has_begun()) {
                 self.tell_greeting(shared, &timed_out());

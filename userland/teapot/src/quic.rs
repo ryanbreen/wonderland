@@ -424,7 +424,7 @@ impl Line {
     pub fn names(&self) -> &[Vec<u8>] {
         &self.names
     }
-    /// Where the client is now.
+    /// Where the client has shown to be.
     pub fn peer(&self) -> SocketAddr {
         self.server
             .connection
@@ -483,12 +483,8 @@ impl Line {
     }
     /// When to go on even if the client says nothing.
     pub fn wake(&self) -> Option<Instant> {
-        self.server
-            .connection
-            .wake()
-            .into_iter()
-            .chain(self.later)
-            .min()
+        // While the system has no room, nothing that is due can go out.
+        self.later.or_else(|| self.server.connection.wake())
     }
     /// Whether the client has all that it is to get.
     pub fn is_settled(&self) -> bool {

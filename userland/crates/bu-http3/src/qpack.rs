@@ -168,6 +168,8 @@ pub struct Decoder {
     size: u64,
     limit: u64,
     most: u64,
+    /// The most bytes of a list of fields, counted as RFC 9114 section 4.2.2 does.
+    pub list: usize,
     /// How many entries there ever were, and how many the server knows about.
     inserted: u64,
     known: u64,
@@ -185,6 +187,7 @@ impl Decoder {
             size: 0,
             limit: 0,
             most,
+            list: LIST,
             inserted: 0,
             known: 0,
             rest: Vec::new(),
@@ -352,10 +355,10 @@ impl Decoder {
                 } else {
                     entry(before(index))?.0
                 };
-                (name, self.text(input, 7, LIST)?)
+                (name, self.text(input, 7, self.list)?)
             } else if first & 0x20 != 0 {
-                let name = self.text(input, 3, LIST)?;
-                (name, self.text(input, 7, LIST)?)
+                let name = self.text(input, 3, self.list)?;
+                (name, self.text(input, 7, self.list)?)
             } else if first & 0x10 != 0 {
                 let index = number(input, 4)?;
                 entry(base.checked_add(index))?
@@ -363,11 +366,11 @@ impl Decoder {
                 let index = number(input, 3)?;
                 (
                     entry(base.checked_add(index))?.0,
-                    self.text(input, 7, LIST)?,
+                    self.text(input, 7, self.list)?,
                 )
             };
             total += field.0.len() + field.1.len() + OVERHEAD;
-            if total > LIST {
+            if total > self.list {
                 return Err(Bad::Wrong);
             }
             fields.push(field);

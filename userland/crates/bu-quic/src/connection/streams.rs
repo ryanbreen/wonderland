@@ -167,9 +167,13 @@ impl Connection {
             let reason = "too much for the connection";
             return Err(Fault::Broken(code::FLOW_CONTROL, reason));
         }
+        let before = receive.gaps();
         let more = receive.add(offset, data, end)?;
+        let after = receive.gaps();
         let is_news = receive.readable() || receive.over();
         let stopped = stream.stopped.is_some();
+        self.gaps = self.gaps + after - before;
+        self.check_gaps()?;
         self.count(more);
         if self.server && is_news && !stopped {
             self.news.insert(id);
@@ -199,10 +203,13 @@ impl Connection {
         // A stream that arrived with its end needs no reset.
         if stream.failed.is_none() && !whole {
             receive.top = size;
+            let gaps = receive.gaps();
+            receive.clear();
             stream.failed = Some(code);
             stream.read = size;
             // Without a reader, no one else ends the stream.
             stream.done |= stream.stopped.is_some();
+            self.gaps -= gaps;
             if self.server {
                 self.news.insert(id);
             }

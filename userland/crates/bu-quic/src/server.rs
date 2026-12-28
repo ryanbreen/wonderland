@@ -20,12 +20,12 @@ impl Names {
         Self(Aes::new(key))
     }
     /// A new one for the worker with this number.
-    pub fn make(&self, worker: u16) -> io::Result<Vec<u8>> {
+    pub fn make(&self, worker: u16) -> io::Result<[u8; ID]> {
         let mut block = [0; ID];
         block[..2].copy_from_slice(&worker.to_be_bytes());
         block[6..].copy_from_slice(&random::<10>()?);
         self.0.encrypt_block(&mut block);
-        Ok(block.to_vec())
+        Ok(block)
     }
     /// The worker that one is for. None is an ID that somebody else made.
     pub fn worker(&self, id: &[u8]) -> Option<u16> {
@@ -46,8 +46,9 @@ const LATER: u64 = 86400;
 /// What a token of a client says.
 #[derive(Debug, PartialEq)]
 enum Token {
-    /// It has its address, and sent its first packet to this ID.
-    Again(Vec<u8>),
+    /// It has its address, was sent to the first of these IDs by a Retry, and sent its first
+    /// packet to the other one.
+    Again(Vec<u8>, Vec<u8>),
     /// It had its address not long ago.
     Known,
     /// It comes too late, or from somewhere else.
@@ -74,14 +75,23 @@ impl Secrets {
         token.copy_from_slice(&hmac(256, &self.resets, id)[..16]);
         token
     }
-    /// A token for the client at this address, for after a Retry if there is an
-    /// ID, or else for its next connection (section 8.1).
-    fn token(&self, peer: SocketAddr, first: Option<&[u8]>, time: u64) -> io::Result<Vec<u8>> {
+    /// A token for the client at this address, for after a Retry if there are the
+    /// IDs of that and of the first packet, or else for its next connection
+    /// (section 8.1).
+    fn token(
+        &self,
+        peer: SocketAddr,
+        retry: Option<(&[u8; ID], &[u8])>,
+        time: u64,
+    ) -> io::Result<Vec<u8>> {
         let nonce = random::<12>()?;
-        let mut text = vec![u8::from(first.is_some())];
+        let mut text = vec![u8::from(retry.is_some())];
         text.extend(time.to_be_bytes());
-        text.extend(place(peer, first.is_some()));
-        text.extend(first.unwrap_or_default());
+        text.extend(place(peer, retry.is_some()));
+        if let Some((own, first)) = retry {
+            text.extend(own);
+            text.extend(first);
+        }
         let tag = self.tokens.seal(&nonce, &[], &mut text);
         Ok([&nonce[..], &text, &tag].concat())
     }
@@ -102,8 +112,11 @@ impl Secrets {
         let life = if is_retry { SOON } else { LATER };
         let is_good = time.checked_sub(then).is_some_and(|age| age < life);
         match (is_retry, first.filter(|_| is_good)) {
-            (true, Some(first)) => Token::Again(first),
-            (true, None) => Token::Stale,
+            (true, Some(ids)) if ids.len() >= ID => {
+                let (own, first) = ids.split_at(ID);
+                Token::Again(own.to_vec(), first.to_vec())
+            }
+            (true, _) => Token::Stale,
             (false, Some(_)) => Token::Known,
             // The client has to show its address again.
             (false, None) => Token::Strange,
@@ -199,18 +212,22 @@ impl Host {
             token => self.secrets.read(token, way.peer, time()),
         };
         // Section 7.2: enough that nobody guesses it.
-        if head.to.len() < 8 && !matches!(known, Token::Again(_)) {
+        if head.to.len() < 8 && !matches!(known, Token::Again(..)) {
             return Ok(First::Nothing);
         }
         let mut is_there = true;
         let (own, first, retry) = match known {
-            // The ID of the Retry stays the one of the server.
-            Token::Again(first) => (head.to.to_vec(), first, Some(head.to.to_vec())),
-            Token::Stale => return Ok(First::Reply(refusal(&head, code::INVALID_TOKEN))),
+            // The ID of the Retry stays the one of the server. A client that chose one itself
+            // would get the token that resets the connection with that ID.
+            Token::Again(own, first) if own == head.to => (own.clone(), first, Some(own)),
+            Token::Again(..) | Token::Stale => {
+                return Ok(First::Reply(refusal(&head, code::INVALID_TOKEN)))
+            }
             Token::Strange if self.retries => return self.retry(&head, way.peer),
             _ => {
                 is_there = known == Token::Known;
-                (self.names.make(self.worker)?, head.to.to_vec(), None)
+                let own = self.names.make(self.worker)?.to_vec();
+                (own, head.to.to_vec(), None)
             }
         };
         let own = (own.clone(), self.secrets.reset(&own));
@@ -236,12 +253,12 @@ impl Host {
     pub fn tend(&self, connection: &mut Connection) -> io::Result<Vec<Vec<u8>>> {
         let mut made = Vec::new();
         for _ in 0..connection.wants_names() {
-            let id = self.names.make(self.worker)?;
+            let id = self.names.make(self.worker)?.to_vec();
             connection.name_also(id.clone(), self.secrets.reset(&id));
             made.push(id);
         }
         // The names come once the client has shown where it is.
-        if let Some(way) = connection.to().filter(|_| !made.is_empty()) {
+        if let Some(way) = connection.way().filter(|_| !made.is_empty()) {
             if !connection.has_given() {
                 connection.give(self.secrets.token(way.peer, None, time())?);
             }
@@ -255,8 +272,8 @@ impl Host {
         let mut out = long(0xf0, VERSION, head.from);
         let own = self.names.make(self.worker)?;
         out.push(ID as u8);
-        out.extend(own);
-        out.extend(self.secrets.token(peer, Some(head.to), time())?);
+        out.extend(&own);
+        out.extend(self.secrets.token(peer, Some((&own, head.to)), time())?);
         out.extend(retry_tag(head.to, &out));
         Ok(First::Reply(out))
     }
@@ -334,9 +351,11 @@ fn tokens_have_an_end() {
     let secrets = Secrets::new(b"any");
     let [here, port, there] =
         ["192.0.2.1:5", "192.0.2.1:6", "192.0.2.2:5"].map(|text| text.parse().unwrap());
-    let retry = secrets.token(here, Some(b"to this"), 1000).unwrap();
+    let ids = (&[3; ID], &b"to this"[..]);
+    let retry = secrets.token(here, Some(ids), 1000).unwrap();
     let read = |token: &[u8], peer, time| secrets.read(token, peer, time);
-    assert_eq!(read(&retry, here, 1001), Token::Again(b"to this".into()));
+    let again = Token::Again(vec![3; ID], b"to this".into());
+    assert_eq!(read(&retry, here, 1001), again);
     for (peer, time) in [(port, 1001), (there, 1001), (here, 1030), (here, 999)] {
         assert_eq!(read(&retry, peer, time), Token::Stale);
     }

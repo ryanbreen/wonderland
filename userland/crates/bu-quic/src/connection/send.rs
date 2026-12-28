@@ -8,7 +8,13 @@ impl Connection {
     pub fn send(&mut self, now: Instant, out: &mut Vec<u8>) -> bool {
         out.clear();
         if std::mem::take(&mut self.says) {
+            self.to = self.way;
             self.farewell(out);
+            // An address that could be anyone's gets no more than its share, even now.
+            if self.server && !self.validated && out.len() > self.share() {
+                out.clear();
+            }
+            self.counts.1 += out.len();
             return !out.is_empty();
         }
         if self.over.is_some() || self.closing.is_some() {
@@ -37,35 +43,55 @@ impl Connection {
         self.counts.1 += out.len();
         !out.is_empty()
     }
-    /// Whether a server has to wait for more of its client: it sends no more
-    /// than three times what came from an address that could be anyone's
-    /// (section 8.1).
+    /// How many more bytes may go to an address that could be anyone's: three
+    /// times what came from there in all (section 8.1).
+    fn share(&self) -> usize {
+        (3 * self.counts.0).saturating_sub(self.counts.1)
+    }
+    /// Whether a server has to wait for more of its client before it sends more.
     pub(super) fn is_held(&self) -> bool {
         let most = self.path.size.max(SMALLEST);
-        self.server && !self.validated && self.counts.1 + most > 3 * self.counts.0
+        self.server && !self.validated && most > self.share()
     }
-    /// Build a datagram about a way, which has nothing else in it: an answer to
-    /// a challenge, or a challenge (section 8.2). Each fills the smallest
-    /// datagram, unless so little came that this would be too much.
+    /// Build a datagram about a way, which has nothing else in it: the answers to
+    /// the challenges of a datagram, or a challenge (section 8.2). Each fills the
+    /// smallest datagram, unless so little came that this would be too much.
     fn lone(&mut self, now: Instant, out: &mut Vec<u8>) -> bool {
-        let (kind, data, size) = if let Some((data, way, came)) = self.answers.pop_front() {
-            self.to = way;
-            let is_known = self.validated && way == self.way;
-            (27, data, if is_known { SMALLEST } else { 3 * came })
+        // What a packet needs around its frames, and what each of these takes.
+        const AROUND: usize = 1 + 20 + 4 + TAG;
+        const FRAME: usize = 1 + 8;
+        let mut answers = None;
+        while let Some((data, way, came)) = self.answers.pop_front() {
+            let size = match (way == self.way, self.validated) {
+                (true, true) => SMALLEST,
+                // What went there before counts too.
+                (true, false) => self.share().min(3 * came),
+                (false, _) => 3 * came,
+            };
+            // The client can ask again if there is no room for the answers.
+            if size >= AROUND + data.len() * FRAME {
+                self.to = way;
+                answers = Some((27, data, size));
+                break;
+            }
+        }
+        let (kind, data, size) = if let Some(answers) = answers {
+            answers
         } else {
-            let left = 3 * self.counts.0 - self.counts.1.min(3 * self.counts.0);
-            // What the frame and its packet need.
-            const LEAST: usize = 64;
-            let Some(own) = self.tried.as_mut().filter(|own| own.due && left >= LEAST) else {
+            let left = self.share();
+            let fits = left >= AROUND + FRAME;
+            let Some(own) = self.tried.as_mut().filter(|own| own.due && fits) else {
                 return false;
             };
             own.due = false;
             self.to = self.way;
-            (26, own.data, left)
+            (26, vec![own.data], left)
         };
         let draft = self.begin(Level::Application, out);
-        out.push(kind);
-        out.extend(data);
+        for one in data {
+            out.push(kind);
+            out.extend(one);
+        }
         draft.pad(out, size.min(SMALLEST));
         self.end(now, draft, vec![Item::Control(Control::Ping)], out);
         if self.to == self.way {
@@ -366,7 +392,8 @@ impl Connection {
         let has = |level: &Level| self.spaces[*level as usize].keys.is_some();
         let levels = [Level::Initial, Level::Handshake, Level::Application];
         let levels: Vec<Level> = levels.into_iter().filter(has).collect();
-        let padded = levels.first() == Some(&Level::Initial);
+        // Section 14.1: a server fills only datagrams that ask for an answer.
+        let padded = !self.server && levels.first() == Some(&Level::Initial);
         for (at, &level) in levels.iter().enumerate() {
             let draft = self.begin(level, out);
             if application && level == Level::Application {

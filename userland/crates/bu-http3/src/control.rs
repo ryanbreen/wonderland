@@ -49,9 +49,11 @@ impl Control {
         }
         let mut start = vec![CONTROL as u8];
         frame(&mut start, SETTINGS, &settings);
+        let mut qpack = qpack::Decoder::new(qpack::CAPACITY);
+        qpack.list = usize::try_from(most).unwrap_or(usize::MAX);
         Ok(Self {
             is_server,
-            qpack: qpack::Decoder::new(qpack::CAPACITY),
+            qpack,
             encoder: qpack::Encoder::default(),
             table: None,
             own: open(&start)?,
