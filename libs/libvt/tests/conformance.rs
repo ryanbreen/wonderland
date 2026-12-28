@@ -593,7 +593,7 @@ fn questions_get_answers() {
         ("\x1b[?2004$p\x1b[?2004h\x1b[?2004$p\x1b[?2026$p", "\x1b[?2004;2$y\x1b[?2004;1$y\x1b[?2026;0$y"),
         ("\x1b]10;?\x07\x1b]11;?\x1b\\", "\x1b]10;rgb:cccc/cccc/cccc\x07\x1b]11;rgb:1e1e/1e1e/2828\x1b\\"),
         ("\x1bP+q544e\x1b\\", "\x1bP0+r\x1b\\"),
-        ("\x1bP$q q\x1b\\\x1b[5 q\x1bP$q q\x1b\\", "\x1bP1$r2 q\x1b\\\x1bP1$r5 q\x1b\\"),
+        ("\x1bP$q q\x1b\\\x1b[5 q\x1bP$q q\x1b\\", "\x1bP1$r4 q\x1b\\\x1bP1$r5 q\x1b\\"),
         ("\x1b[2r\x1bP$qr\x1b\\\x1bP$qm\x1b\\", "\x1bP1$r1;2r\x1b\\\x1bP0$r\x1b\\"),
         ("\x1b[=c\x1b[>7u\x1b]52;c;?\x07", ""),
     ] {

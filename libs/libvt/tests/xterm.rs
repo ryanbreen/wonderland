@@ -40,6 +40,12 @@ fn margins_and_origin() {
         // HP's Memory Lock keeps the rows above the cursor, and Unlock lets them go.
         ("1\r\n2\r\n3\r\n4\r\n5\r\n6\x1b[3;1H\x1bl\x1b[8;1H\n\n\nx".into(), "1\n2\n6\n\n\n\n\nx"),
         ("1\r\n2\r\n3\r\n4\r\n5\r\n6\x1b[3;1H\x1bl\x1bm\x1b[8;1H\n\n\nx".into(), "4\n5\n6\n\n\n\n\nx"),
+        // A backward tab stops at the margin in origin mode alone.
+        ("\x1b[?69h\x1b[5;15s\x1b[?6h\x1b[1;8H\x1b[ZX\x1b[1;8H\x1b[2ZY".into(), "    Y   X"),
+        ("\x1b[?69h\x1b[5;10s\x1b[1;6H\x1b[ZX".into(), "X"),
+        // A row that is full to its margin is that again when the cursor comes back, also without the margin.
+        ("\x1b[?69h\x1b[5;10s\x1b[1;5Habcdef\x1b7\x1b8X".into(), "    abcdef\n    X"),
+        ("\x1b[?69h\x1b[5;10s\x1b[1;5Habcdef\x1b7\x1b[?69l\x1b8X".into(), "    abcdef\nX"),
         // DECALN takes the margins away.
         ("ab\x1b[3;4r\x1b#8x".into(), &["E".repeat(20).as_str(); 8].join("\n").replacen('E', "x", 1)),
     ] {
@@ -49,7 +55,7 @@ fn margins_and_origin() {
     assert_eq!(replies(&mut vt), "\x1b[2;5R");
 }
 
-/// A shorter window keeps the row of the cursor, and a taller one takes back what left.
+/// A shorter window keeps the last rows and the row of the cursor, and a taller one takes back what left.
 #[test]
 fn rows_leave_a_shorter_window_at_the_top() {
     let eight = "1\r\n2\r\n3\r\n4\r\n5\r\n6\r\n7\r\n8";
@@ -60,10 +66,38 @@ fn rows_leave_a_shorter_window_at_the_top() {
     vt.resize(20, 9);
     vt.feed(b"\x1b8x");
     assert_eq!((screen(&vt).as_str(), vt.scrollback.lines.len()), ("1\n2\n3\n4\n5\n6\n7\n8x", 0));
-    // Rows below the cursor go first.
-    let mut vt = show(&format!("{eight}\x1b[2;1H"));
-    vt.resize(20, 5);
-    assert_eq!((screen(&vt).as_str(), vt.cursor(), vt.scrollback.lines.len()), ("1\n2\n3\n4\n5", (0, 1), 0));
+    // Empty rows below the text go first.
+    let mut vt = show("1\r\n2\r\n3\r\n4\x1b[2;1H");
+    vt.resize(20, 4);
+    assert_eq!((screen(&vt).as_str(), vt.cursor(), vt.scrollback.lines.len()), ("1\n2\n3\n4", (0, 1), 0));
+    // The cursor stays on the screen. Rows for which that leaves no place come back too, in any steps, and
+    // the prompt that a shell draws again leaves them alone.
+    for steps in [&[5][..], &[7, 6, 5], &[3, 1, 4, 5]] {
+        let mut vt = show(&format!("0\r\n{eight}\x1b[2;1H\x1b[31mx\x1b[m"));
+        for &rows in steps { vt.resize(20, rows); }
+        assert_eq!(vt.cursor(), (1, 0), "{steps:?}");
+        vt.feed(b"\r\x1b[Ky");
+        assert_eq!((screen(&vt).as_str(), vt.scrollback.lines.len()), ("y\n3\n4\n5\n6", 2), "{steps:?}");
+        for rows in [6, 9] { vt.resize(20, rows); }
+        assert_eq!((screen(&vt).as_str(), vt.cursor()), ("0\n1\ny\n3\n4\n5\n6\n7\n8", (1, 2)), "{steps:?}");
+    }
+    // What a program scrolls or erases away does not come back.
+    for (sequence, expected) in [("\x1b[J", "1"), ("\x1b[2J", "1"), ("\x1b[5;1H\n", "1\n2\n3\n4\n5\n6"), ("\x1b[H\x1b[M", "1\n3\n4\n5\n6")] {
+        let mut vt = show(&format!("{eight}\x1b[2;1H"));
+        vt.resize(20, 5);
+        vt.feed(sequence.as_bytes());
+        vt.resize(20, 8);
+        assert_eq!(screen(&vt), expected, "{sequence:?}");
+    }
+    // A saved place goes with its row, also into the history and back.
+    let mut vt = show("1\x1b7\r\n2\r\n3\r\n4\r\n5\r\n6\r\n7\r\n8");
+    vt.resize(20, 2);
+    vt.feed(b"\x1b8");
+    assert_eq!(vt.cursor(), (1, 0));
+    vt.feed(b"\x1b[2;2H");
+    vt.resize(20, 8);
+    vt.feed(b"\x1b8x");
+    assert_eq!(screen(&vt), "1x\n2\n3\n4\n5\n6\n7\n8");
     // Behind the alternate screen it is the same, and that one has no history.
     let mut vt = show(&format!("{eight}\x1b[?1049h\x1b[Ha\r\nb\r\nc\r\nd\r\ne\r\nf\r\ng\r\nh"));
     vt.resize(20, 5);
@@ -169,6 +203,10 @@ fn colors_and_the_cursor_that_a_program_sets() {
     let mut vt = show("\x1b[31ma\x1b]4;1;rgb:1/22/333;300;?;1;?\x1b\\\x1b[31mb\x1b[48;5;1mc\x1b]104;1\x07\x1b[0;31md");
     assert_eq!(replies(&mut vt), "\x1b]4;1;rgb:1111/2222/3333\x1b\\");
     let red = vt.cell(0, 0).fg;
+    // The pen has the number of a color, and so has a saved one.
+    let pen = show("\x1b[31;42m\x1b[C\x1b7\x1b[D\x1b]4;1;#112233;2;#112233\x07a\x1b[m\x1b8b\x1b]104\x07c\x1b[K");
+    let green = pen.cell(3, 0).bg;
+    assert_eq!([0, 1, 2].map(|x| (pen.cell(x, 0).fg, pen.cell(x, 0).bg)), [(NEW, NEW), (NEW, NEW), (red, green)]);
     assert_eq!((vt.cell(1, 0).fg, vt.cell(2, 0).bg, vt.cell(3, 0).fg, vt.cell(3, 0).bg), (NEW, NEW, red, BG_COLOR));
     assert_eq!((vt.cursor_shape(), vt.cursor_blinks(), vt.cursor_color(), vt.reversed()), (0, false, None, false));
     vt.feed(b"\x1b[5 q\x1b]12;#112233\x07\x1b[?5h");
