@@ -704,7 +704,7 @@ class Pager(unittest.TestCase):
             return rows[-1].startswith(b"Waiting for data")
 
         def full(count):
-            return lambda rows: all(rows[:count])
+            return lambda rows: not {b"", b"~"} & set(rows[:count])
 
         late = lines(21, 30) + [b"hit 31"] + lines(32, 60)
         for args, setup, keys, first in [
