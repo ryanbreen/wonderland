@@ -84,7 +84,7 @@ Clang and LLD.
 
 ```sh
 export target=x86_64-unknown-freebsd
-export RAYON_NUM_THREADS=8 CARGO_BUILD_JOBS=8 RUST_TEST_THREADS=8
+export RAYON_NUM_THREADS=8 RUST_TEST_THREADS=8
 root="$PWD/target/freebsd-15.2"
 mkdir -p "$root"
 ssh "$guest" tar -chf - -C / usr/lib/Scrt1.o usr/lib/crt1.o \
@@ -103,7 +103,7 @@ while read -r package; do
     set -- "$@" -p "$package"
 done < docs/portable/freebsd-15.2/core.txt
 cargo build --manifest-path userland/Cargo.toml --target "$target" \
-  -j 8 --release --locked --bins "$@"
+  --release --locked --bins "$@"
 ```
 
 The [core build record](freebsd-15.2/core.txt) lists the 161 executables
@@ -118,7 +118,7 @@ independent workspace build can produce different bytes.
 export BREPLAY_PACKAGES="cat cp sort script"
 mkdir -p target
 cargo build --manifest-path tools/breplay/Cargo.toml --target "$target" \
-  -j 8 --release --locked --message-format=json-render-diagnostics >target/replay.jsonl
+  --release --locked --message-format=json-render-diagnostics >target/replay.jsonl
 out=$(jq -r 'select(.reason=="build-script-executed" and (.package_id|contains("breplay")))|.out_dir' target/replay.jsonl)
 COPYFILE_DISABLE=1 tar -cf - userland/cat/suite userland/cat/Cargo.toml \
   -C "$PWD/tools/breplay/target/$target/release" breplay \
@@ -155,8 +155,8 @@ processes are the runner, its login ancestors, and the probe.
 
 ### Chroot in a temporary jail
 
-Use the build above with `BREPLAY_PACKAGES="chroot id touch psh bu"` or
-the full core selection and `bu`, a tool of the tests that holds every command.
+Use the build above with `BREPLAY_PACKAGES="chroot id touch psh"` or
+the full core selection.
 From the same clean checkout, bundle just the runner, the four checked executables, the suite, and its package manifest.
 Keep the commit and both SHA-256 digests with the bundle.
 
@@ -168,12 +168,7 @@ COPYFILE_DISABLE=1 tar -cf target/chroot.tar userland/chroot/suite userland/chro
 shasum -a 256 scripts/freebsd-chroot-jail.sh target/chroot.tar
 ```
 
-That bundle replays the individual binary. For the `bu` form, make a second
-bundle with `bu` in place of `chroot id touch psh`, and sign and send it the same
-way. The script takes no arguments, so the signed bundle selects the form:
-one that holds `bu` is replayed with `--package bu`, and the runner links
-chroot and its helpers to it. Each bundle gives one record, under
-`freebsd-x86_64-individual` or `freebsd-x86_64-bu`.
+The record goes under `freebsd-x86_64-individual`.
 
 Sign only a bundle that you built. Keep the signing
 key on the build machine. A signature authorizes the bundled runner and

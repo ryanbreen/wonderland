@@ -7,7 +7,6 @@ use bu_case::json::Json;
 use bu_harness::scratch::remove_scratch;
 use std::{
     env,
-    ffi::OsStr,
     fs::{self, DirBuilder},
     io,
     os::unix::fs::DirBuilderExt,
@@ -76,7 +75,7 @@ fn cases(record: &Json, wanted: &str) -> Vec<(String, String)> {
 
 /// Print a program's results, the totals, and then everything that went wrong.
 /// The answer is true when some suite ran and no case failed.
-pub fn replay(package: Option<&str>, binaries: &Path, suites: &Path, root: &Path) -> Result<bool> {
+pub fn replay(binaries: &Path, suites: &Path, root: &Path) -> Result<bool> {
     let names = programs(suites)?;
     let mut not_built = Vec::new();
     for name in &names {
@@ -96,11 +95,8 @@ pub fn replay(package: Option<&str>, binaries: &Path, suites: &Path, root: &Path
         if not_built.contains(&name.as_str()) {
             continue;
         }
-        let mut command = Command::new(&runner);
-        if let Some(package) = package {
-            command.args([OsStr::new("--package"), OsStr::new(package)]);
-        }
-        let output = command
+        let output = Command::new(&runner)
+            .arg("--installed")
             .arg(binaries.join(name))
             .arg(suites.join(name).join("suite"))
             .arg(root.join(name))

@@ -249,7 +249,7 @@ class ReleasePageTest(unittest.TestCase):
     def test_sample_records(self):
         directory = self.base / "bin"
         directory.mkdir()
-        for name, size in (("bu", 300), ("echo", 400), ("gzip", 600)):
+        for name, size in (("echo", 400), ("gzip", 600)):
             (directory / name).write_bytes(b"x" * size)
         self.edit("release.json", lambda m: m.update(artifacts=[
             {"host": "macos", "arch": "aarch64", "commit": COMMIT, "directory": "bin"}]))
@@ -257,13 +257,13 @@ class ReleasePageTest(unittest.TestCase):
         self.assertEqual(run.returncode, 0, run.stderr)
 
         # Full, with unsupported, only unsupported, failed, no record, then the case counts.
-        self.assertIn("| macOS ARM64, bu links | 1 | 1 | 0 | 1 | 0 | 5 | 1 | 2 |", summary)
-        self.assertIn("| Linux ARM64, bu links | 1 | 1 | 0 | 0 | 1 | 5 | 0 | 1 |", summary)
-        self.assertIn("| FreeBSD x86-64, bu links | 3 | 0 | 0 | 0 | 0 | 8 | 0 | 0 |", summary)
-        self.assertIn("| macOS ARM64, bu links | gzip | damaged-1 | failed |", summary)
+        self.assertIn("| macOS ARM64, individual binaries | 1 | 1 | 0 | 1 | 0 | 5 | 1 | 2 |", summary)
+        self.assertIn("| Linux ARM64, individual binaries | 1 | 1 | 0 | 0 | 1 | 5 | 0 | 1 |", summary)
+        self.assertIn("| FreeBSD x86-64, individual binaries | 3 | 0 | 0 | 0 | 0 | 8 | 0 | 0 |", summary)
+        self.assertIn("| macOS ARM64, individual binaries | gzip | damaged-1 | failed |", summary)
         # Reasons in their fixed order. Totals alone carry no reason.
-        self.assertIn("| macOS ARM64, bu links | 1 | 0 | 0 | 0 | 1 | 0 | 25.0% |", summary)
-        self.assertIn("| Linux ARM64, bu links | 0 | 0 | 0 | 0 | 0 | 1 | 16.7% |", summary)
+        self.assertIn("| macOS ARM64, individual binaries | 1 | 0 | 0 | 0 | 1 | 0 | 25.0% |", summary)
+        self.assertIn("| Linux ARM64, individual binaries | 0 | 0 | 0 | 0 | 0 | 1 | 16.7% |", summary)
 
         # The upper end 1.20 and size 101% pass. The stored 1.00 verdict is ignored.
         self.assertIn("| gzip-1.kernel | 1.150 [1.100, 1.200] | 101.00% | pass |", summary)
@@ -274,9 +274,9 @@ class ReleasePageTest(unittest.TestCase):
         self.assertIn("## Deliberately safer than GNU", summary)
         self.assertIn("| tar | CVE-2025-45582 | Refuses", summary)
 
-        self.assertIn("| macOS ARM64 | 300 | 2 | 1,000 | 30.0% |", summary)
-        self.assertIn(hashlib.sha256(b"x" * 300).hexdigest(), page)
-        self.assertIn('<a href="records/macos-aarch64-bu/gzip.json">gzip</a>', page)
+        self.assertIn("| macOS ARM64 | 2 | 1,000 |", summary)
+        self.assertIn(hashlib.sha256(b"x" * 400).hexdigest(), page)
+        self.assertIn('<a href="records/macos-aarch64-individual/gzip.json">gzip</a>', page)
         self.assertIn("<tr><td>uname</td><td>macOS</td><td>system</td></tr>", page)
 
         state, rest = self.state(summary, "4. Suites")
@@ -287,7 +287,7 @@ class ReleasePageTest(unittest.TestCase):
 
     def complete(self):
         (self.base / "bin").mkdir()
-        for name in ("bu", "echo", "gzip", "uname"):
+        for name in ("echo", "gzip", "uname"):
             (self.base / "bin" / name).write_bytes(name.encode())
         for name in ("LICENSE-MIT", "LICENSE-APACHE", "NOTICE"):
             (self.base / "userland" / name).write_text(name)
@@ -299,8 +299,8 @@ class ReleasePageTest(unittest.TestCase):
         def complete(manifest):
             run = manifest["runs"][2]
             manifest["runs"] = [
-                {**run, "host": host, "arch": arch, "form": form, "published": True, "image": "sha256:" + "3" * 64}
-                for host, arch in hosts for form in ("bu", "individual")]
+                {**run, "host": host, "arch": arch, "published": True, "image": "sha256:" + "3" * 64}
+                for host, arch in hosts]
             manifest["artifacts"] = [{"host": host, "arch": arch, "commit": COMMIT, "directory": "bin"}
                                      for host, arch in hosts]
             manifest["speed"] = [{"arch": "aarch64", "results": "speed.json"},
@@ -326,7 +326,7 @@ class ReleasePageTest(unittest.TestCase):
         _, page, summary = self.generate()
         state, rest = self.state(summary, "5. Binaries")
         self.assertEqual(state, "met")
-        self.assertIn("Uses of unsafe: 3 in crates/bu-sys and 0 in the other 4 packages.", rest)
+        self.assertIn("Uses of unsafe: 3 in crates/bu-sys and 0 in the other 3 packages.", rest)
         self.assertIn("<tr><td>crates/bu-sys</td><td>3</td></tr>", page)
         self.assertIn("<tr><td>echo</td><td>0</td></tr>", page)
         # Tests count too. A nested package answers for itself.
@@ -413,15 +413,15 @@ class ReleasePageTest(unittest.TestCase):
         for source in sorted((ROOT / "userland" / page["UNSAFE_PACKAGE"]).rglob("*.rs")):
             self.assertEqual(undocumented(source.read_text()), [], source.relative_to(ROOT))
 
-    def test_known_issue_explains_both_forms(self):
+    def test_known_issues_are_listed(self):
         issues = {"commit": COMMIT, "issues": [
             {"case": "echo/new-case", "host": "macos", "arch": "aarch64",
-             "forms": ["individual", "bu"], "reason": "The release refuses -x.", "fix": "abcdef12"}
+             "forms": ["individual"], "reason": "The release refuses -x.", "fix": "abcdef12"}
         ]}
         (self.base / "known-issues.json").write_text(json.dumps(issues))
         run, page, summary = self.generate()
         self.assertEqual(run.returncode, 0, run.stderr)
-        self.assertIn("| echo/new-case | macOS ARM64 | individual binaries and bu links | "
+        self.assertIn("| echo/new-case | macOS ARM64 | individual binaries | "
                       "The release refuses -x. | abcdef12 |", summary)
         self.assertIn("<h2>Known issues</h2>", page)
         self.assertIn("<td>The release refuses -x.</td><td>abcdef12</td>", page)
@@ -437,7 +437,7 @@ class ReleasePageTest(unittest.TestCase):
         self.assertNotIn("0 cases missing", summary)
         self.assertIn("1 case missing, 1 undeclared", summary)
         self.assertIn("2/1/0 failed", page)
-        self.assertIn("| macOS ARM64, bu links | echo | 1 undeclared | failed |", summary)
+        self.assertIn("| macOS ARM64, individual binaries | echo | 1 undeclared | failed |", summary)
         self.assertNotIn("new-case", summary)
 
     def test_extra_unsupported_case_without_reason_names_suite(self):
@@ -447,7 +447,7 @@ class ReleasePageTest(unittest.TestCase):
         self.edit("macos/echo.json", extend)
         run, page, summary = self.generate()
         self.assertEqual(run.returncode, 0, run.stderr)
-        self.assertIn("| macOS ARM64, bu links | echo | 1 undeclared | unsupported (no recorded reason) |", summary)
+        self.assertIn("| macOS ARM64, individual binaries | echo | 1 undeclared | unsupported (no recorded reason) |", summary)
         self.assertNotIn("private-id", page)
 
     def test_truncated_record_fails_its_suite(self):
@@ -459,8 +459,8 @@ class ReleasePageTest(unittest.TestCase):
         # These totals claim a pass that no case result supports.
         self.edit("macos/uname.json", lambda r: r.update(passed=2))
         _, page, summary = self.generate()
-        self.assertIn("| macOS ARM64, bu links | 0 | 0 | 0 | 3 | 0 |", summary)
-        self.assertIn("| macOS ARM64, bu links | echo | — | 1 case missing, 0 undeclared |", summary)
+        self.assertIn("| macOS ARM64, individual binaries | 0 | 0 | 0 | 3 | 0 |", summary)
+        self.assertIn("| macOS ARM64, individual binaries | echo | — | 1 case missing, 0 undeclared |", summary)
         self.assertIn("counts disagree with the cases", page)
 
     def test_output_names_no_person_or_machine(self):
@@ -481,7 +481,7 @@ class ReleasePageTest(unittest.TestCase):
         (self.base / "macos/gzip.json").rename(self.base / "macos/sample-host.local.json")
         run, page, summary = self.generate()
         self.assertEqual(run.returncode, 0, run.stderr)
-        self.assertIn("| macOS ARM64, bu links | gzip |", summary)
+        self.assertIn("| macOS ARM64, individual binaries | gzip |", summary)
         for output in (page, summary):
             for secret in [*secrets, "sample"]:
                 self.assertNotIn(secret, output)
@@ -500,14 +500,14 @@ class ReleasePageTest(unittest.TestCase):
         path = self.base / "freebsd.tsv"
         path.write_text(re.sub(r"(uname\t\w+)\tpass\t-", r"\1\tunsupported\tprivileged", path.read_text()))
         _, page, summary = self.generate()
-        self.assertIn("| FreeBSD x86-64, bu links | 2 | 0 | 1 | 0 | 0 | 6 | 0 | 2 |", summary)
+        self.assertIn("| FreeBSD x86-64, individual binaries | 2 | 0 | 1 | 0 | 0 | 6 | 0 | 2 |", summary)
         self.assertIn("<td>0/0/2 unsupported only</td>", page)
 
     def test_contradictory_totals_do_not_replace_the_cases(self):
         self.edit("macos/gzip.json", lambda r: r.update(passed=4, failed=0, unsupported=0))
         _, page, summary = self.generate()
         self.assertIn("<td class=\"bad\">2/1/1 incomplete (counts disagree with the cases)</td>", page)
-        self.assertIn("| macOS ARM64, bu links | 1 | 1 | 0 | 1 | 0 | 5 | 1 | 2 |", summary)
+        self.assertIn("| macOS ARM64, individual binaries | 1 | 1 | 0 | 1 | 0 | 5 | 1 | 2 |", summary)
 
     def test_private_link_is_not_copied(self):
         self.edit("release.json", lambda m: m["runs"][0].update(link="records/sample-user/sample-host"))
@@ -521,7 +521,7 @@ class ReleasePageTest(unittest.TestCase):
         table.write_text(table.read_text().replace("gzip\towner\tpass\t-", "gzip\towner\tunsupported\tprivileged"))
         _, page, _ = self.generate()
         self.assertIn("<tr><td>uname</td><td>FreeBSD</td><td>system, list</td></tr>", page)
-        self.assertIn("<tr><td>FreeBSD x86-64, bu links</td><td>gzip</td><td>privileged</td><td>owner</td></tr>", page)
+        self.assertIn("<tr><td>FreeBSD x86-64, individual binaries</td><td>gzip</td><td>privileged</td><td>owner</td></tr>", page)
 
     def test_unexplained_case_is_named(self):
         self.edit("macos/uname.json", lambda r: r["cases"][1].update(detail="reason missing"))
@@ -536,30 +536,17 @@ class ReleasePageTest(unittest.TestCase):
         self.assertNotEqual(run.returncode, 0)
         self.assertIn("expected a count", run.stderr)
 
-    def test_failed_breenix_bu_run_opens_binaries(self):
+    def test_failed_breenix_run_opens_binaries(self):
         self.complete()
         table = (self.base / "freebsd.tsv").read_text()
         (self.base / "failed.tsv").write_text(table.replace("echo\tplain\tpass", "echo\tplain\tfail"))
         self.edit("release.json", lambda m: [r.update(records="failed.tsv") for r in m["runs"]
-                                             if (r["host"], r["form"]) == ("breenix", "bu")])
+                                             if r["host"] == "breenix"])
         _, _, summary = self.generate()
         state, rest = self.state(summary, "5. Binaries")
         self.assertEqual(state, "open")
-        self.assertIn("Breenix ARM64: no clean run of the bu links", rest)
-        self.assertIn("Breenix x86-64: no clean run of the bu links", rest)
-
-    def test_freebsd_architectures_do_not_combine(self):
-        self.complete()
-
-        def split(manifest):
-            for run in manifest["runs"]:
-                if (run["host"], run["form"]) == ("freebsd", "bu"):
-                    run["arch"] = "aarch64"
-        self.edit("release.json", split)
-        _, _, summary = self.generate()
-        state, rest = self.state(summary, "5. Binaries")
-        self.assertEqual(state, "open")
-        self.assertIn("FreeBSD x86-64: no clean run of the bu links", rest)
+        self.assertIn("Breenix ARM64: no clean run of the individual binaries", rest)
+        self.assertIn("Breenix x86-64: no clean run of the individual binaries", rest)
 
     def test_evidence_from_another_commit_meets_nothing(self):
         self.complete()
@@ -569,15 +556,15 @@ class ReleasePageTest(unittest.TestCase):
 
         def age(manifest):
             for run in manifest["runs"]:
-                if (run["host"], run["arch"], run["form"]) == ("linux", "aarch64", "bu") or run["host"] == "macos":
+                if (run["host"], run["arch"]) in (("linux", "aarch64"), ("macos", "aarch64")):
                     run.update(commit=other, records="old.tsv")
             manifest["artifacts"][2]["commit"] = other
         self.edit("release.json", age)
         self.edit("x86.json", lambda r: r.update(head=other))
         _, _, summary = self.generate()
         for criterion, gap in (("2. Hosts", "macOS ARM64: no full run at the release commit"),
-                               ("4. Suites", "Linux ARM64, bu links: recorded at 555555555555"),
-                               ("5. Binaries", "Linux ARM64: no clean run of the bu links"),
+                               ("4. Suites", "Linux ARM64, individual binaries: recorded at 555555555555"),
+                               ("5. Binaries", "Linux ARM64: no clean run of the individual binaries"),
                                ("5. Binaries", "Linux x86-64: sizes from another commit"),
                                ("Speed", f"Linux x86-64: {rows} of {rows} rows from another commit")):
             state, rest = self.state(summary, criterion)
@@ -585,7 +572,7 @@ class ReleasePageTest(unittest.TestCase):
             self.assertIn(gap, rest)
         self.assertIn("4 of 6 required hosts meet the bar", summary)
         # The older results stay on the page.
-        self.assertIn("| Linux ARM64, bu links | 3 | 0 | 0 | 0 | 0 | 8 | 0 | 0 |", summary)
+        self.assertIn("| Linux ARM64, individual binaries | 3 | 0 | 0 | 0 | 0 | 8 | 0 | 0 |", summary)
 
     def test_missing_version_and_checksums_open_evidence(self):
         self.complete()
@@ -599,7 +586,7 @@ class ReleasePageTest(unittest.TestCase):
         _, _, summary = self.generate()
         state, rest = self.state(summary, "6. Evidence")
         self.assertEqual(state, "open")
-        self.assertIn("Breenix ARM64, bu links: no host version, no artifact checksums", rest)
+        self.assertIn("Breenix ARM64, individual binaries: no host version, no artifact checksums", rest)
         self.assertNotIn("Linux", rest)
 
 

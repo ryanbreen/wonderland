@@ -49,7 +49,7 @@ UNEXPLAINED = "no recorded reason"
 PRIVILEGED = {"chroot": {"--groups", "--skip-chdir", "--userspec"}, "renice": {"-u"}}
 SYSTEMS = {"macos": "macOS", "linux": "Linux", "freebsd": "FreeBSD", "breenix": "Breenix"}
 ARCHES = {"aarch64": "ARM64", "x86_64": "x86-64"}
-FORMS = {"bu": "bu links", "individual": "individual binaries"}
+FORMS = {"individual": "individual binaries"}
 # One FreeBSD architecture satisfies the host list.
 REQUIRED = [("macos", "aarch64"), ("linux", "aarch64"), ("linux", "x86_64"), ("freebsd", None),
             ("breenix", "aarch64"), ("breenix", "x86_64")]
@@ -165,7 +165,7 @@ class Core:
 
     def __init__(self, root):
         self.root = root
-        # Nested members are the dispatcher and support packages.
+        # Nested members are support packages.
         lines = (root / "core.tsv").read_text().splitlines()
         packages = [s for s in lines if s and not s.startswith("#")]
         self.commands = [s for s in packages if "/" not in s]
@@ -398,7 +398,7 @@ def load_speed(row, base, seen):
 def load_artifacts(row, base, core):
     directory = base / row["directory"]
     files = {}
-    for name in ["bu", *core.commands]:
+    for name in core.commands:
         path = directory / name
         if path.is_file():
             data = path.read_bytes()
@@ -514,19 +514,15 @@ def run_gaps(run, core, commit):
 def binary_gaps(data, core, target):
     """One host's clean runs by binary form, and what its binaries lack."""
     runs = [r for r in data["runs"] if r.target == target]
-    # Breenix installs the individual commands. Its bu is held to the bar once a run includes it.
-    forms = [f for f in FORMS if (target[0], f) != ("breenix", "bu") or any(r.form == f for r in runs)]
     clean = {r.form for r in runs if not run_gaps(r, core, data["commit"])}
-    gaps = [f"{target_name(target)}: no clean run of the {FORMS[f]}" for f in forms if f not in clean]
+    gaps = [f"{target_name(target)}: no clean run of the {FORMS[f]}" for f in FORMS if f not in clean]
     built = [a for a in data["artifacts"] if a["target"] == target]
     if not built:
         gaps.append(f"{target_name(target)}: no sizes")
     for artifact in built:
         if artifact["commit"] != data["commit"]:
             gaps.append(f"{target_name(target)}: sizes from another commit")
-        absent = {"bu", *core.commands} - set(artifact["files"])
-        if "bu" not in forms:
-            absent.discard("bu")
+        absent = set(core.commands) - set(artifact["files"])
         if absent:
             gaps.append(f"{target_name(target)}: {len(absent)} of the binaries without a size")
     return len(clean), gaps
@@ -671,12 +667,11 @@ def criteria(data, core):
         gaps.append("Evidence from other commits: " + ", ".join(c[:12] for c in sorted(commits - {data["commit"]})))
     files = {a["target"]: set(a["files"]) for a in data["artifacts"]}
     for run in runs:
-        used = {"bu"} if run.form == "bu" else set(core.commands)
         absent = [label for label, value in (
             ("case results", run.raw), ("links to the records", run.link),
             ("host version", run.version or run.target[0] == "linux"),
             ("container image", run.image or run.target[0] != "linux"),
-            ("artifact checksums", used <= files.get(run.target, set()))) if not value]
+            ("artifact checksums", set(core.commands) <= files.get(run.target, set()))) if not value]
         if absent:
             gaps.append(f"{run.name}: no {', no '.join(absent)}")
     if not runs:
@@ -834,12 +829,9 @@ def tables(data, core):
     rows = []
     for a in data["artifacts"]:
         sizes = {name: size for name, (size, _) in a["files"].items()}
-        bu = sizes.pop("bu", None)
-        total = sum(sizes.values())
-        rows.append([target_name(a["target"]), f"{bu:,}" if bu else "—", str(len(sizes)), f"{total:,}",
-                     f"{100 * bu / total:.1f}%" if bu and total else "—", a["commit"][:12]])
+        rows.append([target_name(a["target"]), str(len(sizes)), f"{sum(sizes.values()):,}", a["commit"][:12]])
     yield Table("Artifact sizes", "File lengths in bytes, as built.",
-                ["Host", "bu", "Individual binaries", "Their total", "bu as a share", "Commit"], rows, summary=True)
+                ["Host", "Individual binaries", "Their total", "Commit"], rows, summary=True)
 
     yield Table("Unsafe code by package",
                 "Uses of the unsafe keyword in each package's Rust sources and tests. "

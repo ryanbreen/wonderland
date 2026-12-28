@@ -32,7 +32,7 @@ killall -l
 
 Send TERM to matching processes unless a different signal is chosen. With `-u` alone every process of the selected account is a candidate.
 
-A *NAME* with a slash is the path of a program, and means the processes that run its file. Where one file holds many of Wonderland's commands, only those of the command that the path names are meant, and the original signals them all.
+A *NAME* with a slash is the path of a program, and means the processes that run its file, whatever name each was started by.
 
 ## Options
 

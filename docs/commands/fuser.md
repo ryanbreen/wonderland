@@ -35,8 +35,6 @@ fuser -l
 
 Write the IDs of the processes that use each NAME to standard output. Names and access details go to standard error, so a pipe receives just the IDs. A file is shown by its full name, with symbolic links followed.
 
-Where one file holds many of Wonderland's commands, only the processes of the command that NAME names are listed, and get the signal of `-k`, and the original takes them all.
-
 Letters after an ID say how the process uses the file: `c`, its current directory; `e`, the program it runs; `f`, an open file, or `F` for one that is open to write, both with `-v` only; `m`, a mapped file or library; and `r`, its root directory.
 
 ## Options
