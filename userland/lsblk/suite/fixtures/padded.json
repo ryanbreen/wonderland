@@ -1,0 +1,99 @@
+{
+  "entries": [
+    {
+      "path": "root",
+      "kind": "directory"
+    },
+    {
+      "path": "root/proc",
+      "kind": "directory"
+    },
+    {
+      "path": "root/proc/self",
+      "kind": "directory"
+    },
+    {
+      "path": "root/proc/self/mountinfo",
+      "kind": "file",
+      "text": ""
+    },
+    {
+      "path": "root/dev",
+      "kind": "directory"
+    },
+    {
+      "path": "root/dev/sda",
+      "kind": "file",
+      "text": ""
+    },
+    {
+      "path": "root/sys",
+      "kind": "directory"
+    },
+    {
+      "path": "root/sys/block",
+      "kind": "directory"
+    },
+    {
+      "path": "root/sys/block/sda",
+      "kind": "directory"
+    },
+    {
+      "path": "root/sys/block/sda/dev",
+      "kind": "file",
+      "text": "8:0\n"
+    },
+    {
+      "path": "root/sys/block/sda/size",
+      "kind": "file",
+      "text": "16384\n"
+    },
+    {
+      "path": "root/sys/block/sda/ro",
+      "kind": "file",
+      "text": "0\n"
+    },
+    {
+      "path": "root/sys/block/sda/removable",
+      "kind": "file",
+      "text": "0\n"
+    },
+    {
+      "path": "root/sys/block/sda/device",
+      "kind": "directory"
+    },
+    {
+      "path": "root/sys/block/sda/device/vendor",
+      "kind": "file",
+      "text": "ATA     \n"
+    },
+    {
+      "path": "root/sys/block/sda/device/model",
+      "kind": "file",
+      "text": "  Fast Disk 1  \n"
+    },
+    {
+      "path": "root/sys/block/sda/device/rev",
+      "kind": "file",
+      "text": "0001\n"
+    },
+    {
+      "path": "root/sys/block/sda/device/serial",
+      "kind": "file",
+      "text": "   S 12\n"
+    },
+    {
+      "path": "root/sys/dev",
+      "kind": "directory"
+    },
+    {
+      "path": "root/sys/dev/block",
+      "kind": "directory"
+    },
+    {
+      "path": "root/sys/dev/block/8:0",
+      "kind": "symlink",
+      "target": "../../block/sda"
+    }
+  ]
+}

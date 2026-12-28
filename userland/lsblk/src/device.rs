@@ -111,6 +111,12 @@ impl Device {
         let bytes = devices::read(&self.dir.join(name), 4096).unwrap_or_default();
         bytes.trim_ascii().to_vec()
     }
+    /// What a device says of itself, with the blanks that fill it up.
+    pub fn padded(&self, name: &str) -> Vec<u8> {
+        let mut bytes = devices::read(&self.dir.join(name), 4096).unwrap_or_default();
+        bytes.pop_if(|last| *last == b'\n');
+        bytes
+    }
     pub fn number(&self, name: &str) -> Option<u64> {
         devices::number(&self.text(name)).ok()
     }

@@ -576,7 +576,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     if let Ok(there) = std::fs::metadata(&mount.target) {
                         use std::os::unix::fs::MetadataExt;
                         if let Entry::Vacant(place) = seen.entry(Ok(there.dev())) {
-                            place.insert((rows.len(), usize::MAX));
+                            place.insert((rows.len(), [usize::MAX; 2]));
                             rows.push(vec![])
                         }
                     }
@@ -596,19 +596,20 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             if stat.f_blocks == 0 {
                 continue;
             }
-            // Of several mounts of one filesystem the first with the shortest path stands.
-            let length = mount.target.len();
+            // Of several mounts of one filesystem the first stands, until one has a shorter
+            // path and shows a part of it whose own path is no longer.
+            let lengths = [mount.target.len(), mount.root.len()];
             match seen.entry(identity(&mount.target, &stat)) {
                 Entry::Vacant(place) => {
-                    place.insert((rows.len(), length));
+                    place.insert((rows.len(), lengths));
                 }
                 Entry::Occupied(mut place) => {
-                    let (at, shortest) = *place.get();
-                    if length < shortest {
+                    let (at, [target, root]) = *place.get();
+                    if lengths[0] < target && lengths[1] <= root {
                         if rows[at].is_empty() {
                             total.add(&stat)
                         }
-                        place.insert((at, length));
+                        place.insert((at, lengths));
                         rows[at] = row;
                     }
                     continue;

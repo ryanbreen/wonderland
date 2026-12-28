@@ -14,9 +14,9 @@ struct Options {
     power: Option<usize>,
 }
 impl Options {
-    fn size(&self, kib: u64) -> String {
-        let base: u128 = if self.si { 1000 } else { 1024 };
-        let bytes = u128::from(kib) * 1024;
+    fn size(&self, kib: i64) -> String {
+        let base: i128 = if self.si { 1000 } else { 1024 };
+        let bytes = i128::from(kib) * 1024;
         if !self.human {
             return (bytes / base.pow(self.power.unwrap_or(1) as u32)).to_string();
         }
@@ -25,7 +25,7 @@ impl Options {
         } else {
             ["B", "Ki", "Mi", "Gi", "Ti", "Pi", "Ei"]
         };
-        // The first unit in which the number takes at most three places: rounded to a
+        // The first unit in which the number, and its sign, takes at most three places: rounded to a
         // tenth, or cut to a whole number. So 1000 Ki is 1.0Mi, and 9.99 Mi is 9Mi.
         let mut unit = 1;
         for (i, suffix) in suffix.iter().enumerate() {
@@ -34,7 +34,7 @@ impl Options {
             if i > 0 && rounded.len() < 4 {
                 return rounded + suffix;
             }
-            if whole < 1000 || i == 6 {
+            if (-99..1000).contains(&whole) || i == 6 {
                 return format!("{whole}{suffix}");
             }
             unit *= base
@@ -62,14 +62,15 @@ fn report(m: &Counters, o: &Options) -> io::Result<String> {
     let swapped = swap.saturating_sub(remaining);
     let numbers = bu_nls::Numbers::current();
     let size = |n| numbers.text(&o.size(n));
+    let count = |n: u64| size(i64::try_from(n).unwrap_or(i64::MAX));
     // Widths and labels from the C locale Linux capture.
     if o.line {
         return Ok(format!(
             "SwapUse{:>12} CachUse{:>12}  MemUse{:>12} MemFree{:>12} \n",
-            size(swapped),
-            size(cache + buffers),
-            size(used),
-            size(free)
+            count(swapped),
+            count(cache + buffers),
+            count(used),
+            count(free)
         ));
     }
     let mut text = String::from("               total        used        free      shared");
@@ -86,7 +87,7 @@ fn report(m: &Counters, o: &Options) -> io::Result<String> {
     let mut row = |name: &str, values: &[u64]| {
         text.push_str(&format!("{name:<8}"));
         for &n in values {
-            text.push_str(&format!(" {:>11}", size(n)))
+            text.push_str(&format!(" {:>11}", count(n)))
         }
         text.push('\n');
     };
@@ -106,10 +107,14 @@ fn report(m: &Counters, o: &Options) -> io::Result<String> {
     if o.committed {
         let limit = need("CommitLimit")?;
         let committed = need("Committed_AS")?;
-        row(
-            "Comm:",
-            &[limit, committed, limit.saturating_sub(committed)],
-        )
+        // More can be promised than the limit, which binds only in one mode.
+        let left = (limit as i64).saturating_sub(committed as i64);
+        text.push_str(&format!(
+            "Comm:    {:>11} {:>11} {:>11}\n",
+            count(limit),
+            count(committed),
+            size(left)
+        ));
     }
     Ok(text)
 }

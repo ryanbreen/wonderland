@@ -36,7 +36,7 @@ fn memory_columns() {
 /// What Debian's free printed for these totals, in KiB.
 #[test]
 fn human_sizes_take_three_places() {
-    let size = |kib: u64, si| {
+    let size = |kib: i64, si| {
         let options = Options {
             human: true,
             si,
@@ -52,6 +52,9 @@ fn human_sizes_take_three_places() {
         (102348, "99Mi"),
         (1048572, "1.0Gi"),
         (16777212, "15Gi"),
+        (-1, "-1Ki"),
+        (-99, "-99Ki"),
+        (-100, "0Mi"),
     ] {
         assert_eq!(size(kib, false), want, "{kib}");
     }
