@@ -2,8 +2,6 @@
 use super::*;
 use std::{
     collections::HashMap,
-    fs,
-    io::Read,
     net::{IpAddr, Ipv4Addr, Ipv6Addr},
 };
 
@@ -84,6 +82,15 @@ pub fn print(n: &mut Net, o: &Options, names: &Names, w: &mut dyn Write) -> Resu
     }
 }
 
+/// A table of sockets, as proc_pid_net(5) has it. FreeBSD has no such file, and bu-proc writes
+/// the text from what its kernel says.
+fn table(n: &Net, file: &str) -> Result<Vec<u8>> {
+    if cfg!(target_os = "freebsd") && !n.fixture() {
+        return bu_proc::Proc::new(&n.root).read(std::path::Path::new("net").join(file));
+    }
+    n.table(file)
+}
+
 /// Say that something is not there, and go on.
 fn note(what: &str, w: &mut dyn Write) -> Result<()> {
     w.flush()?;
@@ -148,7 +155,7 @@ impl Show<'_> {
                 if !family || self.o.protocols() && !chosen {
                     continue;
                 }
-                match self.n.table(file) {
+                match table(self.n, file) {
                     // Only an option for one protocol asks for its table.
                     Err(e) if e.kind() == io::ErrorKind::NotFound => {
                         let name = format!("AF INET ({file})");
@@ -181,7 +188,7 @@ impl Show<'_> {
             if !self.wanted(server) {
                 continue;
             }
-            let data = match self.n.table(file) {
+            let data = match table(self.n, file) {
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {
                     let name = "AF INET (sctp)";
                     if self.o.has("sctp") {
@@ -380,7 +387,7 @@ impl Show<'_> {
             "Proto RefCnt Flags       Type       State         I-Node  {} Path",
             if programs { PROGRAM } else { "" }
         )?;
-        let data = match self.n.table("unix") {
+        let data = match table(self.n, "unix") {
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 if self.o.family("unix") {
                     w.flush()?;
@@ -517,15 +524,12 @@ impl Owners {
     fn load(n: &Net) -> Result<Self> {
         let mut out = HashMap::new();
         let mut hidden = false;
-        let mut pids: Vec<u32> = fs::read_dir(bu_proc::Proc::new(&n.root).procfs())?
-            .flatten()
-            .filter_map(|e| num(e.file_name().as_encoded_bytes()).ok())
-            .collect();
+        let proc = bu_proc::Proc::new(&n.root);
+        let mut pids = proc.pids()?;
         // Of the processes that share a socket, the first is shown.
         pids.sort_unstable();
         for pid in pids {
-            let at = bu_proc::Proc::new(&n.root).procfs().join(pid.to_string());
-            let files = match fs::read_dir(at.join("fd")) {
+            let files = match proc.fd(pid) {
                 Ok(files) => files,
                 Err(e) => {
                     hidden |= e.kind() == io::ErrorKind::PermissionDenied;
@@ -533,15 +537,13 @@ impl Owners {
                 }
             };
             let mut label = None;
-            for file in files.flatten() {
-                let target = fs::read_link(file.path()).ok();
-                let inode = target.and_then(|t| {
-                    let text = t.as_os_str().as_bytes();
-                    let number = text.strip_prefix(b"socket:[")?.strip_suffix(b"]")?;
-                    num::<u64>(number).ok()
-                });
-                if let Some(inode) = inode {
-                    let label = label.get_or_insert_with(|| program(pid, &at.join("cmdline")));
+            for target in files.values() {
+                let text = target.as_os_str().as_bytes();
+                let number = text
+                    .strip_prefix(b"socket:[")
+                    .and_then(|t| t.strip_suffix(b"]"));
+                if let Some(Ok(inode)) = number.map(num::<u64>) {
+                    let label = label.get_or_insert_with(|| program(&proc, pid));
                     out.entry(inode).or_insert_with(|| label.clone());
                 }
             }
@@ -560,10 +562,8 @@ impl Owners {
 }
 /// The number, and the first word of the command without its folders, as much
 /// as the column holds.
-fn program(pid: u32, file: &std::path::Path) -> Vec<u8> {
-    // A process sets the length of its own words.
-    let mut line = vec![];
-    let _ = fs::File::open(file).and_then(|f| f.take(8192).read_to_end(&mut line));
+fn program(proc: &bu_proc::Proc, pid: u32) -> Vec<u8> {
+    let line = proc.text(format!("{pid}/cmdline")).unwrap_or_default();
     let word = line.split(|&b| b == 0).next().unwrap_or_default();
     let name = match word.first() {
         Some(b'/') => word.rsplit(|&b| b == b'/').next().unwrap_or_default(),

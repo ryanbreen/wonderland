@@ -248,12 +248,19 @@ pub fn command(
     }
     let mut cmd = crate::job::command(binary, case)?;
     launch::new_session(&mut cmd, false);
-    if case.script.as_ref().is_some_and(|s| !playback::closed(s)) {
-        launch::controlling_stdout(&mut cmd);
-    }
     let memory = case.fuzz.as_ref().map_or(64 << 20, |f| f.memory);
     limits(&mut cmd, memory + image(binary)?);
     Ok(cmd)
+}
+
+/// Give the command the PTY for these standard streams. Its session gets it if the output
+/// goes there.
+fn lend(cmd: &mut Command, slave: File, streams: [bool; 3]) -> io::Result<()> {
+    launch::give_terminal(cmd, slave, streams)?;
+    if streams[1] {
+        launch::controlling_stdout(cmd);
+    }
+    Ok(())
 }
 
 // FreeBSD getrlimit(2), setrlimit(2), and sh(1). child_limits reads

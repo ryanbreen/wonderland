@@ -300,7 +300,9 @@ impl Adjtimex<'_> {
         const EINVAL: i32 = 22;
         let mut t = self.options.timex;
         let done = self.host.adjust(&mut t);
-        if self.options.print {
+        // A kernel without the call has filled in nothing.
+        let known = !matches!(&done, Err(e) if e.kind() == io::ErrorKind::Unsupported);
+        if self.options.print && known {
             self.print(&t)?;
         }
         match done {

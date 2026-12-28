@@ -2,6 +2,7 @@
 //! zone, and on more users than its fixtures have, and the options that
 //! differ from the reference's.
 use super::*;
+use std::fs;
 
 const HOUR: i64 = 3600;
 /// 2023-12-01 00:00 UTC.

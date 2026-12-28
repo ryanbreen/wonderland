@@ -6,6 +6,8 @@ Change partition tables from scripts.
 
 Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [110 test cases](../../userland/sfdisk/suite).
 
+[Where it works](#where-it-works) says how the systems differ.
+
 > [!NOTE]
 > **What's missing:** Disks with sectors of other sizes than 512 bytes, and SGI and Sun labels. [Limits](#limits) has more.
 
@@ -207,6 +209,10 @@ Scripts are limited to 64 KiB. GPT names use up to 36 units of UTF-16. A size of
 The reference also takes a partition number after DISK, and changes the partition one above it. That is refused here: use `--partno`.
 
 These options are not supported: `-Y` or `--label-nested`, `--move-use-fsync`, and `--sector-size`. In a script, the header grain: can only be 512 or 1M; the reference takes others, such as 4096. Without a DISK, `--list`, `--list-free`, `--verify`, `--show-geometry`, and `--show-size` leave out RAM disks. When one of several disks can't be opened, the others still follow; the reference stops there with `--verify` and `--show-geometry`. Every disk has 255 heads and 63 sectors here, where the reference shows what the kernel says of a device.
+
+## Where it works
+
+On FreeBSD and macOS the disks cannot be listed, so `-l` needs the name of an image file.
 
 ## Related
 

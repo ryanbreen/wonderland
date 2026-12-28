@@ -6,6 +6,8 @@ Report the most recent login per account.
 
 Compared with **shadow-utils 4.13.1** in all of its [6 test cases](../../userland/lastlog/suite).
 
+[Where it works](#where-it-works) says how the systems differ.
+
 ## Examples
 
 Show the accounts that logged in during the last week.
@@ -37,6 +39,10 @@ On macOS the accounts come from the directory service, and the logins from the s
 
 - **`-R`**, **`--root`**\
   Read the two files relative to DIR.
+
+## Where it works
+
+Where there is no lastlog file, the logins come from `/var/log/utx.lastlogin` on FreeBSD, also below the DIR of `-R`, and on macOS from getlastlogx(3), unless `-R` names another tree.
 
 ## Related
 

@@ -415,8 +415,14 @@ pub fn write(
                     }
                 }
                 let (size, o) = split.next();
-                let mut data = Vec::with_capacity((size as usize).min(32 * MIB));
-                r.by_ref().take(size).read_to_end(&mut data)?;
+                // Room for a large block only once the input has shown that it is no short one.
+                let first = size.min(MIB as u64);
+                let mut data = Vec::with_capacity(first as usize);
+                r.by_ref().take(first).read_to_end(&mut data)?;
+                if data.len() == MIB {
+                    data.reserve_exact((size - first).min(31 * MIB as u64) as usize);
+                    r.by_ref().take(size - first).read_to_end(&mut data)?;
+                }
                 // A single block needs no thread.
                 if workers == 1 || pool.waiting() == 0 && r.fill_buf()?.is_empty() {
                     put(encode((data, o)))?;

@@ -23,6 +23,9 @@ Select logins in the past DAYS.
 .TP
 .B \-R, \-\-root
 Read the two files relative to DIR.
+.SH HOSTS
+Where there is no lastlog file, the logins come from /var/log/utx.lastlogin on FreeBSD, also
+below the DIR of \-R, and on macOS from getlastlogx(3), unless \-R names another tree.
 .SH EXAMPLE
 Show the accounts that logged in during the last week.
 .EX

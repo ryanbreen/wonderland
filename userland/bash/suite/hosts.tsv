@@ -1,2 +1,3 @@
 directory-gone	stdout	freebsd
 directory-gone	stderr	freebsd
+posix-switch	stdout	freebsd
