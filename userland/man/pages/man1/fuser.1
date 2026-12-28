@@ -10,12 +10,8 @@ Write the IDs of the processes that use each NAME to standard output. Names and
 access details go to standard error, so a pipe receives just the IDs. A file is
 shown by its full name, with symbolic links followed.
 .PP
-A program can be a link to a file that holds many commands, as
-.B bu
-does. Of the processes that run that file, only those of the command that NAME names are listed
-then, and get the signal of \-k. The path of
-.B bu
-itself stands for all of them. The original lists them all for each link too.
+Where one file holds many of Wonderland's commands, only the processes of the command that NAME
+names are listed, and get the signal of \-k, and the original takes them all.
 .PP
 Letters after an ID say how the process uses the file:
 .BR c ,

@@ -5,8 +5,7 @@ Wonderland is pre-release, so fixes go to `main` only.
 Nobody outside the project has audited it. Until someone has:
 
 - Do not install any of its commands set-user-ID or set-group-ID. That includes `sudo`, `su`,
-  `passwd`, `newgrp`, and `mount`. `bu`, which holds every command in one file, refuses
-  to run that way. A command built on its own does not check.
+  `passwd`, `newgrp`, and `mount`. A command does not check for this.
 - Do not put them in place of your system's own tools.
 - Do not rely on their TLS or SSH code (`curl`, `wget`, `teapot`, `waxseal`, `ssh`, and
   `sshd`) to protect secrets.

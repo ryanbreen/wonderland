@@ -51,7 +51,7 @@ done
 plain=http://localhost:8080 secure=https://localhost:8443
 trust="--cacert ca.pem"
 same() { cmp -s "$1" "$2" || fail "$3: another file"; }
-cat "$originals"/{curl,wget} "$everything" > /dev/null
+cat {"$originals","$programs"}/{curl,wget} > /dev/null
 
 echo "The server is $server, on this machine. It says of itself:"
 echo "  $("$server" -v 2>&1 | tail -n 1)"

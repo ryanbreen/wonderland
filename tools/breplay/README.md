@@ -18,8 +18,9 @@ that system's own accounts and processes, so it is in the Breenix repository,
 under `userspace/commands/btest`. Only edges gated to Breenix targets reach a
 Breenix package.
 
-For a multi-call link, pass `--package bu` to verify the Cargo artifact
-behind the link. Keep the suite manifest unchanged. Its program selects
+`bu` is a tool of the tests: one program with the code of every command, which runs the one
+that a link to it is named after. For such a link, pass `--package bu` to verify the Cargo
+artifact behind it. Keep the suite manifest unchanged. Its program selects
 the helpers, shell access, and host variants. The runner hard-links the
 verified executable under the required helper names in its private PATH.
 For example, after building the release binary and checking its native
