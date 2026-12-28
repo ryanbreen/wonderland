@@ -15,7 +15,9 @@ makes it, or
 .B sort \-f
 for one that is looked at without case. When nothing is found that way, look
 reads all of the file, so a line that is out of order is found too.
-A pipe or a device is read from start to end. The original refuses those.
+A pipe or a device is read from its start until the place of STRING is passed,
+and to its end only when no line matches.
+The original refuses those.
 .TP
 .B \-d, \-\-alphanum
 Compare letters, numbers, and blanks.
