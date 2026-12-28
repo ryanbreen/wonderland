@@ -51,10 +51,11 @@ done
 plain=http://localhost:8080 secure=https://localhost:8443
 trust="--cacert ca.pem"
 same() { cmp -s "$1" "$2" || fail "$3: another file"; }
-cat {"$originals","$programs"}/{curl,wget} > /dev/null
+cat "$originals"/{curl,wget} "$everything" > /dev/null
 
-echo "The server is $server, on this machine: $("$server" -v 2>&1 | tail -n 1)"
-echo "The file has $(stat -c %s www/data.tar | numfmt --to=si --suffix=B), and the middle time of five counts."
+echo "The server is $server, on this machine. It says of itself:"
+echo "  $("$server" -v 2>&1 | tail -n 1)"
+echo "The file has $(stat -c %s www/data.tar | awk '{ printf "%.1f", $1 / 1e6 }') MB, and the middle time of five counts."
 echo
 table "curl"
 for each in "HTTP/1.1|--http1.1|$plain" "HTTP/1.1 over TLS|--http1.1 $trust|$secure" "HTTP/2 over TLS|--http2 $trust|$secure"; do
@@ -85,7 +86,7 @@ for each in "debian-curl -s -C - -o NAME" "curl -s -C - -o NAME" "debian-wget -q
     $line || fail "$line"
     same broken.tar www/data.tar "$line"
     for ((try = 0; try < 40; try++)); do [ -s access.log ] && break; sleep 0.05; done
-    printf '  %-62s %s\n' "$line" "$(awk '{ print $4, $5 }' access.log)"
+    printf '  %-64s %s\n' "$line" "$(awk '{ print $4, $5 }' access.log)"
 done
 echo
 [ "$failures" = 0 ] && echo "Every download was the same as the file, byte for byte."

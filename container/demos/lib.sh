@@ -2,7 +2,7 @@
 set -u
 export LC_ALL=C.UTF-8
 originals=/usr/lib/debian/bin
-programs=/usr/lib/wonderland/bin  # ours
+everything=/usr/lib/wonderland/bu  # the one program that holds most of ours
 
 # A folder that is gone when the demo ends. What the demo started ends too.
 room=$(mktemp -d) || exit 1
@@ -43,7 +43,7 @@ clock() {
     return $status
 }
 
-table() { printf '%-36s %10s %10s   %s\n' "$1" "Debian's" "ours" "ours / Debian's"; }
+table() { printf '%-39s %10s %10s   %s\n' "$1" "Debian's" "ours" "ours / Debian's"; }
 
 # race PAIRS LABEL THEIRS OURS: two lines of shell in turns. The one that goes first changes with each
 # pair, and the middle time of each counts. Their output is in the files theirs and ours.
@@ -62,7 +62,7 @@ race() {
     done
     their_ms=$(middle "${a[@]}") our_ms=$(middle "${b[@]}")
     awk -v label="$label" -v a="$their_ms" -v b="$our_ms" 'BEGIN {
-        form = a < 10 && b < 10 ? "%-36s %7.1f ms %7.1f ms   %.2f\n" : "%-36s %7.0f ms %7.0f ms   %.2f\n"
+        form = a < 10 && b < 10 ? "%-39s %7.1f ms %7.1f ms   %.2f\n" : "%-39s %7.0f ms %7.0f ms   %.2f\n"
         printf form, label, a, b, b / a
     }'
 }

@@ -43,7 +43,7 @@ echo "$where"
 echo "One script takes the logs of all four. These are some of its lines, and all of"
 echo "it is in $demos/gather"
 echo
-grep -E '^ *(ssh|tar|scp|curl)' "$demos/gather" | sed 's/^ */  /' | fold -s -w 76 | sed 's/^[^ ]/      &/'
+grep -E '^ *(ssh|tar|scp|curl)' "$demos/gather" | sed 's/^ */  /' | fold -s -w 76 | sed 's/^[^ ]/      &/; s/ $/ \\/'
 echo
 for run in 1 2 3; do
     for side in theirs ours; do
@@ -64,7 +64,7 @@ for run in 1 2 3; do
     done
 done
 awk -v a="$(middle "${their_runs[@]}")" -v b="$(middle "${our_runs[@]}")" 'BEGIN {
-    printf "%-36s %7.0f ms %7.0f ms   %.2f\n", "  the middle time of three", a, b, b / a }'
+    printf "%-39s %7.0f ms %7.0f ms   %.2f\n", "  the middle time of three", a, b, b / a }'
 for file in all.log pages.tsv titles.tsv report.txt visitors.txt received.txt web{1,2,3,4}/about.txt; do
     cmp "theirs1/$file" "ours1/$file" || fail "$file"
 done
