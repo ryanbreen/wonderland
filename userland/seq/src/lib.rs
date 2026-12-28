@@ -6,7 +6,11 @@ use bu_nls::Numbers;
 use bu_num::Number;
 use bu_opt::{Arg, Spec};
 use bu_quote::Style::Locale;
-use std::{io::Write, os::unix::ffi::OsStrExt, process::ExitCode};
+use std::{
+    io::{self, Write},
+    os::unix::ffi::OsStrExt,
+    process::ExitCode,
+};
 const OPTIONS: &[Spec] = &[
     Spec::new("format", Some('f'), Arg::Required),
     Spec::new("separator", Some('s'), Arg::Required),
@@ -92,19 +96,102 @@ fn fixed(n: &Number, scale: usize) -> String {
     }
     s
 }
-/// Add to the decimal digits that begin at `start` and go on to the end.
-fn add(text: &mut Vec<u8>, start: usize, mut more: u64) {
-    for digit in text[start..].iter_mut().rev() {
+/// Add to decimal digits. What does not fit in them is left.
+#[inline]
+fn add_within(digits: &mut [u8], mut more: u64) -> u64 {
+    for digit in digits.iter_mut().rev() {
         if more == 0 {
-            return;
+            break;
         }
         more += u64::from(*digit - b'0');
         *digit = b'0' + (more % 10) as u8;
         more /= 10;
     }
+    more
+}
+/// Add to the decimal digits that begin at `start` and go on to the end.
+fn add(text: &mut Vec<u8>, start: usize, more: u64) {
+    let mut more = add_within(&mut text[start..], more);
     while more > 0 {
         text.insert(start, b'0' + (more % 10) as u8);
         more /= 10;
+    }
+}
+
+/// So many numbers after one another have the same last digits as those after them.
+const BLOCK: u64 = 1000;
+const SAME: usize = 3;
+
+/// Write each number from `first` through `last`, with `sep` between them. The next one comes from
+/// the digits of the last one, which is quicker than to divide it into digits again. A whole
+/// block comes from the one before, without its last digits.
+fn count(
+    out: &mut impl Write,
+    sep: &[u8],
+    (first, step, last): (u64, u64, u64),
+    width: usize,
+) -> io::Result<()> {
+    // How many come after the first one.
+    let mut left = (last - first) / step;
+    let last = u128::from(last - (last - first) % step);
+    let mut text = [sep, format!("{first:0width$}").as_bytes()].concat();
+    out.write_all(&text[sep.len()..])?;
+    add(&mut text, sep.len(), step);
+    let mut block = Vec::new();
+    while left > 0 {
+        block.clear();
+        let len = text.len();
+        let mut lines = 0;
+        while lines < left.min(BLOCK) && text.len() == len {
+            block.extend_from_slice(&text);
+            lines += 1;
+            add(&mut text, sep.len(), step);
+        }
+        out.write_all(&block)?;
+        left -= lines;
+        if lines < BLOCK {
+            continue;
+        }
+        // The numbers of a block have one length.
+        let digits = (len - sep.len()) as u32;
+        let limit = 10_u128.checked_pow(digits).unwrap_or(u128::MAX);
+        let step = u128::from(step);
+        while left >= BLOCK && last - u128::from(left - BLOCK) * step < limit {
+            for line in block.chunks_exact_mut(len) {
+                add_within(&mut line[sep.len()..len - SAME], step as u64);
+            }
+            out.write_all(&block)?;
+            left -= BLOCK;
+        }
+        text.clear();
+        text.extend_from_slice(&block[block.len() - len..]);
+        add(&mut text, sep.len(), step as u64);
+    }
+    out.write_all(b"\n")
+}
+
+#[test]
+fn blocks_have_the_numbers_one_by_one() {
+    for (first, step, last, width) in [
+        (1, 1, 1, 0),
+        (0, 1, 12_345, 0),
+        (1, 1, 10_000, 5),
+        (995, 1, 101_010, 0),
+        (7, 3, 99_999, 0),
+        (98, 99, 1_234_567, 9),
+        (1, 1000, 3_000_000, 0),
+        (5, 123_456_789, 999_999_999_999, 0),
+        (u64::MAX - 5_000, 1, u64::MAX, 0),
+        (u64::MAX - 5_000, 7, u64::MAX, 24),
+    ] {
+        for sep in ["\n", "", ", "] {
+            let mut out = Vec::new();
+            count(&mut out, sep.as_bytes(), (first, step, last), width).unwrap();
+            let numbers = (u128::from(first)..=last.into()).step_by(step as usize);
+            let numbers: Vec<_> = numbers.map(|n| format!("{n:0width$}")).collect();
+            let expected = numbers.join(sep) + "\n";
+            assert!(out == expected.as_bytes(), "{first} {step} {last}");
+        }
     }
 }
 fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> Result<ExitCode, String> {
@@ -250,18 +337,7 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> Result<ExitCode, Strin
                     if a > z {
                         return Ok(());
                     }
-                    // The next number comes from the digits of the last one, which is quicker
-                    // than to divide it into digits again.
-                    let mut text = [sep, format!("{a:0width$}").as_bytes()].concat();
-                    out.write_all(&text[sep.len()..])?;
-                    if b > 0 {
-                        for _ in 0..(z - a) / b {
-                            add(&mut text, sep.len(), b);
-                            out.write_all(&text)?;
-                        }
-                    }
-                    out.write_all(b"\n")?;
-                    return Ok(());
+                    return count(out, sep, (a, b, z), width);
                 }
             }
             let mut index = 0u64;

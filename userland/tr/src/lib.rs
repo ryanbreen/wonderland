@@ -342,6 +342,33 @@ fn check(
     }
     Ok(())
 }
+/// Move the bytes that stay to the start, and tell how many they are.
+#[inline]
+fn remove(text: &mut [u8], goes: impl Fn(u8) -> bool) -> usize {
+    const PIECE: usize = 32;
+    let (mut at, mut used) = (0, 0);
+    while at < text.len() {
+        let end = text.len().min(at + PIECE);
+        if let Some(piece) = text[at..end].first_chunk::<PIECE>() {
+            // Most pieces have nothing to remove, and move as a whole.
+            let piece = *piece;
+            if !piece.iter().fold(false, |any, &b| any | goes(b)) {
+                text[used..used + PIECE].copy_from_slice(&piece);
+                (at, used) = (end, used + PIECE);
+                continue;
+            }
+        }
+        // Store every byte, and step past only the ones that stay.
+        for i in at..end {
+            let c = text[i];
+            text[used] = c;
+            used += usize::from(!goes(c));
+        }
+        at = end;
+    }
+    used
+}
+
 fn run(p: bu_opt::Parsed) -> io::Result<u8> {
     let has = |name| p.options.iter().any(|o| o.name == name);
     let (delete, squeeze) = (has("delete"), has("squeeze-repeats"));
@@ -411,6 +438,9 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
             }
         }
     }
+    // The one byte that goes, which is most often an end of a line.
+    let mut gone = (0..=255u8).filter(|&b| !keep[usize::from(b)]);
+    let gone = gone.next().filter(|_| gone.next().is_none());
     let unread = |e| io::Error::other(format!("read error: {}", bu_diag::file_error(&e)));
     // Std reports a standard input that it cannot read as an empty one.
     let mut input = bu_sys::stdin()
@@ -435,14 +465,11 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
                     *b = map[usize::from(*b)]
                 }
             }
-            // Store every byte, and step past only the ones that stay.
             if delete {
-                used = 0;
-                for i in 0..n {
-                    let c = buf[i];
-                    buf[used] = c;
-                    used += usize::from(keep[usize::from(c)]);
-                }
+                used = match gone {
+                    Some(gone) => remove(&mut buf[..n], |b| b == gone),
+                    None => remove(&mut buf[..n], |b| !keep[usize::from(b)]),
+                };
             }
             if squeeze {
                 let kept = used;

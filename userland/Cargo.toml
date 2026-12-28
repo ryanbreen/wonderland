@@ -333,7 +333,15 @@ strip = "symbols"
 opt-level = 3
 strip = "symbols"
 
+[profile.release.package.date]
+opt-level = 3
+strip = "symbols"
+
 [profile.release.package.paste]
+opt-level = 3
+strip = "symbols"
+
+[profile.release.package.seq]
 opt-level = 3
 strip = "symbols"
 

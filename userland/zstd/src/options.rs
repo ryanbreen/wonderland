@@ -283,6 +283,14 @@ fn cores(logical: bool) -> usize {
     }
 }
 
+/// The threads without -T: a quarter of the cores of the machine, from one to four, and no more
+/// than this process may use at once.
+fn usual_workers() -> usize {
+    (bu_sys::processor_count(true) / 4)
+        .clamp(1, 4)
+        .min(cores(true))
+}
+
 /// Take a decimal number and its suffix from the start of `text`.
 fn number(text: &mut &[u8], most: u64) -> Result<u64> {
     let too_large = || refuse(1, "error: numeric value overflows 32-bit unsigned int \n");
@@ -447,7 +455,7 @@ impl Options {
             size_hint: None,
             block: 0,
             job: 0,
-            workers: (cores(true) / 4).clamp(1, 4),
+            workers: usual_workers(),
             rsyncable: false,
             rows: true,
             plain: false,
