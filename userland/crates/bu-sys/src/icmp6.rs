@@ -103,6 +103,8 @@ mod host {
     }
 }
 
+pub(crate) use host::{ALIGN, CONTROL_HEADER};
+
 /// msghdr and cmsghdr count in a size_t on Linux, and in 32 bits on the BSDs.
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
 type Length = usize;

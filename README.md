@@ -390,7 +390,7 @@ either, it isn't here.
 | [`ssh-keygen`](docs/commands/ssh-keygen.md) | Lists of revoked keys, and security keys. A passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf) here too. |
 | [`ssh-agent`](docs/commands/ssh-agent.md), [`ssh-add`](docs/commands/ssh-add.md) | Security keys, smart cards, and limits of the hosts that a key can be used for (`-h`). |
 | [`sshd`](docs/commands/sshd.md) | Logins with security keys or through PAM, and tunnels. The yescrypt hashes that Debian's `passwd` makes are checked only on Linux, with the system's libcrypt. A [static build](#passwords-and-static-binaries) refuses a login with such a password. `sshd` warns about a setting that it cannot carry out, or refuses to start with it. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. |
-| [`teapot`](docs/commands/teapot.md), our nginx | HTTP/3, mail, and streams. It refuses a directive that it lacks, and names its line. |
+| [`teapot`](docs/commands/teapot.md), our nginx | Mail and streams. It refuses a directive that it lacks, and names its line. |
 | [`waxseal`](docs/commands/waxseal.md), our Certbot | Plug-ins for nginx, Apache, and DNS, and so certificates for names with `*`. Challenges that you answer by hand (`--manual`). |
 | [`sendmail`](docs/commands/sendmail.md) | Receiving mail over the network, and delivery to other domains without a relay. A relay that takes only TLS from the start, as on port 465. Without a login, the certificate of the relay is not checked. |
 | [`ip`](docs/commands/ip.md) | MACsec, MPTCP, and L2TP. Making tunnels other than GENEVE and VXLAN. |
@@ -569,29 +569,26 @@ each case that passed, failed, or is unsupported, such as one that needs root. S
 run a second command, which must be built too. The
 [breplay guide](tools/breplay/README.md) lists those.
 
-`--all` runs every suite and prints the totals and the failures. It takes a directory of
-commands, and `bu` makes one. `bu` is a tool of the tests, one program with the code of every
-command:
+`--all` runs every suite and prints the totals and the failures. It takes a new folder of
+programs from `scripts/install.sh`, and runs those very files:
 
 ```sh
-cargo build --manifest-path userland/Cargo.toml --release --locked -p bu
-userland/target/release/bu --install "$PWD/userland/target/links" --symlink --privileged --object-tools
-tools/breplay/target/release/breplay --package bu --all userland/target/links userland \
-  userland/target/work
+sh scripts/install.sh --privileged --object-tools userland/target/programs
+tools/breplay/target/release/breplay --all userland/target/programs userland userland/target/work
 ```
 
 On Linux, run the suites in the container that recorded the goldens, because many of them
 read the system: its accounts, its processes, and its network. This works on macOS too,
-with Docker. Build `bu` as a static binary, as `grep` is [above](#one-command), and breplay the same
-way, with `tools/breplay/Cargo.toml` and `-p breplay`. With TARGET as it is there:
+with Docker. Build breplay as a static binary, as `grep` is [above](#one-command), with
+`tools/breplay/Cargo.toml` and `-p breplay`. With TARGET as it is there:
 
 ```sh
+sh scripts/install.sh --target TARGET --privileged userland/target/programs
 docker build -t breenix-bcapture-linux -f tools/bcapture/linux.Dockerfile tools/bcapture
 docker run --rm --network=none --read-only --cap-drop=ALL \
   --security-opt=no-new-privileges --user=65534:65534 --tmpfs=/tmp:exec,mode=1777 \
-  --volume "$PWD:/w:ro" --workdir /w breenix-bcapture-linux sh -c '
-    userland/target/TARGET/release/bu --install /tmp/links --symlink --privileged --object-tools
-    tools/breplay/target/TARGET/release/breplay --package bu --all /tmp/links userland /tmp/work'
+  --volume "$PWD:/w:ro" --workdir /w breenix-bcapture-linux \
+  tools/breplay/target/TARGET/release/breplay --all userland/target/programs userland /tmp/work
 ```
 
 The kernel must be Linux 6.2 or later, for the Landlock rules that confine each case. The
@@ -604,8 +601,7 @@ The Rust tests of a command or a crate run with
 ## What is where
 
 - `userland/`: the Cargo workspace. Each top-level directory is a command package,
-  `userland/crates/` holds the crates the commands share, and `userland/crates/bu` is
-  `bu`, a tool of the tests, which holds the commands listed in `userland/core.tsv`.
+  and `userland/crates/` holds the crates the commands share.
 - `userland/man/`: the `man` command, with the manual pages in `userland/man/pages/`.
 - `userland/batteries/`: the shell batteries.
 - `libs/libvt/`: the terminal emulator library that breplay uses to play back
@@ -672,12 +668,12 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 15,838 cases. bcapture records the 14,566 marked
+The suites' manifests hold 15,842 cases. bcapture records the 14,570 marked
 `"source":"gnu"`, and the 1,272 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 15,193 rows, for 592 commands: 15,051 name a pinned reference
+ORACLE files hold 15,197 rows, for 592 commands: 15,055 name a pinned reference
 program (542 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 681 of 15,838
+no reference (`none`): Breenix-only cases with no reference golden. 681 of 15,842
 cases have no ORACLE row (681 of the 1,272 marked `manual`).
 <!-- goldens: end -->
 

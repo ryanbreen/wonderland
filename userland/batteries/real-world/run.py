@@ -101,15 +101,13 @@ def programs_commit():
 
 
 def build():
-    env = dict(os.environ, CARGO_TARGET_DIR=str(CACHE / "target"))
-    env[f"CARGO_TARGET_{TARGET.upper().replace('-', '_')}_LINKER"] = "rust-lld"
-    subprocess.run(["cargo", "build", "-j", "4", "--release", "--locked", "-p", "bu", "--target",
-                    TARGET, "--manifest-path", str(USERLAND / "Cargo.toml")], check=True, env=env, cwd=ROOT)
     context = CACHE / "image"
-    context.mkdir(parents=True, exist_ok=True)
+    shutil.rmtree(context, ignore_errors=True)
+    context.mkdir(parents=True)
+    subprocess.run(["sh", str(ROOT / "scripts/install.sh"), "--target", TARGET, "--privileged",
+                    str(context / "programs")], check=True)
     subprocess.run(["rustc", "--edition", "2021", "-O", "--target", TARGET, "-C", "linker=rust-lld", "-o",
                     str(context / "timed"), str(HERE / "timed.rs")], check=True, cwd=ROOT)
-    shutil.copy(CACHE / "target" / TARGET / "release/bu", context / "bu")
     for name in ("Dockerfile", "proxy.py", "guest.sh", "at.sh"):
         shutil.copy(HERE / name, context / name)
     commit = programs_commit()
@@ -474,13 +472,13 @@ def committed(row):
 
 
 def commands(fresh=False):
-    """Every command of ours, by the names the image's `bu` lists. For FRESH scripts it is every program of
+    """Every command of ours, by the names in the image. For FRESH scripts it is every program of
     Debian's but the shells, so that their inventory does not say what we lack."""
     if fresh:
         names = docker("run", "--rm", "--network", "none", "real-world-test", "ls", "/usr/bin", text=True).split()
         return [name for name in names if name not in ("bash", "dash", "sh")]
-    return docker("run", "--rm", "--network", "none", "real-world-test", "cat",
-                  "/usr/local/lib/real-world/names", text=True).split()
+    return docker("run", "--rm", "--network", "none", "real-world-test", "ls",
+                  "/usr/local/lib/real-world/programs", text=True).split()
 
 
 def compare_all(chosen, pairs):
@@ -509,7 +507,7 @@ def build_whole():
         *(row["commands"] for row in scripts().values() if row["dir"].parent == FRESH)))
     env = dict(os.environ, CARGO_TARGET_DIR=str(USERLAND / "target"))
     env[f"CARGO_TARGET_{TARGET.upper().replace('-', '_')}_LINKER"] = "rust-lld"
-    subprocess.run(["cargo", "build", "-j", "4", "--release", "--locked",
+    subprocess.run(["cargo", "build", "--release", "--locked",
                     *(arg for name in names for arg in ("-p", name)), "--target", TARGET, "--manifest-path",
                     str(USERLAND / "Cargo.toml")], check=True, env=env, cwd=ROOT)
     context = CACHE / "whole"

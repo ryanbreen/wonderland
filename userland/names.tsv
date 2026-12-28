@@ -1,0 +1,60 @@
+# The names that scripts/install.sh treats apart. It installs a program for each package of core.tsv.
+# KIND, NAME, and the PROGRAM of a link, separated by tabs:
+# link         a second name, which is a link to PROGRAM
+# original     the same, for the name of the original that PROGRAM is compatible with: only with --original-names
+# privileged   systems install it set-user-ID or set-group-ID: only with --privileged
+# object-tool  Apple's linker rejects the archives of ar and ranlib, and none of these reads Mach-O files: on macOS,
+#              only with --object-tools
+link	[	bracket
+link	c++filt	cxxfilt
+link	fsck.ext2	fsck-ext2
+link	fsck.ext3	fsck-ext3
+link	fsck.ext4	fsck-ext4
+link	fsck.fat	fsck-fat
+link	fsck.minix	fsck-minix
+link	fsck.msdos	fsck-msdos
+link	fsck.vfat	fsck-vfat
+link	i386	setarch
+link	linux32	setarch
+link	linux64	setarch
+link	mac2unix	dos2unix
+link	mkfs.ext2	mkfs-ext2
+link	mkfs.ext3	mkfs-ext3
+link	mkfs.ext4	mkfs-ext4
+link	mkfs.fat	mkfs-fat
+link	mkfs.minix	mkfs-minix
+link	mkfs.msdos	mkfs-msdos
+link	mkfs.vfat	mkfs-vfat
+link	mklost+found	mklost-found
+link	rbash	bash
+link	uname26	setarch
+link	unix2mac	unix2dos
+link	x86_64	setarch
+original	certbot	waxseal
+original	nginx	teapot
+privileged	chage
+privileged	chfn
+privileged	chsh
+privileged	crontab
+privileged	expiry
+privileged	gpasswd
+privileged	mount
+privileged	newgidmap
+privileged	newgrp
+privileged	newuidmap
+privileged	passwd
+privileged	sg
+privileged	su
+privileged	sudo
+privileged	sudoedit
+privileged	umount
+privileged	wall
+privileged	write
+object-tool	ar
+object-tool	nm
+object-tool	objcopy
+object-tool	objdump
+object-tool	ranlib
+object-tool	readelf
+object-tool	size
+object-tool	strip

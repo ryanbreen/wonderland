@@ -7,8 +7,8 @@ file and the line that the message names. Most mistakes here are one directive i
 `server` block, in a file named after the case. `dump` reads a directory of parts, and
 prints them all with `-T`.
 
-`-t` opens the port of the configuration, 18099, on loopback or on every address, and
-closes it again. The macOS profile of breplay allows that port. In `proxy`, no body can go to a
+`-t` opens the port of the configuration, 18099, for TCP or UDP, on loopback or on every address, and
+closes it again. The macOS profile of breplay allows that port for both. In `proxy`, no body can go to a
 file, because only Debian's package brings the folder for them, `/var/lib/nginx`.
 
 The messages are the reference's own, on standard error and in its form:
@@ -38,7 +38,7 @@ for a server, also in place of one that is gone. One request goes to an applicat
 its network by `geo`, whether its Referer is welcome, an answer with other texts, and the counts of
 `stub_status`. The server `more.test` has links that end, an answer that is unpacked for a client without gzip,
 shares of clients, a page by chance, and a picture of one point, and a socket takes clients that a header of the PROXY protocol names. The server `parts.test` lets a client
-write, copy, move, and delete files, gets an answer of another server that becomes a file, sends a body that is in a file, carries out the commands in pages, which put a file and an answer of another server into them and ask for themselves, puts texts around a file, gets one in slices of which a cache keeps some, and gives a cookie to clients that have none. Its goldens come from the reference.
+write, copy, move, and delete files, gets an answer of another server that becomes a file, sends a body that is in a file, carries out the commands in pages, which put a file and an answer of another server into them and ask for themselves, puts texts around a file, gets one in slices of which a cache keeps some, and gives a cookie to clients that have none. At the end, curl asks over HTTP/3 for a page, one that is not there, a part of a file, and an answer of another server on one connection, sends a body that is too long, and gets many files at once. The goldens of the battery come from the reference.
 
 ## Host tests
 
@@ -57,3 +57,5 @@ just fills the memory, a start without the folder for bodies, a name server that
 the counts of a group in the memory that workers share, servers by chance, networks and ranges of `geo`, texts to replace that arrive in parts, and that a connection or a session from before does not stand in
 for the check of a certificate, which the reference lets it do. And they cover variables that need themselves, the records of an application behind `fastcgi_pass`, with a body that comes in chunks and an answer that is cut, the blocks of parameters for uwsgi and SCGI, the frames of an answer over HTTP/2, a call of gRPC in which both sides send at the same time to a server with little room, and a 304 from a cache for a client whose body was unpacked, or whose page `sub_filter` changes, and the log line of a body that is not in gzip. They cover files that clients write: names, links, and uploads that would leave the folder or lose another file, what other clients change while a copy is made, and a worker that dies in its turn. They cover the commands of a page that comes in pieces, and parts of a page whose servers answer only once all of them are asked. And they cover a file that changes between two of its slices, or a slice that is cut short, and a worker that stood still for longer than its clients may. For caches, they cover an answer in its file, what a cache gives up first, one request for an answer at a time, how long an answer is good, and ranges that begin far behind. What a client of HTTP/2 can get wrong, and what it can repeat for ever, is in the
 tests of `bu-http`.
+
+`userland/teapot/tests/http3.rs` has a relay between its clients and the server that loses datagrams, sends some twice, changes their order, and gives the clients another address in the middle. Requests in both directions go through it while the server reads its configuration again. The other two tests kill a worker, whose clients have to hear of it at once, and send streams and fields that make no sense. The protocol itself has its tests in `bu-quic` and `bu-http3`.

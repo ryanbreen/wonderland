@@ -13,10 +13,7 @@ fn probe() {
     let args: Vec<_> = env::args_os().collect();
     let open_rw = |path: &str| fs::File::options().read(true).write(true).open(path);
     match args[1].as_bytes() {
-        b"linked" => {
-            use std::os::unix::fs::MetadataExt;
-            assert_eq!(fs::metadata(&args[0]).unwrap().nlink(), 2);
-        }
+        b"quiet" => (),
         #[cfg(target_os = "linux")]
         b"accounts" => {
             for path in ["/etc/passwd", "/etc/group"] {
@@ -151,15 +148,15 @@ fn every_suite(dir: &Path) {
         fs::create_dir_all(suite.join("golden")).unwrap();
         fs::write(suite.join("manifest.json"), manifest).unwrap();
         for (ext, data) in [("out", out), ("err", ""), ("status", "0\n")] {
-            fs::write(suite.join("golden/linked.").with_extension(ext), data).unwrap();
+            fs::write(suite.join("golden/quiet.").with_extension(ext), data).unwrap();
         }
     };
-    let manifest = r#"{"format":1,"program":"clear","binary":"probe","cases":[{"id":"linked","source":"manual","argv":["linked"]}]}"#;
+    let manifest = r#"{"format":1,"program":"clear","binary":"probe","cases":[{"id":"quiet","source":"manual","argv":["quiet"]}]}"#;
     suite("good", manifest, "");
     suite("unbuilt", manifest, "");
     let every = |programs: &Path| {
         let out = Command::new(env!("CARGO_BIN_EXE_breplay"))
-            .args(["--package", "probe", "--all"])
+            .arg("--all")
             .args([programs, &suites, &work])
             .output()
             .unwrap();
@@ -188,7 +185,7 @@ fn every_suite(dir: &Path) {
     assert_eq!(code, Some(1), "{out}");
     let head = format!(
         "bad: 0 passed, 1 failed, 0 unsupported\nbroken: did not run\n{good}\n\
-         2 of 4 suites ran: 1 passed, 1 failed, 0 unsupported\nNo program for unbuilt\n\nbad linked:\n"
+         2 of 4 suites ran: 1 passed, 1 failed, 0 unsupported\nNo program for unbuilt\n\nbad quiet:\n"
     );
     assert!(out.starts_with(&head), "{out}");
     assert!(out.contains("\n\nbroken: did not run (exit status: 2)\n"), "{out}");
@@ -237,12 +234,11 @@ fn main() {
         }
     };
     let root = dir.join("private");
-    // Verify the probe artifact while retaining the suite's program identity.
-    golden("linked", b"", b"", "0\n");
+    golden("quiet", b"", b"", "0\n");
     fs::write(dir.join("manifest.json"),
-        r#"{"format":1,"program":"clear","binary":"probe","cases":[{"id":"linked","source":"manual","argv":["linked"]}]}"#).unwrap();
+        r#"{"format":1,"program":"clear","binary":"probe","cases":[{"id":"quiet","source":"manual","argv":["quiet"]}]}"#).unwrap();
     let staged = Command::new(env!("CARGO_BIN_EXE_breplay"))
-        .args(["--package", "probe"])
+        .arg("--installed")
         .args([env::current_exe().unwrap().as_path(), &dir, &root])
         .output()
         .unwrap();
@@ -264,7 +260,7 @@ fn main() {
         let out = Command::new("/usr/bin/nice")
             .args(["-n", "1", env!("CARGO_BIN_EXE_breplay"), "--nice"])
             .arg(wanted.max(0).to_string())
-            .args(["--package", "probe"])
+            .arg("--installed")
             .args([env::current_exe().unwrap().as_path(), &dir, &root])
             .output()
             .unwrap();
@@ -478,14 +474,14 @@ fn main() {
     )
     .unwrap();
     let out = run(
-        r#"{"id":"here","source":"manual","argv":["linked"]},
-        {"id":"elsewhere","source":"manual","argv":["linked"]}"#,
+        r#"{"id":"here","source":"manual","argv":["quiet"]},
+        {"id":"elsewhere","source":"manual","argv":["quiet"]}"#,
         0,
         [1, 0, 1],
     );
     assert!(out.contains(r#""detail":"host lacks the facility""#));
     run(
-        r#"{"id":"here","source":"manual","argv":["linked"]}"#,
+        r#"{"id":"here","source":"manual","argv":["quiet"]}"#,
         1,
         [0, 0, 1],
     );
@@ -498,11 +494,11 @@ fn main() {
     )
     .unwrap();
     let out = run(
-        r#"{"id":"declared","source":"manual","argv":["linked"]},
-        {"id":"here","source":"manual","argv":["linked"]},
-        {"id":"elsewhere","source":"manual","argv":["linked"]},
-        {"id":"unneeded","source":"manual","argv":["linked"],"env":{"BTEST_ROOT":"1"}},
-        {"id":"named","source":"manual","argv":["linked"],"env":{"BTEST_ROOT":"1","BTEST_HOST_INITIAL":"a1.b"}}"#,
+        r#"{"id":"declared","source":"manual","argv":["quiet"]},
+        {"id":"here","source":"manual","argv":["quiet"]},
+        {"id":"elsewhere","source":"manual","argv":["quiet"]},
+        {"id":"unneeded","source":"manual","argv":["quiet"],"env":{"BTEST_ROOT":"1"}},
+        {"id":"named","source":"manual","argv":["quiet"],"env":{"BTEST_ROOT":"1","BTEST_HOST_INITIAL":"a1.b"}}"#,
         1,
         [2, 0, 3],
     );
@@ -531,7 +527,7 @@ fn main() {
     }
     fs::write(dir.join("hosts.tsv"), "named\trun\tinherited-name\n").unwrap();
     run(
-        r#"{"id":"named","source":"manual","argv":["linked"],"env":{"BTEST_ROOT":"1","BTEST_HOST_INITIAL":"a1.b"}}"#,
+        r#"{"id":"named","source":"manual","argv":["quiet"],"env":{"BTEST_ROOT":"1","BTEST_HOST_INITIAL":"a1.b"}}"#,
         0,
         [1, 0, 0],
     );

@@ -33,6 +33,7 @@ mod owned;
 mod pages;
 mod proxied;
 mod proxy;
+mod quic;
 mod read;
 mod reads;
 mod recent;
@@ -254,7 +255,7 @@ pub fn main(args: impl Iterator<Item = OsString>) -> ExitCode {
                 std::io::stderr(),
                 "TLS SNI support enabled\n\
                  configure arguments: --with-http_ssl_module --with-http_v2_module \
-                 --with-http_realip_module --with-http_auth_request_module \
+                 --with-http_v3_module --with-http_realip_module --with-http_auth_request_module \
                  --with-http_stub_status_module --with-http_sub_module \
                  --with-http_gzip_static_module --with-http_gunzip_module \
                  --with-http_secure_link_module --with-http_random_index_module \

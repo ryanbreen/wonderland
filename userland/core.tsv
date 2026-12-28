@@ -1,5 +1,4 @@
 # Workspace member paths. Top-level members are commands.
-# Dispatcher and support packages
 ac
 accessdb
 accton
@@ -598,7 +597,6 @@ zstdcat
 zstdgrep
 zstdless
 zstdmt
-crates/bu
 crates/bu-a64
 crates/bu-accounts
 crates/bu-acct

@@ -64,9 +64,8 @@ impl<W: Wire, S: Side> Endpoint<W, S> {
             busy: self.busy,
         }
     }
-    /// Take a datagram that someone else received.
-    pub fn take(&mut self, datagram: &mut [u8]) -> io::Result<()> {
-        self.connection.receive(Instant::now(), datagram);
+    /// Go on with what the connection took before it came here.
+    pub fn begin(&mut self) -> io::Result<()> {
         self.shake()
     }
     /// Send what is due, wait up to this long for an answer, and take what

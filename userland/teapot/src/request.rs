@@ -25,6 +25,7 @@ pub struct Request {
     fields: Vec<(Span, Span)>,
     /// 9 for HTTP/0.9, 10, 11, and so on.
     pub version: u16,
+    is_framed: bool,
     /// The decoded path, and the arguments as they came.
     pub path: Vec<u8>,
     pub args: Option<Vec<u8>>,
@@ -83,11 +84,16 @@ impl Request {
             .into_iter()
             .find_map(|(_, field)| cookie(field, name))
     }
-    /// HTTP/1.1, or HTTP/1.0 as it was sent.
+    /// Whether it came over a connection with many requests at once: HTTP/2 or HTTP/3.
+    pub fn is_framed(&self) -> bool {
+        self.is_framed
+    }
+    /// HTTP/1.1, or HTTP/1.0 as it was sent. The original has nothing for HTTP/0.9 over QUIC.
     pub fn protocol(&self) -> &[u8] {
         let line = self.line();
         match self.version {
             0 => b"",
+            9 if self.is_framed => b"",
             9 => b"HTTP/0.9",
             _ => line
                 .rsplit(|byte| *byte == b' ')
@@ -328,8 +334,8 @@ impl Parser {
             Some((digits(&version[..dot])?, digits(&version[dot + 1..])?))
         });
         match numbers {
-            Some((2, 0)) if self.has_frames => {
-                request.version = 20;
+            Some((version @ (2 | 3), 0)) if self.has_frames => {
+                request.version = version * 10;
                 None
             }
             Some((1, minor)) => {
@@ -345,15 +351,23 @@ impl Parser {
         }
     }
 
-    /// Take a whole request of HTTP/2, whose fields have so many bytes: RFC 9113 section 8.3.1.
-    pub fn take_fields(&mut self, fields: &[Field], size: usize, settings: &Settings) -> Next {
+    /// Take a whole request of HTTP/2 or HTTP/3, whose fields have so many bytes: RFC 9113
+    /// section 8.3.1, and RFC 9114 section 4.3.1. HTTP/0.9 over QUIC has no version.
+    pub fn take_fields(
+        &mut self,
+        fields: &[Field],
+        version: &[u8],
+        size: usize,
+        settings: &Settings,
+    ) -> Next {
         self.has_frames = true;
+        self.request.is_framed = true;
         self.request.size = size as u64;
         let count = fields.iter().take_while(|(name, _)| name.starts_with(b":"));
         let (own, others) = fields.split_at(count.count());
         let host = own.iter().find(|(name, _)| name == b":authority");
         let host = host.map(|(_, host)| [b"host: ", &host[..]].concat());
-        let line = match first_line(own, others) {
+        let line = match first_line(own, others, version) {
             Ok(line) => line,
             Err(text) => {
                 // The log shows the host of a bad request too.
@@ -548,7 +562,7 @@ fn method_end(line: &[u8]) -> Option<usize> {
 
 /// The line that a request of HTTP/2 would have, from its own fields and the ordinary ones, or
 /// what is wrong with them.
-fn first_line(own: &[Field], others: &[Field]) -> Result<Vec<u8>, String> {
+fn first_line(own: &[Field], others: &[Field], version: &[u8]) -> Result<Vec<u8>, String> {
     const NAMES: [&str; 4] = [":method", ":scheme", ":path", ":authority"];
     let mut values: [Option<&[u8]>; 4] = [None; 4];
     for (name, value) in own {
@@ -585,7 +599,7 @@ fn first_line(own: &[Field], others: &[Field]) -> Result<Vec<u8>, String> {
         }
     }
     let [method, _, path, _] = values.map(Option::unwrap_or_default);
-    Ok([method, b" ", path, b" HTTP/2.0"].concat())
+    Ok([method, b" ", path, b" ", version].concat())
 }
 fn is_method_byte(byte: &u8) -> bool {
     byte.is_ascii_uppercase() || b"_-".contains(byte)

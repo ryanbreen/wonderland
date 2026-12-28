@@ -92,6 +92,26 @@ $ -T -p pid
 $ -K -p pid
 = 0
 gone
+== a file with many names
+$ -K -t -v -x nap
+Would send signal 15 to PID.
+= 0
+$ -K -t -v -x doze
+Would send signal 15 to PID.
+= 0
+$ -K -t -v -x rest
+Would send signal 15 to PID.
+= 0
+$ -S -t -x rest
+rest already running.
+= 1
+$ -K -t -x /bin/true
+No /bin/true found running; none killed.
+= 1
+$ -K -v -R 5 -x doze
+Stopped doze (pid PID).
+= 0
+gone
 == the program's surroundings
 $ -S -n none -a show -- a b  c
 2 arguments: a b  c

@@ -1,0 +1,2 @@
+{prog}: [emerg] "ssl_protocols" must enable TLSv1.3 for the "listen ... quic" directive in ./quic-without-its-protocol:5
+{prog}: configuration file ./quic-without-its-protocol test failed

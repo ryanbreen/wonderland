@@ -9,7 +9,7 @@ use bu_holds::{
     quick::{Hold, Wanted},
     uid, user, writes, Care, File, Id, Place,
 };
-use bu_proc::{Proc, Program, Stat};
+use bu_proc::{Proc, Stat};
 use bu_sys::signal::{signame, LAST_NAMED, SIGIO, SIGKILL};
 use network::{namespace, Query};
 use std::{
@@ -55,21 +55,9 @@ struct Name<'a> {
     target: Target,
     /// Whether the target is what the name stands for, and not only what it seems to be.
     sure: bool,
-    /// The path, which can be that of one command of a file that holds many, as `bu` does. The
-    /// file's own name stands for all of them.
-    program: Option<Program<'a>>,
     /// The mount that a verbose report shows as a user.
     mount: Option<OsString>,
     hits: Vec<(&'a Stat, Uses)>,
-}
-impl Name<'_> {
-    /// Whether a process that uses the target in this way counts. One that runs another command of
-    /// the same file does not.
-    fn counts(&self, p: &Proc, pid: u32, access: u8) -> bool {
-        self.program.as_ref().filter(|_| access == b'e').is_none_or(|program| {
-            p.stat(pid).is_ok_and(|stat| program.is_meant(p, &stat))
-        })
-    }
 }
 /// The ways in which a process uses a target, and those of them that are certain. A report has
 /// them all, and a signal goes only to a process with a certain one.
@@ -444,7 +432,6 @@ fn file<'a>(
             // A name below it can be a link to somewhere else, but the working directory is on
             // it wherever that is.
             sure: top(m) || covered.is_some() && given.components().eq([Component::CurDir]),
-            program: None,
             mount: Some(target.into()),
             hits: vec![],
         })
@@ -514,8 +501,6 @@ fn file<'a>(
         return Ok(None);
     };
     let id = Id::of(&meta);
-    let one = !mount && meta.is_file() && given.file_name() != Some(OsStr::new("bu"));
-    let program = one.then(|| Program::new(given, meta.clone()));
     let block = meta.file_type().is_block_device();
     let (target, mount) = if mount && block {
         // Files can have another device number than their disk, as on btrfs. A mount that has
@@ -542,7 +527,6 @@ fn file<'a>(
         label,
         target,
         sure: true,
-        program,
         mount,
         hits: vec![],
     }))
@@ -596,7 +580,6 @@ pub(super) fn run(
             label,
             target: Target::Network(query),
             sure: true,
-            program: None,
             mount: None,
             hits: vec![],
         });
@@ -621,7 +604,7 @@ pub(super) fn run(
         let _ = sockets.load_unix(p);
         sockets.load_files(p);
     }
-    let uses = |pid: u32, held: &[File], name: &Name| {
+    let uses = |held: &[File], name: &Name| {
         let mut uses = Uses::default();
         for f in held {
             // Whether it is the target, and whether something says so but a name or a guess.
@@ -642,7 +625,7 @@ pub(super) fn run(
                     None => (f.id == Some(*target), true),
                 },
             };
-            if found && name.counts(p, pid, f.access) {
+            if found {
                 uses.add(f.access, sure && name.sure);
             }
         }
@@ -659,7 +642,7 @@ pub(super) fn run(
                 Target::System(devices) => devices.contains(&hold.id.device),
                 Target::File(target, _) => hold.id == *target,
             };
-            if !found || !name.counts(p, pid, hold.access) {
+            if !found {
                 continue;
             }
             // Nothing else tells how a file is open.
@@ -715,7 +698,7 @@ pub(super) fn run(
             Some(held) => targets.iter().map(|name| told(pid, &held, name)).collect(),
             None => {
                 let held = files(pid);
-                targets.iter().map(|name| uses(pid, &held, name)).collect()
+                targets.iter().map(|name| uses(&held, name)).collect()
             }
         };
         let any = list.iter().any(|uses| !uses.all.is_empty());
@@ -872,7 +855,7 @@ pub(super) fn run(
             }
             // Look again immediately before kill(2): whether the process still uses the file,
             // open to write if that was asked for, and by its start in proc_pid_stat(5) whether it is still the same process.
-            let same = chosen(&uses(s.pid, &files(s.pid), name).sure)
+            let same = chosen(&uses(&files(s.pid), name).sure)
                 && s.field(22).is_some()
                 && p.stat(s.pid)
                     .is_ok_and(|now| now.pid == s.pid && now.field(22) == s.field(22));
