@@ -394,6 +394,8 @@ fn resized<'a>(rows: impl Iterator<Item = &'a [Cell]>, new_cols: usize, new_rows
         let width = old.len().min(new_cols);
         new[..width].copy_from_slice(&old[..width]);
         if wide_cells && width < old.len() { new[width - 1].cut_wide(); }
+        // In a row of another width this cell does not say any more how the text goes on.
+        if new_cols != old.len() { new[width - 1].flags &= !(WRAPS | SPACER); }
     }
     result
 }
@@ -564,7 +566,7 @@ impl TermEmu {
         let history = self.scrollback.lines.len();
         let row = history - self.view_offset + y;
         let last = if row < history { self.scrollback.lines[row].last() } else { self.cells.get((row - history + 1) * self.cols - 1) };
-        !self.alternate && last.is_some_and(|cell| cell.flags & WRAPS != 0)
+        last.is_some_and(|cell| cell.flags & WRAPS != 0)
     }
 
     /// A cell of the live screen, from (0, 0) at the top left.

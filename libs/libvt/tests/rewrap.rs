@@ -64,6 +64,29 @@ fn text_is_wrapped_as_if_it_had_been_written_there() {
     }
 }
 
+/// Wherever a program left the cursor, it is on the screen in every size, and text goes there.
+#[test]
+fn the_cursor_stays_on_the_screen() {
+    let mut vt = show("\x1b[24;61H", 80, 24);
+    vt.resize(40, 24);
+    assert_eq!((vt.cursor(), vt.scrollback.lines.len()), ((20, 23), 1));
+    vt.feed(b"x");
+    assert_eq!(vt.cell(20, 23).ch, 'x');
+    for (row, column) in (1..=4).flat_map(|row| (1..=12).map(move |column| (row, column))) {
+        for text in ["", "ab", "abcdefghijklmno\r\n\r\nz"] {
+            for (cols, rows) in (1..=14).flat_map(|cols| (1..=5).map(move |rows| (cols, rows))) {
+                let mut vt = show(&format!("{text}\x1b[{row};{column}H\x1b7"), 12, 4);
+                vt.resize(cols, rows);
+                let (x, y) = vt.cursor();
+                assert!(x < cols && y < rows, "{text:?} {row};{column} {cols}x{rows}: {x} {y}");
+                vt.feed(b"x\x1b8y");
+                vt.resize(12, 4);
+                vt.feed(b"z");
+            }
+        }
+    }
+}
+
 #[test]
 fn which_rows_are_on_the_screen() {
     // With room below, the rows stay where they are, and the history stays where it is.
@@ -133,6 +156,13 @@ fn what_is_one_line() {
     vt.resize(5, 1);
     vt.scroll_view(2);
     assert!(vt.view_wraps(0));
+    // The alternate screen's rows go on too, until the width changes and its program draws them again.
+    let mut vt = show("\x1b[?1049h\x1b[HabcdXY\r\nZ", 4, 4);
+    assert_eq!([0, 1, 2].map(|y| vt.view_wraps(y)), [true, false, false]);
+    for cols in [8, 4] {
+        vt.resize(cols, 4);
+        assert!(!vt.view_wraps(0));
+    }
     // The place that a wide character left empty is no text.
     let mut vt = show("abc界", 4, 2);
     assert_eq!((0..4).map(|x| vt.view_text_char(x, 0)).collect::<Vec<_>>(), [Some('a'), Some('b'), Some('c'), None]);

@@ -56,7 +56,9 @@ impl Screen<'_> {
             Place { row: top + cursor_row, column: self.cursor.x, full: full(self.cursor) },
         ];
         if cols != old_cols { text = wrap(&text, cols, wide_cells, &mut places); }
-        let [new_top, new_last, lifted, view, saved, cursor] = places;
+        let [new_top, mut new_last, lifted, view, saved, cursor] = places;
+        // Past the text of the last row, the cursor can be in a row that only it needs.
+        new_last.row = new_last.row.max(cursor.row);
 
         let used = new_last.row + 1 - new_top.row;
         let up = used.saturating_sub(rows).min(cursor.row - new_top.row);
