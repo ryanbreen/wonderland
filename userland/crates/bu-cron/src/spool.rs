@@ -21,7 +21,10 @@ pub fn denied() -> io::Error {
     io::ErrorKind::PermissionDenied.into()
 }
 fn unsafe_path(path: &Path, wanted: &str) -> io::Error {
-    io::Error::new(io::ErrorKind::PermissionDenied, format!("{}: not {wanted}", path.display()))
+    io::Error::new(
+        io::ErrorKind::PermissionDenied,
+        format!("{}: not {wanted}", path.display()),
+    )
 }
 pub fn directory(path: &Path, owner: u32) -> io::Result<()> {
     let meta = fs::symlink_metadata(path)?;
@@ -54,7 +57,10 @@ pub fn account(wanted: Option<&OsStr>, uid: u32) -> Option<(PathBuf, u32)> {
     if matches!(&user.name[..], b"." | b"..") || user.name.contains(&b'/') {
         return None;
     }
-    Some((Path::new(ROOT).join(OsStr::from_bytes(&user.name)), user.uid))
+    Some((
+        Path::new(ROOT).join(OsStr::from_bytes(&user.name)),
+        user.uid,
+    ))
 }
 /// Why a file is not used, in the reference's words.
 #[derive(Debug)]
@@ -123,7 +129,10 @@ pub fn read(path: &Path, owner: u32) -> io::Result<Vec<u8>> {
         .open(path)?;
     let m = f.metadata()?;
     if !m.is_file() || m.uid() != owner || m.nlink() != 1 || m.mode() & 0o177 != 0 {
-        return Err(unsafe_path(path, "a file of its owner's with mode 0600 and one link"));
+        return Err(unsafe_path(
+            path,
+            "a file of its owner's with mode 0600 and one link",
+        ));
     }
     bounded(f)
 }

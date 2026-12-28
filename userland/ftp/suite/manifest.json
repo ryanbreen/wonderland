@@ -415,6 +415,68 @@
           "exit": true
         }
       ]
+    },
+    {
+      "id": "edit",
+      "argv": [],
+      "fixture": "files",
+      "source": "gnu",
+      "env": {
+        "TERM": "linux"
+      },
+      "steps": [
+        {
+          "wait": "ftp>",
+          "row": 1,
+          "any_col": true
+        },
+        {
+          "send": "xpassive\u0001\u0004\u0005\r"
+        },
+        {
+          "wait": "ftp>",
+          "row": 3,
+          "any_col": true
+        },
+        {
+          "send": "\u001b[A"
+        },
+        {
+          "wait": "ftp> passive",
+          "row": 3,
+          "any_col": true
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "wait": "ftp>",
+          "row": 5,
+          "any_col": true
+        },
+        {
+          "send": "put tw\t"
+        },
+        {
+          "wait": "ftp> put two",
+          "row": 5,
+          "any_col": true
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "wait": "ftp>",
+          "row": 7,
+          "any_col": true
+        },
+        {
+          "send": "quit\r"
+        },
+        {
+          "exit": true
+        }
+      ]
     }
   ]
 }

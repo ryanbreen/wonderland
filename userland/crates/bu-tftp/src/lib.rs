@@ -54,6 +54,8 @@ pub struct Patience<'a> {
     /// How often the request goes out, and how long each waits for an answer.
     pub times: u32,
     pub wait: Duration,
+    /// Whether these two hold for every packet, and not for the request alone.
+    pub always: bool,
     /// When the server has to have answered.
     pub answer: Option<Instant>,
     /// When the whole transfer has to end. A server can send blocks without an
@@ -66,6 +68,7 @@ impl Default for Patience<'_> {
         Self {
             times: TIMES,
             wait: WAIT,
+            always: false,
             answer: None,
             end: None,
             socket: None,
@@ -177,6 +180,8 @@ struct Transfer {
     /// The bytes of a block.
     block: usize,
     wait: Duration,
+    /// How often a packet goes out, where that does not depend on the wait.
+    times: Option<u32>,
     /// Whether the request has options, and then the server's answer to them.
     asks: bool,
     answer: Option<Vec<u8>>,
@@ -207,6 +212,7 @@ impl Transfer {
             locked: false,
             block: BLOCK,
             wait: patience.wait,
+            times: patience.always.then_some(patience.times),
             asks,
             answer: None,
             deadline: patience.answer.into_iter().chain(patience.end).min(),
@@ -236,7 +242,10 @@ impl Transfer {
             };
             match t.attempt(packet, opcode, block, attempts) {
                 Ok(data) => {
-                    (t.wait, t.deadline) = (WAIT, patience.end);
+                    t.deadline = patience.end;
+                    if !patience.always {
+                        t.wait = WAIT;
+                    }
                     if let (Some(terms), Some(answer)) = (terms, &t.answer) {
                         (t.block, t.wait) = terms.agree(answer).inspect_err(|_| {
                             // The code is for options that do not suit (RFC 2347).
@@ -264,8 +273,11 @@ impl Transfer {
     /// Send a packet, and give the data of the one that follows it. A shorter wait
     /// means more attempts, so that a server has as long as ever.
     fn next(&mut self, packet: &[u8], opcode: u8, block: u16) -> io::Result<Vec<u8>> {
-        let attempts = (TIMES * WAIT).as_secs().div_ceil(self.wait.as_secs());
-        self.attempt(packet, opcode, block, TIMES.max(attempts as u32))
+        let attempts = self.times.unwrap_or_else(|| {
+            let attempts = (TIMES * WAIT).as_secs().div_ceil(self.wait.as_secs());
+            TIMES.max(attempts as u32)
+        });
+        self.attempt(packet, opcode, block, attempts)
     }
     fn attempt(
         &mut self,
@@ -744,6 +756,33 @@ mod tests {
             ..Patience::default()
         };
         get(&[to], b"f", true, io::sink(), None, patience).unwrap();
+        worker.join().unwrap();
+    }
+
+    /// The server falls silent after the first block.
+    #[test]
+    fn every_packet_can_go_out_as_often_as_the_request() {
+        let server = socket();
+        let to = server.local_addr().unwrap();
+        let worker = thread::spawn(move || {
+            let (_, client) = packet(&server);
+            let first = [&[0, 3, 0, 1][..], &[b'a'; 512]].concat();
+            server.send_to(&first, client).unwrap();
+            for _ in 0..2 {
+                assert_eq!(packet(&server).0, [0, 4, 0, 1]);
+            }
+            let wait = Some(Duration::from_millis(400));
+            server.set_read_timeout(wait).unwrap();
+            assert!(server.recv_from(&mut [0; 600]).is_err());
+        });
+        let patience = Patience {
+            times: 2,
+            wait: Duration::from_millis(80),
+            always: true,
+            ..Patience::default()
+        };
+        let error = get(&[to], b"f", true, io::sink(), None, patience).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
         worker.join().unwrap();
     }
 

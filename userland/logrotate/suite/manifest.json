@@ -191,7 +191,9 @@
         "a.log.1",
         "a.log.2",
         "b.log",
-        "b.log.1"
+        "b.log.1",
+        "c.log",
+        "c.log.1"
       ]
     },
     {

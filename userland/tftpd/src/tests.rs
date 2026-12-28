@@ -272,8 +272,8 @@ fn busy_listener_allows_retry() {
     let q = b"\0\x01data\0octet\0timeout\x005\0";
     let mut client = Client::request(&root.0, &[], q);
     let listener = client.peer;
-    // ACK each negotiation so none of the seven workers can be evicted.
-    for i in 0..7 {
+    // ACK each negotiation so none of these workers can be evicted.
+    for i in 0..48 {
         if i != 0 {
             client.socket.send_to(q, listener).unwrap();
         }
@@ -297,6 +297,88 @@ fn busy_listener_allows_retry() {
     panic!("retry unanswered after a worker finished");
 }
 
+/// With few open files, a request too many has to wait, and ends no other transfer.
+#[test]
+fn a_low_limit_of_open_files_ends_no_transfer() {
+    let root = Export::new("few");
+    let file = root.0.join("data");
+    fs::write(&file, b"x").unwrap();
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+    let bind = || {
+        let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let wait = Some(Duration::from_secs(3));
+        socket.set_read_timeout(wait).unwrap();
+        socket
+    };
+    let listener = bind();
+    let peer = listener.local_addr().unwrap();
+    let mut client = Client {
+        socket: bind(),
+        peer,
+        server: Command::new("/bin/sh")
+            .args(["-c", "ulimit -n 40 && exec \"$0\" \"$1\""])
+            .arg(env!("CARGO_BIN_EXE_tftpd"))
+            .arg(&root.0)
+            .stdin(std::os::fd::OwnedFd::from(listener))
+            .spawn()
+            .unwrap(),
+    };
+    let q = b"\0\x01data\0octet\0timeout\x005\0";
+    // 40 leave places for 4 transfers, and 3 of them for one address.
+    let mut others = Vec::new();
+    for _ in 0..3 {
+        client.socket = bind();
+        client.socket.send_to(q, peer).unwrap();
+        assert_eq!(client.receive(), b"\0\x06timeout\x005\0");
+        client.send(b"\0\x04\0\0");
+        assert_eq!(client.receive(), b"\0\x03\0\x01x");
+        others.push((client.socket.try_clone().unwrap(), client.peer));
+    }
+    for _ in 0..12 {
+        bind().send_to(q, peer).unwrap();
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(client.server.try_wait().unwrap().is_none());
+    for (socket, peer) in others {
+        socket.send_to(b"\0\x04\0\x01", peer).unwrap();
+    }
+    client.finish();
+}
+
+/// Clients that vanish in the middle would otherwise hold their places for 63 times the wait.
+#[test]
+fn a_client_that_vanished_leaves_its_place() {
+    use std::os::fd::AsFd;
+    let root = Export::new("vanished");
+    let file = root.0.join("data");
+    fs::write(&file, b"x").unwrap();
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+    let q = b"\0\x01data\0octet\0utimeout\x00100000\0";
+    let mut clients = vec![Client::request(&root.0, &[], q)];
+    let listener = clients[0].peer;
+    let mut sockets = Vec::new();
+    for i in 0..48 {
+        let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let first = &mut clients[0];
+        if i != 0 {
+            first.socket = socket;
+            first
+                .socket
+                .set_read_timeout(Some(Duration::from_secs(3)))
+                .unwrap();
+            first.socket.send_to(q, listener).unwrap();
+        }
+        assert_eq!(first.receive(), b"\0\x06utimeout\x00100000\0");
+        first.send(b"\0\x04\0\0");
+        assert_eq!(first.receive(), b"\0\x03\0\x01x");
+        sockets.push(first.socket.try_clone().unwrap());
+    }
+    std::thread::sleep(Duration::from_millis(500));
+    let next = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    next.send_to(q, listener).unwrap();
+    assert!(bu_sys::terminal::poll_inputs(&[next.as_fd()], 1000).unwrap()[0]);
+}
+
 #[test]
 fn followup_silent_requests() {
     let root = Export::new("silent");
@@ -308,7 +390,7 @@ fn followup_silent_requests() {
     let listener = first.peer;
     assert_eq!(first.receive(), b"\0\x06timeout\x005\0");
     let mut peers = Vec::new();
-    for _ in 0..16 {
+    for _ in 0..56 {
         let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         socket
             .set_read_timeout(Some(Duration::from_secs(2)))
@@ -325,7 +407,7 @@ fn followup_silent_requests() {
     assert_eq!(last.recv_from(&mut data).unwrap(), (5, *tid));
     assert_eq!(&data[..5], b"\0\x03\0\x01x");
     last.send_to(b"\0\x04\0\x01", tid).unwrap();
-    // Only the newest eight can still hold a socket.
+    // Only the newest 48 can still hold a socket.
     for (socket, addr) in &peers[..8] {
         socket.send_to(b"\0\x04\0\0", addr).unwrap();
     }

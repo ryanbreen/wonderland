@@ -110,7 +110,8 @@ them.
 .BI open " \fR[" \-4 "\fR] [" \-6 "\fR] [" \-a "\fR] [" \-l " USER\fR] [" \-b " ADDRESS\fR] " "HOST \fR[" PORT \fR]
 Connect. The options are those of the command line. Without a word, telnet asks
 for them. They are for this connection only, except for \-a, which turns
-autologin on.
+autologin on. With ? or help in place of HOST or PORT, telnet looks up no host
+and shows how to use open.
 .TP
 .B close
 End the connection. When telnet began with HOST, it ends as well.
@@ -301,7 +302,8 @@ in any case, and
 .B DEFAULT
 stands for all. A line that begins with # is a comment. What the commands do to
 variables is for this connection only. Keys and toggles stay as they are for the
-next one. For example:
+next one. A file that everybody can write, or that belongs to somebody other than
+you and root, is not used. For example:
 .PP
 .nf
 mail.example toggle crlf
@@ -373,6 +375,8 @@ it names several times in one request goes to it once.
 begins with 3.
 .IP \(bu 2
 The words of ! keep their quotation marks here.
+.IP \(bu 2
+That one uses a ~/.telnetrc whoever it belongs to and whoever can write it.
 .IP \(bu 2
 In both, whether the terminal takes the keys that interrupt depends on the mode
 alone, and each command turns localchars on again.
