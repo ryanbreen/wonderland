@@ -5,14 +5,14 @@ use std::{fs::File, io, process::Command};
 /// The caller keeps no copy of its own. It is for one child only, and
 /// `controlling_stdout` comes after it.
 ///
-/// FreeBSD throws away what nobody has read yet when the leader of a session ends while
-/// another process still has its terminal open. std closes the parent's copies only after the
+/// FreeBSD and macOS throw away what nobody has read yet when the leader of a session ends
+/// while another process still has its terminal open. std closes the parent's copies only after the
 /// child has started another program, and a short one such as echo(1) can have ended by then.
 /// So the terminal waits in a socket, which only the child reads.
 pub fn give_terminal(command: &mut Command, terminal: File, streams: [bool; 3]) -> io::Result<()> {
-    #[cfg(target_os = "freebsd")]
+    #[cfg(any(target_os = "macos", target_os = "freebsd"))]
     return socket::give(command, terminal, streams);
-    #[cfg(not(target_os = "freebsd"))]
+    #[cfg(not(any(target_os = "macos", target_os = "freebsd")))]
     {
         let [input, output, errors] = streams;
         if input {
@@ -29,7 +29,7 @@ pub fn give_terminal(command: &mut Command, terminal: File, streams: [bool; 3]) 
 }
 
 /// unix(4) and recv(2): a message can hold open files, SCM_RIGHTS.
-#[cfg(target_os = "freebsd")]
+#[cfg(any(target_os = "macos", target_os = "freebsd"))]
 mod socket {
     use crate::icmp6::{recvmsg, Header, Vector};
     use std::{
@@ -47,13 +47,14 @@ mod socket {
     }
 
     /// A cmsghdr of SOL_SOCKET and SCM_RIGHTS with one descriptor, in the words that keep
-    /// it aligned: 12 bytes, 4 of padding, and the number.
+    /// it aligned: 12 bytes, 4 of padding on FreeBSD, and the number.
     type Control = [u64; 3];
-    const LENGTH: u32 = 20;
+    const NUMBER: usize = if cfg!(target_os = "macos") { 12 } else { 16 };
+    const LENGTH: usize = NUMBER + 4;
 
     fn control(fd: i32) -> Control {
         let mut bytes = [0; 24];
-        for (at, word) in [(0, LENGTH), (4, 0xffff), (8, 1), (16, fd as u32)] {
+        for (at, word) in [(0, LENGTH as u32), (4, 0xffff), (8, 1), (NUMBER, fd as u32)] {
             bytes[at..at + 4].copy_from_slice(&word.to_ne_bytes());
         }
         let word = |i: usize| u64::from_ne_bytes(std::array::from_fn(|b| bytes[i * 8 + b]));
@@ -70,7 +71,7 @@ mod socket {
             vectors: &mut vector,
             vectors_len: 1,
             control: control.as_mut_ptr(),
-            control_len: size_of::<Control>() as u32,
+            control_len: LENGTH.next_multiple_of(NUMBER - 8) as u32,
             flags: 0,
         };
         match call(&mut header) {
@@ -96,11 +97,11 @@ mod socket {
             let mut held: Control = [0; 3];
             // SAFETY: as above. The kernel writes at most the length that the header gives.
             message(&mut held, |header| unsafe { recvmsg(receiver.as_raw_fd(), header, 0) })?;
-            if held[..2] != control(0)[..2] {
+            // Both systems keep the low byte first, and 12 is the upper half of a word.
+            let fd = (held[NUMBER / 8] >> (NUMBER % 8 * 8)) as u32 as i32;
+            if held[..2] != control(fd)[..2] {
                 return Err(io::ErrorKind::InvalidData.into());
             }
-            let [a, b, c, d, ..] = held[2].to_ne_bytes();
-            let fd = i32::from_ne_bytes([a, b, c, d]);
             for (to, used) in (0..).zip(streams) {
                 // SAFETY: std has opened each standard stream of the child, and nothing in it
                 // owns their numbers.

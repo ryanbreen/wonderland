@@ -30,8 +30,8 @@ mod bsd {
         Ok(out.stdout)
     }
 
-    /// FreeBSD threw the word away about once in 25 times while this process still had the
-    /// terminal open when echo(1) ended.
+    /// FreeBSD threw the word away about once in 25 times, and macOS less often, while this
+    /// process still had the terminal open when echo(1) ended.
     #[test]
     fn output_of_a_short_program_stays() -> io::Result<()> {
         for _ in 0..200 {

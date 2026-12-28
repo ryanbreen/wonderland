@@ -350,10 +350,16 @@ pub fn command(
     Ok(cmd)
 }
 
-/// Give the command the PTY for these standard streams. prepare_child makes it the terminal of
-/// the session.
-fn lend(cmd: &mut Command, slave: File, streams: [bool; 3]) -> io::Result<()> {
-    bu_sys::launch::give_terminal(cmd, slave, streams)
+/// Give the command the PTY for its standard input and output. std puts them in place before
+/// prepare_child makes the output the terminal of the session.
+fn lend(cmd: &mut Command, slave: File, [input, output, _]: [bool; 3]) -> io::Result<()> {
+    if input {
+        cmd.stdin(slave.try_clone()?);
+    }
+    if output {
+        cmd.stdout(slave);
+    }
+    Ok(())
 }
 
 pub fn pair(raw: bool) -> io::Result<(File, File)> {
