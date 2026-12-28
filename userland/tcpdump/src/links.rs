@@ -8,6 +8,8 @@ pub const WIFI: u16 = 105;
 pub const LOOP: u16 = 108;
 pub const COOKED: u16 = 113;
 pub const RADIOTAP: u16 = 127;
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+pub const DOCSIS: u16 = 143;
 pub const IPV4: u16 = 228;
 pub const IPV6: u16 = 229;
 pub const COOKED2: u16 = 276;
@@ -21,6 +23,18 @@ pub fn canonical(link: u16) -> u16 {
         16 => 103,
         19 => 106,
         other => other,
+    }
+}
+/// The systems with bpf(4) have numbers of their own for some.
+#[cfg(any(target_os = "macos", target_os = "freebsd"))]
+pub fn from_system(link: u32) -> u16 {
+    u16::try_from(link).map_or(u16::MAX, canonical)
+}
+#[cfg(any(target_os = "macos", target_os = "freebsd"))]
+pub fn to_system(link: u16) -> u32 {
+    match link {
+        RAW => 12,
+        other => other.into(),
     }
 }
 pub fn name(link: u16) -> Option<(&'static str, &'static str)> {

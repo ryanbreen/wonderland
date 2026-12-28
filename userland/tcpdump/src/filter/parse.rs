@@ -328,7 +328,9 @@ impl<'a> Parser<'a> {
                     self.number()?;
                 }
                 // The original has two of the names like this in its message.
-                let word = word.replace("oamf4sc", "oam4sc").replace("oamf4ec", "oam4ec");
+                let word = word
+                    .replace("oamf4sc", "oam4sc")
+                    .replace("oamf4ec", "oam4ec");
                 return Err(format!("'{word}' supported only on raw ATM"));
             }
             _ => return Ok(None),

@@ -320,6 +320,25 @@ pub fn network_interfaces() -> io::Result<Vec<NetworkInterface>> {
     Ok(found)
 }
 
+/// The name of each interface with its flags, in the host's order.
+#[cfg(any(target_os = "macos", target_os = "freebsd"))]
+pub fn interface_flags() -> io::Result<Vec<(Vec<u8>, u32)>> {
+    let mut head = ptr::null_mut();
+    // SAFETY: getifaddrs(3) writes one pointer to head.
+    checked(unsafe { getifaddrs(&mut head) })?;
+    let list = Interfaces(head);
+    let mut found: Vec<(Vec<u8>, u32)> = Vec::new();
+    for entry in list.iter() {
+        // SAFETY: getifaddrs(3) names each entry with a terminated string, live while list
+        // is.
+        let name = unsafe { CStr::from_ptr(entry.name) }.to_bytes();
+        if found.iter().all(|(known, _)| known != name) {
+            found.push((name.to_vec(), entry.flags));
+        }
+    }
+    Ok(found)
+}
+
 /// What an interface has moved since it came up.
 #[cfg(target_os = "freebsd")]
 pub struct Traffic {

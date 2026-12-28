@@ -39,15 +39,101 @@ const OTHERS: &[(&str, &str)] = &[
     ("subrulenum", "srnr"),
 ];
 const WORDS: &[&str] = &[
-    "aarp", "action", "addr1", "addr2", "addr3", "addr4", "ah", "and", "arp", "atalk", "bcc",
-    "broadcast", "byte", "carp", "clnp", "connectmsg", "csnp", "decnet", "dir", "dst", "esis",
-    "esp", "gateway", "geneve", "greater", "host", "icmp", "icmp6", "ifindex", "igmp", "igrp",
-    "iih", "ilmic", "inbound", "ip", "ip6", "ipx", "isis", "iso", "l1", "l2", "lane", "lat", "len",
-    "less", "link", "llc", "lsp", "mask", "metac", "metaconnect", "mopdl", "moprc", "mpls",
-    "multicast", "net", "netbeui", "not", "oam", "oamf4", "oamf4ec", "oamf4sc", "on", "or",
-    "outbound", "pim", "port", "portrange", "pppoed", "pppoes", "proto", "protochain", "psnp", "ra",
-    "radio", "rarp", "reason", "rnr", "rset", "sc", "sca", "sctp", "snp", "src", "srnr", "stp",
-    "subtype", "ta", "tcp", "type", "udp", "vci", "vlan", "vpi", "vrrp",
+    "aarp",
+    "action",
+    "addr1",
+    "addr2",
+    "addr3",
+    "addr4",
+    "ah",
+    "and",
+    "arp",
+    "atalk",
+    "bcc",
+    "broadcast",
+    "byte",
+    "carp",
+    "clnp",
+    "connectmsg",
+    "csnp",
+    "decnet",
+    "dir",
+    "dst",
+    "esis",
+    "esp",
+    "gateway",
+    "geneve",
+    "greater",
+    "host",
+    "icmp",
+    "icmp6",
+    "ifindex",
+    "igmp",
+    "igrp",
+    "iih",
+    "ilmic",
+    "inbound",
+    "ip",
+    "ip6",
+    "ipx",
+    "isis",
+    "iso",
+    "l1",
+    "l2",
+    "lane",
+    "lat",
+    "len",
+    "less",
+    "link",
+    "llc",
+    "lsp",
+    "mask",
+    "metac",
+    "metaconnect",
+    "mopdl",
+    "moprc",
+    "mpls",
+    "multicast",
+    "net",
+    "netbeui",
+    "not",
+    "oam",
+    "oamf4",
+    "oamf4ec",
+    "oamf4sc",
+    "on",
+    "or",
+    "outbound",
+    "pim",
+    "port",
+    "portrange",
+    "pppoed",
+    "pppoes",
+    "proto",
+    "protochain",
+    "psnp",
+    "ra",
+    "radio",
+    "rarp",
+    "reason",
+    "rnr",
+    "rset",
+    "sc",
+    "sca",
+    "sctp",
+    "snp",
+    "src",
+    "srnr",
+    "stp",
+    "subtype",
+    "ta",
+    "tcp",
+    "type",
+    "udp",
+    "vci",
+    "vlan",
+    "vpi",
+    "vrrp",
 ];
 /// Names that stand for a number.
 const NUMBERS: &[(&str, u32)] = &[
@@ -154,7 +240,9 @@ fn word(text: &str) -> Result<(Token, usize), String> {
     };
     if let Some(name) = text.strip_prefix('\\') {
         // What a backslash comes before is a name, though it be a word of the language.
-        let length = name.find([' ', '!', '(', ')', '\n', '\t']).unwrap_or(name.len());
+        let length = name
+            .find([' ', '!', '(', ')', '\n', '\t'])
+            .unwrap_or(name.len());
         if length == 0 {
             return Err(SYNTAX.into());
         }
@@ -184,7 +272,8 @@ fn word(text: &str) -> Result<(Token, usize), String> {
 }
 
 fn digits(text: &str, radix: u32) -> usize {
-    text.find(|c: char| !c.is_digit(radix)).unwrap_or(text.len())
+    text.find(|c: char| !c.is_digit(radix))
+        .unwrap_or(text.len())
 }
 
 fn long_word(text: &str) -> Result<Option<(Token, usize)>, String> {
@@ -306,7 +395,10 @@ fn mac(text: &str) -> Option<([u8; 6], usize)> {
         }
     }
     let mut mac = [0; 6];
-    let mark = text[twelve..].chars().next().filter(|c| ":-.".contains(*c))?;
+    let mark = text[twelve..]
+        .chars()
+        .next()
+        .filter(|c| ":-.".contains(*c))?;
     let mut at = 0;
     for (n, byte) in mac.iter_mut().enumerate() {
         if n > 0 {
@@ -359,7 +451,10 @@ mod tests {
         assert_eq!(first(" 80-81"), Ok(Token::Name("80-81".into())));
         assert_eq!(first("10.1/16"), Ok(Token::Dotted("10.1".into())));
         assert_eq!(first("010=8"), Ok(Token::Number(8)));
-        assert_eq!(first("a-b-c-d-e-f"), Ok(Token::Mac([10, 11, 12, 13, 14, 15])));
+        assert_eq!(
+            first("a-b-c-d-e-f"),
+            Ok(Token::Mac([10, 11, 12, 13, 14, 15]))
+        );
         assert!(matches!(first("fe80::1 or"), Ok(Token::Six(..))));
         assert_eq!(first("1:2:3:4:5:6"), Ok(Token::Mac([1, 2, 3, 4, 5, 6])));
         assert!(first("01:02:03").is_err());

@@ -1,6 +1,6 @@
 //! What each word of a filter asks of a packet.
 use super::graph::{Is, Op, Size, Source, Sum, Tree, With, ADD, AND, MUL, OR, SHL, SUB};
-use crate::links;
+use crate::{bpf::SYSTEM, links};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 type Made<T = Tree> = Result<T, String>;
@@ -87,7 +87,9 @@ pub enum Base {
 enum Link {
     Ethernet,
     /// Four bytes with the family, in the order of the machine that wrote it.
-    Family { swapped: bool },
+    Family {
+        swapped: bool,
+    },
     Raw,
     Four,
     Six,
@@ -98,9 +100,6 @@ enum Link {
     Labels,
     Other,
 }
-
-/// The kernel gives a filter some things that are not in the packet, at places from here on.
-const KERNEL: u32 = 0xffff_f000;
 
 pub struct Maker {
     link: Link,
@@ -119,6 +118,8 @@ pub struct Maker {
     netmask: Option<u32>,
     /// Packets come from the kernel, and not from a file.
     live: bool,
+    /// The program does not see the header of a cooked packet.
+    headless: bool,
     /// Behind `geneve` there may be no Ethernet header. Then these two places hold the same.
     maybe: Option<[u8; 2]>,
     /// The parts of `geneve` headers use these places, from the end on.
@@ -150,7 +151,10 @@ pub struct Setting {
     pub link: u16,
     pub swapped: bool,
     pub netmask: Option<u32>,
+    /// Packets come from the system, and not from a file.
     pub live: bool,
+    /// The program is for the system, which does not see the header of a cooked packet.
+    pub kernel: bool,
 }
 
 const NAMES: &[&str] = &[
@@ -178,8 +182,9 @@ impl Maker {
             links::IPV6 => (Link::Six, 0, 0, 0, 0),
             links::PPP => (Link::Ppp, 2, 4, 0, 0),
             links::PPP_ETHER => (Link::Ppp, 6, 8, 0, 0),
+            links::COOKED if setting.kernel => (Link::Cooked, SYSTEM, 0, 0, 0),
             links::COOKED => (Link::Cooked, 14, 16, 0, 0),
-            links::COOKED2 if setting.live => (Link::Cooked2, KERNEL, 0, 0, 0),
+            links::COOKED2 if setting.kernel => (Link::Cooked2, SYSTEM, 0, 0, 0),
             links::COOKED2 => (Link::Cooked2, 0, 20, 0, 0),
             links::WIFI | links::RADIOTAP => (Link::Wifi, 0, 0, 8, 3),
             _ => (Link::Other, 0, 0, 0, 0),
@@ -210,6 +215,7 @@ impl Maker {
             radiotap,
             netmask: setting.netmask,
             live: setting.live,
+            headless: setting.kernel,
             maybe: None,
             places: if wifi { FRAME } else { RADIO + 1 },
             whole: false,
@@ -261,10 +267,13 @@ impl Maker {
                 .and(test(radio, Size::Byte, 0, Is::Shares, 0x80));
             let mut both = quality.clone().and(Tree::Do(more.clone()));
             if self.radiotap {
-                let flag = |byte: u32, bit: u32| test(Spot::at(0), Size::Byte, byte, Is::Shares, bit);
-                let filled = flag(4, 2)
-                    .and(flag(7, 0x80).not())
-                    .and(flag(4, 1).and(flag(16, 0x20)).or(flag(4, 1).not().and(flag(8, 0x20))));
+                let flag =
+                    |byte: u32, bit: u32| test(Spot::at(0), Size::Byte, byte, Is::Shares, bit);
+                let filled = flag(4, 2).and(flag(7, 0x80).not()).and(
+                    flag(4, 1)
+                        .and(flag(16, 0x20))
+                        .or(flag(4, 1).not().and(flag(8, 0x20))),
+                );
                 both = both.and(filled).and(Tree::Do(more));
             }
             start.push(both.or(Tree::Always(true)));
@@ -313,11 +322,11 @@ impl Maker {
             Link::Ethernet => {
                 let short = test(self.kind, Size::Half, 0, Is::Greater, LENGTHS).not();
                 match proto {
-                    SAP_IPX => kind(IPX).or(short.and(
-                        snap(0, IPX)
-                            .or(access(proto))
-                            .or(body(Size::Half, 0, 0xffff)),
-                    )),
+                    SAP_IPX => kind(IPX).or(short.and(snap(0, IPX).or(access(proto)).or(body(
+                        Size::Half,
+                        0,
+                        0xffff,
+                    )))),
                     ATALK | AARP => kind(proto).or(short.and(snap(vendor, proto))),
                     ..=LENGTHS => short.and(access(proto)),
                     _ => kind(proto),
@@ -329,7 +338,9 @@ impl Maker {
                 _ => kind(proto),
             }),
             Link::Cooked => match proto {
-                SAP_IPX => kind(IPX).or(kind(1)).or(kind(4).and(access(proto).or(snap(0, IPX)))),
+                SAP_IPX => kind(IPX)
+                    .or(kind(1))
+                    .or(kind(4).and(access(proto).or(snap(0, IPX)))),
                 ATALK | AARP => kind(proto).or(kind(4).and(snap(vendor, proto))),
                 ..=LENGTHS => kind(4).and(access(proto)),
                 _ => kind(proto),
@@ -404,7 +415,9 @@ impl Maker {
         let both = |k| Ok(self.four(k)?.or(self.six_with(k)?));
         let iso = |k| {
             let at = self.body.on(self.net_plain);
-            Ok(self.carries(SAP_ISO)?.and(test(at, Size::Byte, 0, Is::Equal, k)))
+            Ok(self
+                .carries(SAP_ISO)?
+                .and(test(at, Size::Byte, 0, Is::Equal, k)))
         };
         let isis = |kinds: &[u32]| {
             let kinds = kinds.iter().map(|k| self.isis_kind(*k)).collect();
@@ -451,7 +464,9 @@ impl Maker {
             "link" => self.carries(k),
             "iso" => {
                 let at = self.body.on(self.net_plain);
-                Ok(self.carries(SAP_ISO)?.and(test(at, Size::Byte, 0, Is::Equal, k)))
+                Ok(self
+                    .carries(SAP_ISO)?
+                    .and(test(at, Size::Byte, 0, Is::Equal, k)))
             }
             "isis" => Ok(self.abbreviation("isis")?.and(self.isis_kind(k))),
             "arp" | "rarp" => Err(format!("{} does not encapsulate another protocol", q.proto)),
@@ -549,9 +564,7 @@ impl Maker {
     pub fn number(&mut self, q: Qualifier, k: u32) -> Made {
         match q.kind {
             Kind::Host | Kind::Net if q.proto == "decnet" => self.decnet(q, k),
-            Kind::Host | Kind::Net if q.proto == "link" => {
-                Err("illegal link layer address".into())
-            }
+            Kind::Host | Kind::Net if q.proto == "link" => Err("illegal link layer address".into()),
             Kind::Host => self.host(q, k, u32::MAX, false),
             Kind::Net => {
                 let (net, mask) = grow(k, u32::MAX);
@@ -580,9 +593,7 @@ impl Maker {
         let (net, bits) = part(text)?;
         let mask = prefix(bits);
         match q.kind {
-            Kind::Host | Kind::Net if q.proto == "link" => {
-                Err("illegal link layer address".into())
-            }
+            Kind::Host | Kind::Net if q.proto == "link" => Err("illegal link layer address".into()),
             Kind::Host => self.host(q, net, mask, false),
             Kind::Net => {
                 let (net, mask) = grow(net, mask);
@@ -814,8 +825,13 @@ impl Maker {
                     .into_iter()
                     .map(|(size, mask, flags, at)| {
                         let at = at[usize::from(!sender)];
-                        masked(net, size, 2, mask, flags)
-                            .and(test(net, Size::Half, at, Is::Equal, address))
+                        masked(net, size, 2, mask, flags).and(test(
+                            net,
+                            Size::Half,
+                            at,
+                            Is::Equal,
+                            address,
+                        ))
                     })
                     .collect(),
             )
@@ -961,7 +977,7 @@ impl Maker {
     }
 
     pub fn length(&mut self, most: bool, k: u32) -> Tree {
-        self.whole |= self.link == Link::Cooked2;
+        self.whole |= self.headless;
         let is = if most { Is::Greater } else { Is::AtLeast };
         let tree = Tree::Test(vec![Op::A(Source::Length)], is, With::Number(k));
         if most {
@@ -973,9 +989,10 @@ impl Maker {
 
     pub fn way(&mut self, inbound: bool) -> Made {
         let out = match self.link {
-            _ if self.live => test(Spot::at(KERNEL + 4), Size::Half, 0, Is::Equal, 4),
+            _ if self.headless => test(Spot::at(SYSTEM + 4), Size::Half, 0, Is::Equal, 4),
             Link::Cooked => test(self.header, Size::Half, 0, Is::Equal, 4),
             Link::Cooked2 => test(self.header, Size::Byte, 10, Is::Equal, 4),
+            _ if self.live => test(Spot::at(SYSTEM + 4), Size::Half, 0, Is::Equal, 4),
             _ => {
                 return Err(format!(
                     "inbound/outbound not supported on {} when reading savefiles",
@@ -988,8 +1005,8 @@ impl Maker {
 
     pub fn interface(&mut self, k: u32) -> Made {
         match self.link {
-            _ if self.live => Ok(test(Spot::at(KERNEL + 8), Size::Word, 0, Is::Equal, k)),
-            Link::Cooked2 => Ok(test(self.header, Size::Word, 4, Is::Equal, k)),
+            Link::Cooked2 if !self.headless => Ok(test(self.header, Size::Word, 4, Is::Equal, k)),
+            _ if self.live => Ok(test(Spot::at(SYSTEM + 8), Size::Word, 0, Is::Equal, k)),
             _ => Err(format!(
                 "ifindex not supported on {} when reading savefiles",
                 self.name
@@ -1033,19 +1050,11 @@ impl Maker {
         let mut tree = match self.link {
             Link::Ethernet | Link::Ppp => self.carries(0x8847)?,
             // There is one more if the last one before is not marked.
-            Link::Labels => {
-                test(self.body, Size::Byte, 2u32.wrapping_neg(), Is::Shares, 1).not()
-            }
+            Link::Labels => test(self.body, Size::Byte, 2u32.wrapping_neg(), Is::Shares, 1).not(),
             _ => return Err(format!("no MPLS support for {}", self.name)),
         };
         if let Some(label) = label {
-            tree = tree.and(masked(
-                self.body,
-                Size::Word,
-                0,
-                0xffff_f000,
-                label << 12,
-            ));
+            tree = tree.and(masked(self.body, Size::Word, 0, 0xffff_f000, label << 12));
         }
         self.labelled = true;
         self.link = Link::Labels;
@@ -1184,9 +1193,7 @@ impl Maker {
     }
     pub fn wifi_type(&self, kind: Number) -> Made<u32> {
         match kind {
-            Number::Is(k) if k & !0x0c != 0 => {
-                Err(format!("invalid 802.11 type value 0x{k:02x}"))
-            }
+            Number::Is(k) if k & !0x0c != 0 => Err(format!("invalid 802.11 type value 0x{k:02x}")),
             Number::Is(k) => Ok(k),
             Number::Named(name) => match name.as_str() {
                 "mgt" | "management" => Ok(0),
@@ -1252,16 +1259,13 @@ impl Maker {
         };
         let (check, from) = match proto {
             "link" => {
-                self.whole |= self.link == Link::Cooked2;
+                self.whole |= self.headless;
                 (self.framed(), Base::At(self.header))
             }
             "radio" if self.radiotap => (Tree::Always(true), Base::At(Spot::at(0))),
             "radio" => return Err("radio information not present in capture".into()),
             "ip" | "ip6" | "arp" | "rarp" | "atalk" | "decnet" | "lat" | "sca" | "moprc"
-            | "mopdl" => (
-                self.carries(ether_type(proto).unwrap_or(0))?,
-                Base::At(net),
-            ),
+            | "mopdl" => (self.carries(ether_type(proto).unwrap_or(0))?, Base::At(net)),
             "sctp" | "tcp" | "udp" | "icmp" | "igmp" | "igrp" | "pim" | "vrrp" | "carp" => {
                 behind(self.abbreviation(proto)?)?
             }
@@ -1289,7 +1293,7 @@ impl Maker {
             "<" => (Is::AtLeast, true),
             _ => (Is::Greater, true),
         };
-        self.whole |= self.link == Link::Cooked2 && (has_length(left) || has_length(right));
+        self.whole |= self.headless && (has_length(left) || has_length(right));
         let mut checks = Tree::Always(true);
         for side in [left, right] {
             let mut list = Vec::new();
@@ -1579,12 +1583,10 @@ fn uses(tree: &Tree, place: u8) -> bool {
         Tree::Always(_) => false,
         Tree::Not(t) => uses(t, place),
         Tree::All(list) | Tree::Any(list) => list.iter().any(|t| uses(t, place)),
-        Tree::Test(ops, ..) | Tree::Do(ops) | Tree::Loop(ops, _) => {
-            ops.iter().any(|op| match op {
-                Op::A(Source::Place(n)) | Op::X(Source::Place(n)) => *n == place,
-                _ => false,
-            })
-        }
+        Tree::Test(ops, ..) | Tree::Do(ops) | Tree::Loop(ops, _) => ops.iter().any(|op| match op {
+            Op::A(Source::Place(n)) | Op::X(Source::Place(n)) => *n == place,
+            _ => false,
+        }),
     }
 }
 
@@ -1712,7 +1714,11 @@ fn agrees(q: Qualifier, name: &str, proto: Option<u32>) -> Made<()> {
     if q.proto.is_empty() || q.proto == is {
         return Ok(());
     }
-    let what = if q.kind == Kind::Port { "port" } else { "port in range" };
+    let what = if q.kind == Kind::Port {
+        "port"
+    } else {
+        "port in range"
+    };
     Err(format!("{what} '{name}' is {is}"))
 }
 /// The port of a service, and its protocol unless it is there for both.

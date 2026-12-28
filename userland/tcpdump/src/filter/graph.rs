@@ -15,13 +15,6 @@ pub enum Size {
     Word,
 }
 impl Size {
-    pub fn bytes(self) -> u32 {
-        match self {
-            Size::Byte => 1,
-            Size::Half => 2,
-            Size::Word => 4,
-        }
-    }
     fn code(self) -> u16 {
         match self {
             Size::Byte => bpf::B,
@@ -215,14 +208,13 @@ impl Registers {
     }
     /// What an operation does to them.
     fn after(&mut self, op: Op, values: &mut Values) {
-        let load = |from: Source, x: Value, places: &[Value; PLACES], values: &mut Values| {
-            match from {
+        let load =
+            |from: Source, x: Value, places: &[Value; PLACES], values: &mut Values| match from {
                 Source::Place(n) => places[usize::from(n) % PLACES],
                 Source::Beyond(..) if x == NONE => NONE,
                 Source::Beyond(..) => values.number(Formula::Load(from, x)),
                 _ => values.number(Formula::Load(from, NONE)),
-            }
-        };
+            };
         match op {
             Op::A(from) => self.a = load(from, self.x, &self.places, values),
             Op::X(from) => self.x = load(from, self.x, &self.places, values),
@@ -312,7 +304,9 @@ impl Facts {
         })
     }
     fn has(&self, known: Known, fact: Fact) -> Option<bool> {
-        self.walk(known).find(|(f, _)| *f == fact).map(|(_, held)| held)
+        self.walk(known)
+            .find(|(f, _)| *f == fact)
+            .map(|(_, held)| held)
     }
     /// The numbers that a value can still be, if that is known.
     fn numbers(&self, known: Known, value: Value) -> Option<Vec<u32>> {
@@ -381,7 +375,14 @@ impl Facts {
 }
 
 /// How a question about a value comes out, if that is known.
-fn decide(facts: &Facts, values: &Values, known: Known, a: Value, is: Is, key: Key) -> Option<bool> {
+fn decide(
+    facts: &Facts,
+    values: &Values,
+    known: Known,
+    a: Value,
+    is: Is,
+    key: Key,
+) -> Option<bool> {
     if a == NONE || key == Key::Value(NONE) {
         return None;
     }
@@ -604,7 +605,14 @@ impl Graph {
             let answer = if node.yes == node.no {
                 Some(true)
             } else {
-                decide(facts, values, start.known, question.a, node.is, question.key)
+                decide(
+                    facts,
+                    values,
+                    start.known,
+                    question.a,
+                    node.is,
+                    question.key,
+                )
             };
             match answer {
                 Some(yes) => id = if yes { node.yes } else { node.no },
@@ -709,7 +717,11 @@ impl Graph {
                     .iter()
                     .map(|&(id, with_no)| {
                         let n = &self.nodes[id];
-                        if with_no { n.no } else { n.yes }
+                        if with_no {
+                            n.no
+                        } else {
+                            n.yes
+                        }
                     })
                     .collect();
                 for ((&(id, _), on), (ops, is, with, with_no)) in row.iter().zip(on).zip(content) {

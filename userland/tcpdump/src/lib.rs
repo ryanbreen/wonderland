@@ -6,6 +6,7 @@
 #[macro_use]
 mod out;
 mod bpf;
+mod capture;
 mod filter;
 mod host;
 mod links;
@@ -88,6 +89,9 @@ pub fn main(args: impl Iterator<Item = OsString>) -> ExitCode {
 
 fn run(s: &Settings) -> Run {
     let expression = expression(s)?;
+    if s.list_interfaces {
+        return capture::list();
+    }
     if s.list.is_some() || s.read.is_some() {
         return read_files(s, &expression);
     }
@@ -99,13 +103,14 @@ fn run(s: &Settings) -> Run {
         let setting = filter::Setting {
             link,
             swapped: cfg!(target_endian = "little") && link == links::NULL,
-            netmask: None,
+            netmask: Some(0),
             live: false,
+            kernel: false,
         };
         let filter = filter::compile(&expression, &setting, take(s), !s.plain_filter)?;
         return dump(s, &filter);
     }
-    Err("no".into())
+    capture::run(s, &expression)
 }
 
 /// How much of a packet to take.
@@ -235,6 +240,10 @@ impl Sink {
                 .write_all(text.as_bytes())
                 .map_err(|e| Stop::Say(format!("Unable to write output: {}", reason(&e))))?;
         }
+        self.finish_capture()
+    }
+    fn finish_capture(&mut self) -> Run {
+        self.flush()?;
         match &mut self.file {
             Some(file) => file.close(),
             None => Ok(()),
@@ -343,9 +352,9 @@ fn read_files(s: &Settings, expression: &str) -> Run {
             swapped: link == links::NULL && reader.is_little(),
             netmask: Some(0),
             live: false,
+            kernel: false,
         };
-        let filter =
-            filter::compile(expression, &setting, reader.snap() as u32, !s.plain_filter)?;
+        let filter = filter::compile(expression, &setting, reader.snap() as u32, !s.plain_filter)?;
         if s.dump > 0 {
             return dump(s, &filter);
         }

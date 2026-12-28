@@ -53,10 +53,31 @@ pub const NEG: u16 = 0x80;
 /// The places that a program can keep numbers in.
 pub const PLACES: usize = 16;
 
+/// Linux answers loads from here on with what it knows of a packet, and its bytes do not say.
+pub const SYSTEM: u32 = 0xffff_f000;
+
+/// What the system said of a packet from an interface.
+#[derive(Default)]
+pub struct About {
+    pub protocol: u16,
+    pub kind: u8,
+    pub interface: u32,
+}
+impl About {
+    fn value(&self, k: u32) -> Option<u32> {
+        match k - SYSTEM {
+            0 => Some(self.protocol.into()),
+            4 => Some(self.kind.into()),
+            8 => Some(self.interface),
+            _ => None,
+        }
+    }
+}
+
 /// What a program says about a packet: how many of its bytes to take, and none for a packet that
 /// does not match. `length` is what the packet had on the wire. A load from beyond the bytes that
 /// are there ends the program, and so does a division by zero: the packet does not match.
-pub fn run(program: &[Insn], packet: &[u8], length: u32) -> u32 {
+pub fn run(program: &[Insn], packet: &[u8], length: u32, about: &About) -> u32 {
     let mut a = 0u32;
     let mut x = 0u32;
     let mut places = [0u32; PLACES];
@@ -85,6 +106,7 @@ pub fn run(program: &[Insn], packet: &[u8], length: u32) -> u32 {
         let mut jump = |yes: bool| at += usize::from(if yes { jt } else { jf });
         // The numbers are the sums of the parts above.
         match code {
+            0x20 | 0x28 | 0x30 if k >= SYSTEM => a = load!(about.value(k)),
             0x20 => a = load!(word(k)),
             0x28 => a = load!(half(k)),
             0x30 => a = load!(byte(k)),
@@ -178,7 +200,15 @@ fn words(insn: &Insn, at: usize) -> (&'static str, String) {
     };
     match insn.code & 7 {
         LD => match insn.code & 0xe0 {
-            ABS => (size, format!("[{}]", k as i32)),
+            ABS => (
+                size,
+                match k.wrapping_sub(SYSTEM) {
+                    0 => "[proto]".into(),
+                    4 => "[type]".into(),
+                    8 => "[ifidx]".into(),
+                    _ => format!("[{}]", k as i32),
+                },
+            ),
             IND => (size, format!("[x + {}]", k as i32)),
             LEN => ("ld", "#pktlen".into()),
             MEM => ("ld", format!("M[{k}]")),
@@ -214,7 +244,11 @@ fn words(insn: &Insn, at: usize) -> (&'static str, String) {
         },
         RET => ("ret", format!("#{k}")),
         _ => (
-            if insn.code & 0xf8 == TXA { "txa" } else { "tax" },
+            if insn.code & 0xf8 == TXA {
+                "txa"
+            } else {
+                "tax"
+            },
             String::new(),
         ),
     }
