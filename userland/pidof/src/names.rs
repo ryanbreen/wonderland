@@ -1,4 +1,3 @@
-use bu_proc::{Proc, Stat};
 use std::{
     ffi::OsStr,
     fs,
@@ -26,25 +25,22 @@ pub struct Program<'a> {
     given: &'a Path,
     /// The file that the path leads to.
     file: Option<PathBuf>,
-    /// Whether that file holds many commands, and the path says which one is meant.
-    many: bool,
 }
 
 impl<'a> Program<'a> {
     /// The program of a path, or None for a name.
-    pub fn new(proc: &Proc, query: &'a [u8]) -> Option<Self> {
+    pub fn new(query: &'a [u8]) -> Option<Self> {
         let given = Path::new(OsStr::from_bytes(query));
         if !given.is_absolute() {
             return None;
         }
-        let many = fs::metadata(given).is_ok_and(|file| proc.holds_many(given, &file));
         let file = fs::canonicalize(given).ok();
-        Some(Self { given, file, many })
+        Some(Self { given, file })
     }
 
     /// Whether a process runs it. `running` is where /proc says that its file is, and `name`
     /// is the name it was started with, which has to do if that cannot be read.
-    pub fn runs(&self, proc: &Proc, stat: &Stat, running: Option<&Path>, name: &[u8]) -> bool {
+    pub fn runs(&self, running: Option<&Path>, name: &[u8]) -> bool {
         let Some(running) = running else {
             return name == self.given.as_os_str().as_bytes();
         };
@@ -54,9 +50,6 @@ impl<'a> Program<'a> {
         let was = was.strip_suffix(b" (deleted)").map(|path| Path::new(OsStr::from_bytes(path)));
         let was = was.unwrap_or(running);
         let same = [was, running].contains(&self.file.as_deref().unwrap_or(self.given));
-        if self.many {
-            return same && proc.runs_command(stat, self.given);
-        }
         same || was == self.given
     }
 }

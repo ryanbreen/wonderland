@@ -26,7 +26,7 @@ artifacts = Path(os.environ["OUT_DIR"]) / "artifacts"
 records = subprocess.check_output([
     "cargo", "build", "--target", target, "--locked", "--release",
     "--target-dir", str(artifacts),
-    "-j", "8", "--bins", "--message-format=json-render-diagnostics", *selection,
+    "--bins", "--message-format=json-render-diagnostics", *selection,
 ], cwd=ROOT)
 found = set()
 for record in map(json.loads, records.splitlines()):

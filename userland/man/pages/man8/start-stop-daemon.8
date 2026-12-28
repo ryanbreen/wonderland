@@ -64,11 +64,6 @@ Processes that run this file. A script's processes run its interpreter. After an
 upgrade has replaced the file, processes of the old one still match. A process in
 another mount namespace, such as a container's, matches only if it runs the same
 file, and not a file of the same name.
-.IP
-Where one file holds many of Wonderland's commands, only processes of the command that
-.I PROGRAM
-names match. They are told by the name that started them. A script does not match its
-own name, but that of its interpreter.
 .TP
 .BR \-n ", " \-\-name " \fINAME\fR"
 Processes of this name, which Linux and Breenix cut to 15 characters.
@@ -277,8 +272,7 @@ The original follows a PID file or a file of
 .B \-\-output
 that is a link of the service's own user, who can point it at any process or file.
 It takes a container's process for one of the host when both programs have the same
-path, and any command of a file that holds many for the one of
-.BR \-\-exec .
+path.
 It looks up the groups of
 .B \-\-chuid
 below the directory of

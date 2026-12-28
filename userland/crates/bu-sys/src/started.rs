@@ -1,10 +1,10 @@
-//! The name that a program was started by, whatever its first argument says.
+//! This program, started once more under the name that it was started by.
 use std::{ffi::OsStr, io, os::unix::process::CommandExt, path::PathBuf, process::Command};
 
 /// The path that was executed, before links are followed. Nothing, when another file has that
 /// path by now, or when there is no /proc to say whether it is a script.
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
-pub fn started_by() -> Option<PathBuf> {
+fn started_by() -> Option<PathBuf> {
     use std::{
         ffi::CStr,
         os::unix::{ffi::OsStringExt, fs::MetadataExt},
@@ -34,7 +34,7 @@ pub fn started_by() -> Option<PathBuf> {
 /// relative path led to, it is the path of the file, so only a path that is a link itself
 /// is sure to be the one that was executed.
 #[cfg(target_os = "freebsd")]
-pub fn started_by() -> Option<PathBuf> {
+fn started_by() -> Option<PathBuf> {
     use std::{ffi::CStr, os::unix::ffi::OsStringExt};
     extern "C" {
         fn elf_aux_info(kind: i32, buffer: *mut u8, size: i32) -> i32;
@@ -53,7 +53,7 @@ pub fn started_by() -> Option<PathBuf> {
 
 /// The path that was executed, before links are followed.
 #[cfg(target_os = "macos")]
-pub fn started_by() -> Option<PathBuf> {
+fn started_by() -> Option<PathBuf> {
     std::env::current_exe().ok()
 }
 
@@ -61,9 +61,10 @@ pub fn started_by() -> Option<PathBuf> {
 /// does each piece of its work in a process of its own.
 ///
 /// It is started by the path that started this process, before links are followed: a system
-/// calls a process by the last part of that path, and with a link to a file of many commands,
-/// such as `bu`, only the link says that this is `cron`. A file that was replaced while it ran
-/// is used as it was, so that both processes are of one version.
+/// calls a process by the last part of that path. So a `syslogd` that was started through a link
+/// called `site-log` goes on as `site-log`, which is what `start-stop-daemon --name` and pgrep(1)
+/// look for. A file that was replaced while it ran is used as it was, so that both processes are of
+/// one version.
 pub fn again(name: impl AsRef<OsStr>) -> io::Result<Command> {
     let path = match started_by() {
         Some(path) => std::path::absolute(path)?,

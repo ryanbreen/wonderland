@@ -25,7 +25,7 @@ class ClearCommandTest(unittest.TestCase):
         # in a target directory of its own so the flags leave the shared build's cache alone.
         build = subprocess.run(
             ['cargo', 'build', '-p', 'clear', '--bin', 'clear', '--locked', '--quiet',
-             '-j', '8', '--message-format=json-render-diagnostics'],
+             '--message-format=json-render-diagnostics'],
             cwd=userland, capture_output=True, timeout=600,
             env={**os.environ, 'RUSTFLAGS': '-Dwarnings',
                  'CARGO_TARGET_DIR': str(ROOT / 'target/clear-command-test')})
