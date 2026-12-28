@@ -151,6 +151,8 @@ pub(crate) struct Transport<S> {
     pub(crate) most: usize,
     /// What came while this side was waiting for new keys.
     held: VecDeque<Vec<u8>>,
+    /// A message that is done, whose memory the next one gets.
+    pub(crate) spare: Vec<u8>,
     /// The signatures that the server takes from a user (RFC 8308 section 3.1).
     pub(crate) signatures: Option<Vec<u8>>,
     /// What the last exchange came to.
@@ -236,6 +238,7 @@ impl<S: Read + Write> Transport<S> {
             retold: false,
             most: HELD,
             held: VecDeque::new(),
+            spare: Vec::new(),
             signatures: None,
             agreed: None,
             rounds: 0,
@@ -356,7 +359,12 @@ impl<S: Read + Write> Transport<S> {
                             .unpack(payload, &mut work)
                             .map_err(|_| Error::Altered)?
                     }
-                    None => payload.to_vec(),
+                    None => {
+                        let mut own = std::mem::take(&mut self.spare);
+                        own.clear();
+                        own.extend(payload);
+                        own
+                    }
                 };
                 // It can be a password until the user is logged in.
                 if self.serves && !self.inside {

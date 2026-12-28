@@ -46,6 +46,8 @@ pub(crate) mod number {
     pub const EPOLL_PWAIT: usize = 281;
     pub const EPOLL_CREATE1: usize = 291;
     pub const COPY_FILE_RANGE: usize = 326;
+    #[cfg(target_os = "linux")]
+    pub const PWRITEV2: usize = 328;
 }
 
 /// aarch64's numbers. The architectures this crate does not run on, which
@@ -93,6 +95,8 @@ pub(crate) mod number {
     pub const GETRANDOM: usize = 278;
     pub const EXECVEAT: usize = 281;
     pub const COPY_FILE_RANGE: usize = 285;
+    #[cfg(target_os = "linux")]
+    pub const PWRITEV2: usize = 287;
 }
 
 /// The calls added since both architectures share one table.

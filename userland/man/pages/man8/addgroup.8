@@ -62,6 +62,9 @@ The name is not valid, the options are wrong, or the caller is not root.
 .TP
 .B 72, 73, 74
 A configuration file or a pool file cannot be read, or is not valid.
+.TP
+.B 82
+An account file could not be read or changed.
 .SH EXAMPLE
 .nf
 addgroup \-\-gid 1500 printers
@@ -74,3 +77,9 @@ addgroup \-\-gid 1500 printers
 On macOS the accounts are not in /etc/passwd, so addgroup refuses there with status 82,
 unless \-R names another tree.
 Apple's tools for accounts are dscl(1) and sysadminctl(8).
+.PP
+On Linux, an ID or a name is taken too if another source of /etc/nsswitch.conf has it, such as a
+directory. If one cannot be asked, addgroup says so in one warning and goes on, so the name or the ID can
+be another account's too. id(1) says which sources a static program can ask. Where ldap, sss, or nis
+is set up, it warns about every new name or ID, because nothing tells it for sure that the directory
+lacks the account. With \-R only the files of that tree count.

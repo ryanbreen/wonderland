@@ -217,6 +217,29 @@ pub(super) fn destination(o: &Options, name: &[u8]) -> Result<Vec<u8>> {
     }
 }
 
+/// Give a member of cpio the numbers that the names of its owners have here. Only the tar
+/// formats have such names. `fail` hears why there is no answer, once for each name.
+fn own(o: &Options, [users, groups]: &[extract::Accounts; 2], e: &mut Entry, mut fail: impl FnMut(io::Error)) {
+    if o.numeric {
+        return;
+    }
+    for (accounts, table, name, id, given) in [
+        (users, Table::Users, &e.user, &mut e.uid, o.uid),
+        (groups, Table::Groups, &e.group, &mut e.gid, o.gid),
+    ] {
+        if given.is_some() {
+            continue;
+        }
+        *id = match accounts.resolve(table, name, *id) {
+            Err(why) => {
+                fail(why);
+                extract::NOBODY
+            }
+            Ok(found) => found,
+        }
+    }
+}
+
 fn members<R: Read>(
     o: &Options,
     r: &mut Input<BufReader<R>>,
@@ -231,7 +254,8 @@ fn members<R: Read>(
     // member. This bounds deferred metadata even on streams of tiny files.
     let mut budget = METADATA_LIMIT;
     let mut requests = selection::Requests::new(o);
-    let (users, groups) = (extract::Accounts::default(), extract::Accounts::default());
+    let accounts = [(); 2].map(|()| extract::Accounts::default());
+    let is_root = bu_sys::user_ids().1 == 0;
     while !requests.complete() {
         let next = if o.tar {
             tar::next(r, &mut global, failure, o)?
@@ -243,11 +267,6 @@ fn members<R: Read>(
         }
         let Some(mut e) = next else { break };
         e.validate()?;
-        if !o.tar && !o.numeric {
-            // The tar formats have names for the owners.
-            e.uid = users.resolve(Table::Users, &e.user, e.uid);
-            e.gid = groups.resolve(Table::Groups, &e.group, e.gid);
-        }
         let mut place = 0;
         let selected = if o.tar {
             let base = requests.select(&e)?;
@@ -265,6 +284,14 @@ fn members<R: Read>(
         };
         if o.op == b't' && selected {
             if !o.tar {
+                // Without an answer, the list has the number.
+                let ids = (e.uid, e.gid);
+                own(o, &accounts, &mut e, |_| {});
+                for (id, recorded) in [(&mut e.uid, ids.0), (&mut e.gid, ids.1)] {
+                    if *id == extract::NOBODY {
+                        *id = recorded;
+                    }
+                }
                 // cpio lists every member of a tar archive as a file.
                 e.letter = None;
                 if o.cpio.relative {
@@ -460,6 +487,16 @@ fn members<R: Read>(
                         policy::cast(o, &e.name, letter)?;
                     }
                     let shown = if o.tar || named { e.name.clone() } else { given.clone() };
+                    // A file gets its owner only from root, or needs it for its set-ID bits.
+                    let owned = is_root && !o.no_owner || e.mode & 0o6000 != 0;
+                    if !o.tar && owned && place.is_some() {
+                        // One without an answer keeps the owner that it gets.
+                        own(o, &accounts, &mut e, |why| {
+                            let why = why.to_string();
+                            let told = report(&[b"cpio: ", &reporting::named(&shown), b": ", why.as_bytes(), b"\n"]);
+                            failure.get_or_insert(told);
+                        });
+                    }
                     let mut swapped;
                     let mut body: &mut dyn Read = if o.tar {
                         &mut body

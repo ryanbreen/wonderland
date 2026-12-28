@@ -209,7 +209,12 @@ fn run(args: &[OsString]) -> Result<(), Stop> {
             i32::MAX
         )));
     }
-    let mut network = network::Network::new(target)?;
+    let mut network = network::Network::new(target).map_err(|error| {
+        if cfg!(target_os = "freebsd") && error.kind() == io::ErrorKind::PermissionDenied {
+            return Stop::new("FreeBSD lets only root open an ICMP socket");
+        }
+        error.into()
+    })?;
     let name = |ip| names.show(ip, |ip| bu_dns::find_name(ip, NAME_WAIT));
     let trace = trace::Trace::new(
         &mut network,

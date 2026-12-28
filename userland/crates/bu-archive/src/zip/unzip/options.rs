@@ -70,6 +70,8 @@ pub(super) struct Options {
     /// -M: wait after each screenful.
     pub pages: bool,
     pub info: info::Info,
+    /// What the archives so far have made.
+    pub made: crate::extract::zip::Made,
 }
 
 pub(super) const HELP: &str = "\
@@ -98,6 +100,8 @@ ARCHIVE gets .zip added if there is no such file, and can be a pattern too.
 
 A dash in front of a letter turns the option off, as in -q-q. The variable
 UNZIP, or else UNZIPOPT, can hold options that go first.";
+
+pub(super) const NO_DIRECTORY: &str = "caution:  not extracting; -d ignored";
 
 /// The command line can't be used. Its reason is on stderr already.
 pub(super) fn refuse(program: &str, reason: &[&[u8]]) -> io::Error {
@@ -335,10 +339,9 @@ impl Options {
             bu_sys::eprintln!("caution:  both -n and -o specified; ignoring -o");
         }
         if self.mode != Mode::Extract && self.dir.is_some() {
-            let text = "caution:  not extracting; -d ignored";
             match self.mode {
-                Mode::Test => bu_diag::stdout(|out| writeln!(out, "{text}"))?,
-                _ => bu_sys::eprintln!("{text}"),
+                Mode::Test => bu_diag::stdout(|out| writeln!(out, "{NO_DIRECTORY}"))?,
+                _ => bu_sys::eprintln!("{NO_DIRECTORY}"),
             }
         }
         self.existing = match (seen.keep, seen.replace) {

@@ -1,0 +1,2 @@
+{prog}: line 22: a[-9]: bad array subscript
+{prog}: line 23: a[@]: bad array subscript

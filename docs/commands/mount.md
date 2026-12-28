@@ -274,7 +274,7 @@ A list and every message show a question mark for each control character in a na
 
 ## Where it works
 
-On macOS and FreeBSD a listing reads the kernel's mount list, without options or mount IDs. Attaching a filesystem there fails with "Operation not supported" and status 32.
+On macOS and FreeBSD a listing reads the kernel's mount list, without mount IDs. The options are those that Linux has a word for on FreeBSD, and none on macOS. Attaching a filesystem there fails with "Operation not supported" and status 32.
 
 ## Related
 

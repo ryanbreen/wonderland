@@ -91,16 +91,22 @@ class Lab:
         (folder / file).chmod(mode)
         sh("chown", "-R", user, folder)
 
-    def serve(self, *lines, last=(), options=(), pam=False):
+    def serve(self, *lines, last=(), options=(), pam=False, owner=None):
         """Start a server with these lines ahead of the usual ones, and others after them."""
         self.close()
-        print("\n--", "; ".join([*lines, *last, *options, *(["with PAM"] if pam else [])]))
+        print("\n--", "; ".join([*lines, *last, *options, *(["with PAM"] if pam else []), *([f"run by {owner}"] if owner else [])]))
         text = [*lines, f"Port {PORT}", "ListenAddress 127.0.0.1", f"UsePAM {'yes' if pam else 'no'}",
                 "PidFile none", "PerSourcePenalties no", "PrintMotd no", "PrintLastLog no",
                 f"HostKey {KEYS}/host", *last]
         (HOME / "config").write_text("\n".join(text) + "\n")
         self.log = HOME / "log"
         words = [self.sshd, "-D", "-e", "-f", str(HOME / "config"), *options]
+        if owner:
+            # It can read no key but its own.
+            shutil.copy(KEYS / "host", KEYS / "own")
+            sh("chown", owner, KEYS / "own")
+            (HOME / "config").write_text("\n".join(text).replace(f"{KEYS}/host", f"{KEYS}/own") + "\n")
+            words = ["setpriv", "--reuid", owner, "--regid", owner, "--init-groups", *words]
         with open(self.log, "wb") as log:
             self.server = subprocess.Popen(words, stderr=log, stdout=log, stdin=subprocess.DEVNULL)
         for _ in range(200):
@@ -421,6 +427,42 @@ def kept_out(lab):
             lab.said(*LOG)
     finally:
         Path("/etc/nologin").unlink()
+
+
+@scene
+def exposed(lab):
+    """What a session is told about how its user logged in."""
+    sh("ssh-keygen", "-q", "-s", KEYS / "ca", "-I", "una", "-n", "una", KEYS / "signed.pub")
+    lab.lets("una", (KEYS / "one.pub").read_text(), "cert-authority ", (KEYS / "ca.pub").read_text())
+    look = ('echo "${SSH_USER_AUTH%.*}"; cat "$SSH_USER_AUTH" | cut -c 1-70; stat -c "%a %U" "$SSH_USER_AUTH"',)
+    lab.serve("ExposeAuthInfo yes")
+    lab.run("una", *look, keys=["one"])
+    lab.run("una", *look, keys=["one"], tty=True)
+    lab.run("una", *look, keys=["signed"])
+    lab.run("una", *look, answers=["wrong", "una-pw"], method="password")
+    lab.serve("ExposeAuthInfo yes", "AuthenticationMethods publickey,password")
+    lab.run("una", *look, keys=["one"], answers=["una-pw"])
+    lab.serve("ExposeAuthInfo yes", "ForceCommand cat $SSH_USER_AUTH | wc -l")
+    lab.run("una", keys=["one"])
+    lab.serve("ExposeAuthInfo yes", last=["Match User una", "ExposeAuthInfo no"])
+    lab.run("una", 'echo "$SSH_USER_AUTH"', keys=["one"])
+    time.sleep(0.5)
+    print("  left:", len(list(Path("/tmp").glob("sshauth.*"))))
+    (KEYS / "signed-cert.pub").unlink()
+    lab.lets("una", *((KEYS / f"{key}.pub").read_text() for key in ("one", "two")))
+
+
+@scene
+def own_server(lab):
+    """A server that an ordinary user runs, which lets that user in and nobody else."""
+    for owner in ("una", "gone", "old", "none"):
+        lab.serve("ExposeAuthInfo yes", owner=owner)
+        lab.run(owner, "id -un; pwd; cat $SSH_USER_AUTH | cut -c 1-20", keys=["one"])
+        lab.run(owner, "tty | tr -d 0-9; stat -c %U $(tty)", keys=["one"], tty=True)
+    for user in ("ben", "root", "nobody-here"):
+        lab.run(user, keys=["one"])
+    lab.serve(owner="una")
+    lab.run("una", answers=["una-pw", "x", "y"], method="password")
 
 
 @scene

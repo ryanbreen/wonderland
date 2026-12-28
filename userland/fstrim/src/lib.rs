@@ -133,9 +133,10 @@ fn single(diag: &Diagnostics, path: &OsStr, s: &Settings) -> ExitCode {
     match outcome {
         Outcome::Trimmed(n) => {
             if s.verbose || s.dry {
-                let mut out = bu_sys::Stdout;
+                let mut out = bu_diag::Output::new(bu_sys::Stdout);
                 let _ = out.write_all(path.as_bytes());
                 let _ = writeln!(out, ": {}", amount(n, s.dry));
+                return out.finish("fstrim", 0, 1);
             }
             ExitCode::SUCCESS
         }
@@ -305,6 +306,7 @@ fn many(entries: Vec<Candidate>, types: Option<&[u8]>, backward: bool, s: &Setti
     };
     let unopened = |entry: &Entry, e: io::Error| tell(entry, &format!("cannot open: {}", bu_diag::file_error(&e)));
     let (mut good, mut bad) = (0, 0);
+    let mut out = bu_diag::Output::new(bu_sys::Stdout);
     let mut ready: Vec<(Entry, u64)> = Vec::new();
     for Candidate { entry, kind: mounted_kind } in entries {
         if passed_over(&entry, &mounted_kind, types) {
@@ -337,7 +339,6 @@ fn many(entries: Vec<Candidate>, types: Option<&[u8]>, backward: bool, s: &Setti
             Outcome::Trimmed(n) => {
                 good += 1;
                 if s.verbose || s.dry {
-                    let mut out = bu_sys::Stdout;
                     let _ = out.write_all(&entry.target);
                     let _ = write!(out, ": {} on ", amount(n, s.dry));
                     let _ = out.write_all(&entry.source);
@@ -358,7 +359,7 @@ fn many(entries: Vec<Candidate>, types: Option<&[u8]>, backward: bool, s: &Setti
         }
     }
     match (good, bad) {
-        (_, 0) => ExitCode::SUCCESS,
+        (_, 0) => out.finish("fstrim", 0, 1),
         (0, _) => ExitCode::from(32),
         _ => ExitCode::from(64),
     }

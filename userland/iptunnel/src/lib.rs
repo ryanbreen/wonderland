@@ -112,6 +112,10 @@ enum Failure {
 }
 impl From<io::Error> for Failure {
     fn from(error: io::Error) -> Self {
+        // FreeBSD has neither the requests nor the table of interfaces.
+        if cfg!(target_os = "freebsd") {
+            return Self::Message("iptunnel: not supported on FreeBSD".into(), 1);
+        }
         Self::Message(format!("ioctl: {}", reason(&error)), FAILED)
     }
 }

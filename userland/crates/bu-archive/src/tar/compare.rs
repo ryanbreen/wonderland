@@ -120,18 +120,19 @@ impl Comparison {
             return Ok(());
         }
         let (uid, gid) = if o.numeric {
-            (e.uid, e.gid)
+            (Ok(e.uid), Ok(e.gid))
         } else {
             (
                 self.users.resolve(Table::Users, e.owners()[0], e.uid),
                 self.groups.resolve(Table::Groups, e.owners()[1], e.gid),
             )
         };
-        if m.uid() != uid {
-            self.difference(name, "Uid differs")?;
-        }
-        if m.gid() != gid {
-            self.difference(name, "Gid differs")?;
+        for (now, then, text) in [(m.uid(), uid, "Uid differs"), (m.gid(), gid, "Gid differs")] {
+            match then {
+                Ok(then) if then == now || then == extract::NOBODY => {}
+                Ok(_) => self.difference(name, text)?,
+                Err(why) => self.difference(name, &why.to_string())?,
+            }
         }
         if m.mtime() != e.mtime.0 || (e.precise_time && m.mtime_nsec() != e.mtime.1) {
             self.difference(name, "Mod time differs")?;

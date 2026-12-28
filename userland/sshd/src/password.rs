@@ -3,12 +3,12 @@
 //! same functions.
 use crate::{
     journal::note,
-    login::{message, Answer, Asker, Gate},
+    login::{self, message, Answer, Asker, Gate},
     steps::Method,
 };
 use bu_accounts::parse::PasswordAge;
 use bu_login::{
-    session::{self, Secret, Status},
+    session::{Secret, Status},
     su,
 };
 use bu_ssh::{
@@ -16,7 +16,7 @@ use bu_ssh::{
     wire::{Fields, Put},
     Error, Line,
 };
-use std::{path::Path, time::Instant};
+use std::time::Instant;
 
 const QUESTION: u8 = 60;
 const ANSWER: u8 = 61;
@@ -165,7 +165,7 @@ impl Gate<'_> {
             (None, Ok(())) => note!("sshd: password changed for {:?}", asker.user),
         }
         // The account with its new password.
-        Ok(match session::inspect(Path::new("/"), &asker.user) {
+        Ok(match login::inspect(&asker.user) {
             Ok(status) => Self::good(status),
             Err(why) => Answer::Bad(why),
         })

@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 use bu_opt::{Arg::*, Spec};
-use bu_utmp::{self as db, cli::number, column, LastLogin};
+use bu_utmp::{self as db, cli::number, column, LastLogin, NativeLogins};
 use std::{
     ffi::OsString,
     fs::{self, File},
@@ -95,6 +95,10 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                 Err(e) if e.kind() == io::ErrorKind::NotFound => None,
                 Err(e) => return Err(e),
             };
+            let native = match file {
+                Some(_) => NativeLogins::default(),
+                None => NativeLogins::open(root)?,
+            };
             let zone = db::zone();
             let mut out = bu_sys::stdout();
             let mut header = false;
@@ -106,8 +110,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                 found = true;
                 let r = match file.as_mut() {
                     Some(f) => LastLogin::load(f, *uid)?,
-                    None if root == Path::new("/") => LastLogin::native(*uid),
-                    None => LastLogin::default(),
+                    None => native.of(*uid, name),
                 };
                 if before.is_some_and(|v| r.seconds > v) || recent.is_some_and(|v| r.seconds < v) {
                     continue;

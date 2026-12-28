@@ -1089,7 +1089,8 @@ A line there has the names of a host, separated by commas, the kind of the key, 
 have a port as in [host]:2222, or hold the patterns * and ?, and one after an exclamation mark takes a host out again. A name without a port
 stands for each port but those that have a line of their own. A pattern for any port, such as *, is no such line. The original takes the key of either line then. A line that starts with
 @revoked ends any transfer from a server with its key,
-also when another line lists that key, where the original goes on then. Lines with @cert\-authority do not count.
+also when another line lists that key, where the original goes on then. For a port that has a line of its own, one of these
+without a port does not count, as with ssh(1). Lines with @cert\-authority do not count.
 .PP
 The keys can be Ed25519, ECDSA with P-256, P-384, or P-521, or RSA of 1024 to 8192 bits with SHA-256 or SHA-512.
 .TP

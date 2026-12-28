@@ -180,6 +180,8 @@ extended partition end before the boot record of the next logical partition,
 where the reference counts it, and one more sector, as free. The check of v also
 reports a primary partition that overlaps an extended one without logical
 partitions, which the reference passes. A line of input may have 4096 bytes.
+.SH HOSTS
+On FreeBSD and macOS the disks cannot be listed, so \-l needs the name of an image file.
 .SH EXAMPLE
 List the partitions of a disk.
 .EX

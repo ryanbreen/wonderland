@@ -6,6 +6,8 @@ Forward kernel messages.
 
 Compared with **sysklogd 1.5.1** in 2 of its [4 test cases](../../userland/klogd/suite).
 
+[Where it works](#where-it-works) says how the systems differ.
+
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
 
@@ -48,6 +50,10 @@ Lines that klogd has taken from `/proc/kmsg` and not yet passed on, at most 8 Ki
 A line that a program wrote to `/dev/kmsg` keeps its facility, such as user or daemon. The original sends it as kern.info, with the number in front of the text. With `-f`, a line in FILE has its priority and the word kernel too, and the original writes the text alone.
 
 klogd says nothing of its own start and end in the log. It finds no names for addresses in a message, because the kernel does that itself. The options of the original for that, `-i`, `-I`, `-k`, `-p`, and `-x`, and its `-d`, `-o`, `-s`, `-v`, and `-2` are refused.
+
+## Where it works
+
+FreeBSD's syslogd reads the kernel's log itself, so klogd is not supported there, and says so with status 1. With `--input` `-` it reads a saved log from its input.
 
 ## Related
 

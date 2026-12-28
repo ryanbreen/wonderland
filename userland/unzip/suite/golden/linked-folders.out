@@ -1,0 +1,8 @@
+Archive:  z.zip
+ extracting: out/lib/file            
+   creating: out/lib/more/
+ extracting: out/lib/more/f          
+    linking: out/lib/l               -> file 
+ extracting: out/own/f               
+finishing deferred symbolic links:
+  out/lib/l              -> file

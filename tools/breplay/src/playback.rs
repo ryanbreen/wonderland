@@ -36,17 +36,13 @@ impl<'a> Playback<'a> {
         cmd: &mut Command,
         piped: bool,
     ) -> io::Result<(File, Self)> {
-        if !piped {
-            cmd.stdin(slave.try_clone().op("duplicate PTY slave")?);
-        }
         if closed(script) {
             if piped || script.steps.len() != 1 {
                 return Err(io::Error::other("invalid closed PTY stdout"));
             }
             cmd.stdout(crate::unwritable_stdout().op("prepare closed stdout")?);
-        } else {
-            cmd.stdout(slave.try_clone().op("duplicate PTY slave")?);
         }
+        super::lend(cmd, slave, [!piped, !closed(script), false]).op("lend PTY slave")?;
         let mut p = Self {
             job: Job::attach(script, cmd)?,
             control: master.try_clone().op("duplicate PTY master")?,

@@ -284,10 +284,35 @@ fn process_and_descriptors() -> io::Result<()> {
 
 #[test]
 fn random_fills_requested_slice() -> io::Result<()> {
-    let mut bytes = [0xa5; 34];
-    assert_eq!(bu_sys::random_bytes(&mut bytes[1..33])?, 32);
-    assert_eq!((bytes[0], bytes[33]), (0xa5, 0xa5));
-    assert_ne!(&bytes[1..17], &bytes[17..33]);
+    // More than the system gives at a time.
+    let mut bytes = [0xa5; 602];
+    assert_eq!(bu_sys::random_bytes(&mut bytes[1..601])?, 600);
+    assert_eq!((bytes[0], bytes[601]), (0xa5, 0xa5));
+    let parts: Vec<_> = bytes[1..601].chunks(100).collect();
+    assert!(parts.iter().enumerate().all(|(at, part)| !parts[..at].contains(part)));
+    Ok(())
+}
+
+// The pipe of a program that waits for its writes: what goes at once goes, and nothing waits.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_shared_pipe_takes_what_it_has_room_for() -> io::Result<()> {
+    use std::io::Read;
+    let (mut from, to) = io::pipe()?;
+    let bytes: Vec<u8> = (0..1 << 20).map(|at: u32| at as u8).collect();
+    let Some(done) = bu_sys::write_at_once(&to, &bytes) else {
+        return Ok(()); // An older kernel.
+    };
+    let done = done?;
+    assert!(done > 0 && done < bytes.len());
+    let more = bu_sys::write_at_once(&to, &bytes).unwrap();
+    assert_eq!(more.unwrap_err().kind(), io::ErrorKind::WouldBlock);
+    let mut got = vec![0; done];
+    from.read_exact(&mut got)?;
+    assert_eq!(got, bytes[..done]);
+    drop(from);
+    let gone = bu_sys::write_at_once(&to, &bytes).unwrap();
+    assert_eq!(gone.unwrap_err().kind(), io::ErrorKind::BrokenPipe);
     Ok(())
 }
 

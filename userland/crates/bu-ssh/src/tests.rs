@@ -446,6 +446,7 @@ fn a_new_password() {
 /// The files of ssh-keygen, whose public halves are in the lines after them.
 #[test]
 fn files_of_keys() {
+    use super::wire::{Fields, Put};
     let kinds = [Kind::Ed25519, Kind::P256, Kind::Rsa];
     for (nth, kind) in kinds.into_iter().enumerate() {
         let text = text(nth);
@@ -467,6 +468,24 @@ fn files_of_keys() {
             *wrong.last_mut().unwrap() ^= 1;
             assert!(!check(algorithm, b"text", &wrong));
         }
+        // A key in another form would be one that no list of revoked keys has.
+        let algorithm = kind.signatures()[0];
+        let own = key.sign(algorithm, b"text").unwrap();
+        let mut fields = Fields(key.public());
+        let mut parts = Vec::new();
+        while !fields.0.is_empty() {
+            parts.push(fields.string().unwrap());
+        }
+        for at in 1..parts.len() {
+            let mut other = Vec::new();
+            for (place, part) in parts.iter().enumerate() {
+                let zero = &[0][usize::from(place != at)..];
+                other.string(&[zero, part].concat());
+            }
+            assert!(!host::is_signed(&other, b"text", &own), "{kind:?}");
+        }
+        let more = [key.public(), &[0; 4]].concat();
+        assert!(!host::is_signed(&more, b"text", &own));
     }
     let read = |text: &str| Key::read(text.as_bytes(), Some(b"word")).err();
     assert_eq!(read(&text(3)), Some(Shut::Sealed));
@@ -549,6 +568,19 @@ fn known_hosts() {
         let known = Known::read(rows.as_bytes());
         assert_eq!(known.check("h", 2222, &raw(0)), Verdict::Known, "{hosts}");
         assert_eq!(known.check("h", 2222, &raw(1)), bare, "{hosts}");
+    }
+    // A key that is revoked for the host without a port can be the one of a port that has
+    // a line of its own, but not when the line that revokes it is about that port too.
+    for (revoked, port, want) in [
+        ("h", 2222, Verdict::Known),
+        ("h", 22, Verdict::Revoked),
+        ("h", 2223, Verdict::Revoked),
+        ("*", 2222, Verdict::Revoked),
+        ("[h]:2222", 2222, Verdict::Revoked),
+    ] {
+        let rows = format!("@revoked {revoked} {0}\n[h]:2222 {0}\n", line(0));
+        let known = Known::read(rows.as_bytes());
+        assert_eq!(known.check("h", port, &raw(0)), want, "{revoked} {port}");
     }
     // A certificate is no plain key.
     let name = b"ssh-ed25519-cert-v01@openssh.com";

@@ -1,0 +1,2 @@
+{prog}: not supported on FreeBSD, whose own variables /sbin/sysctl shows
+{prog}: not supported on FreeBSD, whose own variables /sbin/sysctl shows

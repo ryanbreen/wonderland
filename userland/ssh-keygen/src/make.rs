@@ -1,7 +1,7 @@
 //! New keys, and what puts a key into its files.
 use crate::{
     beside, fatal, named, new_passphrase,
-    options::{Form, Options},
+    options::{Form, Options, Task},
     print, shown, why, Exit, Result, Secret,
 };
 use bu_cipher::{locked, pem};
@@ -86,9 +86,15 @@ pub fn one(options: &Options) -> Result<()> {
             log::error(&text);
         }
     }
-    let fresh = file.symlink_metadata().is_err();
-    if !fresh && !overwrite(&file)? {
-        return Err(Exit(1));
+    let public = beside(&file, ".pub");
+    let there = |file: &Path| file.symlink_metadata().is_ok();
+    let fresh = !there(&file);
+    // The private half of a FILE.pub alone can be in an agent, or on another computer.
+    let lost = [(&file, !fresh), (&public, fresh && there(&public))];
+    for (file, _) in lost.into_iter().filter(|(_, there)| *there) {
+        if !overwrite(file)? {
+            return Err(Exit(1));
+        }
     }
     let asked;
     let secret: &[u8] = match (&options.new, &options.old) {
@@ -100,8 +106,7 @@ pub fn one(options: &Options) -> Result<()> {
     };
     let comment = comment(options);
     save(options, options.form, &key, &comment, secret, &file, fresh)?;
-    let public = beside(&file, ".pub");
-    write_public(key.public(), &comment, &public)?;
+    write_public(key.public(), &comment, &public, true)?;
     if options.quiet {
         return Ok(());
     }
@@ -152,7 +157,7 @@ pub fn save(
 ) -> Result<()> {
     let put = |text: Secret| match fresh {
         true => own::create(file, &text, 0o600),
-        false => write(file, &text, 0o600),
+        false => write(file, &text, 0o600, matches!(options.task, Task::Make)),
     };
     let done = text(options, form, key, note, secret)
         .and_then(|text| put(text).map_err(|error| why(&error)));
@@ -213,12 +218,13 @@ fn text(
 pub fn put(file: &Path, text: &[u8], fresh: bool) -> io::Result<()> {
     match fresh {
         true => own::create(file, text, new_mode(0o644)),
-        false => write(file, text, 0o644),
+        false => write(file, text, 0o644, false),
     }
 }
 /// Write a file. One that is there keeps its mode, as far as `most` allows that, and is lost only
-/// once the new one is whole. A name that is a link stays one.
-fn write(file: &Path, text: &[u8], most: u32) -> io::Result<()> {
+/// once the new one is whole. A name that is a link stays one. `takes` gives it to whoever runs this,
+/// and without that it stays with its owner.
+fn write(file: &Path, text: &[u8], most: u32, takes: bool) -> io::Result<()> {
     let (file, mode) = match file.metadata() {
         Ok(status) if status.is_file() => {
             let mode = status.permissions().mode() & most;
@@ -241,7 +247,10 @@ fn write(file: &Path, text: &[u8], most: u32) -> io::Result<()> {
         }
         Err(error) => return Err(error),
     };
-    own::replace(&file, text, mode, || Ok(()))
+    match takes {
+        true => own::renew(&file, text, mode),
+        false => own::replace(&file, text, mode, || Ok(())),
+    }
 }
 /// The mode of a new file, for which the umask can take rights away.
 fn new_mode(most: u32) -> u32 {
@@ -250,9 +259,9 @@ fn new_mode(most: u32) -> u32 {
     most & !mask
 }
 /// Put a public key into its file.
-pub fn write_public(key: &[u8], note: &[u8], file: &Path) -> Result<()> {
+pub fn write_public(key: &[u8], note: &[u8], file: &Path, takes: bool) -> Result<()> {
     let line = [&line(key, note)[..], b"\n"].concat();
-    write(file, &line, 0o644).map_err(|error| {
+    write(file, &line, 0o644, takes).map_err(|error| {
         let why = why(&error);
         let text = format!("Unable to save public key to {}: {why}", file.display());
         log::error(&text);
@@ -281,7 +290,7 @@ fn install(folder: &Path, file: &Path, text: &[u8]) -> io::Result<bool> {
         return Ok(false);
     }
     if file.symlink_metadata().is_ok() {
-        return write(file, text, 0o600).map(|()| true);
+        return write(file, text, 0o600, false).map(|()| true);
     }
     match own::create(file, text, 0o600) {
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(false),
@@ -323,7 +332,7 @@ pub fn missing(options: &Options) -> Result<()> {
                 continue;
             }
         }
-        fine &= write_public(key.public(), &comment, &beside(&file, ".pub")).is_ok();
+        fine &= write_public(key.public(), &comment, &beside(&file, ".pub"), false).is_ok();
     }
     if begun {
         print("\n")?;

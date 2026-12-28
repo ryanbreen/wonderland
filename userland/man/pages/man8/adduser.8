@@ -95,6 +95,9 @@ Show version information.
 Use an offline account tree owned by the caller.
 .SH EXIT STATUS
 .TP
+.B 1
+An account file could not be read or changed, for example because another program has its lock.
+.TP
 .B 11
 The user or the group exists.
 .TP
@@ -154,3 +157,9 @@ If the primary group is the group users, the original lists the user in it as a 
 On macOS the accounts are not in /etc/passwd, so adduser refuses there with status 1,
 unless \-R names another tree.
 Apple's tools for accounts are dscl(1) and sysadminctl(8).
+.PP
+On Linux, an ID or a name is taken too if another source of /etc/nsswitch.conf has it, such as a
+directory. If one cannot be asked, adduser says so in one warning and goes on, so the name or the ID can
+be another account's too. id(1) says which sources a static program can ask. Where ldap, sss, or nis
+is set up, it warns about every new name or ID, because nothing tells it for sure that the directory
+lacks the account. With \-R only the files of that tree count.

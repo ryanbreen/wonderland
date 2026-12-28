@@ -39,3 +39,31 @@ fn unrelated_socket_errors() {
         assert_eq!(file_error(&io::Error::from_raw_os_error(n)), words);
     }
 }
+
+#[test]
+fn a_failed_write_is_no_success() {
+    use std::{io::Write, process::ExitCode};
+    struct Full;
+    impl Write for Full {
+        fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+            Err(io::ErrorKind::StorageFull.into())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut full = bu_diag::Output::new(Full);
+    assert!(full.write_all(b"four").is_err());
+    assert!(full.flush().is_ok());
+    assert_eq!(full.finish("test", 0, 5), ExitCode::from(5));
+
+    // A buffer is written at the end, and another failure keeps its own status.
+    let buffered = |status, room: &mut [u8]| {
+        let mut out = bu_diag::Output::new(io::BufWriter::new(room));
+        out.write_all(b"four").unwrap();
+        out.finish("test", status, 5)
+    };
+    assert_eq!(buffered(0, &mut [0; 3]), ExitCode::from(5));
+    assert_eq!(buffered(2, &mut [0; 3]), ExitCode::from(2));
+    assert_eq!(buffered(0, &mut [0; 4]), ExitCode::SUCCESS);
+}

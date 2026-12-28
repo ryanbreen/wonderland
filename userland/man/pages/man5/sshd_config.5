@@ -142,7 +142,7 @@ and ssh\-rsa when LIST names it.
 Close a channel of this type when nothing came or went for this long (default
 none). TYPE can have * and ?. The types are session:shell, session:command,
 session:subsystem:NAME, direct\-tcpip, direct\-streamlocal@openssh.com,
-forwarded\-tcpip, forwarded\-streamlocal@openssh.com, and agent\-connection. As in
+forwarded\-tcpip, forwarded\-streamlocal@openssh.com, agent\-connection, and x11\-connection. As in
 OpenSSH, session alone counts only before a program runs. global closes all
 channels once all of them have been silent for this long.
 .TP
@@ -164,6 +164,11 @@ Whether a client may compress the connection (default yes).
 .TP
 .B DisableForwarding yes|no *
 With yes, sshd forwards nothing, whatever the other lines say.
+.TP
+.B ExposeAuthInfo yes|no *
+With yes, a session has in SSH_USER_AUTH the name of a file that says how its user logged in, with a line
+for each step (default no): publickey with the type and the key or certificate, password, or keyboard\-interactive/pam. Only the
+user can read the file, and it goes away with the session.
 .TP
 .B ForceCommand COMMAND *
 Run COMMAND in place of what the client asks for (default none). Its shell gets
@@ -388,9 +393,9 @@ The certificate must be one for users, name the user or a principal of
 AuthorizedPrincipalsFile or AuthorizedPrincipalsCommand, be within its times, and have a
 good signature. Its limits force\-command and source\-address count. One with a limit
 that sshd does not know, or that is there twice, is refused, and an extension that it does
-not know changes nothing. It gives a terminal, forwarding, and the agent only
-when it has permit\-pty, permit\-port\-forwarding, and
-permit\-agent\-forwarding. An authority of one account can instead stand in its
+not know changes nothing. It gives a terminal, forwarding, the agent, and the display only
+when it has permit\-pty, permit\-port\-forwarding,
+permit\-agent\-forwarding, and permit\-X11\-forwarding. An authority of one account can instead stand in its
 authorized_keys, as sshd(8) says.
 .TP
 .B UnusedConnectionTimeout TIME *
@@ -406,6 +411,20 @@ The log keeps the address. A name service that does not answer makes logins slow
 .TP
 .B VersionAddendum TEXT|none
 Text after the version that sshd tells each client (default none).
+.TP
+.B X11Forwarding yes|no *
+Whether programs here can use the display of a client that offers it (default no). Debian's own
+sshd_config says yes. The display of the client is then open to everyone who is root here.
+.TP
+.B X11DisplayOffset N *
+The first number of a display to try (default 10). Display 10 is port 6010. The numbers end at 999.
+.TP
+.B X11UseLocalhost yes|no *
+With yes, only programs of this machine reach the display (default). With no, sshd listens at all addresses,
+and DISPLAY has the name of the machine.
+.TP
+.B XAuthLocation FILE
+Where xauth(1) is (default /usr/bin/xauth). Without it there, clients get no X11 forwarding.
 .TP
 .BR Ciphers ", " MACs ", " KexAlgorithms ", " HostKeyAlgorithms " LIST"
 What a client can choose from, written like PubkeyAcceptedAlgorithms. The defaults
@@ -437,13 +456,8 @@ There is no PAM. sshd makes its own checks of an account and its password, as lo
 and so has what pam_unix, pam_limits, pam_env, and pam_nologin do. All that UsePAM yes changes
 is that keyboard\-interactive asks for the password, and \-T prints usepam yes then.
 .TP
-.BR X11Forwarding " yes, " X11DisplayOffset ", " X11UseLocalhost ", " XAuthLocation
-.TP
 .BR PermitTunnel " yes"
 sshd makes no tunnels.
-.TP
-.BR ExposeAuthInfo " yes"
-Sessions are not told how the user logged in.
 .TP
 .BR DebianBanner " yes"
 The version of the server does not name Debian.

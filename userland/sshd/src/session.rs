@@ -3,7 +3,7 @@
 use crate::{
     access::{self, Owner},
     file::{address, Config, Connection},
-    forward::as_user,
+    forward::{as_user, Display},
     grant::Grant,
     journal::{self, fault, note},
     login::Ends,
@@ -53,6 +53,8 @@ pub struct Visit<'a> {
     pub barred: Option<String>,
     /// The password has to be changed, and a session does that and nothing else.
     pub stale: bool,
+    /// Each step of the login, in the lines that ExposeAuthInfo has for a session.
+    pub steps: Vec<u8>,
     /// The longest name of a client in the records of logins.
     pub width: usize,
 }
@@ -246,6 +248,10 @@ pub struct Setting<'a> {
     pub terminal: Option<&'a mut Terminal>,
     /// The socket that leads to the client's agent.
     pub agent: Option<&'a Path>,
+    /// The client's display.
+    pub display: Option<&'a Display>,
+    /// The file that says how the user logged in.
+    pub steps: Option<&'a Path>,
     /// The other programs of this connection that still run.
     pub others: Vec<i32>,
 }
@@ -271,8 +277,7 @@ pub fn start(visit: &Visit, asked: Asked, mut setting: Setting) -> Result<Starte
     };
     let rule = Some(visit.word("forcecommand")).filter(|rule| !rule.eq_ignore_ascii_case(b"none"));
     // Neither a subsystem nor the command of the configuration comes with it.
-    let rc = (!subsystem && rule.is_none())
-        .then(|| visit.says_yes("permituserrc") && visit.grant.rc);
+    let rc = !subsystem && rule.is_none() && visit.says_yes("permituserrc") && visit.grant.rc;
     let rule = rule.or(visit.grant.command.as_deref());
     forced |= rule.is_some();
     let (program, original) = visit::program(rule, asked);
@@ -288,6 +293,12 @@ pub fn start(visit: &Visit, asked: Asked, mut setting: Setting) -> Result<Starte
     }
     if let Some(path) = setting.agent {
         more.push([b"SSH_AUTH_SOCK=", path.as_os_str().as_bytes()].concat());
+    }
+    if let Some(display) = setting.display {
+        more.push(format!("DISPLAY={}", display.name).into_bytes());
+    }
+    if let Some(path) = setting.steps {
+        last.push([b"SSH_USER_AUTH=", path.as_os_str().as_bytes()].concat());
     }
     // The server's own SFTP server gets no variable of the client's. With ChrootDirectory it begins
     // as root, and without it may be all that the user can run: one such as LD_PRELOAD would bring
@@ -312,6 +323,7 @@ pub fn start(visit: &Visit, asked: Asked, mut setting: Setting) -> Result<Starte
     let confinement = visit.confinement()?;
     let mut plan = Plan::new(visit, program, confinement)?;
     plan.rc = rc;
+    plan.display = setting.display;
 
     let said = |what: &str| {
         let what = what.to_owned();
@@ -412,8 +424,10 @@ struct Plan<'a> {
     what: &'static str,
     /// A login shell begins with the message of the day.
     greets: bool,
-    /// Whether ~/.ssh/rc can run before it. With None neither that nor /etc/ssh/sshrc does.
-    rc: Option<bool>,
+    /// Whether ~/.ssh/rc can run before it.
+    rc: bool,
+    /// The display whose cookie the account has to get.
+    display: Option<&'a Display>,
     /// It is the SFTP server that is this program too.
     own: bool,
     confinement: Option<PathBuf>,
@@ -465,7 +479,8 @@ impl<'a> Plan<'a> {
                     words,
                     what: "sftp started",
                     greets: false,
-                    rc: None,
+                    rc: false,
+                    display: None,
                     own: true,
                     confinement,
                     later,
@@ -478,7 +493,8 @@ impl<'a> Plan<'a> {
             path,
             words,
             what,
-            rc: None,
+            rc: false,
+            display: None,
             own: false,
             confinement,
             later: false,
@@ -507,8 +523,8 @@ impl<'a> Plan<'a> {
             bu_sys::eprint!("Environment:\n{lines}");
         }
         let environment = variables(&environment);
-        if let Some(may) = self.rc {
-            self.begin(may, &environment);
+        if !self.own {
+            self.begin(&environment);
         }
         let words: Vec<&OsStr> = self
             .words
@@ -592,35 +608,59 @@ impl<'a> Plan<'a> {
     }
     /// Run ~/.ssh/rc, or /etc/ssh/sshrc for a user without one, and go on after it, whatever
     /// became of it. The shell of the account runs sh(1) for it, as for any command, so that an
-    /// account without a shell has none of it.
-    fn begin(&self, may: bool, environment: &Environment) {
+    /// account without a shell has none of it. It reads the cookie for the client's display. Without
+    /// either file, xauth(1) gets that.
+    fn begin(&self, environment: &Environment) {
         let account = &self.visit.account;
         let own = Path::new(&account.home).join(".ssh/rc");
         let system = Path::new("/etc/ssh/sshrc");
-        let file = match may && own.is_file() {
-            true => own.as_path(),
-            false if system.is_file() => system,
-            false => return,
+        let file = match self.rc && own.is_file() {
+            true => Some(own.as_path()),
+            false => Some(system).filter(|file| file.is_file()),
         };
         let shell = account.shell.as_bytes();
         let name = shell.rsplit(|b| *b == b'/').next().unwrap_or(shell);
-        let command = [b"/bin/sh ", &visit::quoted(file.as_os_str().as_bytes())[..]].concat();
-        let words = [name, b"-c", &command].map(OsStr::from_bytes);
+        let command = file.map(|file| {
+            let file = visit::quoted(file.as_os_str().as_bytes());
+            [b"/bin/sh ", &file[..]].concat()
+        });
+        let (path, words, input) = match (&command, self.display) {
+            (Some(command), display) => {
+                let words = vec![name, b"-c", command];
+                (shell, words, display.map(Display::cookie))
+            }
+            (None, Some(display)) => {
+                let words = vec![&display.xauth[..], b"-q", b"-"];
+                (&display.xauth[..], words, Some(display.commands()))
+            }
+            (None, None) => return,
+        };
+        let shown = String::from_utf8_lossy(path);
+        let words: Vec<_> = words.into_iter().map(OsStr::from_bytes).collect();
+        // It fits into a pipe, so that nobody has to wait with writing it.
+        let input = || match input {
+            Some(text) => {
+                let (end, mut start) = io::pipe()?;
+                start.write_all(text.as_bytes())?;
+                Ok(OwnedFd::from(end))
+            }
+            None => File::open("/dev/null").map(OwnedFd::from),
+        };
         match shell::fork() {
             Ok(Fork::Child) => {
-                let null = File::open("/dev/null").and_then(|null| redirect(&null.as_fd(), 0));
-                let error = match null {
-                    Ok(()) => environment.exec_first(&[shell.to_vec()], &words),
+                let input = input().and_then(|input| redirect(&input.as_fd(), 0));
+                let error = match input {
+                    Ok(()) => environment.exec_first(&[path.to_vec()], &words),
                     Err(error) => error,
                 };
-                bu_sys::eprintln!("{}: {}", account.shell, bu_diag::file_error(&error));
+                bu_sys::eprintln!("{shown}: {}", bu_diag::file_error(&error));
                 exit(1)
             }
             Ok(Fork::Parent(pid)) => {
                 while matches!(shell::wait(pid, true, false), Err(e) if e.kind() == io::ErrorKind::Interrupted) {}
             }
             Err(error) => {
-                bu_sys::eprintln!("{}: {}", file.display(), bu_diag::file_error(&error));
+                bu_sys::eprintln!("{shown}: {}", bu_diag::file_error(&error));
             }
         }
     }
@@ -807,6 +847,7 @@ mod tests {
             rules: None,
             barred: None,
             stale: false,
+            steps: Vec::new(),
             width: 0,
         };
         let setting = Setting {
@@ -814,6 +855,8 @@ mod tests {
             variables: &[b"LD_NONE=x".to_vec()],
             terminal: None,
             agent: None,
+            display: None,
+            steps: None,
         };
         let started = start(&visit, asked, setting).unwrap();
         let (_, status) = shell::wait(started.pid, true, false).unwrap().unwrap();

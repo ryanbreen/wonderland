@@ -32,14 +32,14 @@ pub const DEFAULT_HOST_KEYS: [&str; 3] = [
     "/etc/ssh/ssh_host_ed25519_key",
 ];
 
-#[cfg_attr(target_os = "macos", allow(dead_code))]
+#[cfg_attr(any(target_os = "macos", target_os = "freebsd"), allow(dead_code))]
 pub struct Key {
     pub path: PathBuf,
     pub key: Signer,
 }
 
 /// The keys that loaded.
-#[cfg_attr(target_os = "macos", allow(dead_code))]
+#[cfg_attr(any(target_os = "macos", target_os = "freebsd"), allow(dead_code))]
 pub struct Loaded {
     pub keys: Vec<Key>,
     /// Nothing names a key, and the server may make one on its first start.
