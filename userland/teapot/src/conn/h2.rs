@@ -318,7 +318,10 @@ impl Stream {
         }
         match output.look(x) {
             Ok(Turn::Wait) => {
-                (self.until, self.is_paused) = (None, false);
+                // Where no server has a time, a thread is reading a file.
+                let is_alone = x.wake().is_none();
+                self.until = is_alone.then(|| now + settings.send_timeout);
+                self.is_paused = false;
                 return false;
             }
             Ok(Turn::Broken) => {

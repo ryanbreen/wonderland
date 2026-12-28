@@ -533,7 +533,7 @@ impl Connection {
         self.say(shared, Level::Info, text);
     }
     fn say(&self, shared: &Shared, level: Level, text: &str) {
-        let logs = &self.settings.error_log;
+        let logs = &self.link.logs(&self.settings.error_log);
         let number = Some(self.link.number);
         report(&self.config.logs, &shared.clock, logs, level, number, text);
     }
@@ -854,7 +854,8 @@ impl Connection {
                     Ok(Turn::Bytes) => continue,
                     Ok(Turn::Wait) => {
                         self.stuck = None;
-                        self.deadline = x.wake().unwrap_or(self.deadline);
+                        // Where no server has a time, a thread is reading a file.
+                        self.deadline = x.wake().unwrap_or_else(|| Instant::now() + timeout);
                         return Sent::Wait(self.held());
                     }
                     Ok(Turn::Broken) => return Sent::Broken,
@@ -1378,16 +1379,31 @@ pub fn write_logs(x: &mut Exchange) {
         }
         let line = x.log_line(&log.format);
         match &log.file {
-            LogTarget::File(file) => x.config.logs.append(*file, &line, log.buffer, log.flush),
+            LogTarget::File(file) => x.config.logs.append(&x.clock, *file, None, &line),
             LogTarget::Named(value) => {
                 let path = x.expand(value);
                 let leads_out = x.leads_out(&path, value, b"");
+                let root = x.look_at_root();
                 let write = || {
                     if leads_out {
                         return Err(io::ErrorKind::InvalidFilename.into());
                     }
-                    io::Write::write_all(&mut crate::log::open(&path)?, &line)
+                    match &settings.open_log_file_cache {
+                        Some(cache) => cache.append(&path, &line, x.config.logs.turn.get()),
+                        None => io::Write::write_all(&mut crate::log::open(&path)?, &line),
+                    }
                 };
+                // Whoever puts the root of a request into the path gets no log for a site that
+                // is not there.
+                if !leads_out {
+                    if let Err((root, error)) = root {
+                        let text = format!("testing \"{}\" existence", shown(&root));
+                        let text =
+                            format!("{text} failed ({}) while logging request", cause(&error));
+                        x.log(Level::Error, &text);
+                        continue;
+                    }
+                }
                 if let Err(error) = write() {
                     let path = shown(&path);
                     x.log(
@@ -1400,6 +1416,9 @@ pub fn write_logs(x: &mut Exchange) {
                 }
             }
         }
+    }
+    if let Some(logs) = &x.config.main.error_log {
+        x.config.logs.say(&x.clock, logs);
     }
 }
 

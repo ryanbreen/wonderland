@@ -7098,6 +7098,7 @@ dependencies = [
  "bu-nls",
  "bu-pcre",
  "bu-sys",
+ "bu-syslog",
  "bu-time",
  "bu-tls",
  "libbreenix",

@@ -1278,6 +1278,76 @@
       "fixture": "config"
     },
     {
+      "id": "small-directives",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "small-directives"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "unknown-pool",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "unknown-pool"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "charset-without-a-map",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "charset-without-a-map"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "charset-map-twice",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "charset-map-twice"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "syslog-without-a-server",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "syslog-without-a-server"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
       "id": "unsupported-directive",
       "argv": [
         "-t",

@@ -615,7 +615,7 @@ impl Exchange {
                 }
                 Some(Some(match self.leave(inner, denied) {
                     Ok(()) => self.behind_access(),
-                    Err(code) => Outcome::Status(code),
+                    Err(code) => self.close(code),
                 }))
             }
             First::Body if self.is_uploaded => {

@@ -1234,7 +1234,7 @@ fn a_pause_does_not_end_a_client_that_had_something_to_say() {
     let text = format!(
         "daemon off; pid pid; error_log error.log; events {{}} http {{ access_log off;
         client_body_temp_path bodies; proxy_temp_path answers;
-        server {{ listen 127.0.0.1:{port}; limit_rate 20000;
+        server {{ listen 127.0.0.1:{port}; limit_rate 20000; postpone_output 0;
         location = /pid {{ return 200 $pid; }} location / {{ proxy_pass http://{to}; }} }} }}"
     );
     fs::write(folder.join("nginx.conf"), text).unwrap();

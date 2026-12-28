@@ -1,0 +1,2 @@
+{prog}: [emerg] duplicate "charset_map" between "B" and "A" in ./charset-map-twice:6
+{prog}: configuration file ./charset-map-twice test failed

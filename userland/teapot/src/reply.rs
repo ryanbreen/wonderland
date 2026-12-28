@@ -2,14 +2,18 @@
 //! chunks.
 use crate::{
     access::challenge,
+    charset::Recoder,
     conf::*,
     content::has_tag,
-    log::since_epoch,
+    log::{shown, since_epoch},
+    opened::set_direct,
     pages,
+    reads::{Reader, State},
     relay::Pulled,
     serve::{Body, Exchange, Outcome, Pending, Piece, Reply},
     ssi::{Page, Stub},
     sub::Filter,
+    value::Value,
 };
 use bu_flate::{GzipPacker, GzipUnpacker};
 use std::{
@@ -163,6 +167,7 @@ pub struct Output {
     takes_trailer: bool,
     unpacker: Option<Box<Unpacking>>,
     filter: Option<Filter>,
+    recoder: Option<Box<Recoder>>,
     page: Option<Page>,
     /// Where the body is among those of add_before_body and add_after_body.
     addition: Option<Side>,
@@ -434,6 +439,20 @@ pub fn finish(
             false => Side::Before,
         });
     }
+    let mut recoder = None;
+    if let Some(kind) = reply.kind.take() {
+        // Text without anything but ASCII is the same in all of them.
+        let is_same = |piece: &Piece| matches!(piece, Piece::Bytes(bytes) if bytes.is_ascii());
+        let is_plain = has_client
+            && !reply.is_packed
+            && (reply.body.is_open || !reply.body.pieces.iter().all(is_same))
+            && reply.status != 206;
+        let (kind, own) = x.recoded(&kind, is_plain);
+        (reply.kind, recoder) = (Some(kind), own);
+        if recoder.as_ref().is_some_and(|own| !own.keeps_size()) {
+            x.become_another(&mut reply, &mut etag);
+        }
+    }
     let is_packable = settings.gzip
         && !x.is_inner
         && !reply.is_packed
@@ -468,7 +487,7 @@ pub fn finish(
             // A body that comes by can lose its ends, and nothing more.
             Some(Ranges::Parts(parts)) if !reply.body.is_open || parts.len() == 1 => {
                 (status, reply.has_ranges) = (206, false);
-                content_range = cut(&mut reply, &parts, size, x);
+                content_range = cut(&mut reply, &parts, size);
             }
             _ => (),
         }
@@ -525,21 +544,7 @@ pub fn finish(
     // Only another server gives an answer without a body a type.
     let has_kind = status != 204 || reply.theirs.is_some();
     if let Some(kind) = reply.kind.as_ref().filter(|_| has_kind) {
-        let mut kind = kind.clone();
-        if let Some(charset) = &x.charset {
-            kind.extend([b"; charset=", &charset[..]].concat());
-        } else if let Some(charset) = &settings.charset {
-            let has_none = !kind
-                .windows(8)
-                .any(|part| part.eq_ignore_ascii_case(b"charset="));
-            if has_none && settings.charset_types.has(&kind) {
-                let charset = x.expand(charset);
-                if !charset.is_empty() {
-                    kind.extend([b"; charset=", &charset[..]].concat());
-                }
-            }
-        }
-        line("Content-Type", &kind);
+        line("Content-Type", kind);
     }
     if let Some(length) = reply.length.filter(|_| status != 204) {
         line("Content-Length", length.to_string().as_bytes());
@@ -631,11 +636,22 @@ pub fn finish(
     }
     let (count, buffer) = settings.gzip_buffers;
     let (parts, part) = settings.gunzip_buffers;
+    let recoder = recoder.filter(|_| !has_no_body);
     let is_made = filter.is_some()
+        || recoder.is_some()
         || page.is_some()
         || unpacks
         || addition.is_some()
         || reply.body.slices.is_some();
+    let is_direct = reply.body.align > 0;
+    reply.body.reader = match &settings.aio {
+        Some(pool) if reply.body.file.is_some() => match x.reader(pool) {
+            Some(reader) => Some(reader),
+            None => return Ok(None),
+        },
+        _ => None,
+    };
+    let has_file = reply.body.file.is_some();
     let packer =
         (packs && !has_no_body).then(|| Box::new(GzipPacker::new(settings.gzip_comp_level)));
     if packs {
@@ -655,6 +671,10 @@ pub fn finish(
         room: Vec::new(),
         block: match packer {
             None if page.is_some() => 1 << 15,
+            None if has_file => {
+                let (count, size) = settings.output_buffers;
+                count.saturating_mul(size).clamp(512, 1 << 24)
+            }
             Some(_) => count.saturating_mul(buffer).clamp(4096, 1 << 20),
             None => 1 << 16,
         },
@@ -668,6 +688,7 @@ pub fn finish(
             })
         }),
         filter: filter.filter(|_| !has_no_body),
+        recoder: recoder.map(Box::new),
         page: page.filter(|_| !has_no_body),
         addition,
         packer,
@@ -677,6 +698,7 @@ pub fn finish(
         keeps,
         uses_sendfile: settings.sendfile
             && !is_made
+            && !is_direct
             && !is_chunked
             && !has_frames
             && !x.link.has_tls(),
@@ -684,6 +706,21 @@ pub fn finish(
 }
 
 impl Exchange {
+    /// The threads of a pool. Without it there is no answer.
+    fn reader(&mut self, pool: &Value) -> Option<Reader> {
+        let name = self.expand(pool);
+        let pools = &self.config.main.pools;
+        let Some(pool) = pools.iter().find(|own| own.name == name) else {
+            let text = format!("thread pool \"{}\" not found", shown(&name));
+            self.log(Level::Error, &(text + " while sending response to client"));
+            return None;
+        };
+        Some(Reader {
+            crews: Rc::clone(&self.link.crews),
+            pool: Rc::clone(pool),
+            token: self.link.token.get(),
+        })
+    }
     /// Why a body ended before its end.
     pub fn log_broken(&self, error: &io::Error) {
         match error.kind() {
@@ -845,7 +882,7 @@ fn suits_range(x: &Exchange, reply: &Reply) -> bool {
     }
 }
 /// Leave only parts of the file in the body, and give the field for one part.
-fn cut(reply: &mut Reply, parts: &[(u64, u64)], size: u64, x: &mut Exchange) -> Option<String> {
+fn cut(reply: &mut Reply, parts: &[(u64, u64)], size: u64) -> Option<String> {
     let range = |(start, end): (u64, u64)| format!("bytes {start}-{}/{size}", end - 1);
     let base = reply.body.base;
     if let [(start, end)] = *parts {
@@ -868,15 +905,6 @@ fn cut(reply: &mut Reply, parts: &[(u64, u64)], size: u64, x: &mut Exchange) -> 
     for &(start, end) in parts {
         let mut text = format!("\r\n--{boundary}\r\n").into_bytes();
         if !kind.is_empty() {
-            let mut kind = kind.clone();
-            let settings = x.settings();
-            if let Some(charset) = settings
-                .charset
-                .as_ref()
-                .filter(|_| settings.charset_types.has(&kind))
-            {
-                kind.extend([b"; charset=", &x.expand(charset)[..]].concat());
-            }
             text.extend([b"Content-Type: ", &kind[..], b"\r\n"].concat());
         }
         text.extend(format!("Content-Range: {}\r\n\r\n", range((start, end))).as_bytes());
@@ -895,8 +923,32 @@ fn cut(reply: &mut Reply, parts: &[(u64, u64)], size: u64, x: &mut Exchange) -> 
     None
 }
 
-/// Read up to COUNT bytes of a file behind what is in `out`. Fewer mean that it got shorter.
-fn read(file: &File, at: u64, count: usize, out: &mut Vec<u8>) -> io::Result<()> {
+/// Read up to COUNT bytes of a file behind what is in `out`. Fewer mean that it got shorter. A file
+/// that is read past the memory of the system gives whole blocks of the size ALIGN.
+pub fn read(file: &File, at: u64, count: usize, align: usize, out: &mut Vec<u8>) -> io::Result<()> {
+    if align > 0 {
+        let from = at - at % align as u64;
+        let ahead = (at - from) as usize;
+        let size = (ahead + count).next_multiple_of(align);
+        let mut room = vec![0; size + align];
+        let shift = room.as_ptr().align_offset(align).min(align);
+        let (room, mut filled) = (&mut room[shift..][..size], 0);
+        while filled < ahead + count {
+            match file.read_at(&mut room[filled..], from + filled as u64) {
+                Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
+                Ok(count) => filled += count,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => (),
+                // The file system has blocks of another size, or no such way to read.
+                Err(error) if error.kind() == io::ErrorKind::InvalidInput => {
+                    set_direct(file, false)?;
+                    return read(file, at, count, 0, out);
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        out.extend(&room[ahead..][..count]);
+        return Ok(());
+    }
     let start = out.len();
     out.resize(start + count, 0);
     file.read_exact_at(&mut out[start..], at)
@@ -915,6 +967,9 @@ enum Next {
     Wait,
     Broken,
 }
+
+/// How much of a file a thread brings into the memory of the system at a time.
+const WARM: usize = 1 << 20;
 
 impl Body {
     /// Append what is here of the answer of another server.
@@ -973,11 +1028,20 @@ impl Body {
                     room -= count;
                 }
                 Some(Piece::File(start, end)) => {
-                    let count = usize::try_from(*end - *start)
+                    let mut count = usize::try_from(*end - *start)
                         .unwrap_or(usize::MAX)
                         .min(room);
-                    if let Some(file) = self.file.as_ref().filter(|_| count > 0) {
-                        read(file, *start, count, out)?;
+                    let state = self.ahead.as_mut().map(|own| own.state(*start, false));
+                    if let (Some(State::Here(here)), Some(ahead)) =
+                        (state.transpose()?, &mut self.ahead)
+                    {
+                        count = count.min(here);
+                        ahead.take(*start, count, out);
+                    } else if self.reader.is_some() && !out.is_empty() {
+                        // A thread has its turn first.
+                        break;
+                    } else if let Some(file) = self.file.as_ref().filter(|_| count > 0) {
+                        read(file, *start, count, self.align, out)?;
                     }
                     *start += count as u64;
                     if start == end {
@@ -988,6 +1052,28 @@ impl Body {
             }
         }
         Ok(())
+    }
+    /// Have a thread read what comes next, if that is in a file. True means that it is not here
+    /// yet.
+    fn waits(&mut self, most: usize, is_warming: bool) -> io::Result<bool> {
+        let (Some(reader), Some(file)) = (&self.reader, &self.file) else {
+            return Ok(false);
+        };
+        let Some(&Piece::File(start, end)) = self.pieces.front() else {
+            return Ok(false);
+        };
+        let ahead = self.ahead.as_mut().map(|own| own.state(start, is_warming));
+        match ahead.transpose()? {
+            Some(State::Here(_)) => return Ok(false),
+            Some(State::Waits) => return Ok(true),
+            Some(State::Nowhere) | None => (),
+        }
+        let size = usize::try_from(end - start).unwrap_or(usize::MAX).min(most);
+        self.ahead = match size {
+            0 => None,
+            size => reader.begin(file, (start, size), self.align, is_warming),
+        };
+        Ok(self.ahead.is_some())
     }
     /// Append what is here of it, wherever it comes from.
     pub fn read(&mut self, x: &mut Exchange, out: &mut Vec<u8>, most: usize) -> io::Result<Pulled> {
@@ -1015,6 +1101,7 @@ impl Output {
             takes_trailer: false,
             unpacker: None,
             filter: None,
+            recoder: None,
             page: Some(Page::new(stub.settings)),
             addition: None,
             packer: None,
@@ -1042,6 +1129,7 @@ impl Output {
         self.packer.is_some()
             || self.page.is_some()
             || self.filter.is_some()
+            || self.recoder.is_some()
             || self.unpacker.is_some()
             || self.addition.is_some()
             || self.body.slices.is_some()
@@ -1072,12 +1160,21 @@ impl Output {
     /// Look whether there is something for `fill`, where another server has it.
     pub fn look(&mut self, x: &mut Exchange) -> io::Result<Turn> {
         if self.at < self.ready.len()
-            || !self.body.is_open && self.addition.is_none() && self.page.is_none()
+            || !self.body.is_open
+                && self.addition.is_none()
+                && self.page.is_none()
+                && self.body.reader.is_none()
         {
             return Ok(Turn::Bytes);
         }
         if self.is_made() {
             return self.advance(x);
+        }
+        if !self.body.is_open {
+            return Ok(match self.body.waits(self.block, false)? {
+                true => Turn::Wait,
+                false => Turn::Bytes,
+            });
         }
         Ok(match x.pull() {
             Pulled::Dry => Turn::Wait,
@@ -1288,7 +1385,13 @@ impl Output {
                 }
                 Pulled::Some | Pulled::End => (),
             },
-            false => self.body.gather(&mut block, self.block)?,
+            false => {
+                if self.body.waits(self.block, false)? {
+                    self.room = block;
+                    return Ok(Next::Wait);
+                }
+                self.body.gather(&mut block, self.block)?;
+            }
         }
         let mut is_last = self.body.pieces.is_empty() && !self.body.is_open;
         if let Some(unpacking) = &mut self.unpacker {
@@ -1304,6 +1407,9 @@ impl Output {
         }
         if let Some(filter) = &mut self.filter {
             block = filter.go(x, block, is_last);
+        }
+        if let Some(recoder) = &mut self.recoder {
+            block = recoder.go(block, is_last);
         }
         Ok(Next::Bytes(block, is_last))
     }
@@ -1336,6 +1442,9 @@ impl Output {
             let block = std::mem::replace(&mut self.block, 32 << 10);
             let result = self.more(x);
             self.block = block;
+            // The head waits as the bytes behind it do.
+            let waits = x.is_buffered() && x.settings().postpone_output > 0;
+            self.is_head_held = matches!(result, Ok(Turn::Wait)) && waits;
             return result.map(drop);
         }
         if self.is_made() || self.is_chunked || self.has_ended {
@@ -1352,6 +1461,11 @@ impl Output {
             32 << 10
         };
         if self.body.pieces.iter().map(size).sum::<u64>() > small {
+            return Ok(());
+        }
+        if self.body.reader.is_some() {
+            // The head waits for the thread that has the file.
+            (self.is_head_held, self.uses_sendfile) = (true, false);
             return Ok(());
         }
         let mut ready = std::mem::take(spare);
@@ -1373,8 +1487,15 @@ impl Output {
             }
         }
         if self.uses_sendfile {
-            if let Some(Piece::File(start, end)) = self.body.pieces.front() {
-                return Ok(Turn::File(*start, *end));
+            if self.body.waits(WARM, true)? {
+                return Ok(Turn::Wait);
+            }
+            if let Some(&Piece::File(start, end)) = self.body.pieces.front() {
+                let ahead = self.body.ahead.as_mut().map(|own| own.state(start, true));
+                return Ok(match ahead.transpose()? {
+                    Some(State::Here(count)) => Turn::File(start, start + count as u64),
+                    _ => Turn::File(start, end),
+                });
             }
         }
         if self.body.is_open && self.body.pieces.is_empty() {
@@ -1389,6 +1510,9 @@ impl Output {
                 Pulled::End if self.ready.is_empty() => Turn::End,
                 Pulled::Some | Pulled::End => Turn::Bytes,
             });
+        }
+        if self.body.waits(self.block, false)? {
+            return Ok(Turn::Wait);
         }
         let mut ready = std::mem::take(&mut self.ready);
         self.body.gather(&mut ready, self.block)?;

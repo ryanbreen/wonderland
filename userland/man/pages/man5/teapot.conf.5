@@ -25,7 +25,7 @@ them. Directives that can be there several times, such as add_header, error_page
 access_log, come in place of all of those further out.
 .PP
 A directive that is not on this page stops the start, with an error that names the file and the
-line. So does a value that this page does not name. Only proxy_send_lowat and fastcgi_send_lowat are passed over, with a warning that they are not supported. Nothing is left out without a word.
+line. So does a value that this page does not name. Only send_lowat, proxy_send_lowat, and fastcgi_send_lowat are passed over, with a warning that they are not supported, and so is a load_module whose file is there. Nothing is left out without a word.
 .SS Blocks
 .TP
 .B events { }
@@ -93,8 +93,10 @@ These stand at the top of the file.
 .BR daemon " on|off"
 Go into the background (default on).
 .TP
-.BR error_log " FILE|stderr [LEVEL]"
-Where messages go, also in http, server, and location. LEVEL is debug, info, notice, warn, error (the default),
+.BR error_log " FILE|stderr|syslog:PARAMETERS|memory:SIZE [LEVEL]"
+Where messages go, also in http, server, and location. syslog: sends them to a daemon (see
+.BR "Logs to syslog" ),
+and memory: keeps the last SIZE bytes, at least 32k, in the memory of each process, where only a debugger finds them. LEVEL is debug, info, notice, warn, error (the default),
 crit, alert, or emerg, and messages below it are left out. It can be there several times. A control character
 in a message becomes a question mark. In a name or a line that a client sent, a quote becomes \\x22 and a backslash \\x5C, so that
 a client cannot write other parts of the line.
@@ -126,6 +128,14 @@ How long a worker that ends waits for its connections (default for ever).
 .TP
 .BR working_directory " DIRECTORY"
 The directory in which the workers run.
+.TP
+.BR thread_pool " NAME threads=NUMBER [max_queue=NUMBER]"
+Threads of each worker that read files, for aio, and how many reads may wait for one of them (default 65536). A worker reads what is beyond that itself, where the original ends the
+answer. The pool default is there without this line, with 32 threads.
+.TP
+.BR load_module " FILE"
+What the modules of nginx do is a part of this program, as far as this page has it. So if FILE is there, a warning says that it is not loaded, and if not, that is an error, as with nginx. Debian has such
+lines in /etc/nginx/modules\-enabled.
 .PP
 These stand in events.
 .TP
@@ -138,6 +148,10 @@ Whether a worker accepts all new connections at once (default off).
 .TP
 .BR use " epoll|poll"
 How a worker waits. The default is epoll on Linux and Breenix, and poll elsewhere.
+.TP
+.BR debug_connection " ADDRESS|NETWORK|NAME|unix:"
+Write all messages about the clients from there, whatever level error_log has. It can be there several times. This program has no messages of the level debug, so
+these are the ones from info on.
 .SH SITES AND FILES
 .TP
 .BR listen " ADDRESS[:PORT]|PORT|unix:PATH [WORD ...]"
@@ -199,8 +213,40 @@ How many parts of a file one request may ask for. With more, the whole file goes
 .BR log_not_found " on|off"
 Log files that are missing (default on).
 .TP
+.BR open_file_cache " max=NUMBER [inactive=TIME]|off"
+Keep up to NUMBER files open in each worker, with their sizes and times, and the directories that were looked at, until nobody has asked for one for TIME (default 60s). The default is off. A file
+that is replaced or changed in the meantime is noticed after the time of open_file_cache_valid. Until then clients get the old one.
+.TP
+.BR open_file_cache_valid " TIME, " open_file_cache_min_uses " NUMBER, " open_file_cache_errors " on|off"
+After what time to look at a file again (default 60s), how often it has to be asked for within the time of inactive to stay open (default 1), and whether to
+remember that a file is missing or cannot be read (default off).
+.TP
+.BR disable_symlinks " off|on|if_not_owner [from=PART]"
+Refuse a file with 403 if its path has a symbolic link anywhere, or, with if_not_owner, one that belongs to another user than what it leads to (default off). A link in the part of the path that is PART, such as
+$document_root, is fine. Each name of the path is opened from the one ahead of it, so nobody can put a link there in between.
+.TP
 .BR sendfile " on|off"
 Let the kernel send files (default off).
+.TP
+.BR aio " off|threads[=POOL]"
+Let threads read files, so that a slow disk does not hold up the other clients of a worker (default off). With sendfile, a thread brings a part of the file into the memory of the system, and the kernel sends it from there.
+POOL is a name from thread_pool, and can have variables. Files of a cache, and those that hold answers of other servers for a while, are read by the worker itself. aio on is an error, as with nginx on Linux.
+.TP
+.BR aio_write " on|off"
+Has nothing to do here: the files that a worker writes while it relays go to the memory of the system.
+.TP
+.BR directio " SIZE|off, " directio_alignment " SIZE"
+Read files of this size and more from the disk itself, past the memory of the system (default off), in blocks of the second size (default and at least 4k), and without sendfile. Where a system or a file system has no such way, as on
+Breenix and macOS, they are read like all others.
+.TP
+.BR read_ahead " SIZE"
+Tell the system that files are read from their beginning to their end, so that it reads ahead, unless SIZE is 0 (the default). How far it does so is up to the system.
+.TP
+.BR output_buffers " NUMBER SIZE"
+How much of a file is read at a time without sendfile (default 2 32k).
+.TP
+.BR postpone_output " SIZE"
+Wait with an answer until there are SIZE bytes of it, or all (default 1460), so that packets are full. 0 sends what there is at once. An answer of another server with buffering off, as in proxy_buffering, never waits.
 .TP
 .BR sendfile_max_chunk " SIZE"
 How much of a file, or of a body on its way to another server, goes out before other connections have their turn (default 2m).
@@ -220,7 +266,17 @@ Add a field behind the body, which is then sent in chunks.
 Send Expires and Cache\-Control for so long from now, or from the time of the file. @TIME is a time of day.
 .TP
 .BR charset " NAME|off, " charset_types " TYPE ..."
-Name the character set in Content\-Type for these types. Text is not converted.
+Name the character set in Content\-Type for these types, and with source_charset, convert the text to it. NAME can have variables.
+.TP
+.BR source_charset " NAME"
+The character set that the text here has. If charset has another one, a charset_map between the two has to be there.
+.TP
+.BR charset_map " FIRST SECOND { BYTE CHARACTER; ... }"
+In http: how to convert text from FIRST to SECOND and back. BYTE is a byte of FIRST in hexadecimal digits, and CHARACTER is one of SECOND, or, where SECOND is utf\-8, the bytes of a character
+there, as in C0 D18E. A character that SECOND does not have becomes a question mark, and one of UTF\-8 that FIRST does not have becomes a reference such as &#8364;. ASCII stays as it is.
+.TP
+.BR override_charset " on|off"
+Convert an answer of another server that names its character set, too, from that one (default off).
 .TP
 .BR error_page " STATUS ... [=[STATUS]] URI"
 Answer an error with URI: a path of this server, a @NAME, or an address for a redirect. = gives the answer another
@@ -257,6 +313,9 @@ teapot/0.1.0 (Wonderland), and not 1.26.3, the version of nginx whose behavior i
 .TP
 .BR msie_padding " on|off"
 Make error pages longer than 512 bytes for old browsers (default on).
+.TP
+.BR msie_refresh " on|off"
+Send Internet Explorer a page that leads on in place of a redirect with 301 or 302 (default off).
 .TP
 .BR chunked_transfer_encoding " on|off"
 Allow chunks for HTTP/1.1 (default on).
@@ -451,6 +510,9 @@ Ask for a name and a password. A line of FILE has NAME:HASH, where HASH is one f
 {SHA}, {SSHA}, or {PLAIN}. mkpasswd(1) makes some of them. A path that is not absolute starts at the directory of the configuration.
 A name that is not in FILE takes as long as a wrong password, so that the time of the answer tells nobody which names are. With the original it does.
 Without HTTPS, everyone on the way can read the password.
+.TP
+.BR auth_delay " TIME"
+Wait so long with the 401 for a wrong password, or from auth_request, which slows down whoever tries many (default 0s).
 .TP
 .BR satisfy " all|any"
 Whether all of these have to be right (the default), or one of them: the address, the password, and what auth_request says.
@@ -768,6 +830,9 @@ One parameter for the application, as with fastcgi_param. Only fields of the cli
 .TQ
 .BR uwsgi_modifier2 " NUMBER"
 The two bytes, from 0 to 255 (default 0), that tell uWSGI which of its plugins the request is for. The first is 0 for Python, 5 for Perl, 7 for Ruby, and 14 for PHP.
+.TP
+.BR uwsgi_string " TEXT"
+Bytes that go behind the parameters as they are, for a plugin that takes a text, such as code to run. Variables in it count for nothing.
 .PP
 All of the directives above that begin with fastcgi_ are there with uwsgi_ and with scgi_ as well, and do the same, except for fastcgi_index, fastcgi_split_path_info, fastcgi_keep_conn, fastcgi_catch_stderr, and fastcgi_send_lowat.
 The directories for bodies are /var/lib/nginx/uwsgi and /var/lib/nginx/scgi. An application can begin its answer with a status line, as a server does, in place of a Status field. That field gets to the client from uwsgi_pass, but not from scgi_pass.
@@ -982,10 +1047,15 @@ http2_push, http2_push_preload, and http2_max_concurrent_pushes bring a warning 
 http2_idle_timeout, http2_recv_timeout, http2_max_field_size, http2_max_header_size, and http2_max_requests, whose places the settings above have.
 .SH LOGS
 .TP
-.BR access_log " FILE [FORMAT] [buffer=SIZE] [flush=TIME] [if=CONDITION]"
-Write a line for each request (default /var/log/nginx/access.log), or none with off. FILE can have variables, and is then opened for each line.
-buffer keeps lines back until there are so many bytes, or for the time of flush. With if, only requests for which
+.BR access_log " FILE|syslog:PARAMETERS [FORMAT] [buffer=SIZE] [gzip[=LEVEL]] [flush=TIME] [if=CONDITION]"
+Write a line for each request (default /var/log/nginx/access.log), or none with off. FILE can have variables, and is then opened for each line, and only if the directory of root is there.
+buffer keeps lines back until there are so many bytes, or for the time of flush. gzip packs them (default level 1, and 64k at a time). Each time that lines are written, they are a whole piece of gzip data, so that
+gunzip and zcat read all that is in the file, also after a crash. With if, only requests for which
 CONDITION is not empty or 0 have a line.
+.TP
+.BR open_log_file_cache " max=NUMBER [inactive=TIME] [min_uses=NUMBER] [valid=TIME]|off"
+Keep up to NUMBER logs whose FILE has variables open (default off), until nobody has written to one for TIME (default 10s), if at least min_uses lines (default 1) came in that time. valid says how often to look whether the name still
+has the same file (default 60s).
 .TP
 .BR log_subrequest " on|off"
 Give the requests of auth_request, mirror, add_before_body, add_after_body, and include in a page lines of their own, by the access_log of their locations (default off).
@@ -993,6 +1063,20 @@ Give the requests of auth_request, mirror, add_before_body, add_after_body, and 
 .BR log_format " NAME [escape=default|json|none] TEXT ..."
 In http: what a line has. combined is there without it. escape says how a value that a client sent is made safe: \\xXX, as in JSON, or
 not at all.
+.SS Logs to syslog
+In access_log and error_log, syslog: has these parameters, with commas between them:
+.TP
+.BR server= "HOST[:PORT]|unix:PATH"
+Where the daemon listens, over UDP (default port 514) or at a socket such as unix:/dev/log. It has to be there.
+.TP
+.BR facility= NAME ", " severity= NAME
+What the lines are sent as: kern, user, mail, daemon, auth, intern, lpr, news, uucp, clock, authpriv, ftp, ntp, audit, alert, cron, or local0 to local7 (the default), and emerg, alert, crit, error, warn, notice, info (the default), or debug. A
+line of error_log has its own level in place of severity.
+.TP
+.BR tag= "NAME, " nohostname
+The name of the program in each line, of up to 32 letters, digits, and _ (default the name that the server was started as), and to leave out the name of the machine.
+.PP
+Lines go out one by one, and nobody waits for the daemon, so some can be lost. error_log says when the way to it is lost, once until it is there again.
 .SH VARIABLES
 $args, $query_string, $arg_NAME, $is_args, $uri, $document_uri, $request_uri, $request_filename, $document_root, and $realpath_root are about the URI and its file.
 .PP
@@ -1530,44 +1614,25 @@ A page there, index.html, can then have:
 .SH LIMITS
 These are missing, and stop the start:
 .IP \(bu 2
-HTTP/3, and some of HTTP/2: http3, http3_*, quic_*, http2_pool_size, http2_streams_index_size, and the word quic of listen
+HTTP/3: http3, http3_*, quic_*, and the word quic of listen
 .IP \(bu 2
 certificates of clients, and more of TLS: ssl_verify_client except as off, ssl_verify_depth, ssl_client_certificate, ssl_trusted_certificate, ssl_crl, ssl_ocsp,
 ssl_ocsp_cache, ssl_ocsp_responder, ssl_stapling_responder, ssl_early_data except as off, ssl_conf_command, and variables, data:, engine:, and store: in ssl_certificate
 and ssl_certificate_key
 .IP \(bu 2
-of proxying: proxy_ssl_certificate_cache, proxy_ssl_conf_command, proxy_ssl_key_log, data:, engine:, and store: in proxy_ssl_certificate and proxy_ssl_certificate_key, proxy_cache_purge, with purger= in proxy_cache_path, proxy_pass_trailers,
-proxy_allow_upstream, proxy_bind_dynamic, proxy_request_dynamic, proxy_socket_rcvbuf, proxy_socket_sndbuf, and transparent in proxy_bind
+of proxying: proxy_ssl_conf_command, data:, engine:, and store: in proxy_ssl_certificate and proxy_ssl_certificate_key, purger= in proxy_cache_path, and transparent in proxy_bind
 .IP \(bu 2
-of upstream: sticky, state, queue, ntlm, least_time, and the words resolve, service, slow_start, route, and drain of server, which Debian's nginx 1.26 does not know either
+of upstream: the words resolve, service, slow_start, route, and drain of server, which Debian's nginx 1.26 does not know either
 .IP \(bu 2
-of FastCGI: fastcgi_cache_purge, with purger= in fastcgi_cache_path, fastcgi_allow_upstream, fastcgi_bind_dynamic, fastcgi_request_dynamic,
-fastcgi_socket_rcvbuf, fastcgi_socket_sndbuf, and transparent in fastcgi_bind
-.IP \(bu 2
-of gRPC: grpc_ssl_certificate_cache, grpc_ssl_conf_command, grpc_ssl_key_log, data:, engine:, and store: in grpc_ssl_certificate and grpc_ssl_certificate_key, grpc_allow_upstream, grpc_bind_dynamic,
-grpc_request_dynamic, grpc_socket_rcvbuf, grpc_socket_sndbuf, and transparent in grpc_bind
-.IP \(bu 2
-of uwsgi and of SCGI: the same as of FastCGI, uwsgi_ssl_certificate_cache, uwsgi_ssl_conf_command, uwsgi_ssl_key_log, uwsgi_string, and data:, engine:, and store: in uwsgi_ssl_certificate and uwsgi_ssl_certificate_key
-.IP \(bu 2
-of memcached: memcached_allow_upstream, memcached_bind_dynamic, and transparent in memcached_bind
+of FastCGI, uwsgi, SCGI, gRPC, and memcached: the same words of their directives, grpc_ssl_conf_command, and uwsgi_ssl_conf_command
 .IP \(bu 2
 flv, mp4, image_filter, xslt, and perl
 .IP \(bu 2
 modern_browser, ancient_browser, modern_browser_value, and ancient_browser_value, and the variables $msie, $modern_browser, and $ancient_browser
 .IP \(bu 2
-the blocks mail and stream, and load_module
+the blocks mail and stream
 .IP \(bu 2
-aio, directio, disable_symlinks, open_file_cache, open_log_file_cache, and pcre_jit, except as off, and accept_mutex, except as off
-.IP \(bu 2
-env, timer_resolution, thread_pool, worker_aio_requests, accept_mutex_delay, debug_connection, debug_points, and ssl_engine
-.IP \(bu 2
-output_buffers, postpone_output, connection_pool_size, request_pool_size, read_ahead, send_lowat,
-aio_write, directio_alignment, open_file_cache_errors, open_file_cache_min_uses, open_file_cache_valid, auth_delay,
-and msie_refresh
-.IP \(bu 2
-logs to syslog: and memory:, and gzip= of access_log
-.IP \(bu 2
-charset_map, source_charset, and override_charset
+ssl_engine, because there are no engines
 .PP
 TLS 1.1 and older versions are missing, and so are the suites with ARIA or PSK, those without a certificate, and those without encryption. Those with Camellia need their own name or CAMELLIA in LIST, where ALL and
 HIGH of the original have them too. Those with CCM_8 need their own name, AESCCM8, or AESCCM, and @SECLEVEL=0 beside it, where ALL:@SECLEVEL=0
@@ -1594,7 +1659,13 @@ than about a thousand frames that ask for nothing, such as PING, SETTINGS, and e
 The ranks that a client gives its requests do not count, since the protocol has given them up (RFC 9113). An answer to HTTP/2 goes through the memory of the worker, also with sendfile.
 .PP
 A few directives have nothing to do here, are checked, and change nothing: the sizes of hash tables (*_hash_max_size and *_hash_bucket_size), because
-tables grow as they need to; client_body_in_single_buffer, because a body in memory is always in one piece; and lock_file, because nothing needs the lock.
+tables grow as they need to; client_body_in_single_buffer, because a body in memory is always in one piece; lock_file, accept_mutex, and accept_mutex_delay, because nothing needs the lock; pcre_jit, because patterns are not translated to machine code;
+timer_resolution, because the time costs no system call; env, because every process has the whole environment; connection_pool_size, request_pool_size, http2_pool_size, and http2_streams_index_size, because memory grows as it
+needs to; and worker_aio_requests and debug_points, which are for ways of reading and debugging that are not here.
+.PP
+Text is converted without a loss where the original has one: a wrong byte of UTF\-8 becomes a question mark, and the letter behind it stays, where the original drops that too, and a part of an answer that has only characters
+beyond ASCII goes out, where the original can close the connection. After a log with variables is renamed, the next line begins a new file, where the original loses the line. A NAME of charset that turns out empty leaves the character set out,
+where the original closes the connection.
 .PP
 Some of what the original lets through to another server does not go there. A space or a control character that a variable puts into a URI is sent as %XX, so that nobody can
 add a line to a request, and a fragment (#...) that a client sends stays here. The body of a request that is refused with 400 or 413 goes to no server that has the page for that,
