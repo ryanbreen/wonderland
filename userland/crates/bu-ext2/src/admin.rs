@@ -155,8 +155,8 @@ fn run(name: &str, version_line: &str, args: &[OsString], out: &mut impl Write) 
     }
     let (usage, flags, values) = match name {
         "tune2fs" => (
-            "[-l] [-c MAX] [-C COUNT] [-e POLICY] [-E OPTIONS] [-g GID] [-i INTERVAL] [-L NAME] [-m PERCENT] [-M PATH] [-o OPTIONS] [-r BLOCKS] [-T TIME] [-u UID] [-U UUID] [-z LOG] IMAGE\nList the settings of ext2, ext3, or ext4, or change those that the superblock holds.",
-            "l", "cCeEgiLmMorTuUz",
+            "[-fjl] [-c MAX] [-C COUNT] [-e POLICY] [-E OPTIONS] [-g GID] [-i INTERVAL] [-J OPTIONS] [-L NAME] [-m PERCENT] [-M PATH] [-o OPTIONS] [-O FEATURES] [-r BLOCKS] [-T TIME] [-u UID] [-U UUID] [-z LOG] IMAGE\nList the settings of ext2, ext3, or ext4, or change them, its features, and its journal.",
+            "fjl", "cCeEgiJLmMoOrTuUz",
         ),
         "dumpe2fs" => (
             "[-b | -h | -g | -m] [-fix] [-o superblock=BLOCK] [-o blocksize=BYTES] IMAGE\nShow the header (-h), group table (-g), or both with free ranges, or the blocks known as bad (-b), or tell whether another host uses it (-m). Use -x for hexadecimal addresses, and -i for an image that e2image wrote.",
@@ -195,13 +195,10 @@ fn run(name: &str, version_line: &str, args: &[OsString], out: &mut impl Write) 
     };
     let specs: Vec<_> = short(flags, Arg::Flag)
         .chain(short(values, Arg::Required))
-        .chain(
-            [Arg::Flag, Arg::Required]
-                .into_iter()
-                .zip(tune::ABSENT)
-                .filter(|_| name == "tune2fs")
-                .flat_map(|(arg, keys)| short(keys, arg)),
-        )
+        .chain(short(
+            if name == "tune2fs" { tune::ABSENT } else { "" },
+            Arg::Required,
+        ))
         .collect();
     if name == "tune2fs" {
         writeln!(out, "{name} {VERSION}")?;
@@ -236,12 +233,12 @@ fn run(name: &str, version_line: &str, args: &[OsString], out: &mut impl Write) 
     }
     let mut changes = tune::Changes::default();
     if name == "tune2fs" {
-        let lacks = |o: &&bu_opt::OptionValue<'_>| tune::ABSENT.iter().any(|k| k.contains(o.name));
+        let lacks = |o: &&bu_opt::OptionValue<'_>| tune::ABSENT.contains(o.name);
         if let Some(o) = p.options.iter().find(lacks) {
             return Err(Error::other(format!("option -{} is not supported", o.name)));
         }
         changes = tune::Changes::parse(&p)?;
-        if p.options.is_empty() || p.operands.len() != 1 {
+        if p.options.iter().all(|o| o.name == "f") || p.operands.len() != 1 {
             return Err(reported(tune::USAGE.into(), 1));
         }
     }
@@ -256,8 +253,20 @@ fn run(name: &str, version_line: &str, args: &[OsString], out: &mut impl Write) 
     };
     let device = located(name, path)?;
     let modify = label.is_some() || name == "tune2fs" && p.options.iter().any(|o| o.name != "l");
+    let mut mounted = false;
     let opened = if modify {
-        bu_probe::image(&device, true)
+        bu_probe::image(&device, true).or_else(|e| {
+            // The kernel has the superblock of a mounted device in the same memory, and
+            // finds what is changed there. It does not look at an image file again.
+            mounted = e.kind() == io::ErrorKind::ResourceBusy
+                && !fs::metadata(&device)?.is_file()
+                && bu_probe::in_use(&device)? == Some(bu_probe::Use::Mounted);
+            if mounted {
+                bu_probe::image_shared(&device)
+            } else {
+                Err(e)
+            }
+        })
     } else {
         File::open(&device)
     };
@@ -313,7 +322,6 @@ fn run(name: &str, version_line: &str, args: &[OsString], out: &mut impl Write) 
             if modify {
                 disk.changeable(path)
                     .map_err(|e| open_failure(name, (path, None), e, out))?;
-                let before = disk.sb.clone();
                 if let Some(label) = label {
                     changes = tune::Changes::label(label);
                 }
@@ -321,11 +329,25 @@ fn run(name: &str, version_line: &str, args: &[OsString], out: &mut impl Write) 
                 if let Some(to) = value(&p, "z") {
                     log = Some(Undo::begin(name, to, path, out)?);
                 }
-                changes.apply(&mut disk, out)?;
+                if !mounted && disk.replay(&mut f, log.as_mut(), &changes, out)? {
+                    disk = open(&mut f, how)?;
+                }
+                let before = disk.clone();
+                let work = changes.apply(&mut disk, (path, mounted), out)?;
+                if work != check::Work::default() {
+                    let done =
+                        check::rework(&mut f, before.clone(), (&disk.sb, &work), log.as_mut());
+                    if work.journal.is_some() {
+                        writeln!(out, "{}", if done.is_ok() { "done" } else { "" })?;
+                    }
+                    done?;
+                    disk = open(&mut f, how)?;
+                }
+                let before = before.sb;
                 // These change nothing, and the time of writing stays: a group
                 // that is there already, and no extended option.
                 let idle = |o: &bu_opt::OptionValue<'_>| {
-                    matches!(o.name, "g" | "l" | "z")
+                    matches!(o.name, "f" | "g" | "l" | "O" | "z")
                         || o.name == "E" && o.value == Some(OsStr::new(""))
                 };
                 if has("l") {

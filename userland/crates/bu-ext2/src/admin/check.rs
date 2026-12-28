@@ -6,6 +6,7 @@ mod copies;
 #[cfg(test)]
 mod damage;
 mod edit;
+mod features;
 mod folders;
 mod groups;
 mod inodes;
@@ -30,6 +31,7 @@ use super::*;
 use crate::crc::inode_sum;
 pub(super) use copies::{load, Source};
 pub(super) use edit::Editor;
+pub(super) use features::{rework, Work};
 pub(super) use inodes::kind as kind_of;
 pub(super) use journal::{high, put_high, Log, COMMIT, DESCRIPTOR, ESCAPED, MAGIC, REVOKE};
 use lost::places;
@@ -319,6 +321,7 @@ const RESTRICT: usize = SPARSE
     | MANY_FOLDERS
     | 1 << 6 // extra_isize
     | METADATA_SUMS
+    | 1 << 12 // read-only
     | ORPHANS;
 
 /// Refuse a superblock with a feature that this check does not know.

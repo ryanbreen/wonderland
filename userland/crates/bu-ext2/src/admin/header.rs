@@ -37,9 +37,13 @@ pub fn feature(name: &str) -> Option<(usize, usize)> {
 /// The names of the features of a superblock that are not among those of the
 /// three words.
 pub(super) fn missing(known: [usize; 3], sb: &[u8]) -> Vec<String> {
+    names(std::array::from_fn(|i| long(sb, 92 + 4 * i) & !known[i]))
+}
+/// The names of the features that these three words have.
+pub(super) fn names(bits: [usize; 3]) -> Vec<String> {
     let names = [COMPATIBLE, INCOMPATIBLE, READ_ONLY];
     (0..3)
-        .flat_map(|i| features(long(sb, 92 + 4 * i) & !known[i], names[i], "FEATURE_"))
+        .flat_map(|i| features(bits[i], names[i], "FEATURE_"))
         .collect()
 }
 const COMPATIBLE: &[(usize, &str)] = &[

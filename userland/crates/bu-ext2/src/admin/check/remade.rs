@@ -198,6 +198,13 @@ impl Volume<'_> {
             ))?;
             return self.drop_orphan_file();
         }
+        self.make_journal(count)?;
+        self.say(&format!(
+            "Creating journal ({count} blocks):  Done.\n\n*** journal has been regenerated ***"
+        ))
+    }
+    /// Give the volume a journal of so many blocks, which are free.
+    pub fn make_journal(&mut self, count: usize) -> Result<()> {
         let data = self.largest(count)?;
         let blank = data.iter().map(|part| part.block..part.block + part.count);
         self.blank.extend(blank);
@@ -221,10 +228,8 @@ impl Volume<'_> {
         put32(sb, 0x148, count * size >> 32);
         put32(sb, 0x14c, count * size & 0xffff_ffff);
         self.stage_inode(JOURNAL_INODE, inode)?;
-        self.remake(JOURNAL_INODE, &data, Vec::new(), true)?;
-        self.say(&format!(
-            "Creating journal ({count} blocks):  Done.\n\n*** journal has been regenerated ***"
-        ))
+        self.remake(JOURNAL_INODE, &data, Vec::new(), true)
+            .map(|_| ())
     }
     /// Take free blocks for a file, in as few pieces as there can be.
     fn largest(&mut self, count: usize) -> Result<Vec<Part>> {
@@ -273,7 +278,7 @@ impl Volume<'_> {
     /// Make the file that lists orphans again when it lacks a block, with as many
     /// as mke2fs(8) gives it. The kernel does not mount a volume without them.
     pub fn whole_orphan_file(&mut self, n: usize) -> Result<()> {
-        let mut inode = self.inode(n)?;
+        let inode = self.inode(n)?;
         let runs = self.disk.map(self.f, n, &inode)?;
         let mut hole = 0;
         for run in &runs {
@@ -311,6 +316,12 @@ impl Volume<'_> {
             self.free_inode(n, false)?;
             return self.edit_inode(n, |inode| inode.fill(0));
         }
+        self.fill_orphan_file(n, count)?;
+        self.say(&format!("Creating orphan file ({count} blocks):  Done."))
+    }
+    /// Give the inode of the file that lists orphans so many empty blocks.
+    pub fn fill_orphan_file(&mut self, n: usize, count: usize) -> Result<()> {
+        let mut inode = self.inode(n)?;
         let data = self.largest(count)?;
         let bytes = count * self.disk.size;
         put32(&mut inode, 4, bytes & 0xffff_ffff);
@@ -322,7 +333,7 @@ impl Volume<'_> {
                 self.empty_list(n, &inode, at);
             }
         }
-        self.say(&format!("Creating orphan file ({count} blocks):  Done."))
+        Ok(())
     }
 
     /// Whether the volume can have the file that lists orphans which it names. A

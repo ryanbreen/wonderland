@@ -19,12 +19,12 @@ const MOST_LINKS: usize = 64999;
 /// How much of a file is read at once.
 const STEP: usize = 1 << 20;
 
-fn refuse<T>(text: impl Into<String>) -> Result<T> {
+pub(super) fn refuse<T>(text: impl Into<String>) -> Result<T> {
     Err(Error::other(text.into()))
 }
 
 pub(in crate::admin) struct Editor<'a> {
-    v: Volume<'a>,
+    pub(super) v: Volume<'a>,
     /// Why the volume cannot be changed.
     refused: Option<String>,
     /// The blocks in use were read from the bitmaps.
@@ -122,15 +122,15 @@ impl<'a> Editor<'a> {
     }
     /// Learn from the bitmaps which blocks are in use. After a crash they may not
     /// tell, and what they call free may belong to a file.
-    fn load(&mut self) -> Result<()> {
+    pub(super) fn load(&mut self) -> Result<()> {
+        if self.loaded {
+            return Ok(());
+        }
         let v = &mut self.v;
         if word(&v.disk.sb, 58) & 3 != 1 {
             return refuse(
                 "the file system was not closed cleanly, and its bitmaps may be wrong: run e2fsck first",
             );
-        }
-        if self.loaded {
-            return Ok(());
         }
         v.blocks = Blocks::new(v.disk.first, v.disk.per, v.disk.count);
         for g in 0..v.disk.count {
@@ -164,7 +164,7 @@ impl<'a> Editor<'a> {
         Ok(())
     }
     /// Take an inode that nothing uses, in the group of another one or after it.
-    fn take(&mut self, near: usize, directory: bool) -> Result<usize> {
+    pub(super) fn take(&mut self, near: usize, directory: bool) -> Result<usize> {
         self.load()?;
         let ipg = self.v.disk.ipg;
         let start = (near - 1) / ipg;
