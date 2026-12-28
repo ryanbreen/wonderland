@@ -1,0 +1,2 @@
+{prog}: Unknown option --nope
+Try '{prog} --help' or 'man jq' for more information.

@@ -1,0 +1,11 @@
+{
+	"compilerOptions": {
+		"strict": false,
+		"lib": [
+			"esnext"
+		]
+	},
+	"extra": {
+		"a": 1
+	}
+}

@@ -1,0 +1,5 @@
+{prog}: error (at over.json:1): Cannot index object with number
+{prog}: error (at events.jsonl:1): Cannot index object with number
+{prog}: error (at events.jsonl:2): Cannot index object with number
+{prog}: error (at events.jsonl:3): Cannot index object with number
+{prog}: error (at events.jsonl:4): Cannot index object with number

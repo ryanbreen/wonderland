@@ -1,0 +1,3 @@
+i-0a1	running	192.0.2.10	prod
+i-0b2	stopped	-	dev
+i-0c3	running	192.0.2.12	none
