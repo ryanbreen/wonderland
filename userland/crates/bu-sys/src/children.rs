@@ -48,7 +48,7 @@ pub fn children_into(dir: &File, children: &mut Vec<Child>) -> io::Result<()> {
 
 /// What `Directory::visit` does, for a directory that stays with the caller.
 #[cfg(not(any(target_os = "linux", target_os = "breenix")))]
-fn visit_names(
+pub fn visit_names(
     dir: &File,
     visit: impl FnMut(&OsStr, u32, u64) -> io::Result<bool>,
 ) -> io::Result<()> {
@@ -58,7 +58,7 @@ fn visit_names(
 /// What `Directory::visit` does, for a directory that stays with the caller. The C library
 /// would ask for the names in small pieces, and has more calls for each directory.
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
-pub(crate) fn visit_names(
+pub fn visit_names(
     dir: &File,
     visit: impl FnMut(&OsStr, u32, u64) -> io::Result<bool>,
 ) -> io::Result<()> {
