@@ -133,6 +133,7 @@ pub(crate) fn once<T, K: Eq + std::hash::Hash>(entries: impl IntoIterator<Item =
 }
 /// Every account once. One that differs in an ID or in its home comes from another source, and
 /// stays when the first one goes.
+#[cfg(any(test, not(target_os = "breenix")))]
 pub(crate) fn distinct(users: impl IntoIterator<Item = User>) -> Vec<User> {
     once(users, |user| (user.name.clone(), user.uid, user.gid, user.home.clone()))
 }
