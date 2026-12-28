@@ -459,7 +459,11 @@ impl Search {
             Some(hunt) => hunt,
             None => {
                 let (at, near) = self.start(src, &view, new_search, backwards)?;
-                let hunt = hunt.insert(Hunt::new(at, repeat.count));
+                let from = match backwards || src.eof {
+                    true => Hunt::new(at, repeat.count),
+                    false => self.onward(src, at, repeat.count, view.display, opt)?,
+                };
+                let hunt = hunt.insert(from);
                 if let Some(pos) = near {
                     hunt.left -= 1;
                     if hunt.left == 0 {
@@ -543,6 +547,26 @@ impl Search {
         }
 
         Ok(None)
+    }
+
+    /// A search forward from `at`, in a text that grows. Behind the last line it starts with that
+    /// line if it has no end and no match yet, as what comes next belongs to it.
+    pub fn onward(
+        &self,
+        src: &mut Source,
+        at: usize,
+        count: usize,
+        display: &Display,
+        opt: &Options,
+    ) -> io::Result<Hunt> {
+        if at >= src.len && src.len > 0 && !src.finished_line()? {
+            let mut last = Hunt::new(src.prev(src.len, false)?, 1);
+            let found = self.find(src, &mut last, self.backwards, false, display, opt)?;
+            if found.is_none() {
+                return Ok(Hunt::new(last.at, count));
+            }
+        }
+        Ok(Hunt::new(at, count))
     }
 
     /// The line with the last match that `hunt` asks for. With `wrap`, the search goes on at the

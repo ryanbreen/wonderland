@@ -429,7 +429,7 @@ impl Source {
         self.finished_line()
     }
     /// Whether the last line ends, in a text that is not empty.
-    fn finished_line(&mut self) -> io::Result<bool> {
+    pub fn finished_line(&mut self) -> io::Result<bool> {
         let base = (self.len - 1) / self.block_size * self.block_size;
         Ok(self.block(base)?.last() == Some(&b'\n'))
     }

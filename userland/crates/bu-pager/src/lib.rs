@@ -49,7 +49,7 @@ use std::{
         unix::ffi::{OsStrExt, OsStringExt},
     },
     process::ExitCode,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -236,11 +236,13 @@ fn opened(
 enum Until {
     /// A command needs the text, and other keys wait for that. The first one can be a q.
     Text,
-    /// A command shows what comes. Keys wait only while the text flows.
+    /// A command shows what comes. Keys wait only while the text flows, and not for long.
     Pause,
     /// A pattern is being typed, and every key goes to it.
     Key,
 }
+/// How long a key waits for a pause in a text that goes on and on.
+const PATIENCE: Duration = Duration::from_millis(200);
 /// Wait until a pipe has sent more, has ended, or something else comes first, which is what is left.
 /// Every wait for a pipe is here, and `ahead` has the keys that come meanwhile.
 fn arrives(
@@ -557,6 +559,8 @@ fn view(
     let mut waiting_end = startup && opt.end;
     let mut advance = 0;
     let mut held: Option<Held> = None;
+    // Since when a key waits for a pause in the text.
+    let mut queued: Option<Instant> = None;
     // How far a search from the command line has come.
     let mut initial_hunt: Option<Hunt> = None;
     let mut changed = true;
@@ -936,11 +940,15 @@ fn view(
         // What the first screen waits for, and what goes further down than the text does yet.
         let sought = skip > 0 || initial_pattern;
         let onward = waiting_end || advance > 0;
+        // The commands behind + have the time that the text takes. Someone who types has not.
+        let patient = early && !ahead.typed();
+        queued = (onward && ahead.more()).then(|| queued.unwrap_or_else(Instant::now));
+        let late = !patient && queued.is_some_and(|since| since.elapsed() > PATIENCE);
         let wait = if following || pending_input.is_some() || held.is_some() {
             None
-        } else if sought || onward && early && !ahead.typed() {
+        } else if sought || advance > 0 && patient {
             Some(Until::Text)
-        } else if onward && (arrived || src.len == 0) {
+        } else if onward && (arrived && !late || src.len == 0) {
             Some(Until::Pause)
         } else {
             None
@@ -1749,7 +1757,10 @@ fn view(
                             waiting_end = true;
                             unread = None;
                             last = top;
-                            until = search.is_some().then_some(Hunt::new(src.len, 1));
+                            until = match &*search {
+                                Some(query) => Some(query.onward(src, src.len, 1, display, opt)?),
+                                None => None,
+                            };
                             None
                         }
                         Key::Byte(b'G') => {

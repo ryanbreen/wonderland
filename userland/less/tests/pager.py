@@ -840,6 +840,44 @@ class Pager(unittest.TestCase):
         self.shows(lambda rows: rows[0] == b"two hit")
         self.quit()
 
+    def test_the_last_line_grows_into_a_match(self):
+        for args, setup, keys in ([], b"/hit\r", b"\x1bF"), (["-a"], b"", b"/hit\r"):
+            with self.subTest(keys=keys):
+                self.launch(*args, pipe=True)
+                self.child.stdin.write(b"hit\nprefix: " if setup else b"one\nprefix: ")
+                self.child.stdin.flush()
+                self.shows(lambda rows: b"prefix:" in rows[1])
+                os.write(self.master, setup + keys)
+                self.shows(lambda rows: rows[-1].startswith(b"Waiting"))
+                self.send(b"hit")
+                self.shows(lambda rows: b"prefix: hit" in rows and rows[-1] == b":")
+                self.quit()
+
+    def test_a_key_on_a_pipe_that_never_pauses(self):
+        self.launch(pipe=True)
+        writer = subprocess.Popen(
+            ["sh", "-c", "i=0; while :; do i=$((i+1)); echo line $i; done"],
+            stdout=self.child.stdin, stderr=subprocess.DEVNULL)
+        self.addCleanup(writer.wait)
+        self.addCleanup(writer.kill)
+        self.shows(lambda rows: rows[4] == b"line 5" and rows[-1] == b":")
+        os.write(self.master, b"G")
+        self.shows(lambda rows: rows[0] != b"line 1")
+        # The screen follows the end until the key, and stays after it.
+        os.write(self.master, b"k")
+        end = time.monotonic() + 5
+        while select.select([self.master], [], [], 0.5)[0]:
+            self.screen.feed(os.read(self.master, 65536))
+            self.assertLess(time.monotonic(), end, self.screen.rows)
+        os.write(self.master, b"Gkq")
+        self.assertEqual(self.status(), 0)
+
+    def test_commands_behind_plus_take_the_end_that_is_there(self):
+        self.launch("+Gk", pipe=True)
+        self.send(*(b"line %d" % n for n in range(1, 61)))
+        self.shows(lambda rows: rows[-2:] == [b"line 59", b":"])
+        self.quit()
+
     def test_keys_while_a_pattern_is_typed(self):
         with tempfile.TemporaryDirectory() as root:
             keys = Path(root) / "keys"
