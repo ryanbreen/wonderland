@@ -9,7 +9,7 @@ use crate::{
 };
 use bu_cipher::{hash, hmac, random};
 use bu_sys::Common;
-use bu_tls::server::{Keys, Sessions, TicketKey};
+use bu_tls::server::{Keys, Once, Sessions, TicketKey, AGAIN};
 use std::{
     cell::RefCell,
     io,
@@ -18,11 +18,12 @@ use std::{
         atomic::{AtomicU64, Ordering::SeqCst},
         Arc,
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 /// The sessions that the workers keep for clients that have no tickets. Each has a few places
-/// where it can be, and the oldest one there makes room for a new one. Nobody waits for anybody:
+/// where it can be, and the oldest one there makes room for a new one, unless one with the same name
+/// is there, which nobody would look behind. Nobody waits for anybody:
 /// a place that two workers write at the same time does not fit its checksum, and is empty.
 pub struct Kept {
     words: Common,
@@ -69,13 +70,18 @@ impl Kept {
     /// behind another part.
     fn put_part(&self, name: &[u8; 32], state: &[u8], mark: u64) {
         let mut words: Vec<u64> = name.chunks_exact(8).map(word).collect();
+        let is_same = |place: &&[AtomicU64]| {
+            let own = place[1..5].iter().map(|word| word.load(SeqCst));
+            own.eq(words.iter().copied()) && place[6].load(SeqCst) & GOES_ON == mark
+        };
+        let same = self.places(name).find(is_same);
         words.push(since_epoch().as_secs());
         words.push(state.len() as u64 | mark);
         let mut state = state[..state.len().min(PART)].to_vec();
         state.resize(PART, 0);
         words.extend(state.chunks_exact(8).map(word));
         let oldest = self.places(name).min_by_key(|place| place[5].load(SeqCst));
-        if let Some(place) = oldest {
+        if let Some(place) = same.or(oldest) {
             place[0].store(0, SeqCst);
             for (own, word) in place[1..].iter().zip(&words) {
                 own.store(*word, SeqCst);
@@ -124,6 +130,59 @@ impl Sessions for Kept {
             state.extend(part);
         }
         Some(state)
+    }
+}
+
+/// The first messages with early data that came in the last seconds, by a part of their names, so
+/// that the data of each counts once, whichever worker it comes to. Each word is a place: 32 bits
+/// of the name, and the second in which it came. Where no place is free, early data waits for the
+/// handshake, as it does with a name that only seems to be there.
+pub struct Fresh {
+    words: Common,
+    start: Instant,
+}
+impl Fresh {
+    /// For more of them than the handshakes that a few processors can do.
+    const COUNT: usize = 1 << 17;
+    fn new() -> io::Result<Self> {
+        Ok(Self {
+            words: Common::new(Self::COUNT)?,
+            start: Instant::now(),
+        })
+    }
+    fn is_new(&self, name: &[u8; 32], now: u32) -> bool {
+        let first = word(name) as usize % (self.words.len() / WAYS) * WAYS;
+        let places = &self.words[first..first + WAYS];
+        let part = word(&name[8..]) >> 32 << 32;
+        // One more, as the seconds are not whole.
+        let life = AGAIN.as_secs() as u32 + 1;
+        let is_there = |own: u64| own != 0 && now.saturating_sub(own as u32) <= life;
+        let count = || {
+            let own = places.iter().map(|place| place.load(SeqCst));
+            own.filter(|own| own >> 32 << 32 == part && is_there(*own))
+                .count()
+        };
+        let take = |place: &AtomicU64| {
+            let old = place.load(SeqCst);
+            let new = part | u64::from(now);
+            !is_there(old) && place.compare_exchange(old, new, SeqCst, SeqCst).is_ok()
+        };
+        // Another worker can have taken a place for the same one meanwhile, and then the later one
+        // of the two sees both.
+        count() == 0 && places.iter().any(take) && count() == 1
+    }
+}
+/// What a server asks about early data.
+pub struct First {
+    pub fresh: Rc<Fresh>,
+    /// Whether the keys of the tickets were there before this server, so that it cannot know what
+    /// came right before its start.
+    pub is_late: bool,
+}
+impl Once for First {
+    fn is_new(&self, name: &[u8; 32]) -> bool {
+        let is_ready = !self.is_late || self.fresh.start.elapsed() > AGAIN;
+        is_ready && self.fresh.is_new(name, since_epoch().as_secs() as u32)
     }
 }
 
@@ -216,6 +275,8 @@ pub struct Memory {
     pub zones: Vec<(Vec<u8>, usize, Rc<Kept>)>,
     /// Nothing for a server without TLS.
     pub keys: Option<Rc<Changing>>,
+    /// Nothing where no server takes early data, nor did under the configuration before.
+    pub fresh: Option<Rc<Fresh>>,
     /// Those of limit_req_zone and limit_conn_zone, by the numbers that the settings have.
     pub limits: Vec<Option<limits::Zone>>,
     pub caches: Vec<Arc<cache::Zone>>,
@@ -231,11 +292,12 @@ pub struct Declared {
     pub key: Option<(Vec<u8>, Value, u64)>,
 }
 impl Memory {
-    /// Get the zones, and for a server with TLS keys that each last for LIFE.
+    /// Get the zones, and for a server with TLS keys that each last for LIFE, and what early data
+    /// needs if one takes any.
     pub fn new<'a>(
         zones: &[Declared],
         caches: impl Iterator<Item = &'a cache::Plan>,
-        life: Option<Duration>,
+        (life, has_early): (Option<Duration>, bool),
         before: Option<&Self>,
     ) -> Result<Self, String> {
         let failed = |error| format!("mmap() failed ({})", cause(&error));
@@ -248,6 +310,10 @@ impl Memory {
             tally,
             zones: Vec::new(),
             keys: None,
+            fresh: match before.and_then(|before| before.fresh.clone()) {
+                None if has_early => Some(Rc::new(Fresh::new().map_err(failed)?)),
+                known => known,
+            },
             limits: Vec::new(),
             caches: Vec::new(),
             quic: match before {
@@ -340,6 +406,10 @@ fn sessions_in_their_places() {
         assert_eq!(kept.get(name), Some(vec![number as u8; 94]));
         assert_eq!(count(), (number + 1).min(WAYS));
     }
+    // What is said of a name again counts from then on, and takes no other place.
+    kept.put(&names[8], b"new");
+    assert_eq!(kept.get(&names[8]), Some(b"new".to_vec()));
+    assert_eq!(count(), WAYS);
     assert_eq!(kept.get(b"short"), None);
     // One with a certificate takes several places, and is gone with any of them.
     let kept = Kept::new(1 << 16).unwrap();
@@ -377,6 +447,45 @@ fn sessions_in_their_places() {
     // One that was only written in part.
     kept.words[PLACE - 1].fetch_xor(1, SeqCst);
     assert_eq!(count(), WAYS - 1);
+}
+#[test]
+fn first_messages_count_once() {
+    let fresh = Fresh::new().unwrap();
+    let life = AGAIN.as_secs() as u32 + 1;
+    let name = |bucket: u8, number: u8| {
+        let mut name = [0; 32];
+        (name[0], name[15]) = (bucket, number);
+        name
+    };
+    assert!(fresh.is_new(&name(1, 1), 1000));
+    assert!(!fresh.is_new(&name(1, 1), 1000));
+    assert!(!fresh.is_new(&name(1, 1), 1000 + life));
+    // The clock can go back.
+    assert!(!fresh.is_new(&name(1, 1), 900));
+    assert!(fresh.is_new(&name(2, 1), 1000));
+    // With all places taken nobody can tell, until the time of the others is over.
+    let taken = (2..20).filter(|number| fresh.is_new(&name(1, *number), 1001));
+    assert_eq!(taken.count(), WAYS - 1);
+    assert!(fresh.is_new(&name(1, 1), 1001 + life));
+    // Of two that come at the same time, no more than one counts.
+    let threads = 4;
+    let gate = std::sync::Barrier::new(threads);
+    std::thread::scope(|scope| {
+        let run = |_| {
+            scope.spawn(|| {
+                let tried = (0..200).map(|number| {
+                    gate.wait();
+                    fresh.is_new(&name(3 + number % 100, number + 1), 1000)
+                });
+                tried.collect::<Vec<_>>()
+            })
+        };
+        let runs: Vec<_> = (0..threads).map(run).collect();
+        let found: Vec<_> = runs.into_iter().map(|run| run.join().unwrap()).collect();
+        for number in 0..200 {
+            assert!(found.iter().filter(|own| own[number]).count() <= 1);
+        }
+    });
 }
 #[test]
 fn keys_that_change() {

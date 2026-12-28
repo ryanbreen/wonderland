@@ -25,7 +25,7 @@ line 50
 nginx -T -q -p . -e error.log -c site.conf | wc -l
 status 0
 stdout 4
-477
+503
 
 stderr 0
 
@@ -796,6 +796,26 @@ stderr 0
 
 end
 step 60
+line 68
+curl -sS --unix-socket tls.sock --cacert two.pem https://b.two.test/
+status 0
+stdout 15
+b.two.test two
+
+stderr 0
+
+file 0644 280a85fa2a853f0036725b44b20725e40e21e26e4823cbd0f15cacdf2aed3cd9 requests.txt
+end
+step 61
+line 67
+curl -s --unix-socket tls.sock --cacert two.pem https://c.two.test/
+status 35
+stdout 0
+
+stderr 0
+
+end
+step 62
 line 118
 curl -sS --unix-socket tls.sock --cacert one.pem -o none.txt -w '%{http_code} %{redirect_url}\n' https://one.test/docs
 status 0
@@ -805,9 +825,9 @@ stdout 27
 stderr 0
 
 file 0644 9e17cb15dd75bbbd5dbb984eda674863c3b10ab72613cf8a39a00c3e11a8492a none.txt
-file 0644 2cb655568ed4fd7cf72ef6c9909e9e7ca2148d37829f48ad849d4f4cff7077e7 requests.txt
+file 0644 6cd54699040b994e61b7f598522bdae29ae297391a7704a09c5313c825c5b052 requests.txt
 end
-step 61
+step 63
 line 109
 curl -sS --unix-socket tls.sock --cacert one.pem https://one.test/files/letters.txt https://one.test/say/anna
 status 0
@@ -817,9 +837,9 @@ hello anna
 
 stderr 0
 
-file 0644 36e5e0ec2def703757f7c8e515882af51a58829b5041c63bd8ff2d121f6acc89 requests.txt
+file 0644 98c6f6b2e97029224e6d2fdf6721df2b693937cb384facc4ec8230205573a915 requests.txt
 end
-step 62
+step 64
 line 74
 curl -sS -i --unix-socket tls.sock http://one.test/about | grep -v '^Date'
 status 0
@@ -841,9 +861,9 @@ Connection: close
 
 stderr 0
 
-file 0644 5f451105f6317a9121a898d975abcb8745ea01f9f99bf23737d96cf35ec8c0a0 requests.txt
+file 0644 3c04611048bf30f5048f271a0435da69a14d1d6dd10668655b27591319aafec2 requests.txt
 end
-step 63
+step 65
 line 82
 curl -sS -H 'Host: front.test' -H 'Secret: x' 'http://127.0.0.1:18099/a%20b/c?d=e'
 status 0
@@ -852,9 +872,9 @@ GET /a%20b/c?d=e HTTP/1.0 front.test from=127.0.0.1 secret= length=
 
 stderr 0
 
-file 0644 9633002e2ec780b67bc222b26fd5831e12b7cfdb67f42db81681355693d13461 requests.txt
+file 0644 5e323554833a5d852457b2e50d8314e3ebd12d88dc89fab8db5fc9f8a2dda7d0 requests.txt
 end
-step 64
+step 66
 line 66
 curl -sS -H 'Host: front.test' -d abc http://127.0.0.1:18099/app/x
 status 0
@@ -863,9 +883,9 @@ POST /x HTTP/1.0 localhost from= secret= length=3
 
 stderr 0
 
-file 0644 3a514fe8664831006eae3df685273ac14df08f651bd6ebdb72c9174e7a1af82a requests.txt
+file 0644 6f7890491518990b8f49b0a4811e5247be00d8f6bc9b93ee6a7dc58ed16f0ca2 requests.txt
 end
-step 65
+step 67
 line 78
 curl -sS -H 'Host: front.test' -i http://127.0.0.1:18099/app | grep -v '^Date'
 status 0
@@ -887,9 +907,9 @@ Connection: keep-alive
 
 stderr 0
 
-file 0644 65961202da38ff6563f7a7264f4ce397728bb0aa5c4e2bd06ba7518ce775c224 requests.txt
+file 0644 ee05229bef68fd29f119b7c62530b261a640916fdbb9ce3f4c95201873287349 requests.txt
 end
-step 66
+step 68
 line 84
 curl -sS -H 'Host: front.test' -i http://127.0.0.1:18099/app/moved | grep -v '^Date'
 status 0
@@ -911,9 +931,9 @@ Connection: keep-alive
 
 stderr 0
 
-file 0644 1c10debd0811da2c2fdf3a8d42904f0e7abfe0a842733bc419aefd0569e4030e requests.txt
+file 0644 74355d0c346811eaa2e976478b78f696e728947149f4280add44a1b2ae60b4a5 requests.txt
 end
-step 67
+step 69
 line 85
 curl -sS -H 'Host: front.test' -i http://127.0.0.1:18099/app/cookie | grep -v '^Date'
 status 0
@@ -926,9 +946,9 @@ Set-Cookie: id=1; Path=/app/
 
 stderr 0
 
-file 0644 9d492a25ad114def145125b1142d114eff0d7cf9804366dca3861b411f3c77ae requests.txt
+file 0644 acc00cce72c94c9a474f95a6129d58fa4e89d26596f2f74380c076dc77e6ad9c requests.txt
 end
-step 68
+step 70
 line 103
 curl -sS -H 'Host: front.test' -r 2-4 -i http://127.0.0.1:18099/app/files/letters.txt | grep -v '^Date'
 status 0
@@ -946,9 +966,9 @@ cde
 
 stderr 0
 
-file 0644 46f8892a570e18a795598eec9c9aaba26e378aef4702c22f97e873a28ac00289 requests.txt
+file 0644 811d0c59da5aa7d1ea40b4701ee3c4f9ddd26716090a87492fcc2148a9430384 requests.txt
 end
-step 69
+step 71
 line 64
 curl -sS -H 'Host: front.test' http://127.0.0.1:18099/app/stored
 status 0
@@ -957,9 +977,9 @@ abcdefghijklmnopqrstuvwxyz
 
 stderr 0
 
-file 0644 06a340e75745892dabca181310347b67b1facc95624db3f94ca52eb2e7e52cb3 requests.txt
+file 0644 661a3b5274142d79daf9caffceb3da18444423a566ea7f1c16e88927721f7962 requests.txt
 end
-step 70
+step 72
 line 121
 curl -sS -H 'Host: front.test' -H 'Transfer-Encoding: chunked' -d abc -i http://127.0.0.1:18099/spare/x | grep -v '^Date'
 status 0
@@ -975,9 +995,9 @@ POST /spare/x HTTP/1.1 spare from= secret= length=3
 
 stderr 0
 
-file 0644 a5ca01b4eb86f9ca46288bb08fd7d4115177de8d89dd641c59de2ab281f2c567 requests.txt
+file 0644 d1c10dc10ec6b016f99e96ee840f40852d883ea013c9137f910d61f1690adaea requests.txt
 end
-step 71
+step 73
 line 84
 curl -sS -H 'Host: front.test' -w '%{http_code}\n' http://127.0.0.1:18099/app/broken
 status 0
@@ -987,9 +1007,9 @@ broken
 
 stderr 0
 
-file 0644 07fbae02d39e356035658f52e06b2b7ac9d85265aa770a1feaff96f573008f94 requests.txt
+file 0644 7a4b862526b32ee1de7cb3ee5a3a8389c2afd45a6f8e706a4867e67942d39862 requests.txt
 end
-step 72
+step 74
 line 86
 curl -sS -H 'Host: front.test' -w '%{http_code}\n' http://127.0.0.1:18099/pages/broken
 status 0
@@ -999,9 +1019,9 @@ sorry
 
 stderr 0
 
-file 0644 537b2f59d947b5a61531059f4f035b2b9e4703e3cee99003912c0179ca09c266 requests.txt
+file 0644 a0bc95655abf2e1c4268b720e9a6f04d2d73f6ad539d77cdb0238807a8532e56 requests.txt
 end
-step 73
+step 75
 line 91
 curl -sS -H 'Host: front.test' -o none.txt -w '%{http_code}\n' http://127.0.0.1:18099/gone/
 status 0
@@ -1011,9 +1031,9 @@ stdout 4
 stderr 0
 
 file 0644 61b30d408583991fd69f3dec694e154cb652471e663328ad9c8482c9021ab5db none.txt
-file 0644 2062426fa267e648f85d956d905e8b1ca671566db0ecb86e0a44f08713671f4f requests.txt
+file 0644 a8519daa7b3d931c20d75ccfb6e241752cd2ef7df11355df3074de3fc6e04deb requests.txt
 end
-step 74
+step 76
 line 71
 curl -sS -H 'Host: front.test' 'http://127.0.0.1:18099/by/anna?lang=fr'
 status 0
@@ -1022,9 +1042,9 @@ GET /name/anna?lang=fr HTTP/1.0 localhost from= secret= length=
 
 stderr 0
 
-file 0644 fd98443f6b036d8bd6d78bf883706ba71a25a67e8601db58fe84aa0f3376e9b7 requests.txt
+file 0644 64aa4c186b3fae708c9d88e7e814a70359ca5dc0e6f0e7f0d7950faba0eec791 requests.txt
 end
-step 75
+step 77
 line 90
 curl -sS -H 'Host: front.test' --http2-prior-knowledge -d abc http://127.0.0.1:18099/app/x
 status 0
@@ -1033,9 +1053,9 @@ POST /x HTTP/1.0 localhost from= secret= length=3
 
 stderr 0
 
-file 0644 18378d0ed8722221e4b7de83e15bd10abece0a4b19151e0af45ba8d25e9a3641 requests.txt
+file 0644 9d760a46270343f890186889bcf5708c732195a9dc50f3cec5428b74df3a7ecf requests.txt
 end
-step 76
+step 78
 line 110
 curl -sS -H 'Host: shown.test' -H 'X-Forwarded-For: 192.0.2.9, 192.0.2.7, 10.1.1.1' http://127.0.0.1:18099/who
 status 0
@@ -1045,7 +1065,7 @@ stdout 28
 stderr 0
 
 end
-step 77
+step 79
 line 115
 curl -sS -H 'Host: shown.test' -H 'X-Forwarded-For: 192.0.2.9' -e http://www.good.test/x http://127.0.0.1:18099/who
 status 0
@@ -1055,7 +1075,7 @@ stdout 28
 stderr 0
 
 end
-step 78
+step 80
 line 77
 curl -sS -H 'Host: shown.test' -e http://bad.test/ http://127.0.0.1:18099/who
 status 0
@@ -1065,7 +1085,7 @@ stdout 34
 stderr 0
 
 end
-step 79
+step 81
 line 80
 curl -sS -H 'Host: shown.test' -i http://127.0.0.1:18099/a=Get | grep -v '^Date'
 status 0
@@ -1081,7 +1101,7 @@ GET /a: GET HTTP/1.0 localhost from:  secret:  length:
 stderr 0
 
 end
-step 80
+step 82
 line 94
 curl -sS -H 'Host: shown.test' http://127.0.0.1:18099/status | grep -o 'Reading: 0 Writing: 1'
 status 0
@@ -1091,7 +1111,7 @@ Reading: 0 Writing: 1
 stderr 0
 
 end
-step 81
+step 83
 line 107
 curl -sS -H 'Host: more.test' 'http://127.0.0.1:18099/links/a?sum=doxrcBB8S9u0q4ehXLSPYw&until=32503680000'
 status 0
@@ -1101,7 +1121,7 @@ stdout 16
 stderr 0
 
 end
-step 82
+step 84
 line 107
 curl -sS -H 'Host: more.test' 'http://127.0.0.1:18099/links/b?sum=doxrcBB8S9u0q4ehXLSPYw&until=32503680000'
 status 0
@@ -1111,7 +1131,7 @@ stdout 15
 stderr 0
 
 end
-step 83
+step 85
 line 106
 curl -sS -H 'Host: more.test' 'http://127.0.0.1:18099/links/a?sum=R1L0eLdcyBYvldOi9_4J-Q&until=1000000000'
 status 0
@@ -1121,7 +1141,7 @@ stdout 15
 stderr 0
 
 end
-step 84
+step 86
 line 91
 curl -sS -H 'Host: more.test' -i http://127.0.0.1:18099/files/letters.txt | grep -v '^Date'
 status 0
@@ -1140,7 +1160,7 @@ abcdefghijklmnopqrstuvwxyz
 stderr 0
 
 end
-step 85
+step 87
 line 176
 curl -sS -H 'Host: more.test' -H 'Accept-Encoding: gzip' -r 0-1 -o none.txt -w '%{http_code} %header{content-encoding} %header{vary}\n' http://127.0.0.1:18099/files/letters.txt
 status 0
@@ -1151,7 +1171,7 @@ stderr 0
 
 file 0644 ee98dc6af27a9f1c8cc4aaa2fd05b5f6e7c98f51390253a5263b0d096c3510fe none.txt
 end
-step 86
+step 88
 line 58
 curl -sS -H 'Host: more.test' http://127.0.0.1:18099/share
 status 0
@@ -1161,7 +1181,7 @@ every
 stderr 0
 
 end
-step 87
+step 89
 line 57
 curl -sS -H 'Host: more.test' http://127.0.0.1:18099/any/
 status 0
@@ -1171,7 +1191,7 @@ the only page
 stderr 0
 
 end
-step 88
+step 90
 line 121
 curl -sS -H 'Host: more.test' -o point.gif -w '%{content_type} %header{last-modified}\n' http://127.0.0.1:18099/point.gif
 status 0
@@ -1182,7 +1202,38 @@ stderr 0
 
 file 0644 cf4724b2f736ed1a0ae6bc28f1ead963d9cd2c1fd87b6ef32e7799fc1c5c8bda point.gif
 end
-step 89
+step 91
+line 144
+curl -sS -H 'Host: more.test' -o film.mp4 -w '%{http_code} %{size_download} %{content_type}\n' 'http://127.0.0.1:18099/film.mp4?start=1&end=1.5'
+status 0
+stdout 19
+200 778 text/plain
+
+stderr 0
+
+file 0644 7c60ee4f184192b9b76c00e12a621a36803a1f3583958e8de73423856d6403a2 film.mp4
+end
+step 92
+line 88
+curl -sS -H 'Host: more.test' -r 9-16 'http://127.0.0.1:18099/films/letters.txt?start=3'
+status 0
+stdout 8
+    defg
+stderr 0
+
+end
+step 93
+line 134
+curl -sS -H 'Host: more.test' -A 'Mozilla/5.0 (X11; rv:4.9) Gecko' http://127.0.0.1:18099/browser http://127.0.0.1:18099/browser?again
+status 0
+stdout 24
+[] [old] []
+[] [old] []
+
+stderr 0
+
+end
+step 94
 line 46
 nc -U ahead.sock < ahead.req | grep -v '^Date'
 status 0
@@ -1198,7 +1249,7 @@ Connection: close
 stderr 0
 
 end
-step 90
+step 95
 line 34
 nc -U ahead.sock < old-version.req
 status 0
@@ -1207,7 +1258,7 @@ stdout 0
 stderr 0
 
 end
-step 91
+step 96
 line 77
 setsid -f nc -l -U app.sock < answer.fcgi > asked.log 2> none.txt | sleep 0.5
 status 0
@@ -1219,7 +1270,7 @@ file 0755 special app.sock
 file 0644 encoded asked.log
 file 0644 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 none.txt
 end
-step 92
+step 97
 line 99
 curl -sS -H 'Host: front.test' -d abc -i 'http://127.0.0.1:18099/app.php/a/b?c=d' | grep -v '^Date'
 status 0
@@ -1236,9 +1287,9 @@ two
 
 stderr 0
 
-file 0644 65dd8925c38989fe286df17539f0ed27a7f5646ce106735d0a8ea7a8438813ea requests.txt
+file 0644 8cad2dc940471819e4df610c25ca1e56f49c89e52af0151e46573c5ed0cc161d requests.txt
 end
-step 93
+step 98
 line 9
 sleep 0.3
 status 0
@@ -1247,7 +1298,7 @@ stdout 0
 stderr 0
 
 end
-step 94
+step 99
 line 118
 tr -c '[:print:]' '\n' < asked.log | grep -o 'SCRIPT_FILENAME/.*\|PATH_INFO/.*\|QUERY_STRING.*\|CONTENT_LENGTH.*\|abc'
 status 0
@@ -1261,7 +1312,7 @@ abc
 stderr 0
 
 end
-step 95
+step 100
 line 77
 setsid -f nc -l -U wsgi.sock < answer.cgi > asked.log 2> none.txt | sleep 0.5
 status 0
@@ -1271,7 +1322,7 @@ stderr 0
 
 file 0755 special wsgi.sock
 end
-step 96
+step 101
 line 112
 curl -sS -H 'Host: front.test' -b a=1 -b b=2 -d abc -i 'http://127.0.0.1:18099/wsgi/a%20b?c=d' | grep -v '^Date'
 status 0
@@ -1288,9 +1339,9 @@ hello
 
 stderr 0
 
-file 0644 04b4af32429159d21b2553be4303621601b7da46348b53ab212f1ee7fe7dbaff requests.txt
+file 0644 70bc16b5f7f9132acc34a9e5b3ea7f2541f1083370b32563dc2c52e4eaefcfbe requests.txt
 end
-step 97
+step 102
 line 9
 sleep 0.3
 status 0
@@ -1299,7 +1350,7 @@ stdout 0
 stderr 0
 
 end
-step 98
+step 103
 line 16
 cat -v asked.log
 status 0
@@ -1309,7 +1360,7 @@ stdout 240
 stderr 0
 
 end
-step 99
+step 104
 line 77
 setsid -f nc -l -U scgi.sock < answer.cgi > asked.log 2> none.txt | sleep 0.5
 status 0
@@ -1319,7 +1370,7 @@ stderr 0
 
 file 0755 special scgi.sock
 end
-step 100
+step 105
 line 105
 curl -sS -H 'Host: front.test' -b a=1 -d abc -i 'http://127.0.0.1:18099/scgi/a%20b?c=d' | grep -v '^Date'
 status 0
@@ -1335,9 +1386,9 @@ hello
 
 stderr 0
 
-file 0644 c45dde8a23123b4b26616d1711a4ea22c0d9d31b72c8edbd83aed90365a4433b requests.txt
+file 0644 8699cb764f9f2ce011c9ba3f1662675b57585fc1d4a1d396334a423de759b756 requests.txt
 end
-step 101
+step 106
 line 9
 sleep 0.3
 status 0
@@ -1346,7 +1397,7 @@ stdout 0
 stderr 0
 
 end
-step 102
+step 107
 line 16
 cat -v asked.log
 status 0
@@ -1355,7 +1406,7 @@ stdout 203
 stderr 0
 
 end
-step 103
+step 108
 line 78
 setsid -f nc -l -U memory.sock < value.mem > asked.log 2> none.txt | sleep 0.5
 status 0
@@ -1365,7 +1416,7 @@ stderr 0
 
 file 0755 special memory.sock
 end
-step 104
+step 109
 line 87
 curl -sS -H 'Host: front.test' -i http://127.0.0.1:18099/memory/a%20b | grep -v '^Date'
 status 0
@@ -1380,9 +1431,9 @@ abcdefghijklmnopqrstuvwxyz
 
 stderr 0
 
-file 0644 8512f297c990d2f0f3009dba60b1e17d8c4ab0f5630195796a4db375ba5714a8 requests.txt
+file 0644 bf6af0def6dcff49d1c39d1a30c388a598907b9e1b49fbcf43903d1820bf912b requests.txt
 end
-step 105
+step 110
 line 13
 cat asked.log
 status 0
@@ -1392,7 +1443,7 @@ get page:/memory/a%20b
 stderr 0
 
 end
-step 106
+step 111
 line 81
 setsid -f nc -l -U memory.sock < no-value.mem > asked.log 2> none.txt | sleep 0.5
 status 0
@@ -1401,7 +1452,7 @@ stdout 0
 stderr 0
 
 end
-step 107
+step 112
 line 83
 curl -sS -H 'Host: front.test' -i http://127.0.0.1:18099/memory/c | grep -v '^Date'
 status 0
@@ -1416,9 +1467,9 @@ sorry
 
 stderr 0
 
-file 0644 a0199e9025a9624d2351200cb0e1d6e2d7a0e0c5cee112536dd4adffbe116a02 requests.txt
+file 0644 aa6010eeff97458d23019be518d4832b62271eff3f68ccbab94295e34b4047bf requests.txt
 end
-step 108
+step 113
 line 191
 curl -sS --http2-prior-knowledge -H 'Host: front.test' -H 'Content-Type: application/grpc' -H 'TE: trailers' -H 'Grpc-Timeout: 5S' -d abc -D - http://127.0.0.1:18099/calls/x | grep -v '^date'
 status 0
@@ -1434,9 +1485,9 @@ grpc-message: 5S
 
 stderr 0
 
-file 0644 6f0f624b1032bb678be741491462c19eb801a6ea5646f60b690ea29d536cc132 requests.txt
+file 0644 33cf3d32a560452dfeee439545f9356898cc60174ef8e07a3917500eb2181b7f requests.txt
 end
-step 109
+step 114
 line 170
 curl -sS --http2-prior-knowledge -H 'Host: front.test' -H 'Content-Type: application/grpc' -H 'TE: trailers' -d abc -i http://127.0.0.1:18099/calls/lost | grep -v '^date'
 status 0
@@ -1448,9 +1499,9 @@ grpc-status: 14
 
 stderr 0
 
-file 0644 0bfea67aac6bc61f5d3ac7de8a8af5ad487457e7a5f29a6089d34a614713353b requests.txt
+file 0644 d37172d810c238fc26f6e00ec9a365af470fd9979b848e9c0f93800b35303e4c requests.txt
 end
-step 110
+step 115
 line 93
 curl -sS -H 'Host: front.test' -o none.txt -w '%{http_code}\n' http://127.0.0.1:18099/doors/x
 status 0
@@ -1460,9 +1511,9 @@ stdout 4
 stderr 0
 
 file 0644 9371176869a945e2958e43b349397210a1b72b83f11c67e02e0be1f950254ef2 none.txt
-file 0644 ee467ffddc33ce81378e8248203731dc2d0071e319556f9709bc7e1957dd571a requests.txt
+file 0644 d7332f0efcfeecaaf1335170dffcf97eb01af4e2d7dca3e1f4f2f7919bcb2c41 requests.txt
 end
-step 111
+step 116
 line 109
 curl -sS -H 'Host: front.test' -H 'X-Key: old' -o none.txt -w '%{http_code}\n' http://127.0.0.1:18099/doors/x
 status 0
@@ -1472,9 +1523,9 @@ stdout 4
 stderr 0
 
 file 0644 32f2fa940d4b4fe19aca1e53a24e5aac29c57b7c5ee78588325b87f1b649c864 none.txt
-file 0644 7580def931858c12c4812cb950c4de71d73e4bc2c61c027a60e2016c169a2114 requests.txt
+file 0644 2c2ba3d779dc100ae607dfed81ce4f1f68dad2e1c401e8f4e7f4a607cdcbec9e requests.txt
 end
-step 112
+step 117
 line 106
 curl -sS -H 'Host: front.test' -H 'X-Key: anna' -d abc -i http://127.0.0.1:18099/doors/x | grep -v '^Date'
 status 0
@@ -1489,9 +1540,9 @@ POST /x HTTP/1.0 localhost from=anna secret= length=3
 
 stderr 0
 
-file 0644 20ddcc93ae36b15a36de33e3a0ab16c628d67318c786f3b63bbc7338938d3462 requests.txt
+file 0644 de5088eb2ee2d0f6cf964cf3ec57a7a098363d5cb2584c1f72a1a1020d41f328 requests.txt
 end
-step 113
+step 118
 line 68
 curl -sS -H 'Host: front.test' -d abc http://127.0.0.1:18099/twice/x
 status 0
@@ -1500,9 +1551,9 @@ POST /x HTTP/1.0 localhost from= secret= length=3
 
 stderr 0
 
-file 0644 6c14b7c55e8b9452a27880fde39c6021a2a597fb47a79ba13fa5336a9194beef requests.txt
+file 0644 27400c4eea01df555c93f1e13de203fe2b110c5db9fcab511abd7a0a67553234 requests.txt
 end
-step 114
+step 119
 line 97
 curl -sS -H 'Host: front.test' -H 'X-Key: 1' -i http://127.0.0.1:18099/cached/x | grep -v '^Date'
 status 0
@@ -1522,9 +1573,9 @@ stderr 0
 dir 0700 kept/c
 dir 0700 kept/c/04
 file 0600 encoded kept/c/04/1472599be4ff10c5bef3fd288ca0f04c
-file 0644 c49fcebafd0fdc726881599c346f03fba0ffb619b4b01708c4f44aff7c2109f4 requests.txt
+file 0644 b6602c98957ce93b6ae820d105f2f92ffe9b0f91d3186ea69e8ac336b4f78f43 requests.txt
 end
-step 115
+step 120
 line 104
 curl -sS -H 'Host: front.test' -H 'X-Key: 2' -r 4-8 -i http://127.0.0.1:18099/cached/x | grep -v '^Date'
 status 0
@@ -1541,9 +1592,9 @@ X-Cache: HIT
 
 stderr 0
 
-file 0644 a6ae1b03e2b7d55ca04f8ac03e32e42084fcda6a99d46083eafb841a99e67cef requests.txt
+file 0644 6debf96d3295e3a4f22b3fc9c3488a1f70d5d344c82f2fdf65361e6b91a9d842 requests.txt
 end
-step 116
+step 121
 line 105
 curl -sS -H 'Host: front.test' -H 'X-Key: 3' -i 'http://127.0.0.1:18099/cached/x?new=1' | grep -v '^Date'
 status 0
@@ -1560,9 +1611,9 @@ X-Cache: BYPASS
 
 stderr 0
 
-file 0644 11422341179e33a7217592a13f9ca820aa02b6417c68b3fe90e254f8c2f194f7 requests.txt
+file 0644 149889926d0ad68ad0f4db31e0313ebf580fe4df2b137527923a7ba3343be274 requests.txt
 end
-step 117
+step 122
 line 104
 curl -sS -H 'Host: front.test' -H 'X-Key: 4' -d abc -i http://127.0.0.1:18099/cached/x | grep -v '^Date'
 status 0
@@ -1578,9 +1629,9 @@ Last-Modified: Wed, 02 Dec 2026 10:00:00 GMT
 
 stderr 0
 
-file 0644 e48285a0fcddc77814f43e54d2a625fe0bda94d0a202762a8296819df71f0f40 requests.txt
+file 0644 014229f3036ff651f87c287ca636bde6cbac58c99776354096140424a027738d requests.txt
 end
-step 118
+step 123
 line 76
 curl -sS -H 'Host: front.test' -H 'X-Key: 5' http://127.0.0.1:18099/cached/x
 status 0
@@ -1589,9 +1640,9 @@ stdout 21
 
 stderr 0
 
-file 0644 e59e001feae0f02f2f46747ec0dac5cd33da92394598be2607632b3601ec8eef requests.txt
+file 0644 cf4794cfd8ad7e6130bd89af88ebfbee4a3b1301f42a7e78a17509e30a2abf01 requests.txt
 end
-step 119
+step 124
 line 80
 curl -sS -H 'Host: front.test' -o none.txt http://127.0.0.1:18099/soon | sleep 2
 status 0
@@ -1603,9 +1654,9 @@ dir 0700 kept/e
 dir 0700 kept/e/56
 file 0600 encoded kept/e/56/cd9bd96e12a2897f2f1e8a3e79a8956e
 file 0644 31385d508fa9c53d8893203da38dcf5163e4ca7d306d3738a568e2f4faa41b2f none.txt
-file 0644 434c312c6d2e014abb5613eb67687a469f20e96bd06ea50b1e5645c5be64b8b2 requests.txt
+file 0644 49a4e698889e0a0726c19684bcdae568ce1f4ca988af5e3c6d2a7d9fec7133a6 requests.txt
 end
-step 120
+step 125
 line 79
 curl -sS -H 'Host: front.test' -i http://127.0.0.1:18099/late | grep -v '^Date'
 status 0
@@ -1621,9 +1672,9 @@ GET /soon HTTP/1.0 localhost from= secret= length=
 
 stderr 0
 
-file 0644 052fd15f25c071e164fb20d31723fe1f958f73afbee0323b4303df327d4bbe5e requests.txt
+file 0644 dc708ab74127aa4f596a8180ce5c3855eaf7d8faab13f6bc5c929b445f352872 requests.txt
 end
-step 121
+step 126
 line 14
 cat copies.log
 status 0
@@ -1633,7 +1684,7 @@ POST /copied/twice/x 3
 stderr 0
 
 end
-step 122
+step 127
 line 41
 nginx -t -p . -e error.log -c caches.conf
 status 0
@@ -1646,7 +1697,7 @@ nginx: configuration file ./caches.conf test is successful
 dir 0700 kept/other
 file 0644 encoded other.pid
 end
-step 123
+step 128
 line 60
 curl -sS -H 'Host: front.test' http://127.0.0.1:18099/open/x
 status 0
@@ -1655,9 +1706,9 @@ stdout 20
 
 stderr 0
 
-file 0644 76d98c96f6801215615d9a60bad85b8487d64121c4ae87ecaed2b59154d13483 requests.txt
+file 0644 b5934288b48b3146f6d1a98013df0f2f103a6e52799adc0a6576f3d8b72001b4 requests.txt
 end
-step 124
+step 129
 line 90
 curl -sS -H 'Host: front.test' http://127.0.0.1:18099/kept/x http://127.0.0.1:18099/kept/y
 status 0
@@ -1667,9 +1718,9 @@ stdout 56
 
 stderr 0
 
-file 0644 aa43ba5adba8cda1314117514ee8eda4db1c24b3d3baaa66c2d49a22657324ed requests.txt
+file 0644 c5d11f6f0ea150d6a6de239b0831570780f4fb828846f19ca24df11dfb71ca3e requests.txt
 end
-step 125
+step 130
 line 92
 curl -sS -H 'Host: front.test' http://127.0.0.1:18099/again/x http://127.0.0.1:18099/again/y
 status 0
@@ -1679,9 +1730,9 @@ stdout 56
 
 stderr 0
 
-file 0644 214d2cd397384ba1afaf65fa6d7637fe2b3989d8774f57d58d350dab5fa5af46 requests.txt
+file 0644 611e0e229ea5a8758ccafed31543d82b007b103b2592360d9397112642ef7b2d requests.txt
 end
-step 126
+step 131
 line 97
 curl -sS -H 'Host: front.test' -o none.txt -w '%{http_code}\n' http://127.0.0.1:18099/other-name/
 status 0
@@ -1691,9 +1742,9 @@ stdout 4
 stderr 0
 
 file 0644 61b30d408583991fd69f3dec694e154cb652471e663328ad9c8482c9021ab5db none.txt
-file 0644 00c313dd8208d71a9052bf8985d44c8db5d05aa8e93dfe3fae94a8b8f03b01d9 requests.txt
+file 0644 4ef3e561ab99b0f94dabe42081f6da482f089c7676f4029402880b9ce3ee9f8e requests.txt
 end
-step 127
+step 132
 line 94
 curl -sS -H 'Host: front.test' -o none.txt -w '%{http_code}\n' http://127.0.0.1:18099/unknown/
 status 0
@@ -1702,9 +1753,9 @@ stdout 4
 
 stderr 0
 
-file 0644 8a757bc37c98b55d3dc5443a6a5f7c847a958b7ed4082709e03a846ffb46f6f7 requests.txt
+file 0644 b40b8918b296f50acf4fe33dca5ac55b7a68f197a963ac507bae09dc488a7c9e requests.txt
 end
-step 128
+step 133
 line 94
 curl -sS -H 'Host: front.test' -o none.txt -w '%{http_code}\n' http://127.0.0.1:18099/expired/
 status 0
@@ -1713,9 +1764,9 @@ stdout 4
 
 stderr 0
 
-file 0644 76ca09a70af1f0d75e015128d3dcac4a039af411b2e41f8d6d0874aea3135b46 requests.txt
+file 0644 6fc96d7ea53418bd23cf028d9d407a6bf8558ba87c942db703f5a8d22004237e requests.txt
 end
-step 129
+step 134
 line 108
 curl -sS -H 'Host: parts.test' -T site/about.html -i http://127.0.0.1:18099/drop/new/a.txt | grep -v '^Date'
 status 0
@@ -1733,7 +1784,7 @@ dir 0750 drop
 dir 0750 drop/new
 file 0640 473bca61a87e3877fe6d15ba53a4995e552554aa0b167240f61ce82c746f4c13 drop/new/a.txt
 end
-step 130
+step 135
 line 112
 curl -sS -H 'Host: parts.test' -T site/docs/guide.html -w '%{http_code}\n' http://127.0.0.1:18099/drop/new/a.txt
 status 0
@@ -1744,7 +1795,7 @@ stderr 0
 
 file 0640 3c4ce245f648db975c9387078ad7af1d870eef278c7596670cd46115c08a53c9 drop/new/a.txt
 end
-step 131
+step 136
 line 93
 curl -sS -H 'Host: parts.test' -X MKCOL -w '%{http_code}\n' http://127.0.0.1:18099/drop/made/
 status 0
@@ -1755,7 +1806,7 @@ stderr 0
 
 dir 0750 drop/made
 end
-step 132
+step 137
 line 131
 curl -sS -H 'Host: parts.test' -X COPY -H 'Destination: /drop/made/b.txt' -w '%{http_code}\n' http://127.0.0.1:18099/drop/new/a.txt
 status 0
@@ -1766,7 +1817,7 @@ stderr 0
 
 file 0640 3c4ce245f648db975c9387078ad7af1d870eef278c7596670cd46115c08a53c9 drop/made/b.txt
 end
-step 133
+step 138
 line 147
 curl -sS -H 'Host: parts.test' -X MOVE -H 'Destination: http://parts.test/drop/new/c.txt' -w '%{http_code}\n' http://127.0.0.1:18099/drop/new/a.txt
 status 0
@@ -1778,7 +1829,7 @@ stderr 0
 gone drop/new/a.txt
 file 0640 3c4ce245f648db975c9387078ad7af1d870eef278c7596670cd46115c08a53c9 drop/new/c.txt
 end
-step 134
+step 139
 line 161
 curl -sS -H 'Host: parts.test' -X COPY -H 'Destination: /drop/made/b.txt' -H 'Overwrite: F' -o none.txt -w '%{http_code}\n' http://127.0.0.1:18099/drop/new/c.txt
 status 0
@@ -1789,7 +1840,7 @@ stderr 0
 
 file 0644 d3e8b4f56fa1495b39836414c6da4949241880f2eaee4134eda6084a3d55ae6d none.txt
 end
-step 135
+step 140
 line 69
 curl -sS -H 'Host: parts.test' http://127.0.0.1:18099/drop/made/b.txt
 status 0
@@ -1799,7 +1850,7 @@ stdout 15
 stderr 0
 
 end
-step 136
+step 141
 line 93
 curl -sS -H 'Host: parts.test' -X DELETE -w '%{http_code}\n' http://127.0.0.1:18099/drop/new/
 status 0
@@ -1811,7 +1862,7 @@ stderr 0
 gone drop/new
 gone drop/new/c.txt
 end
-step 137
+step 142
 line 114
 curl -sS -H 'Host: parts.test' -X DELETE -o none.txt -w '%{http_code}\n' http://127.0.0.1:18099/framed/letters.txt
 status 0
@@ -1822,7 +1873,7 @@ stderr 0
 
 file 0644 dace2a571c147da773724738bb0b80d39c430cce12f770210d8f270e958db773 none.txt
 end
-step 138
+step 143
 line 99
 curl -sS -H 'Host: parts.test' -i http://127.0.0.1:18099/copies/files/letters.txt | grep -v '^Date'
 status 0
@@ -1844,7 +1895,7 @@ dir 0755 copies
 dir 0755 copies/files
 file 0644 1010a7e761610980ac591359c871f724de150f23440ebb5959ac4c0724c91d91 copies/files/letters.txt
 end
-step 139
+step 144
 line 107
 curl -sS -H 'Host: parts.test' -o none.txt -w '%{http_code}\n' http://127.0.0.1:18099/copies/files/none.txt
 status 0
@@ -1855,7 +1906,7 @@ stderr 0
 
 file 0644 55f7d9e99b8e2d4e0e193b2f0275501e6d9c1ebd29cadbea6a0da48a8587e3e0 none.txt
 end
-step 140
+step 145
 line 68
 curl -sS -H 'Host: parts.test' -d abc http://127.0.0.1:18099/filed/x
 status 0
@@ -1865,7 +1916,7 @@ POST /filed/x HTTP/1.0 localhost from=yes secret= length=
 stderr 0
 
 end
-step 141
+step 146
 line 105
 curl -sS -H 'Host: parts.test' -i 'http://127.0.0.1:18099/pages/page.html?name=<b>&n=5' | grep -v '^Date'
 status 0
@@ -1892,7 +1943,7 @@ abcdefghijklmnopqrstuvwxyz
 stderr 0
 
 end
-step 142
+step 147
 line 69
 curl -sS -H 'Host: parts.test' http://127.0.0.1:18099/pages/page.html
 status 0
@@ -1913,7 +1964,7 @@ abcdefghijklmnopqrstuvwxyz
 stderr 0
 
 end
-step 143
+step 148
 line 69
 curl -sS -H 'Host: parts.test' http://127.0.0.1:18099/pages/self.html
 status 0
@@ -1922,7 +1973,7 @@ xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx[an error occurred while pro
 stderr 0
 
 end
-step 144
+step 149
 line 93
 curl -sS -H 'Host: parts.test' -i http://127.0.0.1:18099/framed/letters.txt | grep -v '^Date'
 status 0
@@ -1942,7 +1993,7 @@ abcdefghijklmnopqrstuvwxyz
 stderr 0
 
 end
-step 145
+step 150
 line 102
 curl -sS -H 'Host: parts.test' -r 12-14 -i http://127.0.0.1:18099/slices/letters.txt | grep -v '^Date'
 status 0
@@ -1965,7 +2016,7 @@ dir 0700 kept/0
 dir 0700 kept/0/3b
 file 0600 encoded kept/0/3b/56d9780f1366027bff62bfa91d3603b0
 end
-step 146
+step 151
 line 101
 curl -sS -H 'Host: parts.test' -r 8-22 -i http://127.0.0.1:18099/slices/letters.txt | grep -v '^Date'
 status 0
@@ -1991,7 +2042,7 @@ dir 0700 kept/4
 dir 0700 kept/4/75
 file 0600 encoded kept/4/75/3e5ac62350decca99542548a8d341754
 end
-step 147
+step 152
 line 93
 curl -sS -H 'Host: parts.test' -i http://127.0.0.1:18099/slices/letters.txt | grep -v '^Date'
 status 0
@@ -2011,7 +2062,7 @@ abcdefghijklmnopqrstuvwxyz
 stderr 0
 
 end
-step 148
+step 153
 line 110
 curl -sS -H 'Host: parts.test' -i http://127.0.0.1:18099/new | grep -o '^\[.*\|^Set-Cookie: who=AQIDB\|==; .*'
 status 0
@@ -2023,7 +2074,7 @@ Set-Cookie: who=AQIDB
 stderr 0
 
 end
-step 149
+step 154
 line 112
 curl -sS -H 'Host: parts.test' -b who=AQIDBAUGBwgJCgsMDQ4PEA== -i http://127.0.0.1:18099/known | grep -v '^Date'
 status 0
@@ -2039,7 +2090,7 @@ who=04030201080706050C0B0A09100F0E0D []
 stderr 0
 
 end
-step 150
+step 155
 line 90
 curl -sS -H 'Host: parts.test' -b who=AQIDBAUGBwgJCgsMDQ4PEA== http://127.0.0.1:18099/seen
 status 0
@@ -2049,7 +2100,7 @@ who=04030201080706050C0B0A09100F0E0D []
 stderr 0
 
 end
-step 151
+step 156
 line 54
 nc 127.0.0.1 18099 < old-version.req | grep -v '^Date'
 status 0
@@ -2067,9 +2118,9 @@ Accept-Ranges: bytes
 
 stderr 0
 
-file 0644 bded282b9160521151301f5070c4ed2fb1958831f97618e095b745b8db4128ea requests.txt
+file 0644 ec75b595ec32e864c9eaa733a9a49adeb66c6dcb13fadf0f883ef77145e47af3 requests.txt
 end
-step 152
+step 157
 line 50
 nc 127.0.0.1 18099 < no-host.req | grep -v '^Date'
 status 0
@@ -2090,9 +2141,9 @@ Connection: close
 
 stderr 0
 
-file 0644 3447e4a70d6f5cb05f7db732c0a1056a20cae6e2cdcc55d0b2f9dbb906461af1 requests.txt
+file 0644 25d17b1bb32800fa1b0802dd91c7f9ae7b71048307554ac331609046992126aa requests.txt
 end
-step 153
+step 158
 line 49
 nc 127.0.0.1 18099 < climbs.req | grep -v '^Date'
 status 0
@@ -2113,9 +2164,9 @@ Connection: close
 
 stderr 0
 
-file 0644 0d0c6f6b24b1cfc69136972d5c9c7225bd4c12a08e6e767b4783f08f9d7e335e requests.txt
+file 0644 335aed38535bcb9a5ff181daa17f4dd71c69d40db4fb7dbadd4d9304efd65ba3 requests.txt
 end
-step 154
+step 159
 line 53
 nc 127.0.0.1 18099 < bad-escape.req | grep -v '^Date'
 status 0
@@ -2136,9 +2187,9 @@ Connection: close
 
 stderr 0
 
-file 0644 01f8e1fb04fa0b0516a15e3e72087a8cb0a98c39610c43fef4c004301160bb9f requests.txt
+file 0644 f0c1b4226487ec704ed6e3196076f6c33ecfec2efc3b1832c384dccc856d4226 requests.txt
 end
-step 155
+step 160
 line 51
 nc 127.0.0.1 18099 < nonsense.req | grep -v '^Date'
 status 0
@@ -2159,9 +2210,9 @@ Connection: close
 
 stderr 0
 
-file 0644 09fd496f63a6ab75477502c34786cb490874325b6cd0b055dbee779db17d92f3 requests.txt
+file 0644 8528815b2714566aae2027b6438be4624af469d89eb62cc52d258797315a273d requests.txt
 end
-step 156
+step 161
 line 48
 nc 127.0.0.1 18099 < blank.req | grep -v '^Date'
 status 0
@@ -2182,9 +2233,9 @@ Connection: close
 
 stderr 0
 
-file 0644 74687f37730fc87afcd54e5ad50233a55d5413545e7d2c69beedfb65c3184c0c requests.txt
+file 0644 4e68c0868ada26458b0daa3d6a7e988ade1762526d87f9d0d155ac3f310e3292 requests.txt
 end
-step 157
+step 162
 line 56
 nc 127.0.0.1 18099 < two.req | grep -v '^Date\|^Expires'
 status 0
@@ -2210,9 +2261,9 @@ plain
 
 stderr 0
 
-file 0644 4fcb0c201554a37bc022290f23fb555ebb61240801a9735088a359d7dd958744 requests.txt
+file 0644 aa21a873b4c8f3d34220d03051caa820d4acc908018f6cb7a149fddfc079e01c requests.txt
 end
-step 158
+step 163
 line 54
 nc 127.0.0.1 18099 < two-lengths.req | grep -v '^Date'
 status 0
@@ -2233,9 +2284,9 @@ Connection: close
 
 stderr 0
 
-file 0644 80e886b33ed987b9dc7415ad24c4a5171ccb4b2d2e59b61ff4529c3875694132 requests.txt
+file 0644 d7df665f4f788bf840a342435ce3a5259064277f3e69416989c1c1ec4971635e requests.txt
 end
-step 159
+step 164
 line 52
 nc 127.0.0.1 18099 < two-hosts.req | grep -v '^Date'
 status 0
@@ -2256,9 +2307,9 @@ Connection: close
 
 stderr 0
 
-file 0644 14119993a22e9190c19f22aba047316d1d4780467873b80d52520f333dd6c2bf requests.txt
+file 0644 57a518e0676356b912fd501aaadd40aef593b8f29af17fa8c378709cdc685deb requests.txt
 end
-step 160
+step 165
 line 26
 cp wrong.conf servers.conf
 status 0
@@ -2268,7 +2319,7 @@ stderr 0
 
 file 0644 5dabf1f114da06955b418ad88b9db659a980ccce2467304dd4e6a84f8205cdfa servers.conf
 end
-step 161
+step 166
 line 39
 nginx -t -p . -e error.log -c site.conf
 status 1
@@ -2279,7 +2330,7 @@ nginx: [emerg] invalid parameter "nowhere" in ./servers.conf:20
 nginx: configuration file ./site.conf test failed
 
 end
-step 162
+step 167
 line 46
 nginx -s reload -p . -e error.log -c site.conf
 status 1
@@ -2289,7 +2340,7 @@ stderr 64
 nginx: [emerg] invalid parameter "nowhere" in ./servers.conf:20
 
 end
-step 163
+step 168
 line 28
 cp changed.conf servers.conf
 status 0
@@ -2299,7 +2350,7 @@ stderr 0
 
 file 0644 6a545cc580782c8d2e785263b2a9563bff6f12d6c98cfa5ad1b81e55cb71def5 servers.conf
 end
-step 164
+step 169
 line 22
 cp renewed.pem one.pem
 status 0
@@ -2309,7 +2360,7 @@ stderr 0
 
 file 0644 facea272c809f257b30dc0e8d5bfccc9e2e0111f0db40f4a035abe10038c7c56 one.pem
 end
-step 165
+step 170
 line 22
 cp renewed.key one.key
 status 0
@@ -2319,7 +2370,7 @@ stderr 0
 
 file 0644 48239e4308dcec53af036491e65d6748b4e67172ac7a25001fe318efb10d5c27 one.key
 end
-step 166
+step 171
 line 58
 nginx -s reload -p . -e error.log -c site.conf | sleep 0.5
 status 0
@@ -2328,7 +2379,7 @@ stdout 0
 stderr 0
 
 end
-step 167
+step 172
 line 75
 curl -sS --unix-socket tls.sock --cacert renewed.pem https://one.test/about
 status 0
@@ -2337,9 +2388,9 @@ stdout 13
 
 stderr 0
 
-file 0644 92d2661709c5d40f0257400d644b40ec81daaffd1895c27774619584b9939e9e requests.txt
+file 0644 96d0bd322e0dc41ca06003f52e344b5ae425ff313cca151b6c2a3607dc3d4376 requests.txt
 end
-step 168
+step 173
 line 83
 curl -sS -o none.txt -w '%{http_code} %{redirect_url}\n' http://127.0.0.1:18099/old
 status 0
@@ -2349,13 +2400,13 @@ stdout 33
 stderr 0
 
 file 0644 43a81fb3d47b34e7d42d6b8444f592ed9251b8e57db8f67d32419aa40b1480d0 none.txt
-file 0644 a63b0544fbc5df5d9aed10e363cc51b64d65d12e10fe51e6523e249cc7d4ef2c requests.txt
+file 0644 993ab2a54fca4dfe178be1bd842675c7157cc810fe3aec6f296e23ea76e88616 requests.txt
 end
-step 169
+step 174
 line 16
 cat requests.txt
 status 0
-stdout 5925
+stdout 5966
 - one.test "GET / HTTP/1.1" 200 22 "-"
 - one.test "GET /about HTTP/1.1" 200 13 "-"
 - one.test "GET /docs HTTP/1.1" 301 162 "-"
@@ -2420,6 +2471,7 @@ user one.test "GET /private/ HTTP/1.1" 401 172 "-"
 - one.test "GET /secure HTTP/2.0" 200 28 "-"
 - one.test "GET /about HTTP/1.1" 200 13 "-"
 - *.two.test "GET /guide HTTP/2.0" 200 15 "-"
+- b.two.test "GET / HTTP/2.0" 200 15 "-"
 - one.test "GET /docs HTTP/2.0" 301 162 "-"
 - one.test "GET /files/letters.txt HTTP/2.0" 200 27 "-"
 - one.test "GET /say/anna HTTP/2.0" 200 12 "-"
@@ -2479,7 +2531,7 @@ user one.test "GET /private/ HTTP/1.1" 401 172 "-"
 stderr 0
 
 end
-step 170
+step 175
 line 26
 mv requests.txt before.txt
 status 0
@@ -2487,10 +2539,10 @@ stdout 0
 
 stderr 0
 
-file 0644 a63b0544fbc5df5d9aed10e363cc51b64d65d12e10fe51e6523e249cc7d4ef2c before.txt
+file 0644 993ab2a54fca4dfe178be1bd842675c7157cc810fe3aec6f296e23ea76e88616 before.txt
 gone requests.txt
 end
-step 171
+step 176
 line 58
 nginx -s reopen -p . -e error.log -c site.conf | sleep 0.5
 status 0
@@ -2500,7 +2552,7 @@ stderr 0
 
 file 0644 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 requests.txt
 end
-step 172
+step 177
 line 55
 curl -sS -e http://a.test/ http://127.0.0.1:18099/about
 status 0
@@ -2511,7 +2563,7 @@ stderr 0
 
 file 0644 8396454d048bceefc95e9f34b413fe1b0e45b0f25846e202f6471047bf1ffcd5 requests.txt
 end
-step 173
+step 178
 line 16
 cat requests.txt
 status 0
@@ -2521,14 +2573,14 @@ stdout 57
 stderr 0
 
 end
-step 174
+step 179
 line 43
 cut -d ' ' -f 6 before.txt | sort | uniq -c
 status 0
 stdout 255
       1 "-"
       1 /about
-     70 200
+     71 200
       3 201
       3 204
       5 206
@@ -2551,7 +2603,7 @@ stdout 255
 stderr 0
 
 end
-step 175
+step 180
 line 67
 grep -o 'client sent invalid .*, client' error.log | sort | uniq -c
 status 0
@@ -2562,7 +2614,7 @@ stdout 155
 stderr 0
 
 end
-step 176
+step 181
 line 60
 grep -o 'upstream SSL .*, client' error.log | sort | uniq -c
 status 0
@@ -2574,7 +2626,7 @@ stdout 337
 stderr 0
 
 end
-step 177
+step 182
 line 56
 nginx -s quit -p . -e error.log -c site.conf | sleep 0.5
 status 0
@@ -2590,7 +2642,7 @@ gone site.pid
 gone tls.sock
 gone web.sock
 end
-step 178
+step 183
 line 32
 curl -sS http://127.0.0.1:18099/
 status 7
@@ -2600,7 +2652,7 @@ stderr 92
 curl: (7) Failed to connect to 127.0.0.1 port 18099 after 0 ms: Could not connect to server
 
 end
-step 179
+step 184
 line 12
 cat site.pid
 status 1
@@ -2610,7 +2662,7 @@ stderr 41
 cat: site.pid: No such file or directory
 
 end
-step 180
+step 185
 line 44
 nginx -s quit -p . -e error.log -c site.conf
 status 1
@@ -2620,7 +2672,7 @@ stderr 73
 nginx: [error] open() "./site.pid" failed (2: No such file or directory)
 
 end
-step 181
+step 186
 line 36
 nginx -p . -e error.log -c site.conf
 status 0
@@ -2636,7 +2688,7 @@ file 0644 encoded site.pid
 file 0666 special tls.sock
 file 0666 special web.sock
 end
-step 182
+step 187
 line 53
 curl -sS --unix-socket web.sock http://one.test/about
 status 0
@@ -2647,7 +2699,7 @@ stderr 0
 
 file 0644 496ec01d7315c9ce628892591ba7245817828803cd59a4675a797fdb4c4653cf requests.txt
 end
-step 183
+step 188
 line 56
 nginx -s stop -p . -e error.log -c site.conf | sleep 0.5
 status 0
@@ -2663,7 +2715,7 @@ gone site.pid
 gone tls.sock
 gone web.sock
 end
-step 184
+step 189
 line 12
 cat web.sock
 status 1
@@ -2673,7 +2725,7 @@ stderr 41
 cat: web.sock: No such file or directory
 
 end
-step 185
+step 190
 line 12
 mkdir linked
 status 0
@@ -2683,7 +2735,7 @@ stderr 0
 
 dir 0755 linked
 end
-step 186
+step 191
 line 42
 ln -s ../site/index.html linked/index.html
 status 0
@@ -2693,7 +2745,7 @@ stderr 0
 
 link ../site/index.html linked/index.html
 end
-step 187
+step 192
 line 40
 nginx -t -p . -e error.log -c small.conf
 status 0
@@ -2706,7 +2758,7 @@ nginx: configuration file ./small.conf test is successful
 file 0644 encoded packed.log
 file 0644 encoded small.pid
 end
-step 188
+step 193
 line 37
 nginx -p . -e error.log -c small.conf
 status 0
@@ -2716,7 +2768,7 @@ stderr 0
 
 file 0666 special door.sock
 end
-step 189
+step 194
 line 42
 curl -sS http://127.0.0.1:18099/about.html
 status 0
@@ -2726,7 +2778,7 @@ stdout 13
 stderr 0
 
 end
-step 190
+step 195
 line 39
 mv site/docs/guide.html site/about.html
 status 0
@@ -2737,7 +2789,7 @@ stderr 0
 file 0644 3c4ce245f648db975c9387078ad7af1d870eef278c7596670cd46115c08a53c9 site/about.html
 gone site/docs/guide.html
 end
-step 191
+step 196
 line 42
 curl -sS http://127.0.0.1:18099/about.html
 status 0
@@ -2747,7 +2799,7 @@ stdout 13
 stderr 0
 
 end
-step 192
+step 197
 line 77
 curl -sS -r 3-20 -i http://127.0.0.1:18099/read/letters.txt | grep -v '^Date'
 status 0
@@ -2766,7 +2818,7 @@ defghijklmnopqrstu
 stderr 0
 
 end
-step 193
+step 198
 line 68
 curl -sS -i http://127.0.0.1:18099/letters/abc.txt | grep -v '^Date'
 status 0
@@ -2784,7 +2836,7 @@ abc абв
 stderr 0
 
 end
-step 194
+step 199
 line 81
 curl -sS -o none.txt -w '%{http_code}\n' http://127.0.0.1:18099/linked/index.html
 status 0
@@ -2795,7 +2847,7 @@ stderr 0
 
 file 0644 32f2fa940d4b4fe19aca1e53a24e5aac29c57b7c5ee78588325b87f1b649c864 none.txt
 end
-step 195
+step 200
 line 46
 curl -sS http://127.0.0.1:18099/own/index.html
 status 0
@@ -2805,7 +2857,7 @@ stdout 22
 stderr 0
 
 end
-step 196
+step 201
 line 52
 curl -sSk --unix-socket door.sock https://door.test/
 status 0
@@ -2816,7 +2868,7 @@ NONE  TLS_AES_128_GCM_SHA256
 stderr 0
 
 end
-step 197
+step 202
 line 83
 curl -sSk --unix-socket door.sock --cert anna.pem --key anna.key https://door.test/
 status 0
@@ -2827,7 +2879,7 @@ CN=anna,O=Example, from /O=Example/CN=Authority
 stderr 0
 
 end
-step 198
+step 203
 line 100
 curl -sSk --unix-socket door.sock --cert anna.pem --key anna.key --tls-max 1.2 https://door.test/app
 status 0
@@ -2837,7 +2889,7 @@ CN=anna,O=Example 07
 stderr 0
 
 end
-step 199
+step 204
 line 101
 curl -sSk --unix-socket door.sock --cert two.pem --key two.key -w '%{http_code}\n' https://door.test/
 status 0
@@ -2848,7 +2900,7 @@ FAILED:self-signed certificate
 stderr 0
 
 end
-step 200
+step 205
 line 83
 curl -sSk --unix-socket door.sock --cert anna.pem --key anna.key https://shut.test/
 status 0
@@ -2858,7 +2910,7 @@ come in
 stderr 0
 
 end
-step 201
+step 206
 line 72
 curl -sSk --unix-socket door.sock -w '%{http_code}\n' https://shut.test/
 status 0
@@ -2869,7 +2921,7 @@ who are you?
 stderr 0
 
 end
-step 202
+step 207
 line 214
 curl -sSk --http3-only --resolve fast.test:18099:127.0.0.1 -i -r 3-20 https://fast.test:18099/ https://fast.test:18099/nowhere https://fast.test:18099/files/letters.txt https://fast.test:18099/app | grep -v '^date'
 status 0
@@ -2914,7 +2966,7 @@ GET
 stderr 0
 
 end
-step 203
+step 208
 line 149
 curl -sSk --http3-only --resolve fast.test:18099:127.0.0.1 -d 0123456789a -o none.txt -w '%{http_version} %{http_code}\n' https://fast.test:18099/app
 status 0
@@ -2925,7 +2977,7 @@ stderr 0
 
 file 0644 fdf9229ad3bea8e754a94171f5a8059ccb142b9381400648b08abfad0cfeed28 none.txt
 end
-step 204
+step 209
 line 129
 curl -sSk --http3-only --resolve fast.test:18099:127.0.0.1 -Z -o 'quick#1.txt' 'https://fast.test:18099/files/letters.txt#[1-12]'
 status 0
@@ -2946,7 +2998,7 @@ file 0644 1010a7e761610980ac591359c871f724de150f23440ebb5959ac4c0724c91d91 quick
 file 0644 1010a7e761610980ac591359c871f724de150f23440ebb5959ac4c0724c91d91 quick8.txt
 file 0644 1010a7e761610980ac591359c871f724de150f23440ebb5959ac4c0724c91d91 quick9.txt
 end
-step 205
+step 210
 line 57
 nginx -s quit -p . -e error.log -c small.conf | sleep 0.5
 status 0
@@ -2957,7 +3009,7 @@ stderr 0
 gone door.sock
 gone small.pid
 end
-step 206
+step 211
 line 22
 gunzip -c < packed.log
 status 0

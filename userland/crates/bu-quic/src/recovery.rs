@@ -75,6 +75,10 @@ pub(crate) struct Congestion {
     last: Option<Instant>,
     /// What Reno's window would be (section 4.3).
     reno: f64,
+    /// The bytes that arrive in a second, as an average over the last round trips, and those of
+    /// the present one with its start.
+    rate: f64,
+    round: (f64, Option<Instant>),
     /// When and how fast the next packets can go out (RFC 9002 section 7.7).
     tokens: f64,
     filled: Option<Instant>,
@@ -93,6 +97,8 @@ impl Congestion {
             grown: Duration::ZERO,
             last: None,
             reno: 0.0,
+            rate: 0.0,
+            round: (0.0, None),
             tokens: 0.0,
             filled: None,
         }
@@ -111,6 +117,7 @@ impl Congestion {
         trip: &Trip,
     ) {
         let bytes = bytes as f64;
+        self.measure(bytes, now, trip);
         if !limited || self.since.is_some_and(|since| sent <= since) {
             self.last = Some(now);
             return;
@@ -139,8 +146,23 @@ impl Congestion {
         self.window += (goal - self.window) * bytes / self.window;
         self.window = self.window.max(self.reno);
     }
-    /// A packet that was sent at this time is lost.
-    pub(crate) fn lost(&mut self, sent: Instant, now: Instant) {
+    /// Find out how much arrives in a second.
+    fn measure(&mut self, bytes: f64, now: Instant, trip: &Trip) {
+        let start = *self.round.1.get_or_insert(now);
+        let time = now - start;
+        if time >= trip.smooth.max(TICK) {
+            let rate = self.round.0 / time.as_secs_f64();
+            // While the window grows, an average is behind it.
+            self.rate = rate.max((7.0 * self.rate + rate) / 8.0);
+            self.round = (0.0, Some(now));
+        }
+        self.round.0 += bytes;
+    }
+    /// A packet that was sent at this time is lost. A network whose queues are full takes much
+    /// longer than its shortest time, and then the window shrinks as CUBIC has it. Where bytes
+    /// arrive as fast as the window lets them, the packet got lost on its way, and the window
+    /// goes back only to what the path did carry, which is the rule of TCP Westwood+.
+    pub(crate) fn lost(&mut self, sent: Instant, now: Instant, trip: &Trip) {
         if self.since.is_some_and(|since| sent <= since) {
             return;
         }
@@ -151,9 +173,15 @@ impl Congestion {
         } else {
             self.window
         };
-        self.window = (self.window * SHRINK).max(2.0 * self.packet);
+        let carried = self.rate * trip.least.as_secs_f64();
+        let least = (self.window * SHRINK).max(2.0 * self.packet);
+        self.window = carried.min(self.window).max(least);
         self.threshold = self.window;
         self.reno = self.window;
+        if self.window > least {
+            // The place to grow back to is this one, and from here Reno's steps count.
+            self.before = self.window;
+        }
         let segments = (self.before - self.window).max(0.0) / self.packet;
         self.way = (segments / SCALE).cbrt();
         self.grown = Duration::ZERO;
@@ -179,10 +207,16 @@ impl Congestion {
     /// When the next packet can go out, or None for now.
     pub(crate) fn pause(&mut self, now: Instant, trip: &Trip) -> Option<Instant> {
         // The least number of packets in a burst, and the bytes of the time
-        // that a sleep takes at least.
+        // that a sleep takes at least. The other side may answer a whole burst
+        // with one packet. Where packets get lost, a window has several bursts,
+        // so that the loss of one answer does not stop everything.
         const SLEEP: f64 = 0.002;
         let rate = self.rate(trip);
-        let most = (10.0 * self.packet).max(rate * SLEEP);
+        let burst = match self.since {
+            Some(_) => (self.window / 4.0).clamp(2.0 * self.packet, 10.0 * self.packet),
+            None => 10.0 * self.packet,
+        };
+        let most = burst.max(rate * SLEEP);
         match self.filled {
             None => self.tokens = most,
             Some(then) => {
@@ -195,7 +229,7 @@ impl Congestion {
             return None;
         }
         // Wait for some more than one packet, as each wait costs time too.
-        let wait = (most / 4.0 - self.tokens) / rate;
+        let wait = ((most / 4.0).max(self.packet) - self.tokens) / rate;
         Some(now + Duration::from_secs_f64(wait.clamp(0.0001, 1.0)))
     }
 }
@@ -233,10 +267,10 @@ mod tests {
         let before = own.window;
         assert!(before > 1_000_000.0);
         let mut now = start + MS;
-        own.lost(start, now);
+        own.lost(start, now, &trip);
         assert_eq!(own.window, before * SHRINK);
         // A second loss of the same time changes nothing.
-        own.lost(start, now + MS);
+        own.lost(start, now + MS, &trip);
         assert_eq!(own.window, before * SHRINK);
         let way = own.way;
         let mut time = 0.0;
@@ -251,6 +285,32 @@ mod tests {
         assert!((time - way).abs() < way / 5.0, "{time} {way}");
         own.collapsed();
         assert_eq!(own.window, 2000.0);
+    }
+
+    /// A loss on a path without queues takes the window back to what arrived, and one where full
+    /// queues make the trips long shrinks it as CUBIC does.
+    #[test]
+    fn a_loss_on_the_way() {
+        for (trips, part) in [(100, 0.9), (300, SHRINK)] {
+            let start = Instant::now();
+            let mut trip = Trip::default();
+            trip.sample(100 * MS, Duration::ZERO, start);
+            for _ in 0..100 {
+                trip.sample(trips * MS, Duration::ZERO, start);
+            }
+            let mut own = Congestion::new(1000);
+            own.window = 100_000.0;
+            own.threshold = 0.0;
+            let mut now = start;
+            for _ in 0..=10 {
+                // Of each ten packets, nine arrive.
+                own.arrived(90_000, now, false, now, &trip);
+                now += trips * MS;
+            }
+            own.lost(now, now, &trip);
+            let found = own.window / 100_000.0;
+            assert!((found - part).abs() < 0.01, "{found} {part}");
+        }
     }
 
     #[test]

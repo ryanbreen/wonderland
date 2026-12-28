@@ -2,8 +2,9 @@
 //! section 6.2, and RFC 9204 section 4.2).
 use crate::{
     code, ensure, frame, qpack, Buffer, Fault, CANCEL_PUSH, CONTROL, DATA, DECODER, ENCODER,
-    GOAWAY, HEADERS, MAX_PUSH_ID, PUSH, PUSH_PROMISE, SETTINGS,
+    GOAWAY, HEADERS, MAX_PUSH_ID, PRIORITY_UPDATE, PUSH, PUSH_PROMISE, SETTINGS,
 };
+use bu_http::priority::Priority;
 use bu_quic::{put, Connection, Input, Read as Part};
 
 /// A stream that the other side opened.
@@ -28,6 +29,8 @@ pub(crate) struct Control {
     /// The kinds of control streams that there were, a bit for each.
     kinds: u64,
     pub settled: bool,
+    /// The places that a client wants for its answers, which the caller takes away.
+    pub ranks: Vec<(u64, Option<Priority>)>,
     /// The number of the last goodbye.
     pub goodbye: Option<u64>,
 }
@@ -61,6 +64,7 @@ impl Control {
             peers: Vec::new(),
             kinds: 0,
             settled: false,
+            ranks: Vec::new(),
             goodbye: None,
         })
     }
@@ -182,6 +186,11 @@ impl Control {
                     ensure(false, code::FRAME_UNEXPECTED, "a frame in the wrong stream")?;
                 }
                 CANCEL_PUSH => ensure(false, code::ID, "a push that no one allowed")?,
+                _ if PRIORITY_UPDATE.contains(&kind) => {
+                    let reason = "a frame in the wrong stream";
+                    ensure(self.is_server, code::FRAME_UNEXPECTED, reason)?;
+                    ensure(size <= MOST, code::EXCESSIVE, "a frame too large")?;
+                }
                 _ => {
                     peer.skip = size;
                     continue;
@@ -202,6 +211,14 @@ impl Control {
                         connection.write(id, &[ENCODER as u8]);
                     }
                 }
+            } else if kind != GOAWAY {
+                let mut input = Input(payload);
+                let id = input.number();
+                let id = id.ok_or(Fault::Protocol(code::FRAME, "invalid priority"))?;
+                // This side pushes nothing, so that there is no other stream to speak of.
+                let fits = kind == PRIORITY_UPDATE[0] && id % 4 == 0 && connection.allows(id);
+                ensure(fits, code::ID, "a priority for no request")?;
+                self.ranks.push((id, Priority::read(input.0)));
             } else {
                 let mut input = Input(payload);
                 let last = input.number().filter(|_| input.is_empty());

@@ -54,6 +54,8 @@ const SETTINGS: u64 = 4;
 const PUSH_PROMISE: u64 = 5;
 const GOAWAY: u64 = 7;
 const MAX_PUSH_ID: u64 = 13;
+/// RFC 9218 section 7.2: for a request, and for a push.
+const PRIORITY_UPDATE: [u64; 2] = [0xf_0700, 0xf_0701];
 const CONTROL: u64 = 0;
 const PUSH: u64 = 1;
 const ENCODER: u64 = 2;

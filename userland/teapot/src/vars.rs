@@ -15,7 +15,7 @@ pub const LINK: usize = usize::MAX;
 pub const ROOT: usize = usize::MAX - 1;
 
 /// The value of an argument of a query, as it came.
-fn argument<'a>(args: &'a [u8], name: &[u8]) -> Option<&'a [u8]> {
+pub fn argument<'a>(args: &'a [u8], name: &[u8]) -> Option<&'a [u8]> {
     args.split(|byte| *byte == b'&').find_map(|pair| {
         let (known, value) = pair.split_at_checked(name.len())?;
         value
@@ -176,6 +176,19 @@ impl Exchange {
             Var::RealipAddr => text(self.link.client()),
             Var::RealipPort => port(self.link.peer.get()),
             Var::Connections(doing) => text(self.connected(*doing).to_string()),
+            Var::Browser(is_modern) => {
+                let settings = self.settings();
+                let value = match is_modern {
+                    true => &settings.modern_browser_value,
+                    false => &settings.ancient_browser_value,
+                };
+                Some(if self.is_modern() == *is_modern {
+                    value.to_vec()
+                } else {
+                    Vec::new()
+                })
+            }
+            Var::Msie => Some(if self.is_msie() { "1" } else { "" }.into()),
             Var::InvalidReferer => Some(if self.is_referred() { "" } else { "1" }.into()),
             Var::RemoteUser => {
                 crate::access::credentials(request.field("authorization")?).map(|(user, _)| user)
@@ -218,6 +231,7 @@ impl Exchange {
             Var::Scheme => Some(self.link.scheme().into()),
             Var::Https => Some(if self.link.has_tls() { &b"on"[..] } else { b"" }.into()),
             Var::Tls(fact) => fact.of(self.link.agreed.get()?),
+            Var::Early => self.link.is_early.get().then(|| b"1".to_vec()),
             Var::SecureLink => self.secure_link(),
             Var::SecureLinkExpires => self.link_end.clone(),
             Var::SliceRange => self.slice_range(),
@@ -267,7 +281,7 @@ impl Exchange {
             Var::TimeLocal => Some(self.clock.now().local.clone().into()),
             Var::Uri => Some(&self.path).filter(|path| !path.is_empty()).cloned(),
             Var::Empty => Some(Vec::new()),
-            Var::Absent => None,
+
             Var::CacheModified if self.kept == Some(Kept::Expired) => self.known[0].clone(),
             Var::CacheEtag if self.kept == Some(Kept::Expired) => self.known[1].clone(),
             Var::CacheModified | Var::CacheEtag => None,

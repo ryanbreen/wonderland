@@ -1,5 +1,6 @@
 //! What a configuration says, as the server uses it.
 use crate::{
+    browser::Modern,
     callers::Demand,
     cgi::Param,
     charset::Table,
@@ -18,13 +19,14 @@ use crate::{
     resolver::Resolver,
     sessions::Memory,
     split::Shares,
+    status::Staplers,
     tls::Cache,
     upstream::Group,
     userid,
     value::{Names, Pattern, Value, Var},
 };
 use bu_time::Zone;
-use bu_tls::Version;
+use bu_tls::{server::Asks, Version};
 use std::{
     cell::RefCell, collections::HashMap, net::IpAddr, ops::RangeInclusive, rc::Rc, time::Duration,
 };
@@ -289,6 +291,9 @@ settings! {
     default_type: Rc<Vec<u8>> = Rc::new(b"text/plain".to_vec());
     types: Rc<Types> = Rc::new(default_types());
     random_index: bool = false;
+    mp4_buffer_size: usize = 512 << 10;
+    mp4_max_buffer_size: usize = 10 << 20;
+    mp4_start_key_frame: bool = false;
     autoindex: bool = false;
     secure_link: Option<Value> = None;
     secure_link_md5: Option<Value> = None;
@@ -432,6 +437,10 @@ settings! {
     gzip_proxied: u16 = 0;
     gzip_vary: bool = false;
     gzip_disable: Rc<Vec<Browsers>> = Rc::default();
+    modern_browser: Rc<Modern> = Rc::default();
+    ancient_browser: Rc<Vec<Vec<u8>>> = Rc::default();
+    modern_browser_value: Rc<Vec<u8>> = Rc::new(b"1".to_vec());
+    ancient_browser_value: Rc<Vec<u8>> = Rc::new(b"1".to_vec());
     gzip_types: Rc<Kinds> = kinds(&["text/html"]);
     sub_filter: Rc<Vec<(Value, Value)>> = Rc::default();
     sub_filter_once: bool = true;
@@ -443,8 +452,8 @@ settings! {
     ssi_types: Rc<Kinds> = kinds(&["text/html"]);
     ssi_value_length: usize = 256;
     subrequest_output_buffer_size: usize = 4096;
-    ssl_certificate: Paths = Rc::default();
-    ssl_certificate_key: Paths = Rc::default();
+    ssl_certificate: Rc<Vec<Named>> = Rc::default();
+    ssl_certificate_key: Rc<Vec<Named>> = Rc::default();
     ssl_password_file: Option<Vec<u8>> = None;
     ssl_protocols: Rc<Vec<Version>> = Rc::new(vec![Version::Tls12, Version::Tls13]);
     ssl_ciphers: Rc<Vec<u8>> = Rc::new(b"HIGH:!aNULL:!MD5".to_vec());
@@ -454,6 +463,7 @@ settings! {
     ssl_trusted_certificate: Option<Vec<u8>> = None;
     ssl_crl: Option<Vec<u8>> = None;
     ssl_prefer_server_ciphers: bool = false;
+    ssl_early_data: bool = false;
     ssl_conf_command: Commands = Rc::default();
     ssl_ecdh_curve: Rc<Vec<u8>> = Rc::new(b"auto".to_vec());
     ssl_dhparam: Option<Vec<u8>> = None;
@@ -465,6 +475,11 @@ settings! {
     ssl_session_timeout: Duration = seconds(300);
     ssl_stapling: bool = false;
     ssl_stapling_file: Option<Vec<u8>> = None;
+    ssl_stapling_responder: Option<Vec<u8>> = None;
+    ssl_stapling_verify: bool = false;
+    ssl_ocsp: Asks = Asks::None;
+    ssl_ocsp_responder: Option<Vec<u8>> = None;
+    ssl_ocsp_cache: Option<Vec<u8>> = None;
     access_log: Rc<Vec<AccessLog>> = Rc::default();
     open_log_file_cache: Option<Rc<log::Cache>> = None;
     error_log: Rc<Vec<(LogFile, Level)>> = Rc::default();
@@ -778,6 +793,9 @@ pub enum Maker {
     Tally,
     /// empty_gif.
     Pixel,
+    /// A film in a file, or a part of one.
+    Mp4,
+    Flv,
 }
 
 /// Which requests a location is for.
@@ -929,6 +947,8 @@ pub struct Config {
     pub groups: Vec<Rc<Group>>,
     /// What the workers share.
     pub memory: Memory,
+    /// What authorities say of the certificates of the servers.
+    pub staplers: Staplers,
     /// Whether there are private keys in the memory of this process.
     pub has_keys: bool,
     /// The pid file, once it is written.

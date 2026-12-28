@@ -360,12 +360,6 @@
       "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099 ssl;\n        ssl_certificate one.pem;\n        ssl_certificate_key one.key;\n        ssl_verify_client maybe;\n    }\n}\n"
     },
     {
-      "path": "unsupported-directive",
-      "kind": "file",
-      "mode": "0644",
-      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        location / { mp4; }\n    }\n}\n"
-    },
-    {
       "path": "unsupported-word",
       "kind": "file",
       "mode": "0644",
@@ -375,7 +369,7 @@
       "path": "unsupported-value",
       "kind": "file",
       "mode": "0644",
-      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        ssl_early_data on;\n    }\n}\n"
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099 ssl;\n        ssl_certificate one.pem;\n        ssl_certificate_key engine:pkcs11:one;\n    }\n}\n"
     },
     {
       "path": "one.pem",
