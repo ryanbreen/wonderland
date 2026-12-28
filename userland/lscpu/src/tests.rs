@@ -30,10 +30,18 @@ fn only_processors_on_line_are_asked() {
     let cpu = root.join("sys/devices/system/cpu");
     std::fs::create_dir_all(&cpu).unwrap();
     std::fs::create_dir(root.join("proc")).unwrap();
-    for (name, text) in [("possible", "0-3\n"), ("present", "0-3\n"), ("online", "0-1\n")] {
+    for (name, text) in [
+        ("possible", "0-3\n"),
+        ("present", "0-3\n"),
+        ("online", "0-1\n"),
+    ] {
         std::fs::write(cpu.join(name), text).unwrap();
     }
-    std::fs::write(root.join("proc/cpuinfo"), "processor\t: 0\n\nprocessor\t: 1\n").unwrap();
+    std::fs::write(
+        root.join("proc/cpuinfo"),
+        "processor\t: 0\n\nprocessor\t: 1\n",
+    )
+    .unwrap();
     let mut machine = Machine::read(&root).unwrap();
     std::fs::remove_dir_all(&root).unwrap();
     assert_eq!(machine.online(), [0, 1]);
@@ -53,7 +61,10 @@ fn only_processors_on_line_are_asked() {
     };
     let cpus: Vec<&Cpu> = machine.cpus.iter().collect();
     let mut text = Vec::new();
-    extended(&machine, &cpus, false, &options).unwrap().print(&mut text, Format::Raw, true).unwrap();
+    extended(&machine, &cpus, false, &options)
+        .unwrap()
+        .print(&mut text, Format::Raw, true)
+        .unwrap();
     assert_eq!(
         String::from_utf8(text).unwrap(),
         "CPU SOCKET CORE ONLINE\n0 0 0 yes\n1 0 1 yes\n2 - - no\n3 - - no\n"

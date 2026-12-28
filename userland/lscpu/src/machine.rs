@@ -10,7 +10,8 @@ use bu_proc::Proc;
 use std::{
     collections::BTreeMap,
     ffi::OsString,
-    fs, io,
+    fs,
+    io::{self, Read},
     os::unix::ffi::OsStringExt,
     path::{Path, PathBuf},
 };
@@ -258,9 +259,18 @@ impl Machine {
         };
         machine.kinds(&records);
         let mut caches: BTreeMap<String, Vec<Cache>> = BTreeMap::new();
+        // The machines with the last two levels are those that give a processor a
+        // polarization, too, and what one processor has not, no other has.
+        let first = top.cpu(present.first().copied().unwrap_or(0));
+        let special = first.0.join("polarization").exists();
+        let levels = if special {
+            &LEVELS[..]
+        } else {
+            &LEVELS[..BOOK]
+        };
         for cpu in &mut machine.cpus {
             let dir = top.cpu(cpu.id);
-            for (level, (masks, id)) in LEVELS.iter().enumerate() {
+            for (level, (masks, id)) in levels.iter().enumerate() {
                 cpu.physical[level] = dir.number(&format!("topology/{id}")).filter(|&id| id >= 0);
                 let group = masks
                     .iter()
@@ -279,14 +289,18 @@ impl Machine {
             cpu.most = mhz("cpuinfo_max_freq");
             cpu.least = mhz("cpuinfo_min_freq");
             cpu.mhz = cpu.scaling.or(cpu.mhz);
-            cpu.polarization = dir.text("polarization");
-            cpu.address = dir.text("address");
-            cpu.configured = dir.number("configure").map(|n| n != 0);
+            if special {
+                cpu.polarization = dir.text("polarization");
+                cpu.address = dir.text("address");
+                cpu.configured = dir.number("configure").map(|n| n != 0);
+            }
             for index in 0.. {
                 let dir = Dir(dir.0.join(format!("cache/index{index}")));
-                let Some(cache) = dir.cache() else { break };
-                let same = caches.entry(cache.name.clone()).or_default();
-                if !same.iter().any(|c| c.shared == cache.shared) {
+                let Some((name, cache)) = dir.cache(&caches) else {
+                    break;
+                };
+                let same = caches.entry(name).or_default();
+                if let Some(cache) = cache {
                     let id = dir
                         .number("id")
                         .and_then(|id| usize::try_from(id).ok())
@@ -358,9 +372,16 @@ impl Machine {
     }
 
     /// The processors that can run a thread.
-    #[cfg_attr(not(all(target_arch = "x86_64", target_os = "breenix")), allow(dead_code))]
+    #[cfg_attr(
+        not(all(target_arch = "x86_64", target_os = "breenix")),
+        allow(dead_code)
+    )]
     pub fn online(&self) -> Vec<usize> {
-        self.cpus.iter().filter(|cpu| cpu.online).map(|cpu| cpu.id).collect()
+        self.cpus
+            .iter()
+            .filter(|cpu| cpu.online)
+            .map(|cpu| cpu.id)
+            .collect()
     }
 
     /// Say which core of which socket a processor is in.
@@ -464,7 +485,15 @@ impl Dir {
     }
 
     fn text(&self, name: &str) -> Option<Vec<u8>> {
-        let text = fs::read(self.0.join(name)).ok()?;
+        let mut file = fs::File::open(self.0.join(name)).ok()?;
+        // The kernel gives a file of up to a page whole. There are thousands of them
+        // on a large machine, so nothing more is asked about each.
+        let mut page = [0; 4096];
+        let length = file.read(&mut page).ok()?;
+        let mut text = page[..length].to_vec();
+        if length == page.len() {
+            file.read_to_end(&mut text).ok()?;
+        }
         Some(text.trim_ascii().to_vec()).filter(|text| !text.is_empty())
     }
 
@@ -516,7 +545,8 @@ impl Dir {
             .collect()
     }
 
-    fn cache(&self) -> Option<Cache> {
+    /// A cache, or its name alone when it is among those that are KNOWN.
+    fn cache(&self, known: &BTreeMap<String, Vec<Cache>>) -> Option<(String, Option<Cache>)> {
         let kind = self.text("type")?;
         let level = usize::try_from(self.number("level")?).ok()?;
         let count = |name| self.number(name).and_then(|n| u64::try_from(n).ok());
@@ -525,8 +555,14 @@ impl Dir {
             b"Instruction" => "i",
             _ => "",
         };
-        Some(Cache {
-            name: format!("L{level}{suffix}"),
+        let name = format!("L{level}{suffix}");
+        let shared = self.mask("shared_cpu_map").unwrap_or_default();
+        let same = known.get(&name).into_iter().flatten();
+        if same.into_iter().any(|c| c.shared == shared) {
+            return Some((name, None));
+        }
+        let cache = Cache {
+            name: name.clone(),
             id: 0,
             level,
             size: self.text("size").and_then(|text| size(&text)).unwrap_or(0),
@@ -536,9 +572,10 @@ impl Dir {
             partitions: count("physical_line_partition"),
             allocation: self.text("allocation_policy"),
             write: self.text("write_policy"),
-            shared: self.mask("shared_cpu_map").unwrap_or_default(),
+            shared,
             kind,
-        })
+        };
+        Some((name, Some(cache)))
     }
 }
 
