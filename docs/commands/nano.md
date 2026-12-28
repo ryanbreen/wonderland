@@ -4,7 +4,7 @@
 
 Edit files in a terminal.
 
-Compared with **GNU nano 8.4**, the version in Debian 13, in 73 of its [81 test cases](../../userland/nano/suite).
+Compared with **GNU nano 8.4**, the version in Debian 13, in 75 of its [86 test cases](../../userland/nano/suite).
 
 > [!NOTE]
 > **What's missing:** Your own key bindings, colors for the bars, and linters. [Limits](#limits) has more.
@@ -295,7 +295,7 @@ discardbuffer closes the buffer without saving it, and center, formatter, linter
   The lock file of `-G` for the file NAME.
 
 - **`NAME.save`**\
-  The text of a changed buffer when a signal or the loss of the terminal ends nano. Later ones are NAME.save.1, NAME.save.2, and so on, and text without a name goes to nano.PID.save. When the directory refuses the file, it goes to TMPDIR, or `/tmp`. Only the account that runs nano can read it, where GNU nano gives it the mode of NAME. With `-R` nothing is kept, as in [rnano(1)](rnano.md).
+  The text of a changed buffer when a signal or the loss of the terminal ends nano, also while it is stopped. Later ones are NAME.save.1, NAME.save.2, and so on, and text without a name goes to nano.PID.save. When the directory refuses the file, it goes to TMPDIR, or `/tmp`. Only the account that runs nano can read it, where GNU nano gives it the mode of NAME. With `-R` nothing is kept, as in [rnano(1)](rnano.md).
 
 ## Saving
 

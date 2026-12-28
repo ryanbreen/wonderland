@@ -72,12 +72,13 @@ impl Ask {
 pub(super) struct Sweep {
     first: Option<usize>,
     wrapped: bool,
+    /// Whether it had a match to ask about.
+    asked: bool,
     count: usize,
     from: usize,
-    all: bool,
     /// The end of the marked text, when only that is swept, and its mark, which comes back.
     end: Option<usize>,
-    mark: Option<usize>,
+    pub mark: Option<usize>,
 }
 pub(super) struct Status {
     pub text: Vec<u8>,
@@ -233,6 +234,10 @@ impl Editor {
             o,
             bufs,
         };
+        if let Some(search) = e.o.search.take() {
+            e.query = search.pattern;
+            (e.case, e.regex, e.spot) = (search.case, search.regex, search.found)
+        }
         let read = |g: &Vec<u8>| g.starts_with(b"Read ");
         for b in &mut e.bufs {
             b.finish(&e.o)
@@ -451,16 +456,8 @@ impl Editor {
                 )
                 .into_bytes();
                 if !self.query.is_empty() {
-                    let most = self.size.1 / 3;
                     text.extend(b" [");
-                    if view::width(&self.query) > most {
-                        let mut row = view::Row::default();
-                        row.put(0, &self.query, most, view::Style::PLAIN);
-                        text.extend(row.render());
-                        text.extend(b"...")
-                    } else {
-                        text.extend(&self.query)
-                    }
+                    text.extend(self.short_query(self.size.1 / 3));
                     text.push(b']')
                 }
                 text.extend(b": ");
@@ -718,6 +715,7 @@ impl Editor {
                 if !sweep.wrapped {
                     sweep.first.get_or_insert(r.start);
                 }
+                sweep.asked = true;
                 self.bufs[self.at].pos = r.start;
                 self.bufs[self.at].aim = Aim::Reveal;
                 self.spot = Some(r.clone());
@@ -730,7 +728,7 @@ impl Editor {
                 b.pos = sweep.from.min(b.data.len());
                 b.mark = sweep.mark;
                 b.aim = Aim::Reveal;
-                if sweep.count > 0 || sweep.first.is_some() || sweep.all {
+                if sweep.asked {
                     self.say(format!("Replaced {}", plural(sweep.count, "occurrence")))
                 } else {
                     self.not_found()
@@ -748,7 +746,6 @@ impl Editor {
                 let b = &mut self.bufs[self.at];
                 b.change(range.clone(), &text, Kind::Replacement, false);
                 sweep.count += 1;
-                sweep.all = answer == b'a';
                 // The places after the match move by the change in length. The cursor and the
                 // mark stay in front of what takes the place of an empty match.
                 let moved = |at: usize| (at + text.len()).saturating_sub(range.len());
@@ -766,13 +763,16 @@ impl Editor {
                     *first = moved(*first)
                 }
             } else {
-                self.bufs[self.at].pos = range.end;
+                self.bufs[self.at].pos = range.start;
             }
             // An empty match moves on by one character before the next search,
             // and none counts right after the text of another match.
+            // After a no, the next match can start inside this one.
             let b = &self.bufs[self.at];
             let start = if last {
                 None
+            } else if answer == b'n' {
+                Some(b.next())
             } else if !range.is_empty() && !self.empty_here() {
                 Some(b.pos)
             } else {
@@ -819,11 +819,26 @@ impl Editor {
         }
         out
     }
+    /// The pattern, or the start of a wider one and three dots.
+    fn short_query(&self, most: usize) -> Vec<u8> {
+        if view::width(&self.query) <= most {
+            return self.query.clone();
+        }
+        let mut row = view::Row::default();
+        row.put(0, &self.query, most, view::Style::PLAIN);
+        [&row.render()[..], b"..."].concat()
+    }
     fn not_found(&mut self) {
-        let text = [b"\"", &self.query[..], b"\" not found"].concat();
+        let query = self.short_query(self.size.1 / 2);
+        let text = [b"\"", &query[..], b"\" not found"].concat();
         self.alarm(text)
     }
     fn find(&mut self, backward: bool) {
+        if self.query.is_empty() {
+            // The last search of an earlier session.
+            let last = self.history.lists[0].last();
+            self.query = last.cloned().unwrap_or_default();
+        }
         if self.query.is_empty() {
             self.alarm("No current search pattern");
             return;
@@ -1033,11 +1048,7 @@ impl Editor {
                     let b = &mut self.bufs[self.at];
                     b.pos = sweep.from.min(b.data.len());
                     b.mark = sweep.mark;
-                    if sweep.count > 0 {
-                        self.say(format!("Replaced {}", plural(sweep.count, "occurrence")))
-                    } else {
-                        self.quiet("Cancelled")
-                    }
+                    self.say(format!("Replaced {}", plural(sweep.count, "occurrence")))
                 } else {
                     self.answer_each(answer)
                 }
@@ -1114,6 +1125,7 @@ impl Editor {
             && !self.bufs[self.at].path.as_os_str().is_empty();
         match key {
             Key::Escape => self.meta = !meta,
+            Key::Backspace if meta => self.bell = true,
             Key::Byte(c) if meta => match (c.to_ascii_lowercase(), &ask) {
                 (b'c', Ask::Find { .. }) => self.case ^= true,
                 (b'r', Ask::Find { .. }) => self.regex ^= true,
@@ -2604,6 +2616,10 @@ impl Editor {
             self.paste.clear()
         }
         self.paste.extend(text);
+        if marked.is_some() {
+            // What is cut next starts anew.
+            self.last = None
+        }
         let b = self.buf();
         b.mark = None;
         if !copy {

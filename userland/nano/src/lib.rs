@@ -2,7 +2,6 @@
 #![forbid(unsafe_code)]
 use bu_bytes::ByteSlice;
 use bu_screen::{Decoder, Event, Key, Screen, Terminal};
-use bu_sys::signal::{kill, SIGSTOP};
 use std::{
     env,
     ffi::{OsStr, OsString},
@@ -256,8 +255,11 @@ fn edit(editor: &mut Editor, held: &mut Option<Terminal>) -> io::Result<()> {
             }
             if cols >= 4 {
                 let page = editor.viewer.is_some() || editor.browser.is_some();
-                let hidden = editor.ask.is_none()
-                    && (page && !editor.o.show_cursor || editor.spot.is_some());
+                let hidden = match editor.ask {
+                    Some(editor::Ask::Each(..)) => true,
+                    Some(_) => false,
+                    None => page && !editor.o.show_cursor || editor.spot.is_some(),
+                };
                 modes.set(editor.o.mouse && !editor.o.raw_keys, hidden)?;
                 let (lines, (row, col)) = draw::draw(editor, (rows, cols));
                 screen.draw_at(rows, cols, &lines, row + 1, col + 1)?;
@@ -277,6 +279,7 @@ fn edit(editor: &mut Editor, held: &mut Option<Terminal>) -> io::Result<()> {
                 Heard::Key(k) => editor.key(k),
                 Heard::Resize => {
                     screen.invalidate();
+                    editor.status = None;
                     Outcome::Key
                 }
                 Heard::Suspend => Outcome::Suspend,
@@ -284,9 +287,7 @@ fn edit(editor: &mut Editor, held: &mut Option<Terminal>) -> io::Result<()> {
                     editor.faded();
                     Outcome::Key
                 }
-                Heard::Gone => {
-                    return Err(options::complain("Received SIGHUP or SIGTERM", b"", ""))
-                }
+                Heard::Gone => return Err(gone()),
             };
             match next {
                 Outcome::Key => (),
@@ -308,14 +309,20 @@ fn edit(editor: &mut Editor, held: &mut Option<Terminal>) -> io::Result<()> {
             }
         };
         drop(screen);
-        *held = None;
         let Some((words, spell)) = away else {
+            tty.restore()?;
             let mut out = io::stdout();
             writeln!(out, "\n\nUse \"fg\" to return to nano.").and_then(|()| out.flush())?;
-            kill(std::process::id() as i32, SIGSTOP)?;
+            // The signals stay in hand: a shell that ends must not take the text with it.
+            tty.suspend()?;
+            if tty.stopping() {
+                return Err(gone());
+            }
+            *held = None;
             editor.status = None;
             continue;
         };
+        *held = None;
         editor.o.post = true;
         let result = run_program(&words, &editor.program_text());
         let name = words
@@ -324,6 +331,9 @@ fn edit(editor: &mut Editor, held: &mut Option<Terminal>) -> io::Result<()> {
             .unwrap_or_default();
         editor.program_done(name, spell, result);
     }
+}
+fn gone() -> io::Error {
+    options::complain("Received SIGHUP or SIGTERM", b"", "")
 }
 /// Run nano, or rnano when `restricted`; `version` is the command's own.
 pub fn entry(argv: impl Iterator<Item = OsString>, restricted: bool, version: &str) -> ExitCode {

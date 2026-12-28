@@ -71,6 +71,7 @@ pub(super) struct Config {
     pub syntaxes: Vec<Syntax>,
     pub keys: keymap::Keymap,
     /// The nanorc file with a mistake in it.
+    pub search: Option<Search>,
     pub mistakes: Option<PathBuf>,
     /// What is wrong in those files, each with its place.
     pub complaints: Vec<Vec<u8>>,
@@ -455,6 +456,14 @@ fn options(
         p.operands.into_iter().map(OsString::from).collect(),
     )))
 }
+/// A search from the command line, and what it found in the first file.
+#[derive(Clone, Debug)]
+pub(super) struct Search {
+    pub pattern: Vec<u8>,
+    pub case: bool,
+    pub regex: bool,
+    pub found: Option<std::ops::Range<usize>>,
+}
 /// Where `+...` puts the cursor of the file named after it.
 enum Start {
     At(isize, isize),
@@ -546,7 +555,15 @@ fn open_all(o: &mut Config, operands: Vec<OsString>) -> io::Result<Vec<Buffer>> 
             }) => {
                 o.post = true;
                 let from = if backward { b.data.len() } else { b.pos };
-                match b.seek(&text, regex, case, from, backward) {
+                let found = b.seek(&text, regex, case, from, backward);
+                let shown = found.clone().ok().flatten();
+                o.search = Some(Search {
+                    pattern: text.clone(),
+                    case,
+                    regex,
+                    found: shown.filter(|_| buffers.is_empty()),
+                });
+                match found {
                     Ok(Some(r)) => {
                         b.pos = r.start;
                         b.greeting = Some(vec![]);
