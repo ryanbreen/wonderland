@@ -4,12 +4,12 @@
 
 Transfer files over FTP.
 
-Compared with **GNU Inetutils 2.6**, the version in Debian 13, in all of its [21 test cases](../../userland/ftp/suite).
+Compared with **GNU Inetutils 2.6**, the version in Debian 13, in all of its [22 test cases](../../userland/ftp/suite).
 
 > [!NOTE]
 > **What's missing:** Line editing, history, and completion at the prompt. [Differences](#differences) has more.
 >
-> **Limits:** A prompt takes plain lines. It has no editing beyond the keys of the terminal, no history, and no completion. A reply can have 64 KiB, and the list of names for a pattern 64 MiB.
+> **Limits:** A reply can have 64 KiB, and the list of names for a pattern 64 MiB.
 
 ## Usage
 
@@ -17,7 +17,7 @@ Compared with **GNU Inetutils 2.6**, the version in Debian 13, in all of its [21
 ftp [-46Adeginptv] [-N FILE] [--prompt[=TEXT]] [[USER@]HOST [PORT]]
 ```
 
-Move files to and from an FTP server. Commands come from standard input, at a terminal after a prompt. With HOST, connect to it first, at PORT, which is a number or the name of a service, or else at port 21. FTP sends passwords and files in clear text. Use it only on a network you trust.
+Move files to and from an FTP server. Commands come from standard input, at a terminal after a prompt. With HOST, connect to it first, at PORT, which is a number or the name of a service, or else at port 21. With the name pftp, the command starts as with `-p`. FTP sends passwords and files in clear text. Use it only on a network you trust.
 
 The exit status is 0 at the end of the session, whatever its commands did, 64 after a wrong option, and 1 when standard output or input fails.
 
@@ -36,7 +36,7 @@ The exit status is 0 at the end of the session, whatever its commands did, 64 af
   Show each command for the server, without passwords.
 
 - **`-e`**, **`--no-edit`**\
-  Read plain lines. This ftp always does: see [Limits](#ftp).
+  Read plain lines, without editing or a history.
 
 - **`-g`**, **`--no-glob`**\
   Take the names of files as they are, without patterns.
@@ -246,6 +246,8 @@ A data connection counts only if it comes from the server. In passive mode, and 
 
 The interrupt key stops a transfer or a wait for a connection, and the prompt comes back.
 
+At a terminal, a command can be edited with the keys of readline(3), which `.inputrc` can change, unless TERM is not set or is dumb. The Up key brings earlier commands back, and Tab completes the name of a local file.
+
 ## Differences
 
 The ftp of GNU Inetutils differs here:
@@ -261,5 +263,6 @@ The ftp of GNU Inetutils differs here:
 - There is no limit to the number of macros, which is 16 there.
 - The interrupt key at the question for a password ends the login, and does not become a part of the password.
 - exit is a command.
+- Tab puts a backslash before a blank in a name, so that it stays one word. There the name falls apart. The answers to questions of ftp are plain lines here.
 
 [Manual page](../../userland/man/pages/man1/ftp.1) · [All commands](README.md)
