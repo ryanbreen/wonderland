@@ -92,7 +92,7 @@ A name can be cut short as long as only one begins with it. This goes for comman
 ### Connections
 
 - **`open [-4] [-6] [-a] [-l USER] [-b ADDRESS] HOST [PORT]`**\
-  Connect. The options are those of the command line. Without a word, telnet asks for them. They are for this connection only, except for `-a`, which turns autologin on.
+  Connect. The options are those of the command line. Without a word, telnet asks for them. They are for this connection only, except for `-a`, which turns autologin on. With ? or help in place of HOST or PORT, telnet looks up no host and shows how to use open.
 
 - **`close`**\
   End the connection. When telnet began with HOST, it ends as well.
@@ -230,7 +230,7 @@ A server can ask for variables. It gets the values of the exported ones only: at
 
 ## The file \~/.telnetrc
 
-After a connection opens, telnet runs the commands for its host. A line that begins with a name has commands for that host, and the lines after it that begin with a space or a tab belong to it. The name counts as you gave it to telnet, in any case, and `DEFAULT` stands for all. A line that begins with # is a comment. What the commands do to variables is for this connection only. Keys and toggles stay as they are for the next one. For example:
+After a connection opens, telnet runs the commands for its host. A line that begins with a name has commands for that host, and the lines after it that begin with a space or a tab belong to it. The name counts as you gave it to telnet, in any case, and `DEFAULT` stands for all. A line that begins with # is a comment. What the commands do to variables is for this connection only. Keys and toggles stay as they are for the next one. A file that everybody can write, or that belongs to somebody other than you and root, is not used. For example:
 
 ```
 mail.example toggle crlf
@@ -277,6 +277,7 @@ These are from the telnet of GNU Inetutils in Debian.
 - A server cannot give the key for the prompt another meaning here. A variable that it names several times in one request goes to it once.
 - "send do 3" asks for option 3 here. There it asks for option 29, whose name begins with 3.
 - The words of ! keep their quotation marks here.
+- That one uses a `~/.telnetrc` whoever it belongs to and whoever can write it.
 - In both, whether the terminal takes the keys that interrupt depends on the mode alone, and each command turns localchars on again.
 
 [Manual page](../../userland/man/pages/man1/telnet.1) · [All commands](README.md)

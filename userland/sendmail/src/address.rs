@@ -1,16 +1,17 @@
 //! Which addresses belong to this host, and what aliases(5) makes of them.
-use crate::{message, relay::Reply};
+use crate::{
+    message,
+    relay::Reply,
+    rights::{self, Unread},
+};
+use bu_sys::accounts::{self, User};
 use std::{
     collections::BTreeMap,
     ffi::OsStr,
-    fs::{self, OpenOptions},
-    io::{self, Read},
-    os::unix::{ffi::OsStrExt, fs::OpenOptionsExt},
+    fs, io,
+    os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
 };
-
-/// The largest list that an alias can include.
-const LIST: u64 = 1 << 20;
 
 /// A recipient of the envelope. One that is `direct` has been through the aliases, so
 /// that it does not go through them again when the queue is run.
@@ -18,22 +19,54 @@ const LIST: u64 = 1 << 20;
 pub struct Recipient {
     pub address: Vec<u8>,
     pub direct: bool,
+    /// With -n, nobody whom its .forward file leads to goes through the aliases either.
+    pub plain: bool,
+    /// The mailbox itself, without the .forward file of its user.
+    pub last: bool,
+    /// What the queue calls the file or the program that this stands for. The address is that
+    /// of the alias or the user whose list names it, who can have a mailbox too.
+    pub called: Option<Vec<u8>>,
     /// What is wrong with a part of the alias, which gets no mail. It waits in the queue,
     /// apart from the mailbox of the same name, only until somebody hears of it.
     pub failed: Option<Reply>,
+    /// Whose alias or .forward file leads here, if only that can say so again. That one waits
+    /// in the queue instead, so the queue names no files, no programs, and no users for them.
+    pub source: Option<Box<Recipient>>,
 }
 impl Recipient {
     pub fn new(address: Vec<u8>, direct: bool) -> Self {
         Self {
             address,
             direct,
+            plain: false,
+            last: false,
+            called: None,
             failed: None,
+            source: None,
+        }
+    }
+    /// Who waits in the queue when this one does.
+    pub fn waiting(&self) -> &Self {
+        self.source.as_deref().unwrap_or(self)
+    }
+    /// What the queue calls it once somebody was told that it gets no mail.
+    pub fn told(&self) -> Vec<u8> {
+        match (&self.called, &self.failed) {
+            (Some(name), _) => name.clone(),
+            (None, Some(why)) => format!("!{why}").into_bytes(),
+            (None, None) => self.address.clone(),
         }
     }
 }
 
-/// The recipients that others lead to, and their places.
-pub type Found = Vec<(Recipient, Result<Place, Reply>)>;
+/// A recipient that another one leads to, and its place.
+pub type Stop = (Recipient, Result<Place, Reply>);
+/// Several of them, where each has its name.
+#[derive(Default)]
+pub struct Found {
+    pub stops: Vec<Stop>,
+    names: BTreeMap<Vec<u8>, usize>,
+}
 
 /// Where a recipient's mail goes.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -44,6 +77,42 @@ pub enum Place {
     Away,
     /// /dev/null in the aliases.
     Nowhere,
+    /// The file with this path.
+    File(Vec<u8>, Rights),
+    /// The program that this command starts.
+    Program(Vec<u8>, Rights),
+}
+
+/// The user whose rights a file or a program gets, and the folder that a program starts in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Rights {
+    pub user: User,
+    pub folder: PathBuf,
+}
+
+/// A list of addresses that is being read.
+struct Origin {
+    /// What a report calls it.
+    name: String,
+    /// The user of its files and programs, or why there is none.
+    rights: Result<Rights, String>,
+    /// The user who reads the lists that it includes too, if it is that user's own.
+    own: Option<User>,
+    alias: Vec<u8>,
+}
+
+/// The way from a recipient to the places.
+struct Walk {
+    /// The recipient in the envelope, or the user of the first .forward file.
+    source: Recipient,
+    forwarded: bool,
+    /// The aliases and the .forward files on the way.
+    passed: Vec<Vec<u8>>,
+    /// The .forward file that is being read led back to an earlier user.
+    back: bool,
+    found: Found,
+    /// How often it came to a place, or to a reason why there is none.
+    ends: usize,
 }
 
 /// The host's name as this system's addresses have it: the full name that
@@ -137,41 +206,46 @@ impl Site {
     /// Where the mail of a recipient goes. Several recipients can lead to one place.
     pub fn resolve(&self, recipient: &Recipient, found: &mut Found) {
         if let Some(reply) = &recipient.failed {
-            add(found, recipient.clone(), Err(reply.clone()));
+            found.add(recipient.clone(), Err(reply.clone()));
             return;
         }
-        let mut own = Vec::new();
-        match self.follow(
-            &recipient.address,
-            recipient.direct,
-            &mut Vec::new(),
-            &mut own,
-        ) {
+        let mut walk = Walk {
+            source: recipient.clone(),
+            forwarded: false,
+            passed: Vec::new(),
+            back: false,
+            found: Found::default(),
+            ends: 0,
+        };
+        match self.follow(&recipient.address, recipient, &mut walk) {
             Ok(()) => {
-                for (recipient, place) in own {
-                    add(found, recipient, place);
+                for (recipient, place) in walk.found.stops {
+                    found.add(recipient, place);
                 }
             }
             // The whole alias waits, and goes through the aliases again. Those of its
             // members that can be read would otherwise get the message twice.
-            Err(reply) => found.push((recipient.clone(), Err(reply))),
+            Err(reply) => found.add(recipient.clone(), Err(reply)),
         }
     }
 
     /// The error is that of a file that cannot be read now.
-    fn follow(
-        &self,
-        address: &[u8],
-        direct: bool,
-        passed: &mut Vec<Vec<u8>>,
-        found: &mut Found,
-    ) -> Result<(), Reply> {
+    fn follow(&self, address: &[u8], how: &Recipient, walk: &mut Walk) -> Result<(), Reply> {
+        // After a backslash the name means the mailbox.
+        let (last, address) = match address.strip_prefix(b"\\") {
+            Some(address) => (true, address),
+            None => (how.last, address),
+        };
         let Some(name) = self.local(address) else {
-            let recipient = Recipient::new(address.to_vec(), true);
-            add(found, recipient, Ok(Place::Away));
+            walk.add(
+                Recipient::new(address.to_vec(), true),
+                Ok(Place::Away),
+                false,
+            );
             return Ok(());
         };
         let name = unquoted(name);
+        let direct = how.direct || last || walk.source.plain;
         let key = name.to_ascii_lowercase();
         let detail = key.iter().position(|&b| b == b'+').unwrap_or(key.len());
         // A name that its own alias leads back to means the mailbox.
@@ -181,130 +255,296 @@ impl Site {
         };
         let known = [&key[..], &key[..detail]].into_iter().find_map(|key| {
             let value = aliases?.get(key)?;
-            (!direct && !passed.iter().any(|p| p == key)).then(|| (key.to_vec(), value))
+            (!direct && !walk.passed.iter().any(|p| p == key)).then(|| (key.to_vec(), value))
         });
         if let Some((key, value)) = known {
-            passed.push(key);
+            walk.passed.push(key);
+            let shown = String::from_utf8_lossy(&name).into_owned();
+            let user = rights::usual().ok_or("nobody here has the rights for it".to_string());
+            let origin = Origin {
+                name: format!("the alias of {shown}"),
+                rights: user.map(|user| Rights {
+                    user,
+                    folder: "/".into(),
+                }),
+                own: None,
+                alias: name,
+            };
+            let before = walk.ends;
             for item in items(value) {
-                self.member(&item, &name, passed, found)?;
+                self.member(&item, &origin, walk)?;
             }
-            passed.pop();
+            walk.passed.pop();
+            if walk.ends == before {
+                // Nobody else would hear that the message is lost.
+                let text = format!("5.3.5 {} leads to nobody", origin.name);
+                self.fail(&origin, Reply::ours(554, &text), walk);
+            }
             return Ok(());
         }
         // Alice and alice are one person when they lead to one account.
-        let (name, place) = match mailbox(&name) {
-            Some(account) => {
-                let name = [&account[..], &name[account.len()..]].concat();
-                (name, Ok(Place::Mailbox(account)))
-            }
-            None => (name, Err(Reply::ours(550, "5.1.1 User unknown"))),
+        let Some(account) = mailbox(&name) else {
+            let place = Err(Reply::ours(550, "5.1.1 User unknown"));
+            walk.add(Recipient::new(self.qualify(&name), true), place, false);
+            return Ok(());
         };
-        add(found, Recipient::new(self.qualify(&name), true), place);
+        let name = [&account[..], &name[account.len()..]].concat();
+        let recipient = Recipient {
+            last,
+            plain: walk.source.plain,
+            ..Recipient::new(self.qualify(&name), true)
+        };
+        if !last && self.forward(&account, &recipient, walk)? {
+            return Ok(());
+        }
+        walk.add(recipient, Ok(Place::Mailbox(account)), false);
         Ok(())
     }
 
-    /// One of the addresses that an alias stands for.
-    fn member(
+    /// Follow the .forward file of a user, if there is one that counts and leads somewhere.
+    fn forward(
         &self,
-        item: &[u8],
-        alias: &[u8],
-        passed: &mut Vec<Vec<u8>>,
-        found: &mut Found,
-    ) -> Result<(), Reply> {
-        let refuse = |code, text: String| {
-            let text = format!("{text} in the alias of {}", String::from_utf8_lossy(alias));
-            Reply::ours(code, &text)
+        account: &[u8],
+        recipient: &Recipient,
+        walk: &mut Walk,
+    ) -> Result<bool, Reply> {
+        // No alias has this name.
+        let mark = [b":", account].concat();
+        if walk.passed.contains(&mark) {
+            let last = walk.passed.iter().rfind(|name| name.starts_with(b":"));
+            walk.back |= last != Some(&mark);
+            return Ok(false);
+        }
+        match accounts::user(account) {
+            Some(user) => self.forward_of(&user, recipient, walk),
+            None => Ok(false),
+        }
+    }
+
+    fn forward_of(
+        &self,
+        user: &User,
+        recipient: &Recipient,
+        walk: &mut Walk,
+    ) -> Result<bool, Reply> {
+        let account = &user.name[..];
+        let mark = [b":", account].concat();
+        let found = rights::forward(user, &self.host).map_err(|e| {
+            let name = String::from_utf8_lossy(account);
+            let e = bu_diag::file_error(&e);
+            Reply::ours(451, &format!("4.2.4 the .forward file of {name}: {e}"))
+        })?;
+        let Some((path, list)) = found else {
+            return Ok(false);
         };
-        let end = |found: &mut Found, place: Result<Place, Reply>| {
-            let recipient = Recipient {
-                failed: place.as_ref().err().cloned(),
-                ..Recipient::new(self.qualify(alias), true)
-            };
-            add(found, recipient, place);
+        let origin = Origin {
+            name: path.display().to_string(),
+            rights: rights_of(user, PathBuf::from(OsStr::from_bytes(&user.home))),
+            own: Some(user.clone()),
+            alias: account.to_vec(),
+        };
+        let ends = walk.ends;
+        let first = !std::mem::replace(&mut walk.forwarded, true);
+        let before = first.then(|| std::mem::replace(&mut walk.source, recipient.clone()));
+        walk.passed.push(mark);
+        for item in members(&list.text) {
+            self.member(&item, &origin, walk)?;
+        }
+        walk.passed.pop();
+        // Two who forward to each other both keep the message.
+        if std::mem::take(&mut walk.back) {
+            walk.add(
+                recipient.clone(),
+                Ok(Place::Mailbox(account.to_vec())),
+                false,
+            );
+        }
+        if let Some(before) = before {
+            walk.source = before;
+            walk.forwarded = false;
+        }
+        // A file with nothing but comments leaves the mail in the mailbox.
+        Ok(walk.ends > ends)
+    }
+
+    /// Note that a part of a list gets no mail.
+    fn fail(&self, origin: &Origin, reply: Reply, walk: &mut Walk) {
+        let recipient = Recipient {
+            failed: Some(reply.clone()),
+            ..Recipient::new(self.qualify(&origin.alias), true)
+        };
+        walk.add(recipient, Err(reply), false);
+    }
+
+    /// One of the addresses that a list stands for.
+    fn member(&self, item: &[u8], origin: &Origin, walk: &mut Walk) -> Result<(), Reply> {
+        let refuse = |code, text: String| Reply::ours(code, &format!("{text} in {}", origin.name));
+        let end = |walk: &mut Walk, reply| {
+            self.fail(origin, reply, walk);
             Ok(())
         };
         if item == b"/dev/null" {
-            return end(found, Ok(Place::Nowhere));
+            let recipient = Recipient::new(self.qualify(&origin.alias), true);
+            walk.add(recipient, Ok(Place::Nowhere), false);
+            return Ok(());
         }
         if let Some(path) = item.strip_prefix(b":include:") {
-            let path = path.trim_ascii();
-            let text = match list(Path::new(OsStr::from_bytes(path))) {
-                Ok(text) => text,
-                Err(e) => {
-                    let path = String::from_utf8_lossy(path);
-                    let text = format!(".2.4 {path}: {}", bu_diag::file_error(&e));
-                    // A list that is not there does not hold up the other members.
-                    return match e.kind() {
-                        io::ErrorKind::NotFound | io::ErrorKind::InvalidData => {
-                            end(found, Err(refuse(554, format!("5{text}"))))
-                        }
-                        _ => Err(refuse(451, format!("4{text}"))),
-                    };
+            let path = Path::new(OsStr::from_bytes(path.trim_ascii()));
+            let shown = path.display();
+            let read = match &origin.own {
+                Some(user) => rights::list_of(user, path, true),
+                None => rights::list_of_system(path),
+            };
+            let list = match read {
+                Ok(list) => list,
+                // A list that is not there does not hold up the other members.
+                Err(Unread::Never(why)) => {
+                    let text = format!("5.2.4 {shown}: {why}");
+                    return end(walk, refuse(554, text));
+                }
+                Err(Unread::Later(e)) => {
+                    let text = format!("4.2.4 {shown}: {}", bu_diag::file_error(&e));
+                    return Err(refuse(451, text));
                 }
             };
-            for line in text.split(|&b| b == b'\n').map(<[u8]>::trim_ascii) {
-                if line.starts_with(b"#") {
-                    continue;
+            let user = origin.rights.as_ref().map(|rights| rights.user.uid);
+            // The files and programs of a list are those of its owner.
+            let rights = if list.shared {
+                Err("other users can change the list".into())
+            } else if list.owner == 0 || user == Ok(list.owner) {
+                origin.rights.clone()
+            } else if origin.own.is_some() {
+                Err("the list belongs to somebody else".into())
+            } else {
+                match accounts::user_by_id(list.owner) {
+                    Some(user) => rights_of(&user, "/".into()),
+                    None => Err("the owner of the list has no account".into()),
                 }
-                for item in items(line) {
-                    // A list names people. It does not lead to another list.
-                    if item.starts_with(b":include:") {
-                        let text = "5.3.5 a list inside a list".to_string();
-                        end(found, Err(refuse(554, text)))?;
-                    } else {
-                        self.member(&item, alias, passed, found)?;
-                    }
+            };
+            let origin = Origin {
+                name: format!("{shown}, which is in {}", origin.name),
+                rights,
+                own: origin.own.clone(),
+                alias: origin.alias.clone(),
+            };
+            for item in members(&list.text) {
+                // A list names people. It does not lead to another list.
+                if item.starts_with(b":include:") {
+                    let text = format!("5.3.5 a list inside a list in {}", origin.name);
+                    end(walk, Reply::ours(554, &text))?;
+                } else {
+                    self.member(&item, &origin, walk)?;
                 }
             }
             return Ok(());
         }
-        if matches!(item.first(), Some(b'/' | b'|')) {
-            let text = "5.3.5 a file or a program, which gets no mail here,".to_string();
-            return end(found, Err(refuse(554, text)));
+        if let [kind @ (b'/' | b'|'), rest @ ..] = item {
+            return match &origin.rights {
+                Ok(rights) => {
+                    let (what, place) = if *kind == b'/' {
+                        (item, Place::File(item.to_vec(), rights.clone()))
+                    } else {
+                        (rest, Place::Program(rest.to_vec(), rights.clone()))
+                    };
+                    let recipient = Recipient {
+                        called: Some([&[*kind], &rights.user.name[..], b":", what].concat()),
+                        ..Recipient::new(self.qualify(&origin.alias), true)
+                    };
+                    walk.add(recipient, Ok(place), true);
+                    Ok(())
+                }
+                Err(why) => {
+                    let item = String::from_utf8_lossy(item);
+                    end(walk, refuse(550, format!("5.7.1 {item}: {why},")))
+                }
+            };
         }
-        if let Some(name) = item.strip_prefix(b"\\") {
-            return self.follow(name, true, passed, found);
+        let how = Recipient::new(Vec::new(), false);
+        if item.starts_with(b"\\") {
+            return self.follow(item, &how, walk);
         }
         let mut addresses = Vec::new();
         if message::addresses(item, &mut addresses).is_err() {
             let text = "5.1.3 a wrong address".to_string();
-            return end(found, Err(refuse(553, text)));
+            return end(walk, refuse(553, text));
         }
         for address in addresses {
-            self.follow(&address, false, passed, found)?;
+            self.follow(&address, &how, walk)?;
         }
         Ok(())
     }
 }
 
-/// Read a list of addresses. A named pipe would hold up the queue, and a device can go
-/// on without an end.
-fn list(path: &Path) -> io::Result<Vec<u8>> {
-    let wrong = |text| Err(io::Error::new(io::ErrorKind::InvalidData, text));
-    let mut options = OpenOptions::new();
-    let flags = bu_sys::OpenFlags::NONBLOCK as i32;
-    let file = options.read(true).custom_flags(flags).open(path)?;
-    if !file.metadata()?.is_file() {
-        return wrong("not a plain file");
+impl Walk {
+    /// `again` says that the queue cannot name this place. It names none that a .forward file
+    /// leads to, which the user can change until then.
+    fn add(&mut self, mut recipient: Recipient, place: Result<Place, Reply>, again: bool) {
+        self.ends += 1;
+        if (again || self.forwarded) && recipient != self.source {
+            recipient.source = Some(Box::new(self.source.clone()));
+        }
+        self.found.add(recipient, place);
     }
-    let mut text = Vec::new();
-    file.take(LIST + 1).read_to_end(&mut text)?;
-    if text.len() as u64 > LIST {
-        return wrong("larger than 1 MiB");
-    }
-    Ok(text)
 }
 
-/// Who gets the message at this place. /dev/null is nobody, though it goes by the name of
-/// the alias that leads there, which can be that of a mailbox too.
-pub fn person((to, place): &(Recipient, Result<Place, Reply>)) -> Option<&Vec<u8>> {
-    matches!(place, Ok(Place::Mailbox(_) | Place::Away)).then_some(&to.address)
+/// The user's own rights for files and programs. Someone who may not start programs here gets
+/// none of them this way either.
+fn rights_of(user: &User, folder: PathBuf) -> Result<Rights, String> {
+    if rights::has_shell(user) {
+        return Ok(Rights {
+            user: user.clone(),
+            folder,
+        });
+    }
+    let name = String::from_utf8_lossy(&user.name);
+    Err(format!("{name} has no shell of /etc/shells"))
 }
 
-pub fn add(found: &mut Found, recipient: Recipient, place: Result<Place, Reply>) {
-    let one = (recipient, place);
-    if !found.contains(&one) {
-        found.push(one);
+/// The members of a list in a file, which has comments, and one or more of them on a line.
+fn members(text: &[u8]) -> Vec<Vec<u8>> {
+    text.split(|&b| b == b'\n')
+        .map(<[u8]>::trim_ascii)
+        .filter(|line| !line.starts_with(b"#"))
+        .flat_map(items)
+        .collect()
+}
+
+/// What the queue calls somebody or something that has the message, or that somebody was told
+/// about. No address starts as the names of files, programs, and failures do. /dev/null is
+/// nobody, though it goes by the name of the alias that leads there, which can be that of a
+/// mailbox too, and one that waits has no such name.
+pub fn known((to, place): &Stop) -> Option<Vec<u8>> {
+    match place {
+        Ok(Place::Nowhere) => None,
+        Err(reply) if reply.later() => None,
+        _ => Some(to.told()),
+    }
+}
+
+/// The same for whoever gets the message there.
+pub fn person(stop: &Stop) -> Option<Vec<u8>> {
+    known(stop).filter(|_| stop.1.is_ok())
+}
+
+impl Found {
+    pub fn add(&mut self, recipient: Recipient, place: Result<Place, Reply>) {
+        let one = (recipient, place);
+        let name = known(&one);
+        let same = match &name {
+            Some(name) => self.names.get(name).copied(),
+            None => self.stops.iter().position(|other| *other == one),
+        };
+        match same {
+            // Whoever has a line of its own in the queue does not depend on a list.
+            Some(at) if one.0.source.is_none() => self.stops[at].0.source = None,
+            Some(_) => {}
+            None => {
+                if let Some(name) = name {
+                    self.names.insert(name, self.stops.len());
+                }
+                self.stops.push(one);
+            }
+        }
     }
 }
 
@@ -544,6 +784,72 @@ mod tests {
         }
     }
 
+    /// The message would be gone, and nobody would know.
+    #[test]
+    fn a_list_that_names_nobody_is_an_error() {
+        let list = std::env::temp_dir().join(format!("sendmail-none-{}", std::process::id()));
+        fs::write(&list, "# nobody\n(nobody)\n").unwrap();
+        let site = site(&format!(
+            "none: (nobody)\nfew: none, root\nlist: :include:{}\n",
+            list.display()
+        ));
+        for name in ["none", "list"] {
+            let found = resolve(&site, name);
+            assert_eq!(found.len(), 1, "{found:?}");
+            let why = format!("554 5.3.5 the alias of {name} leads to nobody");
+            assert_eq!(found[0].1, why);
+        }
+        fs::remove_file(list).unwrap();
+        let found = resolve(&site, "few");
+        assert_eq!(found[1].1, "box root", "{found:?}");
+    }
+
+    /// A program of a user that does not work must not cost that user the copy of the mailbox,
+    /// and -n holds for those whom a .forward file names too.
+    #[test]
+    fn a_forward_file_leads_to_its_places() {
+        let mut user = accounts::user_by_id(bu_sys::user_ids().1).unwrap();
+        let folder = std::env::temp_dir().join(format!("sendmail-ways-{}", std::process::id()));
+        fs::create_dir(&folder).unwrap();
+        user.home = folder.as_os_str().as_bytes().to_vec();
+        let name = String::from_utf8(user.name.clone()).unwrap();
+        let site = site("root: other@far.example\n");
+        let look = |text: &str, plain: bool| {
+            fs::write(folder.join(".forward"), text).unwrap();
+            let to = |last| Recipient {
+                plain,
+                last,
+                ..Recipient::new(site.qualify(&user.name), true)
+            };
+            let mut walk = Walk {
+                source: to(false),
+                forwarded: false,
+                passed: Vec::new(),
+                back: false,
+                found: Found::default(),
+                ends: 0,
+            };
+            let done = site.forward_of(&user, &to(false), &mut walk).unwrap();
+            (done, walk.found.stops)
+        };
+        for text in ["(nobody)\n", "# nobody\n", "\n"] {
+            assert_eq!(look(text, false), (false, Vec::new()), "{text}");
+        }
+        let (_, found) = look(&format!("\\{name}, \"|no\"\n"), false);
+        let names: Vec<_> = found.iter().map(|stop| known(stop).unwrap()).collect();
+        let program = format!("|{name}:no").into_bytes();
+        assert_eq!(names, [site.qualify(name.as_bytes()), program.clone()]);
+        // It goes by the same name when it has failed, and leads back to its user.
+        let failed = (found[1].0.clone(), Err(Reply::ours(554, "5.0.0 no")));
+        assert_eq!(known(&failed), Some(program));
+        assert!(failed.0.source.is_some());
+
+        let away = |found: Vec<Stop>| found[0].1 == Ok(Place::Away);
+        assert!(away(look("root\n", false).1));
+        assert!(!away(look("root\n", true).1));
+        fs::remove_dir_all(folder).unwrap();
+    }
+
     fn site(aliases: &str) -> Site {
         Site {
             host: b"here.example".to_vec(),
@@ -553,15 +859,22 @@ mod tests {
     }
 
     fn resolve(site: &Site, address: &str) -> Vec<(String, String)> {
-        let mut found = Vec::new();
+        let mut found = Found::default();
         site.resolve(&Recipient::new(address.into(), false), &mut found);
         found
+            .stops
             .into_iter()
             .map(|(r, place)| {
                 let place = match place {
                     Ok(Place::Mailbox(name)) => format!("box {}", String::from_utf8_lossy(&name)),
                     Ok(Place::Away) => "away".into(),
                     Ok(Place::Nowhere) => "nowhere".into(),
+                    Ok(Place::File(path, _)) => {
+                        format!("file {}", String::from_utf8_lossy(&path))
+                    }
+                    Ok(Place::Program(command, _)) => {
+                        format!("program {}", String::from_utf8_lossy(&command))
+                    }
                     Err(reply) => reply.to_string(),
                 };
                 (String::from_utf8(r.address).unwrap(), place)
@@ -593,10 +906,10 @@ mod tests {
         );
         let mut site = site(&text);
         let look = |site: &Site, address: &str| {
-            let mut found = Vec::new();
+            let mut found = Found::default();
             let recipient = Recipient::new(address.into(), false);
             site.resolve(&recipient, &mut found);
-            (recipient, found)
+            (recipient, found.stops)
         };
         let (recipient, found) = look(&site, "mix");
         fs::remove_file(loops).unwrap();
@@ -629,17 +942,17 @@ mod tests {
         let found = resolve(&site, "daemon");
         assert_eq!(found.len(), 3, "{found:?}");
         assert_eq!(
-            (&found[0].1[..], &found[2].1[..]),
-            ("nowhere", "box daemon")
+            [&found[0].1[..], &found[1].1[..], &found[2].1[..]],
+            ["nowhere", "program cat", "box daemon"]
         );
 
         // Trying it again tells of the failure, and gives the mailbox no second copy.
-        let mut found = Vec::new();
+        let mut found = Found::default();
         site.resolve(&Recipient::new(b"root".to_vec(), false), &mut found);
-        let (failed, place) = found.swap_remove(0);
-        let mut again = Vec::new();
+        let (failed, place) = found.stops.swap_remove(0);
+        let mut again = Found::default();
         site.resolve(&failed, &mut again);
-        assert_eq!(again, [(failed, place)]);
+        assert_eq!(again.stops, [(failed, place)]);
     }
 
     #[test]
@@ -660,9 +973,10 @@ mod tests {
         );
         assert_eq!(resolve(&site, "Root+tag@[127.0.0.1]")[0], root);
         assert_eq!(resolve(&site, "null"), [to("null@here.example", "nowhere")]);
-        assert!(resolve(&site, "prog")[0]
-            .1
-            .starts_with("554 5.3.5 a file or a program"));
+        assert_eq!(
+            resolve(&site, "prog"),
+            [to("prog@here.example", "program cat, x")]
+        );
         assert!(resolve(&site, "loop")[0]
             .1
             .starts_with("550 5.1.1 User unknown"));

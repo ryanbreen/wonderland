@@ -11,6 +11,12 @@ bu-sys = { path = "../crates/bu-sys" }
 bu-time = { path = "../crates/bu-time" }
 bu-inet = { path = "../crates/bu-inet" }
 bu-syslog = { path = "../crates/bu-syslog" }
+bu-dns = { path = "../crates/bu-dns" }
+bu-mac = { path = "../crates/bu-mac" }
+bu-tls = { path = "../crates/bu-tls" }
+
+[dev-dependencies]
+bu-tls = { path = "../crates/bu-tls", features = ["fixture"] }
 
 [target.'cfg(target_os = "breenix")'.dependencies]
 libbreenix.workspace = true

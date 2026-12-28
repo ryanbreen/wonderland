@@ -1,4 +1,5 @@
 //! What the user types: lines of commands, answers, and passwords.
+use crate::typing::Typing;
 use bu_sys::{
     handlers::caught,
     signal::{sigaction, Sigaction, SIGINT, SIGQUIT},
@@ -60,6 +61,8 @@ pub struct Input {
     /// No more lines come, also when a terminal has more after its key for the
     /// end.
     ended: bool,
+    /// The editor of the commands, if both sides are a terminal.
+    editor: Option<Typing>,
 }
 impl Input {
     pub fn new() -> io::Result<Self> {
@@ -67,6 +70,7 @@ impl Input {
         Ok(Self {
             terminal: stdin.is_terminal(),
             ended: false,
+            editor: None,
             file: BufReader::new(File::from(stdin.as_fd().try_clone_to_owned()?)),
         })
     }
@@ -78,6 +82,30 @@ impl Input {
         };
         self.ended = next.is_none();
         Ok(next)
+    }
+    /// Let the user edit the commands, if the terminal can move its cursor.
+    pub fn edit(&mut self) -> io::Result<()> {
+        let plain = std::env::var_os("TERM").is_none_or(|name| name == "dumb");
+        if self.terminal && !plain && io::stdout().is_terminal() {
+            self.editor = Some(Typing::new()?);
+        }
+        Ok(())
+    }
+    /// Whether the user edits the commands. Then the editor ends the last line too.
+    pub fn edits(&self) -> bool {
+        self.editor.is_some()
+    }
+    /// Ask for a command.
+    pub fn command(&mut self, prompt: &[u8]) -> io::Result<Option<Vec<u8>>> {
+        match &mut self.editor {
+            Some(editor) if !self.ended => {
+                bu_sys::stdout().flush()?;
+                let next = editor.line(prompt)?;
+                self.ended = next.is_none();
+                Ok(next)
+            }
+            _ => self.ask(prompt),
+        }
     }
     /// Ask for a line on standard output. After an interruption, the next text
     /// goes to a new line.

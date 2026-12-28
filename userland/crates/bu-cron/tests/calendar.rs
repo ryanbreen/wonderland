@@ -54,8 +54,14 @@ fn the_search_skips_no_run() {
             let job = &parse(table.as_bytes()).unwrap()[0];
             let mut from = start - start % 60;
             for _ in 0..4 {
-                let slow = (1..20000).map(|n| from + n * 60).find(|t| job.due(*t).unwrap());
-                assert_eq!(job.next_after(from, 19999).unwrap(), slow, "{zone} {row} {from}");
+                let slow = (1..20000)
+                    .map(|n| from + n * 60)
+                    .find(|t| job.due(*t).unwrap());
+                assert_eq!(
+                    job.next_after(from, 19999).unwrap(),
+                    slow,
+                    "{zone} {row} {from}"
+                );
                 from = slow.unwrap_or(from + 86400);
             }
         }

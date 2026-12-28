@@ -7,7 +7,8 @@ ftp \- transfer files over FTP
 .SH DESCRIPTION
 Move files to and from an FTP server. Commands come from standard input, at a
 terminal after a prompt. With HOST, connect to it first, at PORT, which is a
-number or the name of a service, or else at port 21.
+number or the name of a service, or else at port 21. With the name pftp, the
+command starts as with \-p.
 FTP sends passwords and files in clear text. Use it only on a network you
 trust.
 .PP
@@ -29,7 +30,7 @@ option.
 Show each command for the server, without passwords.
 .TP
 .B \-e, \-\-no\-edit
-Read plain lines. This ftp always does: see LIMITS.
+Read plain lines, without editing or a history.
 .TP
 .B \-g, \-\-no\-glob
 Take the names of files as they are, without patterns.
@@ -280,6 +281,11 @@ of the server.
 .PP
 The interrupt key stops a transfer or a wait for a connection, and the prompt
 comes back.
+.PP
+At a terminal, a command can be edited with the keys of readline(3), which
+\&.inputrc can change, unless TERM is not set or is dumb. The Up key brings earlier
+commands back, and Tab completes
+the name of a local file.
 .SH DIFFERENCES
 The ftp of GNU Inetutils differs here:
 .IP \(bu 2
@@ -316,7 +322,8 @@ The interrupt key at the question for a password ends the login, and does not
 become a part of the password.
 .IP \(bu 2
 exit is a command.
+.IP \(bu 2
+Tab puts a backslash before a blank in a name, so that it stays one word. There
+the name falls apart. The answers to questions of ftp are plain lines here.
 .SH LIMITS
-A prompt takes plain lines. It has no editing beyond the keys of the terminal,
-no history, and no completion.
 A reply can have 64 KiB, and the list of names for a pattern 64 MiB.
