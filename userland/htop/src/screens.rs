@@ -1,14 +1,14 @@
 //! What takes the place of the list for a while: menus beside it, pages about one process,
 //! and the help.
 use crate::{
-    app::{App, Bar, End, Event},
+    app::{App, Bar, End, Event, SAVED},
     cells::Line,
     fields,
     keys::{pressed, Change, Finder, Target, Typing},
     list,
     panel::{self, Panel, Place, Rect},
     settings::Opt,
-    system::output,
+    system::{output, program},
     theme::El,
 };
 use bu_proc::Proc;
@@ -199,11 +199,7 @@ impl App {
         }
         values.push((class(3, 7), "Idle".into()));
         let targets = self.targets();
-        let Some(first) = targets.first().map(|t| t.pid) else {
-            return Ok(());
-        };
-        let Ok(now) = ioprio(PROCESS, first, None) else {
-            self.bell();
+        let Some(now) = self.first(&targets, |pid| ioprio(PROCESS, pid, None)) else {
             return Ok(());
         };
         let at = match now >> 13 {
@@ -228,11 +224,7 @@ impl App {
             (5, "Idle"),
         ];
         let targets = self.targets();
-        let Some(first) = targets.first().map(|t| t.pid) else {
-            return Ok(());
-        };
-        let Ok(now) = sched_getscheduler(first) else {
-            self.bell();
+        let Some(now) = self.first(&targets, sched_getscheduler) else {
             return Ok(());
         };
         let mut reset = now & RESET_ON_FORK != 0;
@@ -268,11 +260,7 @@ impl App {
     pub fn processor_menu(&mut self) -> Result<(), End> {
         let mut mask = [0; 1024];
         let targets = self.targets();
-        let Some(first) = targets.first().map(|t| t.pid) else {
-            return Ok(());
-        };
-        let Ok(length) = sched_getaffinity(first, &mut mask) else {
-            self.bell();
+        let Some(length) = self.first(&targets, |pid| sched_getaffinity(pid, &mut mask)) else {
             return Ok(());
         };
         let online = self.system.cpus.iter().skip(1).enumerate();
@@ -443,8 +431,12 @@ impl App {
             if !target.is_there(&self.proc) {
                 page.add(ENDED.into());
             } else {
-                match Trace::start(target.pid) {
-                    Ok(started) => self.trace = Some(started),
+                match program("strace") {
+                    Ok(_) if self.saved => page.add(SAVED.into()),
+                    Ok(strace) => match Trace::start(strace, target.pid) {
+                        Ok(started) => self.trace = Some(started),
+                        Err(e) => page.add(missing("strace", &e)),
+                    },
                     Err(e) => page.add(missing("strace", &e)),
                 }
             }
@@ -468,7 +460,7 @@ impl App {
                     Info::Command => wrap(&command.text, self.grid.cols),
                     Info::Locks => locks(&self.proc, tgid),
                     Info::Files => {
-                        let (columns, lines) = files(tgid);
+                        let (columns, lines) = files(tgid, self.saved);
                         page.columns = columns;
                         lines
                     }
@@ -861,9 +853,8 @@ pub struct Trace {
     lines: mpsc::Receiver<String>,
 }
 impl Trace {
-    fn start(pid: u32) -> io::Result<Self> {
+    fn start(mut command: Command, pid: u32) -> io::Result<Self> {
         let (mut reader, writer) = io::pipe()?;
-        let mut command = Command::new("strace");
         command
             .args(["-T", "-tt", "-s", "512", "-p", &pid.to_string()])
             .stdin(Stdio::null())
@@ -1004,8 +995,12 @@ fn locks(proc: &Proc, pid: u32) -> Vec<String> {
 /// The titles while there is no file to measure the columns by.
 const FILES: &str = "   FD TYPE    MODE DEVICE           SIZE     OFFSET       NODE  NAME";
 /// The open files of a process, from the output of lsof(8) in fields.
-fn files(pid: u32) -> (String, Vec<String>) {
-    let mut command = Command::new("lsof");
+fn files(pid: u32, saved: bool) -> (String, Vec<String>) {
+    let mut command = match program("lsof") {
+        Ok(_) if saved => return (FILES.into(), vec![SAVED.into()]),
+        Ok(command) => command,
+        Err(e) => return (FILES.into(), vec![missing("lsof", &e)]),
+    };
     command
         .args(["-P", "-o", "-p", &pid.to_string(), "-F"])
         .stdin(Stdio::null())

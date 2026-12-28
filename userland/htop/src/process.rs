@@ -633,10 +633,15 @@ fn user(proc: &Proc, pid: impl std::fmt::Display) -> Option<u32> {
     std::str::from_utf8(effective).ok()?.parse().ok()
 }
 
+/// Whether the files are those of HTOP_ROOT, whose IDs are not those of processes here.
+pub fn is_saved(proc: &Proc) -> bool {
+    !proc.native() && proc.procfs() != Path::new("/proc")
+}
+
 /// The user who looks: with another root, whose `self` stands there.
 pub fn own_user(proc: &Proc) -> u32 {
     let own = || bu_sys::user_ids().1;
-    if proc.native() || proc.procfs() == Path::new("/proc") {
+    if !is_saved(proc) {
         return own();
     }
     user(proc, "self").unwrap_or_else(own)
@@ -726,7 +731,7 @@ impl Task {
         if needs.has(Needs::OOM) {
             extra.oom = file("oom_score").and_then(|raw| string(raw).parse().ok());
         }
-        if needs.has(Needs::PRIORITY) {
+        if needs.has(Needs::PRIORITY) && !is_saved(proc) {
             // ioprio_get(2): 1 is a single process or thread.
             extra.io_priority = bu_sys::klog::ioprio(1, self.pid, None).ok();
         }

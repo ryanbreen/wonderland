@@ -1,9 +1,11 @@
 //! What the header shows of the system. Only the files of the meters in it are read.
+use crate::settings::{follow, is_roots};
 use bu_proc::Proc;
 use std::{
     collections::BTreeMap,
     fs,
     io::{self, Read},
+    os::unix::{fs::MetadataExt, process::CommandExt},
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::mpsc,
@@ -561,6 +563,27 @@ fn battery(folder: &Path) -> Option<(f64, Option<bool>)> {
     (full > 0.).then(|| (now * 100. / full, mains))
 }
 
+/// A program of the PATH. For root it does not come from a folder that anybody else can change.
+pub fn program(name: &str) -> io::Result<Command> {
+    let root = bu_sys::user_ids().1 == 0;
+    let path = std::env::var_os("PATH").unwrap_or("/usr/bin:/bin".into());
+    for folder in std::env::split_paths(&path) {
+        let file = std::path::absolute(folder.join(name))?;
+        let is = |path: &Path, right: fn(&fs::Metadata) -> bool| {
+            fs::metadata(path).is_ok_and(|found| right(&found))
+        };
+        let runs = is(&file, |f| f.is_file() && f.mode() & 0o111 != 0);
+        let roots =
+            || follow(&file, true).is_ok() && file.parent().is_some_and(|f| is(f, is_roots));
+        if runs && (!root || roots()) {
+            let mut command = Command::new(&file);
+            command.arg0(name);
+            return Ok(command);
+        }
+    }
+    Err(io::ErrorKind::NotFound.into())
+}
+
 /// What a program writes, if it ends in time. One that waits for a disk or a service that does
 /// not answer is left behind, because no key does anything until this is done.
 pub fn output(command: &mut Command, limit: Duration) -> io::Result<Vec<u8>> {
@@ -589,7 +612,9 @@ pub fn output(command: &mut Command, limit: Duration) -> io::Result<Vec<u8>> {
 /// What the manager of the services says of itself, as systemctl(1) prints its properties.
 fn units(whose: &str) -> Units {
     let mut units = Units::default();
-    let mut command = Command::new("systemctl");
+    let Ok(mut command) = program("systemctl") else {
+        return units;
+    };
     command
         .args(["show", whose])
         .args(

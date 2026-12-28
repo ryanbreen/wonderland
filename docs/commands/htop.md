@@ -141,7 +141,7 @@ An option overrides the setup. It alone does not have the setup written, but whe
 
 ### Act
 
-These keys act on all tagged processes, or on the one under the bar when none is tagged. A menu is for those that it was opened for, whatever the list does behind it. After a command the bar stays on its process until the next key. The bell rings when the system refuses a command, and when a process has ended. If the one that a key would have been for has just ended, these keys do nothing for a second, so they do not reach the next one in the list.
+These keys act on all tagged processes, or on the one under the bar when none is tagged. A menu is for those that it was opened for, whatever the list does behind it. After a command the bar stays on its process until a key moves it. The bell rings when the system refuses a command, and when a process has ended. If the process that the bar stays on ends or leaves the list, these keys do nothing until you move the bar, so they do not reach the next one in the list.
 
 - **`Space`**, **`c`**, **`U`**\
   Tag a process and go to the next, tag it with all its children, or untag all.
@@ -241,7 +241,7 @@ The screen I/O shows what a process reads from disks and writes to them in a sec
 ## Files
 
 - **`~/.config/htop/htoprc`**\
-  The setup. It has the form of the original, so each reads the file of the other. Lines that htop does not know stay in it. The new file takes the place of the old one only when it is whole, so a crash or a full disk leaves the old one. A file for a newer version than 3 of the form is read as far as it is known and never written, and one that cannot be read stays as it is.
+  The setup. It has the form of the original, so each reads the file of the other. Lines that htop does not know stay in it. The new file takes the place of the old one only when it is whole, so a crash or a full disk leaves the old one. A file for a newer version than 3 of the form is read as far as it is known and never written. One that cannot be read stays as it is, and so does one that something else, such as an editor or another htop, has changed since htop began: htop says at its end that the setup was not saved.
 
   Root writes only where each folder and link on the way is root's own and closed to others. So after sudo the setup is that of root, also where HOME is still that of the user.
 
@@ -255,6 +255,12 @@ The screen I/O shows what a process reads from disks and writes to them in a sec
 
 - **`XDG_CONFIG_HOME`**\
   The folder in place of `~/.config`. For root it counts only if it is root's own, as HOME does.
+
+- **`HTOP_ROOT`**\
+  A folder with a saved proc and sys, whose processes to show in place of those of the system. What acts on a process is off then, and htop says so.
+
+- **`PATH`**\
+  Where lsof, strace, and systemctl are. For root, a folder that anybody else can write is left out.
 
 - **`LC_ALL`**, **`LC_CTYPE`**, **`LANG`**\
   Whether the terminal shows UTF-8.

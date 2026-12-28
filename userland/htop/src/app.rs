@@ -18,6 +18,7 @@ use bu_screen::{Decoder, Input, InputMode, Key, Terminal};
 use bu_time::Zone;
 use std::{
     io::{self, IsTerminal, Write},
+    os::fd::AsFd,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -75,6 +76,9 @@ pub struct Asked {
     pub no_color: bool,
 }
 
+/// Why a command does nothing with the files of HTOP_ROOT.
+pub const SAVED: &str = "HTOP_ROOT names saved processes: what acts on a process is off.";
+
 pub struct App {
     pub settings: Settings,
     pub theme: Theme,
@@ -110,8 +114,13 @@ pub struct App {
     pub place: Place,
     /// The process that the bar stays on.
     pub following: Option<u32>,
-    /// When the process that the bar stayed on, or the last tagged one, was found to have ended.
-    pub ended: Option<Instant>,
+    /// Whether that process, or the last tagged one, has ended or left the list. The one under
+    /// the bar by now gets no command until the user moves the bar.
+    pub lost: bool,
+    /// Whether the files of HTOP_ROOT are shown, whose IDs are not those of processes here.
+    pub saved: bool,
+    /// Whether the last row says so, until the next key.
+    pub note: bool,
     /// strace at work, while its page is open.
     pub trace: Option<Trace>,
     pub finder: Finder,
@@ -151,6 +160,30 @@ fn screen_of_its_own(begin: bool) -> &'static [u8] {
     bu_screen::template(&term, code, usual).unwrap_or_default()
 }
 
+/// What gives the mouse, the cursor, and the first screen back.
+fn ending(row: usize) -> Vec<u8> {
+    let mut out = format!("\x1b[?1006l\x1b[?1000l\x1b[m\x1b[{row};1H\x1b[K\x1b[?1l\x1b[?25h");
+    out.push_str(&String::from_utf8_lossy(screen_of_its_own(false)));
+    out.push('\r');
+    out.into()
+}
+
+/// A panic ends a release build where it stands, so nothing else gives the terminal back.
+fn restore_on_panic() {
+    let settings = bu_sys::terminal_attributes(io::stdin().as_fd());
+    let usual = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let mut out = io::stdout();
+        // The cursor goes no further than to the last row.
+        let _ = out.write_all(&ending(999)).and_then(|_| out.flush());
+        if let Ok(settings) = &settings {
+            let now = bu_sys::terminal::TCSANOW;
+            let _ = bu_sys::set_terminal_attributes(io::stdin().as_fd(), now, settings);
+        }
+        usual(info);
+    }));
+}
+
 /// The system in words, as uname(2) and os-release(5) name it.
 fn about() -> (String, String) {
     let fields = bu_sys::system_fields().unwrap_or_default();
@@ -181,6 +214,7 @@ impl App {
         }
         let ascii =
             asked.no_unicode || !(bu_bytes::Charset::of_locale() == bu_bytes::Charset::Utf8);
+        restore_on_panic();
         let tty = Terminal::open_in(InputMode::Stream)?;
         tty.end_on(&[
             bu_sys::signal::SIGTERM,
@@ -216,6 +250,8 @@ impl App {
             table: Table::default(),
             system,
             user: crate::process::own_user(&proc),
+            saved: crate::process::is_saved(&proc),
+            note: false,
             proc,
             selection: asked.selection,
             history: History::default(),
@@ -237,7 +273,7 @@ impl App {
             rows: Vec::new(),
             place: Place::default(),
             following: None,
-            ended: None,
+            lost: false,
             trace: None,
             finder,
             marked: false,
@@ -289,12 +325,7 @@ impl App {
         out.flush()
     }
     pub fn close(&mut self) {
-        self.out.clear();
-        let row = self.grid.rows;
-        let _ = write!(self.out, "\x1b[?1006l\x1b[?1000l\x1b[m\x1b[{row};1H\x1b[K");
-        self.out.extend_from_slice(b"\x1b[?1l\x1b[?25h");
-        self.out.extend_from_slice(screen_of_its_own(false));
-        self.out.push(b'\r');
+        self.out = ending(self.grid.rows);
         let _ = self.flush();
         let _ = self.tty.restore();
     }
@@ -331,9 +362,7 @@ impl App {
         if ended {
             self.following = None;
         }
-        if ended || had_tags && !tagged(&self.table) {
-            self.ended = Some(Instant::now());
-        }
+        self.lost |= ended || had_tags && !tagged(&self.table);
         self.arrange();
     }
     fn read_processes(&mut self) {
@@ -425,7 +454,7 @@ impl App {
                     let above = self.place.selected.saturating_sub(self.place.top);
                     (self.place.selected, self.place.top) = (n, n.saturating_sub(above));
                 }
-                None => self.following = None,
+                None => (self.following, self.lost) = (None, true),
             }
         }
     }
@@ -638,7 +667,7 @@ impl App {
     }
 
     pub fn bar_shown(&self) -> bool {
-        if self.with_bar || self.finder.typing.is_some() {
+        if self.with_bar || self.note || self.finder.typing.is_some() {
             return true;
         }
         match self.settings.get(Opt::HideFunctionBar) {
@@ -809,7 +838,10 @@ impl App {
             if self.readonly {
                 bar[6..9].iter_mut().for_each(|key| key.1 = "      ");
             }
-            let col = self.draw_bar(&bar);
+            let col = match self.note {
+                true => self.draw_bar(&[("", SAVED)]),
+                false => self.draw_bar(&bar),
+            };
             self.end_bar(col);
             if self.paused {
                 let row = self.grid.rows.saturating_sub(1);
@@ -847,6 +879,7 @@ impl App {
                 Event::Wheel(up) => {
                     let rows = self.list_rect(0).rows.saturating_sub(1);
                     self.place.wheel(up, self.rows.len(), rows);
+                    self.moved();
                 }
                 Event::Redraw => (),
             }

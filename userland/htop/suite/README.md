@@ -27,8 +27,8 @@ processors, and `words` has UTF-8, bytes that are no UTF-8, and wide characters.
 | `option-*`, `runs`, `says-*` | The command line, with its messages and exit statuses |
 | `help`, `version`, `keys`, `says-dumb` | Our own words, written by hand |
 
-No case sends a signal or changes a priority, because an ID of a fixture can be
-that of a process of the machine. On macOS and FreeBSD, `kill-menu` is left out: their
+No case sends a signal or changes a priority: what acts on a process is off with
+`HTOP_ROOT`, because an ID of a fixture can be that of a process of the machine. On macOS and FreeBSD, `kill-menu` is left out: their
 signals have other numbers.
 
 htop does some things in another way than the reference, on purpose. They are

@@ -9,7 +9,10 @@ use crate::{
 use bu_proc::Proc;
 use bu_screen::Key;
 use bu_sys::process::{getpriority, setpriority, Scope};
-use std::time::{Duration, Instant};
+use std::{
+    io,
+    time::{Duration, Instant},
+};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Typing {
@@ -59,8 +62,6 @@ impl Target {
         start.is_some_and(|start| same_start(start as i64, self.start))
     }
 }
-/// How long the keys that change a process rest after the one that they were for has ended.
-const REST: Duration = Duration::from_secs(1);
 
 /// The text typed into the last row to find lines, or to leave the others out.
 #[derive(Default)]
@@ -171,7 +172,7 @@ pub fn pressed(bar: Bar, col: usize) -> Option<Key> {
 impl App {
     pub fn key(&mut self, key: Key) -> Result<(), End> {
         let marked = std::mem::take(&mut self.marked);
-        let ended = self.ended.take().filter(|ended| ended.elapsed() < REST);
+        self.note = false;
         if self.finder.typing.is_some() {
             self.type_key(&key);
             return Ok(());
@@ -212,10 +213,13 @@ impl App {
         }
         let left = self.place.left;
         if self.place.key(&key, self.rows.len(), rows) {
-            // To the side, the bar stays on its process.
-            let same = self.place.left != left || matches!(key, Key::Left);
-            self.following = self.following.filter(|_| same);
-            self.mark(marked && same);
+            // To the side, the bar stays on its process, also where the list goes no further.
+            let side = matches!(key, Key::Left | Key::Byte(b'^' | 0x01 | 0x02));
+            if self.place.left != left || side {
+                self.mark(marked);
+            } else {
+                self.moved();
+            }
             return Ok(());
         }
         let Some(key) = command(&key) else {
@@ -264,11 +268,14 @@ impl App {
             b'*' => self.turn_all(),
             b' ' => {
                 self.tag(self.place.selected);
-                self.following = None;
+                self.moved();
                 let last = self.rows.len().saturating_sub(1);
                 self.place.selected = (self.place.selected + 1).min(last);
             }
-            b'c' => self.tag_family(),
+            b'c' => {
+                self.tag_family();
+                self.lost = false;
+            }
             b'U' => self.table.tasks.values_mut().for_each(|t| t.tagged = false),
             b'F' => self.following = self.selected().map(|t| t.pid),
             b'H' => {
@@ -292,12 +299,9 @@ impl App {
             _ if self.readonly => (),
             b'l' => return self.info(Info::Files),
             b's' => return self.info(Info::Trace),
-            // The process that the key was meant for has just ended, and another one took its
-            // place on the screen.
-            b'k' | b'a' | b'i' | b'Y' | b']' | b'[' | b'}' | b'{' if ended.is_some() => {
-                self.ended = Some(Instant::now());
-                self.bell();
-            }
+            // The process that the key is meant for has left the list, and another one took its
+            // place under the bar.
+            b'k' | b'a' | b'i' | b'Y' | b']' | b'[' | b'}' | b'{' if self.lost => self.bell(),
             b'k' => return self.signal_menu(),
             b'a' => return self.processor_menu(),
             b'i' => return self.disk_menu(),
@@ -321,6 +325,7 @@ impl App {
                     .find(step, self.place.selected, rows.len(), text);
                 if let Some(row) = found {
                     self.place.selected = row;
+                    self.lost = false;
                 }
             }
             Change::Filter => {
@@ -345,6 +350,7 @@ impl App {
                     self.place.top = row.saturating_sub(above);
                 }
                 self.marked = !typing && place.is_some();
+                self.lost = false;
             }
             Change::Done => self.marked = self.finder.found,
         }
@@ -361,6 +367,11 @@ impl App {
         }
     }
 
+    /// The user has moved the bar, so it is where they want it.
+    pub fn moved(&mut self) {
+        (self.following, self.marked, self.lost) = (None, false, false);
+    }
+
     /// Go to the process whose number is typed.
     fn jump(&mut self, digit: u32) {
         if self.number > 1_000_000 {
@@ -369,7 +380,7 @@ impl App {
         self.number = self.number * 10 + digit;
         if let Some(row) = self.rows.iter().position(|r| r.pid == self.number) {
             self.place.selected = row;
-            self.following = None;
+            self.moved();
         }
     }
 
@@ -485,28 +496,54 @@ impl App {
         }
         all
     }
+    /// Whether nothing can be done to a process, because the files of HTOP_ROOT are shown. The
+    /// last row says so.
+    fn is_off(&mut self) -> bool {
+        if self.saved {
+            self.note = true;
+            self.bell();
+        }
+        self.saved
+    }
+    /// What a menu starts with: that of the first one that is still there.
+    pub fn first<T>(
+        &mut self,
+        targets: &[Target],
+        read: impl FnOnce(u32) -> io::Result<T>,
+    ) -> Option<T> {
+        if targets.is_empty() || self.is_off() {
+            return None;
+        }
+        let there = targets.iter().find(|t| t.is_there(&self.proc));
+        let value = there.and_then(|t| read(t.pid).ok());
+        if value.is_none() {
+            self.bell();
+        }
+        value
+    }
     /// Do something to each of them. The terminal says with its bell that one was refused, or
     /// has ended.
     pub fn each<T>(
         &mut self,
         targets: &[Target],
-        mut act: impl FnMut(&mut Self, u32) -> std::io::Result<T>,
+        mut act: impl FnMut(&mut Self, u32) -> io::Result<T>,
     ) {
-        // The processes in the files of HTOP_ROOT can be those of another system.
-        let here = Proc::new("/");
+        if self.is_off() {
+            return;
+        }
         let mut refused = false;
         for target in targets {
-            refused |= !target.is_there(&here) || act(self, target.pid).is_err();
+            refused |= !target.is_there(&self.proc) || act(self, target.pid).is_err();
         }
         if refused {
             self.bell();
         }
-        // The next key is for the same process, wherever the order puts it.
+        // The next key is for the same process, wherever the order puts it, until the user moves
+        // the bar.
         let native = self.proc.native();
-        let under = self.selected().map(|t| Target::new(t, native));
-        if self.following.is_none() && under.is_some_and(|t| targets.contains(&t)) {
-            self.mark(true);
-        }
+        let under = self.selected().map(|t| (t.pid, Target::new(t, native)));
+        let under = under.filter(|(_, target)| targets.contains(target));
+        self.following = self.following.or(under.map(|(pid, _)| pid));
         // The next look shows what has come of it.
         self.next = self.next.min(Instant::now() + Duration::from_millis(200));
     }
@@ -516,9 +553,11 @@ impl App {
             let old = getpriority(Scope::Process, pid)?;
             setpriority(Scope::Process, pid, old + by)?;
             let new = getpriority(Scope::Process, pid)?;
-            if let Some(task) = app.table.tasks.get_mut(&pid) {
-                task.set_nice(new);
-            }
+            // Where a command goes to the process of a thread, all its threads have the value.
+            let native = app.proc.native();
+            let tasks = app.table.tasks.values_mut();
+            let changed = tasks.filter(|t| t.pid == pid || native && t.tgid == pid);
+            changed.for_each(|task| task.set_nice(new));
             Ok(())
         });
     }
@@ -526,7 +565,7 @@ impl App {
     fn group_nice(&mut self, by: i32) {
         let targets = self.targets();
         self.each(&targets, |app, pid| {
-            let gone = || std::io::Error::from(std::io::ErrorKind::NotFound);
+            let gone = || io::Error::from(io::ErrorKind::NotFound);
             let (_, old) = app.proc.autogroup(pid).ok_or_else(gone)?;
             let new = (old + i128::from(by)).clamp(-20, 19);
             std::fs::write(app.proc.process(pid).join("autogroup"), new.to_string())
@@ -542,6 +581,7 @@ impl App {
                 None => Ok(()),
             };
         }
+        self.note = false;
         self.marked = self.finder.typing.take().is_some();
         let rect = self.list_rect(0);
         if row + 1 == rect.row && self.tabs_shown() {
@@ -564,7 +604,7 @@ impl App {
                 self.turn(row);
             }
             (self.place.selected, self.following) = (row, None);
-            self.ended = None;
+            self.lost = false;
         }
         Ok(())
     }
@@ -637,6 +677,54 @@ mod tests {
         };
         assert!(target(start).is_there(&proc));
         assert!(!target(start - 100).is_there(&proc));
+    }
+
+    #[test]
+    fn a_key_is_for_the_same_process_until_the_bar_moves() {
+        use crate::{app::Asked, list::Selection, settings::Settings, system::System};
+        std::env::set_var("TERM", "xterm");
+        let start = |time| {
+            let mut command = std::process::Command::new("sleep");
+            command.arg(time).spawn().unwrap()
+        };
+        let mut children = [start("71"), start("72")];
+        let pids = children.each_ref().map(std::process::Child::id);
+        let proc = Proc::new("/");
+        let mut system = System::default();
+        system.read(&proc, &[], 0.);
+        let settings = Settings::new(system.processors(), proc.native());
+        let asked = Asked {
+            selection: Selection {
+                pids: pids.into(),
+                ..Selection::default()
+            },
+            ..Asked::default()
+        };
+        let mut app = App::new(proc, system, settings, asked).unwrap_or_else(|e| panic!("{e}"));
+        app.sort_by(fields::PID);
+        app.refresh();
+        let press = |app: &mut App, key| assert!(app.key(key).is_ok());
+        let more = |pid| getpriority(Scope::Process, pid).unwrap();
+        let before = pids.map(more);
+        press(&mut app, Key::Home);
+        press(&mut app, Key::Function(8));
+        // The first one leaves the list, and the second one takes its place under the bar.
+        app.selection.filter = "72".into();
+        app.arrange();
+        let under = app.selected().map(|t| t.pid);
+        press(&mut app, Key::Function(8));
+        let left = pids.map(more);
+        press(&mut app, Key::Up);
+        press(&mut app, Key::Function(8));
+        let moved = pids.map(more);
+        app.close();
+        for child in &mut children {
+            child.kill().unwrap();
+            child.wait().unwrap();
+        }
+        assert_eq!(under, Some(pids[1]));
+        assert_eq!(left, [before[0] + 1, before[1]]);
+        assert_eq!(moved, [before[0] + 1, before[1] + 1]);
     }
 
     #[test]

@@ -215,8 +215,10 @@ pub struct Settings {
     /// Lines that this program does not know.
     unknown: Vec<String>,
     path: Option<PathBuf>,
-    /// Whether that file is there and could not be read.
-    unread: bool,
+    /// Whether that is the usual place, whose folder is made.
+    usual: bool,
+    /// What reading that file gave: only over the same bytes is it written, or where nothing was.
+    was: io::Result<Vec<u8>>,
     /// On macOS and FreeBSD, whose kernels tell less about a process.
     pub native: bool,
     /// Set by whatever changes a setting that the file keeps.
@@ -266,7 +268,8 @@ impl Settings {
             active: 0,
             unknown: Vec::new(),
             path: None,
-            unread: false,
+            usual: false,
+            was: Err(io::ErrorKind::NotFound.into()),
             native,
             changed: false,
         }
@@ -323,7 +326,9 @@ impl Settings {
             let user = bu_sys::accounts::user_by_id(if root { 0 } else { real })?;
             Some(PathBuf::from(OsString::from_vec(user.home)))
         });
-        let own = variable("HTOPRC").or_else(|| {
+        let named = variable("HTOPRC");
+        self.usual = named.is_none();
+        let own = named.or_else(|| {
             // The XDG Base Directory Specification: a relative path is invalid.
             let config = folder("XDG_CONFIG_HOME").or_else(|| Some(home.as_ref()?.join(".config")));
             Some(config?.join("htop/htoprc"))
@@ -333,17 +338,18 @@ impl Settings {
         let system = PathBuf::from("/etc/htoprc");
         // A file that cannot be read is not one that is not there: it is never written over.
         let (mut found, mut unread) = (None, false);
-        for path in own.iter().chain(&old).chain([&system]) {
+        if let Some(path) = &own {
+            self.was = fs::read(path);
+            unread = !matches!(&self.was, Err(e) if e.kind() == io::ErrorKind::NotFound);
+            found = self.was.as_ref().ok().cloned();
+        }
+        for path in old.iter().chain([&system]) {
+            if found.is_some() {
+                break;
+            }
             match fs::read(path) {
-                Ok(text) => {
-                    found = Some(text);
-                    break;
-                }
-                Err(e) if e.kind() == io::ErrorKind::NotFound => (),
-                Err(_) => {
-                    unread = true;
-                    self.unread |= own.as_ref() == Some(path);
-                }
+                Ok(text) => found = Some(text),
+                Err(e) => unread |= e.kind() != io::ErrorKind::NotFound,
             }
         }
         self.changed = found.is_none() && !unread;
@@ -566,34 +572,45 @@ impl Settings {
         out
     }
 
-    /// Write the file, whole or not at all: a full disk or a crash leaves the old one.
+    /// Write the file over the one that was read, or make it where there was none. Whatever else
+    /// is in its place by now stays. A full disk or a crash leaves the old one.
     pub fn save(&self) -> io::Result<()> {
         let Some(path) = &self.path else {
             return Ok(());
         };
-        if self.unread {
-            return Err(io::Error::other(
-                "It could not be read, so it stays as it is",
-            ));
-        }
         // The file that a link leads to is the one to replace, also if there is none yet.
         let real = follow(path, bu_sys::user_ids().1 == 0)?;
-        // A device such as /dev/null stays.
-        let mode = match fs::metadata(&real) {
-            Ok(old) if !old.is_file() => return Err(io::Error::other("Not a regular file")),
-            Ok(old) => old.permissions().mode() & 0o777,
-            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
-            Err(_) => 0o600,
-        };
         let folder = real.parent().ok_or(io::ErrorKind::NotFound)?;
-        // The folder of the usual place is made, and that of HTOPRC is the user's own to make.
-        if std::env::var_os("HTOPRC").is_none_or(|v| v.is_empty()) {
-            fs::DirBuilder::new()
-                .recursive(true)
-                .mode(0o700)
-                .create(folder)?;
-        }
-        let new = folder.join(format!(".htoprc.{}", std::process::id()));
+        let (new, mode) = match &self.was {
+            Ok(text) => {
+                let old = fs::metadata(&real)?;
+                // A device such as /dev/null stays.
+                if !old.is_file() {
+                    return Err(io::Error::other("Not a regular file"));
+                }
+                if fs::read(&real)? != *text {
+                    let changed = "It has changed since it was read, so it stays as it is";
+                    return Err(io::Error::other(changed));
+                }
+                let new = folder.join(format!(".htoprc.{}", std::process::id()));
+                (new, old.permissions().mode() & 0o777)
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                // The folder of the usual place is made, and that of HTOPRC is the user's own to
+                // make.
+                if self.usual {
+                    fs::DirBuilder::new()
+                        .recursive(true)
+                        .mode(0o700)
+                        .create(folder)?;
+                }
+                (real.clone(), 0o600)
+            }
+            Err(_) => {
+                let unread = "It could not be read, so it stays as it is";
+                return Err(io::Error::other(unread));
+            }
+        };
         let mut file = fs::OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -603,7 +620,10 @@ impl Settings {
             .write_all(self.text().as_bytes())
             .and_then(|_| file.set_permissions(fs::Permissions::from_mode(mode)))
             .and_then(|_| file.sync_all())
-            .and_then(|_| fs::rename(&new, &real));
+            .and_then(|_| match new == real {
+                true => Ok(()),
+                false => fs::rename(&new, &real),
+            });
         if done.is_err() {
             let _ = fs::remove_file(&new);
         }
@@ -614,10 +634,16 @@ impl Settings {
     }
 }
 
+/// Whether only root can change a file or a folder.
+pub fn is_roots(file: &fs::Metadata) -> bool {
+    let group = file.mode() & 0o020 != 0 && file.gid() != 0;
+    file.uid() == 0 && file.mode() & 0o002 == 0 && !group
+}
+
 /// The path of a file, which does not have to be there, without links. Where root asks, each part
 /// of the way has to be root's own, and closed to others: whoever can change a link or a folder
 /// there could lead what root writes to any other file.
-fn follow(path: &Path, root: bool) -> io::Result<PathBuf> {
+pub fn follow(path: &Path, root: bool) -> io::Result<PathBuf> {
     let parts = |path: &Path| -> Vec<OsString> {
         let parts = path.components().map(|c| c.as_os_str().to_owned());
         parts.rev().collect()
@@ -625,19 +651,27 @@ fn follow(path: &Path, root: bool) -> io::Result<PathBuf> {
     let mut left = parts(&std::path::absolute(path)?);
     let mut real = PathBuf::new();
     let mut links = 0;
+    let mut missing = false;
     while let Some(part) = left.pop() {
         if part == ".." {
+            // For the kernel, no way leads through a folder that is not there.
+            if missing {
+                return Err(io::ErrorKind::NotFound.into());
+            }
             real.pop();
             continue;
         }
         real.push(part);
         let found = match fs::symlink_metadata(&real) {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                missing = true;
+                continue;
+            }
             found => found?,
         };
         let link = found.is_symlink();
         // In a folder such as /tmp, only the owner of a file can take it away: inode(7), S_ISVTX.
-        let open = !link && found.mode() & 0o002 != 0 && found.mode() & 0o1000 == 0;
+        let open = !link && !is_roots(&found) && found.mode() & 0o1000 == 0;
         if root && (found.uid() != 0 || open) {
             let other = "A part of the way to it belongs to another user";
             return Err(io::Error::other(other));
@@ -679,6 +713,40 @@ mod tests {
         fs::remove_dir_all(&base).unwrap();
         assert_eq!(found.unwrap(), whole.join("real/file"));
         assert!(round.is_err());
+    }
+
+    #[test]
+    fn only_the_file_that_was_read_is_written_over() {
+        let base = std::env::temp_dir().join(format!("htop-save-{}", std::process::id()));
+        fs::create_dir_all(&base).unwrap();
+        let base = fs::canonicalize(&base).unwrap();
+        let file = base.join("htoprc");
+        let mut settings = Settings::new(4, false);
+        // Nothing is on a way through a folder that is missing, and nothing is written there.
+        settings.path = Some(base.join("missing/../htoprc"));
+        settings.was = fs::read(settings.path.as_ref().unwrap());
+        fs::write(&file, "mine\n").unwrap();
+        let through = settings.save().is_err();
+        // One that came since then stays, and so does one that another program has changed.
+        settings.path = Some(file.clone());
+        let new = settings.save().is_err();
+        settings.was = Ok(b"older\n".into());
+        let changed = settings.save().is_err();
+        let kept = fs::read(&file).unwrap();
+        settings.was = Ok(kept.clone());
+        let same = settings.save();
+        let written = fs::read_to_string(&file).unwrap();
+        fs::remove_file(&file).unwrap();
+        settings.was = Err(io::ErrorKind::NotFound.into());
+        let made = settings.save();
+        let left: Vec<_> = fs::read_dir(&base).unwrap().flatten().collect();
+        let left: Vec<_> = left.iter().map(|f| f.file_name()).collect();
+        fs::remove_dir_all(&base).unwrap();
+        assert!(through && new && changed);
+        assert_eq!(kept, b"mine\n");
+        assert!(same.is_ok() && made.is_ok(), "{same:?} {made:?}");
+        assert_eq!(written, settings.text());
+        assert_eq!(left, ["htoprc"]);
     }
 
     #[test]
