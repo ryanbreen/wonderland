@@ -5,10 +5,12 @@ use crate::{
     log::{cause, failure, shown},
     request::{decode_path, encode, hex, host_name, Escaped, Length},
     serve::{as_path, is_unsafe, Exchange, Location, Outcome, Reply},
-    spool::{new_file, unused},
+    spool::{new_file, unused, Held},
 };
 #[cfg(not(test))]
 use bu_sys::server::rename_exclusive;
+#[cfg(not(test))]
+use std::fs::hard_link;
 use std::{
     collections::HashMap,
     fs::{self, DirBuilder, File, OpenOptions, Permissions},
@@ -259,7 +261,7 @@ fn transfer(x: &mut Exchange, moves: bool) -> Result<Outcome> {
         }
         Err(error) => {
             let code = match error.kind() {
-                ErrorKind::NotFound if is_folder => 404,
+                ErrorKind::NotFound | ErrorKind::NotADirectory if is_folder => 404,
                 ErrorKind::PermissionDenied if is_folder => 403,
                 _ => 500,
             };
@@ -470,9 +472,17 @@ impl Ways<'_> {
             if !self.is_folder {
                 make_parents(self.to.as_os_str().as_bytes(), 0o700)?;
             }
+            self.is_still_right(self.from)?;
+            // By a name with a slash, only a folder goes, whatever has that name by now. A link to
+            // one does not, and on macOS its folder would go.
+            let is_real = self.is_folder && !fs::symlink_metadata(self.from)?.is_symlink();
+            let from = match is_real && !cfg!(target_os = "macos") {
+                true => &self.from.join(""),
+                false => self.from,
+            };
             let result = match self.overwrites {
-                true => self.put(self.from, notes),
-                false => rename_new(self.from, self.to),
+                true => self.put(from, notes),
+                false => rename_new(from, self.to),
             };
             match result.as_ref().map_err(io::Error::kind) {
                 Err(ErrorKind::CrossesDevices | ErrorKind::Unsupported) => (),
@@ -499,10 +509,46 @@ impl Ways<'_> {
         // A link is in a folder too, wherever it leads.
         Ok(is_apart(&fs::canonicalize(self.from)?) && is_apart(&place(self.from)?))
     }
+    /// See whether something is a folder if the request is about one, and only then. A client can
+    /// have put another thing in the place of the source.
+    fn is_still_right(&self, path: &Path) -> io::Result<()> {
+        match self.is_folder {
+            true if !path.is_dir() => Err(ErrorKind::NotADirectory.into()),
+            false if fs::symlink_metadata(path)?.is_dir() => Err(is_folder()),
+            _ => Ok(()),
+        }
+    }
+    /// See whether a source with another name could have its own again: a file can where its file
+    /// system has a rename that replaces nothing, or a link.
+    fn can_come_back(&self) -> io::Result<()> {
+        let start = beside(self.from.as_os_str().as_bytes());
+        let (_, file) = new_file(&start)?;
+        let (file, other) = (as_path(&file.0), Held(unused(&start)));
+        let result = match rename_new(file, as_path(&other.0)) {
+            Err(error) if error.kind() == ErrorKind::Unsupported => {
+                // Not every file may have a link. A folder needs none, but what a client puts in
+                // its place can be a file.
+                let from = if self.is_folder { file } else { self.from };
+                match hard_link(from, as_path(&other.0)) {
+                    // An upload took its place right now, which is a file of this server too.
+                    Err(error) if error.kind() == ErrorKind::NotFound => {
+                        hard_link(file, as_path(&other.0))
+                    }
+                    result => result,
+                }
+            }
+            result => result,
+        };
+        result.map_err(|error| {
+            let text = "the source could not come back if this failed";
+            io::Error::other(format!("{text}: {}", cause(&error)))
+        })
+    }
     /// Make a copy, which gets its name once it is whole. A move then takes the source away.
     fn copy(&self, notes: &mut Vec<String>) -> io::Result<()> {
         if self.moves {
             can_go(self.from)?;
+            self.can_come_back()?;
         }
         let new = unused(&beside(self.to.as_os_str().as_bytes()));
         let new = as_path(&new);
@@ -516,7 +562,7 @@ impl Ways<'_> {
             result = result.and_then(|()| fs::set_permissions(new, mode));
         }
         let result = result.and_then(|()| match self.moves {
-            false => self.put(new, notes),
+            false => self.is_still_right(new).and_then(|()| self.put(new, notes)),
             true => self.trade(tree, new, notes),
         });
         if result.is_err() {
@@ -528,7 +574,7 @@ impl Ways<'_> {
     /// only by that name is it removed: what a client puts in its place stays.
     fn trade(&self, mut tree: Tree, new: &Path, notes: &mut Vec<String>) -> io::Result<()> {
         if !self.overwrites {
-            // Where nothing can get a name like this, the source could not go back either.
+            // Where nothing can get a name like this, the copy could not either.
             let other = unused(&beside(self.to.as_os_str().as_bytes()));
             give_name(new, as_path(&other), notes)?;
             fs::rename(as_path(&other), new)?;
@@ -539,7 +585,9 @@ impl Ways<'_> {
         let aside = unused(&beside(self.from.as_os_str().as_bytes()));
         let aside = as_path(&aside);
         fs::rename(self.from, aside)?;
-        let mut is_same = tree.is_copy_of(aside);
+        let mut is_same = self
+            .is_still_right(aside)
+            .and_then(|()| tree.is_copy_of(aside));
         if matches!(is_same, Ok(false)) {
             // A client changed it before it had this name.
             tree = Tree::new(self, aside);
@@ -615,7 +663,7 @@ fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
 /// The same for something whose name no client knows, also where only a link can do it.
 fn give_name(from: &Path, to: &Path, notes: &mut Vec<String>) -> io::Result<()> {
     match rename_new(from, to) {
-        Err(error) if error.kind() == ErrorKind::Unsupported => fs::hard_link(from, to)?,
+        Err(error) if error.kind() == ErrorKind::Unsupported => hard_link(from, to)?,
         result => return result,
     }
     discard(from, notes);
@@ -655,19 +703,26 @@ fn can_go(path: &Path) -> io::Result<()> {
     }
 }
 
-/// What tells whether something is still the same as before: its number, and for a file also its
-/// size and its times.
+/// What tells whether something is still the same as before: its number, for a file also its size
+/// and its times, and for a link where it leads.
 #[derive(PartialEq)]
 struct Mark {
     number: (u64, u64),
     content: Option<(u64, i64, i64, Option<SystemTime>)>,
+    leads_to: Option<PathBuf>,
 }
 impl Mark {
-    fn new(found: &fs::Metadata) -> Self {
+    /// That of something whose name no client knows, so that all of this is of one thing.
+    fn of(path: &Path, found: &fs::Metadata) -> io::Result<Self> {
+        let leads_to = found.is_symlink().then(|| fs::read_link(path));
+        Ok(Self::new(found, leads_to.transpose()?))
+    }
+    fn new(found: &fs::Metadata, leads_to: Option<PathBuf>) -> Self {
         let times = (found.mtime(), found.mtime_nsec(), found.created().ok());
         Self {
             number: (found.dev(), found.ino()),
             content: (!found.is_dir()).then_some((found.len(), times.0, times.1, times.2)),
+            leads_to,
         }
     }
 }
@@ -696,9 +751,9 @@ impl Tree {
             copied: HashMap::new(),
         }
     }
-    fn note(&mut self, from: &Path, found: &fs::Metadata) {
+    fn note(&mut self, from: &Path, mark: Mark) {
         if let Some(path) = from.strip_prefix(&self.from).ok().filter(|_| !self.follows) {
-            self.copied.insert(path.into(), Mark::new(found));
+            self.copied.insert(path.into(), mark);
         }
     }
     /// Whether a source that has another name now is what was copied, with nothing more in it.
@@ -707,7 +762,7 @@ impl Tree {
         let mut left = vec![(from.to_path_buf(), PathBuf::new())];
         while let Some((path, below)) = left.pop() {
             let found = fs::symlink_metadata(&path)?;
-            if self.copied.get(&below) != Some(&Mark::new(&found)) {
+            if self.copied.get(&below) != Some(&Mark::of(&path, &found)?) {
                 return Ok(false);
             }
             count += 1;
@@ -727,15 +782,16 @@ impl Tree {
             false => fs::symlink_metadata(from)?,
         };
         if found.is_symlink() {
-            self.note(from, &found);
-            return std::os::unix::fs::symlink(fs::read_link(from)?, to);
+            let leads_to = fs::read_link(from)?;
+            self.note(from, Mark::new(&found, Some(leads_to.clone())));
+            return std::os::unix::fs::symlink(leads_to, to);
         }
         if found.is_dir() {
             return self.copy_folder(from, to, &found);
         }
-        if !self.follows && fs::hard_link(from, to).is_ok() {
-            // It stays on its file system.
-            self.note(from, &found);
+        if !self.follows && hard_link(from, to).is_ok() {
+            // It stays on its file system. What has the link now need not be what was found above.
+            self.note(from, Mark::of(to, &fs::symlink_metadata(to)?)?);
             return Ok(());
         }
         let mut options = OpenOptions::new();
@@ -748,7 +804,7 @@ impl Tree {
         if !found.is_file() {
             return Err(io::Error::other(format!("{from:?} is not a regular file")));
         }
-        self.note(from, &found);
+        self.note(from, Mark::new(&found, None));
         let mut options = OpenOptions::new();
         let new = options.write(true).create_new(true).mode(0o600).open(to)?;
         io::copy(&mut &file, &mut &new)?;
@@ -769,7 +825,7 @@ impl Tree {
             self.around.push((new.dev(), new.ino()));
         }
         self.around.push(number);
-        self.note(from, found);
+        self.note(from, Mark::new(found, None));
         let most = if self.is_bare { 0 } else { usize::MAX };
         for entry in fs::read_dir(from)?.take(most) {
             let entry = entry?;
@@ -867,6 +923,176 @@ fn rename_exclusive(from: &Path, to: &Path) -> io::Result<()> {
             Err(ErrorKind::Unsupported.into())
         }
     })
+}
+#[cfg(test)]
+type Link = Box<dyn Fn(&Path, &Path) -> io::Result<()>>;
+#[cfg(test)]
+thread_local! {
+    /// What happens in place of a link.
+    static LINK: std::cell::RefCell<Option<Link>> = const { std::cell::RefCell::new(None) };
+}
+#[cfg(test)]
+fn hard_link(from: &Path, to: &Path) -> io::Result<()> {
+    LINK.with_borrow(|link| match link {
+        None => fs::hard_link(from, to),
+        Some(link) => link(from, to),
+    })
+}
+/// What a client puts in the place of a source for a moment, or for good, is neither lost nor taken
+/// for the source.
+#[test]
+fn another_source_is_not_taken_for_it() {
+    let folder = std::env::temp_dir().join(format!("teapot-another-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&folder);
+    let (left, right) = (folder.join("left"), folder.join("right"));
+    let (from, kept, to) = (left.join("from"), left.join("kept"), right.join("to"));
+    fs::create_dir_all(&left).unwrap();
+    fs::create_dir_all(&right).unwrap();
+    let ways = |is_folder, moves, overwrites| Ways {
+        from: &from,
+        to: &to,
+        old: None,
+        is_folder,
+        is_bare: false,
+        moves,
+        overwrites,
+    };
+    let names = |path: &Path| {
+        let entries = fs::read_dir(path).unwrap();
+        let mut names: Vec<_> = entries.map(|entry| entry.unwrap().file_name()).collect();
+        names.sort();
+        names
+    };
+    let write = |path: &Path, text: &str| fs::write(path, text).unwrap();
+    let read = |path: &Path| fs::read_to_string(path).unwrap();
+    let nothing = Vec::<String>::new();
+
+    // Another file has the name only while it gets the link, and the source is back then.
+    let swap = {
+        let (from, kept) = (from.clone(), kept.clone());
+        move |source: &Path, link: &Path| {
+            if link.starts_with(&left) {
+                // What Linux says of a file that another one replaces at this moment.
+                return match *source == *from {
+                    true => Err(ErrorKind::NotFound.into()),
+                    false => fs::hard_link(source, link),
+                };
+            }
+            if *source != *from {
+                return fs::hard_link(source, link);
+            }
+            fs::rename(&from, &kept)?;
+            fs::write(&from, "another")?;
+            let result = fs::hard_link(&from, link);
+            fs::rename(&kept, &from)?;
+            result
+        }
+    };
+    let left = folder.join("left");
+    for overwrites in [false, true] {
+        write(&from, "source");
+        MEANWHILE.set(Some(Box::new(|| ())));
+        LINK.set(Some(Box::new(swap.clone())));
+        let mut notes = Vec::new();
+        ways(false, true, overwrites).copy(&mut notes).unwrap();
+        assert_eq!((read(&to), &notes), ("source".into(), &nothing));
+        assert_eq!((names(&left).len(), names(&right).len()), (0, 1));
+        remove(&to).unwrap();
+    }
+    MEANWHILE.set(None);
+    LINK.set(None);
+
+    // The same for a link, which is there and back between a look at it and a look into it.
+    let link = std::os::unix::fs::symlink::<&str, &Path>;
+    link("source", &from).unwrap();
+    let mut tree = Tree::new(&ways(false, true, true), &from);
+    let found = fs::symlink_metadata(&from).unwrap();
+    tree.note(&from, Mark::new(&found, Some("another".into())));
+    assert!(!tree.is_copy_of(&from).unwrap());
+    tree.note(&from, Mark::of(&from, &found).unwrap());
+    assert!(tree.is_copy_of(&from).unwrap());
+    remove(&from).unwrap();
+
+    // A file has the name of the folder by now, or a folder that of the file.
+    for (is_folder, kind) in [
+        (true, ErrorKind::NotADirectory),
+        (false, ErrorKind::IsADirectory),
+    ] {
+        let make = |is_folder| match is_folder {
+            true => fs::create_dir(&from).unwrap(),
+            false => write(&from, "upload"),
+        };
+        let is_as_it_was = |notes: &Vec<String>| {
+            assert_eq!(from.is_dir(), !is_folder);
+            assert_eq!((names(&left).len(), names(&right).len()), (1, 0));
+            assert_eq!(*notes, nothing);
+        };
+        for overwrites in [false, true] {
+            let mut notes = Vec::new();
+            // Between the copy and the end of the source.
+            make(is_folder);
+            let moved = ways(is_folder, true, overwrites);
+            let new = folder.join("new");
+            let mut tree = Tree::new(&moved, &from);
+            tree.copy(&from, &new).unwrap();
+            remove(&from).unwrap();
+            make(!is_folder);
+            let error = moved.trade(tree, &new, &mut notes).unwrap_err();
+            assert_eq!(error.kind(), kind);
+            is_as_it_was(&notes);
+            remove(&new).unwrap();
+            // Before all of it.
+            for moves in [false, true] {
+                let ways = ways(is_folder, moves, overwrites);
+                assert_eq!(ways.go(&mut notes).unwrap_err().kind(), kind);
+                assert_eq!(ways.copy(&mut notes).unwrap_err().kind(), kind);
+                is_as_it_was(&notes);
+            }
+            remove(&from).unwrap();
+        }
+    }
+    // Between the look at a folder and the rename.
+    fs::create_dir(&from).unwrap();
+    let name = from.clone();
+    MEANWHILE.set(Some(Box::new(move || {
+        if name.is_dir() {
+            fs::remove_dir(&name).unwrap();
+            fs::write(&name, "upload").unwrap();
+        }
+    })));
+    let error = ways(true, true, false).go(&mut Vec::new()).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::NotADirectory);
+    assert_eq!((read(&from), names(&right).len()), ("upload".into(), 0));
+    remove(&from).unwrap();
+
+    // No source gets another name where it could not have its own again.
+    let side = left.clone();
+    MEANWHILE.set(Some(Box::new(|| ())));
+    LINK.set(Some(Box::new(move |from, to| {
+        match from.starts_with(&side) || to.starts_with(&side) {
+            true => Err(ErrorKind::PermissionDenied.into()),
+            false => fs::hard_link(from, to),
+        }
+    })));
+    for (is_folder, overwrites) in [(false, false), (false, true), (true, false), (true, true)] {
+        match is_folder {
+            true => fs::create_dir(&from).unwrap(),
+            false => write(&from, "source"),
+        }
+        let mut notes = Vec::new();
+        let error = ways(is_folder, true, overwrites).copy(&mut notes);
+        let error = error.unwrap_err().to_string();
+        assert!(error.starts_with("the source could not come"), "{error}");
+        assert_eq!(
+            (names(&left), names(&right).len()),
+            (vec!["from".into()], 0)
+        );
+        assert_eq!((from.is_dir(), &notes), (is_folder, &nothing));
+        remove(&from).unwrap();
+    }
+    MEANWHILE.set(None);
+    LINK.set(None);
+    fs::remove_dir_all(folder).unwrap();
 }
 /// A move takes its source away by a name that no client knows, on every file system.
 #[test]
