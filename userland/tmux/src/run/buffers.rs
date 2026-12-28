@@ -139,7 +139,7 @@ impl Server {
         let path = command.arg(0).map(|path| self.told_for(state, state.current, &path));
         match path.as_deref() {
             None => {
-                if self.clients.get(&state.queue).is_some_and(|client| client.session.is_none()) { self.print_raw(state, &data); } else { self.print_bytes(state, &data); }
+                self.print_raw(state, &data);
                 Ok(Flow::Next)
             }
             Some("-") => { self.print_raw(state, &data); Ok(Flow::Next) }
@@ -148,7 +148,10 @@ impl Server {
     }
 
     /// Bytes for the standard output of a client, as they are.
-    fn print_raw(&mut self, state: &State, bytes: &[u8]) { if let Some(client) = self.clients.get_mut(&state.queue) { client.print(bytes); } }
+    /// Print something as it is, for a client that only runs commands.
+    pub fn print_raw(&mut self, state: &State, bytes: &[u8]) {
+        match self.clients.get_mut(&state.queue).filter(|client| client.session.is_none()) { Some(client) => client.print(bytes), None => self.print_bytes(state, bytes) }
+    }
 
     pub fn load_buffer(&mut self, command: &Command, state: &State) -> Outcome {
         let path = command.arg(0).map(|path| self.told_for(state, state.current, &path)).unwrap_or_default();

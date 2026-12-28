@@ -227,8 +227,31 @@ impl Display {
         }
     }
 
-    /// Remove the line and the last row of its prompt from the screen.
-    pub fn clear(&mut self, out: &mut Vec<u8>) {
+    /// The cursor's row after the terminal wrapped the line again, as
+    /// terminals do in a new size.
+    fn rewrapped(&self, columns: usize) -> usize {
+        let places = self.places(&self.cells);
+        let (mut row, mut column) = (self.start / columns, self.start % columns);
+        for ((_, width), place) in self.cells.iter().zip(places) {
+            let next = column + width > columns;
+            if place == self.cursor {
+                return row + usize::from(next);
+            }
+            if next {
+                (row, column) = (row + 1, 0);
+            }
+            column += width;
+        }
+        row
+    }
+
+    /// Remove the line and the last row of its prompt from a screen that has
+    /// this many columns now.
+    pub fn clear(&mut self, columns: usize, out: &mut Vec<u8>) {
+        if columns > 0 && columns != self.columns {
+            out.push(b'\r');
+            self.cursor = (self.rewrapped(columns), 0);
+        }
         self.move_to((0, 0), out);
         out.extend(b"\x1b[J");
     }
@@ -384,6 +407,29 @@ mod tests {
             display.draw(&line, cursor, false, &mut out);
             assert!(display.places(&display.cells).last().unwrap().0 < 3);
             assert!(display.cursor.0 < 3);
+        }
+    }
+
+    #[test]
+    fn a_new_width_keeps_the_rows_above_the_line() {
+        let line = "a\u{4e00}b abcdefghijklmnopqrstuvwxyz".as_bytes();
+        for cursor in [0, 4, 20, line.len()] {
+            let mut terminal = libvt::TermEmu::new_wide(40, 9);
+            let mut out = b"above\r\n".to_vec();
+            let mut display = Display::new(b"$ ", (9, 40), &mut out);
+            display.draw(line, cursor, false, &mut out);
+            for columns in (8..40).rev().chain(9..40).chain([12, 39]) {
+                terminal.feed(&std::mem::take(&mut out));
+                terminal.resize(columns, 9);
+                display.clear(columns, &mut out);
+                display = Display::new(b"$ ", (9, columns), &mut out);
+                display.draw(line, cursor, false, &mut out);
+                terminal.feed(&std::mem::take(&mut out));
+                let start = |y| -> String { (0..6).map(|x| terminal.view_cell(x, y).ch).collect() };
+                assert_eq!(start(0), "above ", "{columns} {cursor}");
+                let copies = (0..9).filter(|&y| start(y).starts_with('$')).count();
+                assert_eq!(copies, 1, "{columns} {cursor}");
+            }
         }
     }
 }

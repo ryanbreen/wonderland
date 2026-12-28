@@ -285,7 +285,7 @@ impl Server {
             Err(message) => {
                 let client = self.clients.get_mut(&id)?;
                 client.status = 1;
-                client.send(Kind::PrintError, &crate::text::to_bytes(&format!("{message}\n")));
+                client.complain(&message);
             }
         }
         // Its commands come after those of the configuration.

@@ -89,7 +89,6 @@ pub(super) struct Pane {
     pub outside: [Option<Color>; 2],
     pub alternate_allowed: bool,
     pub keeps_cleared: bool,
-    pub keypad: bool,
     /// How keys with modifiers are told (XTMODKEYS 4): 0, 1, or 2.
     pub key_mode: u8,
 }
@@ -101,12 +100,12 @@ impl Pane {
     pub fn new() -> Self {
         Self {
             notices: Vec::new(), rares: vec![Rare::default()], places: BTreeMap::new(), links: Vec::new(), link_places: BTreeMap::new(),
-            colors: [None; 2], outside: [None; 2], alternate_allowed: true, keeps_cleared: true, keypad: false, key_mode: 0,
+            colors: [None; 2], outside: [None; 2], alternate_allowed: true, keeps_cleared: true, key_mode: 0,
         }
     }
 
     /// The links stay, because rows of the history can have them.
-    pub fn after_reset(self: Box<Self>) -> Box<Self> { Box::new(Self { keypad: false, key_mode: 0, colors: [None; 2], ..*self }) }
+    pub fn after_reset(self: Box<Self>) -> Box<Self> { Box::new(Self { key_mode: 0, colors: [None; 2], ..*self }) }
 
     pub fn space(&self, pen: &Pen) -> Cell {
         let faint = if pen.faint { FAINT } else { 0 };
@@ -212,7 +211,7 @@ impl TermEmu {
     pub fn insert_mode(&self) -> bool { self.insert }
     pub fn origin_mode(&self) -> bool { self.origin }
     pub fn autowrap(&self) -> bool { self.autowrap }
-    pub fn keypad_mode(&self) -> bool { self.pane.as_ref().is_some_and(|pane| pane.keypad) }
+    pub fn keypad_mode(&self) -> bool { self.application_keypad }
     pub fn key_mode(&self) -> u8 { self.pane.as_ref().map_or(0, |pane| pane.key_mode) }
     pub fn mouse_mode(&self) -> u16 { self.mouse }
     pub fn decimal_mouse(&self) -> bool { self.decimal_mouse }

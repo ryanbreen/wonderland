@@ -170,7 +170,7 @@ impl Server {
                     if source.tells { self.tell_commands(&list, &source.state); }
                     if !source.only_reads { source.lists.push(list); }
                 }
-                Err(message) => self.tell_error(&source.state.clone(), &message),
+                Err(message) => self.tell_unread(&source.state.clone(), &message),
             },
             Err(message) => if !source.quiet { self.tell_error(&source.state.clone(), &message); },
         }
@@ -184,12 +184,23 @@ impl Server {
         }
     }
 
+    /// Say what a file has that is no command. For a client that only runs commands that is output.
+    fn tell_unread(&mut self, state: &State, message: &str) {
+        match self.clients.get_mut(&state.queue).filter(|client| client.session.is_none()) {
+            Some(client) => {
+                client.status = 1;
+                self.print(state, message);
+            }
+            None => self.tell_error(state, message),
+        }
+    }
+
     /// Say what went wrong without ending a command.
     pub fn tell_error(&mut self, state: &State, message: &str) {
         match self.clients.get_mut(&state.queue) {
             Some(client) if client.session.is_none() => {
                 client.status = 1;
-                client.send(Kind::PrintError, &text::to_bytes(&format!("{message}\n")));
+                client.complain(message);
             }
             Some(_) => self.print(state, message),
             None if state.config => self.config_errors.push(message.to_owned()),

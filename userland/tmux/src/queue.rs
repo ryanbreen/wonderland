@@ -6,7 +6,6 @@ use crate::{
     model::{Server, Target},
     mode::Mode,
     mouse,
-    wire::Kind,
 };
 use std::{cell::Cell, collections::VecDeque, rc::Rc, time::{Duration, Instant}};
 
@@ -279,7 +278,7 @@ impl Server {
 
     pub fn print_bytes(&mut self, state: &State, bytes: &[u8]) {
         match self.clients.get_mut(&state.queue) {
-            Some(client) if client.session.is_none() => client.print(&crate::text::to_bytes(&crate::text::from_bytes(bytes))),
+            Some(client) if client.session.is_none() => client.print(&crate::text::printable(&crate::text::from_bytes(bytes), client.utf8)),
             Some(client) => {
                 let session = client.session;
                 let pane = session.map(|session| self.target_of(session)).and_then(|target| target.pane);
@@ -297,7 +296,7 @@ impl Server {
         match self.clients.get_mut(&state.queue) {
             Some(client) if client.session.is_none() => {
                 client.status = 1;
-                client.send(Kind::PrintError, &crate::text::to_bytes(&format!("{message}\n")));
+                client.complain(message);
             }
             Some(_) => {
                 let mut letters = message.chars();

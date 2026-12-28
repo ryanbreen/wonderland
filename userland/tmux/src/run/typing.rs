@@ -163,7 +163,7 @@ impl Server {
         }
         if command.has('p') {
             let bytes = text::to_bytes(&out);
-            self.print_bytes(state, &bytes);
+            self.print_raw(state, &bytes);
         } else { self.add_buffer(command.value('b'), text::to_bytes(&out)); }
         Ok(())
     }

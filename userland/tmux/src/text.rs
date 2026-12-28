@@ -85,6 +85,29 @@ pub fn escape_control(c: char, out: &mut String) {
     }
 }
 
+/// A text for the output of a client. Control characters and strange bytes are octal numbers there, and
+/// without UTF-8 any other character that is not ASCII is an underscore for each of its columns.
+pub fn printable(text: &str, utf8: bool) -> Vec<u8> {
+    let mut out = Vec::with_capacity(text.len());
+    for c in text.chars() {
+        match byte(c) {
+            Some(byte) => out.extend(format!("\\{byte:03o}").bytes()),
+            None if c.is_ascii_control() && !matches!(c, '\t' | '\n') => out.extend(format!("\\{:03o}", c as u32).bytes()),
+            None if c == '\t' && !utf8 => out.push(b'_'),
+            None if c.is_ascii() || utf8 => out.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes()),
+            None => out.extend(std::iter::repeat_n(b'_', columns(c))),
+        }
+    }
+    out
+}
+
+/// The same for an error, in which control characters are underscores too.
+pub fn printable_error(text: &str, utf8: bool) -> Vec<u8> {
+    if utf8 { return to_bytes(text); }
+    let plain: String = text.chars().map(|c| if c.is_ascii_control() { '_' } else { c }).collect();
+    printable(&plain, false)
+}
+
 /// A text in the form in which the command language reads it back.
 pub fn quoted(text: &str) -> String {
     let mut one = text.chars();

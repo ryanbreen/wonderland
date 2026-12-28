@@ -599,11 +599,40 @@ impl Screen {
         self.begin(self.shape);
     }
 
-    /// Remove the rows from the screen, for a new start in the same place.
-    pub fn erase(&mut self, out: &mut Vec<u8>) {
+    /// The cursor's row after the terminal wrapped the rows again, as terminals do in a new size.
+    fn rewrapped(&self, columns: usize) -> usize {
+        let (mut row, mut column) = (0, 0);
+        for (i, shown) in self.shown.iter().enumerate() {
+            let mut at = 0;
+            for cell in &shown.cells {
+                if (i, at) == self.cursor {
+                    return row + usize::from(column + cell.width > columns);
+                }
+                if column + cell.width > columns {
+                    (row, column) = (row + 1, 0);
+                }
+                column += cell.width;
+                at += cell.width;
+            }
+            if i == self.cursor.0 {
+                break;
+            }
+            if !shown.wraps {
+                (row, column) = (row + 1, 0);
+            }
+        }
+        row
+    }
+
+    /// Remove the rows from a screen that has this many columns now, for a new start in the same
+    /// place.
+    pub fn erase(&mut self, columns: usize, out: &mut Vec<u8>) {
         if self.shape.plain {
             out.extend(b"\r\n");
         } else {
+            if columns > 0 && columns != self.shape.columns {
+                self.cursor.0 = self.rewrapped(columns);
+            }
             self.move_to((0, 0), out);
             out.extend(b"\r\x1b[J");
         }

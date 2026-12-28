@@ -144,6 +144,13 @@ impl Client {
         for part in text.chunks(1 << 20) { self.send(Kind::Print, part); }
     }
 
+    /// Text for its standard error output.
+    pub fn complain(&mut self, message: &str) {
+        let mut bytes = crate::text::printable_error(message, self.utf8);
+        bytes.push(b'\n');
+        self.send(Kind::PrintError, &bytes);
+    }
+
     /// Bytes for its terminal that are no part of the screen.
     pub fn send_raw(&mut self, bytes: &[u8]) {
         if self.session.is_some() && !self.stopped { self.send(Kind::Output, bytes); }
