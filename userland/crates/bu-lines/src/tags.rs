@@ -530,7 +530,7 @@ impl Editor {
             text.push(b'\n');
         }
         let stack = &self.tag_stack;
-        if stack.at == stack.visits.len() && stack.at > 0 {
+        if stack.at == stack.visits.len() {
             text.extend(b">\n");
         }
         self.table = true;
