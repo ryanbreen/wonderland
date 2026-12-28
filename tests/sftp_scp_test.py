@@ -238,8 +238,17 @@ class Copies(unittest.TestCase):
         return subprocess.run(words, input="\n".join(commands) + "\n", capture_output=True, text=True, timeout=60)
 
     def scp(self, *words, server="", mask=0o022):
-        words = [binary / "scp", "-D", f"{SERVER} {server}", *words]
+        words = [binary / "scp", "-D", self.path(f"{SERVER} {server}"), *words]
         return subprocess.run(words, capture_output=True, text=True, timeout=60, umask=mask)
+
+    def path(self, line):
+        """A program that runs a command. scp takes -D for one path, whatever is in it."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        program = Path(folder.name, "a server")
+        program.write_text(f"#!/bin/sh\nexec {line}\n")
+        program.chmod(0o755)
+        return str(program)
 
     def bad(self, *words):
         return shlex.join([sys.executable, str(Path(__file__).resolve()), *words])
@@ -331,7 +340,7 @@ class Copies(unittest.TestCase):
         # What came behind a write that failed stays there, and an error tells of the gap.
         for program in ("sftp", "scp"):
             Path("there/old").unlink()
-            words = [binary / program, "-D", self.bad("write"), *(["-b", "-"] if program == "sftp" else ["new", self.there("old")])]
+            words = [binary / program, *(["-D", self.bad("write"), "-b", "-"] if program == "sftp" else ["-D", self.path(self.bad("write")), "new", self.there("old")])]
             done = subprocess.run(words, input="put new there/old\n" * (program == "sftp"), capture_output=True, text=True, timeout=60)
             self.assertEqual(done.returncode, 1)
             self.assertIn("can have a gap", done.stderr)
@@ -601,7 +610,8 @@ class Copies(unittest.TestCase):
                 Path("there/old").unlink(missing_ok=True)
                 if old:
                     Path("there/old").write_bytes(b"o" * old)
-                words = [binary / program, "-D", self.bad("add-refused"), *(["-b", "-"] if program == "sftp" else ["new", self.there("old")])]
+                line = self.bad("add-refused")
+                words = [binary / program, *(["-D", line, "-b", "-"] if program == "sftp" else ["-D", self.path(line), "new", self.there("old")])]
                 done = subprocess.run(words, input="put new there/old\n" * (program == "sftp"), capture_output=True, text=True, timeout=60)
                 self.assertEqual(done.returncode, 1, done.stderr)
                 left = Path("there/old").read_bytes()
@@ -613,7 +623,8 @@ class Copies(unittest.TestCase):
         for program in ("sftp", "scp"):
             Path("there/old").unlink(missing_ok=True)
             Path("done").write_text("all of it\n")
-            words = [binary / program, "-D", self.bad("write-moved"), *(["-b", "-"] if program == "sftp" else ["new", self.there("old")])]
+            line = self.bad("write-moved")
+            words = [binary / program, *(["-D", line, "-b", "-"] if program == "sftp" else ["-D", self.path(line), "new", self.there("old")])]
             done = subprocess.run(words, input="put new there/old\n" * (program == "sftp"), capture_output=True, text=True, timeout=60)
             self.assertEqual(done.returncode, 1, done.stderr)
             self.assertEqual(Path("there/old").stat().st_size, len("all of it\n"))
@@ -623,7 +634,7 @@ class Copies(unittest.TestCase):
         # More than a pipe holds, so that scp cannot have read all of it when the log begins anew.
         Path("log").write_bytes(os.urandom(4 << 20))
         os.link("log", "there/log")
-        words = [binary / "scp", "-D", self.bad("anew"), "log", self.there("log")]
+        words = [binary / "scp", "-D", self.path(self.bad("anew")), "log", self.there("log")]
         done = subprocess.run(words, capture_output=True, text=True, timeout=60)
         self.assertEqual((done.returncode, Path("cut").exists()), (1, False), done.stderr)
         self.assertIn("the file ended after", done.stderr)
@@ -649,7 +660,7 @@ class Copies(unittest.TestCase):
                     os.link("new", path)
                 else:
                     Path(path).write_bytes(old)
-                words = [binary / program, "-D", self.bad(kind), *(["-b", "-"] if program == "sftp" else given)]
+                words = [binary / program, *(["-D", self.bad(kind), "-b", "-"] if program == "sftp" else ["-D", self.path(self.bad(kind)), *given])]
                 text = given if program == "sftp" else ""
                 done = subprocess.run(words, input=text, capture_output=True, text=True, timeout=60)
                 self.assertNotEqual(done.returncode, 0, words)
@@ -683,8 +694,8 @@ class Copies(unittest.TestCase):
         for path, text in (("there/new", new), ("there/page", b"data\n")):
             Path(path).write_bytes(text)
         for kind, name, status in (("read-end", "new", 1), ("page", "page", 0), ("page-lost", "page", 1)):
-            for words in (("sftp", "-b", "-", "-D", self.bad(kind)), ("scp", "-D", self.bad(kind), self.there(name), "copy"),
-                          ("scp", "-D", self.bad(kind), self.there(name), self.there("copy"))):
+            for words in (("sftp", "-b", "-", "-D", self.bad(kind)), ("scp", "-D", self.path(self.bad(kind)), self.there(name), "copy"),
+                          ("scp", "-D", self.path(self.bad(kind)), self.there(name), self.there("copy"))):
                 words = [binary / words[0], *words[1:]]
                 done = subprocess.run(words, input=f"get there/{name} copy\n", capture_output=True, text=True, timeout=60)
                 self.assertEqual((done.returncode, "the file ended after" in done.stderr), (status, status == 1), (words, done.stderr))
@@ -698,7 +709,7 @@ class Copies(unittest.TestCase):
 
         send = "printf 'C0644 5 log\\n'; cat log; echo more >>log; printf '\\0'; head -c 3 >/dev/null"
         for words in (("sftp", "-b", "-", "-D", self.bad("add-put")), ("sftp", "-b", "-", "-D", self.bad("add-get")),
-                      ("scp", "-p", "-D", self.bad("add-put"), "log", self.there("log")), [*self.old(send)[1:], "h:log", "log"]):
+                      ("scp", "-p", "-D", self.path(self.bad("add-put")), "log", self.there("log")), [*self.old(send)[1:], "h:log", "log"]):
             lay()
             words = [binary / (words[0] if words[0] != "-O" else "scp"), *words[words[0] != "-O":]]
             text = "get there/log log\n" if "add-get" in str(words) else "put log there/log\n"
@@ -706,7 +717,7 @@ class Copies(unittest.TestCase):
             self.assertEqual((done.returncode, done.stderr), (0, ""), words)
             self.assertEqual(Path("log").read_text(), "data\nmore\n", words)
         # What comes before the copy is done is there too, and also when the file was empty.
-        slow, end = self.bad("add-slow"), self.bad("add-get")
+        slow, end = self.path(self.bad("add-slow")), self.path(self.bad("add-get"))
         for text, *words in (("data\n", "-p", "-D", slow, "log", self.there("log")), ("", "-D", end, self.there("log"), "log")):
             lay(text)
             done = subprocess.run([binary / "scp", *words], capture_output=True, text=True, timeout=60)
@@ -876,7 +887,7 @@ class Copies(unittest.TestCase):
                                   ("old\n", "device-size", 0), ("old\n", "device", 1)):
             Path("new").write_text("short\n")
             Path("there/old").write_text(old)
-            words = [binary / "scp", "-D", self.bad(kind), "new", self.there("old")]
+            words = [binary / "scp", "-D", self.path(self.bad(kind)), "new", self.there("old")]
             done = subprocess.run(words, capture_output=True, text=True, timeout=60)
             self.assertEqual((done.returncode, "cannot set the size" in done.stderr), (status, status == 1), (old, kind))
 
@@ -1124,7 +1135,7 @@ class Copies(unittest.TestCase):
 
     def test_a_home_folder_gives_no_copy_its_name(self):
         for source, name in (("evil:~bob/notes.txt", "notes.txt"), ("evil:~bob", "bob")):
-            words = [binary / "scp", "-r", "-D", self.bad("home"), source, "."]
+            words = [binary / "scp", "-r", "-D", self.path(self.bad("home")), source, "."]
             done = subprocess.run(words, capture_output=True, text=True, timeout=60)
             self.assertEqual((done.returncode, done.stderr), (0, ""), source)
             self.assertEqual({path.name for path in self.here.iterdir()} - {"there"}, {name})
@@ -1134,7 +1145,7 @@ class Copies(unittest.TestCase):
     def test_a_home_folder_without_a_name_is_an_error(self):
         Path("own").touch()
         for words, status in ((["evil:~bob/notes.txt", "."], 1), (["-r", "evil:~bob", "."], 1), (["own", "evil:~bob/x"], 255)):
-            words = [binary / "scp", "-D", self.bad("empty"), *words]
+            words = [binary / "scp", "-D", self.path(self.bad("empty")), *words]
             done = subprocess.run(words, capture_output=True, text=True, timeout=60)
             self.assertEqual(done.returncode, status)
             self.assertIn("expand ~bob: the server names no folder", done.stderr)

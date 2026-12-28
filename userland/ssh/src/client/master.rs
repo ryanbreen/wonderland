@@ -386,7 +386,8 @@ impl<'a> Client<'a> {
             b"exit" if !allows(&format!("Terminate shared connection to {host}? ")) => {
                 return denied()
             }
-            b"exit" => {}
+            // Whoever gets the answer finds no socket any more.
+            b"exit" => self.door = None,
             b"renew" => self.renew()?,
             b"list" => return Ok(Some(Ok(self.list().into_bytes()))),
             _ => return Err(Error::Foreign.into()),
@@ -507,7 +508,12 @@ fn a_process_reaches_only_channels_of_its_own() {
     others[0].push().unwrap();
     drop(others);
     master.hear(0, true).ok().unwrap();
-    master.hear(0, true).ok().unwrap();
+    // A program that another test starts at this moment has the end of the pipe too until it runs.
+    let end = std::time::Instant::now() + Duration::from_secs(20);
+    while master.is_shared() && std::time::Instant::now() < end {
+        master.hear(0, true).ok().unwrap();
+        std::thread::sleep(Duration::from_millis(1));
+    }
     master.line.push().unwrap();
     assert_eq!(said(&mut server), Some(message(DATA, 40)));
     assert_eq!(server.come().ok().flatten(), Some(message(CLOSE, 40)));
@@ -624,8 +630,7 @@ fn what_a_process_began_ends_for_it_alone() {
         let id = master.take(Share { pipe, greeted, allowed });
         others.push((id, other));
     }
-    let folder = std::env::temp_dir().join(format!("back{}", std::process::id()));
-    std::fs::create_dir_all(&folder).unwrap();
+    let folder = crate::tests::folder("back");
     let near = |name: &str| {
         let words = format!("{}:web:1", folder.join(name).display());
         Forward::read(Way::Local, words.as_bytes()).unwrap()

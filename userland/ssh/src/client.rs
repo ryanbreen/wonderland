@@ -543,6 +543,9 @@ impl<'a> Client<'a> {
                 self.drain();
                 self.terminal.leave();
                 log::error(&format!("Connection to {host} closed by remote host."));
+                if self.typed {
+                    closed();
+                }
             }
             Stop::Lost(Error::Io(error)) => {
                 self.drain();
@@ -823,7 +826,8 @@ impl<'a> Client<'a> {
         };
         let mut message = ask(kind, true);
         if kind != "shell" {
-            log::debug(&format!("Sending {kind}: {}", shown(command)));
+            let what = if kind == "exec" { "command" } else { kind };
+            log::debug(&format!("Sending {what}: {}", shown(command)));
             message.string(command);
         }
         self.line.say(&message)?;
@@ -1943,7 +1947,7 @@ impl<'a> Client<'a> {
         };
         match text {
             [] => {}
-            b"?" | b"-?" | b"-h" => tell(escape::COMMANDS),
+            [b'?' | b'h' | b'H', ..] | [b'-', b'?' | b'h' | b'H', ..] => tell(escape::COMMANDS),
             [b'!', own @ ..] if self.plan.settings.yes("permitlocalcommand") => {
                 let _ = shell(own).status();
             }

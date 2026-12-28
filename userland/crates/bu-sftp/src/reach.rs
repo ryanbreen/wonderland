@@ -11,9 +11,10 @@ pub struct Reach {
     /// Words for it, in their order.
     pub words: Vec<OsString>,
     pub port: Option<u16>,
-    /// The subsystem or the program of -s, and the server on this computer of -D.
+    /// The subsystem or the program of -s.
     pub server: Option<Vec<u8>>,
-    pub direct: Option<Vec<u8>>,
+    /// The server on this computer of -D: a program and its arguments.
+    pub direct: Option<Vec<Vec<u8>>>,
 }
 /// ssh is there for SFTP alone, whatever its configuration says.
 pub const ALWAYS: [&str; 6] = [
@@ -39,8 +40,7 @@ impl Reach {
     /// Reach the server of an address. Errors have been told.
     pub fn open(&self, to: &Address, survives: bool) -> Result<Server, Told> {
         if let Some(direct) = &self.direct {
-            let words = bu_ssh::config::words(direct).unwrap_or_default();
-            let Some((program, words)) = words.split_first() else {
+            let Some((program, words)) = direct.split_first() else {
                 crate::say("the command of -D is empty, or a quote in it has no end");
                 return Err(Told);
             };

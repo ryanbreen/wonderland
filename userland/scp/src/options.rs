@@ -48,7 +48,7 @@ pub struct Plan {
     pub target: Place,
 }
 const USAGE: &str = "\
-usage: scp [-346ABCOpqRrsTv] [-c cipher] [-D sftp_server_command] [-F ssh_config]
+usage: scp [-346ABCOpqRrsTv] [-c cipher] [-D sftp_server_path] [-F ssh_config]
            [-i identity_file] [-J destination] [-l limit] [-o ssh_option]
            [-P port] [-S program] [-X sftp_option] source ... target";
 fn usage() -> u8 {
@@ -117,7 +117,8 @@ pub fn read(words: &[Vec<u8>]) -> Result<Work, u8> {
                 }
             },
             b'S' => reach.program = Some(bu_sys::os_str(value).to_owned()),
-            b'D' => reach.direct = Some(value.to_vec()),
+            // The path of a program, without arguments.
+            b'D' => reach.direct = Some(vec![value.to_vec()]),
             _ => return Err(usage()),
         }
     }
