@@ -413,9 +413,13 @@ impl<C: Carrier> Sftp<C> {
     fn read(&mut self, message: &mut Vec<u8>) -> Result<()> {
         let start = self.carrier.wait(4)?;
         let head = start.first_chunk::<4>().ok_or(super::Error::Cut)?;
-        let size = u32::from_be_bytes(*head) as usize;
-        if !(5..=MOST).contains(&size) {
-            return Err(super::Error::Wrong("a message of SFTP of a wrong size").into());
+        let long = u32::from_be_bytes(*head);
+        let size = long as usize;
+        if size > MOST {
+            return Err(super::Error::Noise(long).into());
+        }
+        if size < 5 {
+            return Err(super::Error::Wrong("a message of SFTP that is too short").into());
         }
         let there = self.carrier.wait(4 + size)?;
         message.clear();

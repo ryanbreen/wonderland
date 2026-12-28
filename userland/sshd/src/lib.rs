@@ -217,13 +217,10 @@ fn serve(_: Settings, _: keys::Loaded) -> Result<(), Exit> {
 }
 
 /// The SFTP worker, which the server runs as the account for each "sftp"
-/// subsystem request. It refuses to run with root's identity.
+/// subsystem request.
 fn sftp_worker(task: Result<sftp_server::Task, (String, u8)>) -> ExitCode {
-    let (real, effective) = bu_sys::user_ids();
     match task {
-        Ok(sftp_server::Task::Serve(terms)) if real != 0 && effective != 0 => {
-            sftp_server::work(&terms)
-        }
+        Ok(sftp_server::Task::Serve(terms)) => sftp_server::work(&terms),
         _ => ExitCode::FAILURE,
     }
 }
