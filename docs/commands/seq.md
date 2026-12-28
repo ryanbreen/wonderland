@@ -4,10 +4,10 @@
 
 Print an arithmetic sequence.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [32 test cases](../../userland/seq/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [34 test cases](../../userland/seq/suite).
 
 > [!NOTE]
-> **Limits:** Numbers have the precision of a double, about 16 digits. The original's have more on many machines. So a format with more digits, such as %.17g, shows others than the original, and the last number can be missing there: with it, seq 0.1 0.1 0.3 prints two numbers, and the original three.
+> See [Limits](#limits) for what is missing or different.
 
 ## Examples
 
@@ -32,6 +32,10 @@ Start at FIRST and add STEP until passing LAST. Both defaults are one. Use a neg
 
 - **`-w`**, **`-f FORMAT`**\
   Pad with zeros to a common width or supply a format with one floating point conversion. These choices conflict.
+
+## Limits
+
+Numbers have the precision of a double, about 16 digits. The original's have more on many machines. So a format with more digits, such as %.17g, shows others than the original, and the last number can be missing there: with it, seq 0.1 0.1 0.3 prints two numbers, and the original three. A format with few digits can differ too, where a sum lies halfway between two results: seq `-f` %0.6G `-901.557` 7.803 1530 prints 1002.38, and the original 1002.37.
 
 ## Environment
 

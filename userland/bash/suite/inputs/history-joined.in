@@ -1,0 +1,25 @@
+# A backslash before a newline in here-documents, and what the history makes of it.
+set -o history
+cat <<-EOF
+	a \
+	b
+\
+	c
+\
+	EOF
+cat <<-EOF
+	E\
+	OF
+	E\
+OF
+cat <<EOF
+E\
+OF
+cat <<-'EOF'
+\
+	EOF
+case a$(echo b)c\ "d" in
+  "abc d") echo e;;
+esac
+history
+fc -s cat

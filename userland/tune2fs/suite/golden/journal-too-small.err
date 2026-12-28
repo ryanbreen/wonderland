@@ -1,0 +1,5 @@
+
+Filesystem too small for a journal
+
+{prog}: Journal must be at least 1024 blocks 
+	while trying to create journal file

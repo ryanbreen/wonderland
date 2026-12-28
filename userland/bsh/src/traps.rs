@@ -7,9 +7,9 @@ use bu_js::{Handle, JsStr, Res, Value, Vm};
 use bu_sys::{
     handlers::caught,
     signal::{
-        self, sigaction, signame, Sigaction, SIGBUS, SIGCHLD, SIGFPE, SIGHUP, SIGILL, SIGINT,
-        SIGKILL, SIGPIPE, SIGQUIT, SIGSEGV, SIGSTOP, SIGTERM, SIGTSTP, SIGTTIN, SIGTTOU, SIGWINCH,
-        SIG_IGN,
+        self, sigaction, signame, Sigaction, SignalSet, SIGBUS, SIGCHLD, SIGFPE, SIGHUP, SIGILL,
+        SIGINT, SIGKILL, SIGPIPE, SIGQUIT, SIGSEGV, SIGSTOP, SIGTERM, SIGTSTP, SIGTTIN, SIGTTOU,
+        SIGWINCH, SIG_IGN,
     },
 };
 use std::{
@@ -106,6 +106,11 @@ impl Shell {
         if LAST.contains(&number) {
             self.traps.before.set(LAST.map(caught));
         }
+    }
+    /// The signals of a terminal that end this shell, and a program that it starts just then.
+    pub fn endings(&self) -> SignalSet {
+        let list = self.traps.list.borrow();
+        bu_sys::shell::endings(|signal| !list.contains_key(&signal.number()))
     }
     /// Whether the caller of a script had it ignore a signal. Then a trap for it has no effect,
     /// as in sh, so that `nohup` works for all scripts.

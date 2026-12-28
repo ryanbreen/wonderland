@@ -33,7 +33,7 @@ fn packed(data: &[u8], dictionary: Option<&Dictionary>) -> usize {
     let limits = Limits {
         window: 1 << 27,
         dictionary,
-        check: true,
+        ..Limits::default()
     };
     let mut back = Vec::new();
     decode_with(&frame[..], &mut back, &limits).unwrap();

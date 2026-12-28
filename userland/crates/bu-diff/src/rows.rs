@@ -1,125 +1,160 @@
-//! Splitting a file into its rows, and a hash that is quick for them.
-use crate::Line;
-use bu_bytes::{count_byte, find_byte, same};
+//! Numbers for the rows of two files, and a hash that is quick for them.
+use crate::lines::Rows;
+use bu_bytes::same;
 use std::hash::{BuildHasher, RandomState};
-
-/// The lines of a file, each with its newline.
-pub fn split_lines(text: &[u8]) -> Vec<&[u8]> {
-    lines(text, |line| line)
-}
-
-/// The same, with something made of each line.
-pub fn lines<'a, T>(text: &'a [u8], make: impl Fn(&'a [u8]) -> T) -> Vec<T> {
-    let mut lines = Vec::with_capacity(count_byte(text, b'\n') + 1);
-    let mut rest = text;
-    while !rest.is_empty() {
-        let end = find_byte(rest, b'\n').map_or(rest.len(), |at| at + 1);
-        let (line, after) = rest.split_at(end);
-        lines.push(make(line));
-        rest = after;
-    }
-    lines
-}
 
 /// The number of a kind of row.
 pub type Id = u32;
 
-/// Number the lines of two files, so that two have the same number when their keys are the same, and
-/// count the numbers.
-pub fn number<'a, L: AsRef<[u8]>>(
-    [left, right]: [&'a [L]; 2],
-    key: impl Fn(&'a L) -> Line<'a>,
-) -> ([Vec<Id>; 2], usize) {
-    // Lines are counted in 32 bits from here on. So many take 100 GiB of memory before this.
+/// What rows are compared by: the rows themselves, or what options leave of them. Each has a
+/// number: those of the first file come first.
+pub trait Keys {
+    fn key(&self, number: u32) -> &[u8];
+    /// The number of the key of a row of the second file. Only the last one can be taken back.
+    fn of_second(&mut self, at: usize) -> u32;
+    fn take_back(&mut self) {}
+}
+
+/// The rows themselves.
+pub struct Same<'a, R>(pub &'a R, pub &'a R);
+impl<R: Rows> Keys for Same<'_, R> {
+    #[inline(always)]
+    fn key(&self, number: u32) -> &[u8] {
+        let (at, first) = (number as usize, self.0.count());
+        if at < first {
+            self.0.row(at)
+        } else {
+            self.1.row(at - first)
+        }
+    }
+    #[inline(always)]
+    fn of_second(&mut self, at: usize) -> u32 {
+        (self.0.count() + at) as u32
+    }
+}
+
+/// Number the rows of two files, so that two have the same number when their keys are the same,
+/// and count the numbers.
+pub fn number(left: &impl Rows, right: &impl Rows, keys: impl Keys) -> ([Vec<Id>; 2], usize) {
+    let lens = [left.count(), right.count()];
+    // Rows are counted in 32 bits from here on. So many take 100 GiB of memory before this.
     assert!(
-        left.len().max(right.len()) < Id::MAX as usize / 2,
+        lens[0].max(lens[1]) < Id::MAX as usize / 2,
         "too many lines"
     );
     let mut kinds = Kinds {
-        key,
+        keys,
         hash: RowHash::new(),
-        slots: vec![FREE; left.len().next_power_of_two().max(1024)],
+        slots: Vec::new(),
+        shift: 0,
         firsts: Vec::new(),
     };
-    // Where the first file has the first line of each of its kinds.
-    let mut places = Vec::new();
-    let one = left.iter().enumerate().map(|(at, line)| {
-        let id = kinds.of(line);
-        if id as usize == places.len() {
-            places.push(at as u32);
+    // Most rows of most files occur once.
+    kinds.resize((lens[0] + lens[0] / 2).next_power_of_two().max(1024));
+    let mut one = Vec::with_capacity(lens[0]);
+    let mut sums = [0; AHEAD];
+    for start in (0..lens[0]).step_by(AHEAD) {
+        let sums = &mut sums[..AHEAD.min(lens[0] - start)];
+        for (at, sum) in (start..).zip(&mut *sums) {
+            *sum = kinds.hash.of(kinds.keys.key(at as u32));
         }
-        id
-    });
-    let one: Vec<_> = one.collect();
-    // The lines of the second file are mostly in the order of the first one. Such a line
+        kinds.fetch(sums);
+        for (at, sum) in (start..).zip(sums) {
+            one.push(kinds.of(at as u32, *sum));
+        }
+    }
+    // The rows of the second file are mostly in the order of the first one. Such a row
     // needs no hash.
+    let mut two = Vec::with_capacity(lens[1]);
     let mut next = 0;
-    let two = right.iter().map(|line| {
-        let expected = left.get(next).zip(one.get(next));
-        next += 1;
-        match expected {
-            Some((other, id)) if same(other.as_ref(), line.as_ref()) => *id,
+    for at in 0..lens[1] {
+        let id = match one.get(next) {
+            Some(id) if same(left.row(next), right.row(at)) => *id,
             _ => {
-                let id = kinds.of(line);
-                if let Some(place) = places.get(id as usize) {
-                    next = *place as usize + 1;
+                let key = kinds.keys.of_second(at);
+                let id = kinds.of(key, kinds.hash.of(kinds.keys.key(key)));
+                let first = kinds.firsts[id as usize];
+                if first != key {
+                    kinds.keys.take_back();
+                }
+                if (first as usize) < lens[0] {
+                    next = first as usize;
                 }
                 id
             }
-        }
-    });
-    let two = two.collect();
+        };
+        next += 1;
+        two.push(id);
+    }
     let count = kinds.firsts.len();
     ([one, two], count)
 }
 
-/// The kinds of the rows seen so far.
-struct Kinds<'a, L, K> {
-    key: K,
-    hash: RowHash,
-    /// The numbers, by the hash of the key, each with the high half of that hash. At least half
-    /// of the slots stay free, and the search for one goes on to the next.
-    slots: Vec<u64>,
-    /// The first line with each number, and the hash of its key.
-    firsts: Vec<(&'a L, u64)>,
-}
-const FREE: u64 = u64::MAX;
-const HIGH: u64 = !(u32::MAX as u64);
+/// How many rows of the first file get their hashes at once.
+const AHEAD: usize = 64;
 
-impl<'a, L, K: Fn(&'a L) -> Line<'a>> Kinds<'a, L, K> {
-    fn of(&mut self, line: &'a L) -> Id {
-        if 2 * self.firsts.len() >= self.slots.len() {
-            self.grow();
-        }
-        let row = (self.key)(line);
-        let sum = self.hash.of(&row);
+/// The kinds of the rows seen so far.
+struct Kinds<K> {
+    keys: K,
+    hash: RowHash,
+    /// Each has the high half of a hash, and below it one more than the number of its kind.
+    /// At least half of the slots stay free, and the search for one goes on to the next.
+    slots: Vec<u64>,
+    /// What leaves as many of the high bits of a hash as the number of a slot has.
+    shift: u32,
+    /// The first key of each kind.
+    firsts: Vec<u32>,
+}
+const FREE: u64 = 0;
+
+impl<K: Keys> Kinds<K> {
+    /// Look at the slots for these hashes. In a large table they are anywhere in memory, and
+    /// the processor waits for all of them at once here, and not for one after the other.
+    fn fetch(&self, sums: &[u64]) {
         let last = self.slots.len() - 1;
-        let mut at = sum as usize & last;
-        loop {
-            let slot = self.slots[at];
-            if slot == FREE {
-                let id = self.firsts.len() as Id;
-                self.slots[at] = sum & HIGH | u64::from(id);
-                self.firsts.push((line, sum));
-                return id;
-            }
-            let id = slot as Id;
-            if (slot ^ sum) & HIGH == 0 && same(&(self.key)(self.firsts[id as usize].0), &row) {
-                return id;
-            }
-            at = (at + 1) & last;
-        }
+        let slots = sums
+            .iter()
+            .map(|sum| self.slots[(sum >> self.shift) as usize & last]);
+        std::hint::black_box(slots.fold(0, |all, slot| all ^ slot));
     }
-    fn grow(&mut self) {
-        let last = 2 * self.slots.len() - 1;
-        self.slots.clear();
-        self.slots.resize(last + 1, FREE);
-        for (id, (_, sum)) in (0u64..).zip(&self.firsts) {
-            let mut at = *sum as usize & last;
-            while self.slots[at] != FREE {
-                at = (at + 1) & last;
+    /// The number of the kind of a key with this hash.
+    #[inline(always)]
+    fn of(&mut self, key: u32, sum: u64) -> Id {
+        let half = sum >> 32 << 32;
+        let last = self.slots.len() - 1;
+        let mut at = (half >> self.shift) as usize;
+        loop {
+            let slot = self.slots[at & last];
+            if slot == FREE {
+                break;
             }
-            self.slots[at] = sum & HIGH | id;
+            let id = slot as Id - 1;
+            if slot >> 32 == half >> 32
+                && same(self.keys.key(self.firsts[id as usize]), self.keys.key(key))
+            {
+                return id;
+            }
+            at += 1;
+        }
+        let id = self.firsts.len() as Id;
+        self.firsts.push(key);
+        self.slots[at & last] = half | u64::from(id + 1);
+        if 2 * self.firsts.len() > self.slots.len() {
+            self.resize(2 * self.slots.len());
+        }
+        id
+    }
+    /// Go on with `len` slots, a power of two that the high half of a hash can count.
+    #[cold]
+    fn resize(&mut self, len: usize) {
+        let before = std::mem::replace(&mut self.slots, vec![FREE; len]);
+        self.shift = u64::BITS - len.ilog2();
+        for slot in before.into_iter().filter(|&slot| slot != FREE) {
+            let mut at = (slot >> self.shift) as usize;
+            while self.slots[at & (len - 1)] != FREE {
+                at += 1;
+            }
+            self.slots[at & (len - 1)] = slot;
         }
     }
 }
@@ -133,6 +168,7 @@ impl RowHash {
         let state = RandomState::new();
         Self([state.hash_one(0), state.hash_one(1)])
     }
+    #[inline(always)]
     fn of(&self, row: &[u8]) -> u64 {
         // Both halves of a product depend on every bit of each factor.
         let mix = |sum: u64, x: u64, y: u64| {

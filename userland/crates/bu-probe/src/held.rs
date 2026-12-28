@@ -5,10 +5,12 @@ use crate::{
     loops::{Loops, Nodes, Under},
     target::{self, mounted, swapped, Number, DEVICES},
 };
+use bu_sys::storage::{partition, Partition};
 use std::{
     collections::BTreeSet,
     ffi::OsString,
     fs::{self, File, OpenOptions},
+    io,
     os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
 };
@@ -23,7 +25,11 @@ pub struct Held {
     pub parts: Vec<[u64; 2]>,
     whole: Option<File>,
     claims: Vec<File>,
+    /// The claims on partitions of a disk of which another one is in use.
+    apart: Vec<(Known, File)>,
 }
+/// The number that the kernel has for a partition, with its first byte and its end.
+pub type Known = (u32, [u64; 2]);
 impl Held {
     /// The claim on the whole disk, if there is one, and the others end. The kernel reads the
     /// table of a claimed disk again only for the one who claimed it, so that nobody can mount
@@ -31,11 +37,45 @@ impl Held {
     pub fn whole(self) -> Option<File> {
         self.whole
     }
+    /// Have the kernel drop these partitions of the disk FILE, when no claim on the whole of it
+    /// keeps them from being mounted until the table is read again. It drops only one that is
+    /// not open, so each claim ends right before. Whoever comes in between is not missed: the
+    /// kernel refuses then, and has all of them again. The result is what it dropped.
+    pub fn forget(
+        &mut self,
+        file: &File,
+        goes: impl Fn([u64; 2]) -> bool,
+    ) -> Result<Vec<Known>, (u32, io::Error)> {
+        let all = std::mem::take(&mut self.apart).into_iter();
+        let (going, rest): (Vec<_>, _) = all.partition(|((_, range), _)| goes(*range));
+        self.apart = rest;
+        let mut gone = Vec::new();
+        for (one, claim) in going {
+            drop(claim);
+            if let Err(e) = partition(file, Partition::Delete, one.0 as i32, 0, 0) {
+                restore(file, &gone);
+                return Err((one.0, e));
+            }
+            gone.push(one);
+        }
+        Ok(gone)
+    }
+}
+/// Give the kernel partitions again that it dropped. The result says what it did not take.
+pub fn restore(file: &File, gone: &[Known]) -> Vec<(u32, io::Error)> {
+    let add = |&(n, [start, end]): &Known| {
+        let size = (end - start) as i64;
+        let done = partition(file, Partition::Add, n as i32, start as i64, size);
+        done.err().map(|e| (n, e))
+    };
+    gone.iter().filter_map(add).collect()
 }
 
 /// A partition that the kernel has of a device.
 struct Part {
     number: Number,
+    /// Its number in the table.
+    index: u32,
     name: OsString,
     dir: PathBuf,
     /// From the first byte to the end.
@@ -54,6 +94,7 @@ fn partitions(dir: &Path) -> Option<Vec<Part>> {
         let start = bytes("start")?;
         found.push(Part {
             number: target::number(&dir)?,
+            index: entry::number(&dir, "partition")? as u32,
             name: one.file_name(),
             range: [start, start + bytes("size")?],
             dir,
@@ -110,7 +151,7 @@ pub fn held(path: &Path, file: &File, claimed: bool) -> Option<Held> {
                 divided |= busy || free.is_some() || holders.next().is_some();
                 match free {
                     Some(free) => {
-                        held.claims.push(free);
+                        held.apart.push(((p.index, p.range), free));
                         below.push((Under::Device(p.number), p.range));
                     }
                     None => held.parts.push(p.range),

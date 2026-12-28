@@ -112,6 +112,9 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
   `x=$( (sleep 9; echo a) )`, or a process substitution inside `$( )` stops, and the prompt never
   comes back. Here they go on. Ctrl-C also ends what stopped itself there, as in
   `x=$(bash -c 'kill -STOP $$')`, for which the reference waits.
+- Ctrl-C ends a program also in the moment in which the shell starts it. In the reference such a
+  program can live on without the shell, and a prompt then waits for it when it is in `$( )`: 4 times
+  out of 100 in our runs on Linux.
 - Ctrl-Z right after the newline of a command stops each process of its job. The reference loses
   the key when it comes before the job has the terminal, 12 times out of 12 in our runs. The suite
   cannot show that, so `tests/children.rs` does. What the shell itself does before the job, such

@@ -219,6 +219,10 @@ pub(in crate::admin) fn resize(f: &mut File, mut order: Order, out: &mut dyn Wri
     let source = Source::default();
     let loaded = load(f, source, &mut |_| Ok(true))?;
     understood(&loaded.disk.sb)?;
+    if loaded.disk.restrict() & QUOTA != 0 {
+        // Files can have other blocks for their trees after it, which count.
+        return Err(super::unsupported("quota"));
+    }
     let request = Request {
         log: order.log.take(),
         ..Request::new(Mode::Read, order.time)

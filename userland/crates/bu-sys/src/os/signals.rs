@@ -42,6 +42,7 @@ extern "C" {
     fn sigismember(set: *const Set, sig: i32) -> i32;
     fn pthread_sigmask(how: i32, set: *const Set, old: *mut Set) -> i32;
     fn sigsuspend(set: *const Set) -> i32;
+    fn sigpending(set: *mut Set) -> i32;
     fn sigtimedwait(set: *const Set, info: *mut std::ffi::c_void, timeout: *const Time) -> i32;
     #[link_name = "sigaction"]
     fn action(sig: i32, new: *const Action, old: *mut Action) -> i32;
@@ -215,6 +216,14 @@ pub(crate) fn suspend(bits: u64) -> io::Result<()> {
     let set = Set::from_bits(bits)?;
     // SAFETY: sigsuspend(2) only reads the initialized set, which outlives the wait.
     checked(unsafe { sigsuspend(&set) })
+}
+
+/// The signals that came and are blocked.
+pub(crate) fn pending() -> io::Result<u64> {
+    let mut set = Set::default();
+    // SAFETY: sigpending(2) writes one sigset_t to the exclusive local.
+    checked(unsafe { sigpending(&mut set) })?;
+    set.bits()
 }
 
 /// `SignalSet::wait_input`, by ppoll(2).

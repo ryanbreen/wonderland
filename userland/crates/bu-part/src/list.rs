@@ -83,11 +83,10 @@ pub fn read(
     }
     let protective = mbr[446..510].chunks_exact(16).any(|e| e[4] == 0xee);
     if protective {
-        if only == Some(Scheme::Dos) || size != 512 {
+        if only == Some(Scheme::Dos) {
             return Ok(None);
         }
-        f.seek(SeekFrom::Start(0))?;
-        let table = crate::Table::load(f)?.ok_or_else(invalid)?;
+        let table = crate::Table::load_as(f, size as usize)?.ok_or_else(invalid)?;
         // One that is there and cannot be read is not the same as no partitions.
         table.readable()?;
         // The protective entry of a GPT that is gone stands for no partition.
