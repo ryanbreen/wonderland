@@ -243,7 +243,7 @@ impl Shell {
                     // the command before it, which ends a script.
                     let own = self.bash && self.levels == 0 && matches!(label, "" | "-c");
                     let stays = own && error.in_quotes && !light && self.status != 0;
-                    self.syntax_error(error, label);
+                    self.syntax_error(&error, label);
                     if !stays {
                         self.status = if light { FAILURE } else { TROUBLE }.into();
                     }
@@ -294,7 +294,7 @@ impl Shell {
         self.run_traps()
     }
 
-    pub fn syntax_error(&mut self, error: SyntaxError, label: &str) {
+    pub fn syntax_error(&mut self, error: &SyntaxError, label: &str) {
         let mut prefix = self.shown_source().to_vec();
         let own = self.bash && self.session;
         // At a prompt a message names the file that has the error, and the
@@ -335,8 +335,8 @@ impl Shell {
         } else {
             text.extend([&prefix[..], &error.message, b"\n"].concat());
         }
-        if let Some(source) = error.source.filter(|_| lines && !brief) {
-            text.extend([&prefix[..], b"`", &source, b"'\n"].concat());
+        if let Some(source) = error.source.as_ref().filter(|_| lines && !brief) {
+            text.extend([&prefix[..], b"`", source, b"'\n"].concat());
         }
         self.error_text(&text);
     }

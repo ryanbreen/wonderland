@@ -1,6 +1,7 @@
 //! Script text, read one line at a time so that a command runs before the
 //! shell reads the next one.
 use crate::{ast::Bytes, parser::Dialect};
+use bu_bytes::find_byte;
 use std::{
     collections::{HashMap, VecDeque},
     io,
@@ -19,6 +20,11 @@ pub trait Host {
     fn read_line(&mut self, first: bool, starts: bool) -> io::Result<Option<Bytes>>;
     /// Read the next line of the script file that is running.
     fn read_script(&mut self, starts: bool) -> io::Result<Option<Bytes>>;
+    /// Add the next line of that file, and report whether there was one. The result is none if
+    /// the shell wants to have the line first.
+    fn add_script(&mut self, _to: &mut Bytes) -> Option<io::Result<bool>> {
+        None
+    }
     /// Take a line of a text whose commands run. Without a result, none of it is left.
     fn text_line(&mut self, _starts: bool, line: Bytes) -> Option<Bytes> {
         Some(line)
@@ -377,8 +383,11 @@ impl Input {
             Source::Fragment(_) => None,
         };
         let mut line = lines.map(|mut lines| {
-            let end = lines.iter().position(|&b| b == b'\n');
-            let len = end.map_or(lines.len(), |end| end + 1);
+            let len = find_byte(&lines, b'\n').map_or(lines.len(), |end| end + 1);
+            // Nearly always that is all of them.
+            if len == lines.len() {
+                return lines;
+            }
             let rest = lines[len..].split_inclusive(|&b| b == b'\n');
             self.ahead.extend(rest.map(<[u8]>::to_vec));
             lines.truncate(len);
@@ -408,36 +417,48 @@ impl Input {
             self.taken = self.buf.len();
             return !self.buf.is_empty();
         }
-        let line = self.next_line(host).unwrap_or_else(|error| {
-            self.failed = Some(error);
-            None
+        let start = self.buf.len();
+        let script = matches!(self.source, Source::Script);
+        let added = (script && self.ahead.is_empty())
+            .then(|| host.add_script(&mut self.buf))
+            .flatten();
+        let added = added.unwrap_or_else(|| {
+            let line = self.next_line(host)?;
+            self.buf.extend_from_slice(line.as_deref().unwrap_or_default());
+            Ok(line.is_some())
         });
-        let Some(mut line) = line else {
-            self.eof = true;
-            return false;
-        };
-        let slashes = line.iter().rev().take_while(|&&b| b == b'\\').count();
+        match added {
+            Ok(true) => {}
+            ended => {
+                self.failed = ended.err();
+                self.eof = true;
+                return false;
+            }
+        }
         // The last line gets a newline, unless that would continue it.
-        if self.lone_ends && slashes % 2 == 1 {
-            line.pop();
-            self.cut = true;
-        } else if !self.exact && !line.ends_with(b"\n") && !line.ends_with(b"\\") {
-            line.push(b'\n');
+        if !self.buf.ends_with(b"\n") || self.buf.len() == start {
+            let line = &self.buf[start..];
+            let slashes = line.iter().rev().take_while(|&&b| b == b'\\').count();
+            if self.lone_ends && slashes % 2 == 1 {
+                self.buf.pop();
+                self.cut = true;
+            } else if !self.exact && slashes == 0 {
+                self.buf.push(b'\n');
+            }
         }
         if !self.seen {
-            host.line_read(&line);
+            host.line_read(&self.buf[start..]);
         }
-        if line.contains(&0) {
-            line.retain(|&b| b != 0);
+        if self.buf[start..].contains(&0) {
+            self.buf.retain(|&b| b != 0);
         }
-        if !matches!(self.source, Source::Script) {
-            self.entry.extend_from_slice(&line);
+        if !script {
+            self.entry.extend_from_slice(&self.buf[start..]);
         } else if self.entry.is_empty() {
             // The history has the lines of a script already, so this only says that there are some.
             self.entry.push(b'\n');
         }
-        self.buf.extend_from_slice(&line);
-        self.taken += line.len();
+        self.taken += self.buf.len() - start;
         true
     }
 
@@ -458,13 +479,29 @@ impl Input {
     /// No byte before it may be a backslash.
     #[inline]
     pub fn at(&mut self, host: &mut dyn Host, n: usize) -> Option<u8> {
-        match self.buf.get(self.pos) {
-            Some(&b) if n == 0 && b != b'\\' && self.held.is_none() => Some(b),
+        let text = self.buf.get(self.pos..).unwrap_or_default();
+        match (n, text) {
+            (0, &[b, ..]) | (1, &[b, _, ..]) if b == b'\\' || self.held.is_some() => {
+                self.further(host, n)
+            }
+            (0, &[b, ..]) => Some(b),
+            (1, &[_, b, ..]) if b != b'\\' => Some(b),
             _ => self.further(host, n),
         }
     }
 
+    #[inline(never)]
     fn further(&mut self, host: &mut dyn Host, n: usize) -> Option<u8> {
+        // At the end of a line comes the next one.
+        let ends = self.pos == self.buf.len() && self.held.is_none();
+        if ends && !self.refill(host) {
+            return None;
+        }
+        if n == 0 {
+            if let Some(b) = self.byte_at(0).filter(|&b| b != b'\\') {
+                return Some(b);
+            }
+        }
         // Nearly always the text is there and has no continuation.
         if let Some(&[ref before @ .., last]) = self.open().get(self.pos..=self.pos + n) {
             if last != b'\\' && !before.contains(&b'\\') {
@@ -498,6 +535,7 @@ impl Input {
         self.open().get(self.pos + n).copied()
     }
 
+    #[inline]
     pub fn advance(&mut self, count: usize) {
         let end = self.pos + count;
         if count == 1 && self.aliases.is_empty() {
@@ -505,7 +543,17 @@ impl Input {
             self.pos = end;
             return;
         }
-        // A newline in an alias is not one of the script's.
+        if self.aliases.is_empty() {
+            let passed = &self.buf[self.pos..end];
+            self.line += passed.iter().filter(|&&b| b == b'\n').count();
+            self.pos = end;
+            return;
+        }
+        self.advance_aliased(end);
+    }
+
+    /// Go on to `end`. A newline in an alias is not one of the script's.
+    fn advance_aliased(&mut self, end: usize) {
         let own = self.aliases.iter().map(|alias| alias.end).max();
         let start = own.unwrap_or(0).clamp(self.pos, end);
         let passed = &self.buf[start..end];
@@ -513,14 +561,29 @@ impl Input {
         self.pos = end;
     }
 
+    /// Go over text that has no newline.
+    #[inline]
+    pub fn pass(&mut self, count: usize) {
+        self.pos += count;
+    }
+
+    /// Go to the end of the current line, or of the text if it has no other end.
+    pub fn pass_line(&mut self, host: &mut dyn Host) {
+        while self.raw(host, 0).is_some() {
+            let rest = &self.open()[self.pos..];
+            if let Some(len) = find_byte(rest, b'\n') {
+                self.pos += len;
+                return;
+            }
+            self.pos += rest.len();
+        }
+    }
+
     /// Take the rest of the current line, with its newline.
     pub fn take_line(&mut self, host: &mut dyn Host) -> Option<Bytes> {
         self.raw(host, 0)?;
         let rest = &self.open()[self.pos..];
-        let len = rest
-            .iter()
-            .position(|&b| b == b'\n')
-            .map_or(rest.len(), |i| i + 1);
+        let len = find_byte(rest, b'\n').map_or(rest.len(), |i| i + 1);
         let line = rest[..len].to_vec();
         self.advance(len);
         Some(line)

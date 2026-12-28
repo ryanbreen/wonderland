@@ -340,14 +340,18 @@ impl Shell {
     /// Take a line of a script or of another text for the history, if this input is one whose
     /// lines go there. Without a result there is nothing to run.
     pub fn keep_line(&mut self, starts: bool, line: Bytes) -> Option<Bytes> {
-        // Only `set -o history` and `set -H` let a script have these.
-        let on = self.option(Opt::History) || self.option(Opt::HistExpand);
-        if !on || !self.past.keeps {
+        if !self.keeps_lines() {
             return Some(line);
         }
         let line = self.expand_events(starts, line).ok()?;
         self.record_line(starts, &line);
         Some(line)
+    }
+
+    /// Whether the lines of a script go in the history or have events. Only `set -o history`
+    /// and `set -H` let them.
+    pub fn keeps_lines(&self) -> bool {
+        self.past.keeps && (self.option(Opt::History) || self.option(Opt::HistExpand))
     }
 
     /// Run commands with the history that this input has: the lines of a file, or of a text
