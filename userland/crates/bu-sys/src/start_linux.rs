@@ -135,6 +135,9 @@ pub fn start(
     };
     let failed = (pid < 0).then(io::Error::last_os_error);
     drop(end);
+    if failed.is_none() {
+        super::pass_endings(pid, mask);
+    }
     // From here on a signal can stop this process, or end it. One that has a handler waits, so
     // that `errno` belongs to the new process.
     let _ = SignalSet(mask.0 | handled).restore();

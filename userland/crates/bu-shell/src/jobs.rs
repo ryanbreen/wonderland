@@ -92,9 +92,12 @@ impl Shell {
         // stops jobs does not stop it.
         let apart = job.is_none() && self.control;
         let mut muted = false;
+        // Whether the keys that end the shell are also for the new process.
+        let mut shares = true;
         let mut place = None;
         if let Some((job, foreground)) = job {
             muted = !foreground && !self.control;
+            shares = !muted && !self.control;
             if self.control {
                 job.terminal |= foreground && self.terminal.has_group(sys::own_group());
                 place = Some(job);
@@ -102,18 +105,15 @@ impl Shell {
         }
         // A signal between the fork and the child's own actions waits.
         let mut waits = self.traps.handled();
-        if muted {
-            waits.insert(Signal::INT);
-            waits.insert(Signal::QUIT);
+        for signal in sys::ENDINGS {
+            waits.insert(signal);
         }
         if self.interactive {
             // The shell ignores these, and a child does not.
             waits.insert(Signal::TERM);
             waits.insert(Signal::TSTP);
         }
-        let blocks = muted || self.interactive || self.traps.handles_any();
-        let blocked = blocks.then_some(waits);
-        let old = blocked.and_then(|set| set.block().ok());
+        let old = waits.block().ok();
         // Ctrl-C while a job starts is for all of it, when its last process is there.
         let starts = self.gate.is_some();
         if self.interactive && !starts && self.traps.interrupting() == Some(SIGINT) {
@@ -151,7 +151,12 @@ impl Shell {
                 self.traps.apart |= apart;
                 self.enter_child(muted);
             }
-            Ok(Fork::Parent(pid)) => self.jobs.started(pid),
+            Ok(Fork::Parent(pid)) => {
+                self.jobs.started(pid);
+                if let Some(old) = old.filter(|_| shares) {
+                    sys::pass_endings(pid, old);
+                }
+            }
             Err(_) => {}
         }
         if let Some(old) = old {
