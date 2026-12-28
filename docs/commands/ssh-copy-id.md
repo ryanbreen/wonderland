@@ -101,7 +101,7 @@ These differ from the original on purpose, because it can lose keys:
 - With `-s`, the original reads the file, and writes all of it again. Keys can get lost when the disk is full, or when another program adds one at the same time. This one only adds lines, and looks afterward whether they are there.
 - With `-s`, ssh-copy-id ends with an error when the file is there and cannot be read. The original writes a new one in its place when the account may write it, and the old keys are gone.
 - A folder that was there keeps its rights with `-s`. The original gives it new ones.
-- `-s` ends with an error, and adds nothing, when the line of a key is longer than the 32768 bytes that a server has to take at once. In parts, it could be mixed with a line of another program.
+- `-s` ends with an error, and adds nothing, when the line of a key, with its end, is longer than the 32768 bytes that a server has to take at once. In parts, it could be mixed with a line of another program.
 
 It differs from the original here too:
 

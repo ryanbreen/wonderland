@@ -29,7 +29,7 @@ const ADD: &str = "cd && umask 077 && mkdir -p -- \"$1\" && \
 
 /// ssh is there for the command that follows, whatever its configuration says.
 const PLAIN: [&str; 2] = ["-oRemoteCommand=none", "-oRequestTTY=no"];
-/// The most that is read behind the old end of a file, in bytes. More than that is no list of keys.
+/// The most that others can have put behind the old end of a file, in bytes. More is no list of keys.
 const MOST: usize = 16 << 20;
 /// These end the program, but not before it has cleaned up at both ends.
 const ENDS: [i32; 3] = [SIGINT, SIGTERM, SIGHUP];
@@ -272,7 +272,7 @@ fn append(server: &mut Server, target: &[u8], keys: &[u8]) -> std::result::Resul
     let unread = "is there, and cannot be read";
     let end = match new {
         true => Vec::new(),
-        false => tail(server, target, from).map_err(|error| said(unread, error))?,
+        false => tail(server, target, from, MOST).map_err(|error| said(unread, error))?,
     };
     // The server puts each write behind all that is there then, so that nobody's line gets lost.
     // Another program can add its own between two of them, so that no line is in two.
@@ -282,7 +282,7 @@ fn append(server: &mut Server, target: &[u8], keys: &[u8]) -> std::result::Resul
         writes[0].push(b'\n');
     }
     for line in keys.split_inclusive(|byte| *byte == b'\n') {
-        if line.len() >= most {
+        if line.len() > most {
             return Err(format!("takes no line of more than {most} bytes"));
         }
         match writes.last_mut() {
@@ -301,7 +301,7 @@ fn append(server: &mut Server, target: &[u8], keys: &[u8]) -> std::result::Resul
     let closed = upload.close();
     let done = sent.and(closed);
     done.map_err(|error| said("did not take the keys", error))?;
-    let text = tail(server, target, from);
+    let text = tail(server, target, from, MOST + 1 + keys.len());
     let text = text.map_err(|error| {
         said(
             "cannot be read again, to see that the keys are there",
@@ -316,8 +316,8 @@ fn append(server: &mut Server, target: &[u8], keys: &[u8]) -> std::result::Resul
         false => Err("was changed by another program, and does not have all the keys now".into()),
     }
 }
-/// What a file at a server has from one byte on.
-fn tail(server: &mut Server, path: &[u8], from: u64) -> bu_ssh::sftp::Result<Vec<u8>> {
+/// What a file at a server has from one byte on, which cannot be more than `most`.
+fn tail(server: &mut Server, path: &[u8], from: u64, most: usize) -> bu_ssh::sftp::Result<Vec<u8>> {
     let (mut file, _) = server.look(path, from)?;
     let mut all = Vec::new();
     loop {
@@ -327,7 +327,7 @@ fn tail(server: &mut Server, path: &[u8], from: u64) -> bu_ssh::sftp::Result<Vec
             return Ok(all);
         }
         all.extend(piece);
-        if all.len() > MOST {
+        if all.len() > most {
             return Err(bu_ssh::Error::Wrong("a file without an end").into());
         }
     }

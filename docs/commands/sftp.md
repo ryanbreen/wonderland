@@ -10,7 +10,7 @@ Compared with **OpenSSH 10.0p1**, the version in Debian 13, in all of its [1 tes
 > See [Limits](#limits) for what is missing or different.
 
 > [!WARNING]
-> This program has had no outside audit. It writes over files of the same name without a question. When a copy breaks off, a file that was there has only the first part of the new one, and is empty if nothing arrived. If the connection to the server breaks, or a signal ends sftp, a file there can keep the rest of the old one behind that part. An error says so. Remove such a file before you go on with `-a`.
+> This program has had no outside audit. It writes over files of the same name without a question. When a copy breaks off, a file that was there and was shorter than the new one has only the first part of the new one, and is empty if nothing arrived. A longer one, or one of the same length, keeps the rest of the old one behind that part. So can any file at the server when the connection breaks, or a signal ends sftp. An error says so. Remove such a file before you go on with `-a`.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Commands](#commands) · [Exit status](#exit-status) · [Limits](#limits) · [Related](#related)
 
@@ -73,7 +73,7 @@ DESTINATION is \[USER@]HOST\[:PATH] or `sftp://[USER@]HOST[:PORT][/PATH]`. An IP
   Keep times and rights. Without it, a file that is there keeps its own. A new file gets the rights of the source, less those that umask takes, and you can always write to one that comes here.
 
 - **`-a`**\
-  Go on with copies that broke off. What is there already has to be the beginning of the same file: sftp does not compare it. A copy that broke off leaves nothing of an older file behind it, unless an error said that the file at the server can be a mix. Remove such a file first.
+  Go on with copies that broke off. What is there already has to be the beginning of the same file: sftp does not compare it. A copy that broke off leaves nothing of an older file behind it, unless an error said that the file can be a mix. Remove such a file first.
 
 - **`-f`**\
   Have each copy on the disk before the next one begins. A server has to support that for copies that go there.
@@ -215,6 +215,7 @@ The file `.editrc` is not read, so the keys cannot be changed. A folder with mor
 These differ from the original on purpose, because it can lose a file or a part of one:
 
 - A put or a get of a file onto itself, as with a server on this computer, leaves it as it is, with what another program adds to its end in the meantime. The original leaves an empty file.
+- When a copy breaks off, a file that was there and was as long as the source or longer keeps its length, with its old end behind the part that arrived, because it can be the source itself. The original cuts it.
 - A file of a server that ends before the size that the server told is an error, and what arrived stays. The original says nothing. The files of `/sys` always have less in them than their size says, and are no error.
 
 It differs from the original here too:

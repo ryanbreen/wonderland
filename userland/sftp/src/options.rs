@@ -29,7 +29,10 @@ pub fn read(words: &[Vec<u8>]) -> Result<Plan, u8> {
     let (given, rest) =
         letters::read(words, b"1246AaCfhNpqrv", b"BbcDFiJloPRSsX").ok_or_else(usage)?;
     let mut reach = Reach::default();
-    let mut how = How::default();
+    let mut how = How {
+        cuts: true,
+        ..How::default()
+    };
     let (mut batch, mut quiet, mut talks) = (None, false, false);
     let mut tuning = Tuning::default();
     for one in &given {

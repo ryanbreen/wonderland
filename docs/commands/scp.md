@@ -10,7 +10,7 @@ Compared with **OpenSSH 10.0p1**, the version in Debian 13, in all of its [1 tes
 > See [Limits](#limits) for what is missing or different.
 
 > [!WARNING]
-> This program has had no outside audit. It writes over files of the same name without a question. When a copy breaks off, a file that was there has only the first part of the new one, and is empty if nothing arrived. With `-O` it keeps its length, and has the rest of the old one behind that part. If the connection to the server breaks, or a signal ends scp, a file there can keep the rest of the old one behind that part. An error says so.
+> This program has had no outside audit. It writes over files of the same name without a question. When a copy breaks off, a file that was there never gets shorter: it has the first part of the new one, and the rest of the old one behind that. Without `-O`, an error says so.
 
 ## Examples
 
@@ -164,6 +164,7 @@ A folder with more than about two million files is an error, so that a server wi
 These differ from the original on purpose, because it can lose a file or a part of one:
 
 - A file that is copied onto itself, as in scp h:a h:a, stays as it is, with what another program adds to its end in the meantime. The original leaves an empty file. With `-O`, what comes in the moment before the copy begins to arrive is lost.
+- When a copy from one server to another breaks off, a file that was there keeps its length. The original empties it before it begins.
 - A file of a server that ends before the size that the server told is an error, and what arrived stays. The original ends with 0. The files of `/sys` always have less in them than their size says, and are no error.
 
 It differs from the original here too:
