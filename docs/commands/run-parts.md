@@ -16,7 +16,7 @@ Run files in byte order. Names may contain ASCII letters, digits, underscores, a
 
 `--lsbsysinit` takes the names of the Linux Standard Base instead: lowercase letters, digits, underscores, and hyphens after a first letter or digit, as in `x_y`, or parts with dots and a hyphen before the last one, as in org.example-job. Names that end in `.dpkg-old`, `.dpkg-dist`, `.dpkg-new`, or `.dpkg-tmp` are left out. The original runs such a file when its name starts with a dot or an underscore. The last of `--regex` and `--lsbsysinit` holds.
 
-`--test` lists executable matches without running them. `--list` includes non-executable matches. `--report` identifies scripts that produce output on the stream where output begins. `-v` announces each launch with its arguments. The exit status is that of the last file that failed. It is 1 for one that a signal ended or that could not be run.
+`--test` lists executable matches without running them. `--list` includes non-executable matches. `--report` writes the name of a script ahead of its first output, on the same stream. When both streams have output at that moment, the name goes to standard output. `-v` announces each launch with its arguments. The exit status is that of the last file that failed. It is 1 for one that a signal ended or that could not be run.
 
 Repeat `-a` ARG to pass arguments. `-u` MASK sets the octal umask. `--new-session` creates a session per process. `--exit-on-error` stops at the first failure.
 

@@ -380,7 +380,8 @@ impl Client {
                 }
             }
         }
-        if !complete || !(1..=2).contains(&rest.len()) {
+        let asks = rest.iter().any(|word| *word == b"?" || *word == b"help");
+        if asks || !complete || !(1..=2).contains(&rest.len()) {
             return told("usage: open [-4] [-6] [-l user] [-b addr] [-a] host-name [port]");
         }
         self.way = way;

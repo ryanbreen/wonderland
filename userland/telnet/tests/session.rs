@@ -63,6 +63,17 @@ fn lines_after_a_command_go_to_the_server() {
     );
 }
 
+/// Debian's telnet looks up no host for these.
+#[test]
+fn open_with_a_question_shows_its_usage() {
+    let usage = "usage: open [-4] [-6] [-l user] [-b addr] [-a] host-name [port]\n";
+    for words in ["?", "help", "-4 ?", "127.0.0.1 ?"] {
+        let shown = telnet(&[], &format!("open {words}\nquit\n")).stdout;
+        let shown = String::from_utf8(shown).unwrap();
+        assert_eq!(shown, format!("telnet> {usage}telnet> "), "{words}");
+    }
+}
+
 #[test]
 fn a_name_is_for_one_connection() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();

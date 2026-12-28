@@ -110,7 +110,8 @@ them.
 .BI open " \fR[" \-4 "\fR] [" \-6 "\fR] [" \-a "\fR] [" \-l " USER\fR] [" \-b " ADDRESS\fR] " "HOST \fR[" PORT \fR]
 Connect. The options are those of the command line. Without a word, telnet asks
 for them. They are for this connection only, except for \-a, which turns
-autologin on.
+autologin on. With ? or help in place of HOST or PORT, telnet looks up no host
+and shows how to use open.
 .TP
 .B close
 End the connection. When telnet began with HOST, it ends as well.

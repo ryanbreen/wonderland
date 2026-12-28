@@ -91,38 +91,55 @@ use std::{
     collections::BTreeSet,
     fs,
     io::{Read, Seek},
+    os::fd::{AsFd, OwnedFd},
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::atomic::{AtomicBool, Ordering},
 };
 fn announce(mut out: impl Write, path: &Path) -> io::Result<()> {
     out.write_all(path.as_os_str().as_bytes())?;
     out.write_all(b":\n")
 }
+/// Pass on what a script writes, a piece at a time. When both pipes have something, that of
+/// standard output comes first, and gets the script's name, as in the original.
+fn forward(mut pipes: [Option<fs::File>; 2], path: &Path) -> io::Result<()> {
+    let mut seen = false;
+    let mut buf = [0; 4096];
+    loop {
+        let open: Vec<_> = pipes.iter().flatten().map(AsFd::as_fd).collect();
+        if open.is_empty() {
+            return Ok(());
+        }
+        let mut ready = match bu_sys::terminal::poll_inputs(&open, -1) {
+            // As after a stop and a fg of the shell.
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            ready => ready?.into_iter(),
+        };
+        for (at, pipe) in pipes.iter_mut().enumerate() {
+            let Some(source) = pipe.as_mut().filter(|_| ready.next() == Some(true)) else {
+                continue;
+            };
+            let n = source.read(&mut buf)?;
+            if n == 0 {
+                *pipe = None;
+                continue;
+            }
+            let mut to: Box<dyn Write> = match at {
+                0 => Box::new(bu_sys::stdout()),
+                _ => Box::new(bu_sys::messages()),
+            };
+            if !std::mem::replace(&mut seen, true) {
+                announce(&mut to, path)?;
+            }
+            to.write_all(&buf[..n])?;
+            to.flush()?;
+        }
+    }
+}
 fn report(cmd: &mut Command, path: &Path) -> io::Result<std::process::ExitStatus> {
     let mut child = cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
-    let seen = AtomicBool::new(false);
-    let forward = |mut src: Box<dyn Read>, dst: &mut dyn Write| -> io::Result<()> {
-        let mut buf = [0; 8192];
-        loop {
-            let n = src.read(&mut buf)?;
-            if n == 0 {
-                return Ok(());
-            }
-            if !seen.swap(true, Ordering::Relaxed) {
-                announce(&mut *dst, path)?
-            }
-            dst.write_all(&buf[..n])?;
-            dst.flush()?
-        }
-    };
-    let out = child.stdout.take().unwrap();
-    let err = child.stderr.take().unwrap();
-    let copy = std::thread::scope(|s| {
-        let other = s.spawn(|| forward(Box::new(err), &mut bu_sys::messages()));
-        let r = forward(Box::new(out), &mut bu_sys::stdout());
-        other.join().unwrap().and(r)
-    });
+    let out = child.stdout.take().map(OwnedFd::from);
+    let err = child.stderr.take().map(OwnedFd::from);
+    let copy = forward([out, err].map(|pipe| pipe.map(fs::File::from)), path);
     let status = child.wait()?;
     copy?;
     Ok(status)

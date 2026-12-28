@@ -124,7 +124,7 @@ A long option can have one dash or two, and can be cut short while it stays the 
 - **`-r[file]`**, **`--review[=file]`**\
   Estimate from the log how wrong the rates of both clocks are, with the correction that [hwclock(8)](hwclock.md) should make each day, and the tick and frequency for the system clock.
 
-Beside these four options, those that set values are ignored, with a warning, and so is `--print`.
+Beside these four options, those that set values are ignored, with a warning. `--print` is ignored without one.
 
 ### Other options
 

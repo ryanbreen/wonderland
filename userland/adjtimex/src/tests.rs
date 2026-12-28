@@ -515,3 +515,25 @@ fn a_line_that_was_cut_short_costs_only_itself() {
     std::fs::remove_file(path).unwrap();
     assert_eq!(text, "whole\ncut sh\none\ntwo\nthree\n");
 }
+
+/// Another one has the lock while a rotation of the logs gives the name to a new file.
+#[test]
+fn a_log_that_was_replaced_gets_the_entry() {
+    use std::{fs, os::fd::AsFd};
+    let path = std::env::temp_dir().join(format!("adjtimex-new-{}", std::process::id()));
+    let new = path.with_extension("new");
+    fs::write(&path, "old\n").unwrap();
+    fs::write(&new, "cut sh").unwrap();
+    let old = fs::File::open(&path).unwrap();
+    bu_sys::lock_exclusive(old.as_fd()).unwrap();
+    std::thread::scope(|scope| {
+        let done = scope.spawn(|| Host::append(&mut Machine::default(), &path, "entry\n"));
+        std::thread::sleep(Duration::from_millis(300));
+        fs::rename(&new, &path).unwrap();
+        drop(old);
+        done.join().unwrap().unwrap();
+    });
+    let text = fs::read_to_string(&path).unwrap();
+    fs::remove_file(&path).unwrap();
+    assert_eq!(text, "cut sh\nentry\n");
+}

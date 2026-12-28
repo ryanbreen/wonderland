@@ -92,7 +92,7 @@ A name can be cut short as long as only one begins with it. This goes for comman
 ### Connections
 
 - **`open [-4] [-6] [-a] [-l USER] [-b ADDRESS] HOST [PORT]`**\
-  Connect. The options are those of the command line. Without a word, telnet asks for them. They are for this connection only, except for `-a`, which turns autologin on.
+  Connect. The options are those of the command line. Without a word, telnet asks for them. They are for this connection only, except for `-a`, which turns autologin on. With ? or help in place of HOST or PORT, telnet looks up no host and shows how to use open.
 
 - **`close`**\
   End the connection. When telnet began with HOST, it ends as well.

@@ -3,6 +3,94 @@
 tftp \- transfer files over TFTP
 .SH SYNOPSIS
 .B tftp
-[\-m MODE] [HOST [PORT]] [\-c COMMAND ...]
+[\-4] [\-6] [\-v] [\-m MODE] [HOST [PORT]] [\-c COMMAND ...]
 .SH DESCRIPTION
-Use \-m binary for unchanged bytes or \-m ascii for network text. Enter get REMOTE [LOCAL] or put LOCAL [REMOTE] at the prompt or after \-c. Use connect HOST [PORT] to change the peer and quit to finish. Interactive lines are limited to 4096 bytes. Transfers use 512\-byte data blocks.
+Read files from a TFTP server, or write files to it. PORT is a number or the name of a service, and 69 if it is absent. Without \-c, tftp reads commands from standard input, one on each line of up to 4096 bytes, until quit or the end of the input.
+.PP
+TFTP has no passwords and no encryption. The blocks have 512 bytes.
+.SH OPTIONS
+.TP
+.B \-4, \-6
+Use IPv4 addresses only, or IPv6 addresses only. This also holds for the command connect.
+.TP
+.B \-v
+Say more, as after the command verbose.
+.TP
+.B \-m MODE
+Start in this mode: binary, octet, or image for one, and ascii or netascii for the other. See the command mode.
+.TP
+.B \-c COMMAND ...
+Run this command, and end. All words after it belong to the command.
+.TP
+.B \-V, \-\-version
+Show the version.
+.TP
+.B \-\-help
+Show the options and the commands.
+.SH COMMANDS
+.TP
+.B connect HOST [PORT]
+Use this server from now on.
+.TP
+.B get REMOTE [LOCAL]
+Read a file from the server. Without LOCAL, it gets the last part of the remote name, in the current directory. The local file is made, or emptied, before the server answers.
+.TP
+.B put LOCAL [REMOTE]
+Write a file to the server. Without REMOTE, it gets the last part of the local name.
+.TP
+.B binary
+Transfer bytes unchanged, which the protocol calls octet.
+.TP
+.B ascii
+Transfer text, which the protocol calls netascii: each line ends with CR LF on the network, and with LF in the files here. This is the mode at the start. It damages files that are not text.
+.TP
+.B mode [MODE]
+Take one of the modes of \-m, or show which one is in use.
+.TP
+.B verbose
+Turn on, or off again, lines that say which address is in use, when the mode changes, which file goes where, and how many bytes went over the network and how fast.
+.TP
+.B rexmt SECONDS
+Send a packet again when no answer came for this long. The default is 5.
+.TP
+.B timeout SECONDS
+Give up when no answer to a packet came for this long. The default is 25. The time counts in whole steps of rexmt.
+.TP
+.B status
+Show the server, the mode, whether verbose is on, and the two times.
+.TP
+.B ?, help
+Show the commands in short.
+.TP
+.B quit, q
+End.
+.SH EXIT STATUS
+0, also when the server refuses a file or a local file cannot be opened. 1 for another error in the command of \-c, in the options, or in HOST and PORT. An error in a command from standard input shows, and the next command follows. 64 for a MODE that \-m does not know.
+.SH EXAMPLES
+Read a file without changes to its bytes.
+.EX
+tftp -m binary boot.example.org -c get images/kernel kernel
+.EE
+.PP
+Write a file, and show how much was sent.
+.EX
+tftp -v -m binary 192.0.2.7 -c put config.bin
+.EE
+.SH LIMITS
+These parts of tftp\-hpa are missing:
+.IP \(bu 2
+the commands trace and literal, and the option \-l;
+.IP \(bu 2
+the form HOST:FILE for a file. Such a name goes to the server as it is, as after literal there;
+.IP \(bu 2
+several files for one get or put;
+.IP \(bu 2
+the option \-R, which sets the range of local ports;
+.IP \(bu 2
+short forms of the commands, and ? with the name of a command;
+.IP \(bu 2
+questions for words that a command lacks. Here that is an error.
+.PP
+The prompt shows only when the input is a terminal, and status leaves out tracing and literal. When no answer comes, tftp\-hpa ends with 0 after \-c, and this one with 1.
+.SH SEE ALSO
+curl(1), ftp(1), tftpd(8)

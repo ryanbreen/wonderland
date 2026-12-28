@@ -88,26 +88,39 @@ impl Host for Machine {
         Ok((sample.offset as f64 / 1e9, delay as f64 / 2e9))
     }
     fn append(&mut self, path: &Path, text: &str) -> io::Result<()> {
-        use std::os::unix::fs::FileExt;
-        let mut options = std::fs::File::options();
-        options.append(true).create(true);
-        let mut file = options.open(path)?;
-        if text.is_empty() || !file.metadata()?.is_file() {
-            return file.write_all(text.as_bytes());
-        }
-        // Until this entry is there or gone again, no other one may follow it.
+        use std::os::unix::fs::{FileExt, MetadataExt};
         let start = Instant::now();
-        while let Err(e) = bu_sys::lock_exclusive(file.as_fd()) {
-            if e.kind() != io::ErrorKind::WouldBlock || start.elapsed() > PATIENCE {
-                return Err(e);
+        let (mut file, end) = loop {
+            // A pipe that is opened for reading too would not wait for its reader.
+            let plain = std::fs::metadata(path).map_or(true, |named| named.is_file());
+            let mut options = std::fs::File::options();
+            let mut file = options.read(plain).append(true).create(true).open(path)?;
+            if text.is_empty() || !file.metadata()?.is_file() {
+                return file.write_all(text.as_bytes());
+            }
+            // Until this entry is there or gone again, no other one may follow it.
+            match bu_sys::lock_exclusive(file.as_fd()) {
+                Ok(()) => {
+                    // A rotation of the logs can have given the name to another file meanwhile.
+                    let open = file.metadata()?;
+                    let place = (open.dev(), open.ino());
+                    if std::fs::metadata(path).is_ok_and(|now| (now.dev(), now.ino()) == place) {
+                        break (file, open.len());
+                    }
+                }
+                Err(e) if e.kind() != io::ErrorKind::WouldBlock => return Err(e),
+                Err(_) => {}
+            }
+            if start.elapsed() > PATIENCE {
+                let text = "another program has it locked";
+                return Err(io::Error::new(io::ErrorKind::WouldBlock, text));
             }
             std::thread::sleep(Duration::from_millis(20));
-        }
+        };
         // A line that a crash cut short would take this one with it.
-        let end = file.metadata()?.len();
         let mut last = [b'\n'];
         if let Some(at) = end.checked_sub(1) {
-            std::fs::File::open(path)?.read_exact_at(&mut last, at)?;
+            file.read_exact_at(&mut last, at)?;
         }
         let start = if last == [b'\n'] { "" } else { "\n" };
         file.write_all(format!("{start}{text}").as_bytes())
