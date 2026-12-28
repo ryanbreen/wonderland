@@ -358,12 +358,11 @@ impl Scan<'_> {
                             .copied()
                             .filter(|b| !b"'\"\\".contains(b))
                             .collect();
-                        if word.is_empty() {
+                        if word.is_empty() || !self.remember(&word) {
                             self.put(2, b'o');
                             continue;
                         }
                         let plain = word.len() < raw.len();
-                        self.remember(&word);
                         self.to(to, b'o');
                         // Measured: the rest of the line is a part of the text.
                         self.push(if plain { HERE_PLAIN } else { HERE });
@@ -491,7 +490,6 @@ impl Scan<'_> {
                 _ => false,
             };
             if fails {
-                self.spend(at - self.at);
                 if !quoted {
                     // What starts later comes to the same place.
                     self.no_pattern = at + 1;
@@ -500,7 +498,6 @@ impl Scan<'_> {
             }
             at += 1;
         };
-        self.spend(end - self.at);
         while self.at < end {
             match self.peek(0) {
                 b'|' if is_blank(self.before()) => self.put(1, b'c'),
@@ -756,9 +753,7 @@ impl Scan<'_> {
                 let given = matches!(self.s.get(name), Some(b'=' | b'[' | b'+'));
                 let before = self.s[..from].trim_ascii_end();
                 let before = before.rsplit(|b| b";&|".contains(b)).next();
-                let before = before.unwrap_or_default();
-                self.spend(before.len());
-                let before = before.trim_ascii_start();
+                let before = before.unwrap_or_default().trim_ascii_start();
                 let named = given || before.starts_with(b"set") || before.starts_with(b"unset");
                 let known = named && self.variable(name, false);
                 self.at = name;

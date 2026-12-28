@@ -1,6 +1,6 @@
 //! TypeScript, whose words count by the brackets that they are in.
 use super::code::{js_text, regex_end, template, BRACE, COMMENT, HOLE, PLAIN_1, PLAIN_2, TEMPLATE};
-use super::{is_blank, is_word, words, Scan};
+use super::{is_blank, is_word, words, Scan, DEEPEST};
 
 // What is open: statements, the parts of a value, what a function gets, and types.
 const BLOCK: u8 = 50;
@@ -102,21 +102,17 @@ impl Line {
     fn is_arrow(&self, scan: &Scan) -> bool {
         let mut depth = 0;
         for (at, b) in scan.s.iter().enumerate().skip(scan.at) {
-            depth += i32::from(matches!(b, b'(' | b'{' | b'['));
-            depth -= i32::from(matches!(b, b')' | b'}' | b']'));
+            depth += usize::from(matches!(b, b'(' | b'{' | b'['));
+            depth -= usize::from(matches!(b, b')' | b'}' | b']'));
             if depth == 0 {
-                scan.spend(at - scan.at);
                 let rest = scan.s[at + 1..].trim_ascii_start();
-                scan.spend(if rest.starts_with(b":") {
-                    rest.len()
-                } else {
-                    0
-                });
                 let typed = || rest.starts_with(b":") && rest.windows(2).any(|w| w == b"=>");
                 return rest.starts_with(b"=>") || typed();
             }
+            if depth > DEEPEST {
+                return false;
+            }
         }
-        scan.spend(scan.s.len() - scan.at);
         scan.s[scan.at + 1..].trim_ascii().is_empty() && self.last == b'='
     }
     /// Whether a < starts the types that something is given.
@@ -127,15 +123,14 @@ impl Line {
         }
         let mut depth = 0;
         for (at, b) in scan.s.iter().enumerate().skip(scan.at) {
-            scan.spend(1);
             match b {
                 b'<' => depth += 1,
                 b'>' if scan.s[at - 1] != b'=' => depth -= 1,
                 b';' | b'+' | b'*' => return false,
                 _ => {}
             }
-            if depth == 0 {
-                return true;
+            if depth == 0 || depth > DEEPEST {
+                return depth == 0;
             }
         }
         false

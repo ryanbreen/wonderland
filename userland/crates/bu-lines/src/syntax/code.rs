@@ -61,7 +61,6 @@ impl Scan<'_> {
     }
     /// Where a line of a macro has a comment, or its end.
     fn end_of_code(&self, from: usize) -> usize {
-        self.spend(self.s.len() - from.min(self.s.len()));
         let mut quote = 0;
         let mut at = from;
         while at < self.s.len() {
@@ -243,11 +242,12 @@ fn c_like(scan: &mut Scan, language: usize) {
                 if scan.s.get(to) == Some(&b'"') && matches!(word, b"R" | b"u8R" | b"LR") {
                     if let Some(open) = scan.find_text(to, b"(") {
                         let end = [b")", &scan.s[to + 1..open], b"\""].concat();
-                        scan.to(open + 1, b'e');
-                        scan.remember(&end);
-                        scan.push(RAW);
-                        raw_text(scan);
-                        continue;
+                        if scan.remember(&end) {
+                            scan.to(open + 1, b'e');
+                            scan.push(RAW);
+                            raw_text(scan);
+                            continue;
+                        }
                     }
                 }
                 let first = scan.is_first(from);
@@ -483,7 +483,6 @@ pub(super) fn regex_end(scan: &Scan) -> Option<usize> {
         match b {
             b'\\' => at += 1,
             b'/' => {
-                scan.spend(at - scan.at);
                 let end = scan.find(at + 1, |b| !b.is_ascii_lowercase());
                 return Some(end).filter(|_| at > scan.at + 1);
             }
@@ -491,7 +490,6 @@ pub(super) fn regex_end(scan: &Scan) -> Option<usize> {
         }
         at += 1;
     }
-    scan.spend(at - scan.at);
     None
 }
 
@@ -695,7 +693,6 @@ pub(super) fn rust(scan: &mut Scan) {
                     kind = b'i';
                 } else if word == b"for" {
                     // Of an impl, and not of a loop.
-                    scan.spend(scan.indent);
                     let start = scan.s.trim_ascii_start();
                     kind = if start.starts_with(b"impl") || start.starts_with(b"unsafe impl") {
                         b'k'
@@ -767,10 +764,12 @@ fn raw_start(scan: &mut Scan) -> bool {
     if scan.s.get(open) != Some(&b'"') || open > word && !raw {
         return false;
     }
+    let end = [b"\"", &scan.s[word..open]].concat();
+    if raw && !scan.remember(&end) {
+        return false;
+    }
     scan.to(open + 1, b'S');
     if raw {
-        let end = [b"\"", &scan.s[word..open]].concat();
-        scan.remember(&end);
         scan.push(RAW);
         let at = scan.find_text(scan.at, &end);
         scan.to(at.map_or(scan.s.len(), |at| at + end.len()), b'S');
@@ -1010,7 +1009,6 @@ pub(super) fn java(scan: &mut Scan) {
                 let word = &scan.s[scan.at..to];
                 let mut kind = scan.kind_of(words::JAVA, word);
                 let first = scan.is_first(scan.at);
-                scan.spend(if word == b"static" { scan.indent } else { 0 });
                 match word {
                     b"static" if scan.s[..scan.at].trim_ascii() == b"import" => kind = b'i',
                     // A method of an interface, and no case of a switch.
@@ -1314,12 +1312,10 @@ fn php_code(scan: &mut Scan) {
                 let quote = scan.s.get(from).copied().unwrap_or(0);
                 let start = from + usize::from(matches!(quote, b'"' | b'\''));
                 let to = scan.word_end(start);
-                if to == start {
+                if to == start || !scan.remember(&scan.s[start..to]) {
                     scan.put(3, b'o');
                     continue;
                 }
-                let word = scan.s[start..to].to_vec();
-                scan.remember(&word);
                 scan.to(scan.s.len(), b'e');
                 scan.push(if quote == b'\'' { PHP_RAW } else { PHP_HERE });
             }

@@ -29,7 +29,6 @@ fn text_end(scan: &Scan, from: usize, open: u8) -> usize {
             _ if b == close => {
                 depth -= 1;
                 if depth == 0 {
-                    scan.spend(at - from);
                     return at;
                 }
             }
@@ -38,7 +37,6 @@ fn text_end(scan: &Scan, from: usize, open: u8) -> usize {
         }
         at += 1;
     }
-    scan.spend(at - from);
     scan.s.len()
 }
 impl Scan<'_> {
@@ -212,14 +210,12 @@ pub(super) fn perl(scan: &mut Scan) {
                     .filter(|b| matches!(b, b'"' | b'\''));
                 let start = from + usize::from(quote.is_some());
                 let to = scan.word_end(start);
-                let word = scan.s[start..to].to_vec();
-                scan.remember(&word);
-                scan.to(to + usize::from(quote.is_some()), b'S');
-                here = if quote == Some(b'\'') {
-                    PERL_HERE_PLAIN
-                } else {
-                    PERL_HERE
+                here = match scan.remember(&scan.s[start..to]) {
+                    true if quote == Some(b'\'') => PERL_HERE_PLAIN,
+                    true => PERL_HERE,
+                    false => 0,
                 };
+                scan.to(to + usize::from(quote.is_some()), b'S');
                 value = true;
             }
             b'<' if !value => {
@@ -434,7 +430,6 @@ impl Scan<'_> {
     fn is_short_def(&self) -> bool {
         let rest = self.rest();
         let end = rest.iter().position(|&b| b == b')');
-        self.spend(end.unwrap_or(rest.len()));
         let rest = rest[end.map_or(0, |at| at + 1)..].trim_ascii_start();
         rest.starts_with(b"= ")
     }
@@ -564,12 +559,10 @@ pub(super) fn ruby(scan: &mut Scan) {
                     .filter(|b| matches!(b, b'"' | b'\''));
                 let start = from + usize::from(quote.is_some());
                 let to = scan.word_end(start);
-                if to == start {
+                if to == start || !scan.remember(&scan.s[start..to]) {
                     scan.at += 2;
                     continue;
                 }
-                let word = scan.s[start..to].to_vec();
-                scan.remember(&word);
                 scan.at = from;
                 scan.to(to + usize::from(quote.is_some()), b'e');
                 here = if quote == Some(b'\'') {
@@ -657,7 +650,6 @@ pub(super) fn ruby(scan: &mut Scan) {
                         kind = if scan.mode() == RUBY_DO { b'c' } else { b'D' };
                     }
                     b"do" if kind > 0 => {
-                        scan.spend(scan.indent);
                         let line = scan.s.trim_ascii_start();
                         if line.starts_with(b"while")
                             || line.starts_with(b"until")

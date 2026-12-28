@@ -190,7 +190,6 @@ fn opening(scan: &mut Scan) {
     if mode > 0 {
         // A link without an address is only text.
         let end = scan.find(scan.at, |b| b == b'>');
-        scan.spend(8 * (end - scan.at));
         let href = scan.s[scan.at..end]
             .windows(4)
             .any(|w| w.eq_ignore_ascii_case(b"href"));
@@ -231,7 +230,6 @@ fn tag(scan: &mut Scan) {
                     .rposition(|&b| is_blank(b))
                     .map_or(0, |at| at + 1);
                 let name = start..scan.at - 1;
-                scan.spend(name.len());
                 let handler =
                     name.len() > 3 && scan.s[start..start + 2].eq_ignore_ascii_case(b"on");
                 let b = scan.peek(0);
@@ -299,9 +297,7 @@ fn css_code(scan: &mut Scan, page: bool) {
                 let line = scan.s[..scan.at]
                     .rsplit(|&b| matches!(b, b'{' | b'}'))
                     .next();
-                let line = line.unwrap_or_default();
-                scan.spend(line.len());
-                let line = line.trim_ascii_start();
+                let line = line.unwrap_or_default().trim_ascii_start();
                 let list =
                     line.starts_with(b"@") && !NAMES.iter().any(|name| line.starts_with(name));
                 scan.put(1, b'U');
@@ -486,7 +482,6 @@ fn declaration(scan: &mut Scan, value: &mut bool) {
             let open = scan.s[..scan.at]
                 .iter()
                 .rposition(|b| matches!(b, b'(' | b':' | b';'));
-            scan.spend(scan.at - open.unwrap_or(0));
             let open = open.filter(|&at| scan.s[at] == b'(');
             let name = open.map(|at| {
                 let from = scan.s[..at]
@@ -524,7 +519,6 @@ fn declaration(scan: &mut Scan, value: &mut bool) {
             if word.starts_with(b"--") {
                 return scan.to(to, b'X');
             }
-            scan.spend(scan.indent);
             let kind = match scan.kind_of(words::CSS_VALUES, word) {
                 0 if matches!(word, b"absolute" | b"fixed" | b"relative" | b"sticky") => b'K',
                 0 if scan.s.trim_ascii_start().starts_with(b"transition") => {
@@ -1129,7 +1123,7 @@ pub(super) fn markdown(scan: &mut Scan) {
 
 /// Text of Markdown with letters that stand out, code, and links, up to a place.
 fn inline(scan: &mut Scan, end: usize, kind: u8) {
-    while scan.at < end && !scan.is_over() {
+    while scan.at < end {
         let next = scan.find_before(scan.at, end, |b| {
             matches!(
                 b,

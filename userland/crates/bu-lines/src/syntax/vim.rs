@@ -49,9 +49,8 @@ fn vim_comment(scan: &mut Scan) {
     scan.comment(whole, b'C');
 }
 /// The whole name of a command of Vim, from any of its short forms.
-fn vim_name(scan: &Scan, word: &[u8]) -> Option<String> {
+fn vim_name(word: &[u8]) -> Option<String> {
     let word = std::str::from_utf8(word).ok()?;
-    scan.spend(NAMES.len());
     NAMES.iter().find_map(|(short, rest)| {
         let more = word.strip_prefix(short)?;
         rest.starts_with(more).then(|| [*short, rest].concat())
@@ -105,7 +104,7 @@ fn vim_command(scan: &mut Scan) {
         let end = scan.find(scan.at, |b| !b.is_ascii_alphabetic());
         return scan.to(end, b'X');
     }
-    let name = vim_name(scan, &word);
+    let name = vim_name(&word);
     let kind = if name.is_some() { b'T' } else { 0 };
     let name = name.unwrap_or_default();
     let mut end = to;
@@ -385,7 +384,7 @@ fn vim_rest(scan: &mut Scan, value: bool) {
                     Some(b'(') => scan.kind_of(words::VIM_FUNCTIONS, word),
                     _ if word == b"in" => b'T',
                     // Measured: a word that is the name of a command has the color of one.
-                    _ if !value && first && vim_name(scan, word).is_some() => b'T',
+                    _ if !value && first && vim_name(word).is_some() => b'T',
                     _ => 0,
                 };
                 scan.to(to, kind);
