@@ -2998,6 +2998,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "htop"
+version = "0.1.0"
+dependencies = [
+ "bu-bytes",
+ "bu-diag",
+ "bu-locale",
+ "bu-opt",
+ "bu-proc",
+ "bu-screen",
+ "bu-sys",
+ "bu-time",
+]
+
+[[package]]
 name = "hugetop"
 version = "0.1.0"
 dependencies = [
