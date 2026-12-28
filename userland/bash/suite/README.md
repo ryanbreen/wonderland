@@ -112,6 +112,9 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
   `x=$( (sleep 9; echo a) )`, or a process substitution inside `$( )` stops, and the prompt never
   comes back. Here they go on. Ctrl-C also ends what stopped itself there, as in
   `x=$(bash -c 'kill -STOP $$')`, for which the reference waits.
+- Ctrl-Z right after the newline of a command stops its job. The reference loses the key when it
+  comes before the job has the terminal, 12 times out of 12 in our runs. The suite cannot show
+  that, so `tests/children.rs` does.
 - On a busy Mac, `prompt-stops` times out about once in 100 runs. A Ctrl-Z in the moment when
   `exec sleep 9` takes the place of the program is lost there, and the sleep runs on. The bash
   that comes with macOS shows the same.

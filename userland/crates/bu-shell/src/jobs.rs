@@ -220,6 +220,8 @@ impl Shell {
         changes: bool,
         wakes: fn(&Traps) -> Option<i32>,
     ) -> Option<(i32, State)> {
+        // The wait also hears that a stopped job goes on.
+        self.jobs.list.iter_mut().for_each(|job| job.again = None);
         self.traps.relay(true);
         let result = self.await_any(pids, changes, wakes);
         if self.traps.relayed() {

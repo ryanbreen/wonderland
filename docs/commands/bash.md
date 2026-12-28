@@ -4,7 +4,7 @@
 
 Run shell commands in the language of bash.
 
-Compared with **GNU Bash 5.2.37**, the version in Debian 13, in 282 of its [284 test cases](../../userland/bash/suite).
+Compared with **GNU Bash 5.2.37**, the version in Debian 13, in 282 of its [285 test cases](../../userland/bash/suite).
 
 > [!NOTE]
 > **What's missing:** `enable -f`, which loads a built-in from a file. [Limits](#limits) has more.
@@ -578,7 +578,8 @@ Different from bash:
 - After `kill` of a stopped job, `jobs` and `wait` on the same line see that the job goes on and ends. The original still takes it for a stopped one there, with 148 from wait.
 - When `bind` turns horizontal-scroll-mode on at a prompt, a row shows one column less than the original's. In `~/.inputrc` there is no difference.
 - With `-i` and commands from a pipe, the line that tells that a background job is done comes on the standard error before the next command. The original does not write it.
-- While a prompt waits for a key, a child of another program that came to the shell and has ended stays a zombie until the next command. The original collects it at once.
+- `Ctrl-Z` that is typed in the moment when a job starts stops the job. The original loses such a key, and the job runs on.
+- `printf %n` is an error. In the original, it sets the variable that the argument names to the number of characters so far.
 - The original shortens the history file as soon as a startup file sets `HISTFILESIZE` or turns the history on, so `HISTFILESIZE=0` before `HISTFILE=/dev/null` empties the default one. This shell deliberately shortens nothing until the startup is over, and leaves a file whole that `HISTFILE` no longer names, so that no old commands are lost.
 - `Ctrl-Z` does not stop \$( ), as in the original. There, a command after `exec` or in ( ) inside \$( ) still stops, and no prompt comes back. Here it goes on, and `Ctrl-C` also ends one that has stopped itself.
 

@@ -1402,8 +1402,12 @@ With
 and commands from a pipe, the line that tells that a background job is done comes on the
 standard error before the next command. The original does not write it.
 .IP \(bu 2
-While a prompt waits for a key, a child of another program that came to the shell and has
-ended stays a zombie until the next command. The original collects it at once.
+Ctrl\-Z that is typed in the moment when a job starts stops the job. The original loses such a
+key, and the job runs on.
+.IP \(bu 2
+.B "printf %n"
+is an error. In the original, it sets the variable that the argument names to the number of
+characters so far.
 .IP \(bu 2
 The original shortens the history file as soon as a startup file sets
 .B HISTFILESIZE
