@@ -3,10 +3,10 @@
 //! or make large has a limit, so that a connection costs no more than its answers are worth.
 use super::{
     content, frame, grant, headers, hpack, Block, Decoder, CONTINUATION, DATA, END, END_HEADERS,
-    FIRST_WINDOW, FRAME, GOAWAY, HEADERS, PING, PREFACE, PRIORITY, PUSH_PROMISE, RST_STREAM,
-    SETTINGS, WINDOW_UPDATE,
+    FIRST_WINDOW, FRAME, GOAWAY, HEADERS, PING, PREFACE, PRIORITY, PRIORITY_UPDATE, PUSH_PROMISE,
+    RST_STREAM, SETTINGS, WINDOW_UPDATE,
 };
-use crate::fields::Field;
+use crate::{fields::Field, priority::Priority};
 use std::{
     collections::{BTreeMap, VecDeque},
     io,
@@ -65,6 +65,8 @@ pub enum Event {
     Reset(u32, Option<&'static str>),
     /// There were too many streams for another one.
     Refused,
+    /// The client has another place in mind for an answer than its request said.
+    Priority(u32, Priority),
 }
 
 /// Why a connection is over.
@@ -107,6 +109,8 @@ pub struct Server {
     /// How many requests may still come.
     left: usize,
     cut: VecDeque<u32>,
+    /// What came about streams that are not open yet.
+    ahead: BTreeMap<u32, Priority>,
     /// The last stream of the client, and the last one that gets an answer, once no other will.
     last: u32,
     end: Option<u32>,
@@ -125,7 +129,8 @@ pub struct Server {
 impl Server {
     pub fn new(limits: Limits) -> Self {
         let mut out = Vec::new();
-        let settings = [(3u16, limits.streams), (4, limits.window)]
+        // The last one says that the ranks of RFC 7540 do not count here (RFC 9218 section 2.1).
+        let settings = [(3u16, limits.streams), (4, limits.window), (9, 1)]
             .map(|(id, value)| [&id.to_be_bytes()[..], &value.to_be_bytes()].concat())
             .concat();
         frame(&mut out, SETTINGS, 0, 0, &settings);
@@ -142,6 +147,7 @@ impl Server {
             unsent: 0,
             left: usize::MAX,
             cut: VecDeque::new(),
+            ahead: BTreeMap::new(),
             last: 0,
             end: None,
             room: FIRST_WINDOW,
@@ -304,10 +310,13 @@ impl Server {
                 );
             }
         }
-        let name = NAMES.get(usize::from(kind)).copied().unwrap_or_default();
+        let name = match kind {
+            PRIORITY_UPDATE => "PRIORITY_UPDATE",
+            _ => NAMES.get(usize::from(kind)).copied().unwrap_or_default(),
+        };
         // These are about the connection, and the others about a stream.
         let is_misplaced = match kind {
-            SETTINGS | PING | GOAWAY => id != 0,
+            SETTINGS | PING | GOAWAY | PRIORITY_UPDATE => id != 0,
             DATA | PRIORITY | RST_STREAM => id == 0,
             _ => false,
         };
@@ -325,6 +334,7 @@ impl Server {
             RST_STREAM | WINDOW_UPDATE => payload.len() == 4,
             PING => payload.len() == 8,
             GOAWAY => payload.len() >= 8,
+            PRIORITY_UPDATE => payload.len() >= 4,
             SETTINGS if flags & END != 0 => payload.is_empty(),
             SETTINGS => payload.len() % 6 == 0,
             _ => true,
@@ -364,9 +374,38 @@ impl Server {
                 self.widen(id, payload, events)?;
                 self.spend(1)
             }
+            PRIORITY_UPDATE => {
+                self.rank(payload, events)?;
+                self.spend(1)
+            }
             // Ranks have no part in the present protocol, and those of extensions mean nothing.
             _ => self.spend(1),
         }
+    }
+
+    /// Take the place that an answer is to have, which can come ahead of the request.
+    fn rank(&mut self, payload: &[u8], events: &mut Vec<Event>) -> Result<(), Failure> {
+        let Some((&[a, b, c, d], value)) = payload.split_first_chunk() else {
+            return Ok(());
+        };
+        let id = u32::from_be_bytes([a & 127, b, c, d]);
+        // Streams with an even number are pushed ones, of which there are none.
+        if id % 2 == 0 {
+            return fail(
+                PROTOCOL_ERROR,
+                "sent PRIORITY_UPDATE frame for an incorrect stream",
+            );
+        }
+        let Some(own) = Priority::read(value) else {
+            return Ok(());
+        };
+        let has_room = self.ahead.len() < self.limits.streams as usize;
+        if self.streams.contains_key(&id) {
+            events.push(Event::Priority(id, own));
+        } else if id > self.last && (has_room || self.ahead.contains_key(&id)) {
+            self.ahead.insert(id, own);
+        }
+        Ok(())
     }
 
     /// End a stream for what its client did, without harm to the others.
@@ -530,6 +569,10 @@ impl Server {
             size: block.bytes.len(),
             has_ended,
         });
+        // Streams with a lower number cannot open any more.
+        let later = self.ahead.split_off(&(id + 1));
+        let own = std::mem::replace(&mut self.ahead, later).remove(&id);
+        events.extend(own.map(|own| Event::Priority(id, own)));
         // The client learns early which request is the last one, and takes the others elsewhere.
         self.left = self.left.saturating_sub(1);
         if self.left == 0 {
@@ -571,6 +614,7 @@ impl Server {
                     return bad(PROTOCOL_ERROR, "MAX_FRAME_SIZE");
                 }
                 5 => self.frame = value as usize,
+                9 if value > 1 => return bad(PROTOCOL_ERROR, "NO_RFC7540_PRIORITIES"),
                 _ => (),
             }
         }
@@ -1010,6 +1054,37 @@ mod tests {
             server.take(&[], &mut events).unwrap();
             assert!(!server.has_more());
             assert_eq!(events[2] == Event::Refused, unsent == 3);
+        }
+    }
+    /// The place of an answer can come ahead of its request, and change later. What makes no sense
+    /// in such a frame ends the connection, and a value that is none does nothing.
+    #[test]
+    fn places_of_answers() {
+        let update = |id: u32, value: &[u8]| [&id.to_be_bytes()[..], value].concat();
+        let mut server = begun();
+        let mut input = Vec::new();
+        frame(&mut input, PRIORITY_UPDATE, 0, 0, &update(3, b"u=1"));
+        frame(&mut input, PRIORITY_UPDATE, 0, 0, &update(3, b"u=0, i"));
+        frame(&mut input, PRIORITY_UPDATE, 0, 0, &update(1, b"u=9;"));
+        for id in [1, 3] {
+            frame(&mut input, HEADERS, END | END_HEADERS, id, &get());
+        }
+        frame(&mut input, PRIORITY_UPDATE, 0, 0, &update(1, b"u=6"));
+        frame(&mut input, PRIORITY_UPDATE, 0, 0, &update(1, b"="));
+        let mut events = Vec::new();
+        server.take(&input, &mut events).unwrap();
+        let ranks = events.iter().filter_map(|event| match event {
+            Event::Priority(id, own) => Some((*id, own.rank())),
+            _ => None,
+        });
+        assert_eq!(ranks.collect::<Vec<_>>(), [(1, 7), (3, 2), (1, 13)]);
+        for (id, payload, want) in [
+            (1, update(1, b""), PROTOCOL_ERROR),
+            (0, update(2, b""), PROTOCOL_ERROR),
+            (0, vec![0; 3], FRAME_SIZE_ERROR),
+        ] {
+            let got = code(&mut begun(), PRIORITY_UPDATE, 0, id, &payload);
+            assert_eq!(got, Some(want));
         }
     }
     /// A file that got shorter leaves zeros where its bytes would be.

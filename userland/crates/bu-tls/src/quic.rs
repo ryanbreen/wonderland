@@ -8,7 +8,7 @@ use super::*;
 use std::time::Instant;
 
 /// The number space of a packet, whose keys come from one step of the
-/// handshake. This client sends no early data.
+/// handshake. Early data shares that of `Application`. This client sends none.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Level {
     Initial,
@@ -23,6 +23,9 @@ pub enum Event {
     /// Protect packets with the first of these keys, and open them with the
     /// second one.
     Keys(Level, Box<(Keys, Keys)>),
+    /// Open the packets with early data of the client with these keys, and let data go out,
+    /// though the handshake is not over (section 4.6). Only a server gets this.
+    Early(Box<Keys>),
     /// The transport parameters of the other side (section 8.2), which are
     /// authentic only when the handshake is done.
     Parameters(Vec<u8>),
@@ -188,8 +191,10 @@ impl Flight {
 }
 /// Both directions of the keys that come from one step of the schedule.
 pub(super) fn pair(level: Level, own: &Traffic, theirs: &Traffic) -> Event {
-    let keys = |traffic: &Traffic| Keys::new(traffic.suite, traffic.secret().to_vec());
     Event::Keys(level, Box::new((keys(own), keys(theirs))))
+}
+pub(super) fn keys(traffic: &Traffic) -> Keys {
+    Keys::new(traffic.suite, traffic.secret().to_vec())
 }
 /// What the encrypted extensions of a server say: the protocol that it chose
 /// and its transport parameters.

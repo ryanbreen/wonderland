@@ -49,6 +49,9 @@ impl Authorities {
             more: vec![path.to_path_buf()],
         }
     }
+    pub(super) fn named(&self) -> &[Vec<u8>] {
+        &self.named
+    }
     /// Trust the others too.
     pub fn join(&mut self, others: Self) {
         self.named.extend(others.named);

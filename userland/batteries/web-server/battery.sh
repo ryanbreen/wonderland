@@ -90,6 +90,8 @@ curl -sS --unix-socket tls.sock --cacert one.pem --tls-max 1.2 https://one.test/
 curl -sS --unix-socket tls.sock --cacert one.pem --http1.1 -i https://one.test/about | grep -v '^Date'
 curl -sS --unix-socket tls.sock --cacert two.pem https://a.two.test/guide
 curl -s --unix-socket tls.sock --cacert one.pem https://a.two.test/
+curl -sS --unix-socket tls.sock --cacert two.pem https://b.two.test/
+curl -s --unix-socket tls.sock --cacert two.pem https://c.two.test/
 curl -sS --unix-socket tls.sock --cacert one.pem -o none.txt -w '%{http_code} %{redirect_url}\n' https://one.test/docs
 curl -sS --unix-socket tls.sock --cacert one.pem https://one.test/files/letters.txt https://one.test/say/anna
 curl -sS -i --unix-socket tls.sock http://one.test/about | grep -v '^Date'
@@ -123,6 +125,9 @@ curl -sS -H 'Host: more.test' -H 'Accept-Encoding: gzip' -r 0-1 -o none.txt -w '
 curl -sS -H 'Host: more.test' http://127.0.0.1:18099/share
 curl -sS -H 'Host: more.test' http://127.0.0.1:18099/any/
 curl -sS -H 'Host: more.test' -o point.gif -w '%{content_type} %header{last-modified}\n' http://127.0.0.1:18099/point.gif
+curl -sS -H 'Host: more.test' -o film.mp4 -w '%{http_code} %{size_download} %{content_type}\n' 'http://127.0.0.1:18099/film.mp4?start=1&end=1.5'
+curl -sS -H 'Host: more.test' -r 9-16 'http://127.0.0.1:18099/films/letters.txt?start=3'
+curl -sS -H 'Host: more.test' -A 'Mozilla/5.0 (X11; rv:4.9) Gecko' http://127.0.0.1:18099/browser http://127.0.0.1:18099/browser?again
 nc -U ahead.sock < ahead.req | grep -v '^Date'
 nc -U ahead.sock < old-version.req
 # An application behind FastCGI: its answer is made already, and what it got is in a file.

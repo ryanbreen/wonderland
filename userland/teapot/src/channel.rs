@@ -114,6 +114,10 @@ impl Channel {
     pub fn has_tls(&self) -> bool {
         self.tls.is_some()
     }
+    /// Whether the client sent data ahead of the handshake, which is not over.
+    pub fn is_early(&self) -> bool {
+        self.tls.as_ref().is_some_and(|tls| tls.server.is_early())
+    }
     pub fn agreed(&self) -> Option<&Agreed> {
         self.tls.as_ref().map(|tls| &tls.server.agreed)
     }
@@ -160,8 +164,10 @@ impl Channel {
                 return Greeting::Failed(failure.1);
             }
         }
-        // What goes out along with an answer saves a packet.
-        if tls.server.is_open() && !tls.server.plain.is_empty() {
+        // What goes out along with an answer saves a packet. With early data the client still
+        // waits for it, and may do so with the rest of its request.
+        let server = &tls.server;
+        if server.is_open() && !server.is_early() && !server.plain.is_empty() {
             return Greeting::Over;
         }
         match tls.flush(&mut self.stream) {

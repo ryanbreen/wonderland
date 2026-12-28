@@ -97,15 +97,11 @@ impl Identity {
     pub fn certificate(&self) -> &[u8] {
         self.chain.first().map_or(&[], Vec::as_slice)
     }
-    /// Whether the certificate of its issuer comes with it.
-    pub fn has_issuer(&self) -> bool {
-        self.chain.len() > 1
-    }
-    /// Whether its certificate names a server that knows its status, by OCSP.
-    pub fn has_responder(&self) -> bool {
-        self.chain
-            .first()
-            .is_some_and(|raw| cert::has_responder(raw))
+    /// The question about its certificate, if that of the issuer comes with it or is among these.
+    pub fn inquiry(&self, others: Option<&crate::Authorities>) -> Option<cert::Inquiry> {
+        let others = others.map_or(&[][..], crate::Authorities::named);
+        let known = [self.chain.get(1..)?, others].concat();
+        cert::Inquiry::new(self.chain.first()?, &known)
     }
     /// Whether its key is shorter than what most servers count.
     pub fn weak(&self) -> bool {

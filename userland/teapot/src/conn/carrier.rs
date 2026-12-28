@@ -184,11 +184,18 @@ impl Carrier {
             Self::Three(line) => line.server.connection.is_out(id.into()),
         }
     }
-    /// Whether so much waits that nothing is to come to it.
-    pub fn is_full(&self) -> bool {
+    /// Whether so much waits that nothing is to come to it for an answer with this rank. Over
+    /// HTTP/2, all of it goes out in the order in which it came.
+    pub fn is_full(&self, rank: u8) -> bool {
         match self {
             Self::Two(two) => two.server.out.len() >= PART,
-            Self::Three(line) => line.server.connection.waiting() >= PART,
+            Self::Three(line) => line.server.connection.waiting(rank) >= PART,
+        }
+    }
+    /// Say where the answer of a stream has its place.
+    pub fn prioritize(&mut self, id: u32, rank: u8) {
+        if let Self::Three(line) = self {
+            line.server.connection.prioritize(id.into(), rank);
         }
     }
     /// Whether the client has all that it is to get, or can have it once this side has closed the

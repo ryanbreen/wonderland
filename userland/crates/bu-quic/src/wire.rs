@@ -152,6 +152,18 @@ impl<'a> Frame<'a> {
                 }
         )
     }
+    /// The kind of a frame that belongs in a packet with early data (section 12.5).
+    pub(crate) fn ahead(&self) -> bool {
+        !matches!(
+            self,
+            Self::Ack { .. }
+                | Self::Crypto { .. }
+                | Self::Done
+                | Self::Token
+                | Self::Response(_)
+                | Self::RetireId(_)
+        )
+    }
     /// Whether it only finds out something about a path. All others show that
     /// their sender uses the path (section 9.1).
     pub(crate) fn probing(&self) -> bool {
