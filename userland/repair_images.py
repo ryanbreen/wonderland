@@ -1,12 +1,13 @@
 """Offline tests for changes to classic ext2 images."""
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parent
-TOOLS = ROOT / "target/debug"
+TOOLS = Path(os.environ.get("BIN") or ROOT / "target/debug")
 
 
 class Repair(unittest.TestCase):

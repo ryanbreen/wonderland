@@ -29,6 +29,8 @@ cargo build --locked --release --manifest-path userland/Cargo.toml -p clear
 tools/breplay/target/release/breplay userland/target/release/clear userland/clear/suite ./clear-work
 ```
 
+On Linux, build both as [static programs](../../README.md#one-command).
+
 Choose a fresh leaf in a trusted directory on an executable filesystem.
 The runner creates it with mode 0700, stages a read-only copy under the
 manifest's binary name, and hard-links optional aliases in the same private

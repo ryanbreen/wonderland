@@ -1,7 +1,6 @@
-//! execvp(3) as Debian's C library has it, for every build. The standard library calls it for
-//! each command that is started after a fork or in the place of this process. A file without
-//! `#!` that the kernel takes for no program is a script of /bin/sh then, and the C library of a
-//! static build says that it cannot be started.
+//! execvp(3) as Debian's C library has it. The standard library calls it for each command that
+//! is started after a fork or in the place of this process. A file without `#!` that the kernel
+//! takes for no program is a script of /bin/sh then, and musl says that it cannot be started.
 use crate::errno::ENOEXEC;
 use std::{
     ffi::{c_char, CStr},
@@ -89,13 +88,12 @@ unsafe extern "C" fn execvp(file: *const c_char, arguments: *const *const c_char
     -1
 }
 
-/// The search without the shell, which posix_spawnp(3) of the static C library calls. That library
+/// The search without the shell, which posix_spawnp(3) of musl calls. That library
 /// has it in one piece with its execvp(3), so the program can have only both from here or neither.
 /// posix_spawnp(3) of Debian's starts no shell either.
 ///
 /// # Safety
 /// As for `execvp`, and the environment is an array like the arguments.
-#[cfg(target_env = "musl")]
 #[no_mangle]
 unsafe extern "C" fn __execvpe(
     file: *const c_char,
@@ -123,7 +121,7 @@ fn search(name: &CStr, start: impl Fn(&CStr) -> i32) -> i32 {
     // std's lock on the environment is not taken here: another thread may have held it at the fork.
     let folders = variable(b"PATH=").unwrap_or(b"/bin:/usr/bin");
     let longest = folders.split(|&b| b == b':').map(<[u8]>::len).max().unwrap_or(0) + word.len();
-    // posix_spawn(3) of the static C library gives a child a stack of a few KiB, and this has its
+    // posix_spawn(3) of musl gives a child a stack of a few KiB, and this has its
     // turn there. So a path that is not a short one has other memory.
     let mut short = [0; 256];
     if longest + 2 <= short.len() {

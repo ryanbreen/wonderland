@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import platform
 import shlex
 import subprocess
 import sys
@@ -23,8 +24,11 @@ class ClearCommandTest(unittest.TestCase):
                            cwd=userland, check=True, timeout=600)
         # Cargo builds the package with its library and dependencies, warnings denied,
         # in a target directory of its own so the flags leave the shared build's cache alone.
+        # Linux has one kind of program, which is static.
+        target = ['--target', f'{platform.machine()}-unknown-linux-musl', '--config',
+                  ROOT / '.cargo/static.toml'] if sys.platform == 'linux' else []
         build = subprocess.run(
-            ['cargo', 'build', '-p', 'clear', '--bin', 'clear', '--locked', '--quiet',
+            ['cargo', 'build', '-p', 'clear', '--bin', 'clear', '--locked', '--quiet', *target,
              '--message-format=json-render-diagnostics'],
             cwd=userland, capture_output=True, timeout=600,
             env={**os.environ, 'RUSTFLAGS': '-Dwarnings',
