@@ -2011,6 +2011,7 @@ fn files_of_clients_keep_to_their_folder() {
         location /up/ {{ dav_methods PUT DELETE COPY MOVE; error_page 413 = @more; }}
         location @more {{ dav_methods PUT; }}
         location /up/closed/ {{ deny all; }}
+        location /bodies/ {{ root .; dav_methods PUT DELETE MKCOL MOVE; }}
         location ~ x[.]run$ {{ proxy_pass http://{to}; }} }} }}"
     );
     fs::write(folder.join("nginx.conf"), text).unwrap();
@@ -2034,10 +2035,26 @@ fn files_of_clients_keep_to_their_folder() {
     wait_for("a file for the body", || {
         fs::read_dir(folder.join("bodies")).unwrap().count() == 1
     });
+    // Where clients can change that folder, they can delete the file. None can take it before all of
+    // it is there, or put something in its place, which would go with the upload.
+    let body = fs::read_dir(folder.join("bodies")).unwrap().next();
+    let body = body.unwrap().unwrap().file_name().into_string().unwrap();
+    let take = format!("MOVE /bodies/{body}");
+    assert_eq!(status(&take, "Destination: /bodies/public\r\n"), "403");
+    assert_eq!(status(&format!("DELETE /bodies/{body}"), ""), "204");
+    assert_eq!(status(&format!("MKCOL /bodies/{body}/"), ""), "403");
+    fs::create_dir(folder.join("bodies").join(&body)).unwrap();
+    drop(stream);
+    let mut stream = begin("PUT /up/file", "Content-Length: 9999\r\n");
+    stream.write_all(&[b'x'; 5000]).unwrap();
+    wait_for("a file for the next body", || {
+        fs::read_dir(folder.join("bodies")).unwrap().count() == 2
+    });
     drop(stream);
     wait_for("the end of it", || {
-        fs::read_dir(folder.join("bodies")).unwrap().count() == 0
+        fs::read_dir(folder.join("bodies")).unwrap().count() == 1
     });
+    fs::remove_dir(folder.join("bodies").join(body)).unwrap();
     assert_eq!(status("PUT /up/file", "Content-Length: 9999999\r\n"), "500");
     for (from, to, code) in [
         ("file", "/up/file", "403"),
@@ -2066,17 +2083,26 @@ fn files_of_clients_keep_to_their_folder() {
     for name in old {
         assert_eq!(fs::read_to_string(folder.join(name)).unwrap(), name);
     }
-    // No client gives a name that the server has for what is not done, and a copy goes without one
-    // that was left behind.
+    let undone = folder.join("site/up/dir/.teapot-2");
+    fs::create_dir(&undone).unwrap();
+    fs::set_permissions(&undone, fs::Permissions::from_mode(0o777)).unwrap();
+    for name in ["site/up/dir/.teapot-1", "site/up/dir/.teapot-2/x"] {
+        fs::write(folder.join(name), "").unwrap();
+    }
+    // No client gives a name that the server has for what is not done, or takes what has one, and a
+    // copy goes without one that was left behind.
     for (line, fields) in [
         ("PUT /up/.teapot-1-0000000000", "Content-Length: 0\r\n"),
         ("PUT /up/.Teapot-1/x", "Content-Length: 0\r\n"),
         ("COPY /up/file", "Destination: /up/%2eteapot-1\r\n"),
         ("MOVE /up/file", "Destination: /up/.teapot-1\r\n"),
+        ("COPY /up/dir/.teapot-1", "Destination: /up/public\r\n"),
+        ("MOVE /up/dir/.teapot-1", "Destination: /up/public\r\n"),
+        ("MOVE /up/dir/.teapot-2/x", "Destination: /up/public\r\n"),
+        ("MOVE /up/dir/.teapot-2/", "Destination: /up/public/\r\n"),
     ] {
         assert_eq!(status(line, fields), "403", "{line}");
     }
-    fs::write(folder.join("site/up/dir/.teapot-1"), "").unwrap();
     // A copy has what a link leads to. Without the folder, that is still there.
     assert_eq!(status("COPY /up/dir/", "Destination: /up/new/\r\n"), "201");
     assert_eq!(status("DELETE /up/dir/", ""), "204");

@@ -5,11 +5,11 @@ use crate::{
     log::{cause, failure, shown},
     request::{decode_path, encode, hex, host_name, Escaped, Length},
     serve::{as_path, is_unsafe, Exchange, Location, Outcome, Reply},
-    spool::{clear, new_file, unused, Held},
+    spool::{clear, new_file, unused, Held, UNDONE},
 };
 use bu_sys::accounts::lock_whole_file;
 use std::{
-    cell::OnceCell,
+    cell::{Cell, OnceCell},
     collections::HashMap,
     ffi::OsString,
     fs::{self, DirBuilder, File, OpenOptions, Permissions},
@@ -64,27 +64,38 @@ fn refuse(x: &Exchange, (code, text): Refusal) -> u16 {
 /// which has no name. All workers have it from the master, those of an older configuration too, and
 /// the system takes the lock from one that dies.
 #[derive(Clone, Default)]
-pub struct Names(Rc<OnceCell<File>>);
+pub struct Names(Rc<Lock>);
+#[derive(Default)]
+struct Lock {
+    file: OnceCell<File>,
+    /// How many turns this process has, each within the one before.
+    turns: Cell<u32>,
+}
 impl Names {
     /// Make the file if there is none yet, for a moment beside the one at PATH.
     pub fn prepare(&self, path: &[u8]) -> io::Result<()> {
-        if self.0.get().is_none() {
-            let (file, _) = new_file(&[path, b"-"].concat())?;
-            let _ = self.0.set(file);
+        if self.0.file.get().is_none() {
+            let (file, _) = new_file(path, None)?;
+            let _ = self.0.file.set(file);
         }
         Ok(())
     }
     /// Wait for the turn, which lasts as long as the answer.
-    fn turn(&self) -> io::Result<Turn> {
-        let file = self.0.get().ok_or(ErrorKind::NotFound)?;
-        lock_whole_file(file.as_fd(), true)?;
+    pub fn turn(&self) -> io::Result<Turn> {
+        let file = self.0.file.get().ok_or(ErrorKind::NotFound)?;
+        if self.0.turns.get() == 0 {
+            lock_whole_file(file.as_fd(), true)?;
+        }
+        self.0.turns.set(self.0.turns.get() + 1);
         Ok(Turn(self.clone()))
     }
 }
-struct Turn(Names);
+pub struct Turn(Names);
 impl Drop for Turn {
     fn drop(&mut self) {
-        if let Some(file) = self.0 .0.get() {
+        let Lock { file, turns } = &*self.0 .0;
+        turns.set(turns.get() - 1);
+        if let Some(file) = file.get().filter(|_| turns.get() == 0) {
             let _ = lock_whole_file(file.as_fd(), false);
         }
     }
@@ -126,7 +137,7 @@ fn put(x: &mut Exchange) -> Result<Outcome> {
     if !x.is_uploaded {
         return Ok(x.await_upload());
     }
-    let file = new_name(x, &path)?;
+    let file = public_file(x, &path)?;
     match store(x, &file) {
         Ok(true) => Ok(Outcome::Reply(empty(204))),
         Ok(false) => Ok(created(x, &path)),
@@ -169,7 +180,7 @@ fn store(x: &mut Exchange, file: &[u8]) -> io::Result<bool> {
                 result => return result.map(|()| is_there),
             }
         }
-        new_file(&beside(file))?
+        new_file(file, Some(&names))?
     };
     x.upload.write_to(&new)?;
     dress(&new, mode, time)?;
@@ -219,7 +230,7 @@ fn make_folder(x: &mut Exchange) -> Result<Outcome> {
     if !path.ends_with(b"/") {
         return Err(x.refused(409, "MKCOL can create a collection only"));
     }
-    let file = new_name(x, &path)?;
+    let file = public_file(x, &path)?;
     let mode = folder_mode(x.settings().dav_access);
     let _turn = turn(x)?;
     let made = DirBuilder::new().mode(mode).create(as_path(bare(&file)));
@@ -264,7 +275,7 @@ fn transfer(x: &mut Exchange, moves: bool) -> Result<Outcome> {
             return Err(x.refused(400, &text));
         }
     };
-    let (file, target) = (file(x, &path)?, new_name(x, &to)?);
+    let (file, target) = (public_file(x, &path)?, public_file(x, &to)?);
     if is_folder {
         if moves && x.is_root(&path) {
             return Err(is_root(x, &file));
@@ -283,9 +294,10 @@ fn transfer(x: &mut Exchange, moves: bool) -> Result<Outcome> {
         moves,
         verb: if moves { "MOVE" } else { "COPY" },
         overwrites,
+        names: &x.config.memory.names,
     };
     let mut notes = Vec::new();
-    let result = ways.go(&x.config.memory.names, &mut notes);
+    let result = ways.go(&mut notes);
     for text in notes {
         x.log(Level::Crit, &text);
     }
@@ -374,9 +386,9 @@ fn file(x: &mut Exchange, path: &[u8]) -> Result<Vec<u8>> {
     }
     Ok(file)
 }
-/// The file of a path that a client gives something. It cannot be a name of what is not done yet, so
-/// that whoever made that can also remove it, or give it its own name.
-fn new_name(x: &mut Exchange, path: &[u8]) -> Result<Vec<u8>> {
+/// The file of a path that a client gives something, or takes something from. It cannot have a name of
+/// what is not done yet, which whoever made it can still be writing.
+fn public_file(x: &mut Exchange, path: &[u8]) -> Result<Vec<u8>> {
     let file = file(x, path)?;
     let mut parts = file.split(|byte| *byte == b'/');
     if parts.any(|part| part.to_ascii_lowercase().starts_with(UNDONE)) {
@@ -431,13 +443,6 @@ fn not_created(file: &[u8], error: &io::Error, code: u16) -> Refusal {
     (code, text)
 }
 
-/// How the name of something begins that is not done yet. No client can give one like it.
-const UNDONE: &[u8] = b".teapot-";
-/// The beginning of such a name in the folder of a file, whose place it takes in one step.
-fn beside(file: &[u8]) -> Vec<u8> {
-    let slash = file.iter().rposition(|byte| *byte == b'/');
-    [&file[..slash.map_or(0, |slash| slash + 1)], UNDONE].concat()
-}
 fn make_parents(file: &[u8], mode: u32) -> io::Result<()> {
     match as_path(file).parent() {
         Some(folder) if !folder.is_dir() => {
@@ -479,18 +484,20 @@ struct Ways<'a> {
     verb: &'a str,
     /// Whether it may take the place of something.
     overwrites: bool,
+    names: &'a Names,
 }
 impl Ways<'_> {
     /// Copy or move. The notes are what else there is to say.
-    fn go(&self, names: &Names, notes: &mut Vec<String>) -> Weighed<()> {
+    fn go(&self, notes: &mut Vec<String>) -> Weighed<()> {
         let failed = |error: io::Error| self.failed(&error);
         if self.moves {
-            let _turn = names.turn().map_err(failed)?;
+            let _turn = self.names.turn().map_err(failed)?;
             self.look()?;
             if !self.is_folder {
                 make_parents(self.files[1], 0o700).map_err(failed)?;
             }
-            match self.put(self.from, notes) {
+            let [from, to] = self.ends().map_err(failed)?;
+            match self.put(&from, &to, notes) {
                 Err(error) if error.kind() == ErrorKind::CrossesDevices => (),
                 result => return result.map_err(failed),
             }
@@ -499,7 +506,7 @@ impl Ways<'_> {
         }
         // A copy can take long, so it has no turn.
         let tree = Tree::new(self);
-        let _turn = names.turn().map_err(failed)?;
+        let _turn = self.names.turn().map_err(failed)?;
         let old = self.look()?;
         self.finish(tree, old, notes).map_err(failed)
     }
@@ -510,14 +517,16 @@ impl Ways<'_> {
         old: Option<fs::Metadata>,
         notes: &mut Vec<String>,
     ) -> io::Result<()> {
+        let ends = self.ends()?;
+        let [from, to] = &ends;
         if self.moves {
-            can_go(self.from)?;
-            is_writable(folder_of(self.from))?;
+            can_go(from)?;
+            is_writable(folder_of(from))?;
         }
         use ErrorKind::*;
         let of_change = [NotFound, NotADirectory, IsADirectory, InvalidInput];
         let mut tree = match tree {
-            Ok(tree) if tree.is_right().unwrap_or(false) => tree,
+            Ok(tree) if tree.ends == ends && tree.is_right().unwrap_or(false) => tree,
             Err(error) if !of_change.contains(&error.kind()) => return Err(error),
             // A client changed something meanwhile, which nobody can do now.
             tree => {
@@ -526,16 +535,25 @@ impl Ways<'_> {
             }
         };
         notes.append(&mut tree.skipped);
-        let new = as_path(&tree.new.0);
+        let new = tree.whole()?;
         // A copy has the rights that the file in its place had.
         if let Some(old) = old.filter(|old| old.is_file() && !self.moves && !self.is_folder) {
             fs::set_permissions(new, Permissions::from_mode(old.mode() & 0o777))?;
         }
-        self.put(new, notes)?;
+        self.put(new, to, notes)?;
         match self.moves {
-            true => remove(self.from),
+            true => remove(from),
             false => Ok(()),
         }
+    }
+    /// Both ends, each in its folder with no link on the way there. The path of one can lead through
+    /// the other one, and to something else once that is replaced.
+    fn ends(&self) -> io::Result<[PathBuf; 2]> {
+        let end = |path: &Path| -> io::Result<PathBuf> {
+            let folder = fs::canonicalize(folder_of(path))?;
+            Ok(folder.join(path.file_name().unwrap_or_default()))
+        };
+        Ok([end(self.from)?, end(self.to)?])
     }
     /// See whether this can be, with both ends as they are now. The answer is what is at the other
     /// end.
@@ -582,18 +600,14 @@ impl Ways<'_> {
             let is_other = of(self.from).is_none_or(|from| Some(from) != of(self.to));
             return Ok(is_other || self.moves && self.from == self.to);
         }
-        let place = |path: &Path| -> io::Result<PathBuf> {
-            let folder = fs::canonicalize(folder_of(path))?;
-            Ok(folder.join(path.file_name().unwrap_or_default()))
-        };
-        let to = place(self.to)?;
+        let [from, to] = self.ends()?;
         let is_apart = |from: &Path| !from.starts_with(&to) && !to.starts_with(from);
         // A link is in a folder too, wherever it leads.
-        Ok(is_apart(&fs::canonicalize(self.from)?) && is_apart(&place(self.from)?))
+        Ok(is_apart(&fs::canonicalize(self.from)?) && is_apart(&from))
     }
     /// Give something the name that it is to have. What had that name goes once this is done, and
     /// stays as it is where this fails.
-    fn put(&self, new: &Path, notes: &mut Vec<String>) -> io::Result<()> {
+    fn put(&self, new: &Path, to: &Path, notes: &mut Vec<String>) -> io::Result<()> {
         use ErrorKind::*;
         let of_old = [
             DirectoryNotEmpty,
@@ -601,30 +615,31 @@ impl Ways<'_> {
             NotADirectory,
             IsADirectory,
         ];
-        match fs::rename(new, self.to) {
+        match fs::rename(new, to) {
             Err(error) if self.is_folder && of_old.contains(&error.kind()) => (),
             result => return result,
         }
         // Nothing brings back what is removed of a folder whose rest cannot go.
-        can_go(self.to)?;
+        can_go(to)?;
         // The old one takes the place of an empty one that is made for this.
-        let path = unused(&beside(self.to.as_os_str().as_bytes()));
-        match fs::symlink_metadata(self.to)?.is_dir() {
+        let path = unused(to.as_os_str().as_bytes());
+        match fs::symlink_metadata(to)?.is_dir() {
             true => fs::create_dir(as_path(&path)),
             false => File::create_new(as_path(&path)).map(drop),
         }?;
-        let mut old = Held(path);
-        fs::rename(self.to, as_path(&old.0))?;
-        let result = fs::rename(new, self.to);
+        let empty = Held::new(path.clone(), Some(self.names))?;
+        fs::rename(to, empty.path())?;
+        empty.leave();
+        let old = as_path(&path);
+        let result = fs::rename(new, to);
         if result.is_ok() {
-            if let Err(error) = clear(as_path(&old.0)) {
-                notes.push(failure("unlink()", &old.0, &error));
+            if let Err(error) = clear(old) {
+                notes.push(failure("unlink()", &path, &error));
             }
-        } else if let Err(error) = fs::rename(as_path(&old.0), self.to) {
-            let (name, aside) = (shown(self.files[1]), shown(&old.0));
+        } else if let Err(error) = fs::rename(old, to) {
+            let (name, aside) = (shown(self.files[1]), shown(&path));
             let text = format!("\"{name}\" stays as \"{aside}\" ({})", cause(&error));
             notes.push(text);
-            old.0.clear();
         }
         result
     }
@@ -645,12 +660,6 @@ fn folder_of(path: &Path) -> &Path {
     let folder = path.parent().filter(|folder| *folder != Path::new(""));
     folder.unwrap_or(Path::new("."))
 }
-/// What is in a folder, without what another request has not done yet.
-fn entries(folder: &Path) -> io::Result<impl Iterator<Item = io::Result<fs::DirEntry>>> {
-    let is_done = |entry: &fs::DirEntry| !entry.file_name().as_bytes().starts_with(UNDONE);
-    let entries = fs::read_dir(folder)?;
-    Ok(entries.filter(move |entry| entry.as_ref().map_or(true, is_done)))
-}
 fn is_writable(name: &Path) -> io::Result<()> {
     let entry = bu_sys::Entry { parent: None, name };
     match entry.is_writable() {
@@ -664,7 +673,7 @@ fn can_go(path: &Path) -> io::Result<()> {
         return Ok(());
     }
     let mut is_empty = true;
-    for entry in entries(path)? {
+    for entry in fs::read_dir(path)? {
         can_go(&entry?.path())?;
         is_empty = false;
     }
@@ -692,7 +701,9 @@ fn mark(found: &fs::Metadata, leads_to: Option<PathBuf>) -> Mark {
 /// they are, and any other one has what they lead to.
 struct Tree<'a> {
     ways: &'a Ways<'a>,
-    new: Held,
+    /// From where to where it is on its way, as `Ways::ends` has them.
+    ends: [PathBuf; 2],
+    new: Option<Held>,
     /// The folders around the present one, by which a link is found that leads back.
     around: Vec<(u64, u64)>,
     /// What there is to say of links that lead nowhere, which a copy goes without.
@@ -702,23 +713,33 @@ struct Tree<'a> {
 }
 impl<'a> Tree<'a> {
     fn new(ways: &'a Ways) -> io::Result<Self> {
+        let ends = ways.ends()?;
+        let [from, to] = ends.clone();
         let mut tree = Self {
             ways,
-            new: Held(Vec::new()),
+            ends,
+            new: None,
             around: Vec::new(),
             skipped: Vec::new(),
             copied: HashMap::new(),
         };
-        let new = unused(&beside(ways.to.as_os_str().as_bytes()));
-        tree.copy(ways.from, as_path(&new))?;
+        let new = unused(to.as_os_str().as_bytes());
+        tree.copy(&from, as_path(&new))?;
         Ok(tree)
     }
+    /// The copy as a whole.
+    fn whole(&self) -> io::Result<&Path> {
+        let new = self.new.as_ref().ok_or(ErrorKind::NotFound)?;
+        Ok(new.path())
+    }
     /// Take note of what is copied now that the copy is there.
-    fn note(&mut self, from: &Path, to: &Path, mark: Mark) {
-        if self.new.0.is_empty() {
-            self.new.0 = to.as_os_str().as_bytes().into();
+    fn note(&mut self, from: &Path, to: &Path, mark: Mark) -> io::Result<()> {
+        if self.new.is_none() {
+            let path = to.as_os_str().as_bytes().into();
+            self.new = Some(Held::new(path, Some(self.ways.names))?);
         }
         self.copied.insert(from.into(), (mark, to.into()));
+        Ok(())
     }
     /// Whether the copy is still whole, and what it is to be: for a move all that is there, with
     /// nothing more in it, and else a folder if the request is about one, and only then.
@@ -727,10 +748,10 @@ impl<'a> Tree<'a> {
             fs::symlink_metadata(copy)?;
         }
         if !self.ways.moves {
-            return Ok(as_path(&self.new.0).is_dir() == self.ways.is_folder);
+            return Ok(self.whole()?.is_dir() == self.ways.is_folder);
         }
         let mut count = 0;
-        let mut left = vec![self.ways.from.to_path_buf()];
+        let mut left = vec![self.ends[0].clone()];
         while let Some(path) = left.pop() {
             let found = fs::symlink_metadata(&path)?;
             let leads_to = found.is_symlink().then(|| fs::read_link(&path));
@@ -740,7 +761,7 @@ impl<'a> Tree<'a> {
             }
             count += 1;
             if found.is_dir() {
-                for entry in entries(&path)? {
+                for entry in fs::read_dir(&path)? {
                     left.push(entry?.path());
                 }
             }
@@ -756,8 +777,7 @@ impl<'a> Tree<'a> {
         if found.is_symlink() {
             let leads_to = fs::read_link(from)?;
             std::os::unix::fs::symlink(&leads_to, to)?;
-            self.note(from, to, mark(&found, Some(leads_to)));
-            return Ok(());
+            return self.note(from, to, mark(&found, Some(leads_to)));
         }
         if found.is_dir() {
             return self.copy_folder(from, to, &found);
@@ -774,7 +794,7 @@ impl<'a> Tree<'a> {
         }
         let mut options = OpenOptions::new();
         let new = options.write(true).create_new(true).mode(0o600).open(to)?;
-        self.note(from, to, mark(&found, None));
+        self.note(from, to, mark(&found, None))?;
         io::copy(&mut &file, &mut &new)?;
         dress(&new, found.mode(), found.modified().ok())
     }
@@ -786,7 +806,7 @@ impl<'a> Tree<'a> {
             )));
         }
         DirBuilder::new().mode(0o700).create(to)?;
-        self.note(from, to, mark(found, None));
+        self.note(from, to, mark(found, None))?;
         let new = File::open(to)?;
         if self.around.is_empty() {
             // The copy has no part in itself, by whatever link.
@@ -795,8 +815,13 @@ impl<'a> Tree<'a> {
         }
         self.around.push(number);
         let most = if self.ways.is_bare { 0 } else { usize::MAX };
-        for entry in entries(from)?.take(most) {
+        for entry in fs::read_dir(from)?.take(most) {
             let entry = entry?;
+            // What another request has not done yet is no part of a copy. A move removes all that is
+            // there, so it takes that along, as a rename does.
+            if !self.ways.moves && entry.file_name().as_bytes().starts_with(UNDONE) {
+                continue;
+            }
             let path = entry.path();
             match self.copy(&path, &to.join(entry.file_name())) {
                 Err(error)
@@ -839,7 +864,7 @@ fn a_worker_that_dies_leaves_the_turn_to_others() {
         }
     };
     reports.read_exact(&mut [0]).unwrap();
-    let file = names.0.get().unwrap().as_fd();
+    let file = names.0.file.get().unwrap().as_fd();
     assert!(!bu_sys::accounts::try_lock_whole_file(file).unwrap());
     process::kill(pid, 9).unwrap();
     drop(names.turn().unwrap());
@@ -874,6 +899,10 @@ fn what_came_meanwhile_counts() {
             Err(_) => format!("{name}={}", fs::read_to_string(path).unwrap()),
         }
     }
+    let names = Names::default();
+    fs::create_dir_all(&folder).unwrap();
+    let pid = folder.join("pid");
+    names.prepare(pid.as_os_str().as_bytes()).unwrap();
     let [mut file, mut target] = [&from, &to].map(|path| path.display().to_string());
     // The end of a MOVE or a COPY behind what happens during the copy: the code, and both sides.
     let mut run = |is_folder, moves, overwrites, meanwhile: &dyn Fn()| {
@@ -893,10 +922,12 @@ fn what_came_meanwhile_counts() {
             moves,
             verb: "",
             overwrites,
+            names: &names,
         };
         let tree = Tree::new(&ways);
         meanwhile();
         let mut notes = Vec::new();
+        let _turn = names.turn().unwrap();
         let old = ways.look();
         let finish = |old| ways.finish(tree, old, &mut notes);
         let result = old.and_then(|old| finish(old).map_err(|error| ways.failed(&error)));
@@ -954,6 +985,17 @@ fn what_came_meanwhile_counts() {
     };
     check("/", &tree, &cut, whole);
     check("", &file, &|| remove(&from).unwrap(), ["404:  | "; 2]);
+    // A name like those of this server can be that of a file from before. A move loses none.
+    let named = || {
+        tree();
+        write(&from.join(".teapot-notes"), "old");
+        write(&from.join("a/.teapot-1/x"), "old");
+    };
+    let wanted = [
+        "0:  | to[.teapot-notes=old a[.teapot-1[x=old] b=old]]",
+        "0: from[.teapot-notes=old a[.teapot-1[x=old] b=old]] | to[a[b=old]]",
+    ];
+    check("/", &named, &|| (), wanted);
     // Another file has the name only while it is copied. A file has that of a folder then, or from
     // then on, and a folder that of a file.
     let other = |before: &dyn Fn()| {
@@ -1002,4 +1044,68 @@ fn what_came_meanwhile_counts() {
         );
     }
     clear(&folder).unwrap();
+}
+
+/// The path of the source can lead through what a move replaces, and then to something else. That
+/// is not what the move removes.
+#[test]
+fn a_move_removes_only_its_own_source() {
+    use std::os::unix::fs::symlink;
+    let folder = std::env::temp_dir().join(format!("teapot-source-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&folder);
+    let (dav, disk) = (folder.join("dav"), folder.join("disk"));
+    let names = Names::default();
+    for is_folder in [true, false] {
+        // The source has a link to the uploads, or is one. They have a folder, or a file, by its name.
+        let (upload, link, to, from) = match is_folder {
+            true => (
+                "uploads/release/kept",
+                "release/remote",
+                "current",
+                "current/remote/release",
+            ),
+            false => ("uploads/release", "release", "remote", "remote/release"),
+        };
+        let (upload, link, to, from) = (
+            dav.join(upload),
+            disk.join(link),
+            dav.join(to),
+            dav.join(from),
+        );
+        for path in [&upload, &link] {
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+        }
+        names
+            .prepare(folder.join("pid").as_os_str().as_bytes())
+            .unwrap();
+        fs::write(&upload, "kept").unwrap();
+        symlink(dav.join("uploads"), &link).unwrap();
+        fs::create_dir_all(from.parent().unwrap().parent().unwrap()).unwrap();
+        symlink(&disk, from.parent().unwrap()).unwrap();
+        let slash = if is_folder { "/" } else { "" };
+        let files = [&from, &to].map(|path| format!("{}{slash}", path.display()));
+        let files = [files[0].as_bytes(), files[1].as_bytes()];
+        let ways = Ways {
+            uris: files,
+            files,
+            from: &from,
+            to: &to,
+            is_folder,
+            is_bare: false,
+            moves: true,
+            verb: "",
+            overwrites: true,
+            names: &names,
+        };
+        let mut notes = Vec::new();
+        let tree = Tree::new(&ways);
+        let old = ways.look().map_err(|(code, _)| code).unwrap();
+        ways.finish(tree, old, &mut notes).unwrap();
+        assert_eq!(notes, Vec::<String>::new());
+        assert_eq!(fs::read_to_string(&upload).unwrap(), "kept");
+        let moved = if is_folder { to.join("remote") } else { to };
+        assert_eq!(fs::read_link(moved).unwrap(), dav.join("uploads"));
+        assert_eq!(fs::read_dir(&disk).unwrap().count(), 0);
+        clear(&folder).unwrap();
+    }
 }

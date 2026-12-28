@@ -29,7 +29,8 @@ impl Owned {
         })
     }
 }
-fn id(path: &Path) -> io::Result<(u64, u64)> {
+/// What a path names now: its device, and its number there.
+pub fn id(path: &Path) -> io::Result<(u64, u64)> {
     let found = fs::symlink_metadata(path)?;
     Ok((found.dev(), found.ino()))
 }

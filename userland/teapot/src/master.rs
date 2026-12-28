@@ -8,6 +8,7 @@ use crate::{
     read::{self, Fault, Ways},
     serve::as_path,
     signals::{self, Signals},
+    spool::beside,
     tally, tls,
     worker::{End, Worker},
 };
@@ -145,7 +146,7 @@ pub fn prepare_names(config: &Config) -> Result<(), String> {
     // This process can make files beside that one.
     let path = pid_path(config);
     let made = config.memory.names.prepare(&path);
-    made.map_err(|error| failure("open()", &[&path[..], b"-*"].concat(), &error))
+    made.map_err(|error| failure("open()", &[&beside(&path)[..], b"*"].concat(), &error))
 }
 /// Write the number of this process to the pid file, which it takes away in the end.
 fn write_pid(config: &Config, mut file: &File) -> io::Result<()> {

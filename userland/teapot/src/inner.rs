@@ -360,7 +360,8 @@ impl Exchange {
     /// Go on once the body is here, for a method that writes it to a file.
     pub fn await_upload(&mut self) -> Outcome {
         self.beside().first = Some(First::Upload);
-        self.upload.keep_name();
+        let names = self.config.memory.names.clone();
+        self.upload.keep_name(names);
         match self.make_room() {
             Ok(()) => Outcome::Upstream,
             Err(code) => self.lose_body(code),
