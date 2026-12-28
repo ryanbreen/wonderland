@@ -361,7 +361,7 @@ driver for the Linux image architecture and point BCAPTURE_PTY to it.
 For an ARM64 image, from the checkout root, use
 
 ```sh
-CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld nice -n 15 cargo build -j 8 \
+CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld cargo build -j 8 \
   --manifest-path userland/Cargo.toml --locked -p bu-harness --example bcapture-pty \
   --target aarch64-unknown-linux-musl
 export BCAPTURE_PTY="$PWD/userland/target/aarch64-unknown-linux-musl/debug/examples/bcapture-pty"

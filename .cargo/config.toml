@@ -4,12 +4,15 @@
 # backtraces from a test, add -Zbuild-std-features=backtrace to cargo test.
 [unstable]
 build-std = ["std", "panic_abort"]
-build-std-features = []
+# These two let a program see that an ARM64 processor has instructions for AES, SHA-2, and CRCs.
+# Without them it takes the slow way, and sha256sum took seven times as long.
+build-std-features = ["std_detect_file_io", "std_detect_dlsym_getauxval"]
 # With a library of our own, Cargo cannot mix tests that unwind and programs that do not. So a
 # test ends as its program does, and has a process to itself where that is an abort (--release).
 panic-abort-tests = true
 # A program names the library's files as /rustc/..., and not where they are on this computer.
 trim-paths = true
+profile-rustflags = true
 
 [profile.release]
 trim-paths = "object"
@@ -19,6 +22,12 @@ trim-paths = "object"
 [profile.release.package."*"]
 opt-level = 3
 overflow-checks = false
+
+# The library that comes with Rust is built to unwind. Without that, the compiler puts small
+# functions of core into our loops in another way, and xz -d took 2% to 3% longer on x86-64.
+# For alloc and std too, it would add 80 KB to every program, and nothing got quicker.
+[profile.release.package.core]
+rustflags = ["-Cpanic=unwind"]
 
 [profile.dev.package."*"]
 opt-level = 3

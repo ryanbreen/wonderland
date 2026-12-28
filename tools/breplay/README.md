@@ -28,19 +28,18 @@ dependency tree, run
 
 ```sh
 userland/target/release/bu --install ./links
-tools/breplay/target/release/breplay --nice 15 --package bu ./links/find userland/find/suite ./find-work
+tools/breplay/target/release/breplay --package bu ./links/find userland/find/suite ./find-work
 ```
 
-`--nice 15` raises the runner to nice 15, counted from 0. `nice -n 15` adds to the
-caller's own value instead, so from a zsh background job, which zsh starts at 5, it
-reaches the limit. A runner that already has a higher value keeps it.
+`--nice VALUE` raises the runner to that nice value, counted from 0. nice(1) adds to the
+caller's own value instead. A runner that already has a higher value keeps it.
 
 From the repository root, with a compatible build of clear:
 
 ```sh
-nice -n 15 cargo build -j 8 --locked --release --manifest-path tools/breplay/Cargo.toml
-nice -n 15 cargo build -j 8 --locked --release --manifest-path userland/Cargo.toml -p clear
-tools/breplay/target/release/breplay --nice 15 userland/target/release/clear userland/clear/suite ./clear-work
+cargo build -j 8 --locked --release --manifest-path tools/breplay/Cargo.toml
+cargo build -j 8 --locked --release --manifest-path userland/Cargo.toml -p clear
+tools/breplay/target/release/breplay userland/target/release/clear userland/clear/suite ./clear-work
 ```
 
 Choose a fresh leaf in a trusted directory on an executable filesystem.
@@ -66,7 +65,7 @@ commands, install `bu`'s links and replay those:
 
 ```sh
 userland/target/release/bu --install "$PWD/userland/target/links" --symlink --privileged --object-tools
-tools/breplay/target/release/breplay --nice 15 --package bu --all userland/target/links userland userland/target/work
+tools/breplay/target/release/breplay --package bu --all userland/target/links userland userland/target/work
 ```
 
 Exit 0 means that some suite ran and that nothing failed. Unsupported cases do not change
@@ -74,8 +73,8 @@ it, unlike in a run of one suite: read their count. On Linux, the five suites th
 [need other container options](#linux) fail or report unsupported cases in a run without them.
 
 The suite of renice comes last. On a FreeBSD account with no other processes, its `user` case
-raises the nice value of the account's processes, breplay and the login shell among them, to
-19 after `--nice 15`. Log in again before another run, or snice's `change` case fails.
+raises the nice value of the account's processes, breplay and the login shell among them, by
+4. Log in again before it reaches 18, or snice's `change` case fails.
 
 ## Helpers
 
@@ -221,9 +220,7 @@ It stays unsupported on macOS and on a shared account. The old priority in
 its output is the account's lowest nice value, from getpriority(2).
 
 The `snice` case `change` sets a worker to nice 18, and an ordinary account can only
-raise a nice value. It fails when the runner starts at 18 or above. Start the runner
-with `--nice 15`, not under `nice -n 15`, and it stays below 18 from any caller that
-does.
+raise a nice value. It fails when the runner starts at 18 or above.
 
 chroot's `shell` case runs `$SHELL`, which the runner sets to the staged psh. The
 golden holds the prompts of psh, which is `/bin/sh` on the guest.
@@ -440,4 +437,4 @@ On both hosts, a child stopped with SIGSTOP reported a stop with waitpid
 option 2 (WUNTRACED) and exited normally after SIGCONT.
 
 Run the dedicated integration probe with
-`nice -n 15 cargo test -j 8 --locked --manifest-path tools/breplay/Cargo.toml --test replay -- --test-threads 8`.
+`cargo test -j 8 --locked --manifest-path tools/breplay/Cargo.toml --test replay -- --test-threads 8`.

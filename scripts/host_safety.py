@@ -115,7 +115,7 @@ def linux_runner(image, binary, *args):
         "--env=BREENIX_UI_WIDGETS", "--env=BREENIX_LOOK",
         "--env=RUST_TEST_THREADS=8", "--env=RAYON_NUM_THREADS=8",
         "--volume", f"{ROOT}:{ROOT}:ro", "--workdir", str(cwd), *mounts,
-        image, "/usr/bin/nice", "-n", "15", "/bin/sh", str(SCRIPT.with_suffix(".sh")),
+        image, "/bin/sh", str(SCRIPT.with_suffix(".sh")),
         str(exe), *args,
     ]
     os.execvp(command[0], command)

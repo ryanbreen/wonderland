@@ -40,7 +40,7 @@ umask 077
 mkdir -p target
 ssh-keygen -t ed25519 -f "$signer"
 python3 scripts/freebsd-seed.py target/seed "$account" "$identity.pub" "$signer.pub"
-nice -n 15 xorriso -as mkisofs -R -J -V cidata -o target/seed.iso target/seed
+xorriso -as mkisofs -R -J -V cidata -o target/seed.iso target/seed
 shasum -a 256 scripts/freebsd-chroot-jail.sh
 ```
 
@@ -70,7 +70,7 @@ as described in doas.conf(5). Test the rule and
 the rejection of unsigned input and input signed by another key before replay.
 
 ```sh
-ssh "$guest" nice -n 15 sh -s < tests/freebsd-jail-access.sh
+ssh "$guest" sh -s < tests/freebsd-jail-access.sh
 ```
 
 ## Cross-build
@@ -102,7 +102,7 @@ set --
 while read -r package; do
     set -- "$@" -p "$package"
 done < docs/portable/freebsd-15.2/core.txt
-nice -n 15 cargo build --manifest-path userland/Cargo.toml --target "$target" \
+cargo build --manifest-path userland/Cargo.toml --target "$target" \
   -j 8 --release --locked --bins "$@"
 ```
 
@@ -117,14 +117,14 @@ independent workspace build can produce different bytes.
 ```sh
 export BREPLAY_PACKAGES="cat cp sort script"
 mkdir -p target
-nice -n 15 cargo build --manifest-path tools/breplay/Cargo.toml --target "$target" \
+cargo build --manifest-path tools/breplay/Cargo.toml --target "$target" \
   -j 8 --release --locked --message-format=json-render-diagnostics >target/replay.jsonl
 out=$(jq -r 'select(.reason=="build-script-executed" and (.package_id|contains("breplay")))|.out_dir' target/replay.jsonl)
 COPYFILE_DISABLE=1 tar -cf - userland/cat/suite userland/cat/Cargo.toml \
   -C "$PWD/tools/breplay/target/$target/release" breplay \
   -C "$out/artifacts/$target/release" cat |
   ssh "$guest" tar -xf -
-ssh "$guest" nice -n 15 ./breplay ./cat userland/cat/suite work-cat
+ssh "$guest" ./breplay ./cat userland/cat/suite work-cat
 ```
 
 Copy each command's `Cargo.toml` beside its suite. The version cases read
@@ -140,7 +140,7 @@ time and save each record under the build's commit, as the
 
 ```sh
 set -o pipefail
-ssh "$guest" nice -n 15 ./breplay ./cat userland/cat/suite work-cat |
+ssh "$guest" ./breplay ./cat userland/cat/suite work-cat |
   python3 scripts/release_records.py --commit "$(git rev-parse HEAD)"
 ```
 
@@ -198,7 +198,7 @@ replay. On exit it attempts jail removal, both unmounts, and directory
 removal. It reports each failed step and returns failure if cleanup fails.
 The doas rule remains for subsequent signed builds. After a cleanup error,
 inspect the named resources before another run. The unprivileged regression
-test is `nice -n 15 sh tests/freebsd-chroot-jail.sh` from the checkout root.
+test is `sh tests/freebsd-chroot-jail.sh` from the checkout root.
 On macOS run it with `dash`, because `/bin/sh` there writes text that a closed
 pipe refused to the next open output, and the test sees it as a difference.
 
