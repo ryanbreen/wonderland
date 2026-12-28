@@ -1,7 +1,7 @@
 #![no_std]
 
 extern crate alloc;
-use alloc::{format, string::String, vec, vec::Vec, collections::VecDeque};
+use alloc::{boxed::Box, collections::{BTreeMap, VecDeque}, format, string::String, vec, vec::Vec};
 
 mod composed;
 
@@ -46,29 +46,48 @@ const ANSI_COLORS: [Color; 8] = [
 #[derive(Clone, Copy)]
 pub struct Cell {
     pub ch: char,
-    /// An undecodable byte, distinct from a valid scalar of the same value.
-    pub raw_byte: Option<u8>,
+    /// With `RAW` the undecodable byte that is here, and with `MARKED` the place of the marks
+    /// over the character in `Marks`.
+    more: u16,
     pub fg: Color,
     pub bg: Color,
     pub bold: bool,
     pub underline: bool,
     pub inverse: bool,
+    /// The bits below. A cell has 16 bytes, and a history has many cells.
+    flags: u8,
 }
+
+const ITALIC: u8 = 1;
+const STRUCK: u8 = 2;
+const BLINK: u8 = 4;
+const RAW: u8 = 8;
+const MARKED: u8 = 16;
 
 impl Cell {
     /// An empty place in the default colors.
     pub const fn blank() -> Self {
-        Self { ch: ' ', raw_byte: None, fg: FG_COLOR, bg: BG_COLOR, bold: false, underline: false, inverse: false }
+        Self { ch: ' ', more: 0, fg: FG_COLOR, bg: BG_COLOR, bold: false, underline: false, inverse: false, flags: 0 }
     }
+
+    pub fn italic(&self) -> bool { self.flags & ITALIC != 0 }
+    pub fn struck(&self) -> bool { self.flags & STRUCK != 0 }
+    pub fn blinks(&self) -> bool { self.flags & BLINK != 0 }
+
+    /// An undecodable byte, distinct from a valid scalar of the same value.
+    pub fn raw_byte(&self) -> Option<u8> { (self.flags & RAW != 0).then_some(self.more as u8) }
 
     /// Take a wide character away, the other half of which is lost.
     fn cut_wide(&mut self) {
-        if !self.ch.is_ascii() && self.raw_byte.is_none() && bu_locale::wcwidth(self.ch) == 2 { self.ch = ' '; }
+        if !self.ch.is_ascii() && self.flags & RAW == 0 && bu_locale::wcwidth(self.ch) == 2 {
+            self.ch = ' ';
+            self.flags &= !MARKED;
+        }
     }
 
     /// Display U+FFFD for undecodable bytes and retain the originals for captures.
     pub fn display_char(&self) -> char {
-        if self.raw_byte.is_some() { char::REPLACEMENT_CHARACTER } else { self.ch }
+        if self.flags & RAW != 0 { char::REPLACEMENT_CHARACTER } else { self.ch }
     }
 }
 
@@ -82,11 +101,13 @@ struct Pen {
     underline: bool,
     inverse: bool,
     hidden: bool,
+    /// `ITALIC`, `STRUCK`, and `BLINK`.
+    flags: u8,
 }
 
 impl Pen {
     const PLAIN: Self =
-        Self { fg: FG_COLOR, bg: BG_COLOR, bold: false, faint: false, underline: false, inverse: false, hidden: false };
+        Self { fg: FG_COLOR, bg: BG_COLOR, bold: false, faint: false, underline: false, inverse: false, hidden: false, flags: 0 };
 
     /// A space in this look. A cell has no faint or hidden text, only the colors that make it so.
     fn space(&self) -> Cell {
@@ -98,11 +119,33 @@ impl Pen {
         };
         // A terminal can draw bold text in a brighter color, which would show what is hidden.
         let bold = self.bold && !self.hidden;
-        Cell { ch: ' ', raw_byte: None, fg, bg: self.bg, bold, underline: self.underline, inverse: self.inverse }
+        Cell { ch: ' ', more: 0, fg, bg: self.bg, bold, underline: self.underline, inverse: self.inverse, flags: self.flags }
     }
 
     /// What an erased place shows: the background, and nothing else of the look.
     fn erased(&self) -> Cell { Cell { bg: self.bg, ..Cell::blank() } }
+}
+
+/// The marks over letters that Unicode has no single character for, one or two to a letter. A cell
+/// has the place of its own here, and the second one is NUL if there is only one.
+#[derive(Default)]
+struct Marks {
+    list: Vec<[char; 2]>,
+    places: BTreeMap<[char; 2], u16>,
+}
+
+impl Marks {
+    /// More different ones than a text has, in at most about 100 KB.
+    const MOST: usize = 4096;
+
+    fn place(&mut self, marks: [char; 2]) -> Option<u16> {
+        if let Some(&place) = self.places.get(&marks) { return Some(place); }
+        if self.list.len() == Self::MOST { return None; }
+        let place = self.list.len() as u16;
+        self.list.push(marks);
+        self.places.insert(marks, place);
+        Some(place)
+    }
 }
 
 /// Which of the sets G0 and G1 have DEC's special graphics, and whether G1 is in use.
@@ -136,11 +179,12 @@ struct SavedCursor {
     charsets: Charsets,
     autowrap: bool,
     pending_wrap: bool,
+    origin: bool,
 }
 
 impl Default for SavedCursor {
     fn default() -> Self {
-        Self { x: 0, y: 0, pen: Pen::PLAIN, charsets: Charsets::START, autowrap: true, pending_wrap: false }
+        Self { x: 0, y: 0, pen: Pen::PLAIN, charsets: Charsets::START, autowrap: true, pending_wrap: false, origin: false }
     }
 }
 
@@ -261,6 +305,13 @@ pub struct TermEmu {
     /// The first and the last row that scroll.
     scroll_top: usize,
     scroll_bottom: usize,
+    /// The first and the last column of them (DECSLRM), which are all of them if a program does not
+    /// ask for these margins (DECLRMM).
+    left: usize,
+    right: usize,
+    side_margins: bool,
+    /// Places are counted from the margins (DECOM).
+    origin: bool,
     /// One for each column that the terminal ever had, so a stop outlasts a narrow window.
     tab_stops: Vec<bool>,
     saved_cursor: SavedCursor,
@@ -273,8 +324,26 @@ pub struct TermEmu {
     /// LF returns to the first column too (LNM).
     newline: bool,
     cursor_visible: bool,
+    /// As `cursor_shape` gives it.
+    cursor_shape: u8,
+    cursor_blinks: bool,
+    cursor_color: Option<Color>,
+    /// The default colors change places (DECSCNM).
+    reversed: bool,
     application_cursor_keys: bool,
     bracketed_paste: bool,
+    /// The mode that says what a program hears of the pointer (1000, 1002, or 1003), or 0.
+    mouse: u16,
+    /// The numbers of a report are decimal (1006).
+    decimal_mouse: bool,
+    /// The cell of the last report, since a move within one is none.
+    mouse_cell: (usize, usize),
+    focus_reports: bool,
+    /// The wheel is arrow keys on the alternate screen (1007).
+    wheel_keys: bool,
+    /// The 256 colors, once a program has set one.
+    palette: Option<Box<[Color; 256]>>,
+    marks: Marks,
     wide_cells: bool,
     parser: Parser,
     /// An unfinished UTF-8 character.
@@ -299,15 +368,39 @@ const ATTRIBUTES: &str = "\x1b[?1;2c";
 /// Every eighth column has a tab stop at the start, but not the first (VT100 User Guide).
 fn usual_tab_stop(column: usize) -> bool { column != 0 && column % 8 == 0 }
 
-/// A screen in another size, with the text that fits, from the top left.
-fn resized(cells: &[Cell], cols: usize, new_cols: usize, new_rows: usize, wide_cells: bool) -> Vec<Cell> {
+/// Lines that the history keeps.
+const HISTORY: usize = 1000;
+
+/// A screen of another size with these rows, from the left. A longer one is cut.
+fn resized<'a>(rows: impl Iterator<Item = &'a [Cell]>, new_cols: usize, new_rows: usize, wide_cells: bool) -> Vec<Cell> {
     let mut result = vec![Cell::blank(); new_cols * new_rows];
-    let width = cols.min(new_cols);
-    for (new, old) in result.chunks_exact_mut(new_cols).zip(cells.chunks_exact(cols)) {
+    for (new, old) in result.chunks_exact_mut(new_cols).zip(rows) {
+        let width = old.len().min(new_cols);
         new[..width].copy_from_slice(&old[..width]);
-        if wide_cells && new_cols < cols { new[width - 1].cut_wide(); }
+        if wide_cells && width < old.len() { new[width - 1].cut_wide(); }
     }
     result
+}
+
+/// A color as X names it: `rgb:` and one to four hexadecimal digits for each part, or `#` and as
+/// many for each (X(7), "Color Names").
+fn parse_color(name: &[u8]) -> Option<Color> {
+    let name = core::str::from_utf8(name).ok()?;
+    let part = |digits: &str, scaled: bool| {
+        if !(1..=4).contains(&digits.len()) || !digits.bytes().all(|b| b.is_ascii_hexdigit()) { return None; }
+        let value = u32::from_str_radix(digits, 16).ok()?;
+        let bits = 4 * digits.len() as u32;
+        // After `rgb:` the greatest number is all of the part, and after `#` the digits are its first ones.
+        Some(if scaled { (value * 255 / ((1 << bits) - 1)) as u8 } else { ((value << 16 >> bits) >> 8) as u8 })
+    };
+    if let Some(parts) = name.strip_prefix("rgb:") {
+        let mut parts = parts.split('/').map(|digits| part(digits, true));
+        let color = Color::rgb(parts.next()??, parts.next()??, parts.next()??);
+        return parts.next().is_none().then_some(color);
+    }
+    let digits = name.strip_prefix('#').filter(|digits| digits.is_ascii() && digits.len() % 3 == 0)?;
+    let n = digits.len() / 3;
+    Some(Color::rgb(part(digits.get(..n)?, false)?, part(digits.get(n..2 * n)?, false)?, part(digits.get(2 * n..)?, false)?))
 }
 
 /// The length of the UTF-8 character that begins with this byte (RFC 3629, section 4).
@@ -365,6 +458,10 @@ impl TermEmu {
             last_graphic: ' ',
             scroll_top: 0,
             scroll_bottom: rows - 1,
+            left: 0,
+            right: cols - 1,
+            side_margins: false,
+            origin: start.origin,
             tab_stops: (0..cols).map(usual_tab_stop).collect(),
             saved_cursor: start,
             main_screen: None,
@@ -373,8 +470,19 @@ impl TermEmu {
             insert: false,
             newline: false,
             cursor_visible: true,
+            cursor_shape: 0,
+            cursor_blinks: false,
+            cursor_color: None,
+            reversed: false,
             application_cursor_keys: false,
             bracketed_paste: false,
+            mouse: 0,
+            decimal_mouse: false,
+            mouse_cell: (usize::MAX, 0),
+            focus_reports: false,
+            wheel_keys: true,
+            palette: None,
+            marks: Marks::default(),
             wide_cells: false,
             parser: Parser::Text,
             utf8: [0; 4],
@@ -397,21 +505,38 @@ impl TermEmu {
         Self { wide_cells: true, ..Self::new(cols, rows) }
     }
 
-    /// Change the size. Both screens keep the text that fits, from the top left. What DECSC
-    /// saved stays as it is, and DECRC fits it to the size of that time.
+    /// Change the size. A shorter screen keeps the row of the cursor: rows leave at the top, into
+    /// the history if this is the main screen, and a taller one takes them back from there. A
+    /// narrower one cuts its rows, and those of the history stay as they are.
     pub fn resize(&mut self, new_cols: usize, new_rows: usize) {
         let (cols, rows) = (new_cols.max(1), new_rows.max(1));
         if (cols, rows) == (self.cols, self.rows) { return; }
-        self.cells = resized(&self.cells, self.cols, cols, rows, self.wide_cells);
+        let (wide, history) = (self.wide_cells, &mut self.scrollback.lines);
+        let mut refit = |cells: &mut Vec<Cell>, cursor: &mut usize, saved: &mut usize, main: bool| {
+            let up = (*cursor + 1).saturating_sub(rows);
+            let down = if main { rows.saturating_sub(self.rows).min(history.len()) } else { 0 };
+            let back = history.split_off(history.len() - down);
+            let old = back.iter().map(Vec::as_slice).chain(cells.chunks_exact(self.cols).skip(up));
+            let new = resized(old, cols, rows, wide);
+            if main {
+                history.extend(cells.chunks_exact(self.cols).take(up).map(<[Cell]>::to_vec));
+                history.drain(..history.len().saturating_sub(HISTORY));
+                // Someone who looks at the history goes on looking at the same rows.
+                if self.view_offset != 0 { self.view_offset = (self.view_offset + up).saturating_sub(down).min(history.len()); }
+            }
+            *cells = new;
+            for y in [cursor, saved] { *y = (*y + down).saturating_sub(up); }
+        };
+        refit(&mut self.cells, &mut self.cursor_y, &mut self.saved_cursor.y, !self.alternate);
         if let Some(main) = &mut self.main_screen {
-            main.cells = resized(&main.cells, self.cols, cols, rows, self.wide_cells);
+            refit(&mut main.cells, &mut main.cursor.y, &mut main.saved_cursor.y, true);
             (main.scroll_top, main.scroll_bottom) = (0, rows - 1);
             main.cursor.x = main.cursor.x.min(cols - 1);
-            main.cursor.y = main.cursor.y.min(rows - 1);
             main.cursor.pending_wrap = false;
         }
         (self.cols, self.rows) = (cols, rows);
         (self.scroll_top, self.scroll_bottom) = (0, rows - 1);
+        (self.left, self.right) = (0, cols - 1);
         self.tab_stops.extend((self.tab_stops.len()..cols).map(usual_tab_stop));
         self.move_to(self.cursor_x, self.cursor_y);
     }
@@ -451,11 +576,83 @@ impl TermEmu {
         }
     }
 
+    /// The marks over the character of a cell, which no character of Unicode has together with it.
+    pub fn marks(&self, cell: &Cell) -> &[char] {
+        if cell.flags & MARKED == 0 { return &[]; }
+        match self.marks.list.get(usize::from(cell.more)) {
+            Some([first, '\0']) => core::slice::from_ref(first),
+            Some(both) => both,
+            None => &[],
+        }
+    }
+
     pub fn cursor(&self) -> (usize, usize) { (self.cursor_x, self.cursor_y) }
     pub fn alternate_screen(&self) -> bool { self.alternate }
     pub fn title(&self) -> &str { &self.title }
     pub fn application_cursor_keys(&self) -> bool { self.application_cursor_keys }
     pub fn cursor_visible(&self) -> bool { self.cursor_visible }
+    /// What the cursor looks like (DECSCUSR): 1 is a block, 2 a line below, 3 a line before the
+    /// character, and 0 what the terminal likes.
+    pub fn cursor_shape(&self) -> u8 { self.cursor_shape }
+    pub fn cursor_blinks(&self) -> bool { self.cursor_blinks }
+    pub fn cursor_color(&self) -> Option<Color> { self.cursor_color }
+    /// Whether text without colors of its own has `FG_COLOR` behind it.
+    pub fn reversed(&self) -> bool { self.reversed }
+    /// Whether the program has the pointer: what the buttons do is for `mouse`.
+    pub fn takes_mouse(&self) -> bool { self.mouse != 0 }
+
+    /// Tell the program what the pointer did in a cell, if it asked to hear of that. `event` is
+    /// xterm's number: the button (0 left, 1 middle, 2 right, or 3 for a move without one), and 4
+    /// more with Shift, 8 with Alt, 16 with Control, 32 for a move, and 64 for the wheel.
+    pub fn mouse(&mut self, event: u8, released: bool, x: usize, y: usize) {
+        let moved = event & 32 != 0;
+        let heard = match self.mouse {
+            0 => false,
+            1000 => !moved,
+            1002 => !moved || event & 3 != 3,
+            _ => true,
+        };
+        if !heard || moved && self.mouse_cell == (x, y) { return; }
+        self.mouse_cell = (x, y);
+        if self.decimal_mouse {
+            return self.reply(&format!("\x1b[<{event};{};{}{}", x + 1, y + 1, if released { 'm' } else { 'M' }));
+        }
+        // The first form has a byte for each number, and none that says which button went up. A
+        // place that a byte cannot say is not reported.
+        let event = if released { event | 3 } else { event };
+        if let (Some(event), Ok(x), Ok(y)) = (event.checked_add(32), u8::try_from(x + 33), u8::try_from(y + 33)) {
+            self.replies.extend([ESC, b'[', b'M', event, x, y]);
+        }
+    }
+
+    /// Turn the wheel `up` steps, or down, and `right` ones, over a cell. The program hears of it as
+    /// `modifiers` say, or gets arrow keys on the alternate screen. Else nothing happens, and the
+    /// answer is false: the wheel is for the history.
+    pub fn wheel(&mut self, up: i32, right: i32, modifiers: u8, x: usize, y: usize) -> bool {
+        // More than this in one turn is no wheel.
+        const MOST: u32 = 100;
+        const ROWS: usize = 3;
+        let steps = |n: i32, more: u8, less: u8| (if n > 0 { more } else { less }, n.unsigned_abs().min(MOST) as usize);
+        let (vertical, rows) = steps(up, 64, 65);
+        let (sideways, columns) = steps(right, 67, 66);
+        if self.takes_mouse() {
+            for event in core::iter::repeat_n(vertical, rows).chain(core::iter::repeat_n(sideways, columns)) {
+                self.mouse(event | modifiers, false, x, y);
+            }
+        } else if self.alternate && self.wheel_keys {
+            let arrow = [ESC, if self.application_cursor_keys { b'O' } else { b'[' }, if up > 0 { b'A' } else { b'B' }];
+            self.replies.extend(core::iter::repeat_n(arrow, rows * ROWS).flatten());
+        } else {
+            return false;
+        }
+        true
+    }
+
+    /// Tell the program that its terminal has the keyboard now, or lost it, if it asked.
+    pub fn focus(&mut self, gained: bool) {
+        if self.focus_reports { self.reply(if gained { "\x1b[I" } else { "\x1b[O" }); }
+    }
+
     pub fn size(&self) -> (usize, usize) { (self.cols, self.rows) }
     pub fn feed(&mut self, bytes: &[u8]) {
         if !bytes.is_empty() { self.view_offset = 0; }
@@ -514,12 +711,20 @@ impl TermEmu {
         }
     }
 
-    /// Select a character set (ECMA-35). Other sequences with an intermediate byte do nothing.
+    /// Select a character set (ECMA-35), or fill the screen to see its edges (DECALN). Other
+    /// sequences with an intermediate byte do nothing.
     fn designate(&mut self, first: u8, set: u8) {
         self.parser = Parser::Text;
         match first {
             b'(' => self.charsets.graphics[0] = set == b'0',
             b')' => self.charsets.graphics[1] = set == b'0',
+            b'#' if set == b'8' => {
+                self.screen_generation = self.screen_generation.wrapping_add(1);
+                self.cells.fill(Cell { ch: 'E', ..Cell::blank() });
+                (self.scroll_top, self.scroll_bottom) = (0, self.rows - 1);
+                (self.left, self.right) = (0, self.cols - 1);
+                self.home();
+            }
             _ => {}
         }
     }
@@ -544,13 +749,13 @@ impl TermEmu {
             b' '..=b'~' => self.put_ascii(&[byte]),
             LF | VT | FF => {
                 self.index(false);
-                if self.newline { self.cursor_x = 0; }
+                if self.newline { self.cursor_x = self.first_column(); }
             }
-            CR => self.move_to(0, self.cursor_y),
-            BS => self.move_to(self.cursor_x.saturating_sub(1), self.cursor_y),
+            CR => self.move_to(self.first_column(), self.cursor_y),
+            BS => self.move_to(self.column_left(1), self.cursor_y),
             HT => {
                 let stop = (self.cursor_x + 1..self.cols).find(|&x| self.tab_stops[x]);
-                self.move_to(stop.unwrap_or(self.cols - 1), self.cursor_y);
+                self.move_to(stop.unwrap_or(self.cols).min(self.end_column() - 1), self.cursor_y);
             }
             SO | SI => self.charsets.shifted = byte == SO,
             ESC => self.parser = Parser::Escape,
@@ -580,7 +785,7 @@ impl TermEmu {
             b'D' => self.index(false),
             b'E' => {
                 self.index(false);
-                self.cursor_x = 0;
+                self.cursor_x = self.first_column();
             }
             b'M' => self.index(true),
             b'H' => self.tab_stops[self.cursor_x] = true,
@@ -588,6 +793,9 @@ impl TermEmu {
             b'8' => self.restore_cursor(self.saved_cursor),
             b'Z' => self.reply(ATTRIBUTES),
             b'c' => self.reset(),
+            // HP's Memory Lock, for the rows above the cursor, and Unlock.
+            b'l' if self.cursor_y < self.scroll_bottom => self.scroll_top = self.cursor_y,
+            b'm' => self.scroll_top = 0,
             _ => {}
         }
     }
@@ -604,12 +812,19 @@ impl TermEmu {
                 for &mode in sequence.parameters() { self.private_mode(mode, last == b'h'); }
                 return;
             }
-            // Secondary DA: a VT100 without a version. XTVERSION. DECSTR. DECRQM.
+            // Secondary DA: 41 is xterm, as the entry `xterm-256color` of terminfo has it (RV, rv).
+            // From 277 on, programs send ?1006h for the mouse. XTVERSION. DECSTR. DECRQM.
             // The answer has the form of the question with more parameters. A program that sends
             // it back, as an echo does, gets no other one.
-            (b'>', 0, b'c') if sequence.parameters() == [0] => return self.reply("\x1b[>0;0;0c"),
+            (b'>', 0, b'c') if sequence.parameters() == [0] => return self.reply("\x1b[>41;300;0c"),
             (b'>', 0, b'q') if first == 0 => return self.reply("\x1bP>|libvt\x1b\\"),
             (0, b'!', b'p') => return self.soft_reset(),
+            // DECSCUSR.
+            (0, b' ', b'q') if first <= 6 => {
+                self.cursor_shape = first.div_ceil(2) as u8;
+                self.cursor_blinks = first % 2 == 1;
+                return;
+            }
             (0 | b'?', b'$', b'p') => {
                 let private = sequence.private == b'?';
                 let state = match if private { self.has_private_mode(first) } else { self.has_mode(first) } {
@@ -624,15 +839,15 @@ impl TermEmu {
         let (x, y, n) = (self.cursor_x, self.cursor_y, sequence.count(0));
         match last {
             // CUP and HVP, CUU, CUD and VPR, CUF and HPR, CUB, CNL, CPL, CHA and HPA, and VPA.
-            b'H' | b'f' => self.move_to(sequence.count(1) - 1, n - 1),
+            b'H' | b'f' => self.place(Some(sequence.count(1) - 1), Some(n - 1)),
             b'A' => self.move_to(x, self.row_above(n)),
             b'B' | b'e' => self.move_to(x, self.row_below(n)),
-            b'C' | b'a' => self.move_to(x + n, y),
-            b'D' => self.move_to(x.saturating_sub(n), y),
-            b'E' => self.move_to(0, self.row_below(n)),
-            b'F' => self.move_to(0, self.row_above(n)),
-            b'G' | b'`' => self.move_to(n - 1, y),
-            b'd' => self.move_to(x, n - 1),
+            b'C' | b'a' => self.move_to((x + n).min(self.end_column() - 1), y),
+            b'D' => self.move_to(self.column_left(n), y),
+            b'E' => self.move_to(self.first_column(), self.row_below(n)),
+            b'F' => self.move_to(self.first_column(), self.row_above(n)),
+            b'G' | b'`' => self.place(Some(n - 1), None),
+            b'd' => self.place(None, Some(n - 1)),
             // CHT and CBT.
             b'I' => {
                 for _ in 0..n.min(self.cols) { self.text_byte(HT); }
@@ -663,9 +878,9 @@ impl TermEmu {
             // IL and DL.
             b'L' | b'M' => {
                 self.pending_wrap = false;
-                if (self.scroll_top..=self.scroll_bottom).contains(&y) {
+                if (self.scroll_top..=self.scroll_bottom).contains(&y) && self.within_sides() {
                     self.scroll_region(y, self.scroll_bottom, n, last == b'L');
-                    self.cursor_x = 0;
+                    self.cursor_x = self.left;
                 }
             }
             // SU and SD. With more parameters SD is another function of xterm.
@@ -674,14 +889,22 @@ impl TermEmu {
             // ICH, DCH, and ECH.
             b'@' | b'P' | b'X' => {
                 self.pending_wrap = false;
-                self.edit_characters(last, n);
+                if last == b'X' || self.within_sides() { self.edit_characters(last, n); }
             }
             // DECSTBM.
             b'r' => {
                 let bottom = match sequence.parameters[1] { 0 => self.rows, row => usize::from(row) };
                 if n < bottom && bottom <= self.rows {
                     (self.scroll_top, self.scroll_bottom) = (n - 1, bottom - 1);
-                    self.move_to(0, 0);
+                    self.home();
+                }
+            }
+            // DECSLRM.
+            b's' if self.side_margins => {
+                let right = match sequence.parameters[1] { 0 => self.cols, column => usize::from(column) };
+                if n < right && right <= self.cols {
+                    (self.left, self.right) = (n - 1, right - 1);
+                    self.home();
                 }
             }
             // TBC.
@@ -693,7 +916,10 @@ impl TermEmu {
             // DSR.
             b'n' => match first {
                 5 => self.reply("\x1b[0n"),
-                6 => self.reply(&format!("\x1b[{};{}R", y + 1, x + 1)),
+                6 => {
+                    let (left, top) = if self.origin { (self.left, self.scroll_top) } else { (0, 0) };
+                    self.reply(&format!("\x1b[{};{}R", y.saturating_sub(top) + 1, x.saturating_sub(left) + 1));
+                }
                 _ => {}
             },
             // DA.
@@ -735,6 +961,28 @@ impl TermEmu {
         self.pending_wrap = false;
     }
 
+    /// Put the cursor in a column and a row that a program names. In origin mode they are counted from
+    /// the margins, and the cursor stays between them.
+    fn place(&mut self, x: Option<usize>, y: Option<usize>) {
+        let (x, y) = if self.origin {
+            (x.map(|x| (self.left + x).min(self.right)), y.map(|y| (self.scroll_top + y).min(self.scroll_bottom)))
+        } else { (x, y) };
+        self.move_to(x.unwrap_or(self.cursor_x), y.unwrap_or(self.cursor_y));
+    }
+
+    fn home(&mut self) { self.place(Some(0), Some(0)); }
+
+    /// The column where a row begins: the left margin stops the cursor, if it is not before it.
+    fn first_column(&self) -> usize { if self.cursor_x >= self.left { self.left } else { 0 } }
+
+    /// The column after the last one that the cursor reaches: the right margin stops it, if it is not
+    /// past it.
+    fn end_column(&self) -> usize { if self.cursor_x <= self.right { self.right + 1 } else { self.cols } }
+
+    fn column_left(&self, n: usize) -> usize { self.cursor_x.saturating_sub(n).max(self.first_column()) }
+
+    fn within_sides(&self) -> bool { (self.left..=self.right).contains(&self.cursor_x) }
+
     /// The row that CUU reaches: the first one that scrolls stops it (VT510 Video Terminal
     /// Programmer Information).
     fn row_above(&self, n: usize) -> usize {
@@ -756,9 +1004,17 @@ impl TermEmu {
     fn has_private_mode(&self, mode: u16) -> Option<bool> {
         match mode {
             1 => Some(self.application_cursor_keys),
+            5 => Some(self.reversed),
+            6 => Some(self.origin),
             7 => Some(self.autowrap),
+            12 => Some(self.cursor_blinks),
             25 => Some(self.cursor_visible),
             47 | 1047 | 1049 => Some(self.alternate),
+            69 => Some(self.side_margins),
+            1000 | 1002 | 1003 => Some(self.mouse == mode),
+            1004 => Some(self.focus_reports),
+            1006 => Some(self.decimal_mouse),
+            1007 => Some(self.wheel_keys),
             2004 => Some(self.bracketed_paste),
             _ => None,
         }
@@ -767,11 +1023,21 @@ impl TermEmu {
     fn private_mode(&mut self, mode: u16, on: bool) {
         match mode {
             1 => self.application_cursor_keys = on,
+            5 => self.reversed = on,
+            6 => {
+                self.origin = on;
+                self.home();
+            }
             7 => {
                 self.autowrap = on;
                 self.pending_wrap = false;
             }
+            12 => self.cursor_blinks = on,
             25 => self.cursor_visible = on,
+            69 => {
+                self.side_margins = on;
+                (self.left, self.right) = (0, self.cols - 1);
+            }
             // Only 1049 saves the cursor, and puts it back.
             47 | 1047 => {
                 let here = self.cursor_state();
@@ -781,6 +1047,10 @@ impl TermEmu {
             1048 if on => self.saved_cursor = self.cursor_state(),
             1048 => self.restore_cursor(self.saved_cursor),
             1049 => self.alternate_screen_mode(on),
+            1000 | 1002 | 1003 => self.mouse = if on { mode } else { 0 },
+            1004 => self.focus_reports = on,
+            1006 => self.decimal_mouse = on,
+            1007 => self.wheel_keys = on,
             2004 => self.bracketed_paste = on,
             _ => {}
         }
@@ -821,6 +1091,12 @@ impl TermEmu {
                 0 => self.pen = Pen::PLAIN,
                 1 => self.pen.bold = true,
                 2 => self.pen.faint = true,
+                3 => self.pen.flags |= ITALIC,
+                23 => self.pen.flags &= !ITALIC,
+                5 | 6 => self.pen.flags |= BLINK,
+                25 => self.pen.flags &= !BLINK,
+                9 => self.pen.flags |= STRUCK,
+                29 => self.pen.flags &= !STRUCK,
                 22 => (self.pen.bold, self.pen.faint) = (false, false),
                 // `4:0` is none, and the other kinds of lines are drawn as this one.
                 4 => self.pen.underline = parts == 1 || after[0] != 0,
@@ -835,7 +1111,7 @@ impl TermEmu {
                     let color = match (parts, after) {
                         (1, &[5, index, ..]) => {
                             at += 2;
-                            Self::indexed_color(index)
+                            self.color(index)
                         }
                         (1, &[2, r, g, b, ..]) => {
                             at += 4;
@@ -844,7 +1120,7 @@ impl TermEmu {
                         // The rest is the beginning of a color, or one of a kind that is
                         // not known, so nobody can say where it ends.
                         (1, _) => return,
-                        (3, &[5, index, ..]) => Self::indexed_color(index),
+                        (3, &[5, index, ..]) => self.color(index),
                         (5, &[2, r, g, b, ..]) | (6.., &[2, _, r, g, b, ..]) => Self::direct_color(r, g, b),
                         _ => None,
                     };
@@ -855,10 +1131,10 @@ impl TermEmu {
                         _ => {}
                     }
                 }
-                30..=37 => self.pen.fg = Self::indexed_color(code - 30).unwrap_or(self.pen.fg),
-                40..=47 => self.pen.bg = Self::indexed_color(code - 40).unwrap_or(self.pen.bg),
-                90..=97 => self.pen.fg = Self::indexed_color(code - 90 + 8).unwrap_or(self.pen.fg),
-                100..=107 => self.pen.bg = Self::indexed_color(code - 100 + 8).unwrap_or(self.pen.bg),
+                30..=37 => self.pen.fg = self.color(code - 30).unwrap_or(self.pen.fg),
+                40..=47 => self.pen.bg = self.color(code - 40).unwrap_or(self.pen.bg),
+                90..=97 => self.pen.fg = self.color(code - 90 + 8).unwrap_or(self.pen.fg),
+                100..=107 => self.pen.bg = self.color(code - 100 + 8).unwrap_or(self.pen.bg),
                 _ => {}
             }
         }
@@ -872,14 +1148,15 @@ impl TermEmu {
     fn wrap(&mut self) {
         if core::mem::take(&mut self.pending_wrap) && self.autowrap {
             self.index(false);
-            self.cursor_x = 0;
+            self.cursor_x = self.first_column();
         }
     }
 
     /// Go on after graphics that end before this column.
     fn advance_to(&mut self, x: usize) {
-        self.cursor_x = x.min(self.cols - 1);
-        self.pending_wrap = x >= self.cols;
+        let end = self.end_column();
+        self.cursor_x = x.min(end - 1);
+        self.pending_wrap = x >= end;
     }
 
     /// If a wide character's second half is at this index, take the character away: what
@@ -899,7 +1176,7 @@ impl TermEmu {
         let mut rest = text;
         while !rest.is_empty() {
             self.wrap();
-            let (now, later) = rest.split_at(rest.len().min(self.cols - self.cursor_x));
+            let (now, later) = rest.split_at(rest.len().min(self.end_column() - self.cursor_x));
             if self.insert { self.edit_characters(b'@', now.len()); }
             let start = self.cursor_y * self.cols + self.cursor_x;
             self.cut_wide(start);
@@ -922,16 +1199,28 @@ impl TermEmu {
         }
     }
 
-    /// Turn the letter before the cursor into the one that it is with this mark. A cell has one
-    /// character, so a mark that no letter of Unicode has is lost.
+    /// Turn the letter before the cursor into the one that it is with this mark, or keep the mark, and
+    /// one more, to be drawn over it.
     fn add_mark(&mut self, mark: char) {
+        // Characters without a width that are no marks: spaces, joiners, directions, and variations.
+        if matches!(mark, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}'
+            | '\u{fe00}'..='\u{fe0f}' | '\u{feff}' | '\u{e0000}'..='\u{e0fff}') { return; }
         let row = self.cursor_y * self.cols;
         let Some(mut at) = (self.cursor_x + usize::from(self.pending_wrap)).checked_sub(1) else { return };
         if at > 0 && self.wide_cells && bu_locale::wcwidth(self.cells[row + at - 1].ch) == 2 { at -= 1; }
         let cell = &mut self.cells[row + at];
-        if let Some(letter) = compose(cell.ch, mark).filter(|_| cell.raw_byte.is_none()) {
+        if cell.flags & RAW != 0 { return; }
+        let marks = match self.marks.list.get(usize::from(cell.more)).filter(|_| cell.flags & MARKED != 0) {
+            None => [mark, '\0'],
+            Some(&[first, '\0']) => [first, mark],
+            Some(_) => return,
+        };
+        if let Some(letter) = compose(cell.ch, mark).filter(|_| cell.flags & MARKED == 0) {
             cell.ch = letter;
             self.last_graphic = letter;
+        } else if let Some(place) = self.marks.place(marks) {
+            cell.more = place;
+            cell.flags |= MARKED;
         }
     }
 
@@ -939,7 +1228,7 @@ impl TermEmu {
     fn put_graphic(&mut self, ch: char, raw_byte: Option<u8>) {
         let wide = self.wide_cells && raw_byte.is_none() && self.cols > 1 && bu_locale::wcwidth(ch) == 2;
         self.wrap();
-        if wide && self.cursor_x == self.cols - 1 {
+        if wide && self.cursor_x == self.end_column() - 1 {
             // Both halves have to be in one row: in the next one, or without autowrap at the end of this one.
             if self.autowrap {
                 self.pending_wrap = true;
@@ -952,7 +1241,10 @@ impl TermEmu {
         let style = self.pen.space();
         let at = self.cursor_y * self.cols + self.cursor_x;
         self.cut_wide(at);
-        self.cells[at] = Cell { ch, raw_byte, ..style };
+        self.cells[at] = match raw_byte {
+            None => Cell { ch, ..style },
+            Some(byte) => Cell { ch, more: byte.into(), flags: style.flags | RAW, ..style },
+        };
         if wide { self.cells[at + 1] = style; }
         self.advance_to(self.cursor_x + 1 + usize::from(wide));
         if raw_byte.is_none() { self.last_graphic = ch; }
@@ -960,7 +1252,7 @@ impl TermEmu {
 
     fn cursor_state(&self) -> SavedCursor {
         SavedCursor { x: self.cursor_x, y: self.cursor_y, pen: self.pen, charsets: self.charsets,
-            autowrap: self.autowrap, pending_wrap: self.pending_wrap }
+            autowrap: self.autowrap, pending_wrap: self.pending_wrap, origin: self.origin }
     }
 
     fn restore_cursor(&mut self, saved: SavedCursor) {
@@ -969,6 +1261,7 @@ impl TermEmu {
         self.pen = saved.pen;
         self.charsets = saved.charsets;
         self.autowrap = saved.autowrap;
+        self.origin = saved.origin;
         self.pending_wrap = saved.pending_wrap && self.cursor_x == self.cols - 1;
     }
 
@@ -1003,7 +1296,17 @@ impl TermEmu {
         let end = (bottom + 1) * self.cols;
         let shift = n * self.cols;
         let blank = self.pen.erased();
-        if down {
+        if (self.left, self.right) != (0, self.cols - 1) {
+            for i in 0..=bottom - top {
+                // The rows are taken in an order in which none is needed after it was written.
+                let to = if down { bottom - i } else { top + i };
+                let row = |y: usize| y * self.cols + self.left..y * self.cols + self.right + 1;
+                if i + n > bottom - top { self.cells[row(to)].fill(blank); } else {
+                    let from = row(if down { to - n } else { to + n });
+                    self.cells.copy_within(from, row(to).start);
+                }
+            }
+        } else if down {
             self.cells.copy_within(start..end - shift, start + shift);
             self.cells[start..start + shift].fill(blank);
         } else {
@@ -1016,18 +1319,18 @@ impl TermEmu {
         self.pending_wrap = false;
         if reverse {
             if self.cursor_y == self.scroll_top {
-                self.scroll_region(self.scroll_top, self.scroll_bottom, 1, true);
+                if self.within_sides() { self.scroll_region(self.scroll_top, self.scroll_bottom, 1, true); }
             } else { self.cursor_y = self.cursor_y.saturating_sub(1); }
         } else if self.cursor_y == self.scroll_bottom {
-            self.scroll_up(1);
+            if self.within_sides() { self.scroll_up(1); }
         } else { self.cursor_y = (self.cursor_y + 1).min(self.rows - 1); }
     }
 
     /// Scroll toward the top. What leaves the main screen there goes to the history.
     fn scroll_up(&mut self, count: usize) {
-        if !self.alternate && self.scroll_top == 0 && self.scroll_bottom == self.rows - 1 {
+        if !self.alternate && (self.scroll_top, self.scroll_bottom) == (0, self.rows - 1) && (self.left, self.right) == (0, self.cols - 1) {
             for row in self.cells.chunks_exact(self.cols).take(count) {
-                if self.scrollback.lines.len() == 1000 { self.scrollback.lines.pop_front(); }
+                if self.scrollback.lines.len() == HISTORY { self.scrollback.lines.pop_front(); }
                 self.scrollback.lines.push_back(row.to_vec());
             }
         }
@@ -1037,8 +1340,8 @@ impl TermEmu {
     fn edit_characters(&mut self, cmd: u8, count: usize) {
         let start = self.cursor_y * self.cols + self.cursor_x;
         self.cut_wide(start);
-        let end = (self.cursor_y + 1) * self.cols;
-        let n = count.min(self.cols - self.cursor_x);
+        let end = self.cursor_y * self.cols + if cmd == b'X' { self.cols } else { self.end_column() };
+        let n = count.min(end - start);
         let blank = self.pen.erased();
         match cmd {
             b'@' => {
@@ -1085,9 +1388,12 @@ impl TermEmu {
     /// DECSTR (VT510 Video Terminal Programmer Information, table 5-9), which leaves the screen as it is. Autowrap
     /// stays on, for the programs that reset a terminal with this and expect lines to wrap.
     fn soft_reset(&mut self) {
+        // Without autowrap, the next graphic takes the place of the one that filled the row.
+        self.pending_wrap &= self.autowrap;
         self.saved_cursor = SavedCursor::default();
         (self.pen, self.charsets) = (Pen::PLAIN, Charsets::START);
         (self.scroll_top, self.scroll_bottom) = (0, self.rows - 1);
+        (self.left, self.right, self.side_margins, self.origin) = (0, self.cols - 1, false, false);
         (self.insert, self.autowrap, self.cursor_visible) = (false, true, true);
         self.application_cursor_keys = false;
     }
@@ -1100,13 +1406,46 @@ impl TermEmu {
     fn end_string(&mut self, first: u8, end: &str) {
         self.parser = Parser::Text;
         if self.string_too_long { return; }
-        match (first, self.string.as_slice()) {
+        let string = core::mem::take(&mut self.string);
+        match (first, string.as_slice()) {
             (b']', [b'0' | b'2', b';', title @ ..]) => self.title = String::from_utf8_lossy(title).into_owned(),
             (b']', [b'1', which @ (b'0' | b'1'), b';', b'?']) => {
-                let (Color { r, g, b }, which) = (if *which == b'0' { FG_COLOR } else { BG_COLOR }, char::from(*which));
-                self.reply(&format!("\x1b]1{which};rgb:{r:02x}{r:02x}/{g:02x}{g:02x}/{b:02x}{b:02x}{end}"));
+                self.reply_color(&format!("1{}", char::from(*which)), if *which == b'0' { FG_COLOR } else { BG_COLOR }, end);
             }
-            // DECRQSS and XTGETTCAP: no setting and no capability is known.
+            // The color of the cursor, and the usual one again.
+            (b']', b"12;?") => self.reply_color("12", self.cursor_color.unwrap_or(FG_COLOR), end),
+            (b']', [b'1', b'2', b';', color @ ..]) => self.cursor_color = parse_color(color).or(self.cursor_color),
+            (b']', b"112") => self.cursor_color = None,
+            // One or more of the 256 colors, each with its number, and all or some of the usual ones
+            // again. What is on the screen keeps the color that it has.
+            (b']', [b'4', b';', colors @ ..]) => {
+                let mut parts = colors.split(|&b| b == b';');
+                while let (Some(index), Some(color)) = (parts.next(), parts.next()) {
+                    let Some(index) = core::str::from_utf8(index).ok().and_then(|index| index.parse().ok()) else { return };
+                    match (self.color(index), parse_color(color)) {
+                        (Some(now), _) if color == b"?" => self.reply_color(&format!("4;{index}"), now, end),
+                        (Some(_), Some(new)) => self.palette()[usize::from(index)] = new,
+                        _ => {}
+                    }
+                }
+            }
+            (b']', b"104") => self.palette = None,
+            (b']', [b'1', b'0', b'4', b';', colors @ ..]) => {
+                for index in colors.split(|&b| b == b';') {
+                    let index = core::str::from_utf8(index).ok().and_then(|index| index.parse().ok());
+                    if let Some((index, usual)) = index.and_then(|i| Some((i, Self::indexed_color(i)?))) {
+                        self.palette()[usize::from(index)] = usual;
+                    }
+                }
+            }
+            // DECRQSS for DECSCUSR and DECSTBM. Vim asks for the first one, and takes the `P` of a
+            // refusal for a command.
+            (b'P', b"$q q") => {
+                let style = 2 * self.cursor_shape.max(1) - u8::from(self.cursor_blinks);
+                self.reply(&format!("\x1bP1$r{style} q\x1b\\"));
+            }
+            (b'P', b"$qr") => self.reply(&format!("\x1bP1$r{};{}r\x1b\\", self.scroll_top + 1, self.scroll_bottom + 1)),
+            // No other setting, and in XTGETTCAP no capability, is known.
             (b'P', [kind @ (b'$' | b'+'), b'q', ..]) => {
                 let answer = if *kind == b'$' { "\x1bP0$r\x1b\\" } else { "\x1bP0+r\x1b\\" };
                 self.reply(answer);
@@ -1115,6 +1454,22 @@ impl TermEmu {
         }
     }
 
+    fn reply_color(&mut self, which: &str, Color { r, g, b }: Color, end: &str) {
+        self.reply(&format!("\x1b]{which};rgb:{r:02x}{r:02x}/{g:02x}{g:02x}/{b:02x}{b:02x}{end}"));
+    }
+
+    fn palette(&mut self) -> &mut [Color; 256] {
+        self.palette.get_or_insert_with(|| Box::new(core::array::from_fn(|i| Self::indexed_color(i as u16).unwrap_or(FG_COLOR))))
+    }
+
+    fn color(&self, index: u16) -> Option<Color> {
+        match &self.palette {
+            Some(palette) => palette.get(usize::from(index)).copied(),
+            None => Self::indexed_color(index),
+        }
+    }
+
+    /// One of the 256 colors that a terminal starts with.
     fn indexed_color(index: u16) -> Option<Color> {
         match index {
             0..=7 => Some(ANSI_COLORS[index as usize]),

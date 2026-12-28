@@ -1,0 +1,244 @@
+> 
+< \e[?1049h\e[22;0;0t\e[1;24r\e[4l\e[24;1H\e(B\e[m\e[37m\e[40m\e(B\e[m\e[39;49m\x0d\e[K\x0d\e[?1049l\e[23;0;0t\e[?1001s\e[?1002h\e[?1006h\e[?2004h\e[?1049h\e[22;0;0t\e[1;24r\e[4l\e[?1h\e=\e(B\e[m\e[39m\e[49m\e[1;24r\e[H\e[2J\e[2;79H\e[1K \e[37m\e[44m|\e[2;80H\x08\e[39m\e[49m\e[1K \e[37m\e[44m┐\e[2;80H\e]0;mc [root@host]:/work/rec/files\e\\\e>\e]7;file://host/work/rec/files\e\\\e]0;mc [root@host]:/work/rec/files\e\\\e>\e]7;file://host/work/rec/files\e\\\x0d┌<─\e[30m\e[47m /work/rec/files \e[37m\e[44m──────────────.[^]>┐\e[39C\x0d
+< │\e[93m.n     Name      \e[37m│\e[93m Size  \e[37m│\e[93mModify time \e[37m│\x0d
+< │\e[30m\e[46m/..              │UP--DIR│Dec 28 13:11\e[37m\e[44m│\x0d
+< │\e[97m/.git            \e[37m│\e[97m   4096\e[37m│\e[97mDec 28 13:11\e[37m│\x0d
+< │\e[97m/folder          \e[37m│\e[97m   4096\e[37m│\e[97mDec 28 13:09\e[37m│\x0d
+< │\e[33m Müller.txt      \e[37m│\e[33m      2\e[37m│\e[33mDec 28 13:11\e[37m│\x0d
+< │\e[36m code.c          \e[37m│\e[36m   2026\e[37m│\e[36mDec 28 13:11\e[37m│\x0d
+< │\e[33m colors.txt      \e[37m│\e[33m   1412\e[37m│\e[33mDec 28 13:11\e[37m│\x0d
+< │@link            │      8│Dec 28 13:09│\x0d
+< │\e[33m long.txt        \e[37m│\e[33m  10812\e[37m│\e[33mDec 28 13:11\e[37m│\x0d
+< │\e[33m main.txt        \e[37m│\e[33m      5\e[37m│\e[33mDec 28 13:09\e[37m│\x0d
+< │ man-one         │      2│Dec 28 13:11│\x0d
+< │ man-two         │      2│Dec 28 13:11│\x0d
+< │ page.1          │   2176│Dec 28 13:11│\x0d
+< │\e[92m*run.sh          \e[37m│\e[92m     19\e[37m│\e[92mDec 28 13:11\e[37m│\x0d
+< │\e[33m side.txt        \e[37m│\e[33m      5\e[37m│\e[33mDec 28 13:09\e[37m│\x0d
+< │\e[33m text.txt        \e[37m│\e[33m   1196\e[37m│\e[33mDec 28 13:11\e[37m│\x0d
+< ├──────────────────────────────────────┤\x0d
+< │UP--DIR                               │\x0d
+< └──────────────── 1937G / 2015G (96%) ─┘\x0d
+< \e[39m\e[49mHint: ...............................\e[22;80H\e]0;mc [root@host]:/work/rec/files\e\\\e>\e]7;file://host/work/rec/files\e\\\e[1;1H\e[30m\e[46m  Left     File     Command     Options     Right\e[K\e[2;41H\e[37m\e[44m┌<─ /work/rec/files ──────────────.[^]>\e[3;41H│\e[93m.n     Name      \e[37m│\e[93m Size  \e[37m│\e[93mModify time \e[37m│\e[4;41H│\e[97m/..              \e[37m│\e[97mUP--DIR\e[37m│\e[97mDec 28 13:11\e[37m│\e[5;41H│\e[97m/.git            \e[37m│\e[97m   4096\e[37m│\e[97mDec 28 13:11\e[37m│\e[6;41H│\e[97m/folder          \e[37m│\e[97m   4096\e[37m│\e[97mDec 28 13:09\e[37m│\e[7;41H│\e[33m Müller.txt      \e[37m│\e[33m      2\e[37m│\e[33mDec 28 13:11\e[37m│\e[8;41H│\e[36m code.c          \e[37m│\e[36m   2026\e[37m│\e[36mDec 28 13:11\e[37m│\e[9;41H│\e[33m colors.txt      \e[37m│\e[33m   1412\e[37m│\e[33mDec 28 13:11\e[37m│\e[10;41H│@link            │      8│Dec 28 13:09│\e[11;41H│\e[33m long.txt        \e[37m│\e[33m  10812\e[37m│\e[33mDec 28 13:11\e[37m│\e[12;41H│\e[33m main.txt        \e[37m│\e[33m      5\e[37m│\e[33mDec 28 13:09\e[37m│\e[13;41H│ man-one         │      2│Dec 28 13:11│\e[14;41H│ man-two         │      2│Dec 28 13:11│\e[15;41H│ page.1          │   2176│Dec 28 13:11│\e[16;41H│\e[92m*run.sh          \e[37m│\e[92m     19\e[37m│\e[92mDec 28 13:11\e[37m│\e[17;41H│\e[33m side.txt        \e[37m│\e[33m      5\e[37m│\e[33mDec 28 13:09\e[37m│\e[18;41H│\e[33m text.txt        \e[37m│\e[33m   1196\e[37m│\e[33mDec 28 13:11\e[37m│\e[19;41H├──────────────────────────────────────┤\e[20;41H│UP--DIR                               │\e[21;41H└──────────────── 1937G / 2015G (96%) ─┘\e[23;1H\e[39m\e[49m#\e[76C\e[37m\e[44m[^]\e[24;1H\e[97m\e[40m 1\e[30m\e[46mHelp  \e[97m\e[40m 2\e[30m\e[46mMenu  \e[97m\e[40m 3\e[30m\e[46mView  \e[97m\e[40m 4\e[30m\e[46mEdit  \e[97m\e[40m 5\e[30m\e[46mCopy  \e[97m\e[40m 6\e[30m\e[46mRenMov\e[97m\e[40m 7\e[30m\e[46mMkdir \e[97m\e[40m 8\e[30m\e[46mDelete\e[97m\e[40m 9\e[30m\e[46mPullDn\e[97m\e[40m10\e[30m\e[46mQuit\e[K\e[23;3H
+= 2 22
+0 \e[30m\e[46m  Left     File     Command     Options     Right\e[39m                               
+1 \e[46m\e[37m\e[44m┌<─\e[30m\e[47m /work/rec/files \e[37m\e[44m──────────────.[^]>┐┌<─ /work/rec/files ──────────────.[^]>┐
+2 \e[37m\e[44m│\e[93m.n     Name      \e[37m│\e[93m Size  \e[37m│\e[93mModify time \e[37m││\e[93m.n     Name      \e[37m│\e[93m Size  \e[37m│\e[93mModify time \e[37m│
+3 \e[44m\e[37m│\e[30m\e[46m/..              │UP--DIR│Dec 28 13:11\e[37m\e[44m││\e[97m/..              \e[37m│\e[97mUP--DIR\e[37m│\e[97mDec 28 13:11\e[37m│
+4 \e[44m\e[37m│\e[97m/.git            \e[37m│\e[97m   4096\e[37m│\e[97mDec 28 13:11\e[37m││\e[97m/.git            \e[37m│\e[97m   4096\e[37m│\e[97mDec 28 13:11\e[37m│
+5 \e[44m\e[37m│\e[97m/folder          \e[37m│\e[97m   4096\e[37m│\e[97mDec 28 13:09\e[37m││\e[97m/folder          \e[37m│\e[97m   4096\e[37m│\e[97mDec 28 13:09\e[37m│
+6 \e[44m\e[37m│\e[33m Müller.txt      \e[37m│\e[33m      2\e[37m│\e[33mDec 28 13:11\e[37m││\e[33m Müller.txt      \e[37m│\e[33m      2\e[37m│\e[33mDec 28 13:11\e[37m│
+7 \e[44m\e[37m│\e[36m code.c          \e[37m│\e[36m   2026\e[37m│\e[36mDec 28 13:11\e[37m││\e[36m code.c          \e[37m│\e[36m   2026\e[37m│\e[36mDec 28 13:11\e[37m│
+8 \e[44m\e[37m│\e[33m colors.txt      \e[37m│\e[33m   1412\e[37m│\e[33mDec 28 13:11\e[37m││\e[33m colors.txt      \e[37m│\e[33m   1412\e[37m│\e[33mDec 28 13:11\e[37m│
+9 \e[44m\e[37m│@link            │      8│Dec 28 13:09││@link            │      8│Dec 28 13:09│
+10 \e[44m\e[37m│\e[33m long.txt        \e[37m│\e[33m  10812\e[37m│\e[33mDec 28 13:11\e[37m││\e[33m long.txt        \e[37m│\e[33m  10812\e[37m│\e[33mDec 28 13:11\e[37m│
+11 \e[44m\e[37m│\e[33m main.txt        \e[37m│\e[33m      5\e[37m│\e[33mDec 28 13:09\e[37m││\e[33m main.txt        \e[37m│\e[33m      5\e[37m│\e[33mDec 28 13:09\e[37m│
+12 \e[44m\e[37m│ man-one         │      2│Dec 28 13:11││ man-one         │      2│Dec 28 13:11│
+13 \e[44m\e[37m│ man-two         │      2│Dec 28 13:11││ man-two         │      2│Dec 28 13:11│
+14 \e[44m\e[37m│ page.1          │   2176│Dec 28 13:11││ page.1          │   2176│Dec 28 13:11│
+15 \e[44m\e[37m│\e[92m*run.sh          \e[37m│\e[92m     19\e[37m│\e[92mDec 28 13:11\e[37m││\e[92m*run.sh          \e[37m│\e[92m     19\e[37m│\e[92mDec 28 13:11\e[37m│
+16 \e[44m\e[37m│\e[33m side.txt        \e[37m│\e[33m      5\e[37m│\e[33mDec 28 13:09\e[37m││\e[33m side.txt        \e[37m│\e[33m      5\e[37m│\e[33mDec 28 13:09\e[37m│
+17 \e[44m\e[37m│\e[33m text.txt        \e[37m│\e[33m   1196\e[37m│\e[33mDec 28 13:11\e[37m││\e[33m text.txt        \e[37m│\e[33m   1196\e[37m│\e[33mDec 28 13:11\e[37m│
+18 \e[44m\e[37m├──────────────────────────────────────┤├──────────────────────────────────────┤
+19 \e[44m\e[37m│UP--DIR                               ││UP--DIR                               │
+20 \e[44m\e[37m└──────────────── 1937G / 2015G (96%) ─┘└──────────────── 1937G / 2015G (96%) ─┘
+21 \e[44m\e[37m\e[39m\e[49mHint: ...............................
+22 #                                                                            \e[37m\e[44m[^]
+23 \e[37m\e[44m\e[97m\e[40m 1\e[30m\e[46mHelp  \e[97m\e[40m 2\e[30m\e[46mMenu  \e[97m\e[40m 3\e[30m\e[46mView  \e[97m\e[40m 4\e[30m\e[46mEdit  \e[97m\e[40m 5\e[30m\e[46mCopy  \e[97m\e[40m 6\e[30m\e[46mRenMov\e[97m\e[40m 7\e[30m\e[46mMkdir \e[97m\e[40m 8\e[30m\e[46mDelete\e[97m\e[40m 9\e[30m\e[46mPullDn\e[97m\e[40m10\e[30m\e[46mQuit\e[39m  
+> \eOB\eOB
+< \e[4;2H\e[97m\e[44m/..              \e[37m│\e[97mUP--DIR\e[37m│\e[97mDec 28 13:11\e[6;2H\e[30m\e[46m/folder          │   4096│Dec 28 13:09\e[20;2H\e[37m\e[44m/folder\e[23;3H
+= 2 22
+3 \e[44m\e[37m│\e[97m/..              \e[37m│\e[97mUP--DIR\e[37m│\e[97mDec 28 13:11\e[37m││\e[97m/..              \e[37m│\e[97mUP--DIR\e[37m│\e[97mDec 28 13:11\e[37m│
+5 \e[44m\e[37m│\e[30m\e[46m/folder          │   4096│Dec 28 13:09\e[37m\e[44m││\e[97m/folder          \e[37m│\e[97m   4096\e[37m│\e[97mDec 28 13:09\e[37m│
+19 \e[44m\e[37m│/folder                               ││UP--DIR                               │
+> \e[<0;50;6M\e[<0;50;6m
+< \e]0;mc [root@host]:/work/rec/files\e\\\e>\e]7;file://host/work/rec/files\e\\\e[2;4H /work/rec/files \e[23C\e[30m\e[47m /work/rec/files \e[6;2H\e[97m\e[44m/folder          \e[37m│\e[97m   4096\e[37m│\e[97mDec 28 13:09\e[37m││\e[30m\e[46m/folder          │   4096│Dec 28 13:09\e[20;42H\e[37m\e[44m/folder\e[23;3H
+= 2 22
+1 \e[46m\e[37m\e[44m┌<─ /work/rec/files ──────────────.[^]>┐┌<─\e[30m\e[47m /work/rec/files \e[37m\e[44m──────────────.[^]>┐
+5 \e[44m\e[37m│\e[97m/folder          \e[37m│\e[97m   4096\e[37m│\e[97mDec 28 13:09\e[37m││\e[30m\e[46m/folder          │   4096│Dec 28 13:09\e[37m\e[44m│
+6 \e[37m\e[44m│\e[33m Müller.txt      \e[37m│\e[33m      2\e[37m│\e[33mDec 28 13:11\e[37m││\e[33m Müller.txt      \e[37m│\e[33m      2\e[37m│\e[33mDec 28 13:11\e[37m│
+19 \e[44m\e[37m│/folder                               ││/folder                               │
+> \e[<65;50;6M
+< \e[4;43H\e[97mfolder\e[11C   4096\e[11C09\e[5;42H\e[33m Müller.txt      \e[37m│\e[33m      2\e[37m│\e[33mDec 28 13:11\e[6;42H\e[30m\e[46m code.c\e[14C202\e[12C11\e[7;43H\e[33m\e[44mcolors\e[14C141\e[8;42H\e[37m@link            │      8│Dec 28 13:09\e[9;43H\e[33mlong.txt  \e[9C108\e[10;42H main.txt        \e[37m│\e[33m      5\e[37m│\e[33mDec 28 13:09\e[11;42H\e[37m man-one         │      2│Dec 28 13:11\e[12;42H man-two         │      2│Dec 28 13:11\e[13;43Hpage.1 \e[13C2176\e[14;42H\e[92m*run.sh          \e[37m│\e[92m     19\e[37m│\e[92mDec 28 13:11\e[15;42H\e[33m side.txt        \e[37m│\e[33m      5\e[37m│\e[33mDec 28 13:09\e[16;42H text.txt        \e[37m│\e[33m   1196\e[37m│\e[33mDec 28 13:11\e[17;43Hw\e[21C96\e[11C11\e[18;43H日本\e[16C   2\e[20;42H\e[37m code.c\e[23;3H
+= 2 22
+3 \e[44m\e[37m│\e[97m/..              \e[37m│\e[97mUP--DIR\e[37m│\e[97mDec 28 13:11\e[37m││\e[97m/folder          \e[37m│\e[97m   4096\e[37m│\e[97mDec 28 13:09\e[37m│
+4 \e[44m\e[37m│\e[97m/.git            \e[37m│\e[97m   4096\e[37m│\e[97mDec 28 13:11\e[37m││\e[33m Müller.txt      \e[37m│\e[33m      2\e[37m│\e[33mDec 28 13:11\e[37m│
+5 \e[44m\e[37m│\e[97m/folder          \e[37m│\e[97m   4096\e[37m│\e[97mDec 28 13:09\e[37m││\e[30m\e[46m code.c          │   2026│Dec 28 13:11\e[37m\e[44m│
+6 \e[37m\e[44m│\e[33m Müller.txt      \e[37m│\e[33m      2\e[37m│\e[33mDec 28 13:11\e[37m││\e[33m colors.txt      \e[37m│\e[33m   1412\e[37m│\e[33mDec 28 13:11\e[37m│
+7 \e[44m\e[37m│\e[36m code.c          \e[37m│\e[36m   2026\e[37m│\e[36mDec 28 13:11\e[37m││@link            │      8│Dec 28 13:09│
+8 \e[44m\e[37m│\e[33m colors.txt      \e[37m│\e[33m   1412\e[37m│\e[33mDec 28 13:11\e[37m││\e[33m long.txt        \e[37m│\e[33m  10812\e[37m│\e[33mDec 28 13:11\e[37m│
+9 \e[44m\e[37m│@link            │      8│Dec 28 13:09││\e[33m main.txt        \e[37m│\e[33m      5\e[37m│\e[33mDec 28 13:09\e[37m│
+10 \e[44m\e[37m│\e[33m long.txt        \e[37m│\e[33m  10812\e[37m│\e[33mDec 28 13:11\e[37m││ man-one         │      2│Dec 28 13:11│
+11 \e[44m\e[37m│\e[33m main.txt        \e[37m│\e[33m      5\e[37m│\e[33mDec 28 13:09\e[37m││ man-two         │      2│Dec 28 13:11│
+12 \e[44m\e[37m│ man-one         │      2│Dec 28 13:11││ page.1          │   2176│Dec 28 13:11│
+13 \e[44m\e[37m│ man-two         │      2│Dec 28 13:11││\e[92m*run.sh          \e[37m│\e[92m     19\e[37m│\e[92mDec 28 13:11\e[37m│
+14 \e[44m\e[37m│ page.1          │   2176│Dec 28 13:11││\e[33m side.txt        \e[37m│\e[33m      5\e[37m│\e[33mDec 28 13:09\e[37m│
+15 \e[44m\e[37m│\e[92m*run.sh          \e[37m│\e[92m     19\e[37m│\e[92mDec 28 13:11\e[37m││\e[33m text.txt        \e[37m│\e[33m   1196\e[37m│\e[33mDec 28 13:11\e[37m│
+16 \e[44m\e[37m│\e[33m side.txt        \e[37m│\e[33m      5\e[37m│\e[33mDec 28 13:09\e[37m││\e[33m wide.txt        \e[37m│\e[33m     96\e[37m│\e[33mDec 28 13:11\e[37m│
+17 \e[44m\e[37m│\e[33m text.txt        \e[37m│\e[33m   1196\e[37m│\e[33mDec 28 13:11\e[37m││\e[33m 日本.txt        \e[37m│\e[33m      2\e[37m│\e[33mDec 28 13:11\e[37m│
+19 \e[44m\e[37m│/folder                               ││ code.c                               │
+> \e[<0;5;1M\e[<0;5;1m
+< \e[1;1H\e[97m\e[46m \e[40m \e[93mL\e[97meft \e[46m    \e[93mF\e[97mile     \e[93mC\e[97mommand     \e[93mO\e[97mptions     \e[93mR\e[97might\e[K\x0d
+< ┌─────────────────────────┐\e[16C\e[37m\e[44m /work/rec/files \x0d
+< \e[97m\e[46m│\e[40m File listin\e[93mg\e[97m            \e[46m│\e[90m\e[40mMo\x0d
+< \e[97m\e[46m│ \e[93mQ\e[97muick view         C-x q│\e[90m\e[40mDe\x0d
+< \e[97m\e[46m│ \e[93mI\e[97mnfo               C-x i│\e[90m\e[40mDe\x0d
+< \e[97m\e[46m│ \e[93mT\e[97mree                    │\e[90m\e[40mDe\e[12C\e[36m\e[44m code.c          \e[37m│\e[36m   2026\e[37m│\e[36mDec 28 13:11\x0d
+< \e[97m\e[46m├─────────────────────────┤\e[90m\e[40mDe\x0d
+< \e[97m\e[46m│ \e[93mL\e[97misting format...       │\e[90m\e[40mDe\x0d
+< \e[97m\e[46m│ \e[93mS\e[97mort order...           │\e[90m\e[40mDe\x0d
+< \e[97m\e[46m│ \e[93mF\e[97milter...               │\e[90m\e[40mDe\x0d
+< \e[97m\e[46m│ \e[93mE\e[97mncoding...        M-e  │\e[90m\e[40mDe\x0d
+< \e[97m\e[46m├─────────────────────────┤\e[90m\e[40mDe\x0d
+< \e[97m\e[46m│ FT\e[93mP\e[97m link...             │\e[90m\e[40mDe\x0d
+< \e[97m\e[46m│ S\e[93mh\e[97mell link...           │\e[90m\e[40mDe\x0d
+< \e[97m\e[46m│ SFTP li\e[93mn\e[97mk...            │\e[90m\e[40mDe\x0d
+< \e[97m\e[46m│ Paneli\e[93mz\e[97me                │\e[90m\e[40mDe\x0d
+< \e[97m\e[46m├─────────────────────────┤\e[90m\e[40mDe\x0d
+< \e[97m\e[46m│ \e[93mR\e[97mescan             C-r  │\e[90m\e[40mDe\x0d
+< \e[97m\e[46m└─────────────────────────┘\e[90m\e[40m──\e[20;3Hfolder                     \e[18;3H\e[23;3H
+= 2 22
+0 \e[97m\e[46m \e[40m \e[93mL\e[97meft \e[46m    \e[93mF\e[97mile     \e[93mC\e[97mommand     \e[93mO\e[97mptions     \e[93mR\e[97might\e[39m                               
+1 \e[46m\e[97m┌─────────────────────────┐\e[37m\e[44m───────.[^]>┐┌<─ /work/rec/files ──────────────.[^]>┐
+2 \e[37m\e[44m\e[97m\e[46m│\e[40m File listin\e[93mg\e[97m            \e[46m│\e[90m\e[40mMo\e[93m\e[44mdify time \e[37m││\e[93m.n     Name      \e[37m│\e[93m Size  \e[37m│\e[93mModify time \e[37m│
+3 \e[44m\e[37m\e[97m\e[46m│ \e[93mQ\e[97muick view         C-x q│\e[90m\e[40mDe\e[97m\e[44mc 28 13:11\e[37m││\e[97m/folder          \e[37m│\e[97m   4096\e[37m│\e[97mDec 28 13:09\e[37m│
+4 \e[44m\e[37m\e[97m\e[46m│ \e[93mI\e[97mnfo               C-x i│\e[90m\e[40mDe\e[97m\e[44mc 28 13:11\e[37m││\e[33m Müller.txt      \e[37m│\e[33m      2\e[37m│\e[33mDec 28 13:11\e[37m│
+5 \e[44m\e[37m\e[97m\e[46m│ \e[93mT\e[97mree                    │\e[90m\e[40mDe\e[97m\e[44mc 28 13:09\e[37m││\e[36m code.c          \e[37m│\e[36m   2026\e[37m│\e[36mDec 28 13:11\e[37m│
+6 \e[44m\e[37m\e[97m\e[46m├─────────────────────────┤\e[90m\e[40mDe\e[33m\e[44mc 28 13:11\e[37m││\e[33m colors.txt      \e[37m│\e[33m   1412\e[37m│\e[33mDec 28 13:11\e[37m│
+7 \e[44m\e[37m\e[97m\e[46m│ \e[93mL\e[97misting format...       │\e[90m\e[40mDe\e[36m\e[44mc 28 13:11\e[37m││@link            │      8│Dec 28 13:09│
+8 \e[44m\e[37m\e[97m\e[46m│ \e[93mS\e[97mort order...           │\e[90m\e[40mDe\e[33m\e[44mc 28 13:11\e[37m││\e[33m long.txt        \e[37m│\e[33m  10812\e[37m│\e[33mDec 28 13:11\e[37m│
+9 \e[44m\e[37m\e[97m\e[46m│ \e[93mF\e[97milter...               │\e[90m\e[40mDe\e[37m\e[44mc 28 13:09││\e[33m main.txt        \e[37m│\e[33m      5\e[37m│\e[33mDec 28 13:09\e[37m│
+10 \e[44m\e[37m\e[97m\e[46m│ \e[93mE\e[97mncoding...        M-e  │\e[90m\e[40mDe\e[33m\e[44mc 28 13:11\e[37m││ man-one         │      2│Dec 28 13:11│
+11 \e[44m\e[37m\e[97m\e[46m├─────────────────────────┤\e[90m\e[40mDe\e[33m\e[44mc 28 13:09\e[37m││ man-two         │      2│Dec 28 13:11│
+12 \e[44m\e[37m\e[97m\e[46m│ FT\e[93mP\e[97m link...             │\e[90m\e[40mDe\e[37m\e[44mc 28 13:11││ page.1          │   2176│Dec 28 13:11│
+13 \e[37m\e[44m\e[97m\e[46m│ S\e[93mh\e[97mell link...           │\e[90m\e[40mDe\e[37m\e[44mc 28 13:11││\e[92m*run.sh          \e[37m│\e[92m     19\e[37m│\e[92mDec 28 13:11\e[37m│
+14 \e[44m\e[37m\e[97m\e[46m│ SFTP li\e[93mn\e[97mk...            │\e[90m\e[40mDe\e[37m\e[44mc 28 13:11││\e[33m side.txt        \e[37m│\e[33m      5\e[37m│\e[33mDec 28 13:09\e[37m│
+15 \e[44m\e[37m\e[97m\e[46m│ Paneli\e[93mz\e[97me                │\e[90m\e[40mDe\e[92m\e[44mc 28 13:11\e[37m││\e[33m text.txt        \e[37m│\e[33m   1196\e[37m│\e[33mDec 28 13:11\e[37m│
+16 \e[44m\e[37m\e[97m\e[46m├─────────────────────────┤\e[90m\e[40mDe\e[33m\e[44mc 28 13:09\e[37m││\e[33m wide.txt        \e[37m│\e[33m     96\e[37m│\e[33mDec 28 13:11\e[37m│
+17 \e[44m\e[37m\e[97m\e[46m│ \e[93mR\e[97mescan             C-r  │\e[90m\e[40mDe\e[33m\e[44mc 28 13:11\e[37m││\e[33m 日本.txt        \e[37m│\e[33m      2\e[37m│\e[33mDec 28 13:11\e[37m│
+18 \e[44m\e[37m\e[97m\e[46m└─────────────────────────┘\e[90m\e[40m──\e[37m\e[44m──────────┤├──────────────────────────────────────┤
+19 \e[37m\e[44m│/\e[90m\e[40mfolder                     \e[37m\e[44m          ││ code.c                               │
+20 \e[37m\e[44m└──────────────── 1937G / 2015G (96%) ─┘└──────────────── 1937G / 2015G (96%) ─┘
+21 \e[37m\e[44m\e[39m\e[49mHint: ...............................
+> \e[21~
+< \e]0;mc [root@host]:/work/rec/files\e\\\e>\e]7;file://host/work/rec/files\e\\\e[1;1H\e[30m\e[46m  Left     File     Command     Options     Right\e[K\e[2;44H\e[47m /work/rec/files \e[6;42H\e[46m code.c          │   2026│Dec 28 13:11\e[20;80H\e[2;1H\e[37m\e[44m┌<─ /work/rec/files ───────\x0d
+< │\e[93m.n     Name      \e[37m│\e[93m Size  \e[37m│\e[93mMo\x0d
+< \e[37m│\e[97m/..              \e[37m│\e[97mUP--DIR\e[37m│\e[97mDe\x0d
+< \e[37m│\e[97m/.git            \e[37m│\e[97m   4096\e[37m│\e[97mDe\x0d
+< \e[37m│\e[97m/folder          \e[37m│\e[97m   4096\e[37m│\e[97mDe\x0d
+< \e[37m│\e[33m Müller.txt      \e[37m│\e[33m      2\e[37m│\e[33mDe\x0d
+< \e[37m│\e[36m code.c          \e[37m│\e[36m   2026\e[37m│\e[36mDe\x0d
+< \e[37m│\e[33m colors.txt      \e[37m│\e[33m   1412\e[37m│\e[33mDe\x0d
+< \e[37m│@link            │      8│De\x0d
+< │\e[33m long.txt        \e[37m│\e[33m  10812\e[37m│\e[33mDe\x0d
+< \e[37m│\e[33m main.txt        \e[37m│\e[33m      5\e[37m│\e[33mDe\x0d
+< \e[37m│ man-one         │      2│De\x0d
+< │ man-two         │      2│De\x0d
+< │ page.1          │   2176│De\x0d
+< │\e[92m*run.sh          \e[37m│\e[92m     19\e[37m│\e[92mDe\x0d
+< \e[37m│\e[33m side.txt        \e[37m│\e[33m      5\e[37m│\e[33mDe\x0d
+< \e[37m│\e[33m text.txt        \e[37m│\e[33m   1196\e[37m│\e[33mDe\x0d
+< \e[37m├────────────────────────────\e[20;3Hfolder                     \e[23;3H
+= 2 22
+0 \e[30m\e[46m  Left     File     Command     Options     Right\e[39m                               
+1 \e[46m\e[37m\e[44m┌<─ /work/rec/files ──────────────.[^]>┐┌<─\e[30m\e[47m /work/rec/files \e[37m\e[44m──────────────.[^]>┐
+2 \e[37m\e[44m│\e[93m.n     Name      \e[37m│\e[93m Size  \e[37m│\e[93mModify time \e[37m││\e[93m.n     Name      \e[37m│\e[93m Size  \e[37m│\e[93mModify time \e[37m│
+3 \e[44m\e[37m│\e[97m/..              \e[37m│\e[97mUP--DIR\e[37m│\e[97mDec 28 13:11\e[37m││\e[97m/folder          \e[37m│\e[97m   4096\e[37m│\e[97mDec 28 13:09\e[37m│
+4 \e[44m\e[37m│\e[97m/.git            \e[37m│\e[97m   4096\e[37m│\e[97mDec 28 13:11\e[37m││\e[33m Müller.txt      \e[37m│\e[33m      2\e[37m│\e[33mDec 28 13:11\e[37m│
+5 \e[44m\e[37m│\e[97m/folder          \e[37m│\e[97m   4096\e[37m│\e[97mDec 28 13:09\e[37m││\e[30m\e[46m code.c          │   2026│Dec 28 13:11\e[37m\e[44m│
+6 \e[37m\e[44m│\e[33m Müller.txt      \e[37m│\e[33m      2\e[37m│\e[33mDec 28 13:11\e[37m││\e[33m colors.txt      \e[37m│\e[33m   1412\e[37m│\e[33mDec 28 13:11\e[37m│
+7 \e[44m\e[37m│\e[36m code.c          \e[37m│\e[36m   2026\e[37m│\e[36mDec 28 13:11\e[37m││@link            │      8│Dec 28 13:09│
+8 \e[44m\e[37m│\e[33m colors.txt      \e[37m│\e[33m   1412\e[37m│\e[33mDec 28 13:11\e[37m││\e[33m long.txt        \e[37m│\e[33m  10812\e[37m│\e[33mDec 28 13:11\e[37m│
+9 \e[44m\e[37m│@link            │      8│Dec 28 13:09││\e[33m main.txt        \e[37m│\e[33m      5\e[37m│\e[33mDec 28 13:09\e[37m│
+10 \e[44m\e[37m│\e[33m long.txt        \e[37m│\e[33m  10812\e[37m│\e[33mDec 28 13:11\e[37m││ man-one         │      2│Dec 28 13:11│
+11 \e[44m\e[37m│\e[33m main.txt        \e[37m│\e[33m      5\e[37m│\e[33mDec 28 13:09\e[37m││ man-two         │      2│Dec 28 13:11│
+12 \e[44m\e[37m│ man-one         │      2│Dec 28 13:11││ page.1          │   2176│Dec 28 13:11│
+13 \e[44m\e[37m│ man-two         │      2│Dec 28 13:11││\e[92m*run.sh          \e[37m│\e[92m     19\e[37m│\e[92mDec 28 13:11\e[37m│
+14 \e[44m\e[37m│ page.1          │   2176│Dec 28 13:11││\e[33m side.txt        \e[37m│\e[33m      5\e[37m│\e[33mDec 28 13:09\e[37m│
+15 \e[44m\e[37m│\e[92m*run.sh          \e[37m│\e[92m     19\e[37m│\e[92mDec 28 13:11\e[37m││\e[33m text.txt        \e[37m│\e[33m   1196\e[37m│\e[33mDec 28 13:11\e[37m│
+16 \e[44m\e[37m│\e[33m side.txt        \e[37m│\e[33m      5\e[37m│\e[33mDec 28 13:09\e[37m││\e[33m wide.txt        \e[37m│\e[33m     96\e[37m│\e[33mDec 28 13:11\e[37m│
+17 \e[44m\e[37m│\e[33m text.txt        \e[37m│\e[33m   1196\e[37m│\e[33mDec 28 13:11\e[37m││\e[33m 日本.txt        \e[37m│\e[33m      2\e[37m│\e[33mDec 28 13:11\e[37m│
+18 \e[44m\e[37m├──────────────────────────────────────┤├──────────────────────────────────────┤
+19 \e[44m\e[37m│/folder                               ││ code.c                               │
+20 \e[44m\e[37m└──────────────── 1937G / 2015G (96%) ─┘└──────────────── 1937G / 2015G (96%) ─┘
+21 \e[44m\e[37m\e[39m\e[49mHint: ...............................
+> \eOF
+< \e[6;42H\e[36m code.c          \e[37m│\e[36m   2026\e[37m│\e[36mDec 28 13:11\e[18;42H\e[30m\e[46m 日本.txt        │      2│Dec 28 13:11\e[20;43H\e[37m\e[44m日本.txt\e[23;3H
+= 2 22
+5 \e[44m\e[37m│\e[97m/folder          \e[37m│\e[97m   4096\e[37m│\e[97mDec 28 13:09\e[37m││\e[36m code.c          \e[37m│\e[36m   2026\e[37m│\e[36mDec 28 13:11\e[37m│
+6 \e[44m\e[37m│\e[33m Müller.txt      \e[37m│\e[33m      2\e[37m│\e[33mDec 28 13:11\e[37m││\e[33m colors.txt      \e[37m│\e[33m   1412\e[37m│\e[33mDec 28 13:11\e[37m│
+17 \e[44m\e[37m│\e[33m text.txt        \e[37m│\e[33m   1196\e[37m│\e[33mDec 28 13:11\e[37m││\e[30m\e[46m 日本.txt        │      2│Dec 28 13:11\e[37m\e[44m│
+18 \e[37m\e[44m├──────────────────────────────────────┤├──────────────────────────────────────┤
+19 \e[37m\e[44m│/folder                               ││ 日本.txt                             │
+20 \e[37m\e[44m└──────────────── 1937G / 2015G (96%) ─┘└──────────────── 1937G / 2015G (96%) ─┘
+21 \e[37m\e[44m\e[39m\e[49mHint: ...............................
+> \e[5~
+< \e[4;43H\e[97m..    \e[11CUP--DIR\e[11C11\e[5;42H/.git            \e[37m│\e[97m   4096\e[37m│\e[97mDec 28 13:11\e[6;42H/folder          \e[37m│\e[97m   4096\e[37m│\e[97mDec 28 13:09\e[7;43H\e[33mMüller\e[14C   \e[8;42H\e[36m code.c          \e[37m│\e[36m   2026\e[37m│\e[36mDec 28 13:11\e[9;43H\e[33mcolors.txt\e[9C 14\e[10;42H\e[37m@link            │      8│Dec 28 13:09\e[11;42H\e[33m long.txt        \e[37m│\e[33m  10812\e[37m│\e[33mDec 28 13:11\e[12;42H main.txt        \e[37m│\e[33m      5\e[37m│\e[33mDec 28 13:09\e[13;43H\e[37mman-one\e[13C   2\e[14;42H man-two         │      2│Dec 28 13:11\e[15;42H page.1          │   2176│Dec 28 13:11\e[16;42H\e[92m*run.sh          \e[37m│\e[92m     19\e[37m│\e[92mDec 28 13:11\e[17;43H\e[33ms\e[21C 5\e[11C09\e[18;43H\e[30m\e[46mtext\e[16C1196\e[20;43H\e[37m\e[44mtext\e[23;3H
+= 2 22
+3 \e[44m\e[37m│\e[97m/..              \e[37m│\e[97mUP--DIR\e[37m│\e[97mDec 28 13:11\e[37m││\e[97m/..              \e[37m│\e[97mUP--DIR\e[37m│\e[97mDec 28 13:11\e[37m│
+4 \e[44m\e[37m│\e[97m/.git            \e[37m│\e[97m   4096\e[37m│\e[97mDec 28 13:11\e[37m││\e[97m/.git            \e[37m│\e[97m   4096\e[37m│\e[97mDec 28 13:11\e[37m│
+5 \e[44m\e[37m│\e[97m/folder          \e[37m│\e[97m   4096\e[37m│\e[97mDec 28 13:09\e[37m││\e[97m/folder          \e[37m│\e[97m   4096\e[37m│\e[97mDec 28 13:09\e[37m│
+6 \e[44m\e[37m│\e[33m Müller.txt      \e[37m│\e[33m      2\e[37m│\e[33mDec 28 13:11\e[37m││\e[33m Müller.txt      \e[37m│\e[33m      2\e[37m│\e[33mDec 28 13:11\e[37m│
+7 \e[44m\e[37m│\e[36m code.c          \e[37m│\e[36m   2026\e[37m│\e[36mDec 28 13:11\e[37m││\e[36m code.c          \e[37m│\e[36m   2026\e[37m│\e[36mDec 28 13:11\e[37m│
+8 \e[44m\e[37m│\e[33m colors.txt      \e[37m│\e[33m   1412\e[37m│\e[33mDec 28 13:11\e[37m││\e[33m colors.txt      \e[37m│\e[33m   1412\e[37m│\e[33mDec 28 13:11\e[37m│
+9 \e[44m\e[37m│@link            │      8│Dec 28 13:09││@link            │      8│Dec 28 13:09│
+10 \e[44m\e[37m│\e[33m long.txt        \e[37m│\e[33m  10812\e[37m│\e[33mDec 28 13:11\e[37m││\e[33m long.txt        \e[37m│\e[33m  10812\e[37m│\e[33mDec 28 13:11\e[37m│
+11 \e[44m\e[37m│\e[33m main.txt        \e[37m│\e[33m      5\e[37m│\e[33mDec 28 13:09\e[37m││\e[33m main.txt        \e[37m│\e[33m      5\e[37m│\e[33mDec 28 13:09\e[37m│
+12 \e[44m\e[37m│ man-one         │      2│Dec 28 13:11││ man-one         │      2│Dec 28 13:11│
+13 \e[44m\e[37m│ man-two         │      2│Dec 28 13:11││ man-two         │      2│Dec 28 13:11│
+14 \e[44m\e[37m│ page.1          │   2176│Dec 28 13:11││ page.1          │   2176│Dec 28 13:11│
+15 \e[44m\e[37m│\e[92m*run.sh          \e[37m│\e[92m     19\e[37m│\e[92mDec 28 13:11\e[37m││\e[92m*run.sh          \e[37m│\e[92m     19\e[37m│\e[92mDec 28 13:11\e[37m│
+16 \e[44m\e[37m│\e[33m side.txt        \e[37m│\e[33m      5\e[37m│\e[33mDec 28 13:09\e[37m││\e[33m side.txt        \e[37m│\e[33m      5\e[37m│\e[33mDec 28 13:09\e[37m│
+17 \e[44m\e[37m│\e[33m text.txt        \e[37m│\e[33m   1196\e[37m│\e[33mDec 28 13:11\e[37m││\e[30m\e[46m text.txt        │   1196│Dec 28 13:11\e[37m\e[44m│
+19 \e[37m\e[44m│/folder                               ││ text.txt                             │
+> \e[21~
+< \e[1;1H\e[39m\e[49m\e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K\e[1;80H\e[?2004l\e[?1006l\e[?1002l\e[?1001r\e[?1l\e>\e[24;1H\e(B\e[m\e[39;49m\x0d\e[K\x0d\e[?1049l\e[23;0;0t\e[39;49m\x0d
+< 
+= 0 1
+0 
+1 
+2 
+3 
+4 
+5 
+6 
+7 
+8 
+9 
+10 
+11 
+12 
+13 
+14 
+15 
+16 
+17 
+18 
+19 
+20 
+21 
+22 
+23 

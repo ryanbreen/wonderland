@@ -1,0 +1,239 @@
+> 
+< \e[?1049h\e[22;0;0t\e[>4;2m\e[?1h\e=\e[?2004h\e[?1004h\e[1;24r\e[?12h\e[?12l\e[22;2t\e[22;1t\e[27m\e[23m\e[29m\e[m\e[H\e[2J\e[?25l\e[24;1H"code.c" 47L, 2026B\e[?1006;1000h\e[?1002h\e[2;1H▽\e[6n\e[2;1H  \e[3;1H\ePzz\e\\\e[0%m\e[6n\e[3;1H           \e[1;1H\e[>c\e]10;?\x07\e]11;?\x07\e[1;1H\e[38;5;130m  1 \e[m\e[35m#include \e[m\e[31m<stdio.h>\e[m\x0d
+< \e[38;5;130m  2 \e[m\e[2;5H\e[K\e[3;1H\e[38;5;130m  3 \e[m\e[34m/* A comment. */\e[m\e[3;21H\e[K\e[4;1H\e[38;5;130m  4 \e[m\e[32mint\e[m main(\e[32mint\e[m argc, \e[32mchar\e[m **argv)\x0d
+< \e[38;5;130m  5 \e[m{\x0d
+< \e[38;5;130m  6 \e[8Cif\e[m (argc > \e[31m1\e[m) printf(\e[31m"line 1 of \e[m\e[35m%d\\n\e[m\e[31m"\e[m, argc);\x0d
+< \e[38;5;130m  7 \e[8Cif\e[m (argc > \e[31m2\e[m) printf(\e[31m"line 2 of \e[m\e[35m%d\\n\e[m\e[31m"\e[m, argc);\x0d
+< \e[38;5;130m  8 \e[8Cif\e[m (argc > \e[31m3\e[m) printf(\e[31m"line 3 of \e[m\e[35m%d\\n\e[m\e[31m"\e[m, argc);\x0d
+< \e[38;5;130m  9 \e[8Cif\e[m (argc > \e[31m4\e[m) printf(\e[31m"line 4 of \e[m\e[35m%d\\n\e[m\e[31m"\e[m, argc);\x0d
+< \e[38;5;130m 10 \e[8Cif\e[m (argc > \e[31m5\e[m) printf(\e[31m"line 5 of \e[m\e[35m%d\\n\e[m\e[31m"\e[m, argc);\x0d
+< \e[38;5;130m 11 \e[8Cif\e[m (argc > \e[31m6\e[m) printf(\e[31m"line 6 of \e[m\e[35m%d\\n\e[m\e[31m"\e[m, argc);\x0d
+< \e[38;5;130m 12 \e[8Cif\e[m (argc > \e[31m7\e[m) printf(\e[31m"line 7 of \e[m\e[35m%d\\n\e[m\e[31m"\e[m, argc);\x0d
+< \e[38;5;130m 13 \e[8Cif\e[m (argc > \e[31m8\e[m) printf(\e[31m"line 8 of \e[m\e[35m%d\\n\e[m\e[31m"\e[m, argc);\x0d
+< \e[38;5;130m 14 \e[8Cif\e[m (argc > \e[31m9\e[m) printf(\e[31m"line 9 of \e[m\e[35m%d\\n\e[m\e[31m"\e[m, argc);\x0d
+< \e[38;5;130m 15 \e[8Cif\e[m (argc > \e[31m10\e[m) printf(\e[31m"line 10 of \e[m\e[35m%d\\n\e[m\e[31m"\e[m, argc);\x0d
+< \e[38;5;130m 16 \e[8Cif\e[m (argc > \e[31m11\e[m) printf(\e[31m"line 11 of \e[m\e[35m%d\\n\e[m\e[31m"\e[m, argc);\x0d
+< \e[38;5;130m 17 \e[8Cif\e[m (argc > \e[31m12\e[m) printf(\e[31m"line 12 of \e[m\e[35m%d\\n\e[m\e[31m"\e[m, argc);\x0d
+< \e[38;5;130m 18 \e[8Cif\e[m (argc > \e[31m13\e[m) printf(\e[31m"line 13 of \e[m\e[35m%d\\n\e[m\e[31m"\e[m, argc);\x0d
+< \e[38;5;130m 19 \e[8Cif\e[m (argc > \e[31m14\e[m) printf(\e[31m"line 14 of \e[m\e[35m%d\\n\e[m\e[31m"\e[m, argc);\x0d
+< \e[38;5;130m 20 \e[8Cif\e[m (argc > \e[31m15\e[m) printf(\e[31m"line 15 of \e[m\e[35m%d\\n\e[m\e[31m"\e[m, argc);\x0d
+< \e[38;5;130m 21 \e[8Cif\e[m (argc > \e[31m16\e[m) printf(\e[31m"line 16 of \e[m\e[35m%d\\n\e[m\e[31m"\e[m, argc);\x0d
+< \e[38;5;130m 22 \e[8Cif\e[m (argc > \e[31m17\e[m) printf(\e[31m"line 17 of \e[m\e[35m%d\\n\e[m\e[31m"\e[m, argc);\x0d
+< \e[1m\e[7mcode.c                                                        1,1            Top\e[1;5H\e[?25h\e[?4m\eP+q436f\e\\\eP+q6b75\e\\\eP+q6b64\e\\\eP+q6b72\e\\\eP+q6b6c\e\\\eP+q2332\e\\\eP+q2334\e\\\eP+q2569\e\\\eP+q2a37\e\\\eP+q6b31\e\\\eP$q q\e\\\e[?12$p\e[?25l\e[m\e[24;70He\e[1;5H\e[24;71H/\e[1;5H\e[24;72H1\e[1;5H\e[24;73He\e[1;5H\e[24;74H1\e[1;5H\e[24;75He\e[1;5H\e[24;76H/\e[1;5H\e[24;77H2\e[1;5H\e[24;78H8\e[1;5H\e[24;79H2\e[1;5H\e[?25h\e[?25l\e[24;70H          \e[1;5H\e[27m\e[23m\e[29m\e[m\e[H\e[2J\e[1;1H\e[93m  1 \e[m\e[38;5;81m#include \e[m\e[95m<stdio.h>\e[m\x0d
+< \e[93m  2 \x0d
+<   3 \e[m\e[96m/* A comment. */\e[m\x0d
+< \e[93m  4 \e[m\e[38;5;121mint\e[m main(\e[38;5;121mint\e[m argc, \e[38;5;121mchar\e[m **argv)\x0d
+< \e[93m  5 \e[m{\x0d
+< \e[93m  6 \e[m\e[8C\e[93mif\e[m (argc > \e[95m1\e[m) printf(\e[95m"line 1 of \e[m\e[38;5;224m%d\\n\e[m\e[95m"\e[m, argc);\x0d
+< \e[93m  7 \e[m\e[8C\e[93mif\e[m (argc > \e[95m2\e[m) printf(\e[95m"line 2 of \e[m\e[38;5;224m%d\\n\e[m\e[95m"\e[m, argc);\x0d
+< \e[93m  8 \e[m\e[8C\e[93mif\e[m (argc > \e[95m3\e[m) printf(\e[95m"line 3 of \e[m\e[38;5;224m%d\\n\e[m\e[95m"\e[m, argc);\x0d
+< \e[93m  9 \e[m\e[8C\e[93mif\e[m (argc > \e[95m4\e[m) printf(\e[95m"line 4 of \e[m\e[38;5;224m%d\\n\e[m\e[95m"\e[m, argc);\x0d
+< \e[93m 10 \e[m\e[8C\e[93mif\e[m (argc > \e[95m5\e[m) printf(\e[95m"line 5 of \e[m\e[38;5;224m%d\\n\e[m\e[95m"\e[m, argc);\x0d
+< \e[93m 11 \e[m\e[8C\e[93mif\e[m (argc > \e[95m6\e[m) printf(\e[95m"line 6 of \e[m\e[38;5;224m%d\\n\e[m\e[95m"\e[m, argc);\x0d
+< \e[93m 12 \e[m\e[8C\e[93mif\e[m (argc > \e[95m7\e[m) printf(\e[95m"line 7 of \e[m\e[38;5;224m%d\\n\e[m\e[95m"\e[m, argc);\x0d
+< \e[93m 13 \e[m\e[8C\e[93mif\e[m (argc > \e[95m8\e[m) printf(\e[95m"line 8 of \e[m\e[38;5;224m%d\\n\e[m\e[95m"\e[m, argc);\x0d
+< \e[93m 14 \e[m\e[8C\e[93mif\e[m (argc > \e[95m9\e[m) printf(\e[95m"line 9 of \e[m\e[38;5;224m%d\\n\e[m\e[95m"\e[m, argc);\x0d
+< \e[93m 15 \e[m\e[8C\e[93mif\e[m (argc > \e[95m10\e[m) printf(\e[95m"line 10 of \e[m\e[38;5;224m%d\\n\e[m\e[95m"\e[m, argc);\x0d
+< \e[93m 16 \e[m\e[8C\e[93mif\e[m (argc > \e[95m11\e[m) printf(\e[95m"line 11 of \e[m\e[38;5;224m%d\\n\e[m\e[95m"\e[m, argc);\x0d
+< \e[93m 17 \e[m\e[8C\e[93mif\e[m (argc > \e[95m12\e[m) printf(\e[95m"line 12 of \e[m\e[38;5;224m%d\\n\e[m\e[95m"\e[m, argc);\x0d
+< \e[93m 18 \e[m\e[8C\e[93mif\e[m (argc > \e[95m13\e[m) printf(\e[95m"line 13 of \e[m\e[38;5;224m%d\\n\e[m\e[95m"\e[m, argc);\x0d
+< \e[93m 19 \e[m\e[8C\e[93mif\e[m (argc > \e[95m14\e[m) printf(\e[95m"line 14 of \e[m\e[38;5;224m%d\\n\e[m\e[95m"\e[m, argc);\x0d
+< \e[93m 20 \e[m\e[8C\e[93mif\e[m (argc > \e[95m15\e[m) printf(\e[95m"line 15 of \e[m\e[38;5;224m%d\\n\e[m\e[95m"\e[m, argc);\x0d
+< \e[93m 21 \e[m\e[8C\e[93mif\e[m (argc > \e[95m16\e[m) printf(\e[95m"line 16 of \e[m\e[38;5;224m%d\\n\e[m\e[95m"\e[m, argc);\x0d
+< \e[93m 22 \e[m\e[8C\e[93mif\e[m (argc > \e[95m17\e[m) printf(\e[95m"line 17 of \e[m\e[38;5;224m%d\\n\e[m\e[95m"\e[m, argc);\x0d
+< \e[1m\e[7mcode.c                                                        1,1            Top\e[m\e[24;1H"code.c" 47L, 2026B\e[1;5H\e[?25h\eP+q6b32\e\\\eP+q6b33\e\\\eP+q6b34\e\\\eP+q6b35\e\\\eP+q6b36\e\\\eP+q6b37\e\\\eP+q6b38\e\\\eP+q6b39\e\\\eP+q6b3b\e\\\eP+q4631\e\\\e[?25l\e[24;70H^[\e[1;5H\e[?25h\e[?25l\e[24;70H  \e[1;5H\e[?25h\eP+q4632\e\\\eP+q2531\e\\\eP+q2638\e\\\eP+q6b62\e\\\eP+q6b49\e\\\eP+q6b44\e\\\eP+q6b68\e\\\eP+q4037\e\\\e[?25l\e[24;70H^[\e[1;5H\e[24;72HP\e[1;5H\e[24;73H0\e[1;5H\e[24;74H+\e[1;5H\e[24;75Hr\e[1;5H\e[24;76H^[\e[1;5H\e[?25h\e[?25l\e[24;70H        \e[1;5H\eP+q6b50\e\\\eP+q6b4e\e\\\e[?25h\eP+q4b31\e\\\eP+q4b33\e\\\eP+q4b34\e\\\eP+q4b35\e\\\eP+q6b42\e\\\eP+q5053\e\\\eP+q5045\e\\
+= 4 0
+0 \e[93m  1 \e[38;5;81m#include \e[95m<stdio.h>\e[39m
+1 \e[93m  2 \e[39m
+2 \e[93m  3 \e[96m/* A comment. */
+3 \e[96m\e[93m  4 \e[38;5;121mint\e[39m main(\e[38;5;121mint\e[39m argc, \e[38;5;121mchar\e[39m **argv)
+4 \e[93m  5 \e[39m{
+5 \e[93m  6 \e[39m        \e[93mif\e[39m (argc > \e[95m1\e[39m) printf(\e[95m"line 1 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+6 \e[93m  7 \e[39m        \e[93mif\e[39m (argc > \e[95m2\e[39m) printf(\e[95m"line 2 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+7 \e[93m  8 \e[39m        \e[93mif\e[39m (argc > \e[95m3\e[39m) printf(\e[95m"line 3 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+8 \e[93m  9 \e[39m        \e[93mif\e[39m (argc > \e[95m4\e[39m) printf(\e[95m"line 4 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+9 \e[93m 10 \e[39m        \e[93mif\e[39m (argc > \e[95m5\e[39m) printf(\e[95m"line 5 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+10 \e[93m 11 \e[39m        \e[93mif\e[39m (argc > \e[95m6\e[39m) printf(\e[95m"line 6 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+11 \e[93m 12 \e[39m        \e[93mif\e[39m (argc > \e[95m7\e[39m) printf(\e[95m"line 7 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+12 \e[93m 13 \e[39m        \e[93mif\e[39m (argc > \e[95m8\e[39m) printf(\e[95m"line 8 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+13 \e[93m 14 \e[39m        \e[93mif\e[39m (argc > \e[95m9\e[39m) printf(\e[95m"line 9 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+14 \e[93m 15 \e[39m        \e[93mif\e[39m (argc > \e[95m10\e[39m) printf(\e[95m"line 10 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+15 \e[93m 16 \e[39m        \e[93mif\e[39m (argc > \e[95m11\e[39m) printf(\e[95m"line 11 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+16 \e[93m 17 \e[39m        \e[93mif\e[39m (argc > \e[95m12\e[39m) printf(\e[95m"line 12 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+17 \e[93m 18 \e[39m        \e[93mif\e[39m (argc > \e[95m13\e[39m) printf(\e[95m"line 13 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+18 \e[93m 19 \e[39m        \e[93mif\e[39m (argc > \e[95m14\e[39m) printf(\e[95m"line 14 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+19 \e[93m 20 \e[39m        \e[93mif\e[39m (argc > \e[95m15\e[39m) printf(\e[95m"line 15 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+20 \e[93m 21 \e[39m        \e[93mif\e[39m (argc > \e[95m16\e[39m) printf(\e[95m"line 16 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+21 \e[93m 22 \e[39m        \e[93mif\e[39m (argc > \e[95m17\e[39m) printf(\e[95m"line 17 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+22 \e[1;7mcode.c                                                        1,1            Top
+23 \e[1;7m\e[0m"code.c" 47L, 2026B
+> \e[<0;20;5M\e[<0;20;5m
+< \e[?25l\e[23;63H\e[1m\e[7m5,\e[5;5H\e[?25h
+= 4 4
+22 \e[1;7mcode.c                                                        5,1            Top
+> \e[<65;20;5M
+< \e[?25l\e[1;22r\e[m\e[1;1H\e[3M\e[1;24r\e[20;1H\e[93m 23 \e[m\e[8C\e[93mif\e[m (argc > \e[95m18\e[m) printf(\e[95m"line 18 of \e[m\e[38;5;224m%d\\n\e[m\e[95m"\e[m, argc);\x0d
+< \e[93m 24 \e[m\e[8C\e[93mif\e[m (argc > \e[95m19\e[m) printf(\e[95m"line 19 of \e[m\e[38;5;224m%d\\n\e[m\e[95m"\e[m, argc);\x0d
+< \e[93m 25 \e[m\e[8C\e[93mif\e[m (argc > \e[95m20\e[m) printf(\e[95m"line 20 of \e[m\e[38;5;224m%d\\n\e[m\e[95m"\e[m, argc);\e[23;78H\e[1m\e[7m12%\e[m\e[24;1H\e[K\e[2;5H\e[?25h
+= 4 1
+0 \e[93m  4 \e[38;5;121mint\e[39m main(\e[38;5;121mint\e[39m argc, \e[38;5;121mchar\e[39m **argv)
+1 \e[93m  5 \e[39m{
+2 \e[93m  6 \e[39m        \e[93mif\e[39m (argc > \e[95m1\e[39m) printf(\e[95m"line 1 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+3 \e[93m  7 \e[39m        \e[93mif\e[39m (argc > \e[95m2\e[39m) printf(\e[95m"line 2 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+4 \e[93m  8 \e[39m        \e[93mif\e[39m (argc > \e[95m3\e[39m) printf(\e[95m"line 3 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+5 \e[93m  9 \e[39m        \e[93mif\e[39m (argc > \e[95m4\e[39m) printf(\e[95m"line 4 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+6 \e[93m 10 \e[39m        \e[93mif\e[39m (argc > \e[95m5\e[39m) printf(\e[95m"line 5 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+7 \e[93m 11 \e[39m        \e[93mif\e[39m (argc > \e[95m6\e[39m) printf(\e[95m"line 6 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+8 \e[93m 12 \e[39m        \e[93mif\e[39m (argc > \e[95m7\e[39m) printf(\e[95m"line 7 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+9 \e[93m 13 \e[39m        \e[93mif\e[39m (argc > \e[95m8\e[39m) printf(\e[95m"line 8 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+10 \e[93m 14 \e[39m        \e[93mif\e[39m (argc > \e[95m9\e[39m) printf(\e[95m"line 9 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+11 \e[93m 15 \e[39m        \e[93mif\e[39m (argc > \e[95m10\e[39m) printf(\e[95m"line 10 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+12 \e[93m 16 \e[39m        \e[93mif\e[39m (argc > \e[95m11\e[39m) printf(\e[95m"line 11 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+13 \e[93m 17 \e[39m        \e[93mif\e[39m (argc > \e[95m12\e[39m) printf(\e[95m"line 12 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+14 \e[93m 18 \e[39m        \e[93mif\e[39m (argc > \e[95m13\e[39m) printf(\e[95m"line 13 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+15 \e[93m 19 \e[39m        \e[93mif\e[39m (argc > \e[95m14\e[39m) printf(\e[95m"line 14 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+16 \e[93m 20 \e[39m        \e[93mif\e[39m (argc > \e[95m15\e[39m) printf(\e[95m"line 15 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+17 \e[93m 21 \e[39m        \e[93mif\e[39m (argc > \e[95m16\e[39m) printf(\e[95m"line 16 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+18 \e[93m 22 \e[39m        \e[93mif\e[39m (argc > \e[95m17\e[39m) printf(\e[95m"line 17 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+19 \e[93m 23 \e[39m        \e[93mif\e[39m (argc > \e[95m18\e[39m) printf(\e[95m"line 18 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+20 \e[93m 24 \e[39m        \e[93mif\e[39m (argc > \e[95m19\e[39m) printf(\e[95m"line 19 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+21 \e[93m 25 \e[39m        \e[93mif\e[39m (argc > \e[95m20\e[39m) printf(\e[95m"line 20 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+22 \e[1;7mcode.c                                                        5,1            12%
+23 \e[1;7m
+> \e[<0;10;4M\e[<32;30;6M\e[<0;30;6m
+< \e[?25l\e[23;63H\e[1m\e[7m7,1-8\e[4;12H\e[?25h\e[?25l\e[m\e[4;5H\e[30m\e[48;5;248m        if (argc > 2) printf("line 2 of %d\\n", argc); \e[5;5H        if (argc > 3) printf("line 3 of %d\\n", argc); \e[6;5H        if (argc > 4) pri\e[m\e[24;1H\e[1m-- VISUAL --\e[m\e[23;63H\e[1m\e[7m9,19-26\e[6;30H\e[?25h\e[?25l\e[m\e[24;70H3\e[6;30H\e[?25h
+= 29 5
+3 \e[93m  7 \e[30m\e[48;5;248m        if (argc > 2) printf("line 2 of %d\\n", argc); \e[39m\e[49m
+4 \e[93m  8 \e[30m\e[48;5;248m        if (argc > 3) printf("line 3 of %d\\n", argc); \e[39m\e[49m
+5 \e[93m  9 \e[30m\e[48;5;248m        if (argc > 4) pri\e[39m\e[49mntf(\e[95m"line 4 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+22 \e[1;7mcode.c                                                        9,19-26        12%
+23 \e[1;7m\e[0;1m-- VISUAL --\e[0m                                                         3
+> \e
+< \e[?25l\e[24;70H^[\e[6;30H\e[?25h
+= 29 5
+23 \e[1;7m\e[0;1m-- VISUAL --\e[0m                                                         ^[
+> \e[1;5C
+< \e[?25l\e[24;70H3 \e[6;30H\e[24;70H \e[6;30H\e[4;5H        \e[93mif\e[m (argc > \e[95m2\e[m) printf(\e[95m"line 2 of \e[m\e[38;5;224m%d\\n\e[m\e[95m"\e[m, argc);\e[4;58H\e[K\e[5;5H        \e[93mif\e[m (argc > \e[95m3\e[m) printf(\e[95m"line 3 of \e[m\e[38;5;224m%d\\n\e[m\e[95m"\e[m, argc);\e[5;58H\e[K\e[6;5H        \e[93mif\e[m (argc > \e[95m4\e[m) pri\e[24;1H\e[K\e[6;30H\e[?25h\e[?25l\e[24;70H~@ý\e[6;30H\e[24;70H   \e[6;40H\e[23;65H\e[1m\e[7m29-36\e[6;40H\e[?25h
+= 39 5
+3 \e[93m  7 \e[39m        \e[93mif\e[39m (argc > \e[95m2\e[39m) printf(\e[95m"line 2 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+4 \e[93m  8 \e[39m        \e[93mif\e[39m (argc > \e[95m3\e[39m) printf(\e[95m"line 3 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+5 \e[93m  9 \e[39m        \e[93mif\e[39m (argc > \e[95m4\e[39m) printf(\e[95m"line 4 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+22 \e[1;7mcode.c                                                        9,29-36        12%
+23 \e[1;7m\e[0m
+> :split\x0d
+< \e[?25l\e[24;1H\e[m:split\x0d\e[1;3H\e[93m7\e[m\e[1C        \e[93mif\e[m (argc > \e[95m2\e[m) printf(\e[95m"line 2 of \e[m\e[38;5;224m%d\\n\e[m\e[95m"\e[m, argc);\e[2;3H\e[93m8\e[m\e[1C \e[7C\e[93mif\e[m (argc > \e[95m3\e[m) printf(\e[95m"line 3 of \e[m\e[38;5;224m%d\\n\e[m\e[95m"\e[m, argc);\e[3;3H\e[93m9\e[m\e[20C\e[95m4\e[15C4\e[m\e[4;2H\e[93m10\e[m\e[20C\e[95m5\e[15C5\e[m\e[5;2H\e[93m11\e[m\e[20C\e[95m6\e[15C6\e[m\e[6;2H\e[93m12\e[m\e[20C\e[95m7\e[15C7\e[m\e[7;3H\e[93m3\e[m\e[20C\e[95m8\e[15C8\e[m\e[8;3H\e[93m4\e[m\e[20C\e[95m9\e[15C9\e[m\e[9;3H\e[93m5\e[m\e[20C\e[95m10\e[m) printf(\e[95m"line 10 of \e[m\e[38;5;224m%d\\n\e[m\e[95m"\e[m, argc);\e[10;3H\e[93m6\e[m\e[20C\e[95m11\e[m) printf(\e[95m"line 11 of \e[m\e[38;5;224m%d\\n\e[m\e[95m"\e[m, argc);\e[11;3H\e[93m7\e[m\e[20C\e[95m12\e[m) printf(\e[95m"line 12 of \e[m\e[38;5;224m%d\\n\e[m\e[95m"\e[m, argc);\x0d
+< \e[1m\e[7mcode.c                                                        9,29-36        16%\e[m\e[13;2H\e[93m 7\e[m\e[20C\e[95m2\e[m) printf(\e[95m"line 2 of \e[m\e[38;5;224m%d\\n\e[m\e[95m"\e[m, argc);\e[13;58H\e[K\e[14;2H\e[93m 8\e[m\e[20C\e[95m3\e[m) printf(\e[95m"line 3 of \e[m\e[38;5;224m%d\\n\e[m\e[95m"\e[m, argc);\e[14;58H\e[K\e[15;2H\e[93m 9\e[m\e[20C\e[95m4\e[m) printf(\e[95m"line 4 of \e[m\e[38;5;224m%d\\n\e[m\e[95m"\e[m, argc);\e[15;58H\e[K\e[16;3H\e[93m0\e[m\e[20C\e[95m5\e[m) printf(\e[95m"line 5 of \e[m\e[38;5;224m%d\\n\e[m\e[95m"\e[m, argc);\e[16;58H\e[K\e[17;2H\e[93m11\e[m\e[20C\e[95m6\e[m) printf(\e[95m"line 6 of \e[m\e[38;5;224m%d\\n\e[m\e[95m"\e[m, argc);\e[17;58H\e[K\e[18;2H\e[93m12\e[m\e[20C\e[95m7\e[m) printf(\e[95m"line 7 of \e[m\e[38;5;224m%d\\n\e[m\e[95m"\e[m, argc);\e[18;58H\e[K\e[19;2H\e[93m13\e[m\e[20C\e[95m8\e[m) printf(\e[95m"line 8 of \e[m\e[38;5;224m%d\\n\e[m\e[95m"\e[m, argc);\e[19;58H\e[K\e[20;2H\e[93m14\e[m\e[20C\e[95m9\e[m) printf(\e[95m"line 9 of \e[m\e[38;5;224m%d\\n\e[m\e[95m"\e[m, argc);\e[20;58H\e[K\e[21;2H\e[93m15\e[m\e[21C\e[95m0\e[16C0\e[m\e[22;2H\e[93m16\e[m\e[20C\e[95m11\e[15C11\e[m\x0d
+< \e[7mcode.c\e[m\e[1m\e[7m \e[m\x08\e[7m                                                        9,29-36        16%\e[3;40H\e[?25h
+= 39 2
+0 \e[93m  7 \e[39m        \e[93mif\e[39m (argc > \e[95m2\e[39m) printf(\e[95m"line 2 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+1 \e[93m  8 \e[39m        \e[93mif\e[39m (argc > \e[95m3\e[39m) printf(\e[95m"line 3 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+2 \e[93m  9 \e[39m        \e[93mif\e[39m (argc > \e[95m4\e[39m) printf(\e[95m"line 4 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+3 \e[93m 10 \e[39m        \e[93mif\e[39m (argc > \e[95m5\e[39m) printf(\e[95m"line 5 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+4 \e[93m 11 \e[39m        \e[93mif\e[39m (argc > \e[95m6\e[39m) printf(\e[95m"line 6 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+5 \e[93m 12 \e[39m        \e[93mif\e[39m (argc > \e[95m7\e[39m) printf(\e[95m"line 7 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+6 \e[93m 13 \e[39m        \e[93mif\e[39m (argc > \e[95m8\e[39m) printf(\e[95m"line 8 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+7 \e[93m 14 \e[39m        \e[93mif\e[39m (argc > \e[95m9\e[39m) printf(\e[95m"line 9 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+8 \e[93m 15 \e[39m        \e[93mif\e[39m (argc > \e[95m10\e[39m) printf(\e[95m"line 10 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+9 \e[93m 16 \e[39m        \e[93mif\e[39m (argc > \e[95m11\e[39m) printf(\e[95m"line 11 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+10 \e[93m 17 \e[39m        \e[93mif\e[39m (argc > \e[95m12\e[39m) printf(\e[95m"line 12 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+11 \e[1;7mcode.c                                                        9,29-36        16%
+12 \e[1;7m\e[0m\e[93m  7 \e[39m        \e[93mif\e[39m (argc > \e[95m2\e[39m) printf(\e[95m"line 2 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+13 \e[93m  8 \e[39m        \e[93mif\e[39m (argc > \e[95m3\e[39m) printf(\e[95m"line 3 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+14 \e[93m  9 \e[39m        \e[93mif\e[39m (argc > \e[95m4\e[39m) printf(\e[95m"line 4 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+15 \e[93m 10 \e[39m        \e[93mif\e[39m (argc > \e[95m5\e[39m) printf(\e[95m"line 5 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+16 \e[93m 11 \e[39m        \e[93mif\e[39m (argc > \e[95m6\e[39m) printf(\e[95m"line 6 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+17 \e[93m 12 \e[39m        \e[93mif\e[39m (argc > \e[95m7\e[39m) printf(\e[95m"line 7 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+18 \e[93m 13 \e[39m        \e[93mif\e[39m (argc > \e[95m8\e[39m) printf(\e[95m"line 8 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+19 \e[93m 14 \e[39m        \e[93mif\e[39m (argc > \e[95m9\e[39m) printf(\e[95m"line 9 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+20 \e[93m 15 \e[39m        \e[93mif\e[39m (argc > \e[95m10\e[39m) printf(\e[95m"line 10 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+21 \e[93m 16 \e[39m        \e[93mif\e[39m (argc > \e[95m11\e[39m) printf(\e[95m"line 11 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+22 \e[7mcode.c                                                        9,29-36        16%
+23 \e[7m\e[0m:split
+> \e[<0;20;12M\e[<32;20;6M\e[<0;20;6m
+< \e[?25l\e[m\e[1;3H\e[93m8\e[m\e[20C\e[95m3\e[15C3\e[m\e[2;3H\e[93m9\e[m\e[20C\e[95m4\e[15C4\e[m\e[3;2H\e[93m10\e[m\e[20C\e[95m5\e[15C5\e[m\e[4;3H\e[93m1\e[m\e[20C\e[95m6\e[15C6\e[m\e[5;3H\e[93m2\e[m\e[20C\e[95m7\e[15C7\e[m\x0d
+< \e[1m\e[7mcode.c                                                        9,29-36        16%\e[m\e[7;2H\e[93m 6\e[m\e[20C\e[95m1\e[15C1\e[m\e[8;2H\e[93m 7\e[m\e[20C\e[95m2\e[15C2\e[m\e[9;2H\e[93m 8\e[m\e[20C\e[95m3\e[m) printf(\e[95m"line 3 of \e[m\e[38;5;224m%d\\n\e[m\e[95m"\e[m, argc);\e[9;58H\e[K\e[10;2H\e[93m 9\e[m\e[20C\e[95m4\e[m) printf(\e[95m"line 4 of \e[m\e[38;5;224m%d\\n\e[m\e[95m"\e[m, argc);\e[10;58H\e[K\e[11;3H\e[93m0\e[m\e[20C\e[95m5\e[m) printf(\e[95m"line 5 of \e[m\e[38;5;224m%d\\n\e[m\e[95m"\e[m, argc);\e[11;58H\e[K\e[12;1H\e[93m 11 \e[m        \e[93mif\e[m (argc > \e[95m6\e[m) printf(\e[95m"line 6 of \e[m\e[38;5;224m%d\\n\e[m\e[95m"\e[m, argc);\e[12;58H\e[K\e[13;2H\e[93m12\e[m\e[20C\e[95m7\e[15C7\e[m\e[14;2H\e[93m13\e[m\e[20C\e[95m8\e[15C8\e[m\e[15;2H\e[93m14\e[m\e[20C\e[95m9\e[15C9\e[m\e[16;3H\e[93m5\e[m\e[20C\e[95m10\e[m) printf(\e[95m"line 10 of \e[m\e[38;5;224m%d\\n\e[m\e[95m"\e[m, argc);\e[17;3H\e[93m6\e[m\e[20C\e[95m11\e[m) printf(\e[95m"line 11 of \e[m\e[38;5;224m%d\\n\e[m\e[95m"\e[m, argc);\e[18;3H\e[93m7\e[m\e[20C\e[95m12\e[m) printf(\e[95m"line 12 of \e[m\e[38;5;224m%d\\n\e[m\e[95m"\e[m, argc);\e[19;3H\e[93m8\e[m\e[20C\e[95m13\e[m) printf(\e[95m"line 13 of \e[m\e[38;5;224m%d\\n\e[m\e[95m"\e[m, argc);\e[20;3H\e[93m9\e[m\e[20C\e[95m14\e[m) printf(\e[95m"line 14 of \e[m\e[38;5;224m%d\\n\e[m\e[95m"\e[m, argc);\e[21;2H\e[93m20\e[m\e[21C\e[95m5\e[16C5\e[m\e[22;2H\e[93m21\e[m\e[21C\e[95m6\e[16C6\e[2;40H\e[?25h\e[?25l\e[?25h
+= 39 1
+0 \e[93m  8 \e[39m        \e[93mif\e[39m (argc > \e[95m3\e[39m) printf(\e[95m"line 3 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+1 \e[93m  9 \e[39m        \e[93mif\e[39m (argc > \e[95m4\e[39m) printf(\e[95m"line 4 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+2 \e[93m 10 \e[39m        \e[93mif\e[39m (argc > \e[95m5\e[39m) printf(\e[95m"line 5 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+3 \e[93m 11 \e[39m        \e[93mif\e[39m (argc > \e[95m6\e[39m) printf(\e[95m"line 6 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+4 \e[93m 12 \e[39m        \e[93mif\e[39m (argc > \e[95m7\e[39m) printf(\e[95m"line 7 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+5 \e[1;7mcode.c                                                        9,29-36        16%
+6 \e[1;7m\e[0m\e[93m  6 \e[39m        \e[93mif\e[39m (argc > \e[95m1\e[39m) printf(\e[95m"line 1 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+7 \e[93m  7 \e[39m        \e[93mif\e[39m (argc > \e[95m2\e[39m) printf(\e[95m"line 2 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+8 \e[93m  8 \e[39m        \e[93mif\e[39m (argc > \e[95m3\e[39m) printf(\e[95m"line 3 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+9 \e[93m  9 \e[39m        \e[93mif\e[39m (argc > \e[95m4\e[39m) printf(\e[95m"line 4 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+10 \e[93m 10 \e[39m        \e[93mif\e[39m (argc > \e[95m5\e[39m) printf(\e[95m"line 5 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+11 \e[93m 11 \e[39m        \e[93mif\e[39m (argc > \e[95m6\e[39m) printf(\e[95m"line 6 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+12 \e[93m 12 \e[39m        \e[93mif\e[39m (argc > \e[95m7\e[39m) printf(\e[95m"line 7 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+13 \e[93m 13 \e[39m        \e[93mif\e[39m (argc > \e[95m8\e[39m) printf(\e[95m"line 8 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+14 \e[93m 14 \e[39m        \e[93mif\e[39m (argc > \e[95m9\e[39m) printf(\e[95m"line 9 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+15 \e[93m 15 \e[39m        \e[93mif\e[39m (argc > \e[95m10\e[39m) printf(\e[95m"line 10 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+16 \e[93m 16 \e[39m        \e[93mif\e[39m (argc > \e[95m11\e[39m) printf(\e[95m"line 11 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+17 \e[93m 17 \e[39m        \e[93mif\e[39m (argc > \e[95m12\e[39m) printf(\e[95m"line 12 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+18 \e[93m 18 \e[39m        \e[93mif\e[39m (argc > \e[95m13\e[39m) printf(\e[95m"line 13 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+19 \e[93m 19 \e[39m        \e[93mif\e[39m (argc > \e[95m14\e[39m) printf(\e[95m"line 14 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+20 \e[93m 20 \e[39m        \e[93mif\e[39m (argc > \e[95m15\e[39m) printf(\e[95m"line 15 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+21 \e[93m 21 \e[39m        \e[93mif\e[39m (argc > \e[95m16\e[39m) printf(\e[95m"line 16 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+> i\eOF\e[3~!\e
+< \e[?25l\e[m\e[24;1H\e[1m-- INSERT --\e[m\e[24;1H\e[K\e[2;58H!  \e[93mif\e[m (argc > \e[95m5\e[m) printff\e[3;1H\e[93m   \e[m\e[1C(\e[95m"line 5 of \e[m\e[38;5;224m%d\\n\e[m\e[95m"\e[m, argc);\e[3;30H\e[K\e[4;3H\e[93m0\x0d
+<  11\e[m\e[6;8H\e[1m\e[7m[+]\e[54C48-55 \e[m\e[10;58H!  \e[93mif\e[m (argc > \e[95m5\e[m) printff\e[11;1H\e[93m   \e[m\e[1C(\e[95m"line 5 of \e[m\e[38;5;224m%d\\n\e[m\e[95m"\e[m, argc);\e[11;30H\e[K\e[12;3H\e[93m0\x0d
+<  11\x0d
+<  12\x0d
+<  13\x0d
+<  14\x0d
+<  15\x0d
+<  16\x0d
+<  17\x0d
+<  18\x0d
+<  19\x0d
+<  20\e[m\e[23;8H\e[7m[+]\e[m\x0d
+< \e[1m-- INSERT --\e[2;59H\e[m\e[24;70H^[\e[2;58H\e[?25h
+= 57 1
+1 \e[93m  9 \e[39m        \e[93mif\e[39m (argc > \e[95m4\e[39m) printf(\e[95m"line 4 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);!  \e[93mif\e[39m (argc > \e[95m5\e[39m) printf
+2 \e[93m    \e[39m(\e[95m"line 5 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+3 \e[93m 10 \e[39m        \e[93mif\e[39m (argc > \e[95m6\e[39m) printf(\e[95m"line 6 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+4 \e[93m 11 \e[39m        \e[93mif\e[39m (argc > \e[95m7\e[39m) printf(\e[95m"line 7 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+5 \e[1;7mcode.c [+]                                                    9,48-55        16%
+9 \e[93m  9 \e[39m        \e[93mif\e[39m (argc > \e[95m4\e[39m) printf(\e[95m"line 4 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);!  \e[93mif\e[39m (argc > \e[95m5\e[39m) printf
+10 \e[93m    \e[39m(\e[95m"line 5 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+11 \e[93m 10 \e[39m        \e[93mif\e[39m (argc > \e[95m6\e[39m) printf(\e[95m"line 6 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+12 \e[93m 11 \e[39m        \e[93mif\e[39m (argc > \e[95m7\e[39m) printf(\e[95m"line 7 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+13 \e[93m 12 \e[39m        \e[93mif\e[39m (argc > \e[95m8\e[39m) printf(\e[95m"line 8 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+14 \e[93m 13 \e[39m        \e[93mif\e[39m (argc > \e[95m9\e[39m) printf(\e[95m"line 9 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+15 \e[93m 14 \e[39m        \e[93mif\e[39m (argc > \e[95m10\e[39m) printf(\e[95m"line 10 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+16 \e[93m 15 \e[39m        \e[93mif\e[39m (argc > \e[95m11\e[39m) printf(\e[95m"line 11 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+17 \e[93m 16 \e[39m        \e[93mif\e[39m (argc > \e[95m12\e[39m) printf(\e[95m"line 12 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+18 \e[93m 17 \e[39m        \e[93mif\e[39m (argc > \e[95m13\e[39m) printf(\e[95m"line 13 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+19 \e[93m 18 \e[39m        \e[93mif\e[39m (argc > \e[95m14\e[39m) printf(\e[95m"line 14 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+20 \e[93m 19 \e[39m        \e[93mif\e[39m (argc > \e[95m15\e[39m) printf(\e[95m"line 15 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+21 \e[93m 20 \e[39m        \e[93mif\e[39m (argc > \e[95m16\e[39m) printf(\e[95m"line 16 of \e[38;5;224m%d\\n\e[95m"\e[39m, argc);
+22 \e[7mcode.c [+]                                                    9,29-36        16%
+23 \e[7m\e[0;1m-- INSERT --\e[0m                                                         ^[
+> :qa!\x0d
+< \e[?25l\e[24;70H  \e[2;59H\e[24;1H\e[K\e[6;66H\e[1m\e[7m7-54 \e[2;58H\e[?25h\e[?25l\e[24;1H\e[m:qa!\x0d\e[?1006;1000l\e[?1002l\e[?2004l\e[>4;m\e[23;2t\e[23;1t\e[24;1H\e[K\e[24;1H\e[?1004l\e[?2004l\e[?1l\e>\e[?1049l\e[23;0;0t\e[?25h\e[>4;m
+= 0 0
+0 
+1 
+2 
+3 
+4 
+5 
+6 
+7 
+8 
+9 
+10 
+11 
+12 
+13 
+14 
+15 
+16 
+17 
+18 
+19 
+20 
+21 
+22 
+23 
