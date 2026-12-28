@@ -48,6 +48,8 @@ pub struct Typing {
     pub draft: Option<Bytes>,
     /// Lines that came with the last one.
     pub ahead: VecDeque<Bytes>,
+    /// Whether the user has not seen these lines, which come from an editor of files.
+    unseen: bool,
     /// Whether the user edits a line now.
     busy: bool,
     /// The rows and columns that `LINES` and `COLUMNS` have.
@@ -206,6 +208,7 @@ impl Shell {
             let line = match self.typing.ahead.pop_front() {
                 Some(line) => line,
                 None => {
+                    self.typing.unseen = false;
                     let Some(text) = self.read_typed(first)? else {
                         return Ok(None);
                     };
@@ -215,6 +218,9 @@ impl Shell {
                     line
                 }
             };
+            if self.typing.unseen {
+                self.error_text(&line);
+            }
             match self.expand_events(starts, line) {
                 Ok(line) => {
                     self.record_line(starts, &line);
@@ -237,7 +243,11 @@ impl Shell {
             if self.unwind.is_some() {
                 return Err(io::ErrorKind::Interrupted.into());
             }
-            self.notify();
+            // The editor tells of a stopped job that `kill` ended below, once.
+            let waits = self.jobs.list.iter().any(|job| job.again.is_some());
+            if !waits || !self.edits_keys() {
+                self.notify();
+            }
             self.check_mail();
         }
         if !self.edits_keys() {
@@ -281,13 +291,7 @@ impl Shell {
             delimiter: Some(b'\n'),
         };
         match self.type_line(&asked)? {
-            Typed::Line(line) => {
-                if let Err(unwind) = self.run_traps() {
-                    self.unwind = Some(unwind);
-                    return Err(io::ErrorKind::Interrupted.into());
-                }
-                Ok(Some([&line[..], b"\n"].concat()))
-            }
+            Typed::Line(line) => self.entered([&line[..], b"\n"].concat()).map(Some),
             Typed::End => Ok(None),
             Typed::Time => {
                 self.error_text(b"\x07timed out waiting for input: auto-logout\n");
@@ -446,7 +450,7 @@ impl Shell {
         let notify = asked.command && self.notifies();
         let own_end = asked.delimiter != Some(b'\n');
         let mut typed = false;
-        if notify {
+        if self.interactive {
             self.traps.watch_children();
         }
         loop {
@@ -467,7 +471,12 @@ impl Shell {
                     Some(Typed::Line(drawing.editor.line.clone()))
                 }
                 Step::End => {
-                    drawing.finish();
+                    if self.bash && !drawing.paste {
+                        // What the shell says next stands beside the prompt.
+                        drawing.draw();
+                    } else {
+                        drawing.finish();
+                    }
                     drawing.mark_pastes(false);
                     drawing.write(self);
                     return Ok(Typed::End);
@@ -629,19 +638,24 @@ impl Shell {
                 Waited::Signal => {
                     let trapped = self.traps.traps_interrupt();
                     let interrupt = self.traps.interrupting() == Some(SIGINT);
+                    let mut shown = 0;
                     if interrupt && drawing.editor.settings.is(Switch::EchoControlCharacters) {
                         // The key is that of the terminal's settings.
                         let key = raw.modes.c_cc[cc::VINTR];
                         if key < b' ' || key == 0x7f {
                             drawing.out.extend([b'^', key ^ 0x40]);
+                            shown = 2;
                         } else {
                             drawing.out.push(key);
+                            shown = 1;
                         }
                     }
                     // After the action, `read` goes on with the line.
                     let ends = interrupt && (asked.command || !trapped);
                     if !ends {
                         drawing.finish();
+                    } else if !drawing.below {
+                        drawing.screen.leave(shown, &mut drawing.out);
                     }
                     drawing.mark_pastes(false);
                     drawing.write(self);
@@ -684,8 +698,16 @@ impl Shell {
                 traps.interrupting().is_some()
             }
         };
+        let seen = self.traps.arrivals();
         if self.traps.key_signaled() {
             self.follow_signal(drawing.editor, None)?;
+        }
+        let news = self.collect(notify);
+        if !news.is_empty() {
+            drawing.finish();
+            drawing.out.extend(news);
+            drawing.start();
+            return Ok(Waited::Again);
         }
         if interrupted(self) {
             return Ok(Waited::Signal);
@@ -723,7 +745,8 @@ impl Shell {
             }
         }
         let mut byte = [0];
-        match sys::read(0, &mut byte) {
+        let key = self.traps.wait_input(seen);
+        match key.and_then(|()| sys::read(0, &mut byte)) {
             Ok(0) => Ok(Waited::End),
             Ok(_) if self.traps.key_signaled() => {
                 self.follow_signal(drawing.editor, Some(byte[0]))?;
@@ -737,15 +760,7 @@ impl Shell {
             // that is typed ahead can be for a command. Both are Enter.
             Ok(_) if byte[0] == b'\n' && !self.bash && !pastes => Ok(Waited::Key(b'\r')),
             Ok(_) => Ok(Waited::Key(byte[0])),
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => {
-                let news = if notify { self.news() } else { Bytes::new() };
-                if !news.is_empty() {
-                    drawing.finish();
-                    drawing.out.extend(news);
-                    drawing.start();
-                }
-                Ok(Waited::Again)
-            }
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => Ok(Waited::Again),
             Err(error) => Err(error),
         }
     }
@@ -806,9 +821,8 @@ impl Shell {
         match edited {
             Ok(Some(text)) => {
                 let text = text.strip_suffix(b"\n").unwrap_or(&text).to_vec();
-                if !text.is_empty() {
-                    self.error_text(&[&text[..], b"\n"].concat());
-                }
+                // Each line shows when the shell reads it, between what the commands write.
+                self.typing.unseen = !text.is_empty();
                 Ok(Some(text))
             }
             Ok(None) => Ok(None),

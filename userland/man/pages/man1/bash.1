@@ -1029,7 +1029,9 @@ does the same for a script, and for a shell that starts with
 if the variable is set.
 A script that starts with
 .B "\-o history"
-adds its commands to the file, and does not read it. A startup file that unsets
+adds its commands to the file, and does not read it, unless
+.B SHELLOPTS=history
+is in the environment too. Then it reads the file first. A startup file that unsets
 .B HISTFILE
 keeps the commands out of any file.
 .PP
@@ -1402,8 +1404,34 @@ With
 and commands from a pipe, the line that tells that a background job is done comes on the
 standard error before the next command. The original does not write it.
 .IP \(bu 2
-While a prompt waits for a key, a child of another program that came to the shell and has
-ended stays a zombie until the next command. The original collects it at once.
+Ctrl\-Z that is typed in the moment when a job starts stops the job. The original loses such a
+key, and the job runs on. On a very busy Mac, a stop can still be lost while exec replaces a
+program.
+.IP \(bu 2
+A job that stops again by itself after
+.B bg
+does not become the current one. After
+.B "kill \-9"
+of stopped jobs, the lines about them keep + and \-, where the original can have others or none.
+.IP \(bu 2
+With
+.BR "set \-b" ,
+the news of a job starts on a new line at a prompt, and the prompt comes again. The original
+writes it behind the prompt.
+.IP \(bu 2
+After C\-x C\-e, a syntax error leaves $? at 2, and the original leaves 0. An empty text adds no
+entry to the history.
+.IP \(bu 2
+Tab completes the names of commands after do, if, then, and ! too.
+.IP \(bu 2
+In vi mode, = also lists the names that begin with a period.
+.IP \(bu 2
+A completion keeps the quotes that were typed: '/srv/a becomes '/srv/a b'/. The original can
+write /srv/a\e b/ instead.
+.IP \(bu 2
+.B "printf %n"
+is an error. In the original, it sets the variable that the argument names to the number of
+characters so far.
 .IP \(bu 2
 The original shortens the history file as soon as a startup file sets
 .B HISTFILESIZE

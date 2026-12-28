@@ -278,6 +278,16 @@ fn wait_ready(fds: &mut [abi::PollFd], timeout: i32) -> io::Result<()> {
 // would block the pager before it could observe EOF on piped stdin.
 #[cfg(target_os = "macos")]
 pub(crate) fn poll_keys(fd: BorrowedFd<'_>, timeout: std::time::Duration) -> io::Result<bool> {
+    select_keys(fd, Some(timeout), None)
+}
+
+/// The same, or without an end, and with other signals blocked during the wait.
+#[cfg(target_os = "macos")]
+pub(crate) fn select_keys(
+    fd: BorrowedFd<'_>,
+    timeout: Option<std::time::Duration>,
+    mask: Option<u32>,
+) -> io::Result<bool> {
     use std::ptr;
     extern "C" {
         fn pselect(
@@ -303,20 +313,20 @@ pub(crate) fn poll_keys(fd: BorrowedFd<'_>, timeout: std::time::Duration) -> io:
         &mut large
     };
     bits[word] |= 1 << (n as u32 % u32::BITS);
-    let time = abi::Time {
+    let time = timeout.map(|timeout| abi::Time {
         sec: i64::try_from(timeout.as_secs()).unwrap_or(i64::MAX),
         nsec: timeout.subsec_nanos().into(),
-    };
-    // SAFETY: pselect(2) reads and updates nfds bits, and bits has a word for each of
-    // them. It only reads the live timeout, and null pointers omit the other sets and the mask.
+    });
+    // SAFETY: pselect(2) reads and updates nfds bits, and bits has a word for each of them. It
+    // only reads the live timeout and mask, and null pointers omit them and the other sets.
     let ready = unsafe {
         pselect(
             nfds,
             bits.as_mut_ptr(),
             ptr::null_mut(),
             ptr::null_mut(),
-            &time,
-            ptr::null(),
+            time.as_ref().map_or(ptr::null(), ptr::from_ref),
+            mask.as_ref().map_or(ptr::null(), ptr::from_ref),
         )
     };
     checked(ready)?;

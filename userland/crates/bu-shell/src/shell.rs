@@ -308,6 +308,8 @@ pub struct Shell {
     pub entries: usize,
     /// Whether a typed command runs, which the history has already.
     pub runs_typed: bool,
+    /// Whether a command of a list runs, so that one that begins now is inside it.
+    pub inside: bool,
     /// Whether the commands of `PROMPT_COMMAND` run.
     pub prompts: bool,
     /// The command that runs, for `BASH_COMMAND`.
@@ -364,6 +366,8 @@ pub struct Shell {
     /// subshell, which does not.
     pub control: bool,
     pub terminal: Terminal,
+    /// While the processes of a job with the terminal start, the pipe whose end lets them begin.
+    pub gate: Option<(io::PipeReader, io::PipeWriter)>,
     /// The source of the pipeline that runs, which names its job.
     pub text: Rc<[u8]>,
     pub traps: Traps,
@@ -538,6 +542,7 @@ impl Shell {
             invoked: None,
             script: None,
             runs_typed: false,
+            inside: false,
             prompts: false,
             running: None,
             announced: false,
@@ -575,6 +580,7 @@ impl Shell {
             jobs: Jobs::default(),
             control: false,
             terminal: Terminal::default(),
+            gate: None,
             text: Rc::default(),
             traps: Traps::default(),
             trapped: None,
@@ -1381,6 +1387,16 @@ impl Shell {
         }
     }
 
+    /// Run the actions that waited for the user to enter this line, which come before its
+    /// commands.
+    pub fn entered(&mut self, line: Bytes) -> io::Result<Bytes> {
+        if let Err(unwind) = self.run_traps() {
+            self.unwind = Some(unwind);
+            return Err(io::ErrorKind::Interrupted.into());
+        }
+        Ok(line)
+    }
+
     /// The expanded prompt. One that cannot be expanded must not end the
     /// session.
     pub fn prompt(&mut self, first: bool) -> Bytes {
@@ -1424,11 +1440,12 @@ impl Shell {
     /// Read a line that the terminal edits, if there is one.
     pub fn read_plain(&mut self, first: bool) -> io::Result<Option<Bytes>> {
         let notify = first && self.notifies();
-        if notify {
+        if self.interactive {
             self.traps.watch_children();
         }
         let mut prompts = self.interactive;
         loop {
+            let seen = self.traps.arrivals();
             if prompts {
                 if first && !self.bash {
                     self.notify();
@@ -1436,17 +1453,29 @@ impl Shell {
                 let prompt = self.plain_prompt(first);
                 self.error_text(&prompt);
             }
-            let line = read_until(b'\n', || notify || self.traps.interrupting().is_some());
-            match line {
-                Ok((line, _)) => return Ok((!line.is_empty()).then_some(line)),
+            let line = if !self.interactive {
+                Ok(())
+            } else if self.has_news(notify) {
+                Err(io::ErrorKind::Interrupted.into())
+            } else {
+                self.traps.wait_input(seen)
+            };
+            // The rest of a line that the terminal has edited is there, too.
+            let stops = || notify || self.traps.interrupting().is_some();
+            match line.and_then(|()| read_until(b'\n', stops)) {
+                Ok((line, _)) if line.is_empty() => return Ok(None),
+                Ok((line, _)) => return self.entered(line).map(Some),
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
                 Err(error) => return Err(error),
             }
-            self.attend()?;
-            let news = if notify { self.news() } else { Bytes::new() };
+            let news = self.collect(notify);
             prompts = !news.is_empty();
             if prompts {
                 self.error_text(&[b"\n", &news[..]].concat());
+            }
+            // The action for the end of a child waits until the user has entered the line.
+            if self.traps.interrupting().is_some() {
+                self.attend()?;
             }
         }
     }

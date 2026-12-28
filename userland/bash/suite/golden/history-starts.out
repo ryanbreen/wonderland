@@ -360,3 +360,11 @@ other
 echo other >> .bash_history
 history -n
 other
+= env SHELLOPTS=history HISTFILE=.bash_history BASH_ENV=./e bash -o history -c :
+old 1
+old 2
+old 3
+file:
+old 1
+old 2
+old 3
