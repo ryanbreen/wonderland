@@ -4,6 +4,7 @@ use super::{
     arguments::Arguments,
     buffer::Text,
     buffers::{Deletion, Each, Leaving, List, Step},
+    events::Events,
     files,
     folders::Reach,
     maps::{self, MapCommand, Side as Place, Size, WindowCommand},
@@ -95,7 +96,11 @@ pub(crate) enum More {
     Set(Scope),
     /// Look whether other programs changed the files that are open.
     CheckTime,
-    Let,
+    /// A command with expressions, which script.rs runs.
+    Scripted,
+    /// The commands that run by themselves, for events and for the types of files, and those
+    /// of the user's own.
+    Events(Events),
     Messages,
     /// Start to insert, or stop that: the keys that do it.
     Start(u8, u8),
@@ -207,13 +212,13 @@ const COMMANDS: &[(&str, usize, More)] = &[
     ("unhide", 3, More::Opens(Opens::Buffers { loaded: true })),
     ("sunhide", 3, More::Opens(Opens::Buffers { loaded: true })),
     ("drop", 2, More::Opens(Opens::Drop)),
-    ("let", 3, More::Let),
+    ("let", 3, More::Scripted),
     ("messages", 3, More::Messages),
     ("silent", 3, More::Before(Modifier::Silent)),
     ("unsilent", 3, More::Before(Modifier::Unsilent)),
     ("confirm", 4, More::Before(Modifier::Confirm)),
     ("browse", 3, More::Before(Modifier::Plain)),
-    ("noautocmd", 3, More::Before(Modifier::Plain)),
+    ("noautocmd", 3, More::Before(Modifier::NoEvents)),
     ("legacy", 3, More::Before(Modifier::Plain)),
     ("keepmarks", 3, More::Before(Modifier::Plain)),
     ("keepalt", 5, More::Before(Modifier::KeepAlternate)),
@@ -250,26 +255,26 @@ const COMMANDS: &[(&str, usize, More)] = &[
     ("highlight", 2, More::Refused(COLORS)),
     ("colorscheme", 4, More::Refused(COLORS)),
     ("match", 3, More::Refused(COLORS)),
-    ("filetype", 5, More::Refused(PLUGINS)),
+    ("filetype", 5, More::Events(Events::Types)),
     ("runtime", 2, More::Refused(PLUGINS)),
     ("packadd", 2, More::Refused(PLUGINS)),
     ("packloadall", 5, More::Refused(PLUGINS)),
-    ("autocmd", 2, More::Refused(SCRIPT)),
-    ("augroup", 3, More::Refused(SCRIPT)),
-    ("command", 3, More::Refused(SCRIPT)),
-    ("comclear", 4, More::Refused(SCRIPT)),
-    ("execute", 3, More::Refused(SCRIPT)),
-    ("echo", 2, More::Refused(SCRIPT)),
-    ("echomsg", 5, More::Refused(SCRIPT)),
-    ("call", 3, More::Refused(SCRIPT)),
+    ("autocmd", 2, More::Events(Events::Command)),
+    ("augroup", 3, More::Events(Events::Group)),
+    ("command", 3, More::Events(Events::Own)),
+    ("comclear", 4, More::Events(Events::NoOwn)),
+    ("execute", 3, More::Scripted),
+    ("echo", 2, More::Scripted),
+    ("echomsg", 5, More::Scripted),
+    ("call", 3, More::Scripted),
     ("const", 4, More::Refused(SCRIPT)),
-    ("unlet", 3, More::Refused(SCRIPT)),
+    ("unlet", 3, More::Scripted),
     ("function", 2, More::Refused(SCRIPT)),
     ("endfunction", 4, More::Refused(SCRIPT)),
-    ("if", 2, More::Refused(SCRIPT)),
-    ("elseif", 5, More::Refused(SCRIPT)),
-    ("else", 2, More::Refused(SCRIPT)),
-    ("endif", 2, More::Refused(SCRIPT)),
+    ("if", 2, More::Scripted),
+    ("elseif", 5, More::Scripted),
+    ("else", 2, More::Scripted),
+    ("endif", 2, More::Scripted),
     ("for", 3, More::Refused(SCRIPT)),
     ("endfor", 5, More::Refused(SCRIPT)),
     ("while", 2, More::Refused(SCRIPT)),
@@ -287,14 +292,14 @@ const COMMANDS: &[(&str, usize, More)] = &[
     ("exusage", 3, More::Refused(HELP)),
     ("viusage", 3, More::Refused(HELP)),
     ("helpclose", 5, More::Nothing),
-    ("doautocmd", 4, More::Refused(SCRIPT)),
+    ("doautocmd", 4, More::Events(Events::Do)),
     ("doautoall", 7, More::Refused(SCRIPT)),
-    ("delcommand", 4, More::Refused(SCRIPT)),
+    ("delcommand", 4, More::Events(Events::NotOwn)),
     ("sandbox", 3, More::Refused(SCRIPT)),
     ("scriptversion", 7, More::Refused(SCRIPT)),
     ("vim9cmd", 4, More::Refused(SCRIPT)),
     ("vim9script", 5, More::Refused(SCRIPT)),
-    ("setfiletype", 4, More::Refused(PLUGINS)),
+    ("setfiletype", 4, More::Events(Events::Type)),
     (
         "split",
         2,
@@ -674,7 +679,8 @@ impl More {
             | More::First
             | More::Last
             | More::Opens(Opens::Drop)
-            | More::Let
+            | More::Scripted
+            | More::Events(_)
             | More::Messages
             | More::Before(_)
             | More::Encoding
@@ -740,6 +746,7 @@ impl More {
             self,
             More::Normal
                 | More::Refused(SCRIPT)
+                | More::Events(Events::Command | Events::Do | Events::Own)
                 | More::Each(_)
                 | More::EachWindow
                 | More::Placed(_)
@@ -935,7 +942,7 @@ impl Editor {
             return Err("Argument required");
         }
         let name = self.filename(args)?;
-        let mut found = self.found_in_path(&name)?;
+        let mut found = self.found_with_endings(&name)?;
         if found.len() < count {
             let why = if found.is_empty() { NOT_FOUND } else { NO_MORE };
             return Err(self.blame(&name, why));
@@ -1311,7 +1318,17 @@ impl Editor {
             More::Opens(what) => {
                 return self.open_for(what, bang, range.map(|r| r.1), args, input, out);
             }
-            More::Let => return self.let_leader(args),
+            More::Scripted => return Err(SCRIPT),
+            More::Events(what) => match what {
+                Events::Command => return self.autocmd(args, bang, out),
+                Events::Group => return self.augroup(args, bang, out),
+                Events::Do => return self.do_event(args, out),
+                Events::Types => return self.filetype(args, out),
+                Events::Type => return self.set_new_type(args, out),
+                Events::Own => return self.define(args, bang, out),
+                Events::NotOwn => return self.undefine(Some(args)),
+                Events::NoOwn => return self.undefine(None),
+            },
             More::Messages => {
                 for line in self.messages.iter().filter(|line| self.sifts(line)) {
                     out.write_all(&seen(line))

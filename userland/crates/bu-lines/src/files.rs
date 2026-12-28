@@ -426,9 +426,18 @@ impl Editor {
                     }
                     script.push(b);
                 }
-                b'%' | b'#' => {
+                b'%' | b'#' | b'<' => {
                     let rest: Vec<u8> = it.clone().collect();
                     let mut rest = &rest[..];
+                    if b == b'<' {
+                        let file = rest.strip_prefix(b"afile>");
+                        let Some(after) = file.filter(|_| self.events.file.is_some()) else {
+                            script.push(b);
+                            continue;
+                        };
+                        it.nth(5);
+                        rest = after;
+                    }
                     let before = rest.len();
                     let first = names.len();
                     if let Some(listed) = self.listed_names(b, &mut rest)? {
@@ -842,7 +851,7 @@ impl Editor {
     }
     pub(crate) fn pattern_of(&self, arg: &[u8]) -> Result<Pattern> {
         let mut pattern = Pattern::default();
-        if !self.options.ex || !arg.iter().any(|b| b"%#\\~$*?[".contains(b)) {
+        if !self.options.ex || !arg.iter().any(|b| b"%#\\~$*?[<".contains(b)) {
             pattern.text = arg.to_vec();
             return Ok(pattern);
         }
@@ -870,6 +879,10 @@ impl Editor {
                 b'\\' if !rest.is_empty() => {
                     name.push(rest[0]);
                     rest = &rest[1..];
+                }
+                b'<' if rest.starts_with(b"afile>") && self.events.file.is_some() => {
+                    rest = &rest[6..];
+                    name.extend(self.name_for(b, &mut rest)?);
                 }
                 b'*' | b'?' | b'[' => {
                     pattern.wild.push(name.len());
@@ -1086,6 +1099,10 @@ impl Editor {
                 if self.options.ex && !pipe && !self.flag("write") {
                     return Err(UNWRITTEN);
                 }
+                if !pipe && cmd != b'W' {
+                    self.fire("BufWritePre", &name, out)?;
+                }
+                let written = name.clone();
                 // Measured: the line that an empty text has for addresses is not written.
                 let range = range.filter(|_| !self.options.ex || !self.buffer.is_empty());
                 let (lo, hi) = range.unwrap_or((1, self.buffer.len()));
@@ -1206,13 +1223,13 @@ impl Editor {
                             let kept = self.back_up(path);
                             kept.or_else(|why| if force { Ok(()) } else { Err(why) })?;
                         }
-                        let written = file::replace(path, |f| f.write_all(&bytes));
+                        let replaced = file::replace(path, |f| f.write_all(&bytes));
                         let closed = |e: &io::Error| e.kind() == io::ErrorKind::PermissionDenied;
-                        match written {
+                        match replaced {
                             Err(e) if force && self.options.ex && closed(&e) => {
                                 file::overrule(path, &bytes)
                             }
-                            written => written,
+                            replaced => replaced,
                         }
                     };
                     result.map_err(|e| {
@@ -1281,6 +1298,9 @@ impl Editor {
                     }
                 }
                 self.count(bytes.len(), out)?;
+                if !pipe && cmd != b'W' {
+                    self.fire("BufWritePost", &written, out)?;
+                }
             }
         }
         Ok(())

@@ -273,6 +273,8 @@ impl Editor {
         let digits = rest.iter().take_while(|b| b.is_ascii_digit()).count();
         let name = match sign {
             b'%' => &self.name[..],
+            // <afile> is the file of the event whose command runs.
+            b'<' => self.events.file.as_deref().unwrap_or_default(),
             _ if digits == 0 => self.alternate_name(),
             _ => {
                 let number = rest[..digits].iter().fold(0usize, |number, b| {

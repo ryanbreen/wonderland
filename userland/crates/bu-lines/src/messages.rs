@@ -23,6 +23,55 @@ const MESSAGES: &[(&str, &str, bool)] = &[
         true,
     ),
     (super::settings::INVALID, "E474: Invalid argument", true),
+    (super::script::UNDEFINED, "E121: Undefined variable", true),
+    (super::script::NO_FUNCTION, super::script::NO_FUNCTION, true),
+    (
+        super::script::BAD_EXPRESSION,
+        "E15: Invalid expression",
+        true,
+    ),
+    (super::script::ARGUMENTS, super::script::ARGUMENTS, true),
+    (
+        super::script::LOCKED,
+        "E46: Cannot change read-only variable",
+        true,
+    ),
+    (super::script::NO_VARIABLE, "E108: No such variable", true),
+    (super::script::NO_OPTION, "E113: Unknown option", true),
+    (super::script::NO_IF, "E580: :endif without :if", false),
+    (super::script::NO_IF_ELSE, "E581: :else without :if", false),
+    (super::script::MORE_ELSE, "E583: Multiple :else", false),
+    (
+        super::script::NO_FILE,
+        "E168: :finish used outside of a sourced file",
+        false,
+    ),
+    (super::script::OPEN_IF, "E171: Missing :endif", false),
+    (
+        super::own::NO_CAPITAL,
+        "E183: User defined commands must start with an uppercase letter",
+        false,
+    ),
+    (
+        super::own::KNOWN,
+        "E174: Command already exists: add ! to replace it",
+        true,
+    ),
+    (
+        super::own::NO_COMMAND,
+        "E184: No such user-defined command",
+        true,
+    ),
+    (
+        super::own::AMBIGUOUS,
+        "E464: Ambiguous use of user-defined command",
+        false,
+    ),
+    (super::own::NO_BANG, "E477: No ! allowed", false),
+    (super::own::BAD_ATTRIBUTE, super::own::BAD_ATTRIBUTE, true),
+    (super::events::NO_EVENT, super::events::NO_EVENT, true),
+    (super::events::NO_GROUP, "E367: No such group", true),
+    (super::events::NO_KIND, "E216: No such group or event", true),
     (
         super::settings::UNSUPPORTED,
         "E519: Option not supported",
@@ -83,6 +132,18 @@ const MESSAGES: &[(&str, &str, bool)] = &[
     (super::format::NO_ENCODING, super::format::NO_ENCODING, true),
     (super::status::ILLEGAL, "E539: Illegal character", true),
     (super::status::UNBALANCED, "E542: Unbalanced groups", true),
+    (
+        super::status::UNCLOSED,
+        "E540: Unclosed expression sequence",
+        true,
+    ),
+    (super::comments::NO_COLON, "E524: Missing colon", true),
+    (super::comments::EMPTY, "E525: Zero length string", true),
+    (
+        super::modelines::NOT_HERE,
+        "E520: Not allowed in a modeline",
+        true,
+    ),
     (super::files::IGNORED, "E479: No match", false),
     (
         super::files::UNFIT,
@@ -394,6 +455,18 @@ fn when(time: u64) -> String {
     match ago {
         1 => "1 second ago".to_owned(),
         _ => format!("{ago} seconds ago"),
+    }
+}
+
+/// The time now in the form that strftime() has.
+pub(crate) fn clock(format: &[u8]) -> Vec<u8> {
+    let zone = Zone::load(std::env::var("TZ").ok().as_deref());
+    let time = i64::try_from(now()).ok();
+    let time = time.and_then(|time| Timestamp::new(time, 0).ok());
+    let format = String::from_utf8_lossy(format);
+    match (time, zone) {
+        (Some(time), Ok(zone)) => zone.format(time, &format).unwrap_or_default().into_bytes(),
+        _ => Vec::new(),
     }
 }
 

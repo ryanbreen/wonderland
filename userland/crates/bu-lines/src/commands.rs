@@ -233,6 +233,25 @@ pub(crate) fn separator(editor: &Editor, cmd: u8, args: &[u8]) -> Result<Option<
     Ok(None)
 }
 
+/// Where a command ends that does not run, if another follows after a bar.
+pub(crate) fn command_line_end(editor: &Editor, line: &[u8]) -> Option<usize> {
+    let mut s = after_address(line)?;
+    let at = |s: &[u8]| line.len() - s.len();
+    loop {
+        s = s.trim_ascii_start();
+        let mut args = s;
+        let Some((what, _)) = more::command(&mut args) else {
+            let (command, _) = ex_command(&mut s).ok()?;
+            let end = separator(editor, command, s).ok()??;
+            return Some(at(s) + end);
+        };
+        if what.modifier(args).is_none() {
+            return Some(at(args) + what.end(editor, args)?);
+        }
+        s = args;
+    }
+}
+
 /// A command with nothing before it but its address.
 fn bare(line: &[u8]) -> &[u8] {
     let range = |b: &u8| !b.is_ascii_alphabetic() && *b != b'&';
@@ -415,6 +434,8 @@ pub(crate) struct Waiting {
     sources: Vec<(Vec<u8>, usize)>,
     /// Which command of the command line it is from, if from any.
     caller: Option<usize>,
+    /// The parts of each :if that it is in.
+    branches: Vec<super::script::Branch>,
 }
 
 impl Waiting {
@@ -465,9 +486,11 @@ impl Editor {
             step: Later::Lines(text, global),
             sources,
             caller,
+            branches,
         }) = self.later.back_mut()
         {
-            if (*global, *caller) == here && *sources == self.sources {
+            let same = *sources == self.sources && *branches == self.branches;
+            if (*global, *caller) == here && same {
                 text.push(b'\n');
                 text.extend_from_slice(list);
                 return;
@@ -481,6 +504,7 @@ impl Editor {
             step,
             sources: self.sources.clone(),
             caller: self.caller,
+            branches: self.branches.clone(),
         });
     }
     /// Run some of what a substitution kept waiting, as if at its place. Returns whether that
@@ -489,6 +513,7 @@ impl Editor {
     pub(crate) fn resume(&mut self, waiting: Waiting, out: &mut dyn Write) -> Result<bool> {
         let sources = std::mem::replace(&mut self.sources, waiting.sources);
         let caller = std::mem::replace(&mut self.caller, waiting.caller);
+        let branches = std::mem::replace(&mut self.branches, waiting.branches);
         let result = match self.step(waiting.step, out) {
             Err(error) if self.caller.is_some() || !self.sources.is_empty() => {
                 self.report_there(error, out).map(|()| false)
@@ -496,6 +521,7 @@ impl Editor {
             result => result.map(|()| true),
         };
         (self.sources, self.caller) = (sources, caller);
+        self.branches = branches;
         result
     }
     /// Say what is wrong at the place that a step came from.
@@ -1180,6 +1206,11 @@ impl Editor {
                 return Ok(());
             }
         }
+        if ex {
+            if let Some(result) = self.scripted(s, next, input, out) {
+                return result;
+            }
+        }
         // The numbers before some commands are not those of lines.
         let start = s;
         let counted = if ex { self.counted(&mut s)? } else { None };
@@ -1221,6 +1252,11 @@ impl Editor {
             }
             let n = range.map_or(self.after_dot(), |r| r.1);
             return self.print(n, n, b'p', out);
+        }
+        if ex && s.first().is_some_and(u8::is_ascii_uppercase) {
+            if let Some(result) = self.run_own(s, range, next, input, out) {
+                return result;
+            }
         }
         // ed has none of these, and its own commands start with the same letters.
         if let Some((what, bang)) = ex.then(|| more::command(&mut s)).flatten() {

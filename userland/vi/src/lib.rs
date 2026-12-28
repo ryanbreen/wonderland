@@ -428,9 +428,12 @@ pub fn run_with_args(
         editor.asker = Some(console.clone());
     }
     editor.opening = true;
+    // The commands of an event can type keys, and what they say is seen when the screen is there.
+    editor.typist = Some(Box::new(Visual::typist()));
+    let mut told = Vec::new();
     if let Some(tag) = tag {
         // This comes first, because without it the first file of the list is opened next.
-        if let Err(e) = editor.go_to_tag(tag.as_bytes(), 1, false, &mut io::sink()) {
+        if let Err(e) = editor.go_to_tag(tag.as_bytes(), 1, false, &mut told) {
             return match console.end(e) {
                 Some(status) => status,
                 None => diag.error(e, 1),
@@ -445,7 +448,7 @@ pub fn run_with_args(
         let result = if recover {
             editor.recover(file.as_bytes(), true)
         } else {
-            editor.open(file.as_bytes(), &mut io::sink())
+            editor.open(file.as_bytes(), &mut told)
         };
         if let Err(e) = result {
             return match console.end(e) {
@@ -474,9 +477,13 @@ pub fn run_with_args(
         }
         editor.open_input(data);
     }
+    if !visual && io::stdout().write_all(&told).is_err() {
+        return diag.error("cannot write", 1);
+    }
     if script {
-        editor.typist = Some(Box::new(Visual::typist()));
-        return editor.session(None, &initial).into();
+        let status = editor.session(None, &initial);
+        editor.leave(&mut io::stdout());
+        return status.into();
     }
     if files.len() > 1 {
         if let Err(e) = writeln!(io::stdout(), "{} files to edit", files.len()) {
@@ -508,13 +515,25 @@ pub fn run_with_args(
             return diag.error(bu_diag::write_error(&e), 1);
         }
     }
+    let mut note = note.into_bytes();
+    if visual && !told.is_empty() && !note.is_empty() {
+        // What the size of the file is comes first where there is more to say.
+        note.push(b'\n');
+        told.splice(0..0, std::mem::take(&mut note));
+    }
     if visual {
-        vi.start(
-            note.into_bytes(),
-            std::mem::take(&mut initial),
-            tag.is_none(),
-        );
+        vi.start(note, std::mem::take(&mut initial), tag.is_none());
         vi.editor.opened();
+        if !told.is_empty() {
+            told.append(&mut vi.unseen);
+            vi.unseen = told;
+        }
+    }
+    let mut said = Vec::new();
+    vi.fire("VimEnter", &mut said);
+    match visual {
+        true => vi.unseen.append(&mut said),
+        false => drop(io::stdout().write_all(&said)),
     }
     while !vi.editor.done() {
         if !visual {
@@ -529,6 +548,7 @@ pub fn run_with_args(
             };
             initial.clear();
             if !vi.editor.take_visual() {
+                vi.editor.leave(&mut io::stdout());
                 return status.into();
             }
             vi.editor.ask = true;
@@ -551,6 +571,8 @@ pub fn run_with_args(
             Err(e) => return diag.error(e, 1),
         }
     }
+    vi.editor.typist = Some(Box::new(Visual::typist()));
+    vi.editor.leave(&mut io::stdout());
     vi.editor.exit.unwrap_or(0).into()
 }
 
@@ -601,7 +623,14 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
         if let Some(active) = &mut parts.screen {
             let (rows, cols) = parts.tty.size();
             bu_lines::begin_work();
-            let (mut lines, row, col) = vi.frame(rows, cols);
+            let before = vi.screen;
+            let (mut lines, mut row, mut col) = vi.frame(rows, cols);
+            if before != (rows, cols) && before.0 > 0 && vi.editor.awaits("VimResized") {
+                let mut said = Vec::new();
+                vi.fire("VimResized", &mut said);
+                vi.print(&said, rows);
+                (lines, row, col) = vi.frame(rows, cols);
+            }
             if vi.inserting && vi.editor.flag("slowopen") && previous.len() == lines.len() {
                 for (i, line) in lines.iter_mut().enumerate() {
                     if i + 1 != row && i + 1 != rows {
@@ -628,6 +657,7 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
             ring = false;
             parts.drawn = lines;
             parts.title.set(vi.title())?;
+            parts.shape.set(&vi.editor)?;
         }
         let patience = vi.patience();
         let pause = vi.editor.copy_waits().filter(|pause| *pause < patience);

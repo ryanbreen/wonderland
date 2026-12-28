@@ -4,7 +4,7 @@ use crate::edit::{Visual, ESCAPE, TEXT};
 use crate::motion::{next, Pos, Shape};
 use crate::rows::Rows;
 use bu_bytes::{ByteSlice, Unit};
-use bu_lines::{coded, Columns, ListChars};
+use bu_lines::{coded, settings::FillChars, Columns, ListChars};
 use bu_screen::Key;
 use std::borrow::Cow;
 
@@ -529,6 +529,14 @@ impl Visual {
         }
     }
 
+    pub(crate) fn fill_chars(&self) -> FillChars {
+        // The option takes no value that has a mistake.
+        FillChars::parse(self.editor.value("fillchars")).unwrap_or(FillChars {
+            vert: '|',
+            eob: '~',
+            lastline: '@',
+        })
+    }
     pub(crate) fn list_chars(&self) -> ListChars {
         ListChars::parse(self.editor.value("listchars")).unwrap_or_default()
     }
@@ -550,13 +558,15 @@ impl Visual {
         let block = self.block();
         let chars = self.list_chars();
         let list = Some(&chars).filter(|_| self.editor.flag("list"));
+        let fill = self.fill_chars();
+        let mut end = [0; 4];
         let mut out: Vec<Painted> = Vec::with_capacity(height);
         let mut cursor = (1, 1);
         let mut row = self.top;
         while out.len() < height {
             if row > self.end() {
                 out.push(Painted {
-                    text: b"~".to_vec(),
+                    text: fill.eob.encode_utf8(&mut end).as_bytes().to_vec(),
                     cells: 1,
                 });
                 continue;
@@ -567,7 +577,8 @@ impl Visual {
             let tall = self.tall(row).saturating_sub(skip);
             let cut = tall > room && row > self.top && here.row != row;
             if cut && !(truncated || last_line) {
-                out.resize(height, self.marks(b"@", number));
+                let last = fill.lastline.encode_utf8(&mut end);
+                out.resize(height, self.marks(last.as_bytes(), 1, number));
                 break;
             }
             room -= usize::from(cut && truncated);
@@ -671,14 +682,17 @@ impl Visual {
             if room > 0 {
                 out.extend(painted);
             }
+            let last = fill.lastline.encode_utf8(&mut end);
             if cut && truncated {
-                out.push(self.marks(b"@@@", 0));
+                out.push(self.marks(last.as_bytes(), 3, 0));
             } else if let Some(last) = out.last_mut().filter(|_| cut) {
+                let lastline = fill.lastline.to_string();
                 let left = self.width().saturating_sub(3);
                 last.text = clip(&last.text, left);
                 let short = left.saturating_sub(last.cells);
                 last.text.resize(last.text.len() + short, b' ');
-                last.text.extend(&b"@@@"[..self.width() - left]);
+                let more = lastline.repeat(self.width() - left);
+                last.text.extend(more.bytes());
                 last.cells = self.width();
             }
             row += 1;
@@ -711,11 +725,11 @@ impl Visual {
     }
 
     /// Rows that show that a line does not fit.
-    fn marks(&self, text: &[u8], indent: usize) -> Painted {
-        let text = &text[..text.len().min(self.width() - indent)];
+    fn marks(&self, mark: &[u8], count: usize, indent: usize) -> Painted {
+        let count = count.min(self.width() - indent);
         Painted {
-            text: [&vec![b' '; indent], text].concat(),
-            cells: indent + text.len(),
+            text: [vec![b' '; indent], mark.repeat(count)].concat(),
+            cells: indent + count,
         }
     }
 
@@ -726,6 +740,15 @@ impl Visual {
         self.editor.set_screen(rows);
         self.editor.cols = Some(cols);
         self.fit();
+        self.editor.mode = match (self.asking, self.inserting, self.anchor) {
+            (Some(_), ..) => "c",
+            (_, true, _) if self.insertion.replacing() => "R",
+            (_, true, _) => "i",
+            (_, _, Some((_, Shape::Lines))) => "V",
+            (_, _, Some((_, Shape::Block))) => "\x16",
+            (_, _, Some(_)) => "v",
+            _ => "n",
+        };
 
         // While a search is typed, the screen shows where it goes.
         let shown = self.preview();

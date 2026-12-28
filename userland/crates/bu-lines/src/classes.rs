@@ -3,8 +3,91 @@
 //! Vim 9.1 gave them with its `charclass()` function. Each entry starts a range of code
 //! points that ends where the next one starts.
 
+use std::cell::Cell;
+
+/// One bit for each of the first 256 characters.
+type Set = [u64; 4];
+
+thread_local! {
+    /// What iskeyword makes of the first 256 characters, if it is not what it is at first.
+    static WORDS: Cell<Option<Set>> = const { Cell::new(None) };
+}
+
+/// The characters that a value of iskeyword names: Vim's reference manual, isfname. None if
+/// a part of it means nothing.
+pub(crate) fn words(value: &[u8]) -> Option<Set> {
+    let mut set = Set::default();
+    let mut rest = value;
+    let mut put = |c: u8, on: bool| {
+        let bit = 1 << (c % 64);
+        let part = &mut set[usize::from(c / 64)];
+        *part = if on { *part | bit } else { *part & !bit };
+    };
+    // A character, or its number.
+    let one = |rest: &mut &[u8]| {
+        let digits = rest.iter().take_while(|b| b.is_ascii_digit()).count();
+        if digits > 0 {
+            let (number, tail) = rest.split_at(digits);
+            *rest = tail;
+            return std::str::from_utf8(number).ok()?.parse::<u8>().ok();
+        }
+        let (&b, tail) = rest.split_first()?;
+        *rest = tail;
+        Some(b)
+    };
+    while !rest.is_empty() {
+        let on = rest.len() == 1 || rest[0] != b'^';
+        if !on {
+            rest = &rest[1..];
+        }
+        let letters = rest[0] == b'@' && !rest[1..].starts_with(b"-");
+        let low = one(&mut rest)?;
+        let high = match rest {
+            [b'-', tail @ ..] if !tail.is_empty() => {
+                rest = tail;
+                one(&mut rest)?
+            }
+            _ => low,
+        };
+        if low > high {
+            return None;
+        }
+        if letters {
+            let more = [0xb5].into_iter().chain(0xc0..=0xff);
+            (b'A'..=b'Z')
+                .chain(b'a'..=b'z')
+                .chain(more)
+                .for_each(|c| put(c, on));
+        } else {
+            (low..=high).for_each(|c| put(c, on));
+        }
+        rest = match rest {
+            [] => rest,
+            [b',', tail @ ..] if !tail.is_empty() => tail,
+            _ => return None,
+        };
+    }
+    Some(set)
+}
+/// Use a value of iskeyword from now on.
+pub(crate) fn set_words(value: &[u8]) {
+    WORDS.set(words(value));
+}
+/// Whether a byte is a character of a word, or a part of one that ASCII does not have.
+pub fn is_word(b: u8) -> bool {
+    !b.is_ascii() || class(b.into()) == 2
+}
+
 /// The class of a character.
 pub fn class(c: char) -> u16 {
+    if let Some(set) = WORDS.get().filter(|_| u32::from(c) < 256) {
+        let c = u32::from(c);
+        return match set[c as usize / 64] >> (c % 64) & 1 {
+            _ if matches!(c, 9 | 0x20 | 0xa0) => 0,
+            1 => 2,
+            _ => 1,
+        };
+    }
     let next = STARTS.partition_point(|&(start, _)| start <= u32::from(c));
     next.checked_sub(1).map_or(1, |at| STARTS[at].1)
 }

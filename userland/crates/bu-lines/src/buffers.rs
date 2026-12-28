@@ -495,8 +495,58 @@ impl Editor {
         };
         self.arrive_at((self.buffer.dot, col));
     }
-    /// Make a file the one that is edited: a known one by its number, or with 0 a new one.
+    /// Make a file the one that is edited, and run the commands for that.
     fn enter(&mut self, number: usize, name: &[u8], keep: bool, out: &mut dyn Write) -> Result<()> {
+        let (before, old) = (self.number, self.name.clone());
+        let here = self
+            .other_file(number)
+            .is_some_and(|other| other.text.is_some());
+        if before != number && !self.opening {
+            self.fire("BufLeave", &old, out)?;
+        }
+        self.take_file(number, name, keep, out)?;
+        // Where the cursor goes is known, and a command can take it elsewhere.
+        let name = self.name.clone();
+        if !here && !name.is_empty() {
+            let new = self.disk == Disk::Missing;
+            let event = if new { "BufNewFile" } else { "BufReadPost" };
+            self.with_place(|editor| editor.fire(event, &name, out))?;
+            if self.number == number {
+                self.follow_modelines(out)?;
+            }
+        }
+        if before != self.number || !here {
+            self.with_place(|editor| {
+                editor.fire("BufEnter", &name, out)?;
+                match editor.showing {
+                    // A window has the file already.
+                    true => Ok(()),
+                    false => editor.fire("BufWinEnter", &name, out),
+                }
+            })?;
+        }
+        Ok(())
+    }
+    /// Run commands with the cursor where it goes, and keep the place that they leave it at.
+    fn with_place(&mut self, run: impl FnOnce(&mut Self) -> Result<()>) -> Result<()> {
+        let before = (self.buffer.dot, self.cursor);
+        let state = (self.typed, self.moved, self.jumped, self.loaded);
+        let went = self.went.take();
+        let result = run(self);
+        self.went = match (self.buffer.dot, self.cursor) == before {
+            true => went,
+            false => Some((self.buffer.dot, Some(self.cursor))),
+        };
+        (self.typed, self.moved, self.jumped, self.loaded) = state;
+        result
+    }
+    fn take_file(
+        &mut self,
+        number: usize,
+        name: &[u8],
+        keep: bool,
+        out: &mut dyn Write,
+    ) -> Result<()> {
         let back = std::mem::take(&mut self.back);
         self.not_aside()?;
         self.quiet = true;
@@ -1563,7 +1613,9 @@ impl Editor {
         let name = self.name_of(number).ok_or(UNKNOWN)?.to_vec();
         let jumping = std::mem::replace(&mut self.jumping, true);
         let (note, left) = (std::mem::take(&mut self.note), self.number);
+        self.showing = true;
         let result = self.enter(number, &name, keep, out);
+        self.showing = false;
         self.jumping = jumping;
         self.note = note;
         (self.loaded, self.went) = (false, None);

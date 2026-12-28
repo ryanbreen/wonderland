@@ -5,6 +5,7 @@ use crate::{
 };
 
 pub(crate) const ILLEGAL: &str = "Illegal character";
+pub(crate) const UNCLOSED: &str = "Unclosed expression sequence";
 pub(crate) const UNBALANCED: &str = "Unbalanced groups";
 /// The items that show something of the text. Those for a quickfix list, a preview, a keymap,
 /// a help file, or a file type show nothing, because there are none of these here.
@@ -14,6 +15,8 @@ pub enum Item {
     Text(Vec<u8>),
     Field(u8, Size),
     Group(Vec<Item>, Size),
+    /// The value of an expression.
+    Value(Vec<u8>, Size),
     /// What comes after it is at the right end.
     Spread,
     /// A line that is too long is cut here.
@@ -30,9 +33,15 @@ pub struct Size {
 
 /// Read a format, or say what is wrong with it.
 pub fn parse(format: &[u8]) -> Result<Vec<Item>> {
-    match format.starts_with(b"%!") {
-        true => Err(SCRIPT),
-        false => items(&mut &format[..], false),
+    items(&mut &format[..], false)
+}
+impl crate::Editor {
+    /// The items of an option that has a format, or an expression that makes one after "%!".
+    pub fn format_of(&self, value: &[u8]) -> Result<Vec<Item>> {
+        match value.strip_prefix(b"%!") {
+            Some(expression) => parse(&self.text_of(expression)?),
+            None => parse(value),
+        }
     }
 }
 fn items(rest: &mut &[u8], inside: bool) -> Result<Vec<Item>> {
@@ -71,7 +80,14 @@ fn items(rest: &mut &[u8], inside: bool) -> Result<Vec<Item>> {
             b'(' => Item::Group(items(rest, true)?, size),
             b')' if inside => return Ok(found),
             b')' => return Err(UNBALANCED),
-            b'{' => return Err(SCRIPT),
+            // One whose value is another format, and one that is a call of a function.
+            b'{' if rest.starts_with(b"%") => return Err(SCRIPT),
+            b'{' => {
+                let end = rest.iter().position(|&b| b == b'}').ok_or(UNCLOSED)?;
+                let expression = rest[..end].to_vec();
+                *rest = &rest[end + 1..];
+                Item::Value(expression, size)
+            }
             b'#' => return Err(COLORS),
             b'*' if numbered => return Err(COLORS),
             b'*' => continue,
@@ -83,6 +99,15 @@ fn items(rest: &mut &[u8], inside: bool) -> Result<Vec<Item>> {
         true => Err(UNBALANCED),
         false => Ok(found),
     }
+}
+/// The expressions in a format.
+pub(crate) fn expressions(items: &[Item]) -> Vec<&[u8]> {
+    let of = |item| match item {
+        &Item::Value(ref expression, _) => vec![&expression[..]],
+        Item::Group(items, _) => expressions(items),
+        _ => Vec::new(),
+    };
+    items.iter().flat_map(of).collect()
 }
 fn take(rest: &mut &[u8], sign: u8) -> bool {
     let tail = rest.strip_prefix(&[sign][..]);

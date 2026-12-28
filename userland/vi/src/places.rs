@@ -170,14 +170,14 @@ impl Visual {
         if name.is_empty() {
             return Err(NO_NAME);
         }
-        let mut found = self.editor.found_in_path(&name)?;
+        let mut found = self.editor.found_with_endings(&name)?;
         if found.is_empty() {
             // What is said around a name can end with one of these.
             let shorter = name.trim_ascii_end();
             let marks = shorter.iter().rev().take_while(|b| b".,:;!".contains(b));
             let length = shorter.len() - marks.count();
             if (1..name.len()).contains(&length) {
-                found = self.editor.found_in_path(&name[..length])?;
+                found = self.editor.found_with_endings(&name[..length])?;
             }
         }
         if found.len() < count.max(1) {

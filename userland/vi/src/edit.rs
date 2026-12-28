@@ -28,9 +28,7 @@ pub(crate) const fn control(key: u8) -> u8 {
 }
 
 /// A word of an abbreviation or a tag.
-pub fn word(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || b == b'_' || !b.is_ascii()
-}
+pub use bu_lines::classes::is_word as word;
 
 // Local resource limit for expansion of a counted command. Reject an
 // excessive count before starting an edit, including multiplied counts.
@@ -1795,6 +1793,7 @@ impl Visual {
         self.locate();
         self.editor.table = false;
         (self.editor.hushed, self.editor.redrawn) = (false, false);
+        self.editor.mode = "n";
         self.editor.refitted = false;
         // In screen mode these commands traverse the same history as
         // u and Ctrl-R. Scripted ex retains its compatibility toggle.
@@ -1871,7 +1870,7 @@ impl Visual {
         let result = match name.trim_ascii() {
             b"ju" | b"jum" | b"jump" | b"jumps" => self.list_jumps(out),
             b"changes" => self.list_changes(out),
-            _ => self.run_command(|editor| editor.command(whole, text, out)),
+            _ => self.run_command(|editor| editor.whole_command(whole, text, out)),
         };
         let result = match result {
             // A line past the end alone is the last one.
