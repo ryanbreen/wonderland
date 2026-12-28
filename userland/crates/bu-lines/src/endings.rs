@@ -2,7 +2,7 @@
 //! cmdline-completion.
 use super::{
     commands::{self, after_address},
-    maps, more, settings, Editor,
+    kinds, maps, more, settings, Editor,
 };
 use std::{
     collections::BTreeSet, ffi::OsStr, fs, os::unix::ffi::OsStrExt, os::unix::fs::PermissionsExt,
@@ -25,6 +25,9 @@ enum Kind {
     /// The names of the argument list.
     Arguments,
     Options,
+    /// The types of files.
+    Types,
+    Tags,
     /// Another command.
     Command,
 }
@@ -40,6 +43,8 @@ impl Kind {
             "cd" | "chdir" => Self::Folders,
             "buffer" | "sbuffer" | "bdelete" | "bwipeout" | "bunload" => Self::Buffers,
             "set" | "setlocal" | "setglobal" => Self::Options,
+            "setfiletype" => Self::Types,
+            "tag" | "stag" | "tselect" | "stselect" | "tjump" | "stjump" => Self::Tags,
             "vertical" | "aboveleft" | "leftabove" | "belowright" | "rightbelow" | "topleft"
             | "botright" | "tab" | "windo" | "tabdo" | "bufdo" | "argdo" => Self::Command,
             _ => return None,
@@ -95,11 +100,18 @@ impl Editor {
             let letters = rest.iter().take_while(|b| b.is_ascii_alphabetic()).count();
             let (name, args) = rest.split_at(letters);
             if args.is_empty() {
-                let all = command_names().into_iter();
-                let found = all.filter(|full| full.as_bytes().starts_with(name));
+                let all = command_names().into_iter().map(str::as_bytes);
+                let mut all: Vec<_> = self.own_names().chain(all).collect();
+                all.sort_unstable();
+                let found = all.into_iter().filter(|full| full.starts_with(name));
                 return Some((from, found.map(plain).collect()));
             }
-            let name = command_named(name)?;
+            // An own command that has no names of files as arguments has nothing to offer.
+            let name = match self.has_command(name) {
+                true if self.own_takes_files(name) => "edit",
+                true => return None,
+                false => command_named(name)?,
+            };
             let args = args.strip_prefix(b"!").unwrap_or(args);
             let after = |at: usize| args.get(at + 1..).unwrap_or_default();
             if matches!(name, "global" | "vglobal") {
@@ -153,6 +165,12 @@ impl Editor {
                         name: name.clone(),
                     };
                     found.map(ending).collect()
+                }
+                Kind::Tags => self.tag_names(word).into_iter().map(plain).collect(),
+                Kind::Types => {
+                    let found = kinds::names().filter(|name| name.as_bytes().starts_with(word));
+                    let found: BTreeSet<_> = found.collect();
+                    found.into_iter().map(plain).collect()
                 }
                 Kind::Options => return Some(self.option_endings(line, word)),
                 Kind::Command => return None,

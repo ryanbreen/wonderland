@@ -10,11 +10,13 @@ pub mod classes;
 mod columns;
 pub mod command_line;
 mod commands;
+pub mod comments;
 mod confirm;
 mod digraphs;
 pub mod display;
 mod encoding;
 mod endings;
+mod events;
 mod extended;
 mod file;
 mod files;
@@ -23,17 +25,23 @@ mod folders;
 mod format;
 mod interrupt;
 mod journal;
+mod kinds;
 mod maps;
 mod messages;
+mod modelines;
 mod modifiers;
 mod more;
 mod names;
 mod openers;
 mod outside;
+mod own;
 pub mod pattern;
+mod picks;
 mod recovery;
 mod redirect;
 mod replace;
+mod script;
+mod session;
 pub mod settings;
 mod sources;
 mod startup;
@@ -44,6 +52,7 @@ mod tags;
 #[cfg(test)]
 mod tests;
 mod typed;
+mod undofile;
 mod windows;
 
 use bu_bytes::{ByteSlice, Charset, Unit};
@@ -65,6 +74,8 @@ pub use modifiers::unmodified;
 pub use names::absolute;
 pub use openers::{Answer, Asks, Opener, REFUSED};
 pub use pattern::Pattern;
+pub use picks::PICK;
+pub use session::{Session, Way};
 pub use settings::{is_key, lengths, ListChars, Local};
 use sources::names_in;
 pub use sources::{in_name, Reader};
@@ -74,7 +85,7 @@ use std::{
     io::{self, BufRead, IsTerminal, Write},
     rc::Rc,
 };
-pub use tags::TagStack;
+pub use tags::{TagStack, Tags};
 
 type Result<T> = std::result::Result<T, &'static str>;
 /// A line, and a column if one is known.
@@ -132,6 +143,8 @@ pub fn without_controls(text: &[u8]) -> Vec<u8> {
 pub struct Options {
     /// The startup file to use, or NONE, NORC, or DEFAULTS.
     pub startup: Option<std::ffi::OsString>,
+    /// Nothing below ~/.vim counts.
+    pub clean: bool,
     /// Commands to run before any startup file.
     pub before: Vec<Vec<u8>>,
     /// That file can have what Vim has and vi has not, from its first line on.
@@ -215,6 +228,10 @@ pub struct Editor {
     pub trails: BTreeMap<usize, Trail>,
     /// Whether a jump goes to another file now, which leaves no new one.
     jumping: bool,
+    /// What the function mode says: n, i, R, v, V, Ctrl-V, or c.
+    pub mode: &'static str,
+    /// Whether a window that has the file already is entered.
+    showing: bool,
     /// Whether the last file of the argument list was here, and for how many commands more
     /// one that ends the editor does not fail though it was not.
     all_seen: bool,
@@ -247,6 +264,8 @@ pub struct Editor {
     pub stopping: bool,
     /// Whether the command that runs is one of :confirm.
     confirming: bool,
+    /// :browse runs a command.
+    browsing: bool,
     /// Whether it asked for the screen to be drawn.
     pub redrawn: bool,
     /// Whether :retab gave the lines other blanks, so that the cursor's column holds
@@ -258,6 +277,17 @@ pub struct Editor {
     settings: settings::Settings,
     recovery: recovery::Recovery,
     maps: maps::Maps,
+    events: events::Registry,
+    /// The variables of :let, by their names with the letter of their scope.
+    variables: BTreeMap<Vec<u8>, script::Value>,
+    /// The parts of each :if that is open.
+    branches: Vec<script::Branch>,
+    /// Whether :finish ends the file whose commands run.
+    ended: bool,
+    /// The commands of the user's own.
+    own: Vec<own::Own>,
+    /// Whether :set gave the option filetype a value.
+    kind_set: bool,
     /// What types the keys of :normal.
     pub typist: Option<Box<dyn Typist>>,
     /// Whether the last command left the cursor where it goes, whether it went to a line,
@@ -284,6 +314,8 @@ pub struct Editor {
     pub caller: Option<usize>,
     /// Whether it was said that an error was one of the command line.
     pub headed: bool,
+    /// What the last sessions left, and what the next one gets.
+    pub session: Session,
     /// What :messages shows.
     pub messages: Vec<Vec<u8>>,
     last_macro: Option<u8>,
@@ -317,6 +349,8 @@ pub struct Editor {
     /// A screen editor's column, and the text that it has selected.
     pub cursor: usize,
     pub tag_stack: TagStack,
+    /// A list that waits for the number of one of its lines.
+    picking: Option<commands::Waiting>,
     pub area: Option<pattern::Area>,
     last_sub: Option<substitute::Substitution>,
     /// Whether the screen asks before each change of a substitution that wants it, and the
@@ -609,6 +643,21 @@ impl Editor {
             self.forget_modifiers();
         }
         self.grouped(|editor| editor.execute(line, input, out))
+    }
+    /// The same where nothing can come after the line, so that each :if has to end in it.
+    pub fn whole_command(
+        &mut self,
+        line: &[u8],
+        input: &mut dyn BufRead,
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        let open = self.branches.len();
+        let result = self.command(line, input, out);
+        if self.waits() || self.branches.len() <= open {
+            return result;
+        }
+        self.branches.truncate(open);
+        result.and(Err(script::OPEN_IF))
     }
     /// What :keepjumps and :lockmarks left to do is about the command that they were for.
     pub fn forget_modifiers(&mut self) {

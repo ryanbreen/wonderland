@@ -7,6 +7,12 @@ pub(crate) enum Value {
     Number(usize),
 }
 
+/// What an item asks for: a field, or the value of an expression.
+pub(crate) enum Key<'a> {
+    Field(u8),
+    Value(&'a [u8]),
+}
+
 /// The width that a group at the start of a format asks for.
 pub(crate) fn asked_width(items: &[Item]) -> Option<usize> {
     match items.first() {
@@ -15,7 +21,7 @@ pub(crate) fn asked_width(items: &[Item]) -> Option<usize> {
     }
 }
 /// The line that the format makes, in so many columns.
-pub(crate) fn show(items: &[Item], columns: usize, value: &dyn Fn(u8) -> Value) -> Vec<u8> {
+pub(crate) fn show(items: &[Item], columns: usize, value: &dyn Fn(&Key<'_>) -> Value) -> Vec<u8> {
     let mut line = Line::default();
     line.put(items, value);
     let cells = PLAIN.width(&line.text);
@@ -45,7 +51,7 @@ struct Line {
 
 impl Line {
     /// Add some items. Returns whether one of them that is no text of the format shows.
-    fn put(&mut self, items: &[Item], value: &dyn Fn(u8) -> Value) -> bool {
+    fn put(&mut self, items: &[Item], value: &dyn Fn(&Key<'_>) -> Value) -> bool {
         let mut shows = false;
         for item in items {
             match item {
@@ -60,7 +66,7 @@ impl Line {
                 // Measured: the first one counts.
                 Item::Cut => self.cut = self.cut.or(Some(self.text.len())),
                 Item::Field(key, size) => {
-                    let mut text = match value(*key) {
+                    let mut text = match value(&Key::Field(*key)) {
                         Value::Text(text) => text,
                         Value::Number(n) => digits(n, *key, *size),
                     };
@@ -71,6 +77,13 @@ impl Line {
                     self.valued |= !text.is_empty();
                     shows |= !text.is_empty();
                     self.text.extend(sized(text, *size));
+                }
+                Item::Value(expression, size) => {
+                    if let Value::Text(text) = value(&Key::Value(expression)) {
+                        self.valued |= !text.is_empty();
+                        shows |= !text.is_empty();
+                        self.text.extend(sized(text, *size));
+                    }
                 }
                 Item::Group(items, size) => {
                     let start = (self.text.len(), self.spreads.len());
@@ -158,12 +171,13 @@ mod tests {
 
     #[test]
     fn a_format_makes_the_line_that_vim_shows() {
-        let value = |key| match key {
-            b'l' => Value::Number(6),
-            b'L' => Value::Number(1_234_567),
-            b'f' => Value::Text(b"a/f.txt".to_vec()),
-            b'V' => Value::Text(b"-10".to_vec()),
-            b'R' => Value::Text(b",RO".to_vec()),
+        let value = |key: &Key<'_>| match key {
+            Key::Field(b'l') => Value::Number(6),
+            Key::Field(b'L') => Value::Number(1_234_567),
+            Key::Field(b'f') => Value::Text(b"a/f.txt".to_vec()),
+            Key::Field(b'V') => Value::Text(b"-10".to_vec()),
+            Key::Field(b'R') => Value::Text(b",RO".to_vec()),
+            Key::Value(expression) => Value::Text(expression.to_vec()),
             _ => Value::Text(Vec::new()),
         };
         for (format, line) in [
@@ -171,6 +185,7 @@ mod tests {
             ("%-9f|%3l|%03l|", "a/f.txt  |  6|006|"),
             ("%.4f|", "<txt|"),
             ("%(%m%)x%( [%M]%)y%(<%f>%)", "xy<a/f.txt>"),
+            ("%5{abc}|%-5{abc}|%(<%{}>%)", "  abc|abc  |"),
             ("%.5L", "123>4"),
             ("%R%m%R|%R", "RO,RO|RO"),
             ("%5(%l%V%)|%-6(%l%V%)|", " 6-10|6-10  |"),
@@ -212,7 +227,7 @@ mod tests {
             ("a%", "Illegal character"),
             ("%(a", "Unbalanced groups"),
             ("%)", "Unbalanced groups"),
-            ("%{&ff}", "Vim's script language is not here"),
+            ("%{%x%}", "Vim's script language is not here"),
         ] {
             let found = parse(format.as_bytes()).err();
             assert_eq!(found, Some(error), "{format}");

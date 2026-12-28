@@ -6,11 +6,10 @@ use crate::{
     layout::{Layout, Place, Side, Split},
     motion::Pos,
     places::Where,
-    status::{asked_width, show, Value},
+    status::{asked_width, show, Key, Value},
 };
 use bu_bytes::{ByteSlice, Unit};
-use bu_lines::status::parse;
-use bu_lines::{Editor, Folder, Local, Size, Trail, WindowCommand};
+use bu_lines::{Editor, Folder, Local, Size, Tags, Trail, WindowCommand};
 use std::{collections::BTreeMap, io};
 
 mod tabs;
@@ -296,6 +295,10 @@ impl Visual {
 
     /// Go to another window, and leave the current one as it is, or for good.
     pub(crate) fn enter(&mut self, id: usize, leave: Leave, out: &mut dyn io::Write) -> Result<()> {
+        if !self.windows.others.contains_key(&id) {
+            return Ok(());
+        }
+        self.fire("WinLeave", out);
         let Some(next) = self.windows.others.remove(&id) else {
             return Ok(());
         };
@@ -311,7 +314,9 @@ impl Visual {
         };
         self.windows.before = old;
         self.windows.current = id;
-        self.arrive_in(&next, force, hide, out)
+        self.arrive_in(&next, force, hide, out)?;
+        self.fire("WinEnter", out);
+        Ok(())
     }
 
     /// Take what the current window has of its own, and give the editor the ways back of the
@@ -482,13 +487,14 @@ impl Visual {
                 };
                 self.enter(id, Leave::Open, out)?;
             }
-            WindowCommand::Find(file) => {
+            WindowCommand::Find { file, pages } => {
                 let ids = self.layout().ids();
                 let shows = |id: &usize| {
                     let window = self.windows.others.get(id);
                     window.is_some_and(|window| window.file == file)
                 };
-                match (ids.into_iter().find(shows), self.find_on_pages(file)) {
+                let there = self.find_on_pages(file).filter(|_| pages);
+                match (ids.into_iter().find(shows), there) {
                     (Some(id), _) => self.enter(id, Leave::Open, out)?,
                     (_, Some((page, id))) => {
                         self.go_to_page(page, Leave::Open, out)?;
@@ -624,7 +630,7 @@ impl Visual {
         let ids = self.layout().ids();
         let at = ids.iter().position(|&id| id == current).unwrap_or(0);
         match key {
-            b']' | 29 => return self.tag_key(false, n, true, out),
+            b']' | 29 => return self.tag_key(Tags::Go, n, true, out),
             b'f' | 6 | b'F' => return self.open_named(Where::Window, key == b'F', n, out),
             _ => {}
         }
@@ -722,7 +728,7 @@ impl Visual {
     pub(crate) fn run_quietly(&mut self, line: &[u8], out: &mut dyn io::Write) -> Result<()> {
         self.run_unseen(|editor| editor.command(line, &mut io::empty(), out))
     }
-    fn run_unseen(&mut self, run: impl FnOnce(&mut Editor) -> Result<()>) -> Result<()> {
+    pub(crate) fn run_unseen(&mut self, run: impl FnOnce(&mut Editor) -> Result<()>) -> Result<()> {
         self.locate();
         let old = (self.editor.buffer.current(), self.editor.buffer.revision());
         let result = self.run_command(run);
@@ -917,7 +923,7 @@ impl Visual {
             if beside.is_some() {
                 let blank = place.width.saturating_sub(row.cells);
                 line.resize(line.len() + blank, b' ');
-                line.extend(b"\x1b[7m|\x1b[27m");
+                line.extend(format!("\x1b[7m{}\x1b[27m", self.fill_chars().vert).bytes());
             }
         }
         let width = if place.status {
@@ -943,7 +949,7 @@ impl Visual {
     }
 
     /// The value of a field of statusline, rulerformat, or tabline: Vim's reference manual,
-    /// statusline. What there is none of here, such as a file type, has no text.
+    /// statusline. What there is none of here, such as a keymap, has no text.
     fn field(&self, key: u8, here: Pos, ruler: &Ruler) -> Value {
         let editor = &self.editor;
         let name = editor.name_of(editor.number()).unwrap_or_default();
@@ -984,6 +990,13 @@ impl Visual {
             b'M' if !changes.is_empty() => format!(",{changes}"),
             b'r' if editor.readonly() => "[RO]".into(),
             b'R' if editor.readonly() => ",RO".into(),
+            b'y' | b'Y' if !editor.value("filetype").is_empty() => {
+                let kind = String::from_utf8_lossy(editor.value("filetype"));
+                match key {
+                    b'y' => format!("[{kind}]"),
+                    _ => format!(",{}", kind.to_uppercase()),
+                }
+            }
             b'a' => editor.argument_place(),
             b'P' => ruler.progress.clone(),
             b'V' if empty => "-1".into(),
@@ -1005,14 +1018,20 @@ impl Visual {
     }
     /// The line that an option asks for, if it has a format.
     fn formatted(&self, option: &str, cols: usize, here: Pos, ruler: &Ruler) -> Option<Vec<u8>> {
-        let items = parse(self.editor.value(option)).ok()?;
-        let value = |key| self.field(key, here, ruler);
+        let items = self.editor.format_of(self.editor.value(option)).ok()?;
+        let value = |key: &Key<'_>| match key {
+            Key::Field(key) => self.field(*key, here, ruler),
+            // What is wrong with one was said when the option got it.
+            Key::Value(expression) => {
+                Value::Text(self.editor.text_of(expression).unwrap_or_default())
+            }
+        };
         (!items.is_empty()).then(|| show(&items, cols, &value))
     }
     /// The ruler, for the last row of the screen or for a row of `width` columns.
     fn own_ruler(&self, width: usize, status: bool, here: Pos) -> Ruler {
         let mut ruler = self.ruler(here);
-        if let Ok(items) = parse(self.editor.value("rulerformat")) {
+        if let Ok(items) = self.editor.format_of(self.editor.value("rulerformat")) {
             if let Some(asked) = asked_width(&items) {
                 ruler.space = asked + 1;
             }
