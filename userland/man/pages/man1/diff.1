@@ -30,9 +30,12 @@ entries only. A link that leads nowhere is an error below a directory, not a
 missing file, and so is a file that is not in the directory it is compared with.
 Below a directory, a device, FIFO, or socket is never opened, and one
 that a single side has is reported as only there, even with -N.
-With -q, two files of different sizes differ unread, unless an option ignores some
-changes. A file in /sys has the size of a page of memory, whatever is in it, so with -q
-it differs from its copy, as with the original.
+With -q, two files of different sizes differ, whatever is in them, as operands and with -r. The
+contents decide if one has a size of 0, as files in /proc have, if one is a pipe or a standard
+input that is read in part already, or with an option that ignores some changes: -i, -E, -Z,
+-b, -w, -B, -I, or --strip-trailing-cr. Files whose sizes decide are not read, but for operands
+of up to 64 KiB, which are read anyway. With -r, files that small are read anyway only with --label, through links, and deep in a tree. A file in /sys
+reports a size that it does not have, so with -q it differs from its copy, as with the original.
 .TP
 .B \-x GLOB, \-\-exclude=GLOB, \-X FILE, \-S NAME
 Exclude names by pattern or list, or start a directory comparison at NAME.
@@ -88,6 +91,12 @@ before an empty line.
 Append =FMT to format removed, added, and retained lines separately. For
 blocks use --old-group-format, --new-group-format, and
 --unchanged-group-format with the same argument syntax.
+.SH LIMITS
+In the C locale on x86-64, Debian's diff \-r writes the bytes of a name outside ASCII as octal
+numbers. Here they are written as they are.
+.PP
+With -y and -B together, blank lines that -B ignores can stand at another place beside the lines of
+the other file than in the original.
 .SH EXAMPLES
 Show what changed between two files.
 .EX

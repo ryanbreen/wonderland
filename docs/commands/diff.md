@@ -6,6 +6,11 @@ Compare files or directory trees line by line.
 
 Compared with **GNU Diffutils 3.10**, the version in Debian 13, in all of its [117 test cases](../../userland/diff/suite).
 
+> [!NOTE]
+> **Limits:** In the C locale on x86-64, Debian's diff `-r` writes the bytes of a name outside ASCII as octal numbers. Here they are written as they are.
+>
+> With `-y` and `-B` together, blank lines that `-B` ignores can stand at another place beside the lines of the other file than in the original.
+
 ## Examples
 
 Show what changed between two files.
@@ -39,7 +44,7 @@ A file or directory equals itself unread, even one that cannot be opened, unless
   Produce ed commands, forward edits, RCS edits, or parallel columns of width N, at most 1000000. `--left-column` and `--suppress-common-lines` shorten shared rows. The two edit scripts report a file without a final newline, and the status is then 2, unless both names are of the same file.
 
 - **`-q`**, **`-s`**, **`-r`**, **`-N`**, **`-P`**\
-  Just report differences, mention equal files, descend into directories, or compare missing files as empty. `-P` does this for missing first-side entries only. A link that leads nowhere is an error below a directory, not a missing file, and so is a file that is not in the directory it is compared with. Below a directory, a device, FIFO, or socket is never opened, and one that a single side has is reported as only there, even with `-N`. With `-q`, two files of different sizes differ unread, unless an option ignores some changes. A file in `/sys` has the size of a page of memory, whatever is in it, so with `-q` it differs from its copy, as with the original.
+  Just report differences, mention equal files, descend into directories, or compare missing files as empty. `-P` does this for missing first-side entries only. A link that leads nowhere is an error below a directory, not a missing file, and so is a file that is not in the directory it is compared with. Below a directory, a device, FIFO, or socket is never opened, and one that a single side has is reported as only there, even with `-N`. With `-q`, two files of different sizes differ, whatever is in them, as operands and with `-r`. The contents decide if one has a size of 0, as files in `/proc` have, if one is a pipe or a standard input that is read in part already, or with an option that ignores some changes: `-i`, `-E`, `-Z`, `-b`, `-w`, `-B`, `-I`, or `--strip-trailing-cr`. Files whose sizes decide are not read, but for operands of up to 64 KiB, which are read anyway. With `-r`, files that small are read anyway only with `--label`, through links, and deep in a tree. A file in `/sys` reports a size that it does not have, so with `-q` it differs from its copy, as with the original.
 
 - **`-x GLOB`**, **`--exclude=GLOB`**, **`-X FILE`**, **`-S NAME`**\
   Exclude names by pattern or list, or start a directory comparison at NAME. `--no-dereference` compares links themselves, and a link on one side alone is then an error with `-N`.

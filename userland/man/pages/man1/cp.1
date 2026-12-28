@@ -134,8 +134,9 @@ those whom the source directory keeps out, and the original leaves that as it wa
 .PP
 Inside a directory that it made or entered, cp works on that directory itself and not on
 its name, so nobody can lead the rest of the copy elsewhere by putting a link there. Of a deep
-tree, cp keeps the innermost directories open, at most 64, and finds the outer ones by name when it
-comes back to them. If another directory or a link has such a name by then, cp leaves out what was
+tree, cp keeps the innermost directories open, up to 64 of the source and up to 64 of the copy, and
+fewer when a quarter of ulimit \-n is less. It finds the outer ones by name when it comes back to
+them. If another directory or a link has such a name by then, cp leaves out what was
 still to go there, and fails. When
 another file takes the name of a new directory during the copy, cp leaves that file alone
 and fails.

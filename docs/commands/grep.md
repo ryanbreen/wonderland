@@ -124,6 +124,8 @@ With `-o` and `-w`, the original can print a text of a list that starts where th
 
 With `-w`, the original does not take an empty match where a longer one starts that ends next to a word, so that -\* does not select `-1` there. It does here.
 
+With `-w`, `-x`, and `-o` together, a match that ends in a blank is followed by one more empty line in the original, and not here.
+
 ## Related
 
 [egrep(1)](egrep.md), [fgrep(1)](fgrep.md), [find(1)](find.md)

@@ -292,10 +292,12 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> Result<ExitCode, Strin
         return Err(format!("invalid floating point argument: {}", given(first)));
     }
     let mut x = parse(first)?;
+    let hex = |s: &str| bu_fmt::hex_prefix(s.trim_start()).is_some();
+    // The digits after the point of such a number are not known.
     if fmt.is_none()
         && [first, step, last]
             .iter()
-            .any(|s| bu_fmt::hex_prefix(s).is_some())
+            .any(|s| hex(s) && s.contains(['.', 'p', 'P']))
     {
         fmt = Some(Format::parse(b"%g")?);
     }
@@ -304,6 +306,10 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> Result<ExitCode, Strin
         // Parsing loses leading zeroes and the sign of negative zero.
         // Move the decimal point before counting the output columns.
         let columns = |word: &str, value: &Number| {
+            if hex(word) {
+                // As in the original, only a decimal operand sets the width.
+                return 0;
+            }
             let word = word.trim_start();
             let sign = usize::from(word.starts_with('-'));
             let digits = word.trim_start_matches(['+', '-']);
