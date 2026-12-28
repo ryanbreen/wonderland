@@ -1,4 +1,5 @@
 //! How keys come in: as they are typed, from a mapping, from a register, or from :normal.
+use crate::console::ESCAPE as ESCAPE_WAIT;
 use crate::edit::{word, Cut, Look, Result, Visual, ESCAPE, MAX_COUNT};
 use crate::motion::Pos;
 use bu_bytes::ByteSlice;
@@ -173,13 +174,13 @@ impl Visual {
     }
 
     /// How long an Escape waits for the rest of the bytes that some keys send: Vim's
-    /// reference manual, ttimeoutlen. Below 0 it is as short as people do not notice.
+    /// reference manual, ttimeoutlen. Below 0 it is what it is at first.
     pub fn key_patience(&self) -> Duration {
         let long = self.editor.num("ttimeoutlen") as isize;
         match u64::try_from(long) {
             Ok(_) if !self.editor.flag("ttimeout") && !self.editor.flag("timeout") => Duration::MAX,
             Ok(long) => Duration::from_millis(long),
-            Err(_) => Duration::from_millis(50),
+            Err(_) => ESCAPE_WAIT,
         }
     }
 
@@ -328,7 +329,7 @@ impl Typist for Visual {
         mapped: bool,
         out: &mut dyn io::Write,
     ) {
-        std::mem::swap(&mut self.editor, editor);
+        self.editor.swap(editor);
         let row = self.editor.buffer.current().max(1);
         let col = if start { 0 } else { self.editor.cursor };
         if (row, col) != (self.pos.row, self.pos.col) {
@@ -346,7 +347,7 @@ impl Typist for Visual {
         self.waiting = waiting;
         self.editor.buffer.focus(self.pos.row);
         self.editor.cursor = self.pos.col;
-        std::mem::swap(&mut self.editor, editor);
+        self.editor.swap(editor);
     }
 
     fn window(

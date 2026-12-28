@@ -154,22 +154,26 @@ impl Editor {
         self.last_search(icase)
     }
 
-    /// The last pattern. While nothing that it depends on changes, it is made once.
+    /// The last pattern. While nothing that it depends on changes, it is made once, also
+    /// where the commands of a :g use a few in turn.
     fn last_search(&mut self, icase: Option<bool>) -> Result<Rc<Pattern>> {
         if self.last_pattern.is_empty() {
             return Err("No previous regular expression");
         }
         let settings = [self.flag("magic"), self.ignore_case, self.flag("smartcase")];
         let key = (self.last_pattern.clone(), icase, settings);
-        if let Some((known, pattern)) = &self.compiled {
-            if *known == key {
-                return Ok(pattern.clone());
-            }
+        if let Some((_, pattern)) = self.compiled.iter().find(|(known, _)| *known == key) {
+            return Ok(pattern.clone());
         }
         let pattern = Rc::new(self.compile(&self.last_pattern, icase)?);
         // One that looks at the cursor, a mark, or the last replacement is made each time.
         let stays = !self.last_pattern.iter().any(|b| matches!(b, b'%' | b'~'));
-        self.compiled = stays.then(|| (key, pattern.clone()));
+        if stays {
+            if self.compiled.len() == 8 {
+                self.compiled.remove(0);
+            }
+            self.compiled.push((key, pattern.clone()));
+        }
         Ok(pattern)
     }
 

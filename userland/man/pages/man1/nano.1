@@ -234,6 +234,88 @@ Settings without an option are casesensitive, regexp, brackets, matchbrackets, p
 whitespace.
 The lines syntax, header, magic, comment, tabgives, color, icolor, formatter, linter, include, and extendsyntax
 define the colors of files.
+The lines bind and unbind change keys, as KEYS IN THE SETTINGS describes.
+.PP
+A line with a mistake is named on standard error, with the file and its number, and has no
+effect.
+The other lines count, and nano starts and says that the file has mistakes.
+.SH KEYS IN THE SETTINGS
+.TP
+.B bind KEY FUNCTION MENU
+Give the function that KEY does in MENU.
+.TP
+.B bind KEY \(dqTEXT\(dq MENU
+Make KEY type TEXT.
+A name of a function in braces, as in {enter}, does that function, and {{} types a brace.
+TEXT can name other keys only by their functions.
+.TP
+.B unbind KEY MENU
+Make KEY do nothing in MENU.
+.PP
+KEY is ^ and a letter or one of @, \\, ], ^, /, \-, and _, or ^Space; M\- and a character or
+Space; Sh\-M\- and a letter; F1 to F24; Ins; or Del.
+Capital and small letters are alike.
+Once a file binds a key with Sh\-M\-, Meta with a capital letter is that key, and otherwise it is
+M\- with that letter.
+^[ is the start of other keys and cannot be bound.
+^M is Enter as well, ^I is Tab, and most terminals send ^H for Ctrl+Backspace.
+.PP
+MENU is main (the text), search, replace, replacewith, yesno, gotoline, writeout, insert,
+browser, whereisfile, gotodir, execute, help, spell, linter, or all, which is every menu that
+has the function.
+.PP
+The two lines at the bottom and the help text show the keys that a file binds.
+When no key is left for exit in main, or for cancel in yesno, nano names the function and does
+not start.
+.PP
+These functions are in main.
+.TP
+Files
+exit, writeout, savefile, insert, prevbuf, nextbuf, suspend
+.TP
+Changes
+cut, copy, paste, zap, chopwordleft, chopwordright, cutrestoffile, mark, delete, backspace,
+tab, enter, verbatim, complete, indent, unindent, comment, justify, fulljustify, undo, redo,
+replace, execute, speller, formatter, linter, recordmacro, runmacro
+.TP
+Moves
+left, right, up, down, prevword, nextword, home, end, beginpara, endpara, prevblock, nextblock,
+toprow, bottomrow, pageup, pagedown, scrollup, scrolldown, center, cycle, firstline, lastline,
+gotoline, findbracket, anchor, prevanchor, nextanchor, whereis, wherewas, findprevious, findnext
+.TP
+Information
+help, location, wordcount, refresh
+.TP
+Settings to turn on and off
+nohelp, zero, constantshow, softwrap, linenumbers, whitespacedisplay, nosyntax, smarthome,
+autoindent, cutfromcursor, breaklonglines, tabstospaces, mouse
+.PP
+The other menus have those of these functions that move in or change what they show, and these.
+.TP
+search, replace
+cancel, casesens, regexp, backwards, flipreplace, older, newer, and in search flipgoto
+.TP
+replacewith, whereisfile
+cancel, older, newer, and in whereisfile firstfile and lastfile
+.TP
+gotoline
+cancel, flipgoto, beginpara, endpara, firstline, lastline
+.TP
+writeout
+cancel, dosformat, macformat, append, prepend, backup, discardbuffer, browser
+.TP
+insert
+cancel, flipexecute, flipnewbuffer, flipconvert, browser
+.TP
+execute
+cancel, flippipe, flipnewbuffer, cutrestoffile, fulljustify, speller, formatter, linter, suspend,
+older, newer
+.TP
+browser
+gotodir, firstfile, lastfile
+.PP
+discardbuffer closes the buffer without saving it, and center, formatter, linter, suspend, and
+discardbuffer have no key in these menus until a file binds one, except in execute.
 .SH FILES
 .TP
 .B ~/.local/share/nano/search_history, ~/.local/share/nano/filepos_history
@@ -243,7 +325,7 @@ The logs of \-H and \-P. XDG_DATA_HOME takes the place of ~/.local/share.
 The lock file of \-G for the file NAME.
 .TP
 .B NAME.save
-The text of a changed buffer when a signal or the loss of the terminal ends nano.
+The text of a changed buffer when a signal or the loss of the terminal ends nano, also while it is stopped.
 Later ones are NAME.save.1, NAME.save.2, and so on, and text without a name goes to
 nano.PID.save.
 When the directory refuses the file, it goes to TMPDIR, or /tmp.
@@ -267,11 +349,17 @@ If the copy cannot be made, the file is left unchanged.
 With \-B, the backup is made beside the file unless \-C names a directory, so a directory
 that refuses new files also refuses the save.
 .SH LIMITS
-The settings bind and unbind are not supported, and a file with them is reported as having
-a mistake.
+Where several names fit, Tab at a prompt for a file completes what they share, and lists no names, as GNU nano does.
 The colors of the bars, such as titlecolor, are checked and not used.
 There is no built-in spelling checker, so Ctrl+T Ctrl+S needs \-s or the speller setting.
 Linters are not run.
+The menus spell and linter can be named in bind and unbind, but nano never shows them.
+A mistake in the regular expression of a syntax is named when nano starts, where GNU nano names it
+when a file first needs the syntax, and the words about the expression differ.
+A key such as M\-N that a file binds in yesno does what it is bound to, where GNU nano takes its
+letter as the answer, and so may close a file without saving it.
+A search in the help text leaves the pattern of the question below it as it was, where GNU nano
+goes on with the new one after a question for a search.
 The wheel of the mouse does nothing, where GNU nano scrolls, and a click counts when the button goes
 down, where GNU nano waits until it comes up.
 Syntaxes are chosen by name and by first line, not by libmagic, so \-! and \-\-magic are not
@@ -283,6 +371,14 @@ starts within an indented line.
 Open a file at line 40, with line numbers.
 .EX
 nano \-l +40 notes.txt
+.EE
+.PP
+Lines for ~/.nanorc that save with Ctrl+S, leave with Ctrl+Q, and put a rule under a heading
+with F6.
+.EX
+bind ^S savefile main
+bind ^Q exit all
+bind F6 "{end}{enter}\-\-\-\-\-\-\-\-{enter}" main
 .EE
 .SH SEE ALSO
 rnano(1), vi(1)

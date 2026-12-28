@@ -312,8 +312,8 @@ pub struct Editor {
     pub sought: Option<Vec<u8>>,
     /// What to say because the search for a line went around the end of the text.
     pub around: Option<&'static str>,
-    /// The last pattern in the form that searches, with what it was made from.
-    compiled: Option<(Made, Rc<Pattern>)>,
+    /// The last few patterns in the form that searches, with what each was made from.
+    compiled: Vec<(Made, Rc<Pattern>)>,
     /// A screen editor's column, and the text that it has selected.
     pub cursor: usize,
     pub tag_stack: TagStack,
@@ -539,6 +539,10 @@ pub(crate) fn quoted_end(line: &[u8]) -> bool {
 }
 
 impl Editor {
+    /// Change places with another. Each :normal of a :g does this twice.
+    pub fn swap(&mut self, other: &mut Self) {
+        std::mem::swap(self, other)
+    }
     pub fn new(options: Options) -> Self {
         let mut editor = Self {
             prompt: options.prompt.is_some(),

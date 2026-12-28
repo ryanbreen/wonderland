@@ -4,7 +4,7 @@
 
 Page through text and follow growing files.
 
-Compared with **GNU less 668**, the version in Debian 13, in 164 of its [170 test cases](../../userland/less/suite).
+Compared with **GNU less 668**, the version in Debian 13, in 166 of its [172 test cases](../../userland/less/suite).
 
 > [!NOTE]
 > **What's missing:** The keys that open links. [Limits](#limits) has more.
@@ -37,7 +37,7 @@ export LESS='-R -i -M'
 less [OPTION]... [+COMMAND] [FILE]...
 ```
 
-Show each FILE, or what comes in through a pipe, a screen at a time. Press Space to go on, b to go back, q to leave, and h for a page with every command and option. A pipe is read only as far as it is shown, so less starts at once on long text.
+Show each FILE, or what comes in through a pipe, a screen at a time. Press Space to go on, b to go back, q to leave, and h for a page with every command and option. less starts at once on long text, and reads the rest of a pipe while the first screen shows.
 
 Options come before the first FILE. What follows it is taken as a file name. A `-` stands for standard input. Options in the LESS variable come first, and need no dash.
 
@@ -265,6 +265,8 @@ A number typed first is the N below. `^X` is `Ctrl-X`. ESC-x is Escape, and then
 - **`F`**\
   Go to the end, and show what is added to the file. `^C` or `^X` stops that. `ESC-F` stops when a new line matches the last pattern, too.
 
+A command waits until a pipe has sent the text that it needs. G, p, and % need all of it, and a line that you go to needs a full screen. A search needs a match and 7 kilobytes from there on, where other matches can show, or with `-g` or `-G` a full screen. Keys that you type meanwhile are done after that. `^C` or `^X` ends the wait and drops them, and q leaves.
+
 - **`{`**, **`(`**, **`[`**\
   Find the bracket that closes the one in the first line on the screen, the Nth one if there are several, and show its line at the bottom.
 
@@ -337,7 +339,7 @@ These keys in front of a pattern change how it is searched for: `^N` or ! finds 
   Send a part of the text to a command: the screen for x a point, or what is between the screen and a mark. ^ is the start of the file, and \$ is the end.
 
 - **`v`**\
-  Edit the file with the program in VISUAL or EDITOR, or with vi.
+  Edit the file with the program in VISUAL or EDITOR, or else with the one called editor, as Debian has it, or with vi.
 
 - **`sFILE`**\
   Save what a pipe has sent in FILE.
@@ -441,7 +443,7 @@ A key file can set these as well. Those of the user's file come before the envir
 ## Limits
 
 - The keys that go from link to link and open one, which start with `^O`, are missing. less says so. The variables `LESS_OSC8_xxx`, LESSUTFCHARDEF, `LESS_UNSUPPORT`, `LESS_IS_MORE`, `LESS_DATA_DELAY`, LESSGLOBALTAGS, LESSMETACHARS, LESSMETAESCAPE, and LESSSEPARATOR are not used. Of `LESS_TERMCAP_xx`, the three above are, and only if they have nothing but colors and fonts in them.
-- A pipe is read on while its first part is on the screen, so the prompt and = tell more than the original does. "Waiting for data" shows at once, and not after four seconds.
+- A pipe is read on while its first part is on the screen, so the prompt and = tell more than the original does. "Waiting for data" shows at once, and not after four seconds. While a command waits for text, q leaves at once, also behind other keys. In the original it stays in line as they do, and only `^C` or `^X` helps. After that `^C` or `^X`, less still reads what the pipe sends, and the next G waits for its end again. The original takes what has come for all of the text. ESC-F stops at each new match. The original goes on if the pattern had a match before.
 - `^S` and a digit looks at the part of the pattern that has this number. The original looks at another one, and finds other lines.
 - A name for `:e` or s goes to no shell, so `$(COMMAND)` and ; in it are characters like others. The original runs them.
 - In the commands of !, #, |, and v, the original runs what a ; or a \$ in the name of a file starts, and an editor gets a name such as +x as a command. Here a name that has such a character is in a variable of the command, as in `"$less_name_1"`. Inside sh `-c` '...', which runs a line of its own, use %g and not % or %f. Tab leaves out names with a line break in these commands.

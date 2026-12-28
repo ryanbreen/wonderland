@@ -48,7 +48,7 @@ impl PromptInfo<'_> {
                 self.opt
                     .env("VISUAL")
                     .or_else(|| self.opt.env("EDITOR"))
-                    .unwrap_or_else(|| "vi".into())
+                    .unwrap_or_else(|| usual_editor().into())
                     .as_bytes()
                     .to_vec(),
             ),
@@ -177,16 +177,36 @@ impl PromptInfo<'_> {
 
     pub fn label(&self, src: &mut Source, kind: u8) -> io::Result<Vec<u8>> {
         if kind == b'w' && !self.opt.prompts.contains_key(&kind) {
-            let key = self.opt.intr;
-            let mut msg = b"Waiting for data... (".to_vec();
-            if key.is_ascii_control() {
-                msg.extend([b'^', key ^ 64])
-            } else {
-                msg.push(key)
-            }
-            msg.extend_from_slice(b" or interrupt to abort)");
-            return Ok(msg);
+            return Ok(waiting(self.opt));
         }
         self.expand(src, self.opt.prompt(kind))
     }
+}
+
+/// Debian's name for the editor that the system prefers, where it is there, and vi elsewhere.
+fn usual_editor() -> &'static str {
+    use std::os::unix::fs::PermissionsExt;
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let there = std::env::split_paths(&path).any(|folder| {
+        let file = std::fs::metadata(folder.join("editor"));
+        file.is_ok_and(|file| file.is_file() && file.permissions().mode() & 0o111 != 0)
+    });
+    if there {
+        "editor"
+    } else {
+        "vi"
+    }
+}
+
+/// What less says while more is to come from a pipe or a file.
+pub(crate) fn waiting(opt: &Options) -> Vec<u8> {
+    let key = opt.intr;
+    let mut msg = b"Waiting for data... (".to_vec();
+    if key.is_ascii_control() {
+        msg.extend([b'^', key ^ 64])
+    } else {
+        msg.push(key)
+    }
+    msg.extend_from_slice(b" or interrupt to abort)");
+    msg
 }

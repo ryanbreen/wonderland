@@ -70,11 +70,11 @@ the one that these cases were run from.
 | [lzop](https://www.lzop.org/) | 1.04 | same | lzop 1.04-2+b1 | 99 | `lzop` |
 | [GNU Sharutils](https://ftp.gnu.org/gnu/sharutils/) | 4.15.2 | same | sharutils 1:4.15.2-12 | 79 | `shar unshar uudecode uuencode` |
 | [GNU Bash](https://ftp.gnu.org/gnu/bash/) | 5.2.37 | same | bash 5.2.37-2+b10 | 284 | `bash` |
-| [Vim](https://github.com/vim/vim/tags) | 9.1.1230 | same | vim 2:9.1.1230-2+deb13u2, xxd 2:9.1.1230-2+deb13u2 | 181 | `ex vi view xxd` |
-| [GNU nano](https://ftp.gnu.org/gnu/nano/) | 8.4 | same | nano 8.4-1+deb13u1 | 122 | `nano rnano` |
+| [Vim](https://github.com/vim/vim/tags) | 9.1.1230 | same | vim 2:9.1.1230-2+deb13u2, xxd 2:9.1.1230-2+deb13u2 | 184 | `ex vi view xxd` |
+| [GNU nano](https://ftp.gnu.org/gnu/nano/) | 8.4 | same | nano 8.4-1+deb13u1 | 130 | `nano rnano` |
 | [GNU ed](https://ftp.gnu.org/gnu/ed/) | 1.21.1 | same | ed 1.21.1-1 | 82 | `ed red` |
 | [hexedit](https://github.com/pixel/hexedit/tags) | 1.6 | same | hexedit 1.6-2 | 15 | `hexedit` |
-| [GNU less](https://www.greenwoodsoftware.com/less/) | 668 | same | less 668-1 | 178 | `less lessecho lesskey` |
+| [GNU less](https://www.greenwoodsoftware.com/less/) | 668 | same | less 668-1 | 180 | `less lessecho lesskey` |
 | [man-db](https://download.savannah.nongnu.org/releases/man-db/) | 2.13.1 | same | man-db 2.13.1-1 | 327 | `accessdb apropos catman lexgrog man man-recode manconv mandb manpath whatis zsoelim` |
 | [GNU groff](https://ftp.gnu.org/gnu/groff/) | 1.23.0 | same | groff-base 1.23.0-9 | 131 | `nroff` |
 | [GNU Texinfo](https://ftp.gnu.org/gnu/texinfo/) | 7.1.1 | same | info 7.1.1-1+b1 | 69 | `info` |
@@ -212,10 +212,9 @@ original does. Some cases of `dnsdomainname`, `groups`, `hostname`, `logname`, a
 | `getfacl` | FreeBSD | 1 | unknown | The original's output with the system's own group names. |
 | `getfacl` | macOS | 1 | unknown | The original's output with the system's own group names. |
 | `groups` | FreeBSD | 1 | FreeBSD 15.2 | The system's own accounts. |
-| `groups` | macOS | 1 | unknown | The system's own accounts. |
 | `setarch` | x86-64 | 7 | util-linux 2.41.5-0+deb13u1 | The original on an x86-64 kernel, with records of its own. |
 | `id` | FreeBSD | 2 | FreeBSD 15.2 | The system's own accounts. |
-| `id` | macOS | 2 | unknown | The system's own accounts. |
+| `id` | macOS | 1 | unknown | The system's own accounts. |
 | `info` | FreeBSD | 12 | unknown | GNU's output with the system's own value for a disabled terminal character. |
 | `info` | macOS | 12 | unknown | GNU's output with the system's own value for a disabled terminal character. |
 | `install` | FreeBSD | 2 | unknown | No record says. |
@@ -300,7 +299,7 @@ written by hand.
 | `top` | procps 4.0.4 | 49 | `help geometry once keys` |
 | `unzip` | none | 125 | `password-ask password-ask-none password-ask-empty` |
 | `uptime` | procps 4.0.4 | 2 | `operand` |
-| `vi` | none | 81 | `recover-edit term hangup window-long scriptout-joined` |
+| `vi` | none | 82 | `recover-edit term hangup window-long scriptout-joined` |
 | `watchdog` | watchdog 5.16 | 13 | `stop` |
 | `zip` | none | 102 | `sealed-ask sealed-differ` |
 

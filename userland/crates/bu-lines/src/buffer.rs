@@ -39,7 +39,7 @@ pub struct Buffer {
     /// The lines that went away since the global command that runs started.
     gone: Option<HashSet<u64>>,
     pub(crate) dot: usize,
-    pub(crate) registers: BTreeMap<u8, (Vec<Text>, RegisterShape)>,
+    pub(crate) registers: BTreeMap<u8, (Rc<Vec<Text>>, RegisterShape)>,
     place: Option<(usize, usize)>,
     /// Undoing goes there if the change reaches it, and not only to its first line.
     exact: bool,
@@ -640,13 +640,14 @@ impl Buffer {
     pub fn store(
         &mut self,
         register: Option<u8>,
-        mut data: Vec<Text>,
+        data: Vec<Text>,
         mut shape: RegisterShape,
         deleted: Option<bool>,
     ) {
         if register == Some(b'_') {
             return;
         }
+        let mut data = Rc::new(data);
         if deleted == Some(true) {
             // A named register takes a large deletion too.
             let mut moved = Some((data.clone(), shape));
@@ -664,23 +665,25 @@ impl Buffer {
             Some(true) => b'1',
         });
         if name.is_ascii_uppercase() {
-            if let Some((mut old, before)) = self.registers.remove(&name.to_ascii_lowercase()) {
+            if let Some((mut all, before)) = self.registers.remove(&name.to_ascii_lowercase()) {
+                // This one shares the text, and gets it back below. A command of :g adds a line
+                // many times, and must not copy all of them each time.
+                self.registers.remove(&b'"');
+                let old = Rc::make_mut(&mut all);
+                let mut new = Rc::unwrap_or_clone(data);
                 let chars = RegisterShape::Chars;
-                if (before, shape) == (chars, chars) && !old.is_empty() && !data.is_empty() {
+                if (before, shape) == (chars, chars) && !old.is_empty() && !new.is_empty() {
                     // Only pieces of lines share the line where they meet.
                     let end = old.pop().unwrap_or_default();
-                    old.push([end.as_ref(), data.remove(0).as_ref()].concat().into());
+                    old.push([end.as_ref(), new.remove(0).as_ref()].concat().into());
                 } else {
                     shape = RegisterShape::Lines;
                 }
-                old.extend(data);
-                data = old;
+                old.extend(new);
+                data = all;
             }
         }
-        // In the space that the last text had: a command of :g comes here for each line.
-        let last = self.registers.entry(b'"').or_insert((Vec::new(), shape));
-        last.0.clone_from(&data);
-        last.1 = shape;
+        self.registers.insert(b'"', (data.clone(), shape));
         // It is in register 1 already.
         if (name, deleted) != (b'1', Some(true)) {
             let name = name.to_ascii_lowercase();
@@ -692,7 +695,8 @@ impl Buffer {
         let key = name.to_ascii_lowercase();
         let mut data = data;
         if name.is_ascii_uppercase() {
-            if let Some((mut old, _)) = self.registers.remove(&key) {
+            if let Some((old, _)) = self.registers.remove(&key) {
+                let mut old = Rc::unwrap_or_clone(old);
                 let end = old.pop().unwrap_or_default();
                 if !data.is_empty() {
                     old.push([end.as_ref(), data.remove(0).as_ref()].concat().into());
@@ -701,7 +705,7 @@ impl Buffer {
                 data = old;
             }
         }
-        self.registers.insert(key, (data, shape));
+        self.registers.insert(key, (Rc::new(data), shape));
     }
     pub fn register(&self, name: u8) -> Option<(&[Text], RegisterShape)> {
         let (data, shape) = self.registers.get(&name.to_ascii_lowercase())?;

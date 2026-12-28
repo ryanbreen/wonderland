@@ -404,13 +404,6 @@ impl Visual {
 
     /// Where the lines on the screen match the last search, with hlsearch.
     fn found_on_screen(&self, height: usize, here: Pos) -> Vec<Vec<(usize, usize)>> {
-        if let Some(((row, from), (_, to), _)) = self.editor.question() {
-            let mut found = vec![Vec::new(); height];
-            if let Some(found) = row.checked_sub(self.top).and_then(|at| found.get_mut(at)) {
-                found.push((from, to));
-            }
-            return found;
-        }
         let typing = self.typed_search();
         let all = self.editor.flag("hlsearch");
         if typing.is_none() && (self.unlit || !all) {
@@ -550,6 +543,7 @@ impl Visual {
         let numbered = self.editor.numbered();
         let found = self.found_on_screen(height, here);
         let typing = self.typed_search().is_some();
+        let asked = self.editor.question();
         let number = self.number_width();
         // Vim's reference manual, cursorline: a selection can be seen better without it.
         let underlined = self.editor.flag("cursorline") && self.anchor.is_none();
@@ -611,7 +605,10 @@ impl Visual {
                 _ => 0,
             };
             let mark = |i: usize, col: usize, cells: usize| {
-                if selected(i, col, cells) {
+                let asked = asked.is_some_and(|((asked, from), (_, to), _)| {
+                    asked == row && (from..to).contains(&i)
+                });
+                if asked || selected(i, col, cells) {
                     Mark::Selected
                 } else if matched.iter().any(|&(from, to)| (from..to).contains(&i)) {
                     // Where a search that is typed goes stands out from the others.
