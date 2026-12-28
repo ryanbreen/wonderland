@@ -3,6 +3,7 @@
 //! comparison bounded even for long literals with many near matches.
 use super::{Inst, Prog, Unit};
 use bu_bytes::{ByteSlice, Charset};
+use bu_sys::places::{pair_in, PAIRS, PAIR_BITS};
 use std::ops::Range;
 
 #[test]
@@ -31,6 +32,8 @@ pub(super) struct Prefix {
     /// Either case will do, in the characters of the text.
     fold: Option<Charset>,
     pub(super) complete: bool,
+    /// The bytes, and nothing else, lead to the rest of the program.
+    pub(super) bare: bool,
 }
 
 impl Prefix {
@@ -45,17 +48,19 @@ impl Prefix {
             end,
             fold: None,
             complete: true,
+            bare: true,
         }
     }
 
     pub(super) fn new(p: &Prog) -> Option<Self> {
         let mut bytes = Vec::new();
         let mut complete = true;
+        let mut bare = !p.icase;
         for (pc, inst) in p.insts.iter().enumerate() {
             match *inst {
                 Inst::Save(_) | Inst::Reset(_) => {}
                 Inst::Jmp(to) if to as usize == pc + 1 => {}
-                Inst::Assert(_) => complete = false,
+                Inst::Assert(_) => (complete, bare) = (false, false),
                 Inst::Rune(Unit::Scalar(c)) if (c.is_ascii() || !p.icase) && bytes.len() < 32 => {
                     bytes.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes());
                 }
@@ -71,6 +76,7 @@ impl Prefix {
         }
         (!bytes.is_empty()).then(|| Self {
             complete,
+            bare,
             fold: p.icase.then_some(p.charset),
             ..Self::literal(bytes)
         })
@@ -144,6 +150,25 @@ impl Prefix {
                 |i| zeros(chunk(text, i) ^ self.first),
                 |i| (text[i] == self.first as u8).then_some(i..i + 1),
             );
+        }
+        if let Some(end) = text.len().checked_sub(PAIRS + 1) {
+            let mut i = 0;
+            loop {
+                let part = text[i..].first_chunk().unwrap_or(&[0; PAIRS + 1]);
+                let mut hits = pair_in(part, self.first as u8, self.second as u8);
+                while hits != 0 {
+                    let pos = i + (hits.trailing_zeros() / PAIR_BITS) as usize;
+                    if text[pos..].starts_with(&self.bytes) {
+                        return Some(pos..pos + len);
+                    }
+                    hits &= hits - 1;
+                }
+                if i >= end {
+                    return None;
+                }
+                // What the last part has in common with the one before it is no match.
+                i = (i + PAIRS).min(end);
+            }
         }
         let mut i = 0;
         // Adjacent probes cover eight starts with only nine bytes,

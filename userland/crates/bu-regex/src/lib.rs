@@ -157,6 +157,29 @@ struct Search {
 }
 
 #[test]
+fn a_prefix_that_fails_does_not_hide_a_later_match() {
+    let patterns = [
+        "ab.c", "ab*c$", "ab(c|a)b", r"a\bb", r"ab\b", "a[^b]*$", "aab?b?c",
+    ];
+    for icase in [false, true] {
+        for pattern in patterns {
+            let options = Options {
+                icase,
+                ..Default::default()
+            };
+            let re = Regex::new(pattern, options).unwrap();
+            let mut text = String::new();
+            for number in 0..4_usize.pow(7) {
+                text.clear();
+                text.extend((0..7).map(|i| ['a', 'b', 'c', 'é'][number >> (2 * i) & 3]));
+                let found = re.find(&text).unwrap().is_some();
+                assert_eq!(re.is_match(&text).unwrap(), found, "{pattern} in {text}");
+            }
+        }
+    }
+}
+
+#[test]
 fn separator_retains_only_live_prefixes() {
     for (pattern, text, live) in [
         ("^$", "abc", 3),
@@ -234,11 +257,34 @@ impl Regex {
                 let Some(hit) = prefix.find(text) else {
                     return Ok(false);
                 };
-                return Ok(prefix.complete || self.matches_from(text, hit.start));
+                return Ok(prefix.complete || self.matches_behind(prefix, text, hit));
             }
             return Ok(self.matches_from(text, 0));
         }
         capture::is_match(&self.0, text)
+    }
+
+    /// Whether there is a match at HIT, where PREFIX is, or later.
+    fn matches_behind(&self, prefix: &prefix::Prefix, text: &[u8], mut hit: Range<usize>) -> bool {
+        // As long as attempts fail soon, they cost less than a search that looks at all the rest.
+        const MOST: usize = 64;
+        let mut read = 0;
+        while read < MOST {
+            let begins = self.ask(|scanner, p| scanner.begins(p, text, &hit, prefix.bare));
+            let Some((matches, end)) = begins else {
+                break;
+            };
+            if matches {
+                return true;
+            }
+            read += end - hit.start + 8;
+            let from = hit.start + 1;
+            match prefix.find(&text[from..]) {
+                Some(next) => hit = from + next.start..from + next.end,
+                None => return false,
+            }
+        }
+        self.matches_from(text, hit.start)
     }
 
     #[inline]

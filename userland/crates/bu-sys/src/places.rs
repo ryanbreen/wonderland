@@ -128,6 +128,71 @@ pub fn each(text: &[u8], byte: u8, mut found: impl FnMut(usize)) {
     }
 }
 
+/// The number of places that `pair_in` looks at.
+pub const PAIRS: usize = 16;
+
+/// Where `one` is in a part of a text with `other` right behind it. The place of the lowest bit
+/// that is set, divided by `PAIR_BITS`, is the first of them.
+#[inline(always)]
+pub fn pair_in(part: &[u8; PAIRS + 1], one: u8, other: u8) -> u64 {
+    #[cfg(target_arch = "x86_64")]
+    {
+        use std::arch::x86_64::*;
+        // SAFETY: SSE2 is in every processor of this kind. The loads read 16 of the 17 bytes, from
+        // the first and from the second on, at any alignment.
+        let mask = unsafe {
+            let at = part.as_ptr();
+            let first = _mm_cmpeq_epi8(_mm_loadu_si128(at.cast()), _mm_set1_epi8(one as i8));
+            let next = _mm_loadu_si128(at.add(1).cast());
+            let second = _mm_cmpeq_epi8(next, _mm_set1_epi8(other as i8));
+            _mm_movemask_epi8(_mm_and_si128(first, second))
+        };
+        u64::from(mask as u16)
+    }
+    #[cfg(target_arch = "aarch64")]
+    {
+        use std::arch::aarch64::*;
+        // SAFETY: NEON is in every processor of this kind. The loads read 16 of the 17 bytes, from
+        // the first and from the second on, at any alignment.
+        let mask = unsafe {
+            let at = part.as_ptr();
+            let first = vceqq_u8(vld1q_u8(at), vdupq_n_u8(one));
+            let second = vceqq_u8(vld1q_u8(at.add(1)), vdupq_n_u8(other));
+            // Half of each byte is left, so that all of them fit.
+            let half = vshrn_n_u16::<4>(vreinterpretq_u16_u8(vandq_u8(first, second)));
+            vget_lane_u64::<0>(vreinterpret_u64_u8(half))
+        };
+        mask & (u64::MAX / 15)
+    }
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+    {
+        let pairs = part.windows(2).enumerate();
+        pairs.fold(0, |all, (i, w)| {
+            all | u64::from(w == [one, other]) << i
+        })
+    }
+}
+
+/// How many bits of the answer of `pair_in` stand for a place.
+pub const PAIR_BITS: u32 = if cfg!(target_arch = "aarch64") { 4 } else { 1 };
+
+#[test]
+fn pairs_are_found_where_both_bytes_are() {
+    for one in 0..PAIRS {
+        for two in 0..PAIRS {
+            let mut part = [b'b'; PAIRS + 1];
+            part[one] = b'a';
+            part[two] = b'a';
+            let mut bits = pair_in(&part, b'a', b'b');
+            for i in (0..PAIRS).filter(|&i| part[i] == b'a' && part[i + 1] == b'b') {
+                assert_eq!((bits.trailing_zeros() / PAIR_BITS) as usize, i);
+                bits &= bits - 1;
+            }
+            assert_eq!(bits, 0);
+        }
+    }
+}
+
 #[test]
 fn places_are_those_of_a_plain_search() {
     let mut state = 11u32;
