@@ -1,7 +1,7 @@
 //! Connections the suite's sandbox has no peer for: IPv6 loopback, Unix
 //! sockets, and uploads that fill every buffer on the way.
 use bu_http::h2::{self, hpack, Frame};
-use bu_http3::server::Server;
+use bu_http3::fixture::Server;
 use std::{
     io::{self, BufRead, BufReader, Read, Write},
     net::{Ipv4Addr, Ipv6Addr, TcpListener, TcpStream},
@@ -830,8 +830,8 @@ fn taker(
         let peer = thread::spawn(move || {
             let mut site = bu_tls::fixture::Site::default();
             site.protocols = &[bu_http3::NAME];
-            let greeting = bu_quic::server::Greeting::Accept;
-            let mut server = Server::accept(Line(socket, None), &site, greeting).unwrap();
+            let host = bu_quic::server::Host::for_tests();
+            let mut server = Server::accept(Line(socket, None), &site, &host).unwrap();
             server.settle(&[]);
             let id = server.start().unwrap();
             let body = gather(&mut || loop {

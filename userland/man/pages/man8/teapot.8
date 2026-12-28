@@ -217,8 +217,8 @@ ln \-s teapot.conf.5 nginx.conf.5
 .fi
 .RE
 .SH LIMITS
-teapot serves files and fixed answers over HTTP/2, HTTP/1.1, and older versions, plain or with TLS 1.3 and 1.2 (HTTPS). It gives requests to
-other servers over HTTP/1.1 and 1.0, plain or with TLS, to gRPC servers over HTTP/2, and to applications such as those in PHP and Python over FastCGI, uwsgi, and SCGI. HTTP/3, mail, and other streams are missing. teapot.conf(5) lists every directive that is
+teapot serves files and fixed answers over HTTP/3, HTTP/2, HTTP/1.1, and older versions, plain or with TLS 1.3 and 1.2 (HTTPS). It gives requests to
+other servers over HTTP/1.1 and 1.0, plain or with TLS, to gRPC servers over HTTP/2, and to applications such as those in PHP and Python over FastCGI, uwsgi, and SCGI. Mail and other streams are missing. teapot.conf(5) lists every directive that is
 there. The others stop the start with a message that names the file and the line,
 and so do parameters and values that are missing.
 .PP

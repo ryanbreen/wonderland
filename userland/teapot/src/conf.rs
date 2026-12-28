@@ -13,6 +13,7 @@ use crate::{
     outward::{Named, Outward},
     owned::Owned,
     proxy::{next, Flags, Pass, Swap},
+    quic::Seed,
     referer::Referers,
     resolver::Resolver,
     sessions::Memory,
@@ -366,6 +367,14 @@ settings! {
     http2_body_preread_size: usize = 65536;
     http2_recv_buffer_size: usize = 0;
     http2_chunk_size: usize = 8192;
+    http3: bool = true;
+    http3_hq: bool = false;
+    http3_max_concurrent_streams: usize = 128;
+    http3_stream_buffer_size: usize = 65536;
+    quic_retry: bool = false;
+    quic_gso: bool = false;
+    quic_active_connection_id_limit: usize = 2;
+    quic_host_key: Option<Rc<Seed>> = None;
     error_page: Rc<Vec<ErrorPage>> = Rc::default();
     recursive_error_pages: bool = false;
     log_not_found: bool = true;

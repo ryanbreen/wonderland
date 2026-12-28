@@ -3,15 +3,16 @@
 //! that are to go out.
 //!
 //! Nothing older is accepted, no session is renegotiated, and no data counts before the handshake
-//! is over.
+//! is over. Over QUIC the messages are the same, and packets are in the place of records (RFC 9001).
 mod asked;
 mod caller;
 #[cfg(test)]
 mod tests;
 
 use super::exchange::{P256, USUAL};
-use super::hello::{retried, RETRY};
+use super::hello::{retried, PARAMETERS, RETRY};
 use super::older::{finished, master};
+use super::quic::{pair, Event, Level};
 use super::*;
 use asked::{Asked, Codes, Offered};
 pub use caller::{Caller, Callers, Keeps};
@@ -431,9 +432,20 @@ const WAITING: usize = 1 << 16;
 /// The most warnings, or changes of keys without a meaning, that a client can send.
 const IDLE: u8 = 8;
 
+/// What a connection over QUIC has in place of records.
+struct Carrier {
+    /// The transport parameters of this side.
+    parameters: Vec<u8>,
+    events: Vec<Event>,
+    /// Whether it goes on with a client only if both speak a protocol, as it has to. A test can
+    /// need a server that does not.
+    needs_protocol: bool,
+}
+
 /// One connection.
 pub struct Server {
     phase: Phase,
+    carrier: Option<Box<Carrier>>,
     /// The part of a record that is here.
     raw: Vec<u8>,
     /// The part of a handshake message that is here.
@@ -458,6 +470,7 @@ impl Default for Server {
     fn default() -> Self {
         Self {
             phase: Phase::Hello(None),
+            carrier: None,
             raw: Vec::new(),
             pending: Vec::new(),
             log: Vec::new(),
@@ -475,6 +488,45 @@ impl Default for Server {
 }
 
 impl Server {
+    /// One whose messages QUIC carries, with the transport parameters of this side. `read` takes
+    /// what comes, and `take` and `send` are not for it.
+    pub fn over_quic(parameters: Vec<u8>) -> Self {
+        let events = Vec::new();
+        Self {
+            carrier: Some(Box::new(Carrier {
+                parameters,
+                events,
+                needs_protocol: true,
+            })),
+            ..Self::default()
+        }
+    }
+    /// Break the rule about the protocol.
+    #[cfg(any(test, feature = "fixture"))]
+    pub(super) fn go_on_without(&mut self) {
+        if let Some(carrier) = &mut self.carrier {
+            carrier.needs_protocol = false;
+        }
+    }
+    /// Take the next bytes that QUIC has for a level, and say what is to be done.
+    pub fn read(
+        &mut self,
+        level: Level,
+        data: &[u8],
+        sites: &dyn Sites,
+    ) -> Result<Vec<Event>, Failure> {
+        let now = match self.phase {
+            Phase::Hello(_) => Level::Initial,
+            Phase::Open => Level::Application,
+            _ => Level::Handshake,
+        };
+        if level != now {
+            return Err(Failure(10, "unexpected message"));
+        }
+        self.messages(data, sites)?;
+        let events = self.carrier.as_mut().map(|own| &mut own.events);
+        Ok(events.map(std::mem::take).unwrap_or_default())
+    }
     /// Whether the handshake is over, so that data can go out.
     pub fn is_open(&self) -> bool {
         matches!(self.phase, Phase::Open)
@@ -723,7 +775,12 @@ impl Server {
             }
             Phase::OlderFinished(own) if kind == 20 => self.older_finished(*own, whole),
             Phase::Finished(own) if kind == 20 => self.finished(*own, whole),
-            Phase::Open if kind == 24 && self.agreed.version == Some(Version::Tls13) => {
+            // QUIC has its own way to change the keys (RFC 9001 section 6).
+            Phase::Open
+                if kind == 24
+                    && self.agreed.version == Some(Version::Tls13)
+                    && self.carrier.is_none() =>
+            {
                 self.phase = Phase::Open;
                 self.new_keys(&whole[4..])
             }
@@ -822,6 +879,19 @@ impl Server {
         if retried.is_some() && !modern {
             return Err(Failure(47, "bad protocol version number"));
         }
+        if let Some(carrier) = &self.carrier {
+            // RFC 9001 sections 4.2, 8.1, and 8.2.
+            if !modern {
+                return Err(Failure(70, "unsupported protocol"));
+            }
+            if asked.parameters.is_none() {
+                return Err(Failure(109, "missing quic transport parameters"));
+            }
+            let has_none = asked.protocols.is_none() || site.protocols.is_empty();
+            if has_none && carrier.needs_protocol {
+                return Err(Failure(120, "no application protocol"));
+            }
+        }
         self.agreed.protocol = match &asked.protocols {
             Some(theirs) if !site.protocols.is_empty() => {
                 let mut own = site.protocols.iter();
@@ -845,6 +915,10 @@ impl Server {
         self.agreed.protocol.as_ref().map_or(Vec::new(), list)
     }
     fn say(&mut self, message: &[u8]) {
+        if let Some(carrier) = &mut self.carrier {
+            let event = Event::Send(Level::Initial, message.to_vec());
+            return carrier.events.push(event);
+        }
         for part in message.chunks(16384) {
             self.out.extend([22, 3, 3]);
             self.out.extend(sized(2, part));
@@ -864,7 +938,9 @@ impl Server {
         if !asked.is_plain {
             return Err(Failure(47, "invalid compression algorithm"));
         }
-        let suites = site.suites(&MODERN, asked.suites);
+        let mut suites = site.suites(&MODERN, asked.suites);
+        // TLS_AES_128_CCM_8_SHA256 is not for QUIC (RFC 9001 section 5.3).
+        suites.retain(|suite| self.carrier.is_none() || suite.id != 0x1305);
         let suite = **suites.first().ok_or(Failure(40, "no shared cipher"))?;
         if retried.is_some() && self.agreed.suite != suite.id {
             return Err(Failure(47, "wrong cipher returned"));
@@ -919,7 +995,7 @@ impl Server {
         let reply = reply(&random()?, asked.session, suite, &ext);
         self.say(&reply);
         self.log.extend(reply);
-        if retried.is_none() {
+        if retried.is_none() && self.carrier.is_none() {
             self.out.extend(CHANGE);
         }
         let secret = past.as_ref().map(|(_, past)| &past.secret[..]);
@@ -930,6 +1006,9 @@ impl Server {
             ext.extend(extension(0, &[]));
         }
         ext.extend(self.protocol());
+        if let Some(carrier) = &self.carrier {
+            ext.extend(extension(PARAMETERS, &carrier.parameters));
+        }
         self.log.extend(message(8, &sized(2, &ext)));
         let callers = site.callers.as_ref().filter(|_| signer.is_some());
         let asks = callers.map(|own| self.log.extend(own.request(true)));
@@ -954,8 +1033,17 @@ impl Server {
         }
         let end = schedule.server.finished(&self.log);
         self.log.extend(message(20, &end));
-        for part in self.log[start..].chunks(16384) {
-            schedule.server.put(&mut self.out, 22, part)?;
+        if let Some(carrier) = &mut self.carrier {
+            let theirs = asked.parameters.unwrap_or_default().to_vec();
+            carrier.events.extend([
+                pair(Level::Handshake, &schedule.server, &schedule.client),
+                Event::Parameters(theirs),
+                Event::Send(Level::Handshake, self.log[start..].to_vec()),
+            ]);
+        } else {
+            for part in self.log[start..].chunks(16384) {
+                schedule.server.put(&mut self.out, 22, part)?;
+            }
         }
         let (rx, tx) = schedule.application(&self.log);
         self.tx = Some(Box::new(tx));
@@ -989,7 +1077,9 @@ impl Server {
         let ext = [extension(43, &[3, 4]), extension(51, &group.to_be_bytes())].concat();
         let retry = reply(&RETRY, asked.session, suite, &ext);
         self.say(&retry);
-        self.out.extend(CHANGE);
+        if self.carrier.is_none() {
+            self.out.extend(CHANGE);
+        }
         self.log = retried(suite.bits, whole, &retry, &[]);
         if asked.early {
             self.skip = EARLY;
@@ -1050,6 +1140,10 @@ impl Server {
         self.log.extend(whole);
         self.phase = Phase::Open;
         let suite = rx.suite;
+        if let (Some(carrier), Some(tx)) = (&mut self.carrier, &self.tx) {
+            let keys = pair(Level::Application, tx, &rx);
+            carrier.events.extend([keys, Event::Done]);
+        }
         self.rx = Some(Box::new(rx));
         let bits = suite.bits;
         let master = schedule.resumption(&self.log);
@@ -1094,7 +1188,14 @@ impl Server {
             ticket.extend([0, 0]);
             tickets.extend(message(4, &ticket));
         }
-        if let Some(tx) = &mut self.tx {
+        if let Some(carrier) = &mut self.carrier {
+            // The keys are with the packets now.
+            (self.rx, self.tx) = (None, None);
+            if !tickets.is_empty() {
+                let event = Event::Send(Level::Application, tickets);
+                carrier.events.push(event);
+            }
+        } else if let Some(tx) = &mut self.tx {
             for part in tickets.chunks(16384) {
                 tx.put(&mut self.out, 22, part)?;
             }

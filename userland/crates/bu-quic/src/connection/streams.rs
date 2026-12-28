@@ -2,9 +2,9 @@
 //! 4).
 use super::*;
 
-/// How many bytes a stream may have on their way to a reader. All streams
-/// together may have twice that on their way to this side, so one whose reader
-/// is slow does not hold up the others.
+/// How many bytes a stream may have on their way to a reader of a client. All
+/// streams together may have twice that on their way to this side, so one whose
+/// reader is slow does not hold up the others.
 pub(super) const WINDOW: u64 = 10 << 20;
 
 pub(super) struct Stream {
@@ -85,7 +85,7 @@ impl Connection {
             refused: None,
             receive: receive.then(Receiver::default),
             read: 0,
-            window: WINDOW,
+            window: self.windows.0,
             failed: None,
             stopped: None,
             done: false,
@@ -95,6 +95,11 @@ impl Connection {
     /// The next stream that the other side opened.
     pub fn accept(&mut self) -> Option<u64> {
         self.fresh.pop_front()
+    }
+    /// The streams that have more to read since the last call, or that the other side ended or
+    /// refused, for a server.
+    pub fn news(&mut self) -> BTreeSet<u64> {
+        std::mem::take(&mut self.news)
     }
     /// Find a stream that the other side names, and open its streams up to
     /// that one. None is a stream that is over.
@@ -162,9 +167,17 @@ impl Connection {
             let reason = "too much for the connection";
             return Err(Fault::Broken(code::FLOW_CONTROL, reason));
         }
+        let before = receive.gaps();
         let more = receive.add(offset, data, end)?;
+        let after = receive.gaps();
+        let is_news = receive.readable() || receive.over();
         let stopped = stream.stopped.is_some();
+        self.gaps = self.gaps + after - before;
+        self.check_gaps()?;
         self.count(more);
+        if self.server && is_news && !stopped {
+            self.news.insert(id);
+        }
         if stopped {
             self.discard(id);
         }
@@ -190,10 +203,16 @@ impl Connection {
         // A stream that arrived with its end needs no reset.
         if stream.failed.is_none() && !whole {
             receive.top = size;
+            let gaps = receive.gaps();
+            receive.clear();
             stream.failed = Some(code);
             stream.read = size;
             // Without a reader, no one else ends the stream.
             stream.done |= stream.stopped.is_some();
+            self.gaps -= gaps;
+            if self.server {
+                self.news.insert(id);
+            }
             self.count(more);
             self.sweep(id);
         }
@@ -230,8 +249,8 @@ impl Connection {
         }
         stream.read += count;
         // Let more come when half of the window was read.
-        if stream.going() && stream.window - stream.read < WINDOW / 2 {
-            stream.window = stream.read + WINDOW;
+        if stream.going() && stream.window - stream.read < self.windows.0 / 2 {
+            stream.window = stream.read + self.windows.0;
             self.controls.insert(Control::MaxStreamData(id));
         }
         Read::Data
@@ -248,8 +267,8 @@ impl Connection {
     /// Count bytes that arrived, and let as many more come.
     fn count(&mut self, more: u64) {
         self.arrived += more;
-        if self.window - self.arrived < WINDOW {
-            self.window = self.arrived + 2 * WINDOW;
+        if self.window - self.arrived < self.windows.1 / 2 {
+            self.window = self.arrived + self.windows.1;
             self.controls.insert(Control::MaxData);
         }
     }
@@ -284,6 +303,28 @@ impl Connection {
         };
         self.streams.get(&id).is_none_or(receive)
     }
+    /// How many more bytes of a stream the other side lets this one send.
+    pub fn credit(&self, id: u64) -> usize {
+        let stream = self.streams.get(&id);
+        let own = stream.and_then(|own| Some(own.limit.saturating_sub(own.send.as_ref()?.top())));
+        let all = self.sent.1.saturating_sub(self.wrote);
+        usize::try_from(own.unwrap_or(0).min(all)).unwrap_or(usize::MAX)
+    }
+    /// How many bytes of all streams did not go out yet.
+    pub fn waiting(&self) -> usize {
+        (self.wrote - self.sent.0) as usize
+    }
+    /// Whether all of a stream went out, or the stream is over.
+    pub fn is_out(&self, id: u64) -> bool {
+        let stream = self.streams.get(&id);
+        let send = stream.and_then(|stream| stream.send.as_ref());
+        send.is_none_or(Sender::gone)
+    }
+    /// Whether each stream that the client opened both ways is over, and the client has all of
+    /// its answer.
+    pub fn is_settled(&self) -> bool {
+        !self.streams.keys().any(|id| id & 2 == 0)
+    }
     /// How many bytes a stream takes for now.
     pub fn room(&self, id: u64) -> usize {
         // Twice the window keeps the network busy between two calls.
@@ -299,6 +340,8 @@ impl Connection {
         let stream = self.streams.get_mut(&id);
         if let Some(send) = stream.and_then(|stream| stream.send.as_mut()) {
             send.write(data);
+            self.wrote += data.len() as u64;
+            self.ready.insert(id);
         }
     }
     /// Say that a stream has no more bytes.
@@ -306,6 +349,7 @@ impl Connection {
         let stream = self.streams.get_mut(&id);
         if let Some(send) = stream.and_then(|stream| stream.send.as_mut()) {
             send.end();
+            self.ready.insert(id);
         }
     }
     /// Whether the other side has all that this one sent on a stream.
@@ -327,6 +371,8 @@ impl Connection {
         };
         if let Some(send) = stream.send.take_if(|send| !send.over()) {
             stream.reset = Some((code, send.sent()));
+            self.wrote -= send.top() - send.sent();
+            self.ready.remove(&id);
             self.controls.insert(Control::Reset(id));
         }
     }
@@ -335,6 +381,9 @@ impl Connection {
             stream.refused = Some(code);
         }
         self.reset_stream(id, code);
+        if self.server {
+            self.news.insert(id);
+        }
     }
     /// Read no more of a stream.
     pub fn stop_stream(&mut self, id: u64, code: u64) {

@@ -1,25 +1,25 @@
-//! A connection over HTTP/2, with many requests at once. Their answers take turns, a frame of
-//! each, and none begins to fill the buffer before the client has taken what was in it.
-use super::*;
-use crate::request::{Length, Next as Head};
+//! A connection over HTTP/2 or HTTP/3, with many requests at once. Their answers take turns, a
+//! frame of each, and none begins to fill the buffer before the client has taken what was in it.
+use super::{
+    carrier::{Carrier, PART},
+    *,
+};
+use crate::{
+    quic::{self, Line},
+    request::{Length, Next as Head},
+};
 use bu_http::{
     fields::Field,
-    h2::server::{Event, Limits, Server, NO_ERROR, PROTOCOL_ERROR},
+    h2::server::{Event, Limits, NO_ERROR, PROTOCOL_ERROR},
 };
 
-/// How many bytes of frames are made before they go out.
-const PART: usize = 1 << 16;
 /// How much of the body of a request may be on its way to another server.
 const UPLOAD: u32 = 1 << 18;
 /// The error code for a fault of this side.
 const INTERNAL_ERROR: u32 = 2;
 
 pub(super) struct Session {
-    server: Server,
-    /// How many bytes that wait there were written, and how many of those are out. The others are
-    /// in a record that waits.
-    gone: usize,
-    out: usize,
+    carrier: Carrier,
     streams: Vec<Stream>,
     /// Whose turn is next.
     turn: usize,
@@ -29,6 +29,10 @@ pub(super) struct Session {
     head: Option<Instant>,
     /// When another request has to have begun.
     idle: Option<Instant>,
+    /// When a client that has its answers has to have said so.
+    unsettled: Option<Instant>,
+    /// Whether there is more to do at once, behind the turn of other connections.
+    is_busy: bool,
 }
 struct Stream {
     id: u32,
@@ -63,54 +67,55 @@ enum Next {
 }
 
 impl Session {
-    pub fn new(settings: &Settings) -> Self {
+    pub fn over_h2(settings: &Settings, idle: Instant) -> Self {
         let (count, size) = settings.large_client_header_buffers;
         let least = |size: usize| u32::try_from(size).unwrap_or(u32::MAX);
-        let server = Server::new(Limits {
+        let limits = Limits {
             streams: least(settings.http2_max_concurrent_streams),
             window: least(settings.http2_body_preread_size),
             field: size,
             fields: size.saturating_mul(count),
-        });
+        };
+        Self::new(Carrier::two(limits), idle)
+    }
+    /// One whose first request has to have begun by then.
+    pub fn new(carrier: Carrier, idle: Instant) -> Self {
         Self {
-            server,
-            gone: 0,
-            out: 0,
+            carrier,
             streams: Vec::new(),
             turn: 0,
             stuck: None,
             head: None,
-            idle: None,
+            idle: Some(idle),
+            unsettled: None,
+            is_busy: false,
         }
+    }
+    pub fn line(&mut self) -> Option<&mut Line> {
+        self.carrier.line()
+    }
+    /// Whether nothing is left to do for the client.
+    pub fn is_over(&self) -> bool {
+        self.is_idle() && self.carrier.is_settled()
     }
     pub fn is_idle(&self) -> bool {
         self.streams.is_empty()
     }
     pub fn is_in_request(&self) -> bool {
-        self.server.is_in_request()
+        self.carrier.is_in_request()
     }
     /// Say that no other request gets an answer.
     pub fn leave(&mut self, stream: &mut Channel) {
-        self.server.leave(NO_ERROR);
+        self.carrier.leave(NO_ERROR);
         // If it does not go out now, it does along with the rest.
         let _ = self.flush(stream);
     }
-    /// Send what waits. False means that the system has no room for all of it.
-    fn flush(&mut self, stream: &mut Channel) -> io::Result<bool> {
-        let mut is_all = true;
-        while is_all && self.gone < self.server.out.len() {
-            match stream.write(&self.server.out[self.gone..]) {
-                Ok(count) => self.gone += count,
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => (),
-                Err(error) if error.kind() == io::ErrorKind::WouldBlock => is_all = false,
-                Err(error) => return Err(error),
-            }
-        }
-        is_all = is_all && stream.flush()?;
-        self.out = self.gone - stream.waiting();
+    /// Send what waits, as far as there is room for it.
+    fn flush(&mut self, stream: &mut Channel) -> io::Result<Flushed> {
+        let sent = self.carrier.flush(stream)?;
         let mut index = 0;
         while let Some(stream) = self.streams.get_mut(index) {
-            let is_out = stream.is_out(self.out);
+            let is_out = stream.is_out(&self.carrier);
             if is_out {
                 // What is left of the answer is for a cache.
                 stream.x.end_upstream();
@@ -123,34 +128,31 @@ impl Session {
                 index += 1;
             }
         }
-        // A client that never takes all of it is no reason to keep what it has.
-        if is_all || self.out >= PART.max(self.server.out.len() / 2) {
-            self.server.out.drain(..self.out);
-            for stream in &mut self.streams {
-                if let Work::Done(end) = &mut stream.work {
-                    // One that is out can still wait for its mirrors.
-                    *end = end.saturating_sub(self.out);
-                }
+        let count = self.carrier.trim(sent.is_all);
+        for stream in &mut self.streams {
+            if let Work::Done(end) = &mut stream.work {
+                // One that is out can still wait for its mirrors.
+                *end = end.saturating_sub(count);
             }
-            self.gone -= self.out;
-            self.out = 0;
         }
-        Ok(is_all)
+        Ok(sent)
     }
     /// When to go on even if the client does nothing.
     fn deadline(&self) -> Option<Instant> {
+        if self.is_busy {
+            return Some(Instant::now());
+        }
         let times = |stream: &Stream| [stream.until, stream.x.wake()].into_iter().flatten().min();
         let times = self.streams.iter().filter_map(times);
         // The rest of a head has its time also while an answer waits for the client.
         let limit = self.stuck.into_iter().chain(self.head).min();
-        times.chain(limit.or(self.idle)).min()
+        times
+            .chain(limit.or(self.idle).or(self.unsettled))
+            .chain(self.carrier.wake())
+            .min()
     }
     fn position(&self, id: u32) -> Option<usize> {
         self.streams.iter().position(|stream| stream.id == id)
-    }
-    /// Give up what a client that sends nothing does not need.
-    fn rest(&mut self) {
-        self.server.out.shrink_to(1 << 12);
     }
 
     /// Put a frame of each answer that can go on into the buffer, until it is full. False means
@@ -159,9 +161,9 @@ impl Session {
         let mut has_any = false;
         // How many answers in a row had nothing to send.
         let mut idle = 0;
-        while idle < self.streams.len() && self.server.out.len() < PART {
+        while idle < self.streams.len() && !self.carrier.is_full() {
             self.turn = (self.turn + 1) % self.streams.len();
-            if self.streams[self.turn].go_on(&mut self.server) {
+            if self.streams[self.turn].go_on(&mut self.carrier) {
                 (idle, has_any) = (0, true);
             } else {
                 idle += 1;
@@ -176,7 +178,7 @@ impl Session {
     /// End all requests whose connection breaks.
     pub fn close(&mut self, text: Option<&str>) {
         for mut stream in self.streams.drain(..) {
-            if stream.is_out(self.out) {
+            if stream.is_out(&self.carrier) {
                 stream.end(true);
                 continue;
             }
@@ -197,7 +199,7 @@ impl Session {
     /// Go on with the requests that other servers have.
     fn fetch(&mut self, net: &Rc<Net>, owner: u64) {
         for stream in &mut self.streams {
-            stream.fetch(&mut self.server, net, owner);
+            stream.fetch(&mut self.carrier, net, owner);
             stream.x.go_beside(net, owner);
         }
     }
@@ -218,16 +220,16 @@ impl Stream {
         self.x.length = self.x.request.size + self.size;
         write_logs(&mut self.x);
     }
-    /// Whether the client has all of the answer, where so much of the buffer is out.
-    fn is_out(&self, out: usize) -> bool {
-        matches!(self.work, Work::Done(end) if end <= out)
+    /// Whether all of the answer went out.
+    fn is_out(&self, carrier: &Carrier) -> bool {
+        matches!(self.work, Work::Done(end) if carrier.is_out(self.id, end))
     }
     /// Whether there is no answer yet.
     fn has_none(&self) -> bool {
         matches!(self.work, Work::Held | Work::Fetch)
     }
     /// Go on with a request that another server has, and let the client send more of it.
-    fn fetch(&mut self, server: &mut Server, net: &Rc<Net>, owner: u64) {
+    fn fetch(&mut self, server: &mut Carrier, net: &Rc<Net>, owner: u64) {
         while matches!(self.work, Work::Fetch) {
             let Some(outcome) = self.x.fetch(net, owner) else {
                 break;
@@ -242,7 +244,7 @@ impl Stream {
         }
     }
     /// Let the client send more of the request, if there is room for that.
-    fn let_send(&mut self, server: &mut Server) -> bool {
+    fn let_send(&mut self, server: &mut Carrier) -> bool {
         let is_awaited = self.x.takes_body();
         if is_awaited {
             let held = u32::try_from(self.x.upload.held()).unwrap_or(u32::MAX);
@@ -252,7 +254,7 @@ impl Stream {
         is_awaited
     }
     /// Begin to send an answer, or wait with it.
-    fn answer(&mut self, reply: Result<Reply, Pending>, server: &mut Server) {
+    fn answer(&mut self, reply: Result<Reply, Pending>, server: &mut Carrier) {
         let x = &mut self.x;
         let output = match reply.and_then(|reply| reply::finish(x, reply, true)) {
             Ok(output) => output,
@@ -268,7 +270,7 @@ impl Stream {
         self.until = None;
         let Some(output) = output else {
             server.reset(self.id, PROTOCOL_ERROR);
-            self.work = Work::Done(server.out.len());
+            self.work = Work::Done(server.end());
             return;
         };
         let is_last = output.is_empty() && !output.has_trailer(x);
@@ -285,19 +287,19 @@ impl Stream {
         (x.sent, x.around) = (count as u64, count as u64);
         self.rate = pace(x);
         self.work = match is_last {
-            true => Work::Done(server.out.len()),
+            true => Work::Done(server.end()),
             false => Work::Answer(output),
         };
     }
     /// Send a frame. False means that there is none now.
-    fn go_on(&mut self, server: &mut Server) -> bool {
+    fn go_on(&mut self, server: &mut Carrier) -> bool {
         let Work::Answer(output) = &mut self.work else {
             return false;
         };
         let x = &mut self.x;
         let settings = x.settings();
         let now = Instant::now();
-        let mut most = settings.http2_chunk_size.min(PART);
+        let mut most = server.frame(settings.http2_chunk_size);
         if let Some((rate, after)) = self.rate {
             match allowance(rate, after, x.sent, x.started.elapsed()) {
                 Ok(count) => most = most.min(count),
@@ -341,7 +343,7 @@ impl Stream {
         match sent {
             Ok(count) => {
                 x.sent += count as u64;
-                x.around += count.min(9) as u64;
+                x.around += server.around(count) as u64;
             }
             Err(error) => {
                 x.log_broken(&error);
@@ -362,7 +364,7 @@ impl Stream {
                 x.sent += count;
                 x.around += count;
             }
-            self.work = Work::Done(server.out.len());
+            self.work = Work::Done(server.end());
         }
         true
     }
@@ -388,10 +390,16 @@ fn fields<'a>(head: &'a [u8], names: &'a [u8]) -> impl Iterator<Item = (&'a [u8]
 }
 
 impl Connection {
-    /// Whether requests over HTTP/2 are for this server, among those of this address.
-    fn takes_h2(&self, server: usize) -> bool {
+    /// Whether requests over HTTP/2 are for this server, among those of this address, or over
+    /// HTTP/3 if it is for QUIC.
+    fn takes_streams(&self, server: usize) -> bool {
         let site = &self.config.listeners[self.place.0].sites[self.place.1];
-        site.has_h2 || self.config.settings(server).http2
+        let settings = self.config.settings(server);
+        match site.is_quic {
+            true if self.link.is_plain.get() => settings.http3_hq,
+            true => settings.http3,
+            false => site.has_h2 || settings.http2,
+        }
     }
     /// Whether the first bytes of a client without TLS say that it speaks HTTP/2. Nothing means
     /// that they could still do so.
@@ -402,15 +410,14 @@ impl Connection {
             || self.is_astray
             || self.link.requests.get() != 0
             || self.input[..count] != preface[..count]
-            || !self.takes_h2(self.server)
+            || !self.takes_streams(self.server)
         {
             return Some(false);
         }
         (count == preface.len()).then_some(true)
     }
     pub(super) fn begin_h2(&mut self) {
-        let mut session = Session::new(&self.settings);
-        session.idle = Some(self.deadline);
+        let session = Session::over_h2(&self.settings, self.deadline);
         self.state = State::Streams(Box::new(session));
         // An answer is in many parts, and none may wait for the next.
         let is_net = self.stream.is_net() && self.settings.tcp_nodelay;
@@ -436,6 +443,13 @@ impl Connection {
                 self.state = State::Streams(session);
                 Some(interest)
             }
+            // The end of a line says that nothing more comes either way, and the worker has to
+            // know by which names its client called it.
+            Next::End | Next::Gone if session.line().is_some() => {
+                session.close(None);
+                self.state = State::Streams(session);
+                None
+            }
             Next::End => {
                 session.close(None);
                 let settings = Rc::clone(&self.settings);
@@ -458,16 +472,21 @@ impl Connection {
             self.stream.break_off();
             return Next::Gone;
         }
-        if !self.input.is_empty() {
+        session.is_busy = false;
+        if session.line().is_some() {
+            if let Err(next) = self.hear_line(session, shared) {
+                return next;
+            }
+        } else if !self.input.is_empty() {
             let input = std::mem::take(&mut self.input);
             if !self.hear(session, &input, shared) {
                 return Next::End;
             }
         }
-        if is_told {
+        if is_told && session.line().is_none() {
             match self.stream.read(&mut shared.room) {
                 Ok(0) => {
-                    self.leave_h2(session, None, shared);
+                    self.leave_streams(session, "client prematurely closed connection", shared);
                     return Next::Gone;
                 }
                 Ok(count) => {
@@ -480,35 +499,49 @@ impl Connection {
                 }
                 Err(error) if is_early(&error) => (),
                 Err(error) => {
-                    self.leave_h2(session, Some(&error), shared);
+                    let text = format!("recv() failed ({})", cause(&error));
+                    self.leave_streams(session, &text, shared);
                     return Next::Gone;
                 }
             }
         }
         self.look_at_times(session);
-        session.head = session.head.filter(|_| session.server.is_in_request());
+        session.head = session.head.filter(|_| session.carrier.is_in_request());
         if session.head.is_some_and(|limit| limit <= Instant::now()) {
             let text = timed_out() + " while reading client request headers" + &self.whom();
             self.tell(shared, &text);
             self.log_none(408, shared);
-            session.server.leave(PROTOCOL_ERROR);
+            session.carrier.leave(PROTOCOL_ERROR);
             let _ = session.flush(&mut self.stream);
             return Next::End;
         }
-        let mut left = TURN;
+        let mut left = session.carrier.turn();
         loop {
             session.fetch(&shared.net, self.token);
             let has_any = session.fill();
             // That can have taken a part of a request to another server.
             for stream in &mut session.streams {
-                stream.let_send(&mut session.server);
+                stream.let_send(&mut session.carrier);
             }
-            let size = session.server.out.len() - session.gone;
-            match session.flush(&mut self.stream) {
-                Ok(true) => session.stuck = None,
-                Ok(false) => {
+            // QUIC has the rest of a body until somebody wants it.
+            if session.carrier.has_more() && !self.hear(session, &[], shared) {
+                return Next::End;
+            }
+            let size = match session.flush(&mut self.stream) {
+                Ok(Flushed {
+                    count,
+                    is_all: true,
+                }) => {
+                    session.stuck = None;
+                    count
+                }
+                Ok(Flushed { count, .. }) => {
                     // There was room, or this did not wait for any yet.
-                    if event.is_some() || session.stuck.is_none() {
+                    let has_room = match session.line() {
+                        Some(_) => count > 0,
+                        None => event.is_some(),
+                    };
+                    if has_room || session.stuck.is_none() {
                         session.stuck = Some(Instant::now() + self.settings.send_timeout);
                     }
                     session.absorb();
@@ -518,7 +551,7 @@ impl Connection {
                     session.close(Some(&format!("send() failed ({})", cause(&error))));
                     return Next::Gone;
                 }
-            }
+            };
             // What went out may have left no room for more until now.
             if !has_any && size == 0 {
                 break;
@@ -526,27 +559,78 @@ impl Connection {
             left = left.saturating_sub(size);
             if left == 0 {
                 // Other connections have their turn.
+                session.is_busy = session.line().is_some();
                 return Next::Wait(Interest::Write);
             }
         }
-        self.rest_h2(session)
+        self.rest_streams(session, shared)
     }
 
+    /// Take what the connection of QUIC got, or do what is due there.
+    fn hear_line(&mut self, session: &mut Session, shared: &mut Shared) -> Result<(), Next> {
+        let config = Rc::clone(&self.config);
+        let choice = Choice(&config.listeners[self.place.0].sites[self.place.1]);
+        let Some(line) = session.line() else {
+            return Ok(());
+        };
+        let was_there = line.has_begun();
+        let greeting = line.greet(&choice);
+        // Whoever moved is somewhere else for the requests to come.
+        self.link.peer.set(Some(line.peer()));
+        let text = match (line.fault(), greeting) {
+            (_, quic::Greeting::Failed(why)) => format!("SSL_do_handshake() failed (SSL: {why})"),
+            (None, _) => String::new(),
+            (Some(Fault::Closed { .. }), _) if was_there => {
+                "client prematurely closed connection".into()
+            }
+            (Some(Fault::Closed { .. }), _) => "peer closed connection in SSL handshake".into(),
+            (Some(Fault::Idle), _) => timed_out(),
+            (Some(fault), _) => format!("client broke the connection: {fault}"),
+        };
+        if !text.is_empty() {
+            match was_there {
+                true => self.leave_streams(session, &text, shared),
+                false => self.tell_greeting(shared, &text),
+            }
+            return Err(Next::Gone);
+        }
+        if !was_there && matches!(greeting, quic::Greeting::Over) {
+            let agreed = line.agreed().clone();
+            self.link.is_plain.set(line.is_plain());
+            self.agree(&choice, &agreed);
+            // As over HTTP/2, those of the server that the client named count.
+            let (count, size) = self.settings.large_client_header_buffers;
+            line.server.limits.field = size;
+            line.server.limits.fields = size.saturating_mul(count);
+            let begun = line.begin();
+            session.idle = Some(Instant::now() + self.settings.client_header_timeout);
+            if let Err(failure) = begun {
+                self.tell_streams(session, shared, &failure.why);
+                return Err(Next::Gone);
+            }
+        }
+        match self.hear(session, &[], shared) {
+            true => Ok(()),
+            false => Err(Next::Gone),
+        }
+    }
     /// Take what the client sent. False means that the connection is over.
     fn hear(&mut self, session: &mut Session, input: &[u8], shared: &mut Shared) -> bool {
-        let was_in_head = session.server.is_in_request();
+        let was_in_head = session.carrier.is_in_request();
         let (mut has_any, mut input) = (false, input);
         let result = loop {
             self.allow(session);
             let mut events = Vec::new();
-            let result = session.server.take(std::mem::take(&mut input), &mut events);
+            let result = session
+                .carrier
+                .take(std::mem::take(&mut input), &mut events);
             has_any |= !events.is_empty();
             self.heed(session, events, shared);
-            if result.is_err() || !session.server.has_more() {
+            if result.is_err() || !session.carrier.has_more() {
                 break result;
             }
         };
-        if session.server.is_in_request() && (!was_in_head || has_any) {
+        if session.carrier.is_in_request() && (!was_in_head || has_any) {
             session.head = Some(Instant::now() + self.settings.client_header_timeout);
         }
         let Err(failure) = result else {
@@ -555,7 +639,7 @@ impl Connection {
         if failure.in_request {
             self.log_none(0, shared);
         }
-        self.tell_h2(shared, &failure.why);
+        self.tell_streams(session, shared, &failure.why);
         let _ = session.flush(&mut self.stream);
         false
     }
@@ -576,7 +660,7 @@ impl Connection {
         // Those that are over for the client count for as long as this server has work with them.
         let is_done = |stream: &&Stream| matches!(stream.work, Work::Done(_));
         let done = session.streams.iter().filter(is_done).count();
-        session.server.allow(left, done + self.link.left.get());
+        session.carrier.allow(left, done + self.link.left.get());
     }
     fn heed(&mut self, session: &mut Session, events: Vec<Event>, shared: &mut Shared) {
         for event in events {
@@ -612,17 +696,24 @@ impl Connection {
                     stream.end(false);
                 }
                 Event::Refused => {
-                    let most = self.settings.http2_max_concurrent_streams;
-                    self.tell_h2(shared, &format!("concurrent streams exceeded {most}"));
+                    let most = match session.line() {
+                        Some(line) => line.server.limits.streams as usize,
+                        None => self.settings.http2_max_concurrent_streams,
+                    };
+                    self.tell_streams(
+                        session,
+                        shared,
+                        &format!("concurrent streams exceeded {most}"),
+                    );
                 }
             }
         }
     }
-    fn tell_h2(&self, shared: &Shared, text: &str) {
-        let whom = self.whom();
+    fn tell_streams(&self, session: &Session, shared: &Shared, text: &str) {
+        let (name, whom) = (session.carrier.name(), self.whom());
         self.tell(
             shared,
-            &format!("{text} while processing HTTP/2 connection{whom}"),
+            &format!("{text} while processing {name} connection{whom}"),
         );
     }
     /// Log a request that did not come whole.
@@ -634,18 +725,14 @@ impl Connection {
         write_logs(&mut x);
     }
     /// The client is gone.
-    fn leave_h2(&mut self, session: &mut Session, error: Option<&io::Error>, shared: &Shared) {
-        let text = match error {
-            Some(error) => format!("recv() failed ({})", cause(error)),
-            None => "client prematurely closed connection".into(),
-        };
-        if session.server.is_in_request() {
+    fn leave_streams(&mut self, session: &mut Session, text: &str, shared: &Shared) {
+        if session.carrier.is_in_request() {
             self.log_none(0, shared);
         }
-        if session.is_idle() && (session.server.is_in_request() || self.link.requests.get() == 0) {
-            self.tell_h2(shared, &text);
+        if session.is_idle() && (session.carrier.is_in_request() || self.link.requests.get() == 0) {
+            self.tell_streams(session, shared, text);
         }
-        session.close(Some(&text));
+        session.close(Some(text));
     }
 
     /// Answer a request.
@@ -663,7 +750,9 @@ impl Connection {
         session.idle = None;
         self.began = Instant::now();
         self.parser.start(&settings);
-        let next = self.parser.take_fields(fields, size, &settings);
+        let next = self
+            .parser
+            .take_fields(fields, session.carrier.version(), size, &settings);
         let ignored = std::mem::take(&mut self.parser.ignored);
         let mut x = self.exchange(shared);
         for text in ignored {
@@ -686,7 +775,7 @@ impl Connection {
                 );
                 x.refuse(400)
             }
-            _ if !self.takes_h2(x.server) => {
+            _ if !self.takes_streams(x.server) => {
                 let text = "client attempted to request the server name for which the \
                             negotiated protocol is disabled";
                 x.log(Level::Info, &format!("{text} {reading}"));
@@ -709,7 +798,7 @@ impl Connection {
             rate: None,
             size: 0,
         };
-        stream.answer(reply, &mut session.server);
+        stream.answer(reply, &mut session.carrier);
         session.streams.push(stream);
     }
 
@@ -723,45 +812,57 @@ impl Connection {
             }
             if matches!(stream.work, Work::Held) {
                 let reply = stream.x.go_on();
-                stream.answer(reply, &mut session.server);
+                stream.answer(reply, &mut session.carrier);
             } else if matches!(stream.work, Work::Fetch) {
                 let mut stream = session.streams.remove(index);
                 stream.x.log(Level::Info, &timed_out());
                 stream.x.status = 408;
-                session.server.reset(stream.id, NO_ERROR);
+                session.carrier.reset(stream.id, NO_ERROR);
                 stream.end(false);
-            } else if stream.is_paused || session.server.room(stream.id) > 0 {
+            } else if stream.is_paused || session.carrier.room(stream.id) > 0 {
                 (stream.until, stream.is_paused) = (None, false);
             } else {
                 let stream = session.streams.remove(index);
                 let text = timed_out() + " while sending response to client";
                 stream.x.log(Level::Info, &text);
-                session.server.reset(stream.id, PROTOCOL_ERROR);
+                session.carrier.reset(stream.id, PROTOCOL_ERROR);
                 stream.end(false);
             }
         }
     }
     /// What to wait for where nothing can go out.
-    fn rest_h2(&mut self, session: &mut Session) -> Next {
+    fn rest_streams(&mut self, session: &mut Session, shared: &Shared) -> Next {
         let now = Instant::now();
         if session.head.is_some() {
             return Next::Wait(Interest::Read);
         }
         if !session.is_idle() {
-            session.idle = None;
+            (session.idle, session.unsettled) = (None, None);
             return Next::Wait(Interest::Read);
         }
-        if session.server.is_ending() {
+        let is_settled = session.carrier.is_settled();
+        if session.carrier.is_ending() && is_settled {
             return Next::End;
         }
+        // An answer can still get lost on its way, and nobody could send it again after the end.
+        if !is_settled && session.idle.is_none() {
+            let limit = now + self.settings.send_timeout;
+            if *session.unsettled.get_or_insert(limit) > now {
+                return Next::Wait(Interest::Read);
+            }
+        }
+        session.unsettled = None;
         if session.idle.is_some_and(|limit| limit <= now) {
+            if session.line().is_some_and(|line| !line.has_begun()) {
+                self.tell_greeting(shared, &timed_out());
+            }
             session.leave(&mut self.stream);
             return Next::Gone;
         }
         // Frames that ask for nothing do not make the wait any longer.
         if session.idle.is_none() {
             session.idle = Some(now + self.settings.keepalive_timeout.0);
-            session.rest();
+            session.carrier.rest();
             self.stream.rest();
         }
         Next::Wait(Interest::Read)
@@ -780,11 +881,11 @@ impl Session {
             Length::Bytes(length) => stream.size > length || has_ended && stream.size < length,
             _ => false,
         };
-        if is_wrong && self.server.is_open(id) {
+        if is_wrong && self.carrier.is_open(id) {
             let stream = self.streams.remove(index);
             let text = "client sent a body of another length than its head says";
             stream.x.log(Level::Info, text);
-            self.server.reset(id, PROTOCOL_ERROR);
+            self.carrier.reset(id, PROTOCOL_ERROR);
             stream.end(false);
             return;
         }
@@ -801,10 +902,10 @@ impl Session {
         if stream.has_none() {
             let outcome = stream.x.lose_body(code);
             let reply = stream.x.finish(outcome);
-            stream.answer(reply, &mut self.server);
+            stream.answer(reply, &mut self.carrier);
         } else {
             let stream = self.streams.remove(index);
-            self.server.reset(id, INTERNAL_ERROR);
+            self.carrier.reset(id, INTERNAL_ERROR);
             stream.end(false);
         }
     }
@@ -812,9 +913,8 @@ impl Session {
 
 #[test]
 fn the_earlier_time_counts() {
-    let mut session = Session::new(&Said::default().settle());
     let [early, late] = [1, 2].map(|count| Instant::now() + Duration::from_secs(count));
-    session.idle = Some(early);
+    let mut session = Session::over_h2(&Said::default().settle(), early);
     assert_eq!(session.deadline(), Some(early));
     // A client in the middle of something is not idle.
     session.stuck = Some(late);

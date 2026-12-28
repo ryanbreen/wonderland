@@ -7,7 +7,7 @@ Settings of the web server teapot, which are those of nginx.conf.
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Examples](#examples) · [Description](#description) · [The server itself](#the-server-itself) · [Sites and files](#sites-and-files) · [Answers](#answers) · [Requests and connections](#requests-and-connections) · [Other servers](#other-servers) · [Https](#https) · [Http/2](#http2) · [Logs](#logs) · [Variables](#variables) · [Limits](#limits) · [Related](#related)
+**On this page:** [Examples](#examples) · [Description](#description) · [The server itself](#the-server-itself) · [Sites and files](#sites-and-files) · [Answers](#answers) · [Requests and connections](#requests-and-connections) · [Other servers](#other-servers) · [Https](#https) · [Http/2](#http2) · [Http/3](#http3) · [Logs](#logs) · [Variables](#variables) · [Limits](#limits) · [Related](#related)
 
 ## Examples
 
@@ -284,6 +284,28 @@ server {
 }
 ```
 
+A site for people and machines with a certificate of your own authority, and an application that learns who they are:
+
+```
+server {
+    listen 443 ssl;
+    server_name office.example.org;
+    ssl_certificate office.pem;
+    ssl_certificate_key office.key;
+    ssl_client_certificate authority.pem;
+    ssl_crl authority.crl;
+    ssl_verify_client optional;
+    error_page 495 =403 /wrong-certificate.html;
+    location / {
+        if ($ssl_client_verify != SUCCESS) { return 403; }
+        proxy_pass http://127.0.0.1:3000;
+        proxy_set_header X-User $ssl_client_s_dn;
+        proxy_set_header X-Certificate $ssl_client_escaped_cert;
+    }
+    location = /wrong-certificate.html { root /srv/pages; }
+}
+```
+
 A server whose address changes from time to time, which is looked up again when the answer of the name server has run out:
 
 ```
@@ -461,7 +483,7 @@ A size is a number of bytes, or one with k or m behind it. Only `client_max_body
 
 A block takes the settings of the block around it, and what it says itself comes in place of them. Directives that can be there several times, such as `add_header`, `error_page`, allow, and `access_log`, come in place of all of those further out.
 
-A directive that is not on this page stops the start, with an error that names the file and the line. So does a value that this page does not name. Only `proxy_send_lowat` and `fastcgi_send_lowat` are passed over, with a warning that they are not supported. Nothing is left out without a word.
+A directive that is not on this page stops the start, with an error that names the file and the line. So does a value that this page does not name. Only `send_lowat`, `proxy_send_lowat`, and `fastcgi_send_lowat` are passed over, with a warning that they are not supported, and so is a `load_module` whose file is there. Nothing is left out without a word.
 
 ### Blocks
 
@@ -515,8 +537,8 @@ These stand at the top of the file.
 - **`daemon on|off`**\
   Go into the background (default on).
 
-- **`error_log FILE|stderr [LEVEL]`**\
-  Where messages go, also in http, server, and location. LEVEL is debug, info, notice, warn, error (the default), crit, alert, or emerg, and messages below it are left out. It can be there several times. A control character in a message becomes a question mark. In a name or a line that a client sent, a quote becomes \\x22 and a backslash \\x5C, so that a client cannot write other parts of the line.
+- **`error_log FILE|stderr|syslog:PARAMETERS|memory:SIZE [LEVEL]`**\
+  Where messages go, also in http, server, and location. syslog: sends them to a daemon (see `Logs to syslog`), and memory: keeps the last SIZE bytes, at least 32k, in the memory of each process, where only a debugger finds them. LEVEL is debug, info, notice, warn, error (the default), crit, alert, or emerg, and messages below it are left out. It can be there several times. A control character in a message becomes a question mark. In a name or a line that a client sent, a quote becomes \\x22 and a backslash \\x5C, so that a client cannot write other parts of the line.
 
 - **`master_process on|off`**\
   Whether there are workers (default on). Without them, one process does everything, for a system with little room, whatever `worker_processes` says. A reload does not change it.
@@ -545,6 +567,12 @@ These stand at the top of the file.
 - **`working_directory DIRECTORY`**\
   The directory in which the workers run.
 
+- **`thread_pool NAME threads=NUMBER [max_queue=NUMBER]`**\
+  Threads of each worker that read files, for aio, and how many reads may wait for one of them (default 65536). A worker reads what is beyond that itself, where the original ends the answer. The pool default is there without this line, with 32 threads.
+
+- **`load_module FILE`**\
+  What the modules of nginx do is a part of this program, as far as this page has it. So if FILE is there, a warning says that it is not loaded, and if not, that is an error, as with nginx. Debian has such lines in `/etc/nginx/modules-enabled`.
+
 These stand in events.
 
 - **`worker_connections NUMBER`**\
@@ -556,10 +584,13 @@ These stand in events.
 - **`use epoll|poll`**\
   How a worker waits. The default is epoll on Linux and Breenix, and poll elsewhere.
 
+- **`debug_connection ADDRESS|NETWORK|NAME|unix:`**\
+  Write all messages about the clients from there, whatever level `error_log` has. It can be there several times. This program has no messages of the level debug, so these are the ones from info on.
+
 ## Sites and files
 
 - **`listen ADDRESS[:PORT]|PORT|unix:PATH [WORD ...]`**\
-  In a server: where it listens (default port 80, or 8000 for a user other than root). An IPv6 address stands in brackets. `default_server` makes the server the one that answers for unknown names. The other words are for the address, and have to say the same where several of its listen lines have them: `backlog=NUMBER`, bind, deferred, `fastopen=NUMBER`, `ipv6only=on|off` (default on), `rcvbuf=SIZE`, reuseport, `sndbuf=SIZE`, and `so_keepalive=on|off|[IDLE]:[INTERVAL]:[COUNT]`. With reuseport, each worker has a socket of its own, and the system shares the clients out. With ssl, clients have to use [Https](#https) there, for all servers with that address (see [Https](#https) below). http2 is an old form of the directive http2, for all servers with that address, and brings a warning. With `proxy_protocol`, each connection to that address has to begin with a header of the PROXY protocol, version 1 or 2, as load balancers send it (see `real_ip_header` below).
+  In a server: where it listens (default port 80, or 8000 for a user other than root). An IPv6 address stands in brackets. `default_server` makes the server the one that answers for unknown names. The other words are for the address, and have to say the same where several of its listen lines have them: `backlog=NUMBER`, bind, deferred, `fastopen=NUMBER`, `ipv6only=on|off` (default on), `rcvbuf=SIZE`, reuseport, `sndbuf=SIZE`, and `so_keepalive=on|off|[IDLE]:[INTERVAL]:[COUNT]`. With reuseport, each worker has a socket of its own, and the system shares the clients out. With ssl, clients have to use [Https](#https) there, for all servers with that address (see [Https](#https) below). http2 is an old form of the directive http2, for all servers with that address, and brings a warning. With quic, clients of [Http/3](#http3) come there, over UDP, beside a line with ssl for the same port (see [Http/3](#http3) below). With `proxy_protocol`, each connection to that address has to begin with a header of the PROXY protocol, version 1 or 2, as load balancers send it (see `real_ip_header` below).
 
 - **`server_name NAME ...`**\
   In a server: its names. A name can begin or end with a star for one or more parts, .NAME is NAME and \*.NAME, and \~ begins a pattern, whose groups are variables afterwards. A server without a name, or with "" as one, gets the requests that name none.
@@ -606,8 +637,35 @@ These stand in events.
 - **`log_not_found on|off`**\
   Log files that are missing (default on).
 
+- **`open_file_cache max=NUMBER [inactive=TIME]|off`**\
+  Keep up to NUMBER files open in each worker, with their sizes and times, and the directories that were looked at, until nobody has asked for one for TIME (default 60s). The default is off. A file that is replaced or changed in the meantime, or whose rights are, is noticed after the time of `open_file_cache_valid`. Until then clients get the old one.
+
+- **`open_file_cache_valid TIME`**, **`open_file_cache_min_uses NUMBER`**, **`open_file_cache_errors on|off`**\
+  After what time to look at a file again (default 60s), how often it has to be asked for within the time of inactive to stay open (default 1), and whether to remember that a file is missing or cannot be read (default off).
+
+- **`disable_symlinks off|on|if_not_owner [from=PART]`**\
+  Refuse a file with 403 if its path has a symbolic link anywhere, or, with `if_not_owner`, one that belongs to another user than what it leads to (default off). A link in the part of the path that is PART, such as `$document_root`, is fine. Each name of the path is opened from the one ahead of it, so nobody can put a link there in between.
+
 - **`sendfile on|off`**\
   Let the kernel send files (default off).
+
+- **`aio off|threads[=POOL]`**\
+  Let threads read files, so that a slow disk does not hold up the other clients of a worker (default off). With sendfile, a thread brings a part of the file into the memory of the system, and the kernel sends it from there. POOL is a name from `thread_pool`, and can have variables. Files of a cache, and those that hold answers of other servers for a while, are read by the worker itself. aio on is an error, as with nginx on Linux.
+
+- **`aio_write on|off`**\
+  Has nothing to do here: the files that a worker writes while it relays go to the memory of the system.
+
+- **`directio SIZE|off`**, **`directio_alignment SIZE`**\
+  Read files of this size and more from the disk itself, past the memory of the system (default off), in blocks of the second size (default and at least 4k), and without sendfile. Where a system or a file system has no such way, as on Breenix and macOS, they are read like all others.
+
+- **`read_ahead SIZE`**\
+  Tell the system that files are read from their beginning to their end, so that it reads ahead, unless SIZE is 0 (the default). How far it does so is up to the system.
+
+- **`output_buffers NUMBER SIZE`**\
+  How much of a file is read at a time without sendfile (default 2 32k).
+
+- **`postpone_output SIZE`**\
+  Wait with an answer until there are SIZE bytes of it, or all (default 1460), so that packets are full. 0 sends what there is at once. An answer of another server waits for no more than fits into its buffers, and with buffering off, as in `proxy_buffering`, for nothing.
 
 - **`sendfile_max_chunk SIZE`**\
   How much of a file, or of a body on its way to another server, goes out before other connections have their turn (default 2m).
@@ -627,7 +685,16 @@ These stand in events.
   Send Expires and Cache-Control for so long from now, or from the time of the file. `@TIME` is a time of day.
 
 - **`charset NAME|off`**, **`charset_types TYPE ...`**\
-  Name the character set in Content-Type for these types. Text is not converted.
+  Name the character set in Content-Type for these types, and with `source_charset`, convert the text to it. NAME can have variables.
+
+- **`source_charset NAME`**\
+  The character set that the text here has. If charset has another one, a `charset_map` between the two has to be there.
+
+- **`charset_map FIRST SECOND { BYTE CHARACTER; ... }`**\
+  In http: how to convert text from FIRST to SECOND and back. BYTE is a byte of FIRST in hexadecimal digits, and CHARACTER is one of SECOND, or, where SECOND is utf-8, the bytes of a character there, as in C0 D18E. A character that SECOND does not have becomes a question mark, and one of UTF-8 that FIRST does not have becomes a reference such as \&#8364;. ASCII stays as it is.
+
+- **`override_charset on|off`**\
+  Convert an answer of another server that names its character set, too, from that one (default off). An answer that is packed, or a part of one (206), is not converted, and keeps the name of the set that it is in.
 
 - **`error_page STATUS ... [=[STATUS]] URI`**\
   Answer an error with URI: a path of this server, a `@NAME`, or an address for a redirect. = gives the answer another status, or the one that URI has.
@@ -658,6 +725,9 @@ These stand in events.
 
 - **`msie_padding on|off`**\
   Make error pages longer than 512 bytes for old browsers (default on).
+
+- **`msie_refresh on|off`**\
+  Send Internet Explorer a page that leads on in place of a redirect with 301 or 302 (default off).
 
 - **`chunked_transfer_encoding on|off`**\
   Allow chunks for HTTP/1.1 (default on).
@@ -840,6 +910,9 @@ These limits count by a KEY, a text with variables in it, such as `$binary_remot
 
 - **`auth_basic TEXT|off`**, **`auth_basic_user_file FILE`**\
   Ask for a name and a password. A line of FILE has NAME:HASH, where HASH is one for crypt(3), `$apr1$`, {SHA}, {SSHA}, or {PLAIN}. [mkpasswd(1)](mkpasswd.md) makes some of them. A path that is not absolute starts at the directory of the configuration. A name that is not in FILE takes as long as a wrong password, so that the time of the answer tells nobody which names are. With the original it does. Without [Https](#https), everyone on the way can read the password.
+
+- **`auth_delay TIME`**\
+  Wait so long with the 401 for a wrong password, or from `auth_request`, which slows down whoever tries many (default 0s).
 
 - **`satisfy all|any`**\
   Whether all of these have to be right (the default), or one of them: the address, the password, and what `auth_request` says.
@@ -1087,13 +1160,16 @@ These do the same as the ones with `proxy_` in place of `fastcgi_`: `fastcgi_bin
 uWSGI, which runs applications in Python above all, and others speak uwsgi or SCGI. An application behind one of these hears the same as one behind FastCGI, on a connection of its own for each request, and its answer ends where the connection does.
 
 - **`uwsgi_pass [uwsgi://]HOST:PORT|unix:PATH|GROUP`**, **`uwsgi_pass suwsgi://HOST:PORT|unix:PATH|GROUP`**, **`scgi_pass HOST:PORT|unix:PATH|GROUP`**\
-  In a location, and in an if in a location: give the requests to the application there, as with `fastcgi_pass`. suwsgi:// goes over TLS. Then `uwsgi_ssl_certificate`, `uwsgi_ssl_certificate_key`, `uwsgi_ssl_ciphers`, `uwsgi_ssl_crl`, `uwsgi_ssl_name`, `uwsgi_ssl_password_file`, `uwsgi_ssl_protocols`, `uwsgi_ssl_server_name`, `uwsgi_ssl_session_reuse`, `uwsgi_ssl_trusted_certificate`, `uwsgi_ssl_verify`, and `uwsgi_ssl_verify_depth` do the same as the ones with `proxy_`. See `Servers with TLS`.
+  In a location, and in an if in a location: give the requests to the application there, as with `fastcgi_pass`. suwsgi:// goes over TLS. Then `uwsgi_ssl_certificate`, `uwsgi_ssl_certificate_key`, `uwsgi_ssl_ciphers`, `uwsgi_ssl_conf_command`, `uwsgi_ssl_crl`, `uwsgi_ssl_name`, `uwsgi_ssl_password_file`, `uwsgi_ssl_protocols`, `uwsgi_ssl_server_name`, `uwsgi_ssl_session_reuse`, `uwsgi_ssl_trusted_certificate`, `uwsgi_ssl_verify`, and `uwsgi_ssl_verify_depth` do the same as the ones with `proxy_`. See `Servers with TLS`.
 
 - **`uwsgi_param NAME VALUE [if_not_empty]`**, **`scgi_param NAME VALUE [if_not_empty]`**\
   One parameter for the application, as with `fastcgi_param`. Only fields of the client go there without a line of these. An application of SCGI looks for the parameter SCGI with the value 1. The size of the body goes there as `CONTENT_LENGTH` in any case, and a line for that name counts for nothing. Of two lines for one name, SCGI gets the last.
 
 - **`uwsgi_modifier1 NUMBER`**, **`uwsgi_modifier2 NUMBER`**\
   The two bytes, from 0 to 255 (default 0), that tell uWSGI which of its plugins the request is for. The first is 0 for Python, 5 for Perl, 7 for Ruby, and 14 for PHP.
+
+- **`uwsgi_string TEXT`**\
+  Bytes that go behind the parameters as they are, for a plugin that takes a text, such as code to run. Variables in it count for nothing.
 
 All of the directives above that begin with `fastcgi_` are there with `uwsgi_` and with `scgi_` as well, and do the same, except for `fastcgi_index`, `fastcgi_split_path_info`, `fastcgi_keep_conn`, `fastcgi_catch_stderr`, and `fastcgi_send_lowat`. The directories for bodies are `/var/lib/nginx/uwsgi` and `/var/lib/nginx/scgi`. An application can begin its answer with a status line, as a server does, in place of a Status field. That field gets to the client from `uwsgi_pass`, but not from `scgi_pass`.
 
@@ -1114,7 +1190,7 @@ A program that speaks gRPC calls another one with a request of [Http/2](#http2),
 
 A client learns of a server that fails from the status 502 or 504, which its library turns into UNAVAILABLE. A page for them can say more, and has to have a 204 or no body. It is in EXAMPLES. A server that breaks off in the middle of an answer makes the client's stream end with `INTERNAL_ERROR`.
 
-These do the same as the ones with `proxy_` in place of `grpc_`: `grpc_bind`, `grpc_buffer_size` (the largest head of an answer), `grpc_connect_timeout`, `grpc_hide_header`, `grpc_ignore_headers`, `grpc_intercept_errors`, `grpc_next_upstream`, `grpc_next_upstream_timeout`, `grpc_next_upstream_tries`, `grpc_pass_header`, `grpc_socket_keepalive`, `grpc_ssl_certificate`, `grpc_ssl_certificate_key`, `grpc_ssl_ciphers`, `grpc_ssl_crl`, `grpc_ssl_name`, `grpc_ssl_password_file`, `grpc_ssl_protocols`, `grpc_ssl_server_name`, `grpc_ssl_session_reuse`, `grpc_ssl_trusted_certificate`, `grpc_ssl_verify`, and `grpc_ssl_verify_depth`. A call is a POST, so only `non_idempotent` in `grpc_next_upstream` lets another server have one that the first one could have seen.
+These do the same as the ones with `proxy_` in place of `grpc_`: `grpc_bind`, `grpc_buffer_size` (the largest head of an answer), `grpc_connect_timeout`, `grpc_hide_header`, `grpc_ignore_headers`, `grpc_intercept_errors`, `grpc_next_upstream`, `grpc_next_upstream_timeout`, `grpc_next_upstream_tries`, `grpc_pass_header`, `grpc_socket_keepalive`, `grpc_ssl_certificate`, `grpc_ssl_certificate_key`, `grpc_ssl_ciphers`, `grpc_ssl_conf_command`, `grpc_ssl_crl`, `grpc_ssl_name`, `grpc_ssl_password_file`, `grpc_ssl_protocols`, `grpc_ssl_server_name`, `grpc_ssl_session_reuse`, `grpc_ssl_trusted_certificate`, `grpc_ssl_verify`, and `grpc_ssl_verify_depth`. A call is a POST, so only `non_idempotent` in `grpc_next_upstream` lets another server have one that the first one could have seen.
 
 ### memcached
 
@@ -1194,6 +1270,9 @@ With https:// in `proxy_pass`, TLS 1.3 or 1.2 hides what the two servers say fro
 - **`proxy_ssl_protocols VERSION ...`**, **`proxy_ssl_ciphers LIST`**\
   The versions of TLS, of TLSv1.2 and TLSv1.3 (the default is both), and the suites for TLS 1.2, as in `ssl_ciphers` (default DEFAULT).
 
+- **`proxy_ssl_conf_command NAME VALUE`**\
+  Set something by its name in SSL\_CONF\_cmd(3ssl), as `ssl_conf_command` does, for connections to servers. SignatureAlgorithms is there too, and of Options only what this side does anyway.
+
 - **`proxy_ssl_session_reuse on|off`**\
   Begin a new connection with what is left of an earlier one to the same server, which costs less (default on).
 
@@ -1201,7 +1280,7 @@ With https:// in `proxy_pass`, TLS 1.3 or 1.2 hides what the two servers say fro
 
 ## Https
 
-An address speaks [Https](#https) where a listen line has ssl. Each of its servers needs a certificate, unless the server that answers for unknown names has one. Those without show that one, even where `ssl_reject_handshake` is on in the server that it is from. The settings for TLS of that server come with it, `ssl_ciphers` among them, and of their own only `ssl_buffer_size` counts. A client names the server that it wants before anything else (SNI), and gets the certificate and the settings of that one. Only `ssl_protocols` and `ssl_ecdh_curve` come from the server for unknown names. A client that speaks plain HTTP there gets 400. These directives stand in http and in server.
+An address speaks [Https](#https) where a listen line has ssl. Each of its servers needs a certificate, unless the server that answers for unknown names has one. Those without show that one, even where `ssl_reject_handshake` is on in the server that it is from. The settings for TLS of that server come with it, `ssl_ciphers` among them. Of their own, only `ssl_buffer_size` and the directives below Certificates of clients count, and those always. A client names the server that it wants before anything else (SNI), and gets the certificate and the settings of that one. Only `ssl_protocols` and `ssl_ecdh_curve` come from the server for unknown names, and so do MinProtocol, MaxProtocol, Protocol, Groups, and Curves of `ssl_conf_command`. A client that speaks plain HTTP there gets 400. These directives stand in http and in server.
 
 The master reads all of these files at the start and at a reload, before its workers give up their rights, so that only root needs to read a key. A reload takes a renewed certificate for new connections, and open ones end as they began. If a file is wrong, the reload changes nothing. Messages name a file with a key, and never show what is in it.
 
@@ -1215,7 +1294,7 @@ The master reads all of these files at the start and at a reload, before its wor
   The versions of TLS that clients may use, of TLSv1.2 and TLSv1.3 (the default is both). SSLv2, SSLv3, TLSv1, and TLSv1.1 are names too, but no client gets them, and at least one of the other two has to be there.
 
 - **`ssl_ciphers LIST`**\
-  The cipher suites for TLS 1.2, in the form of openssl-ciphers(1) (default HIGH:!aNULL:!MD5). TLS 1.3 always has its three: `TLS_AES_256_GCM_SHA384`, `TLS_CHACHA20_POLY1305_SHA256`, and `TLS_AES_128_GCM_SHA256`.
+  The cipher suites for TLS 1.2, in the form of openssl-ciphers(1) (default HIGH:!aNULL:!MD5). TLS 1.3 has three others: `TLS_AES_256_GCM_SHA384`, `TLS_CHACHA20_POLY1305_SHA256`, and `TLS_AES_128_GCM_SHA256`. Ciphersuites of `ssl_conf_command` takes some of them away, or adds `TLS_AES_128_CCM_SHA256`.
 
 - **`ssl_prefer_server_ciphers on|off`**\
   Take the first suite of LIST that the client has, and not the first one of the client (default off).
@@ -1227,7 +1306,7 @@ The master reads all of these files at the start and at a reload, before its wor
   Parameters for the suites of TLS 1.2 with DHE, of 2048 bits or more. Without them no client gets such a suite.
 
 - **`ssl_session_cache off|none|[builtin[:NUMBER]] [shared:NAME:SIZE]`**\
-  Where sessions are kept, so that a client can go on with one and needs no signature. All workers share NAME, and so do all servers that name it. A megabyte has room for about 6500 sessions. builtin is shared by the workers here too. none (the default) says that a session could be taken up, but keeps none, and off does not say so.
+  Where sessions are kept, so that a client can go on with one and needs no signature. All workers share NAME, and so do all servers that name it. A megabyte has room for about 6500 sessions. builtin is shared by the workers here too. none (the default) says that a session could be taken up, but keeps none, and off does not say so. A session goes on only at the server block where it began, also where others have the same NAME. At another one, the client gets a full handshake, and so it does after a reload that gave its block other names or another place among the servers.
 
 - **`ssl_session_timeout TIME`**\
   How long a session can be taken up again (default 5m).
@@ -1236,7 +1315,7 @@ The master reads all of these files at the start and at a reload, before its wor
   Let the clients keep their sessions, encrypted (default on). All workers know the key, which changes by itself, and goes on over a reload.
 
 - **`ssl_session_ticket_key FILE`**\
-  A file with 48 or 80 random bytes in place of that key, for several machines that serve the same site. It can be there several times: the first makes tickets, and all open them. Who has the file can read what a client with a ticket sends, so change it often.
+  A file with 48 or 80 random bytes in place of that key, for several machines that serve the same sites with the same configuration. It can be there several times: the first makes tickets, and all open them. Who has the file can read what a client with a ticket sends, so change it often.
 
 - **`ssl_reject_handshake on|off`**\
   End the handshake of clients that ask for this server, for example in the server for unknown names (default off). It needs no certificate.
@@ -1247,8 +1326,29 @@ The master reads all of these files at the start and at a reload, before its wor
 - **`ssl_stapling on|off`**, **`ssl_stapling_file FILE`**\
   Send the answer of the certificate's authority that it is still valid (OCSP) along with the first certificate, from FILE, in DER (default off). Without FILE, a certificate that names no responder is a warning, and one that does is an error, since this server asks nobody.
 
-- **`ssl_early_data off`**, **`ssl_verify_client off`**, **`ssl_stapling_verify on|off`**\
+- **`ssl_conf_command NAME VALUE`**\
+  Set something that has no directive, or that one of the others says, by its name in SSL\_CONF\_cmd(3ssl). It can be there several times, and counts more than the directives. These are there: Ciphersuites (those of TLS 1.3, with colons between them), CipherString (as `ssl_ciphers`), Groups and Curves (as `ssl_ecdh_curve`), MinProtocol and MaxProtocol, Protocol (as in `-TLSv1.2`, with commas), and Options, whose words have commas between them and a `-` where they are off: SessionTicket, ServerPreference, and PrioritizeChaCha, which gives ChaCha20 to a client that has it first while `ssl_prefer_server_ciphers` is on. KTLS, Compression, and others are taken where they ask for what this server does anyway. [Limits](#limits) names the rest, which is an error.
+
+- **`ssl_early_data off`**, **`ssl_stapling_verify on|off`**\
   Are there for files that name them.
+
+### Certificates of clients
+
+A client can prove with a certificate who it is, as programs, machines, and people with a card do. The server says who may vouch for them, and the variables `$ssl_client_*` say who came. Nothing else has to look at that: with `ssl_verify_client` on, a request without a right certificate gets 400 and an error of its own, whatever its location is.
+
+- **`ssl_verify_client on|off|optional|optional_no_ca`**\
+  Whether to ask for a certificate (default off). With on, each request needs a right one. With optional, a client can come without one, and only a wrong one is an error. With `optional_no_ca`, it may also be from an authority that nobody knows, and an application or an if has to look at `$ssl_client_verify`. A client that came for one server cannot ask over the same connection for another one if either of the two asks for certificates (421). Which server that is, the name in the handshake says, and the server for unknown names stands for all other names, and for none. Its own directives here decide, those that it has from the block http included, also where it has no certificate of its own and shows that of the server for unknown names. So nobody is asked for a certificate at a server without `ssl_verify_client`, whatever another one says.
+
+- **`ssl_client_certificate FILE`**, **`ssl_trusted_certificate FILE`**\
+  The certificates of the authorities that clients may have theirs from, in PEM. The names of those in the first file go to the client, so that it can choose the right certificate; those in the second one count all the same. With `ssl_verify_client` on or optional, there has to be the first.
+
+- **`ssl_verify_depth NUMBER`**\
+  How many certificates may lie between that of a client and one of these (default 1).
+
+- **`ssl_crl FILE`**\
+  Lists of certificates that their authorities took back, in PEM. With it, each authority on the way needs a list there, and a certificate that is in one is wrong. The file is read at the start and at a reload.
+
+`error_page` can name a page for each of these errors: 495 for a wrong certificate, 496 for none, and 497 for a request in plain HTTP to a port with TLS. Their pages come with 400 unless `error_page` gives a status, as in `error_page` 497 =301 `https://$host$request_uri`. A session that a client takes up again goes on with the certificate that it began with, and with what that was worth then, until the time of `ssl_session_timeout` is over since it showed the certificate, however often it comes back. A reload with another `ssl_crl`, or with other authorities, ends such sessions. With on, a client that shows no certificate gets no session, so that the next handshake asks it again. Nor does one whose session would be larger than 16 KB because of its certificate.
 
 ## Http/2
 
@@ -1273,16 +1373,77 @@ Other settings count for [Http/2](#http2) too: `large_client_header_buffers` for
 
 `http2_push`, `http2_push_preload`, and `http2_max_concurrent_pushes` bring a warning and nothing else, since browsers no longer take what they did not ask for. So do `http2_idle_timeout`, `http2_recv_timeout`, `http2_max_field_size`, `http2_max_header_size`, and `http2_max_requests`, whose places the settings above have.
 
+## Http/3
+
+[Http/3](#http3) goes over QUIC, which has TLS 1.3 and the work of TCP in one, on top of UDP. A request that is held up by a lost packet holds up no other one, and a phone keeps its connection when it goes from Wi-Fi to another network. A browser asks over [Https](#https) first. A field Alt-Svc in an answer tells it that the server is there over [Http/3](#http3) too, so both have to be there:
+
+```
+listen 443 ssl;
+listen 443 quic reuseport;
+add_header Alt-Svc 'h3=":443"; ma=86400' always;
+```
+
+A firewall has to let UDP through to that port. Certificates and all other settings are those of [Https](#https). `ssl_protocols` has to name TLSv1.3, which is all that QUIC uses. With ssl, http2, `proxy_protocol`, backlog, deferred, fastopen, or `so_keepalive` on the same line, quic is an error, and so is the path of a Unix socket, which the original takes.
+
+With reuseport, the system shares the clients out among the workers, and a server for many clients should have it on one listen line of each address. Without it, they do so themselves. Either way, a connection stays with its worker when the client gets another address. A reload lets the requests that have begun end, and the clients of a worker that was killed hear at once that their connections are gone.
+
+- **`http3 on|off`**\
+  Speak [Http/3](#http3) where a listen line says quic (default on). Where a server has it off, no connection for it comes about, and a request for it over that of another server gets 421. In http and server, as the others here.
+
+- **`http3_hq on|off`**\
+  Speak HTTP/0.9 over QUIC too (default off), which programs that test QUIC use.
+
+- **`http3_max_concurrent_streams NUMBER`**\
+  The requests at a time that a connection may have (default 128), with those whose answers wait for the client to read.
+
+- **`http3_stream_buffer_size SIZE`**\
+  How much of the body of a request a client may send ahead (default 64k).
+
+- **`quic_retry on|off`**\
+  Let each new client show first that it has the address that it writes from (default off). That costs it a round trip, and keeps those out who write from the addresses of others to wear the server down. Without it, a new address gets at most three times what came from there.
+
+- **`quic_host_key FILE`**\
+  A file whose bytes make the names of connections, the tokens of `quic_retry`, and those that end the connections of a server that is gone. Without it, the server takes random bytes at the start, and keeps them over a reload. A file lets clients of the time before a restart hear at once that they have to begin again. Who can read it can end the connections of others.
+
+- **`quic_gso on|off`**\
+  Hand many packets of an answer to the system in one piece (default off), on Linux 4.18 and later. That makes large files faster. A few old network drivers send them wrong.
+
+- **`quic_active_connection_id_limit NUMBER`**\
+  How many names of a connection the server keeps for a client that changes them (default 2, and never less).
+
+- **`quic_bpf on|off`**\
+  At the top of the file, for files that have it. The original needs a program in the kernel to bring the packets of a client that moved to the right worker. This server needs none, and does the same with either word.
+
+What the section above says of `large_client_header_buffers` and the others counts for [Http/3](#http3) too.
+
 ## Logs
 
-- **`access_log FILE [FORMAT] [buffer=SIZE] [flush=TIME] [if=CONDITION]`**\
-  Write a line for each request (default `/var/log/nginx/access.log`), or none with off. FILE can have variables, and is then opened for each line. buffer keeps lines back until there are so many bytes, or for the time of flush. With if, only requests for which CONDITION is not empty or 0 have a line.
+- **`access_log FILE|syslog:PARAMETERS [FORMAT] [buffer=SIZE] [gzip[=LEVEL]] [flush=TIME] [if=CONDITION]`**\
+  Write a line for each request (default `/var/log/nginx/access.log`), or none with off. FILE can have variables, and is then opened for each line, and only if the directory of root is there. buffer keeps lines back until there are so many bytes, or for the time of flush. gzip packs them (default level 1, and 64k at a time). Each time that lines are written, they are a whole piece of gzip data, so that gunzip and zcat read all that is in the file, also after a crash. With if, only requests for which CONDITION is not empty or 0 have a line.
+
+- **`open_log_file_cache max=NUMBER [inactive=TIME] [min_uses=NUMBER] [valid=TIME]|off`**\
+  Keep up to NUMBER logs whose FILE has variables open (default off), until nobody has written to one for TIME (default 10s), if at least `min_uses` lines (default 1) came in that time. valid says how often to look whether the name still has the same file (default 60s).
 
 - **`log_subrequest on|off`**\
   Give the requests of `auth_request`, mirror, `add_before_body`, `add_after_body`, and include in a page lines of their own, by the `access_log` of their locations (default off).
 
 - **`log_format NAME [escape=default|json|none] TEXT ...`**\
   In http: what a line has. combined is there without it. escape says how a value that a client sent is made safe: \\xXX, as in JSON, or not at all.
+
+### Logs to syslog
+
+In `access_log` and `error_log`, syslog: has these parameters, with commas between them:
+
+- **`server=HOST[:PORT]|unix:PATH`**\
+  Where the daemon listens, over UDP (default port 514) or at a socket such as `unix:/dev/log`. It has to be there.
+
+- **`facility=NAME`**, **`severity=NAME`**\
+  What the lines are sent as: kern, user, mail, daemon, auth, intern, lpr, news, uucp, clock, authpriv, ftp, ntp, audit, alert, cron, or local0 to local7 (the default), and emerg, alert, crit, error, warn, notice, info (the default), or debug. A line of `error_log` has its own level in place of severity.
+
+- **`tag=NAME`**, **`nohostname`**\
+  The name of the program in each line, of up to 32 letters, digits, and `_` (default the name that the server was started as), and to leave out the name of the machine.
+
+Lines go out one by one, and nobody waits for the daemon, so some can be lost. `error_log` says when the way to it is lost, once until it is there again.
 
 ## Variables
 
@@ -1298,50 +1459,53 @@ Other settings count for [Http/2](#http2) too: `large_client_header_buffers` for
 
 `$hostname`, `$msec`, `$nginx_version`, `$pid`, `$time_iso8601`, and `$time_local` are about the server. `$nginx_version` is the version of this program, as in 0.1.0.
 
-`$https` is on for [Https](#https) and empty without it. `$ssl_protocol`, `$ssl_cipher`, `$ssl_ciphers`, `$ssl_curve`, `$ssl_curves`, `$ssl_server_name`, `$ssl_alpn_protocol`, `$ssl_session_id`, and `$ssl_session_reused` (r for a session that was taken up, or else a dot) are about its handshake. `$ssl_ciphers` and `$ssl_curves` have the first 512 that the client offers. `$ssl_client_verify` is NONE.
+`$https` is on for [Https](#https) and empty without it. `$ssl_protocol`, `$ssl_cipher`, `$ssl_ciphers`, `$ssl_curve`, `$ssl_curves`, `$ssl_server_name`, `$ssl_alpn_protocol`, `$ssl_session_id`, and `$ssl_session_reused` (r for a session that was taken up, or else a dot) are about its handshake. `$ssl_ciphers` and `$ssl_curves` have the first 512 that the client offers.
+
+With `ssl_verify_client`, `$ssl_client_verify` is SUCCESS, NONE for a client without a certificate, or FAILED: with the reason behind it. `$ssl_client_s_dn` and `$ssl_client_i_dn` are the names of the client and of its authority, as in `CN=anna,O=Example` (RFC 2253), and `$ssl_client_s_dn_legacy` and `$ssl_client_i_dn_legacy` the same as in /O=Example/CN=anna. `$ssl_client_serial` is the number of the certificate, `$ssl_client_fingerprint` its SHA-1, `$ssl_client_v_start` and `$ssl_client_v_end` the time from and to which it is valid, and `$ssl_client_v_remain` the days that are left. `$ssl_client_escaped_cert` is the certificate in PEM with %XX, which fits into a field for an application. `$ssl_client_raw_cert` is the plain PEM, and `$ssl_client_cert` has a tab ahead of each line but the first. All are empty without a certificate.
 
 `$slice_range` is the range of the slice under way, as in `bytes=0-1048575`, with slice, and empty without it. `$uid_got` and `$uid_set` are the identifiers of userid, and `$uid_reset` asks for a new one.
 
 `$date_local` and `$date_gmt` are the time, of this server and of Greenwich, in the form that config timefmt= gives them in a page.
 
-`$http2` is h2 for [Http/2](#http2) over TLS, h2c for [Http/2](#http2) without it, and empty for older versions.
+`$http2` is h2 for [Http/2](#http2) over TLS, h2c for [Http/2](#http2) without it, and empty for others. `$http3` is h3 for [Http/3](#http3), hq for HTTP/0.9 over QUIC, and empty for others.
 
 `$fastcgi_script_name` and `$fastcgi_path_info` are the two parts of the URI that `fastcgi_split_path_info` and `fastcgi_index` make. `$memcached_key` has a value only where set, map, or the like gives it one.
 
 `$proxy_host` is the name in `proxy_pass`, with the port if it has one there, and `$proxy_port` is the port alone. `$upstream_addr`, `$upstream_status`, `$upstream_connect_time`, `$upstream_header_time`, `$upstream_response_time`, `$upstream_response_length`, `$upstream_bytes_received`, and `$upstream_bytes_sent` are about the other server, and have a value for each one that was asked, with a comma between them, and a colon where the request went on to another URI, such as that of `error_page`. With `fastcgi_pass` and `grpc_pass`, `$upstream_response_length` has the frames of the records too. `$upstream_http_NAME` and `$upstream_cookie_NAME` are a field and a cookie of the last answer, and `$upstream_trailer_NAME` is a field behind the body of one from `grpc_pass`. `$request_body` is a body that is in memory. `$upstream_cache_status` says what came of the cache: HIT, MISS, EXPIRED, BYPASS, STALE, UPDATING, or REVALIDATED, and nothing without one. `$upstream_cache_last_modified` and `$upstream_cache_etag` are the time and the ETag of the kept answer, and have a value only with `proxy_cache_revalidate`, and where `$upstream_cache_status` is EXPIRED.
 
-The variables of certificates of clients (`$ssl_client_*` and `$ssl_early_data`) are known and have no value, so that a `log_format` can have them.
+`$ssl_early_data` is known and has no value, so that a `log_format` can have it.
 
 ## Limits
 
 These are missing, and stop the start:
 
-- HTTP/3, and some of [Http/2](#http2): http3, `http3_*`, `quic_*`, `http2_pool_size`, `http2_streams_index_size`, and the word quic of listen
-- certificates of clients, and more of TLS: `ssl_verify_client` except as off, `ssl_verify_depth`, `ssl_client_certificate`, `ssl_trusted_certificate`, `ssl_crl`, `ssl_ocsp`, `ssl_ocsp_cache`, `ssl_ocsp_responder`, `ssl_stapling_responder`, `ssl_early_data` except as off, `ssl_conf_command`, and variables, data:, engine:, and store: in `ssl_certificate` and `ssl_certificate_key`
-- of proxying: `proxy_ssl_certificate_cache`, `proxy_ssl_conf_command`, `proxy_ssl_key_log`, data:, engine:, and store: in `proxy_ssl_certificate` and `proxy_ssl_certificate_key`, `proxy_cache_purge`, with purger= in `proxy_cache_path`, `proxy_pass_trailers`, `proxy_allow_upstream`, `proxy_bind_dynamic`, `proxy_request_dynamic`, `proxy_socket_rcvbuf`, `proxy_socket_sndbuf`, and transparent in `proxy_bind`
-- of upstream: sticky, state, queue, ntlm, `least_time`, and the words resolve, service, `slow_start`, route, and drain of server, which Debian's nginx 1.26 does not know either
-- of FastCGI: `fastcgi_cache_purge`, with purger= in `fastcgi_cache_path`, `fastcgi_allow_upstream`, `fastcgi_bind_dynamic`, `fastcgi_request_dynamic`, `fastcgi_socket_rcvbuf`, `fastcgi_socket_sndbuf`, and transparent in `fastcgi_bind`
-- of gRPC: `grpc_ssl_certificate_cache`, `grpc_ssl_conf_command`, `grpc_ssl_key_log`, data:, engine:, and store: in `grpc_ssl_certificate` and `grpc_ssl_certificate_key`, `grpc_allow_upstream`, `grpc_bind_dynamic`, `grpc_request_dynamic`, `grpc_socket_rcvbuf`, `grpc_socket_sndbuf`, and transparent in `grpc_bind`
-- of uwsgi and of SCGI: the same as of FastCGI, `uwsgi_ssl_certificate_cache`, `uwsgi_ssl_conf_command`, `uwsgi_ssl_key_log`, `uwsgi_string`, and data:, engine:, and store: in `uwsgi_ssl_certificate` and `uwsgi_ssl_certificate_key`
-- of memcached: `memcached_allow_upstream`, `memcached_bind_dynamic`, and transparent in `memcached_bind`
+- of TLS: `ssl_ocsp`, `ssl_ocsp_cache`, `ssl_ocsp_responder`, `ssl_stapling_responder`, `ssl_early_data` except as off, and variables, data:, engine:, and store: in `ssl_certificate` and `ssl_certificate_key`
+- of `ssl_conf_command` and those like it: DHParameters, ECDHParameters, NumTickets, RecordPadding, VerifyMode, ClientSignatureAlgorithms, SignatureAlgorithms except to other servers, all that name files, and of Options: Bugs, CANames, StrictCertCheck, AllowNoDHEKEX, PreferNoDHEKEX, UnsafeLegacyRenegotiation, UnsafeLegacyServerConnect, KTLSTxZerocopySendfile, TxCertificateCompression, and RxCertificateCompression, and `-NoRenegotiation`, `-EncryptThenMac`, `-ExtendedMasterSecret`, `-MiddleboxCompat`, and `-AntiReplay`
+- of proxying: data:, engine:, and store: in `proxy_ssl_certificate` and `proxy_ssl_certificate_key`, purger= in `proxy_cache_path`, and transparent in `proxy_bind`
+- of upstream: the words resolve, service, `slow_start`, route, and drain of server, which Debian's nginx 1.26 does not know either
+- of FastCGI, uwsgi, SCGI, gRPC, and memcached: the same words of their directives
 - flv, mp4, `image_filter`, xslt, and perl
 - `modern_browser`, `ancient_browser`, `modern_browser_value`, and `ancient_browser_value`, and the variables `$msie`, `$modern_browser`, and `$ancient_browser`
-- the blocks mail and stream, and `load_module`
-- aio, directio, `disable_symlinks`, `open_file_cache`, `open_log_file_cache`, and `pcre_jit`, except as off, and `accept_mutex`, except as off
-- env, `timer_resolution`, `thread_pool`, `worker_aio_requests`, `accept_mutex_delay`, `debug_connection`, `debug_points`, and `ssl_engine`
-- `output_buffers`, `postpone_output`, `connection_pool_size`, `request_pool_size`, `read_ahead`, `send_lowat`, `aio_write`, `directio_alignment`, `open_file_cache_errors`, `open_file_cache_min_uses`, `open_file_cache_valid`, `auth_delay`, and `msie_refresh`
-- logs to syslog: and memory:, and gzip= of `access_log`
-- `charset_map`, `source_charset`, and `override_charset`
+- the blocks mail and stream
+- `ssl_engine`, because there are no engines
 
 TLS 1.1 and older versions are missing, and so are the suites with ARIA or PSK, those without a certificate, and those without encryption. Those with Camellia need their own name or CAMELLIA in LIST, where ALL and HIGH of the original have them too. Those with `CCM_8` need their own name, AESCCM8, or AESCCM, and `@SECLEVEL=0` beside it, where `ALL:@SECLEVEL=0` of the original has them too. LIST can have the names of missing suites, as it can have any unknown one. A name for a group that is missing is an error. A key with a password needs `ssl_password_file`, since nothing asks for one. A certificate with a key below 2048 bits for RSA, or with a key that is not its own, is an error, also where the original takes the second.
 
 Of two certificates for ECDSA in one server, the original uses only the last. Here both count, as `ssl_certificate` says. A server with a certificate goes by its own `ssl_session_timeout`, where the original takes that of the server for unknown names, and by its own `ssl_session_tickets`, where the original gives no tickets with TLS 1.2 if either server has them off. A client that shuts down its half of the connection still gets the whole answer over HTTP/1.1 and older versions, where the original breaks it off. Over [Http/2](#http2) the answer breaks off here too.
 
+With `ssl_verify_client`, what a client showed counts only at the server that its handshake was for. A request over the same connection for another one gets 421 if either of the two asks for certificates. The original lets it in if that other one asks for none, and also at one with other authorities if the handshake named no server, or an unknown one. It goes by the names, so that a second name of the same server gets 421 there, and is let in here. For a server without a certificate of its own, the original looks at certificates as the server for unknown names says: a client is asked for one where `ssl_verify_client` is off, one of an authority that only the other server knows gets in, and where that one asks for none, nobody does. Here the server's own directives count, and it does not start with `ssl_verify_client` on or optional and without `ssl_client_certificate`. A session that began at another server gets a full handshake. The original goes on with it if the second server asks for no certificates, and else answers 421, or ends the connection. In the original, a client that had no certificate, and comes back with one and with its ticket, gets 400 until that is too old. A certificate of a client can have a key for RSA, for EdDSA, or for ECDSA with a curve that TLS 1.3 has; one for DSA, ML-DSA, or secp256k1 counts as none. One that comes by way of an authority with constraints on names, or with policies that it insists on, is wrong. A session of a client whose certificate was wrong is not kept. A file for `ssl_crl` without a list in it is an error, where the original starts. With `optional_no_ca` and `ssl_crl`, a client whose chain ends in an unknown certificate that signed itself gets in, and `$ssl_client_verify` is FAILED:self-signed certificate in certificate chain. The original answers 400. `$ssl_client_cert` in `proxy_set_header` is one field that an application can read. That of the original has ends of lines in it, and a server behind it that is strict, such as nginx, answers 400. In `$ssl_client_s_dn` and `$ssl_client_i_dn`, and in those with `_legacy`, a rare attribute such as info has its number for a name, as in `0.9.2342.19200300.100.1.4=#0C04696E666F`, where the original writes `info=info`.
+
+Ciphersuites of `ssl_conf_command` counts for each server by its name. The original goes by that of the server for unknown names.
+
 The original keeps connections and sessions for a server, whoever asked for them. So a location with `proxy_ssl_verify` can get one there that began without a look at the certificate, and one without `proxy_ssl_certificate` can come with that of another location. Here they are only for locations with the same `proxy_ssl_*` settings, the same name, and the same certificate, so there can be more handshakes. Where `proxy_ssl_verify` is on, a connection that ends without the word of TLS that it does is an error, because someone in between could have cut the answer off; where it is off, that is an end like any other, as in the original. An address in numbers can be the name of a server whose certificate has it, a dot at the end of a name does not count, and a chain that is longer than `proxy_ssl_verify_depth` is refused with that reason. TLS 1.2 goes on with an earlier session only at a server that keeps sessions itself, and not with a ticket. `proxy_ssl_protocols` needs one of the two versions that are there.
 
 [Http/2](#http2) is stricter than the original's where a client breaks its rules: a frame for a stream that never began, `PUSH_PROMISE`, or a field of the request line behind the others is an error. Each field counts with 32 bytes more than it has against `large_client_header_buffers`. A client that sends more than about a thousand frames that ask for nothing, such as PING, SETTINGS, and empty DATA, or that cancels some 250 requests, ahead of any answers that make up for them, loses the connection. The ranks that a client gives its requests do not count, since the protocol has given them up (RFC 9113). An answer to [Http/2](#http2) goes through the memory of the worker, also with sendfile.
 
-A few directives have nothing to do here, are checked, and change nothing: the sizes of hash tables `(*_hash_max_size` and `*_hash_bucket_size`), because tables grow as they need to; `client_body_in_single_buffer`, because a body in memory is always in one piece; and `lock_file`, because nothing needs the lock.
+A few directives have nothing to do here, are checked, and change nothing: the sizes of hash tables `(*_hash_max_size` and `*_hash_bucket_size`), because tables grow as they need to; `client_body_in_single_buffer`, because a body in memory is always in one piece; `lock_file`, `accept_mutex`, and `accept_mutex_delay`, because nothing needs the lock; `pcre_jit`, because patterns are not translated to machine code; `timer_resolution`, because the time costs no system call; env, because every process has the whole environment; `connection_pool_size`, `request_pool_size`, `http2_pool_size`, and `http2_streams_index_size`, because memory grows as it needs to; and `worker_aio_requests` and `debug_points`, which are for ways of reading and debugging that are not here.
+
+With `open_file_cache`, the original goes on to give out a file that it may no longer read, as after chmod 600. The original converts the bytes of a 206 of another server to another character set, so that they are not those that Content-Range names. Here they stay as they are.
+
+Text is converted without a loss where the original has one: a wrong byte of UTF-8 becomes a question mark, and the letter behind it stays, where the original drops that too, and a part of an answer that has only characters beyond ASCII goes out, where the original can close the connection. After a log with variables is renamed, the next line begins a new file, where the original loses the line. A NAME of charset that turns out empty leaves the character set out, where the original closes the connection.
 
 Some of what the original lets through to another server does not go there. A space or a control character that a variable puts into a URI is sent as %XX, so that nobody can add a line to a request, and a fragment (#...) that a client sends stays here. The body of a request that is refused with 400 or 413 goes to no server that has the page for that, and a body of which one server got a part goes to no other. A request that lost its body goes to a server only with GET or HEAD. With any other method, such as a PUT with `error_page` 413 = `@NAME`, the client gets the error in place of the page. The original sends that PUT on with an empty body, which can take the place of a file there. A kept connection serves only locations with the same `proxy_bind` and the same settings for TLS. Where `proxy_method` makes HEAD of a request, the client gets an empty body, and no length of one that never comes. `proxy_set_header` cannot give Content-Length or Transfer-Encoding a value, because they say where the body ends; an empty value leaves them out. An answer in HTTP/0.9, or with a status below 100, or with a bare carriage return in its reason phrase, gets 502, and so does a 101 for a protocol that the client did not ask for. The original passes the last two on. Answers ahead of the real one, such as 100 and 103, are not passed on. hash and `ip_hash` give a key to a server in a way of their own, so that this server and the original send the same client to different ones. X-Accel-Charset counts for text of any type. The question of `auth_request`, and a copy without the body, say nothing of a length, where the original sends the Content-Length of the client without the body that it speaks of, unless `proxy_set_header` takes it away. Where `auth_request` fails with an error, and a password was asked for too, the page that `error_page` names comes with the status that belongs to it, and with WWW-Authenticate. The original answers 401 with a page of its own then. `$upstream_response_length` counts what was read of the answer to a copy, or to the question of `auth_request`, where the original has 0.
 
@@ -1363,7 +1527,9 @@ The original asks for the parts of a page with the body of the client and with a
 
 With slice, the original goes on with the next slice where one ends early, and leaves a hole in the file. Here the answer breaks off. The original looks only at the ETag, and at Last-Modified and the size not at all, so that two files can end up in one answer. Where a client asks for a range and gets the whole file after all, as with gzip on, `add_before_body`, or `max_ranges` 0, the slices here begin at the first. The original begins at the range, and what the client gets lacks the bytes ahead of it.
 
-Where an answer goes to a cache, the request to the server goes on when its client leaves, as with the original, and the log has 499 for a client that left before the answer began. Such an answer is kept here, and the original does not keep it. The request still counts for `worker_connections`, `limit_conn`, and `http2_max_concurrent_streams`. Where `worker_connections` has no place left, it ends, and nothing is kept. An answer whose first line is wrong is an error for `proxy_cache_use_stale`.
+Over [Http/3](#http3), `$http_host` is the name that the client asked for, where the original leaves it empty. No request comes before the end of the handshake (0-RTT, see `ssl_early_data`), and the priority that a client gives a request does not count.
+
+Where an answer goes to a cache, the request to the server goes on when its client leaves, as with the original, and the log has 499 for a client that left before the answer began. Such an answer is kept here, and the original does not keep it. The request still counts for `worker_connections`, `limit_conn`, `http2_max_concurrent_streams`, and `http3_max_concurrent_streams`. Where `worker_connections` has no place left, it ends, and nothing is kept. An answer whose first line is wrong is an error for `proxy_cache_use_stale`.
 
 Where the server block refuses a request with 403, and its body is above `client_max_body_size`, the page of the 403 comes without the body, where the original answers 413. The page for a range that a file does not have (416) has no ETag, where the original sends that of the file. Without `/var/lib/nginx` the original never starts, and this server does where no request can write there, as one for `proxy_pass` or the PUT of `dav_methods` can.
 
