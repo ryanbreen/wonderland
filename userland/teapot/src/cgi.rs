@@ -157,14 +157,21 @@ impl Exchange {
         }
         params
     }
-    /// All that goes to an application of uwsgi before the body of the request. The error is the
-    /// size of a block that is too large for the protocol.
+    /// All that goes to an application of uwsgi before the body of the request, if there is one, of
+    /// so many bytes. The error is the size of a block that is too large for the protocol.
     pub fn uwsgi_head(
         &mut self,
         settings: &Settings,
         cache: Option<&Caching>,
+        size: Option<u64>,
     ) -> Result<Vec<u8>, usize> {
-        let params = self.params(&settings.uwsgi, cache);
+        let mut params = self.params(&settings.uwsgi, cache);
+        // The application waits for as many bytes as this says, also where the body stays here.
+        for (name, value) in &mut params {
+            if name == b"CONTENT_LENGTH" && !value.is_empty() {
+                *value = size.map_or_else(Vec::new, |size| size.to_string().into());
+            }
+        }
         uwsgi(
             (settings.uwsgi_modifier1, settings.uwsgi_modifier2),
             &params,

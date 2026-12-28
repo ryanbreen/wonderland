@@ -852,12 +852,16 @@ impl Relay {
         x.upstream_fields.clear();
         x.upstream_trailer.clear();
         let cache = self.cache.as_ref();
+        let size = match self.framing {
+            Framing::Length(size) => Some(size),
+            _ => None,
+        };
         (self.out, self.upgrades) = match self.target.protocol {
             Protocol::Http => {
                 x.request_head(&settings, &self.method, &self.target, self.framing, cache)
             }
             Protocol::FastCgi => (x.fastcgi_head(&settings, cache), false),
-            Protocol::Uwsgi => match x.uwsgi_head(&settings, cache) {
+            Protocol::Uwsgi => match x.uwsgi_head(&settings, cache, size) {
                 Ok(head) => (head, false),
                 Err(size) => {
                     let text = format!("uwsgi request is too big: {size}");
@@ -867,13 +871,7 @@ impl Relay {
                     });
                 }
             },
-            Protocol::Scgi => {
-                let size = match self.framing {
-                    Framing::Length(size) => size,
-                    _ => 0,
-                };
-                (x.scgi_head(&self.onward, cache, size), false)
-            }
+            Protocol::Scgi => (x.scgi_head(&self.onward, cache, size.unwrap_or(0)), false),
             // That depends on the connection.
             Protocol::Grpc => (Vec::new(), false),
         };
@@ -1313,14 +1311,14 @@ impl Relay {
             }
         }
     }
-    /// Whether others have their turn. Of what an application sends, much can be for nobody, so
-    /// that no buffer fills up, and small parts for the client can be in between.
+    /// Whether others have their turn. Of what a server sends, much can be for nobody, such as
+    /// interim heads, so that no buffer fills up, and small parts for the client can be in between.
     fn has_turn_over(&mut self) -> bool {
         let turn = self.net.as_ref().map_or(0, |net| net.turn.get());
         if self.turn.0 != turn {
             self.turn = (turn, 0);
         }
-        self.inside.is_some() && self.turn.1 as u64 >= TURN
+        self.turn.1 as u64 >= TURN
     }
     /// Take what came of records or frames apart, and log what an application says of errors.
     fn take_records(&mut self, x: &mut Exchange, doing: &str) -> Vec<(usize, Vec<u8>)> {
@@ -1691,7 +1689,8 @@ impl Relay {
             (self.is_cut, self.may_keep) = (true, false);
         }
         while self.stage == Stage::Relay && self.spool.held() < most {
-            if self.has_turn_over() {
+            // All of a plain body is for the client, and fills the buffer.
+            if self.has_turn_over() && self.inside.is_some() {
                 return self.wait_for_more(x);
             }
             let mut part = (most - self.spool.held()).min(PART);
@@ -1733,7 +1732,13 @@ impl Relay {
             let count = *result.as_ref().unwrap_or(&0);
             note(x, |attempt| attempt.received += count as u64);
             match result {
-                Ok(0) if self.ends_with_it => self.finish(x, Stage::Over),
+                Ok(0) if self.ends_with_it => {
+                    // Someone in between can have cut it, which would then last in a cache.
+                    if let Some(cache) = self.cache.as_mut().filter(|_| socket.is_cut()) {
+                        cache.end(x, false);
+                    }
+                    self.finish(x, Stage::Over);
+                }
                 Ok(0) if has_all => self.finish(x, Stage::Over),
                 Ok(0) => self.break_off(x, "upstream prematurely closed connection"),
                 Ok(count) => {

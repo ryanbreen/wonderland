@@ -173,6 +173,8 @@ pub struct Safe {
     raw: Rc<Raw>,
     /// What went wrong behind the bytes that the last call gave.
     late: Option<io::Error>,
+    /// Whether the end came without a word of the server, although it is one to check.
+    pub is_cut: bool,
 }
 impl Safe {
     pub fn new(
@@ -214,6 +216,7 @@ impl Safe {
             safety: safety.clone(),
             raw: Rc::clone(raw),
             late: None,
+            is_cut: false,
         }
     }
     pub fn is_open(&self) -> bool {
@@ -280,7 +283,10 @@ impl Safe {
                 self.late = Some(error).filter(|_| !is_early);
                 Ok(count)
             }
-            Some(error) if Fault::of(&error) == Some(Fault::Cut) && !is_strict => Ok(0),
+            Some(error) if Fault::of(&error) == Some(Fault::Cut) && !is_strict => {
+                self.is_cut = self.safety.outward.trusted.is_some();
+                Ok(0)
+            }
             Some(error) => Err(error),
         }
     }

@@ -366,6 +366,10 @@ impl Socket {
             }
         }
     }
+    /// Whether the end came without a word of a server that has to show who it is.
+    pub fn is_cut(&self) -> bool {
+        self.safe.as_ref().is_some_and(|safe| safe.is_cut)
+    }
     pub fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         match &mut self.safe {
             Some(safe) => safe.write(bytes),
@@ -400,14 +404,15 @@ impl Socket {
         }
     }
     /// Take what a server of HTTP/2 says between two requests, such as a ping. False means that
-    /// the connection is of no more use.
+    /// the connection is of no more use, as with a server that has far too much to say.
     fn hear(&mut self, link: &mut Link) -> io::Result<bool> {
-        loop {
-            match self.read(link.end(), 1 << 14) {
+        let mut left: usize = 1 << 16;
+        while left > 0 {
+            match self.read(link.end(), left.min(1 << 14)) {
                 Ok(0) => return Ok(false),
-                Ok(_) => (),
+                Ok(count) => left -= count,
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => (),
-                Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => return self.flush(),
                 Err(error) => return Err(error),
             }
             let mut out = Vec::new();
@@ -416,7 +421,7 @@ impl Socket {
                 return Ok(false);
             }
         }
-        self.flush()
+        Ok(false)
     }
     /// Give it to a client, or keep it for none.
     pub fn give(&mut self, owner: Option<u64>) {

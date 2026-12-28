@@ -2210,6 +2210,148 @@ fn a_client_that_waits_holds_up_no_other() {
     fs::remove_dir_all(folder).unwrap();
 }
 
+/// The only worker still has time for others while servers send interim heads without an end, over
+/// HTTP and as an application.
+#[test]
+fn heads_without_an_end_hold_up_no_other() {
+    let _turn = TURN.lock();
+    let folder = std::env::temp_dir().join(format!("teapot-interim-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let endless = TcpListener::bind("127.0.0.1:0").unwrap();
+    let to = endless.local_addr().unwrap();
+    std::thread::spawn(move || {
+        for mut stream in endless.incoming().flatten() {
+            std::thread::spawn(move || {
+                let heads = b"HTTP/1.1 100 Continue\r\n\r\n".repeat(20_000);
+                while stream.write_all(&heads).is_ok() {}
+            });
+        }
+    });
+    let [port] = ports();
+    let text = format!(
+        "daemon off; pid pid; error_log error.log; events {{}} http {{ access_log off;
+        client_body_temp_path bodies; proxy_temp_path answers; uwsgi_temp_path answers;
+        scgi_temp_path answers; server {{ listen 127.0.0.1:{port};
+        location / {{ return 200 here; }}
+        location /http {{ proxy_pass http://{to}; }}
+        location /uwsgi {{ uwsgi_pass {to}; }}
+        location /scgi {{ scgi_pass {to}; }} }} }}"
+    );
+    fs::write(folder.join("nginx.conf"), text).unwrap();
+    let server = Server::new(&folder);
+    wait_for("the start", || ask(port).is_some());
+    for path in ["/http", "/uwsgi", "/scgi"] {
+        let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        write!(client, "GET {path} HTTP/1.0\r\n\r\n").unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        for _ in 0..3 {
+            assert_eq!(ask(port).unwrap(), "here", "{path}");
+        }
+    }
+    drop(server);
+    fs::remove_dir_all(folder).unwrap();
+}
+
+/// An application of uwsgi that has to show who it is can still be cut short by someone in between,
+/// since it ends TLS without a word. No cache keeps an answer that could be such a part. And the
+/// application hears of no body that stays here, for which it would wait.
+#[test]
+fn an_answer_that_may_be_cut_is_not_kept() {
+    struct One(Rc<Site>);
+    impl Sites for One {
+        fn site(&self, _: Option<&[u8]>) -> Option<Rc<Site>> {
+            Some(Rc::clone(&self.0))
+        }
+    }
+    let _turn = TURN.lock();
+    let folder = std::env::temp_dir().join(format!("teapot-uwsgi-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let input = concat!(env!("CARGO_MANIFEST_DIR"), "/../batteries/web-server/input");
+    fs::copy(Path::new(input).join("one.pem"), folder.join("one.pem")).unwrap();
+    let behind = TcpListener::bind("127.0.0.1:0").unwrap();
+    let to = behind.local_addr().unwrap();
+    // The answer to each request is the CONTENT_LENGTH that came. Its path says how it ends.
+    std::thread::spawn(move || {
+        let certificate = include_bytes!("../../batteries/web-server/input/one.pem");
+        let key = include_bytes!("../../batteries/web-server/input/one.key");
+        let own = Rc::new(Identity::read(certificate, key).unwrap());
+        let site = One(Rc::new(Site::new(vec![(own, None)])));
+        for mut stream in behind.incoming().flatten() {
+            let (mut tls, mut room) = (server::Server::default(), [0; 4096]);
+            // The block of parameters, once all of it is here.
+            let block = |got: &[u8]| {
+                let size = u16::from_le_bytes([*got.get(1)?, *got.get(2)?]);
+                Some(got.get(4..4 + usize::from(size))?.to_vec())
+            };
+            while block(&tls.plain).is_none() {
+                let count = stream.read(&mut room).unwrap_or(0);
+                if count == 0 || tls.take(&room[..count], &site).is_err() {
+                    break;
+                }
+                stream.write_all(&tls.out).unwrap();
+                tls.out.clear();
+            }
+            let mut words = Vec::new();
+            let block = block(&tls.plain).unwrap_or_default();
+            let mut rest = &block[..];
+            while let Some((size, more)) = rest.split_at_checked(2) {
+                let size = u16::from_le_bytes([size[0], size[1]]);
+                let (word, more) = more.split_at(size.into());
+                words.push(String::from_utf8(word.into()).unwrap());
+                rest = more;
+            }
+            let value = |name: &str| {
+                let place = words.iter().step_by(2).position(|word| word == name);
+                place.map_or("none", |place| &words[2 * place + 1])
+            };
+            let (path, length) = (value("PATH"), value("CONTENT_LENGTH"));
+            let sized = match path {
+                "/sized" => format!("Content-Length: {}\r\n", length.len()),
+                _ => String::new(),
+            };
+            let answer = format!("HTTP/1.1 200 OK\r\n{sized}\r\n{length}");
+            if tls.send(answer.as_bytes(), answer.len()).is_ok() && path == "/ended" {
+                tls.close();
+            }
+            let _ = stream.write_all(&tls.out);
+        }
+    });
+    let [port] = ports();
+    let text = format!(
+        "daemon off; pid pid; error_log error.log; events {{}} http {{ access_log off;
+        client_body_temp_path bodies; uwsgi_temp_path answers;
+        uwsgi_cache_path cache keys_zone=c:1m; uwsgi_cache_key $uri; uwsgi_cache_valid 1h;
+        uwsgi_ssl_verify on; uwsgi_ssl_name one.test; uwsgi_ssl_trusted_certificate one.pem;
+        uwsgi_param PATH $uri; uwsgi_param CONTENT_LENGTH $content_length;
+        add_header X-Cache $upstream_cache_status;
+        server {{ listen 127.0.0.1:{port}; location /up {{ return 200 up; }}
+        location / {{ uwsgi_cache c; uwsgi_pass suwsgi://{to}; }}
+        location /body {{ uwsgi_pass suwsgi://{to}; }}
+        location /none {{ uwsgi_pass_request_body off; uwsgi_pass suwsgi://{to}; }} }} }}"
+    );
+    fs::write(folder.join("nginx.conf"), text).unwrap();
+    let server = Server::new(&folder);
+    wait_for("the start", || ask_for(port, "/up", "").is_some());
+    for (path, second) in [("/cut", "MISS"), ("/ended", "HIT"), ("/sized", "HIT")] {
+        for cache in ["MISS", second] {
+            let answer = ask_for(port, path, "").unwrap();
+            let is_right = answer.starts_with("HTTP/1.1 200 ")
+                && answer.contains(&format!("X-Cache: {cache}\r\n"))
+                && answer.ends_with("\r\n\r\n");
+            assert!(is_right, "{path} {cache}: {answer}");
+        }
+    }
+    for (path, length) in [("/body", "5"), ("/none", "")] {
+        let answer = ask_for(port, path, "Content-Length: 5\r\n\r\nhello").unwrap();
+        assert!(
+            answer.ends_with(&format!("\r\n\r\n{length}")),
+            "{path}: {answer}"
+        );
+    }
+    drop(server);
+    fs::remove_dir_all(folder).unwrap();
+}
+
 /// What clients write and delete stays where the configuration has it, and nothing that they do
 /// loses a file that they did not name.
 #[test]
