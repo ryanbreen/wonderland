@@ -825,6 +825,10 @@ This is missing. After it comes where the command differs from the original.
 - **`--engine NAME`**\
   There are no engines, so this ends with status 53. The name list says so.
 
+### The notes of -v
+
+A few notes differ from the original's. With `-4`, the addresses of localhost say "IPv6: (none)", where the original names ::1. After an empty reply the connection is closing, where the original says shutting down. A bad chunk, and a body in chunks that is larger than `--max-filesize` allows, give one note about the reason, where the original adds a second one. When a length in the header is above that size, the end of the header comes ahead of the note, and not after it. At the limit of `--max-redirs` the last note says that the connection is closing, where the original says first that it is left intact.
+
 ### HTTP
 
 Compressed data that end too early give status 18, though the body has the length that the server named. The original curl reports success, and what is missing goes unseen. A gzip body can have several members, as [gzip(1)](gzip.md) writes them, where the original stops after the first one with status 23. Data with two compressions, one inside the other, go out in parts of 64 KiB, even with `-N`.

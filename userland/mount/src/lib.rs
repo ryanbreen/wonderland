@@ -475,7 +475,7 @@ impl<'a> Plan<'a> {
     }
 
     /// The same for its source. A source such as none or tmpfs is no file, and next to a mount
-    /// point (`pair`) no name leads there either.
+    /// point (`pair`) no name leads there either. That goes by the type alone.
     fn sources<'n>(&self, name: &'n OsStr, pair: bool) -> Vec<Test<'n>> {
         let mut tests: Vec<Test<'n>> = vec![Box::new(move |row| name == row.source)];
         if !self.has("no-canonicalize") {
@@ -485,14 +485,14 @@ impl<'a> Plan<'a> {
             }));
             let (own, other) = (full.clone(), full.clone());
             tests.push(Box::new(move |row| {
-                (!pair || image::has_device(&row.kind))
+                (!pair || image::follows_links(&row.kind))
                     && (**own).as_deref().map(Path::as_os_str) == Some(&row.source)
             }));
             tests.push(Box::new(move |row| {
                 other.is_some() && tags::device(&row.source) == **other
             }));
             tests.push(Box::new(move |row| {
-                image::has_device(&row.kind) && full.is_some() && real(&row.source) == **full
+                image::follows_links(&row.kind) && full.is_some() && real(&row.source) == **full
             }));
         }
         tests
@@ -809,6 +809,13 @@ mod tests {
         let rows = ["disk", "link"];
         assert_eq!(chosen("ext4", rows, &[&link, &to]), Some(0));
         assert_eq!(chosen("tmpfs", rows, &[&link, &to]), Some(1));
+        let followed = ["ext4", "fuseblk", "fuse.bindfs", "fuse.NAME", "ceph", "unheard"];
+        let literal = ["tmpfs", "overlay", "nfs", "nfs4", "cifs", "fuse", "fuse.sshfs"];
+        for (kinds, row) in [(&followed[..], Some(0)), (&literal[..], Some(1))] {
+            for kind in kinds {
+                assert_eq!(chosen(kind, rows, &[&link, &to]), row, "{kind}");
+            }
+        }
         std::fs::remove_dir_all(dir).unwrap();
     }
 

@@ -234,7 +234,13 @@ def test_login_refusals():
     assert os.stat("/var/log/btmp").st_mode & 0o777 == 0o600
     assert records("/run/utmp") == records("/var/log/wtmp") == []
     put("/etc/nologin", "closed for repairs\n")
-    assert b"closed for repairs" in Terminal("/bin/login", "ua").password().end(0)
+    # No one but root is asked for a password, and a name that is not there gets the same answer.
+    for name in ("ua", "nobody-here"):
+        assert Terminal("/bin/login", name).end(0) == b"closed for repairs\r\n\r\n\r\nLogin incorrect\r\n", name
+        assert "refused:nologin" in log().splitlines()[-1], log()
+    assert Terminal("/bin/login", "root").password(ROOT_PW).end(0).startswith(b"closed for repairs\r\n\r\nPassword: ")
+    # With -f the file does not count.
+    Terminal("/bin/login", "-f", "ua").expect(b"$ ").send(b"exit\n").end(0)
     Path("/etc/nologin").unlink()
     Terminal("/bin/login", "ua", uid=2001).end(1)
     put("/etc/login.defs", "FAIL_DELAY 0\nLOGIN_RETRIES 2\nLOGIN_TIMEOUT 2\n")

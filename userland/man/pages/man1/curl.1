@@ -1865,6 +1865,16 @@ or the system's configuration.
 .TP
 .B \-\-engine NAME
 There are no engines, so this ends with status 53. The name list says so.
+.SS The notes of \-v
+A few notes differ from the original's. With
+.BR \-4 ,
+the addresses of localhost say "IPv6: (none)", where the original names ::1. After an empty reply the connection is closing,
+where the original says shutting down. A bad chunk, and a body in chunks that is larger than
+.B \-\-max\-filesize
+allows, give one note about the reason, where the original adds a second one. When a length in the header is above that size, the
+end of the header comes ahead of the note, and not after it. At the limit of
+.B \-\-max\-redirs
+the last note says that the connection is closing, where the original says first that it is left intact.
 .SS HTTP
 Compressed data that end too early give status 18, though the body has the length
 that the server named. The original curl reports success, and what is missing

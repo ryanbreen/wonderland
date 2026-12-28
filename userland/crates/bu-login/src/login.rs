@@ -227,8 +227,22 @@ impl Login<'_> {
         let failed = |why: String| Stop::Failed(why);
         let known = found.is_ok();
         let mut secret = None;
+        // As in Debian, the text goes to everyone who is asked for a password, and only root is
+        // asked at all. So the answer is the same for a name that does not exist.
+        let notice = root().join("etc/nologin");
+        let closed = !force && notice.exists();
+        if closed {
+            let mut text = files(&notice, "");
+            if !text.is_empty() {
+                text.push(b'\n');
+            }
+            input.print(&text);
+        }
+        let of_root = |status: &Status| status.entry.account.uid == 0;
         let checked = if force {
             found.and_then(su::current)
+        } else if closed && !found.as_ref().is_ok_and(of_root) {
+            Err("nologin".into())
         } else {
             let typed = input.secret(b"Password: ")?;
             let checked = su::check(found, &typed);
@@ -236,17 +250,10 @@ impl Login<'_> {
             checked
         };
         let checked = checked.and_then(|status| {
-            let uid = status.entry.account.uid;
-            if uid == 0 && !session::root_may_log_in(&self.defs, self.tty) {
+            if of_root(&status) && !session::root_may_log_in(&self.defs, self.tty) {
                 return Err("root-login".into());
             }
-            match files(&root().join("etc/nologin"), "") {
-                message if uid != 0 && root().join("etc/nologin").exists() => {
-                    input.print(&message);
-                    Err("nologin".into())
-                }
-                _ => Ok(status),
-            }
+            Ok(status)
         });
         let status = match checked {
             Ok(status) => status,
