@@ -86,10 +86,6 @@ A file that e cannot read leaves the buffer as it is, where the original empties
 w does not replace a file that is there and could not be read when it gave the buffer
 its name, not under another spelling of the name either, until e or r reads the file.
 The original replaces it. Write to another file, or add to this one with W.
-.PP
-From a pipe, ed reads ahead. A program that goes on with the same pipe after ed has ended, as in
-(ed file; cat), misses what was read. The original leaves the
-rest there.
 .SH EXAMPLE
 Change a word throughout the file, print matching lines and save.
 .EX

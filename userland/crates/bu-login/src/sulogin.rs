@@ -119,15 +119,19 @@ fn run(parsed: &bu_opt::Parsed) -> Result<u8, Vec<u8>> {
         .is_ok_and(|status| status.entry.password_usable());
     // --force skips the password only when root has no password: its field is off,
     // or the files are missing or damaged. A root password this command
-    // cannot check, such as one of a method that the system's library lacks,
-    // refuses as without --force.
+    // cannot check, such as one of a method that is missing here, refuses as
+    // without --force.
     let unchecked = !usable && session::holds_password(root(), "root");
     // An empty field is no lock. As in the original, Enter is enough then.
     let open = found.as_ref().is_ok_and(|status| status.entry.empty());
     if !usable {
         if !(force || open) || unchecked {
             input.print(b"\nCannot open access to console, ");
-            input.print(match found {
+            input.print(match &found {
+                Ok(status) if unchecked && status.entry.lacks_program() => {
+                    b"the password of root cannot be checked:\n\
+                      this needs /usr/libexec/yescrypt-hash, which only root may be able to change.\n"
+                }
                 _ if unchecked => {
                     b"the password of root cannot be checked:\n\
                       its hash is damaged, or of a method that is not supported here.\n"

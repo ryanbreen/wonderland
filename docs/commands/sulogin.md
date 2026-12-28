@@ -18,7 +18,7 @@ sulogin protects a maintenance shell that init starts when the system cannot fin
 
 When root's account is locked or cannot be read there is no shell unless `--force` is given. sulogin says so, waits for Enter, and exits with status 1, or with status 0 when the timeout passes first.
 
-With `--force` and such an account, sulogin asks for Enter to start the shell or Control-D to leave. The shell runs on the console, with its standard output and standard error there too, and sulogin exits with the shell's status. A root password that sulogin cannot check is not such an account: `--force` does not skip it. [passwd(5)](passwd.5.md) says which hashes the builds check. A static build, or a system whose libcrypt is not there, cannot check the yescrypt that Debian's passwd writes, and says so.
+With `--force` and such an account, sulogin asks for Enter to start the shell or Control-D to leave. The shell runs on the console, with its standard output and standard error there too, and sulogin exits with the shell's status. A root password that sulogin cannot check is not such an account: `--force` does not skip it. [passwd(5)](passwd.5.md) says which hashes can be checked, and which program a yescrypt one needs. sulogin says so when that program is missing.
 
 `$SUSHELL` or `$sushell` names the shell. When it cannot run, sulogin tries root's login shell and then `/bin/sh`.
 

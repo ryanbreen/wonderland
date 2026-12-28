@@ -1032,21 +1032,19 @@ impl Exchange {
         let name = shown(&user);
         let stored = access::stored(&bytes, &user);
         // The time of the answer must not tell whether the user exists.
-        let is_right = stored.is_some_and(|(stored, _)| access::is_right(stored, &password));
-        let Some((stored, _)) = stored.filter(|(_, is_own)| *is_own) else {
+        let is_right = stored.map(|(stored, _)| access::is_right(stored, &password));
+        if !stored.is_some_and(|(_, is_own)| is_own) {
             let path = shown(&path);
             self.log(
                 Level::Error,
                 &format!("user \"{name}\" was not found in \"{path}\""),
             );
             return ask(self);
-        };
-        if is_right {
-            return Some(Ok(()));
         }
-        let why = match access::is_known(stored) {
-            true => "password mismatch",
-            false => bu_crypt::UNCHECKED,
+        let why = match is_right {
+            Some(Ok(true)) => return Some(Ok(())),
+            Some(Err(why)) => why,
+            _ => "password mismatch",
         };
         self.log(Level::Error, &format!("user \"{name}\": {why}"));
         ask(self)

@@ -17,13 +17,15 @@ Moving in a node
   b, Home, M-<      start of the node
   e, End, M->       end of the node
   M-r               middle of the window
+  C-u 5, M-5        before a key above, or TAB, ], or [, that many times;
+                    a screen is then that many lines, and - goes the other way
 
 Going to other nodes
-  n, p, u           Next, Prev, and Up, as the first line names them
+  n, p, u, U        Next, Prev, and Up, as the first line names them
   ], [              next or previous node in the order of the manual
-  t, <, >           top, first, and last node of the manual
+  t, T, <, >        top, first, and last node of the manual
   d                 the menu of manuals
-  l                 back to the node before, where you left it
+  l, L              back to the node before, where you left it
   g                 a node by name, such as Top or (manual)Node
   G                 through menus, by entries with commas between them
   O                 the node on how to run a program
@@ -36,6 +38,7 @@ Menus and cross references
   f, r              follow a cross reference by name
 
 Searching
+  C-s, C-r          search forward or back as you type; again for the next match
   /, s              search the manual for a regular expression
   ?                 search back
   S                 search with capitals and small letters distinct
@@ -47,6 +50,7 @@ Searching
 
 Other
   H, h              this list
+  =                 the manual's file, and the cursor's line
   C-l               draw the screen again
   C-g               give up an answer
   q, C-x C-c        quit
@@ -56,6 +60,7 @@ In an answer, TAB completes a name.
 
 pub const VI_KEYS: &str = "
 With --vi-keys, these keys differ
+  5                 a number before a key is its count
   j, k              down or up a line
   e, C-e, C-n, RET, Down
                     move the window down a line
@@ -121,6 +126,12 @@ pub enum Command {
     Abort,
     Quit,
     Ask(Question),
+    /// The search that goes on with each letter.
+    Typed {
+        back: bool,
+    },
+    Status,
+    Delete,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -222,7 +233,7 @@ pub fn command(prefix: Prefix, key: &Key, vi: bool) -> Option<Command> {
         (_, b'f' | b'F' | 6) if vi => Screen(true),
         (_, b'b' | 2) if vi => Screen(false),
         (_, b'd' | 4) if vi => Half(true),
-        (_, b'u' | 21) if vi => Half(false),
+        (_, b'u' | b'U' | 21) if vi => Half(false),
         (_, b'g') if vi => First,
         (_, b'G') if vi => Final,
         (_, b'n') if vi => Match(true),
@@ -230,10 +241,9 @@ pub fn command(prefix: Prefix, key: &Key, vi: bool) -> Option<Command> {
         (_, b'\'') if vi => History,
         (_, b'I') if vi => Ask(Question::Program),
         (_, b'r' | 18) if vi => Redraw,
+        (_, b'=') if vi => return None,
         (_, b'Q') if vi => Quit,
         (_, 7) if vi => return None,
-        // A digit starts a count there, which is not supported.
-        (_, b'0'..=b'9') if vi => return None,
         (_, b' ') => Read(true),
         (_, 8) => Read(false),
         (_, 22) => Screen(true),
@@ -247,14 +257,14 @@ pub fn command(prefix: Prefix, key: &Key, vi: bool) -> Option<Command> {
         (_, b'e') => End,
         (_, b'n') => Next,
         (_, b'p') => Prev,
-        (_, b'u') => Up,
+        (_, b'u' | b'U') => Up,
         (_, b']') => Forward,
         (_, b'[') => Back,
-        (_, b't') => Top,
+        (_, b't' | b'T') => Top,
         (_, b'<') => First,
         (_, b'>') => Final,
         (_, b'd') => Directory,
-        (_, b'l') => History,
+        (_, b'l' | b'L') => History,
         (_, b'\t') => Link(true),
         (_, b'\n') => Select,
         (_, b'0'..=b'9') => digit(byte),
@@ -271,7 +281,11 @@ pub fn command(prefix: Prefix, key: &Key, vi: bool) -> Option<Command> {
         (_, b'S') => search(false, true),
         (_, b'}') => Match(true),
         (_, b'{') => Match(false),
+        (_, 19) => Typed { back: false },
+        (_, 18) => Typed { back: true },
         (_, b'R') => Literal,
+        (_, b'=') => Status,
+        (_, b'x') => Delete,
         (_, b'H' | b'h') => Help,
         (_, 12) => Redraw,
         (_, 7) => Abort,
@@ -279,6 +293,52 @@ pub fn command(prefix: Prefix, key: &Key, vi: bool) -> Option<Command> {
         _ => return None,
     };
     Some(found)
+}
+
+/// A number that is typed before a command: after C-u, after ESC, or, with --vi-keys, by itself.
+#[derive(Default)]
+pub struct Count {
+    open: bool,
+    negative: bool,
+    digits: Option<i64>,
+    fours: u32,
+}
+
+impl Count {
+    /// Whether a key belongs to the number.
+    pub fn take(&mut self, prefix: Prefix, key: &Key, vi: bool) -> bool {
+        let starts = match prefix {
+            Prefix::None => self.open || vi,
+            Prefix::Meta => !vi,
+            _ => false,
+        };
+        match key {
+            Key::Byte(21) if !vi && prefix == Prefix::None => {
+                self.fours += 1;
+            }
+            Key::Byte(b'-') if starts && self.digits.is_none() => {
+                self.negative = !self.negative;
+                self.fours = 0;
+            }
+            Key::Byte(digit @ b'0'..=b'9') if starts => {
+                if self.digits.is_none() {
+                    self.fours = 0;
+                }
+                let digit = i64::from(digit - b'0');
+                let digits = self.digits.unwrap_or(0).saturating_mul(10);
+                self.digits = Some(digits.saturating_add(digit));
+            }
+            _ => return false,
+        }
+        self.open = true;
+        true
+    }
+
+    pub fn number(&self) -> Option<i64> {
+        let all = self.digits.unwrap_or(1);
+        let all = all.saturating_mul(4_i64.saturating_pow(self.fours));
+        self.open.then_some(if self.negative { -all } else { all })
+    }
 }
 
 pub fn unknown(prefix: Prefix, key: &Key) -> String {

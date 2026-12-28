@@ -139,13 +139,13 @@ pub fn listed(host: &[u8], port: u16, family: Family) -> Option<(Vec<u8>, Vec<So
     canonical.map(|name| (name, addresses))
 }
 /// What the system says about a name that the hosts file does not list.
-#[cfg(any(target_os = "breenix", all(target_os = "linux", target_env = "musl")))]
+#[cfg(any(target_os = "breenix", target_os = "linux"))]
 fn system(name: &str, port: u16, family: Family) -> io::Result<(Vec<u8>, Vec<SocketAddr>)> {
-    let (own, found) = crate::stub::lookup(name.as_bytes(), family)?;
-    let found = found.into_iter().map(|ip| SocketAddr::new(ip, port));
-    Ok((own, found.collect()))
+    let (own, mut found) = crate::stub::lookup(name.as_bytes(), family)?;
+    found.iter_mut().for_each(|address| address.set_port(port));
+    Ok((own, found))
 }
-#[cfg(not(any(target_os = "breenix", all(target_os = "linux", target_env = "musl"))))]
+#[cfg(not(any(target_os = "breenix", target_os = "linux")))]
 fn system(name: &str, port: u16, family: Family) -> io::Result<(Vec<u8>, Vec<SocketAddr>)> {
     let found = match family {
         Family::V4 | Family::V6 => {
@@ -157,15 +157,11 @@ fn system(name: &str, port: u16, family: Family) -> io::Result<(Vec<u8>, Vec<Soc
 }
 /// The canonical name of a host and its addresses, with the one first that a
 /// connection would use.
-#[cfg(any(target_os = "breenix", all(target_os = "linux", target_env = "musl")))]
+#[cfg(any(target_os = "breenix", target_os = "linux"))]
 pub fn host(name: &[u8]) -> io::Result<(Vec<u8>, Vec<IpAddr>)> {
     crate::stub::host(name)
 }
-#[cfg(any(
-    all(target_os = "linux", not(target_env = "musl")),
-    target_os = "macos",
-    target_os = "freebsd"
-))]
+#[cfg(any(target_os = "macos", target_os = "freebsd"))]
 pub fn host(name: &[u8]) -> io::Result<(Vec<u8>, Vec<IpAddr>)> {
     bu_sys::resolve_host(name)
 }

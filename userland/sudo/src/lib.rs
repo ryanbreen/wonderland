@@ -1962,10 +1962,10 @@ impl Call<'_> {
                 fail(&[LOCKED]);
                 return Err(fail(&[REQUIRED]));
             }
-            if why == su::FOREIGN {
+            if let Some(text) = su::unchecked(&why) {
                 // Another try would end the same way.
                 self.defs.fail_wait();
-                return Err(fail(&[bu_crypt::UNCHECKED.as_bytes()]));
+                return Err(fail(&[text.as_bytes()]));
             }
             self.defs.fail_wait();
             wrong += 1;

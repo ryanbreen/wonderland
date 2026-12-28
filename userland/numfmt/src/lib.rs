@@ -176,6 +176,8 @@ struct Options<'a> {
     round: &'static str,
     term: u8,
     grouping: bool,
+    /// No units but those of --to, and no precision, are asked for.
+    whole: bool,
     numbers: Numbers,
 }
 
@@ -261,6 +263,7 @@ fn options<'a>(parsed: bu_opt::Parsed<'a>) -> Result<(Options<'a>, Vec<&'a OsStr
         round: "from-zero",
         term: b'\n',
         grouping: false,
+        whole: false,
         numbers: Numbers::current(),
     };
     let mut grouping = false;
@@ -375,6 +378,9 @@ fn options<'a>(parsed: bu_opt::Parsed<'a>) -> Result<(Options<'a>, Vec<&'a OsStr
     if opts.fields.is_empty() {
         opts.fields.push(1..=1);
     }
+    opts.whole = opts.format.precision.is_none()
+        && opts.multiplier == integer(1)
+        && opts.divisor == integer(1);
     Ok((opts, parsed.operands))
 }
 
@@ -450,8 +456,74 @@ fn parse(input: &[u8], from: &str, point: &[u8]) -> Result<(Number, usize), Stri
 }
 
 impl Options<'_> {
+    /// What `convert` gives for a whole number that is written in digits alone and has no
+    /// units but those of --to, which is most of what comes. The others get none.
+    fn convert_whole(&self, input: &[u8]) -> Option<Vec<u8>> {
+        if !self.whole || !matches!(input.len(), 1..=18) || !input.iter().all(u8::is_ascii_digit) {
+            return None;
+        }
+        let digit = |n, b: &u8| n * 10 + u64::from(b - b'0');
+        let number = input.iter().fold(0, digit);
+        let base = match self.to {
+            Some(Scale::Si) => 1000,
+            Some(_) => 1024,
+            None => u64::MAX,
+        };
+        let (mut unit, mut prefix) = (1, 0);
+        while number / unit >= base {
+            unit *= base;
+            prefix += 1;
+        }
+        if prefix == 0 {
+            let digits = number.to_string();
+            return Some(
+                self.numbers
+                    .localize(digits.as_bytes(), self.grouping)
+                    .to_vec(),
+            );
+        }
+        // One place behind the point for less than ten.
+        let tenths = number / unit < 10;
+        let (number, unit) = (
+            u128::from(number) * if tenths { 10 } else { 1 },
+            u128::from(unit),
+        );
+        let up = match self.round {
+            "nearest" => number % unit * 2 >= unit,
+            "down" | "towards-zero" => false,
+            _ => number % unit != 0,
+        };
+        let count = number / unit + u128::from(up);
+        // Rounding can lead to ten whole units, or to the next prefix.
+        let (count, tenths) = match count {
+            100 if tenths => (10, false),
+            count if count == u128::from(base) => {
+                prefix += 1;
+                (10, true)
+            }
+            count => (count, tenths),
+        };
+        let mut text = if tenths { count / 10 } else { count }
+            .to_string()
+            .into_bytes();
+        if tenths {
+            text.extend_from_slice(&self.numbers.point);
+            text.push(b'0' + (count % 10) as u8);
+        }
+        text.push(match PREFIXES[prefix - 1] {
+            b'K' if self.to == Some(Scale::Si) => b'k',
+            letter => letter,
+        });
+        if self.to == Some(Scale::IecI) {
+            text.push(b'i');
+        }
+        Some(text)
+    }
     fn convert(&self, input: &[u8]) -> Result<Vec<u8>, String> {
         let input = input.strip_suffix(self.suffix).unwrap_or(input);
+        if let Some(text) = self.convert_whole(input) {
+            return Ok(text);
+        }
         let (number, mut precision) = parse(input, self.from, &self.numbers.point)?;
         let negative = number.is_negative();
         let magnitude = if negative {

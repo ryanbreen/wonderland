@@ -4,9 +4,12 @@
 
 Create, edit, compare, list, or extract archives.
 
-Compared with **GNU tar 1.35**, the version in Debian 13, in 414 of its [430 test cases](../../userland/tar/suite).
+Compared with **GNU tar 1.35**, the version in Debian 13, in 415 of its [431 test cases](../../userland/tar/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
+
+> [!NOTE]
+> **Limits:** A file whose path is longer than the system takes in one call, which is 4,096 bytes on Linux, is reported as an error with status 2, and the archive leaves it out.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Operations](#operations) · [Creation metadata](#creation-metadata) · [Blocking](#blocking) · [Volumes](#volumes) · [Progress and output](#progress-and-output) · [Selection](#selection) · [Incremental backups](#incremental-backups) · [Compression](#compression) · [Reading members](#reading-members) · [Backups](#backups) · [Extraction](#extraction) · [Extended attributes](#extended-attributes) · [Environment](#environment) · [Exit status](#exit-status) · [Where it works](#where-it-works) · [Related](#related)
 
@@ -523,7 +526,7 @@ Status 0 indicates success. Status 1 indicates a difference, a label mismatch, o
 
 On macOS the names of owners come from the directory service. A device file whose number is too large for macOS is reported, and is not made.
 
-On Linux, names also come from the other sources of `/etc/nsswitch.conf`, such as a directory. [id(1)](id.md) says which ones a static program can ask. If one cannot be asked and no other has the name, tar says so once for each name, because the number in the archive can be another account's here. The file is made and keeps the owner that it gets, without a set-user-ID or set-group-ID bit, and the status is 2.
+On Linux, names also come from the other sources of `/etc/nsswitch.conf`, such as a directory. [id(1)](id.md) says how each is asked. If one cannot be asked and no other has the name, tar says so once for each name, because the number in the archive can be another account's here. The file is made and keeps the owner that it gets, without a set-user-ID or set-group-ID bit, and the status is 2.
 
 ## Related
 

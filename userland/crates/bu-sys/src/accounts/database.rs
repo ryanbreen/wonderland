@@ -4,8 +4,8 @@
 //! and /etc/group, so there the C library is asked: getpwnam_r(3),
 //! getpwuid_r(3), getgrnam_r(3), getgrgid_r(3), and getgrouplist(3). Linux and
 //! FreeBSD have the two files, and may have a directory such as LDAP behind
-//! them, which their C library asks. One that cannot do that on Linux gets help from
-//! `sources`. Breenix has the files alone.
+//! them. The C library of FreeBSD asks it, and on Linux `sources` does. Breenix has the
+//! files alone.
 //!
 //! A source that cannot be asked may have what the others lack. The functions whose
 //! name starts with `find` say so with an error, for a command that acts because an
@@ -50,6 +50,11 @@ impl Table {
             Self::Groups => group(name).map(|group| group.gid),
         }
     }
+    /// `id_of`, for a command that takes the name for a number if nobody has it. The error is one
+    /// that `is_untold` knows.
+    pub fn named_id(self, name: &[u8]) -> io::Result<Option<u32>> {
+        settled(self.find_id(name))
+    }
     /// The name that an ID has.
     pub fn name_of(self, id: u32) -> Option<Vec<u8>> {
         match self {
@@ -89,6 +94,32 @@ pub fn find_group(name: &[u8]) -> io::Result<Option<Group>> {
 pub fn find_group_by_id(gid: u32) -> io::Result<Option<Group>> {
     imp::group_by_id(gid)
 }
+/// The account of a name, for a command that takes the name for a number if nobody has it. The
+/// error is one that `is_untold` knows.
+pub fn named_user(name: &[u8]) -> io::Result<Option<User>> {
+    settled(find_user(name))
+}
+/// A source that cannot be asked counts as one that does not have the entry.
+fn settled<T>(found: io::Result<Option<T>>) -> io::Result<Option<T>> {
+    match found {
+        Err(why) if !is_untold(&why) => Ok(None),
+        found => found,
+    }
+}
+/// A source has the name, which is a number too, and does not tell its ID. The number is that of
+/// somebody else then.
+#[derive(Debug)]
+pub(crate) struct Untold(pub String);
+impl std::fmt::Display for Untold {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+impl std::error::Error for Untold {}
+/// Whether an error says that somebody has a name, and not the ID.
+pub fn is_untold(why: &io::Error) -> bool {
+    why.get_ref().is_some_and(|why| why.is::<Untold>())
+}
 pub fn user(name: &[u8]) -> Option<User> {
     find_user(name).ok().flatten()
 }
@@ -101,28 +132,10 @@ pub fn group(name: &[u8]) -> Option<Group> {
 pub fn group_by_id(gid: u32) -> Option<Group> {
     find_group_by_id(gid).ok().flatten()
 }
-/// The services that nsswitch.conf(5) has for a database, or the usual ones if it has no
-/// line for that.
+/// The names of the services that nsswitch.conf(5) has for a database, or the usual ones if it has
+/// no line for that.
 pub fn services(config: &[u8], database: &[u8], usual: &[&str]) -> Vec<String> {
-    let line = config.split(|&b| b == b'\n').find_map(|line| {
-        let line = line.split(|&b| b == b'#').next()?.trim_ascii_start();
-        let rest = line.strip_prefix(database)?.trim_ascii_start();
-        rest.strip_prefix(b":")
-    });
-    let Some(line) = line else {
-        return usual.iter().map(|name| name.to_string()).collect();
-    };
-    // What stands in brackets says when to go on to the next one.
-    let mut inside = false;
-    let line: Vec<u8> = line
-        .iter()
-        .map(|&b| {
-            inside = b == b'[' || inside && b != b']';
-            if inside || b == b']' { b' ' } else { b }
-        })
-        .collect();
-    let line = String::from_utf8_lossy(&line);
-    line.split_ascii_whitespace().map(str::to_string).collect()
+    super::switch::services(config, database, usual).into_iter().map(|service| service.name).collect()
 }
 
 /// The first entry of each key. The directory service of macOS lists the accounts of the
@@ -146,6 +159,20 @@ pub fn users() -> Vec<User> {
 pub fn find_users() -> (Vec<User>, Option<io::Error>) {
     imp::users()
 }
+/// Why nobody can be sure that the system lacks an account or a group that it does not find, or
+/// nothing: a directory that is down is one without the account.
+pub fn doubt(table: Table) -> Option<io::Error> {
+    #[cfg(target_os = "linux")]
+    return match table {
+        Table::Users => super::sources::doubt::<User>(),
+        Table::Groups => super::sources::doubt::<Group>(),
+    };
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = table;
+        None
+    }
+}
 /// Every group, in the system's order.
 pub fn groups() -> Vec<Group> {
     imp::groups()
@@ -154,14 +181,16 @@ pub fn groups() -> Vec<Group> {
 impl User {
     /// The account's own group, and then each other group that lists it.
     pub fn group_ids(&self) -> Vec<u32> {
-        let mut ids = vec![self.gid];
-        for gid in imp::memberships(self) {
-            if !ids.contains(&gid) {
-                ids.push(gid);
-            }
-        }
-        ids
+        first_of_each([vec![self.gid], imp::memberships(&self.name, self.gid)].concat())
     }
+}
+/// The same for the name of an account and the ID of its own group.
+#[cfg(target_os = "linux")]
+pub(crate) fn group_list(name: &[u8], gid: u32) -> Vec<u32> {
+    first_of_each([vec![gid], imp::memberships(name, gid)].concat())
+}
+fn first_of_each(ids: Vec<u32>) -> Vec<u32> {
+    once(ids, |id| *id)
 }
 
 /// The lines of the two files. A name and its IDs are enough, as with the
@@ -172,12 +201,13 @@ mod line {
     use super::{Group, User};
     use crate::identity::parse::id;
 
+    // Blanks before the name, and before that of a member, do not count, as in Debian 13.
     fn name(field: Option<&[u8]>) -> Option<Vec<u8>> {
         field.filter(|name| !name.is_empty() && !name.starts_with(b"#")).map(<[u8]>::to_vec)
     }
     impl User {
         pub(in crate::accounts) fn parse(line: &[u8]) -> Option<Self> {
-            let mut fields = line.split(|&b| b == b':');
+            let mut fields = line.trim_ascii_start().split(|&b| b == b':');
             let name = name(fields.next())?;
             let uid = id(fields.nth(1)?)?;
             let gid = id(fields.next()?)?;
@@ -187,14 +217,30 @@ mod line {
     }
     impl Group {
         pub(in crate::accounts) fn parse(line: &[u8]) -> Option<Self> {
-            let mut fields = line.split(|&b| b == b':');
+            let mut fields = line.trim_ascii_start().split(|&b| b == b':');
             let name = name(fields.next())?;
             let gid = id(fields.nth(1)?)?;
             let members = fields.next().unwrap_or_default().split(|&b| b == b',');
-            let members = members.filter(|name| !name.is_empty()).map(<[u8]>::to_vec).collect();
+            let members = members.map(<[u8]>::trim_ascii_start).filter(|name| !name.is_empty()).map(<[u8]>::to_vec).collect();
             Some(Self { name, gid, members })
         }
     }
+}
+
+/// The groups of a file like /etc/group that list a member. As in Debian 13, a login gets
+/// those of a line that `#` turns into a comment too. A line of NIS says nothing here.
+#[cfg(target_os = "linux")]
+pub(super) fn listing(text: &[u8], name: &[u8]) -> Vec<u32> {
+    let group = |line: &[u8]| {
+        let mut fields = line.trim_ascii_start().splitn(4, |&b| b == b':');
+        if matches!(fields.next()?.first(), Some(b'+' | b'-')) {
+            return None;
+        }
+        let gid = crate::identity::parse::id(fields.nth(1)?)?;
+        let mut members = fields.next()?.split(|&b| b == b',').map(<[u8]>::trim_ascii_start);
+        members.any(|member| member == name).then_some(gid)
+    };
+    text.split(|&b| b == b'\n').filter_map(group).collect()
 }
 
 /// What the two files say.
@@ -230,7 +276,7 @@ mod files {
         Ok(text.split(|&b| b == b'\n').filter(|line| wanted(line)).find_map(parse))
     }
     fn named(line: &[u8], name: &[u8]) -> bool {
-        line.strip_prefix(name).is_some_and(|rest| rest.starts_with(b":"))
+        line.trim_ascii_start().strip_prefix(name).is_some_and(|rest| rest.starts_with(b":"))
     }
     fn numbered(line: &[u8], number: u32) -> bool {
         line.split(|&b| b == b':').nth(2).and_then(id) == Some(number)
@@ -255,31 +301,60 @@ mod files {
         all(GROUPS, Group::parse).0
     }
     #[cfg(target_os = "breenix")]
-    pub fn memberships(user: &User) -> Vec<u32> {
-        groups().iter().filter(|group| group.members.contains(&user.name)).map(|group| group.gid).collect()
+    pub fn memberships(name: &[u8], _: u32) -> Vec<u32> {
+        let is_in = |group: &&Group| group.members.iter().any(|member| member == name);
+        groups().iter().filter(is_in).map(|group| group.gid).collect()
     }
 }
 
-/// What the C library says.
-#[cfg(not(target_os = "breenix"))]
+/// What the other sources of Linux say.
+#[cfg(target_os = "linux")]
 mod library {
-    use super::User;
-    use crate::os::posix::identity::group_list;
-    pub(super) use crate::os::posix::identity::{
+    use super::super::sources::{list, memberships as listing, seek, Key};
+    use super::{Group, User};
+    use std::io;
+
+    pub fn user(name: &[u8]) -> io::Result<Option<User>> {
+        seek(Key::Name(name))
+    }
+    pub fn user_by_id(uid: u32) -> io::Result<Option<User>> {
+        seek(Key::Id(uid))
+    }
+    pub fn group(name: &[u8]) -> io::Result<Option<Group>> {
+        seek(Key::Name(name))
+    }
+    pub fn group_by_id(gid: u32) -> io::Result<Option<Group>> {
+        seek(Key::Id(gid))
+    }
+    pub fn users() -> (Vec<User>, Option<io::Error>) {
+        list()
+    }
+    pub fn groups() -> Vec<Group> {
+        list().0
+    }
+    /// The groups that a login of this system would get, whatever gives them.
+    pub fn memberships(name: &[u8], _: u32) -> Vec<u32> {
+        listing(name)
+    }
+}
+/// What the C library says.
+#[cfg(not(any(target_os = "breenix", target_os = "linux")))]
+mod library {
+    use crate::os::posix::identity::library::group_list;
+    pub(super) use crate::os::posix::identity::library::{
         all_groups as groups, all_users as users, seek_group as group, seek_group_by_id as group_by_id,
         seek_user as user, seek_user_by_id as user_by_id,
     };
 
-    /// The groups that a login of this system would get, whatever gives them. On
-    /// Debian 13 those include one whose line in /etc/group is commented out.
-    pub fn memberships(user: &User) -> Vec<u32> {
+    /// The groups that a login of this system would get, whatever gives them.
+    pub fn memberships(name: &[u8], gid: u32) -> Vec<u32> {
         #[allow(unused_mut)]
-        let mut ids = group_list(&user.name, user.gid).unwrap_or_default();
+        let mut ids = group_list(name, gid).unwrap_or_default();
         // macOS counts an account into its own group though that does not list
         // it. A caller that puts another group in its place gives that one up.
         #[cfg(target_os = "macos")]
-        if let Some(own) = super::user(&user.name).map(|found| found.gid).filter(|&own| own != user.gid) {
-            if !super::group_by_id(own).is_some_and(|group| group.members.contains(&user.name)) {
+        if let Some(own) = super::user(name).map(|found| found.gid).filter(|&own| own != gid) {
+            if !super::group_by_id(own).is_some_and(|group| group.members.iter().any(|member| member == name)) {
                 ids.retain(|&id| id != own);
             }
         }
@@ -291,7 +366,7 @@ mod library {
 use files as imp;
 #[cfg(target_os = "macos")]
 use library as imp;
-/// Linux and FreeBSD: the files, and then the C library for what they lack. A
+/// Linux and FreeBSD: the files, and then the other sources for what they lack. A
 /// commented line is no account, though some C libraries take it for one.
 #[cfg(not(any(target_os = "breenix", target_os = "macos")))]
 mod imp {
@@ -310,7 +385,7 @@ mod imp {
     fn either<T>(files: io::Result<Option<T>>, library: impl FnOnce() -> io::Result<Option<T>>) -> io::Result<Option<T>> {
         match files {
             Ok(None) => library(),
-            // The library reads the files too, but does not say that it cannot.
+            // The library of FreeBSD reads the files too, but does not say that it cannot.
             Err(why) => library()?.map_or(Err(why), |found| Ok(Some(found))),
             found => found,
         }
@@ -353,11 +428,20 @@ mod tests {
             assert_eq!(User::parse(line), None);
         }
         assert_eq!(Group::parse(b"g:x:71").unwrap().members, [[0u8; 0]; 0]);
-        assert_eq!(Group::parse(b"g::74:a,b").unwrap().members, [b"a", b"b"]);
+        assert_eq!(Group::parse(b" g::74:a, b").unwrap().members, [b"a", b"b"]);
         // sshd's DenyGroups holds for a line like this too.
         assert_eq!(Group::parse(b"dev:*:60:bob,").unwrap().members, [b"bob"]);
         assert_eq!(Group::parse(b"g:x"), None);
         assert_eq!(Group::parse(b"#g:x:71:a"), None);
+    }
+
+    /// What Debian 13's getent initgroups says of these lines, but for the one with a plus: that
+    /// has no number, and would give the group of root.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn groups_that_list_a_member() {
+        let text = b"a:x:1:b\n#c:x:2:b\n  d:x:3:x, b\ne:x:4:b \nf:x::b\n#\n+:::b\ng:x:5:b:\n:x:6:,,b\nh:x:7:bb\n";
+        assert_eq!(listing(text, b"b"), [1, 2, 3, 6]);
     }
 
     #[test]
@@ -383,19 +467,6 @@ mod tests {
         assert_eq!(super::user(b""), None);
         assert_eq!(super::user(&[&user.name[..], b":x"].concat()), None);
         assert_eq!(super::group(b"no such group"), None);
-    }
-
-    #[test]
-    fn services_of_nsswitch() {
-        for (text, wanted) in [
-            ("passwd: files\n", &["files"][..]),
-            ("netgroup: nis\n", &["nis"]),
-            ("netgroup:\tnis [NOTFOUND=return !X=y] files # sss\n", &["nis", "files"]),
-            ("#netgroup: nis\n netgroup : files sss\n", &["files", "sss"]),
-            ("netgroup:\n", &[]),
-        ] {
-            assert_eq!(services(text.as_bytes(), b"netgroup", &["files"]), wanted, "{text}");
-        }
     }
 
     /// Another group in the place of an account's own replaces that.

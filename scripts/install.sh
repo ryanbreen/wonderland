@@ -10,6 +10,7 @@
 # The names that systems install set-user-ID or set-group-ID are left out, unless --privileged
 # asks for them, and so are the object tools on macOS, unless --object-tools does.
 # --original-names adds nginx and certbot, as links to teapot and waxseal.
+# At the end it says where another program belongs, yescrypt-hash, which passwords of Debian need.
 set -eu
 fail() { echo "install.sh: $*" >&2; exit 1; }
 
@@ -63,3 +64,11 @@ cargo build "$@" $(printf ' -p %s' $names)
     ln -s "$name" "$dir/$link"
 done
 [ -z "$left" ] || echo "Left out:" $left
+case ${target:-$(uname)} in *linux*)
+    cat <<'END'
+sudo, su, login, passwd, sshd, and the other commands that check or make a password need one more
+program for the yescrypt ones of Debian. It has a license and a repository of its own:
+https://github.com/ryanbreen/yescrypt-hash. Build it there, and install it as root, where only
+root can change it: install -D -m 755 yescrypt-hash /usr/libexec/yescrypt-hash
+END
+esac

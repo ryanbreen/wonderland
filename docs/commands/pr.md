@@ -4,7 +4,7 @@
 
 Arrange text in pages or columns.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [51 test cases](../../userland/pr/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [55 test cases](../../userland/pr/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -46,7 +46,7 @@ Lines are printed as they are read, so neither a long line nor a long page has t
   Print only the pages from FIRST to LAST, or to the last page.
 
 - **`-n[SEP[DIGITS]]`**\
-  Prefix lines with a decimal number. The defaults are a tab separator and a five-digit field. Use `-N` N to start at N, which can be negative.
+  Prefix lines with a decimal number. The defaults are a tab separator and a five-digit field. Use `-N` N to number the first line that is printed with N, which can be negative.
 
 - **`-COLUMNS`**\
   Fill that many columns down each page. For example, `-3` uses three columns. Add `-a` to fill rows across the page. Tabs of the input become spaces, unless a tab separates the columns. With `-b` nothing changes, because the columns of a last page that is not full always have about the same height.

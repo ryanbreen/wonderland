@@ -13,6 +13,15 @@ pub fn range() -> RangeInclusive<i32> {
     crate::signal::real_time()
 }
 
+/// Every signal that a program can mask or ignore, each in its bit of a mask. On Linux, Debian's
+/// C library keeps 32 and 33 for itself.
+pub fn every() -> std::io::Result<u64> {
+    #[cfg(target_os = "linux")]
+    return Ok(!(0b11 << 31));
+    #[cfg(not(target_os = "linux"))]
+    crate::screen::signal_mask()
+}
+
 /// The number of a name in capitals, without SIG.
 pub fn number(name: &str) -> Option<i32> {
     let distance = |rest: &str, sign| match rest.strip_prefix(sign) {

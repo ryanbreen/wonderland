@@ -1,0 +1,12 @@
+{prog}: warning: value 1 has less than 4 digits. Assuming MM/DD/YY[YY]
+{prog}: parsed date part: (Y-M-D) 0003-01-02
+{prog}: input timezone: TZ="UTC0" environment value or -u
+{prog}: warning: adjusting year value 3 to 2003
+{prog}: warning: using midnight as starting time: 00:00:00
+{prog}: starting date/time: '(Y-M-D) 2003-01-02 00:00:00'
+{prog}: '(Y-M-D) 2003-01-02 00:00:00' = 1041465600 epoch-seconds
+{prog}: timezone: Universal Time
+{prog}: final: 1041465600.000000000 (epoch-seconds)
+{prog}: final: (Y-M-D) 2003-01-02 00:00:00 (UTC)
+{prog}: final: (Y-M-D) 2003-01-02 00:00:00 (UTC+00)
+{prog}: output format: ‘%F’
