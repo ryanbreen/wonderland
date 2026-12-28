@@ -242,6 +242,8 @@ What the client sent through a forwarded connection goes on to the program here 
 
 The ssh of OpenSSH hides the rhythm of your typing with a server that offers a message for it, and this one offers none. Wonderland's ssh hides it with every server.
 
+sshd does not tell clients which other host keys it has. So UpdateHostKeys of [ssh\_config(5)](ssh_config.5.md) learns none from it, and before you take an old host key away, users need the new one in their `known_hosts` by another way, such as [ssh-keyscan(1)](ssh-keyscan.md).
+
 ## Related
 
 [ssh(1)](ssh.md), [ssh-keygen(1)](ssh-keygen.md), [login(1)](login.md), [passwd(1)](passwd.md), [sftp(1)](sftp.md), [sshd\_config(5)](sshd_config.5.md), [limits.conf(5)](limits.conf.5.md), shadow(5), [sftp-server(8)](sftp-server.md), [syslogd(8)](syslogd.md), utmp(5), xauth(1)

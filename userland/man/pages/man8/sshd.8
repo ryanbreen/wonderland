@@ -374,6 +374,9 @@ takes none of it for 10 minutes loses the rest. The original waits without an en
 .PP
 The ssh of OpenSSH hides the rhythm of your typing with a server that offers a message for it, and this one offers none.
 Wonderland's ssh hides it with every server.
+.PP
+sshd does not tell clients which other host keys it has. So UpdateHostKeys of ssh_config(5) learns none from it, and before you
+take an old host key away, users need the new one in their known_hosts by another way, such as ssh\-keyscan(1).
 .SH SECURITY
 This server has had no outside audit. Do not rely on it to protect secrets, and do not put it in place of the system's own.
 .SH SEE ALSO
