@@ -303,14 +303,16 @@ expand("cve-2019-13232-shared-data", "two members use the same compressed bytes"
 expand("cve-2025-11001-link-member", "a file member passes through a link member",
        Zip().add(b"link", b"../outside", mode=LINK).add(b"link/victim", BAIT).done(),
        argv=("-oq", "a.zip", "-d", "dest"),
-       dest={b"dest/link": D(), b"dest/link/victim": F(BAIT)},
-       err=b"error:  no symbolic link dest/link -> ../outside\n"
-           b"        The target is outside the extraction directory\n")
-expand("cve-2025-11001-existing-link", "a file member passes through a link that is already there",
-       Zip().add(b"link/victim", BAIT).done(), files={**PEN, b"dest/link": L(b"../outside")},
-       argv=("-oq", "a.zip", "-d", "dest"), dest={b"dest/link": L(b"../outside")},
-     err=b"checkdir error:  dest/link exists but is not directory\n"
-         b"                 unable to process link/victim.\n")
+       dest={b"dest/link": L(b"../outside")},
+       err=b"checkdir error:  dest/link exists but is not directory\n"
+           b"                 unable to process link/victim.\n", source="gnu")
+expand("cve-2025-11001-second-archive", "a member passes through a link of the archive before it",
+       Zip().add(b"link", b"../outside", mode=LINK).done(),
+       files={**PEN, b"b.zip": F(Zip().add(b"link/victim", BAIT).done())},
+       argv=("-oq", "[ab].zip", "-d", "dest"), dest={b"dest/link": L(b"../outside")},
+       err=b"checkdir error:  dest/link exists but is not directory\n"
+           b"                 unable to process link/victim.\n"
+           b"\n1 archive was successfully processed.\n1 archive had fatal errors.\n")
 expand("cve-2014-8139-short-extra", "an extra field ends inside its own header",
        Zip().add(b"a", b"data\n", extra=b"\1\0\x20").done(),
        dest={b"dest/a": F(b"data\n")}, err=b"", status=0, source="gnu")

@@ -221,6 +221,10 @@ of members from MS-DOS, OS/2, and version 5.0 of Windows NT go from code page 85
 original. Those that are UTF-8 or have a character that Latin-1 lacks stay as they are, while the
 original changes them to something else.
 .PP
+A directory of the destination that is a symbolic link already is followed, as in the original. unzip
+cannot know whether you made it or an archive that was unpacked before, so use a new directory for each
+archive that you do not trust.
+.PP
 LZMA and xz may use 72 MiB of memory. An archive on standard input is kept in memory, and may have
 256 MiB. The targets of symbolic links to extract may take up to 64 MiB in all.
 .PP
@@ -231,10 +235,9 @@ A damaged file is not written, so an older file of that name stays. Use
 to get at what is left of the data. A size that is not the one in the directory is damage, too.
 .IP \(bu 2
 No member leaves the extraction directory. Slashes in front of a name and parent directories in it are
-left out, with a warning. A symbolic link that is already inside the directory is not followed.
-.IP \(bu 2
-Symbolic links are made last. One whose target is absolute or outside the extraction directory is left out
-with exit status 2. A link with a wrong checksum is reported and still made, as in the original.
+left out, with a warning. Symbolic links are made last, wherever they lead, and no member of the
+archive goes through one. Nor does a member of a later archive that the same command unpacks, which the
+original writes to the place where the link leads.
 .IP \(bu 2
 If members share data in the archive, nothing is unpacked, and the exit status is 12.
 .IP \(bu 2

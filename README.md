@@ -327,9 +327,9 @@ And some things about the whole pile:
   command and every crate they share, except `userland/crates/bu-sys`, the one that talks
   to the operating system. Every unsafe block in there has to say why it's okay.
 - **Sometimes we don't match on purpose.** In
-  [15 recorded cases](docs/portable/safer-than-gnu.tsv), drawn from 11 CVEs, the version
-  we compared against does something risky, so we do something safer. For example, `tar`,
-  `cpio`, and `unzip` won't write an archive member through an existing symbolic link.
+  [14 recorded cases](docs/portable/safer-than-gnu.tsv), drawn from 11 CVEs, the version
+  we compared against does something risky, so we do something safer. For example, `tar`
+  and `cpio` won't write an archive member through an existing symbolic link.
 - **We test the commands together.** Nine [shell batteries](userland/batteries/README.md)
   push data through 119 commands in 1,288 steps, and check the output, the exit status,
   and the files after each one.

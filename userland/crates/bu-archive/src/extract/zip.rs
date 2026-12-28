@@ -1,5 +1,6 @@
 //! Where unzip puts its files. Each part of a name is opened by itself, below
-//! the extraction directory, and no link in there is followed. A file gets its
+//! the extraction directory. A link to a directory that was there before is followed, and one
+//! that this run made is not. A file gets its
 //! name when all of it is written, so nothing damaged takes a good file's place.
 use super::*;
 use crate::zip::Note;
@@ -7,6 +8,9 @@ use std::cell::RefCell;
 use std::hash::{BuildHasher, RandomState};
 
 type Outcome<T> = std::result::Result<T, Note>;
+/// The links that a run made, by device and inode. The archives after the one that has a link
+/// must not follow it either.
+pub(crate) type Made = BTreeSet<(u64, u64)>;
 
 pub(crate) struct Destination {
     /// What stands in front of a member's name in a message.
@@ -19,6 +23,7 @@ pub(crate) struct Destination {
     /// The directory of the last member. It stays open for the next one, because an archive
     /// has the files of a directory in a row, and nothing here takes its place.
     last: RefCell<Option<(Vec<u8>, Rc<File>)>>,
+    pub links: Made,
 }
 
 /// The open directory of a member, and the last part of its name.
@@ -86,7 +91,7 @@ fn no_directory(shown: &[u8], whole: &[u8], err: &io::Error) -> Note {
 
 impl Destination {
     /// Only the last part of `base` is made, as in the reference.
-    pub fn new(base: &[u8]) -> Outcome<Self> {
+    pub fn new(base: &[u8], links: Made) -> Outcome<Self> {
         let dir = if base.is_empty() { b"." } else { base };
         let open = || File::open(path(dir)).and_then(|f| f.metadata().map(|m| (f, m.is_dir())));
         let root = match open() {
@@ -110,6 +115,7 @@ impl Destination {
             mask,
             dirs: BTreeMap::new(),
             last: RefCell::new(None),
+            links,
         })
     }
 
@@ -134,10 +140,10 @@ impl Destination {
         for part in parts.flat_map(|dir| dir.split(|&b| b == b'/')) {
             shown.extend_from_slice(part);
             let name = CString::new(part).map_err(|err| failed(err.into()))?;
-            dir = match directory(&dir, &name, create) {
+            dir = match self.enter(&dir, &name, create) {
                 Ok(dir) => dir,
                 Err(err) if err.kind() == io::ErrorKind::NotFound && !create => return Ok(None),
-                Err(err) if self.blocked(&dir, &name, &err) => {
+                Err(err) if err.kind() != io::ErrorKind::AlreadyExists && self.blocked(&dir, &name, &err) => {
                     return Err(in_the_way(&shown, whole))
                 }
                 Err(err) => return Err(no_directory(&shown, whole, &err)),
@@ -147,6 +153,24 @@ impl Destination {
         let parent = Rc::new(dir);
         *self.last.borrow_mut() = Some((above.to_vec(), parent.clone()));
         Ok(Some(Place { parent, leaf }))
+    }
+
+    fn enter(&self, dir: &File, name: &CStr, create: bool) -> Result<File> {
+        let own = directory(dir, name, create);
+        if own.is_err() && self.follows(dir, name) {
+            return match entry(dir, name).open_component(true) {
+                // The link leads nowhere, and has the name.
+                Err(err) if create && err.kind() == io::ErrorKind::NotFound => Err(io::ErrorKind::AlreadyExists.into()),
+                behind => behind,
+            };
+        }
+        own
+    }
+
+    /// Whether the name is a link that this run did not make.
+    fn follows(&self, dir: &File, name: &CStr) -> bool {
+        let status = entry(dir, name).status();
+        status.is_ok_and(|s| s.st_mode & TYPE == SYM && !self.links.contains(&(s.st_dev, s.st_ino)))
     }
 
     /// Something other than a directory has the name. Systems differ in the
@@ -171,6 +195,8 @@ impl Destination {
             }
             Err(err) if err.kind() == io::ErrorKind::AlreadyExists => match place.look() {
                 Present::Directory => Ok(false),
+                Present::Link(false) => Err(no_directory(&self.named(name), whole, &err)),
+                Present::Link(true) if self.enter(&place.parent, &place.leaf, false).is_ok() => Ok(false),
                 _ => Err(in_the_way(&self.named(name), whole)),
             },
             Err(err) => Err(no_directory(&self.named(name), whole, &err)),
@@ -178,7 +204,7 @@ impl Destination {
     }
 
     /// Give the directories their attributes, the innermost ones first.
-    pub fn finish(self) -> Vec<Note> {
+    pub fn finish(&self) -> Vec<Note> {
         let mut notes = Vec::new();
         for (name, attr) in self.dirs.iter().rev() {
             // A name inside a directory opens that directory.
@@ -300,6 +326,7 @@ impl Place {
     /// The note says why the link has another owner than the one it should get.
     pub fn link(
         &self,
+        made: &mut Made,
         target: &[u8],
         replace: bool,
         owner: Option<(u32, u32)>,
@@ -318,6 +345,8 @@ impl Place {
             file: None,
         }
         .publish(replace)?;
+        let status = entry(&self.parent, &self.leaf).status()?;
+        made.insert((status.st_dev, status.st_ino));
         Ok(kept)
     }
 }

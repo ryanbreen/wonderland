@@ -1,0 +1,15 @@
+Archive:  z.zip
+    linking: ./doc                   -> /usr/share/doc 
+   creating: ./d/
+    linking: ./d/up                  -> ../../shared 
+ extracting: ./d/file                
+    linking: ./d/in                  -> ./file 
+    linking: ./d/round               -> x/../../d 
+    linking: ./none                  -> nowhere 
+ extracting: ./last                  
+finishing deferred symbolic links:
+  ./doc                  -> /usr/share/doc
+  ./d/up                 -> ../../shared
+  ./d/in                 -> ./file
+  ./d/round              -> x/../../d
+  ./none                 -> nowhere

@@ -4,7 +4,7 @@
 
 List, test, or extract the members of a ZIP archive.
 
-Compared with **UnZip 6.0**, the version in Debian 13, in 117 of its [150 test cases](../../userland/unzip/suite).
+Compared with **UnZip 6.0**, the version in Debian 13, in 117 of its [154 test cases](../../userland/unzip/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -179,13 +179,14 @@ The option `-:` is refused. So are `-O`, `-I`, and `-i`, which name a character 
 
 Names keep the bytes that the archive has, whatever the locale, with one exception. The names and comments of members from MS-DOS, OS/2, and version 5.0 of Windows NT go from code page 850 to Latin-1, as in the original. Those that are UTF-8 or have a character that Latin-1 lacks stay as they are, while the original changes them to something else.
 
+A directory of the destination that is a symbolic link already is followed, as in the original. unzip cannot know whether you made it or an archive that was unpacked before, so use a new directory for each archive that you do not trust.
+
 LZMA and xz may use 72 MiB of memory. An archive on standard input is kept in memory, and may have 256 MiB. The targets of symbolic links to extract may take up to 64 MiB in all.
 
 Where Info-ZIP's unzip can lose or misplace files, this one is stricter:
 
 - A damaged file is not written, so an older file of that name stays. Use `-p` to get at what is left of the data. A size that is not the one in the directory is damage, too.
-- No member leaves the extraction directory. Slashes in front of a name and parent directories in it are left out, with a warning. A symbolic link that is already inside the directory is not followed.
-- Symbolic links are made last. One whose target is absolute or outside the extraction directory is left out with exit status 2. A link with a wrong checksum is reported and still made, as in the original.
+- No member leaves the extraction directory. Slashes in front of a name and parent directories in it are left out, with a warning. Symbolic links are made last, wherever they lead, and no member of the archive goes through one. Nor does a member of a later archive that the same command unpacks, which the original writes to the place where the link leads.
 - If members share data in the archive, nothing is unpacked, and the exit status is 12.
 - A name that is too long is an error, and is not shortened.
 - A failure to write to standard output is reported.
