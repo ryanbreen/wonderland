@@ -531,6 +531,14 @@ impl Source {
         Ok(())
     }
 
+    /// Wait for a moment, or until a pipe has sent something.
+    pub fn pause(&mut self, limit: Duration) -> io::Result<()> {
+        match bu_sys::screen::poll_input(Some(self.input.file.as_fd()), limit) {
+            Err(e) if e.kind() != io::ErrorKind::Interrupted => Err(e),
+            _ => Ok(()),
+        }
+    }
+
     /// Read at most one available block per event turn. A slow writer
     /// cannot delay terminal input, and EOF is distinct from no data yet.
     pub fn update(&mut self) -> io::Result<bool> {

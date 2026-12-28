@@ -153,7 +153,8 @@ Send a part of the text to a command: the screen for x a point, or what is betwe
 the start of the file, and $ is the end.
 .TP
 .B v
-Edit the file with the program in VISUAL or EDITOR, or with vi.
+Edit the file with the program in VISUAL or EDITOR, or else with the one called editor, as Debian has it, or
+with vi.
 .TP
 .BI s FILE
 Save what a pipe has sent in FILE.
@@ -514,6 +515,8 @@ nothing but colors and fonts in them.
 .IP \(bu 2
 A pipe is read on while its first part is on the screen, so the prompt and = tell more than the original does.
 "Waiting for data" shows at once, and not after four seconds.
+While a command waits for what a pipe sends next, q leaves at once, and after Space and the like another command
+takes the place of the rest. In the original both wait for the text.
 .IP \(bu 2
 ^S and a digit looks at the part of the pattern that has this number. The original looks at another one, and
 finds other lines.

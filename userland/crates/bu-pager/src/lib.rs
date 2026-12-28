@@ -230,6 +230,47 @@ fn opened(
     }
 }
 
+/// Wait until a pipe has sent more, or has ended. Keys that come meanwhile are for later, but
+/// the first one can be a q, and an interrupt ends the wait: that is what is left.
+fn arrives(
+    src: &mut Source,
+    opt: &Options,
+    display: &mut Display,
+    decoder: &mut Decoder,
+) -> io::Result<Option<Input>> {
+    let mut typed = decoder.is_waiting();
+    let mut told = false;
+    while !src.eof {
+        let arrived = src.update()?;
+        let input = match display.tty.wait(Duration::ZERO)? {
+            Event::Key(key) if !typed && matches!(key, b'q' | b'Q') => Input::Key(Key::Byte(key)),
+            Event::Key(key) if keys::byte(opt.intr) == Key::Byte(key) => Input::Signal(SIGINT),
+            Event::Key(key) => {
+                decoder.push(&[key]);
+                typed = true;
+                continue;
+            }
+            Event::Signal(sig) => Input::Signal(sig),
+            Event::Eof => Input::Eof,
+            Event::Resize => Input::Resize,
+            Event::Suspend => Input::Suspend,
+            Event::Timeout if arrived => return Ok(None),
+            Event::Timeout => {
+                if !told && display.drawn {
+                    let mut text = prompt::waiting(opt);
+                    text.truncate(display.size().1);
+                    display.say(&text)?;
+                }
+                told = true;
+                src.pause(Duration::from_millis(50))?;
+                continue;
+            }
+        };
+        return Ok(Some(input));
+    }
+    Ok(None)
+}
+
 fn tag_trouble(error: &io::Error) -> &'static str {
     if error.kind() == io::ErrorKind::Other {
         "No such tag in tags file"
@@ -481,6 +522,10 @@ fn view(
     let mut nothing = false;
     let mut waiting_end = startup && opt.end;
     let mut advance = 0;
+    // The line that goes to its row when a pipe has sent what is below it.
+    let mut aim = None;
+    // Where a search from the command line goes on in what a pipe sends.
+    let mut sought = 0;
     let mut changed = true;
     let mut number = Vec::new();
     let mut half = 0;
@@ -618,9 +663,13 @@ fn view(
             if let Some(pattern) = opt.pattern.as_deref().filter(|_| initial_pattern) {
                 let mut query = Search::new(pattern, false, opt, &opt.modifiers).ok();
                 let found = match &query {
-                    Some(query) => query.find(src, top.byte, false, display, opt)?,
+                    Some(query) => query.find(src, top.byte.max(sought), false, display, opt)?,
                     None => None,
                 };
+                if !src.eof {
+                    // The last line can still grow.
+                    sought = src.prev(src.len, false)?;
+                }
                 if let (Some(query), Some(found)) = (&mut query, found) {
                     if !query.keep {
                         initial_target = Some(found)
@@ -637,6 +686,7 @@ fn view(
                     initial_pattern = false;
                 }
                 if !initial_pattern && query.is_some() {
+                    visit.history.add_search(pattern, opt);
                     *search = query
                 }
             }
@@ -715,12 +765,25 @@ fn view(
         }
         if advance > 0 {
             let below = layout.page(src, top, height)?.next;
-            let more = layout.page(src, below, advance)?;
-            if more.next.byte < src.len || src.eof {
-                // No further than the last line in the last row.
-                top = layout.page(src, top, more.rows.len())?.next;
+            // No further than the last line in the last row. The rest is for what comes later.
+            let more = layout.page(src, below, advance)?.rows.len();
+            if more > 0 {
+                top = layout.page(src, top, more)?.next;
+                changed = true;
+            }
+            advance -= more.min(advance);
+            if src.eof {
                 advance = 0;
                 changed = true;
+            }
+        }
+        if arrived {
+            if let Some(at) = aim {
+                top = layout.place(src, at)?;
+                changed = true;
+                if src.eof || layout.page(src, top, height)?.next.byte < src.len {
+                    aim = None;
+                }
             }
         }
         if top.row > 0 {
@@ -733,7 +796,7 @@ fn view(
                 || initial_pattern
                 || opt.file_size
                 || (opt.quit && first && page.next.byte == src.len)))
-            || advance > 0;
+            || advance > 0 && arrived;
         // A key that waits can change the screen before anyone sees it.
         let commands = startup && first && !opt.initial.is_empty();
         let early = commands && decoder.is_waiting();
@@ -781,7 +844,7 @@ fn view(
                 [b":", number.as_slice()].concat()
             } else if help {
                 info.label(src, b'h')?
-            } else if following {
+            } else if following || advance > 0 {
                 info.label(src, b'w')?
             } else {
                 info.label(src, opt.style)?
@@ -828,7 +891,7 @@ fn view(
             let bottom = if edit {
                 let after = if part { b"" } else { editor.after_cursor() };
                 Bottom::Typed(&label, after)
-            } else if message.is_some() || following {
+            } else if message.is_some() || following || advance > 0 {
                 Bottom::Message(&label)
             } else {
                 Bottom::Prompt(&label)
@@ -886,6 +949,8 @@ fn view(
                 } else {
                     waiting_end = false;
                 }
+                advance = 0;
+                aim = None;
                 // An interrupt also ends the filters, which can be what is slow.
                 if !opt.filters.is_empty() {
                     opt.filters.clear();
@@ -1745,6 +1810,17 @@ fn view(
                 key
             };
             let before = top;
+            if !matches!(
+                key,
+                Key::Byte(b' ' | b'z' | b'f' | b'd' | b'j' | b'e' | 4 | 5 | 6 | 14 | 22)
+                    | Key::Down
+                    | Key::Enter
+                    | Key::PageDown
+            ) {
+                // What moves the screen now is another command.
+                advance = 0;
+                aim = None;
+            }
             match key {
                 Key::Byte(b'q' | b'Q') => {
                     return Ok(if pending_keys.status == 0 {
@@ -1792,6 +1868,23 @@ fn view(
                     })
                 }
                 Key::Byte(b'g' | b'<') | Key::Home => {
+                    // A pipe that is still running can have the line to come.
+                    let (mut at, mut left) = (0, n.max(1) - 1);
+                    let stopped = loop {
+                        let next = src.line(at, left.min(1))?;
+                        if next < src.len && left > 0 {
+                            (at, left) = (next, left - 1);
+                        } else if src.eof || left == 0 && at < src.len {
+                            break None;
+                        } else if let Some(input) = arrives(src, opt, display, decoder)? {
+                            break Some(input);
+                        }
+                    };
+                    if stopped.is_some() {
+                        pending_input = stopped;
+                        changed = true;
+                        continue;
+                    }
                     // The end of the text counts as a line.
                     let above = src.line(0, n.saturating_sub(2))?;
                     let at = src.line(above, (n > 1).into())?;
@@ -1810,6 +1903,7 @@ fn view(
                         }
                         unread = opt.unread.then_some(at);
                         waiting_end = false;
+                        aim = (!src.eof && n > 1).then_some(at);
                         if !near(&layout, src, &page, before, Position::at(at))? {
                             last = before
                         }
@@ -1819,6 +1913,14 @@ fn view(
                     let at = if key == Key::Byte(b'P') {
                         n
                     } else {
+                        // It is a part of all that there will be.
+                        while !src.eof && pending_input.is_none() {
+                            pending_input = arrives(src, opt, display, decoder)?;
+                        }
+                        if pending_input.is_some() {
+                            changed = true;
+                            continue;
+                        }
                         share(&typed, src.len)
                     };
                     let at = src.prev((at + 1).min(src.len), false)?;
@@ -1944,7 +2046,7 @@ fn view(
                     if page.end && top.lead > 0 {
                         top.lead = top.lead.saturating_sub(lines)
                     } else if !page.end {
-                        advance = lines;
+                        advance += lines;
                         unread = (opt.unread && (lines >= step || opt.any_unread && lines > 1))
                             .then_some(page.next.byte);
                         if lines > limit(opt.forward_limit) {
@@ -2049,6 +2151,8 @@ fn view(
             }
         }
         if let Some(repeat) = repeat {
+            advance = 0;
+            aim = None;
             if search.is_none() {
                 *search = visit.last_search(opt);
             }

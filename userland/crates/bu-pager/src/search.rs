@@ -433,8 +433,26 @@ impl Search {
 
         loop {
             if file == index {
-                if let Some(pos) = self.find(src, at, reverse, display, opt)? {
-                    return Ok(Some((file, pos)));
+                let mut from = at;
+                loop {
+                    let more = !backwards && !src.eof;
+                    if !(more && self.wrap) {
+                        if let Some(pos) = self.find(src, from, reverse, display, opt)? {
+                            return Ok(Some((file, pos)));
+                        }
+                    }
+                    if !more || display.tty.stopping() {
+                        break;
+                    }
+                    if !self.wrap {
+                        // The last line can still grow.
+                        from = from.max(src.prev(src.len, false)?);
+                    }
+                    // The pipe is still running, and what it sends next can have a match.
+                    if let Some(input) = super::arrives(src, opt, display, decoder)? {
+                        *left = Some(input);
+                        return Ok(None);
+                    }
                 }
             } else if opt.files[file] != "-" {
                 let name = &opt.files[file];
