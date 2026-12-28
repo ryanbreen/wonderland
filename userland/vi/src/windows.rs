@@ -5,10 +5,13 @@ use crate::{
     edit::{Result, Visual},
     layout::{Layout, Place, Side, Split},
     motion::Pos,
+    paint::dressed,
     places::Where,
-    status::{asked_width, show, Key, Value},
+    status::{asked_width, show, Key, Shown, Value},
 };
 use bu_bytes::{ByteSlice, Unit};
+use bu_lines::colors::{Look, Match, Part};
+use bu_lines::status::Mark;
 use bu_lines::{Editor, Folder, Local, Size, Tags, Trail, WindowCommand};
 use std::{collections::BTreeMap, io};
 
@@ -50,6 +53,7 @@ pub(crate) struct Window {
     left_at: BTreeMap<usize, usize>,
     options: Local,
     folder: Folder,
+    matches: Vec<Match>,
     /// Which file of the argument list it has.
     argument: usize,
 }
@@ -145,6 +149,7 @@ impl Visual {
             left_at: self.editor.left_at.clone(),
             options: self.editor.window_options(),
             folder: self.editor.folder.clone(),
+            matches: self.editor.matches.clone(),
             argument: self.editor.index,
         }
     }
@@ -153,6 +158,7 @@ impl Visual {
     pub(crate) fn take_place(&mut self, window: &Window) {
         self.editor.set_window_options(&window.options);
         self.editor.folder.clone_from(&window.folder);
+        self.editor.matches.clone_from(&window.matches);
         self.editor.set_alternate(window.alternate);
         self.editor.left_at = window.left_at.clone();
         self.editor.index = window.argument;
@@ -907,6 +913,34 @@ impl Visual {
         self.windows.entered = self.top;
     }
 
+    /// Scroll the window to a place in its text.
+    fn show(&mut self, here: Pos) {
+        self.follow(here);
+        let layout = self.rows();
+        if !layout.wrap {
+            self.scroll_sideways(&layout, here);
+        }
+        if self.previewed.is_none() {
+            self.take_aim();
+        }
+    }
+
+    /// Do without a screen that nobody would see, because the next key is there: only scroll as
+    /// far as the text would. Returns whether that can be, which it is not when something is
+    /// over the text or waits for an answer.
+    pub(crate) fn skip_frame(&mut self) -> bool {
+        let covered = self.pager.is_some() || self.covered.is_some() || self.asking.is_some();
+        let busy = self.show_match.is_some() || self.previewed.is_some() || self.alert;
+        let completes = self.insertion.prefix.is_some() || self.insertion.completion.is_some();
+        let asks = self.editor.question().is_some() || completes;
+        if covered || busy || asks || self.screen.0 == 0 || self.editor.flag("slowopen") {
+            return false;
+        }
+        self.arrange();
+        self.show(self.pos);
+        true
+    }
+
     /// Draw the windows and their status lines.
     pub(crate) fn draw(&mut self, here: Pos) -> Drawn {
         let (rows, cols) = self.room();
@@ -923,14 +957,7 @@ impl Visual {
                 false => None,
             };
             if place.id == self.windows.current {
-                self.follow(here);
-                let layout = self.rows();
-                if !layout.wrap {
-                    self.scroll_sideways(&layout, here);
-                }
-                if self.previewed.is_none() {
-                    self.take_aim();
-                }
+                self.show(here);
                 let (row, col) = self.draw_window(place, here, beside, &mut drawn);
                 drawn.corner = (place.row, place.col);
                 drawn.cursor = (place.row + row, place.col + col);
@@ -953,7 +980,8 @@ impl Visual {
         if self.tab_rows() > 0 {
             let here = self.pos;
             let own = self.formatted("tabline", cols, here, &self.ruler(here));
-            let line = own.map(|line| framed(line, cols, None, false));
+            let fill = self.look_of(Part::TabLineFill);
+            let line = own.map(|line| self.framed(&line, cols, None, fill));
             drawn
                 .lines
                 .insert(0, line.unwrap_or_else(|| self.tab_line(cols)));
@@ -980,7 +1008,8 @@ impl Visual {
             if beside.is_some() {
                 let blank = place.width.saturating_sub(row.cells);
                 line.resize(line.len() + blank, b' ');
-                line.extend(format!("\x1b[7m{}\x1b[27m", self.fill_chars().vert).bytes());
+                let vert = self.fill_chars().vert.to_string();
+                line.extend(dressed(self.look_of(Part::VertSplit), vert.as_bytes()));
             }
         }
         let width = if place.status {
@@ -994,10 +1023,12 @@ impl Visual {
         let own = own.and_then(|ruler| self.formatted("statusline", width, here, ruler));
         let ruler = ruler.filter(|_| self.editor.flag("ruler"));
         if place.status {
-            let line = match own {
-                Some(line) => framed(line, width, beside, current),
-                None => self.status_line(width, beside, current, ruler.as_ref()),
-            };
+            let look = self.look_of(match current {
+                true => Part::StatusLine,
+                false => Part::StatusLineNC,
+            });
+            let line = own.unwrap_or_else(|| self.status_line(width, ruler.as_ref()));
+            let line = self.framed(&line, width, beside, look);
             drawn.lines[place.row + place.height].extend(line);
         } else if place.col == 0 || current {
             drawn.ruler = ruler;
@@ -1074,7 +1105,7 @@ impl Visual {
         Value::Text(text.into_bytes())
     }
     /// The line that an option asks for, if it has a format.
-    fn formatted(&self, option: &str, cols: usize, here: Pos, ruler: &Ruler) -> Option<Vec<u8>> {
+    fn formatted(&self, option: &str, cols: usize, here: Pos, ruler: &Ruler) -> Option<Shown> {
         let items = self.editor.format_of(self.editor.value(option)).ok()?;
         let value = |key: &Key<'_>| match key {
             Key::Field(key) => self.field(*key, here, ruler),
@@ -1085,6 +1116,53 @@ impl Visual {
         };
         (!items.is_empty()).then(|| show(&items, cols, &value))
     }
+    /// The look of a part of such a line, which has a look of its own.
+    fn marked_look(&self, mark: &Mark, line: Look, last: Look) -> Look {
+        let colors = &self.editor.colors;
+        match mark {
+            Mark::Usual => line,
+            Mark::User(number) => colors.user(*number, line),
+            // Measured: a name that no group has changes nothing.
+            Mark::Group(name) if !colors.knows(name) => last,
+            Mark::Group(name) => colors.named(name),
+        }
+    }
+
+    /// A line of its own below a window or above all of them, as wide as they are.
+    fn framed(&self, line: &Shown, width: usize, beside: Option<u8>, look: Look) -> Vec<u8> {
+        let (mut out, mut used, mut last) = (Vec::new(), 0, look);
+        let parts = line.parts();
+        let count = parts.len();
+        for (n, (text, mark)) in parts.into_iter().enumerate() {
+            last = self.marked_look(mark, look, last);
+            let mut text = one_row(&bu_lines::without_controls(text), 0, width - used);
+            used += PLAIN.width(&text);
+            if n + 1 == count {
+                text.resize(text.len() + width.saturating_sub(used), b' ');
+                if beside.is_some() && last == look {
+                    text.extend(beside);
+                } else {
+                    out.extend(dressed(last, &text));
+                    text = beside.into_iter().collect();
+                    last = look;
+                }
+            }
+            out.extend(dressed(last, &text));
+        }
+        out
+    }
+
+    /// The ruler of the last row.
+    pub(crate) fn last_ruler(&self, ruler: &Ruler, gap: usize) -> Vec<u8> {
+        let mut last = Look::NONE;
+        let line = ruler.show(gap);
+        let part = |(text, mark): (&[u8], &Mark)| {
+            last = self.marked_look(mark, Look::NONE, last);
+            dressed(last, text)
+        };
+        line.parts().into_iter().flat_map(part).collect()
+    }
+
     /// The ruler, for the last row of the screen or for a row of `width` columns.
     fn own_ruler(&self, width: usize, status: bool, here: Pos) -> Ruler {
         let mut ruler = self.ruler(here);
@@ -1112,13 +1190,7 @@ impl Visual {
     }
 
     /// The line below a window: Vim's reference manual, status-line.
-    fn status_line(
-        &self,
-        width: usize,
-        beside: Option<u8>,
-        current: bool,
-        ruler: Option<&Ruler>,
-    ) -> Vec<u8> {
+    fn status_line(&self, width: usize, ruler: Option<&Ruler>) -> Shown {
         let name = self.editor.name_of(self.editor.number());
         let name = name.filter(|name| !name.is_empty());
         let mut name = name.unwrap_or(b"[No Name]").to_vec();
@@ -1144,23 +1216,14 @@ impl Visual {
             let used = PLAIN.width(&line);
             line.resize(line.len() + start.saturating_sub(used), b' ');
             let gap = (width - start).saturating_sub(3).min(15);
-            line.extend(ruler.show(gap));
+            let shown = ruler.show(gap);
+            let marks = shown.marks.into_iter();
+            let marks = marks.map(|(at, mark)| (line.len() + at, mark)).collect();
+            line.extend(shown.text);
+            return Shown { text: line, marks };
         }
-        framed(line, width, beside, current)
+        line.into()
     }
-}
-
-/// A line of its own below a window or above all of them, as wide as they are.
-fn framed(line: Vec<u8>, width: usize, beside: Option<u8>, current: bool) -> Vec<u8> {
-    let mut line = one_row(&bu_lines::without_controls(&line), 0, width);
-    let used = PLAIN.width(&line);
-    line.resize(line.len() + width.saturating_sub(used), b' ');
-    line.extend(beside);
-    let (on, off): (&[u8], &[u8]) = match current {
-        true => (b"\x1b[1;7m", b"\x1b[22;27m"),
-        false => (b"\x1b[7m", b"\x1b[27m"),
-    };
-    [on, &line, off].concat()
 }
 
 /// What happens to the window that another is entered from.

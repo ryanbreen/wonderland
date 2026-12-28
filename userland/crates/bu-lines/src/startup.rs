@@ -152,6 +152,7 @@ impl Editor {
         if !self.options.ex || !(reads || !before.is_empty()) {
             return Ok(());
         }
+        let plugins = chosen.is_none_or(|file| file != "NONE") && reads;
         let mut wrong = Vec::new();
         self.starting = true;
         let mut result = Ok(());
@@ -163,6 +164,7 @@ impl Editor {
             result = result.and_then(|()| self.startup_files(&mut wrong, out));
         }
         self.starting = false;
+        self.colors.brackets = plugins && self.variable(b"g:loaded_matchparen").is_none();
         self.sources.clear();
         self.buffer.forget_changes();
         self.buffer.keep_form();
@@ -256,6 +258,7 @@ impl Editor {
         let text = b"set display=truncate incsearch nrformats=bin,hex scrolloff=5 showcmd wildmenu history=200\nnoremap Q gq\ninoremap <C-U> <C-G>u<C-U>";
         self.run_file(Source::default(), text, wrong, out)?;
         self.filetype(b"plugin indent on", out)?;
+        self.syntax(b"on", out)?;
         self.explains = true;
         Ok(())
     }

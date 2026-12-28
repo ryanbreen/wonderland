@@ -218,7 +218,7 @@ const KINDS: &[Kind] = &[
         "html htm shtml",
         "",
         "",
-        r"comments=s:<!--,m:\ \ \ \ ,e:-->",
+        r"comments=s:<!--,m:\ \ \ \ ,e:--> matchpairs+=<:>",
         own!("html"),
     ),
     Kind(

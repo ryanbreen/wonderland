@@ -43,8 +43,14 @@ impl Pager {
     }
 
     /// The lines that show, over what the screen had: it moves up by as many as came, less
-    /// the one on the message line.
-    pub fn screen(&self, text: &[Vec<u8>], rows: usize, cols: usize) -> Vec<Vec<u8>> {
+    /// the one on the message line. Each of them gets its look.
+    pub fn screen(
+        &self,
+        text: &[Vec<u8>],
+        rows: usize,
+        cols: usize,
+        look: impl Fn(&[u8]) -> Vec<u8>,
+    ) -> Vec<Vec<u8>> {
         let room = rows.saturating_sub(1);
         let mut out: Vec<Vec<u8>> = Vec::with_capacity(rows);
         if self.lines.len() < room {
@@ -55,7 +61,7 @@ impl Pager {
         out.resize(room.saturating_sub(self.lines.len()), Vec::new());
         let from = self.shown.saturating_sub(room);
         let lines = &self.lines[from..self.shown];
-        out.extend(lines.iter().map(|line| one_row(line, 0, cols)));
+        out.extend(lines.iter().map(|line| look(&one_row(line, 0, cols))));
         out
     }
 
@@ -124,7 +130,7 @@ impl Visual {
     }
 
     /// The columns that a message has before the ruler and the keys of a command.
-    fn message_room(&self, cols: usize) -> usize {
+    pub(crate) fn message_room(&self, cols: usize) -> usize {
         let status = match self.editor.num("laststatus") {
             0 => false,
             1 => self.windows.are_many(),
