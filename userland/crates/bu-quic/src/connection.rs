@@ -4,7 +4,7 @@
 use crate::packet::{reveal, whole_number, Head, Kind, VERSION};
 use crate::recovery::{Congestion, Trip};
 use crate::stream::{Part, Receiver, Sender};
-use crate::wire::{acknowledged, code, Frame, Input, Parameters};
+use crate::wire::{acknowledged, code, put, Frame, Input, Parameters};
 use crate::{Fault, Ranges};
 use bu_tls::quic::{random, retry_tag, same, Event, Keys, Level};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -251,6 +251,8 @@ pub struct Connection {
     counts: (usize, usize),
     /// Packets that came before their keys.
     early: Vec<Vec<u8>>,
+    /// The keys of the early data of a client, and until when they count behind the handshake.
+    ahead: Option<(Box<Keys>, Option<Instant>)>,
 
     /// The phase of the keys (RFC 9001 section 6), the ones before and after
     /// those of the other side, and until when the ones before count.
@@ -415,6 +417,7 @@ impl Connection {
             validated: false,
             counts: (0, 0),
             early: Vec::new(),
+            ahead: None,
             turn: false,
             before: None,
             after: None,
@@ -470,9 +473,33 @@ impl Connection {
     pub fn parameters(&self) -> Vec<u8> {
         self.local.write()
     }
+    /// What a client that comes back with early data remembers of them, and what so has to be as
+    /// it was (section 7.4.1).
+    pub fn terms(&self) -> Vec<u8> {
+        let own = &self.local;
+        let mut out = Vec::new();
+        for value in [
+            own.ids,
+            own.data,
+            own.own_stream,
+            own.their_stream,
+            own.one_way,
+            own.both_ways,
+            own.ways,
+        ] {
+            put(&mut out, value);
+        }
+        out
+    }
     /// Whether the other side proved who it is, so that data can go out.
     pub fn complete(&self) -> bool {
         self.complete
+    }
+    /// Whether early data of the client counts already, though the handshake is not over. The
+    /// client has shown where it is, by a token of an earlier connection or of a Retry: one that
+    /// did not may write from an address that is not its own, and so has to wait.
+    pub fn is_early(&self) -> bool {
+        self.ahead.is_some() && self.validated && !self.complete
     }
     /// Whether nothing of the other side made sense yet.
     pub(crate) fn is_strange(&self) -> bool {
@@ -557,10 +584,11 @@ impl Connection {
                     self.after = Some(keys.1.next());
                 }
                 self.space(level).keys = Some(keys);
-                self.came.0 = self.way;
-                for mut packet in std::mem::take(&mut self.early) {
-                    self.packets(now, &mut packet);
-                }
+                self.catch_up(now);
+            }
+            Event::Early(keys) => {
+                self.ahead = Some((keys, None));
+                self.catch_up(now);
             }
             Event::Parameters(data) => {
                 if let Err(fault) = self.agree(&data) {
@@ -572,8 +600,21 @@ impl Connection {
                 if self.server {
                     self.controls.insert(Control::Done);
                     self.confirm();
+                    // Some may still be on the way (RFC 9001 section 4.9.3).
+                    let until = now + 3 * self.trip.patience();
+                    if let Some(ahead) = &mut self.ahead {
+                        ahead.1 = Some(until);
+                    }
+                    self.catch_up(now);
                 }
             }
+        }
+    }
+    /// Take the packets that came too early once more.
+    fn catch_up(&mut self, now: Instant) {
+        self.came.0 = self.way;
+        for mut packet in std::mem::take(&mut self.early) {
+            self.packets(now, &mut packet);
         }
     }
     /// The handshake failed, with this code.
@@ -670,7 +711,7 @@ impl Connection {
         // A client that starts can know only the ID that the server was given.
         let is_own = self.names.iter().any(|name| name.1 == head.to);
         let known = is_own || self.server && head.to == self.first;
-        let level = match head.kind {
+        let (level, is_ahead) = match head.kind {
             _ if !known => return Ok(None),
             Kind::Versions(list) => {
                 let fresh = !self.server && self.chosen.is_none() && self.retry.is_none();
@@ -688,10 +729,11 @@ impl Connection {
                 return Ok(None);
             }
             Kind::Unknown => return Ok(None),
-            Kind::Early => return Ok(Some(end)),
-            Kind::Data(level, _) => level,
+            Kind::Early if !self.server => return Ok(Some(end)),
+            Kind::Early => (Level::Application, true),
+            Kind::Data(level, _) => (level, false),
         };
-        if level != Level::Application {
+        if level != Level::Application || is_ahead {
             // Section 7.2: the first ID that the other side chose stays.
             let strange = self.chosen.as_deref().is_some_and(|id| id != head.from);
             if strange {
@@ -701,27 +743,44 @@ impl Connection {
         let from =
             (self.chosen.is_none() && level != Level::Application).then(|| head.from.to_vec());
         let space = &self.spaces[level as usize];
-        if space.keys.is_none() {
+        // A server that has the keys for the data of a client waits with them until it knows
+        // that the client is who it says (RFC 9001 section 5.7).
+        let has_keys = match is_ahead {
+            true => self.ahead.is_some(),
+            false => {
+                let waits = self.server && level == Level::Application && !self.complete;
+                space.keys.is_some() && !waits
+            }
+        };
+        if !has_keys {
             // Keep a few packets that only came too early.
             const KEPT: usize = 10;
-            let gone = space.next > 0 || self.confirmed;
-            if level == Level::Application && self.reset(whole) {
+            let gone = match is_ahead {
+                // With the keys of the handshake, it is settled that none come for these.
+                true => self.confirmed || self.spaces[Level::Handshake as usize].keys.is_some(),
+                false => level != Level::Application && (space.next > 0 || self.confirmed),
+            };
+            if level == Level::Application && !is_ahead && self.reset(whole) {
                 return Err(Fault::Reset);
             }
-            if (level == Level::Application || !gone) && self.early.len() < KEPT {
+            if !gone && self.early.len() < KEPT {
                 self.early.push(whole[..end].to_vec());
             }
             return Ok(Some(end));
         }
         let packet = &mut whole[..end];
-        let Some((number, from_at, count)) = self.open(now, level, packet, at)? else {
-            if level == Level::Application && self.reset(whole) {
+        let opened = match is_ahead {
+            true => self.open_ahead(now, packet, at),
+            false => self.open(now, level, packet, at)?,
+        };
+        let Some((number, from_at, count)) = opened else {
+            if level == Level::Application && !is_ahead && self.reset(whole) {
                 return Err(Fault::Reset);
             }
             return Ok(Some(end));
         };
         // RFC 9000 sections 17.2 and 17.3.
-        let reserved = if level == Level::Application {
+        let reserved = if level == Level::Application && !is_ahead {
             0x18
         } else {
             0x0c
@@ -743,7 +802,8 @@ impl Connection {
             self.drop_keys(Level::Initial);
         }
         (self.active, self.asked) = (now, false);
-        let probes = self.frames(now, level, number, &packet[from_at..from_at + count])?;
+        let payload = &packet[from_at..from_at + count];
+        let probes = self.frames(now, (level, is_ahead), number, payload)?;
         let newest = self.space(level).newest.is_some_and(|new| new.0 == number);
         if self.server && self.confirmed && !probes && newest && self.came.0 != self.way {
             self.moved(now)?;
@@ -885,6 +945,25 @@ impl Connection {
         }
         Ok(Some((number, at + size, count)))
     }
+    /// The same for a packet with early data, whose number is one of those that come later.
+    fn open_ahead(
+        &mut self,
+        now: Instant,
+        packet: &mut [u8],
+        at: usize,
+    ) -> Option<(u64, usize, usize)> {
+        let (keys, until) = self.ahead.as_ref()?;
+        if until.is_some_and(|until| until < now) {
+            self.ahead = None;
+            return None;
+        }
+        let (short, size) = reveal(packet, at, keys)?;
+        let newest = self.spaces[Level::Application as usize].newest;
+        let number = whole_number(newest.map(|new| new.0), short, size);
+        let (header, payload) = packet.split_at_mut(at + size);
+        let count = keys.open(number, header, payload).ok()?;
+        Some((number, at + size, count))
+    }
     /// Go to the next keys (RFC 9001 section 6), because the other side did or
     /// because these protected enough packets.
     fn update(&mut self, now: Instant) {
@@ -907,7 +986,7 @@ impl Connection {
     fn frames(
         &mut self,
         now: Instant,
-        level: Level,
+        (level, is_ahead): (Level, bool),
         number: u64,
         payload: &[u8],
     ) -> Result<bool, Fault> {
@@ -919,7 +998,7 @@ impl Connection {
         let (mut eliciting, mut probes) = (false, true);
         while !input.is_empty() {
             let frame = Frame::read(&mut input)?;
-            if level != Level::Application && !frame.early() {
+            if level != Level::Application && !frame.early() || is_ahead && !frame.ahead() {
                 return broken("a frame in the wrong packet");
             }
             eliciting |= frame.eliciting();

@@ -488,7 +488,9 @@ impl Connection {
             }
         }
         if is_told && session.line().is_none() {
-            match self.stream.read(&mut shared.room) {
+            let result = self.stream.read(&mut shared.room);
+            self.link.is_early.set(self.stream.is_early());
+            match result {
                 Ok(0) => {
                     self.leave_streams(session, "client prematurely closed connection", shared);
                     return Next::Gone;
@@ -580,6 +582,7 @@ impl Connection {
         let was_there = line.has_begun();
         let was_over = line.is_over();
         let greeting = line.greet(&choice);
+        self.link.is_early.set(line.is_early());
         // Whoever moved is somewhere else for the requests to come.
         self.link.peer.set(Some(line.peer()));
         let text = match (line.fault(), greeting) {

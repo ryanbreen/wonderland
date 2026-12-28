@@ -62,6 +62,8 @@ pub struct Link {
     pub is_plain: Cell<bool>,
     /// What came of the handshake, with TLS.
     pub agreed: OnceCell<Agreed>,
+    /// Whether requests of the client count already, though the handshake is not over.
+    pub is_early: Cell<bool>,
     /// What its events have, and the threads that read files for it.
     pub token: Cell<u64>,
     pub crews: Rc<Crews>,

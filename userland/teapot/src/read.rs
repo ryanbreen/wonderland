@@ -337,10 +337,11 @@ impl Reader<'_> {
         let is_used = |server: &tls::Named| !server.settings.ssl_certificate.is_empty();
         let has_keys = servers.iter().any(is_used);
         let life = has_keys.then(|| tls::longest(servers.iter().map(|server| &server.settings)));
+        let has_early = servers.iter().any(|server| server.settings.ssl_early_data);
         let memory = Memory::new(
             &self.zones,
             self.caches.iter().map(|(plan, _)| plan),
-            life,
+            (life, has_early),
             before,
         );
         let memory = memory.map_err(|text| Fault::Placed(Level::Emerg, text))?;

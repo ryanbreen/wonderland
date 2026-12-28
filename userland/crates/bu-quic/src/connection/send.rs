@@ -1,7 +1,7 @@
 //! The datagrams that a connection sends.
 use super::*;
 use crate::packet::{Draft, TAG};
-use crate::wire::{acknowledge, put, size};
+use crate::wire::{acknowledge, size};
 
 impl Connection {
     /// Build the next datagram, if there is something to send now.
@@ -186,7 +186,7 @@ impl Connection {
         let most = if app { self.path.size } else { SMALLEST };
         let waits = self.waits(level);
         let space = &self.spaces[level as usize];
-        if space.keys.is_none() || app && !self.complete {
+        if space.keys.is_none() || app && !(self.complete || self.ahead.is_some()) {
             return;
         }
         let probe = space.probes > 0;

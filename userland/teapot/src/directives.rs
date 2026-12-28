@@ -587,7 +587,7 @@ table! {
         put(&mut r.said().ssl_ocsp_responder, "ssl_ocsp_responder", Some(w[0].clone()))
     });
     "ssl_ocsp_cache" TOP, 1..1, Simple(ssl_ocsp_cache);
-    "ssl_early_data" TOP, 1..1, Simple(|_, _, w| only_off("ssl_early_data", w));
+    "ssl_early_data" TOP, 1..1, Flag(|s| &mut s.ssl_early_data);
     "ssl_verify_client" TOP, 1..1, Simple(|r, _, w| {
         let demand = choice(&w[0], &[
             ("off", Demand::Off),
@@ -897,13 +897,7 @@ fn extent(word: &[u8]) -> Result<Extent, String> {
         ],
     )
 }
-/// A directive of which only the default is done.
-fn only_off(name: &str, words: Words<'_>) -> Outcome {
-    match words {
-        [word] if word == b"off" => Ok(()),
-        _ => Err(format!("\"{name}\" directive is not supported, except as \"off\"").into()),
-    }
-}
+
 /// One more of a list.
 fn more(slot: &mut Option<Paths>, path: Vec<u8>) -> Outcome {
     Rc::make_mut(slot.get_or_insert_default()).push(path);

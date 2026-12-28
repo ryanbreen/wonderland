@@ -1,6 +1,7 @@
 //! Both sides of connections, over a network that exists only here, with a
 //! clock that the tests move.
 use super::*;
+use crate::packet::Draft;
 use crate::server::{First, Host};
 use bu_tls::fixture::{self, Site};
 use bu_tls::quic::{Client, Side};
@@ -537,7 +538,7 @@ fn broken_rules() {
         net.meet();
         let now = net.now;
         let client = &mut net.client.connection;
-        let result = client.frames(now, Level::Application, 1000, frames);
+        let result = client.frames(now, (Level::Application, false), 1000, frames);
         match result {
             Err(Fault::Broken(got, _)) => assert_eq!(got, code, "{frames:x?}"),
             other => panic!("{frames:x?} {other:?}"),
@@ -548,14 +549,102 @@ fn broken_rules() {
     let now = net.now;
     let client = &mut net.client.connection;
     // Frames that need the application's keys, in an Initial packet.
-    assert!(client.frames(now, Level::Initial, 0, b"\x10\x05").is_err());
+    assert!(client
+        .frames(now, (Level::Initial, false), 0, b"\x10\x05")
+        .is_err());
     // A connection ID can take the place of the first one.
     net.meet();
     let client = &mut net.client.connection;
     let frame = b"\x18\x01\x01\x01a0123456789abcdef";
-    client.frames(now, Level::Application, 1000, frame).unwrap();
+    client
+        .frames(now, (Level::Application, false), 1000, frame)
+        .unwrap();
     assert_eq!(client.theirs.list[0].1, b"a");
     assert!(client.controls.contains(&Control::Retire(0)));
+}
+
+/// A packet with early data in it.
+fn early_packet(server: &Connection, number: u64, frames: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let from = server.chosen.as_deref().unwrap();
+    let ids = (&server.first[..], from);
+    let draft = Draft::begin(&mut out, Level::Handshake, ids, &[], (number, None), false);
+    out[0] ^= 0x30;
+    out.extend(frames);
+    draft.pad(&mut out, 0);
+    draft.seal(&mut out, &Keys::initial(b"early").0);
+    out
+}
+/// Early data counts from its keys on until a while after the handshake, wherever the client is.
+/// It is only early for one that has shown its address.
+#[test]
+fn early_data() {
+    let roots = roots();
+    let start = || {
+        let mut net = Net::new(&roots, "localhost", host(false), Weather::default(), 1);
+        let mut out = Vec::new();
+        assert!(net.client.connection.send(net.now, &mut out));
+        let way = Way {
+            peer: net.place,
+            local: None,
+        };
+        let First::Accept(server) = net.host.meet(net.now, &mut out, way).unwrap() else {
+            panic!("no connection");
+        };
+        (
+            net.now,
+            server,
+            Event::Early(Box::new(Keys::initial(b"early").0)),
+        )
+    };
+    let (now, mut server, keys) = start();
+    let mut text = Vec::new();
+    let way = server.way;
+    let mut give = |server: &mut Connection, now, number, frames: &[u8]| {
+        let mut packet = early_packet(server, number, frames);
+        server.receive_by(now, &mut packet, way);
+        text.clear();
+        while server.accept().is_some() {}
+        let _ = server.read(0, &mut text);
+        assert_eq!(server.fault(), None);
+        text.clone()
+    };
+    assert_eq!(give(&mut server, now, 0, b"\x0a\x00\x03one"), b"");
+    server.apply(now, keys);
+    // What came ahead of its keys was kept.
+    assert_eq!(give(&mut server, now, 1, b"\x0e\x00\x03\x03two"), b"onetwo");
+    assert!(!server.is_early());
+    server.validated = true;
+    assert!(server.is_early());
+    server.complete = false;
+    server.apply(now, Event::Done);
+    assert!(!server.is_early());
+    assert_eq!(give(&mut server, now, 2, b"\x0e\x00\x06\x03six"), b"six");
+    let late = now + 4 * server.trip.patience();
+    assert_eq!(give(&mut server, late, 3, b"\x0e\x00\x09\x04late"), b"");
+    assert!(server.ahead.is_none() && server.fault().is_none());
+
+    // What cannot be there ahead of the handshake (RFC 9000 section 12.5).
+    for frame in [&b"\x02\x00\x00\x00\x00"[..], b"\x06\x00\x01a", b"\x19\x00"] {
+        let (now, mut server, keys) = start();
+        server.apply(now, keys);
+        let mut packet = early_packet(&server, 0, frame);
+        server.receive(now, &mut packet);
+        let fault = server.fault();
+        assert!(
+            matches!(fault, Some(Fault::Broken(code::PROTOCOL, _))),
+            "{frame:x?} {fault:?}"
+        );
+    }
+    // Without keys for it, nothing of it counts, and data of later has to wait for the end of the
+    // handshake.
+    let (now, mut server, _) = start();
+    server.apply(
+        now,
+        Event::Keys(Level::Handshake, Box::new(Keys::initial(b"any"))),
+    );
+    give(&mut server, now, 0, b"\x0a\x00\x03one");
+    assert!(server.early.is_empty());
 }
 
 /// The token of a Retry can fill a datagram, and then this side has no room for
@@ -572,7 +661,9 @@ fn long_tokens() {
         retry.extend(bu_tls::quic::retry_tag(&client.first, &retry));
         client.receive(now, &mut retry);
         assert_eq!(client.retry.is_some(), good, "{size}");
-        client.frames(now, Level::Initial, 0, b"\x01").unwrap();
+        client
+            .frames(now, (Level::Initial, false), 0, b"\x01")
+            .unwrap();
         while client.send(now, &mut out) {
             assert!(out.len() <= SMALLEST);
         }
@@ -771,7 +862,7 @@ fn many_challenges() {
         for _ in 0..5 {
             (server.came, server.is_asked) = ((Some(elsewhere), size), false);
             server
-                .frames(now, Level::Application, number, &four)
+                .frames(now, (Level::Application, false), number, &four)
                 .unwrap();
             number += 1;
             came += size;

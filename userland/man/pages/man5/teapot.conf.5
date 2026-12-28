@@ -1032,8 +1032,31 @@ Set something that has no directive, or that one of the others says, by its name
 (those of TLS 1.3, with colons between them), CipherString (as ssl_ciphers), Groups and Curves (as ssl_ecdh_curve), MinProtocol and MaxProtocol, Protocol (as in \-TLSv1.2, with commas), and Options, whose words have commas between them and a \- where they are off:
 SessionTicket, ServerPreference, and PrioritizeChaCha, which gives ChaCha20 to a client that has it first while ssl_prefer_server_ciphers is on. KTLS, Compression, and others are taken where they ask for what this server does anyway. LIMITS names the rest, which is an error.
 .TP
-.BR ssl_early_data " off"
-Is there for files that name it.
+.BR ssl_early_data " on|off"
+Let a client that comes back with a session of TLS 1.3 send its first requests along with its first message (0\-RTT), and answer them at once, so that they cost it no round trip ahead of theirs (default off).
+$ssl_early_data is 1 for a request that is answered before the handshake is over. Over HTTP/1 and HTTP/2, that is up to 16384 bytes for a client, and over HTTP/3 as much as the limits there allow. Debian's nginx takes none over HTTP/3.
+.IP
+Until the handshake is over, nobody knows that it is the client who speaks. Someone who hears the first message on its way can send it again, as often as he likes, and each copy would have its requests done once more: a second order, or a second payment.
+This server therefore takes the same first message only once, whichever worker it comes to, and only within ten seconds of the time that it tells. The data of a copy do not count, and neither do those of any client while a part of the table for that is full. The original answers every copy.
+Two ways are left, which no server can close alone. Another machine with the same file in ssl_session_ticket_key knows nothing of this one, and takes the copy too. And a client whose connection is cut asks once more over a new one, though this server may have done what it asked.
+So leave it off where a request that is done twice does harm, or refuse such requests with 425 (Too Early), which tells the client to ask again after the handshake (RFC 8470), as in the example.
+A server behind this one has to hear of it as well, since it sees no difference otherwise: it can answer 425 itself, which the client gets.
+.IP
+.RS
+.nf
+location / {
+    proxy_pass http://127.0.0.1:8000;
+    proxy_set_header Early\-Data $ssl_early_data;
+}
+location /orders/ {
+    if ($ssl_early_data) { return 425; }
+    proxy_pass http://127.0.0.1:8000;
+}
+.fi
+.RE
+.IP
+Early data only come with a session that began at the same server, with the same cipher suite, protocol, large_client_header_buffers, and limits of HTTP/3. With ssl_session_ticket_key, none count in the first twenty seconds after the start. Over HTTP/3, they count ahead of the handshake
+only from a client that shows with a token of its last connection that it has its address, and else once the handshake is over. The secret of a ticket protects them, so whoever gets that key later can read them.
 .SS Certificates of clients
 A client can prove with a certificate who it is, as programs, machines, and people with a card do. The server says who may vouch for them, and the variables $ssl_client_* say who came. Nothing else has to look at that:
 with ssl_verify_client on, a request without a right certificate gets 400 and an error of its own, whatever its location is.
@@ -1230,8 +1253,6 @@ $upstream_response_time, $upstream_response_length, $upstream_bytes_received, an
 with a comma between them, and a colon where the request went on to another URI, such as that of error_page. With fastcgi_pass and grpc_pass, $upstream_response_length has the frames of the records too. $upstream_http_NAME and $upstream_cookie_NAME are a field and a cookie of the last answer, and $upstream_trailer_NAME is a field behind the body of one from grpc_pass. $request_body is a body that is in memory.
 $upstream_cache_status says what came of the cache: HIT, MISS, EXPIRED, BYPASS, STALE, UPDATING, or REVALIDATED, and nothing without one.
 $upstream_cache_last_modified and $upstream_cache_etag are the time and the ETag of the kept answer, and have a value only with proxy_cache_revalidate, and where $upstream_cache_status is EXPIRED.
-.PP
-$ssl_early_data is known and has no value, so that a log_format can have it.
 .SH EXAMPLES
 A site with pages that a program made, whose addresses have no ending, and with files that never change. Wonderland
 brings no mime.types, so the example has its own types. With Debian's file beside the configuration, include mime.types; can
@@ -1753,8 +1774,7 @@ A page there, index.html, can then have:
 .SH LIMITS
 These are missing, and stop the start:
 .IP \(bu 2
-of TLS: ssl_early_data except as off, and variables, data:, engine:, and store: in ssl_certificate
-and ssl_certificate_key
+of TLS: variables, data:, engine:, and store: in ssl_certificate and ssl_certificate_key
 .IP \(bu 2
 of ssl_conf_command and those like it: DHParameters, ECDHParameters, NumTickets, RecordPadding, VerifyMode, ClientSignatureAlgorithms, SignatureAlgorithms except to other servers, all that name files, and of Options: Bugs, CANames, StrictCertCheck, AllowNoDHEKEX, PreferNoDHEKEX, UnsafeLegacyRenegotiation, UnsafeLegacyServerConnect, KTLSTxZerocopySendfile, TxCertificateCompression, and RxCertificateCompression, and
 \-NoRenegotiation, \-EncryptThenMac, \-ExtendedMasterSecret, \-MiddleboxCompat, and \-AntiReplay
@@ -1870,7 +1890,7 @@ Behind an endblock, it shows the rest of a branch of an if that does not hold. I
 With slice, the original goes on with the next slice where one ends early, and leaves a hole in the file. Here the answer breaks off. The original looks only at the ETag, and at Last\-Modified and the size not at all, so that two files can end up in one answer.
 Where a client asks for a range and gets the whole file after all, as with gzip on, add_before_body, or max_ranges 0, the slices here begin at the first. The original begins at the range, and what the client gets lacks the bytes ahead of it.
 .PP
-Over HTTP/3, $http_host is the name that the client asked for, where the original leaves it empty. No request comes before the end of the handshake (0\-RTT, see ssl_early_data), and the priority that a client gives a request does not count.
+Over HTTP/3, $http_host is the name that the client asked for, where the original leaves it empty. The priority that a client gives a request does not count.
 .PP
 Where an answer goes to a cache, the request to the server goes on when its client leaves, as with the original, and the log has 499 for a client that left before the answer began. Such an answer is kept here, and the original does not keep it. The request still counts for worker_connections, limit_conn, http2_max_concurrent_streams, and http3_max_concurrent_streams. Where worker_connections has no place left, it ends, and nothing is kept. An answer whose first line is wrong is an error for
 proxy_cache_use_stale.

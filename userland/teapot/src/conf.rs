@@ -455,6 +455,7 @@ settings! {
     ssl_trusted_certificate: Option<Vec<u8>> = None;
     ssl_crl: Option<Vec<u8>> = None;
     ssl_prefer_server_ciphers: bool = false;
+    ssl_early_data: bool = false;
     ssl_conf_command: Commands = Rc::default();
     ssl_ecdh_curve: Rc<Vec<u8>> = Rc::new(b"auto".to_vec());
     ssl_dhparam: Option<Vec<u8>> = None;

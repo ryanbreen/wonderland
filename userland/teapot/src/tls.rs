@@ -9,13 +9,13 @@ use crate::{
     outward::{self, Outward, Own, Trusted},
     read::Ways,
     serve::as_path,
-    sessions::{Given, Kept, Memory},
+    sessions::{First, Given, Kept, Memory},
     status::{Checks, Names, Responder, Stapler, Staplers},
 };
 use bu_http3::server::PLAIN;
 use bu_tls::{
     names,
-    server::{self, Agreed, Asks, Keys, Sessions, Staple, TicketKey},
+    server::{self, Agreed, Asks, Early, Keys, Sessions, Staple, TicketKey},
     Authorities, Identity, IdentityError, Inquiry, Revocations, Version,
 };
 use std::{
@@ -383,6 +383,15 @@ impl Maker<'_> {
             true => self.tickets(&settings.ssl_session_ticket_key)?,
             false => None,
         };
+        let is_late = !settings.ssl_session_ticket_key.is_empty();
+        let fresh = self.memory.fresh.as_ref();
+        site.early = fresh.filter(|_| settings.ssl_early_data).map(|fresh| {
+            let fresh = Rc::clone(fresh);
+            Early {
+                once: Rc::new(First { fresh, is_late }),
+                terms: Vec::new(),
+            }
+        });
         secure.site = Some(site);
         Ok(secure)
     }
@@ -509,6 +518,11 @@ impl Maker<'_> {
                 }
                 let names = server.names.join(&b' ');
                 site.belong(&[&(number as u64).to_be_bytes()[..], &names].concat());
+                if let Some(early) = &mut site.early {
+                    // The client goes by the limits of the time before (RFC 9114 section 7.2.4.2).
+                    let (count, size) = server.settings.large_client_header_buffers;
+                    early.terms = [count, size].map(usize::to_be_bytes).concat();
+                }
                 if !is_quic && (has_h2 || secure.has_h2) {
                     site.protocols.insert(0, b"h2".to_vec());
                 }

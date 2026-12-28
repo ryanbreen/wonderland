@@ -682,6 +682,7 @@ impl Worker {
             origin: OnceCell::new(),
             is_plain: Cell::new(false),
             agreed: OnceCell::new(),
+            is_early: Cell::new(false),
             token: Cell::new(0),
             crews: Rc::clone(&self.crews),
             is_debugged: match &self.config.main.debugged[..] {

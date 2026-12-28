@@ -424,6 +424,7 @@ impl Connection {
         let text = match self.stream.greet(is_readable, &mut shared.room, &choice) {
             Greeting::Wait(interest) => return Some(Some(interest)),
             Greeting::Over => {
+                self.link.is_early.set(self.stream.is_early());
                 if let Some(agreed) = self.stream.agreed().cloned() {
                     let inquest = self.agree(&choice, &agreed);
                     self.stream.set_size(self.settings.ssl_buffer_size);
@@ -493,7 +494,9 @@ impl Connection {
     }
     /// Read as many bytes as there are now, up to the size of the buffer.
     fn read_on(&mut self, shared: &mut Shared) -> Option<usize> {
-        match self.stream.read(&mut shared.room) {
+        let result = self.stream.read(&mut shared.room);
+        self.link.is_early.set(self.stream.is_early());
+        match result {
             Ok(0) => {
                 self.left(None, shared);
                 None
@@ -1361,7 +1364,9 @@ impl Connection {
                 break Err(failed);
             }
             if is_readable && !self.is_gone && self.input.len() < 1 << 16 {
-                match self.stream.read(&mut shared.room) {
+                let result = self.stream.read(&mut shared.room);
+                self.link.is_early.set(self.stream.is_early());
+                match result {
                     Ok(0) => self.is_gone = true,
                     Ok(count) => {
                         self.input.extend(&shared.room[..count]);

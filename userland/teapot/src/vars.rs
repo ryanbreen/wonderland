@@ -218,6 +218,7 @@ impl Exchange {
             Var::Scheme => Some(self.link.scheme().into()),
             Var::Https => Some(if self.link.has_tls() { &b"on"[..] } else { b"" }.into()),
             Var::Tls(fact) => fact.of(self.link.agreed.get()?),
+            Var::Early => self.link.is_early.get().then(|| b"1".to_vec()),
             Var::SecureLink => self.secure_link(),
             Var::SecureLinkExpires => self.link_end.clone(),
             Var::SliceRange => self.slice_range(),
@@ -267,7 +268,7 @@ impl Exchange {
             Var::TimeLocal => Some(self.clock.now().local.clone().into()),
             Var::Uri => Some(&self.path).filter(|path| !path.is_empty()).cloned(),
             Var::Empty => Some(Vec::new()),
-            Var::Absent => None,
+
             Var::CacheModified if self.kept == Some(Kept::Expired) => self.known[0].clone(),
             Var::CacheEtag if self.kept == Some(Kept::Expired) => self.known[1].clone(),
             Var::CacheModified | Var::CacheEtag => None,

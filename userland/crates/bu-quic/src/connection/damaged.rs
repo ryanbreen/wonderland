@@ -78,14 +78,14 @@ fn damaged_frames() {
     let now = Instant::now();
     for bytes in &good {
         asked(now)
-            .frames(now, Level::Application, 0, bytes)
+            .frames(now, (Level::Application, false), 0, bytes)
             .unwrap();
     }
     run("QUIC frames", 2000, 1 << 20, &good, |bytes| {
         let mut own = asked(now);
         let mut out = Vec::new();
         for number in [0, 2] {
-            let taken = own.frames(now, Level::Application, number, bytes);
+            let taken = own.frames(now, (Level::Application, false), number, bytes);
             if taken.is_err() {
                 return;
             }
@@ -109,7 +109,7 @@ fn damaged_frames() {
     run("QUIC handshakes", 2000, 1 << 20, &good, |bytes| {
         let mut own = new(now);
         for level in [Level::Initial, Level::Handshake] {
-            let _ = own.frames(now, level, 0, bytes);
+            let _ = own.frames(now, (level, false), 0, bytes);
             own.crypto();
         }
         own.send(now, &mut Vec::new());

@@ -1167,6 +1167,104 @@ fn a_responder_says_what_certificates_are_worth() {
     fs::remove_dir_all(folder).unwrap();
 }
 
+/// What a request with early data can tell of it, and that a server without a word of it, one that
+/// waits for the rest of the request, and one whose limits are others now have none.
+#[test]
+fn requests_ahead_of_the_handshake() {
+    let _turn = TURN.lock();
+    let folder = std::env::temp_dir().join(format!("teapot-early-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let own = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../crates/bu-tls/tests/data/asked.pem"
+    );
+    let [port] = ports();
+    let write = |more: &str| {
+        let text = format!(
+            "daemon off; worker_processes 2; pid pid; error_log error.log; events {{}}
+            http {{ access_log off; client_body_temp_path b; ssl_certificate {own};
+            ssl_certificate_key {own}; http2 on; {more}
+            server {{ listen 127.0.0.1:{port} ssl; server_name on.test; ssl_early_data on;
+            location / {{ return 200 \"early [$ssl_early_data]\"; }}
+            location /not {{ if ($ssl_early_data) {{ return 425; }} return 200 late; }} }}
+            server {{ listen 127.0.0.1:{port} ssl; server_name off.test; }} }}"
+        );
+        fs::write(folder.join("nginx.conf"), text).unwrap();
+    };
+    write("");
+    let server = Server::new(&folder);
+    wait_for("the start", || {
+        TcpStream::connect(("127.0.0.1", port)).is_ok()
+    });
+    let ask =
+        |name: &str, request: &[u8], ahead: usize, protocol: &[u8], session: Option<&Session>| {
+            let heard = Arc::new(Heard::default());
+            let watch: Arc<dyn Watch> = heard.clone();
+            let settings = Settings {
+                trust: Trust::Anyone,
+                protocols: &[protocol],
+                groups: &[29, 23],
+                session,
+                early: Some(&request[..ahead]),
+                watch: Some(&watch),
+                ..Settings::default()
+            };
+            let stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            let wait = Some(Duration::from_secs(10));
+            stream.set_read_timeout(wait).unwrap();
+            let mut client = Client::connect(stream, name.as_bytes(), &settings).unwrap();
+            let count = client.early();
+            client.write_all(&request[count..]).unwrap();
+            client.flush().unwrap();
+            let mut answer = Vec::new();
+            while !answer.ends_with(b"]") && !answer.ends_with(b"late") {
+                let mut byte = [0];
+                if client.read(&mut byte).unwrap() == 0 {
+                    break;
+                }
+                answer.push(byte[0]);
+            }
+            client.keep();
+            let session = std::mem::take(&mut *heard.0.lock().unwrap()).1.pop();
+            let answer = String::from_utf8_lossy(&answer).into_owned();
+            (count, answer, session)
+        };
+    let get = |path: &str| {
+        format!("GET {path} HTTP/1.1\r\nHost: on.test\r\nConnection: close\r\n\r\n").into_bytes()
+    };
+    let mut two = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n\0\0\0\x04\0\0\0\0\0".to_vec();
+    two.extend(b"\0\0\x0c\x01\x05\0\0\0\x01\x82\x87\x84\x41\x07on.test");
+    let one = get("/");
+    for (request, protocol) in [(&one, &b"http/1.1"[..]), (&two, b"h2")] {
+        let whole = request.len();
+        let (count, answer, session) = ask("on.test", request, whole, protocol, None);
+        assert!(count == 0 && answer.ends_with("early []"), "{answer}");
+        for (ahead, end) in [(whole, "early [1]"), (whole - 3, "early []")] {
+            let (count, answer, _) = ask("on.test", request, ahead, protocol, session.as_ref());
+            assert!(count == ahead && answer.ends_with(end), "{answer}");
+        }
+    }
+    let first = || ask("on.test", &one, 0, b"http/1.1", None).2.unwrap();
+    let request = get("/not");
+    let session = first();
+    let ahead =
+        |session: Option<&Session>| ask("on.test", &request, request.len(), b"http/1.1", session);
+    let (count, answer, _) = ahead(Some(&session));
+    assert!(count > 0 && answer.starts_with("HTTP/1.1 425"), "{answer}");
+    let (count, answer, session) = ask("off.test", &one, one.len(), b"http/1.1", None);
+    assert!(count == 0 && answer.ends_with("early []"), "{answer}");
+    assert_eq!(session.unwrap().early(), 0);
+
+    let session = first();
+    write("large_client_header_buffers 4 4k;");
+    server.reload();
+    wait_for("the reload", || ahead(Some(&session)).0 == 0);
+    let (_, answer, _) = ahead(Some(&session));
+    assert!(answer.ends_with("late"), "{answer}");
+    drop(server);
+    fs::remove_dir_all(folder).unwrap();
+}
+
 /// Two ranges of the same bytes come from one read of a thread, and an answer goes on where there is
 /// no room for as much as postpone_output waits for. A part of an answer in another character set
 /// stays in that.

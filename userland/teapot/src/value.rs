@@ -55,6 +55,8 @@ pub enum Var {
     RequestUri,
     Scheme,
     SecureLink,
+    /// Whether the request came as early data, and the handshake is not over.
+    Early,
     SecureLinkExpires,
     SliceRange,
     ServerAddr,
@@ -76,9 +78,7 @@ pub enum Var {
     OriginPort(bool),
     /// What else that says, by its name.
     OriginFact(Result<proxied::Fact, (&'static str, String)>),
-    /// One that has a value only with a certificate of the client, or with a file that keeps its
-    /// name, and no request here has either.
-    Absent,
+
     /// The body of the request, where another server gets it and it is in memory.
     Body,
     BodyFile,
@@ -229,7 +229,7 @@ const FIXED: &[(&str, Var)] = &[
     ),
     ("ssl_curve", Var::Tls(Fact::Curve)),
     ("ssl_curves", Var::Tls(Fact::Curves)),
-    ("ssl_early_data", Var::Absent),
+    ("ssl_early_data", Var::Early),
     ("ssl_protocol", Var::Tls(Fact::Protocol)),
     ("ssl_server_name", Var::Tls(Fact::ServerName)),
     ("ssl_session_id", Var::Tls(Fact::Session)),
