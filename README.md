@@ -516,7 +516,7 @@ export MANPATH="$PWD/userland/man/pages:"
 ```
 
 On Linux they're static, and need the target that `rustup` added above. Most are smaller than
-1 MB, and `curl`, the largest, is 6 MB. All of them together are 560 MB, and took 19 minutes
+1 MB, and `curl`, the largest, is 5 MB. All of them together are 428 MB, and took 19 minutes
 to build on a busy laptop.
 
 Put DIR on your PATH to use the commands by name. With MANPATH set as above, `man ls`

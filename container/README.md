@@ -16,7 +16,7 @@ docker run -it --rm wonderland-debian
 The build compiles every command, which takes a while and a lot of memory. If you have
 [built them](../README.md#all-of-them) for Linux already, with
 `sh scripts/install.sh --privileged --original-names FOLDER`, add
-`--build-context wonderland=FOLDER`. The finished image takes 1.2 GB on arm64, and 560 MB of that
+`--build-context wonderland=FOLDER`. The finished image takes 1 GB on arm64, and 428 MB of that
 are our programs, because each has its own copy of the code that they share.
 
 ## What to try
