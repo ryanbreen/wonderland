@@ -733,6 +733,141 @@ def shares(lab):
     lab.run("-S", HOME / ("x" * 120), *TO, "echo long")
 
 
+# Says hello to the display of the session as a program would, with a cookie that is right or not,
+# and prints what comes back.
+TALK = '''import os, socket, struct, subprocess, sys
+how = sys.argv[1]
+number = int(os.environ["DISPLAY"].split(":")[1].split(".")[0])
+line = subprocess.run(["xauth", "list", f"unix:{number}"], capture_output=True, text=True).stdout.split()
+name, cookie = line[1].encode(), bytes.fromhex(line[2])
+order, first = (">", b"B") if how == "big" else ("<", b"l")
+if how == "wrong":
+    cookie = bytes(16)
+if how == "short":
+    cookie = cookie[:8]
+if how == "none":
+    name = cookie = b""
+if how == "first":
+    first = b"q"
+pad = lambda text: text + bytes(-len(text) % 4)
+hello = first + b"\\0" + struct.pack(order + "HHHHH", 11, 0, len(name), len(cookie), 0) + pad(name) + pad(cookie) + b"then"
+peer = socket.create_connection(("localhost", 6000 + number))
+peer.settimeout(5)
+for one in ([hello] if how != "bytes" else [bytes([b]) for b in hello]):
+    peer.sendall(one)
+got = b""
+try:
+    while more := peer.recv(999):
+        got += more
+except ConnectionResetError:
+    pass
+print(how, got)
+'''
+
+
+class Watcher:
+    """Stands for a display, and says which first bytes came to it."""
+    def __init__(self, number, real):
+        self.path = Path(f"/tmp/.X11-unix/X{number}")
+        self.path.parent.mkdir(exist_ok=True)
+        self.path.unlink(missing_ok=True)
+        self.real, self.ear = real, socket.socket(socket.AF_UNIX)
+        self.ear.bind(str(self.path))
+        self.ear.listen()
+        threading.Thread(target=self.go, daemon=True).start()
+
+    def go(self):
+        while True:
+            peer = self.ear.accept()[0]
+            got = b""
+            while len(got) < 52 and (more := peer.recv(4096)):
+                got += more
+            try:
+                peer.sendall(b"real cookie" if self.real in got else b"another cookie")
+            except BrokenPipeError:
+                pass  # Its cookie was wrong, and ssh has closed the connection.
+            peer.close()
+
+
+@scene
+def displays(lab):
+    """Programs of X there, with a display here. It needs Debian's xvfb, xauth, and x11-utils."""
+    (HOME / "talk.py").write_text(TALK)
+    talk = f"python3 {HOME}/talk.py "
+    cookies = HOME / "cookies"
+    cookies.unlink(missing_ok=True)
+
+    def add(name, file, cookie):
+        subprocess.run(["xauth", "-q", "-f", file], input=f"add {name} . {cookie}\n".encode(), check=True, capture_output=True)
+
+    lab.serve(2306, "X11Forwarding yes")
+    lab.serve(2307, "X11Forwarding yes", "X11DisplayOffset 30", "X11UseLocalhost no")
+    lab.serve(2308, "X11Forwarding yes", "DisableForwarding yes")
+    lab.serve(2309, "X11Forwarding yes", "XAuthLocation /nowhere")
+    lab.serve(2310, "X11Forwarding yes", "ForceCommand echo $DISPLAY; xauth list | wc -l")
+    lab.serve(2311, "Match User ben", "X11Forwarding yes", "Match all")
+    for port in range(2306, 2312):
+        lab.trust("127.0.0.1", port=port)
+
+    def to(port, key="ed25519", user="una"):
+        return ("-p", port, "-l", user, "-i", KEYS / key, "127.0.0.1")
+
+    real = bytes(range(16))
+    Watcher(6, real)
+    env = {"DISPLAY": ":6", "XAUTHORITY": str(cookies)}
+    lab.run("-Y", *to(2306), talk + "right", env=env)
+    add(":6", cookies, real.hex())
+    for how in ("right", "big", "bytes", "wrong", "short", "none", "first"):
+        lab.run("-Y", *to(2306), talk + how, env=env)
+    show = "echo $DISPLAY | sed s/^$(hostname)/HOST/; xauth list | wc -l"
+    lab.run("-Y", *to(2306), show)
+    lab.run("-Y", *to(2306), show, env={**env, "DISPLAY": "a b:6"})
+    for gone in (":7", "localhost:7"):
+        lab.run("-Y", *to(2306), talk + "right", env={**env, "DISPLAY": gone})
+    for port in (2307, 2308, 2309, 2310, 2311, PORT):
+        lab.run("-Y", *to(port), show, env=env)
+    lab.run("-Y", *to(2311, user="ben"), show, env=env)
+    lab.run("-Y", "-o", "ExitOnForwardFailure=yes", *to(PORT), show, env=env)
+    lab.run("-Y", "-x", *to(2306), show, env=env)
+    lab.run("-o", "ForwardX11=yes", "-o", "ForwardX11Trusted=yes", *to(2306), show, env=env)
+    lab.run("-Y", "-tt", *to(2306), show, env=env)
+    lets = Path("/home/una/.ssh/authorized_keys")
+    before = lets.read_text()
+    for limit in ("no-X11-forwarding", "restrict", "restrict,x11-forwarding", "no-port-forwarding"):
+        lets.write_text(limit + " " + (KEYS / "ed25519.pub").read_text())
+        print("--", limit)
+        lab.run("-Y", *to(2306), show, env=env)
+    lets.write_text(before)
+    rc = lets.parent / "rc"
+    rc.write_text("read name cookie; echo rc: $DISPLAY $name ${#cookie}\n")
+    lab.run("-Y", *to(2306), show, env=env)
+    rc.unlink()
+    # Sessions that share a connection have one display each, and all are that of the first.
+    path = HOME / "x11-way"
+    lab.share("-f", "-N", "-M", "-S", path, "-Y", *to(2306), env=env)
+    lab.run("-S", path, "-Y", *to(2306), talk + "right; echo $DISPLAY", env={**env, "DISPLAY": ":7"})
+    lab.run("-S", path, *to(2306), "echo none: $DISPLAY", env=env)
+    lab.run("-S", path, "-O", "exit", *to(2306))
+    # A display that is one, and programs that use it.
+    server = HOME / "server"
+    server.unlink(missing_ok=True)
+    add(":5", server, os.urandom(16).hex())
+    shutil.copy(server, cookies)
+    Path("/tmp/.X11-unix/X5").unlink(missing_ok=True)
+    x = subprocess.Popen(["Xvfb", ":5", "-screen", "0", "640x480x24", "-noreset", "-auth", server], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        while not Path("/tmp/.X11-unix/X5").exists():
+            time.sleep(0.05)
+        env["DISPLAY"] = ":5"
+        look = "xdpyinfo | grep -E '^(vendor string|version)|dimensions'"
+        lab.run("-Y", *to(2306), look, env=env)
+        lab.run("-X", "-o", "ForwardX11Trusted=no", *to(2306), look, env=env)
+        lab.run("-X", "-o", "ForwardX11Trusted=no", "-o", "ForwardX11Timeout=2", *to(2306), f"{look}; sleep 3; xdpyinfo", env=env)
+    finally:
+        x.terminate()
+        x.wait()
+
+
 @scene
 def mishaps(lab):
     """What takes long, ends early, or is not there."""

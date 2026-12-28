@@ -7,7 +7,7 @@ use crate::{
     file::{address, group_names, Config, Connection},
     grant::Grant,
     journal::{self, fault, note},
-    keys::{fingerprint, kind},
+    keys::{encode, fingerprint, kind},
     server,
     steps::{Method, Steps},
 };
@@ -46,6 +46,20 @@ const LEAST: Duration = Duration::from_millis(500);
 /// nologin(5).
 const NOLOGIN: &str = "/etc/nologin";
 
+/// The accounts. A server that is not root's knows no passwords, and lets in only the account that
+/// runs it.
+pub fn accounts() -> Result<Database, String> {
+    let root = Path::new("/");
+    match Database::read_for_login(root) {
+        Err(_) if bu_sys::user_ids().1 != 0 => Database::read_public(root),
+        read => read,
+    }
+}
+/// What they say about one.
+pub fn inspect(name: &str) -> Result<Status, String> {
+    session::inspect_in(&accounts()?, Path::new("/"), name)
+}
+
 /// The two ends of a connection.
 #[derive(Clone, Copy)]
 pub struct Ends {
@@ -69,7 +83,7 @@ impl Ends {
         if known(self.peer.ip()).is_none() {
             let _ = name.set(address(self.peer.ip()).into_bytes());
         }
-        let account = Database::read_for_login(Path::new("/")).ok();
+        let account = accounts().ok();
         let account = account.and_then(|all| all.account(user));
         Connection {
             user: Some(user.into()),
@@ -91,6 +105,8 @@ pub struct Login {
     pub grant: Grant,
     /// The password is too old, and a session is there to change it and for nothing else.
     pub stale: bool,
+    /// Each step of the login, in the lines that ExposeAuthInfo has for a session.
+    pub steps: Vec<u8>,
 }
 /// Why no one has.
 pub enum Failed {
@@ -123,6 +139,9 @@ pub struct Gate<'a> {
     pub(crate) began: Option<Instant>,
     /// The keys that were a step of this login. One cannot be another step.
     used: Vec<Vec<u8>>,
+    /// The last of them as the client showed it, and a line for each step.
+    shown: Vec<u8>,
+    done: Vec<u8>,
 }
 
 /// Who asks to log in, and what the configuration says about that.
@@ -184,6 +203,8 @@ impl<'a> Gate<'a> {
             failures: 0,
             began: None,
             used: Vec::new(),
+            shown: Vec::new(),
+            done: Vec::new(),
         }
     }
 
@@ -200,7 +221,7 @@ impl<'a> Gate<'a> {
 
     /// The account, if it and the configuration let this user log in at all.
     pub(crate) fn candidate(&self, asker: &Asker) -> Result<Status, String> {
-        let status = session::inspect(Path::new("/"), &asker.user)?;
+        let status = inspect(&asker.user)?;
         let own = bu_sys::user_ids().1;
         if own != 0 && own != status.entry.account.uid {
             let why = "this server is not root's, and lets in only the account that runs it";
@@ -401,6 +422,14 @@ impl<'a> Gate<'a> {
                         Method::Interactive => "keyboard-interactive/pam",
                         _ => method.name(),
                     };
+                    self.done.extend(what.as_bytes());
+                    if method == Method::Key {
+                        for part in [Fields(&self.shown).string()?, &encode(&self.shown)] {
+                            self.done.push(b' ');
+                            self.done.extend(part);
+                        }
+                    }
+                    self.done.push(b'\n');
                     let what = format!("{what} for {} from {}{how}", asker.shown(), self.from());
                     if steps.done(method) {
                         note!("Accepted {what}");
@@ -489,6 +518,7 @@ impl<'a> Gate<'a> {
             to: asker.to,
             grant,
             stale,
+            steps: std::mem::take(&mut self.done),
         })
     }
 
@@ -562,6 +592,7 @@ impl<'a> Gate<'a> {
             return Ok(Answer::Bad("a wrong signature".into()));
         }
         self.used.push(own.to_vec());
+        self.shown = key.to_vec();
         let how = match &certificate {
             Some(all) => format!(
                 ": {}-CERT {} ID {} (serial {}) CA {} {}",

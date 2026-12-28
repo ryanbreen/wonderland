@@ -146,7 +146,7 @@ pub use stdio::{
 };
 
 mod pipe;
-pub use pipe::{descriptor_path, inherit_pipe, NamedPipe, PipeOperand};
+pub use pipe::{descriptor_path, inherit_pipe, write_at_once, NamedPipe, PipeOperand};
 
 #[cfg(any(target_os = "breenix", target_os = "linux"))]
 include!("legacy.rs");

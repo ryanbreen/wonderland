@@ -10,7 +10,7 @@ Compared with **OpenSSH 10.0p1**, the version in Debian 13, in all of its [1 tes
 > See [Limits](#limits) for what is missing or different.
 
 > [!WARNING]
-> This program has had no outside audit. It writes over files of the same name without a question. When a copy breaks off, a file that was there has only the first part of the new one, and is empty if nothing arrived. With `-O` it keeps its length, and has the rest of the old one behind that part. If the connection to the server breaks, or a signal ends scp, a file there can keep the rest of the old one behind that part. An error says so.
+> This program has had no outside audit. It writes over files of the same name without a question. When a copy breaks off, a file that was there never gets shorter: it has the first part of the new one, and the rest of the old one behind that. Without `-O`, an error says so. What another program adds to a longer file while a whole copy goes over it is lost with the old end.
 
 ## Examples
 
@@ -161,10 +161,15 @@ A copy writes over a file of the same name, and keeps the file's own rights then
 
 A folder with more than about two million files is an error, so that a server without an end does not fill the memory.
 
-It differs from the original here:
+These differ from the original on purpose, because it can lose a file or a part of one:
 
-- A file that is copied onto itself, as in scp h:a h:a, stays as it is. The original leaves an empty file.
-- A copy to a file of a server whose length cannot be set, such as the device `/dev/null`, is an error, unless the server tells the size of the copy for it. The original does not look. With `-O`, it is no error here either.
+- A file that is copied onto itself, as in scp h:a h:a, stays as it is, with what another program adds to its end in the meantime. The original leaves an empty file. With `-O`, what comes in the moment before the copy begins to arrive is lost.
+- When a copy from one server to another breaks off, a file that was there keeps its length. The original empties it before it begins.
+- A file that ends before the size that it had at the start is an error, and what arrived stays. The original ends with 0. The files of `/sys` always have less in them than their size says, and are no error.
+
+It differs from the original here too:
+
+- A copy that goes over a longer file, where the server cannot set the length of that file, is an error. The original does not look.
 - `-r` h:x/.. copies what is in that folder into TARGET. The original writes into the folder above TARGET.
 - A server that names a file ../x, or with a slash in it, gets an error, and nothing is written.
 - Several files of another computer go to a new folder there, as those of this computer do. The original does not make the folder then. With `-O`, neither does.
