@@ -4,10 +4,10 @@
 
 Web server compatible with nginx: serve files over HTTP, and give requests to other servers.
 
-Compared with **nginx 1.26.3**, the version in Debian 13, in all of its [104 test cases](../../userland/teapot/suite).
+Compared with **nginx 1.26.3**, the version in Debian 13, in 104 of its [108 test cases](../../userland/teapot/suite).
 
 > [!NOTE]
-> **What's missing:** HTTP/3, mail, and streams. It refuses a directive that it lacks, and names its line. [Limits](#limits) has more.
+> **What's missing:** Mail and streams. It refuses a directive that it lacks, and names its line. [Limits](#limits) has more.
 
 > [!WARNING]
 > This server has had no outside audit. The workers have few rights, no path leads out of a root with .., and what clients send cannot begin a line in a log or a header.
@@ -178,7 +178,7 @@ The last five are directories for bodies that are too large for memory, and the 
 
 ## Limits
 
-teapot serves files and fixed answers over HTTP/2, HTTP/1.1, and older versions, plain or with TLS 1.3 and 1.2 (HTTPS). It gives requests to other servers over HTTP/1.1 and 1.0, plain or with TLS, to gRPC servers over HTTP/2, and to applications such as those in PHP and Python over FastCGI, uwsgi, and SCGI. HTTP/3, mail, and other streams are missing. [teapot.conf(5)](teapot.conf.5.md) lists every directive that is there. The others stop the start with a message that names the file and the line, and so do parameters and values that are missing.
+teapot serves files and fixed answers over HTTP/3, HTTP/2, HTTP/1.1, and older versions, plain or with TLS 1.3 and 1.2 (HTTPS). It gives requests to other servers over HTTP/1.1 and 1.0, plain or with TLS, to gRPC servers over HTTP/2, and to applications such as those in PHP and Python over FastCGI, uwsgi, and SCGI. Mail and other streams are missing. [teapot.conf(5)](teapot.conf.5.md) lists every directive that is there. The others stop the start with a message that names the file and the line, and so do parameters and values that are missing.
 
 The Server field, the pages for errors, and the list of processes name teapot, also where it was called nginx: teapot/0.1.0 (Wonderland), and "teapot: master process". A script that looks for "nginx: master process" there does not find it. The file with the process number is the better way, and has the name that it has with nginx. `$nginx_version` is the version of teapot. None of them says 1.26.3, the version of nginx whose behavior it follows.
 

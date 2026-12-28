@@ -230,6 +230,7 @@ dependencies = [
 name = "bu-quic"
 version = "0.1.0"
 dependencies = [
+ "bu-cipher",
  "bu-sys",
  "bu-tls",
 ]

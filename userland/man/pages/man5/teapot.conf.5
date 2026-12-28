@@ -161,7 +161,7 @@ address, and have to say the same where several of its listen lines have them: b
 ipv6only=on|off (default on), rcvbuf=SIZE, reuseport, sndbuf=SIZE, and
 so_keepalive=on|off|[IDLE]:[INTERVAL]:[COUNT]. With reuseport, each worker has a socket of its own, and the system
 shares the clients out. With ssl, clients have to use HTTPS there, for all servers with that address (see HTTPS below).
-http2 is an old form of the directive http2, for all servers with that address, and brings a warning. With proxy_protocol, each connection
+http2 is an old form of the directive http2, for all servers with that address, and brings a warning. With quic, clients of HTTP/3 come there, over UDP, beside a line with ssl for the same port (see HTTP/3 below). With proxy_protocol, each connection
 to that address has to begin with a header of the PROXY protocol, version 1 or 2, as load balancers send it (see real_ip_header below).
 .TP
 .BR server_name " NAME ..."
@@ -1076,6 +1076,53 @@ answer, and limit_conn, which counts each request. The client learns ahead of th
 .PP
 http2_push, http2_push_preload, and http2_max_concurrent_pushes bring a warning and nothing else, since browsers no longer take what they did not ask for. So do
 http2_idle_timeout, http2_recv_timeout, http2_max_field_size, http2_max_header_size, and http2_max_requests, whose places the settings above have.
+.SH HTTP/3
+HTTP/3 goes over QUIC, which has TLS 1.3 and the work of TCP in one, on top of UDP. A request that is held up by a lost packet holds up no other one, and a phone keeps its connection when it goes from Wi\-Fi
+to another network. A browser asks over HTTPS first. A field Alt\-Svc in an answer tells it that the server is there over HTTP/3 too, so both have to be there:
+.PP
+.RS
+.nf
+listen 443 ssl;
+listen 443 quic reuseport;
+add_header Alt\-Svc 'h3=":443"; ma=86400' always;
+.fi
+.RE
+.PP
+A firewall has to let UDP through to that port. Certificates and all other settings are those of HTTPS. ssl_protocols has to name TLSv1.3, which is all that QUIC uses. With ssl, http2, proxy_protocol, backlog, deferred, fastopen, or so_keepalive on the same line, quic is an error, and so
+is the path of a Unix socket, which the original takes.
+.PP
+With reuseport, the system shares the clients out among the workers, and a server for many clients should have it on one listen line of each address. Without it, they do so themselves. Either way, a connection stays with its worker when the client gets another address. A reload lets the requests
+that have begun end, and the clients of a worker that was killed hear at once that their connections are gone.
+.TP
+.BR http3 " on|off"
+Speak HTTP/3 where a listen line says quic (default on). Where a server has it off, no connection for it comes about, and a request for it over that of another server gets 421. In http and server, as the others here.
+.TP
+.BR http3_hq " on|off"
+Speak HTTP/0.9 over QUIC too (default off), which programs that test QUIC use.
+.TP
+.BR http3_max_concurrent_streams " NUMBER"
+The requests at a time that a connection may have (default 128), with those whose answers wait for the client to read.
+.TP
+.BR http3_stream_buffer_size " SIZE"
+How much of the body of a request a client may send ahead (default 64k).
+.TP
+.BR quic_retry " on|off"
+Let each new client show first that it has the address that it writes from (default off). That costs it a round trip, and keeps those out who write from the addresses of others to wear the server down. Without it, a new address gets at most three times what came from there.
+.TP
+.BR quic_host_key " FILE"
+A file whose bytes make the names of connections, the tokens of quic_retry, and those that end the connections of a server that is gone. Without it, the server takes random bytes at the start, and keeps them over a reload. A file lets clients of the time before a restart hear at once that they have to begin again.
+Who can read it can end the connections of others.
+.TP
+.BR quic_gso " on|off"
+Hand many packets of an answer to the system in one piece (default off), on Linux 4.18 and later. That makes large files faster. A few old network drivers send them wrong.
+.TP
+.BR quic_active_connection_id_limit " NUMBER"
+How many names of a connection the server keeps for a client that changes them (default 2, and never less).
+.TP
+.BR quic_bpf " on|off"
+At the top of the file, for files that have it. The original needs a program in the kernel to bring the packets of a client that moved to the right worker. This server needs none, and does the same with either word.
+.PP
+What the section above says of large_client_header_buffers and the others counts for HTTP/3 too.
 .SH LOGS
 .TP
 .BR access_log " FILE|syslog:PARAMETERS [FORMAT] [buffer=SIZE] [gzip[=LEVEL]] [flush=TIME] [if=CONDITION]"
@@ -1140,7 +1187,7 @@ $slice_range is the range of the slice under way, as in bytes=0\-1048575, with s
 .PP
 $date_local and $date_gmt are the time, of this server and of Greenwich, in the form that config timefmt= gives them in a page.
 .PP
-$http2 is h2 for HTTP/2 over TLS, h2c for HTTP/2 without it, and empty for older versions.
+$http2 is h2 for HTTP/2 over TLS, h2c for HTTP/2 without it, and empty for others. $http3 is h3 for HTTP/3, hq for HTTP/0.9 over QUIC, and empty for others.
 .PP
 $fastcgi_script_name and $fastcgi_path_info are the two parts of the URI that fastcgi_split_path_info and fastcgi_index make. $memcached_key has a value only where set, map, or the like gives it one.
 .PP
@@ -1672,8 +1719,6 @@ A page there, index.html, can then have:
 .SH LIMITS
 These are missing, and stop the start:
 .IP \(bu 2
-HTTP/3: http3, http3_*, quic_*, and the word quic of listen
-.IP \(bu 2
 of TLS: ssl_ocsp, ssl_ocsp_cache, ssl_ocsp_responder, ssl_stapling_responder, ssl_early_data except as off, and variables, data:, engine:, and store: in ssl_certificate
 and ssl_certificate_key
 .IP \(bu 2
@@ -1788,7 +1833,9 @@ Behind an endblock, it shows the rest of a branch of an if that does not hold. I
 With slice, the original goes on with the next slice where one ends early, and leaves a hole in the file. Here the answer breaks off. The original looks only at the ETag, and at Last\-Modified and the size not at all, so that two files can end up in one answer.
 Where a client asks for a range and gets the whole file after all, as with gzip on, add_before_body, or max_ranges 0, the slices here begin at the first. The original begins at the range, and what the client gets lacks the bytes ahead of it.
 .PP
-Where an answer goes to a cache, the request to the server goes on when its client leaves, as with the original, and the log has 499 for a client that left before the answer began. Such an answer is kept here, and the original does not keep it. The request still counts for worker_connections, limit_conn, and http2_max_concurrent_streams. Where worker_connections has no place left, it ends, and nothing is kept. An answer whose first line is wrong is an error for
+Over HTTP/3, $http_host is the name that the client asked for, where the original leaves it empty. No request comes before the end of the handshake (0\-RTT, see ssl_early_data), and the priority that a client gives a request does not count.
+.PP
+Where an answer goes to a cache, the request to the server goes on when its client leaves, as with the original, and the log has 499 for a client that left before the answer began. Such an answer is kept here, and the original does not keep it. The request still counts for worker_connections, limit_conn, http2_max_concurrent_streams, and http3_max_concurrent_streams. Where worker_connections has no place left, it ends, and nothing is kept. An answer whose first line is wrong is an error for
 proxy_cache_use_stale.
 .PP
 Where the server block refuses a request with 403, and its body is above client_max_body_size, the page of the 403 comes without the body, where the original answers 413. The page for a range
