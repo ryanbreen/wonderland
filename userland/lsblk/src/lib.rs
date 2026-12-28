@@ -561,6 +561,9 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> Result<u8, Stop> {
     if cfg!(target_os = "macos") && !copy {
         return stop("not supported on macOS");
     }
+    if cfg!(target_os = "freebsd") && !copy {
+        return stop("not supported on FreeBSD");
+    }
     if let Err(e) = std::fs::metadata(root) {
         let reason = bu_diag::file_error(&e);
         return stop(format!("{}: {reason}", root.display()));

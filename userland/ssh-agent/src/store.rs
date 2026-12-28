@@ -17,6 +17,11 @@ pub fn now() -> Duration {
     })
 }
 
+/// The longest message. A list of keys that does not fit into one is of use to nobody: ssh and ssh-add
+/// of OpenSSH read no longer one, and then none of the keys counts. So no key comes in that would make
+/// the list longer.
+pub const MOST: usize = 256 * 1024;
+
 struct Entry {
     key: Key,
     /// What the agent shows of it: the public key, or a certificate for it.
@@ -26,6 +31,10 @@ struct Entry {
     confirm: bool,
 }
 impl Entry {
+    /// What it takes in a list of the keys.
+    fn size(&self) -> usize {
+        8 + self.shown.len() + self.comment.len()
+    }
     fn is_over(&self, now: Duration) -> bool {
         self.until.is_some_and(|until| until <= now)
     }
@@ -158,8 +167,14 @@ impl Store {
             shown,
             comment,
         };
-        let same = |old: &&mut Entry| old.shown == entry.shown;
-        match self.entries.iter_mut().find(same) {
+        let at = self.entries.iter().position(|old| old.shown == entry.shown);
+        let others = self.entries.iter().enumerate();
+        let others = others.filter(|(place, _)| Some(*place) != at);
+        let size: usize = others.map(|(_, old)| old.size()).sum();
+        if 5 + size + entry.size() > MOST {
+            return Err(Error::Refused("more keys than a list of them can have"));
+        }
+        match at.map(|at| &mut self.entries[at]) {
             Some(old) => *old = entry,
             None => self.entries.push(entry),
         }
@@ -258,6 +273,27 @@ mod tests {
             Reply::Now(answer) | Reply::Late(Duration::ZERO, Some(answer)) => answer,
             other => panic!("{other:?}"),
         }
+    }
+    #[test]
+    fn no_key_comes_in_that_the_list_has_no_room_for() {
+        let mut store = Store::new(None, Print::USUAL);
+        let keys = [(); 2].map(|()| Key::make(Kind::Ed25519, 0).unwrap());
+        let mut add = |key: &Key, size: usize| {
+            let mut add = vec![ADD_IDENTITY];
+            add.extend(key.fields(None).unwrap());
+            add.string(&vec![b'x'; size]);
+            now(store.answer(&add, None))[0]
+        };
+        // The list has a number for its kind, how many keys there are, and the two sizes of each.
+        let most = MOST - 5 - 2 * (8 + keys[0].public().len());
+        assert_eq!(add(&keys[0], most - 100), SUCCESS);
+        assert_eq!(add(&keys[1], 101), FAILURE);
+        assert_eq!(add(&keys[1], 100), SUCCESS);
+        // The same key again takes the place that it has.
+        assert_eq!(add(&keys[0], most - 99), FAILURE);
+        assert_eq!(add(&keys[0], 0), SUCCESS);
+        assert_eq!(add(&keys[1], most), SUCCESS);
+        assert_eq!(now(store.answer(&[REQUEST_IDENTITIES], None)).len(), MOST);
     }
     #[test]
     fn limits_and_the_lock_hold() {

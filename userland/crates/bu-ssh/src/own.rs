@@ -90,16 +90,20 @@ pub fn replace(
     mode: u32,
     last: impl FnOnce() -> io::Result<()>,
 ) -> io::Result<()> {
-    put(path, text, mode, |new| {
+    put(path, text, mode, true, |new| {
         last()?;
         fs::rename(new, path)
     })
+}
+/// The same for a file that belongs to whoever runs this, and to nobody who had the old one.
+pub fn renew(path: &Path, text: &[u8], mode: u32) -> io::Result<()> {
+    put(path, text, mode, false, |new| fs::rename(new, path))
 }
 /// Put a file with this text and this mode at a path where none is. One that comes there in the
 /// meantime stays, and this is an error of the kind AlreadyExists then.
 pub fn create(path: &Path, text: &[u8], mode: u32) -> io::Result<()> {
     let there = |error: &io::Error| error.kind() == io::ErrorKind::AlreadyExists;
-    put(path, text, mode, |new| {
+    put(path, text, mode, false, |new| {
         // Unlike a new name, a second one never takes the place of a file.
         match fs::hard_link(new, path) {
             Err(error) if there(&error) => return Err(error),
@@ -131,11 +135,13 @@ fn written(path: &Path, text: &[u8], mode: u32) -> io::Result<()> {
     }
     done
 }
-/// Write a file beside a path, and let `name` give it that path.
+/// Write a file beside a path, and let `name` give it that path. `stays` leaves it to the owner of
+/// the file that is there.
 fn put(
     path: &Path,
     text: &[u8],
     mode: u32,
+    stays: bool,
     name: impl FnOnce(&Path) -> io::Result<()>,
 ) -> io::Result<()> {
     let mut beside = OsString::from(path);
@@ -149,7 +155,7 @@ fn put(
         .mode(0o600)
         .open(&beside)?;
     let done = (|| {
-        if let Ok(old) = fs::metadata(path) {
+        if let (true, Ok(old)) = (stays, fs::metadata(path)) {
             let own = new.metadata()?;
             if (old.uid(), old.gid()) != (own.uid(), own.gid()) {
                 // Only root can always do it. The file is the user's then.

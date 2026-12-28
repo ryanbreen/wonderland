@@ -114,16 +114,19 @@ class Zip(unittest.TestCase):
         self.run_zip(data[:-98] + data[-97:], '-l')
 
     def test_paths_and_links(self):
-        (self.root / 'outside').symlink_to('..')
         for name, status in [(b'../guard', 0), (os.fsencode(self.guard), 1),
-                             (b'outside/guard', 2), (b'd/../../guard', 0), (b'bad\0name', 0)]:
+                             (b'd/../../guard', 0), (b'bad\0name', 0)]:
             self.run_zip(archive((name, b'bad', 0o100600)), '-qo', status=status)
         self.assertEqual((self.root / 'd/guard').read_bytes(), b'bad')
         self.assertEqual((self.root / 'bad').read_bytes(), b'bad')
         self.run_zip(archive((b'via', b'..', 0o120777),
                              (b'via/guard', b'bad', 0o100600)), '-qo',
-                     reason=b'outside the extraction directory')
-        self.assertFalse((self.root / 'via').is_symlink())
+                     reason=b'exists but is not directory')
+        self.assertEqual(os.readlink(self.root / 'via'), '..')
+        # One that was there before is the user's own.
+        (self.root / 'mine').symlink_to('d')
+        self.run_zip(archive((b'mine/file', b'new', 0o100600)), '-qo', status=0)
+        self.assertEqual((self.root / 'd/file').read_bytes(), b'new')
         self.run_zip(archive((b'normal', b'text', 0o100644),
                              (b'link', b'normal', 0o120777)), '-q', status=0)
         self.assertEqual(os.readlink(self.root / 'link'), 'normal')

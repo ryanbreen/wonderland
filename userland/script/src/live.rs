@@ -263,9 +263,7 @@ fn run(args: &[OsString], version: &str) -> Result<(), Failure> {
     } else {
         cmd.arg("-i");
     }
-    cmd.stdin(slave.try_clone()?)
-        .stdout(slave.try_clone()?)
-        .stderr(slave);
+    launch::give_terminal(&mut cmd, slave, [true; 3])?;
     launch::new_session(&mut cmd, false);
     launch::controlling_stdout(&mut cmd);
     let mut out = io::stdout().lock();

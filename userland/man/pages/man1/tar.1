@@ -817,5 +817,11 @@ A long option can be shortened to any prefix that fits no other option.
 .SH HOSTS
 On macOS the names of owners come from the directory service. A device file whose number is too
 large for macOS is reported, and is not made.
+.PP
+On Linux, names also come from the other sources of /etc/nsswitch.conf, such as a directory. id(1)
+says which ones a static program can ask. If one cannot be asked and no other has the name,
+tar says so once for each name, because the number in the archive can be another account's here. The
+file is made and keeps the owner that it gets, without a set-user-ID or set-group-ID bit, and the
+status is 2.
 .SH SEE ALSO
 bzip2(1), cpio(1), gzip(1), xz(1), zstd(1)

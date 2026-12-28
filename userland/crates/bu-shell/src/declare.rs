@@ -646,7 +646,11 @@ fn apply(shell: &mut Shell, wanted: &Wanted, word: &[u8]) -> Flow<bool> {
             let place = match &operand.subscript {
                 Some(subscript) => {
                     let subscript = shell.subscript_text(&name, subscript)?;
-                    shell.place(&name, Some(&subscript))?
+                    // The shell goes on after such an error.
+                    let Some(key) = shell.key_or_message(&name, &subscript)? else {
+                        return Ok(false);
+                    };
+                    Place { name: name.clone(), key: Some(key) }
                 }
                 None => Place {
                     name: name.clone(),

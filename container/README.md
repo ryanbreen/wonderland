@@ -85,8 +85,7 @@ that made them.
   a process runs, so ours and Debian's find each `sleep` of ours, and no `debian-sleep`.
 - `ssh-keygen -A; service ssh start` starts our `sshd`. It takes keys and passwords, but root needs
   a key: `ssh localhost` works once a public key of yours is in `~/.ssh/authorized_keys`. It has no
-  PAM and no X11 forwarding, and warns about the lines in `sshd_config` that ask for them.
-  `debian-sshd` has both.
+  PAM, and warns about the `UsePAM` line in `sshd_config`. `debian-sshd` has PAM.
 - Our `bash` does not collect the processes that it inherits as the first process of a
   container, and they stay as zombies. Without a command, the image starts Debian's `sh`
   first, which collects them. With one, as in `docker run wonderland-debian bash SCRIPT`,

@@ -118,8 +118,8 @@ unzip/cve-2019-13232-shared-data	CVE-2019-13232	https://www.cve.org/CVERecord?id
 unzip/cve-2021-4217-unicode-name	CVE-2021-4217	https://www.cve.org/CVERecord?id=CVE-2021-4217	unzip	a Unicode name field with the right checksum holds invalid bytes	-
 unzip/cve-2022-0529-odd-name	CVE-2022-0529	https://www.cve.org/CVERecord?id=CVE-2022-0529	unzip	a name marked as UTF-8 holds bytes that are not UTF-8	-
 unzip/cve-2022-0530-odd-local-name	CVE-2022-0530	https://www.cve.org/CVERecord?id=CVE-2022-0530	unzip	the directory and local records disagree on the name	-
-unzip/cve-2025-11001-existing-link	CVE-2025-11001	https://www.cve.org/CVERecord?id=CVE-2025-11001	unzip	a file member passes through a link that is already there	-
 unzip/cve-2025-11001-link-member	CVE-2025-11001	https://www.cve.org/CVERecord?id=CVE-2025-11001	unzip	a file member passes through a link member	-
+unzip/cve-2025-11001-second-archive	CVE-2025-11001	https://www.cve.org/CVERecord?id=CVE-2025-11001	unzip	a member passes through a link of the archive before it	-
 unzip/cve-2025-46394-extract-name	CVE-2025-46394	https://www.cve.org/CVERecord?id=CVE-2025-46394	unzip	a member name and the comment erase lines during extraction	-
 unzip/cve-2025-46394-list-name	CVE-2025-46394	https://www.cve.org/CVERecord?id=CVE-2025-46394	unzip	a member name erases its own line in a listing	-
 uudecode/cve-2002-0178-link	CVE-2002-0178	https://www.cve.org/CVERecord?id=CVE-2002-0178	uudecode	the encoded name is a link	-

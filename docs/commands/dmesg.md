@@ -6,6 +6,8 @@ Read kernel messages or change console logging.
 
 Compared with **util-linux 2.41.5**, the version in Debian 13, in 38 of its [45 test cases](../../userland/dmesg/suite).
 
+[Where it works](#where-it-works) says how the systems differ.
+
 ## Examples
 
 Show the errors and worse of the kernel, with readable times.
@@ -52,6 +54,12 @@ Messages are read from `/dev/kmsg`. Where that file is missing or may not be rea
 Where the kernel says which thread or processor wrote a message, that comes after the time in brackets, T and a number for a thread and C and a number for a processor, and `-J` has it as "caller". In syslog text, other words in brackets there that begin with a space, T, or C are taken for the same. Unlike the original, a message that has nothing else keeps them.
 
 An empty message has its time as others do, and `-J` has it too. The original prints an empty line for it, and leaves it out of `-J`.
+
+## Where it works
+
+On FreeBSD the messages come from the variable kern.msgbuf of sysctl(3). The kernel there writes the time of a message only while kern.msgbuf\_show\_timestamp is 1 or 2, and by default it is 0. A line without a time is shown without one, and counts for `--since` and `--until` as written with the line before it. If no line has a time, the options that ask for one are refused: `-T`, `-e`, `-d`, `--time-format`, `--since`, and `--until`. `-H` then gives colors and pages alone. `-w` and `-W` are always refused. A message that a program wrote has its priority, and one of the kernel's own counts as kern.info. The log cannot be cleared.
+
+macOS gives its log to log(1) alone, so dmesg only reads files there.
 
 ## Related
 

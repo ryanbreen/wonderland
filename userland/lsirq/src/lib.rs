@@ -227,6 +227,9 @@ impl Choice {
         if file.is_none() && cfg!(target_os = "macos") && !Path::new(&path).exists() {
             return Err(Some("not supported on macOS".into()));
         }
+        if file.is_none() && cfg!(target_os = "freebsd") {
+            return Err(Some("not supported on FreeBSD".into()));
+        }
         let failed = |verb: &str, why: &str| Some(format!("cannot {verb} {}: {why}", path.to_string_lossy()));
         let file = File::open(&path).map_err(|e| failed("open", &bu_diag::file_error(&e)))?;
         let mut data = Vec::new();

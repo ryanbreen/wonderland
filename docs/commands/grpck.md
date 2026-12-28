@@ -60,4 +60,6 @@ A line of gshadow with more than four fields is reported as damaged. The origina
 
 On macOS the accounts are not in `/etc/passwd`, so grpck refuses there with status 2, unless there are operands or `-R` names another tree. Apple's tools for accounts are dscl(1) and sysadminctl(8).
 
+On Linux, a name also counts as known if another source of `/etc/nsswitch.conf` has it, such as a directory. If one cannot be asked, grpck says so in the place of its question whether to remove the member or the line. [id(1)](id.md) says which sources a static program can ask.
+
 [Manual page](../../userland/man/pages/man8/grpck.8) · [All commands](README.md)

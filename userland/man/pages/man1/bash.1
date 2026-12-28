@@ -1349,7 +1349,13 @@ the call.
 .IP \(bu 2
 Text that names a subscript, as in
 .BR "read 'a[$(date)]'"
-or in the value of a name reference, does not run commands, and is an error.
+or in the value of a name reference, does not run commands. It is an error, or the key as it stands
+if the array is associative. ${NAME@P} counts as a command there, even if its value has none. The other
+expansions work, as in
+.BR "unset 'a[${#a[@]}\-1]'" ,
+but the tilde in
+.B "read 'm[~]'"
+stays one, where the original takes the home directory.
 .IP \(bu 2
 After BASH_XTRACEFD=2,
 .B "unset BASH_XTRACEFD"

@@ -1,0 +1,23 @@
+# The text of a subscript has every expansion that a word has, in each command that takes one.
+new() { a=(10 20 30); i=1; p=x2; r=i; declare -gA m=([1]=one [2]=two); }
+say() { echo "$? $i ${!a[*]}: ${a[*]}"; new; }
+new
+unset 'a[${#a[@]}-1]'; say
+unset 'a[$(( ${#a[@]} - 1 ))]'; say
+unset 'a[$[${#a[*]}-1]]'; say
+let 'a[${#a[@]}-1]=9'; say
+read 'a[${#a[@]}]' <<< new; say
+mapfile -t a <<< one; printf -v 'a[${#a[@]}]' x; say
+[[ -v 'a[${i:-9}]' ]]; say
+test -v 'a[${#a[@]}]'; say
+declare -n q='a[${#a[@]}-1]'; echo "$q"; q=7; say
+unset -n q; declare 'a[${#a[@]}]=new'; say
+q='a[${#a[@]}-1]'; echo "${!q}"; echo $((q + 1))
+for s in '${p#x}' '${p%2}' '${p/x/}' '${p//[a-z]/}' '${p:1:1}' '${p: -1}' '${i^}' '${i:+2}' '${none:-1}' '${!r}' '${a[0]}/10' '${a[${#a[@]}-1]}-29' '${#p}' '-${#a[@]}' '$nope'; do
+    printf -v "a[$s]" new; echo "$s:"; say
+done
+unset 'm[${#a[@]}-1]'; echo $? ${#m[@]}; unset 'm[${p#x}]'; echo $? ${#m[@]}
+let 'a[$nope]=5'; say
+# One that no element can have ends the command, and not the shell.
+declare 'a[-9]=x'; say
+declare 'a[@]=x'; say

@@ -27,6 +27,9 @@ bu-bytes = { path = "../bu-bytes" }
 [target.'cfg(target_os = "breenix")'.dependencies]
 libbreenix.workspace = true
 
+[target.'cfg(all(target_os = "linux", target_env = "musl"))'.dependencies]
+bu-json = { path = "../bu-json" }
+
 # The one package that may hold unsafe code. It repeats the workspace lints
 # without unsafe_code, which Cargo cannot override in part.
 [lints.rust]

@@ -201,8 +201,9 @@ pub fn run(args: &[OsString], zone: &Zone, out: &mut dyn Write, err: &mut dyn Wr
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
-    let mut out = BufWriter::new(bu_sys::Stdout);
-    run(&args, &bu_utmp::zone(), &mut out, &mut bu_sys::messages().lock()).into()
+    let mut out = bu_diag::Output::new(BufWriter::new(bu_sys::Stdout));
+    let status = run(&args, &bu_utmp::zone(), &mut out, &mut bu_sys::messages().lock());
+    out.finish(NAME, status, 1)
 }
 
 #[cfg(test)]

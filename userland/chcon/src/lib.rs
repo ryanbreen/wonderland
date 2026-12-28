@@ -376,11 +376,9 @@ pub fn run(args: &[OsString], labels: &mut dyn Labels, out: &mut dyn Write, err:
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::restore_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
-    let status = run(&args, &mut Attributes, &mut io::stdout().lock(), &mut io::stderr().lock());
-    if io::stdout().flush().is_err() {
-        return ExitCode::FAILURE;
-    }
-    status.into()
+    let mut out = bu_diag::Output::new(io::stdout().lock());
+    let status = run(&args, &mut Attributes, &mut out, &mut io::stderr().lock());
+    out.finish(NAME, status, 1)
 }
 
 #[cfg(test)]

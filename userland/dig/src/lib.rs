@@ -254,7 +254,8 @@ impl Session {
                 self.reply(l, &reply);
             }
             if !failed {
-                break;
+                // What was shown is a part of the zone, and then the zone.
+                return Ok(!reply.torn);
             }
         }
         Ok(true)
@@ -324,7 +325,7 @@ impl Session {
             let m = &reply.message;
             let answered = !m.sections[0].is_empty();
             if m.rcode() != 0 || level > 0 && (answered || m.flags & 0x400 != 0) {
-                return Ok(true);
+                return Ok(!reply.torn);
             }
             servers = self.delegated(m, m.sections[0].iter().chain(&m.sections[1]))?;
             if servers.is_empty() {
@@ -584,6 +585,52 @@ mod tests {
         let outcome = session.ask(&lookup, b"\x03one\0", "one", &[name]);
         assert_eq!(worker.join().unwrap(), [source; 2]);
         assert!(matches!(outcome, Ok(Outcome::Reply(_))));
+    }
+    /// A part of a zone is no success, and dig asks for all of it again. If that comes, the
+    /// output has both.
+    #[test]
+    fn a_transfer_that_ends_early_is_no_reply() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let worker = std::thread::spawn(move || {
+            for (at, stream) in listener.incoming().take(8).enumerate() {
+                let mut stream = talk::Stream(stream.unwrap());
+                let mut reply = stream.message().unwrap();
+                // The question, and one SOA record of the zone.
+                reply.truncate(12 + 5 + 4);
+                (reply[2], reply[7], reply[11]) = (0x84, 1, 0);
+                reply.extend([0xc0, 12, 0, 6, 0, 1, 0, 0, 0, 60, 0, 22, 0, 0]);
+                reply.extend([0; 20]);
+                if at == 5 {
+                    // The second try is refused.
+                    (reply[3], reply[7]) = (5, 0);
+                    reply.truncate(12 + 5 + 4);
+                }
+                stream.send(&reply).unwrap();
+                match at {
+                    // The last record of a zone is the first one again.
+                    3 => stream.send(&reply).unwrap(),
+                    // An answer that breaks off with an error, and one that makes no sense.
+                    6 => {
+                        reply[3] = 5;
+                        stream.send(&reply).unwrap();
+                    }
+                    7 => stream.send(&reply[..20]).unwrap(),
+                    _ => {}
+                }
+            }
+        });
+        let mut lookup = Lookup::default();
+        (lookup.ty, lookup.tries) = (wire::AXFR, 2);
+        let name = Server { address, name: "one".into() };
+        let session = Session { port: Some(address.port()), short: true, ..Session::default() };
+        let ask = || session.ask(&lookup, b"\x03one\0", "one", &[name.clone()]);
+        assert!(matches!(ask(), Ok(Outcome::Silent)));
+        assert!(matches!(ask(), Ok(Outcome::Reply(reply)) if reply.torn));
+        for _ in 0..3 {
+            assert!(matches!(ask(), Ok(Outcome::Torn)));
+        }
+        worker.join().unwrap();
     }
     /// As in the original, whose replies to class ANY have the class of the zone.
     #[test]

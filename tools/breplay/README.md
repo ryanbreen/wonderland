@@ -184,7 +184,7 @@ no `/proc` here.
 Linux grants read and execute access to the staged helper for those cases.
 The `id`, `groups`, `whoami`, and `logname` suites can read the pinned image's
 `/etc/passwd` and `/etc/group`. The rules grant neither directory access nor
-write access. The `namei`, `lastcomm`, `sa`, `getfacl`, and `setfacl` suites read
+write access. Every suite can read `/etc/nsswitch.conf`, which names the sources of accounts. The `namei`, `lastcomm`, `sa`, `getfacl`, and `setfacl` suites read
 the same two files to name users and groups. So does the `owners` case of `find`, which
 macOS also allows, to look up the owner and the group of a file. The `pwck` suite can read
 `/etc/group`, and the `grpck` suite `/etc/passwd`, on both. The `mke2fs`,

@@ -1,0 +1,5 @@
+checkdir error:  cannot create out/gone
+                 File exists
+                 unable to process gone/f.
+checkdir error:  out/file exists but is not directory
+                 unable to process file/f.

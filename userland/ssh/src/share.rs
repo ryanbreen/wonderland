@@ -30,7 +30,7 @@ use std::{
 };
 
 /// What both sides say first. The master adds the number of its process.
-const GREETING: &[u8] = b"Wonderland ssh shares a connection, version 2\n";
+const GREETING: &[u8] = b"Wonderland ssh shares a connection, version 3\n";
 /// The longest message. A server sends none that is longer.
 const LONGEST: usize = 1 << 20;
 /// What a master answers when its user says no.
@@ -49,6 +49,8 @@ pub struct Pipe {
     gone: usize,
     /// Whether programs on the far side can reach the agent of the master.
     pub agent: bool,
+    /// The request that lets them reach its display, if they can.
+    pub display: Option<Vec<u8>>,
 }
 impl Pipe {
     pub fn new(socket: UnixStream) -> io::Result<Self> {
@@ -58,6 +60,7 @@ impl Pipe {
             out: Vec::new(),
             gone: 0,
             agent: false,
+            display: None,
         })
     }
     pub fn say(&mut self, message: &[u8]) {
@@ -210,6 +213,12 @@ impl Road {
         match self {
             Self::Own(link) => link.come(),
             Self::Shared(pipe) => pipe.come(),
+        }
+    }
+    /// Take back a message that is done, for the memory of the next one.
+    pub fn done(&mut self, message: Vec<u8>) {
+        if let Self::Own(link) = self {
+            link.done(message);
         }
     }
     pub fn fill(&mut self) -> Result<bool> {
@@ -414,10 +423,17 @@ pub fn join(plan: &Plan) -> std::result::Result<Joined, Exit> {
         // A master that did not get the known key of the host is good enough only for one that
         // does not mind.
         let loose = settings.word("stricthostkeychecking") == b"false";
-        match pipe.ask("session", &[loose.into()]).map_err(lost)? {
+        let shows = settings.yes("forwardx11");
+        match pipe
+            .ask("session", &[loose.into(), shows.into()])
+            .map_err(lost)?
+        {
             // The agent is the one of the master, and whether it is wanted is up to this process.
             Ok(answer) => {
-                pipe.agent = answer.first() == Some(&1) && settings.word("forwardagent") != b"no"
+                pipe.agent = answer.first() == Some(&1) && settings.word("forwardagent") != b"no";
+                // The display is the one of the master too.
+                let display = answer.get(1..).filter(|request| !request.is_empty());
+                pipe.display = display.map(<[u8]>::to_vec);
             }
             Err(why) => {
                 log::error(&format!("Master refused session request: {why}"));

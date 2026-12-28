@@ -143,6 +143,10 @@ pub(super) fn forward(a: &Args) -> Result<()> {
     if bu_sys::user_ids() == (0, 0) {
         return enter(a, 0, Some((group, command)));
     }
+    // FreeBSD's own newgrp starts a shell, and no command.
+    if cfg!(target_os = "freebsd") {
+        return Err(denied("sg"));
+    }
     let mut cmd = Command::new("/usr/bin/newgrp");
     if let Some(text) = command {
         cmd.arg("-c").arg(OsStr::from_bytes(text));

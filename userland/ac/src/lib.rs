@@ -10,8 +10,7 @@ use bu_utmp::{Layout, Record, BOOT, DEAD, INIT, LOGIN, NEW_TIME, OLD_TIME, RUN_L
 use std::{
     ffi::{OsStr, OsString},
     fmt::Display,
-    fs,
-    io::{self, BufWriter, Write},
+    io::{self, BufWriter, Read, Write},
     os::unix::ffi::OsStrExt,
     process::ExitCode,
 };
@@ -209,7 +208,8 @@ impl Ledger<'_> {
         Ok(())
     }
 
-    fn record(&mut self, r: &Record) -> Result<(), Stop> {
+    /// KEY is what the start of a session and its end have in common.
+    fn record(&mut self, r: &Record, key: &[u8]) -> Result<(), Stop> {
         let time = r.seconds;
         // A clock change is two records: the old time and the new.
         if r.kind == NEW_TIME || r.line == b"{" {
@@ -261,7 +261,7 @@ impl Ledger<'_> {
             return Ok(());
         }
         let logout = r.kind == DEAD || r.user.is_empty();
-        if r.line.is_empty() {
+        if key.is_empty() {
             if !logout && r.kind == USER {
                 self.complain("trying to hash rec with ut_line == NULL")?;
             }
@@ -269,15 +269,15 @@ impl Ledger<'_> {
         }
         let line = String::from_utf8_lossy(&r.line);
         if logout {
-            match self.sessions.remove(&r.line) {
+            match self.sessions.remove(key) {
                 Some(s) => self.credit(&s.user, s.since, time, "logout")?,
                 None => self.complain(format_args!("missing login record for `{line}'"))?,
             }
             return Ok(());
         }
         let session = Session { user: r.user.clone(), since: time };
-        let Some(open) = self.sessions.get_mut(&r.line) else {
-            self.sessions.insert(&r.line, session);
+        let Some(open) = self.sessions.get_mut(key) else {
+            self.sessions.insert(key, session);
             return Ok(());
         };
         let last = std::mem::replace(open, session);
@@ -310,10 +310,16 @@ impl Ledger<'_> {
 /// reported and passed over; a directory, or a partial record at a file's
 /// end, holds no records.
 fn total(files: &[&OsStr], ledger: &mut Ledger<'_>, now: i64, err: &mut dyn Write) -> Result<(), Stop> {
+    let mut terminals = bu_utmp::Terminals::new();
     for file in files {
-        let data = match fs::read(file) {
-            Ok(data) => data,
-            Err(e) if e.kind() == io::ErrorKind::IsADirectory => Vec::new(),
+        let mut data = Vec::new();
+        let opened = bu_utmp::log(file, &mut terminals);
+        let log = match opened.and_then(|mut log| log.file.read_to_end(&mut data).map(|_| log)) {
+            Ok(log) => log,
+            Err(e) if e.kind() == io::ErrorKind::IsADirectory => {
+                ledger.file = file.as_bytes().to_vec();
+                continue;
+            }
             Err(e) => {
                 let _ = writeln!(err, "{}", bu_acct::open_message(file, &e));
                 continue;
@@ -323,7 +329,8 @@ fn total(files: &[&OsStr], ledger: &mut Ledger<'_>, now: i64, err: &mut dyn Writ
         ledger.file = file.as_bytes().to_vec();
         for (n, raw) in data.chunks_exact(layout.size()).enumerate() {
             ledger.number = n as u64 + 1;
-            ledger.record(&Record::decode(raw, layout))?;
+            let record = Record::decode(raw, layout);
+            ledger.record(&record, &log.key(&record))?;
         }
     }
     ledger.finish(now)
@@ -416,7 +423,7 @@ pub fn run(args: &[OsString], zone: &Zone, now: i64, out: &mut dyn Write, err: &
         return fail(err, "time warp suspicious value has to greater than the time warp leniency value");
     }
     if files.is_empty() {
-        files.push(OsStr::new(bu_utmp::HISTORY));
+        files.push(OsStr::new(bu_utmp::LOG));
     }
     let mut ledger = Ledger {
         settings: &s,
@@ -443,8 +450,9 @@ pub fn run(args: &[OsString], zone: &Zone, now: i64, out: &mut dyn Write, err: &
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
-    let mut out = BufWriter::new(bu_sys::Stdout);
-    run(&args, &bu_utmp::zone(), bu_utmp::now(), &mut out, &mut bu_sys::messages().lock()).into()
+    let mut out = bu_diag::Output::new(BufWriter::new(bu_sys::Stdout));
+    let status = run(&args, &bu_utmp::zone(), bu_utmp::now(), &mut out, &mut bu_sys::messages().lock());
+    out.finish(NAME, status, 1)
 }
 
 #[cfg(test)]

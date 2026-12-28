@@ -54,6 +54,10 @@ impl<S: Stream> Link<S> {
     pub fn come(&mut self) -> Result<Option<Vec<u8>>> {
         self.0.come()
     }
+    /// Take back a message that is done, for the memory of the next one.
+    pub fn done(&mut self, message: Vec<u8>) {
+        self.0.spare = message;
+    }
     /// Put a message behind those that are to go out.
     pub fn say(&mut self, message: &[u8]) -> Result<()> {
         self.0.say(message)

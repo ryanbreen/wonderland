@@ -49,7 +49,7 @@ A NUL in an ID shows as a space, and a byte that does not print as a question ma
 
 ## Exit status
 
-0, or 1 when no file is named or the number is refused. A file that cannot be read, and an option that dump-utmp does not know, are reported and passed over.
+0, or 1 when no file is named, the number is refused, or the output cannot be written. A file that cannot be read, and an option that dump-utmp does not know, are reported and passed over.
 
 ## Related
 

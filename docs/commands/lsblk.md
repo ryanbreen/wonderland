@@ -405,6 +405,8 @@ Breenix has no `/sys/block`, so there a partition is not shown below its disk, a
 
 lsblk reads proc(5) and sysfs(5), which macOS does not have. It is not supported there, except with `--sysroot`: it says so and exits with status 1.
 
+The same holds for FreeBSD, whose geom(8) and gpart(8) show the disks.
+
 ## Related
 
 [blkid(1)](blkid.md), [findmnt(1)](findmnt.md)

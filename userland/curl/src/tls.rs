@@ -272,7 +272,10 @@ fn authorities(opts: &Options, side: Side) -> Result<Option<Authorities>> {
         name.map_or_else(|| own.to_string(), Into::into)
     };
     let tell = || {
-        trace::info(&format!(" CAfile: {}", shown(&file, &bundle)));
+        // FreeBSD's store is a directory alone.
+        let there = !cfg!(target_os = "freebsd") || std::path::Path::new(&bundle).exists();
+        let own = if there { &bundle } else { "none" };
+        trace::info(&format!(" CAfile: {}", shown(&file, own)));
         trace::info(&format!(" CApath: {}", shown(&directory, hashes)));
     };
     // On Linux the file has to be there, as with the original.

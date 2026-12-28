@@ -10,7 +10,7 @@ use std::{
     collections::HashMap,
     io::{self, PipeReader, Read, Write},
     net::{SocketAddr, TcpListener, TcpStream},
-    os::fd::{AsFd, AsRawFd},
+    os::fd::{AsFd, AsRawFd, OwnedFd},
     process::ExitStatus,
     thread::sleep,
     time::{Duration, Instant},
@@ -366,6 +366,16 @@ pub fn listen(address: SocketAddr, backlog: i32) -> io::Result<TcpListener> {
     // A client can be gone again before it is accepted.
     socket.set_nonblocking(true).map(|()| socket)
 }
+/// Take a port so that nobody else can listen there, without doing that here.
+pub fn hold(address: SocketAddr) -> io::Result<OwnedFd> {
+    let socket = socket::create(address, Kind::Stream)?;
+    if address.is_ipv6() {
+        socket::set(socket.as_fd(), Setting::OnlySix, 1)?;
+    }
+    // With ReuseAddress, Linux would let another program have the port too.
+    socket::set_local(socket.as_fd(), address)?;
+    Ok(socket)
+}
 /// A number below 100. Without a random one, a connection that might be
 /// dropped is.
 fn chance() -> u32 {
@@ -380,6 +390,18 @@ fn chance() -> u32 {
 mod tests {
     use super::*;
     use std::net::{IpAddr, Ipv4Addr};
+
+    #[test]
+    fn nobody_listens_at_a_port_that_is_held() {
+        let held = TcpListener::from(hold(FREE).unwrap());
+        let there = held.local_addr().unwrap();
+        assert_eq!(
+            listen(there, 1).unwrap_err().kind(),
+            io::ErrorKind::AddrInUse
+        );
+        drop(held);
+        listen(there, 1).unwrap();
+    }
 
     /// Any port that is free.
     const FREE: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0);
