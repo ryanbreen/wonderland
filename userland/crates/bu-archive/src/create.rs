@@ -1,6 +1,7 @@
 use super::*;
 use std::{
     collections::BTreeMap,
+    ffi::OsStr,
     fs::{self, File},
     io::{Seek, SeekFrom},
     os::unix::fs::MetadataExt,
@@ -59,12 +60,10 @@ pub(super) struct Writer<'a, W> {
     walk: ignore::Walk,
     pending: BTreeMap<Identity, Vec<Waiting>>,
     waited: usize,
-    /// Room for the parts of files, as large as a record of the archive.
-    record: Vec<u8>,
     /// Room for the headers of a member.
     head: Vec<u8>,
 }
-impl<W: Write> Writer<'_, W> {
+impl<W: Fill> Writer<'_, W> {
     pub(super) fn reject(&mut self, err: io::Error) -> Result<()> {
         if self.out.failed {
             return Err(err);
@@ -261,10 +260,10 @@ impl<W: Write> Writer<'_, W> {
             let copy = if let Some(map) = e.spans.take() {
                 map.into_iter().try_for_each(|(off, len)| {
                     file.seek(SeekFrom::Start(off))?;
-                    self.out.copy(&mut file, len, &mut self.record)
+                    self.out.copy(&mut file, len)
                 })
             } else {
-                self.out.copy(&mut file, e.size, &mut self.record)
+                self.out.copy(&mut file, e.size)
             };
             let now = file.metadata();
             let restored = self.o.metadata.restore(&file, &source);
@@ -625,7 +624,7 @@ impl<W: Write> Writer<'_, W> {
             let metadata = &self.o.metadata;
             match metadata.directory(&p, |err| self.reject_source(name, "utime", err)) {
                 Ok(Some(list)) => names = Some(list),
-                Ok(None) => match fs::read_dir(&p) {
+                Ok(None) => match folder(&p) {
                     Ok(dir) => entries = Some(dir),
                     Err(e) => return self.reject_source(name, "open", e),
                 },
@@ -682,7 +681,7 @@ impl<W: Write> Writer<'_, W> {
             }
             self.walk.enter(self.o, root, &p, name, id)?;
             let mut children = vec![];
-            let mut add = |leaf: &std::ffi::OsStr, ino| {
+            let mut add = |leaf: &OsStr, ino| {
                 let next = [&prefix[..], leaf.as_bytes()].concat();
                 children.push((next, ino));
             };
@@ -695,13 +694,15 @@ impl<W: Write> Writer<'_, W> {
                     };
                     add(&leaf, ino);
                 }
-            } else if let Some(entries) = entries {
-                use std::os::unix::fs::DirEntryExt;
-                for child in entries {
-                    match child {
-                        Ok(child) => add(&child.file_name(), child.ino()),
-                        Err(err) => self.reject_source(name, "read", err)?,
+            } else if let Some(mut entries) = entries {
+                let read = entries.visit(|leaf, _, ino| {
+                    if leaf != "." && leaf != ".." {
+                        add(leaf, ino);
                     }
+                    Ok(true)
+                });
+                if let Err(err) = read {
+                    self.reject_source(name, "read", err)?;
                 }
             }
             match self.o.metadata.sort {
@@ -737,6 +738,14 @@ impl<W: Write> Writer<'_, W> {
         }
         Ok(())
     }
+}
+/// Open a directory to read its names.
+fn folder(p: &Path) -> Result<bu_sys::Directory> {
+    let dir = bu_sys::Entry {
+        parent: None,
+        name: p,
+    };
+    bu_sys::Directory::new(dir.open_read(true, true)?)
 }
 const CHANGED: &str = ": file changed as we read it";
 /// Whether a file is not as it was. A new or a lost link alone does not count.
@@ -835,17 +844,25 @@ pub(super) fn archive(
     let format = o
         .format
         .unwrap_or(if o.tar { Format::Gnu } else { Format::Bin });
+    let bulk = o.op == b'c' && o.reads_ahead();
+    let piece = if bulk {
+        progress::BULK
+    } else {
+        o.blocking.buffer()
+    };
     let mut writer = Writer {
         o,
         previous,
         format,
         out: Output {
-            inner: io::BufWriter::with_capacity(
-                o.blocking.buffer(),
+            inner: Pieces::new(
                 progress::Records {
                     inner: sink,
                     options: o,
+                    bulk,
                 },
+                piece,
+                pos,
             ),
             pos,
             failed: false,
@@ -861,12 +878,8 @@ pub(super) fn archive(
         walk: ignore::Walk::default(),
         pending: BTreeMap::new(),
         waited: 0,
-        record: Vec::new(),
         head: Vec::new(),
     };
-    if o.tar {
-        writer.record = vec![0; o.blocking.buffer()];
-    }
     if o.tar && pos == 0 && (o.volume.label.is_some() || format == Format::Pax) {
         tar::volume::header(&mut writer.out, o, 1, None)?;
     }
@@ -960,7 +973,6 @@ fn one_file_system_keeps_mount_point_without_children() -> Result<()> {
         walk: ignore::Walk::default(),
         pending: BTreeMap::new(),
         waited: 0,
-        record: Vec::new(),
         head: Vec::new(),
     };
     let mut stack = Vec::new();

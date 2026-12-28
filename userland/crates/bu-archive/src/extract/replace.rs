@@ -129,6 +129,8 @@ impl Root {
         if target {
             return Ok(Action::Skip);
         }
+        // The target of a hard link can have been looked for below this name.
+        self.trail.borrow_mut().clear();
         let mut prefix = e.name.clone();
         prefix.push(b'/');
         if is_dir && p.recursive {
@@ -163,12 +165,7 @@ impl Root {
                 }
                 self.dirs.remove(&key.clone());
             }
-            while let Some(key) = self.files.range(prefix.clone()..).next() {
-                if !key.starts_with(&prefix) {
-                    break;
-                }
-                self.files.remove(&key.clone());
-            }
+            self.files.retain(|key| !key.starts_with(&prefix));
         }
         Ok(Action::Create)
     }

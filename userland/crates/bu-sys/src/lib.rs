@@ -79,6 +79,8 @@ pub use file_status::Mount;
 pub use file_status::{fstatfs, statfs};
 #[cfg(target_os = "linux")]
 mod memfile;
+#[cfg(all(target_os = "linux", target_env = "musl"))]
+mod memory;
 mod newer;
 #[cfg(target_arch = "x86_64")]
 pub use newer::fetch;
@@ -103,7 +105,7 @@ pub mod udp;
 #[cfg(not(target_os = "breenix"))]
 pub type Mode = os::abi::Mode;
 mod children;
-pub use children::{children, children_into, Child};
+pub use children::{children, children_into, visit_names, Child};
 pub mod front;
 mod handover;
 mod common;

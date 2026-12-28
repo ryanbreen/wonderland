@@ -70,6 +70,39 @@ fn line(
     }
 }
 
+/// Write a whole file in one row, with one byte between its lines. An error of the output is the
+/// outer one, and one of the input the inner one.
+fn row(
+    input: &mut dyn BufRead,
+    end: u8,
+    separator: u8,
+    out: &mut impl Write,
+) -> io::Result<io::Result<()>> {
+    // An end of a line that another one may follow.
+    let mut held = false;
+    let mut text = Vec::new();
+    loop {
+        let ready = match input.fill_buf() {
+            Ok([]) => return Ok(Ok(())),
+            Ok(ready) => ready,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Ok(Err(e)),
+        };
+        text.clear();
+        if held {
+            text.push(separator);
+        }
+        text.extend_from_slice(ready);
+        let used = ready.len();
+        input.consume(used);
+        held = text.pop_if(|last| *last == end).is_some();
+        for byte in &mut text {
+            *byte = if *byte == end { separator } else { *byte };
+        }
+        out.write_all(&text)?;
+    }
+}
+
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let diag = Diagnostics("paste");
     if let Err(e) = bu_sys::default_sigpipe() {
@@ -168,6 +201,12 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 let Some(mut input) = diag.input_result(file, open(file), &mut failed) else {
                     continue;
                 };
+                if let [&[separator]] = separators[..] {
+                    let read = row(&mut *input.text, term, separator, out)?;
+                    diag.input_result(file, read, &mut failed);
+                    out.write_all(&[term])?;
+                    continue;
+                }
                 for i in 0.. {
                     let mut first = i > 0;
                     let read = line(&mut input, term, |part| {

@@ -626,6 +626,13 @@ pub fn limit(which: Limit) -> io::Result<[Option<u64>; 2]> {
     Ok(values.map(|v| (v < limits::RLIM_INFINITY).then_some(v)))
 }
 
+/// How many directories a program keeps open to find the names in a tree from them: a quarter
+/// of the files that it may have open (ulimit -n), from 1 to 64. The rest is for the files.
+pub fn most_open() -> usize {
+    let most = limit(Limit::Files).ok().and_then(|[soft, _]| soft);
+    most.map_or(64, |most| (most / 4).clamp(1, 64) as usize)
+}
+
 pub fn set_limit(which: Limit, values: [Option<u64>; 2]) -> io::Result<()> {
     extern "C" {
         fn setrlimit(which: i32, limits: *const [u64; 2]) -> i32;

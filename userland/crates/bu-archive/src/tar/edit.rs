@@ -62,7 +62,7 @@ fn end(file: &mut File, o: &mut Options) -> Result<(u64, Times)> {
     let prefix = probe(file)?;
     if prefix.is_empty() {
         // An empty archive is a record that was read too.
-        let mut records = progress::Records { inner: file, options: o };
+        let mut records = progress::Records { inner: file, options: o, bulk: false };
         let _ = records.read(&mut [0; 512])?;
         return Ok((0, times));
     }
@@ -83,6 +83,7 @@ fn end(file: &mut File, o: &mut Options) -> Result<(u64, Times)> {
     let records = progress::Records {
         inner: &*file,
         options: o,
+        bulk: false,
     };
     let mut r = input(BufReader::with_capacity(o.blocking.buffer(), records));
     let mut global = Pax::default();
@@ -168,6 +169,7 @@ fn concatenate(o: &Options, dest: Identity, tail: Tail, pos: u64) -> Result<()> 
         inner: progress::Records {
             inner: standard::Sink::new(o, tail),
             options: o,
+            bulk: false,
         },
         pos,
         failed: false,

@@ -17,10 +17,25 @@ enum Handle<'a> {
     Open(&'a File),
     #[cfg(any(target_os = "linux", target_os = "breenix"))]
     Pin(File, Entry<'a>, bool),
+    /// A name that nobody else can give to another file.
+    #[cfg(target_os = "linux")]
+    Name(Entry<'a>),
     #[cfg(target_os = "freebsd")]
     Held(File),
     #[cfg(target_os = "macos")]
     Name(Entry<'a>, bool),
+}
+
+impl<'a> Found<'a> {
+    /// The file with a name in a directory where nobody else can put another one in its place.
+    /// So it needs no handle, where the system can change a file by its name and never follows
+    /// a link there. A name that is not there can fail as late as in the call that uses it.
+    pub fn named(at: Entry<'a>) -> io::Result<Self> {
+        #[cfg(target_os = "linux")]
+        return Ok(Self(Handle::Name(at)));
+        #[cfg(not(target_os = "linux"))]
+        Self::open(at, false)
+    }
 }
 
 /// What `Found::look` sees.
@@ -39,6 +54,12 @@ impl Look {
     }
     pub fn is_symlink(&self) -> bool {
         self.mode & crate::S_IFMT == crate::S_IFLNK
+    }
+    /// Whether nobody but the user ME and the superuser can put another file in the place of
+    /// one in this directory. The mode shows it for an access control list too, as the most
+    /// that the list gives is in the bits of the group (acl(5)).
+    pub fn is_kept_by(&self, me: u32) -> bool {
+        self.is_dir() && self.mode & 0o022 == 0 && (self.uid == 0 || self.uid == me)
     }
 }
 impl From<std::fs::Metadata> for Look {
@@ -71,20 +92,29 @@ impl<'a> Found<'a> {
         Ok(Self(Handle::Pin(at.pin(follow, false)?, at, follow)))
     }
 
-    fn file(&self) -> &File {
-        match &self.0 {
-            Handle::Open(file) => file,
-            Handle::Pin(file, ..) => file,
-        }
-    }
-
     pub fn look(&self) -> io::Result<Look> {
-        self.file().metadata().map(Look::from)
+        match &self.0 {
+            Handle::Open(file) => file.metadata().map(Look::from),
+            Handle::Pin(file, ..) => file.metadata().map(Look::from),
+            #[cfg(target_os = "linux")]
+            Handle::Name(at) => at.status().map(|s| Look {
+                dev: s.st_dev,
+                ino: s.st_ino,
+                mode: s.st_mode,
+                uid: s.st_uid,
+                gid: s.st_gid,
+            }),
+        }
     }
 
     pub fn chown(&self, uid: Option<u32>, gid: Option<u32>) -> io::Result<()> {
         use std::os::fd::AsRawFd;
-        let file = self.file();
+        let file = match &self.0 {
+            Handle::Open(file) => *file,
+            Handle::Pin(file, ..) => file,
+            #[cfg(target_os = "linux")]
+            Handle::Name(at) => return at.set_owner_nofollow(id(uid), id(gid)),
+        };
         let (fd, own, group) = (
             file.as_raw_fd() as usize,
             id(uid) as usize,
@@ -114,6 +144,11 @@ impl<'a> Found<'a> {
                 Some(result) => result,
                 None => named_mode(file, *at, *follow, mode),
             },
+            #[cfg(target_os = "linux")]
+            Handle::Name(at) => match at.set_mode_nofollow(mode) {
+                Err(e) if is_unknown(&e) => Self::open(*at, false)?.set_mode(mode),
+                result => result,
+            },
         }
     }
 }
@@ -141,6 +176,28 @@ fn permissions(mode: u32) -> std::fs::Permissions {
     std::os::unix::fs::PermissionsExt::from_mode(mode)
 }
 
+/// Whether a system call may be one that the kernel, or a filter, does not know.
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+fn is_unknown(e: &io::Error) -> bool {
+    matches!(e.raw_os_error(), Some(38 | crate::errno::EPERM))
+}
+
+#[cfg(target_os = "linux")]
+impl Entry<'_> {
+    /// fchmodat2(2), which older kernels lack. It fails for a link.
+    fn set_mode_nofollow(&self, mode: u32) -> io::Result<()> {
+        use std::os::{fd::AsRawFd, unix::ffi::OsStrExt};
+        const AT_FDCWD: i32 = -100;
+        const AT_SYMLINK_NOFOLLOW: usize = 0x100;
+        let dir = self.parent.map_or(AT_FDCWD, |dir| dir.as_raw_fd()) as usize;
+        let name = std::ffi::CString::new(self.name.as_os_str().as_bytes())?;
+        let name = name.as_ptr() as usize;
+        let args = [dir, name, mode as usize, AT_SYMLINK_NOFOLLOW, 0, 0];
+        // SAFETY: the kernel only reads the terminated name, which outlives the call.
+        unsafe { call(crate::calls::shared::FCHMODAT2, args) }.map(drop)
+    }
+}
+
 /// Set the mode of what an O_PATH descriptor holds. fchmodat2(2) does it from Linux 6.6 on,
 /// and its name in /proc/self/fd does it before (proc(5)). A filter of system calls can
 /// answer EPERM for a call that it does not know. Breenix has the call since it takes such
@@ -153,7 +210,7 @@ fn held_mode(file: &File, mode: u32) -> Option<io::Result<()>> {
     let args = [fd as usize, name, mode as usize, AT_EMPTY_PATH, 0, 0];
     // SAFETY: fchmodat2(2) only reads the terminated empty name. Std's fchmod refuses O_PATH.
     match unsafe { call(crate::calls::shared::FCHMODAT2, args) } {
-        Err(e) if matches!(e.raw_os_error(), Some(38 | crate::errno::EPERM)) => {}
+        Err(e) if is_unknown(&e) => {}
         result => return Some(result.map(drop)),
     }
     if cfg!(target_os = "breenix") {
@@ -376,6 +433,25 @@ fn a_change_reaches_what_was_found() -> io::Result<()> {
     })();
     fs::remove_dir_all(&root)?;
     result
+}
+
+#[test]
+fn only_a_directory_that_nobody_else_writes_is_kept() {
+    let look = |mode, uid| Look {
+        dev: 1,
+        ino: 1,
+        mode,
+        uid,
+        gid: 0,
+    };
+    let dir = crate::S_IFDIR;
+    assert!(look(dir | 0o755, 7).is_kept_by(7));
+    assert!(look(dir | 0o755, 0).is_kept_by(7));
+    assert!(!look(dir | 0o755, 8).is_kept_by(7));
+    assert!(!look(dir | 0o775, 7).is_kept_by(7));
+    assert!(!look(dir | 0o757, 7).is_kept_by(7));
+    assert!(!look(dir | 0o1777, 0).is_kept_by(7));
+    assert!(!look(crate::S_IFREG | 0o644, 7).is_kept_by(7));
 }
 
 /// A kernel that refuses AT_EMPTY_PATH for an O_PATH descriptor, as Breenix's did: a filter

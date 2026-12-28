@@ -4,7 +4,7 @@
 
 Print an arithmetic sequence.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [31 test cases](../../userland/seq/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [32 test cases](../../userland/seq/suite).
 
 > [!NOTE]
 > **Limits:** Numbers have the precision of a double, about 16 digits. The original's have more on many machines. So a format with more digits, such as %.17g, shows others than the original, and the last number can be missing there: with it, seq 0.1 0.1 0.3 prints two numbers, and the original three.

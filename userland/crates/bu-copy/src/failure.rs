@@ -39,7 +39,13 @@ pub(crate) fn just_created(src: &Path, dst: &Path) -> io::Error {
     said(io::ErrorKind::AlreadyExists, text)
 }
 
-pub(crate) fn cannot(action: &str, path: &Path) -> impl FnOnce(io::Error) -> io::Error {
-    let text = format!("cannot {action} {}", bu_quote::diagnostic(path));
-    |error| failed(error, || text)
+pub(crate) fn cannot<'a>(
+    action: &'a str,
+    path: &'a Path,
+) -> impl FnOnce(io::Error) -> io::Error + 'a {
+    move |error| {
+        failed(error, || {
+            format!("cannot {action} {}", bu_quote::diagnostic(path))
+        })
+    }
 }

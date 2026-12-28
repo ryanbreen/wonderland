@@ -13,6 +13,7 @@ pub use patch::{
 };
 pub use render::{Format, IncompleteEd};
 pub use rows::split_lines;
+use rows::Id;
 use std::{borrow::Cow, ops::Range};
 
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
@@ -82,19 +83,16 @@ impl Diff<'_> {
 }
 
 fn lines(input: &[u8], strip: bool) -> Vec<Line<'_>> {
-    split_lines(input)
-        .into_iter()
-        .map(|line| {
-            if strip {
-                if let Some(s) = line.strip_suffix(b"\r\n") {
-                    let mut v = s.to_vec();
-                    v.push(b'\n');
-                    return Cow::Owned(v);
-                }
+    rows::lines(input, |line| {
+        if strip {
+            if let Some(s) = line.strip_suffix(b"\r\n") {
+                let mut v = s.to_vec();
+                v.push(b'\n');
+                return Cow::Owned(v);
             }
-            Cow::Borrowed(line)
-        })
-        .collect()
+        }
+        Cow::Borrowed(line)
+    })
 }
 
 fn content(s: &[u8]) -> &[u8] {
@@ -172,15 +170,16 @@ pub fn compare_lines(
     changes.into_iter().map(|c| (c.old, c.new)).collect()
 }
 
-fn edits<L: AsRef<[u8]> + PartialEq>(a: &[L], b: &[L], options: &Options) -> Vec<Change> {
-    let (ids, kinds) = rows::number([a, b], |line| key(line.as_ref(), options));
+fn edits<L: AsRef<[u8]>>(a: &[L], b: &[L], options: &Options) -> Vec<Change> {
     // Lines that only count as the same do not end the comparison early.
-    let start = a.iter().zip(b).take_while(|(x, y)| x == y).count();
+    let same = |(x, y): &(&L, &L)| bu_bytes::same(x.as_ref(), y.as_ref());
+    let start = a.iter().zip(b).take_while(same).count();
     let rest = a[start..].iter().rev().zip(b[start..].iter().rev());
-    let tail = rest.take_while(|(x, y)| x == y).count();
+    let tail = rest.take_while(same).count();
     let [start, tail] = [start, tail].map(|n| n.saturating_sub(options.horizon));
-    let (a, b) = ids.split_at(a.len());
-    let (a, b) = (&a[start..a.len() - tail], &b[start..b.len() - tail]);
+    let middle = [&a[start..a.len() - tail], &b[start..b.len() - tail]];
+    let (ids, kinds) = rows::number(middle, |line| key(line.as_ref(), options));
+    let [a, b] = [&ids[0][..], &ids[1][..]];
 
     let mut deleted = vec![true; a.len()];
     let mut inserted = vec![true; b.len()];
@@ -190,10 +189,10 @@ fn edits<L: AsRef<[u8]> + PartialEq>(a: &[L], b: &[L], options: &Options) -> Vec
         inserted[j] = false;
     };
     let (rows_a, rows_b) = candidates(a, b, kinds, options);
-    let x: Vec<_> = rows_a.iter().map(|&i| a[i]).collect();
-    let y: Vec<_> = rows_b.iter().map(|&j| b[j]).collect();
+    let x: Vec<_> = rows_a.iter().map(|&i| a[i as usize]).collect();
+    let y: Vec<_> = rows_b.iter().map(|&j| b[j as usize]).collect();
     search(&x, &y, kinds, options, &mut |i, j| {
-        retain(rows_a[i], rows_b[j])
+        retain(rows_a[i] as usize, rows_b[j] as usize)
     });
     slide(a, &mut deleted, &inserted);
     slide(b, &mut inserted, &deleted);
@@ -230,16 +229,11 @@ fn edits<L: AsRef<[u8]> + PartialEq>(a: &[L], b: &[L], options: &Options) -> Vec
 /// the notes, `A` is a line that the other file lacks and `F` is one that it holds once
 /// more than the limit. The other file offers each `F` in its place, so an `F` that is
 /// reported as changed was set aside.
-fn candidates(
-    a: &[usize],
-    b: &[usize],
-    kinds: usize,
-    options: &Options,
-) -> (Vec<usize>, Vec<usize>) {
-    let count = |rows: &[usize]| {
-        let mut counts = vec![0usize; kinds];
+fn candidates(a: &[Id], b: &[Id], kinds: usize, options: &Options) -> (Vec<u32>, Vec<u32>) {
+    let count = |rows: &[Id]| {
+        let mut counts = vec![0u32; kinds];
         for &id in rows {
-            counts[id] += 1;
+            counts[id as usize] += 1;
         }
         counts
     };
@@ -253,10 +247,11 @@ fn candidates(
         // of real files was 7,176. Past it the A are left out, and the script is as short but
         // can be another one.
         const ABSENT_ROWS: usize = 10_000;
-        let absent =
-            |rows: &[usize], counts: &[usize]| rows.iter().filter(|&&id| counts[id] == 0).count();
+        let absent = |rows: &[Id], counts: &[u32]| {
+            rows.iter().filter(|&&id| counts[id as usize] == 0).count()
+        };
         if absent(a, &in_b) + absent(b, &in_a) <= ABSENT_ROWS {
-            return ((0..a.len()).collect(), (0..b.len()).collect());
+            return ((0..a.len() as u32).collect(), (0..b.len() as u32).collect());
         }
     }
     (
@@ -267,14 +262,14 @@ fn candidates(
 
 /// The indices of the rows of one side that take part, by how often each row occurs on the
 /// other side.
-fn informative(rows: &[usize], counts: &[usize], options: &Options) -> Vec<usize> {
+fn informative(rows: &[Id], counts: &[u32], options: &Options) -> Vec<u32> {
     // One line among 50 to 5,000 lines, K times in the other file, bisected over K: it is
     // set aside from K = 6 in a file of 50 or 200 lines, 11 at 400, 21 at 2,000, and 41 at
     // 5,000, whatever the size of the other file. Bisected over the size of its own file,
     // the limit doubles at 256, 1,024, 4,096, 16,384, and 65,536 lines, and it has doubled
     // again at 262,144. Only the part between the common ends counts, for the size and for
     // K, with the lines of the ends that --horizon-lines keeps.
-    const FREQUENT: usize = 5;
+    const FREQUENT: u32 = 5;
     const FIRST_DOUBLING: usize = 256;
     const GROWTH: usize = 4;
     let mut limit = FREQUENT;
@@ -283,7 +278,8 @@ fn informative(rows: &[usize], counts: &[usize], options: &Options) -> Vec<usize
         limit *= 2;
         size *= GROWTH;
     }
-    let mut kept: Vec<_> = rows.iter().map(|&id| counts[id] != 0).collect();
+    let count = |id: Id| counts[id as usize];
+    let mut kept: Vec<_> = rows.iter().map(|&id| count(id) != 0).collect();
     if !options.minimal && counts.iter().any(|&n| n > limit) {
         // A run is a stretch of A and F, up to a line that the other file holds 1 to LIMIT
         // times or an end of the part. An F at either end of a run stays, and does not
@@ -293,7 +289,7 @@ fn informative(rows: &[usize], counts: &[usize], options: &Options) -> Vec<usize
         while start < rows.len() {
             let len = rows[start..]
                 .iter()
-                .take_while(|&&id| counts[id] == 0 || counts[id] > limit)
+                .take_while(|&&id| count(id) == 0 || count(id) > limit)
                 .count();
             let run = &mut kept[start..start + len];
             if let Some(first) = run.iter().position(|&frequent| !frequent) {
@@ -303,7 +299,14 @@ fn informative(rows: &[usize], counts: &[usize], options: &Options) -> Vec<usize
             start += len + 1;
         }
     }
-    (0..rows.len()).filter(|&i| kept[i]).collect()
+    let mut places = Vec::with_capacity(rows.len());
+    places.extend(
+        (0u32..)
+            .zip(&kept)
+            .filter(|(_, &kept)| kept)
+            .map(|(i, _)| i),
+    );
+    places
 }
 
 /// Set aside the frequent rows of one run, which starts and ends with an absent one. On
@@ -365,8 +368,8 @@ fn set_aside(kept: &mut [bool]) {
 
 /// Find the pairs of rows that stay.
 fn search(
-    x: &[usize],
-    y: &[usize],
+    x: &[Id],
+    y: &[Id],
     kinds: usize,
     options: &Options,
     retain: &mut impl FnMut(usize, usize),
@@ -415,8 +418,8 @@ fn search(
 /// The numbers are the steps that are left, the rows that `pairs` may still go over, and how
 /// many rows two sides can have for it to try them.
 fn bisect(
-    a: &[usize],
-    b: &[usize],
+    a: &[Id],
+    b: &[Id],
     kinds: usize,
     known: Option<Edits>,
     minimal: bool,
@@ -456,7 +459,7 @@ fn bisect(
         depth = depth.max(*deeper);
         let deep = known.is_some_and(|known| known.exact && known.most > 2 * depth);
         if !deep {
-            match frontiers(a, b, depth.min(limit)) {
+            match frontiers(a, b, depth.min(limit), &mut memory.fronts) {
                 Ok(split) => return Some(split),
                 Err(split) => best = Some(split),
             }
@@ -483,7 +486,10 @@ fn bisect(
     // Every row that both sides have is in too many pairs.
     match best {
         Some(split) if !minimal => Some(split),
-        _ => frontiers(a, b, if minimal { limit } else { depth }).map_or_else(Some, Some),
+        _ => {
+            let depth = if minimal { limit } else { depth };
+            frontiers(a, b, depth, &mut memory.fronts).map_or_else(Some, Some)
+        }
     }
 }
 
@@ -491,42 +497,46 @@ fn bisect(
 /// furthest x reached on diagonal k=x-y. Reverse coordinates count from
 /// the opposite corner. The first overlap bisects a shortest edit path.
 /// Without one up to `depth`, the error is the end of the path with the most matches.
-fn frontiers(a: &[usize], b: &[usize], depth: usize) -> Result<Split, Split> {
+fn frontiers(a: &[Id], b: &[Id], depth: usize, fronts: &mut [Vec<i32>; 2]) -> Result<Split, Split> {
     let (n, m) = (a.len() as isize, b.len() as isize);
     let depth = depth as isize;
     let delta = n - m;
     let idx = |k: isize| (depth + 1 + k) as usize;
-    let mut front = vec![-1isize; 2 * depth as usize + 3];
-    front[idx(1)] = 0;
-    let mut back = front.clone();
+    for front in fronts.iter_mut() {
+        front.clear();
+        front.resize(2 * depth as usize + 3, -1);
+        front[idx(1)] = 0;
+    }
+    let [front, back] = fronts;
     let mut best = (0, (n / 2, m / 2));
     for d in 0..=depth {
         for reverse in [false, true] {
             let (v, other) = if reverse {
-                (&mut back, &front)
+                (&mut *back, &*front)
             } else {
-                (&mut front, &back)
+                (&mut *front, &*back)
             };
             let previous = if reverse { d } else { d - 1 };
             for offset in (-d..=d).step_by(2) {
                 let k = if reverse { offset } else { -offset };
-                let mut x = if k == -d || (k != d && v[idx(k - 1)] < v[idx(k + 1)]) {
-                    v[idx(k + 1)]
+                let (left, right) = (v[idx(k - 1)] as isize, v[idx(k + 1)] as isize);
+                let mut x = if k == -d || (k != d && left < right) {
+                    right
                 } else {
-                    v[idx(k - 1)] + 1
+                    left + 1
                 };
                 let mut y = x - k;
-                while x < n && y < m {
-                    let (i, j) = if reverse {
-                        (n - 1 - x, m - 1 - y)
+                if x < n && y < m {
+                    let (i, j) = (x as usize, y as usize);
+                    let same = |(one, other): &(&Id, &Id)| one == other;
+                    let run = if reverse {
+                        let (a, b) = (&a[..a.len() - i], &b[..b.len() - j]);
+                        a.iter().rev().zip(b.iter().rev()).take_while(same).count()
                     } else {
-                        (x, y)
+                        a[i..].iter().zip(&b[j..]).take_while(same).count()
                     };
-                    if a[i as usize] != b[j as usize] {
-                        break;
-                    }
-                    x += 1;
-                    y += 1;
+                    x += run as isize;
+                    y += run as isize;
                 }
                 // Each edit consumes one row and each match consumes two.
                 // Keep the earliest path on ties so extra edits cannot
@@ -535,11 +545,12 @@ fn frontiers(a: &[usize], b: &[usize], depth: usize) -> Result<Split, Split> {
                 if matches > best.0 {
                     best = (matches, if reverse { (n - x, m - y) } else { (x, y) });
                 }
-                v[idx(k)] = x;
+                // `number` takes no more lines than fit.
+                v[idx(k)] = x as i32;
                 let opposite = delta - k;
                 if (delta & 1) == isize::from(!reverse)
                     && opposite.abs() <= previous
-                    && x + other[idx(opposite)] >= n
+                    && x + other[idx(opposite)] as isize >= n
                 {
                     if reverse {
                         let at = ((n - x) as usize, (m - y) as usize);
@@ -559,7 +570,7 @@ fn frontiers(a: &[usize], b: &[usize], depth: usize) -> Result<Split, Split> {
 
 // Index each gap by the number of unchanged rows before it. Prefer to
 // join neighboring runs, then align deletions with insertions in that gap.
-fn slide(rows: &[usize], changed: &mut [bool], other: &[bool]) {
+fn slide(rows: &[Id], changed: &mut [bool], other: &[bool]) {
     let mut gaps = vec![false; other.len() + 1];
     let mut rank = 0;
     for &edit in other {
