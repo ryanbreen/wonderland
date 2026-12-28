@@ -73,7 +73,7 @@ DESTINATION is \[USER@]HOST\[:PATH] or `sftp://[USER@]HOST[:PORT][/PATH]`. An IP
   Keep times and rights. Without it, a file that is there keeps its own. A new file gets the rights of the source, less those that umask takes, and you can always write to one that comes here.
 
 - **`-a`**\
-  Go on with copies that broke off. Before that, sftp compares what is there with the source, also when both have the same size: the last 64 KiB, and 15 places of 4 KiB in front of that, or all of a file up to 124 KiB. If they differ, as after a copy over an older file that broke off, it says so and copies all of the file. If they cannot be compared, as when you can only write to the file at the server, it says that, and goes on at the end. A file that is longer than the source stays as it is, and that is an error. When the connection breaks again and again before a copy is past the end of the older file, each one begins anew. Remove the older file first then.
+  Go on with copies that broke off. Before that, sftp compares what is there with the source, also when both have the same size: the last 64 KiB for a get and the last 4 MiB for a put, and 15 places of 4 KiB in front of that. If they differ, as after a copy over an older file that broke off, or where a write failed, it says so and copies all of the file. If they cannot be compared, as when you can only write to the file at the server, it says that, and copies all of the file too. A file that is longer than the source stays as it is, and that is an error. When the connection breaks again and again before a copy is past the end of the older file, each one begins anew. Remove the older file first then.
 
 - **`-f`**\
   Have each copy on the disk before the next one begins. A server has to support that for copies that go there.
@@ -210,13 +210,13 @@ Blanks separate the words of a command. A word with blanks in it needs quotes, o
 
 ## Limits
 
-The file `.editrc` is not read, so the keys cannot be changed. A folder with more than about two million files is an error, so that a server without an end does not fill the memory. Tab leaves out a name that has a control character in it, such as a newline. `-a` cannot tell when a file differs only between the places that it compares, so when a copy over an older file broke off, or an error said that a file can have a gap, copy all of it again without `-a`.
+The file `.editrc` is not read, so the keys cannot be changed. A folder with more than about two million files is an error, so that a server without an end does not fill the memory. Tab leaves out a name that has a control character in it, such as a newline. `-a` cannot tell when a file differs only between the places that it compares, so when a copy over an older file broke off, copy all of it again without `-a`. It always finds the gap of a new file in which a write failed, if sftp or scp of this version made it.
 
 These differ from the original on purpose, because it can lose a file or a part of one:
 
 - A put or a get of a file onto itself, as with a server on this computer, leaves it as it is, with what another program adds to its end in the meantime. The original leaves an empty file.
 - When a copy breaks off, a file that was there keeps its length, with its old end behind the part that arrived, because it can be the source itself, or have something new from another program. The original cuts it.
-- `-a`, reget, and reput compare what is there with the source first, and copy all of a file that differs. The original goes on at its end, which makes a file of two when an older one was there, and says nothing.
+- `-a`, reget, and reput compare what is there with the source first, and copy all of a file that differs. The original goes on at its end, which makes a file of two when an older one was there, and says nothing. It also goes on with a file at the server that cannot be read.
 - A put of a file that another program makes shorter in the meantime is an error, and what arrived stays. The original says nothing.
 - A file of a server that ends before the size that the server told is an error, and what arrived stays. The original says nothing. The files of `/sys` always have less in them than their size says, and are no error.
 
@@ -231,7 +231,7 @@ It differs from the original here too:
 - Without `-p`, a folder that is there already keeps its rights, and a new one gets those of the source less umask, there as here. The original gives it the rights of the source in some cases, past umask, so that others could then get into a folder that was private.
 - `-p` gives folders the exact rights too. The original leaves out those that umask takes, and changes no folder here that it can write to.
 - A folder that a pattern has to go through and that cannot be read is an error, and what other folders have is copied all the same. The original shows it, and goes on as if nothing was missing.
-- `-B` with more than the server takes is lowered to that. With a put, the original ends then, and leaves an empty file. `-B` above 524288 and `-R` above 1024 are errors. The original takes more for a get.
+- `-B` with more than the server takes is lowered to that. With a put, the original ends then, and leaves an empty file. `-B` above 524288 and `-R` above 1024 are errors. The original takes more for a get. A put has no more than 4 MiB on its way at once, whatever `-B` and `-R` say, so that `-a` finds what a failed write left.
 - reput copies a file that is not there yet. The original fails.
 - cd without a PATH goes to where the session began. `^C` ends a copy at once, where the original first waits for what is on its way.
 - A server that names a file ../x, or with a slash in it, gets an error, and nothing is written.

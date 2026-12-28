@@ -113,6 +113,11 @@ pub const SPACES: [&str; 11] = [
 /// The most that a message can have.
 const MOST: usize = 1 << 20;
 
+/// The most bytes of an upload that are on their way at once, whatever `Pace` says. A server can refuse a
+/// write and take those behind it, so this is also how far in front of the end of a file the gap can
+/// be that a broken upload leaves. Who goes on with such a file compares that much of it.
+pub const UNSURE: u64 = 4 << 20;
+
 /// How much is on its way at once.
 #[derive(Clone, Copy, Debug)]
 pub struct Pace {
@@ -828,6 +833,13 @@ impl<C: Carrier> Download<'_, C> {
         }
         Ok(())
     }
+    pub fn pace(&self) -> Pace {
+        self.sftp.pace
+    }
+    /// Places of the file, as with `Sftp::read_places`. What comes next stays the same.
+    pub fn read_places(&mut self, places: &[(u64, usize)]) -> Result<Vec<Vec<u8>>> {
+        self.sftp.read_places(&self.handle, places)
+    }
     /// How long the server says the open file is now, if it says that.
     pub fn size_now(&mut self) -> Result<Option<u64>> {
         let handle = &self.handle.0;
@@ -970,6 +982,7 @@ enum Job {
 impl<C: Carrier> Upload<'_, C> {
     pub fn write(&mut self, bytes: &[u8]) -> Result<()> {
         let Pace { piece, ahead } = self.sftp.pace;
+        let ahead = ahead.min(UNSURE as usize / piece).max(1);
         for piece in bytes.chunks(piece) {
             if self.sent.len() >= ahead {
                 // Half of them at once, so that few packets carry them.
@@ -1043,6 +1056,10 @@ impl<C: Carrier> Upload<'_, C> {
             self.take()?;
         }
         Ok(waited)
+    }
+    /// What the server answered to that, if it is known.
+    pub fn began(&self) -> Option<u64> {
+        self.began
     }
     fn ask_size(&mut self, job: Job) -> Result<()> {
         let handle = &self.handle.0;

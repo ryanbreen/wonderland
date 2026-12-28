@@ -169,6 +169,12 @@ class Between:
             Path("log").write_text("")
             return answer
         answer = pass_on(body)
+        # After so many requests of one kind, another program is at work, as the file `then` says.
+        if what == "then" and kind == int(how.partition("-")[0]):
+            self.seen += 1
+            if self.seen == int(how.partition("-")[2]):
+                for line in Path("then").read_text().splitlines():
+                    os.rename(*line.split())
         # How much of a file goes each way.
         if self.kind == "count" and (kind == 6 or answer[0] == 103):
             at = 17 + struct.unpack(">I", body[5:9])[0]
@@ -321,6 +327,65 @@ class Copies(unittest.TestCase):
         self.assertEqual(self.sftp("put new there/old").returncode, 0)
         self.assertEqual(Path("there/old").read_bytes(), new)
 
+    def test_a_gap_is_found_when_the_copy_goes_on(self):
+        new = os.urandom(12_000_000)
+        # The third write fails, and all that are on their way behind it arrive.
+        for size, *options in ((3_000_000, "-B", "32768", "-R", "128"), (len(new),), (len(new), "-R", "1024"), (len(new), "-B", "1000", "-R", "1024")):
+            with self.subTest(size=size, options=options):
+                Path("new").write_bytes(new[:size])
+                Path("there/new").unlink(missing_ok=True)
+                words = [binary / "sftp", *options, "-b", "-", "-D", self.bad("write")]
+                done = subprocess.run(words, input="put new there/new\n", capture_output=True, text=True, timeout=60)
+                self.assertEqual(done.returncode, 1)
+                self.assertIn("can have a gap", done.stderr)
+                left = Path("there/new").read_bytes()
+                gap = next(at for at in range(len(left)) if left[at] != new[at])
+                self.assertTrue(0 < len(left) - gap <= 4 << 20, (gap, len(left)))
+                done = self.sftp("reput new there/new")
+                self.assertTrue(Path("there/new").read_bytes() == new[:size], "a gap")
+                self.assertEqual((done.returncode, done.stderr.count("differs from")), (0, 1), done.stderr)
+
+    def test_what_another_program_does_while_a_copy_compares_makes_no_file_of_two(self):
+        new, other = os.urandom(3_000_000), os.urandom(3_000_000)
+        part = new[:2_000_000]
+        # A get asks for the first bytes that it lacks before it compares, so its second read is the first of that.
+        for command, kind, then, before, after in (
+            # What was compared gets another name. The copy goes on in it, and makes nothing with a hole.
+            ("reput new there/new", "then-5-1", "there/new there/moved", {"new": new, "there/new": part}, {"there/moved": new}),
+            ("reget there/new new", "then-5-2", "new moved", {"there/new": new, "new": part}, {"moved": new}),
+            # Another file takes the place of the target, or of the source.
+            ("reput new there/new", "then-5-1", "there/new there/moved\nother there/new", {"new": new, "there/new": part, "other": other}, {"there/moved": new, "there/new": other}),
+            ("reget there/new new", "then-5-2", "other there/new", {"there/new": new, "new": part, "other": other}, {"new": new}),
+            # An older target makes room for one that is longer than the source.
+            ("reput new there/new", "then-5-1", "there/new there/moved\nother there/new", {"new": new[:9], "there/new": b"old", "other": other}, {"there/moved": b"old", "there/new": other}),
+            ("reget there/new new", "then-5-2", "new moved\nother new", {"there/new": new[:9], "new": b"old", "other": other}, {"moved": b"old", "new": other}),
+        ):
+            with self.subTest(command=command, then=then, size=len(before["new"])):
+                for path in ("new", "moved", "there/new", "there/moved"):
+                    Path(path).unlink(missing_ok=True)
+                for path, text in before.items():
+                    Path(path).write_bytes(text)
+                Path("then").write_text(then)
+                words = [binary / "sftp", "-b", "-", "-D", self.bad(kind)]
+                done = subprocess.run(words, input=command + "\n", capture_output=True, text=True, timeout=60)
+                for path, text in after.items():
+                    self.assertTrue(Path(path).read_bytes() == text, (path, done.returncode, done.stderr))
+                self.assertEqual(done.returncode, int("changed before" in done.stderr), done.stderr)
+
+    def test_a_log_that_begins_anew_after_its_folder_was_listed_does_not_shorten_the_copy(self):
+        old = os.urandom(2_000_000)
+        Path("there/logs").mkdir()
+        Path("there/logs/log").write_bytes(old)
+        Path("logs").mkdir()
+        Path("logs/log").write_bytes(old[:1_000_000])
+        Path("anew").write_bytes(os.urandom(100_000))
+        Path("then").write_text("anew there/logs/log")
+        words = [binary / "sftp", "-b", "-", "-D", self.bad("then-12-1")]
+        done = subprocess.run(words, input="reget -r there/logs .\n", capture_output=True, text=True, timeout=60)
+        self.assertEqual((done.returncode, Path("anew").exists()), (1, False), done.stderr)
+        self.assertIn("local file is larger than remote", done.stderr)
+        self.assertTrue(Path("logs/log").read_bytes() == old[:1_000_000])
+
     def test_a_copy_over_an_older_file_that_broke_off_is_whole_after_it_goes_on(self):
         new = os.urandom(3_000_000)
         # An older file of any length up to that of the new one, and one with the same end, as disk images have.
@@ -359,8 +424,9 @@ class Copies(unittest.TestCase):
 
     def test_a_copy_that_goes_on_sends_only_the_rest(self):
         new = os.urandom(9_000_000)
-        compared = 16 * 65536
-        for copy, source, target in (("reput", "new", "there/new"), ("reget", "there/new", "new")):
+        # What is compared of the end, and of the rest.
+        for copy, source, target, end in (("reput", "new", "there/new", 4 << 20), ("reget", "there/new", "new", 64 << 10)):
+            compared = end + 15 * 4096
             for there, *options in ((100,), (70_000,), (6_000_000,), (6_000_000, "-B", "5000", "-R", "3"), (len(new) - 1,), (len(new),)):
                 Path(source).write_bytes(new)
                 Path(target).write_bytes(new[:there])
@@ -373,18 +439,25 @@ class Copies(unittest.TestCase):
                 sent = sum(int(line) for line in Path("sent").read_text().split())
                 self.assertTrue(0 <= sent - (len(new) - there) <= min(there, compared), (copy, there, sent))
 
-    def test_a_file_that_cannot_be_read_is_taken_for_the_beginning(self):
+    def test_a_file_that_cannot_be_compared_is_copied_anew(self):
         new = os.urandom(300_000)
         Path("new").write_bytes(new)
         for there in (200_000, len(new)):
-            Path("there/new").write_bytes(new[:there])
+            # As after a copy over an older file that broke off.
+            Path("there/new").write_bytes(new[:100_000] + b"o" * (there - 100_000))
             done = self.sftp("reput new there/new", server="-P read")
             self.assertEqual(done.returncode, 0)
-            self.assertIn("(Permission denied)", done.stderr)
+            self.assertIn("(Permission denied): copying all of it", done.stderr)
             self.assertTrue(Path("there/new").read_bytes() == new)
         if os.getuid() == 0:
             return
-        Path("own").write_bytes(new[:200_000])
+        # A copy that is whole needs no right to write to it.
+        for command, path in (("reput new there/new", "there/new"), ("reget there/new new", "new")):
+            Path(path).chmod(0o400)
+            done = self.sftp(command)
+            self.assertEqual((done.returncode, "cannot" in done.stderr), (0, False), done.stderr)
+            Path(path).chmod(0o600)
+        Path("own").write_bytes(b"o" * 200_000)
         Path("own").chmod(0o200)
         done = self.sftp("reget there/new own")
         self.assertEqual(done.returncode, 0)
@@ -993,7 +1066,7 @@ class Copies(unittest.TestCase):
 if __name__ == "__main__":
     if len(sys.argv) == 2 and sys.argv[1] in ("acks", "names", "home", "empty"):
         Bad(sys.argv[1]).serve()
-    elif len(sys.argv) == 2 and sys.argv[1].partition("-")[0] in ("read", "write", "device", "page", "add", "anew", "count"):
+    elif len(sys.argv) == 2 and sys.argv[1].partition("-")[0] in ("read", "write", "device", "page", "add", "anew", "count", "then"):
         Between(sys.argv[1]).serve()
     elif sys.argv[1:] == ["cut"]:
         left = 300_000
