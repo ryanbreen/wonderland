@@ -266,9 +266,11 @@ impl Real for f64 {
             let guess = self.abs().log10().floor();
             let mut exponent = guess.is_finite().then_some(guess as i32)?;
             let least = 10u64.checked_pow(u32::try_from(places).ok()?)?;
+            let at = |exponent| scaled(*self, usize::try_from(places as i32 - exponent).ok()?);
             for _ in 0..3 {
-                let n = scaled(*self, usize::try_from(places as i32 - exponent).ok()?)?;
-                if n < least {
+                let n = at(exponent)?;
+                // A number just below a power of ten can round up to it with too few digits.
+                if n < least || n == least && at(exponent - 1)? / 10 < least {
                     exponent -= 1;
                 } else if n / 10 >= least {
                     exponent += 1;
@@ -544,7 +546,7 @@ fn field(spec: &str, input: &str, value: Option<&dyn Real>, numbers: &Numbers) -
 #[test]
 fn quick_digits_are_exact_digits() {
     let check = |v: f64| {
-        for places in [0, 1, 2, 3, 5, 6, 9, 14, 17, 19, 25] {
+        for places in [0, 1, 2, 3, 5, 6, 9, 14, 15, 16, 17, 19, 25] {
             assert_eq!(v.fixed(places), format!("{v:.places$}"), "{v:e} {places}");
             let (digits, exponent) = v.digits(places);
             let text = format!("{}e{exponent}", pointed(&digits, places));
@@ -571,7 +573,7 @@ fn quick_digits_are_exact_digits() {
     }
     for n in 0..23 {
         let v = 10f64.powi(n);
-        [v, v.next_down(), v.next_up(), 1. / v, 0.5 / v, 9.5 * v, 0.].map(check);
+        [v, v.next_down(), v * (1. - 1e-15), v.next_up(), 1. / v, 0.5 / v, 9.5 * v, 0.].map(check);
     }
     [f64::MAX, f64::MIN_POSITIVE, 5e-324].map(check);
     assert!(quick > 60_000, "{quick}");

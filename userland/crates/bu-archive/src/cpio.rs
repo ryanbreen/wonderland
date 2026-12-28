@@ -91,10 +91,22 @@ pub fn add(sum: u32, data: &[u8]) -> u32 {
     data.iter().fold(sum, |s, &b| s.wrapping_add(b as u32))
 }
 
+/// Say something about the archive, behind the names that were listed before it.
+fn warn(o: &Options, text: std::fmt::Arguments) -> Result<()> {
+    o.show_lines(true)?;
+    bu_sys::eprintln!("cpio: {text}");
+    Ok(())
+}
+
 /// Whether a header in digits has something else in them, or its name does not end where
 /// it says. Its member is lost, but not those behind it, which the search for the next
 /// header finds.
-fn damaged(r: &mut Input<impl BufRead>, f: Format, fields: &mut [u64; 13]) -> Result<bool> {
+fn damaged(
+    o: &Options,
+    r: &mut Input<impl BufRead>,
+    f: Format,
+    fields: &mut [u64; 13],
+) -> Result<bool> {
     const ODC: [usize; 10] = [6, 6, 6, 6, 6, 6, 6, 11, 6, 11];
     let (widths, base, name): (&[usize], _, _) = match f {
         Format::Newc | Format::Crc => (&[8; 13], 16, 11),
@@ -111,7 +123,7 @@ fn damaged(r: &mut Input<impl BufRead>, f: Format, fields: &mut [u64; 13]) -> Re
         match digits(field, base) {
             Ok(n) => fields[i] = n,
             Err(_) => {
-                bu_sys::eprintln!("cpio: Malformed number {}", field.escape_ascii());
+                warn(o, format_args!("Malformed number {}", field.escape_ascii()))?;
                 bad = true;
             }
         }
@@ -122,13 +134,18 @@ fn damaged(r: &mut Input<impl BufRead>, f: Format, fields: &mut [u64; 13]) -> Re
         let end = r.look(len + size)?.get(len + size - 1);
         bad = end.is_some_and(|&b| b != 0);
         if bad {
-            bu_sys::eprintln!("cpio: malformed header: file name is not nul-terminated");
+            let why = "malformed header: file name is not nul-terminated";
+            warn(o, format_args!("{why}"))?;
         }
     }
     Ok(bad)
 }
 
-pub fn next(r: &mut Input<impl BufRead>, format: &mut Option<Format>) -> Result<Option<Entry>> {
+pub fn next(
+    o: &Options,
+    r: &mut Input<impl BufRead>,
+    format: &mut Option<Format>,
+) -> Result<Option<Entry>> {
     use Format::*;
     let mut h = [0; 110];
     let unknown = format.is_none();
@@ -163,22 +180,24 @@ pub fn next(r: &mut Input<impl BufRead>, format: &mut Option<Format>) -> Result<
             _ => None,
         };
         match found.filter(|f| expected.is_none_or(|old| old == *f)) {
-            Some(f) if !damaged(r, f, &mut fields)? => break f,
+            Some(f) if !damaged(o, r, f, &mut fields)? => break f,
             Some(_) => r.damaged = true,
             None => {}
         }
         let tar = expected.is_none_or(|old| old == V7);
-        if let Some(h) = r.look(if tar { 512 } else { 0 })?.first_chunk::<512>() {
+        // Only tar ends with a block of zeros. In the other formats that is junk.
+        let block = if tar { r.look(512)? } else { &[] };
+        if let Some(h) = block.first_chunk::<512>() {
             if !unknown && junk == 0 && *h == [0; 512] {
                 r.header = r.pos;
                 skip(r, 512)?;
                 return Ok(None);
             }
-            if tar && tar::valid(h) {
+            if tar::valid(h) {
                 break if h[257..262] == *b"ustar" { Ustar } else { V7 };
             }
-            if tar && !unknown && junk == 0 {
-                bu_sys::eprintln!("cpio: invalid header: checksum error");
+            if !unknown && junk == 0 {
+                warn(o, format_args!("invalid header: checksum error"))?;
             }
         }
         skip(r, 1)?;
@@ -187,7 +206,7 @@ pub fn next(r: &mut Input<impl BufRead>, format: &mut Option<Format>) -> Result<
     r.header = r.pos;
     if junk != 0 {
         let s = if junk == 1 { "" } else { "s" };
-        bu_sys::eprintln!("cpio: warning: skipped {junk} byte{s} of junk");
+        warn(o, format_args!("warning: skipped {junk} byte{s} of junk"))?;
     }
     if unknown {
         // A tar archive would show itself in this many bytes.
@@ -439,8 +458,12 @@ impl<'a> Shared<'a> {
         let mut file = self.file;
         let end = file.stream_position()?;
         let used = end.saturating_sub(unread).saturating_sub(self.start);
-        let place = self.start + used.next_multiple_of(self.size);
-        if place < end {
+        let mut place = self.start + used.next_multiple_of(self.size);
+        if place > end {
+            // The last block can be longer than what was read, or than the file.
+            place = place.min(file.metadata()?.len()).max(end);
+        }
+        if place != end {
             file.seek(io::SeekFrom::Start(place))?;
         }
         Ok(())

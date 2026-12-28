@@ -286,7 +286,7 @@ fn members<R: Read>(
         let next = if o.tar {
             tar::next(r, &mut global, failure, o)?
         } else {
-            cpio::next(r, &mut fmt)?
+            cpio::next(o, r, &mut fmt)?
         };
         if std::mem::take(&mut r.damaged) {
             failure.get_or_insert_with(|| io::Error::other(super::Reported));
