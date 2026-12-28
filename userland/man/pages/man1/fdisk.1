@@ -34,8 +34,9 @@ may the place of a new partition. fdisk names what it finds, and \-\-wipe and
 \-\-wipe\-partitions say what a write does with it.
 .SH OPTIONS
 .TP
-.B \-b, \-\-sector\-size 512
-The size of a sector; no other is supported
+.B \-b, \-\-sector\-size SIZE
+Take sectors of 512, 1024, 2048, or 4096 bytes, whatever the disk says. This is for the image of a
+disk with larger sectors, as a file does not tell them
 .TP
 .B \-B, \-\-protect\-boot
 Keep the boot code in the first sector when a new table is written. Without this it is
@@ -152,7 +153,7 @@ The expert menu has i for the disk identifier, f to number the partitions in dis
 order, and p, which shows more columns. For a GPT it also has n for the name of a
 partition, u for its UUID, and A, B, R, and S for its attributes.
 .SH LIMITS
-Disks must have sectors of 512 bytes. A DOS table has four primary partitions, of
+A DOS table has four primary partitions, of
 which one may be extended, with at most 60 logical ones in it. Each of these needs
 a free sector before it for its boot record. An extended partition can't move, lose
 its type, or end before its last logical partition, and there is no second one: the

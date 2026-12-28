@@ -1121,7 +1121,7 @@ pub(super) mod tests {
         let (mut f, node, _) = volume("settled");
         for (at, value) in [
             // The superblock: reserved blocks, clusters, the first inode, a
-            // journal elsewhere, the group's size, and quotas.
+            // journal elsewhere, and the group's size.
             (1024 + 8, 2049),
             (1024 + 28, 1),
             (1024 + 36, 100),
@@ -1129,7 +1129,6 @@ pub(super) mod tests {
             (1024 + 208, 1),
             (1024 + 252, 48 << 16),
             (1024 + 372, 32),
-            (1024 + 576, 12),
         ] {
             let was = read(&mut f, at, 4).unwrap();
             write(&mut f, at, &(value as u32).to_le_bytes()).unwrap();
@@ -1139,8 +1138,9 @@ pub(super) mod tests {
             write(&mut f, at, &was).unwrap();
         }
         // Room for groups without their feature is taken away, and where a journal
-        // is named, there is one in the end.
-        for (at, value, right) in [(1024 + 206, 0x0101u16, 0), (1024 + 224, 12, 8)] {
+        // is named, there is one in the end. A file of quota is not, without the feature.
+        let wrong = [(1024 + 206, 0x0101u16, 0), (1024 + 224, 12, 8), (1024 + 576, 12, 0)];
+        for (at, value, right) in wrong {
             write(&mut f, at, &value.to_le_bytes()).unwrap();
             assert!(repair(&mut f).unwrap().repaired);
             assert!(!repair(&mut f).unwrap().repaired);

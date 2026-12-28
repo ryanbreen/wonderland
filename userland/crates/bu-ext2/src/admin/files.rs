@@ -379,12 +379,22 @@ impl Disk {
         result: &mut Vec<Entry>,
     ) -> Result<()> {
         let inode = self.inode(f, n)?;
-        if !is_directory(&inode) {
+        self.gather_of(f, (n, &inode), removed, result)
+    }
+    /// `gather`, for a caller that has read the directory's inode.
+    pub(super) fn gather_of(
+        &self,
+        f: &mut File,
+        (n, inode): (usize, &[u8]),
+        removed: bool,
+        result: &mut Vec<Entry>,
+    ) -> Result<()> {
+        if !is_directory(inode) {
             return Err(Error::other("Ext2 inode is not a directory "));
         }
-        if is_inline(&inode) {
+        if is_inline(inode) {
             // The number of the parent stands for the first two entries.
-            for (name, inode) in [(&b"."[..], n), (b"..", long(&inode, 40))] {
+            for (name, inode) in [(&b"."[..], n), (b"..", long(inode, 40))] {
                 result.push(Entry {
                     inode,
                     name: name.to_vec(),
@@ -562,6 +572,7 @@ impl Disk {
             writeln!(bu_sys::messages(), "{cmd}: the inodes of group {g}: {text}")
         };
         let bytes = self.inode_bytes();
+        let mut several = Vec::new();
         for g in 0..self.count {
             let group = self.group(f, g)?;
             if group.says(INODES_UNUSED) {
@@ -582,12 +593,33 @@ impl Disk {
                     continue;
                 }
             };
-            for i in 0..(used * bytes).div_ceil(self.size) {
-                let block = match self.block(f, table + i) {
-                    Ok(block) => block,
-                    Err(e) => {
-                        damaged(g, &e)?;
-                        break;
+            // Many blocks are read at a time where each is where it belongs.
+            let plain = self.saved.is_none() && self.copied.is_empty() && self.staged.is_empty();
+            let count = (used * bytes).div_ceil(self.size);
+            for i in 0..count {
+                if plain && i % 32 == 0 {
+                    let many = 32.min(count - i);
+                    several.resize(many * self.size, 0);
+                    let sound = table + i + many <= self.blocks
+                        && read_into(f, (table + i) * self.size, &mut several).is_ok();
+                    if !sound {
+                        several.clear();
+                    }
+                }
+                let one;
+                let at = i % 32 * self.size;
+                let block = if let Some(block) = several.get(at..at + self.size) {
+                    block
+                } else {
+                    match self.block(f, table + i) {
+                        Ok(block) => {
+                            one = block;
+                            &one[..]
+                        }
+                        Err(e) => {
+                            damaged(g, &e)?;
+                            break;
+                        }
                     }
                 };
                 for (k, inode) in block.chunks_exact(bytes).enumerate() {

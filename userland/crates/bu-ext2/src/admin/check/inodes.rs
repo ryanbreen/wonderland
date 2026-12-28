@@ -194,6 +194,8 @@ fn is_root(b: &[u8]) -> bool {
 impl Volume<'_> {
     /// Go through all inodes that were ever used.
     pub fn inodes_pass(&mut self) -> Result<()> {
+        /// How many blocks of inodes are read at once.
+        const PIECE: usize = 32;
         self.own_blocks()?;
         let resize = self.resize_inode()?;
         if self.tally.hidden && !self.looks() {
@@ -205,6 +207,7 @@ impl Volume<'_> {
         self.claim_damaged();
         let bytes = self.disk.inode_bytes();
         let mut orphans = None;
+        let mut table = Vec::new();
         for g in 0..self.count() {
             self.step(g, self.count())?;
             let group = self.group(g);
@@ -224,11 +227,18 @@ impl Volume<'_> {
                 None => used,
             };
             let blocks = (used * bytes).div_ceil(self.disk.size);
-            let table = self.run(group.table, blocks)?;
             // The original looks at files with blocks of pointers or attributes
             // after the others of their group, in the order of those blocks.
             let mut later = Vec::new();
-            for (i, inode) in table.chunks_exact(bytes).take(used).enumerate() {
+            for i in 0..used {
+                // A few blocks at a time stay in the cache of the processor.
+                let at = i % (PIECE * self.disk.size / bytes) * bytes;
+                if at == 0 {
+                    let first = i * bytes / self.disk.size;
+                    let count = PIECE.min(blocks - first);
+                    self.run_into(group.table + first, count, &mut table)?;
+                }
+                let inode = &table[at..at + bytes];
                 let n = g * self.disk.ipg + i + 1;
                 if inode.iter().all(|&b| b == 0) && n != 2 {
                     continue;
@@ -700,7 +710,9 @@ impl Volume<'_> {
     /// Check what belongs to an inode: its blocks, how many there are, its size,
     /// and its attributes.
     fn content(&mut self, n: usize, mut inode: Vec<u8>, resize: bool) -> Result<()> {
-        let before = inode.clone();
+        // Every file comes here, so this memory is used again.
+        let mut before = std::mem::take(&mut self.before);
+        before.clone_from(&inode);
         if n >= self.first_inode() && !self.is_kept(n) && !self.looks() {
             // The names can still say that it is a pipe or a device.
             let special = matches!(kind(&inode), 3..=6);
@@ -891,7 +903,9 @@ impl Volume<'_> {
             }
         }
         self.nodes.set(n, state);
-        if inode == before {
+        let same = inode == before;
+        self.before = before;
+        if same {
             self.checksum(n, &inode)
         } else {
             self.stage_inode(n, inode)
@@ -1486,7 +1500,8 @@ impl Volume<'_> {
         }
     }
     fn extent_blocks(&mut self, n: usize, inode: &[u8], walk: &mut Walk) -> Result<()> {
-        let mut root = inode[40..100].to_vec();
+        let mut root = [0; 60];
+        root.copy_from_slice(&inode[40..100]);
         let (count, room, depth) = (word(&root, 2), word(&root, 4), word(&root, 6));
         let sound =
             word(&root, 0) == 0xf30a && (1..=4).contains(&room) && count <= room && depth <= 5;
@@ -1516,7 +1531,7 @@ impl Volume<'_> {
                 if !self.agree(walk, || problem)? {
                     return Ok(());
                 }
-                root = other;
+                root.copy_from_slice(&other);
             }
         }
         let depth = word(&root, 6);

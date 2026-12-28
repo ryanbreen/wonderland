@@ -46,12 +46,22 @@ utf8 to allow directories that ignore case, and
 strict or nostrict.
 Of several of these lists, only the last counts, as for the reference.
 .TP
+.B \-f
+Give up a journal on another device, which still names this filesystem. When it holds changes,
+these are lost, and \-f has to be given twice.
+.TP
 .BI \-g " GROUP" "\fR, \fP\-u" " USER"
 Let the group or the user, by number or by name, use the reserved blocks.
 .TP
 .BI \-i " N" [dmsw]
 Have the filesystem checked after N days, months of 30 days, seconds, or weeks.
 Without a unit, N counts days. 0 turns that off.
+.TP
+.B \-j
+Add a journal, which makes ext2 into ext3.
+.TP
+.BI \-J " size=" MIB
+Add a journal of this size.
 .TP
 .BI \-L " NAME"
 Set the volume name, of up to 16 bytes.
@@ -69,6 +79,15 @@ journal_data_writeback, nobarrier, block_validity, discard, and nodelalloc.
 Of the three for the journal, one replaces another. This option may be given
 once.
 .TP
+.BR \-O " [^]" \fIFEATURE\fR[,...]
+Add features, or remove them after a caret. What the disk needs for that is made at once, such as
+the journal of has_journal, the list of orphan_file, and the files of quota. After some changes the
+disk needs a check, and tune2fs says so. FEATURES tells which can be changed.
+.TP
+.BR \-Q " [^]" \fIKIND\fR[,...]
+Have the disk count and limit what each user (usrquota), group (grpquota), or project (prjquota)
+has, or stop that after a caret. The files are counted at once.
+.TP
 .BI \-T " TIME"
 Record the time of the last check: now, or YYYYMMDD[hh[mm[ss]]].
 .TP
@@ -82,13 +101,44 @@ e2undo(8) brings it back. The command for that is printed. When FILE is an empty
 is tune2fs\-DEVICE.e2undo in the folder that E2FSPROGS_UNDO_DIR names, or else in
 /var/lib/e2fsprogs. FILE must not be there yet, where the original adds to an older one, and
 when it cannot be made, nothing is changed, where the original goes on without it.
+.SH FEATURES
+Of a disk that is not mounted, \-O can add and remove dir_index, extra_isize, fast_commit,
+has_journal, huge_file, large_file, metadata_csum_seed, orphan_file, project, quota, read\-only, and
+dir_nlink. It can add but not remove extent, flex_bg, large_dir, and uninit_bg, and it can remove
+resize_inode. filetype can be added and removed; with this, and without resize_inode, large_file,
+or huge_file, the disk needs a check by e2fsck \-f before it is mounted. dir_index stays on a disk
+with metadata_csum. 64bit is a matter of resize2fs(8).
+.PP
+To make ext2 into ext4, back it up, and then:
+.PP
+.RS
+.nf
+tune2fs \-O has_journal,extent,uninit_bg,dir_index /dev/sdb1
+e2fsck \-fD /dev/sdb1
+.fi
+.RE
+.PP
+Old files keep their lists of blocks; e2fsck \-E bmap2extent changes them.
+.PP
+To count and limit what users have:
+.PP
+.RS
+.nf
+tune2fs \-Q usrquota,grpquota /dev/sdb1
+.fi
+.RE
+.PP
+A disk that is mounted can get another name, UUID, and other settings of the superblock. A feature
+that needs more than that waits until the disk is unmounted. Changes in the journal of a disk that is
+not mounted are first copied to their places.
+.PP
+Without has_journal, orphan_file goes too, as the kernel does not use the one without the other.
+The reference leaves it, and e2fsck then finds a fault.
 .SH LIMITS
 These stop with an error, and leave the image as it was:
 .IP \(bu 2
-A disk that is mounted or in use. The reference changes it.
-.IP \(bu 2
-A disk whose journal needs to be replayed. The reference replays it. Mount the
-disk and unmount it first.
+A disk that is in use, but not by a mount, and an image file that is mounted or behind a loop device
+in use. The reference changes them.
 .IP \(bu 2
 A disk with multiple mount protection (the mmp feature), or with a feature
 that is not known.
@@ -96,8 +146,14 @@ that is not known.
 \-U on a disk whose checksums start from the UUID, which ext4 has without the
 metadata_csum_seed feature, and on one with a journal on another device.
 .IP \(bu 2
-\-O, \-j, \-J, \-Q, and \-I, which add or remove features or make inodes larger,
-\-f, and the extended options clear_mmp and orphan_file_size.
+\-O with another feature than those of FEATURES, such as metadata_csum, encrypt, casefold, verity,
+ea_inode, stable_inodes, and mmp, which the reference changes.
+.IP \(bu 2
+\-O without has_journal or orphan_file while files that were deleted when they were open wait for
+their end. Run e2fsck first.
+.IP \(bu 2
+\-J with device=, location=, or fast_commit_size=, \-I, which makes inodes larger, and the
+extended options clear_mmp and orphan_file_size.
 .IP \(bu 2
 A user or group above 65535, or a stride above 65535. The superblock has no
 room for it, and the reference stores another number.

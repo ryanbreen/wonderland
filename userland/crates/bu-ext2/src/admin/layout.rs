@@ -409,6 +409,13 @@ impl Disk {
     }
     /// What the bytes of a descriptor say.
     pub(super) fn described(&self, g: usize, d: &[u8]) -> Group {
+        Group {
+            expected: self.group_sum(g, d),
+            ..self.unproved(d)
+        }
+    }
+    /// The same, but for the checksum, which takes the most time.
+    pub(super) fn unproved(&self, d: &[u8]) -> Group {
         let address = |low, high| {
             long(d, low)
                 | if self.desc >= 64 {
@@ -435,7 +442,7 @@ impl Disk {
             unused: number(28, 50),
             flags: word(d, 18),
             sum: word(d, 30),
-            expected: self.group_sum(g, d),
+            expected: None,
             block_map_sum: number(24, 56),
             inode_map_sum: number(26, 58),
         }

@@ -371,6 +371,10 @@ fn attributes(s: &str) -> Result<usize> {
     }
     Ok(value)
 }
+/// The names of attributes, or all of them as a number when one has no name.
+fn attribute_text(value: usize) -> String {
+    attribute_names(value).unwrap_or_else(|_| format!("0x{value:x}"))
+}
 fn attribute_names(value: usize) -> Result<String> {
     if value & 0x0000_ffff_ffff_fff8 != 0 {
         return Err(invalid());
@@ -726,7 +730,7 @@ pub fn dump(out: &mut impl Write, t: &Table, path: &[u8], json: bool) -> Result<
                     quoted(out, p.name.as_bytes())?
                 }
                 if p.attributes != 0 {
-                    write!(out, ",\n            \"attrs\": \"0x{:x}\"", p.attributes)?
+                    write!(out, ",\n            \"attrs\": \"{}\"", attribute_text(p.attributes))?
                 }
             }
             if p.boot {
@@ -854,12 +858,11 @@ pub fn list(
         bytes / sector
     )?;
     if view.cylinders {
-        writeln!(
-            out,
-            "Geometry: 255 heads, 63 sectors/track, {} cylinders\nUnits: cylinders of {CYLINDER} * {sector} = {} bytes",
-            bytes / sector / CYLINDER,
-            CYLINDER * sector
-        )?
+        if table.is_some() {
+            let cylinders = bytes / sector / CYLINDER;
+            writeln!(out, "Geometry: 255 heads, 63 sectors/track, {cylinders} cylinders")?;
+        }
+        writeln!(out, "Units: cylinders of {CYLINDER} * {sector} = {} bytes", CYLINDER * sector)?
     } else {
         writeln!(out, "Units: sectors of 1 * {sector} = {sector} bytes")?
     }
@@ -1021,7 +1024,7 @@ pub fn cell(
         "Start-C/H/S" => return p.positions()[0].clone().into(),
         "End-C/H/S" => return p.positions()[1].clone().into(),
         "Attrs" if t.gpt => {
-            attribute_names(p.attributes).unwrap_or_else(|_| format!("0x{:x}", p.attributes))
+            attribute_text(p.attributes)
         }
         "Attrs" if p.boot => "80".into(),
         "Name" => plain(&p.name),
@@ -1093,19 +1096,18 @@ fn parts(out: &mut impl Write, path: &[u8], t: &Table, view: View<'_>) -> Result
 }
 /// What the table check has to say.
 pub fn verify(out: &mut impl Write, t: &Table) -> Result<()> {
-    let problems = t.problems();
-    if !t.gpt && !problems.is_empty() {
+    let mut problems = t.problems();
+    if t.gpt {
+        let wrong = "MyLBA mismatch with real position at backup header.";
+        problems = t.displaced.then(|| wrong.into()).into_iter().collect();
+    }
+    if !problems.is_empty() {
+        out.flush()?;
         for problem in &problems {
-            writeln!(out, "{problem}")?
+            paint::warn(problem)?;
         }
         let many = if problems.len() == 1 { "" } else { "s" };
-        return writeln!(out, "{} error{many} detected.", problems.len());
-    }
-    if t.displaced {
-        return writeln!(
-            out,
-            "MyLBA mismatch with real position at backup header.\n1 error detected."
-        );
+        return paint::warn(&format!("{} error{many} detected.", problems.len()));
     }
     writeln!(out, "No errors detected.")?;
     if t.gpt {
@@ -1328,6 +1330,14 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
     let mut status = 0;
     let mut shown = false;
     for &path in &p.operands {
+        if action == "verify" {
+            // What is wrong goes to standard error, below the name of its disk.
+            if std::mem::replace(&mut shown, true) {
+                out.write_all(separator(action, view))?;
+            }
+            status = status.max(process(name, path, action, view, out)?);
+            continue;
+        }
         let mut text = Vec::new();
         let failed = process(name, path, action, view, &mut text)?;
         status = status.max(failed);

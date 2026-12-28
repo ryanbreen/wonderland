@@ -58,7 +58,13 @@ fn run(table: &[u32; 256], state: u32, data: &[u8]) -> u32 {
 }
 /// Continue a CRC-32C, which starts at `u32::MAX`.
 pub fn crc32c(state: u32, data: &[u8]) -> u32 {
-    // Eight bytes at a time, as a volume can have gigabytes of them.
+    // A volume can have gigabytes of them.
+    match bu_sys::cpu::fold::<0x82f6_3b78>(state.into(), data) {
+        Some((word, rest)) => tables(tables(0, &word), rest),
+        None => tables(state, data),
+    }
+}
+fn tables(state: u32, data: &[u8]) -> u32 {
     let (eights, rest) = data.as_chunks::<8>();
     let state = eights.iter().fold(state, |state, eight| {
         let all = u64::from_le_bytes(*eight) ^ u64::from(state);
@@ -82,14 +88,14 @@ pub fn crc32_be(state: u32, data: &[u8]) -> u32 {
 /// The checksum of an inode, whose own field counts as zero. The state is that
 /// of the whole filesystem. A small inode keeps the lower half.
 pub fn inode_sum(state: u32, number: usize, inode: &[u8]) -> usize {
-    let mut blank = inode.to_vec();
-    blank[0x7c..0x7e].fill(0);
     let long = inode.len() > 128 && inode[128] >= 4;
-    if long {
-        blank[0x82..0x84].fill(0);
-    }
     let state = crc32c(state, &(number as u32).to_le_bytes());
-    let sum = crc32c(crc32c(state, &inode[100..104]), &blank);
+    let state = crc32c(crc32c(state, &inode[100..104]), &inode[..0x7c]);
+    let mut sum = crc32c(state, &[0, 0]);
+    if long {
+        sum = crc32c(crc32c(sum, &inode[0x7e..0x82]), &[0, 0]);
+    }
+    let sum = crc32c(sum, &inode[if long { 0x84 } else { 0x7e }..]);
     (sum & if long { u32::MAX } else { 0xffff }) as usize
 }
 /// The checksum of a group descriptor, whose own field counts as zero.
@@ -102,6 +108,17 @@ pub fn group_sum(state: u32, group: usize, d: &[u8]) -> usize {
 pub fn group_sum_16(uuid: &[u8], group: usize, d: &[u8]) -> usize {
     let state = crc16(crc16(0xffff, uuid), &(group as u32).to_le_bytes());
     crc16(crc16(state, &d[..30]), &d[32..]) as usize
+}
+
+#[test]
+fn the_instruction_and_the_tables_agree() {
+    let data: Vec<u8> = (0..600u32).map(|i| (i.wrapping_mul(0x9e37_79b1) >> 24) as u8).collect();
+    for start in 0..9 {
+        for end in start..data.len() {
+            let bytes = &data[start..end];
+            assert_eq!(crc32c(0x1234_5678, bytes), tables(0x1234_5678, bytes), "{start}..{end}");
+        }
+    }
 }
 
 #[test]

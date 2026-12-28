@@ -255,7 +255,7 @@ fn run(name: &str, version_line: &str, args: &[OsString], out: &mut impl Write) 
     let modify = label.is_some() || name == "tune2fs" && p.options.iter().any(|o| o.name != "l");
     let mut mounted = false;
     let opened = if modify {
-        bu_probe::image(&device, true).or_else(|e| {
+        bu_probe::image(&device, true).and_then(crate::writable).or_else(|e| {
             // The kernel has the superblock of a mounted device in the same memory, and
             // finds what is changed there. It does not look at an image file again.
             mounted = e.kind() == io::ErrorKind::ResourceBusy

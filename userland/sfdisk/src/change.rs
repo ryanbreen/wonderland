@@ -846,6 +846,12 @@ fn chosen(name: &str, operands: &[&OsStr]) -> Result<Option<Vec<usize>>> {
     Ok(Some(list))
 }
 
+/// Whether one of these areas, in sectors, overlaps the bytes of a part.
+fn hits(areas: &[(usize, usize)], sector: usize, [from, to]: [u64; 2]) -> bool {
+    let hit = |&(at, len): &(usize, usize)| from < ((at + len) * sector) as u64 && ((at * sector) as u64) < to;
+    areas.iter().any(hit)
+}
+
 /// --delete, --activate, --disk-id, and --part-*: change the table that is
 /// there, or print one field of it when no new value is given.
 pub fn action(
@@ -875,7 +881,7 @@ pub fn action(
                 quiet: true,
                 ..mode
             },
-            true,
+            false,
             out,
         )?
     } else {
@@ -892,7 +898,14 @@ pub fn action(
         false => load(&mut f, mode.sector)?,
     };
     let Some(mut t) = table else {
-        return refuse(&[b"does not contain a recognized partition table"]);
+        if what == "activate" {
+            report(name, &[b"toggle boot flags is supported for MBR or PMBR only"])?;
+            return Ok(1);
+        }
+        return refuse(&[match what.starts_with("part-") {
+            true => b"no partition table found".as_slice(),
+            false => b"does not contain a recognized partition table",
+        }]);
     };
     notes(Some(&t))?;
     // Deleting everything needs no knowledge of what goes.
@@ -911,6 +924,18 @@ pub fn action(
             let Some(mut list) = chosen(name, rest)? else {
                 return Ok(1);
             };
+            if !(mode.force || mode.unchecked || mode.no_act) {
+                let gone = |n| list.is_empty() || list.contains(&n);
+                let areas: Vec<_> = t.parts().filter(|(n, _)| gone(*n)).map(|(_, p)| (p.start, p.size)).collect();
+                let used = match bu_probe::held(Path::new(path), &f, false) {
+                    Some(held) => held.parts.iter().any(|&part| hits(&areas, t.sector, part)),
+                    None => bu_probe::in_use(Path::new(path)).ok().flatten().is_some(),
+                };
+                if used {
+                    let why = "a partition that would go is in use; nothing was changed, and --force deletes it all the same";
+                    return refuse(&[why.as_bytes()]);
+                }
+            }
             if list.is_empty() {
                 t.clear();
             }
@@ -1228,10 +1253,7 @@ pub fn discard(name: &str, path: &OsStr, mode: Mode<'_>, out: &mut impl Write) -
     if held.parts.contains(&bu_probe::WHOLE) {
         return refuse("the disk itself is in use, and not only its partitions");
     }
-    let wanted = |[from, to]: [u64; 2]| {
-        let hit = |&(at, len): &(usize, usize)| from < ((at + len) * t.sector) as u64 && ((at * t.sector) as u64) < to;
-        areas.iter().any(hit)
-    };
+    let wanted = |part| hits(&areas, t.sector, part);
     if held.parts.iter().any(|&part| wanted(part)) {
         return refuse("a part that the table leaves free is in use");
     }

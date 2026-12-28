@@ -712,6 +712,7 @@ fn copies_past_group_65535_are_written() {
     put32(&mut sb, 0x24c, last);
     let place = (1 + last * per) * 1024;
     write(&mut f, place, &sb).unwrap();
+    write(&mut f, 1024, &sb).unwrap();
     let mut disk = Disk {
         sb,
         size: 1024,

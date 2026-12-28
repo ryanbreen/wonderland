@@ -20,11 +20,17 @@ impl Volume<'_> {
     /// else that takes the place of one would be lost.
     pub fn check_quota_files(&mut self) -> Result<()> {
         self.strange = [false; 3];
+        let on = self.disk.restrict() & QUOTA != 0;
         for kind in 0..3 {
-            let Some(n) = self.quota_file(kind) else {
+            let n = long(&self.disk.sb, FILES[kind].2);
+            if n == 0 {
                 continue;
-            };
-            let right = if kind < 2 {
+            }
+            // Without the feature nothing is looked for there, but a later check by
+            // another program could still clear the inode.
+            let right = if !on {
+                n == FILES[kind].0 && kind < 2
+            } else if kind < 2 {
                 n == FILES[kind].0
             } else {
                 (self.first_inode()..=self.inodes()).contains(&n) && self.is_quota_file(n)?

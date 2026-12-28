@@ -10,9 +10,10 @@ label. Only the first 16 bytes fit in the superblock. Longer names
 produce a warning. The image may be a file, a
 block device, or a device named as LABEL=NAME or UUID=IDENTIFIER. On a terminal, control characters in the name are spelled out.
 .SH LIMITS
-NAME is refused, and the image stays as it was, for a disk that is mounted or in
-use, for one whose journal needs to be replayed, and for one with multiple mount
-protection (the mmp feature) or a feature that is not known. The reference
-changes the first, and replays the journal of the second.
+A mounted disk gets the name too. When a disk that is not mounted has changes in its journal,
+they are first copied to their places. NAME is refused, and the image stays as it was, for a disk
+that is in use otherwise, for an image file that is mounted or behind a loop device in use, and for one
+with multiple mount protection (the mmp feature) or a feature that is not known. The reference
+changes all of these.
 .SH SEE ALSO
 tune2fs(8)
