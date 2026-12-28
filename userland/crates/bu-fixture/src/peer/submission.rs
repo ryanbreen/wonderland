@@ -5,10 +5,21 @@ use std::{
     net::{Ipv4Addr, TcpListener, TcpStream},
 };
 
+/// Say what came in place of what was due. An empty text is the end of the connection.
+fn expect(ok: bool, due: &str, got: &[u8]) -> io::Result<()> {
+    if ok {
+        return Ok(());
+    }
+    let got = got.escape_ascii();
+    Err(io::Error::other(format!(
+        "loopback exchange mismatch: {due} was due, and \"{got}\" came"
+    )))
+}
+
 fn read(input: &mut BufReader<TcpStream>) -> io::Result<Vec<u8>> {
     let mut line = Vec::new();
     input.take(4096).read_until(b'\n', &mut line)?;
-    check(line.ends_with(b"\r\n"))?;
+    expect(line.ends_with(b"\r\n"), "a whole line", &line)?;
     line.truncate(line.len() - 2);
     Ok(line)
 }
@@ -141,9 +152,15 @@ pub(super) fn smtp(stream: TcpStream, port: u16) -> io::Result<()> {
     let mut input = BufReader::new(stream);
     input.get_mut().write_all(b"220 ready\r\n")?;
     let hello = read(&mut input)?;
-    check(hello.starts_with(b"EHLO ") || hello.starts_with(b"HELO "))?;
+    expect(
+        hello.starts_with(b"EHLO ") || hello.starts_with(b"HELO "),
+        "EHLO",
+        &hello,
+    )?;
     input.get_mut().write_all(b"250-accepted\r\n250 OK\r\n")?;
-    check(read(&mut input)?.eq_ignore_ascii_case(b"MAIL FROM:<return@example.invalid>"))?;
+    let from = "MAIL FROM:<return@example.invalid>";
+    let line = read(&mut input)?;
+    expect(line.eq_ignore_ascii_case(from.as_bytes()), from, &line)?;
     let mut recipients = Vec::new();
     loop {
         input.get_mut().write_all(b"250 OK\r\n")?;
@@ -151,7 +168,7 @@ pub(super) fn smtp(stream: TcpStream, port: u16) -> io::Result<()> {
         if cmd == b"data" {
             break;
         }
-        check(recipients.len() < 3)?;
+        expect(recipients.len() < 3, "DATA", &cmd)?;
         recipients.push(cmd);
     }
     recipients.sort();
@@ -160,7 +177,9 @@ pub(super) fn smtp(stream: TcpStream, port: u16) -> io::Result<()> {
         expected.insert(0, b"rcpt to:<hidden@example.invalid>".to_vec());
         expected.push(b"rcpt to:<two@example.invalid>".to_vec());
     }
-    check(recipients == expected)?;
+    let same = recipients == expected;
+    let (expected, recipients) = (expected.join(&b", "[..]), recipients.join(&b", "[..]));
+    expect(same, &String::from_utf8_lossy(&expected), &recipients)?;
     input.get_mut().write_all(b"354 Continue\r\n")?;
     let mut subject = false;
     for _ in 0..64 {
@@ -168,19 +187,28 @@ pub(super) fn smtp(stream: TcpStream, port: u16) -> io::Result<()> {
         if header.is_empty() {
             break;
         }
-        check(
+        expect(
             !header.to_ascii_lowercase().starts_with(b"bcc:")
                 && !header.windows(7).any(|s| s == b"hidden@"),
+            "a header without the hidden recipient",
+            &header,
         )?;
         subject |= header == b"Subject: test";
     }
-    check(subject && read(&mut input)? == b"..text")?;
+    expect(subject, "Subject: test", b"a header without it")?;
+    let mut line = |due: &str| {
+        let line = read(&mut input)?;
+        expect(line == due.as_bytes(), due, &line)
+    };
+    line("..text")?;
     if port != 29368 {
-        check(read(&mut input)? == b".." && read(&mut input)? == b"after")?;
+        line("..")?;
+        line("after")?;
     }
-    check(read(&mut input)? == b".")?;
+    line(".")?;
     input.get_mut().write_all(b"250 Accepted\r\n")?;
-    check(read(&mut input)? == b"QUIT")?;
+    let quit = read(&mut input)?;
+    expect(quit == b"QUIT", "QUIT", &quit)?;
     input.get_mut().write_all(b"221 Bye\r\n")
 }
 
@@ -224,21 +252,34 @@ pub(super) fn smtp_refusal(stream: TcpStream, report: bool) -> io::Result<()> {
         input.get_mut().write_all(reply)?;
     }
     let has = |text: &[u8], part: &[u8]| text.windows(part.len()).any(|w| w == part);
-    check(messages.len() == 1 + usize::from(report))?;
+    let all = messages
+        .iter()
+        .map(|(envelope, text)| [&envelope[..], text].concat());
+    let all = all.collect::<Vec<_>>().join(&b"\n"[..]);
+    let due = if report {
+        "the message and a report"
+    } else {
+        "one message"
+    };
+    expect(messages.len() == 1 + usize::from(report), due, &all)?;
     let (envelope, text) = &messages[0];
-    check(
+    expect(
         envelope == b"mail from:<return@example.invalid>\nrcpt to:<one@example.invalid>\n"
             && has(text, b"Subject: Cron\n")
             && has(text, b"\nDate: ") | text.starts_with(b"Date: ")
             && has(text, b"\noutput\n..\nafter\n"),
+        "the message for the first recipient",
+        &all,
     )?;
     if let Some((envelope, text)) = messages.get(1) {
-        check(
+        expect(
             envelope == b"mail from:<>\nrcpt to:<return@example.invalid>\n"
                 && has(text, b"\nAuto-Submitted: auto-")
                 && has(text, b"gone@example.invalid\n")
                 && has(text, b"550 5.1.1 No such user\n")
                 && has(text, b"\nSubject: Cron\n"),
+            "a report about the second recipient",
+            &all,
         )?;
     }
     Ok(())

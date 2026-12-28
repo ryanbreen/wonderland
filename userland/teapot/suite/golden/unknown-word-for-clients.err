@@ -1,0 +1,2 @@
+{prog}: [emerg] invalid value "maybe" in ./unknown-word-for-clients:9
+{prog}: configuration file ./unknown-word-for-clients test failed

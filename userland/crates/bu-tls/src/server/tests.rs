@@ -270,7 +270,136 @@ fn sessions_go_on() {
                 sessions: site().sessions,
                 ..other
             }));
+            // One that is the same but for its owner.
+            let mut other = site();
+            other.belong(b"another");
+            assert!(!again(other));
         }
+    }
+}
+
+/// What becomes of a client that shows a certificate, and of its session.
+#[test]
+fn clients_with_certificates() {
+    let text = |own: &Identity| bu_cipher::pem::encode("CERTIFICATE", &own.chain[0]);
+    let other = |number| {
+        let all = include_str!("../../tests/data/keys.pem");
+        let own = all
+            .split_inclusive("-----END PRIVATE KEY-----\n")
+            .nth(number);
+        let own = own.unwrap().as_bytes();
+        Identity::read(own, own).unwrap()
+    };
+    let (known, stranger) = (fixture::rsa().unwrap(), other(0));
+    let memory: Rc<dyn Sessions> = Rc::new(Memory::default());
+    for newest in [Version::Tls13, Version::Tls12] {
+        let site = |keeps| {
+            let mut site = both();
+            site.tickets = Some(Rc::new(Fixed));
+            site.sessions = Some(Rc::clone(&memory));
+            let callers = Callers::new(text(&known).as_bytes(), b"", None, 1, keeps);
+            site.ask(Rc::new(callers.unwrap()));
+            site
+        };
+        // Whether the client got in, and whether it comes back with its session.
+        let go = |own: Option<&Identity>, keeps| {
+            let heard = Arc::new(Heard::default());
+            let watch: Arc<dyn Watch> = heard.clone();
+            let own = Settings {
+                newest,
+                watch: Some(&watch),
+                identity: own,
+                ..settings()
+            };
+            let first = peer(site(keeps));
+            talk(&first, &own).unwrap();
+            let caller = first.borrow().server.agreed.caller.clone();
+            let session = heard.0.lock().unwrap().pop();
+            let again = session.is_some_and(|session| {
+                let next = peer(site(keeps));
+                let own = Settings {
+                    session: Some(&session),
+                    identity: None,
+                    ..own
+                };
+                talk(&next, &own).unwrap();
+                let agreed = &next.borrow().server.agreed;
+                let known = caller.clone().filter(|_| agreed.is_resumed);
+                assert_eq!(agreed.caller, known);
+                agreed.is_resumed
+            });
+            (caller.map(|own| own.verdict), again)
+        };
+        // Two tickets with the first one do not fit into a record. The second makes the state of a
+        // session too long, whatever keeps it.
+        let [large, huge] = [15_000, 16_384].map(|size| {
+            let mut own = Identity::read(&fixture::identity(), &fixture::key()).unwrap();
+            let name = fixture::der(0x82, &[&vec![b'x'; size]]);
+            own.chain[0] = fixture::made(&fixture::bytes("300c310a300806035504030c0155"), &[&name]);
+            own
+        });
+        for (own, keeps, found) in [
+            (None, Keeps::Good, (None, false)),
+            (None, Keeps::Silent, (None, true)),
+            (Some(&known), Keeps::Good, (Some(0), true)),
+            (Some(&stranger), Keeps::Silent, (Some(18), false)),
+            (Some(&stranger), Keeps::Unknown, (Some(18), true)),
+            (Some(&large), Keeps::Unknown, (Some(18), true)),
+            (Some(&huge), Keeps::Unknown, (Some(18), false)),
+        ] {
+            assert_eq!(go(own, keeps), found, "{newest:?}");
+        }
+        // One with the certificate of someone else.
+        let mut thief = fixture::rsa().unwrap();
+        thief.chain.clone_from(&other(4).chain);
+        let peer = peer(site(Keeps::Unknown));
+        let own = Settings {
+            newest,
+            identity: Some(&thief),
+            ..settings()
+        };
+        let _ = Client::connect(End(&peer), b"localhost", &own);
+        let peer = peer.borrow();
+        assert_eq!(peer.failure, Some(Failure(51, "bad signature")));
+        assert_eq!(peer.server.agreed.caller, None);
+    }
+}
+
+/// However often a client comes back, the look at its certificate gets no younger.
+#[test]
+fn a_certificate_gets_no_more_time() {
+    let memory = Rc::new(Memory::default());
+    let known = fixture::rsa().unwrap();
+    let text = bu_cipher::pem::encode("CERTIFICATE", &known.chain[0]);
+    let since = |state: &[u8]| u64::from_be_bytes(state[6..14].try_into().unwrap());
+    for (identity, is_kept) in [(Some(&known), true), (None, false)] {
+        let mut session = None;
+        for _ in 0..2 {
+            let mut site = both();
+            site.sessions = Some(memory.clone());
+            let callers = Callers::new(text.as_bytes(), b"", None, 1, Keeps::Silent);
+            site.ask(Rc::new(callers.unwrap()));
+            let heard = Arc::new(Heard::default());
+            let watch: Arc<dyn Watch> = heard.clone();
+            let own = Settings {
+                watch: Some(&watch),
+                identity,
+                session: session.as_ref(),
+                ..settings()
+            };
+            let peer = peer(site);
+            talk(&peer, &own).unwrap();
+            assert_eq!(peer.borrow().server.agreed.is_resumed, session.is_some());
+            if session.is_none() {
+                for (_, state) in memory.0.borrow_mut().iter_mut() {
+                    let earlier = since(state) - 100;
+                    state[6..14].copy_from_slice(&earlier.to_be_bytes());
+                }
+            }
+            session = heard.0.lock().unwrap().pop();
+        }
+        let age = now() - since(&memory.0.borrow().last().unwrap().1);
+        assert_eq!(age >= 100, is_kept);
     }
 }
 
@@ -372,6 +501,19 @@ fn damaged_clients() {
         came
     });
     let sites = One(Rc::new(both()));
+    // What a client answers when it is asked for a certificate, as TLS 1.2 has it: without keys.
+    let shown = rsa();
+    let list = sized(3, &sized(3, &shown.chain[0]));
+    let shown = [message(11, &list), message(11, &sized(3, &[]))];
+    bu_damage::run("certificates of clients", 800, 1 << 18, &shown, |bytes| {
+        let mut server = Server::default();
+        if server
+            .shown(bytes.get(4..).unwrap_or_default(), false)
+            .is_ok()
+        {
+            let _ = server.proven(&both(), bytes, b"");
+        }
+    });
     bu_damage::run("TLS clients", 400, 1 << 18, &flights, |bytes| {
         let mut server = Server::default();
         let _ = server.take(bytes, &sites);

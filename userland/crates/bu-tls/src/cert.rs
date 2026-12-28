@@ -15,9 +15,9 @@ pub(crate) mod tests;
 use crate::{Doubts, Reason};
 pub(crate) use bu_cipher::der::Der;
 pub(crate) use bu_cipher::signature::{Algorithm, Key};
-pub use describe::{printable, Sheet};
+pub use describe::{printable, Card, Sheet};
 pub use name::Naming;
-pub(crate) use path::{refusal, text};
+pub(crate) use path::{refusal, text, Rules};
 pub use revoked::Revocations;
 pub(crate) use status::status;
 pub use status::Status;
@@ -202,15 +202,20 @@ pub(crate) fn trusted(
     let now = now()?;
     let strict = doubts.is_some();
     let named = settings.unnamed || leaf.matches(host);
+    let rules = Rules {
+        now,
+        short: settings.short,
+        strict,
+        signs,
+        client: false,
+    };
     let date = match now {
         _ if now > leaf.end => Some(10),
         _ if now < leaf.start => Some(9),
         _ => None,
     };
     let found = match judge {
-        Judge::Roots(own, lists) => own.judge(|anchors| {
-            path::judge(chain, anchors, lists, now, settings.short, strict, signs)
-        }),
+        Judge::Roots(own, lists) => own.judge(|anchors| path::judge(chain, anchors, lists, &rules)),
         // The system says no more than that the date is wrong.
         #[cfg(target_os = "macos")]
         Judge::System(_) if strict && date.is_some() => Ok(Vec::new()),
@@ -280,7 +285,45 @@ pub(crate) fn has_responder(raw: &[u8]) -> bool {
 }
 /// What is wrong with a chain when nobody is trusted.
 pub(crate) fn verdict(chain: &[Vec<u8>], now: i64, short: bool) -> u8 {
-    path::judge(chain, &[], None, now, short, false, true).map_or_else(|code| code, |_| path::FINE)
+    let rules = Rules {
+        now,
+        short,
+        signs: true,
+        ..Rules::default()
+    };
+    path::judge(chain, &[], None, &rules).map_or_else(|code| code, |_| path::FINE)
+}
+/// What the chain of a client is worth, as a number of verify(1ssl), where no more than so many
+/// authorities may stand between it and one that is trusted.
+pub(crate) fn client(
+    chain: &[Vec<u8>],
+    authorities: &crate::Authorities,
+    lists: Option<&Revocations>,
+    depth: usize,
+) -> io::Result<u8> {
+    let rules = Rules {
+        now: now()?,
+        client: true,
+        ..Rules::default()
+    };
+    let path = authorities.judge(|anchors| path::judge(chain, anchors, lists, &rules));
+    Ok(match path {
+        Ok(path) if path.len().saturating_sub(2) > depth => 22,
+        Ok(_) => path::FINE,
+        Err(code) => code,
+    })
+}
+/// The names of the certificates in a file, as they are encoded, and each once.
+pub(crate) fn subjects(file: &[u8]) -> Vec<Vec<u8>> {
+    let mut all = Vec::new();
+    import(file, false, &mut all);
+    let mut names: Vec<Vec<u8>> = Vec::new();
+    for own in all.iter().filter_map(|raw| Certificate::parse(raw)) {
+        if !names.iter().any(|name| name == own.subject) {
+            names.push(own.subject.to_vec());
+        }
+    }
+    names
 }
 
 struct Certificate<'a> {
@@ -303,8 +346,11 @@ struct Certificate<'a> {
     ca: bool,
     limit: u32,
     usage: u8,
-    /// Whether it can be that of a server, or lead to one.
-    server: bool,
+    /// Whether it can be that of a server, or lead to one. For the chain of a client, this is
+    /// what `asks_in` says.
+    fits: bool,
+    /// Whether it can be that of a client of TLS.
+    asks_in: bool,
     /// Whether it can sign the status of others.
     responds: bool,
     /// It limits itself in a way that is unknown here.
@@ -367,7 +413,8 @@ impl<'a> Certificate<'a> {
             ca: false,
             limit: u32::MAX,
             usage: 255,
-            server: true,
+            fits: true,
+            asks_in: true,
             responds: false,
             strange: false,
             short: false,
@@ -419,17 +466,18 @@ impl<'a> Certificate<'a> {
                 }
                 [85, 29, 37] => {
                     let mut eku = Der::sequence(value)?;
-                    let mut server = false;
+                    let (mut server, mut client) = (false, false);
                     while eku.peek().is_some() {
                         match eku.oid()? {
                             b"\x2b\x06\x01\x05\x05\x07\x03\x01" | b"\x55\x1d\x25\x00" => {
                                 server = true;
                             }
+                            b"\x2b\x06\x01\x05\x05\x07\x03\x02" => client = true,
                             b"\x2b\x06\x01\x05\x05\x07\x03\x09" => self.responds = true,
                             _ => {}
                         }
                     }
-                    self.server &= server;
+                    (self.fits, self.asks_in) = (server, client);
                 }
                 [85, 29, 17] => self.san = Some(Der::sequence(value)?.0),
                 [85, 29, 31] => self.points = Some(Der::sequence(value)?.0),
