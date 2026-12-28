@@ -253,6 +253,22 @@ How much of a file, or of a body on its way to another server, goes out before o
 .TP
 .BR tcp_nopush " on|off, " tcp_nodelay " on|off"
 Fill packets while sendfile sends a file (default off), and send what is left at once (default on).
+.SS Films
+.TP
+.BR mp4
+In a location: a file in MP4, such as film.mp4, can be asked for in part. The arguments start and end are in seconds, as in film.mp4?start=60&end=90.5, and each of the two can be there alone. The answer is a film
+of its own with the samples of that time. Of an end that is not behind the start, only the start counts. A number that is none counts as not there. A start behind the end of the film, or a file that is no film, is an error (500), and error_log says why.
+.IP
+start=0 moves the index of a film, which many programs write behind its pictures, to the front, so that a player can begin before it has all of the file.
+.TP
+.BR mp4_start_key_frame " on|off"
+Begin at the last picture ahead of the start that needs no other one (default off), and tell the player to skip what is ahead of the start. Without it, a player can show a wrong picture until the next such one.
+.TP
+.BR mp4_buffer_size " SIZE, " mp4_max_buffer_size " SIZE"
+How large the index of a film may be (default 512k and 10m). The larger of the two counts, since memory is taken as it is needed.
+.TP
+.BR flv
+In a location: the argument start of a file in FLV is the byte from which on the client gets it, behind the head that such a file begins with. A player finds the byte in the index of the film.
 .SH ANSWERS
 .TP
 .BR add_header " NAME VALUE [always]"
@@ -578,6 +594,17 @@ A P3P field beside the cookie (default none).
 .TP
 .BR userid_service " NUMBER"
 What an identifier has in place of the address of this server, for several servers with the same address. In a cookie of v1 it is 0 without this.
+.SS Old and new browsers
+.TP
+.BR modern_browser " msie|gecko|opera|safari|konqueror VERSION, " modern_browser " unlisted"
+Which browsers are modern: one from VERSION on, such as 5.5, by the field User\-Agent. More than one line adds up, and the first one for a browser counts. unlisted makes those modern that no line names, and those that do not say what they are.
+Without a line, all are ancient. Chrome says that it is Safari, with a VERSION such as 537.36.
+.TP
+.BR ancient_browser " TEXT ..."
+Those with TEXT in the field are ancient, unless a line of modern_browser names them. netscape4 stands for Netscape up to version 4.
+.TP
+.BR modern_browser_value " VALUE, " ancient_browser_value " VALUE"
+What $modern_browser and $ancient_browser are for such a browser (default 1).
 .SS How busy the server is
 .TP
 .BR stub_status
@@ -1265,6 +1292,8 @@ valid, and $ssl_client_v_remain the days that are left. $ssl_client_escaped_cert
 .PP
 $slice_range is the range of the slice under way, as in bytes=0\-1048575, with slice, and empty without it. $uid_got and $uid_set are the identifiers of userid, and $uid_reset asks for a new one.
 .PP
+$modern_browser and $ancient_browser have a value for a browser that is modern or ancient, as modern_browser says, and are empty for the other kind. $msie is 1 for Internet Explorer, and empty for others.
+.PP
 $date_local and $date_gmt are the time, of this server and of Greenwich, in the form that config timefmt= gives them in a page.
 .PP
 $http2 is h2 for HTTP/2 over TLS, h2c for HTTP/2 without it, and empty for others. $http3 is h3 for HTTP/3, hq for HTTP/0.9 over QUIC, and empty for others.
@@ -1794,6 +1823,26 @@ A page there, index.html, can then have:
 <!\-\-# if expr="$arg_lang = /^de/" \-\->Hallo<!\-\-# else \-\->Hello<!\-\-# endif \-\->
 .fi
 .RE
+.PP
+Films that a player can begin anywhere, with at most 500 KB a second behind the first megabyte, and another page for old browsers:
+.PP
+.RS
+.nf
+modern_browser unlisted;
+ancient_browser "MSIE ";
+location /films/ {
+    root /var/www;
+    mp4;
+    mp4_start_key_frame on;
+    limit_rate_after 1m;
+    limit_rate 500k;
+}
+location = /watch {
+    if ($ancient_browser) { rewrite ^ /old.html break; }
+    root /var/www/html;
+}
+.fi
+.RE
 .SH LIMITS
 These are missing, and stop the start:
 .IP \(bu 2
@@ -1808,9 +1857,9 @@ of upstream: the words resolve, service, slow_start, route, and drain of server,
 .IP \(bu 2
 of FastCGI, uwsgi, SCGI, gRPC, and memcached: the same words of their directives
 .IP \(bu 2
-flv, mp4, image_filter, xslt, and perl
+image_filter, xslt, and perl
 .IP \(bu 2
-modern_browser, ancient_browser, modern_browser_value, and ancient_browser_value, and the variables $msie, $modern_browser, and $ancient_browser
+mp4_limit_rate and mp4_limit_rate_after, which Debian's nginx does not know either
 .IP \(bu 2
 the blocks mail and stream
 .IP \(bu 2
@@ -1912,6 +1961,9 @@ Behind an endblock, it shows the rest of a branch of an if that does not hold. I
 .PP
 With slice, the original goes on with the next slice where one ends early, and leaves a hole in the file. Here the answer breaks off. The original looks only at the ETag, and at Last\-Modified and the size not at all, so that two files can end up in one answer.
 Where a client asks for a range and gets the whole file after all, as with gzip on, add_before_body, or max_ranges 0, the slices here begin at the first. The original begins at the range, and what the client gets lacks the bytes ahead of it.
+.PP
+In a part of a film whose sounds all have one size, the original names a wrong place for the first of them, and a wrong number, so that the sound can be off by a part of a second. Here both are right. A film whose pictures
+are in several parts of the file (mdat), or in one that goes on to its end without a size, is an error there, and is cut here. A track that has nothing in the time that was asked for is left out.
 .PP
 Over HTTP/3, $http_host is the name that the client asked for, where the original leaves it empty, and the field Priority counts, which the original passes over.
 .PP

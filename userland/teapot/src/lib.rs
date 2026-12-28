@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 mod access;
 mod body;
+mod browser;
 mod cache;
 mod caching;
 mod callers;
@@ -26,6 +27,7 @@ mod listen;
 mod log;
 mod master;
 mod memcached;
+mod mp4;
 mod names;
 mod opened;
 mod outward;
@@ -38,7 +40,6 @@ mod read;
 mod reads;
 mod recent;
 mod referer;
-mod refused;
 mod relay;
 mod reply;
 mod request;

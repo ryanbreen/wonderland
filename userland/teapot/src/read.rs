@@ -14,7 +14,6 @@ use crate::{
     log::{self, failure, Files, Format, STDERR},
     names::ServerNames,
     proxy::To,
-    refused,
     sessions::{Declared, Memory},
     status::Staplers,
     tls,
@@ -608,11 +607,7 @@ pub fn invalid(name: &str) -> String {
 fn directive(reader: &mut Reader<'_>, source: &mut Source, words: &[Vec<u8>], end: End) -> Outcome {
     let name = String::from_utf8_lossy(&words[0]).into_owned();
     if directives::named(&name).next().is_none() {
-        return Err(match refused::DIRECTIVES.binary_search(&&*name) {
-            Ok(_) => format!("\"{name}\" directive is not supported"),
-            Err(_) => format!("unknown directive \"{name}\""),
-        }
-        .into());
+        return Err(format!("unknown directive \"{name}\"").into());
     }
     // The same name can mean something else in another place.
     let is_here = |(known, _): &(&directives::Directive, _)| known.places & reader.place != 0;

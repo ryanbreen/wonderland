@@ -107,6 +107,14 @@ pub enum Piece {
     /// A part of the file, from one offset to another.
     File(u64, u64),
 }
+impl Piece {
+    pub fn size(&self) -> u64 {
+        match self {
+            Self::Bytes(bytes) => bytes.len() as u64,
+            Self::File(start, end) => end - start,
+        }
+    }
+}
 #[derive(Default)]
 pub struct Body {
     pub file: Option<Arc<File>>,
@@ -116,8 +124,7 @@ pub struct Body {
     /// The threads that read it, and what they have.
     pub reader: Option<Reader>,
     pub ahead: Option<Ahead>,
-    /// Where the body begins in the file.
-    pub base: u64,
+
     /// Whether more of it comes from another server.
     pub is_open: bool,
     /// The only part of that which the client gets: how much is ahead of it, and its size.
@@ -786,6 +793,7 @@ impl Exchange {
         match (node.maker, node.pass.clone()) {
             (Some(Maker::Tally), _) => self.tally(),
             (Some(Maker::Pixel), _) => content::pixel(self),
+            (Some(Maker::Mp4 | Maker::Flv), _) => content::find(self),
             (None, Some(pass)) => self.proxy(&pass),
             (None, None) => dav::answer(self).unwrap_or_else(|| content::find(self)),
         }

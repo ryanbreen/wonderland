@@ -125,6 +125,9 @@ curl -sS -H 'Host: more.test' -H 'Accept-Encoding: gzip' -r 0-1 -o none.txt -w '
 curl -sS -H 'Host: more.test' http://127.0.0.1:18099/share
 curl -sS -H 'Host: more.test' http://127.0.0.1:18099/any/
 curl -sS -H 'Host: more.test' -o point.gif -w '%{content_type} %header{last-modified}\n' http://127.0.0.1:18099/point.gif
+curl -sS -H 'Host: more.test' -o film.mp4 -w '%{http_code} %{size_download} %{content_type}\n' 'http://127.0.0.1:18099/film.mp4?start=1&end=1.5'
+curl -sS -H 'Host: more.test' -r 9-16 'http://127.0.0.1:18099/films/letters.txt?start=3'
+curl -sS -H 'Host: more.test' -A 'Mozilla/5.0 (X11; rv:4.9) Gecko' http://127.0.0.1:18099/browser http://127.0.0.1:18099/browser?again
 nc -U ahead.sock < ahead.req | grep -v '^Date'
 nc -U ahead.sock < old-version.req
 # An application behind FastCGI: its answer is made already, and what it got is in a file.

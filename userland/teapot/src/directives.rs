@@ -400,6 +400,11 @@ table! {
     // Answers.
     "empty_gif" LOCATION, 0..0, Simple(|r, _, _| answers::makes(r, Maker::Pixel));
     "random_index" LOCATION, 1..1, Flag(|s| &mut s.random_index);
+    "mp4" LOCATION, 0..0, Simple(|r, _, _| answers::makes(r, Maker::Mp4));
+    "mp4_buffer_size" ALL_PLACES, 1..1, Bytes(|s| &mut s.mp4_buffer_size);
+    "mp4_max_buffer_size" ALL_PLACES, 1..1, Bytes(|s| &mut s.mp4_max_buffer_size);
+    "mp4_start_key_frame" ALL_PLACES, 1..1, Flag(|s| &mut s.mp4_start_key_frame);
+    "flv" LOCATION, 0..0, Simple(|r, _, _| answers::makes(r, Maker::Flv));
     "autoindex" ALL_PLACES, 1..1, Flag(|s| &mut s.autoindex);
     "autoindex_exact_size" ALL_PLACES, 1..1, Flag(|s| &mut s.autoindex_exact_size);
     "autoindex_localtime" ALL_PLACES, 1..1, Flag(|s| &mut s.autoindex_localtime);
@@ -453,6 +458,19 @@ table! {
     "gzip_proxied" ALL_PLACES, 1..ANY, Simple(gzip_proxied);
     "gzip_vary" ALL_PLACES, 1..1, Flag(|s| &mut s.gzip_vary);
     "gzip_disable" ALL_PLACES, 1..ANY, Simple(gzip_disable);
+    "modern_browser" ALL_PLACES, 1..2, Simple(client::modern_browser);
+    "ancient_browser" ALL_PLACES, 1..ANY, Simple(|r, _, w| {
+        w.iter().try_for_each(|word| proxy::push(&mut r.said().ancient_browser, word.clone()))
+    });
+    // The last one of a block counts.
+    "modern_browser_value" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        r.said().modern_browser_value = Some(Rc::new(w[0].clone()));
+        Ok(())
+    });
+    "ancient_browser_value" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        r.said().ancient_browser_value = Some(Rc::new(w[0].clone()));
+        Ok(())
+    });
     "sub_filter" ALL_PLACES, 2..2, Simple(|r, _, w| {
         if w[0].is_empty() {
             return Err("empty search pattern".into());

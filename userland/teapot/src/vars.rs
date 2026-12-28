@@ -15,7 +15,7 @@ pub const LINK: usize = usize::MAX;
 pub const ROOT: usize = usize::MAX - 1;
 
 /// The value of an argument of a query, as it came.
-fn argument<'a>(args: &'a [u8], name: &[u8]) -> Option<&'a [u8]> {
+pub fn argument<'a>(args: &'a [u8], name: &[u8]) -> Option<&'a [u8]> {
     args.split(|byte| *byte == b'&').find_map(|pair| {
         let (known, value) = pair.split_at_checked(name.len())?;
         value
@@ -176,6 +176,19 @@ impl Exchange {
             Var::RealipAddr => text(self.link.client()),
             Var::RealipPort => port(self.link.peer.get()),
             Var::Connections(doing) => text(self.connected(*doing).to_string()),
+            Var::Browser(is_modern) => {
+                let settings = self.settings();
+                let value = match is_modern {
+                    true => &settings.modern_browser_value,
+                    false => &settings.ancient_browser_value,
+                };
+                Some(if self.is_modern() == *is_modern {
+                    value.to_vec()
+                } else {
+                    Vec::new()
+                })
+            }
+            Var::Msie => Some(if self.is_msie() { "1" } else { "" }.into()),
             Var::InvalidReferer => Some(if self.is_referred() { "" } else { "1" }.into()),
             Var::RemoteUser => {
                 crate::access::credentials(request.field("authorization")?).map(|(user, _)| user)

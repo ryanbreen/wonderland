@@ -1,5 +1,6 @@
 //! What a configuration says, as the server uses it.
 use crate::{
+    browser::Modern,
     callers::Demand,
     cgi::Param,
     charset::Table,
@@ -290,6 +291,9 @@ settings! {
     default_type: Rc<Vec<u8>> = Rc::new(b"text/plain".to_vec());
     types: Rc<Types> = Rc::new(default_types());
     random_index: bool = false;
+    mp4_buffer_size: usize = 512 << 10;
+    mp4_max_buffer_size: usize = 10 << 20;
+    mp4_start_key_frame: bool = false;
     autoindex: bool = false;
     secure_link: Option<Value> = None;
     secure_link_md5: Option<Value> = None;
@@ -433,6 +437,10 @@ settings! {
     gzip_proxied: u16 = 0;
     gzip_vary: bool = false;
     gzip_disable: Rc<Vec<Browsers>> = Rc::default();
+    modern_browser: Rc<Modern> = Rc::default();
+    ancient_browser: Rc<Vec<Vec<u8>>> = Rc::default();
+    modern_browser_value: Rc<Vec<u8>> = Rc::new(b"1".to_vec());
+    ancient_browser_value: Rc<Vec<u8>> = Rc::new(b"1".to_vec());
     gzip_types: Rc<Kinds> = kinds(&["text/html"]);
     sub_filter: Rc<Vec<(Value, Value)>> = Rc::default();
     sub_filter_once: bool = true;
@@ -785,6 +793,9 @@ pub enum Maker {
     Tally,
     /// empty_gif.
     Pixel,
+    /// A film in a file, or a part of one.
+    Mp4,
+    Flv,
 }
 
 /// Which requests a location is for.

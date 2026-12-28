@@ -8,6 +8,8 @@ use std::{collections::HashMap, rc::Rc};
 pub enum Var {
     Args,
     BinaryRemoteAddr,
+    /// Whether the browser is modern, or that it is not.
+    Browser(bool),
     BodyBytesSent,
     BytesSent,
     CacheEtag,
@@ -41,6 +43,7 @@ pub enum Var {
     /// The connections of all workers that do this, or all.
     Connections(Option<Doing>),
     InvalidReferer,
+    Msie,
     RealpathRoot,
     RemoteAddr,
     RemotePort,
@@ -118,6 +121,7 @@ pub enum Tell {
 }
 
 const FIXED: &[(&str, Var)] = &[
+    ("ancient_browser", Var::Browser(false)),
     ("args", Var::Args),
     ("binary_remote_addr", Var::BinaryRemoteAddr),
     ("body_bytes_sent", Var::BodyBytesSent),
@@ -148,7 +152,9 @@ const FIXED: &[(&str, Var)] = &[
     ("limit_conn_status", Var::LimitConnStatus),
     ("limit_rate", Var::LimitRate),
     ("limit_req_status", Var::LimitReqStatus),
+    ("modern_browser", Var::Browser(true)),
     ("msec", Var::Msec),
+    ("msie", Var::Msie),
     ("nginx_version", Var::NginxVersion),
     ("pid", Var::Pid),
     ("pipe", Var::Pipe),
