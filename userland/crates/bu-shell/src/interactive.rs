@@ -291,13 +291,7 @@ impl Shell {
             delimiter: Some(b'\n'),
         };
         match self.type_line(&asked)? {
-            Typed::Line(line) => {
-                if let Err(unwind) = self.run_traps() {
-                    self.unwind = Some(unwind);
-                    return Err(io::ErrorKind::Interrupted.into());
-                }
-                Ok(Some([&line[..], b"\n"].concat()))
-            }
+            Typed::Line(line) => self.entered([&line[..], b"\n"].concat()).map(Some),
             Typed::End => Ok(None),
             Typed::Time => {
                 self.error_text(b"\x07timed out waiting for input: auto-logout\n");

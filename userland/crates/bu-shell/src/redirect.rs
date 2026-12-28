@@ -180,7 +180,7 @@ impl Shell {
                     source.clone_from(&name);
                 }
                 loop {
-                    match self.without_stop(|shell| shell.open(&redirect.target, &name)) {
+                    match self.open(&redirect.target, &name) {
                         // Opening a FIFO can wait for a long time.
                         Err(error) if error.kind() == io::ErrorKind::Interrupted => {
                             let user = self.interactive && self.traps.interrupting().is_some();

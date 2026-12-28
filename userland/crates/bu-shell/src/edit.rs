@@ -166,7 +166,10 @@ impl Shell {
             self.error_text(&out);
             drop(raw);
             match end {
-                End::Line => return Ok(Some([self.editing.line.line(), b"\n"].concat())),
+                End::Line => {
+                    let line = [self.editing.line.line(), b"\n"].concat();
+                    return self.entered(line).map(Some);
+                }
                 End::Input => return Ok(None),
                 End::Moved => {}
                 End::Signal => self.attend()?,
@@ -242,11 +245,7 @@ impl Shell {
             let key = self.traps.wait_input(seen);
             match key.and_then(|()| sys::read(0, &mut byte)) {
                 Ok(0) => return Ok(End::Input),
-                Ok(_) => {
-                    // Ctrl-Z before Enter was not for the jobs of the line.
-                    self.traps.take_stop();
-                    editor.push(byte[0]);
-                }
+                Ok(_) => editor.push(byte[0]),
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
                 Err(error) => return Err(error),
             }

@@ -85,10 +85,10 @@ impl Drop for Script {
 impl Shell {
     /// The next line of the innermost script.
     pub fn script_line(&mut self) -> io::Result<Option<Bytes>> {
-        self.without_stop(|shell| match shell.scripts.last_mut() {
+        match self.scripts.last_mut() {
             Some(script) => script.line(),
             None => Ok(None),
-        })
+        }
     }
 
     /// The descriptors that are the shell's own and that no script opened.

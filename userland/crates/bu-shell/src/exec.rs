@@ -336,7 +336,7 @@ impl Shell {
                 break;
             }
             let result = if item.background {
-                self.run_background(item)
+                self.settling_stops(|shell| shell.run_background(item))
             } else {
                 self.and_or(&item.and_or, tail && i == last)
             };
@@ -521,7 +521,28 @@ impl Shell {
         self.command(command, true)
     }
 
+    /// Run a command of a list, whatever its kind is. This is where a Ctrl-Z that the shell
+    /// noted is over: it counts only for the job that starts next, and only if no other command
+    /// ran since the key. So it is gone when a command has ended, and when one begins inside
+    /// another, such as the body of a loop, a function, or a script. Only the reading of a
+    /// line (`Traps::wait_input` and `watch_keys`) and the end of a substitution, which is no
+    /// command of this shell, forget it as well.
+    fn settling_stops(&mut self, run: impl FnOnce(&mut Self) -> Flow) -> Flow {
+        let inside = std::mem::replace(&mut self.inside, true);
+        if inside {
+            self.traps.take_stop();
+        }
+        let result = run(self);
+        self.inside = inside;
+        self.traps.take_stop();
+        result
+    }
+
     fn pipeline(&mut self, pipeline: &Pipeline, tail: bool) -> Flow {
+        self.settling_stops(|shell| shell.timed(pipeline, tail))
+    }
+
+    fn timed(&mut self, pipeline: &Pipeline, tail: bool) -> Flow {
         if let Some(standard) = pipeline.timed {
             let start = self.start_clock();
             let result = self.answer(pipeline, false);
@@ -1515,7 +1536,7 @@ impl Shell {
             shell.error_text(&prompt);
             let status = shell.status;
             let reply = [b"read".to_vec(), b"-r".to_vec()];
-            if shell.without_stop(|shell| builtins::read(shell, &reply))? != 0 {
+            if builtins::read(shell, &reply)? != 0 {
                 shell.check_signals()?;
                 let ended = write_all(1, b"\n").is_ok();
                 shell.status = i32::from(ended);
@@ -1568,7 +1589,7 @@ impl Shell {
 
     fn looped(&mut self, run: impl FnOnce(&mut Self) -> Flow) -> Flow {
         self.loops += 1;
-        let result = self.without_stop(run);
+        let result = run(self);
         self.loops -= 1;
         self.left(result)
     }
@@ -2311,7 +2332,7 @@ impl Shell {
                 return Ok(());
             }
         }
-        let status = self.without_stop(|shell| (builtin.run)(shell, words))?;
+        let status = (builtin.run)(self, words)?;
         // A signal that ends the shell leaves `$?` to the action for EXIT.
         let ends = self.bash && status > 128 && self.traps.ending().is_some();
         if !ends {

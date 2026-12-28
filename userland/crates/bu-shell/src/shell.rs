@@ -308,6 +308,8 @@ pub struct Shell {
     pub entries: usize,
     /// Whether a typed command runs, which the history has already.
     pub runs_typed: bool,
+    /// Whether a command of a list runs, so that one that begins now is inside it.
+    pub inside: bool,
     /// Whether the commands of `PROMPT_COMMAND` run.
     pub prompts: bool,
     /// The command that runs, for `BASH_COMMAND`.
@@ -540,6 +542,7 @@ impl Shell {
             invoked: None,
             script: None,
             runs_typed: false,
+            inside: false,
             prompts: false,
             running: None,
             announced: false,
@@ -1384,6 +1387,16 @@ impl Shell {
         }
     }
 
+    /// Run the actions that waited for the user to enter this line, which come before its
+    /// commands.
+    pub fn entered(&mut self, line: Bytes) -> io::Result<Bytes> {
+        if let Err(unwind) = self.run_traps() {
+            self.unwind = Some(unwind);
+            return Err(io::ErrorKind::Interrupted.into());
+        }
+        Ok(line)
+    }
+
     /// The expanded prompt. One that cannot be expanded must not end the
     /// session.
     pub fn prompt(&mut self, first: bool) -> Bytes {
@@ -1450,11 +1463,8 @@ impl Shell {
             // The rest of a line that the terminal has edited is there, too.
             let stops = || notify || self.traps.interrupting().is_some();
             match line.and_then(|()| read_until(b'\n', stops)) {
-                Ok((line, _)) => {
-                    // Ctrl-Z before the end of the line was not for its jobs.
-                    self.traps.take_stop();
-                    return Ok((!line.is_empty()).then_some(line));
-                }
+                Ok((line, _)) if line.is_empty() => return Ok(None),
+                Ok((line, _)) => return self.entered(line).map(Some),
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
                 Err(error) => return Err(error),
             }

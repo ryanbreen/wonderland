@@ -442,7 +442,8 @@ impl Traps {
 
     /// Wait for a key. A signal ends the wait, also one that came since `seen` of `arrivals`
     /// and that nobody would look at before the next key. Other errors are for the read.
-    pub fn wait_input(&self, seen: u32) -> io::Result<()> {
+    /// Ctrl-Z that came before the key is for no job.
+    pub fn wait_input(&mut self, seen: u32) -> io::Result<()> {
         let old = self.set.block()?;
         let result = if self.arrivals() == seen {
             old.wait_input(io::stdin().as_fd())
@@ -450,10 +451,13 @@ impl Traps {
             Err(io::ErrorKind::Interrupted.into())
         };
         old.restore()?;
-        result.or_else(|error| match error.kind() {
-            io::ErrorKind::Interrupted => Err(error),
-            _ => Ok(()),
-        })
+        match result {
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => Err(error),
+            _ => {
+                self.take_stop();
+                Ok(())
+            }
+        }
     }
 
     /// Let a new size of the screen interrupt a wait for a key from now on.
@@ -489,22 +493,10 @@ impl Traps {
         old.is_some_and(|old| std::mem::replace(old, now) != now)
     }
 
-    /// Whether Ctrl-Z came for a job that did not have the terminal yet.
+    /// Whether Ctrl-Z came for a job that did not have the terminal yet. The shell forgets it.
     pub fn take_stop(&mut self) -> bool {
         let old = std::mem::replace(&mut self.stops, caught(SIGTSTP));
         old != self.stops && self.states[SIGTSTP as usize].now == Some(Action::Notice)
-    }
-
-    /// How often SIGTSTP was caught, for `drop_stop`.
-    pub fn stop_count(&self) -> u32 {
-        caught(SIGTSTP)
-    }
-
-    /// Ctrl-Z that came since then was for what the shell itself did, and not for its next job.
-    pub fn drop_stop(&mut self, before: u32) {
-        if caught(SIGTSTP) != before {
-            self.take_stop();
-        }
     }
 
     /// Whether the shell caught a signal only to notice it.
@@ -713,15 +705,6 @@ impl Traps {
 }
 
 impl Shell {
-    /// Do something that is no job but can take a while. Ctrl-Z does not stop it, and does not
-    /// wait for the next job either.
-    pub fn without_stop<T>(&mut self, run: impl FnOnce(&mut Self) -> T) -> T {
-        let before = self.traps.stop_count();
-        let result = run(self);
-        self.traps.drop_stop(before);
-        result
-    }
-
     /// Act on the signals that were caught. `$?` stays as it is.
     pub fn run_traps(&mut self) -> Flow {
         // One that does not fit on the stack waits for an outer command.

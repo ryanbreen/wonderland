@@ -510,8 +510,6 @@ impl Shell {
                 None => self.run_traps()?,
             }
         }
-        // A stop that came to the shell in the meantime, which `kill` sends, is not for the next job.
-        self.traps.take_stop();
         self.take_terminal(&mut job);
         if self.bash {
             self.report_job(&job);

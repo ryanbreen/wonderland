@@ -450,7 +450,7 @@ The editor reads the file that `INPUTRC` names, or `.inputrc` in the home direct
 
 ## History
 
-A shell at a prompt keeps its commands, and reads and writes them in the file `HISTFILE`, which is `.bash_history` in the home directory, or `.sh_history` in POSIX mode, unless the variable is set or unset. `set -o history` does the same for a script, and for a shell that starts with `+o history`, if the variable is set. A script that starts with `-o history` adds its commands to the file, and does not read it. A startup file that unsets `HISTFILE` keeps the commands out of any file.
+A shell at a prompt keeps its commands, and reads and writes them in the file `HISTFILE`, which is `.bash_history` in the home directory, or `.sh_history` in POSIX mode, unless the variable is set or unset. `set -o history` does the same for a script, and for a shell that starts with `+o history`, if the variable is set. A script that starts with `-o history` adds its commands to the file, and does not read it, unless `SHELLOPTS=history` is in the environment too. Then it reads the file first. A startup file that unsets `HISTFILE` keeps the commands out of any file.
 
 The history has the lines of the script or of the prompt. Those of `-c`, of a startup file, of a file read with a period, and of `eval` come into it only after `set -o history` in the same text.
 
@@ -578,7 +578,13 @@ Different from bash:
 - After `kill` of a stopped job, `jobs` and `wait` on the same line see that the job goes on and ends. The original still takes it for a stopped one there, with 148 from wait.
 - When `bind` turns horizontal-scroll-mode on at a prompt, a row shows one column less than the original's. In `~/.inputrc` there is no difference.
 - With `-i` and commands from a pipe, the line that tells that a background job is done comes on the standard error before the next command. The original does not write it.
-- `Ctrl-Z` that is typed in the moment when a job starts stops the job. The original loses such a key, and the job runs on.
+- `Ctrl-Z` that is typed in the moment when a job starts stops the job. The original loses such a key, and the job runs on. On a very busy Mac, a stop can still be lost while exec replaces a program.
+- A job that stops again by itself after `bg` does not become the current one. After `kill -9` of stopped jobs, the lines about them keep + and `-`, where the original can have others or none.
+- With `set -b`, the news of a job starts on a new line at a prompt, and the prompt comes again. The original writes it behind the prompt.
+- After C-x C-e, a syntax error leaves `$?` at 2, and the original leaves 0. An empty text adds no entry to the history.
+- Tab completes the names of commands after do, if, then, and ! too.
+- In vi mode, = also lists the names that begin with a period.
+- A completion keeps the quotes that were typed: '/srv/a becomes '/srv/a b'/. The original can write /srv/a\\ b/ instead.
 - `printf %n` is an error. In the original, it sets the variable that the argument names to the number of characters so far.
 - The original shortens the history file as soon as a startup file sets `HISTFILESIZE` or turns the history on, so `HISTFILESIZE=0` before `HISTFILE=/dev/null` empties the default one. This shell deliberately shortens nothing until the startup is over, and leaves a file whole that `HISTFILE` no longer names, so that no old commands are lost.
 - `Ctrl-Z` does not stop \$( ), as in the original. There, a command after `exec` or in ( ) inside \$( ) still stops, and no prompt comes back. Here it goes on, and `Ctrl-C` also ends one that has stopped itself.
