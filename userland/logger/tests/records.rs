@@ -160,3 +160,37 @@ fn a_new_log_gets_the_next_message() {
     std::fs::remove_dir_all(dir).unwrap();
     assert!(ended.success());
 }
+
+/// The system takes a message for a connection that the server has closed, without an error.
+#[test]
+fn a_server_that_went_away_gets_no_message_in_silence() {
+    for back in [true, false] {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = listener.local_addr().unwrap().port().to_string();
+        let mut child = Command::new(env!("CARGO_BIN_EXE_logger"))
+            .args(["-T", "-n", "127.0.0.1", "-P", &port])
+            .stdin(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut input = child.stdin.take().unwrap();
+        let mut got = [0; 1024];
+        input.write_all(b"one\n").unwrap();
+        let (mut first, _) = listener.accept().unwrap();
+        assert!(first.read(&mut got).unwrap() > 0);
+        let listener = back.then_some(listener);
+        // The system closes it before the next message goes out.
+        drop(first);
+        input.write_all(b"two\n").unwrap();
+        drop(input);
+        if let Some(listener) = listener {
+            let mut text = String::new();
+            let (mut next, _) = listener.accept().unwrap();
+            next.read_to_string(&mut text).unwrap();
+            assert!(text.ends_with("two\n"), "{text}");
+        }
+        let out = child.wait_with_output().unwrap();
+        assert_eq!(out.status.code(), Some(i32::from(!back)));
+        assert_eq!(out.stderr.is_empty(), back);
+    }
+}

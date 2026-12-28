@@ -190,18 +190,21 @@ fn message(wire: &[u8], own_time: bool) -> Message {
         true => (text[..15].to_vec(), &text[16..]),
         false => (now(), text),
     };
-    let plain = |b: &u8| {
-        if matches!(b, b'\n' | b'\r' | 0) {
-            b' '
-        } else {
-            *b
+    // Whoever sends a message would otherwise tell the terminal of a reader what to do.
+    let mut body = Vec::with_capacity(text.len());
+    for &b in text {
+        match b {
+            b'\n' | 0 => body.push(b' '),
+            b'\t' => body.push(b),
+            ..b' ' => body.extend([b'^', b ^ 0x40]),
+            _ => body.push(b),
         }
-    };
+    }
     Message {
         priority,
         stamp,
         host: Vec::new(),
-        body: text.iter().map(plain).collect(),
+        body,
         stays: false,
     }
 }

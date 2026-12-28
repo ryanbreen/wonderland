@@ -86,7 +86,7 @@ Most of these directives have an opposite that starts with no, such as nocreate 
 .B prerotate, postrotate, firstaction, lastaction,
 and
 .B preremove
-start a script, which ends at a line with only endscript. /bin/sh runs it with the caller's rights.
+start a script, which ends at a line that starts with endscript. After that word, the same line can have another directive or the brace that ends the block. /bin/sh runs it with the caller's rights.
 .PP
 prerotate and postrotate run for each log, with its name as $1. For postrotate, $2 is the name of the archive. With sharedscripts, they run once for the block, and $1 is the text before the brace.
 firstaction and lastaction run once, before and after everything else, if a log is rotated.

@@ -524,7 +524,9 @@ mod tests {
     fn ranges_of_hours() {
         assert_eq!(hours(b"3-22"), Some(3..22));
         assert_eq!(hours(b" 0 - 24 "), Some(0..24));
-        for wrong in ["", "x", "3", "3-", "-5", "22-3", "5-5", "0-25", "0-3-24", "5-x"] {
+        for wrong in [
+            "", "x", "3", "3-", "-5", "22-3", "5-5", "0-25", "0-3-24", "5-x",
+        ] {
             assert_eq!(hours(wrong.as_bytes()), None, "{wrong}");
         }
     }
