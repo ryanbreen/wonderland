@@ -9,6 +9,8 @@ use bu_proc::{Fields, Proc, Stat};
 use std::{
     cell::{OnceCell, RefCell},
     collections::BTreeMap,
+    os::unix::fs::MetadataExt,
+    path::Path,
     rc::Rc,
 };
 
@@ -54,6 +56,7 @@ pub(super) struct Process {
     /// Where to read what the thread has of its own.
     thread: Option<Proc>,
     status: OnceCell<Option<Vec<u8>>>,
+    owner: OnceCell<[Option<u64>; 2]>,
     io: OnceCell<Fields>,
 }
 impl std::ops::Deref for Process {
@@ -86,6 +89,7 @@ impl Process {
             shared: shared.clone(),
             thread: tid.map(|tid| p.thread(shared.pid, tid)),
             status: OnceCell::new(),
+            owner: OnceCell::new(),
             io: OnceCell::new(),
         }
     }
@@ -115,14 +119,31 @@ impl Process {
     fn entry(&self, p: &Proc, key: &[u8], i: usize) -> Option<u64> {
         item(self.status(p, key)?, i)
     }
+    /// The effective user and group, which own the directory of the task. The kernel takes
+    /// long to write proc_pid_status(5), which is only read where the files are copies.
+    fn owner(&self, p: &Proc) -> [Option<u64>; 2] {
+        *self.owner.get_or_init(|| {
+            if p.native() || p.procfs() != Path::new("/proc") {
+                return [self.entry(p, b"Uid", 1), self.entry(p, b"Gid", 1)];
+            }
+            match self.own(p).metadata(self.pid.to_string()) {
+                Ok(task) => [Some(task.uid().into()), Some(task.gid().into())],
+                Err(_) => [None; 2],
+            }
+        })
+    }
     /// Whether the process ended before what it shows was read.
     pub fn gone(&self, p: &Proc) -> bool {
-        self.text(p).is_none() && self.own(p).stat(self.pid).is_err()
+        self.owner(p)[0].is_none() && self.own(p).stat(self.pid).is_err()
     }
     pub fn matches(&self, p: &Proc, w: &Window) -> bool {
         w.filter.as_ref().is_none_or(|f| {
-            (0..4).any(|i| (f.any || i == 1) && self.entry(p, b"Uid", i) == Some(f.uid.into()))
-                != f.invert
+            let is = |id: Option<u64>| id == Some(f.uid.into());
+            let mut found = is(self.owner(p)[0]);
+            if f.any && !found {
+                found = [0, 2, 3].iter().any(|&i| is(self.entry(p, b"Uid", i)));
+            }
+            found != f.invert
         })
     }
 }
@@ -205,8 +226,8 @@ impl Process {
         let pages = |i| self.pages(p, i);
         let total = |key: &str| self.maps.get_or_init(|| self.totals(p)).get(key).copied();
         match name {
-            "UID" => get(b"Uid", 1),
-            "GID" => get(b"Gid", 1),
+            "UID" => self.owner(p)[0],
+            "GID" => self.owner(p)[1],
             "RUID" => get(b"Uid", 0),
             "SUID" => get(b"Uid", 2),
             "CODE" => get(b"VmCode", 0).or_else(|| pages(3)),
@@ -255,15 +276,15 @@ impl Process {
     }
     pub fn bytes(&self, s: &Source, name: &str) -> Vec<u8> {
         let p = &s.proc;
-        let named = |group, key: &[u8], i| {
-            self.entry(p, key, i)
-                .map_or_else(|| b"?".to_vec(), |id| s.name(group, id as u32))
+        let name_of = |group, id: Option<u64>| {
+            id.map_or_else(|| b"?".to_vec(), |id| s.name(group, id as u32))
         };
+        let named = |group, key: &[u8], i| name_of(group, self.entry(p, key, i));
         match name {
-            "USER" => named(false, b"Uid", 1),
+            "USER" => name_of(false, self.owner(p)[0]),
             "RUSER" => named(false, b"Uid", 0),
             "SUSER" => named(false, b"Uid", 2),
-            "GROUP" => named(true, b"Gid", 1),
+            "GROUP" => name_of(true, self.owner(p)[1]),
             "SUPGIDS" | "SUPGRPS" => self
                 .status(p, b"Groups")
                 .into_iter()
@@ -335,10 +356,12 @@ impl Row {
         let p = &s.proc;
         let stat = |i| self.stat.field(i).map_or(Missing, Number);
         let process = &self.process;
-        // Linux keeps the count of proc_pid_stat(5) in batches for each processor.
-        // The one in proc_pid_status(5) is exact.
+        // Linux keeps the count of proc_pid_stat(5) in batches for each processor, and
+        // that of proc_pid_statm(5) and proc_pid_status(5) is exact. The second takes the
+        // kernel longer to write.
         let rss = || {
-            let exact = process.entry(p, b"VmRSS", 0).map(i128::from);
+            let status = || process.entry(p, b"VmRSS", 0);
+            let exact = process.pages(p, 1).or_else(status).map(i128::from);
             exact.or_else(|| {
                 let pages = self.stat.field(24)?.max(0);
                 Some(pages * i128::from(p.page()) / 1024)
