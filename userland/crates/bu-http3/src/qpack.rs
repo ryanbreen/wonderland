@@ -404,21 +404,18 @@ fn write(out: &mut Vec<u8>, kind: u8, bits: u32, mut value: u64) {
 /// The block for a list of fields. It uses only the fixed table, so that an
 /// encoder has no state. A secret is marked for others to do the same with
 /// (section 7.1.3).
-pub fn encode(fields: &[Field]) -> Vec<u8> {
+pub fn encode<'a>(fields: impl IntoIterator<Item = (&'a [u8], &'a [u8])>) -> Vec<u8> {
     // No entry of the dynamic table is needed.
     let mut out = vec![0, 0];
     for (name, value) in fields {
         let fixed = || (0..).zip(FIXED.iter().map(|(n, v)| (n.as_bytes(), v.as_bytes())));
-        let whole = fixed().find(|(_, entry)| *entry == (&name[..], &value[..]));
+        let whole = fixed().find(|(_, entry)| *entry == (name, value));
         if let Some((index, _)) = whole {
             write(&mut out, 0xc0, 6, index);
             continue;
         }
-        let secret = matches!(
-            &name[..],
-            b"authorization" | b"proxy-authorization" | b"cookie"
-        );
-        let named = fixed().find(|(_, entry)| entry.0 == &name[..]);
+        let secret = matches!(name, b"authorization" | b"proxy-authorization" | b"cookie");
+        let named = fixed().find(|(_, entry)| entry.0 == name);
         if let Some((index, _)) = named {
             write(&mut out, 0x50 | u8::from(secret) << 5, 4, index);
         } else {
@@ -449,7 +446,7 @@ mod tests {
         let mut own = Decoder::new(CAPACITY);
         let path = field(":path", "/index.html");
         let first = hex("0000 510b 2f69 6e64 6578 2e68 746d 6c");
-        assert_eq!(encode(std::slice::from_ref(&path)), first);
+        assert_eq!(encode([(&path.0[..], &path.1[..])]), first);
         assert_eq!(own.decode(0, &first).unwrap(), Some(vec![path]));
         assert_eq!(own.answer(), b"");
 
@@ -567,7 +564,7 @@ mod tests {
             field("x-long-name", &"v".repeat(300)),
             field("x", ""),
         ];
-        let block = encode(&fields);
+        let block = encode(crate::pairs(&fields));
         let mut own = Decoder::new(CAPACITY);
         assert_eq!(own.decode(0, &block).unwrap(), Some(fields.to_vec()));
         // The cookie and no other field is marked.

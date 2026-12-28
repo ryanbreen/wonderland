@@ -614,7 +614,9 @@ fn a_client_that_moves() {
         let id = net.client.connection.open_stream(true).unwrap();
         net.client.connection.write(id, b"question");
         net.client.connection.finish(id);
-        net.until(Duration::from_secs(9), |net| net.server().accept() == Some(id));
+        net.until(Duration::from_secs(9), |net| {
+            net.server().accept() == Some(id)
+        });
         let whole = text(3_000_000);
         net.server().write(id, &whole);
         net.server().finish(id);
@@ -632,7 +634,10 @@ fn a_client_that_moves() {
             // A client that knows that it moves goes by another name.
             let theirs = &mut net.client.connection.theirs;
             let old = theirs.list.remove(0);
-            net.client.connection.controls.insert(Control::Retire(old.0));
+            net.client
+                .connection
+                .controls
+                .insert(Control::Retire(old.0));
             assert_ne!(net.client.connection.theirs.list[0].1, last);
             last = net.client.connection.theirs.list[0].1.clone();
             // It says something from there, if only that it got something.
@@ -660,7 +665,9 @@ fn a_packet_from_elsewhere() {
     net.meet();
     let id = net.client.connection.open_stream(true).unwrap();
     net.client.connection.write(id, b"question");
-    net.until(Duration::from_secs(9), |net| net.server().accept() == Some(id));
+    net.until(Duration::from_secs(9), |net| {
+        net.server().accept() == Some(id)
+    });
     let (now, home) = (net.now, net.place);
     net.client.connection.controls.insert(Control::Ping);
     let mut packet = Vec::new();

@@ -1,4 +1,6 @@
-use super::server::{self, Server};
+use super::control::Peer;
+use super::fixture::{parse, Server};
+use super::frames::IDLE;
 use super::*;
 use bu_quic::server::Host;
 use bu_quic::Connection;
@@ -232,7 +234,7 @@ fn replies_during_a_body() {
                     server.end.pump(Duration::from_secs(1)).unwrap();
                 }
                 let request = Buffer { bytes: body, at: 0 };
-                assert!(server::parse(stream, &request).body == text(3_000_000));
+                assert!(parse(stream, &request).body == text(3_000_000));
             }
             server.body(stream, b"rest").unwrap();
             server.finish(stream);
@@ -295,7 +297,7 @@ fn broken_servers() {
         let own = |text: &str| text.as_bytes().to_vec();
         let fields: Vec<_> = fields.iter().map(|(n, v)| (own(n), own(v))).collect();
         let mut out = Vec::new();
-        frame(&mut out, HEADERS, &qpack::encode(&fields));
+        frame(&mut out, HEADERS, &qpack::encode(pairs(&fields)));
         out
     };
     let ok = head(&[(":status", "200")]);
@@ -604,7 +606,7 @@ fn damaged_reply_streams() {
         let own = |text: &str| text.as_bytes().to_vec();
         let fields: Vec<_> = fields.iter().map(|(n, v)| (own(n), own(v))).collect();
         let mut out = Vec::new();
-        frame(&mut out, HEADERS, &qpack::encode(&fields));
+        frame(&mut out, HEADERS, &qpack::encode(pairs(&fields)));
         out
     };
     let head = fields(&[(":status", "200"), ("content-length", "9"), ("a", "b")]);
@@ -625,12 +627,12 @@ fn damaged_reply_streams() {
         let mut stream = Stream::default();
         let (one, two) = bytes.split_at(bytes.len() / 2);
         for (part, after) in [(one, Part::Data), (two, Part::End)] {
-            stream.input.room().extend(part);
+            stream.frames.input.room().extend(part);
             if stream.take(0, &mut qpack, Some(after)).is_err() {
                 return;
             }
         }
-        assert!(stream.over() || stream.block.is_some());
+        assert!(stream.over() || stream.frames.waits());
     });
 }
 
@@ -648,8 +650,7 @@ fn damaged_control_streams() {
     frame(&mut whole, 0x21, b"unknown");
     frame(&mut whole, GOAWAY, &[8]);
     bu_damage::run("HTTP/3 control", 40_000, 1 << 18, &[whole], |bytes| {
-        (mux.settled, mux.leaving) = (false, false);
-        mux.streams = [0, 4, 8, 12].map(|id| (id, Stream::default())).into();
+        mux.control.settled = false;
         let mut peer = Peer {
             id: 3,
             kind: Some(CONTROL),
@@ -658,10 +659,9 @@ fn damaged_control_streams() {
         };
         for part in bytes.chunks(9) {
             peer.input.room().extend(part);
-            if mux.control(&mut peer).is_err() {
+            if mux.control.control(&mut peer).is_err() {
                 return;
             }
         }
     });
-    mux.streams.clear();
 }

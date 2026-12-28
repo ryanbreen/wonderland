@@ -2,7 +2,7 @@
 //! client at a time, and serves until the case is over. The path of a request
 //! chooses what else happens to it.
 use super::check;
-use bu_http3::server::{Request, Server};
+use bu_http3::fixture::{Request, Server};
 use bu_http3::{code, NAME};
 use bu_quic::server::Host;
 use bu_quic::Wire;

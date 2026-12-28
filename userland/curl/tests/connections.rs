@@ -1,7 +1,7 @@
 //! Connections the suite's sandbox has no peer for: IPv6 loopback, Unix
 //! sockets, and uploads that fill every buffer on the way.
 use bu_http::h2::{self, hpack, Frame};
-use bu_http3::server::Server;
+use bu_http3::fixture::Server;
 use std::{
     io::{self, BufRead, BufReader, Read, Write},
     net::{Ipv4Addr, Ipv6Addr, TcpListener, TcpStream},

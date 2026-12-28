@@ -96,6 +96,11 @@ impl Connection {
     pub fn accept(&mut self) -> Option<u64> {
         self.fresh.pop_front()
     }
+    /// The streams that have more to read since the last call, or that the other side ended or
+    /// refused, for a server.
+    pub fn news(&mut self) -> BTreeSet<u64> {
+        std::mem::take(&mut self.news)
+    }
     /// Find a stream that the other side names, and open its streams up to
     /// that one. None is a stream that is over.
     fn named(&mut self, id: u64) -> Result<Option<&mut Stream>, Fault> {
@@ -163,8 +168,12 @@ impl Connection {
             return Err(Fault::Broken(code::FLOW_CONTROL, reason));
         }
         let more = receive.add(offset, data, end)?;
+        let is_news = receive.readable() || receive.over();
         let stopped = stream.stopped.is_some();
         self.count(more);
+        if self.server && is_news && !stopped {
+            self.news.insert(id);
+        }
         if stopped {
             self.discard(id);
         }
@@ -194,6 +203,9 @@ impl Connection {
             stream.read = size;
             // Without a reader, no one else ends the stream.
             stream.done |= stream.stopped.is_some();
+            if self.server {
+                self.news.insert(id);
+            }
             self.count(more);
             self.sweep(id);
         }
@@ -357,6 +369,9 @@ impl Connection {
             stream.refused = Some(code);
         }
         self.reset_stream(id, code);
+        if self.server {
+            self.news.insert(id);
+        }
     }
     /// Read no more of a stream.
     pub fn stop_stream(&mut self, id: u64, code: u64) {

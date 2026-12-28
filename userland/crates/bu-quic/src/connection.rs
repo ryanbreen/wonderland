@@ -269,6 +269,8 @@ pub struct Connection {
     accepted: [u64; 2],
     allowed: [u64; 2],
     fresh: VecDeque<u64>,
+    /// The streams with news for a server.
+    news: BTreeSet<u64>,
     /// The bytes of all streams that went out, and the most that they may be.
     sent: (u64, u64),
     /// How many there are, with those that did not go out yet.
@@ -412,6 +414,7 @@ impl Connection {
             accepted: [0; 2],
             allowed,
             fresh: VecDeque::new(),
+            news: BTreeSet::new(),
             sent: (0, 0),
             wrote: 0,
             served: 0,
@@ -731,7 +734,11 @@ impl Connection {
         let (trip, congestion, path) = match host(self.way) == host(way) {
             // Another port is another entry of a box in between, on the same way
             // (section 9.4).
-            true => (self.trip.clone(), self.congestion.clone(), self.path.clone()),
+            true => (
+                self.trip.clone(),
+                self.congestion.clone(),
+                self.path.clone(),
+            ),
             false => {
                 let path = Path::new(self.sizes());
                 (Trip::default(), Congestion::new(SMALLEST), path)
