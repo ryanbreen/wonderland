@@ -12,7 +12,9 @@ use std::{
     collections::BTreeSet,
     ffi::{OsStr, OsString},
     fs::{self, File, FileTimes, Metadata, OpenOptions, Permissions},
-    io::{self, BufReader, BufWriter, IsTerminal, Read, Seek, SeekFrom, Write},
+    io::{
+        self, BufReader, BufWriter, IsTerminal, PipeReader, PipeWriter, Read, Seek, SeekFrom, Write,
+    },
     os::{
         fd::AsFd,
         unix::{
@@ -21,7 +23,7 @@ use std::{
         },
     },
     path::{Component, Path, PathBuf},
-    sync::atomic::{AtomicBool, Ordering},
+    sync::OnceLock,
     thread::available_parallelism,
     time::Instant,
 };
@@ -152,20 +154,44 @@ impl<T: Write> Write for Count<'_, T> {
     }
 }
 
-/// Notes that the output is at fault, and not the input.
-struct Sound<'a, W>(W, &'a AtomicBool);
+/// Notes what is wrong with the output, so that the input does not get the blame.
+struct Sound<'a, W> {
+    out: W,
+    fault: &'a OnceLock<io::Error>,
+    /// Closed after a fault.
+    fine: Option<PipeWriter>,
+}
 impl<W: Write> Write for Sound<'_, W> {
     fn write(&mut self, data: &[u8]) -> io::Result<usize> {
-        let n = self.0.write(data);
-        if n.as_ref()
-            .is_err_and(|e| e.kind() != io::ErrorKind::Interrupted)
-        {
-            self.1.store(false, Ordering::Relaxed);
+        let n = self.out.write(data);
+        if let Err(e) = &n {
+            if e.kind() != io::ErrorKind::Interrupted {
+                let code = e.raw_os_error().map(io::Error::from_raw_os_error);
+                let _ = self.fault.set(code.unwrap_or_else(|| e.kind().into()));
+                self.fine = None;
+            }
         }
         n
     }
     fn flush(&mut self) -> io::Result<()> {
-        self.0.flush()
+        self.out.flush()
+    }
+}
+
+/// An input that can keep us waiting. If a thread cannot write meanwhile, the other end of the
+/// pipe is closed, and the wait is over. Without that, nobody would hear of it until more comes.
+struct Patient<'a>(&'a File, Option<PipeReader>);
+impl Read for Patient<'_> {
+    fn read(&mut self, data: &mut [u8]) -> io::Result<usize> {
+        if let Some(fine) = &self.1 {
+            let both = [self.0.as_fd(), fine.as_fd()];
+            match bu_sys::terminal::poll_inputs(&both, -1) {
+                Ok(ready) if ready[1] => return Err(io::ErrorKind::BrokenPipe.into()),
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => return Err(e),
+                _ => {}
+            }
+        }
+        self.0.read(data)
     }
 }
 
@@ -778,16 +804,23 @@ impl<'a> Run<'a> {
         let apart = restores && self.o.workers != 0;
         // Of a large file, the codes have a thread too, if there is a processor for each. The
         // machine is not asked for less.
-        let large = apart && size.is_none_or(|n| n > 1 << 20);
-        let shares = large
-            && available_parallelism().is_ok_and(|n| n.get() > 2)
-            && input.metadata().is_ok_and(|m| m.is_file());
-        let reader = Count(&input, &from, &tick);
-        let sound = AtomicBool::new(true);
+        let file = apart && input.metadata().is_ok_and(|m| m.is_file());
+        let large = file && size.is_none_or(|n| n > 1 << 20);
+        let shares = large && available_parallelism().is_ok_and(|n| n.get() > 2);
+        // A regular file never makes anyone wait.
+        let pipe = if apart && !file {
+            io::pipe().ok()
+        } else {
+            None
+        };
+        let (watch, fine) = pipe.unzip();
+        let reader: &mut dyn Read = &mut Count(Patient(&input, watch), &from, &tick);
+        let fault = OnceLock::new();
         let copied = match sink {
             Sink::None => self.convert(reader, Count(io::sink(), &to, &tick), size, shares),
             Sink::Out(out) => {
-                let mut out = Sound(out, &sound);
+                let fault = &fault;
+                let mut out = Sound { out, fault, fine };
                 if apart {
                     behind(&mut out, |out| {
                         self.convert(reader, Count(out, &to, &tick), size, shares)
@@ -797,7 +830,8 @@ impl<'a> Run<'a> {
                 }
             }
             Sink::One(target) => {
-                let mut out = Sound(&mut target.file, &sound);
+                let (out, fault) = (&mut target.file, &fault);
+                let mut out = Sound { out, fault, fine };
                 if apart {
                     behind(&mut out, |out| {
                         self.convert(reader, Count(out, &to, &tick), size, shares)
@@ -825,8 +859,10 @@ impl<'a> Run<'a> {
                 .map_err(|e| failed(b"trace", &e))?;
         }
         match copied {
-            Err(e) if !sound.load(Ordering::Relaxed) => Err(unwritten(&e)),
-            Err(e) => Err(self.explain(name, &e)),
+            Err(e) => Err(match fault.get() {
+                Some(e) => unwritten(e),
+                None => self.explain(name, &e),
+            }),
             Ok(Done::Copy) => Ok(sizes),
             Ok(_) => {
                 if self.o.display >= 3 || place.1 == 1 && !self.quiet() {
