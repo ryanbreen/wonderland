@@ -251,10 +251,19 @@ fn whole(salt: &str, method: Option<&Method>, rounds: Option<u32>) -> Result<Str
         return Err("invalid or conflicting method".into());
     }
     let cost = tail.strip_prefix("rounds=").unwrap_or(tail).split_once('$');
+    let is_same = |n: u32| match prefix {
+        // The cost stands for the rules in the setting: a word before the salt, or a digit.
+        YESCRYPT => {
+            let made = Some(n).filter(|n| *n <= 11).and_then(|n| bu_crypt::yescrypt_setting(n).ok());
+            made.is_some_and(|made| made.split('$').nth(2) == salt.split('$').nth(2))
+        }
+        "$7$" => (6..=11).contains(&n) && tail.starts_with(&low_first(n + 7, 1)),
+        _ => cost.and_then(|cost| cost.0.parse().ok()) == Some(n),
+    };
     let open = matches!(prefix, "$5$" | "$6$") && !tail.starts_with("rounds=");
     // 0 stands for the usual number, as if there were no option.
     let rounds = rounds.filter(|n| *n != 0);
-    if !open && rounds.is_some_and(|n| cost.and_then(|cost| cost.0.parse().ok()) != Some(n)) {
+    if !open && rounds.is_some_and(|n| !is_same(n)) {
         return Err("conflicting rounds".into());
     }
     if let "$5$" | "$6$" = prefix {

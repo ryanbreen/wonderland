@@ -6,8 +6,8 @@ use crate::{digits, ALPHABET, PHRASE};
 use bu_sys::{accounts::session::Secret, helper};
 
 pub(crate) const PROGRAM: &str = "/usr/libexec/yescrypt-hash";
-/// crypt(3) takes no password as long as this, and none with a zero byte.
-const TOO_LONG: usize = 512;
+/// crypt(3) takes no longer password, and none with a zero byte.
+pub const LONGEST_YESCRYPT: usize = 511;
 /// The most characters of a hash that the program can make: those of a setting, and more.
 const MOST: usize = 512;
 
@@ -41,7 +41,7 @@ pub(crate) fn whole(stored: &[u8]) -> bool {
 }
 /// The hash of a password. A whole hash is a setting too.
 pub(crate) fn hash(password: &[u8], setting: &[u8]) -> Result<Secret, Refusal> {
-    if password.len() >= TOO_LONG || password.contains(&0) {
+    if password.len() > LONGEST_YESCRYPT || password.contains(&0) {
         return Err(Refusal::Phrase);
     }
     // With all its room from the start, so that no copy of the password stays elsewhere.

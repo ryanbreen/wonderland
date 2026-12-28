@@ -50,6 +50,11 @@ impl Table {
             Self::Groups => group(name).map(|group| group.gid),
         }
     }
+    /// `id_of`, for a command that takes the name for a number if nobody has it. The error is one
+    /// that `is_untold` knows.
+    pub fn named_id(self, name: &[u8]) -> io::Result<Option<u32>> {
+        settled(self.find_id(name))
+    }
     /// The name that an ID has.
     pub fn name_of(self, id: u32) -> Option<Vec<u8>> {
         match self {
@@ -89,6 +94,32 @@ pub fn find_group(name: &[u8]) -> io::Result<Option<Group>> {
 pub fn find_group_by_id(gid: u32) -> io::Result<Option<Group>> {
     imp::group_by_id(gid)
 }
+/// The account of a name, for a command that takes the name for a number if nobody has it. The
+/// error is one that `is_untold` knows.
+pub fn named_user(name: &[u8]) -> io::Result<Option<User>> {
+    settled(find_user(name))
+}
+/// A source that cannot be asked counts as one that does not have the entry.
+fn settled<T>(found: io::Result<Option<T>>) -> io::Result<Option<T>> {
+    match found {
+        Err(why) if !is_untold(&why) => Ok(None),
+        found => found,
+    }
+}
+/// A source has the name, which is a number too, and does not tell its ID. The number is that of
+/// somebody else then.
+#[derive(Debug)]
+pub(crate) struct Untold(pub String);
+impl std::fmt::Display for Untold {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+impl std::error::Error for Untold {}
+/// Whether an error says that somebody has a name, and not the ID.
+pub fn is_untold(why: &io::Error) -> bool {
+    why.get_ref().is_some_and(|why| why.is::<Untold>())
+}
 pub fn user(name: &[u8]) -> Option<User> {
     find_user(name).ok().flatten()
 }
@@ -101,28 +132,10 @@ pub fn group(name: &[u8]) -> Option<Group> {
 pub fn group_by_id(gid: u32) -> Option<Group> {
     find_group_by_id(gid).ok().flatten()
 }
-/// The services that nsswitch.conf(5) has for a database, or the usual ones if it has no
-/// line for that.
+/// The names of the services that nsswitch.conf(5) has for a database, or the usual ones if it has
+/// no line for that.
 pub fn services(config: &[u8], database: &[u8], usual: &[&str]) -> Vec<String> {
-    let line = config.split(|&b| b == b'\n').find_map(|line| {
-        let line = line.split(|&b| b == b'#').next()?.trim_ascii_start();
-        let rest = line.strip_prefix(database)?.trim_ascii_start();
-        rest.strip_prefix(b":")
-    });
-    let Some(line) = line else {
-        return usual.iter().map(|name| name.to_string()).collect();
-    };
-    // What stands in brackets says when to go on to the next one.
-    let mut inside = false;
-    let line: Vec<u8> = line
-        .iter()
-        .map(|&b| {
-            inside = b == b'[' || inside && b != b']';
-            if inside || b == b']' { b' ' } else { b }
-        })
-        .collect();
-    let line = String::from_utf8_lossy(&line);
-    line.split_ascii_whitespace().map(str::to_string).collect()
+    super::switch::services(config, database, usual).into_iter().map(|service| service.name).collect()
 }
 
 /// The first entry of each key. The directory service of macOS lists the accounts of the
@@ -287,10 +300,6 @@ mod files {
     pub fn groups() -> Vec<Group> {
         all(GROUPS, Group::parse).0
     }
-    #[cfg(target_os = "linux")]
-    pub fn memberships(name: &[u8]) -> Vec<u32> {
-        super::listing(&std::fs::read(GROUPS).unwrap_or_default(), name)
-    }
     #[cfg(target_os = "breenix")]
     pub fn memberships(name: &[u8], _: u32) -> Vec<u32> {
         let is_in = |group: &&Group| group.members.iter().any(|member| member == name);
@@ -301,8 +310,8 @@ mod files {
 /// What the other sources of Linux say.
 #[cfg(target_os = "linux")]
 mod library {
-    use super::super::sources::{list, memberships as others, seek, Key};
-    use super::{files, Group, User};
+    use super::super::sources::{list, memberships as listing, seek, Key};
+    use super::{Group, User};
     use std::io;
 
     pub fn user(name: &[u8]) -> io::Result<Option<User>> {
@@ -325,7 +334,7 @@ mod library {
     }
     /// The groups that a login of this system would get, whatever gives them.
     pub fn memberships(name: &[u8], _: u32) -> Vec<u32> {
-        [files::memberships(name), others(name)].concat()
+        listing(name)
     }
 }
 /// What the C library says.
@@ -458,19 +467,6 @@ mod tests {
         assert_eq!(super::user(b""), None);
         assert_eq!(super::user(&[&user.name[..], b":x"].concat()), None);
         assert_eq!(super::group(b"no such group"), None);
-    }
-
-    #[test]
-    fn services_of_nsswitch() {
-        for (text, wanted) in [
-            ("passwd: files\n", &["files"][..]),
-            ("netgroup: nis\n", &["nis"]),
-            ("netgroup:\tnis [NOTFOUND=return !X=y] files # sss\n", &["nis", "files"]),
-            ("#netgroup: nis\n netgroup : files sss\n", &["files", "sss"]),
-            ("netgroup:\n", &[]),
-        ] {
-            assert_eq!(services(text.as_bytes(), b"netgroup", &["files"]), wanted, "{text}");
-        }
     }
 
     /// Another group in the place of an account's own replaces that.

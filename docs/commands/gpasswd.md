@@ -17,7 +17,7 @@ Compared with **shadow-utils 4.17.5**, the version in Debian 13, in all of its [
 gpasswd [OPTIONS] GROUP
 ```
 
-Only root replaces lists. A group administrator may edit individual memberships or set a password of 1 to 1024 bytes. Without a terminal on standard input, the password is read from there, twice, one line each. The original wants a terminal.
+Only root replaces lists. A group administrator may edit individual memberships or set a password of 1 to 1024 bytes, or 511 with yescrypt. Without a terminal on standard input, the password is read from there, twice, one line each. The original wants a terminal.
 
 `ENCRYPT_METHOD` in `/etc/login.defs` chooses the method of the password: YESCRYPT, SHA512, SHA256, MD5, or DES. The default is SHA512, where that of the original is DES. If it names a method that gpasswd does not know, gpasswd says so and uses SHA512, and so it does for YESCRYPT where `/usr/libexec/yescrypt-hash` is missing. [passwd(5)](passwd.5.md) says more about that program. `YESCRYPT_COST_FACTOR` sets its cost, 1 to 11, and the default is 5. `SHA_CRYPT_MIN_ROUNDS` and `SHA_CRYPT_MAX_ROUNDS` set the iteration count of SHA512 and SHA256. The default is 500000, where the original has 5000.
 

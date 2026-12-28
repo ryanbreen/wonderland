@@ -5,7 +5,7 @@ use std::{
     ffi::OsStr,
     fs, io,
     io::{Read, Write},
-    os::unix::{ffi::OsStrExt, fs::MetadataExt},
+    os::unix::{ffi::OsStrExt, fs::MetadataExt, process::ExitStatusExt},
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
@@ -30,7 +30,8 @@ pub fn find(path: &str) -> io::Result<PathBuf> {
 
 /// What a program said.
 pub struct Answer {
-    /// Its exit status, or none if a signal ended it or if the caller ignores SIGCHLD.
+    /// Its exit status, 128 and the number of a signal that ended it, or none if the caller
+    /// ignores SIGCHLD.
     pub status: Option<i32>,
     pub output: Secret,
 }
@@ -39,7 +40,7 @@ pub struct Answer {
 pub fn ask(
     program: &Path,
     arguments: &[&OsStr],
-    variables: &[(&str, &str)],
+    variables: &[(&str, &OsStr)],
     request: &[u8],
     most: usize,
 ) -> io::Result<Answer> {
@@ -61,7 +62,7 @@ pub fn ask(
         None => Ok(0),
     };
     let status = match child.wait() {
-        Ok(status) => status.code(),
+        Ok(status) => status.code().or(status.signal().map(|signal| 128 + signal)),
         Err(_) => None,
     };
     if heard? > most {
@@ -77,8 +78,12 @@ const GETENT: &str = "/usr/bin/getent";
 pub const ASKED: &str = "WONDERLAND_GETENT";
 pub const NOT_OURS: u8 = 125;
 
+/// What resolv.conf(5) and resolver(3) have in the environment.
+const RESOLVER: [&str; 2] = ["LOCALDOMAIN", "RES_OPTIONS"];
+
 /// What the system's own getent(1) says, or nothing if it does not have it. The first word of
-/// the question is the name of a table. The error for a system without a getent of its own is
+/// the question is the name of a table. One about hosts comes with what the caller's environment
+/// says about their names. The error for a system without a getent of its own is
 /// NotFound.
 pub fn getent(options: &[&[u8]], question: &[&[u8]], most: usize) -> io::Result<Option<Vec<u8>>> {
     let gone = || io::Error::from(io::ErrorKind::NotFound);
@@ -86,11 +91,16 @@ pub fn getent(options: &[&[u8]], question: &[&[u8]], most: usize) -> io::Result<
     let end: &[&[u8]] = &[b"--"];
     let words = options.iter().chain(end).chain(question);
     let words: Vec<_> = words.map(|word| OsStr::from_bytes(word)).collect();
-    let mut said = ask(&program, &words, &[("LC_ALL", "C"), (ASKED, "1")], b"", most)?;
+    let is_host = question.first().is_some_and(|table| table.starts_with(b"ahosts") || *table == b"hosts");
+    let rules = RESOLVER.iter().filter(|_| is_host).filter_map(|name| Some((*name, std::env::var_os(name)?)));
+    let rules: Vec<_> = rules.collect();
+    let mut variables = vec![("LC_ALL", OsStr::new("C")), (ASKED, OsStr::new("1"))];
+    variables.extend(rules.iter().map(|(name, value)| (*name, &value[..])));
+    let mut said = ask(&program, &words, &variables, b"", most)?;
     match said.status {
         Some(0) => Ok(Some(std::mem::take(&mut said.output.0))),
-        // Without a status, what came is an answer.
-        None if !said.output.0.is_empty() => Ok(Some(std::mem::take(&mut said.output.0))),
+        // Without a status, what came is an answer if its last line is whole.
+        None if said.output.0.ends_with(b"\n") => Ok(Some(std::mem::take(&mut said.output.0))),
         Some(2) => Ok(None),
         Some(status) if status == i32::from(NOT_OURS) => Err(gone()),
         _ => Err(io::Error::other(format!("{GETENT} failed"))),
@@ -115,12 +125,12 @@ mod tests {
     #[test]
     fn a_request_and_its_answer() {
         let ask = |text: &str, request: &[u8]| {
-            ask(Path::new("/bin/sh"), &["-c".as_ref(), text.as_ref()], &[("A", "b")], request, 9)
+            ask(Path::new("/bin/sh"), &["-c".as_ref(), text.as_ref()], &[("A", "b".as_ref())], request, 9)
         };
         let told = ask("cat; echo $A$HOME; pwd; exit 3", b"what").unwrap();
         assert_eq!((told.status, &told.output.0[..]), (Some(3), &b"whatb\n/\n"[..]));
         assert!(ask("echo 0123456789", b"").is_err());
-        assert_eq!(ask("kill -9 $$", &[b'a'; 4096]).unwrap().status, None);
+        assert_eq!(ask("kill -9 $$", &[b'a'; 4096]).unwrap().status, Some(137));
         assert!(ask("true", &[b'a'; 4097]).is_err());
     }
 }

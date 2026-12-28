@@ -44,11 +44,11 @@ const OPTIONS: &[Spec] = &[
 ];
 
 /// A user by name, or by number when no user has that name (chown(1p)), and the
-/// group of the account.
+/// group of the account. A name of digits is none if a directory has it and does not tell its ID.
 pub fn user(name: impl AsRef<OsStr>) -> Option<(u32, Option<u32>)> {
     let name = name.as_ref().as_bytes();
     let id = number(name);
-    match accounts::user(name).or_else(|| accounts::user_by_id(id?)) {
+    match accounts::named_user(name).ok()?.or_else(|| accounts::user_by_id(id?)) {
         Some(user) => Some((user.uid, Some(user.gid))),
         None => Some((id?, None)),
     }
@@ -56,7 +56,7 @@ pub fn user(name: impl AsRef<OsStr>) -> Option<(u32, Option<u32>)> {
 /// A group, in the same way.
 pub fn group(name: impl AsRef<OsStr>) -> Option<u32> {
     let name = name.as_ref().as_bytes();
-    Table::Groups.id_of(name).or_else(|| number(name))
+    Table::Groups.named_id(name).ok()?.or_else(|| number(name))
 }
 /// An ID, which may have blanks and a plus sign before it.
 fn number(name: &[u8]) -> Option<u32> {

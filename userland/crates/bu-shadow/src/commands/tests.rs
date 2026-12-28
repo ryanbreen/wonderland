@@ -55,6 +55,21 @@ fn login_defs_names_the_method_and_its_rounds() {
     for tool in ["chgpasswd", "gpasswd", "chpasswd"] {
         assert!(usual(format!("{}$", method(tool, &[], &config)).as_bytes()));
     }
+    if yescrypt() {
+        // The costs are Debian 13's. The rounds of the SHA methods say nothing about them.
+        let own = ("crypt-method", "YESCRYPT");
+        for (text, options, wanted) in [
+            (&b"SHA_CRYPT_MIN_ROUNDS 500000\n"[..], &[own][..], "$y$j9T"),
+            (b"SHA_CRYPT_MAX_ROUNDS 5000\nENCRYPT_METHOD YESCRYPT\n", &[], "$y$j9T"),
+            (b"YESCRYPT_COST_FACTOR 1\n", &[own], "$y$j75"),
+            (b"YESCRYPT_COST_FACTOR 7\n", &[own, ("sha-rounds", "2")], "$y$j85"),
+            (b"YESCRYPT_COST_FACTOR 1\n", &[own, ("sha-rounds", "0")], "$y$j9T"),
+        ] {
+            let mut config = edit::Defaults::default();
+            config.parse(text);
+            assert_eq!(method("chgpasswd", options, &config), wanted, "{options:?}");
+        }
+    }
     let mut config = edit::Defaults::default();
     config.parse(b"MD5_CRYPT_ENAB yes\n");
     assert!(method("gpasswd", &[], &config).starts_with("$1"));

@@ -119,20 +119,21 @@ impl Method {
     }
     /// The method that chpasswd, chgpasswd, gpasswd, and newusers with a tree of its own are
     /// asked for, by an option or by login.defs. The rounds are those of the SHA methods, within the limits of
-    /// crypt(5), and 0 is the usual number.
+    /// crypt(5), and 0 is the usual number. yescrypt has a cost of its own in login.defs.
     pub(super) fn asked(tool: &str, a: &Args, c: &edit::Defaults) -> Result<Self> {
         if a.has("encrypted") {
             return Ok(Self::sha(6, bu_crypt::DEFAULT_ROUNDS));
         }
-        let rounds = match a.get("sha-rounds") {
-            None => c.rounds().unwrap_or(0),
-            Some(n) => edit::typed("numeric argument", n)?,
+        let given: Option<u32> = a.get("sha-rounds").map(|n| edit::typed("numeric argument", n)).transpose()?;
+        let cost = match given {
+            Some(0) => COST,
+            Some(cost) => cost.clamp(1, 11),
+            None => {
+                let cost = std::str::from_utf8(c.value("YESCRYPT_COST_FACTOR", b"5")).ok();
+                cost.and_then(|cost| cost.parse().ok()).map_or(COST, |cost: u32| cost.clamp(1, 11))
+            }
         };
-        let cost = match rounds {
-            0 => COST,
-            n => n.clamp(1, 11),
-        };
-        let rounds = match rounds {
+        let rounds = match given.or_else(|| c.rounds()).unwrap_or(0) {
             0 => bu_crypt::DEFAULT_ROUNDS,
             n => n.clamp(1000, 999_999_999),
         };
@@ -164,9 +165,7 @@ impl Method {
         };
         let name = c.value("ENCRYPT_METHOD", old);
         if name == b"YESCRYPT" && cfg!(target_os = "linux") {
-            let cost = std::str::from_utf8(c.value("YESCRYPT_COST_FACTOR", b"5")).ok();
-            let cost = cost.and_then(|cost| cost.parse().ok());
-            return Ok(Self::yescrypt(tool, cost.map_or(COST, |cost: u32| cost.clamp(1, 11)), rounds));
+            return Ok(Self::yescrypt(tool, cost, rounds));
         }
         Ok(known(name).unwrap_or_else(|| {
             let name = shown(name);
@@ -175,8 +174,12 @@ impl Method {
         }))
     }
     pub(super) fn hash(&self, pw: &[u8]) -> Result<Vec<u8>> {
-        if !(1..=session::MAX_PASSWORD).contains(&pw.len()) {
-            return Err("password must contain 1 to 1024 bytes".into());
+        let most = match self {
+            Self::Own(..) => session::MAX_PASSWORD,
+            Self::Yescrypt(_) => bu_crypt::LONGEST_YESCRYPT,
+        };
+        if !(1..=most).contains(&pw.len()) {
+            return Err(format!("password must contain 1 to {most} bytes").into());
         }
         let made = match self {
             Self::Own(start, salt) => {
@@ -190,7 +193,7 @@ impl Method {
 /// The hash of a password that a user chooses.
 pub(super) fn chosen(pw: &Secret) -> Result<Vec<u8>> {
     if pw.0.len() < LEAST {
-        return Err(format!("password must contain {LEAST} to 1024 bytes").into());
+        return Err(format!("password must contain at least {LEAST} bytes").into());
     }
     Method::usual("passwd").hash(&pw.0)
 }

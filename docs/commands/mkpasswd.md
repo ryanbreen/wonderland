@@ -12,7 +12,7 @@ Compared with **whois 5.6.3**, the version in Debian 13, in all of its [20 test 
 mkpasswd [OPTION]... [PASSWORD [SALT]]
 ```
 
-mkpasswd prints the hash of PASSWORD in the form of crypt(5), for a file such as `/etc/shadow`. Without PASSWORD it asks for one. Other users can see the arguments of a command, so use the prompt or standard input for a password that matters. A password has up to 1024 bytes, and no NUL byte.
+mkpasswd prints the hash of PASSWORD in the form of crypt(5), for a file such as `/etc/shadow`. Without PASSWORD it asks for one. Other users can see the arguments of a command, so use the prompt or standard input for a password that matters. A password has up to 1024 bytes, or 511 with yescrypt, and no NUL byte.
 
 An empty line gives the hash of an empty password. An input that ends before its first byte is an error, so that a command that fails to print the password does not lead to such a hash. The original makes that hash.
 
@@ -27,7 +27,7 @@ Without SALT, the salt is random.
   The same as `--method=md5crypt`.
 
 - **`-S`**, **`--salt=SALT`**\
-  Use SALT, which can also be the second operand. Its characters are letters, digits, dots, and slashes. A SALT that starts with \$ is a whole setting of crypt(5), with the method, the cost, and the salt. It cannot change a method or a number of rounds that another option names, where the original ignores that option. A SHA-crypt setting without a number of rounds gets that of `-R`. The salt in a SHA-crypt setting must have 8 to 16 characters too.
+  Use SALT, which can also be the second operand. Its characters are letters, digits, dots, and slashes. A SALT that starts with \$ is a whole setting of crypt(5), with the method, the cost, and the salt. It cannot change a method, a number of rounds, or a cost that another option names, so both have to say the same. The original ignores that option. A SHA-crypt setting without a number of rounds gets that of `-R`. The salt in a SHA-crypt setting must have 8 to 16 characters too.
 
 - **`-R`**, **`--rounds=NUMBER`**\
   Use this number of rounds, or this cost. 0 is the usual one.

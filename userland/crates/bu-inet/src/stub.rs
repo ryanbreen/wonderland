@@ -28,6 +28,8 @@ use crate::{
     message::{self, Name, Reader},
     Family, Resolver,
 };
+#[cfg(any(test, target_os = "breenix", target_os = "linux"))]
+use bu_sys::accounts::switch::{self, Service, Status};
 use std::{
     cmp::Reverse,
     collections::VecDeque,
@@ -123,17 +125,22 @@ pub fn lookup(name: &[u8], family: Family) -> io::Result<Named> {
         }
     }
     let ask = || find(name, &resolver(), family).map(|host| (host.name, plain(order(host.addresses))));
-    match Sources::here().others(name) {
+    let sources = Sources::here();
+    match sources.others(name, true) {
         Others::None => ask(),
         Others::Nobody => Err(unknown()),
         Others::Ask => {
             let start = Instant::now();
+            // Whether name servers are asked if the sources that are not ours are left out.
+            let has_dns = sources.others(name, false) == Others::None;
             match system(name, family) {
                 Ok(Some(found)) => Ok(found),
                 // It does not say why. Name servers do, unless they are what it waited for.
                 Ok(None) if start.elapsed() > Duration::from_secs(2) => Err(again()),
-                Ok(None) => Err(ask().map_or_else(|why| why, |_| unknown())),
-                Err(_) => ask(),
+                Ok(None) if has_dns => Err(ask().map_or_else(|why| why, |_| unknown())),
+                // Without a getent of the system, only the sources of this program are there.
+                Err(_) if has_dns => ask(),
+                _ => Err(unknown()),
             }
         }
     }
@@ -143,7 +150,7 @@ pub type Named = (Vec<u8>, Vec<SocketAddr>);
 
 /// The sources of hosts, in the words of nsswitch.conf(5).
 #[cfg(any(test, target_os = "breenix", target_os = "linux"))]
-struct Sources(Vec<String>);
+struct Sources(Vec<Service>);
 /// What the sources beside the hosts file and name servers have to do with a name.
 #[cfg(any(test, target_os = "breenix", target_os = "linux"))]
 #[derive(Debug, PartialEq)]
@@ -161,12 +168,13 @@ impl Sources {
             true => crate::config("/etc/nsswitch.conf").unwrap_or_default(),
             false => Vec::new(),
         };
-        Self(bu_sys::accounts::services(&config, b"hosts", &["files", "dns"]))
+        Self(switch::services(&config, b"hosts", &["files", "dns"]))
     }
-    fn others(&self, name: &[u8]) -> Others {
+    /// `has_getent` is whether the system's own getent(1) is there for the sources that are not ours.
+    fn others(&self, name: &[u8], has_getent: bool) -> Others {
         let name = name.strip_suffix(b".").unwrap_or(name).to_ascii_lowercase();
         let ends = |end: &str| name.ends_with(end.as_bytes());
-        let knows = |source: &String| match &source[..] {
+        let knows = |source: &str| match source {
             "files" | "dns" => false,
             // The names of its manual page.
             "myhostname" => {
@@ -179,13 +187,24 @@ impl Sources {
             source if source.starts_with("mdns") => ends(".local") || std::path::Path::new("/etc/mdns.allow").exists(),
             _ => true,
         };
-        if self.0.iter().any(knows) {
-            Others::Ask
-        } else if self.0.iter().any(|source| source == "dns") {
-            Others::None
-        } else {
-            Others::Nobody
+        let mut others = Others::Nobody;
+        for source in &self.0 {
+            let status = match &source.name[..] {
+                "dns" => {
+                    others = Others::None;
+                    continue;
+                }
+                "files" if std::path::Path::new("/etc/hosts").exists() => Status::NotFound,
+                other if knows(other) && has_getent => return Others::Ask,
+                "myhostname" if has_getent => Status::NotFound,
+                // As nss-mdns(8) says it about a name of other networks.
+                _ => Status::Unavailable,
+            };
+            if source.ends(status) {
+                break;
+            }
         }
+        others
     }
 }
 /// What the system's own getent(1) says about a host, in its own order. It is an error if there

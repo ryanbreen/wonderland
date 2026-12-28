@@ -1,7 +1,10 @@
 use super::*;
-use bu_sys::accounts::Table;
+use bu_sys::accounts::{is_untold, Table};
 use std::ffi::OsString;
 use Expr::*;
+
+/// The actions that remove a file, or can. A file goes to them only if it is sure that nobody has it.
+const ACTING: [&str; 5] = ["-delete", "-exec", "-execdir", "-ok", "-okdir"];
 
 fn number(s: &str) -> Result<Number> {
     let digits = s.strip_prefix(['+', '-']).unwrap_or(s);
@@ -365,7 +368,12 @@ impl<'a> Parser<'a> {
                     let number = number.strip_prefix(b"+").unwrap_or(number);
                     bu_sys::identity::parse::id(number)
                 };
-                let id = named.as_ref().ok().copied().flatten().or_else(number).ok_or_else(|| {
+                let id = match &named {
+                    Ok(Some(id)) => Some(*id),
+                    Err(why) if is_untold(why) => None,
+                    _ => number(),
+                };
+                let id = id.ok_or_else(|| {
                     let id = if user { "UID" } else { "GID" };
                     let given = locale(OsStr::from_bytes(name));
                     let text = format!("invalid {} name or {id} argument to {op}: {given}", &op[1..]);
@@ -379,7 +387,10 @@ impl<'a> Parser<'a> {
                     Number('=', id.into()),
                 ));
             }
-            "-nouser" | "-nogroup" => return Ok(Unknown(op == "-nouser", self.args.iter().any(|word| word == "-delete"))),
+            "-nouser" | "-nogroup" => {
+                let acts = |word: &OsString| word.to_str().is_some_and(|word| ACTING.contains(&word));
+                return Ok(Unknown(op == "-nouser", self.args.iter().any(acts)));
+            }
             "-uid" | "-gid" | "-links" | "-inum" => return Ok(Count(op.into(), self.number(op)?)),
             "-readable" => return Ok(Access(bu_sys::Access::READ)),
             "-writable" => return Ok(Access(bu_sys::Access::WRITE)),

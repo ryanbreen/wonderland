@@ -297,7 +297,8 @@ enum Expr {
     Perm(char, u32),
     Count(String, Number),
     /// Whether nobody has this file: no user (true) or no group. The second one is for a search
-    /// that removes files, and says that a source with a doubt is one that cannot be read.
+    /// that removes files or runs a command for them, and says that a source with a doubt is one
+    /// that cannot be read.
     Unknown(bool, bool),
     Access(u32),
     Filesystem(OsString),
@@ -402,7 +403,7 @@ impl Expr {
                     _ => m.nlink() as i128,
                 })
             }
-            Self::Unknown(user, removes) => {
+            Self::Unknown(user, acts) => {
                 let m = e.meta()?;
                 // What follows may remove the file, so only a new answer says
                 // that there is no account. One that cannot be had is an error.
@@ -421,7 +422,7 @@ impl Expr {
                     io::Error::other(format!("cannot read the {name}: {text}"))
                 };
                 let is_free = known.is_none() && now().map_err(failed)?.is_none();
-                if is_free && *removes {
+                if is_free && *acts {
                     let table = if *user { accounts::Table::Users } else { accounts::Table::Groups };
                     accounts::doubt(table).map_or(Ok(()), |why| Err(failed(why)))?;
                 }

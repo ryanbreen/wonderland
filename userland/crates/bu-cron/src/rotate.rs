@@ -86,7 +86,8 @@ impl Reporter {
 fn account(table: Table, name: &[u8]) -> Option<u32> {
     let number = || std::str::from_utf8(name).ok()?.parse::<u32>().ok();
     table
-        .id_of(name)
+        .named_id(name)
+        .ok()?
         .or_else(|| number().filter(|id| table.name_of(*id).is_some()))
 }
 fn safe() -> OpenOptions {

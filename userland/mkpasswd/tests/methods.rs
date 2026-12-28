@@ -74,6 +74,11 @@ fn yescrypt_needs_its_program() {
         assert!(bu_crypt::check(made.trim_end().as_bytes(), b"pw").matches, "{made}");
     }
     assert_eq!(run(&["-m", "yescrypt", "-R", "12", "pw"]).status.code(), Some(2));
+    let given = |cost| run(&["-m", "yescrypt", "-R", cost, "-S", "$y$j9T$abcd", "pw"]);
+    assert_eq!(given("5").stdout, b"$y$j9T$abcd$m4rN8yJJ4tdD.J1IY61EvCGMH3ULkDSqWJ8omMKRyl0\n");
+    for cost in ["4", "6", "12"] {
+        assert_eq!(given(cost).stderr, b"mkpasswd: conflicting rounds\n", "{cost}");
+    }
 }
 
 /// The original makes the hash of an empty password here.
@@ -105,6 +110,9 @@ fn rounds_go_into_a_setting_that_names_none() {
         ("0", "$6$abcdefgh", Some("$6$abcdefgh$")),
         ("1200", "$6$rounds=1300$abcdefgh", None),
         ("999", "$6$abcdefgh", None),
+        ("5", "$2b$05$abcdefghijklmnopqrstuu", Some("$2b$05$abcdefghijklmnopqrstuu")),
+        ("6", "$7$BU..../....abcdefgh", Some("$7$BU..../....abcdefgh$")),
+        ("7", "$7$BU..../....abcdefgh", None),
     ] {
         let output = run(&["-R", rounds, "-S", setting, "secret"]);
         let made = String::from_utf8(output.stdout).unwrap();

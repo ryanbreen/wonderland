@@ -591,8 +591,8 @@ fn addresses_stand_in_the_order_to_try() {
 /// Which names the sources beside the hosts file and name servers are asked for.
 #[test]
 fn sources_of_hosts() {
-    let others = |sources: &str, name: &str| {
-        Sources(sources.split(' ').map(String::from).collect()).others(name.as_bytes())
+    let others = |sources: &str, name: &str, has_getent| {
+        Sources(switch::services(format!("hosts: {sources}").as_bytes(), b"hosts", &[])).others(name.as_bytes(), has_getent)
     };
     for (sources, name, wanted) in [
         ("files dns", "a.local", Others::None),
@@ -603,8 +603,23 @@ fn sources_of_hosts() {
         ("files myhostname", "_gateway", Others::Ask),
         ("files myhostname", "a.test", Others::Nobody),
         ("resolve files dns", "a.test", Others::Ask),
+        ("files [NOTFOUND=return] dns", "a.test", Others::Nobody),
+        ("files [NOTFOUND=return] resolve", "a.test", Others::Nobody),
+        ("files [!UNAVAIL=return] dns", "a.test", Others::Nobody),
+        ("files [UNAVAIL=return] dns [NOTFOUND=return]", "a.test", Others::None),
+        ("files mdns4_minimal [NOTFOUND=return] dns", "a.test", Others::None),
+        ("files mdns4_minimal [NOTFOUND=return] dns", "a.local", Others::Ask),
+        ("files myhostname [NOTFOUND=return] dns", "a.test", Others::Nobody),
     ] {
-        assert_eq!(others(sources, name), wanted, "{sources}: {name}");
+        assert_eq!(others(sources, name, true), wanted, "{sources}: {name}");
+    }
+    // Without a getent of the system.
+    for (sources, wanted) in [
+        ("resolve [!UNAVAIL=return] files dns", Others::None),
+        ("resolve [UNAVAIL=return] dns", Others::Nobody),
+        ("resolve files", Others::Nobody),
+    ] {
+        assert_eq!(others(sources, "a.test", false), wanted, "{sources}");
     }
 }
 /// Lines of Debian 13's getent ahosts and ahostsv6.

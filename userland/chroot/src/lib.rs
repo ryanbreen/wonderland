@@ -22,11 +22,12 @@ fn id(s: &[u8]) -> Option<u32> {
         .filter(|&n| n != u32::MAX)
 }
 fn resolve(spec: &[u8], list: Option<&[u8]>) -> Result<Identity, String> {
-    let gid_for = |s: &[u8]| accounts::Table::Groups.id_of(s).or_else(|| id(s));
+    let gid_for = |s: &[u8]| accounts::Table::Groups.named_id(s).ok()?.or_else(|| id(s));
     let mut parts = spec.splitn(2, |&c| c == b':');
     let user = parts.next().unwrap();
     let group_name = parts.next().unwrap_or_default();
-    let entry = accounts::user(user).or_else(|| accounts::user_by_id(id(user)?));
+    let named = accounts::named_user(user).map_err(|why| format!("invalid user: {why}"))?;
+    let entry = named.or_else(|| accounts::user_by_id(id(user)?));
     let uid = if user.is_empty() {
         None
     } else {

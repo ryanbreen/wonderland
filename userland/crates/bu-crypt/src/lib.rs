@@ -9,6 +9,7 @@ mod bcrypt;
 mod older;
 mod scrypt;
 mod yescrypt;
+pub use yescrypt::LONGEST_YESCRYPT;
 use yescrypt::Refusal;
 
 const ALPHABET: &[u8; 64] = b"./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";

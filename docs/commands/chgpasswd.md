@@ -14,7 +14,7 @@ Compared with **shadow-utils 4.17.5**, the version in Debian 13, in all of its [
 chgpasswd [OPTIONS]
 ```
 
-Supply group:password records on standard input. The entire batch must validate before publication. A plain password has 1 to 1024 bytes.
+Supply group:password records on standard input. The entire batch must validate before publication. A plain password has 1 to 1024 bytes, or 511 with YESCRYPT.
 
 ## Options
 
@@ -28,7 +28,7 @@ Supply group:password records on standard input. The entire batch must validate 
   The same as `-c` MD5.
 
 - **`-s`**, **`--sha-rounds COUNT`**\
-  Set the iteration count of SHA512 or SHA256, or the cost of YESCRYPT, which is 1 to 11, and 5 when none is given. For SHA512 and SHA256, 0 stands for 500000, where the original has 5000. A number below 1000 counts as 1000, and one above 999999999 as that. MD5 and DES ignore it. This needs `-c`. Without `-s`, `SHA_CRYPT_MIN_ROUNDS` and `SHA_CRYPT_MAX_ROUNDS` in `/etc/login.defs` count: the larger one, where the original takes a number between them at random. Without those it is 500000.
+  Set the iteration count of SHA512 or SHA256, or the cost of YESCRYPT, which is 1 to 11. A higher one counts as 11, and 0 as 5. For SHA512 and SHA256, 0 stands for 500000, where the original has 5000. A number below 1000 counts as 1000, and one above 999999999 as that. MD5 and DES ignore it. This needs `-c`. Without `-s`, `YESCRYPT_COST_FACTOR` in `/etc/login.defs` is the cost of YESCRYPT, or else 5. For SHA512 and SHA256, `SHA_CRYPT_MIN_ROUNDS` and `SHA_CRYPT_MAX_ROUNDS` in `/etc/login.defs` count: the larger one, where the original takes a number between them at random. Without those it is 500000.
 
 - **`-R`**, **`--root DIR`**\
   Select an offline account tree owned by the caller.
