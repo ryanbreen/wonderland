@@ -39,7 +39,7 @@ Breenix, a bootstrap compiler, and the script that would check one.
 
 Each stage has a finish line that someone else can check.
 
-1. **Repeatable builds.** Two people on different machines build `bu` from the same
+1. **Repeatable builds.** Two people on different machines build every command from the same
    commit, for the same target, with the same recipe, and get the SHA-256 committed
    here.
    *Today:* the README's static Linux build differs between two directories, because the
@@ -53,12 +53,12 @@ Each stage has a finish line that someone else can check.
    Linux.
    *Today:* they compile for Linux. Passing their suites there is still to do. They are
    under Breenix's license, so their author has to give them Wonderland's when they move.
-3. **Wonderland links itself.** `bu` for Linux, linked by our linker and no other,
-   passes its suites on x86-64 and ARM64.
+3. **Wonderland links itself.** Every command for Linux, linked by our linker and no other,
+   passes its suite on x86-64 and ARM64.
    *Today:* `bld` cannot link a Rust program for Linux. The first gaps are known, among
    them a form of thread-local storage that Rust's Linux library uses.
-4. **Our own code generator.** `bu`, with the Rust library inside it, is compiled with
-   our code generator in place of LLVM and passes its suites on both architectures.
+4. **Our own code generator.** Every command, with the Rust library inside it, is compiled with
+   our code generator in place of LLVM and passes its suite on both architectures.
    *Today:* not started. This is the largest piece.
 5. **The compiler builds itself.** `rustc` with our code generator and linker compiles
    its own source, and the result passes the bootstrap rule below,

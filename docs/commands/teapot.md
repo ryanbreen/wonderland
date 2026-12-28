@@ -76,7 +76,7 @@ server {
 }
 ```
 
-Have it answer to nginx too, in the directory of the program and in the two of its manual pages. [bu(1)](bu.md) makes the first link with `--original-names`:
+Have it answer to nginx too, in the directory of the program and in the two of its manual pages. scripts/install.sh makes the first link with `--original-names`:
 
 ```sh
 ln -s teapot nginx
