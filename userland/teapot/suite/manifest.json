@@ -970,6 +970,20 @@
       "fixture": "config"
     },
     {
+      "id": "store-beside-a-cache",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "store-beside-a-cache"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
       "id": "upstream-empty",
       "argv": [
         "-t",

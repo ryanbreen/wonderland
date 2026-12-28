@@ -504,7 +504,8 @@ impl Connection {
                         .into(),
                 };
                 x.log(Level::Info, &(text + x.doing()));
-                self.break_exchange(499);
+                let code = if x.has_whole_item() { x.status } else { 499 };
+                self.break_exchange(code);
             }
             State::Held(x) => {
                 let text = match &error {
@@ -834,7 +835,7 @@ impl Connection {
                 return wait(&mut self.deadline, x);
             }
             let asked;
-            let result = if output.at < output.ready.len() {
+            let result = if output.at < output.ready.len() && !output.is_head_held {
                 let bytes = &output.ready[output.at..];
                 asked = bytes.len().min(most);
                 let result = self.stream.write(&bytes[..asked]);

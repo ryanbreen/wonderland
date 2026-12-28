@@ -16,11 +16,12 @@ use crate::{
     log::{cause, shown, since_epoch},
     proxy::Head,
     serve::as_path,
+    spool::Writer,
 };
 use bu_sys::Common;
 use std::{
     fs::{self, File, OpenOptions},
-    io::{self, Write},
+    io,
     os::unix::{
         ffi::OsStrExt,
         fs::{DirBuilderExt, FileExt, MetadataExt, OpenOptionsExt},
@@ -301,8 +302,6 @@ const FIXED: usize = 44;
 /// the body.
 const LOOK: usize = 1 << 13;
 const PART: usize = 1 << 16;
-/// How large a part is to go to its file by itself.
-const LARGE: usize = 1 << 14;
 
 impl Zone {
     pub fn new(plan: &Plan, before: Option<&Self>) -> Result<Self, String> {
@@ -504,12 +503,9 @@ impl Entry {
 pub struct Store {
     zone: Arc<Zone>,
     id: Id,
-    file: File,
     /// The name that it has until all of it is here.
     path: Vec<u8>,
-    waiting: Vec<u8>,
-    /// How many bytes are in the file.
-    size: u64,
+    writer: Writer,
     is_done: bool,
 }
 /// What is ahead of the body.
@@ -561,43 +557,19 @@ impl Store {
         Ok(Self {
             zone: Arc::clone(zone),
             id,
-            file,
             path,
-            waiting,
-            size: 0,
+            writer: Writer::new(file, waiting),
             is_done: false,
         })
     }
     pub fn put(&mut self, bytes: &[u8]) -> io::Result<()> {
-        if bytes.len() < LARGE {
-            self.waiting.extend(bytes);
-            return match self.waiting.len() < PART {
-                true => Ok(()),
-                false => self.flush(),
-            };
-        }
-        let both = [&self.waiting[..], bytes].map(io::IoSlice::new);
-        let count = self.file.write_vectored(&both)?;
-        self.size += count as u64;
-        // What the first call left, if anything.
-        let ahead = count.min(self.waiting.len());
-        self.waiting.drain(..ahead);
-        self.flush()?;
-        let rest = &bytes[count - ahead..];
-        self.file.write_all(rest)?;
-        self.size += rest.len() as u64;
-        Ok(())
+        self.writer.put(bytes)
     }
-    /// Have all that is here so far in the file. If this fails, nobody knows how much of it is.
     pub fn flush(&mut self) -> io::Result<()> {
-        self.file.write_all(&self.waiting)?;
-        self.size += self.waiting.len() as u64;
-        self.waiting.clear();
-        Ok(())
+        self.writer.flush()
     }
-    /// The file, and how much is in it.
     pub fn whole(&self) -> (&File, u64) {
-        (&self.file, self.size)
+        self.writer.whole()
     }
     /// All of the answer is here, and others can have it.
     pub fn finish(mut self) -> io::Result<()> {
@@ -626,7 +598,7 @@ impl Store {
         }
         moved?;
         self.is_done = true;
-        let size = self.size;
+        let (_, size) = self.whole();
         self.zone.known(&self.id, |known| {
             (known.used, known.size) = (milliseconds(), size);
         });

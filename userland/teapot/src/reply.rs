@@ -8,6 +8,7 @@ use crate::{
     pages,
     relay::Pulled,
     serve::{Body, Exchange, Outcome, Pending, Piece, Reply},
+    ssi::{Page, Stub},
     sub::Filter,
 };
 use bu_flate::{GzipPacker, GzipUnpacker};
@@ -160,15 +161,18 @@ pub struct Output {
     /// can reach the client.
     adds_trailer: bool,
     takes_trailer: bool,
-    unpacker: Option<Unpacking>,
+    unpacker: Option<Box<Unpacking>>,
     filter: Option<Filter>,
+    page: Option<Page>,
     /// Where the body is among those of add_before_body and add_after_body.
     addition: Option<Side>,
-    packer: Option<GzipPacker>,
+    packer: Option<Box<GzipPacker>>,
     block: usize,
     /// The buffer that the last block had. A new one for each costs more than to fill it.
     room: Vec<u8>,
     has_ended: bool,
+    /// Whether the head waits for the first bytes of a page, so that one packet can hold both.
+    pub is_head_held: bool,
     /// Whether the packer still has something of what went in.
     is_unflushed: bool,
     pub keeps: bool,
@@ -299,6 +303,18 @@ pub fn finish(
             || !(takes_gzip(x, &settings)
                 && suits_proxy(x, &settings, &Fields::default(), &reply)));
     // A 304 has no body, but it says the same of the page as an answer that has it.
+    let page = match (status, reply.length) {
+        (101, _) | (_, Some(0)) => None,
+        _ if !has_client => None,
+        // What is packed goes on as it is.
+        _ if reply.is_packed && !unpacks => None,
+        _ if reply.status == 206 && reply.theirs.is_some() => None,
+        _ => {
+            let kind = reply.kind.as_deref().unwrap_or_default();
+            let is_page = settings.ssi && settings.ssi_types.has(kind);
+            is_page.then(|| Page::new(Rc::clone(&settings)))
+        }
+    };
     let filter = match (status, reply.length) {
         (101, _) | (_, Some(0)) => None,
         _ if !has_client => None,
@@ -388,9 +404,11 @@ pub fn finish(
         }
         reply.is_packed = false;
     }
-    if filter.is_some() {
+    if filter.is_some() || page.is_some() {
         x.become_another(&mut reply, &mut etag);
-        if !settings.sub_filter_last_modified {
+        if filter.is_some() && !settings.sub_filter_last_modified
+            || page.is_some() && !settings.ssi_last_modified
+        {
             (etag, modified, reply.etag, reply.modified) = (None, None, None, None);
             if let Some(theirs) = &mut reply.theirs {
                 theirs.remove("last-modified");
@@ -613,8 +631,13 @@ pub fn finish(
     }
     let (count, buffer) = settings.gzip_buffers;
     let (parts, part) = settings.gunzip_buffers;
-    let is_made = filter.is_some() || unpacks || addition.is_some() || reply.body.slices.is_some();
-    let packer = (packs && !has_no_body).then(|| GzipPacker::new(settings.gzip_comp_level));
+    let is_made = filter.is_some()
+        || page.is_some()
+        || unpacks
+        || addition.is_some()
+        || reply.body.slices.is_some();
+    let packer =
+        (packs && !has_no_body).then(|| Box::new(GzipPacker::new(settings.gzip_comp_level)));
     if packs {
         x.packed = Some((0, 0));
     }
@@ -631,20 +654,25 @@ pub fn finish(
         takes_trailer,
         room: Vec::new(),
         block: match packer {
+            None if page.is_some() => 1 << 15,
             Some(_) => count.saturating_mul(buffer).clamp(4096, 1 << 20),
             None => 1 << 16,
         },
-        unpacker: (unpacks && !has_no_body).then(|| Unpacking {
-            unpacker: GzipUnpacker::new(),
-            packed: Vec::new(),
-            at: 0,
-            has_more: false,
-            enough: parts.saturating_mul(part).clamp(4096, 1 << 20),
+        unpacker: (unpacks && !has_no_body).then(|| {
+            Box::new(Unpacking {
+                unpacker: GzipUnpacker::new(),
+                packed: Vec::new(),
+                at: 0,
+                has_more: false,
+                enough: parts.saturating_mul(part).clamp(4096, 1 << 20),
+            })
         }),
         filter: filter.filter(|_| !has_no_body),
+        page: page.filter(|_| !has_no_body),
         addition,
         packer,
         has_ended: false,
+        is_head_held: false,
         is_unflushed: false,
         keeps,
         uses_sendfile: settings.sendfile
@@ -976,9 +1004,43 @@ impl Body {
 }
 
 impl Output {
+    /// The text of a block in a page, in place of an answer within that.
+    pub fn of_stub(stub: Stub) -> Self {
+        Self {
+            ready: Vec::new(),
+            at: 0,
+            body: Body::text(stub.text.to_vec()),
+            is_chunked: false,
+            adds_trailer: false,
+            takes_trailer: false,
+            unpacker: None,
+            filter: None,
+            page: Some(Page::new(stub.settings)),
+            addition: None,
+            packer: None,
+            block: 1 << 15,
+            room: Vec::new(),
+            has_ended: false,
+            is_head_held: false,
+            is_unflushed: false,
+            keeps: true,
+            uses_sendfile: false,
+        }
+    }
+    /// Have the requests of a page begin before the client gets to them.
+    pub fn read_ahead(&mut self, x: &mut Exchange) {
+        if self.addition.is_none() && !self.has_ended {
+            if let Some(mut page) = self.page.take() {
+                // What goes wrong shows once the client gets there.
+                let _ = self.feed(x, &mut page);
+                self.page = Some(page);
+            }
+        }
+    }
     /// Whether the body is another one than that which is there.
     fn is_made(&self) -> bool {
         self.packer.is_some()
+            || self.page.is_some()
             || self.filter.is_some()
             || self.unpacker.is_some()
             || self.addition.is_some()
@@ -1009,7 +1071,9 @@ impl Output {
     }
     /// Look whether there is something for `fill`, where another server has it.
     pub fn look(&mut self, x: &mut Exchange) -> io::Result<Turn> {
-        if self.at < self.ready.len() || !self.body.is_open && self.addition.is_none() {
+        if self.at < self.ready.len()
+            || !self.body.is_open && self.addition.is_none() && self.page.is_none()
+        {
             return Ok(Turn::Bytes);
         }
         if self.is_made() {
@@ -1061,6 +1125,11 @@ impl Output {
     pub fn advance(&mut self, x: &mut Exchange) -> io::Result<Turn> {
         if self.has_ended {
             return Ok(Turn::End);
+        }
+        if self.is_head_held {
+            let turn = self.more(x);
+            self.is_head_held = matches!(turn, Ok(Turn::Wait));
+            return turn;
         }
         self.ready.clear();
         self.at = 0;
@@ -1165,7 +1234,48 @@ impl Output {
             self.addition = Some(Side::Own);
         }
     }
+    /// Give a page as much of the body as it takes. False means that no more is here now.
+    fn feed(&mut self, x: &mut Exchange, page: &mut Page) -> io::Result<Pulled> {
+        while page.wants_more() {
+            match self.next_piece(x)? {
+                Next::Bytes(block, is_last) => page.take(x, block, is_last),
+                Next::Wait => return Ok(Pulled::Dry),
+                Next::Broken => return Ok(Pulled::Broken),
+            }
+        }
+        Ok(Pulled::Some)
+    }
     fn next_own(&mut self, x: &mut Exchange) -> io::Result<Next> {
+        let Some(mut page) = self.page.take() else {
+            return self.next_piece(x);
+        };
+        let next = self.next_of_page(x, &mut page);
+        self.page = Some(page);
+        next
+    }
+    fn next_of_page(&mut self, x: &mut Exchange, page: &mut Page) -> io::Result<Next> {
+        loop {
+            let fed = self.feed(x, page)?;
+            let mut block = std::mem::take(&mut self.room);
+            block.clear();
+            let given = page.give(x, &mut block, self.block)?;
+            if !matches!(given, Pulled::Broken) && (!block.is_empty() || page.is_over()) {
+                return Ok(Next::Bytes(block, page.is_over()));
+            }
+            self.room = block;
+            return Ok(match (given, fed) {
+                (Pulled::Broken, _) | (_, Pulled::Broken) => Next::Broken,
+                (_, Pulled::Some) if page.wants_more() => continue,
+                _ => {
+                    // Servers go on while the client waits for the one that is next.
+                    x.absorb_own();
+                    x.absorb_included(1);
+                    Next::Wait
+                }
+            });
+        }
+    }
+    fn next_piece(&mut self, x: &mut Exchange) -> io::Result<Next> {
         let mut block = std::mem::take(&mut self.room);
         block.clear();
         match self.body.is_open {
@@ -1200,6 +1310,8 @@ impl Output {
     /// Make a part of the body ready, in a chunk if it is to be one.
     fn put(&mut self, block: &[u8]) {
         if self.is_chunked && !block.is_empty() {
+            // The size of the chunk, and what comes behind the last one.
+            self.ready.reserve_exact(block.len() + 32);
             self.ready
                 .extend(format!("{:x}\r\n", block.len()).as_bytes());
             self.ready.extend(block);
@@ -1211,6 +1323,10 @@ impl Output {
     /// Put a small body behind the head, so that one packet can hold both. They go into a
     /// buffer that an earlier answer had: it costs more to get one than to fill it.
     pub fn join_small(&mut self, x: &mut Exchange, spare: &mut Vec<u8>) -> io::Result<()> {
+        if self.page.is_some() {
+            self.is_head_held = !self.ready.is_empty();
+            return Ok(());
+        }
         if self.body.is_open {
             // Whatever is here already goes along, the end of the answer too.
             let mut ready = std::mem::take(spare);

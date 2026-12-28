@@ -139,8 +139,12 @@ pub fn open_pid(config: &Config) -> Result<File, String> {
 }
 /// Have what the workers need where clients may change files: one turn for all of them.
 pub fn prepare_names(config: &Config) -> Result<(), String> {
-    let mut nodes = config.nodes.iter();
-    if nodes.all(|node| node.settings.dav_methods == 0) {
+    let mut nodes = config.nodes.iter().map(|node| &node.settings);
+    let stores = |settings: &Settings| {
+        let mut all = Protocol::KEEPING.iter();
+        all.any(|protocol| settings.onward(*protocol).has_store())
+    };
+    if nodes.all(|settings| settings.dav_methods == 0 && !stores(settings)) {
         return Ok(());
     }
     // This process can make files beside that one.

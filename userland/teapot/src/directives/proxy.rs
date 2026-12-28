@@ -90,6 +90,7 @@ pub fn pass(reader: &mut Reader<'_>, source: &Source, words: Words<'_>) -> Outco
         uri,
         prefix: location.len(),
         location,
+        key: None,
     }));
     Ok(())
 }
@@ -569,8 +570,18 @@ const OFF: u16 = 1 << 15;
 /// The words of proxy_next_upstream and of proxy_cache_use_stale. Each takes all of them, as in
 /// the original, although "non_idempotent" says nothing to the second and "updating" nothing to
 /// the first. An application is no gateway, so nobody asks for the codes of one, and gRPC has no
-/// cache.
+/// cache. memcached has words of its own.
 pub(super) fn kinds(protocol: Protocol) -> Vec<(String, u16)> {
+    if protocol == Protocol::Memcached {
+        let known = [
+            ("error", next::ERROR),
+            ("timeout", next::TIMEOUT),
+            ("invalid_response", next::INVALID),
+            ("not_found", next::NOT_FOUND),
+            ("off", OFF),
+        ];
+        return known.map(|(name, bit)| (name.into(), bit)).into();
+    }
     let is_gateway = matches!(protocol, Protocol::Http | Protocol::Grpc);
     let is_known = |code: u16| is_gateway || !matches!(code, 502 | 504);
     let codes = next::CODES.iter().filter(|(code, _)| is_known(*code));

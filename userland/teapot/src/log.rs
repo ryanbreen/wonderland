@@ -200,6 +200,18 @@ impl Clock {
         }
         self.forms.borrow()
     }
+    /// A time as strftime(3) has it, in the zone of the server or in that of Greenwich.
+    pub fn shape(&self, second: i64, form: &[u8], is_local: bool) -> Vec<u8> {
+        let shape = |zone: &Zone| {
+            let time = Timestamp::new(second, 0)?;
+            zone.strftime(time, form, &bu_nls::times::C)
+        };
+        let shaped = match is_local {
+            true => shape(&self.zone),
+            false => Zone::posix("GMT0").and_then(|zone| shape(&zone)),
+        };
+        shaped.unwrap_or_default()
+    }
     /// A time in the zone of the server.
     pub fn local(&self, second: i64, format: &str) -> String {
         Timestamp::new(second, 0)
