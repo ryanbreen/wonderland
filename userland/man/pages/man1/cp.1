@@ -39,7 +39,7 @@ with -a, and SOURCE is a second name of a file that was copied, an existing file
 destination keeps its contents, and the original makes it a link to the first copy.
 .TP
 .B \-\-sparse=WHEN, \-\-reflink[=WHEN]
-Choose auto, always or never for hole creation. On Linux the kernel copies the
+Choose auto, always, or never for hole creation. On Linux the kernel copies the
 contents, and the file system can let the copy share them until one of the two changes, as
 with --reflink=auto. With --reflink=never they never share.
 .TP
