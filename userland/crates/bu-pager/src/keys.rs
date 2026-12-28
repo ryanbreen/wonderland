@@ -296,34 +296,34 @@ impl Bindings {
         out
     }
 
-    /// What stands for a sequence that no key of the terminal sends.
-    pub fn sequence(&self, edit: bool, p: &mut Pending, bytes: &[u8]) -> Option<Key> {
-        let mut typed = std::mem::take(&mut p.partial);
-        typed.extend(bytes.iter().map(|&b| byte(b)));
-        let mut known = self.bindings.iter().rev();
-        let b = known.find(|b| b.edit == edit && b.trigger == typed)?;
-        p.queue.extend(b.expansion.iter().cloned());
-        p.status = b.status.unwrap_or(0);
-        p.queue.pop_front()
-    }
-
+    /// What a key stands for, or None if a longer binding can start with it. A sequence that no
+    /// key of the terminal sends stands for something in a binding alone, and else for nothing.
     pub fn translate(&self, edit: bool, p: &mut Pending, key: Key) -> Option<Key> {
+        let unknown = |key: &Key| matches!(key, Key::Unknown(_));
         if self.bindings.is_empty() && !self.stop[edit as usize] {
-            return Some(key);
+            return Some(key).filter(|key| !unknown(key));
         }
         p.partial.push(key);
+        // A binding names such a sequence by its bytes.
+        let mut typed = Vec::new();
+        for key in &p.partial {
+            match key {
+                Key::Unknown(bytes) => typed.extend(bytes.iter().map(|&b| byte(b))),
+                key => typed.push(key.clone()),
+            }
+        }
         // The file that was read last comes first. In one file a whole key goes
         // before a longer one, and the last line before the ones above it.
         let mut near = None;
         let mut longer = false;
         for b in self.bindings.iter().rev() {
-            if b.edit != edit || !b.trigger.starts_with(&p.partial) {
+            if b.edit != edit || !b.trigger.starts_with(&typed) {
                 continue;
             }
             if *near.get_or_insert(b.file) != b.file {
                 break;
             }
-            if b.trigger.len() != p.partial.len() {
+            if b.trigger.len() != typed.len() {
                 longer = true;
                 continue;
             }
@@ -333,6 +333,10 @@ impl Bindings {
             return p.queue.pop_front();
         }
         if longer {
+            return None;
+        }
+        p.partial.retain(|key| !unknown(key));
+        if p.partial.is_empty() {
             return None;
         }
         if self.stop[edit as usize] && !edit {

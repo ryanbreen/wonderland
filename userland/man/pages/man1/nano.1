@@ -244,7 +244,8 @@ The text of a changed buffer when a signal or the loss of the terminal ends nano
 mode and the owner of the file NAME where the account may set them.
 Later ones are NAME.save.1, NAME.save.2, and so on, and text without a name goes to
 nano.PID.save.
-When the directory refuses the file, it goes to TMPDIR, or /tmp.
+When the directory refuses the file, it goes to TMPDIR, or /tmp. There, and where NAME is a symbolic
+link, only the account that runs nano can read it.
 .SH SAVING
 nano saves a file by writing the new text to a temporary file beside it,
 syncing that file, and renaming it over the original, which keeps the

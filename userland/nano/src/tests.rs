@@ -186,6 +186,49 @@ fn every_changed_buffer_is_recovered_when_one_cannot_be() {
     assert_eq!(fs::read(s.0.join("work/b.save")).unwrap(), b"work/b\n");
     assert_eq!(fs::read(s.0.join("work/d.save")).unwrap(), b"work/d\n");
 }
+#[test]
+fn a_rescued_text_is_no_more_open_than_its_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let s = Scratch::new("private");
+    let o = Config::default();
+    let mode = |path: &str| {
+        let meta = fs::metadata(s.0.join(path)).unwrap();
+        meta.permissions().mode() & 0o777
+    };
+    let set = |path: &str, mode| {
+        fs::set_permissions(s.0.join(path), fs::Permissions::from_mode(mode)).unwrap()
+    };
+    let rescue = |path: &str| {
+        let mut b = Buffer::open(s.0.join(path), &o).unwrap();
+        b.insert(b"new");
+        b.recover(&o, &s.0.join("copies"))
+    };
+    set("work/doc", 0o644);
+    rescue("work/doc");
+    assert_eq!(mode("work/doc.save"), 0o644);
+    // The folder of the file can be what protects it, and another folder does not.
+    std::os::unix::fs::symlink("work/doc", s.0.join("link")).unwrap();
+    rescue("link");
+    assert_eq!(mode("link.save"), 0o600);
+    if bu_sys::user_ids().1 != 0 {
+        fs::remove_file(s.0.join("work/doc.save")).unwrap();
+        set("work", 0o500);
+        rescue("work/doc");
+        assert_eq!(mode("copies/doc.save"), 0o600);
+        set("work", 0o700);
+    }
+}
+#[test]
+fn a_name_below_home_may_have_more_slashes() {
+    let home = files::home().unwrap();
+    for name in ["~/notes", "~//notes", "~///notes"] {
+        assert_eq!(files::real(name.as_bytes()), home.join("notes"));
+    }
+    for name in ["~", "~/", "~//"] {
+        assert_eq!(files::real(name.as_bytes()), home);
+    }
+    assert_eq!(files::real(b"//notes"), Path::new("//notes"));
+}
 /// Replace every match, from the start of each line.
 fn replace_all(text: &[u8], query: &[u8], with: &[u8], after: &[u8]) {
     let starts = (0..=text.len()).filter(|&at| at == 0 || text[at - 1] == 10);

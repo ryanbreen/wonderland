@@ -207,6 +207,8 @@ pub struct Decoder {
     whole: bool,
     /// Whether Escape, O, and a letter of no key are one sequence too.
     keypad: bool,
+    /// Whether a long paste stays one key.
+    joins: bool,
 }
 impl Decoder {
     /// A decoder that gives a key that it does not know as `Key::Unknown`, and not as Escape
@@ -219,10 +221,12 @@ impl Decoder {
         }
     }
     /// The same for CSI sequences alone, for an editor where Escape, O, and a text can come so
-    /// fast that they look like a key.
+    /// fast that they look like a key. A paste of any length is one key, because it is one
+    /// command there: a second part would go to another place than the end of the first.
     pub fn whole_csi() -> Self {
         Self {
             whole: true,
+            joins: true,
             ..Self::default()
         }
     }
@@ -246,7 +250,7 @@ impl Decoder {
     fn in_paste(&self) -> bool {
         self.pasting || self.pending.starts_with(START)
     }
-    /// The text of a paste up to its end, or a part of it if that is long.
+    /// The text of a paste up to its end, or a part of it if that is long and may come in parts.
     fn paste(&mut self) -> Option<Key> {
         let rest = &self.pending[self.scanned..];
         let end = rest.windows(END.len()).position(|s| s == END);
@@ -255,7 +259,7 @@ impl Decoder {
             None => {
                 // The last bytes can be the start of the end marker.
                 self.scanned = self.pending.len().saturating_sub(END.len() - 1);
-                if self.scanned < MOST_PASTE {
+                if self.joins || self.scanned < MOST_PASTE {
                     return None;
                 }
                 // A part does not split a character.

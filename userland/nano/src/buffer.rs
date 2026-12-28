@@ -377,9 +377,12 @@ impl Buffer {
         name.push(".save");
         let beside = PathBuf::from(name);
         let elsewhere = temporary.join(beside.file_name().unwrap_or_default());
+        // A copy in another folder than the file's stays private: that folder can be open to
+        // everybody, and the file's own one may be what protects it.
+        let linked = fs::symlink_metadata(&self.path).is_ok_and(|m| m.is_symlink());
         let mut said = vec![];
-        for path in [beside, elsewhere] {
-            match self.keep(&path, o) {
+        for (path, alike) in [(beside, !linked), (elsewhere, false)] {
+            match self.keep(&path, o, alike) {
                 Ok(name) => {
                     said.extend([b"\nBuffer written to ", name.as_bytes(), b"\n"].concat());
                     break;
@@ -392,8 +395,9 @@ impl Buffer {
         }
         said
     }
-    /// Write the text to a new file with this name, or with a number after it.
-    fn keep(&self, path: &Path, o: &Config) -> io::Result<OsString> {
+    /// Write the text to a new file with this name, or with a number after it. Only this account
+    /// can read it, or, if it is to be `alike`, those who can read the file.
+    fn keep(&self, path: &Path, o: &Config, alike: bool) -> io::Result<OsString> {
         use std::os::unix::fs::{fchown, MetadataExt, OpenOptionsExt};
         for i in 0..1000 {
             let mut name = path.as_os_str().to_owned();
@@ -419,7 +423,7 @@ impl Buffer {
                 return Err(e);
             }
             // The owner, the group, and the mode of the file, as far as this account may.
-            if let Some(old) = &self.disk {
+            if let Some(old) = self.disk.as_ref().filter(|_| alike) {
                 let _ = fchown(&file, Some(old.uid()), Some(old.gid()));
                 let new = file.metadata()?;
                 if (new.uid(), new.gid()) == (old.uid(), old.gid()) {

@@ -609,15 +609,13 @@ impl Visual {
                 return Ok(());
             }
             Key::Modified(base, bits) => {
+                let end = Pos::new(self.end(), self.line(self.end()).len());
                 let there = match *base {
                     Key::Left => self.motion((0, b'b'), 1, None).map(|found| found.0),
-                    Key::Right => {
-                        // After the last word is the end of the text, as for an operator.
-                        let op = (p.row == self.end()).then_some(b'y');
-                        self.motion((0, b'w'), 1, op).map(|found| found.0)
-                    }
+                    // After the last word is the end of the text.
+                    Key::Right => Ok(self.seek_word(p, false, false, false).unwrap_or(end)),
                     Key::Home if bits == 4 => Ok(Pos::new(1, 0)),
-                    Key::End if bits == 4 => Ok(Pos::new(self.end(), self.line(self.end()).len())),
+                    Key::End if bits == 4 => Ok(end),
                     Key::Home => Ok(Pos::new(p.row, 0)),
                     Key::End => Ok(Pos::new(p.row, self.line(p.row).len())),
                     _ => Ok(p),

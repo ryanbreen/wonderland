@@ -122,9 +122,11 @@ pub(super) fn real(name: &[u8]) -> PathBuf {
         user => bu_sys::accounts::user(user).map(|u| OsString::from_vec(u.home).into()),
     };
     let Some(home) = home else { return plain() };
-    match rest.get(end + 1..) {
-        None | Some([]) => home,
-        Some(below) => home.join(OsStr::from_bytes(below)),
+    // More than one slash is one: a path that starts with a slash would take the place of home.
+    let slashes = rest[end..].iter().take_while(|&&c| c == b'/').count();
+    match &rest[end + slashes..] {
+        [] => home,
+        below => home.join(OsStr::from_bytes(below)),
     }
 }
 /// The files of a pattern whose last part can have wildcards, in order.

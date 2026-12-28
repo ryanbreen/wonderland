@@ -501,8 +501,8 @@ fn view(
     let mut setup = false;
     let mut initial_target = None;
     let mut bottom_align = false;
-    // The row of the line that the mouse marked.
-    let mut clicked = 0;
+    // The row of the line that the mouse marked, if it was the last to set that mark.
+    let mut clicked = None;
     let mut filtered = !opt.filters.is_empty();
     // The place of the first row when a filter was typed.
     let mut covered = None;
@@ -941,20 +941,13 @@ fn view(
             continue;
         }
         let idle = editing.is_none() && waiting.is_none();
-        let key = if let Key::Unknown(ref bytes) = key {
-            if let Some(event) =
-                mouse::report(bytes).filter(|e| idle && (opt.mouse != 0 || e.is_wheel()))
-            {
-                waiting = Some(Wait::Mouse(event));
-                key
-            } else {
-                // Only a key file can know it.
-                let keys = &opt.keys;
-                let Some(k) = keys.sequence(editing.is_some(), &mut pending_keys, bytes) else {
-                    continue;
-                };
-                k
-            }
+        let event = match &key {
+            Key::Unknown(bytes) if idle => mouse::report(bytes),
+            _ => None,
+        };
+        let key = if let Some(event) = event.filter(|e| opt.mouse != 0 || e.is_wheel()) {
+            waiting = Some(Wait::Mouse(event));
+            key
         } else if mapped {
             key
         } else {
@@ -1386,7 +1379,7 @@ fn view(
                         mouse::Event::Press(0, row) => {
                             let at = page.offsets.get(row).filter(|_| page.lead == 0);
                             if let Some(&at) = at {
-                                clicked = row;
+                                clicked = Some(row);
                                 visit.marks.insert(b'#', (here.clone(), at, false));
                                 marks = visit.marks_in(&here);
                             }
@@ -1396,7 +1389,8 @@ fn view(
                                 last = top;
                                 // The line goes back to its row.
                                 let to = Position::at(at);
-                                top = layout.back(src, to, clicked.saturating_sub(header_rows))?;
+                                let row = clicked.unwrap_or(0);
+                                top = layout.back(src, to, row.saturating_sub(header_rows))?;
                             }
                         }
                         _ => (),
@@ -1459,6 +1453,9 @@ fn view(
                     if id.is_ascii_alphabetic() || id == b'#' =>
                 {
                     bottom_align = false;
+                    if id == b'#' {
+                        clicked = None;
+                    }
                     let row = match cmd {
                         b'm' => Some(layout.covered(src, top)?),
                         b'M' => Some(layout.back(src, page.next, 1)?),
@@ -1487,9 +1484,10 @@ fn view(
                             last = top;
                         }
                         // The line that a click marked goes back to its row.
-                        (b'\'', b'#') if marks.contains_key(&id) => {
+                        (b'\'', b'#') if clicked.is_some() && marks.contains_key(&id) => {
                             let to = Position::at(marks[&id].0);
-                            top = layout.back(src, to, clicked.saturating_sub(header_rows))?;
+                            let row = clicked.unwrap_or(0);
+                            top = layout.back(src, to, row.saturating_sub(header_rows))?;
                         }
                         (b'\'', b'a'..=b'z' | b'A'..=b'Z' | b'#') => match marks.get(&id) {
                             Some(&(at, true)) => {

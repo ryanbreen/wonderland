@@ -243,7 +243,7 @@ impl Visual {
             && (after == self.line(p.row).len() || self.kind(Pos::new(p.row, after), big) != kind)
     }
     /// The next place in a direction where a word starts or ends.
-    fn seek_word(&self, mut p: Pos, big: bool, back: bool, ends: bool) -> Option<Pos> {
+    pub(crate) fn seek_word(&self, mut p: Pos, big: bool, back: bool, ends: bool) -> Option<Pos> {
         loop {
             p = self.step(p, back)?;
             let found = if ends {

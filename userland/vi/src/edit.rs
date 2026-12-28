@@ -693,6 +693,8 @@ impl Visual {
         if self.editor.question().is_some() {
             return self.reply(&key, out);
         }
+        // A paste and an Escape act on the selection too, and are no commands.
+        self.selected_to_end = self.anchor.is_some() && self.goal == Some(usize::MAX);
         if let (Some(awaited), Some(prefix)) = (self.awaited.take(), self.prefix) {
             return self.awaited_key(awaited, prefix, key, character, out);
         }

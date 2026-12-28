@@ -4,7 +4,7 @@
 
 Edit files in a terminal.
 
-Compared with **GNU nano 8.4**, the version in Debian 13, in 69 of its [79 test cases](../../userland/nano/suite).
+Compared with **GNU nano 8.4**, the version in Debian 13, in 73 of its [79 test cases](../../userland/nano/suite).
 
 > [!NOTE]
 > **What's missing:** Your own key bindings, colors for the bars, and linters. [Limits](#limits) has more.
@@ -230,7 +230,7 @@ nano reads `/etc/nanorc`, and then the first of `~/.nanorc`, `$XDG_CONFIG_HOME/n
   The lock file of `-G` for the file NAME.
 
 - **`NAME.save`**\
-  The text of a changed buffer when a signal or the loss of the terminal ends nano, with the mode and the owner of the file NAME where the account may set them. Later ones are NAME.save.1, NAME.save.2, and so on, and text without a name goes to nano.PID.save. When the directory refuses the file, it goes to TMPDIR, or `/tmp`.
+  The text of a changed buffer when a signal or the loss of the terminal ends nano, with the mode and the owner of the file NAME where the account may set them. Later ones are NAME.save.1, NAME.save.2, and so on, and text without a name goes to nano.PID.save. When the directory refuses the file, it goes to TMPDIR, or `/tmp`. There, and where NAME is a symbolic link, only the account that runs nano can read it.
 
 ## Saving
 

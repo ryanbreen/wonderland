@@ -138,6 +138,20 @@ fn ambiguous_escape_and_paste() {
 /// A paste whose end does not come must not fill the memory, and a caller must
 /// not wait for it as for the rest of a key.
 #[test]
+fn a_long_paste_is_one_key_for_an_editor_with_commands() {
+    let mut keys = Decoder::whole_csi();
+    let text = "\u{4e00}\n".repeat(40_000);
+    keys.push(b"\x1b[200~");
+    for bytes in text.as_bytes().chunks(1000) {
+        keys.push(bytes);
+        assert_eq!(keys.take(true), None);
+    }
+    keys.push(b"\x1b[201~x");
+    assert!(keys.take(false) == Some(Key::Paste(text.into_bytes())));
+    assert_eq!(keys.take(false), Some(Key::Byte(b'x')));
+}
+
+#[test]
 fn long_paste_comes_in_parts() {
     let mut keys = Decoder::default();
     keys.push(b"\x1b[200~");
