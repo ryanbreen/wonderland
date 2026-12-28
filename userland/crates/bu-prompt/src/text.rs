@@ -267,10 +267,10 @@ impl Editor {
                 Fine
             }
             Yank => {
-                let Some(text) = self.kills.last().cloned() else {
+                // After `yank-pop`, the text that it put is the next one again.
+                let Some(text) = self.kills.get(self.kill).cloned() else {
                     return Alert;
                 };
-                self.kill = self.kills.len() - 1;
                 self.put(&text);
                 Fine
             }
@@ -695,6 +695,7 @@ impl Editor {
         if self.kills.len() > MOST_KILLS {
             self.kills.remove(0);
         }
+        self.kill = self.kills.len() - 1;
     }
 
     pub(crate) fn kill_to(&mut self, place: usize) -> Done {

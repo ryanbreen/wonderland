@@ -48,6 +48,8 @@ pub struct Typing {
     pub draft: Option<Bytes>,
     /// Lines that came with the last one.
     pub ahead: VecDeque<Bytes>,
+    /// Whether the user has not seen these lines, which come from an editor of files.
+    unseen: bool,
     /// Whether the user edits a line now.
     busy: bool,
     /// The rows and columns that `LINES` and `COLUMNS` have.
@@ -206,6 +208,7 @@ impl Shell {
             let line = match self.typing.ahead.pop_front() {
                 Some(line) => line,
                 None => {
+                    self.typing.unseen = false;
                     let Some(text) = self.read_typed(first)? else {
                         return Ok(None);
                     };
@@ -215,6 +218,9 @@ impl Shell {
                     line
                 }
             };
+            if self.typing.unseen {
+                self.error_text(&line);
+            }
             match self.expand_events(starts, line) {
                 Ok(line) => {
                     self.record_line(starts, &line);
@@ -237,7 +243,10 @@ impl Shell {
             if self.unwind.is_some() {
                 return Err(io::ErrorKind::Interrupted.into());
             }
-            self.notify();
+            // A stopped job that `kill` ended is told of below, once.
+            if self.jobs.list.iter().all(|job| job.again.is_none()) {
+                self.notify();
+            }
             self.check_mail();
         }
         if !self.edits_keys() {
@@ -467,7 +476,12 @@ impl Shell {
                     Some(Typed::Line(drawing.editor.line.clone()))
                 }
                 Step::End => {
-                    drawing.finish();
+                    if self.bash && !drawing.paste {
+                        // What the shell says next stands beside the prompt.
+                        drawing.draw();
+                    } else {
+                        drawing.finish();
+                    }
                     drawing.mark_pastes(false);
                     drawing.write(self);
                     return Ok(Typed::End);
@@ -629,19 +643,24 @@ impl Shell {
                 Waited::Signal => {
                     let trapped = self.traps.traps_interrupt();
                     let interrupt = self.traps.interrupting() == Some(SIGINT);
+                    let mut shown = 0;
                     if interrupt && drawing.editor.settings.is(Switch::EchoControlCharacters) {
                         // The key is that of the terminal's settings.
                         let key = raw.modes.c_cc[cc::VINTR];
                         if key < b' ' || key == 0x7f {
                             drawing.out.extend([b'^', key ^ 0x40]);
+                            shown = 2;
                         } else {
                             drawing.out.push(key);
+                            shown = 1;
                         }
                     }
                     // After the action, `read` goes on with the line.
                     let ends = interrupt && (asked.command || !trapped);
                     if !ends {
                         drawing.finish();
+                    } else if !drawing.below {
+                        drawing.screen.leave(shown, &mut drawing.out);
                     }
                     drawing.mark_pastes(false);
                     drawing.write(self);
@@ -806,9 +825,8 @@ impl Shell {
         match edited {
             Ok(Some(text)) => {
                 let text = text.strip_suffix(b"\n").unwrap_or(&text).to_vec();
-                if !text.is_empty() {
-                    self.error_text(&[&text[..], b"\n"].concat());
-                }
+                // Each line shows when the shell reads it, between what the commands write.
+                self.typing.unseen = !text.is_empty();
                 Ok(Some(text))
             }
             Ok(None) => Ok(None),

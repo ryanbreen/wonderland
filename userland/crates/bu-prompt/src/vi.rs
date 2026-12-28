@@ -777,13 +777,12 @@ impl Editor {
             ViPut => {
                 self.begin_change(function, key);
                 self.end_change();
-                let Some(text) = self.kills.last().cloned() else {
+                let Some(text) = self.kills.get(self.kill).cloned() else {
                     return Alert;
                 };
                 if !big {
                     self.point += self.after(self.point);
                 }
-                self.kill = self.kills.len() - 1;
                 self.put(&text.repeat(self.times().clamp(1, 1 << 10) as usize));
                 if self.point > 0 {
                     self.point -= self.before(self.point);

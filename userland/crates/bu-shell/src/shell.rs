@@ -1438,7 +1438,11 @@ impl Shell {
             }
             let line = read_until(b'\n', || notify || self.traps.interrupting().is_some());
             match line {
-                Ok((line, _)) => return Ok((!line.is_empty()).then_some(line)),
+                Ok((line, _)) => {
+                    // Ctrl-Z before the end of the line was not for its jobs.
+                    self.traps.take_stop();
+                    return Ok((!line.is_empty()).then_some(line));
+                }
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
                 Err(error) => return Err(error),
             }

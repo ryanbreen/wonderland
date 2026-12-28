@@ -949,6 +949,10 @@ impl Shell {
         // This fails if the text does not fit in memory, too.
         let result = self.read_capture(reader.into(), pid, &mut text);
         let status = self.wait_child(pid, whole)?;
+        if self.interactive {
+            // The prompt tells of a job that ended while its substitution ran.
+            self.poll_jobs();
+        }
         self.end_capture(status);
         if self.interactive && self.traps.interrupting().is_some() {
             self.run_traps()?;
@@ -2293,6 +2297,12 @@ impl Shell {
             }
         }
         let status = (builtin.run)(self, words)?;
+        if self.interactive
+            && matches!(&words[0][..], b"read" | b"mapfile" | b"readarray" | b"wait")
+        {
+            // Ctrl-Z while one of these waited was not for the next job.
+            self.traps.take_stop();
+        }
         // A signal that ends the shell leaves `$?` to the action for EXIT.
         let ends = self.bash && status > 128 && self.traps.ending().is_some();
         if !ends {

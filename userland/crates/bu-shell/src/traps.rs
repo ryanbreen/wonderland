@@ -11,9 +11,9 @@ use bu_sys::{
     handlers::caught,
     real_time,
     signal::{
-        kill, sigaction, signame, Sigaction, Signal, SignalSet, SIGABRT, SIGALRM, SIGBUS, SIGCHLD,
-        SIGHUP, SIGINT, SIGIO, SIGKILL, SIGPIPE, SIGQUIT, SIGSEGV, SIGSTOP, SIGTERM, SIGTSTP,
-        SIGTTIN, SIGTTOU, SIGUSR1, SIGUSR2, SIGWINCH, SIG_IGN,
+        kill, sigaction, signame, Sigaction, Signal, SignalSet, SA_RESTART, SIGABRT, SIGALRM,
+        SIGBUS, SIGCHLD, SIGHUP, SIGINT, SIGIO, SIGKILL, SIGPIPE, SIGQUIT, SIGSEGV, SIGSTOP,
+        SIGTERM, SIGTSTP, SIGTTIN, SIGTTOU, SIGUSR1, SIGUSR2, SIGWINCH, SIG_IGN,
     },
 };
 use std::{borrow::Cow, collections::BTreeMap, ops::RangeInclusive};
@@ -37,6 +37,8 @@ enum Action {
     Default,
     Ignore,
     Catch,
+    /// Withstand it, but let a job have it that starts just then.
+    Notice,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -91,6 +93,8 @@ pub struct Traps {
     /// While the editor reads a line, how often each signal of a key had been
     /// caught when it last looked.
     keys: Option<[u32; 3]>,
+    /// How often SIGTSTP had been caught when nobody waited for a job to have it.
+    stops: u32,
     /// Whether another program is about to take the place of the shell.
     leaving: bool,
     /// The signals with a handler, in two forms.
@@ -209,6 +213,7 @@ impl Default for Traps {
             children: false,
             window: false,
             keys: None,
+            stops: 0,
             leaving: false,
             numbers: Vec::new(),
             set: SignalSet::default(),
@@ -271,7 +276,7 @@ impl Traps {
                 Some(Action::Ignore) if self.actions.get(&number).is_some_and(ignored) => {}
                 Some(Action::Ignore) if (apart || self.apart) && STOPS.contains(&number) => {}
                 Some(Action::Ignore) => set.insert(Signal::from_number(number)?),
-                Some(Action::Catch) => {}
+                Some(Action::Catch | Action::Notice) => {}
             }
         }
         Some(set)
@@ -304,7 +309,11 @@ impl Traps {
             SIGINT | SIGHUP if interactive => Action::Catch,
             SIGQUIT | SIGTERM if interactive => Action::Ignore,
             SIGQUIT if own => Action::Ignore,
-            SIGTSTP | SIGTTIN | SIGTTOU if interactive && control || self.apart => Action::Ignore,
+            // The system drops an ignored signal at once, also one that is blocked, on macOS
+            // and FreeBSD. A process that has just begun would lose it.
+            SIGTSTP if interactive && control => Action::Notice,
+            SIGTTIN | SIGTTOU if interactive && control => Action::Ignore,
+            SIGTSTP | SIGTTIN | SIGTTOU if self.apart => Action::Ignore,
             SIGCHLD if self.children => Action::Catch,
             SIGWINCH if self.window => Action::Catch,
             _ if self.states[number as usize].muted || self.starts_ignored(number) => {
@@ -334,6 +343,11 @@ impl Traps {
             Action::Default => Sigaction::default_action(),
             Action::Ignore => Sigaction::ignore(),
             Action::Catch => Sigaction::counted(),
+            // The system goes on with a call that this one interrupts.
+            Action::Notice => Sigaction {
+                flags: SA_RESTART,
+                ..Sigaction::counted()
+            },
         };
         if state.now != Some(Action::Catch) {
             state.seen = caught(number);
@@ -421,6 +435,10 @@ impl Traps {
         if on == self.watches_keys() {
             return;
         }
+        if let Some([.., stops]) = self.keys {
+            // One that came after the key that ended the line is for the job.
+            self.stops = stops;
+        }
         self.keys = on.then(|| KEYS.map(caught));
         self.apply_to([SIGQUIT, SIGTSTP]);
     }
@@ -434,6 +452,12 @@ impl Traps {
         let now = KEYS.map(caught);
         let old = self.keys.as_mut();
         old.is_some_and(|old| std::mem::replace(old, now) != now)
+    }
+
+    /// Whether Ctrl-Z came for a job that did not have the terminal yet.
+    pub fn take_stop(&mut self) -> bool {
+        let old = std::mem::replace(&mut self.stops, caught(SIGTSTP));
+        old != self.stops && self.states[SIGTSTP as usize].now == Some(Action::Notice)
     }
 
     /// Whether the shell caught a signal only to notice it.

@@ -272,7 +272,7 @@ pub struct Editor {
     /// key closed.
     matching: Option<usize>,
     pub(crate) kills: Vec<Vec<u8>>,
-    /// Which of the kills the last yank put.
+    /// Which of the kills the next yank puts.
     pub(crate) kill: usize,
     /// The part of the line that the last yank put.
     pub(crate) yanked: Range<usize>,
