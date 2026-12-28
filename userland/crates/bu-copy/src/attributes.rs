@@ -581,11 +581,15 @@ impl Engine {
 
     /// The permissions could not be changed.
     fn refused(&self, to: &Target, e: io::Error) -> io::Error {
-        let what = match self.options.operation {
-            Operation::Install { .. } => "cannot change permissions of",
-            _ => "preserving permissions for",
-        };
-        failed(e, || format!("{what} {}", self.shown(to.path)))
+        failed(e, || match self.options.operation {
+            Operation::Install { .. } => {
+                format!("cannot change permissions of {}", self.shown(to.path))
+            }
+            _ => {
+                let name = bu_quote::locale(&*self.name(to.path));
+                format!("preserving permissions for {name}")
+            }
+        })
     }
 
     /// Give a destination the mode `bits` and the access control lists of its

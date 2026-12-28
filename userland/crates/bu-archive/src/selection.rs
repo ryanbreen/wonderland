@@ -420,7 +420,7 @@ impl Selection {
 
     pub(super) fn date(&mut self, date: Vec<u8>, mtime_only: bool) -> Result<()> {
         if self.date.replace(date).is_some() {
-            return Err(bad("More than one threshold date\nTry 'tar --help' or 'tar --usage' for more information."));
+            return Err(crate::tar::metadata::usage("More than one threshold date"));
         }
         self.mtime_only = mtime_only;
         Ok(())
@@ -604,7 +604,13 @@ impl<'a> Requests<'a> {
 pub(crate) fn parse_date(date: &[u8], option: &str, verbose: bool) -> Result<Option<(i64, i64)>> {
     use std::time::{SystemTime, UNIX_EPOCH};
     if matches!(date.first(), Some(b'.' | b'/')) {
-        let m = fs::metadata(path(date))?;
+        let m = fs::metadata(path(date)).map_err(|e| {
+            // It names the file, and then says what the file was for.
+            let why = format!(": Cannot stat: {}\n", bu_diag::file_error(&e));
+            let text = [b"tar: ", &reporting::tar_name(date)[..], why.as_bytes()].concat();
+            let _ = io::stderr().write_all(&text);
+            crate::tar::metadata::usage("Date sample file not found")
+        })?;
         return Ok(Some((m.mtime(), m.mtime_nsec())));
     }
     let zone = bu_time::Zone::load(std::env::var("TZ").ok().as_deref())

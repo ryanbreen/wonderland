@@ -93,6 +93,7 @@
     },
     {"id": "resolution", "argv": ["--resolution"], "source": "gnu", "env": {"TERM": "xterm"}, "steps": [{"resize": true, "rows": 10, "cols": 100}, {"wait": "0.00000", "row": 1, "col": 1}, {"exit": true, "terminal_only": true}]},
     {"id": "debug", "argv": ["-u", "--debug", "-d", "2024-03-01 12:34:56", "+%s"], "source": "gnu"},
+    {"id": "debug-slashes", "argv": ["-u", "--debug", "-d", "01/02/03", "+%F"], "source": "gnu"},
     {"id": "debug-epoch", "argv": ["--debug", "-d", "@5", "+%F"], "source": "gnu"},
     {"id": "debug-reference", "argv": ["--debug", "-r", "stamp", "+%F"], "source": "gnu", "fixture": "stamp"},
     {"id": "bad-unit", "argv": ["-Ix"], "source": "gnu"},

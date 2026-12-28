@@ -626,6 +626,7 @@
     {"id": "cross-slash", "argv": ["-tf", "-", "--wildcards", "*.txt"], "source": "gnu"},
     {"id": "prune", "argv": ["-tf", "-", "--exclude-vcs", "--exclude=sub", "--anchored", "--exclude=B.TXT"], "source": "gnu"},
     {"id": "stamp", "argv": ["-tf", "-", "--newer=./cutoff"], "source": "gnu", "fixture": "cutoff"},
+    {"id": "stamp-missing", "argv": ["-cf", "-", "--newer=./absent", "."], "source": "gnu"},
     {"id": "native-pattern", "argv": ["-xf", "-", "--wildcards", {"hex": "663ffe696c65"}], "source": "gnu", "tree": [{"hex": "66fffe696c65"}]},
     {"id": "dated-tree", "argv": ["-xf", "-", "-N", "1999-12-31", "--wildcards", "--wildcards-match-slash", "src/*.txt", "--exclude=A.txt"], "source": "gnu", "tree": ["src/sub/c.txt"]},
     {"id": "date-limit", "argv": ["-tf", "-", "-N@946684800.1"], "source": "gnu"},
