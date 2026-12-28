@@ -426,15 +426,17 @@ fn update_slice(
     change: Change<'_>,
 ) -> Result<bool> {
     let mut part = slice_at(root, key)?;
-    let there = update(&mut part, rest, change)?;
-    if root.text().is_some() {
-        return if there { fail("Cannot update string slices") } else { Ok(false) };
+    // Whoever asked takes away what is no longer there, all at once at the end.
+    if !update(&mut part, rest, change)? {
+        return Ok(false);
     }
-    let new = match (part, there) {
-        (Value::Array(new), _) => new.into_vec(),
-        (Value::Null, false) => Vec::new(),
-        _ => return fail("A slice of an array can only be assigned another array"),
+    if root.text().is_some() {
+        return fail("Cannot update string slices");
+    }
+    let Value::Array(new) = part else {
+        return fail("A slice of an array can only be assigned another array");
     };
+    let new = new.into_vec();
     if let Value::Null = root {
         *root = Vec::new().into();
     }
@@ -493,7 +495,7 @@ pub fn delete(root: Value, paths: &Value) -> Result<Value> {
     Ok(root)
 }
 fn order_paths(a: &[Value], b: &[Value]) -> Ordering {
-    let pairs = a.iter().zip(b).map(|(a, b)| a.order(b));
+    let pairs = a.iter().zip(b).map(|(a, b)| a.rank(b));
     let unequal = pairs.into_iter().find(|order| order.is_ne());
     unequal.unwrap_or_else(|| a.len().cmp(&b.len()))
 }

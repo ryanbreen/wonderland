@@ -2,6 +2,7 @@
 //! a copy costs a count, and one that nobody else holds is changed where it is.
 use crate::number;
 use crate::object::Object;
+use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::rc::Rc;
 
@@ -370,8 +371,30 @@ impl Value {
             _ => false,
         }
     }
-    /// The order of sort: null, false, true, numbers, strings, arrays, and objects.
+    /// The digits of a number, if they say more than its double. All that is known of a small
+    /// whole number is its double, which has the same ones. Of what was calculated, only ALL
+    /// makes a text.
+    fn exact(&self, all: bool) -> Option<Cow<'_, [u8]>> {
+        let Self::Number(number) = self else { return self.digits().map(Cow::Borrowed) };
+        if !all && !(number.abs() < 1e15 && number.trunc() == *number) {
+            return None;
+        }
+        let mut text = Vec::new();
+        number::write(&mut text, *number);
+        Some(Cow::Owned(text))
+    }
+    /// The order that comparisons use: null, false, true, numbers, strings, arrays, and objects.
+    /// A number that was calculated is equal to all written ones that have its double, which
+    /// need not be equal to each other.
     pub fn order(&self, other: &Self) -> Ordering {
+        self.compared(other, false)
+    }
+    /// The order to sort by. A number that was calculated has the place of its own text, so
+    /// that two values that are equal to a third one are equal.
+    pub fn rank(&self, other: &Self) -> Ordering {
+        self.compared(other, true)
+    }
+    pub fn compared(&self, other: &Self, all: bool) -> Ordering {
         if let (Self::Number(a), Self::Number(b)) = (self, other) {
             return number::order(*a, *b);
         }
@@ -382,15 +405,15 @@ impl Value {
             (Self::Bool(a), Self::Bool(b)) => a.cmp(b),
             (Self::Array(a), Self::Array(b)) => {
                 let (a, b) = (a.as_slice(), b.as_slice());
-                let pairs = a.iter().zip(b).map(|(a, b)| a.order(b));
+                let pairs = a.iter().zip(b).map(|(a, b)| a.compared(b, all));
                 let unequal = pairs.into_iter().find(|order| order.is_ne());
                 unequal.unwrap_or_else(|| a.len().cmp(&b.len()))
             }
-            (Self::Object(a), Self::Object(b)) => a.order(b),
+            (Self::Object(a), Self::Object(b)) => a.compared(b, all),
             _ => match (self.number(), other.number()) {
                 (Some(a), Some(b)) => match number::order(a, b) {
-                    Ordering::Equal => match (self.digits(), other.digits()) {
-                        (Some(a), Some(b)) => number::order_digits(a, b),
+                    Ordering::Equal => match (self.exact(all), other.exact(all)) {
+                        (Some(a), Some(b)) => number::order_digits(&a, &b),
                         _ => Ordering::Equal,
                     },
                     unequal => unequal,

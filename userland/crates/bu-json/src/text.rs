@@ -127,10 +127,14 @@ pub fn quote(text: &str, out: &mut Vec<u8>, escapes: Escapes) {
 fn quote_all(text: &str, out: &mut Vec<u8>, escapes: Escapes) {
     let mut rest = text;
     while !rest.is_empty() {
-        let (mut count, ascii) = plain::<true>(rest.as_bytes());
-        if !ascii && escapes == Escapes::Ascii {
-            count = rest.bytes().position(|byte| !byte.is_ascii()).unwrap_or(count);
-        }
+        let count = match escapes {
+            // It looks no further than the first one that gets an escape.
+            Escapes::Ascii => {
+                let special = |byte| !matches!(byte, b' '..=b'~') || matches!(byte, b'"' | b'\\');
+                rest.bytes().position(special).unwrap_or(rest.len())
+            }
+            _ => plain::<true>(rest.as_bytes()).0,
+        };
         out.extend_from_slice(&rest.as_bytes()[..count]);
         let mut chars = rest[count..].chars();
         let Some(c) = chars.next() else { return };

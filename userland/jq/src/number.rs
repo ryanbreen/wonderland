@@ -176,8 +176,14 @@ pub fn order_digits(a: &[u8], b: &[u8]) -> Ordering {
         return Ordering::Equal;
     };
     let (x, y) = (a.digits(), b.digits());
-    if x == b"0" && y == b"0" {
-        return Ordering::Equal;
+    let sign = |number: &Decimal, digits: &[u8]| match digits {
+        b"0" => 0,
+        _ if number.negative => -1,
+        _ => 1,
+    };
+    let (sign, other) = (sign(&a, &x), sign(&b, &y));
+    if sign != other || sign == 0 {
+        return sign.cmp(&other);
     }
     let highest = |number: &Decimal, digits: &[u8]| number.exponent + digits.len() as i64;
     let length = x.len().max(y.len());
@@ -186,11 +192,10 @@ pub fn order_digits(a: &[u8], b: &[u8]) -> Ordering {
         digits.iter().copied().chain(zeros).collect::<Vec<_>>()
     };
     let size = highest(&a, &x).cmp(&highest(&b, &y)).then_with(|| padded(&x).cmp(&padded(&y)));
-    match (a.negative, b.negative) {
-        (false, true) => Ordering::Greater,
-        (true, false) => Ordering::Less,
-        (true, true) => size.reverse(),
-        (false, false) => size,
+    if a.negative {
+        size.reverse()
+    } else {
+        size
     }
 }
 
@@ -287,4 +292,6 @@ fn doubles_have_the_fewest_digits() {
     assert_eq!(parse("1.212997220033224538323640"), 1.2129972200332244);
     assert!(order_digits(b"100000000000000000001", b"1.00000000000000000002E+20").is_lt());
     assert!(order_digits(b"-1.0", b"-1.00").is_eq());
+    assert!(order_digits(b"0", b"1E-1000").is_lt());
+    assert!(order_digits(b"0", b"-1E-1000").is_gt());
 }

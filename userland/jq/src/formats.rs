@@ -33,6 +33,7 @@ pub fn add(out: &mut String, format: Option<&str>, value: Value) -> Result<()> {
                     '&' => out.push_str("&amp;"),
                     '\'' => out.push_str("&apos;"),
                     '"' => out.push_str("&quot;"),
+                    '\0' => out.push_str("\\0"),
                     c => out.push(c),
                 }
             }
@@ -76,7 +77,7 @@ fn row(out: &mut String, commas: bool, value: &Value) -> Result<()> {
             }
             (_, Some(text)) if commas => {
                 out.push('"');
-                out.push_str(&text.replace('"', "\"\""));
+                out.push_str(&text.replace('"', "\"\"").replace('\0', "\\0"));
                 out.push('"');
             }
             (_, Some(text)) => {
@@ -86,6 +87,7 @@ fn row(out: &mut String, commas: bool, value: &Value) -> Result<()> {
                         '\t' => out.push_str("\\t"),
                         '\n' => out.push_str("\\n"),
                         '\r' => out.push_str("\\r"),
+                        '\0' => out.push_str("\\0"),
                         c => out.push(c),
                     }
                 }
@@ -111,7 +113,8 @@ fn shell(out: &mut String, value: &Value) -> Result<()> {
             }
             (_, Some(text)) => {
                 out.push('\'');
-                out.push_str(&text.replace('\'', "'\\''"));
+                // A shell drops the character NUL, which would make another word.
+                out.push_str(&text.replace('\'', "'\\''").replace('\0', "\\0"));
                 out.push('\'');
             }
             _ => out.push_str(&json(item)),

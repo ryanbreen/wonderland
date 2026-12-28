@@ -526,7 +526,7 @@ fn array_of(value: Value) -> Result<Vec<Value>> {
 }
 fn sort(value: Value) -> Result<Value> {
     let mut items = array_of(value)?;
-    items.sort_by(Value::order);
+    items.sort_by(Value::rank);
     Ok(items.into())
 }
 fn unique(value: Value) -> Result<Value> {
@@ -537,7 +537,7 @@ fn unique(value: Value) -> Result<Value> {
             return not_both(&value, own, "sorted, as they are not both arrays");
         }
     };
-    items.sort_by(Value::order);
+    items.sort_by(Value::rank);
     items.dedup_by(|b, a| !is_nan(a) && a.order(b).is_eq());
     Ok(items.into())
 }
@@ -609,12 +609,14 @@ fn join(value: &Value, by: &Value) -> Result<Value> {
 
 fn transpose(value: &Value) -> Result<Value> {
     let rows = members(value)?;
-    let mut most = 0;
+    let mut most = f64::NAN;
     for row in &rows {
-        most = most.max(length(row)?.number().unwrap_or(0.0) as usize);
+        // Even that of a number, which has no elements, however long it is.
+        most = most.max(length(row)?.number().unwrap_or(0.0));
     }
-    let mut columns = Vec::with_capacity(most);
-    for at in 0..most {
+    let mut columns = Vec::new();
+    let columned = |at: usize| (at as f64) < most || at == 0 && most.is_nan() && !rows.is_empty();
+    for at in (0..).take_while(|at| columned(*at)) {
         let column: Result<Vec<Value>> = rows.iter().map(|row| index(row, &at.into())).collect();
         columns.push(column?.into());
     }
@@ -985,7 +987,7 @@ impl Machine {
         for item in self.listed(tree, env, value, "sorted, as they are not both arrays")? {
             entries.push((self.key(tree, env, &item)?, item));
         }
-        entries.sort_by(|a, b| a.0.order(&b.0));
+        entries.sort_by(|a, b| a.0.rank(&b.0));
         Ok(entries)
     }
     /// The elements of an array.

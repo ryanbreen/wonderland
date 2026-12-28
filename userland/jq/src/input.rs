@@ -21,10 +21,10 @@ pub enum Form {
 struct Files {
     names: VecDeque<OsString>,
     open: Option<Box<dyn Read>>,
-    /// The name of the last one that was opened. Standard input has none.
+    /// The name of the last one that was asked for, until all are over.
     name: Option<OsString>,
-    /// Whether anything was asked for.
-    begun: bool,
+    /// Whether the last one ends in the middle of a line, as far as it was read.
+    open_line: bool,
     is_new: bool,
     failed: bool,
 }
@@ -33,8 +33,10 @@ impl Files {
         self.open = None;
         while let Some(name) = self.names.pop_front() {
             self.is_new = true;
+            self.open_line = false;
+            self.name = Some(name.clone());
             if name == "-" {
-                self.name = None;
+                self.name = Some("<stdin>".into());
                 match bu_sys::stdin_file() {
                     Ok(file) => self.open = Some(Box::new(file)),
                     Err(error) => {
@@ -47,7 +49,6 @@ impl Files {
             match File::open(&name) {
                 Ok(file) => {
                     self.open = Some(Box::new(file));
-                    self.name = Some(name);
                     return Some(());
                 }
                 Err(error) => {
@@ -65,7 +66,6 @@ impl Files {
 }
 impl Source for Files {
     fn read(&mut self, buffer: &mut [u8]) -> usize {
-        self.begun = true;
         loop {
             if self.open.is_none() && self.next().is_none() {
                 return 0;
@@ -73,7 +73,10 @@ impl Source for Files {
             let Some(file) = &mut self.open else { continue };
             match file.read(buffer) {
                 Ok(0) => {}
-                Ok(count) => return count,
+                Ok(count) => {
+                    self.open_line = buffer[count - 1] != b'\n';
+                    return count;
+                }
                 Err(error) if error.kind() == ErrorKind::Interrupted => continue,
                 Err(error) => self.fail(&reason(&error)),
             }
@@ -92,6 +95,7 @@ pub struct Inputs {
     report: bool,
     /// All inputs are one array, or one string.
     slurp: bool,
+    /// Whether a request came to the end of all texts.
     done: bool,
 }
 
@@ -103,7 +107,7 @@ impl Inputs {
             names: names.into(),
             open: None,
             name: None,
-            begun: false,
+            open_line: false,
             is_new: false,
             failed: false,
         };
@@ -115,10 +119,17 @@ impl Inputs {
     /// The next input. An error in the text is one that a program can catch.
     pub fn next(&mut self) -> Result<Option<Value>> {
         if !self.slurp {
-            return self.one();
+            let next = self.one()?;
+            // After a whole last line, one more request is what finds that no file is left.
+            if next.is_none()
+                && (std::mem::replace(&mut self.done, true) || self.reader.source.open_line)
+            {
+                self.leave();
+            }
+            return Ok(next);
         }
         if std::mem::replace(&mut self.done, true) {
-            self.reader.source.begun = false;
+            self.leave();
             return Ok(None);
         }
         if self.form == Form::Lines {
@@ -140,13 +151,12 @@ impl Inputs {
                 Form::Events => self.reader.event(),
             };
             let Err(message) = next else { return Ok(next.unwrap_or_default()) };
-            // What a file that could not be read left open was told already.
-            if self.reader.source.failed && message.contains(" at EOF at ") {
-                return Ok(None);
-            }
+            let place = self.reader.place();
             if self.report {
-                let place = self.reader.place();
-                self.reader.skip();
+                // Where each text has a start, the next one is looked for.
+                if !self.reader.records {
+                    self.reader.skip();
+                }
                 return Ok(Some(vec![message.into(), place].into()));
             }
             if !self.reader.records {
@@ -157,6 +167,12 @@ impl Inputs {
             let more = if cut { "" } else { " (need RS to resync)" };
             bu_sys::eprintln!("jq: ignoring parse error: {message}{more}");
         }
+    }
+
+    /// No file is being read any more.
+    fn leave(&mut self) {
+        self.reader.source.name = None;
+        self.reader.forget_lines();
     }
 
     /// The name of the file that is being read.
@@ -171,18 +187,15 @@ impl Inputs {
     }
     /// Where an error is, as far as anybody can tell.
     pub fn place(&mut self) -> String {
-        let source = &self.reader.source;
-        if !source.begun {
-            return "<unknown>".into();
+        let line = self.line_number();
+        match &self.reader.source.name {
+            Some(name) => format!("{}:{line}", name.to_string_lossy()),
+            None => "<unknown>".into(),
         }
-        let name = source.name.as_ref().map_or("<stdin>".into(), |name| name.to_string_lossy());
-        let name = name.into_owned();
-        format!("{name}:{}", self.line_number())
     }
     pub fn failed(&self) -> bool {
         self.reader.source.failed
     }
-
 }
 
 /// Write a value to standard error: a string as it is, or JSON and what comes after it.

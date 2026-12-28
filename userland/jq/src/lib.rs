@@ -198,8 +198,8 @@ fn run(arguments: &[OsString], stack: usize) -> u8 {
         return status;
     }
     match (ended, last) {
-        (Some(status), _) => status,
         _ if machine.inputs.borrow().failed() => 2,
+        (Some(status), _) => status,
         _ if status != 0 || !options.exit_status => status,
         (_, Some(true)) => 0,
         (_, Some(false)) => 1,
@@ -208,10 +208,11 @@ fn run(arguments: &[OsString], stack: usize) -> u8 {
 }
 
 fn write(options: &Options, out: &mut Vec<u8>, value: &Value) -> operate::Result<()> {
-    if options.records {
+    let text = value.text_bytes().filter(|_| options.raw);
+    if options.records && text.is_none() {
         out.push(0x1e);
     }
-    match value.text_bytes().filter(|_| options.raw) {
+    match text {
         Some(text) if options.ending == Ending::Nul && text.contains(&0) => {
             return operate::fail(
                 "Cannot dump a string containing NUL with --raw-output0 option",

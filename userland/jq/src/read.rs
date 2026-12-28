@@ -211,13 +211,21 @@ impl<S: Source> Reader<S> {
             self.counted = self.at.max(self.counted);
             return self.file_lines;
         }
-        let rest = &self.buffer[self.at.max(self.counted)..self.end];
-        let line = rest.iter().position(|byte| *byte == b'\n').map_or(self.end, |newline| {
-            self.at.max(self.counted) + newline + 1
-        });
+        // The line of this place counts already, or nothing of it was read.
+        if self.at <= self.counted {
+            return self.file_lines;
+        }
+        let rest = &self.buffer[self.at..self.end];
+        let line = find_byte(rest, b'\n').map_or(self.end, |newline| self.at + newline + 1);
         self.file_lines += newlines(&self.buffer[self.counted..line]);
         self.counted = line;
         self.file_lines
+    }
+
+    /// What comes now is the start of no line.
+    pub fn forget_lines(&mut self) {
+        self.file_lines = 0;
+        self.counted = self.at;
     }
 
     fn error(&self, reason: &str) -> String {

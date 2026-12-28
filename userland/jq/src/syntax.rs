@@ -929,11 +929,42 @@ impl<'a> Parser<'a> {
     fn is_number(&self) -> bool {
         matches!(self.peek(), Token::Number(_))
     }
+    /// With a question mark after an index, an error of that step alone says nothing: those of
+    /// what is before it, and of the key, are told. So the step is one of its own.
     fn optional(&mut self, tree: Ast) -> Ast {
-        match self.eat("?") {
-            true => Ast::Try(tree.into(), None),
-            false => tree,
+        if !self.eat("?") {
+            return tree;
         }
+        let at = self.here();
+        let mut keys = Vec::new();
+        let mut held = |key: Ast| match key {
+            Ast::Literal(_) | Ast::Variable(..) => key,
+            key => {
+                // No program can write this name.
+                let name = format!("?{}", keys.len());
+                keys.push((key, name.clone()));
+                Ast::Variable(name, at)
+            }
+        };
+        let own = || Ast::Identity.into();
+        let (of, step) = match tree {
+            Ast::Iterate(of) => (of, Ast::Iterate(own())),
+            Ast::Index(of, key) => (of, Ast::Index(own(), held(*key).into())),
+            Ast::Slice(of, from, to) => {
+                let from = from.map(|key| held(*key).into());
+                let to = to.map(|key| held(*key).into());
+                (of, Ast::Slice(own(), from, to))
+            }
+            other => return Ast::Try(other.into(), None),
+        };
+        let mut tree = Ast::Try(step.into(), None);
+        if !matches!(*of, Ast::Identity) {
+            tree = Ast::Pipe(of, tree.into());
+        }
+        for (key, name) in keys.into_iter().rev() {
+            tree = Ast::As(key.into(), vec![Pattern::Variable(name)], tree.into());
+        }
+        tree
     }
     /// After the bracket of an index.
     fn index(&mut self, of: Ast) -> Result<Ast> {

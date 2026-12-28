@@ -103,11 +103,12 @@ fn joined(value: &Value) -> Option<i64> {
     }
     let mut numbers = [0; 6];
     for (number, part) in numbers.iter_mut().zip(parts) {
-        *number = part.number()? as i64;
+        // As far as the numbers of a date go in C. More would be too much to calculate with.
+        *number = i64::from(part.number()? as i32);
     }
     // Weekdays have to be there too, though they say nothing new.
     parts.iter().take(8).all(|part| part.number().is_some()).then_some(())?;
-    if parts.len() < 8 || numbers.iter().any(|number| number.abs() > 1 << 40) {
+    if parts.len() < 8 {
         return None;
     }
     let [year, month, day, hour, minute, second] = numbers;
@@ -169,13 +170,16 @@ const WEEKDAYS: [&str; 7] =
 #[derive(Default)]
 struct Found {
     year: i64,
-    month: i64,
-    day: i64,
+    month: Option<i64>,
+    day: Option<i64>,
     hour: i64,
     minute: i64,
     second: i64,
-    weekday: i64,
+    weekday: Option<i64>,
     of_year: Option<i64>,
+    /// The number of the week, and whether weeks begin on Sunday.
+    week: Option<i64>,
+    sundays: bool,
     century: Option<i64>,
     short_year: Option<i64>,
     afternoon: Option<bool>,
@@ -233,7 +237,10 @@ fn parse(text: &mut &[u8], format: &[u8], found: &mut Found) -> Option<()> {
                 found.short_year = None;
                 found.dated = true;
             }
-            b'C' => found.century = Some(number(text, 2, 0..=99)?),
+            b'C' => {
+                found.century = Some(number(text, 2, 0..=99)?);
+                found.dated = true;
+            }
             b'y' | b'g' => {
                 let year = number(text, 2, 0..=99)?;
                 if letter == b'y' {
@@ -245,22 +252,26 @@ fn parse(text: &mut &[u8], format: &[u8], found: &mut Found) -> Option<()> {
                 number(text, 4, 0..=9999)?;
             }
             b'm' => {
-                found.month = number(text, 2, 1..=12)? - 1;
+                found.month = Some(number(text, 2, 1..=12)? - 1);
                 found.dated = true;
             }
             b'b' | b'B' | b'h' => {
-                found.month = named(text, &MONTHS)?;
+                found.month = Some(named(text, &MONTHS)?);
                 found.dated = true;
             }
             b'd' | b'e' => {
-                found.day = number(text, 2, 1..=31)?;
+                found.day = Some(number(text, 2, 1..=31)?);
                 found.dated = true;
             }
             b'j' => found.of_year = Some(number(text, 3, 1..=366)? - 1),
-            b'a' | b'A' => found.weekday = named(text, &WEEKDAYS)?,
-            b'u' => found.weekday = number(text, 1, 1..=7)? % 7,
-            b'w' => found.weekday = number(text, 1, 0..=6)?,
-            b'U' | b'V' | b'W' => {
+            b'a' | b'A' => found.weekday = Some(named(text, &WEEKDAYS)?),
+            b'u' => found.weekday = Some(number(text, 1, 1..=7)? % 7),
+            b'w' => found.weekday = Some(number(text, 1, 0..=6)?),
+            b'U' | b'W' => {
+                found.week = Some(number(text, 2, 0..=53)?);
+                found.sundays |= letter == b'U';
+            }
+            b'V' => {
                 number(text, 2, 0..=53)?;
             }
             b'H' | b'k' => {
@@ -323,8 +334,7 @@ pub fn strptime(value: &Value, format: &Value) -> Result<Value> {
         return fail("strptime/1 requires string inputs and arguments");
     };
     let mut rest = text.as_bytes();
-    // What says nothing about the day gets numbers that no day has.
-    let mut found = Found { year: 1900, weekday: 8, ..Found::default() };
+    let mut found = Found { year: 1900, ..Found::default() };
     let fits = parse(&mut rest, format.as_bytes(), &mut found).is_some();
     if !fits || rest.first().is_some_and(|byte| !byte.is_ascii_whitespace()) {
         return fail(format!("date \"{text}\" does not match format \"{format}\""));
@@ -338,24 +348,46 @@ pub fn strptime(value: &Value, format: &Value) -> Result<Value> {
     if found.afternoon == Some(true) {
         found.hour += 12;
     }
-    if let (Some(day), 0) = (found.of_year, found.day) {
-        (_, found.month, found.day) = civil(days(found.year, 0, 1) + day);
+    let first = days(found.year, 0, 1);
+    let mut filled = found.dated && found.weekday.is_none();
+    if let (Some(week), Some(weekday)) = (found.week, found.weekday) {
+        // Week 1 begins with the first Sunday or Monday of the year.
+        let start = i64::from(!found.sundays);
+        let begin = (start - (first + 4)).rem_euclid(7);
+        let day = begin + (week - 1) * 7 + (weekday - start).rem_euclid(7);
+        found.of_year = found.of_year.or(Some(day));
+        filled = true;
     }
-    let day = days(found.year, found.month, found.day);
+    if let (Some(day), true) = (found.of_year, filled) {
+        let (year, month, of_month) = civil(first + day);
+        if found.month.is_none() && found.day.is_none() {
+            // The first and the last week can go on in another year.
+            found.of_year = Some(first + day - days(year, 0, 1));
+            found.year = year;
+        }
+        found.month = found.month.or(Some(month));
+        found.day = found.day.or(Some(of_month));
+    }
+    let (month, of_month) = (found.month.unwrap_or(0), found.day.unwrap_or(0));
+    let day = days(found.year, month, of_month);
     let numbers = if let Some(all) = found.all {
         let all = all + offset(local(), all);
         broken(all, all.rem_euclid(60) as f64)
     } else {
-        let first = days(found.year, 0, 1);
+        // What says nothing about the day gets numbers that no day has.
+        let [weekday, of_year] = match found.dated {
+            true => [(day + 4).rem_euclid(7), day - days(found.year, 0, 1)],
+            false => [8, 367],
+        };
         let numbers = [
             found.year,
-            found.month,
-            found.day,
+            month,
+            of_month,
             found.hour,
             found.minute,
             found.second,
-            if found.dated { (day + 4).rem_euclid(7) } else { found.weekday },
-            if found.dated || found.of_year.is_some() { (day - first).max(0) } else { 367 },
+            found.weekday.unwrap_or(weekday),
+            found.of_year.unwrap_or(of_year),
         ];
         numbers.map(|number| Value::from(number as f64)).to_vec().into()
     };

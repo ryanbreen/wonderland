@@ -17,6 +17,9 @@ settings files, and a table. `language` holds a program for each part of the lan
 | `modules`, `home-file`, `messages`, `environment` | What a program finds around it |
 | `order`, `functions`, `loops`, `patterns`, `errors`, `assign`, `paths` | The language |
 | `text`, `formats`, `lists`, `regex`, `dates`, `math`, `tables` | The functions |
+| `each-step`, `arguments`, `reduce-path`, `slices-gone` | What is evaluated first, and what is left after an error or a deletion |
+| `places`, `raw-records`, `cut-record`, `cut-record-told`, `halts-after-missing` | Places in the input, records, and the status after a missing file |
+| `close-numbers`, `ragged`, `group-names`, `weeks`, `far-dates`, `nul-formats` | Numbers and names at the edges of the functions |
 | `report-csv`, `servers`, `log`, `merge`, `leaves` | What people do with it |
 
 jq does some things in another way than the reference, on purpose. They are under NOTES in

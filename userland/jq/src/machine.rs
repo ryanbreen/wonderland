@@ -208,14 +208,18 @@ impl Machine {
     ) -> Result<Env> {
         self.check()?;
         let mut inner = env.up(up).clone();
-        let values = function.values.get().checked_shr(function.first as u32).unwrap_or(0);
+        let own = |bits: &Cell<u64>| bits.get().checked_shr(function.first as u32).unwrap_or(0);
+        let (bound, values) = (own(&function.bound), own(&function.values));
+        // A value is calculated for each combination of those before it. So it can only be
+        // calculated here if they all are.
+        let mut here = true;
         for (at, tree) in with.iter().enumerate() {
+            let is = |bits: u64| at < 64 && bits >> at & 1 == 1;
+            here &= !is(bound) || is(values) && tree.need == Some(0);
             // A value holds nothing of what is bound around the call.
-            let slot = match tree.need {
-                Some(0) if at < 64 && values >> at & 1 == 1 => {
-                    Slot::Value(self.plain(tree, env, value)?)
-                }
-                _ => self.close(tree, env),
+            let slot = match here && is(bound) {
+                true => Slot::Value(self.plain(tree, env, value)?),
+                false => self.close(tree, env),
             };
             inner = inner.push(slot);
         }
@@ -395,18 +399,31 @@ impl Machine {
                     break self.update(*change, path, by, env, value)?;
                 }
                 Kind::Reduce(source, shapes, first, update) => {
-                    let first = self.plain(first, env, &value)?;
-                    break self.reduce(source, shapes, first, update, env, value)?;
+                    let first = self.one(first, env, value.clone(), way)?;
+                    return self.reduce(source, shapes, first, update, env, value);
                 }
                 Kind::Text(format, pieces) => {
                     let mut text = String::new();
+                    let add = |text: &mut String, tree| {
+                        formats::add(text, format.as_deref(), self.plain(tree, env, &value)?)
+                    };
+                    // The last one is calculated first.
+                    let mut later = Vec::new();
+                    let trees = pieces.iter().filter_map(|piece| piece.as_ref().err());
+                    for tree in trees.skip(1).collect::<Vec<_>>().into_iter().rev() {
+                        let mut text = String::new();
+                        add(&mut text, tree)?;
+                        later.push(text);
+                    }
+                    let mut first = true;
                     for piece in pieces {
                         match piece {
                             Ok(plain) => text.push_str(plain),
-                            Err(tree) => {
-                                let piece = self.plain(tree, env, &value)?;
-                                formats::add(&mut text, format.as_deref(), piece)?;
+                            Err(tree) if std::mem::take(&mut first) => {
+                                // What stands before it is there already.
+                                add(&mut text, tree)?;
                             }
+                            Err(_) => text.push_str(&later.pop().unwrap_or_default()),
                         }
                     }
                     break text.into();
@@ -609,10 +626,10 @@ impl Machine {
             }
             Kind::Slice(of, from, to) => {
                 let null = crate::builtins::null();
-                self.run(of, env, value.clone(), way, &mut |of, way| {
-                    self.run(from.unwrap_or(null), env, value.clone(), (), &mut |from, ()| {
-                        self.run(to.unwrap_or(null), env, value.clone(), (), &mut |to, ()| {
-                            let (result, way) = slice(&of, from.clone(), to, way.clone())?;
+                self.run(from.unwrap_or(null), env, value.clone(), (), &mut |from, ()| {
+                    self.run(to.unwrap_or(null), env, value.clone(), (), &mut |to, ()| {
+                        self.run(of, env, value.clone(), way.clone(), &mut |of, way| {
+                            let (result, way) = slice(&of, from.clone(), to.clone(), way)?;
                             out(result, way)
                         })
                     })
@@ -669,10 +686,10 @@ impl Machine {
                 })
             }
             Kind::Reduce(source, shapes, first, update) => {
-                self.run(first, env, value.clone(), (), &mut |first, ()| {
-                    let result =
+                self.run(first, env, value.clone(), way, &mut |first, way| {
+                    let first = (first, way);
+                    let (result, way) =
                         self.reduce(source, shapes, first, update, env, value.clone())?;
-                    let way = way.clone().computed(&result);
                     out(result, way)
                 })
             }
@@ -804,25 +821,27 @@ impl Machine {
         }
     }
 
-    fn reduce(
+    fn reduce<W: Way>(
         &self,
         source: Tree,
         shapes: &Shapes,
-        first: Value,
+        first: (Value, W),
         update: Tree,
         env: &Env,
         value: Value,
-    ) -> Result<Value> {
+    ) -> Result<(Value, W)> {
         let mut state = first;
         self.run(source, env, value, (), &mut |item, ()| {
             self.bind(shapes, &item, env, &mut |env| {
-                let old = std::mem::take(&mut state);
+                let old = std::mem::take(&mut state.0);
+                let way = state.1.clone();
                 if update.need == Some(0) {
-                    state = self.one(update, env, old, ())?.0;
+                    state = self.one(update, env, old, way)?;
                     return Ok(());
                 }
-                self.run(update, env, old, (), &mut |value, ()| {
-                    state = value;
+                state.1 = way.clone().computed(&Value::Null);
+                self.run(update, env, old, way, &mut |value, way| {
+                    state = (value, way);
                     Ok(())
                 })
             })
@@ -1002,7 +1021,7 @@ impl Machine {
 
 /// The question mark after a name or brackets says nothing about a value that has no path.
 fn escapes(body: Tree, error: &Value) -> bool {
-    matches!(body.kind, Kind::Index(..) | Kind::Iterate(_))
+    matches!(body.kind, Kind::Index(..) | Kind::Slice(..) | Kind::Iterate(_))
         && error.text().is_some_and(|text| text.starts_with("Invalid path expression near"))
 }
 
@@ -1110,11 +1129,17 @@ fn walk(
         Leg::Key(key) => key,
     };
     if matches!(key, Value::Object(_)) {
-        let mut inner = |old: Value| {
-            let mut old = old;
-            Ok((walk(&mut old, rest, change)? || !rest.is_empty()).then_some(old))
-        };
-        operate::update(value, std::slice::from_ref(key), &mut inner)?;
+        let mut inner = |mut old: Value| Ok(walk(&mut old, rest, change)?.then_some(old));
+        if operate::update(value, std::slice::from_ref(key), &mut inner)? {
+            return Ok(true);
+        }
+        if matches!(value, Value::Null) {
+            return Ok(false);
+        }
+        if rest.is_empty() {
+            let path = vec![vec![key.clone()].into()].into();
+            *value = operate::delete(std::mem::take(value), &path)?;
+        }
         return Ok(true);
     }
     let Some(child) = operate::present(value, key) else {

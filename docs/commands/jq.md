@@ -4,7 +4,7 @@
 
 Filter, change, and format JSON.
 
-Compared with **jq 1.7.1**, the version in Debian 13, in 72 of its [76 test cases](../../userland/jq/suite).
+Compared with **jq 1.7.1**, the version in Debian 13, in 72 of its [91 test cases](../../userland/jq/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -85,7 +85,7 @@ Letters can be joined, as in `-rc`. A long option is written in full.
   As `--stream`, and broken JSON gives an array with the message and the path to its place.
 
 - **`--seq`**\
-  Write a record separator, U+001E, before each result, and read values that begin with one (RFC 7464).
+  Write a record separator, U+001E, before each result, and read values that begin with one (RFC 7464). A string that `-r` writes as its text gets none.
 
 - **`-c`**, **`--compact-output`**\
   Write each result on one line, without spaces.
@@ -175,7 +175,7 @@ Each filter takes one value and gives any number of results: none, one, or many.
   All elements of an array, or all values of an object, one after another.
 
 - **`F?`**\
-  The results of F without its errors, as with try F.
+  The results of F without its errors, as with try F. After .\[EXPRESSION], .\[FROM:TO], .NAME, or .\[], only an error of that step is left out: in A.b?, one of A is told.
 
 - **`A,B`**\
   The results of A, then those of B, for the same input.
@@ -302,9 +302,11 @@ These differ from the reference on purpose:
 - With `--seq`, a broken text is reported, and the ones after it are read. The reference leaves some of them out without a word.
 - A letter after a character that is cut off stays there, as in a file in Latin-1. The reference takes it away at the end of a text. In `-R`, a newline after such a character ends the line.
 - Values can be nested to any depth once they are made, written, and compared. The reference stops or writes something else beyond 10,000 levels.
-- Times before 1970 with a fraction round down, strflocaltime names the zone and its offset from UTC as they are, and todate makes a valid date of a 14th month. A format that is no string is an error that can be caught.
+- Times before 1970 with a fraction round down, strflocaltime names the zone and its offset from UTC as they are, and todate makes a valid date of a 14th month. So does strptime for a week or a day beyond the ends of its year. A format that is no string is an error that can be caught.
 - A pattern that can match nothing does so once at each place, also after characters of several bytes.
 - path(reduce ...) and path(foreach ...) give the path, however many steps there are.
+- A calculated whole number below 1e15 compares by its digits, as a written one does: 1.0000000000000000001 == (0 + 1) is false. sort, unique, and `group_by` have one order for all numbers. In the reference, a calculated number equals all written ones that round to it, and the result depends on where each one was.
+- A name of a group that is no plain word, as in (?\<a-b>x), can also be used in \\k\<a-b>.
 - A program may have carriage returns at the ends of its lines, and jq says so when all it was given is a directory.
 
 ## Hosts

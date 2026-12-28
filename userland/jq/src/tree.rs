@@ -63,6 +63,8 @@ pub struct Function {
     pub calls_itself: Cell<bool>,
     /// The parameters that are only asked for as the variables that they begin with, as bits.
     pub values: Cell<u64>,
+    /// All parameters with a dollar sign.
+    pub bound: Cell<u64>,
     /// How many functions there were before it, and what is wrong in it.
     pub number: usize,
     pub trouble: OnceCell<Trouble>,

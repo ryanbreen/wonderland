@@ -26,7 +26,8 @@ fn translated(pattern: &str) -> Result<Translated> {
         letters.into_iter().any(|letter| letter == b'm')
     });
     let mut class = false;
-    let mut called = None;
+    // The first name that is asked for before its group (for \k), or at all (for \g).
+    let (mut missing, mut called) = (None, None);
     let mut rest = pattern;
     while let Some(next) = rest.chars().next() {
         let after = &rest[next.len_utf8()..];
@@ -44,10 +45,24 @@ fn translated(pattern: &str) -> Result<Translated> {
                     break;
                 };
                 match letter {
-                    'k' if !class => {
-                        let name = after[1..].strip_prefix('<');
-                        called = called.or(name.and_then(|name| name.split('>').next()));
-                        text.push_str("\\k");
+                    'k' | 'g' if !class => {
+                        let name = after[1..].strip_prefix('<').map(|name| (name, '>'));
+                        let name = name.or(after[1..].strip_prefix('\'').map(|name| (name, '\'')));
+                        let name = name.and_then(|(name, close)| name.split_once(close));
+                        text.push('\\');
+                        text.push(letter);
+                        if let Some((name, after)) = name.filter(|name| begins_name(name.0)) {
+                            text.push('<');
+                            let own = all.names.iter().find(|(_, known)| known == name);
+                            if own.is_none() && letter == 'k' {
+                                missing = missing.or(Some(name));
+                            }
+                            called = called.or(Some(name));
+                            text.push_str(&own.map_or_else(|| own_name(name), |own| own.0.clone()));
+                            text.push('>');
+                            rest = after;
+                            continue;
+                        }
                     }
                     // Capital letters are those also where the case of others says nothing.
                     'p' | 'P' if !class && after[1..].starts_with('{') => {
@@ -99,19 +114,37 @@ fn translated(pattern: &str) -> Result<Translated> {
                 continue;
             }
             '(' if !class => {
-                let name = after.strip_prefix("?<").or_else(|| after.strip_prefix("?'"));
-                if let Some(name) = name.filter(|name| !name.starts_with(['=', '!'])) {
-                    let end = name.find(|c: char| !c.is_alphanumeric() && c != '_');
-                    let (name, after) = name.split_at(end.unwrap_or(name.len()));
-                    if after.is_empty() || name.starts_with(|c: char| c.is_ascii_digit()) {
-                        return fail(format!("Regex failure: invalid group name <{name}>"));
-                    }
+                let name = after.strip_prefix("?<").filter(|name| !name.starts_with(['=', '!']));
+                let name = name.map(|name| (name, '>'));
+                let name = name.or(after.strip_prefix("?'").map(|name| (name, '\'')));
+                if let Some((name, close)) = name {
                     if name.is_empty() {
+                        return fail("Regex failure: end pattern with unmatched parenthesis");
+                    }
+                    if name.starts_with(close) {
                         return fail("Regex failure: group name is empty");
                     }
-                    let mut own = name.to_string();
-                    if all.names.iter().any(|(_, known)| known == name) {
-                        own = format!("{name}__{}", all.names.len());
+                    // All but the first character can be anything.
+                    let end = name.char_indices().skip(1).find(|(_, c)| *c == close || *c == ')');
+                    let (name, after) = name.split_at(end.map_or(name.len(), |(end, _)| end));
+                    if !begins_name(name) {
+                        let number = |c: char| c.is_ascii_digit() || "+-".contains(c);
+                        let what = match name.starts_with(number) {
+                            true => "group name",
+                            false => "char in group name",
+                        };
+                        return fail(format!("Regex failure: invalid {what} <{name}>"));
+                    }
+                    if !after.starts_with(close) {
+                        // Where the pattern ends in it, the message leaves out the last character.
+                        let cut = name.char_indices().last().filter(|(at, _)| *at > 0);
+                        let cut = cut.filter(|_| after.is_empty());
+                        let name = &name[..cut.map_or(name.len(), |(at, _)| at)];
+                        return fail(format!("Regex failure: invalid group name <{name}>"));
+                    }
+                    let mut own = own_name(name);
+                    while all.names.iter().any(|(known, _)| *known == own) {
+                        own = format!("{own}__{}", all.names.len());
                     }
                     text.push_str("(?<");
                     text.push_str(&own);
@@ -126,12 +159,29 @@ fn translated(pattern: &str) -> Result<Translated> {
         text.push(next);
         rest = after;
     }
-    match called.filter(|called| !all.names.iter().any(|(_, name)| name == called)) {
-        Some(name) if name.starts_with(char::is_alphabetic) => {
-            fail(format!("Regex failure: undefined name <{name}> reference"))
-        }
-        _ => Ok(all),
+    let unknown = |called: &&str| !all.names.iter().any(|(_, name)| name == called);
+    match missing.or(called.filter(unknown)) {
+        Some(name) => fail(format!("Regex failure: undefined name <{name}> reference")),
+        None => Ok(all),
     }
+}
+
+fn in_name(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+fn begins_name(name: &str) -> bool {
+    name.starts_with(|c: char| in_name(c) && !c.is_ascii_digit())
+}
+/// A name for the library, which takes only letters, digits, and underscores.
+fn own_name(name: &str) -> String {
+    let mut own = String::with_capacity(name.len());
+    for c in name.chars() {
+        match in_name(c) {
+            true => own.push(c),
+            false => own.push_str(&format!("_{:x}_", u32::from(c))),
+        }
+    }
+    own
 }
 
 /// A pattern with the flags that say how to use it.
@@ -285,10 +335,12 @@ impl<'a> Places<'a> {
         if self.ascii {
             return place;
         }
+        let text = self.text.as_bytes();
         if place < self.at {
-            (self.at, self.count) = (0, 0);
+            self.count -= utf8::count(&text[place..self.at]);
+        } else {
+            self.count += utf8::count(&text[self.at..place]);
         }
-        self.count += utf8::count(&self.text.as_bytes()[self.at..place]);
         self.at = place;
         self.count
     }

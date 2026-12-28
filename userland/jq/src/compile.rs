@@ -129,6 +129,7 @@ impl<'a> Compiler<'a> {
                 count,
                 calls_itself: Cell::new(false),
                 values: Cell::new(0),
+                bound: Cell::new(0),
                 number: self.shared.functions,
                 trouble: OnceCell::new(),
             }));
@@ -159,8 +160,9 @@ impl<'a> Compiler<'a> {
             function.need.set(need);
             let _ = function.body.set(body);
             let own = values.iter().filter_map(|(bit, _)| bit_of(first + bit));
-            let own = own.filter(|bit| self.asked & bit == 0).fold(0, |bits, bit| bits | bit);
-            function.values.set(own);
+            let own = own.fold(0, |bits, bit| bits | bit);
+            function.bound.set(own);
+            function.values.set(own & !self.asked);
             let trouble = std::mem::take(&mut self.trouble);
             let done = need.is_some()
                 || !function.calls_itself.get()

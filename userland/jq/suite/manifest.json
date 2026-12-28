@@ -746,6 +746,147 @@
       "fixture": "shop"
     },
     {
+      "id": "each-step",
+      "argv": [
+        "-c",
+        "[.[]?], (try ([{\"a\":1},error(\"before\"),{\"a\":2}] | .[]?) catch .), [([1,2],[3,4])[(0,1)]?], (try (error(\"key\") as $k | .[$k]?) catch .), [([1,2],[3,4])[(0,1):(1,2)]], [.[(0,1):]?], [([1],2,[3])[0]?]"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "slices-gone",
+      "argv": [
+        "-c",
+        ".[0:2][] |= empty, (.[0:1],.[0:1]) |= empty, (.[1:] |= empty), (.[:2] |= map(select(. != \"b\")))"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "arguments",
+      "argv": [
+        "-c",
+        "def pair($a; $b): [$a, $b]; [pair(range(2); input)], [pair(empty; error(\"not asked for\"))], [pair(1, 2; 3, 4)], \"\\(input), \\(input), and \\(input)\", (try \"\\(error(\"first\")) \\(error(\"last\"))\" catch .)"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "places",
+      "argv": [
+        "-c",
+        "[., input_line_number, input_filename]"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "close-numbers",
+      "argv": [
+        "-c",
+        "sort, unique, (.[0] == .[1]), (.[0] < .[2]), max, min"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "ragged",
+      "argv": [
+        "-c",
+        "try transpose catch ."
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "group-names",
+      "argv": [
+        "-c",
+        ". as $p | try (\"ab\" | capture($p)) catch ."
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "weeks",
+      "argv": [
+        "-c",
+        ". as [$t, $f] | $t | strptime($f) | ., mktime"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "far-dates",
+      "argv": [
+        "-c",
+        "mktime"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "nul-formats",
+      "argv": [
+        "-r",
+        "@sh, @csv, @tsv, @html, @uri, @json"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "halts-after-missing",
+      "argv": [
+        "halt_error(3)",
+        "missing.json",
+        "over.json"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "raw-records",
+      "argv": [
+        "--seq",
+        "-r",
+        "."
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "cut-record",
+      "argv": [
+        "--seq",
+        "--stream",
+        "-c",
+        "."
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "cut-record-told",
+      "argv": [
+        "--seq",
+        "--stream-errors",
+        "-c",
+        "."
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "reduce-path",
+      "argv": [
+        "-c",
+        "path(reduce empty as $x (.[0]; .)), [path(reduce empty as $x (.[0,1]; .))], (try path(reduce 1 as $x (.; 5)) catch .)"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
       "id": "help",
       "argv": [
         "--help"
