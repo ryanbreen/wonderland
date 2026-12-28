@@ -44,7 +44,7 @@ def linked(target, selection, *, tests=False):
 
 
 def check_core():
-    # Include the dispatcher and support packages as roots as well. A member
+    # Include support packages as roots as well. A member
     # path need not match its package name.
     workspace = ROOT / "userland"
     selection = ["--manifest-path", str(workspace / "Cargo.toml")]
@@ -76,7 +76,7 @@ def replay(package, staged, original):
     profile = ["--release"] if "release" in Path(original).parts else []
     platform = ["--target", target] if target in Path(original).parts else []
     output = subprocess.check_output([
-        "cargo", *action, "--locked", "-j", "8", "--message-format=json-render-diagnostics",
+        "cargo", *action, "--locked", "--message-format=json-render-diagnostics",
         *selection, *profile, *platform,
     ], cwd=ROOT)
     artifacts = [msg["executable"] for msg in map(json.loads, output.splitlines())

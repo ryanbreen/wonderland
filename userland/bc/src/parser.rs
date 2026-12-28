@@ -1,24 +1,95 @@
-use crate::{stack::Stack, N};
-use std::{cell::RefCell, collections::HashMap, ops::Range, rc::Rc};
+use crate::{
+    names::{Name, Names},
+    stack::Stack,
+    Map, N,
+};
+use std::{cell::RefCell, ops::Range, rc::Rc};
 
 /// The most operators of one expression that stand side by side, since the
 /// program goes through them one within the other.
 const CHAIN: usize = 500_000;
 
 pub enum Expr {
-    /// A constant as it is written, and its value in the base of its last use.
-    Literal(String, RefCell<Option<(u32, N)>>),
-    Var(String),
-    Index(String, Box<Expr>),
-    Array(String),
-    Call(String, Vec<Expr>),
+    /// A constant as it is written, the bytes of code that it takes, and its value in the base
+    /// of its last use.
+    Literal(Box<str>, usize, RefCell<Option<(u32, N)>>),
+    Var(Name),
+    Index(Name, Box<Expr>),
+    Array(Name),
+    Call(Name, Vec<Expr>),
     Group(Box<Expr>),
-    Unary(String, Box<Expr>, bool),
-    Binary(String, Box<Expr>, Box<Expr>),
+    Negative(Box<Expr>),
+    Not(Box<Expr>),
+    /// ++ and --.
+    Count(Box<Expr>, Count),
+    /// An assignment, and what it does with the old value.
+    Assign(Option<Op>, Box<Expr>, Box<Expr>),
+    Binary(Op, Box<Expr>, Box<Expr>),
     Text(String),
 }
+#[derive(Clone, Copy)]
+pub struct Count {
+    pub up: bool,
+    /// Whether the value is the one before.
+    pub post: bool,
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Op {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Rem,
+    Pow,
+    Equal,
+    Unequal,
+    Less,
+    Greater,
+    AtMost,
+    AtLeast,
+    And,
+    Or,
+}
+/// An operator between two operands, or behind one.
+#[derive(Clone, Copy)]
+enum Operator {
+    Binary(Op),
+    Assign(Option<Op>),
+    Count(bool),
+}
+/// The operator of a token, and how tightly it binds.
+fn operator(s: &str) -> Option<(Operator, u8)> {
+    let calculation = |b: u8| {
+        Some(match b {
+            b'+' => (Op::Add, 6),
+            b'-' => (Op::Sub, 6),
+            b'*' => (Op::Mul, 7),
+            b'/' => (Op::Div, 7),
+            b'%' => (Op::Rem, 7),
+            b'^' => (Op::Pow, 8),
+            _ => return None,
+        })
+    };
+    let (op, p) = match *s.as_bytes() {
+        [b'='] => return Some((Operator::Assign(None), 5)),
+        [b'<'] => (Op::Less, 4),
+        [b'>'] => (Op::Greater, 4),
+        [b] => calculation(b)?,
+        [b'+', b'+'] => return Some((Operator::Count(true), 10)),
+        [b'-', b'-'] => return Some((Operator::Count(false), 10)),
+        [b'|', b'|'] => (Op::Or, 1),
+        [b'&', b'&'] => (Op::And, 2),
+        [b'=', b'='] => (Op::Equal, 4),
+        [b'!', b'='] => (Op::Unequal, 4),
+        [b'<', b'='] => (Op::AtMost, 4),
+        [b'>', b'='] => (Op::AtLeast, 4),
+        [b, b'='] => return Some((Operator::Assign(Some(calculation(b)?.0)), 5)),
+        _ => return None,
+    };
+    Some((Operator::Binary(op), p))
+}
 pub struct Param {
-    pub name: String,
+    pub name: Name,
     pub array: bool,
     pub reference: bool,
 }
@@ -39,7 +110,7 @@ pub enum Stmt {
     Loop(Option<Expr>, At, At, Box<Step>),
     /// A definition, and what is wrong with its header, which its automatic
     /// variables belong to, and with its body.
-    Define(String, Rc<Function>, [Part; 2]),
+    Define(Name, Rc<Function>, [Part; 2]),
     Return(Option<Expr>),
     Print(Vec<Expr>),
     Command(String),
@@ -55,20 +126,14 @@ pub struct Part {
     /// Whether it holds an illegal character, or does not end.
     pub broken: bool,
 }
-pub fn assignment(op: &str) -> bool {
-    matches!(op, "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "^=")
-}
 /// Whether a statement of this expression is an assignment, which prints
 /// nothing. One behind a sign or a negation is still one.
 fn assigns(e: &Expr) -> bool {
     match e {
-        Expr::Binary(op, ..) => assignment(op),
-        Expr::Unary(op, e, false) if op == "-" || op == "!" => assigns(e),
+        Expr::Assign(..) => true,
+        Expr::Negative(e) | Expr::Not(e) => assigns(e),
         _ => false,
     }
-}
-fn relational(op: &str) -> bool {
-    matches!(op, "<" | ">" | "<=" | ">=" | "==" | "!=")
 }
 /// A constant as the program stores it: without the zeros before it and the
 /// point after it.
@@ -77,7 +142,7 @@ fn constant(s: &str) -> &str {
     s.strip_suffix('.').unwrap_or(s)
 }
 /// The bytes of code a constant takes: 0 and 1 have operations of their own.
-pub fn constant_size(s: &str) -> usize {
+fn constant_size(s: &str) -> usize {
     match constant(s) {
         "" | "1" => 1,
         s => s.len() + 2,
@@ -87,42 +152,77 @@ pub fn constant_size(s: &str) -> usize {
 /// bytes as it goes; this counts those that it skips.
 pub fn size(e: &Expr) -> usize {
     match e {
-        Expr::Literal(s, _) => constant_size(s),
+        Expr::Literal(_, size, _) => *size,
         Expr::Var(_) => 2,
         Expr::Array(_) => 3,
         Expr::Index(_, i) => size(i) + 2,
         Expr::Group(e) => size(e),
         Expr::Text(s) => s.chars().count() + 2,
-        Expr::Unary(op, e, post) => match (op.as_str(), &**e) {
-            ("-" | "!", e) => size(e) + 1,
-            (_, Expr::Index(_, i)) => size(i) + 5 + usize::from(*post),
+        Expr::Negative(e) | Expr::Not(e) => size(e) + 1,
+        Expr::Count(e, count) => match &**e {
+            Expr::Index(_, i) => size(i) + 5 + usize::from(count.post),
             _ => 4,
         },
-        Expr::Binary(op, a, b) => {
+        Expr::Assign(op, a, b) => {
             size(b)
-                + match (op.as_str(), &**a) {
-                    ("&&" | "||", a) => size(a) + 11,
-                    ("=", Expr::Index(_, i)) => size(i) + 2,
-                    ("=", _) => 2,
-                    (op, Expr::Index(_, i)) if assignment(op) => size(i) + 6,
-                    (op, _) if assignment(op) => 5,
-                    (_, a) => size(a) + 1,
+                + match (op, &**a) {
+                    (None, Expr::Index(_, i)) => size(i) + 2,
+                    (None, _) => 2,
+                    (_, Expr::Index(_, i)) => size(i) + 6,
+                    _ => 5,
                 }
         }
+        Expr::Binary(Op::And | Op::Or, a, b) => size(a) + size(b) + 11,
+        Expr::Binary(_, a, b) => size(a) + size(b) + 1,
         Expr::Call(name, args) => {
-            let user = !matches!(
-                name.as_str(),
-                "length" | "scale" | "sqrt" | "read" | "random"
-            );
+            let user = !name.built_in();
             args.iter().map(size).sum::<usize>() + 2 + if user { args.len() + 1 } else { 0 }
         }
+    }
+}
+/// Tokens, one behind the other.
+#[derive(Default)]
+pub struct Tokens {
+    text: String,
+    /// Where each token ends.
+    ends: Vec<usize>,
+}
+impl Tokens {
+    pub fn len(&self) -> usize {
+        self.ends.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.ends.is_empty()
+    }
+    pub fn clear(&mut self) {
+        self.text.clear();
+        self.ends.clear();
+    }
+    pub fn get(&self, at: usize) -> Option<&str> {
+        let end = *self.ends.get(at)?;
+        let start = at.checked_sub(1).map_or(0, |before| self.ends[before]);
+        Some(&self.text[start..end])
+    }
+    pub fn last(&self) -> Option<&str> {
+        self.get(self.len().checked_sub(1)?)
+    }
+    pub fn iter(&self) -> impl Iterator<Item = &str> {
+        (0..self.len()).filter_map(|at| self.get(at))
+    }
+    /// What was added since the last token becomes one.
+    fn end(&mut self) {
+        self.ends.push(self.text.len());
+    }
+    pub fn push(&mut self, token: &str) {
+        self.text.push_str(token);
+        self.end();
     }
 }
 /// Tokens of the statements that a line completes. A new line that does not
 /// complete them, inside braces or after a header, is a token of its own.
 #[derive(Default)]
 pub struct Lexer {
-    pub tokens: Vec<String>,
+    pub tokens: Tokens,
     /// The line of each token. A new line belongs to the line it starts.
     pub rows: Vec<usize>,
     /// Bytes that no token can hold, with their lines and the number of tokens
@@ -135,7 +235,17 @@ pub struct Lexer {
     continued_number: bool,
 }
 impl Lexer {
-    fn push(&mut self, token: String, row: usize) {
+    /// Begin with other statements, in the same memory.
+    pub fn clear(&mut self) {
+        self.tokens.clear();
+        self.rows.clear();
+        self.illegal.clear();
+        self.comment = false;
+        self.string = None;
+        self.depth = 0;
+        self.continued_number = false;
+    }
+    fn push(&mut self, token: &str, row: usize) {
         self.tokens.push(token);
         self.rows.push(row);
     }
@@ -152,14 +262,13 @@ impl Lexer {
             if let Some((_, s)) = &mut self.string {
                 if c == '"' {
                     let s = self.string.take().unwrap().1;
-                    self.push(format!("\"{s}"), row)
+                    self.push(&format!("\"{s}"), row)
                 } else {
                     s.push(c)
                 }
                 continue;
             }
             let resume = std::mem::take(&mut self.continued_number);
-            let mut token = c.to_string();
             match c {
                 '/' if chars.next_if_eq(&'*').is_some() => {
                     self.comment = true;
@@ -172,32 +281,45 @@ impl Lexer {
                 }
                 '\\' if chars.peek() == Some(&'\n') => return false,
                 ' ' | '\t' | '\n' => continue,
-                '{' => self.depth += 1,
-                '}' => self.depth -= 1,
+                '{' => {
+                    self.depth += 1;
+                    self.tokens.text.push(c)
+                }
+                '}' => {
+                    self.depth -= 1;
+                    self.tokens.text.push(c)
+                }
                 'a'..='z' => {
+                    self.tokens.text.push(c);
                     while let Some(x) =
                         chars.next_if(|x| x.is_ascii_lowercase() || x.is_ascii_digit() || *x == '_')
                     {
-                        token.push(x)
+                        self.tokens.text.push(x)
                     }
                 }
                 '0'..='9' | 'A'..='Z' | '.' => {
                     // A number holds one point.
-                    if resume && !(c == '.' && self.tokens.last().unwrap().contains('.')) {
-                        token = self.tokens.pop().unwrap();
-                        self.rows.pop();
-                        token.push(c);
+                    let mut point = false;
+                    if resume {
+                        point = self.tokens.last().is_some_and(|s| s.contains('.'));
+                        if c == '.' && point {
+                            point = false;
+                        } else {
+                            self.tokens.ends.pop();
+                            self.rows.pop();
+                        }
                     }
+                    point |= c == '.';
+                    self.tokens.text.push(c);
                     while let Some(x) = chars.next_if(|x| {
-                        x.is_ascii_digit()
-                            || x.is_ascii_uppercase()
-                            || *x == '.' && !token.contains('.')
+                        x.is_ascii_digit() || x.is_ascii_uppercase() || *x == '.' && !point
                     }) {
-                        token.push(x)
+                        point |= x == '.';
+                        self.tokens.text.push(x)
                     }
-                    self.continued_number = chars.clone().eq("\\\n".chars());
-                    if self.continued_number {
-                        self.push(token, row);
+                    if chars.peek() == Some(&'\\') && chars.clone().eq("\\\n".chars()) {
+                        self.continued_number = true;
+                        self.push("", row);
                         return false;
                     }
                 }
@@ -206,10 +328,12 @@ impl Lexer {
                     if let Some(x) = chars.next_if(|x| {
                         *x == '=' && "+-*/%^<>!=".contains(c) || *x == c && "+-&|".contains(c)
                     }) {
-                        token.push(x)
+                        self.tokens.text.extend([c, x])
                     } else if c == '|' {
                         self.illegal.push((row, c as u8, self.tokens.len()));
                         continue;
+                    } else {
+                        self.tokens.text.push(c)
                     }
                 }
                 _ => {
@@ -217,7 +341,7 @@ impl Lexer {
                     continue;
                 }
             }
-            self.push(token, row)
+            self.push("", row)
         }
         if self.string.is_some() || self.comment {
             return false;
@@ -227,26 +351,24 @@ impl Lexer {
             return self.depth == 0;
         }
         if self.depth > 0 {
-            self.push("\n".into(), row + 1);
+            self.push("\n", row + 1);
             return false;
         }
         // A completed header still needs a statement, which one new line may
         // precede. An ordinary call ending in ')' must execute immediately,
         // even on an interactive pipe.
-        let header = match self.tokens.last().map(String::as_str) {
+        let header = match self.tokens.last() {
             Some("else") => self.tokens.iter().any(|s| s == "if"),
-            Some(")") => opening_paren(&self.tokens, self.tokens.len() - 1).is_some_and(|i| {
-                let before = &self.tokens[..i];
-                matches!(
-                    before.last().map(String::as_str),
-                    Some("if" | "while" | "for")
-                ) || matches!(before, [.., keyword, _] if keyword == "define")
-                    || matches!(before, [.., keyword, modifier, _] if keyword == "define" && modifier == "void")
+            Some(")") => opening_paren(&self.tokens).is_some_and(|i| {
+                let before = |n| self.tokens.get(i.checked_sub(n)?);
+                matches!(before(1), Some("if" | "while" | "for"))
+                    || before(2) == Some("define")
+                    || before(2) == Some("void") && before(3) == Some("define")
             }),
             _ => false,
         };
         if header {
-            self.push("\n".into(), row + 1);
+            self.push("\n", row + 1);
             return false;
         }
         // A comment may still leave a header waiting; an empty line may not.
@@ -260,10 +382,11 @@ impl Lexer {
         true
     }
 }
-fn opening_paren(words: &[String], index: usize) -> Option<usize> {
+/// Where the parenthesis opened that the last token closes.
+fn opening_paren(words: &Tokens) -> Option<usize> {
     let mut nested = 0;
-    for i in (0..index).rev() {
-        match words[i].as_str() {
+    for i in (0..words.len() - 1).rev() {
+        match words.get(i)? {
             ")" => nested += 1,
             "(" if nested == 0 => return Some(i),
             "(" => nested -= 1,
@@ -285,7 +408,7 @@ pub struct Note {
 struct Unexpected;
 type Result<T> = std::result::Result<T, Unexpected>;
 struct Parser<'a> {
-    words: &'a [String],
+    words: &'a Tokens,
     rows: &'a [usize],
     illegal: &'a [(usize, u8, usize)],
     /// The line that the end of the statements counts for.
@@ -294,7 +417,8 @@ struct Parser<'a> {
     notes: Vec<Note>,
     /// Whether the last definition of each function is of a void one. The calls
     /// in its own body and after it follow that, even when it had an error.
-    voids: &'a mut HashMap<String, bool>,
+    voids: &'a mut Map<Name, bool>,
+    names: &'a mut Names,
     /// Definitions whose bodies do not end.
     broken: Vec<Step>,
     /// Inside a definition, and whether that is of a void function.
@@ -320,7 +444,7 @@ struct Parser<'a> {
 pub fn parse(
     lexer: &Lexer,
     end: usize,
-    voids: &mut HashMap<String, bool>,
+    (voids, names): (&mut Map<Name, bool>, &mut Names),
     stack: Stack,
     resumed: &mut Option<isize>,
 ) -> (Vec<Note>, Option<Vec<Step>>) {
@@ -332,6 +456,7 @@ pub fn parse(
         at: 0,
         notes: vec![],
         voids,
+        names,
         broken: vec![],
         function: None,
         loops: 0,
@@ -368,7 +493,7 @@ fn keyword(s: &str) -> bool {
 }
 impl<'a> Parser<'a> {
     fn peek(&self) -> &'a str {
-        self.words.get(self.at).map_or("", String::as_str)
+        self.words.get(self.at).unwrap_or_default()
     }
     /// The line of the next token.
     fn row(&self) -> usize {
@@ -396,7 +521,7 @@ impl<'a> Parser<'a> {
             self.at += 1;
         }
         while self.words.get(self.at).is_some_and(|s| {
-            matches!(s.as_str(), "" | "define" | "auto" | "else" | "void")
+            matches!(s, "" | "define" | "auto" | "else" | "void")
                 || !s.starts_with(|c: char| c.is_ascii_alphanumeric() || "{(-!.\"".contains(c))
                     && s != "++"
                 || s == "!="
@@ -462,13 +587,15 @@ impl<'a> Parser<'a> {
         Ok(s)
     }
     fn argument(&mut self) -> Result<Expr> {
-        if let [name, open, close, ..] = &self.words[self.at..] {
-            if name.starts_with(|c: char| c.is_ascii_lowercase()) && open == "[" && close == "]" {
-                let name = self.name()?;
-                self.at += 2;
-                self.long_name(name);
-                return Ok(Expr::Array(name.into()));
-            }
+        let next = |n| self.words.get(self.at + n);
+        if next(1) == Some("[")
+            && next(2) == Some("]")
+            && self.peek().starts_with(|c: char| c.is_ascii_lowercase())
+        {
+            let name = self.name()?;
+            self.at += 2;
+            self.long_name(name);
+            return Ok(Expr::Array(self.names.number(name)));
         }
         let e = self.expr(1)?;
         if std::mem::take(&mut self.compared) {
@@ -490,7 +617,7 @@ impl<'a> Parser<'a> {
                 self.compared = false;
                 self.value(&e, format!("void expression in {s}()"));
                 self.need(")")?;
-                return Ok(Expr::Call(s.into(), vec![e]));
+                return Ok(Expr::Call(self.names.number(s), vec![e]));
             }
             self.long_name(s);
             let mut args = vec![];
@@ -503,13 +630,13 @@ impl<'a> Parser<'a> {
                 }
                 self.need(")")?
             }
-            return Ok(Expr::Call(s.into(), args));
+            return Ok(Expr::Call(self.names.number(s), args));
         }
         if matches!(s, "read" | "random") {
             self.need("(")?;
             self.need(")")?;
             self.note_at(row, true, format!("{s} function"));
-            return Ok(Expr::Call(s.into(), vec![]));
+            return Ok(Expr::Call(self.names.number(s), vec![]));
         }
         if matches!(s, "length" | "sqrt") {
             return self.fail();
@@ -532,11 +659,11 @@ impl<'a> Parser<'a> {
             if s.len() > 1 {
                 self.note_at(row, true, format!("multiple letter name - {s}"));
             }
-            return Ok(Expr::Index(s.into(), Box::new(i)));
+            return Ok(Expr::Index(self.names.number(s), Box::new(i)));
         } else {
             self.long_name(s);
         }
-        Ok(Expr::Var(s.into()))
+        Ok(Expr::Var(self.names.number(s)))
     }
     /// Parse an expression, and leave in `compared` whether it is a comparison.
     fn expr(&mut self, min: u8) -> Result<Expr> {
@@ -558,14 +685,14 @@ impl<'a> Parser<'a> {
                 if self.void(&e) {
                     self.note_at(row, false, "void expression with unary -");
                 }
-                Expr::Unary(first.into(), Box::new(e), false)
+                Expr::Negative(Box::new(e))
             }
             "!" => {
                 self.at += 1;
                 let e = self.expr(4)?;
                 self.extension("! operator");
                 self.value(&e, "void expression with !");
-                Expr::Unary(first.into(), Box::new(e), false)
+                Expr::Not(Box::new(e))
             }
             "++" | "--" => {
                 self.at += 1;
@@ -576,12 +703,13 @@ impl<'a> Parser<'a> {
                     self.at = start;
                     return self.fail();
                 }
-                Expr::Unary(first.into(), Box::new(e), false)
+                let up = first == "++";
+                Expr::Count(Box::new(e), Count { up, post: false })
             }
             "." => {
                 self.extension("Last variable");
                 self.at += 1;
-                Expr::Var("last".into())
+                Expr::Var(Name::LAST)
             }
             s if s.starts_with(|c: char| c.is_ascii_lowercase()) => self.word(s)?,
             s if s.starts_with(|c: char| {
@@ -589,22 +717,14 @@ impl<'a> Parser<'a> {
             }) =>
             {
                 self.at += 1;
-                Expr::Literal(s.into(), RefCell::default())
+                Expr::Literal(s.into(), constant_size(s), RefCell::default())
             }
             _ => return self.fail(),
         };
         for chain in 0.. {
             let op = self.peek();
-            let p = match op {
-                "||" => 1,
-                "&&" => 2,
-                s if relational(s) => 4,
-                s if assignment(s) => 5,
-                "+" | "-" => 6,
-                "*" | "/" | "%" => 7,
-                "^" => 8,
-                "++" | "--" => 10,
-                _ => break,
+            let Some((kind, p)) = operator(op) else {
+                break;
             };
             // An assignment binds to the adjacent lvalue even inside a sum.
             let lvalue = matches!(x, Expr::Var(_) | Expr::Index(..));
@@ -619,8 +739,8 @@ impl<'a> Parser<'a> {
                 self.extension(format!("{op} operator"));
             }
             self.at += 1;
-            if p == 10 {
-                x = Expr::Unary(op.into(), Box::new(x), true);
+            if let Operator::Count(up) = kind {
+                x = Expr::Count(Box::new(x), Count { up, post: true });
                 continue;
             }
             let left = self.compared;
@@ -631,13 +751,18 @@ impl<'a> Parser<'a> {
                 let what = if p == 4 { "comparison" } else { op };
                 let count = self.notes.len();
                 for side in [&x, &y] {
-                    if self.notes.len() == count {
-                        self.value(side, format!("void expression with {what}"));
+                    if self.notes.len() == count && self.void(side) {
+                        self.mistake(format!("void expression with {what}"));
                     }
                 }
             }
             self.compared = p == 4 || p != 5 && (left || self.compared);
-            x = Expr::Binary(op.into(), Box::new(x), Box::new(y))
+            let (a, b) = (Box::new(x), Box::new(y));
+            x = match kind {
+                Operator::Assign(op) => Expr::Assign(op, a, b),
+                Operator::Binary(op) => Expr::Binary(op, a, b),
+                Operator::Count(_) => unreachable!(),
+            }
         }
         Ok(x)
     }
@@ -673,7 +798,7 @@ impl<'a> Parser<'a> {
         let mut params: Vec<Param> = vec![];
         loop {
             let reference = self.eat("*");
-            let name = self.name()?.to_owned();
+            let name = self.name()?;
             let array = self.eat("[");
             if array {
                 self.need("]")?
@@ -684,9 +809,9 @@ impl<'a> Parser<'a> {
                 }
                 self.extension("Call by variable arrays");
             }
-            self.long_name(&name);
+            self.long_name(name);
             params.push(Param {
-                name,
+                name: self.names.number(name),
                 array,
                 reference,
             });
@@ -796,7 +921,8 @@ impl<'a> Parser<'a> {
                 );
             }
         }
-        self.voids.insert(name.into(), void);
+        let name = self.names.number(name);
+        self.voids.insert(name, void);
         let first = self.at;
         // The end of the automatic variables ends the header. Without them only
         // the first word of the body does.
@@ -821,7 +947,7 @@ impl<'a> Parser<'a> {
             locals,
             body,
         });
-        let stmt = Stmt::Define(name.into(), function, [header, rest]);
+        let stmt = Stmt::Define(name, function, [header, rest]);
         if ends {
             return Ok(stmt);
         }

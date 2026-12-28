@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 mod math;
+mod names;
 mod parser;
 mod stack;
 use bu_diag::Diagnostics;
@@ -15,7 +16,8 @@ use bu_sys::{
     handlers::caught,
     signal::{sigaction, Sigaction, Signal, SignalSet, SIGINT},
 };
-use parser::{Expr, Function, Step, Stmt};
+use names::{Memory, Name, Names};
+use parser::{Expr, Function, Op, Step, Stmt};
 use stack::Stack;
 use std::{
     cell::{Cell, RefCell},
@@ -60,6 +62,9 @@ impl Hasher for Quick {
     fn write_i64(&mut self, n: i64) {
         self.write_u64(n as u64)
     }
+    fn write_u32(&mut self, n: u32) {
+        self.write_u64(n.into())
+    }
     fn write_u64(&mut self, n: u64) {
         self.0 = (self.0.rotate_left(5) ^ n).wrapping_mul(0x9e37_79b9_7f4a_7c15)
     }
@@ -69,14 +74,9 @@ impl Hasher for Quick {
 }
 type Map<K, V> = HashMap<K, V, BuildHasherDefault<Quick>>;
 type Array = Rc<RefCell<Map<i64, N>>>;
-#[derive(Default)]
-struct Scope {
-    vars: Map<String, N>,
-    arrays: Map<String, Array>,
-}
-enum Location<'a> {
-    Scalar(usize, &'a str),
-    Element(Array, i64, &'a str),
+enum Location {
+    Scalar(usize, Name),
+    Element(Array, i64, Name),
 }
 enum Value {
     Number(N),
@@ -91,9 +91,10 @@ enum Flow {
 }
 #[derive(Default)]
 struct Machine {
-    scopes: Vec<Scope>,
-    functions: HashMap<String, Rc<Function>>,
-    voids: HashMap<String, bool>,
+    names: Names,
+    memory: Memory,
+    functions: Map<Name, Rc<Function>>,
+    voids: Map<Name, bool>,
     /// See `parser::parse`.
     resumed: Option<isize>,
     scale: usize,
@@ -104,7 +105,8 @@ struct Machine {
     /// Whether standard output was looked at.
     ready: bool,
     address: usize,
-    function: String,
+    /// The function that runs, if one does.
+    function: Option<Name>,
     constants: math::Constants,
     unavailable: bool,
     call_base: Option<u32>,
@@ -147,9 +149,9 @@ impl Host for Nothing {
 }
 impl Machine {
     fn runtime(&self, kind: &str, message: &str) {
+        let function = self.function.map_or("(main)", |name| self.names.text(name));
         bu_sys::eprintln!(
-            "Runtime {kind} (func={}, adr={}): {message}",
-            self.function,
+            "Runtime {kind} (func={function}, adr={}): {message}",
             self.address
         );
     }
@@ -260,50 +262,39 @@ impl Machine {
         }
         Ok(adjusted)
     }
-    fn array(&mut self, name: &str) -> Array {
-        if let Some(a) = self.scopes.iter().rev().find_map(|s| s.arrays.get(name)) {
-            return a.clone();
-        }
-        self.scopes[0]
-            .arrays
-            .entry(name.into())
-            .or_default()
-            .clone()
+    fn array(&mut self, name: Name) -> Array {
+        let depth = self.memory.arrays.depth(name);
+        self.memory.arrays.at(name, depth).clone()
     }
-    fn locate<'a>(&mut self, e: &'a Expr) -> Result<Location<'a>> {
+    fn locate(&mut self, e: &Expr) -> Result<Location> {
         match e {
-            Expr::Var(name) => Ok(Location::Scalar(
-                self.scopes
-                    .iter()
-                    .rposition(|s| s.vars.contains_key(name))
-                    .unwrap_or(0),
-                name,
-            )),
+            Expr::Var(name) => Ok(Location::Scalar(self.memory.vars.depth(*name), *name)),
             Expr::Index(name, i) => {
                 let index = integer(&self.eval(i)?);
-                Ok(Location::Element(self.array(name), index, name))
+                Ok(Location::Element(self.array(*name), index, *name))
             }
             _ => Err("invalid assignment".into()),
         }
     }
-    fn element(index: i64, name: &str) -> Result<()> {
+    fn element(&self, index: i64, name: Name) -> Result<()> {
         if (0..=DIM_MAX).contains(&index) {
             Ok(())
         } else {
+            let name = self.names.text(name);
             Err(format!("Array {name} subscript out of bounds."))
         }
     }
-    fn load(&self, l: &Location) -> Result<N> {
+    fn load(&mut self, l: &Location) -> Result<N> {
         Ok(match l {
             Location::Element(a, i, name) => {
-                Self::element(*i, name)?;
+                self.element(*i, *name)?;
                 a.borrow().get(i).cloned().unwrap_or_default()
             }
-            Location::Scalar(i, s) => match *s {
-                "ibase" => num(self.ibase),
-                "obase" => num(self.obase),
-                "scale" => num(self.scale),
-                s => self.scopes[*i].vars.get(s).cloned().unwrap_or_default(),
+            Location::Scalar(depth, name) => match *name {
+                Name::IBASE => num(self.ibase),
+                Name::OBASE => num(self.obase),
+                Name::SCALE => num(self.scale),
+                name => self.memory.vars.at(name, *depth).clone(),
             },
         })
     }
@@ -311,38 +302,30 @@ impl Machine {
         self.go_on()?;
         match l {
             Location::Element(a, i, name) => {
-                Self::element(i, name)?;
+                self.element(i, name)?;
                 a.borrow_mut().insert(i, n);
             }
-            Location::Scalar(i, s) => match s {
-                "scale" => self.scale = self.setting("scale", &n, 0, i32::MAX.into())? as usize,
-                "ibase" => {
+            Location::Scalar(depth, name) => match name {
+                Name::SCALE => self.scale = self.setting("scale", &n, 0, i32::MAX.into())? as usize,
+                Name::IBASE => {
                     self.ibase =
                         self.setting("ibase", &n, 2, if self.strict { 16 } else { 36 })? as u32
                 }
-                "obase" => self.obase = self.setting("obase", &n, 2, i32::MAX.into())? as u32,
-                _ => {
-                    let vars = &mut self.scopes[i].vars;
-                    match vars.get_mut(s) {
-                        Some(old) => *old = n,
-                        None => {
-                            vars.insert(s.into(), n);
-                        }
-                    }
-                }
+                Name::OBASE => self.obase = self.setting("obase", &n, 2, i32::MAX.into())? as u32,
+                _ => *self.memory.vars.at(name, depth) = n,
             },
         }
         Ok(())
     }
-    fn binary(&self, op: &str, x: N, y: N) -> Result<N> {
+    fn binary(&self, op: Op, x: N, y: N) -> Result<N> {
         Ok(match op {
-            "+" => x.add(&y),
-            "-" => x.sub(&y),
-            "*" => x.mul(&y, self.scale),
-            "/" => x.div(&y, self.scale).map_err(arithmetic)?,
-            "%" if y.is_zero() => return Err("Modulo by zero".into()),
-            "%" => x.rem(&y, self.scale).map_err(arithmetic)?,
-            "^" => {
+            Op::Add => x.add(&y),
+            Op::Sub => x.sub(&y),
+            Op::Mul => x.mul(&y, self.scale),
+            Op::Div => x.div(&y, self.scale).map_err(arithmetic)?,
+            Op::Rem if y.is_zero() => return Err("Modulo by zero".into()),
+            Op::Rem => x.rem(&y, self.scale).map_err(arithmetic)?,
+            Op::Pow => {
                 if y.scale() > 0 {
                     self.runtime("warning", "non-zero scale in exponent");
                 }
@@ -356,12 +339,12 @@ impl Machine {
                 x.pow(exponent, self.scale).map_err(arithmetic)?
             }
             _ => num(u8::from(match op {
-                "==" => x == y,
-                "!=" => x != y,
-                "<" => x < y,
-                ">" => x > y,
-                "<=" => x <= y,
-                ">=" => x >= y,
+                Op::Equal => x == y,
+                Op::Unequal => x != y,
+                Op::Less => x < y,
+                Op::Greater => x > y,
+                Op::AtMost => x <= y,
+                Op::AtLeast => x >= y,
                 _ => return Err("invalid operator".into()),
             })),
         })
@@ -371,9 +354,9 @@ impl Machine {
             return Err("Function calls nest too deeply".into());
         }
         match e {
-            Expr::Literal(s, known) => {
+            Expr::Literal(s, size, known) => {
                 // Diagnostics name the offset in the program's code.
-                self.address += parser::constant_size(s);
+                self.address += size;
                 let base = self.call_base.unwrap_or(self.ibase);
                 if let Some((_, n)) = known.borrow().as_ref().filter(|(b, _)| *b == base) {
                     return Ok(n.clone());
@@ -383,48 +366,43 @@ impl Machine {
                 Ok(n)
             }
             Expr::Group(inner) => self.eval(inner),
-            Expr::Var(name) if !matches!(name.as_str(), "ibase" | "obase" | "scale") => {
+            Expr::Var(name) if !name.setting() => {
                 self.address += 2;
-                let value = self.scopes.iter().rev().find_map(|s| s.vars.get(name));
-                Ok(value.cloned().unwrap_or_default())
+                Ok(self.memory.vars.get(*name).cloned().unwrap_or_default())
             }
             Expr::Var(_) | Expr::Index(..) => {
                 let l = self.locate(e)?;
                 self.address += 2;
                 self.load(&l)
             }
-            Expr::Unary(op, arg, post) => match op.as_str() {
-                "-" => {
-                    let n = self.eval(arg)?;
-                    self.address += 1;
-                    Ok(N::default().sub(&n))
-                }
-                "!" => {
-                    let n = self.eval(arg)?;
-                    self.address += 1;
-                    Ok(num(u8::from(n.is_zero())))
-                }
-                _ => {
-                    let l = self.locate(arg)?;
-                    // An element's index is copied for the load and the store.
-                    let element = matches!(l, Location::Element(..));
-                    self.address += if element { 3 } else { 2 };
-                    let x = self.load(&l)?;
-                    self.address += 2 + usize::from(element && *post);
-                    let y = if op == "++" {
-                        x.add(&num(1))
-                    } else {
-                        x.sub(&num(1))
-                    };
-                    self.store(l, y.clone())?;
-                    Ok(if *post { x } else { y })
-                }
-            },
-            Expr::Binary(op, a, b) if parser::assignment(op) => {
-                let l = self.locate(a)?;
-                let v = if op == "=" {
-                    self.eval(b)?
+            Expr::Negative(arg) => {
+                let n = self.eval(arg)?;
+                self.address += 1;
+                Ok(N::default().sub(&n))
+            }
+            Expr::Not(arg) => {
+                let n = self.eval(arg)?;
+                self.address += 1;
+                Ok(num(u8::from(n.is_zero())))
+            }
+            Expr::Count(arg, count) => {
+                let l = self.locate(arg)?;
+                // An element's index is copied for the load and the store.
+                let element = matches!(l, Location::Element(..));
+                self.address += if element { 3 } else { 2 };
+                let x = self.load(&l)?;
+                self.address += 2 + usize::from(element && count.post);
+                let y = if count.up {
+                    x.add(&num(1))
                 } else {
+                    x.sub(&num(1))
+                };
+                self.store(l, y.clone())?;
+                Ok(if count.post { x } else { y })
+            }
+            Expr::Assign(op, a, b) => {
+                let l = self.locate(a)?;
+                let v = if let Some(op) = op {
                     self.address += if matches!(l, Location::Element(..)) {
                         3
                     } else {
@@ -433,15 +411,17 @@ impl Machine {
                     let x = self.load(&l)?;
                     let y = self.eval(b)?;
                     self.address += 1;
-                    self.binary(&op[..1], x, y)?
+                    self.binary(*op, x, y)?
+                } else {
+                    self.eval(b)?
                 };
                 self.address += 2;
                 self.store(l, v.clone())?;
                 Ok(v)
             }
-            Expr::Binary(op, a, b) if matches!(op.as_str(), "&&" | "||") => {
+            Expr::Binary(op @ (Op::And | Op::Or), a, b) => {
                 let x = !self.eval(a)?.is_zero();
-                let or = op == "||";
+                let or = *op == Op::Or;
                 if x == or {
                     self.address += 11 + parser::size(b);
                     return Ok(num(u8::from(or)));
@@ -457,24 +437,27 @@ impl Machine {
                 let x = self.eval(a)?;
                 let y = self.eval(b)?;
                 self.address += 1;
-                self.binary(op, x, y)
+                self.binary(*op, x, y)
             }
-            Expr::Call(name, args) => self.call(name, args),
+            Expr::Call(name, args) => self.call(*name, args),
             _ => Err("expected a number".into()),
         }
     }
     /// Check a call's arguments against the names and kinds of the parameters.
-    fn matching(&mut self, params: &[(&str, bool)], args: &[Expr]) -> Result<()> {
+    fn matching(&mut self, count: usize, f: Option<&Function>, args: &[Expr]) -> Result<()> {
         let wrong = || Err("Parameter number mismatch".into());
         for (i, arg) in args.iter().rev().enumerate() {
             self.address += 1;
-            let Some((name, array)) = params.len().checked_sub(i + 1).map(|i| params[i]) else {
+            let Some(i) = count.checked_sub(i + 1) else {
                 return wrong();
             };
-            if array != matches!(arg, Expr::Array(_)) {
+            // The functions of the library take numbers.
+            let array = f.map(|f| &f.params[i]).filter(|p| p.array);
+            if array.is_some() != matches!(arg, Expr::Array(_)) {
                 self.runtime(
                     "error",
-                    &if array {
+                    &if let Some(p) = array {
+                        let name = self.names.text(p.name);
                         format!("Parameter type mismatch parameter {name}.")
                     } else {
                         // The reference has no name to give here.
@@ -486,61 +469,47 @@ impl Machine {
             }
         }
         self.address += 1;
-        if params.len() == args.len() {
+        if count == args.len() {
             Ok(())
         } else {
             wrong()
         }
     }
-    fn call(&mut self, name: &str, args: &[Expr]) -> Result<N> {
-        if let Some(f) = self.functions.get(name).cloned() {
-            let mut values = vec![];
+    fn call(&mut self, name: Name, args: &[Expr]) -> Result<N> {
+        if let Some(f) = self.functions.get(&name).cloned() {
+            let mut values = Vec::with_capacity(args.len());
             for arg in args {
                 values.push(match arg {
                     Expr::Array(s) => {
                         self.address += 3;
-                        Value::Array(self.array(s))
+                        Value::Array(self.array(*s))
                     }
                     e => Value::Number(self.eval(e)?),
                 });
             }
             self.address += 2;
             // Arguments are matched from the last to the first.
-            let kinds: Vec<_> = f
-                .params
-                .iter()
-                .map(|p| (p.name.as_str(), p.array))
-                .collect();
-            self.matching(&kinds, args)?;
-            let mut frame = Scope::default();
+            self.matching(f.params.len(), Some(&f), args)?;
+            self.go_on()?;
             for (p, value) in f.params.iter().zip(values) {
                 match value {
+                    Value::Array(a) if p.reference => self.memory.arrays.push(p.name, a),
                     Value::Array(a) => {
-                        frame.arrays.insert(
-                            p.name.clone(),
-                            if p.reference {
-                                a
-                            } else {
-                                Rc::new(RefCell::new(a.borrow().clone()))
-                            },
-                        );
+                        let copy = a.borrow().clone();
+                        self.memory.arrays.push(p.name, Rc::new(RefCell::new(copy)));
                     }
-                    Value::Number(n) => {
-                        frame.vars.insert(p.name.clone(), n);
-                    }
+                    Value::Number(n) => self.memory.vars.push(p.name, n),
                 }
             }
             for p in &f.locals {
                 if p.array {
-                    frame.arrays.insert(p.name.clone(), Array::default());
+                    self.memory.arrays.push(p.name, Array::default());
                 } else {
-                    frame.vars.insert(p.name.clone(), N::default());
+                    self.memory.vars.push(p.name, N::default());
                 }
             }
-            self.go_on()?;
-            self.scopes.push(frame);
             let base = self.call_base.replace(self.ibase);
-            let caller = std::mem::replace(&mut self.function, name.into());
+            let caller = self.function.replace(name);
             let after = self.address;
             let flow = self.list(&f.body);
             if flow.is_ok() {
@@ -548,7 +517,13 @@ impl Machine {
                 self.address = after;
             }
             self.call_base = base;
-            self.scopes.pop();
+            for p in f.params.iter().chain(&f.locals) {
+                if p.array {
+                    self.memory.arrays.pop(p.name);
+                } else {
+                    self.memory.vars.pop(p.name);
+                }
+            }
             return match flow? {
                 Flow::Return(v) => Ok(v),
                 Flow::Halt => {
@@ -558,7 +533,7 @@ impl Machine {
                 _ => Ok(N::default()),
             };
         }
-        let mut v = vec![];
+        let mut v = Vec::with_capacity(args.len());
         for arg in args {
             v.push(match arg {
                 Expr::Array(_) => {
@@ -570,25 +545,27 @@ impl Machine {
         }
         self.address += 2;
         match (name, v.as_slice()) {
-            ("random", []) => {
+            (Name::RANDOM, []) => {
                 use std::hash::{BuildHasher, RandomState};
                 Ok(num(RandomState::new().hash_one(()) & 0x7fff_ffff))
             }
-            ("read", []) => self.read(),
-            ("length", [x]) => Ok(num(x
+            (Name::READ, []) => self.read(),
+            (Name::LENGTH, [x]) => Ok(num(x
                 .to_string()
                 .bytes()
                 .filter(u8::is_ascii_digit)
                 .count()
                 .max(x.scale()))),
-            ("scale", [x]) => Ok(num(x.scale())),
-            ("sqrt", [x]) => x.sqrt(self.scale).map_err(arithmetic),
-            ("s" | "c" | "a" | "l" | "e" | "j", _) if self.math => {
-                let kinds = [("x", false); 2];
-                self.matching(&kinds[..1 + usize::from(name == "j")], args)?;
-                math::evaluate(name, &v, self.scale, &mut self.constants)
+            (Name::SCALE, [x]) => Ok(num(x.scale())),
+            (Name::SQRT, [x]) => x.sqrt(self.scale).map_err(arithmetic),
+            _ => {
+                let name = self.names.text(name).clone();
+                if !self.math || !matches!(&*name, "s" | "c" | "a" | "l" | "e" | "j") {
+                    return Err(format!("Function {name} not defined."));
+                }
+                self.matching(1 + usize::from(&*name == "j"), None, args)?;
+                math::evaluate(&name, &v, self.scale, &mut self.constants)
             }
-            _ => Err(format!("Function {name} not defined.")),
         }
     }
     /// Write a number, and what follows it.
@@ -596,7 +573,7 @@ impl Machine {
         self.go_on()?;
         let mut raw = n.bc(self.obase, 0).map_err(arithmetic)?.into_bytes();
         raw.extend_from_slice(end);
-        self.scopes[0].vars.insert("last".into(), n);
+        *self.memory.vars.at(Name::LAST, 0) = n;
         self.fold(&raw)
     }
     fn text(&mut self, s: &str) -> Result<()> {
@@ -610,6 +587,13 @@ impl Machine {
             1 | 2 => 68,
             v => v - 2,
         };
+        // Most of them fit.
+        if let [line @ .., b'\n'] = bytes {
+            if self.column + line.len() <= width && !line.contains(&b'\n') {
+                self.column = 0;
+                return self.output(bytes);
+            }
+        }
         let mut out = Vec::with_capacity(bytes.len());
         for &b in bytes {
             if b == b'\n' {
@@ -695,7 +679,7 @@ impl Machine {
                 }
             }
             Stmt::Define(name, f, _) => {
-                self.functions.insert(name.clone(), f.clone());
+                self.functions.insert(*name, f.clone());
             }
             Stmt::Return(v) => {
                 return Ok(Flow::Return(match v {
@@ -826,11 +810,17 @@ Number of vars  = 32767\n"
         Ok(false)
     }
     fn definition(&self) -> bool {
-        matches!(&self.lexer.tokens[..], [first, .., last] if first == "define" && last == "}")
+        self.lexer.tokens.get(0) == Some("define") && self.lexer.tokens.last() == Some("}")
     }
     /// Run the statements read so far, whose end counts for line `end`.
     fn transaction(&mut self, path: &OsStr, end: usize) -> Result<bool> {
-        let lexer = std::mem::take(&mut self.lexer);
+        let mut lexer = std::mem::take(&mut self.lexer);
+        let over = self.statements(&lexer, path, end);
+        lexer.clear();
+        self.lexer = lexer;
+        over
+    }
+    fn statements(&mut self, lexer: &parser::Lexer, path: &OsStr, end: usize) -> Result<bool> {
         let mut illegal = lexer.illegal.iter().peekable();
         // Those among the first `count` tokens and up to the next.
         let mut illegals = |count| {
@@ -848,7 +838,8 @@ Number of vars  = 32767\n"
             return Ok(true);
         }
         let resumed = &mut self.resumed;
-        let (notes, body) = parser::parse(&lexer, end, &mut self.voids, self.stack, resumed);
+        let names = (&mut self.voids, &mut self.names);
+        let (notes, body) = parser::parse(lexer, end, names, self.stack, resumed);
         let wrong: Vec<_> = notes
             .iter()
             .map(|note| self.strict || !note.extension)
@@ -891,7 +882,7 @@ Number of vars  = 32767\n"
             return Ok(false);
         }
         self.address = 0;
-        self.function = "(main)".into();
+        self.function = None;
         match self.list(&body) {
             Ok(Flow::Halt) => return Ok(true),
             Err(_) if self.halt => return Ok(true),
@@ -907,7 +898,7 @@ Number of vars  = 32767\n"
             return;
         }
         let tokens = self.lexer.tokens.len();
-        self.lexer.tokens.push(String::new());
+        self.lexer.tokens.push("");
         self.lexer.rows.push(1);
         // The empty token fits nowhere, so nothing runs.
         if tokens == 0 {
@@ -972,7 +963,6 @@ fn run(argv: &[OsString], stack: Stack) -> Result<ExitCode> {
     let mut m = Machine {
         ibase: 10,
         obase: 10,
-        scopes: vec![Scope::default()],
         strict: std::env::var_os("POSIXLY_CORRECT").is_some(),
         width: std::env::var_os("BC_LINE_LENGTH").map_or(70, |s| {
             let bytes = s.as_bytes().trim_ascii_start();

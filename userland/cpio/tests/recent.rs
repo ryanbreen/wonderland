@@ -73,16 +73,18 @@ fn recent_members_show_the_time_of_day() {
 
 /// Two archives in one file, as an initial RAM disk holds them, are read by two
 /// runs that share their standard input: the first stops behind the block that
-/// its archive ends in. Without -H, it needs 512 bytes to tell the format.
+/// its archive ends in. Without -H, it needs 512 bytes to tell the format. The last
+/// block of the third pair is longer than what is read at first.
 #[test]
 fn a_run_leaves_the_next_archive_in_the_input() {
     let path = std::env::temp_dir().join(format!("cpio-two-{}", std::process::id()));
-    for (block, args) in [
-        (512, &["-it", "--quiet"][..]),
-        (256, &["-it", "--quiet", "-H", "newc", "-C", "256"]),
+    for (block, blocks, count, args) in [
+        (512, 1, 1, &["-it", "--quiet"][..]),
+        (256, 1, 1, &["-it", "--quiet", "-H", "newc", "-C", "256"]),
+        (4096, 3, 75, &["-it", "--quiet", "-C", "4096"]),
     ] {
-        let both = ["first", "second"].map(|name| archive(&[(name, 0)], block));
-        assert_eq!(both[0].len(), block);
+        let both = ["first", "second"].map(|name| archive(&vec![(name, 0); count], block));
+        assert_eq!(both[0].len(), blocks * block);
         std::fs::write(&path, both.concat()).unwrap();
         let file = std::fs::File::open(&path).unwrap();
         std::fs::remove_file(&path).unwrap();
@@ -92,7 +94,7 @@ fn a_run_leaves_the_next_archive_in_the_input() {
                 .stdin(file.try_clone().unwrap())
                 .output()
                 .unwrap();
-            assert_eq!(String::from_utf8(result.stdout).unwrap(), name);
+            assert_eq!(String::from_utf8(result.stdout).unwrap(), name.repeat(count));
             assert!(result.status.success());
         }
     }

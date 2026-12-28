@@ -804,6 +804,13 @@ starts. The next prompt tells what became of one. If a job is stopped,
 .B exit
 says so, and works the second time.
 .PP
+When the terminal closes, as when a connection is cut, bsh ends, and the jobs in the background go on.
+In
+.BR bash (1)
+and
+.BR psh (1)
+they end too.
+.PP
 In scripts and in the lines of standard input, programs in the background are jobs too, and
 .BR jobs ", " wait ,
 and

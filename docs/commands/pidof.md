@@ -28,7 +28,7 @@ pidof [OPTION]... NAME...
 
 Look up each program in turn. By default write the matching IDs separated by spaces.
 
-A *NAME* is what the program was started as, with or without its folder. One that starts with a slash means the file at that path instead, and a link leads to its file. Where one file holds many of Wonderland's commands, only processes of the command that the path names are found. A process stays with its path, and with each link to it, when an upgrade replaces the file. The original then finds by a link only what was started by the path of that link.
+A *NAME* is what the program was started as, with or without its folder. One that starts with a slash means the file at that path instead, and a link leads to its file. A process stays with its path, and with each link to it, when an upgrade replaces the file. The original then finds by a link only what was started by the path of that link.
 
 ## Options
 

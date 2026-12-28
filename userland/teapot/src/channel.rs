@@ -107,6 +107,10 @@ impl Channel {
     pub fn is_net(&self) -> bool {
         matches!(self.stream, Stream::Net(_))
     }
+    /// Whether it is only there for a line, which has all that comes and goes.
+    pub fn is_quic(&self) -> bool {
+        matches!(self.stream, Stream::Quic(_))
+    }
     pub fn has_tls(&self) -> bool {
         self.tls.is_some()
     }

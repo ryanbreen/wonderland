@@ -13,7 +13,7 @@ pub(crate) use erase::discard;
 mod files;
 mod grow;
 mod lifetime;
-mod quota;
+pub(crate) mod quota;
 mod source;
 mod space;
 pub use erase::{erase, Erased};

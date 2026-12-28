@@ -75,7 +75,7 @@ fn blanks(line: &[u8]) -> usize {
     line.iter().take_while(|b| blank(b)).count()
 }
 fn holds(line: &[u8], text: &[u8]) -> bool {
-    line.windows(text.len()).any(|part| part == text)
+    text.is_empty() || line.windows(text.len()).any(|part| part == text)
 }
 
 impl Comments {
@@ -333,6 +333,17 @@ impl Comments {
     /// blank before it.
     pub fn trailing(&self, line: &[u8], whole: bool) -> Option<Leader> {
         let from = blanks(line);
+        // Where the end of each comment is for the last time, so that a line with many starts
+        // is not searched again for each of them.
+        let last_end = |part| {
+            let text = self.0[self.next(part, Place::End)?].text.trim_ascii();
+            line.windows(text.len().max(1))
+                .rposition(|part| part.starts_with(text))
+        };
+        let starts = |part: &Part| !whole && part.place == Place::Start;
+        let ends: Vec<_> = (0..self.0.len())
+            .map(|part| starts(&self.0[part]).then(|| last_end(part))?)
+            .collect();
         (from..line.len())
             .filter(|&at| at > 0 && (!whole || blank(&line[at - 1])))
             .find_map(|at| {
@@ -351,7 +362,8 @@ impl Comments {
                     part,
                     depth: 1,
                 };
-                (!self.is_closed(line, &leader)).then_some(leader)
+                let closed = ends[part].is_some_and(|end| end >= bytes);
+                (!closed).then_some(leader)
             })
     }
 

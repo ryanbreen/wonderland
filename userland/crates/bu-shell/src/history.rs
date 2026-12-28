@@ -63,7 +63,7 @@ pub struct Past {
     /// How many lines of the file have been read.
     lines: usize,
     /// The lines of the command that is being read.
-    reading: Lines,
+    pub reading: Lines,
     /// Whether that command is the last one in the list.
     recorded: bool,
     /// Whether `fc -s` runs the line again. A list that this one writes has
@@ -242,7 +242,7 @@ impl Shell {
             self.append_history(&name)
         } else {
             let text = self.history_text(usize::MAX);
-            replace(&path(&name), &text, None)
+            replace(&path(&name), &text)
         };
         (self.past.fresh, self.past.found) = (0, 0);
         self.shorten_history();
@@ -340,14 +340,18 @@ impl Shell {
     /// Take a line of a script or of another text for the history, if this input is one whose
     /// lines go there. Without a result there is nothing to run.
     pub fn keep_line(&mut self, starts: bool, line: Bytes) -> Option<Bytes> {
-        // Only `set -o history` and `set -H` let a script have these.
-        let on = self.option(Opt::History) || self.option(Opt::HistExpand);
-        if !on || !self.past.keeps {
+        if !self.keeps_lines() {
             return Some(line);
         }
         let line = self.expand_events(starts, line).ok()?;
         self.record_line(starts, &line);
         Some(line)
+    }
+
+    /// Whether the lines of a script go in the history or have events. Only `set -o history`
+    /// and `set -H` let them.
+    pub fn keeps_lines(&self) -> bool {
+        self.past.keeps && (self.option(Opt::History) || self.option(Opt::HistExpand))
     }
 
     /// Run commands with the history that this input has: the lines of a file, or of a text
@@ -661,7 +665,7 @@ fn with_file(shell: &mut Shell, has: impl Fn(u8) -> bool, name: Option<Bytes>) -
         let text = shell.history_text(usize::MAX);
         let path = path(&name);
         if path.exists() {
-            replace(&path, &text, None)
+            replace(&path, &text)
         } else {
             let new = OpenOptions::new()
                 .write(true)

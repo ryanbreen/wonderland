@@ -6,7 +6,7 @@ cfdisk \- inspect disk layouts and edit partition tables in images
 .RB [ \-rz ]
 .RB [ \-L [ WHEN ]]
 .RB [ \-\-lock [= MODE ]]
-.RB [ \-b " 512" ]
+.RB [ \-b " SIZE" ]
 .RI [ IMAGE ]
 .SH DESCRIPTION
 Open the selected disk or image and list its partitions and free space
@@ -41,7 +41,8 @@ The option overrides LOCK_BLOCK_DEVICE. Without either setting, no lock
 is taken.
 .TP
 .BR \-b ", " \-\-sector-size " SIZE"
-Select the logical sector size. This editor supports 512 bytes.
+Take sectors of 512, 1024, 2048, or 4096 bytes, whatever the disk says. This is for the
+image of a disk with larger sectors, as a file does not tell them.
 .TP
 .BR \-h ", " \-\-help
 Show command syntax and exit.

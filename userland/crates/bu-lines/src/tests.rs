@@ -1414,7 +1414,10 @@ fn an_option_that_is_not_here_is_refused_by_a_plain_message() {
         ("set nosuch", "E518: Unknown option: nosuch"),
         ("set foldenable", "Folds are not here"),
         ("set background=dark", "Syntax colors are not here"),
-        ("set loadplugins", "Plug-ins and file types are not here"),
+        (
+            "set loadplugins",
+            "Packages and runtime files of Vim are not here",
+        ),
         (
             "set makeprg=ninja",
             "E519: Option not supported: makeprg=ninja",
@@ -1922,5 +1925,65 @@ fn a_file_that_another_program_changes_is_written_or_read_again_as_the_answer_sa
             assert!(script.answers.borrow().is_empty(), "{line}");
             assert!(!e.done(), "{line}");
         });
+    }
+}
+
+/// A command for BufLeave goes to another file, whose text nobody was asked about, or changes the
+/// one that is left.
+#[test]
+fn text_that_an_event_leads_to_is_not_lost() {
+    for leave in ["enew", "e DIR/c", "e! DIR/c", "bdelete", "e DIR/other"] {
+        with_file("leaves", b"one\n", |e, dir| {
+            let dir = dir.display().to_string();
+            fs::write(format!("{dir}/other"), "text\n").unwrap();
+            run(e, format!("e {dir}/other")).unwrap();
+            run(e, "s/^/more /").unwrap();
+            run(e, "hide b 1").unwrap();
+            run(e, "au BufLeave doc ++once b other").unwrap();
+            run(e, leave.replace("DIR", &dir)).unwrap();
+            assert!(e.is_unsaved(2), "{leave}");
+            run(e, "hide b 2").unwrap();
+            assert_eq!(e.buffer.bytes(), b"more text\n", "{leave}");
+        });
+    }
+    for leave in ["enew", "e DIR/c"] {
+        with_file("leaves", b"one\n", |e, dir| {
+            run(e, "au BufLeave doc s/one/two/").unwrap();
+            run(e, leave.replace("DIR", &dir.display().to_string())).unwrap();
+            assert!(e.is_unsaved(1), "{leave}");
+        });
+    }
+}
+
+#[test]
+fn an_event_keeps_its_number_when_a_command_goes_elsewhere() {
+    with_file("abuf", b"one\n", |e, dir| {
+        run(e, format!("e {}/other", dir.display())).unwrap();
+        run(e, "au BufEnter doc b other").unwrap();
+        run(e, "au BufEnter doc let n = expand('<abuf>')").unwrap();
+        run(e, "b 1").unwrap();
+        assert_eq!((printed(e, "echo n"), e.number()), ("1\n".into(), 2));
+    });
+}
+
+/// Measured: a file that the commands of BufLeave went to is not entered again, also where they
+/// lead to no other event.
+#[test]
+fn a_file_that_an_event_went_to_is_entered_once() {
+    for (nested, want) in [("++nested ", &b"prefixtext\n"[..]), ("", b"text\n")] {
+        for hidden in [false, true] {
+            with_file("once", b"one\n", |e, dir| {
+                let other = format!("{}/other", dir.display());
+                fs::write(&other, "text\n").unwrap();
+                if hidden {
+                    run(e, format!("hide e {other}")).unwrap();
+                    run(e, "hide b 1").unwrap();
+                }
+                run(e, format!("au BufLeave doc ++once {nested}e {other}")).unwrap();
+                run(e, "au BufEnter other 1s/^/prefix/").unwrap();
+                run(e, format!("e {other}")).unwrap();
+                assert_eq!((e.number(), e.buffer.bytes()), (2, want.to_vec()));
+            });
+        }
     }
 }

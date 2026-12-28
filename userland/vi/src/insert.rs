@@ -403,7 +403,7 @@ impl Visual {
     }
 
     fn smart(&self) -> bool {
-        self.editor.flag("smartindent") && !self.indents_code() && self.indents()
+        self.editor.flag("smartindent") && !self.indents_code() && !self.indents_own()
     }
 
     /// Whether a new line starts with the indent of the one it comes from.

@@ -141,7 +141,7 @@ impl Context {
                 (false, _) => Ordering::Less,
             };
             let left = half.is_ge() || rest;
-            (digits.shr(dropped), half, left)
+            (digits.moved_down(dropped), half, left)
         };
         let mut place = if dropped <= 0 { exponent } else { last };
         if left && self.grows(negative, kept.is_odd(), left, half) {
@@ -149,7 +149,7 @@ impl Context {
                 kept = kept.shl(dropped.unsigned_abs() as usize);
                 place = last;
             }
-            kept = kept.add(&1u64.into());
+            kept = kept.incremented();
             if kept.bits() > self.precision {
                 // It is a power of two now.
                 kept = kept.shr(1);
@@ -242,9 +242,13 @@ impl Context {
         }
         let exponent = large.exponent.min(small.exponent);
         let a = large.digits.shl((large.exponent - exponent) as usize);
-        let b = small.digits.shl((small.exponent - exponent) as usize);
+        let shift = (small.exponent - exponent) as usize;
+        if !opposite && shift == 0 {
+            return self.rounded(sign, a.plus(&small.digits), exponent, false);
+        }
+        let b = small.digits.shl(shift);
         if !opposite {
-            return self.rounded(sign, a.add(&b), exponent, false);
+            return self.rounded(sign, a.plus(&b), exponent, false);
         }
         match a.cmp(&b) {
             Ordering::Equal => Float::zero(cancelled),
@@ -298,8 +302,13 @@ impl Context {
             }
         }
         let shift = (self.precision + 2 + b.bits()).saturating_sub(a.bits());
-        let (q, rest) = a.shl(shift).div_rem(b);
         let exponent = x.exponent - y.exponent - shift as i64;
+        let a = a.shl(shift);
+        if let Some(b) = b.to_u64() {
+            let (q, rest) = a.divided(b);
+            return self.rounded(negative, q, exponent, rest != 0);
+        }
+        let (q, rest) = a.div_rem(b);
         self.rounded(negative, q, exponent, !rest.is_zero())
     }
     /// What is left of X after a whole number of times Y, with the sign of X.
@@ -385,7 +394,7 @@ impl Float {
         let digits = if zeros == 0 {
             digits
         } else {
-            digits.shr(zeros)
+            digits.moved_down(zeros)
         };
         Self {
             negative,

@@ -38,6 +38,10 @@ pub(crate) mod number {
     pub const MQ_GETSETATTR: usize = 245;
     pub const UNSHARE: usize = 272;
     pub const FCHOWNAT: usize = 260;
+    #[cfg(target_os = "linux")]
+    pub const RECVMMSG: usize = 299;
+    #[cfg(target_os = "linux")]
+    pub const SENDMMSG: usize = 307;
     pub const FCHMODAT: usize = 268;
     pub const SETNS: usize = 308;
     pub const KCMP: usize = 312;
@@ -95,6 +99,10 @@ pub(crate) mod number {
     pub const EXECVE: usize = 221;
     pub const SWAPOFF: usize = 225;
     pub const MLOCKALL: usize = 230;
+    #[cfg(target_os = "linux")]
+    pub const RECVMMSG: usize = 243;
+    #[cfg(target_os = "linux")]
+    pub const SENDMMSG: usize = 269;
     pub const WAIT4: usize = 260;
     pub const SETNS: usize = 268;
     pub const KCMP: usize = 272;

@@ -217,6 +217,7 @@ name = "bu-num"
 version = "0.1.0"
 dependencies = [
  "bu-fmt",
+ "bu-sys",
 ]
 
 [[package]]
@@ -230,6 +231,7 @@ dependencies = [
 name = "bu-quic"
 version = "0.1.0"
 dependencies = [
+ "bu-cipher",
  "bu-sys",
  "bu-tls",
 ]

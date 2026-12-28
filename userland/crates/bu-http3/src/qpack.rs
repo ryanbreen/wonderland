@@ -168,6 +168,8 @@ pub struct Decoder {
     size: u64,
     limit: u64,
     most: u64,
+    /// The most bytes of a list of fields, counted as RFC 9114 section 4.2.2 does.
+    pub list: usize,
     /// How many entries there ever were, and how many the server knows about.
     inserted: u64,
     known: u64,
@@ -185,6 +187,7 @@ impl Decoder {
             size: 0,
             limit: 0,
             most,
+            list: LIST,
             inserted: 0,
             known: 0,
             rest: Vec::new(),
@@ -352,10 +355,10 @@ impl Decoder {
                 } else {
                     entry(before(index))?.0
                 };
-                (name, self.text(input, 7, LIST)?)
+                (name, self.text(input, 7, self.list)?)
             } else if first & 0x20 != 0 {
-                let name = self.text(input, 3, LIST)?;
-                (name, self.text(input, 7, LIST)?)
+                let name = self.text(input, 3, self.list)?;
+                (name, self.text(input, 7, self.list)?)
             } else if first & 0x10 != 0 {
                 let index = number(input, 4)?;
                 entry(base.checked_add(index))?
@@ -363,11 +366,11 @@ impl Decoder {
                 let index = number(input, 3)?;
                 (
                     entry(base.checked_add(index))?.0,
-                    self.text(input, 7, LIST)?,
+                    self.text(input, 7, self.list)?,
                 )
             };
             total += field.0.len() + field.1.len() + OVERHEAD;
-            if total > LIST {
+            if total > self.list {
                 return Err(Bad::Wrong);
             }
             fields.push(field);
@@ -404,31 +407,165 @@ fn write(out: &mut Vec<u8>, kind: u8, bits: u32, mut value: u64) {
 /// The block for a list of fields. It uses only the fixed table, so that an
 /// encoder has no state. A secret is marked for others to do the same with
 /// (section 7.1.3).
-pub fn encode(fields: &[Field]) -> Vec<u8> {
+pub fn encode<'a>(fields: impl IntoIterator<Item = (&'a [u8], &'a [u8])>) -> Vec<u8> {
     // No entry of the dynamic table is needed.
     let mut out = vec![0, 0];
-    for (name, value) in fields {
-        let fixed = || (0..).zip(FIXED.iter().map(|(n, v)| (n.as_bytes(), v.as_bytes())));
-        let whole = fixed().find(|(_, entry)| *entry == (&name[..], &value[..]));
-        if let Some((index, _)) = whole {
-            write(&mut out, 0xc0, 6, index);
-            continue;
-        }
-        let secret = matches!(
-            &name[..],
-            b"authorization" | b"proxy-authorization" | b"cookie"
-        );
-        let named = fixed().find(|(_, entry)| entry.0 == &name[..]);
-        if let Some((index, _)) = named {
-            write(&mut out, 0x50 | u8::from(secret) << 5, 4, index);
-        } else {
-            write(&mut out, 0x20 | u8::from(secret) << 4, 3, name.len() as u64);
-            out.extend(name);
-        }
-        write(&mut out, 0, 7, value.len() as u64);
-        out.extend(value);
+    for field in fields {
+        encode_one(&mut out, field, false);
     }
     out
+}
+/// The entries of the fixed table.
+fn fixed() -> impl Iterator<Item = (u64, (&'static [u8], &'static [u8]))> {
+    (0..).zip(FIXED.iter().map(|(n, v)| (n.as_bytes(), v.as_bytes())))
+}
+/// A field without the dynamic table. `packs` stands for Huffman's code wherever that makes a
+/// text shorter.
+fn encode_one(out: &mut Vec<u8>, (name, value): (&[u8], &[u8]), packs: bool) {
+    if let Some((index, _)) = fixed().find(|(_, entry)| *entry == (name, value)) {
+        return write(out, 0xc0, 6, index);
+    }
+    let secret = matches!(name, b"authorization" | b"proxy-authorization" | b"cookie");
+    if let Some((index, _)) = fixed().find(|(_, entry)| entry.0 == name) {
+        write(out, 0x50 | u8::from(secret) << 5, 4, index);
+    } else {
+        text(out, 0x20 | u8::from(secret) << 4, 3, name, packs);
+    }
+    text(out, 0, 7, value, packs);
+}
+/// A string whose first byte has a flag for Huffman's code above `bits`.
+fn text(out: &mut Vec<u8>, kind: u8, bits: u32, text: &[u8], packs: bool) {
+    let size = Huffman::size(text);
+    if packs && size < text.len() {
+        write(out, kind | 1 << bits, bits, size as u64);
+        Huffman::shared().encode(text, out);
+    } else {
+        write(out, kind, bits, text.len() as u64);
+        out.extend(text);
+    }
+}
+
+/// The fields that many answers have in common, for the table of the client. An entry stays
+/// there for good, and no block names one before the client said that it is there, so that none
+/// has to wait.
+#[derive(Default)]
+pub struct Encoder {
+    /// How many bytes the client lets the table have, how many are in use by both, and how many
+    /// there are.
+    allowed: u64,
+    limit: u64,
+    size: u64,
+    table: Vec<Field>,
+    /// How many entries the client has.
+    known: u64,
+    /// The start of an instruction whose end is missing.
+    rest: Vec<u8>,
+    /// What goes out on the encoder's stream.
+    out: Vec<u8>,
+}
+impl Encoder {
+    /// Take the client's SETTINGS_QPACK_MAX_TABLE_CAPACITY. The result tells whether there is a
+    /// table.
+    pub fn allow(&mut self, most: u64) -> bool {
+        self.allowed = most;
+        self.limit = most.min(CAPACITY);
+        if self.limit > 0 {
+            write(&mut self.out, 0x20, 5, self.limit);
+        }
+        self.limit > 0
+    }
+    /// The place of a field in the table, if the client has it. One that has none yet gets it
+    /// for the next time.
+    fn place(&mut self, (name, value): (&[u8], &[u8])) -> Option<u64> {
+        const KEPT: [&[u8]; 13] = [
+            b"access-control-allow-origin",
+            b"alt-svc",
+            b"cache-control",
+            b"content-encoding",
+            b"content-security-policy",
+            b"content-type",
+            b"permissions-policy",
+            b"referrer-policy",
+            b"server",
+            b"strict-transport-security",
+            b"vary",
+            b"x-content-type-options",
+            b"x-frame-options",
+        ];
+        if self.limit == 0 || !KEPT.contains(&name) {
+            return None;
+        }
+        let place = self.table.iter().position(|(n, v)| n == name && v == value);
+        if let Some(place) = place {
+            return Some(place as u64).filter(|place| *place < self.known);
+        }
+        let size = (name.len() + value.len() + OVERHEAD) as u64;
+        if self.size + size > self.limit || fixed().any(|(_, entry)| entry == (name, value)) {
+            return None;
+        }
+        self.size += size;
+        match fixed().find(|(_, entry)| entry.0 == name) {
+            Some((index, _)) => write(&mut self.out, 0xc0, 6, index),
+            None => text(&mut self.out, 0x40, 5, name, true),
+        }
+        text(&mut self.out, 0, 7, value, true);
+        self.table.push((name.to_vec(), value.to_vec()));
+        None
+    }
+    /// The block for a list of fields.
+    pub fn encode<'a>(
+        &mut self,
+        fields: impl IntoIterator<Item = (&'a [u8], &'a [u8])>,
+    ) -> Vec<u8> {
+        let fields = fields.into_iter().map(|field| (self.place(field), field));
+        let fields: Vec<_> = fields.collect();
+        let required = fields.iter().filter_map(|(place, _)| Some((*place)? + 1));
+        let required = required.max().unwrap_or(0);
+        let mut out = Vec::new();
+        // Section 4.5.1. The places count back from the last one that the block needs.
+        let full = 2 * (self.allowed / OVERHEAD as u64);
+        let short = required.checked_rem(full).filter(|_| required > 0);
+        write(&mut out, 0, 8, short.map_or(0, |short| short + 1));
+        out.push(0);
+        for (place, field) in fields {
+            match place {
+                Some(place) => write(&mut out, 0x80, 6, required - 1 - place),
+                None => encode_one(&mut out, field, true),
+            }
+        }
+        out
+    }
+    /// What the client has to know, for the encoder's stream.
+    pub fn instructions(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.out)
+    }
+    /// Take what arrived on the decoder's stream (section 4.4).
+    pub fn answers(&mut self, data: &[u8]) -> Result<(), Fault> {
+        let wrong = Fault::Protocol(code::QPACK_DECODER, "invalid QPACK answer");
+        let mut whole = std::mem::take(&mut self.rest);
+        whole.extend(data);
+        let mut input = &whole[..];
+        while let Some(&first) = input.first() {
+            let mut next = input;
+            // Which blocks arrived does not matter to a table that loses nothing.
+            let is_count = first & 0xc0 == 0;
+            match number(&mut next, if first & 0x80 != 0 { 7 } else { 6 }) {
+                Ok(more) if is_count => {
+                    let known = self.known.saturating_add(more);
+                    if more == 0 || known > self.table.len() as u64 {
+                        return Err(wrong);
+                    }
+                    self.known = known;
+                }
+                Ok(_) => (),
+                Err(Bad::Cut) => break,
+                Err(Bad::Wrong) => return Err(wrong),
+            }
+            input = next;
+        }
+        self.rest = input.to_vec();
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -449,7 +586,7 @@ mod tests {
         let mut own = Decoder::new(CAPACITY);
         let path = field(":path", "/index.html");
         let first = hex("0000 510b 2f69 6e64 6578 2e68 746d 6c");
-        assert_eq!(encode(std::slice::from_ref(&path)), first);
+        assert_eq!(encode([(&path.0[..], &path.1[..])]), first);
         assert_eq!(own.decode(0, &first).unwrap(), Some(vec![path]));
         assert_eq!(own.answer(), b"");
 
@@ -567,10 +704,49 @@ mod tests {
             field("x-long-name", &"v".repeat(300)),
             field("x", ""),
         ];
-        let block = encode(&fields);
+        let block = encode(crate::pairs(&fields));
         let mut own = Decoder::new(CAPACITY);
         assert_eq!(own.decode(0, &block).unwrap(), Some(fields.to_vec()));
         // The cookie and no other field is marked.
         assert!(block.windows(2).any(|two| two == [0x75, 3]));
+    }
+
+    /// Fields that come again are short once the other side knows them, also when more of them
+    /// came than the table holds.
+    #[test]
+    fn fields_that_come_again() {
+        let (mut own, mut other) = (Encoder::default(), Decoder::new(CAPACITY));
+        assert!(own.allow(CAPACITY));
+        let mut pass = |fields: &[Field], tells: bool| {
+            let block = own.encode(crate::pairs(fields));
+            // The instructions can come later than the block.
+            assert_eq!(other.decode(0, &block).unwrap(), Some(fields.to_vec()));
+            other.instructions(&own.instructions()).unwrap();
+            for byte in other.answer().chunks(1).filter(|_| tells) {
+                own.answers(byte).unwrap();
+            }
+            block.len()
+        };
+        let fields = [
+            field(":status", "200"),
+            field("server", "teapot"),
+            field("date", "now"),
+            field("x-frame-options", "deny"),
+            field("permissions-policy", "camera=()"),
+        ];
+        let first = pass(&fields, true);
+        assert_eq!(pass(&fields, true), 2 + 1 + 1 + 5 + 2 + 1);
+        assert!(first > 20);
+        for size in 0..100 {
+            pass(
+                &[field("vary", &"v".repeat(size)), field("server", "teapot")],
+                true,
+            );
+        }
+        pass(&fields, true);
+        // A client can neither know nothing more nor what is not there.
+        for bad in [&b"\0"[..], b"\x3f\x80\x01"] {
+            assert!(own.answers(bad).is_err());
+        }
     }
 }

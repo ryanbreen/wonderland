@@ -1,0 +1,50 @@
+declare -- v
+declare -- n
+declare -- a
+declare -- m
+declare -x e
+declare -- up
+declare -- v="outer"
+declare -i n="5"
+declare -a a=([0]="x" [1]="y")
+declare -A m=([k]="v" )
+declare -x e="env"
+declare -u up="BIG"
+declare -a a=([0]="x" [1]="y")
+declare -a a=([0]="new" [1]="y")
+declare -i n="7"
+declare -iu up="3"
+1
+declare -A m=([k]="v" )
+declare -a a=([0]="x" [1]="y")
+declare -- v="outer"
+declare -i n="5"
+declare -a a=([0]="x" [1]="y")
+declare -x e="env"
+in
+declare -- zz
+outer
+p outer
+o 2
+2
+p none
+o 2
+2
+declare -t z="1"
+declare -l w="abc"
+declare -u w="abc"
+declare -t v="2"
+declare -- v="2"
+declare -Ar R=([a]="1" )
+2
+builtin
+g is a function
+g () 
+{ 
+    local -t z=1;
+    local -l w=ABC;
+    declare -p z w;
+    local -u w;
+    declare -p w
+}
+1 2 3 4 5 1

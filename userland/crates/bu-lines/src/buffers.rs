@@ -505,14 +505,31 @@ impl Editor {
     /// Make a file the one that is edited, and run the commands for that.
     fn enter(&mut self, number: usize, name: &[u8], keep: bool, out: &mut dyn Write) -> Result<()> {
         let (before, old) = (self.number, self.name.clone());
-        let here = self
-            .other_file(number)
-            .is_some_and(|other| other.text.is_some());
+        let there = |other: &Other| other.text.is_some();
+        let mut here = self.other_file(number).is_some_and(there);
         let mut name = name.to_vec();
-        if before != number && !self.opening && self.awaits("BufLeave") {
+        let passed = std::mem::take(&mut self.parted) || self.first || self.showing;
+        // Measured: a new text that the file takes the place of is not left.
+        let vacant = number == 0 && self.is_vacant();
+        let (mut number, mut keep) = (number, keep);
+        if before != number && !passed && !vacant && self.awaits("BufLeave") {
+            let saved = !self.buffer.modified();
             name = self.fire_before("BufLeave", &old, &name, out)?;
+            keep |= self.is_new_loss(before, saved);
+            if number == 0 {
+                number = self.number_of(&name).unwrap_or(0);
+                here = self.other_file(number).is_some_and(there);
+            }
         }
-        self.take_file(number, &name, keep, out)?;
+        match number == self.number && before != number {
+            // The commands went there themselves, and to read it again would lose what they did.
+            // Measured: the file is not entered again.
+            true => {
+                self.back = Back::default();
+                return Ok(());
+            }
+            false => self.take_file(number, &name, keep, out)?,
+        }
         let taken = self.number;
         // Where the cursor goes is known, and a command can take it elsewhere.
         let name = self.name.clone();
@@ -525,17 +542,30 @@ impl Editor {
                 self.follow_modelines(out)?;
             }
         }
-        if before != self.number || !here {
-            self.with_place(|editor| {
-                editor.fire("BufEnter", &name, out)?;
-                match editor.showing {
-                    // A window has the file already.
-                    true => Ok(()),
-                    false => editor.fire("BufWinEnter", &name, out),
-                }
-            })?;
+        // A window has the file already, and says when it is entered.
+        if !self.showing && (before != self.number || !here) {
+            self.entered(out)?;
         }
         Ok(())
+    }
+    /// Whether commands for an event left text that is not saved, and that nobody was asked
+    /// about: they went to another file than this one, or changed this one, which was saved.
+    pub fn is_new_loss(&self, number: usize, saved: bool) -> bool {
+        self.buffer.modified() && (saved || self.number != number)
+    }
+    /// Run the commands for a file that is in the window now. Measured: at the start the window
+    /// comes first, and only the first file is entered.
+    pub fn entered(&mut self, out: &mut dyn Write) -> Result<()> {
+        let name = self.name.clone();
+        let events: &[&str] = match (self.first, self.elsewhere.is_empty()) {
+            (true, true) => &["BufWinEnter", "BufEnter"],
+            (true, false) => &["BufWinEnter"],
+            _ => &["BufEnter", "BufWinEnter"],
+        };
+        self.with_place(|editor| {
+            let mut events = events.iter();
+            events.try_for_each(|event| editor.fire(event, &name, out))
+        })
     }
     /// Run commands with the cursor where it goes, and keep the place that they leave it at.
     fn with_place(&mut self, run: impl FnOnce(&mut Self) -> Result<()>) -> Result<()> {
@@ -1452,10 +1482,26 @@ impl Editor {
         Ok(())
     }
     /// :enew.
-    pub(crate) fn new_buffer(&mut self, how: Leaving) -> Result<()> {
-        let keep = self.parting(how)?;
+    /// A new text without a name. `stays` tells that no file comes in its place at once.
+    pub(crate) fn new_buffer(
+        &mut self,
+        how: Leaving,
+        stays: bool,
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        let mut keep = self.parting(how)?;
+        if !self.first && !self.is_vacant() {
+            let (number, saved) = (self.number, !self.buffer.modified());
+            let name = self.name.clone();
+            self.fire("BufLeave", &name, out)?;
+            keep |= self.is_new_loss(number, saved);
+        }
         self.make_new(keep);
-        Ok(())
+        self.parted = !stays;
+        match stays {
+            true => self.entered(out),
+            false => Ok(()),
+        }
     }
     /// Go to a file by the name that it has in a list. If its buffer went away it gets
     /// another one, and :ls lists it again. Measured: all of that waits until this one can
@@ -1685,7 +1731,8 @@ impl Editor {
                 hide: true,
                 ..Default::default()
             };
-            let result = editor.new_buffer(how).and_then(|()| match name {
+            let result = editor.new_buffer(how, name.is_none(), out);
+            let result = result.and_then(|()| match name {
                 Some(name) => editor.visit(name, Leaving::default(), out),
                 None => Ok(()),
             });
@@ -1703,6 +1750,7 @@ impl Editor {
         input: &mut Input<'_>,
         out: &mut dyn Write,
     ) -> Result<()> {
+        self.parted = false;
         if let Err(error) = result {
             let close = WindowCommand::Close {
                 force: true,

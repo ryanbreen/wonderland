@@ -41,12 +41,20 @@ impl Union {
             // Lines with a needle but no match cost more than a search that
             // looks at every byte, if there are many.
             let mut wrong = 0;
+            // The needle can be what every match begins with, which is not looked for again.
+            let begins = self.regex.leading().filter(|prefix| needles.is(prefix));
             while wrong < 16 || start - from > 256 * wrong {
                 let Some((place, sure)) = needles.find(&self.regex.0, block, start) else {
                     return Ok(None);
                 };
                 let line = around(block, start, place);
-                if sure || self.is_match_bytes(&block[line.clone()])? {
+                let text = &block[line.clone()];
+                let matches = sure
+                    || match begins {
+                        Some(prefix) => self.regex.follows(prefix, text, place - line.start),
+                        None => self.is_match_bytes(text)?,
+                    };
+                if matches {
                     return Ok(Some(line));
                 }
                 wrong += 1;
@@ -289,6 +297,7 @@ fn lines_are_counted_as_they_are_found() {
         "",
         "b*",
         "[0-9]{2}-",
+        "Ab[0-9]",
         r"\<ab\>",
         "abcabcabcabcabc",
         "a.*x",

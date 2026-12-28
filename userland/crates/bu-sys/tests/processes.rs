@@ -24,6 +24,32 @@ fn child(test: &str, stage: &str) -> io::Result<Command> {
     Ok(cmd)
 }
 
+/// A server that goes on in the background keeps the name of the link that started it.
+#[test]
+#[cfg(target_os = "linux")]
+fn started_again_through_a_link() -> io::Result<()> {
+    match std::env::var("PROCESS_STAGE").as_deref() {
+        Ok("server") => {
+            let mut child = bu_sys::again("server")?;
+            child.args(["--exact", "started_again_through_a_link", "--nocapture"]);
+            assert!(child.env("PROCESS_STAGE", "background").status()?.success());
+        }
+        Ok(_) => assert_eq!(std::fs::read("/proc/self/comm")?, b"site-log\n"),
+        Err(_) => {
+            let link = std::env::temp_dir().join(format!("again-{}", std::process::id())).join("site-log");
+            std::fs::create_dir(link.parent().unwrap())?;
+            std::os::unix::fs::symlink(std::env::current_exe()?, &link)?;
+            let status = Command::new(&link)
+                .args(["--exact", "started_again_through_a_link", "--nocapture"])
+                .env("PROCESS_STAGE", "server")
+                .status();
+            std::fs::remove_dir_all(link.parent().unwrap())?;
+            assert!(status?.success());
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn priority_selectors() -> io::Result<()> {
     use Scope::*;

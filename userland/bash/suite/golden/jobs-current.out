@@ -1,0 +1,10 @@
+[1]-  Stopped                 ( stops; stops; exit 3 )
+[2]+  Stopped                 ( stops; exit 4 )
+[1]- ( stops; stops; exit 3 ) &
+[1]+  Stopped                 ( stops; stops; exit 3 )
+[2]-  Stopped                 ( stops; exit 4 )
+[1]+  Stopped                 ( stops; stops; exit 3 )
+( stops; stops; exit 3 )
+status 3
+( stops; exit 4 )
+status 4

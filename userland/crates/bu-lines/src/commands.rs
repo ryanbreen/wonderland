@@ -424,8 +424,8 @@ pub(crate) enum Later {
     First(Vec<u8>),
     /// The keys of :normal, whether they are mapped, and the lines where they were not typed.
     Normal(Vec<u8>, bool, (usize, usize)),
-    /// The rest of a file of commands: its name, its text, and the line where it goes on.
-    Script(Vec<u8>, Vec<u8>, usize),
+    /// The rest of a file of commands: where it is, its text, and the line where it goes on.
+    Script(super::startup::Source, Vec<u8>, usize),
     /// What to do with the line of a list that has a number, which is 0 for none.
     Pick(Picking, usize),
 }
@@ -435,7 +435,7 @@ pub(crate) enum Later {
 pub(crate) struct Waiting {
     step: Later,
     /// The files, each named by the one before it, and the line of each.
-    sources: Vec<(Vec<u8>, usize)>,
+    sources: Vec<super::startup::Source>,
     /// Which command of the command line it is from, if from any.
     caller: Option<usize>,
     /// The parts of each :if that it is in.
@@ -562,8 +562,8 @@ impl Editor {
             Later::Global(ids, text) => self.over_lines(ids, (b'g', None), &text, &mut input, out),
             Later::First(command) => self.run_first(Some(command), &mut input, out),
             Later::Normal(keys, mapped, rows) => self.type_in_lines(&keys, mapped, rows, out),
-            Later::Script(name, text, line) => {
-                let result = self.run_lines(&name, &text, line, &mut Vec::new(), &mut input, out);
+            Later::Script(source, text, line) => {
+                let result = self.run_lines(source, &text, line, &mut Vec::new(), &mut input, out);
                 self.quiet = true;
                 result
             }

@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 pub(crate) const TICK: Duration = Duration::from_millis(1);
 
 /// RFC 9002 section 5.
+#[derive(Clone)]
 pub(crate) struct Trip {
     pub(crate) latest: Duration,
     least: Duration,
@@ -56,6 +57,7 @@ const SCALE: f64 = 0.4;
 const SHRINK: f64 = 0.7;
 
 /// How much may be on its way. Sizes are in bytes.
+#[derive(Clone)]
 pub(crate) struct Congestion {
     pub(crate) window: f64,
     threshold: f64,

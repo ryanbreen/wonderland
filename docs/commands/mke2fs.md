@@ -191,7 +191,7 @@ What a file system has comes from `/etc/mke2fs.conf`, by the type and by the usa
 
 64bit, casefold, `dir_index`, `dir_nlink`, `ea_inode`, encrypt, `ext_attr`, extent, `extra_isize`, `fast_commit`, filetype, `flex_bg`, `has_journal`, `huge_file`, `large_dir`, `large_file`, `meta_bg`, `metadata_csum`, `metadata_csum_seed`, mmp, `orphan_file`, project, quota, `resize_inode`, `sparse_super`, `sparse_super2`, `stable_inodes`, `uninit_bg`, and verity.
 
-The e2fsck here refuses a file system with casefold, `ea_inode`, encrypt, mmp, project, quota, `stable_inodes`, or verity, because it cannot check what they add. The kernel and Debian's e2fsck take them.
+The e2fsck here refuses a file system with casefold, `ea_inode`, encrypt, mmp, `stable_inodes`, or verity, because it cannot check what they add. The kernel and Debian's e2fsck take them.
 
 ## Environment
 

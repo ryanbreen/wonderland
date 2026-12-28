@@ -19,6 +19,8 @@ pub struct Display {
     pub index: Option<Vec<u8>>,
     file: Option<File>,
     tty: RefCell<Option<io::BufReader<File>>>,
+    /// Lines for standard output that wait for more.
+    lines: RefCell<Vec<u8>>,
     zone: OnceCell<bu_time::Zone>,
     time_width: Cell<usize>,
     /// The columns from the owner to the size, which a long owner or size widens for good.
@@ -68,6 +70,18 @@ impl Options {
         self.progress.start()
     }
 
+    /// Write the lines that wait, if there are enough of them, or ALL.
+    pub fn show_lines(&self, all: bool) -> Result<()> {
+        const ENOUGH: usize = 1 << 15;
+        let mut lines = self.display.lines.borrow_mut();
+        if lines.is_empty() || !all && lines.len() < ENOUGH {
+            return Ok(());
+        }
+        let written = Stdout::text(self.tar).write_all(&lines);
+        lines.clear();
+        written
+    }
+
     pub fn messages(&self) -> Box<dyn Write + '_> {
         if let Some(file) = &self.display.file {
             Box::new(file)
@@ -97,7 +111,10 @@ impl Options {
 
     /// An unquoted name in the message stream.
     pub(super) fn plain<'a>(&self, name: &'a [u8]) -> Cow<'a, [u8]> {
-        let terminal = self.display.terminal.get_or_init(|| {
+        bu_quote::shown(name, self.on_terminal())
+    }
+    fn on_terminal(&self) -> bool {
+        *self.display.terminal.get_or_init(|| {
             if let Some(file) = &self.display.file {
                 file.is_terminal()
             } else if self.messages_on_stderr() {
@@ -105,8 +122,7 @@ impl Options {
             } else {
                 io::stdout().is_terminal()
             }
-        });
-        bu_quote::shown(name, *terminal)
+        })
     }
 
     pub fn confirm(&self, action: &str, name: &[u8]) -> Result<bool> {
@@ -310,7 +326,11 @@ pub(super) fn describe(
     volume: bool,
 ) -> Result<()> {
     o.block_number(block)?;
-    let mut out = Vec::new();
+    // As the reference does, cpio holds its list back until there is more of it. tar does not.
+    let held = !o.tar && o.op == b't' && !o.display.blocks && !o.on_terminal();
+    let mut lines = o.display.lines.borrow_mut();
+    let mut own = Vec::new();
+    let out = if held { &mut *lines } else { &mut own };
     // A listing of cpio shows no hard links.
     let hard = e.hard && o.tar;
     let detail = if o.op == b't' {
@@ -446,5 +466,9 @@ pub(super) fn describe(
             out.write_all(b"\n")?;
         }
     }
-    o.messages().write_all(&out)
+    if held {
+        drop(lines);
+        return o.show_lines(false);
+    }
+    o.messages().write_all(&own)
 }

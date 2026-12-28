@@ -1,0 +1,16 @@
+>Abc; >abd; >ABE; >.hid; >b1
+shopt -s nocaseglob; echo a* [a-b]* .h*; echo A[b]*; shopt -u nocaseglob; echo a*
+x=hello; echo "${x/l/[&]}" ${x//l/<&>} "${x/#h/(&&)}" "${x/%o/\&}" ${x/l/\\&}
+r='<&>'; echo ${x//l/$r} "${x//l/"$r"}" ${x//l/"&"} ${x/l/'&'}; r='\&'; echo ${x//l/$r} "${x//l/$r}"
+shopt -u patsub_replacement; echo "${x/l/[&]}" ${x//l/<&>} "${x/%o/\&}"; r='\&'; echo ${x//l/$r} "${x//l/$r}"
+set -o allexport; q1=1; set +o allexport; q2=1; "$BASH" -c 'echo $q1 ${q2-none}'
+set -o noclobber; echo a > c; echo b > c; echo $?; echo c >| c; cat c; set +o noclobber
+set -o verbose; echo v
+set +o verbose; set -o xtrace; echo x "a b" $'\n'; set +o xtrace
+f() { false; }; trap 'echo E' ERR; f; set -o errtrace; f; set +o errtrace; trap - ERR
+trap 'echo R' RETURN; f; set -o functrace; f; set +o functrace; trap - RETURN
+set -o nounset; (echo $nope); echo $?; set +o nounset
+trap -l | { read -a list; echo ${list[@]}; }; ulimit -c 0; ulimit -Sn 100; ulimit -Hn 200; ulimit -Sn; ulimit -Hn; ulimit -c -n; ulimit -y; echo $?; ulimit -n x; echo $?
+unset HOME; cd; echo $?; cd ''; echo $?; cd a b; echo $?; cd -x; echo $?; pwd -x; echo $?; cd -Pe .; echo $?; [ "$(pwd -L)" = "$PWD" ]; echo $?
+bind -S; suspend; echo $?; logout; echo $?; let; echo $?; caller; echo $?
+set -o noexec; echo never

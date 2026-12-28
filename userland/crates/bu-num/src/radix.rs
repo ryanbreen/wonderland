@@ -10,15 +10,8 @@ impl FromStr for Number {
     fn from_str(s: &str) -> Result<Self, Error> {
         let (neg, body) = sign(s);
         let scale = places(body)?;
-        let mut digits = Vec::new();
-        for c in body.bytes().rev() {
-            match c {
-                b'.' => (),
-                b'0'..=b'9' => digits.push(c - b'0'),
-                _ => return Err(Error::InvalidNumber),
-            }
-        }
-        Ok(Self::new(neg, Nat::new(&digits), scale))
+        let mag = Nat::read(body.as_bytes()).ok_or(Error::InvalidNumber)?;
+        Ok(Self::new(neg, mag, scale))
     }
 }
 
@@ -29,33 +22,46 @@ fn places(body: &str) -> Result<usize, Error> {
     if body.is_empty() || body == "." {
         return Err(Error::InvalidNumber);
     }
-    match body.split_once('.') {
-        Some((_, f)) if f.contains('.') => Err(Error::InvalidNumber),
-        Some((_, f)) => Ok(f.len()),
-        None => Ok(0),
+    let mut points = body.bytes().rev().enumerate().filter(|(_, b)| *b == b'.');
+    match (points.next(), points.next()) {
+        (Some(_), Some(_)) => Err(Error::InvalidNumber),
+        (point, _) => Ok(point.map_or(0, |(places, _)| places)),
     }
 }
 
 /// Unwrapped bc decimal form, e.g. -.25 for negative one quarter.
 impl fmt::Display for Number {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.negative {
-            f.write_char('-')?;
-        }
-        if self.is_zero() {
-            return f.write_str("0");
-        }
-        for i in (0..self.mag.len().max(self.scale)).rev() {
-            if i + 1 == self.scale {
-                f.write_char('.')?;
-            }
-            f.write_char(char::from(b'0' + self.mag.digit(i)))?;
-        }
-        Ok(())
+        f.write_str(&self.decimal())
     }
 }
 
 impl Number {
+    fn decimal(&self) -> String {
+        let mut out = String::with_capacity(self.mag.len().max(self.scale) + 2);
+        if self.negative {
+            out.push('-');
+        }
+        if self.is_zero() {
+            out.push('0');
+            return out;
+        }
+        if self.scale == 0 {
+            self.mag.write(&mut out);
+            return out;
+        }
+        let whole = self.mag.len().saturating_sub(self.scale);
+        let start = out.len();
+        if whole == 0 {
+            out.push('.');
+            out.extend(std::iter::repeat_n('0', self.scale - self.mag.len()));
+        }
+        self.mag.write(&mut out);
+        if whole != 0 {
+            out.insert(start + whole, '.');
+        }
+        out
+    }
     /// GNU bc accepts uppercase digits through Z. A digit that is too large counts as the
     /// largest that fits, unless it is the whole number, or all that is before a point.
     pub fn from_bc(s: &str, base: u32) -> Result<Self, Error> {
@@ -103,7 +109,7 @@ impl Number {
             return Err(Error::InvalidBase);
         }
         let raw = if base == 10 || self.is_zero() {
-            self.to_string()
+            self.decimal()
         } else {
             self.convert(base)
         };

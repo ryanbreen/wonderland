@@ -8,6 +8,7 @@ publish.workspace = true
 [dependencies]
 bu-crc = { path = "../bu-crc" }
 bu-hash = { path = "../bu-hash" }
+bu-sys = { path = "../bu-sys" }
 
 [lints]
 workspace = true
