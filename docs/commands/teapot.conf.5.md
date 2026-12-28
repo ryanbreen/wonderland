@@ -263,6 +263,21 @@ location = /auth {
 }
 ```
 
+A folder that people with a password can write to, with curl `-u` NAME `-T` FILE `https://example.org/drop/` and with programs that speak WebDAV:
+
+```
+location /drop/ {
+    root /srv;
+    auth_basic drop;
+    auth_basic_user_file /etc/nginx/drop.users;
+    dav_methods PUT DELETE MKCOL COPY MOVE;
+    dav_access group:rw all:r;
+    client_max_body_size 1g;
+    client_body_temp_path /srv/drop.new;
+    autoindex on;
+}
+```
+
 A location that keeps the answers of its server, and still has them for a day while the server is gone:
 
 ```
@@ -283,13 +298,43 @@ server {
 }
 ```
 
+Large files of another server, kept in slices of 1 MB:
+
+```
+proxy_cache_path /var/cache/nginx/films keys_zone=films:10m max_size=50g;
+server {
+    location /films/ {
+        slice 1m;
+        proxy_pass http://127.0.0.1:3000;
+        proxy_set_header Range $slice_range;
+        proxy_cache films;
+        proxy_cache_key $uri$is_args$args$slice_range;
+        proxy_cache_valid 200 206 1h;
+    }
+}
+```
+
+A log that shows which requests come from the same client, and a line below each page:
+
+```
+log_format visits '$time_iso8601 $uid_got$uid_set "$request" $status';
+server {
+    root /var/www/html;
+    access_log /var/log/nginx/visits.log visits;
+    userid on;
+    userid_expires 365d;
+    userid_flags httponly samesite=lax;
+    add_after_body /below.html;
+}
+```
+
 ## Description
 
 [teapot(8)](teapot.md), our nginx, reads `/etc/nginx/nginx.conf`, or the file that `-c` names. A configuration that was written for nginx works unchanged if this page has its directives. A simple directive is a name and its words, and ends with a semicolon. A block directive has other directives between braces in place of the semicolon. Spaces, tabs, and ends of lines separate words, and # begins a comment where a word could begin.
 
 Quotes of either kind keep a word with spaces together. A backslash keeps the next character from ending a word or a quoted text. In quotes and outside, \\t, \\r, and \\n are a tab, a carriage return, and a line feed.
 
-A size is a number of bytes, or one with k, m, or g behind it. A time has ms, s, m, h, d, w, M (30 days), or y behind each of its numbers, as in 1h 30m, and is in seconds without them. on and off say whether something is done.
+A size is a number of bytes, or one with k or m behind it. Only `client_max_body_size`, `worker_rlimit_core`, `proxy_cache_max_range_offset`, `fastcgi_cache_max_range_offset`, and the `max_size` and `min_free` of a cache can have g as well, as in the original. A time has ms, s, m, h, d, w, M (30 days), or y behind each of its numbers, as in 1h 30m, and is in seconds without them. on and off say whether something is done.
 
 `include FILE` may stand anywhere, and puts the directives of FILE there. With \*, ?, or \[ in it, it stands for all files that match, in the order of their names, or none.
 
@@ -356,7 +401,7 @@ These stand at the top of the file.
   Whether there are workers (default on). Without them, one process does everything, for a system with little room, whatever `worker_processes` says. A reload does not change it.
 
 - **`pid FILE`**\
-  The file with the number of the master (default `/run/nginx.pid`).
+  The file with the number of the master (default `/run/nginx.pid`). At the start, or at the reload that first names a method in `dav_methods`, the server also makes a file beside it, whose name is gone at once. Where it cannot, it does not start, or keeps the configuration that it had.
 
 - **`user NAME [GROUP]`**\
   The account of the workers (default nobody), and their group (default the group of that name). Only root can say so.
@@ -411,7 +456,7 @@ These stand in events.
   In a server and a location: the first of the files that exists answers. A slash at the end asks for a directory. If none exists, the request goes on with URI, or ends with STATUS.
 
 - **`internal`**\
-  In a location: only for the requests that `error_page`, index, rewrite, `try_files`, `auth_request`, mirror, and the X-Accel-Redirect of another server send there. A client that asks for it gets 404.
+  In a location: only for the requests that `error_page`, index, rewrite, `try_files`, `auth_request`, mirror, `add_before_body`, `add_after_body`, and the X-Accel-Redirect of another server send there. A client that asks for it gets 404.
 
 - **`autoindex on|off`**\
   List a directory without an index file (default off).
@@ -496,6 +541,24 @@ These stand in events.
 - **`chunked_transfer_encoding on|off`**\
   Allow chunks for HTTP/1.1 (default on).
 
+### Files that clients write
+
+These answer some methods of WebDAV (RFC 4918), and curl `-T`. All of them are off until `dav_methods` names them. Only a location that gives files itself has them, not one with `proxy_pass` or `fastcgi_pass`. Say there who may use them, too: see `Who may`.
+
+- **`dav_methods off|METHOD...`**\
+  The methods to answer: PUT, DELETE, MKCOL, COPY, and MOVE (default off). More than one line adds up.
+
+  PUT writes the body of the request to a file, in place of one that is there. The body goes to a temporary file first, so that nobody sees a half of it, and the old file stays whole where the client leaves early or the disk is full. A Date field gives the file its time. DELETE removes a file, or a directory with everything in it where the URI ends with a slash. MKCOL makes a directory, for a URI with a slash at its end. COPY and MOVE need a Destination field with a path, or with the whole URI on this server, which has to be in the same location. A directory needs a slash at the end of both. What is there already is replaced, unless the client sends Overwrite: F, which gets 412 then. With Depth: 0, COPY makes the directory without what is in it.
+
+- **`dav_access WHO:RIGHTS ...`**\
+  The rights of files that PUT makes: user, group, or all, each with r or rw (default user:rw). The user keeps rw where only the others are named. Whoever can read a file can also enter a directory that is made.
+
+- **`create_full_put_path on|off`**\
+  Let PUT make the directories that are missing (default off).
+
+- **`min_delete_depth NUMBER`**\
+  Let DELETE remove only what is at least so many names below the top of the URI (default 0). With 2, /a/b can go, and /a cannot.
+
 ### Compression
 
 - **`gzip on|off`**\
@@ -539,10 +602,16 @@ These stand in events.
 - **`sub_filter_last_modified on|off`**\
   Keep Last-Modified, and an ETag as a weak one (default off, which takes both out). A 304 says the same as the page where it names a type, or where `sub_filter_types` is \*. The 304 for a file or from a cache names no type, so with other `sub_filter_types` it has both as they were.
 
+- **`add_before_body URI`**, **`add_after_body URI`**\
+  Put the answer for URI, on this server, in front of a page or behind it. Only an answer with status 200 gets them. It loses its length and its ETag becomes a weak one, and no client gets a part of it. An empty URI takes away what the block around has. The request for URI is a GET with the fields of the client, except for Accept-Encoding, Range, and those about a copy that the client has, such as If-None-Match. A text that is packed with gzip all the same is unpacked.
+
+- **`addition_types TYPE ...`**\
+  The types of answers that get them, besides text/html, or \* for all.
+
 ## Requests and connections
 
 - **`client_max_body_size SIZE`**\
-  The largest body of a request (default 1m), or 0 for any. A larger one gets 413. Files need no body, and it is read and dropped.
+  The largest body of a request (default 1m), or 0 for any. A larger one gets 413. With PUT, where `dav_methods` has it, the body becomes the file. DELETE, MKCOL, COPY, and MOVE have none where `dav_methods` names them, and one with a body gets 415. Other requests for files need no body, and it is read and dropped.
 
 - **`client_header_buffer_size SIZE`**, **`large_client_header_buffers NUMBER SIZE`**\
   The room for the head of a request (default 1k, and then up to 4 of 8k). A longer line gets 414 or 400.
@@ -602,7 +671,7 @@ These limits count by a KEY, a text with variables in it, such as `$binary_remot
   The first line that the address of the client matches counts. Others get 403.
 
 - **`auth_basic TEXT|off`**, **`auth_basic_user_file FILE`**\
-  Ask for a name and a password. A line of FILE has NAME:HASH, where HASH is one for crypt(3), `$apr1$`, {SHA}, {SSHA}, or {PLAIN}. [mkpasswd(1)](mkpasswd.md) makes some of them. A path that is not absolute starts at the directory of the configuration. Without [Https](#https), everyone on the way can read the password.
+  Ask for a name and a password. A line of FILE has NAME:HASH, where HASH is one for crypt(3), `$apr1$`, {SHA}, {SSHA}, or {PLAIN}. [mkpasswd(1)](mkpasswd.md) makes some of them. A path that is not absolute starts at the directory of the configuration. A name that is not in FILE takes as long as a wrong password, so that the time of the answer tells nobody which names are. With the original it does. Without [Https](#https), everyone on the way can read the password.
 
 - **`satisfy all|any`**\
   Whether all of these have to be right (the default), or one of them: the address, the password, and what `auth_request` says.
@@ -634,6 +703,31 @@ Behind a load balancer, every request comes from that one's address. It can say 
 
 - **`real_ip_recursive on|off`**\
   With several servers in a row, take the last address that `set_real_ip_from` does not name (default off).
+
+### Clients that come again
+
+A cookie can tell the clients of a server apart, so that a log shows which requests are of the same one.
+
+- **`userid on|v1|log|off`**\
+  Give each client that has none a cookie with an identifier of 16 bytes (default off). It has the address of this server, the time, and a number, and nothing that is hard to guess, so it proves nothing of who a client is. v1 gives those of the first version, and takes all of them as on does. log only reads what clients send. `$uid_got` is the identifier that came, and `$uid_set` the one that goes out, both as NAME= and 32 digits. `$uid_reset` can get a value, with set or map: any but 0 and an empty one gives the client a new identifier, and the word log also puts the old one in `error_log`.
+
+- **`userid_name NAME`**, **`userid_path PATH`**, **`userid_domain DOMAIN|none`**\
+  The name of the cookie (default uid), and the path (default /) and the domain (default none) that it is for.
+
+- **`userid_expires TIME|max|off`**\
+  How long a browser keeps it: so long, until the end of 2037, or until the browser ends (default off).
+
+- **`userid_flags off|FLAG ...`**\
+  What else a browser learns: secure, httponly, `samesite=strict`, `samesite=lax`, or `samesite=none`, up to three in a line. More than one line adds up.
+
+- **`userid_mark LETTER|DIGIT|=|off`**\
+  Send the cookie again to a client whose cookie lacks this mark, with the same identifier (default off). A new mark so gives every client the other words of the cookie, such as a longer time.
+
+- **`userid_p3p TEXT|none`**\
+  A P3P field beside the cookie (default none).
+
+- **`userid_service NUMBER`**\
+  What an identifier has in place of the address of this server, for several servers with the same address. In a cookie of v1 it is 0 without this.
 
 ### How busy the server is
 
@@ -692,13 +786,13 @@ teapot can give the requests of a location to another server that speaks HTTP, s
   The room for the head of an answer (default 4k), and for the rest of it (default 8 4k). A longer head gets 502. The last one has to fit the others.
 
 - **`proxy_max_temp_file_size SIZE`**, **`proxy_temp_file_write_size SIZE`**, **`proxy_temp_path DIRECTORY [LEVEL ...]`**\
-  How much of an answer that does not fit goes to a file (default 1g, and 0 for none), and in which directory (default `/var/lib/nginx/proxy`). The files have no names, so that nothing stays there after a crash, and no LEVEL is needed: up to three numbers, of 10 together at most, are read and have no effect. An answer on its way to a cache is different: it is of any size, and its file has a name there, KEY.PID-NUMBER, unless `use_temp_path=off` is given. After a crash, such a file stays until someone removes it. `client_body_temp_path` says which directories have to be there.
+  How much of an answer that does not fit goes to a file (default 1024m, and 0 for none), and in which directory (default `/var/lib/nginx/proxy`). The files have no names, so that nothing stays there after a crash, and no LEVEL is needed: up to three numbers, of 10 together at most, are read and have no effect. An answer on its way to a cache is different: it is of any size, and its file has a name there, KEY.PID-NUMBER, unless `use_temp_path=off` is given. After a crash, such a file stays until someone removes it. `client_body_temp_path` says which directories have to be there.
 
 - **`proxy_request_buffering on|off`**\
   Take the whole body of a request before the server hears of it (default on). With off, it goes on as it comes, and what went on is gone: no other server gets the request then, and where `error_page` leads to one, that is for GET and HEAD alone, without the body.
 
 - **`client_body_buffer_size SIZE`**, **`client_body_temp_path DIRECTORY [LEVEL ...]`**, **`client_body_timeout TIME`**\
-  The room for such a body (default 16k), the directory for a longer one (default `/var/lib/nginx/body`), and how long a client may wait between two parts of it (default 60s, and then 408). At the start, the server makes the last directory of this path, of `proxy_temp_path`, and of `fastcgi_temp_path`, but none above it. Wonderland does not bring `/var/lib/nginx`, so make that, or name other directories. Without it, a configuration with a `proxy_pass` or a `fastcgi_pass` whose bodies can go there does not start.
+  The room for such a body (default 16k), the directory for a longer one (default `/var/lib/nginx/body`), and how long a client may wait between two parts of it (default 60s, and then 408). At the start, the server makes the last directory of this path, of `proxy_temp_path`, and of `fastcgi_temp_path`, but none above it. Wonderland does not bring `/var/lib/nginx`, so make that, or name other directories. Without it, a configuration whose bodies can go there does not start: one with a `proxy_pass`, a `fastcgi_pass`, or `dav_methods` with PUT.
 
 - **`proxy_intercept_errors on|off`**\
   Let `error_page` answer for a status of 300 or more from the server (default off).
@@ -767,6 +861,13 @@ The answers of other servers can stay in files, so that the next client who asks
 
 - **`proxy_cache_max_range_offset SIZE`**\
   A client whose Range begins behind SIZE gets its part from the server, and nothing of it is kept (default: any part comes out of the whole answer).
+
+### Large files in slices
+
+- **`slice SIZE`**\
+  Ask for a file in ranges of SIZE bytes, each with a request of its own (default 0, which asks for all of it at once). A cache then keeps each slice by itself, so that a client who wants the end of a large file does not wait for the beginning. `proxy_set_header` Range `$slice_range` asks for the slice, `proxy_cache_key` needs `$slice_range` too, and `proxy_cache_valid` the status 206. See `EXAMPLES`.
+
+  All slices have to be of the same file. Where a later one has another ETag than the first, or another Last-Modified where there is no ETag, or another size, the answer breaks off, and `error_log` says why. Then a slice that a cache keeps from the old file stays until its time is over, so give files that change new names, or `proxy_cache_valid` a short time.
 
 ### Applications (FastCGI)
 
@@ -941,7 +1042,7 @@ Other settings count for [Http/2](#http2) too: `large_client_header_buffers` for
   Write a line for each request (default `/var/log/nginx/access.log`), or none with off. FILE can have variables, and is then opened for each line. buffer keeps lines back until there are so many bytes, or for the time of flush. With if, only requests for which CONDITION is not empty or 0 have a line.
 
 - **`log_subrequest on|off`**\
-  Give the requests of `auth_request` and mirror lines of their own, by the `access_log` of their locations (default off).
+  Give the requests of `auth_request`, mirror, `add_before_body`, and `add_after_body` lines of their own, by the `access_log` of their locations (default off).
 
 - **`log_format NAME [escape=default|json|none] TEXT ...`**\
   In http: what a line has. combined is there without it. escape says how a value that a client sent is made safe: \\xXX, as in JSON, or not at all.
@@ -962,6 +1063,8 @@ Other settings count for [Http/2](#http2) too: `large_client_header_buffers` for
 
 `$https` is on for [Https](#https) and empty without it. `$ssl_protocol`, `$ssl_cipher`, `$ssl_ciphers`, `$ssl_curve`, `$ssl_curves`, `$ssl_server_name`, `$ssl_alpn_protocol`, `$ssl_session_id`, and `$ssl_session_reused` (r for a session that was taken up, or else a dot) are about its handshake. `$ssl_ciphers` and `$ssl_curves` have the first 512 that the client offers. `$ssl_client_verify` is NONE.
 
+`$slice_range` is the range of the slice under way, as in `bytes=0-1048575`, with slice, and empty without it. `$uid_got` and `$uid_set` are the identifiers of userid, and `$uid_reset` asks for a new one.
+
 `$http2` is h2 for [Http/2](#http2) over TLS, h2c for [Http/2](#http2) without it, and empty for older versions.
 
 `$fastcgi_script_name` and `$fastcgi_path_info` are the two parts of the URI that `fastcgi_split_path_info` and `fastcgi_index` make.
@@ -980,7 +1083,7 @@ These are missing, and stop the start:
 - of upstream: sticky, state, queue, ntlm, `least_time`, and the words resolve, service, `slow_start`, route, and drain of server, which Debian's nginx 1.26 does not know either
 - of FastCGI: `fastcgi_store` except as off, `fastcgi_store_access`, `fastcgi_cache_purge`, with purger= in `fastcgi_cache_path`, `fastcgi_allow_upstream`, `fastcgi_bind_dynamic`, `fastcgi_request_dynamic`, `fastcgi_socket_rcvbuf`, `fastcgi_socket_sndbuf`, and transparent in `fastcgi_bind`
 - other kinds of servers: `grpc_*` and `memcached_*`, and `uwsgi_*` and `scgi_*` except `uwsgi_temp_path` and `scgi_temp_path`
-- ssi, addition, dav, flv, mp4, slice, userid, `image_filter`, xslt, and perl
+- ssi, flv, mp4, `image_filter`, xslt, and perl
 - `modern_browser`, `ancient_browser`, `modern_browser_value`, and `ancient_browser_value`
 - the blocks mail and stream, and `load_module`
 - aio, directio, `disable_symlinks`, `open_file_cache`, `open_log_file_cache`, and `pcre_jit`, except as off, and `accept_mutex`, except as off
@@ -1003,9 +1106,15 @@ Some of what the original lets through to another server does not go there. A sp
 
 An application behind `fastcgi_pass` gets no Proxy field as `HTTP_PROXY`, because many programs take that for the proxy of their own requests, and a client could then choose it. The original sends it, unless `fastcgi_param` `HTTP_PROXY` "" takes it away. A body whose length the client does not say goes to an application once it is whole, whatever `fastcgi_request_buffering` says. With off, the original sends it on as it comes, with `$content_length` empty, and PHP then takes it for an empty body: a PUT could empty a file. An answer whose connection closes before the application says that it is over is cut, even where it has all of its Content-Length: no cache keeps it, and over [Http/2](#http2) the client learns that. Over HTTP/1.1 it has all that the head promised, and cannot tell. The original takes it for a whole one. A Status that is not a number of three digits from 200 on gets 502, where the original sends 100, 101, and longer ones on. Without `fastcgi_cache_key`, the original keeps one answer for all requests, and it keeps the answer to a HEAD, without its body, for a GET with the same key. Neither is kept here. The text of standard error is one line in `error_log`, with ? for the end of each of its lines.
 
+Of WebDAV, PROPFIND, PROPPATCH, LOCK, UNLOCK, and OPTIONS are missing, as they are in the original, so most programs that mount a WebDAV folder cannot. Where a client could lose or reach files that it did not name, this server does less than the original: DELETE removes a link, and never what it leads to, where the original empties a directory behind a link in the one that it deletes. COPY and MOVE take the place of a link, where the original writes the copy to the file behind it. A file, or a directory, can go neither to itself, nor to one that is in it, nor to one that it is in (403), where the original leaves an empty file, or deletes the directory first. Only MOVE of a file to its own name gets 204, and changes nothing. A new copy of a directory is whole before it takes the place of an old one, and a part that cannot be read stops it. Where the old one has a directory that this server cannot empty, the answer is 403, and all of it stays. The requests that change files take turns, those of all workers, so each finds the files as the one before left them. With Overwrite: F, one of several clients that ask for one name gets it, where the original can give it to two, and the copy of the first is lost. What a client uploads to the source of a MOVE goes along, or stays there, where the original can delete it. A copy is made before its turn. If a client has changed the source by then, MOVE to another file system copies it again in its turn, and the others wait for that. A worker that waits serves no other client meanwhile. Before it copies, it looks whether the rights of the source let all of it go, and if not, the answer is an error, and nothing changes. If the source still cannot be removed as a whole once the copy has its name, the answer is an error too: the copy is whole then, and a part of the source may be gone. What another program changes in the same files at that moment is not covered, as with the original. The original copies all that is in a directory for Depth: 0 as well. Where the Destination is in another location, the answer is 403, because that one can have other rules, or a server that runs its files. The original asks only for the same server, and puts the file below the root of the first location. A Destination with .. anywhere, or with a bad %XX, is wrong (400), and in a location with a pattern and an alias there is none, so COPY and MOVE get 403 there. The directory that root or alias names itself stays (403). A directory goes with all that is in it, also with what another location has to itself: COPY takes along what a location inside it denies, and whoever may read the copy can read that. So keep such files elsewhere. While a file or a directory is on its way, its name begins with `.teapot-`. No client can give such a name, or move or copy what has one (403), but DELETE removes it. COPY of a directory goes without what has such a name in there, and MOVE takes it along. One is left behind if the server is killed then, or if the directory around it is moved before all of it is there. An upload gets 500 then. One also stays, and `error_log` has its name, if a directory that was replaced cannot be removed after all. PUT with neither a Content-Length nor chunks gets 500, as from the original. With Content-Length: 0, it makes an empty file.
+
+A page that is packed already, by `gzip_static` or by another server, gets no texts of `add_before_body` and `add_after_body`, where the original puts them around it as they are, and no client can unpack that. gunzip unpacks it first. The original asks for these texts with all the fields of the client, so that a text can come packed, in part, or not at all.
+
+With slice, the original goes on with the next slice where one ends early, and leaves a hole in the file. Here the answer breaks off. The original looks only at the ETag, and at Last-Modified and the size not at all, so that two files can end up in one answer. Where a client asks for a range and gets the whole file after all, as with gzip on, `add_before_body`, or `max_ranges` 0, the slices here begin at the first. The original begins at the range, and what the client gets lacks the bytes ahead of it.
+
 Where an answer goes to a cache, the request to the server goes on when its client leaves, as with the original, and the log has 499 for a client that left before the answer began. Such an answer is kept here, and the original does not keep it. The request still counts for `worker_connections`, `limit_conn`, and `http2_max_concurrent_streams`. Where `worker_connections` has no place left, it ends, and nothing is kept. An answer whose first line is wrong is an error for `proxy_cache_use_stale`.
 
-Where the server block refuses a request with 403, and its body is above `client_max_body_size`, the page of the 403 comes without the body, where the original answers 413. The page for a range that a file does not have (416) has no ETag, where the original sends that of the file. Without `/var/lib/nginx` the original never starts, and this server does where no `proxy_pass` or `fastcgi_pass` can write there.
+Where the server block refuses a request with 403, and its body is above `client_max_body_size`, the page of the 403 comes without the body, where the original answers 413. The page for a range that a file does not have (416) has no ETag, where the original sends that of the file. Without `/var/lib/nginx` the original never starts, and this server does where no `proxy_pass`, no `fastcgi_pass`, and no PUT of `dav_methods` can write there.
 
 Two listen lines of one address can both have a word such as `backlog=NUMBER` or `rcvbuf=SIZE`, if they say the same. The original takes such words at one of them only.
 

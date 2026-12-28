@@ -427,7 +427,10 @@ impl Reader<'_> {
         for node in self.nodes.iter() {
             let settings = &node.settings;
             let own = node.pass.as_ref().map(|pass| pass.protocol);
-            let keeps_bodies = own.is_some_and(|own| settings.keeps_bodies(own));
+            let keeps_bodies = match own {
+                Some(own) => settings.keeps_bodies(own),
+                None => settings.dav_methods & crate::dav::methods::PUT != 0,
+            };
             let bodies = (&settings.client_body_temp_path, keeps_bodies);
             let answers = [Protocol::Http, Protocol::FastCgi].map(|protocol| {
                 let onward = settings.onward(protocol);

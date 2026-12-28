@@ -1,0 +1,2 @@
+{prog}: [emerg] invalid value "user:w" in ./dav-access-without-rights:7
+{prog}: configuration file ./dav-access-without-rights test failed

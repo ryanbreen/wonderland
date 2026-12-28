@@ -4,6 +4,7 @@ mod cache;
 mod client;
 mod fastcgi;
 pub mod proxy;
+mod userid;
 
 use crate::{
     conf::{place::*, *},
@@ -116,12 +117,8 @@ table! {
     "real_ip_header" ALL_PLACES, 1..1, Simple(client::real_ip_header);
     "real_ip_recursive" ALL_PLACES, 1..1, Flag(|s| &mut s.real_ip_recursive);
     "valid_referers" SERVER | LOCATION, 1..ANY, Simple(client::valid_referers);
-    "referer_hash_max_size" SERVER | LOCATION, 1..1, Simple(|_, _, w| {
-        proxy::number("referer_hash_max_size", &w[0]).map(drop).map_err(Into::into)
-    });
-    "referer_hash_bucket_size" SERVER | LOCATION, 1..1, Simple(|_, _, w| {
-        proxy::number("referer_hash_bucket_size", &w[0]).map(drop).map_err(Into::into)
-    });
+    "referer_hash_max_size" SERVER | LOCATION, 1..1, Simple(|_, _, w| table_size("referer_hash_max_size", w));
+    "referer_hash_bucket_size" SERVER | LOCATION, 1..1, Simple(|_, _, w| table_size("referer_hash_bucket_size", w));
     "geo" HTTP, 1..2, Block(client::geo);
     "stub_status" SERVER | LOCATION, 0..1, Simple(|r, _, _| answers::makes(r, Maker::Tally));
     "secure_link" ALL_PLACES, 1..1, Simple(|r, _, w| {
@@ -160,6 +157,40 @@ table! {
         }
     });
     "mirror_request_body" ALL_PLACES, 1..1, Flag(|s| &mut s.mirror_request_body);
+    "add_before_body" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        put(&mut r.said().add_before_body, "add_before_body", Rc::new(w[0].clone()))
+    });
+    "add_after_body" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        put(&mut r.said().add_after_body, "add_after_body", Rc::new(w[0].clone()))
+    });
+    "addition_types" ALL_PLACES, 1..ANY, Simple(|r, s, w| {
+        kinds(r, s, w, |s| &mut s.addition_types)
+    });
+    "userid" ALL_PLACES, 1..1, Simple(userid::userid);
+    "userid_name" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        put(&mut r.said().userid_name, "userid_name", Rc::new(w[0].clone()))
+    });
+    "userid_domain" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        userid::or_none(r, "userid_domain", w, |s| &mut s.userid_domain)
+    });
+    "userid_path" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        put(&mut r.said().userid_path, "userid_path", Rc::new(w[0].clone()))
+    });
+    "userid_p3p" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        userid::or_none(r, "userid_p3p", w, |s| &mut s.userid_p3p)
+    });
+    "userid_expires" ALL_PLACES, 1..1, Simple(userid::expires);
+    "userid_mark" ALL_PLACES, 1..1, Simple(userid::mark);
+    "userid_service" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        // The original keeps 32 bits of it as well.
+        let number = proxy::number("userid_service", &w[0])? as u32;
+        put(&mut r.said().userid_service, "userid_service", Some(number))
+    });
+    "userid_flags" ALL_PLACES, 1..3, Simple(userid::flags);
+    "slice" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        let size = units::size(&w[0]).ok_or(invalid("slice"))?;
+        put(&mut r.said().slice, "slice", size)
+    });
 
     // Requests, connections, and their limits.
     "absolute_redirect" ALL_PLACES, 1..1, Flag(|s| &mut s.absolute_redirect);
@@ -174,7 +205,7 @@ table! {
         put(&mut r.said().large_client_header_buffers, "large_client_header_buffers", buffers)
     });
     "client_max_body_size" ALL_PLACES, 1..1, Simple(|r, _, w| {
-        let size = units::size(&w[0]).ok_or(invalid("client_max_body_size"))?;
+        let size = units::offset(&w[0]).ok_or(invalid("client_max_body_size"))?;
         put(&mut r.said().client_max_body_size, "client_max_body_size", size)
     });
     "client_body_buffer_size" ALL_PLACES, 1..1, Bytes(|s| &mut s.client_body_buffer_size);
@@ -299,11 +330,18 @@ table! {
         let kinds = [("html", Listing::Html), ("xml", Listing::Xml), ("json", Listing::Json), ("jsonp", Listing::Jsonp)];
         put(&mut r.said().autoindex_format, "autoindex_format", choice(&w[0], &kinds)?)
     });
+    "dav_methods" ALL_PLACES, 1..ANY, Simple(answers::dav_methods);
+    "dav_access" ALL_PLACES, 1..3, Simple(|r, _, w| {
+        let mode = answers::access(w)?;
+        put(&mut r.said().dav_access, "dav_access", mode)
+    });
+    "create_full_put_path" ALL_PLACES, 1..1, Flag(|s| &mut s.create_full_put_path);
+    "min_delete_depth" ALL_PLACES, 1..1, Number(|s| &mut s.min_delete_depth);
     "add_header" WITH_IF, 2..3, Simple(|r, _, w| add(r, w, |s| &mut s.add_header));
     "add_trailer" WITH_IF, 2..3, Simple(|r, _, w| add(r, w, |s| &mut s.add_trailer));
     "expires" WITH_IF, 1..2, Simple(expires);
     "charset" WITH_IF, 1..1, Simple(charset);
-    "charset_types" ALL_PLACES, 1..ANY, Simple(|r, s, w| kinds(r, s, "charset_types", w, "text/html", |s| &mut s.charset_types));
+    "charset_types" ALL_PLACES, 1..ANY, Simple(|r, s, w| kinds(r, s, w, |s| &mut s.charset_types));
     "gzip" WITH_IF, 1..1, Flag(|s| &mut s.gzip);
     "gzip_static" ALL_PLACES, 1..1, Simple(|r, _, w| {
         put(&mut r.said().gzip_static, "gzip_static", extent(&w[0])?)
@@ -318,7 +356,7 @@ table! {
         put(&mut r.said().gunzip_buffers, "gunzip_buffers", buffers)
     });
     "gzip_comp_level" ALL_PLACES, 1..1, Simple(|r, _, w| {
-        let level = units::number(&w[0]).ok_or("invalid number")?;
+        let level = proxy::number("gzip_comp_level", &w[0])?;
         if !(1..=9).contains(&level) {
             return Err("value must be between 1 and 9".into());
         }
@@ -345,9 +383,9 @@ table! {
     "sub_filter_once" ALL_PLACES, 1..1, Flag(|s| &mut s.sub_filter_once);
     "sub_filter_last_modified" ALL_PLACES, 1..1, Flag(|s| &mut s.sub_filter_last_modified);
     "sub_filter_types" ALL_PLACES, 1..ANY, Simple(|r, s, w| {
-        kinds(r, s, "sub_filter_types", w, "text/html", |s| &mut s.sub_filter_types)
+        kinds(r, s, w, |s| &mut s.sub_filter_types)
     });
-    "gzip_types" ALL_PLACES, 1..ANY, Simple(|r, s, w| kinds(r, s, "gzip_types", w, "text/html", |s| &mut s.gzip_types));
+    "gzip_types" ALL_PLACES, 1..ANY, Simple(|r, s, w| kinds(r, s, w, |s| &mut s.gzip_types));
 
     // Other servers.
     "upstream" HTTP, 1..1, Block(proxy::upstream);
@@ -554,7 +592,8 @@ table! {
     "cache_lock_age" ALL_PLACES, 1..1, Shared(|r, _, w, of| of.time(r, w, |s| &mut s.cache_lock_age));
     "cache_lock_timeout" ALL_PLACES, 1..1, Shared(|r, _, w, of| of.time(r, w, |s| &mut s.cache_lock_timeout));
     "cache_max_range_offset" ALL_PLACES, 1..1, Shared(|r, _, w, of| {
-        put(&mut of.said(r).cache_max_range_offset, of.name, Some(of.size(w)?))
+        let size = units::offset(&w[0]).ok_or_else(|| invalid(of.name))?;
+        put(&mut of.said(r).cache_max_range_offset, of.name, Some(size))
     });
     "cache_bypass" ALL_PLACES, 1..ANY, Shared(|r, _, w, of| cache::values(r, w, of, |s| &mut s.cache_bypass));
     "no_cache" ALL_PLACES, 1..ANY, Shared(|r, _, w, of| cache::values(r, w, of, |s| &mut s.no_cache));
@@ -619,9 +658,8 @@ impl Directive {
                 put(slot(said), self.name, size as usize)
             }
             Does::Number(slot) => {
-                let shown = || format!("invalid number \"{}\"", text(&words[0]));
-                let number = units::number(&words[0]).ok_or_else(shown)?;
-                put(slot(said), self.name, number as usize)
+                let number = proxy::number(self.name, &words[0])?;
+                put(slot(said), self.name, number)
             }
             Does::Time(slot) => put(
                 slot(said),
@@ -966,14 +1004,7 @@ fn limit_conn(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome 
     Ok(())
 }
 fn table_size(name: &str, words: Words<'_>) -> Outcome {
-    match units::size(&words[0]) {
-        Some(_) => Ok(()),
-        None => Err(format!(
-            "invalid number \"{}\" in \"{name}\" directive",
-            text(&words[0])
-        )
-        .into()),
-    }
+    proxy::number(name, &words[0]).map(drop).map_err(Into::into)
 }
 fn buffers(name: &str, words: Words<'_>) -> Result<(usize, usize), String> {
     let count = units::number(&words[0]).filter(|count| *count > 0);
@@ -1039,16 +1070,17 @@ fn worker_priority(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Out
     let number = std::str::from_utf8(&words[0])
         .ok()
         .and_then(|word| word.parse().ok());
-    let number = number.ok_or_else(|| format!("invalid number \"{}\"", text(&words[0])))?;
+    let number = number.ok_or("\"worker_priority\" directive invalid number")?;
     put(&mut reader.main.priority, "worker_priority", number)
 }
 fn worker_files(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
+    let name = "worker_rlimit_nofile";
     let number = units::number(&words[0]);
-    let number = number.ok_or_else(|| format!("invalid number \"{}\"", text(&words[0])))?;
-    put(&mut reader.main.files, "worker_rlimit_nofile", number)
+    let number = number.ok_or_else(|| format!("\"{name}\" directive invalid number"))?;
+    put(&mut reader.main.files, name, number)
 }
 fn worker_core(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
-    let size = units::size(&words[0]).ok_or_else(|| invalid("worker_rlimit_core"))?;
+    let size = units::offset(&words[0]).ok_or_else(|| invalid("worker_rlimit_core"))?;
     put(&mut reader.main.core, "worker_rlimit_core", size)
 }
 fn shutdown_timeout(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
@@ -1603,16 +1635,19 @@ fn charset(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
     };
     put(&mut reader.said().charset, "charset", value)
 }
-/// The types of a filter, one of which it has in every case.
+/// The types of a body that something is for, pages in every case. Each line adds to the one
+/// before it.
 fn kinds(
     reader: &mut Reader<'_>,
     source: &Source,
-    name: &str,
     words: Words<'_>,
-    always: &str,
     slot: Slot<Rc<Kinds>>,
 ) -> Outcome {
-    let mut list = vec![always.as_bytes().to_vec()];
+    let mut list = match slot(reader.said()).as_deref() {
+        Some(Kinds::All) => return Ok(()),
+        Some(Kinds::These(list)) => list.clone(),
+        None => vec![b"text/html".to_vec()],
+    };
     let mut all = false;
     for word in words {
         if word == b"*" {
@@ -1627,7 +1662,8 @@ fn kinds(
         list.push(word);
     }
     let kinds = if all { Kinds::All } else { Kinds::These(list) };
-    put(slot(reader.said()), name, Rc::new(kinds))
+    *slot(reader.said()) = Some(Rc::new(kinds));
+    Ok(())
 }
 fn gzip_proxied(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
     let mut set = 0;

@@ -9,6 +9,7 @@ mod client;
 mod conf;
 mod conn;
 mod content;
+mod dav;
 mod directives;
 mod fastcgi;
 mod geo;
@@ -35,6 +36,7 @@ mod resolver;
 mod serve;
 mod sessions;
 mod signals;
+mod slice;
 mod split;
 mod spool;
 mod sub;
@@ -42,6 +44,7 @@ mod tally;
 mod tls;
 mod units;
 mod upstream;
+mod userid;
 mod value;
 mod vars;
 mod worker;
@@ -240,7 +243,8 @@ pub fn main(args: impl Iterator<Item = OsString>) -> ExitCode {
                  --with-http_realip_module --with-http_auth_request_module \
                  --with-http_stub_status_module --with-http_sub_module \
                  --with-http_gzip_static_module --with-http_gunzip_module \
-                 --with-http_secure_link_module --with-http_random_index_module"
+                 --with-http_secure_link_module --with-http_random_index_module \
+                 --with-http_dav_module --with-http_addition_module --with-http_slice_module"
             );
         }
         if asked.help {
@@ -357,6 +361,9 @@ fn start(asked: Asked) -> std::io::Result<ExitCode> {
         return fail(&second, Level::Emerg, &text);
     }
     if !asked.test {
+        if let Err(text) = master::prepare_names(&config) {
+            return fail(&second, Level::Emerg, &text);
+        }
         return master::run(&ways, config, pid);
     }
     if asked.dump {

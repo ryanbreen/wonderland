@@ -15,6 +15,7 @@ use crate::{
     split::Shares,
     tls::Cache,
     upstream::Group,
+    userid,
     value::{Names, Pattern, Value, Var},
 };
 use bu_time::Zone;
@@ -255,6 +256,10 @@ settings! {
     ]
     root: Root = Root { value: Value::text(b"html"), strip: Strip::Nothing };
     index: Rc<Vec<Value>> = Rc::new(vec![Value::text(b"index.html")]);
+    dav_methods: u8 = 0;
+    dav_access: u32 = 0o600;
+    create_full_put_path: bool = false;
+    min_delete_depth: usize = 0;
     default_type: Rc<Vec<u8>> = Rc::new(b"text/plain".to_vec());
     types: Rc<Types> = Rc::new(default_types());
     random_index: bool = false;
@@ -351,6 +356,10 @@ settings! {
     auth_request_set: Rc<Vec<(Var, Value)>> = Rc::default();
     mirror: Rc<Vec<Vec<u8>>> = Rc::default();
     mirror_request_body: bool = true;
+    add_before_body: Rc<Vec<u8>> = Rc::default();
+    add_after_body: Rc<Vec<u8>> = Rc::default();
+    addition_types: Rc<Kinds> = kinds(&["text/html"]);
+    slice: u64 = 0;
     log_subrequest: bool = false;
     access: Rc<Vec<Rule>> = Rc::default();
     set_real_ip_from: Rc<Vec<Rule>> = Rc::default();
@@ -359,6 +368,16 @@ settings! {
     valid_referers: Option<Rc<Referers>> = None;
     auth_basic: Option<Value> = None;
     auth_basic_user_file: Option<Value> = None;
+    userid: userid::Mode = userid::Mode::Off;
+    userid_name: Rc<Vec<u8>> = Rc::new(b"uid".to_vec());
+    userid_domain: Option<Rc<Vec<u8>>> = None;
+    userid_path: Rc<Vec<u8>> = Rc::new(b"/".to_vec());
+    userid_expires: userid::End = userid::End::Session;
+    userid_p3p: Option<Rc<Vec<u8>>> = None;
+    userid_mark: Option<u8> = None;
+    userid_service: Option<u32> = None;
+    userid_flags: userid::Flags = userid::Flags::default();
+    uid_reset: Value = Value::default();
     add_header: Rc<Vec<Added>> = Rc::default();
     add_trailer: Rc<Vec<Added>> = Rc::default();
     expires: Expires = Expires::Off;
