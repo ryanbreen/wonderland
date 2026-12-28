@@ -44,7 +44,20 @@ Observed, and followed:
   the first file alone, from its last lines. It also converts manuals in other codings, and
   Wonderland does not.
 - Moving the cursor past either end of a node, by line or by character, goes on
-  to the next node or the one before.
+  to the next node or the one before. After the last one, the way does not go on
+  through the top's Next.
+- C-s looks from the start of the match for a longer text, and puts the cursor after the match. C-r
+  puts it at the start. C-s and C-r again look from there, so C-s finds a match that starts
+  where the last one ended, and after C-r it finds the same match again. In a node without a newline
+  at its end, the search goes on behind the last match, though the cursor is on it. The first of them that looks for the text of the search before takes a
+  match at the cursor, also C-r. DEL takes the last letter back, with
+  the moves to other matches after it. C-g takes back the letters without a match, or else all.
+- A count is a number of lines for the keys that move by a screen, and the number of a node for `<`
+  and `>`. `n`, `p`, `u`, `l`, `}`, and `{` move once, whatever the count.
+- `}` looks from the end of the match that `/` or `}` went to, so matches do not share letters, and
+  `{` from its start. When the cursor was moved, `/` and `}` pass over a match that starts at it.
+- Links are underlined, the one that RET follows is bold, and the matches of the last search are in
+  reverse video, those in the header too. The goldens have no attributes, so a host test holds this.
 
 Scrolling is covered by host tests in `src/reader.rs`, with the positions that
 the reference showed for the same number of lines. It scrolls by asking the
@@ -78,5 +91,15 @@ place is named:
   before, and leaves the cursor on it. Wonderland leaves that screen as it was,
   so the cases do not compare it.
 - `-v`, `-x`, `-R`, `--raw-escapes`, `--no-raw-escapes`, `--show-malformed-multibytes`, `--debug`,
-  `--init-file`, `--restore`, `--dribble`, `--speech-friendly`, counts before a command, and more
+  `--init-file`, `--restore`, `--dribble`, `--speech-friendly`, commands by name, and more
   than one window are not provided.
+- `}` and `{` go on with a search that C-s or C-r began, and those with one that `/` began. The
+  reference keeps the two apart. The match of either kind is the last one for the other too: after
+  C-s and RET, `}` finds a match that starts where the last one ended, and `{` the one before it.
+  Only a move of the cursor ends this, and not a key such as `=`.
+- A move with a count goes to at most as many nodes as the manual has, because nodes can point at
+  each other in a loop. It leaves one node for `l`, the last one that it passed. C-g ends it.
+- M- and a number is a count before every key. The reference takes it before keys such as Down, and
+  calls it unknown before a letter.
+- A search back from the start of the first node starts at the end of the manual. For some
+  expressions, the reference passes over the matches in the last node.

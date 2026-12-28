@@ -12,7 +12,7 @@ use bu_sys::{
 use std::{
     fs::File,
     io,
-    os::fd::{AsFd, BorrowedFd},
+    os::fd::{AsFd, AsRawFd, BorrowedFd},
     sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
@@ -317,7 +317,7 @@ impl io::Read for &Terminal {
         }
         while !self.stopping() {
             if Terminal::ready(self.fd())? && !self.stopping() {
-                match screen::read_input(self.fd(), bytes) {
+                match bu_sys::shell::read(self.fd().as_raw_fd(), bytes) {
                     Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
                     result => return result,
                 }

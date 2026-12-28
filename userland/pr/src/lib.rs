@@ -140,7 +140,8 @@ struct Style<'a> {
     feed: bool,
     clip: bool,
     number: Option<(u8, usize)>,
-    start: isize,
+    /// The number of the first line that is printed, if -N gives it.
+    start: Option<isize>,
 }
 
 const TOO_LARGE: &str = ": Value too large for defined data type";
@@ -252,7 +253,7 @@ fn run(args: &[OsString]) -> Result<ExitCode, ExitCode> {
         feed: false,
         clip: false,
         number: None,
-        start: 1,
+        start: None,
     };
     let mut quiet = false;
     let mut string = None;
@@ -329,13 +330,14 @@ fn run(args: &[OsString]) -> Result<ExitCode, ExitCode> {
                 style.number = Some(pair(val, usual, 'n')?)
             }
             "first-line-number" => {
-                style.start = number(val, i32::MIN as isize).map_err(|why| {
+                let start = number(val, i32::MIN as isize).map_err(|why| {
                     let val = val.diagnostic();
                     DIAG.error(
                         format_args!("'-N NUMBER' invalid starting line number: ‘{val}’{why}"),
                         1,
                     )
-                })?
+                })?;
+                style.start = Some(start);
             }
             "header" => style.header = Some(val),
             "date-format" => style.date = val,
@@ -400,7 +402,8 @@ fn run(args: &[OsString]) -> Result<ExitCode, ExitCode> {
         style.margins = false;
         style.discard = false;
     }
-    let multi = columns_given || style.merge;
+    // One file that -m prints by itself is cut only where a width is given.
+    let multi = columns_given || style.merge && (files.len() > 1 || width_given);
     style.clip = page_width && !uncut;
     if let Some(string) = string {
         // The string replaces what -s asked for. The columns keep their width,
@@ -622,10 +625,11 @@ fn plain(bytes: &[u8], spaces: bool) -> usize {
     end.unwrap_or(bytes.len())
 }
 
-/// The columns a character takes when this many of its column are in use.
-fn advance(c: Option<char>, raw: &[u8], used: usize) -> usize {
+/// The columns a character takes when this many of its column are in use, with a tab stop
+/// every TAB columns.
+fn advance(c: Option<char>, raw: &[u8], used: usize, tab: usize) -> usize {
     match c {
-        Some('\t') => 8 - used % 8,
+        Some('\t') => tab - used % tab,
         Some('\x08') => 0,
         _ => bu_screen::columns(raw),
     }
@@ -703,6 +707,9 @@ impl<W: Write> Row<'_, W> {
         self.sent += shown;
         if sep == b'\t' && column {
             self.pos += 8 - digits % 8;
+        } else if sep == b' ' && self.tabs {
+            // It can become part of a tab, and ends no line.
+            self.pos += 1;
         } else {
             self.out.write_all(&[sep])?;
             if sep == b'\t' {
@@ -783,7 +790,7 @@ impl<W: Write> Row<'_, W> {
                 }
                 continue;
             }
-            let n = advance(u.scalar(), raw, at);
+            let n = advance(u.scalar(), raw, at, 8);
             if u.scalar() == Some('\x08') {
                 self.pos = self.pos.saturating_sub(1);
                 self.sent = self.sent.min(self.pos);
@@ -850,6 +857,7 @@ impl Page {
         inputs: &mut [Input],
         before: usize,
         width: usize,
+        tab: usize,
     ) -> io::Result<()> {
         // A backspace in the cell's first column can leave it.
         let mut col = 0isize;
@@ -872,7 +880,8 @@ impl Page {
                 }
                 let raw;
                 (raw, rest) = rest.split_at(u.width());
-                let n = advance(u.scalar(), raw, if used == 0 { 0 } else { before + used });
+                let at = if used == 0 { 0 } else { before + used };
+                let n = advance(u.scalar(), raw, at, tab);
                 if used + n > width {
                     full = true;
                     break;
@@ -954,7 +963,7 @@ impl Style<'_> {
         // Text that is not cut has tab stops of its own.
         let before = if self.clip { before } else { 0 };
         let titles = bu_screen::columns(&date) + bu_screen::columns(title);
-        let mut first = self.start;
+        let mut first = self.start.unwrap_or(1);
         let mut margin = Vec::new();
         let mut row = Row {
             layout: &self.layout,
@@ -993,7 +1002,9 @@ impl Style<'_> {
                         source.read(&mut inputs, |_| Ok(()))?;
                     }
                 }
-                first += sources.iter().map(|s| s.lines).max().unwrap_or(0) as isize;
+                if self.start.is_none() {
+                    first += sources.iter().map(|s| s.lines).max().unwrap_or(0) as isize;
+                }
                 continue;
             }
             if self.margins {
@@ -1014,8 +1025,10 @@ impl Style<'_> {
                 None
             } else {
                 let mut page = Page::default();
+                let tab = self.layout.input_tab.filter(|&(ch, _)| ch == b'\t');
+                let tab = tab.map_or(8, |(_, stop)| stop);
                 while sources[0].line(&mut inputs)? {
-                    page.hold(&mut sources[0], &mut inputs, before, text_width)?;
+                    page.hold(&mut sources[0], &mut inputs, before, text_width, tab)?;
                 }
                 Some(page)
             };
@@ -1169,7 +1182,7 @@ mod tests {
             feed: false,
             clip: true,
             number: None,
-            start: 1,
+            start: None,
         };
         let mut out = Vec::new();
         style.print(vec![Box::new(input)], files, OsStr::new("-"), &mut out)?;

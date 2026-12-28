@@ -23,6 +23,9 @@ the others without the write permission that MODE does not name: +t gives 1755.
 .B \-v, \-\-verbose
 Print each directory created.
 .SH LIMITS
+A path longer than the system takes in one call, which is 4,096 bytes on Linux, is an
+error, with \-p too.
+.PP
 On FreeBSD and macOS a new directory always takes the group of its parent, and so does
 everything made in it. A set\-group\-ID bit of the parent has no meaning there, and the new
 directory does not get it.
