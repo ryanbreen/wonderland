@@ -377,7 +377,7 @@ impl Volume<'_> {
             .expand()
             .stop();
         let free = (self.first_inode()..=self.inodes())
-            .find(|&n| self.nodes.state(n) & USED == 0 && self.orphan_file() != Some(n));
+            .find(|&n| self.nodes.state(n) & USED == 0 && !self.is_kept(n));
         let Some(n) = free.filter(|_| self.room() > 5) else {
             self.leave(room)?;
             return Ok(None);
@@ -440,13 +440,13 @@ impl Volume<'_> {
         self.pass(4)?;
         // Repeated names may have changed since.
         self.given = None;
-        let special = self.orphan_file();
+
         for g in 0..self.count() {
             self.step(g, self.count())?;
             for i in 0..self.nodes.known(g) {
                 let n = g * self.disk.ipg + i + 1;
                 let state = self.nodes.state(n);
-                if state & USED == 0 || n < self.first_inode() && n != 2 || special == Some(n) {
+                if state & USED == 0 || n < self.first_inode() && n != 2 || self.is_kept(n) {
                     continue;
                 }
                 if self.nodes.found(n) == 0 {

@@ -38,6 +38,8 @@ mod notifications;
 #[cfg(not(target_os = "linux"))]
 pub use deferred::*;
 #[cfg(target_os = "macos")]
+pub(crate) use notifications::pending;
+#[cfg(target_os = "macos")]
 pub use notifications::wait_for_child;
 
 /// FreeBSD discards default SIGCHLD even when blocked. Catch it before

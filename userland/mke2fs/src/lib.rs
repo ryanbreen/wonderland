@@ -285,6 +285,9 @@ fn run<'a>(
         return Err(stopped());
     }
     let mut file = bu_probe::image(image, !dry)?;
+    if !dry {
+        file = bu_ext2::writable(file)?;
+    }
     let there = bu_probe::size(&file)? as usize;
     let start = settings.offset();
     let rest = there.saturating_sub(start);

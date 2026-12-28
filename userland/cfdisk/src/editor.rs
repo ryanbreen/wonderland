@@ -55,7 +55,8 @@ fn rows(t: &Table) -> Vec<Row> {
     rows
 }
 
-fn sectors(input: &[u8], default: usize) -> Result<usize> {
+// A size in bytes, in sectors of SECTOR bytes.
+fn sectors(input: &[u8], default: usize, sector: usize) -> Result<usize> {
     let input = input.trim_ascii();
     if input.is_empty() {
         return Ok(default);
@@ -81,7 +82,7 @@ fn sectors(input: &[u8], default: usize) -> Result<usize> {
         .and_then(|v| v.checked_mul(1 << (10 * power)))
         .filter(|&v| v > 0)
         .ok_or_else(invalid)?;
-    bytes.div_ceil(512).try_into().map_err(|_| invalid())
+    bytes.div_ceil(sector as u128).try_into().map_err(|_| invalid())
 }
 
 // Validate a staged edit before exposing the new layout to the cursor.
@@ -156,9 +157,10 @@ impl Ui {
         let mode = if self.read_only { "  [read-only]" } else { "" };
         self.lines = vec![
             format!(
-                "cfdisk   {}   {} sectors of 512 bytes{mode}",
+                "cfdisk   {}   {} sectors of {} bytes{mode}",
                 table.label(),
-                table.sectors
+                table.sectors,
+                table.sector
             )
             .into_bytes(),
             b"   #       Start         End     Sectors  Type".to_vec(),
@@ -231,8 +233,8 @@ impl Ui {
                 if !logical && slot.is_none() {
                     return Err(Error::other("no free partition slots"));
                 }
-                if let Some(input) = self.prompt(&format!("Partition size [{} bytes]: ", row.size * 512))? {
-                    let size = sectors(&input, row.size)?;
+                if let Some(input) = self.prompt(&format!("Partition size [{} bytes]: ", row.size * table.sector))? {
+                    let size = sectors(&input, row.size, table.sector)?;
                     if size > row.size {
                         return Err(Error::other("partition exceeds free space"));
                     }
@@ -257,8 +259,8 @@ impl Ui {
                     b'b' if table.gpt => return Ok("Boot flags require a DOS label"),
                     b'b' => part.boot = !part.boot,
                     b'r' => {
-                        if let Some(input) = self.prompt(&format!("New size [{} bytes]: ", part.size * 512))? {
-                            part.size = sectors(&input, part.size)?;
+                        if let Some(input) = self.prompt(&format!("New size [{} bytes]: ", part.size * table.sector))? {
+                            part.size = sectors(&input, part.size, table.sector)?;
                         }
                     }
                     _ => if let Some(input) = self.prompt("Type (linux, swap, uefi, lvm, raid, or code): ")? {
@@ -312,7 +314,7 @@ const MENU: &[(u8, &str)] = &[
 pub(super) fn run(
     file: &mut File,
     table: Option<Table>,
-    sectors: usize,
+    [sectors, sector]: [usize; 2],
     read_only: bool,
     color: bool,
 ) -> Result<()> {
@@ -354,7 +356,7 @@ pub(super) fn run(
                 b"q" => return Ok(()),
                 _ => return Err(Error::other("unknown label")),
             };
-            Table::new(sectors, gpt)?
+            Table::new(sectors, gpt, sector)?
         }
     };
     let mut cursor = 0;

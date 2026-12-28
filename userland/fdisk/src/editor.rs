@@ -226,7 +226,7 @@ fn last_sector(t: &Table, answer: &str, start: usize, end: usize) -> Option<usiz
             _ => end.checked_sub(n),
         };
     }
-    let n = usize::try_from(units::parse(rest)?.div_ceil(512)).ok()?;
+    let n = usize::try_from(units::parse(rest)?.div_ceil(t.sector as u64)).ok()?;
     // The first sector after the partition.
     let grain = t.grain();
     if sign == '-' {
@@ -343,7 +343,10 @@ impl<'a, W: Write> Editor<'a, W> {
             tty,
             table: match table {
                 Some(t) => t,
-                None => Table::new(bytes / 512, false)?,
+                None => {
+                    let sector = sfdisk::sector(file, view.sector)?;
+                    Table::new(bytes / sector, false, sector)?
+                }
             },
             changed: label.is_none(),
             asked: 0,
@@ -591,7 +594,7 @@ impl<'a, W: Write> Editor<'a, W> {
             attributes: 0,
             entry: None,
         };
-        let text = change::added(self.table.gpt, i + 1, &new);
+        let text = change::added(&self.table, i + 1, &new);
         let changed = self.changed;
         if logical {
             self.table.add_logical(new)?;
@@ -675,7 +678,7 @@ impl<'a, W: Write> Editor<'a, W> {
         let most = limit - new.start;
         let answer = match self.ask(&format!(
             "\nNew <size>{{K,M,G,T,P}} in bytes or <size>S in sectors (default {}): ",
-            sfdisk::human(most * 512, false)
+            sfdisk::human(most * self.table.sector, false)
         )) {
             Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => {
                 let text = format!("Could not resize partition {}: Operation canceled", i + 1);
@@ -684,9 +687,10 @@ impl<'a, W: Write> Editor<'a, W> {
             answer => answer?,
         };
         let text = answer.strip_prefix('+').unwrap_or(&answer);
+        let sector = self.table.sector as u64;
         let size = |text: &String| match text.strip_suffix(['S', 's']) {
             Some(sectors) => sectors.parse().ok(),
-            None => units::parse(text).map(|n| n.div_ceil(512) as usize),
+            None => units::parse(text).map(|n| n.div_ceil(sector) as usize),
         };
         let size = match text {
             "" => Some(most),
@@ -748,9 +752,16 @@ impl<'a, W: Write> Editor<'a, W> {
         Ok(())
     }
 
+    /// The sectors of the disk, and the bytes of each.
+    fn size(&self) -> [usize; 2] {
+        [self.bytes / self.table.sector, self.table.sector]
+    }
+
     /// A new, empty table.
-    fn label(&mut self, gpt: bool) -> Step<()> {
-        self.table = Table::new(self.bytes / 512, gpt)?;
+    fn label(
+&mut self, gpt: bool) -> Step<()> {
+        let [sectors, sector] = self.size();
+        self.table = Table::new(sectors, gpt, sector)?;
         self.changed = true;
         let text = change::created(&self.table);
         self.say(text.trim_end())?;
@@ -777,7 +788,7 @@ impl<'a, W: Write> Editor<'a, W> {
             }
         };
         let done = change::script(
-            self.bytes / 512,
+            self.size(),
             None,
             change::Plan::Replace(None),
             self.path,
@@ -805,7 +816,7 @@ impl<'a, W: Write> Editor<'a, W> {
         self.changed = true;
         let mut text = change::created(&self.table);
         for (i, p) in self.table.parts() {
-            text += &change::added(self.table.gpt, i, p);
+            text += &change::added(&self.table, i, p);
             text.push('\n')
         }
         self.say(&(text + "Script successfully applied."))?;
@@ -914,7 +925,7 @@ impl<'a, W: Write> Editor<'a, W> {
             details: details || self.view.details,
             ..self.view
         };
-        sfdisk::list(self.out, self.path, self.bytes, Some(&self.table), view)?;
+        sfdisk::list(self.out, self.path, [self.bytes, self.table.sector], Some(&self.table), view)?;
         self.found.list(self.out, &self.table)?;
         Ok(())
     }
@@ -1136,7 +1147,7 @@ fn numbers_join_three_in_a_row() {
 // The reference's answers for a disk of 64 MiB with 51200 sectors in use.
 #[test]
 fn last_sectors_follow_the_reference() {
-    let t = Table::new(131072, false).unwrap();
+    let t = Table::new(131072, false, 512).unwrap();
     let last = |answer, start| last_sector(&t, answer, start, 131071);
     assert_eq!(last("+100", 51200), Some(51300));
     assert_eq!(last("+4M", 51200), Some(59391));

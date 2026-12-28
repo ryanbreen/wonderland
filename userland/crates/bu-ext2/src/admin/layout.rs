@@ -100,6 +100,9 @@ pub(super) const GROUP_SUMS: usize = 1 << 4;
 pub(super) const MANY_FOLDERS: usize = 1 << 5;
 pub(super) const BIGALLOC: usize = 1 << 9;
 pub(super) const METADATA_SUMS: usize = 1 << 10;
+/// Files count what each user, group, and project has.
+pub(super) const QUOTA: usize = 1 << 8;
+pub(super) const PROJECT: usize = 1 << 13;
 /// The file that lists orphans may hold some.
 pub(super) const ORPHANS: usize = 1 << 16;
 /// Those among them that a writer may leave alone: these, large_file,
@@ -406,6 +409,13 @@ impl Disk {
     }
     /// What the bytes of a descriptor say.
     pub(super) fn described(&self, g: usize, d: &[u8]) -> Group {
+        Group {
+            expected: self.group_sum(g, d),
+            ..self.unproved(d)
+        }
+    }
+    /// The same, but for the checksum, which takes the most time.
+    pub(super) fn unproved(&self, d: &[u8]) -> Group {
         let address = |low, high| {
             long(d, low)
                 | if self.desc >= 64 {
@@ -432,7 +442,7 @@ impl Disk {
             unused: number(28, 50),
             flags: word(d, 18),
             sum: word(d, 30),
-            expected: self.group_sum(g, d),
+            expected: None,
             block_map_sum: number(24, 56),
             inode_map_sum: number(26, 58),
         }

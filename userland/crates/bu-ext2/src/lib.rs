@@ -14,7 +14,8 @@ pub use contents::{contents, unread};
 pub use make::{erase, feature as features, Erased, Format, Ground, Medium, Plan, Source, Stats};
 use std::{
     fs::File,
-    io::{self, Error, Read, Result, Seek, SeekFrom, Write},
+    io::{self, Error, Read, Result, Seek, Write},
+    os::unix::fs::FileExt,
     sync::atomic::{AtomicUsize, Ordering::Relaxed},
 };
 /// How many bytes were read and written so far.
@@ -36,17 +37,34 @@ fn put32(b: &mut [u8], p: usize, v: usize) {
     b[p..p + 4].copy_from_slice(&(v as u32).to_le_bytes())
 }
 fn write(f: &mut File, pos: usize, b: &[u8]) -> Result<()> {
-    f.seek(SeekFrom::Start(pos as u64))?;
     MOVED[1].fetch_add(b.len(), Relaxed);
-    f.write_all(b)
+    f.write_all_at(b, pos as u64)
 }
 fn read(f: &mut File, pos: usize, n: usize) -> Result<Vec<u8>> {
     let mut b = vec![0; n];
-    f.seek(SeekFrom::Start(pos as u64))?;
-    f.read_exact(&mut b)?;
-    MOVED[0].fetch_add(n, Relaxed);
+    read_into(f, pos, &mut b)?;
     Ok(b)
 }
+fn read_into(f: &File, pos: usize, b: &mut [u8]) -> Result<()> {
+    f.read_exact_at(b, pos as u64)?;
+    MOVED[0].fetch_add(b.len(), Relaxed);
+    Ok(())
+}
+
+/// Refuse a device that the kernel only reads, before anything is said to be done to it.
+pub fn writable(file: File) -> Result<File> {
+    #[cfg(any(target_os = "linux", target_os = "breenix"))]
+    {
+        use std::os::{fd::AsFd, unix::fs::FileTypeExt};
+        let device = file.metadata()?.file_type().is_block_device();
+        if device && bu_sys::disk::Block::ReadOnly.apply(file.as_fd())? & 0xffff_ffff != 0 {
+            return Err(Error::from_raw_os_error(EPERM));
+        }
+    }
+    Ok(file)
+}
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+const EPERM: i32 = 1;
 
 fn bad() -> Error {
     Error::other("invalid or unsupported ext2 metadata")

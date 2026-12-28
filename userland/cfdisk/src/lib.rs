@@ -27,7 +27,7 @@ const HELP: &str = "Usage: cfdisk [OPTIONS] [IMAGE]
 Wonderland editor for MBR or GPT. A disk that is in use opens for reading alone.
   -r, --read-only    prohibit saving the table
   -z, --zero         begin with a blank table in memory
-  -b, --sector-size SIZE   use 512-byte sectors
+  -b, --sector-size SIZE   take sectors of SIZE bytes, whatever the disk says
   -L, --color[=WHEN]       highlight the selection (auto, always, or never)
       --lock[=MODE]        request an exclusive lock (yes, no, or nonblock)
   -h, --help         show these instructions
@@ -60,7 +60,7 @@ fn run(args: &[OsString]) -> Result<ExitCode> {
     let mut read_only = false;
     let mut blank = false;
     let mut color = std::env::var_os("NO_COLOR").is_none();
-    let mut lock = None;
+    let (mut lock, mut sector) = (None, None);
     for option in parsed.options {
         let value = option.value.map(OsStr::as_bytes);
         match option.name {
@@ -89,8 +89,9 @@ fn run(args: &[OsString]) -> Result<ExitCode> {
                     }
                 }
             }
-            "sector-size" if value != Some(b"512") => {
-                return Err(Error::other("only 512-byte sectors are supported"))
+            "sector-size" => {
+                let value = String::from_utf8_lossy(value.unwrap_or_default());
+                sector = Some(sfdisk::sector_size(value.strip_prefix('=').unwrap_or(&value))?);
             }
             _ => (),
         }
@@ -134,7 +135,7 @@ fn run(args: &[OsString]) -> Result<ExitCode> {
     let table = if blank {
         None
     } else {
-        sfdisk::load_grown(&mut file)?
+        sfdisk::load_grown(&mut file, sector)?
     };
     if let (false, None, Some(other)) = (blank, &table, other_label(&mut file)?) {
         return Err(Error::other(format!(
@@ -142,8 +143,9 @@ fn run(args: &[OsString]) -> Result<ExitCode> {
         )));
     }
     sfdisk::notes(table.as_ref())?;
-    let bytes = bu_probe::size(&file)?;
-    editor::run(&mut file, table, (bytes / 512) as usize, read_only, color)?;
+    let sector = sfdisk::sector(&file, sector)?;
+    let sectors = bu_probe::size(&file)? as usize / sector;
+    editor::run(&mut file, table, [sectors, sector], read_only, color)?;
     Ok(ExitCode::SUCCESS)
 }
 
@@ -166,9 +168,10 @@ fn dump(table: &Table, path: &OsStr) -> Result<()> {
     let mut script = Vec::new();
     writeln!(
         script,
-        "label: {}\nlabel-id: {}\nunit: sectors\nsector-size: 512",
+        "label: {}\nlabel-id: {}\nunit: sectors\nsector-size: {}",
         table.label(),
-        table.id
+        table.id,
+        table.sector
     )?;
     if table.gpt {
         writeln!(

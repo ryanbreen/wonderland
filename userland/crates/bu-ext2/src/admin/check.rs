@@ -6,6 +6,7 @@ mod copies;
 #[cfg(test)]
 mod damage;
 mod edit;
+mod features;
 mod folders;
 mod groups;
 mod inodes;
@@ -17,6 +18,7 @@ mod names;
 mod orphans;
 mod pack;
 mod pages;
+mod quota;
 mod remade;
 mod resize;
 mod tree;
@@ -30,6 +32,7 @@ use super::*;
 use crate::crc::inode_sum;
 pub(super) use copies::{load, Source};
 pub(super) use edit::Editor;
+pub(super) use features::{rework, Work};
 pub(super) use inodes::kind as kind_of;
 pub(super) use journal::{high, put_high, Log, COMMIT, DESCRIPTOR, ESCAPED, MAGIC, REVOKE};
 use lost::places;
@@ -132,6 +135,8 @@ pub enum Event<'a> {
     /// Something that only a check without questions says after the name.
     Told(&'a str),
     Line(&'a str),
+    /// The same, among the errors.
+    Warning(&'a str),
     /// What was asked about before, for all of a kind, and what was done.
     Settled(&'a str, &'static str),
     /// Something is wrong. The answer says whether to repair it.
@@ -319,6 +324,9 @@ const RESTRICT: usize = SPARSE
     | MANY_FOLDERS
     | 1 << 6 // extra_isize
     | METADATA_SUMS
+    | QUOTA
+    | 1 << 12 // read-only
+    | PROJECT
     | ORPHANS;
 
 /// Refuse a superblock with a feature that this check does not know.
@@ -327,10 +335,11 @@ fn understood(sb: &[u8]) -> Result<()> {
     if unknown.is_empty() {
         return Ok(());
     }
-    Err(Error::new(
-        ErrorKind::Unsupported,
-        format!("the filesystem has features that are not supported here: {unknown}"),
-    ))
+    Err(unsupported(&unknown))
+}
+fn unsupported(features: &str) -> Error {
+    let text = format!("the filesystem has features that are not supported here: {features}");
+    Error::new(ErrorKind::Unsupported, text)
 }
 /// What is asked of a check.
 pub struct Request<'a> {
@@ -501,13 +510,14 @@ impl<'a> Volume<'a> {
         Ok(false)
     }
     fn passes(&mut self) -> Result<()> {
-        let passes: [fn(&mut Self) -> Result<()>; 6] = [
+        let passes: [fn(&mut Self) -> Result<()>; 7] = [
             Self::inodes_pass,
             Self::folders_pass,
             Self::tree_pass,
             Self::names_pass,
             Self::links_pass,
             Self::groups,
+            Self::quotas,
         ];
         let mut next = 0;
         let mut rounds = 0;
@@ -576,9 +586,6 @@ impl<'a> Volume<'a> {
                     desc,
                     desc != 0 && !(desc.is_power_of_two() && desc <= 1024),
                 ),
-                ("usr_quota_inum", long(sb, 576), long(sb, 576) != 0),
-                ("grp_quota_inum", long(sb, 580), long(sb, 580) != 0),
-                ("prj_quota_inum", long(sb, 620), long(sb, 620) != 0),
                 (
                     "orphan_file_inum",
                     long(sb, 640),
@@ -983,7 +990,7 @@ pub(super) mod tests {
     pub(in crate::admin) fn volume(name: &str) -> (File, usize, usize) {
         volume_of(name, Format::default())
     }
-    fn volume_of(name: &str, options: Format) -> (File, usize, usize) {
+    pub(super) fn volume_of(name: &str, options: Format) -> (File, usize, usize) {
         let mut f = image(name, options);
         let sb = read(&mut f, 1024, 1024).unwrap();
         let table = long(&read(&mut f, 2048, 32).unwrap(), 8) * 1024;
@@ -1057,7 +1064,7 @@ pub(super) mod tests {
     }
 
     /// A new volume of 4 MiB.
-    pub(super) fn image(name: &str, options: Format) -> File {
+    pub(in crate::admin) fn image(name: &str, options: Format) -> File {
         filled(name, options, None)
     }
     /// The same with the files of a folder.
@@ -1116,7 +1123,7 @@ pub(super) mod tests {
         let (mut f, node, _) = volume("settled");
         for (at, value) in [
             // The superblock: reserved blocks, clusters, the first inode, a
-            // journal elsewhere, the group's size, and quotas.
+            // journal elsewhere, and the group's size.
             (1024 + 8, 2049),
             (1024 + 28, 1),
             (1024 + 36, 100),
@@ -1124,7 +1131,6 @@ pub(super) mod tests {
             (1024 + 208, 1),
             (1024 + 252, 48 << 16),
             (1024 + 372, 32),
-            (1024 + 576, 12),
         ] {
             let was = read(&mut f, at, 4).unwrap();
             write(&mut f, at, &(value as u32).to_le_bytes()).unwrap();
@@ -1134,8 +1140,9 @@ pub(super) mod tests {
             write(&mut f, at, &was).unwrap();
         }
         // Room for groups without their feature is taken away, and where a journal
-        // is named, there is one in the end.
-        for (at, value, right) in [(1024 + 206, 0x0101u16, 0), (1024 + 224, 12, 8)] {
+        // is named, there is one in the end. A file of quota is not, without the feature.
+        let wrong = [(1024 + 206, 0x0101u16, 0), (1024 + 224, 12, 8), (1024 + 576, 12, 0)];
+        for (at, value, right) in wrong {
             write(&mut f, at, &value.to_le_bytes()).unwrap();
             assert!(repair(&mut f).unwrap().repaired);
             assert!(!repair(&mut f).unwrap().repaired);

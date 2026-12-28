@@ -199,7 +199,8 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, prog: &OsStr, name: &str) -> Result
         writeln!(err)?;
         Ok(8)
     };
-    let mut f = match bu_probe::image(Path::new(path), mode != Mode::Read) {
+    let opened = bu_probe::image(Path::new(path), mode != Mode::Read);
+    let mut f = match opened.and_then(|f| if mode == Mode::Read { Ok(f) } else { bu_ext2::writable(f) }) {
         Ok(f) => f,
         Err(e) => {
             match e.kind() {
@@ -316,6 +317,11 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, prog: &OsStr, name: &str) -> Result
                     None => text,
                 };
                 writeln!(out, "{text}")?;
+                return Ok(true);
+            }
+            Event::Warning(text) => {
+                out.flush()?;
+                writeln!(bu_sys::messages(), "{text}")?;
                 return Ok(true);
             }
             Event::Settled(text, done) => {
@@ -466,6 +472,10 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, prog: &OsStr, name: &str) -> Result
                         named(out, &[], ": ")?;
                     }
                     writeln!(out, "{NO_SUPERBLOCK}")?;
+                    // It can be something else that is no wreck at all.
+                    if bu_ext2::history(&mut f).is_err() {
+                        let _ = bu_ext2::contents(out, &mut f, 0, path);
+                    }
                     e.to_string()
                 }
                 _ => {
