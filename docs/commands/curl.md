@@ -689,7 +689,7 @@ As in the original, `-r` does nothing here, and the whole file comes. `-C` leave
 
 A host in a URL can have letters that are not ASCII, in UTF-8 whatever the locale is, and DNS gets the name in its ASCII form (RFC 3492), after the changes that UTS 46 has for Unicode 17. The case of the letters does not count, and a letter with a mark of its own is the same as one accented letter. A name with a character that no name can have is refused, and so is one where a character that joins letters has none to join. The original leaves such a character out, and takes one that stands for a slash. Escapes such as %41 stand for their characters. An IPv4 address can have fewer than four numbers, which can be octal or hexadecimal, so 127.1 and 0x7f000001 are 127.0.0.1. The request, a proxy, and `-w` get the usual form.
 
-A name comes from `/etc/hosts`, or from the name servers in `/etc/resolv.conf`, by the rules of resolv.conf(5). Built as a static program for Linux, as with the musl targets, the command reads neither nsswitch.conf(5) nor gai.conf(5), so no other service gives it a name.
+A name comes from `/etc/hosts`, or from the name servers in `/etc/resolv.conf`, by the rules of resolv.conf(5). On Linux, the other sources of nsswitch.conf(5) and the words in brackets there count too, as [getent(1)](getent.md) says, and gai.conf(5) has a say in the order of the addresses.
 
 ## Files of this computer
 

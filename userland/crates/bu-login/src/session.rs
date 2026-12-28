@@ -154,6 +154,10 @@ impl Entry {
     pub fn password_usable(&self) -> bool {
         bu_crypt::can_check(self.hash.as_bytes())
     }
+    /// Whether nobody can check the hash for want of the program that has its method.
+    pub fn lacks_program(&self) -> bool {
+        self.check(b"").lacks
+    }
     /// Whether the account has no password at all.
     pub fn empty(&self) -> bool {
         self.hash.is_empty()
@@ -229,8 +233,7 @@ pub fn holds_password(root: &Path, name: &str) -> bool {
     })
 }
 
-/// Whether some account that is not locked has a hash of a method that this build
-/// does not know.
+/// Whether some account that is not locked has a hash of a method that nobody here has.
 pub fn unknown_methods(root: &Path) -> bool {
     let text = password_rows(root);
     let mut fields = text.split(|&b| b == b'\n').filter_map(|row| row.split(|&b| b == b':').nth(1));

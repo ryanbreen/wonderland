@@ -9,7 +9,7 @@ Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 21 of its [22 
 > [!NOTE]
 > **Limits:** With `QUOTING_STYLE=escape`, %N puts a backslash before a space, as [ls(1)](ls.md) does. The original leaves the space alone.
 >
-> An owner or a group whose name cannot be found is shown as UNKNOWN. [id(1)](id.md) says which sources of names a static program can ask on Linux.
+> An owner or a group whose name cannot be found is shown as UNKNOWN. [id(1)](id.md) says which sources of names there are on Linux.
 
 ## Examples
 

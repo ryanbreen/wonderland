@@ -9,7 +9,7 @@ Compared with **OpenSSH 10.0p1**, the version in Debian 13, in 43 of its [44 tes
 **Where it works:** Linux: yes · macOS: only checks its settings · FreeBSD: only checks its settings · Breenix: yes
 
 > [!NOTE]
-> **What's missing:** Logins with security keys or through PAM, and tunnels. The yescrypt hashes that Debian's `passwd` makes are checked only on Linux, with the system's libcrypt. A [static build](../../README.md#passwords-and-static-binaries) refuses a login with such a password. `sshd` warns about a setting that it cannot carry out, or refuses to start with it. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. [Limits](#limits) has more.
+> **What's missing:** Logins with security keys or through PAM, and tunnels. The yescrypt hashes that Debian's `passwd` makes need [another program](../../README.md#passwords-of-debian). `sshd` warns about a setting that it cannot carry out, or refuses to start with it. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. [Limits](#limits) has more.
 
 > [!WARNING]
 > This server has had no outside audit. Do not rely on it to protect secrets, and do not put it in place of the system's own.
@@ -226,7 +226,7 @@ Breenix's sshd takes two more options, which its own tests use. Other systems re
 
 ## Limits
 
-sshd has no PAM, and so no other way to check a password than shadow(5). It checks hashes of SHA512 (`$6$`), SHA256, bcrypt, scrypt, MD5, DES, and NT in every build. Only a Linux build that is not static also checks the yescrypt (`$y$`) that Debian's passwd writes. With any other hash, the login is refused and the log says why. [passwd(5)](passwd.5.md) says more.
+sshd has no PAM, and so no other way to check a password than shadow(5). It checks hashes of SHA512 (`$6$`), SHA256, bcrypt, scrypt, MD5, DES, and NT. For the yescrypt (`$y$`) that Debian's passwd writes, it needs another program, `/usr/libexec/yescrypt-hash`. With any other hash, the login is refused and the log says why. [passwd(5)](passwd.5.md) says more.
 
 The answer to a wrong password waits for `FAIL_DELAY`, or for the check of the password if that takes longer. Then, as on a slow machine with a short `FAIL_DELAY` and a very long password, the time can tell that there is an account with an old and fast kind of hash.
 

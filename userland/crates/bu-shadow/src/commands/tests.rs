@@ -10,7 +10,7 @@ fn passwd_default_cost() {
     let secret = Secret(b"new\xffpassword".to_vec());
     let mut ask = |_: &str| Ok(Secret(secret.0.clone()));
     let field = passwords::new_password(6, None, &mut passwords::aloud, &mut ask).unwrap();
-    assert!(field.starts_with(b"$6$rounds=500000$"));
+    assert!(usual(&field));
 }
 
 #[test]
@@ -21,7 +21,7 @@ fn chpasswd_default_cost() {
         operands: vec![],
     });
     passwords::batch_from(Path::new("/"), &mut db, &args, &b"ann:new\xffpassword\n"[..]).unwrap();
-    assert!(db.passwords[0][1].starts_with(b"$6$rounds=500000$"));
+    assert!(usual(&db.passwords[0][1]));
 }
 
 /// Options come before login.defs, whose method counts for chpasswd with -P only.
@@ -43,18 +43,44 @@ fn login_defs_names_the_method_and_its_rounds() {
         text.rsplitn(3, '$').last().unwrap().to_string()
     };
     assert_eq!(method("chgpasswd", &[], &config), "$5$rounds=7000");
-    assert_eq!(method("chpasswd", &[], &config), "$6$rounds=7000");
     assert_eq!(method("chpasswd", &[("prefix", "/x")], &config), "$5$rounds=7000");
+    // The original leaves this one to PAM, which has yescrypt.
+    let own = if yescrypt() { "$y$j9T" } else { "$6$rounds=7000" };
+    assert_eq!(method("chpasswd", &[], &config), own);
     let sha = ("crypt-method", "SHA512");
     assert_eq!(method("chgpasswd", &[sha], &config), "$6$rounds=7000");
     assert_eq!(method("chgpasswd", &[sha, ("sha-rounds", "2000")], &config), "$6$rounds=2000");
     let mut config = edit::Defaults::default();
     config.parse(b"ENCRYPT_METHOD YESCRYPT\n");
-    assert_eq!(method("chgpasswd", &[], &config), "$6$rounds=500000");
-    assert_eq!(method("gpasswd", &[], &config), "$6$rounds=500000");
+    for tool in ["chgpasswd", "gpasswd", "chpasswd"] {
+        assert!(usual(format!("{}$", method(tool, &[], &config)).as_bytes()));
+    }
+    if yescrypt() {
+        // The costs are Debian 13's. The rounds of the SHA methods say nothing about them.
+        let own = ("crypt-method", "YESCRYPT");
+        for (text, options, wanted) in [
+            (&b"SHA_CRYPT_MIN_ROUNDS 500000\n"[..], &[own][..], "$y$j9T"),
+            (b"SHA_CRYPT_MAX_ROUNDS 5000\nENCRYPT_METHOD YESCRYPT\n", &[], "$y$j9T"),
+            (b"YESCRYPT_COST_FACTOR 1\n", &[own], "$y$j75"),
+            (b"YESCRYPT_COST_FACTOR 7\n", &[own, ("sha-rounds", "2")], "$y$j85"),
+            (b"YESCRYPT_COST_FACTOR 1\n", &[own, ("sha-rounds", "0")], "$y$j9T"),
+        ] {
+            let mut config = edit::Defaults::default();
+            config.parse(text);
+            assert_eq!(method("chgpasswd", options, &config), wanted, "{options:?}");
+        }
+    }
     let mut config = edit::Defaults::default();
     config.parse(b"MD5_CRYPT_ENAB yes\n");
     assert!(method("gpasswd", &[], &config).starts_with("$1"));
+}
+
+fn yescrypt() -> bool {
+    cfg!(target_os = "linux") && bu_crypt::has_yescrypt()
+}
+/// Whether a hash is of the method for new passwords here.
+fn usual(hash: &[u8]) -> bool {
+    hash.starts_with(if yescrypt() { &b"$y$j9T$"[..] } else { b"$6$rounds=500000$" })
 }
 
 fn password_db() -> Db {
@@ -71,11 +97,11 @@ fn renewal_default_cost() {
     let mut db = password_db();
     let old = Secret(b"old password".to_vec());
     let new = Secret(b"new\xffpassword".to_vec());
-    db.passwords[0][1] = passwords::Method::default().hash(&old.0).unwrap();
+    db.passwords[0][1] = passwords::Method::usual("passwd").hash(&old.0).unwrap();
     let mut answers = [&old, &new, &new].into_iter();
     let mut ask = |_: &str| Ok(Secret(answers.next().unwrap().0.clone()));
     renew_row(Path::new("/"), &mut db, "ann", false, &mut ask).unwrap();
-    assert!(db.passwords[0][1].starts_with(b"$6$rounds=500000$"));
+    assert!(usual(&db.passwords[0][1]));
     passwords::verify(&db.passwords[0][1], &new).unwrap();
 }
 
@@ -90,7 +116,7 @@ fn a_renewal_needs_a_password_and_quietly_gives_the_reason() {
     assert_eq!(why.to_string(), "The account has no password, and only root can give it one.");
     assert!(db == before);
 
-    db.passwords[0][1] = passwords::Method::default().hash(b"Old-word-1").unwrap();
+    db.passwords[0][1] = passwords::Method::usual("passwd").hash(b"Old-word-1").unwrap();
     let mut answers = [&b"Old-word-1"[..], b"New-word-2", b"New-word-3"].into_iter();
     let mut ask = |_: &str| Ok(Secret(answers.next().unwrap().to_vec()));
     let why = renew_row(Path::new("/"), &mut db, "ann", true, &mut ask).unwrap_err();
@@ -104,7 +130,7 @@ fn a_minimum_age_holds_no_password_of_passwd() {
     fs::write(root.join("etc/login.defs"), b"PASS_MIN_DAYS 5\n").unwrap();
     let mut db = password_db();
     db.passwords.clear();
-    db.users[0][1] = passwords::Method::default().hash(b"Old-word-1").unwrap();
+    db.users[0][1] = passwords::Method::usual("passwd").hash(b"Old-word-1").unwrap();
     let mut answers = [&b"Old-word-1"[..], b"New-word-2", b"New-word-2"].into_iter();
     renew_row(&root, &mut db, "ann", false, &mut |_| Ok(Secret(answers.next().unwrap().to_vec()))).unwrap();
     let today = ac::today().to_string().into_bytes();
@@ -120,12 +146,12 @@ fn a_first_password_fills_only_an_install_lock_or_an_empty_field() {
         db.passwords[0][1] = field.to_vec();
         db.passwords[0][2] = b"1".to_vec();
         first_row(Path::new("/"), &mut db, "ann", &new).unwrap();
-        assert!(db.passwords[0][1].starts_with(b"$6$rounds=500000$"));
+        assert!(usual(&db.passwords[0][1]));
         passwords::verify(&db.passwords[0][1], &new).unwrap();
         assert_eq!(db.passwords[0][2], ac::today().to_string().into_bytes());
     }
     // A hash, an administrator's lock in front of one, `*`, and any other lock stay as they are.
-    let set = passwords::Method::default().hash(b"old password").unwrap();
+    let set = passwords::Method::usual("passwd").hash(b"old password").unwrap();
     let locked = [&b"!"[..], &set].concat();
     for field in [set, locked, b"*".to_vec(), b"!!".to_vec(), b"!*".to_vec()] {
         let mut db = password_db();
@@ -1414,8 +1440,9 @@ fn batch_cost_and_opaque_bytes() {
     let db = snapshot(&root).unwrap();
     assert_eq!(db.users[0][4], b"note\xfe");
     let group = &db.secrets.as_ref().unwrap()[0][1];
+    // The login.defs of an offline tree has a say in newusers, and this tree has none.
+    assert!(db.passwords[0][1].starts_with(b"$6$rounds=500000$"));
     for field in [&db.passwords[0][1], group] {
-        assert!(field.starts_with(b"$6$rounds=500000$"));
         passwords::verify(field, &Secret(b"abcdefgh\xff".to_vec())).unwrap();
     }
     assert_ne!(group, &db.passwords[0][1]);
@@ -1646,7 +1673,7 @@ fn accounts_without_shadow_can_change() {
 #[test]
 fn a_password_that_has_to_be_changed_can_be() {
     let today = ac::today();
-    let hash = String::from_utf8(passwords::Method::default().hash(b"Old-word-1").unwrap()).unwrap();
+    let hash = String::from_utf8(passwords::Method::usual("passwd").hash(b"Old-word-1").unwrap()).unwrap();
     for (last, min, max, inactive, taken) in [
         (today - 5, "20", "99999", "", false),
         (today - 5, "20", "3", "", true),

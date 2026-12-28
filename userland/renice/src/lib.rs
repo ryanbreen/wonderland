@@ -82,13 +82,18 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>, out: &mut bu_diag::Report
             b"-u" | b"--user" => Scope::User,
             _ => {
                 // A user can have a name of digits, which then means that user.
-                let named = matches!(scope, Scope::User)
-                    .then(|| Table::Users.id_of(arg.as_encoded_bytes()));
-                let id = named.flatten().or_else(|| {
+                let named = match scope {
+                    Scope::User => Table::Users.named_id(arg.as_encoded_bytes()),
+                    _ => Ok(None),
+                };
+                let number = || {
                     // The original takes the lower half of a larger one, which can be 0.
                     let id = i32::try_from(number(arg.as_encoded_bytes())?).ok()?;
                     u32::try_from(id).ok()
-                });
+                };
+                // One that a directory has without telling its ID is not known, and the reason says so.
+                let why = named.as_ref().err().map(|why| format!(": {why}")).unwrap_or_default();
+                let id = named.map_or(None, |id| id.or_else(number));
                 let kind = match scope {
                     Scope::Process => "process ID",
                     Scope::Group => "process group ID",
@@ -100,7 +105,7 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>, out: &mut bu_diag::Report
                         _ => format!("bad {kind} value: "),
                     };
                     let line =
-                        [b"renice: ", what.as_bytes(), arg.as_encoded_bytes(), b"\n"].concat();
+                        [b"renice: ", what.as_bytes(), arg.as_encoded_bytes(), why.as_bytes(), b"\n"].concat();
                     let _ = std::io::stderr().lock().write_all(&line);
                     failed = true;
                     continue;

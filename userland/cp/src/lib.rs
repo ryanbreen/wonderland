@@ -536,19 +536,19 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
                 None => return d.error(format!("invalid mode {}", bu_quote::locale(s)), 1),
             },
             "owner" => match chown::user(o.value.unwrap()) {
-                Some((n, _)) => install.owner = Some(n),
-                None => {
+                Ok((n, _)) => install.owner = Some(n),
+                Err(why) => {
                     return d.error(
-                        format!("invalid user {}", bu_quote::diagnostic(o.value.unwrap())),
+                        format!("invalid user {}{why}", bu_quote::diagnostic(o.value.unwrap())),
                         1,
                     )
                 }
             },
             "group" => match chown::group(o.value.unwrap()) {
-                Some(n) => install.group = Some(n),
-                None => {
+                Ok(n) => install.group = Some(n),
+                Err(why) => {
                     return d.error(
-                        format!("invalid group {}", bu_quote::diagnostic(o.value.unwrap())),
+                        format!("invalid group {}{why}", bu_quote::diagnostic(o.value.unwrap())),
                         1,
                     )
                 }

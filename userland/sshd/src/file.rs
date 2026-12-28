@@ -14,7 +14,7 @@ use std::{
     cell::OnceCell,
     ffi::OsStr,
     fs, io,
-    net::{IpAddr, SocketAddr, ToSocketAddrs},
+    net::{IpAddr, SocketAddr},
     os::unix::ffi::OsStrExt,
     path::Path,
     rc::Rc,
@@ -68,7 +68,7 @@ fn name_of(ip: IpAddr) -> Option<Vec<u8>> {
         note!("Nasty PTR record \"{text}\" is set up for {ip}, ignoring");
         return None;
     }
-    let mut back = (&*text, 0).to_socket_addrs().into_iter().flatten();
+    let mut back = bu_inet::endpoints(&name, 0).into_iter().flatten();
     let found = back.any(|there| there.ip().to_canonical() == ip.to_canonical());
     if !found {
         note!("sshd: {ip} has the name {text}, which does not lead back to it");

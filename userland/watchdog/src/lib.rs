@@ -11,7 +11,7 @@ use std::{
     ffi::{OsStr, OsString},
     fs::{File, TryLockError},
     io::{self, Read, Write},
-    net::{IpAddr, Ipv4Addr, ToSocketAddrs, UdpSocket},
+    net::UdpSocket,
     os::unix::{ffi::OsStrExt, fs::OpenOptionsExt},
     path::Path,
     process::ExitCode,
@@ -270,18 +270,10 @@ impl Daemon {
         for name in std::mem::take(&mut self.config.pings) {
             // Only an address: a name would need the network that this is to check.
             let numeric = name[0].is_ascii_digit() && name.iter().all(|b| b.is_ascii_hexdigit() || b"xX.".contains(b));
-            let found = std::str::from_utf8(&name).ok().filter(|_| numeric).and_then(|name| {
-                let mut found = (name, 0).to_socket_addrs().ok()?;
-                found.find_map(|address| match address.ip() {
-                    IpAddr::V4(address) => Some(address),
-                    IpAddr::V6(_) => None,
-                })
-            });
-            let Some(address) = found else {
+            let Some(address) = bu_inet::inet_aton(&name).filter(|_| numeric) else {
                 say!(self.log, ERR, "unknown host ", name);
                 return Err(ExitCode::FAILURE);
             };
-            let address: Ipv4Addr = address;
             let target = Target { name, ..Target::default() };
             self.pings.push(Ping { target, address });
         }
