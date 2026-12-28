@@ -18,13 +18,14 @@ use crate::{
     resolver::Resolver,
     sessions::Memory,
     split::Shares,
+    status::Staplers,
     tls::Cache,
     upstream::Group,
     userid,
     value::{Names, Pattern, Value, Var},
 };
 use bu_time::Zone;
-use bu_tls::Version;
+use bu_tls::{server::Asks, Version};
 use std::{
     cell::RefCell, collections::HashMap, net::IpAddr, ops::RangeInclusive, rc::Rc, time::Duration,
 };
@@ -465,6 +466,11 @@ settings! {
     ssl_session_timeout: Duration = seconds(300);
     ssl_stapling: bool = false;
     ssl_stapling_file: Option<Vec<u8>> = None;
+    ssl_stapling_responder: Option<Vec<u8>> = None;
+    ssl_stapling_verify: bool = false;
+    ssl_ocsp: Asks = Asks::None;
+    ssl_ocsp_responder: Option<Vec<u8>> = None;
+    ssl_ocsp_cache: Option<Vec<u8>> = None;
     access_log: Rc<Vec<AccessLog>> = Rc::default();
     open_log_file_cache: Option<Rc<log::Cache>> = None;
     error_log: Rc<Vec<(LogFile, Level)>> = Rc::default();
@@ -929,6 +935,8 @@ pub struct Config {
     pub groups: Vec<Rc<Group>>,
     /// What the workers share.
     pub memory: Memory,
+    /// What authorities say of the certificates of the servers.
+    pub staplers: Staplers,
     /// Whether there are private keys in the memory of this process.
     pub has_keys: bool,
     /// The pid file, once it is written.

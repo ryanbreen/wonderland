@@ -28,7 +28,7 @@ use crate::{
     value::{self, target, variable_name, Pattern, Value},
 };
 use bu_sys::accounts;
-use bu_tls::Version;
+use bu_tls::{server::Asks, Version};
 pub use charset::check as check_charsets;
 pub use process::check_pools;
 use std::{ffi::OsStr, net::IpAddr, os::unix::ffi::OsStrExt, rc::Rc, time::Duration};
@@ -573,10 +573,20 @@ table! {
     "ssl_session_timeout" TOP, 1..1, Time(|s| &mut s.ssl_session_timeout);
     "ssl_stapling" TOP, 1..1, Flag(|s| &mut s.ssl_stapling);
     "ssl_stapling_file" TOP, 1..1, Simple(|r, _, w| file(r, "ssl_stapling_file", w, |s| &mut s.ssl_stapling_file));
-    // Nobody asks a responder here, and the original does not look at an answer from a file.
-    "ssl_stapling_verify" TOP, 1..1, Simple(|_, _, w| {
-        flag("ssl_stapling_verify", &w[0]).map(drop).map_err(Into::into)
+    "ssl_stapling_responder" TOP, 1..1, Simple(|r, _, w| {
+        let url = Some(w[0].clone());
+        put(&mut r.said().ssl_stapling_responder, "ssl_stapling_responder", url)
     });
+    // As in the original, nobody looks at an answer from a file.
+    "ssl_stapling_verify" TOP, 1..1, Flag(|s| &mut s.ssl_stapling_verify);
+    "ssl_ocsp" TOP, 1..1, Simple(|r, _, w| {
+        let asks = choice(&w[0], &[("off", Asks::None), ("on", Asks::All), ("leaf", Asks::First)])?;
+        put(&mut r.said().ssl_ocsp, "ssl_ocsp", asks)
+    });
+    "ssl_ocsp_responder" TOP, 1..1, Simple(|r, _, w| {
+        put(&mut r.said().ssl_ocsp_responder, "ssl_ocsp_responder", Some(w[0].clone()))
+    });
+    "ssl_ocsp_cache" TOP, 1..1, Simple(ssl_ocsp_cache);
     "ssl_early_data" TOP, 1..1, Simple(|_, _, w| only_off("ssl_early_data", w));
     "ssl_verify_client" TOP, 1..1, Simple(|r, _, w| {
         let demand = choice(&w[0], &[
@@ -995,6 +1005,24 @@ fn ssl_session_cache(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> O
         "ssl_session_cache",
         cache,
     )
+}
+fn ssl_ocsp_cache(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
+    let word = &words[0];
+    let wrong = || format!("invalid OCSP cache \"{}\"", text(word));
+    let parts: Vec<&[u8]> = word.split(|byte| *byte == b':').collect();
+    let cache = match &parts[..] {
+        [b"off"] => None,
+        [b"shared", name, size] if !name.is_empty() => {
+            let size = units::size(size).ok_or_else(wrong)?;
+            if size < 8 * 4096 {
+                return Err(format!("OCSP cache \"{}\" is too small", text(word)).into());
+            }
+            zone(reader, name, Some(size as usize), Use::Statuses)?;
+            Some(name.to_vec())
+        }
+        _ => return Err(wrong().into()),
+    };
+    put(&mut reader.said().ssl_ocsp_cache, "ssl_ocsp_cache", cache)
 }
 /// Memory that the workers share, which more than one directive can name. The answer is its
 /// number.

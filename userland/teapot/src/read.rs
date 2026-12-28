@@ -16,6 +16,7 @@ use crate::{
     proxy::To,
     refused,
     sessions::{Declared, Memory},
+    status::Staplers,
     tls,
     upstream::Group,
     value::{Names, Pattern, Value},
@@ -52,8 +53,10 @@ impl From<&str> for Fault {
     }
 }
 pub type Outcome = Result<(), Fault>;
-/// What the servers share, whether there are keys, and the groups of other servers.
-type Finished = (Memory, bool, Vec<Rc<Group>>);
+/// What the servers share, whether there are keys, and what authorities say of certificates.
+type Furnished = (Memory, bool, Staplers);
+/// The same, and the groups of other servers.
+type Finished = (Furnished, Vec<Rc<Group>>);
 
 /// What there is to tell once every line of a configuration was read, and none is wrong.
 pub const HOLDS: &str = "syntax is ok";
@@ -323,8 +326,8 @@ impl Reader<'_> {
         Ok(())
     }
 
-    /// Read what TLS needs. The answer has what the servers share, and whether there are keys.
-    fn furnish(&mut self, before: Option<&Memory>) -> Result<(Memory, bool), Fault> {
+    /// Read what TLS needs.
+    fn furnish(&mut self, before: Option<&Memory>) -> Result<Furnished, Fault> {
         let named = |server: &Server| tls::Named {
             settings: Rc::clone(&self.nodes[server.node].settings),
             names: server.names.clone(),
@@ -369,6 +372,7 @@ impl Reader<'_> {
             known: Default::default(),
             callers: Default::default(),
             outward: Default::default(),
+            staplers: Staplers::default(),
             tell: self.tell,
         };
         maker.furnish(&mut self.sites, &servers)?;
@@ -383,7 +387,8 @@ impl Reader<'_> {
                 settings.tls = Some(made);
             }
         }
-        Ok((memory, has_keys))
+        let staplers = maker.staplers;
+        Ok((memory, has_keys, staplers))
     }
 
     fn finish(&mut self, before: Option<&Memory>) -> Result<Finished, Fault> {
@@ -445,8 +450,7 @@ impl Reader<'_> {
             return fail(&format!("zero size shared memory zone \"{name}\""));
         }
         self.make_folders()?;
-        let (memory, has_keys) = furnished;
-        Ok((memory, has_keys, groups))
+        Ok((furnished, groups))
     }
     /// Make the folders for the bodies that are too large for memory. Those that no directive
     /// names are only there where proxying can write to them.
@@ -758,7 +762,7 @@ pub fn configuration(
         Fault::Here(text) => Fault::Placed(Level::Emerg, text),
         placed => placed,
     })?;
-    let (memory, has_keys, groups) = reader.finish(before)?;
+    let ((memory, has_keys, staplers), groups) = reader.finish(before)?;
     let config = Config {
         main: reader.main,
         nodes: reader.nodes,
@@ -770,6 +774,7 @@ pub fn configuration(
         listeners: listen::gather(reader.sites),
         groups,
         memory,
+        staplers,
         has_keys,
         pid: RefCell::default(),
         logs: reader.logs,

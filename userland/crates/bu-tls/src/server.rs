@@ -15,8 +15,9 @@ use super::older::{finished, master};
 use super::quic::{pair, Event, Level};
 use super::*;
 use asked::{Asked, Codes, Offered};
-pub use caller::{Caller, Callers, Keeps};
+pub use caller::{Asks, Caller, Callers, Keeps};
 use std::{
+    cell::{Cell, RefCell},
     rc::Rc,
     time::{Duration, SystemTime},
 };
@@ -100,12 +101,52 @@ pub fn field(file: &[u8]) -> Option<[Vec<u8>; 2]> {
     (field[0].len() >= 256).then_some(field)
 }
 
+/// What an authority says about a certificate: an OCSPResponse in DER (RFC 6066 section 8), which
+/// can change while the server runs.
+#[derive(Default)]
+pub struct Staple {
+    /// It, and until when it holds, in seconds since 1970.
+    answer: RefCell<Option<(Vec<u8>, u64)>>,
+    /// Whether a client wanted one since somebody looked here, and the bell to ring then.
+    is_wanted: Cell<bool>,
+    bell: Rc<Cell<bool>>,
+}
+impl Staple {
+    /// One that stays as it is.
+    pub fn fixed(answer: Vec<u8>) -> Self {
+        let own = Self::default();
+        own.set(answer, u64::MAX);
+        own
+    }
+    /// One that somebody looks after, who sees at the bell that clients want it.
+    pub fn new(bell: Rc<Cell<bool>>) -> Self {
+        Self {
+            bell,
+            ..Self::default()
+        }
+    }
+    pub fn set(&self, answer: Vec<u8>, until: u64) {
+        *self.answer.borrow_mut() = Some((answer, until));
+    }
+    /// Whether a client wanted it since the last time.
+    pub fn was_wanted(&self) -> bool {
+        self.is_wanted.take()
+    }
+    fn get(&self) -> Option<Vec<u8>> {
+        self.is_wanted.set(true);
+        self.bell.set(true);
+        let answer = self.answer.borrow();
+        let answer = answer.as_ref().filter(|(_, until)| *until > now());
+        answer.map(|(answer, _)| answer.clone())
+    }
+}
+
 /// How a server answers those who ask for it.
 #[derive(Clone)]
 pub struct Site {
     /// Its certificates and keys, of different kinds if there are several, and what an
-    /// authority says about each: an OCSPResponse in DER (RFC 6066 section 8).
-    pub identities: Vec<(Rc<Identity>, Option<Vec<u8>>)>,
+    /// authority says about each.
+    pub identities: Vec<(Rc<Identity>, Option<Rc<Staple>>)>,
     pub versions: Vec<Version>,
     /// The suites and the groups that it takes, as in `names`, the preferred one first.
     pub suites: Vec<u16>,
@@ -148,7 +189,7 @@ pub trait Sites {
 }
 impl Site {
     /// One with both versions, and with all suites and groups that need nothing else.
-    pub fn new(identities: Vec<(Rc<Identity>, Option<Vec<u8>>)>) -> Self {
+    pub fn new(identities: Vec<(Rc<Identity>, Option<Rc<Staple>>)>) -> Self {
         let chains = identities.iter().map(|(own, _)| own.chain.concat());
         let id = hash(256, &chains.collect::<Vec<_>>().concat());
         let suites = [Version::Tls13, Version::Tls12].map(names::usual);
@@ -299,6 +340,9 @@ impl Past {
         let caller = self.caller.as_ref();
         out.push(caller.map_or(0, |own| own.verdict));
         out.extend(sized(3, caller.map_or(&[], |own| &own.certificate)));
+        let issuers = caller.iter().flat_map(|own| &own.issuers);
+        let issuers: Vec<u8> = issuers.flat_map(|own| sized(3, own)).collect();
+        out.extend(sized(3, &issuers));
         out.extend(&self.secret);
         out
     }
@@ -308,9 +352,16 @@ impl Past {
         let (site, rest) = rest.split_at_checked(32)?;
         let (verdict, mut secret) = rest.split_first()?;
         let certificate = vector(&mut secret, 3).ok()?;
+        let mut list = vector(&mut secret, 3).ok()?;
+        let mut issuers = Vec::new();
+        while !list.is_empty() {
+            issuers.push(vector(&mut list, 3).ok()?.to_vec());
+        }
         let caller = (!certificate.is_empty()).then(|| Caller {
             certificate: certificate.to_vec(),
             verdict: *verdict,
+            issuers,
+            refusal: None,
         });
         let id = u16::from_be_bytes([head[2], head[3]]);
         let suite = MODERN.iter().chain(&OLDER).find(|own| own.id == id)?;
@@ -1014,15 +1065,14 @@ impl Server {
         let asks = callers.map(|own| self.log.extend(own.request(true)));
         if let Some(Signer { place, scheme }) = signer {
             let (own, staple) = &site.identities[place];
+            // The status is that of the first one.
+            let staple = staple.as_ref().filter(|_| asked.wants_status);
+            let staple = staple.and_then(|own| own.get());
+            let mut staple = staple.map_or(Vec::new(), |own| extension(5, &status(&own)));
             let mut chain = Vec::new();
             for raw in &own.chain {
-                // The status is that of the first one.
-                let staple = staple.iter().filter(|_| asked.wants_status);
-                let staple = staple.take(usize::from(chain.is_empty()));
-                let staple = staple.flat_map(|own| extension(5, &status(own)));
-                let staple: Vec<u8> = staple.collect();
                 chain.extend(sized(3, raw));
-                chain.extend(sized(2, &staple));
+                chain.extend(sized(2, &std::mem::take(&mut staple)));
             }
             let body = [&[0], &sized(3, &chain)[..]].concat();
             self.log.extend(message(11, &body));
@@ -1326,6 +1376,7 @@ impl Server {
         }
         let (own_identity, staple) = &site.identities[signer.place];
         let staple = staple.as_ref().filter(|_| asked.wants_status);
+        let staple = staple.and_then(|own| own.get());
         if staple.is_some() {
             ext.extend(extension(5, &[]));
         }
@@ -1343,7 +1394,7 @@ impl Server {
             .collect();
         self.log.extend(message(11, &sized(3, &chain)));
         if let Some(staple) = staple {
-            self.log.extend(message(22, &status(staple)));
+            self.log.extend(message(22, &status(&staple)));
         }
         let missing = Failure(40, "no shared group");
         let (half, exchange) = match suite.by {

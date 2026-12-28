@@ -51,6 +51,7 @@ mod slice;
 mod split;
 mod spool;
 mod ssi;
+mod status;
 mod sub;
 mod syslog;
 mod tally;

@@ -33,6 +33,8 @@ pub(super) struct Session {
     unsettled: Option<Instant>,
     /// Whether there is more to do at once, behind the turn of other connections.
     is_busy: bool,
+    /// What responders are asked about the client, before its first request counts.
+    inquest: Option<Inquest>,
 }
 struct Stream {
     id: u32,
@@ -89,6 +91,7 @@ impl Session {
             idle: Some(idle),
             unsettled: None,
             is_busy: false,
+            inquest: None,
         }
     }
     pub fn line(&mut self) -> Option<&mut Line> {
@@ -149,6 +152,7 @@ impl Session {
         times
             .chain(limit.or(self.idle).or(self.unsettled))
             .chain(self.carrier.wake())
+            .chain(self.inquest.as_ref().and_then(Inquest::wake))
             .min()
     }
     fn position(&self, id: u32) -> Option<usize> {
@@ -574,6 +578,7 @@ impl Connection {
             return Ok(());
         };
         let was_there = line.has_begun();
+        let was_over = line.is_over();
         let greeting = line.greet(&choice);
         // Whoever moved is somewhere else for the requests to come.
         self.link.peer.set(Some(line.peer()));
@@ -596,8 +601,26 @@ impl Connection {
         }
         if !was_there && matches!(greeting, quic::Greeting::Over) {
             let agreed = line.agreed().clone();
-            self.link.is_plain.set(line.is_plain());
-            self.agree(&choice, &agreed);
+            if !was_over {
+                self.link.is_plain.set(line.is_plain());
+                session.inquest = self.agree(&choice, &agreed);
+            }
+            let mut refusal = None;
+            if let Some(inquest) = &mut session.inquest {
+                let mut said = Vec::new();
+                let found = inquest.go(&shared.net, &mut said);
+                self.say_all(shared, said);
+                match found {
+                    Some(found) => refusal = found,
+                    // The handshake goes on, and requests wait.
+                    None => return Ok(()),
+                }
+            }
+            session.inquest = None;
+            self.settle_agreed(agreed, refusal);
+            let Some(line) = session.line() else {
+                return Ok(());
+            };
             // As over HTTP/2, those of the server that the client named count.
             let (count, size) = self.settings.large_client_header_buffers;
             line.server.limits.field = size;

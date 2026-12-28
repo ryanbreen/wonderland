@@ -437,6 +437,10 @@ impl Line {
     pub fn has_begun(&self) -> bool {
         self.has_begun
     }
+    /// Whether the handshake is over, even if no request counts yet.
+    pub fn is_over(&self) -> bool {
+        self.server.connection.complete()
+    }
     /// Go on with the handshake.
     pub fn greet(&mut self, choice: &Choice<'_>) -> Greeting {
         let connection = &mut self.server.connection;

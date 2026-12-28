@@ -1,6 +1,6 @@
 //! What the configuration says of TLS: certificates, keys, and who gets which.
 use crate::{
-    callers::{self, Detail},
+    callers::{self, Demand, Detail},
     commands::Tuned,
     conf::{Level, Onward, Protocol, Settings},
     listen,
@@ -10,14 +10,21 @@ use crate::{
     read::Ways,
     serve::as_path,
     sessions::{Given, Kept, Memory},
+    status::{Checks, Names, Responder, Stapler, Staplers},
 };
 use bu_http3::server::PLAIN;
 use bu_tls::{
     names,
-    server::{self, Agreed, Keys, Sessions, TicketKey},
-    Authorities, Identity, IdentityError, Revocations, Version,
+    server::{self, Agreed, Asks, Keys, Sessions, Staple, TicketKey},
+    Authorities, Identity, IdentityError, Inquiry, Revocations, Version,
 };
-use std::{collections::HashMap, fs, io, rc::Rc, time::Duration};
+use std::{
+    cell::Cell,
+    collections::HashMap,
+    fs, io,
+    rc::Rc,
+    time::{Duration, Instant},
+};
 
 pub use crate::read::Fault;
 
@@ -52,6 +59,8 @@ pub struct Table {
     default: Option<Rc<server::Site>>,
     /// Those of all servers there, by their numbers. One with nothing takes no client.
     sites: HashMap<usize, Option<Rc<server::Site>>>,
+    /// How those that ask responders about their clients do so.
+    checks: HashMap<usize, Rc<Checks>>,
 }
 /// The servers at an address, for a client that names one.
 pub struct Choice<'a>(pub &'a listen::Site);
@@ -66,6 +75,10 @@ impl Choice<'_> {
             Some(Match { value, .. }) => *value,
             None => self.0.default_server(),
         }
+    }
+    /// How a server asks about its clients, if it does.
+    pub fn checks(&self, server: usize) -> Option<&Rc<Checks>> {
+        self.0.tls.as_ref()?.checks.get(&server)
     }
 }
 impl server::Sites for Choice<'_> {
@@ -94,6 +107,7 @@ pub struct Maker<'a> {
     pub callers: callers::Made,
     /// What the locations say of the servers behind this one, by all that it depends on.
     pub outward: HashMap<Vec<Vec<u8>>, Rc<Outward>>,
+    pub staplers: Staplers,
     pub tell: &'a dyn Fn(Level, &str),
 }
 pub fn fail<T>(text: String) -> Result<T, Fault> {
@@ -180,44 +194,115 @@ impl Maker<'_> {
         self.known.insert(paths, Rc::clone(&own));
         Ok(own)
     }
-    /// The answer about the first certificate that every client may have.
-    fn staple(&self, settings: &Settings, own: &Identity) -> Result<Option<Vec<u8>>, Fault> {
+    /// What every client may have about the certificate of a file: the answer of a file for the
+    /// first one, or what its responder says.
+    fn staple(
+        &mut self,
+        settings: &Settings,
+        (path, own): (&[u8], &Identity),
+        is_first: bool,
+    ) -> Result<Option<Rc<Staple>>, Fault> {
         if !settings.ssl_stapling {
             return Ok(None);
         }
         if let Some(path) = &settings.ssl_stapling_file {
+            if !is_first {
+                return Ok(None);
+            }
             let file = read("OCSP response", path)?;
             return match bu_cipher::der::Der::sequence(&file) {
-                Some(_) => Ok(Some(file)),
+                Some(_) => Ok(Some(Rc::new(Staple::fixed(file)))),
                 None => fail(format!(
                     "cannot load OCSP response \"{}\": it is none",
                     text(path)
                 )),
             };
         }
-        let path = settings
-            .ssl_certificate
-            .first()
-            .map_or_else(Default::default, |path| self.ways.whole(path, true));
-        let path = text(&path);
-        if own.has_responder() {
-            return fail(
-                "\"ssl_stapling\" is not supported without \"ssl_stapling_file\" for the \
-                 certificate \""
-                    .to_owned()
-                    + &path
-                    + "\", which has an OCSP responder",
-            );
-        }
-        let why = match own.has_issuer() {
-            true => "no OCSP responder URL in the certificate",
-            false => "issuer certificate not found for certificate",
+        let others = match &settings.ssl_trusted_certificate {
+            Some(path) => Authorities::read(&authorities("trusted certificates", path)?),
+            None => None,
         };
-        (self.tell)(
-            Level::Warn,
-            &format!("\"ssl_stapling\" ignored, {why} \"{path}\""),
-        );
-        Ok(None)
+        let shown = text(path);
+        let made = match own.inquiry(others.as_ref()) {
+            Some(inquiry) => self.stapler(settings, path, inquiry),
+            None => Err(format!(
+                "issuer certificate not found for certificate \"{shown}\""
+            )),
+        };
+        match made {
+            Ok(staple) => Ok(Some(staple)),
+            Err(why) => {
+                (self.tell)(Level::Warn, &format!("\"ssl_stapling\" ignored, {why}"));
+                Ok(None)
+            }
+        }
+    }
+    /// The answer of a responder. Servers that ask the same share it.
+    fn stapler(
+        &mut self,
+        settings: &Settings,
+        path: &[u8],
+        inquiry: Inquiry,
+    ) -> Result<Rc<Staple>, String> {
+        let shown = text(path);
+        let url = settings.ssl_stapling_responder.as_deref();
+        let Some(url) = url.or_else(|| inquiry.responder()) else {
+            return Err(format!(
+                "no OCSP responder URL in the certificate \"{shown}\""
+            ));
+        };
+        let url = url.to_vec();
+        let names = names_of(settings);
+        let is_same = |known: &&Rc<Stapler>| {
+            let resolvers = [&known.names, &names].map(|own| own.resolver.as_ref().map(Rc::as_ptr));
+            known.inquiry == inquiry
+                && known.url == url
+                && known.is_checked == settings.ssl_stapling_verify
+                && resolvers[0] == resolvers[1]
+        };
+        if let Some(known) = self.staplers.all.iter().find(is_same) {
+            return Ok(Rc::clone(&known.staple));
+        }
+        let responder = Responder::new(&url, true)
+            .map_err(|text| format!("{text} in the certificate \"{shown}\""))?;
+        let staple = Rc::new(Staple::new(Rc::clone(&self.staplers.bell)));
+        self.staplers.all.push(Rc::new(Stapler {
+            staple: Rc::clone(&staple),
+            inquiry,
+            url,
+            is_checked: settings.ssl_stapling_verify,
+            responder: Rc::new(responder),
+            names,
+            path: path.to_vec(),
+            next: Cell::new(Some(Instant::now())),
+        }));
+        Ok(staple)
+    }
+    /// How a server asks about its clients, if it does.
+    fn checks(&self, settings: &Settings) -> Result<Option<Rc<Checks>>, Fault> {
+        if settings.ssl_ocsp == Asks::None || settings.ssl_verify_client == Demand::Off {
+            return Ok(None);
+        }
+        let responder = match &settings.ssl_ocsp_responder {
+            None => None,
+            Some(url) => match Responder::new(url, true) {
+                Ok(own) => Some(Rc::new(own)),
+                Err(text) => return fail(format!("{text} in \"ssl_ocsp_responder\"")),
+            },
+        };
+        let cache = settings.ssl_ocsp_cache.as_ref();
+        Ok(Some(Rc::new(Checks {
+            responder,
+            names: names_of(settings),
+            cache: cache.map(|name| self.zone(name)).transpose()?,
+        })))
+    }
+    fn zone(&self, name: &[u8]) -> Result<Rc<Kept>, Fault> {
+        let zone = self.memory.zones.iter().find(|zone| zone.0 == name);
+        match zone {
+            Some((.., zone)) => Ok(Rc::clone(zone)),
+            None => fail(format!("unknown shared memory zone \"{}\"", text(name))),
+        }
     }
     /// The parts that the settings of a server name, if they are about TLS at all.
     fn secure(&mut self, settings: &Settings) -> Result<Secure, Fault> {
@@ -257,11 +342,9 @@ impl Maker<'_> {
         let mut identities = Vec::new();
         for (certificate, key) in certificates.iter().zip(keys.iter()) {
             let paths = [certificate, key].map(|path| self.ways.whole(path, true));
+            let path = paths[0].clone();
             let own = self.identity(paths, settings.ssl_password_file.as_deref())?;
-            let staple = match identities.is_empty() {
-                true => self.staple(settings, &own)?,
-                false => None,
-            };
+            let staple = self.staple(settings, (&path, &own), identities.is_empty())?;
             identities.push((own, staple));
         }
         let mut site = server::Site::new(identities);
@@ -374,15 +457,7 @@ impl Maker<'_> {
                 Ok(own) => Some(Rc::new(own)),
                 Err(error) => return fail(format!("mmap() failed ({})", cause(&error))),
             },
-            Cache::Zone(name) => {
-                let mut zones = self.memory.zones.iter();
-                let zone = zones.find(|(known, ..)| known == name);
-                let Some((.., zone)) = zone else {
-                    let name = text(name);
-                    return fail(format!("unknown shared memory zone \"{name}\""));
-                };
-                Some(Rc::clone(zone) as Rc<dyn Sessions>)
-            }
+            Cache::Zone(name) => Some(self.zone(name)? as Rc<dyn Sessions>),
         })
     }
     fn tickets(&self, paths: &[Vec<u8>]) -> Result<Option<Rc<dyn Keys>>, Fault> {
@@ -460,15 +535,29 @@ impl Maker<'_> {
                 .servers
                 .iter()
                 .map(|&number| Ok((number, choose(number)?)));
+            let sites = others.collect::<Result<_, Fault>>()?;
+            let mut checks = HashMap::new();
+            for &number in std::iter::once(&number).chain(&site.servers) {
+                if let Some(own) = self.checks(&servers[number].settings)? {
+                    checks.insert(number, own);
+                }
+            }
             site.tls = Some(Table {
-                sites: others.collect::<Result<_, Fault>>()?,
+                sites,
                 default,
+                checks,
             });
         }
         Ok(())
     }
 }
 
+fn names_of(settings: &Settings) -> Names {
+    Names {
+        resolver: settings.resolver.clone(),
+        timeout: settings.resolver_timeout,
+    }
+}
 /// Who may vouch for the servers of a location that checks them.
 fn trusted(settings: &Onward, protocol: Protocol) -> Result<Trusted, Fault> {
     let Some(path) = &settings.ssl_trusted_certificate else {

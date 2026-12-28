@@ -11,6 +11,7 @@ use crate::{
     reads::Crews,
     serve::Link,
     signals::{self, Signals},
+    status::{Errand, Stapler},
     tally::{Counter, Doing},
     upstream::{Group, Net, Whose, LOOKUP, UPSTREAM},
 };
@@ -87,6 +88,8 @@ pub struct Worker {
     inbox: Option<Inbox>,
     /// When it may say again that there is no place for a client.
     silence: Option<Instant>,
+    /// The questions about certificates of this server that are on their way, by their tokens.
+    errands: HashMap<u64, (Rc<Stapler>, Errand)>,
 }
 
 /// The bit of a token that is for a listener.
@@ -99,6 +102,9 @@ const BOX: u64 = LISTENER | 1 << 33;
 const READS: u64 = LISTENER | u32::MAX as u64;
 /// The bit of one that is for a request without a client.
 const ALONE: u64 = 1 << 61;
+/// The bits of one that is for a question about a certificate of this server. As a number of a
+/// request without a client, it would be out of reach.
+const ERRAND: u64 = ALONE | 1 << 60;
 /// How long nothing is accepted after a failure that only time can mend.
 const PAUSE: Duration = Duration::from_millis(500);
 
@@ -146,6 +152,7 @@ impl Worker {
             mail,
             inbox: None,
             silence: None,
+            errands: HashMap::new(),
             config,
         };
         let bell = worker.crews.bell.as_fd();
@@ -253,6 +260,7 @@ impl Worker {
             for event in &events {
                 self.serve(event);
             }
+            self.renew_staples();
             self.take_alone();
             self.ring();
             self.take_alone();
@@ -272,7 +280,17 @@ impl Worker {
         let kept = self.groups().filter_map(|group| group.due()).min();
         let lookup = self.shared.net.due();
         let alone = self.alone.values().filter_map(Inner::wake).min();
-        let times = [alarm, self.resume, self.last, logs, kept, lookup, alone];
+        let errand = self.errands.values().map(|own| own.1.wake()).min();
+        let times = [
+            alarm,
+            self.resume,
+            self.last,
+            logs,
+            kept,
+            lookup,
+            alone,
+            errand,
+        ];
         let next = times.into_iter().flatten().min();
         let next = next.map(|next| next.saturating_duration_since(Instant::now()));
         // The keys of old tickets go in time even where no client comes.
@@ -461,6 +479,41 @@ impl Worker {
         }
     }
 
+    /// Ask about the certificates of this server that clients want to know more of.
+    fn renew_staples(&mut self) {
+        let mut said = Vec::new();
+        let configs: Vec<_> = self.configs().map(Rc::clone).collect();
+        for config in configs {
+            if !config.staplers.bell.take() {
+                continue;
+            }
+            for stapler in &config.staplers.all {
+                let mut numbers = 0..;
+                let free = numbers.find(|number| !self.errands.contains_key(&(ERRAND | number)));
+                let token = ERRAND | free.unwrap_or(0);
+                if let Some(errand) = stapler.ask(&self.shared.net, token, &mut said) {
+                    self.errands.insert(token, (Rc::clone(stapler), errand));
+                    self.go_on(token);
+                }
+            }
+        }
+        for (level, text) in said {
+            self.log(level, &text);
+        }
+    }
+    fn go_on_errand(&mut self, token: u64) {
+        let mut said = Vec::new();
+        if let Entry::Occupied(mut own) = self.errands.entry(token) {
+            let (stapler, errand) = own.get_mut();
+            if stapler.go(errand, &self.shared.net, &mut said) {
+                own.remove();
+            }
+        }
+        for (level, text) in said {
+            self.log(level, &text);
+        }
+    }
+
     /// Log what the lookups had to say.
     fn say_lookups(&self) {
         for text in self.shared.net.said.take() {
@@ -525,6 +578,9 @@ impl Worker {
     /// There is news of the server that has a request of this connection.
     fn go_on(&mut self, token: u64) {
         self.shared.net.begin_turn();
+        if token & ERRAND == ERRAND {
+            return self.go_on_errand(token);
+        }
         if token & ALONE != 0 {
             if let Entry::Occupied(mut own) = self.alone.entry(token) {
                 if own.get_mut().go_alone(&self.shared.net, token) {
@@ -931,6 +987,14 @@ impl Worker {
                 .then_some(*token)
         };
         let late: Vec<u64> = self.alone.iter().filter_map(is_late).collect();
+        late.into_iter().for_each(|token| self.go_on(token));
+        let is_late = |own: &(&u64, &(_, Errand))| own.1 .1.wake() <= now;
+        let late: Vec<u64> = self
+            .errands
+            .iter()
+            .filter(is_late)
+            .map(|own| *own.0)
+            .collect();
         late.into_iter().for_each(|token| self.go_on(token));
         self.shared.net.ring(now);
         self.say_lookups();

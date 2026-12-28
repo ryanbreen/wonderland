@@ -18,6 +18,16 @@ pub enum Keeps {
     Unknown,
 }
 
+/// Which certificates a responder has to know as good (RFC 6960).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Asks {
+    None,
+    /// That of the client.
+    First,
+    /// Those of the authorities on the way too, apart from the last one.
+    All,
+}
+
 /// Whose clients a server takes.
 pub struct Callers {
     authorities: Authorities,
@@ -25,6 +35,7 @@ pub struct Callers {
     /// How many authorities may stand between a client and one that is trusted.
     depth: usize,
     keeps: Keeps,
+    asks: Asks,
     /// The names of authorities that a client is told, each with its size.
     names: Vec<u8>,
     id: Vec<u8>,
@@ -65,9 +76,15 @@ impl Callers {
             },
             depth,
             keeps,
+            asks: Asks::None,
             names,
             id: hash(256, &parts.concat()),
         })
+    }
+    /// Say what a responder has to know, which `Caller::inquiries` then has.
+    pub fn look_up(self, asks: Asks) -> Self {
+        let id = hash(256, &[&self.id[..], &[asks as u8]].concat());
+        Self { asks, id, ..self }
     }
     /// What a session has to do with that counts only here.
     pub(super) fn id(&self) -> &[u8] {
@@ -101,9 +118,17 @@ impl Callers {
     /// Look at the chain of a client that has the key of its first certificate.
     pub(super) fn judge(&self, chain: &[Vec<u8>]) -> io::Result<Caller> {
         let lists = self.revoked.as_ref();
+        let (verdict, path) = cert::client(chain, &self.authorities, lists, self.depth)?;
+        let count = match self.asks {
+            Asks::None => 0,
+            Asks::First => 1,
+            Asks::All => path.len(),
+        };
         Ok(Caller {
-            verdict: cert::client(chain, &self.authorities, lists, self.depth)?,
+            verdict,
             certificate: chain.first().cloned().unwrap_or_default(),
+            issuers: path.into_iter().skip(1).take(count).collect(),
+            refusal: None,
         })
     }
     /// Whether a client may take up its session again.
@@ -142,10 +167,19 @@ pub struct Caller {
     pub certificate: Vec<u8>,
     /// What it is worth: 0, or what is wrong, as verify(1ssl) counts it.
     pub verdict: u8,
+    /// Those of its issuers, as far as a responder has to know what is in front of them.
+    pub(super) issuers: Vec<Vec<u8>>,
+    /// What a responder has against it. Whoever asks the responder puts that here.
+    pub refusal: Option<&'static str>,
 }
 impl Caller {
     pub fn is_good(&self) -> bool {
-        self.verdict == 0
+        self.verdict == 0 && self.refusal.is_none()
+    }
+    /// What a responder has to be asked, now and each time that the client comes back.
+    pub fn inquiries(&self) -> Vec<cert::Inquiry> {
+        let path = [std::slice::from_ref(&self.certificate), &self.issuers].concat();
+        cert::Inquiry::along(&path)
     }
     /// Whether nothing is wrong but that no one who is trusted vouches for it.
     pub fn is_unknown(&self) -> bool {
@@ -153,6 +187,6 @@ impl Caller {
     }
     /// The verdict in words.
     pub fn text(&self) -> &'static str {
-        cert::text(self.verdict)
+        self.refusal.unwrap_or_else(|| cert::text(self.verdict))
     }
 }

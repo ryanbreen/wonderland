@@ -1016,16 +1016,24 @@ End the handshake of clients that ask for this server, for example in the server
 How much of an answer one record has (default 16k). With less, the first part of a page can be shown sooner.
 .TP
 .BR ssl_stapling " on|off, " ssl_stapling_file " FILE"
-Send the answer of the certificate's authority that it is still valid (OCSP) along with the first certificate, from FILE, in DER (default off).
-Without FILE, a certificate that names no responder is a warning, and one that does is an error, since this server asks nobody.
+Send the answer of the certificate's authority that it is still valid (OCSP) along with the first certificate (default off). It comes from FILE, in DER, or else from the responder that the certificate names.
+Each worker asks that one when the first client wants the answer, and the clients until then go without. It asks again when half of the time is over for which the answer holds, or an hour, and five minutes after a responder that was away, wrong, or silent for a minute, or that says
+anything but "good". No client waits for that. An answer whose time is over goes to nobody. The file of the certificate, or ssl_trusted_certificate, needs the certificate of its issuer. Without that, or without a responder with http:// whose name is known at the start, a warning says so, and
+the server starts without the answers.
+.TP
+.BR ssl_stapling_responder " URL"
+Whom to ask in place of the responder that the certificate names.
+.TP
+.BR ssl_stapling_verify " on|off"
+Look whether the issuer of the certificate signed the answer, or someone who may do so for it (default off). Without it, whoever answers in place of the responder can say what he likes, though clients look at it too.
 .TP
 .BR ssl_conf_command " NAME VALUE"
 Set something that has no directive, or that one of the others says, by its name in SSL_CONF_cmd(3ssl). It can be there several times, and counts more than the directives. These are there: Ciphersuites
 (those of TLS 1.3, with colons between them), CipherString (as ssl_ciphers), Groups and Curves (as ssl_ecdh_curve), MinProtocol and MaxProtocol, Protocol (as in \-TLSv1.2, with commas), and Options, whose words have commas between them and a \- where they are off:
 SessionTicket, ServerPreference, and PrioritizeChaCha, which gives ChaCha20 to a client that has it first while ssl_prefer_server_ciphers is on. KTLS, Compression, and others are taken where they ask for what this server does anyway. LIMITS names the rest, which is an error.
 .TP
-.BR ssl_early_data " off, " ssl_stapling_verify " on|off"
-Are there for files that name them.
+.BR ssl_early_data " off"
+Is there for files that name it.
 .SS Certificates of clients
 A client can prove with a certificate who it is, as programs, machines, and people with a card do. The server says who may vouch for them, and the variables $ssl_client_* say who came. Nothing else has to look at that:
 with ssl_verify_client on, a request without a right certificate gets 400 and an error of its own, whatever its location is.
@@ -1044,9 +1052,29 @@ How many certificates may lie between that of a client and one of these (default
 .TP
 .BR ssl_crl " FILE"
 Lists of certificates that their authorities took back, in PEM. With it, each authority on the way needs a list there, and a certificate that is in one is wrong. The file is read at the start and at a reload.
+.TP
+.BR ssl_ocsp " on|off|leaf"
+Ask the responders of the authorities whether certificates of clients still count (OCSP, default off): about the client's own with leaf, and about each on the way with on. The client waits meanwhile, up to client_header_timeout, and others do not. One that is revoked or that the responder does not know is wrong, and so is
+one about which nobody gives an answer that its issuer signed, or that names no responder. The logs say which of them it was. Not with optional_no_ca. resolver finds the addresses of names while the server runs, and without it those from the start count.
+.TP
+.BR ssl_ocsp_responder " URL"
+Whom to ask in place of the responders that the certificates name.
+.TP
+.BR ssl_ocsp_cache " off|shared:NAME:SIZE"
+Where answers are kept as long as they hold (default off), or five minutes where they do not say how long. All workers share NAME. Without it, each connection costs a question for each certificate, also one that goes on with a session. Here is all of it:
+.PP
+.RS
+.nf
+ssl_client_certificate clients.pem;
+ssl_verify_client on;
+ssl_ocsp leaf;
+ssl_ocsp_cache shared:ocsp:4m;
+resolver 192.0.2.53;
+.fi
+.RE
 .PP
 error_page can name a page for each of these errors: 495 for a wrong certificate, 496 for none, and 497 for a request in plain HTTP to a port with TLS. Their pages come with 400 unless error_page gives a status, as in error_page 497 =301 https://$host$request_uri.
-A session that a client takes up again goes on with the certificate that it began with, and with what that was worth then, until the time of ssl_session_timeout is over since it showed the certificate, however often it comes back. A reload with another ssl_crl, or with other authorities, ends such sessions.
+A session that a client takes up again goes on with the certificate that it began with, and with what that was worth then but for ssl_ocsp, until the time of ssl_session_timeout is over since it showed the certificate, however often it comes back. A reload with another ssl_crl, or with other authorities, ends such sessions.
 With on, a client that shows no certificate gets no session, so that the next handshake asks it again. Nor does one whose session would be larger than 16 KB because of its certificate.
 .SH HTTP/2
 A client of HTTP/2 asks for many things at once over one connection, and the answers take turns. Browsers use it only with HTTPS, where client
@@ -1725,7 +1753,7 @@ A page there, index.html, can then have:
 .SH LIMITS
 These are missing, and stop the start:
 .IP \(bu 2
-of TLS: ssl_ocsp, ssl_ocsp_cache, ssl_ocsp_responder, ssl_stapling_responder, ssl_early_data except as off, and variables, data:, engine:, and store: in ssl_certificate
+of TLS: ssl_early_data except as off, and variables, data:, engine:, and store: in ssl_certificate
 and ssl_certificate_key
 .IP \(bu 2
 of ssl_conf_command and those like it: DHParameters, ECDHParameters, NumTickets, RecordPadding, VerifyMode, ClientSignatureAlgorithms, SignatureAlgorithms except to other servers, all that name files, and of Options: Bugs, CANames, StrictCertCheck, AllowNoDHEKEX, PreferNoDHEKEX, UnsafeLegacyRenegotiation, UnsafeLegacyServerConnect, KTLSTxZerocopySendfile, TxCertificateCompression, and RxCertificateCompression, and
@@ -1766,6 +1794,9 @@ A certificate of a client can have a key for RSA, for EdDSA, or for ECDSA with a
 A file for ssl_crl without a list in it is an error, where the original starts. With optional_no_ca and ssl_crl, a client whose chain ends in an unknown certificate that signed itself gets in, and $ssl_client_verify is FAILED:self\-signed certificate in certificate chain. The original answers 400.
 $ssl_client_cert in proxy_set_header is one field that an application can read. That of the original has ends of lines in it, and a server behind it that is strict, such as nginx, answers 400.
 In $ssl_client_s_dn and $ssl_client_i_dn, and in those with _legacy, a rare attribute such as info has its number for a name, as in 0.9.2342.19200300.100.1.4=#0C04696E666F, where the original writes info=info.
+.PP
+Neither server puts a number of its own into a question to a responder (the nonce of RFC 8954), so that someone in between can give an older answer again until its time is over. The answers of responders come over http://, as their signatures protect them; https:// is an error here as there.
+The original staples an answer without an end for as long as nothing better comes. Here it goes after 70 minutes.
 .PP
 Ciphersuites of ssl_conf_command counts for each server by its name. The original goes by that of the server for unknown names.
 .PP

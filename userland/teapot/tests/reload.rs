@@ -10,10 +10,11 @@
 //! and a cache whose body the client has in another coding. And an application that speaks FastCGI.
 //! And a gRPC server that talks while the client does.
 //! And clients that write files, and files that change while they go out in slices. And answers that
-//! become files. And servers that ask for certificates, and bodies in parts.
+//! become files. And servers that ask for certificates, what a responder says of those, and bodies in
+//! parts.
 use bu_tls::{
     server::{self, Site, Sites},
-    Client, Identity, Piece, Session, Settings, Trust, Version, Watch,
+    Client, Identity, Piece, Session, Settings, Status, Trust, Version, Watch,
 };
 use std::{
     cell::RefCell,
@@ -1055,6 +1056,114 @@ fn each_server_asks_for_certificates_of_its_own_clients() {
         !check.status.success() && text.contains("no \"ssl_certificate\" is defined"),
         "{text}"
     );
+    fs::remove_dir_all(folder).unwrap();
+}
+
+/// What a responder says of the certificate of the server goes to the clients behind the first one,
+/// and what it says of a client's own decides about that client, while others go on. The responder
+/// is in the path of its URL.
+#[test]
+fn a_responder_says_what_certificates_are_worth() {
+    let _turn = TURN.lock();
+    let folder = std::env::temp_dir().join(format!("teapot-status-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let text = fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../crates/bu-tls/tests/data/asked.pem"
+    ));
+    let text = text.unwrap();
+    fs::write(folder.join("own.pem"), &text).unwrap();
+    let answers: Vec<Vec<u8>> = bu_cipher::pem::texts(&text)
+        .into_iter()
+        .filter(|(label, _)| *label == b"OCSP RESPONSE")
+        .map(|(_, body)| bu_cipher::pem::decode(body).unwrap())
+        .collect();
+    let responder = pausing(move |head| {
+        let head = head.strip_prefix("GET /").unwrap();
+        let (name, question) = head.split_once('/').unwrap();
+        // DER in base64 begins like this, and a field of HTTP/1.1 is not needed.
+        assert!(question.starts_with("ME") && question.contains(" HTTP/1.0\r\n"));
+        let (pause, answer) = match name {
+            "good" => (0, &answers[0]),
+            "revoked" => (0, &answers[2]),
+            "late" => (1, &answers[0]),
+            _ => return (Duration::ZERO, b"HTTP/1.0 500 Away\r\n\r\n".to_vec()),
+        };
+        let mut out =
+            b"HTTP/1.0 200 OK\r\nContent-Type: application/ocsp-response\r\n\r\n".to_vec();
+        out.extend(answer);
+        (Duration::from_secs(pause), out)
+    });
+    let [port] = ports();
+    let mut text = "daemon off; pid pid; error_log error.log; events {} http { access_log off;
+        client_body_temp_path b; ssl_certificate own.pem; ssl_certificate_key own.pem;
+        ssl_client_certificate own.pem; http2 on; ssl_stapling_verify on;"
+        .to_owned();
+    for name in ["good", "revoked", "late", "away"] {
+        let url = format!("http://127.0.0.1:{responder}/{name}");
+        text += &format!(
+            "server {{ listen 127.0.0.1:{port} ssl; server_name {name}.test; ssl_stapling on;
+            ssl_stapling_responder {url}; ssl_verify_client optional; ssl_ocsp leaf;
+            ssl_ocsp_responder {url}; return 200 $ssl_client_verify; }}"
+        );
+    }
+    fs::write(folder.join("nginx.conf"), text + "}").unwrap();
+    let server = Server::new(&folder);
+    wait_for("the start", || {
+        TcpStream::connect(("127.0.0.1", port)).is_ok()
+    });
+    let own = fs::read(folder.join("own.pem")).unwrap();
+    let own = Identity::read(&own, &own).unwrap();
+    let staple = |name: &str| {
+        let settings = Settings {
+            trust: Trust::Anyone,
+            groups: &[29, 23],
+            status: true,
+            ..Settings::default()
+        };
+        let stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let client = Client::connect(stream, name.as_bytes(), &settings).unwrap();
+        client.status().unwrap()
+    };
+    assert_eq!(staple("good.test"), Status::Missing);
+    wait_for("a staple", || staple("good.test") == Status::Good);
+    // One that says that the server is no good helps nobody.
+    for name in ["revoked.test", "away.test"] {
+        assert_eq!(staple(name), Status::Missing);
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(staple(name), Status::Missing);
+    }
+    let ask = |name: &str, is_h2, newest, identity| {
+        let caller = Caller {
+            port,
+            newest,
+            is_h2,
+            identity,
+        };
+        caller.ask(name, name, None).1
+    };
+    for newest in [Version::Tls12, Version::Tls13] {
+        for is_h2 in [false, true] {
+            assert!(ask("good.test", is_h2, newest, Some(&own)).ends_with("SUCCESS"));
+            for name in ["revoked.test", "away.test"] {
+                let answer = ask(name, is_h2, newest, Some(&own));
+                assert!(answer.contains("400 The SSL certificate error"), "{answer}");
+                assert!(ask(name, is_h2, newest, None).ends_with("NONE"));
+            }
+        }
+    }
+    std::thread::scope(|threads| {
+        let begun = Instant::now();
+        let late = threads.spawn(|| ask("late.test", false, Version::Tls13, Some(&own)));
+        while !late.is_finished() && begun.elapsed() < Duration::from_millis(500) {
+            let begun = Instant::now();
+            assert!(ask("late.test", false, Version::Tls13, None).ends_with("NONE"));
+            assert!(begun.elapsed() < Duration::from_millis(500));
+        }
+        assert!(late.join().unwrap().ends_with("SUCCESS"));
+        assert!(begun.elapsed() >= Duration::from_secs(1));
+    });
+    drop(server);
     fs::remove_dir_all(folder).unwrap();
 }
 
