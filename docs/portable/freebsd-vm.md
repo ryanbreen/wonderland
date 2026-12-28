@@ -156,8 +156,8 @@ processes are the runner, its login ancestors, and the probe.
 ### Chroot in a temporary jail
 
 Use the build above with `BREPLAY_PACKAGES="chroot id touch psh bu"` or
-the full core selection and `bu`. From the same clean checkout, bundle just the
-runner, the four checked executables, the suite, and its package manifest.
+the full core selection and `bu`, a tool of the tests that holds every command.
+From the same clean checkout, bundle just the runner, the four checked executables, the suite, and its package manifest.
 Keep the commit and both SHA-256 digests with the bundle.
 
 ```sh

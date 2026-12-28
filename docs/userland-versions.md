@@ -20,7 +20,7 @@ for example `ip`, `netstat`, `route`, `ss`, `setfont`, `ps`, `chsh`, `chfn`,
 `--version` works for them as well. The version goes up only when the command
 changes, so it tells you whether a host runs the bytes you expect.
 
-`bu` is the exception. `bu --version` prints the release, from
+`bu`, a tool of the tests, is the exception. `bu --version` prints the release, from
 `userland/CORE-RELEASE`, and `bu COMMAND --version` prints the command's version.
 The two numbers do not follow each other: release 0.1.0 can hold a command at 0.1.5.
 
