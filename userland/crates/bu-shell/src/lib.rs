@@ -251,8 +251,14 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
             shell.set_option(option as usize, false);
         }
     }
+    if names_history {
+        shell.set_option(Opt::History as usize, false);
+    }
     shell.start_environment();
     let sizes_history = shell.bash && shell.option(Opt::History);
+    if names_history {
+        shell.set_option(Opt::History as usize, true);
+    }
     let (input, label) = if has(b'c') {
         if words.is_empty() {
             complain(shell, b"-c: option requires an argument");
@@ -334,10 +340,11 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
         shell.name_history();
     }
     shell.past.stage = Stage::Files;
-    if names_history {
-        shell.size_history(true);
-    } else if sizes_history {
+    // With both, the variable counts.
+    if sizes_history {
         shell.load_history();
+    } else if names_history {
+        shell.size_history(true);
     }
     shell.starting = true;
     let mut ready = shell.run_startup_files(startup, login, named_sh);

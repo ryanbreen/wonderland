@@ -15,7 +15,7 @@ use crate::os_error;
 use native as numbers;
 #[cfg(target_os = "breenix")]
 pub use native::{ITIMER_REAL, SA_RESTART, SIG_BLOCK, SIG_SETMASK};
-use std::io;
+use std::{io, os::fd::BorrowedFd};
 
 use crate::Handler;
 pub const SIG_DFL: Handler = Handler::named(numbers::SIG_DFL);
@@ -125,6 +125,23 @@ impl SignalSet {
         return crate::os::abi::signals::suspend(self.0 & !notifications.0);
         #[cfg(target_os = "breenix")]
         native::sigsuspend(&(self.0 & !notifications.0)).map_err(os_error)
+    }
+
+    /// Wait until a descriptor has input, an end, or an error, with this set blocked in place
+    /// of the present one. A signal that this lets in ends the wait, also one that came before.
+    pub fn wait_input(self, input: BorrowedFd<'_>) -> io::Result<()> {
+        #[cfg(target_os = "linux")]
+        return crate::os::abi::signals::wait_input(input, self.0);
+        #[cfg(target_os = "breenix")]
+        {
+            use crate::calls::{call, number};
+            use libbreenix::io::{poll_events::POLLIN, PollFd};
+            let mut record = PollFd::new(crate::descriptor(input), POLLIN);
+            let (record, mask) = (&raw mut record as usize, &raw const self.0 as usize);
+            // SAFETY: ppoll(2) reads and updates the one live record, and reads one live signal
+            // set of the eight bytes that the kernel has. No time is a wait without end.
+            unsafe { call(number::PPOLL, [record, 1, 0, mask, size_of::<u64>(), 0]) }.map(drop)
+        }
     }
 }
 #[cfg(target_os = "breenix")]

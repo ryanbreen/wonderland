@@ -40,3 +40,5 @@ for line in 'HISTFILE=h' 'history -c; HISTFILE=h'; do
 done
 echo ': rc' > e; printf ': mine\necho other >> .bash_history\nhistory -n\n' > s
 run prompt -i; echo 'shopt -s histappend' > e; run prompt -i
+# With both settings the list has the file's lines before the first command.
+echo 'history -w w; cat w' > e; run env SHELLOPTS=history HISTFILE=.bash_history BASH_ENV=./e bash -o history -c :

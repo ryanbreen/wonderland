@@ -20,7 +20,7 @@ screen 24x80 cursor 7 5 visible true
 2|on
 3|^Z$ echo "$? [$x]"; jobs
 4|0 []
-5|$ x=$(bash -c 'echo on >&2; sleep 1; echo a' | cat)
+5|$ x=$(bash -c 'echo on >&2; sleep 1; echo a' | cat); sleep 0
 6|on
 7|^Z$
 during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
@@ -29,7 +29,7 @@ screen 24x80 cursor 9 3 visible true
 2|on
 3|^Z$ echo "$? [$x]"; jobs
 4|0 []
-5|$ x=$(bash -c 'echo on >&2; sleep 1; echo a' | cat)
+5|$ x=$(bash -c 'echo on >&2; sleep 1; echo a' | cat); sleep 0
 6|on
 7|^Z$ echo "$? [$x]"; jobs
 8|0 [a]
@@ -41,7 +41,7 @@ screen 24x80 cursor 12 3 visible true
 2|on
 3|^Z$ echo "$? [$x]"; jobs
 4|0 []
-5|$ x=$(bash -c 'echo on >&2; sleep 1; echo a' | cat)
+5|$ x=$(bash -c 'echo on >&2; sleep 1; echo a' | cat); sleep 0
 6|on
 7|^Z$ echo "$? [$x]"; jobs
 8|0 [a]
@@ -55,7 +55,7 @@ screen 24x80 cursor 14 3 visible true
 2|on
 3|^Z$ echo "$? [$x]"; jobs
 4|0 []
-5|$ x=$(bash -c 'echo on >&2; sleep 1; echo a' | cat)
+5|$ x=$(bash -c 'echo on >&2; sleep 1; echo a' | cat); sleep 0
 6|on
 7|^Z$ echo "$? [$x]"; jobs
 8|0 [a]
@@ -65,13 +65,15 @@ screen 24x80 cursor 14 3 visible true
 12|$ echo $?; jobs
 13|130
 14|$
-after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
-screen 24x80 cursor 17 1 visible true
+during 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 17 3 visible true
 1|$ x=$(echo on >&2; sleep 1)
 2|on
 3|^Z$ echo "$? [$x]"; jobs
 4|0 []
-5|$ x=$(bash -c 'echo on >&2; sleep 1; echo a' | cat)
+5|$ x=$(bash -c 'echo on >&2; sleep 1; echo a' | cat); sleep 0
 6|on
 7|^Z$ echo "$? [$x]"; jobs
 8|0 [a]
@@ -80,6 +82,28 @@ screen 24x80 cursor 17 1 visible true
 11|^C
 12|$ echo $?; jobs
 13|130
-14|$ exit
-15|exit
-16|left 0
+14|$ echo on; SECONDS=0; while :; do ((SECONDS)) && sleep 0 && break; done
+15|on
+16|^Z$ jobs
+17|$
+after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 20 1 visible true
+1|$ x=$(echo on >&2; sleep 1)
+2|on
+3|^Z$ echo "$? [$x]"; jobs
+4|0 []
+5|$ x=$(bash -c 'echo on >&2; sleep 1; echo a' | cat); sleep 0
+6|on
+7|^Z$ echo "$? [$x]"; jobs
+8|0 [a]
+9|$ x=$(echo on >&2; sleep 5 2>&- & wait)
+10|on
+11|^C
+12|$ echo $?; jobs
+13|130
+14|$ echo on; SECONDS=0; while :; do ((SECONDS)) && sleep 0 && break; done
+15|on
+16|^Z$ jobs
+17|$ exit
+18|exit
+19|left 0

@@ -588,6 +588,17 @@ impl Screen {
         self.begin(self.shape);
     }
 
+    /// Go to the last row of the line, which stays, after text of this width at the cursor
+    /// that is no part of it.
+    pub fn leave(&mut self, width: usize, out: &mut Vec<u8>) {
+        let wrapped = self.cursor.1 + width > self.shape.columns;
+        let row = self.cursor.0 + usize::from(wrapped);
+        for _ in row..self.shown.len().saturating_sub(1) {
+            out.extend(b"\r\n");
+        }
+        self.begin(self.shape);
+    }
+
     /// Remove the rows from the screen, for a new start in the same place.
     pub fn erase(&mut self, out: &mut Vec<u8>) {
         if self.shape.plain {
