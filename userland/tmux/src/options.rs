@@ -164,7 +164,7 @@ pub const TABLE: &[Spec] = &[
     spec("pane-border-lines", WINDOW, Kind::Choice(&["single", "double", "heavy", "simple", "number"]), "single"),
     spec("pane-border-status", WINDOW, Kind::Choice(&["off", "top", "bottom"]), "off"),
     spec("pane-border-style", WINDOW, Kind::Style, "default"),
-    spec("pane-colours", WP, Kind::Array(" "), ""),
+    spec("pane-colours", WP, Kind::Array(" ,"), ""),
     spec("popup-style", WINDOW, Kind::Style, "default"),
     spec("popup-border-style", WINDOW, Kind::Style, "default"),
     spec("popup-border-lines", WINDOW, Kind::Choice(BOXES), "single"),

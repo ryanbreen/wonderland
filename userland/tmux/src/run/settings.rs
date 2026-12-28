@@ -138,6 +138,10 @@ impl Server {
         };
         if listed {
             let parts = match kind { Kind::Array(separators) if index.is_none() => options::parts(&value, separators), _ => vec![value] };
+            // The colors before a wrong one stay.
+            let known = if name == "pane-colours" { parts.iter().take_while(|part| options::parse(Kind::Colour, part).is_ok()).count() } else { parts.len() };
+            let wrong = parts.get(known).cloned();
+            let parts: Vec<String> = parts.into_iter().take(known).collect();
             let array = own.array(&name);
             if let Some(index) = index {
                 for part in parts { if appends { array.entry(index).or_default().push_str(&part); } else { array.insert(index, part); } }
@@ -147,6 +151,10 @@ impl Server {
                     let free = (0..).find(|index| !array.contains_key(index)).unwrap_or(0);
                     array.insert(free, part);
                 }
+            }
+            if let Some(wrong) = wrong {
+                self.option_set(&name);
+                return Err(format!("bad colour: {wrong}"));
             }
         } else {
             let before = match own.get(&name) { Some(Value::Text(before)) if appends && matches!(kind, Kind::Text | Kind::Style) => Some(before.clone()), _ => None };
@@ -286,7 +294,7 @@ fn show(name: &str, value: &Value, index: Option<u32>, raw: bool, from_above: bo
     let star = if from_above { "*" } else { "" };
     let kind = options::find(name).map(|spec| spec.kind);
     let mut line = |name: &str, value: String| *out += &if raw { value + "\n" } else { format!("{name}{star} {value}\n") };
-    let word = |text: &str| if raw || kind == Some(Kind::Hook) { text.to_owned() } else { text::quoted(text) };
+    let word = |text: &str| if raw || kind == Some(Kind::Hook) || name == "pane-colours" { text.to_owned() } else { text::quoted(text) };
     match (value, index) {
         (Value::Array(all), Some(index)) => line(&format!("{name}[{index}]"), word(all.get(&index).map_or("", |text| text))),
         (Value::Array(all), None) if all.is_empty() => if !raw { *out += &format!("{name}{star}\n"); },

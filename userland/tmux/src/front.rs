@@ -29,7 +29,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const USAGE: &str = "usage: tmux [-2CDlNuV] [-c shell-command] [-f file] [-L socket-name]\n            [-S socket-path] [-T features] [command [flags]]\n";
+const USAGE: &str = "usage: tmux [-2DlNuV] [-c shell-command] [-f file] [-L socket-name]\n            [-S socket-path] [-T features] [command [flags]]\n";
 
 /// What a client is, in the first number that it sends.
 pub const UTF8: u32 = 1;
@@ -69,7 +69,7 @@ fn options(argv: impl Iterator<Item = OsString>) -> Result<Options, ExitCode> {
                 return Err(ExitCode::SUCCESS);
             }
             "--version" => {
-                println!("{}", bu_diag::version_line("tmux", env!("CARGO_PKG_VERSION")));
+                bu_sys::println!("{}", bu_diag::version_line("tmux", env!("CARGO_PKG_VERSION")));
                 return Err(ExitCode::SUCCESS);
             }
             "--" => break,
@@ -86,7 +86,7 @@ fn options(argv: impl Iterator<Item = OsString>) -> Result<Options, ExitCode> {
                 letters = "".chars();
                 let value = if rest.is_empty() { words.next() } else { Some(rest) };
                 value.ok_or_else(|| {
-                    eprint!("tmux: option requires an argument -- {letter}\n{USAGE}");
+                    bu_sys::eprint!("tmux: option requires an argument -- {letter}\n{USAGE}");
                     ExitCode::FAILURE
                 })
             };
@@ -100,7 +100,7 @@ fn options(argv: impl Iterator<Item = OsString>) -> Result<Options, ExitCode> {
                 'q' => {}
                 'u' => own.flags |= UTF8,
                 'V' => {
-                    println!("tmux 3.5a");
+                    bu_sys::println!("tmux 3.5a");
                     return Err(ExitCode::SUCCESS);
                 }
                 'c' => own.shell_command = Some(value()?),
@@ -110,7 +110,7 @@ fn options(argv: impl Iterator<Item = OsString>) -> Result<Options, ExitCode> {
                 'T' => own.features = value()?,
                 'v' => return Err(fail("tmux: -v is not supported")),
                 _ => {
-                    eprint!("tmux: unknown option -- {letter}\n{USAGE}");
+                    bu_sys::eprint!("tmux: unknown option -- {letter}\n{USAGE}");
                     return Err(ExitCode::FAILURE);
                 }
             }
@@ -118,7 +118,7 @@ fn options(argv: impl Iterator<Item = OsString>) -> Result<Options, ExitCode> {
     }
     own.words.extend(words);
     if own.shell_command.is_some() && !own.words.is_empty() {
-        eprint!("{USAGE}");
+        bu_sys::eprint!("{USAGE}");
         return Err(ExitCode::FAILURE);
     }
     Ok(own)

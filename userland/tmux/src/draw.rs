@@ -4,11 +4,13 @@ use crate::{
     format::Context,
     history,
     layout::Names,
-    model::{Place, Server, Target},
+    mode::Mode,
+    model::{Pane, Place, Server, Target},
     panes::cells,
     status,
     terminal::{self, Screen},
 };
+use std::collections::BTreeMap;
 
 /// The part of a window that a client shows.
 #[derive(Clone, Copy, Debug, Default)]
@@ -276,6 +278,12 @@ impl Server {
         screen.put(x, y + view.top, screen.w, &[glyph]);
     }
 
+    /// `pane-colours` as a pane has it.
+    pub fn colours_of(&self, pane: &Pane) -> BTreeMap<u8, Colour> {
+        let all = self.array(self.place_of_pane(pane.id), "pane-colours");
+        all.iter().filter_map(|(index, name)| Some((u8::try_from(*index).ok()?, Colour::parse(name)?))).collect()
+    }
+
     fn draw_pane(&self, screen: &mut Screen, view: &View, id: u32, context: &Context) {
         let Some(pane) = self.panes.get(&id) else { return };
         let (w, h) = pane.size();
@@ -284,16 +292,16 @@ impl Server {
         let mut base = self.look(&context, "window-style");
         if self.windows.get(&pane.window).is_some_and(|window| window.active == id) { base = cell::over(self.look(&context, "window-active-style"), &base); }
         base = Look { fg: own[0].unwrap_or(base.fg), bg: own[1].unwrap_or(base.bg), ..Look::default() };
+        let colours = self.colours_of(pane);
+        // The place in the history has the colors of the terminal.
+        let label = match pane.mode() { Some(Mode::Copy(copy)) => w.saturating_sub(copy.position(self).chars().count()), _ => w };
         let picture = pane.mode().map(|mode| mode.picture(self, pane, &context));
         for y in 0..h {
             let Some(row) = (pane.y + y).checked_sub(view.y).filter(|&row| row < view.h) else { continue };
             let mut glyphs = match &picture { Some(picture) => picture.row(y).to_vec(), None => history::glyphs(&pane.vt, pane.row(y)) };
-            for glyph in &mut glyphs {
+            for (x, glyph) in glyphs.iter_mut().enumerate() {
+                if y > 0 || x < label { recolour(&mut glyph.look, pane, &colours); }
                 if picture.is_none() {
-                    for colour in [&mut glyph.look.fg, &mut glyph.look.bg] {
-                        let (Colour::Basic(n) | Colour::Indexed(n)) = *colour else { continue };
-                        if let Some(color) = pane.vt.changed_color(n) { *colour = Colour::Rgb(color.r, color.g, color.b); }
-                    }
                     if pane.vt.reversed() { glyph.look.attrs ^= cell::REVERSE; }
                     if glyph.look.link != 0 {
                         let link = id << 16 | glyph.look.link;
@@ -307,6 +315,16 @@ impl Server {
             if skip >= w { continue; }
             screen.put(pane.x + skip - view.x, row + view.top, view.w, &glyphs[skip..]);
         }
+    }
+}
+
+/// The colors that a program, or else the user, put for those with a number. Bold text has the bright ones.
+pub fn recolour(look: &mut Look, pane: &Pane, colours: &BTreeMap<u8, Colour>) {
+    let bold = look.attrs & cell::BOLD != 0;
+    for (colour, bright) in [(&mut look.fg, bold), (&mut look.bg, false)] {
+        let index = match *colour { Colour::Basic(n) if bright && n < 8 => n + 8, Colour::Basic(n) | Colour::Indexed(n) => n, _ => continue };
+        let changed = pane.vt.changed_color(index).map(|color| Colour::Rgb(color.r, color.g, color.b));
+        if let Some(new) = changed.or_else(|| colours.get(&index).copied()) { *colour = new; }
     }
 }
 

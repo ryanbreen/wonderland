@@ -4905,6 +4905,73 @@
       ]
     },
     {
+      "id": "palette",
+      "argv": [
+        "-S",
+        "s",
+        "-f",
+        "conf",
+        "new-session",
+        "-s",
+        "main",
+        "-n",
+        "one",
+        "cat palette; cat"
+      ],
+      "source": "gnu",
+      "fixture": "palette",
+      "env": {
+        "SHELL": "/bin/sh",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "last",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0002["
+        },
+        {
+          "wait": "[0/0]",
+          "row": 1,
+          "col": 76
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0002:"
+        },
+        {
+          "wait": ":",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "kill-server"
+        },
+        {
+          "wait": ":kill-server",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
       "id": "paste",
       "argv": [
         "-S",

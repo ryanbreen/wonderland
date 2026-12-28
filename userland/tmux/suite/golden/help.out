@@ -1,4 +1,4 @@
-Usage: tmux [-2CDlNuV] [-c SHELL-COMMAND] [-f FILE] [-L NAME] [-S PATH]
+Usage: tmux [-2DlNuV] [-c SHELL-COMMAND] [-f FILE] [-L NAME] [-S PATH]
             [-T FEATURES] [COMMAND [FLAGS]]
 Keep programs running in sessions that a terminal can leave and come back to.
 

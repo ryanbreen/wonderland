@@ -689,18 +689,22 @@ impl Copy {
                 for glyph in &mut screen.cells[row + from..row + to.max(from)] { wear(glyph, &chosen); }
             }
         }
-        if !self.hides {
-            let mut text = String::new();
-            if let Some(search) = self.search.as_ref().filter(|search| search.shown) { text = format!("({} results) ", search.hits.len()); }
-            if top < self.past() {
-                if let Some((_, time)) = self.times.iter().rev().find(|(first, _)| *first <= top).or(self.times.first()) { text += &format!("{} ", server.time(*time, "%H:%M:%S")); }
-            }
-            text += &format!("[{}/{}]", self.scroll, self.past());
-            let glyphs: Vec<Glyph> = text.chars().map(|c| Glyph::new(c, chosen)).collect();
-            let skip = glyphs.len().saturating_sub(self.w);
-            screen.put(self.w - (glyphs.len() - skip), 0, self.w, &glyphs[skip..]);
-        }
+        let glyphs: Vec<Glyph> = self.position(server).chars().map(|c| Glyph::new(c, chosen)).collect();
+        let skip = glyphs.len().saturating_sub(self.w);
+        screen.put(self.w - (glyphs.len() - skip), 0, self.w, &glyphs[skip..]);
         screen
+    }
+
+    /// What the corner says about the place in the history.
+    pub fn position(&self, server: &Server) -> String {
+        if self.hides { return String::new(); }
+        let mut text = String::new();
+        if let Some(search) = self.search.as_ref().filter(|search| search.shown) { text = format!("({} results) ", search.hits.len()); }
+        let top = self.top();
+        if top < self.past() {
+            if let Some((_, time)) = self.times.iter().rev().find(|(first, _)| *first <= top).or(self.times.first()) { text += &format!("{} ", server.time(*time, "%H:%M:%S")); }
+        }
+        text + &format!("[{}/{}]", self.scroll, self.past())
     }
 
     pub fn variable(&self, name: &str, rules: &Rules) -> Option<String> {

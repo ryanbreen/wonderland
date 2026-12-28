@@ -176,9 +176,13 @@ impl Overlay {
                 let Some(pane) = server.panes.get(&popup.pane) else { return };
                 let edge = usize::from(popup.frame.lines != "none");
                 let (w, h) = pane.size();
+                let colours = server.colours_of(pane);
                 for y in 0..h.min(popup.frame.h.saturating_sub(edge * 2)) {
                     let mut glyphs = history::glyphs(&pane.vt, pane.row(y));
-                    for glyph in &mut glyphs { glyph.look = cell::over(glyph.look, &popup.frame.look); }
+                    for glyph in &mut glyphs {
+                        crate::draw::recolour(&mut glyph.look, pane, &colours);
+                        glyph.look = cell::over(glyph.look, &popup.frame.look);
+                    }
                     screen.put(popup.frame.x + edge, popup.frame.y + edge + y, popup.frame.x + popup.frame.w - edge, &glyphs);
                 }
                 let (x, y) = pane.vt.cursor();
