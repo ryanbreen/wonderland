@@ -253,16 +253,20 @@ fn user_name(uid: u32) -> Option<String> { bu_sys::accounts::user_by_id(uid).map
 /// The folder of the sockets, which belongs to the user alone.
 fn folder(owner: Option<&str>) -> Result<Folder, String> {
     let mine = bu_sys::user_ids().0;
+    // The folder of another user is open to root alone.
+    if mine != 0 && owner.is_some_and(|name| user_name(mine).as_deref() != Some(name)) { return Err("Must run suid root for multiuser support.".to_owned()); }
     let uid = match owner {
         Some(name) => bu_sys::identity::user_by_name(&text::to_bytes(name)).map(|user| user.uid).ok_or_else(|| format!("Cannot identify account '{name}'."))?,
         None => mine,
     };
     let foreign = uid != mine;
+    let given = env::var_os("SCREENDIR").filter(|path| !path.is_empty());
+    if foreign && given.is_some() { return Err("No $SCREENDIR with multi screens, please.".to_owned()); }
     let make = |path: &Path| match fs::DirBuilder::new().mode(0o700).create(path) {
         Err(error) if error.kind() != io::ErrorKind::AlreadyExists => Err(format!("Cannot make directory '{}': {}", path.display(), bu_diag::file_error(&error))),
         _ => Ok(()),
     };
-    let path = match env::var_os("SCREENDIR").filter(|path| !path.is_empty() && !foreign) {
+    let path = match given {
         Some(path) => PathBuf::from(path),
         None => {
             let base = Path::new("/run/screen");
@@ -277,7 +281,7 @@ fn folder(owner: Option<&str>) -> Result<Folder, String> {
             path
         }
     };
-    let Ok(about) = fs::metadata(&path) else { return Ok(Folder { path, foreign }) };
+    let about = fs::metadata(&path).map_err(|error| format!("Cannot access {}: {}", path.display(), bu_diag::file_error(&error)))?;
     if !about.is_dir() { return Err(format!("{} is not a directory.", path.display())); }
     if about.uid() != uid { return Err(format!("You are not the owner of {}.", path.display())); }
     if !foreign && about.mode() & 0o777 != 0o700 { return Err(format!("Directory {} must have mode 700.", path.display())); }
@@ -297,7 +301,7 @@ impl Folder {
             let attached = about.mode() & 0o100 != 0;
             let state = match UnixStream::connect(entry.path()) {
                 Err(error) if error.kind() == io::ErrorKind::ConnectionRefused => State::Dead,
-                _ if about.mode() & 0o010 != 0 => State::Multi(attached),
+                _ if about.mode() & 1 != 0 => State::Multi(attached),
                 _ if attached => State::Attached,
                 _ => State::Detached,
             };

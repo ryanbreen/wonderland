@@ -390,6 +390,11 @@ impl Session {
         all
     }
 
+    /// The window that was used last, of those that suit.
+    pub fn latest(&self, suits: impl Fn(&Window) -> bool) -> Option<Id> {
+        self.windows.values().filter(|window| suits(window)).max_by_key(|window| (window.used, std::cmp::Reverse(window.number))).map(|window| window.id)
+    }
+
     /// Displays that show a window.
     pub fn showing(&self, window: Id) -> impl Iterator<Item = &Display> { self.displays.values().filter(move |display| display.layout.shows(window)) }
 

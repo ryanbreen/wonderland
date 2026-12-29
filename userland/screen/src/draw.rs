@@ -39,8 +39,10 @@ impl Session {
         let shown: Vec<(Id, usize, usize)> = layout.regions.values().filter_map(|region| Some((region.window?, region.w, region.h))).collect();
         let focused = display.window();
         for &(window, w, h) in &shown {
-            // Another display keeps the size that it has.
-            if self.showing(window).any(|other| other.id != id) || shown.iter().filter(|(other, ..)| *other == window).count() > 1 && focused != Some(window) { continue; }
+            // Another display keeps the size that it has, and so does another region that fits.
+            let places = || shown.iter().filter(|(other, ..)| *other == window);
+            let fits = self.windows.get(&window).is_some_and(|window| places().any(|(_, w, h)| (*w, *h) == window.size()));
+            if self.showing(window).any(|other| other.id != id) || places().count() > 1 && (fits || focused != Some(window)) { continue; }
             self.resize_window(window, w, h);
         }
     }

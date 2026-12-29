@@ -827,7 +827,7 @@ impl Session {
         // Each window has its own line in a format that says something about one.
         if string != "%Lw" {
             let lines: Vec<String> = self.in_order().iter().map(|window| self.expand_text(Place { window: Some(window.id), ..self.place(context) }, string)).collect();
-            return lines.join(" ");
+            return lines.concat();
         }
         self.expand_text(self.place(context), string)
     }

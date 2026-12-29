@@ -135,7 +135,7 @@ impl Session {
         let other = place.display.and_then(|id| self.displays.get(&id)).and_then(|display| display.other);
         if place.window != Some(window.id) && other == Some(window.id) { out.push('-'); }
         let mine = place.display.and_then(|id| self.displays.get(&id)).map(|display| display.user);
-        if self.showing(window.id).any(|display| Some(display.id) != place.display && Some(display.user) != mine) { out.push('&'); }
+        if self.showing(window.id).count() > 1 || self.showing(window.id).any(|display| Some(display.user) != mine) { out.push('&'); }
         if window.monitor && window.active { out.push('@'); }
         if window.bell { out.push('!'); }
         if window.log.is_some() { out.push_str("(L)"); }

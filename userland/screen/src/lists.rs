@@ -240,10 +240,9 @@ impl Session {
         ].iter().map(|line| format::glyphs(line, Default::default())).collect();
         for (number, display) in self.displays.values().rev().enumerate().skip(top).take(room) {
             let window = self.window(display.window());
-            let shared = window.is_some_and(|window| self.showing(window.id).any(|other| other.user != display.user));
             let name = window.map_or(" -".to_owned(), |window| format!("{:>2}({})", window.number, text::first_columns(&window.title, 10)));
-            let line = format!(" {:<10} {:>3}x{:<3} {:>10}@{:<16}{} {name:<14}{}{}", text::first_columns(&display.term, 10), display.w, display.h, self.users[display.user].name, text::first_columns(&display.tty, 16),
-                "nb", if shared { '&' } else { ' ' }, self.permissions(display.user, display.window()));
+            let line = format!(" {:<10} {:>3}x{:<3} {:>10}@{:<16}{} {name:<14} {}", text::first_columns(&display.term, 10), display.w, display.h, self.users[display.user].name, text::first_columns(&display.tty, 16),
+                "nb", self.permissions(display.user, display.window()));
             rows.push(format::glyphs(&line, if number == at { format::STANDOUT } else { Default::default() }));
         }
         rows.resize(h.saturating_sub(1), Vec::new());

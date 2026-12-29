@@ -117,15 +117,20 @@ impl Session {
         let Some(visitor) = self.visitors.remove(&visitor) else { return Ok(()) };
         let id = visitor.id;
         let (w, h) = sane(hello.size);
+        // The window that a display left last, or else one that no display shows.
+        let known = |window: &Id| self.windows.contains_key(window);
+        let free = if self.parted.as_ref().is_some_and(known) { None } else { self.latest(|window| self.showing(window.id).next().is_none()) };
+        let other = if free.is_some() && !self.displays.is_empty() { None } else { self.previous };
+        let first = free.filter(|_| !self.displays.is_empty()).or(self.current.filter(known));
         let saved = self.settings.layout_attach.or(self.layout_last).and_then(|number| Some((number, self.layouts.get(number)?.as_ref()?)));
         let (layout, layout_number) = match saved {
             Some((number, saved)) => (Layout::of(saved), Some(number)),
-            None => (Layout::new(self.current.filter(|window| self.windows.contains_key(window))), None),
+            None => (Layout::new(first), None),
         };
         let now = Instant::now();
         let mut display = Display {
             id, peer: visitor.peer, user, tty: hello.tty.clone(), term: hello.term.clone(), lock_program: hello.lock_program.clone(), terminal, hard, utf8, w, h,
-            shown: None, dirty: true, drawn: now, busy: false, draw_due: false, layout, layout_number, other: self.previous, message: None, later: Default::default(),
+            shown: None, dirty: true, drawn: now, busy: false, draw_due: false, layout, layout_number, other, message: None, later: Default::default(),
             last_message: String::new(), keys: Keys::default(), hard_shown: String::new(), status_due: None, stopped: !self.ready, held: false, blanker: None, mouse: self.settings.mouse,
             mouse_now: 0, pastes: false, ending: false, typed_at: now, scrolled: None, pending: None,
         };
@@ -191,7 +196,7 @@ impl Session {
 
     /// The mode of the socket says whether someone is attached, and whether others may come in.
     pub fn mark_socket(&self) {
-        let mode = 0o600 | if self.displays.values().any(|display| !display.ending) { 0o100 } else { 0 } | if self.settings.multiuser { 0o010 } else { 0 };
+        let mode = 0o600 | if self.displays.values().any(|display| !display.ending) { 0o100 } else { 0 } | if self.settings.multiuser { 1 } else { 0 };
         let _ = fs::set_permissions(&self.socket, fs::Permissions::from_mode(mode));
     }
 

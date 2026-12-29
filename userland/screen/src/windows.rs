@@ -318,7 +318,7 @@ impl Session {
             }
             return;
         }
-        if !self.may_type(user, window) { return self.tell(id, &format!("{}: write: permission denied (user {})", own_id(window), self.users[user].name)); }
+        if !self.may_type(user, window) { return self.tell(id, &format!("write: permission denied (user {})", self.users[user].name)); }
         if own.flow != Flow::On { return self.type_through(own_id(window), bytes); }
         // These keys stop and start the display itself.
         for part in bytes.split_inclusive(|key| matches!(key, 17 | 19)) {
@@ -550,7 +550,7 @@ impl Session {
         for other in self.windows.values_mut().filter(|other| other.group == Some(id)) { other.group = window.group; }
         for other in [&mut self.current, &mut self.previous] { if *other == Some(id) { *other = None; } }
         for saved in self.layouts.iter_mut().flatten() { for shown in saved.windows.values_mut().filter(|shown| **shown == Some(id)) { *shown = None; } }
-        let latest = |except: &[Option<Id>]| self.windows.values().filter(|window| !except.contains(&Some(window.id))).max_by_key(|window| (window.used, std::cmp::Reverse(window.number))).map(|window| window.id);
+        let latest = |except: &[Option<Id>]| self.latest(|window| !except.contains(&Some(window.id)));
         let next = latest(&[]);
         let after = latest(&[next]);
         let mut changed = Vec::new();
