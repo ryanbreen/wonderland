@@ -8,22 +8,22 @@ was really compared with, and Wonderland claims no other version. When Debian st
 to a new one, nothing here speaks for it until its output has been captured and compared.
 
 Debian stable's versions are those in its package index, Debian 13.8 with its updates and
-security updates, on 2026-12-26. The original's own version decides, so the revision of
-Debian's package can differ. The 624 installed names stand like this:
+security updates, on 2026-12-28. The original's own version decides, so the revision of
+Debian's package can differ. The 627 installed names stand like this:
 
 | Names | Compared with |
 |---|---|
-| 596 | Debian stable's version, in every recorded case |
-| 4 | [another version](#commands-on-another-version), or another project's program, in some cases or all |
-| 15 | [another source's version](#commands-that-debian-stable-does-not-have), because no package in Debian stable has the command |
+| 599 | Debian stable's version, in every recorded case |
+| 5 | [another version](#commands-on-another-version), or another project's program, in some cases or all |
+| 14 | [another source's version](#commands-that-debian-stable-does-not-have), because no package in Debian stable has the command |
 | 6 | [no original yet](#programs-with-no-original-or-no-record-of-one) |
 | 3 | nothing to match: `bsh`, `psh`, and `tones` are Wonderland's own |
 
 Each version was read from the records that captures keep, in
 `userland/COMMAND/suite/golden/ORACLE`: a case's row names the original that gave the
-expected output, or that read ours back, and its version. 624 names are installed, second
-spellings such as `mkfs-ext2` for `mkfs.ext2` included. 615 of them have such records,
-from 92 projects, and 6 have none. Being listed does not mean that every option works: see
+expected output, or that read ours back, and its version. 627 names are installed, second
+spellings such as `mkfs-ext2` for `mkfs.ext2` included. 618 of them have such records,
+from 97 projects, and 6 have none. Being listed does not mean that every option works: see
 the [status](../README.md#status).
 
 An original gave a case's expected output when its bytes are in it, or its form is, where
@@ -70,7 +70,7 @@ the one that these cases were run from.
 | [lzop](https://www.lzop.org/) | 1.04 | same | lzop 1.04-2+b1 | 99 | `lzop` |
 | [GNU Sharutils](https://ftp.gnu.org/gnu/sharutils/) | 4.15.2 | same | sharutils 1:4.15.2-12 | 79 | `shar unshar uudecode uuencode` |
 | [GNU Bash](https://ftp.gnu.org/gnu/bash/) | 5.2.37 | same | bash 5.2.37-2+b10 | 292 | `bash rbash` |
-| [Vim](https://github.com/vim/vim/tags) | 9.1.1230 | same | vim 2:9.1.1230-2+deb13u2, xxd 2:9.1.1230-2+deb13u2 | 190 | `ex vi view xxd` |
+| [Vim](https://github.com/vim/vim/tags) | 9.1.1230 | same | vim 2:9.1.1230-2+deb13u2, xxd 2:9.1.1230-2+deb13u2 | 248 | `ex vi view xxd` |
 | [GNU nano](https://ftp.gnu.org/gnu/nano/) | 8.4 | same | nano 8.4-1+deb13u1 | 130 | `nano rnano` |
 | [GNU ed](https://ftp.gnu.org/gnu/ed/) | 1.21.1 | same | ed 1.21.1-1 | 82 | `ed red` |
 | [hexedit](https://github.com/pixel/hexedit/tags) | 1.6 | same | hexedit 1.6-2 | 15 | `hexedit` |
@@ -78,11 +78,12 @@ the one that these cases were run from.
 | [man-db](https://download.savannah.nongnu.org/releases/man-db/) | 2.13.1 | same | man-db 2.13.1-1 | 327 | `accessdb apropos catman lexgrog man man-recode manconv mandb manpath whatis zsoelim` |
 | [GNU groff](https://ftp.gnu.org/gnu/groff/) | 1.23.0 | same | groff-base 1.23.0-9 | 131 | `nroff` |
 | [GNU Texinfo](https://ftp.gnu.org/gnu/texinfo/) | 7.1.1 | same | info 7.1.1-1+b1 | 73 | `info` |
-| [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.41.5 | same | bsdextrautils 2.41.5-0+deb13u1, bsdutils 1:2.41.5-0+deb13u1, fdisk 2.41.5-0+deb13u1, login 1:4.16.0-2+really2.41.5-0+deb13u1, mount 2.41.5-0+deb13u1, util-linux 2.41.5-0+deb13u1, util-linux-extra 2.41.5-0+deb13u1, uuid-runtime 2.41.5-0+deb13u1 | 1,925 | `agetty bits blkdiscard blkid blockdev cfdisk chcpu chmem choom chrt col colcrt colrm column coresched ctrlaltdel dmesg enosys exch fadvise fallocate fdisk fincore findfs findmnt flock fsck fsck-minix fsck.minix fsfreeze fstrim getopt getty hardlink hd hexdump hwclock i386 ionice ipcmk ipcrm ipcs isosize linux32 linux64 logger login look losetup lsblk lscpu lsfd lsipc lsirq lslocks lslogins lsmem lsns mcookie mkfs mkfs-minix mkfs.minix mkswap more mount mountpoint namei newgrp nologin nsenter partx pipesz prlimit readprofile rename renice resizepart rev rtcwake runuser script scriptlive scriptreplay setarch setpriv setsid setterm sfdisk sg su sulogin swaplabel swapoff swapon switch_root taskset uclampset ul umount uname26 unshare uuidgen uuidparse waitpid wall wdctl whereis wipefs x86_64` |
-| [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.38.1 | no package | bsdextrautils 2.38.1-5+deb12u4, util-linux 2.38.1-5+deb12u3, util-linux 2.38.1-5+deb12u4 | 51 | `last lastb mesg utmpdump write` |
+| [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.41.5 | same | bsdextrautils 2.41.5-0+deb13u1, bsdutils 1:2.41.5-0+deb13u1, fdisk 2.41.5-0+deb13u1, login 1:4.16.0-2+really2.41.5-0+deb13u1, mount 2.41.5-0+deb13u1, util-linux 2.41.5-0+deb13u1, util-linux-extra 2.41.5-0+deb13u1, uuid-runtime 2.41.5-0+deb13u1 | 1,926 | `agetty bits blkdiscard blkid blockdev cfdisk chcpu chmem choom chrt col colcrt colrm column coresched ctrlaltdel dmesg enosys exch fadvise fallocate fdisk fincore findfs findmnt flock fsck fsck-minix fsck.minix fsfreeze fstrim getopt getty hardlink hd hexdump hwclock i386 ionice ipcmk ipcrm ipcs isosize linux32 linux64 logger login look losetup lsblk lscpu lsfd lsipc lsirq lslocks lslogins lsmem lsns mcookie mkfs mkfs-minix mkfs.minix mkswap more mount mountpoint namei newgrp nologin nsenter partx pipesz prlimit readprofile rename renice resizepart rev rtcwake runuser script scriptlive scriptreplay setarch setpriv setsid setterm sfdisk sg su sulogin swaplabel swapoff swapon switch_root taskset uclampset ul umount uname26 unshare uuidgen uuidparse waitpid wall wdctl whereis wipefs x86_64` |
+| [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.38.1 | no package | bsdextrautils 2.38.1-5+deb12u4, util-linux 2.38.1-5+deb12u3, util-linux 2.38.1-5+deb12u4 | 28 | `lastb mesg utmpdump write` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.42.4 | no package | util-linux 2.42.4-2.fc46, util-linux-extra 2.42.4-1 | 35 | `getino irqtop lsclocks` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.41.6 | no package | util-linux 2.41.6-1.fc43 | 14 | `addpart delpart` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.41.6 | shadow-utils 4.17.5 | util-linux 2.41.6-1.fc43 | 1 | `chsh` |
+| [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.38.1 | wtmpdb 0.73.0 | util-linux 2.38.1-5+deb12u4 | 22 | `last` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.42.4 | 2.41.5 | util-linux-extra 2.42.4-1 | 7 | `lsirq` |
 | [ncal](https://tracker.debian.org/pkg/bsdmainutils) | 12.1.8+b1 | same | ncal 12.1.8+b1 | 21 | `cal` |
 | [procps](https://gitlab.com/procps-ng/procps/-/tags) | 4.0.4 | same | procps 2:4.0.4-9 | 276 | `free kill pgrep pidwait pkill pmap ps pwdx skill slabtop snice sysctl tload top uptime vmstat w watch` |
@@ -115,8 +116,10 @@ the one that these cases were run from.
 | [OpenSSH](https://www.openssh.org/releasenotes.html) | 10.0p1 | same | openssh-client 1:10.0p1-7+deb13u4, openssh-server 1:10.0p1-7+deb13u4, openssh-sftp-server 1:10.0p1-7+deb13u4 | 117 | `scp sftp sftp-server ssh ssh-add ssh-agent ssh-copy-id ssh-keygen ssh-keyscan sshd` |
 | [iproute2](https://www.kernel.org/pub/linux/utils/net/iproute2/) | 6.15.0 | same | iproute2 6.15.0-1 | 246 | `ip ss` |
 | [net-tools](https://sourceforge.net/projects/net-tools/files/) | 2.10 | same | net-tools 2.10-1.3 | 230 | `arp ifconfig ipmaddr iptunnel nameif netstat route` |
-| [iputils](https://github.com/iputils/iputils/releases) | 20240905 | same | iputils-arping 3:20240905-3, iputils-clockdiff 3:20240905-3, iputils-ping 3:20240905-3, iputils-tracepath 3:20240905-3 | 57 | `arping clockdiff ping6 tracepath` |
-| [GNU Inetutils](https://ftp.gnu.org/gnu/inetutils/) | 2.6 | same | inetutils-ftp 2:2.6-3+deb13u3, inetutils-ftpd 2:2.6-3+deb13u3, inetutils-inetd 2:2.6-3+deb13u3, inetutils-ping 2:2.6-3+deb13u3, inetutils-syslogd 2:2.6-3+deb13u3, inetutils-telnet 2:2.6-3+deb13u3, inetutils-telnetd 2:2.6-3+deb13u3, inetutils-traceroute 2:2.6-3+deb13u3 | 77 | `ftp ftpd inetd ping syslogd telnet telnetd traceroute` |
+| [iputils](https://github.com/iputils/iputils/releases) | 20240905 | same | iputils-arping 3:20240905-3, iputils-clockdiff 3:20240905-3, iputils-ping 3:20240905-3, iputils-tracepath 3:20240905-3 | 75 | `arping clockdiff ping ping6 tracepath` |
+| [GNU Inetutils](https://ftp.gnu.org/gnu/inetutils/) | 2.6 | same | inetutils-ftp 2:2.6-3+deb13u3, inetutils-ftpd 2:2.6-3+deb13u3, inetutils-inetd 2:2.6-3+deb13u3, inetutils-syslogd 2:2.6-3+deb13u3, inetutils-telnet 2:2.6-3+deb13u3, inetutils-telnetd 2:2.6-3+deb13u3 | 55 | `ftp ftpd inetd syslogd telnet telnetd` |
+| [traceroute](https://sourceforge.net/projects/traceroute/files/traceroute/) | 2.1.6 | same | traceroute 1:2.1.6-1 | 7 | `traceroute` |
+| [wtmpdb](https://github.com/thkukuk/wtmpdb/releases) | 0.73.0 | same | wtmpdb 0.73.0-3+deb13u1 | 8 | `last` |
 | [BIND 9](https://downloads.isc.org/isc/bind9/) | 9.20.30 | same | bind9-dnsutils 1:9.20.30-1~deb13u1, bind9-host 1:9.20.30-1~deb13u1 | 231 | `dig host nslookup` |
 | [whois](https://tracker.debian.org/pkg/whois) | 5.6.3 | same | whois 5.6.3 | 30 | `mkpasswd whois` |
 | [OpenBSD netcat](https://tracker.debian.org/pkg/netcat-openbsd) | 1.229 | same | netcat-openbsd 1.229-1 | 38 | `nc` |
@@ -142,6 +145,9 @@ the one that these cases were run from.
 | [fbset](https://tracker.debian.org/pkg/fbset) | 2.1 | same | fbset 2.1-34 | 3 | `fbset` |
 | [beep](https://github.com/spkr-beep/beep/releases) | 1.4.9 | same | beep 1.4.9-1.1+b1 | 4 | `beep` |
 | [htop](https://github.com/htop-dev/htop/releases) | 3.4.1 | same | htop 3.4.1-5 | 66 | `htop` |
+| [jq](https://github.com/jqlang/jq/releases) | 1.7.1 | same | jq 1.7.1-6+deb13u4 | 89 | `jq` |
+| [tcpdump](https://www.tcpdump.org/release/) | 4.99.5 | same | tcpdump 4.99.5-2 | 58 | `tcpdump` |
+| [tmux](https://github.com/tmux/tmux/releases) | 3.5a | same | tmux 3.5a-3 | 86 | `tmux` |
 | [xterm](https://invisible-island.net/xterm/xterm.log.html) | 398 | same | xterm 398-1 | 6 | `resize` |
 
 `zip`: Zip gave the expected output. UnZip read back archives that our `zip` made.
@@ -166,6 +172,7 @@ cases are to be captured again from Debian stable's.
 | `chsh` | shadow-utils 4.17.5 (7), util-linux 2.41.6 (1) | 4.17.5 | Debian's `chsh` has no `-l`, so that case ran util-linux's. |
 | `crond` | cron 3.0pl1 (1) | cronie 1.7.2 | Its case ran `cron`, the daemon of Debian's cron, whose `-L` ours has. Debian 13's `crond` is cronie's, which has no `-L`. |
 | `gawk` | GNU Awk 5.2.1 (378), GNU Awk 5.4.2 (1) | 5.2.1 | Debian's `gawk` has no `--csv`, so that case ran 5.4.2 from Homebrew. |
+| `last` | util-linux 2.38.1 (22), wtmpdb 0.73.0 (8) | 0.73.0 |  |
 | `lsirq` | util-linux 2.42.4 (7), util-linux 2.41.5 (6) | 2.41.5 | Debian 13's `lsirq` has no `-i`, which reads a saved table, so the cases with one ran 2.42.4 from Debian unstable. |
 
 ## Commands that Debian stable does not have
@@ -183,7 +190,6 @@ the named version from another source.
 | `hugetop` | procps 4.0.7 (10) | procps 4.0.7-2.1 | openSUSE Tumbleweed. Debian 13's procps does not have it. |
 | `irqtop` | util-linux 2.42.4 (8) | util-linux 2.42.4-2.fc46 | Fedora Rawhide. Debian 13's util-linux packages do not have it, and its `irqtop` package is another program. |
 | `klogd` | sysklogd 1.5.1 (2) | sysklogd 1.5.1-r5 | Alpine Linux 3.20. Debian 13 has no sysklogd package, and its `klogd` is BusyBox's. |
-| `last` | util-linux 2.38.1 (23) | util-linux 2.38.1-5+deb12u4 | Debian 12. Debian 13's `last`, in `wtmpdb`, is another program. |
 | `lastb` | util-linux 2.38.1 (9) | util-linux 2.38.1-5+deb12u4 | Debian 12. Debian 13's util-linux packages do not have it. |
 | `lastlog` | shadow-utils 4.13.1 (6) | login 1:4.13.1+dfsg1-0+deb12u1 | Debian 12. Debian 13's shadow-utils packages do not have it. |
 | `lsclocks` | util-linux 2.42.4 (11) | util-linux-extra 2.42.4-1 | Debian unstable. Debian 13's util-linux packages do not have it. |
@@ -233,6 +239,7 @@ original does. Some cases of `dnsdomainname`, `groups`, `hostname`, `logname`, a
 | `mkfs-ext4` | x86-64 | 6 | e2fsprogs 1.47.2-3+b12 | The original on x86-64, where a char has a sign and the superblock says so. |
 | `namei` | FreeBSD | 2 | unknown | The original's output with the system's own group names. |
 | `namei` | macOS | 2 | unknown | The original's output with the system's own group names. |
+| `ping` | macOS | 1 | unknown | No record says. |
 | `runuser` | macOS | 3 | unknown | No record says. |
 | `showkey` | macOS | 1 | unknown | The original's output with the system's own error for a file that is not a terminal. |
 | `skill` | FreeBSD | 2 | unknown | No record says. |
@@ -300,7 +307,7 @@ written by hand.
 | `top` | procps 4.0.4 | 49 | `help geometry once keys` |
 | `unzip` | none | 125 | `password-ask password-ask-none password-ask-empty` |
 | `uptime` | procps 4.0.4 | 2 | `operand` |
-| `vi` | none | 86 | `recover-edit term hangup window-long scriptout-joined` |
+| `vi` | none | 144 | `recover-edit term hangup window-long scriptout-joined` |
 | `watchdog` | watchdog 5.16 | 13 | `stop` |
 | `zip` | none | 102 | `sealed-ask sealed-differ` |
 
@@ -331,7 +338,7 @@ version. Their cases were written by hand.
 [`tools/breplay/options.tsv`](../tools/breplay/options.tsv) lists each program's options,
 but not the version of the manual that the list was made from. A suite's notes show that
 version for 56 names, below. The lists of `bsh`, `crond`, `klogd`, and `tones` are of our
-own manuals' options, and `psh` has no original manual. For the other 563 names the
+own manuals' options, and `psh` has no original manual. For the other 566 names the
 version is unknown.
 
 | Project | Manual | Commands |

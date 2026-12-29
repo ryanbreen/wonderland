@@ -1,0 +1,6 @@
+{
+  "entries": [
+    {"path": "conf", "kind": "file", "text": "set -g status-right \"\"\nset -g default-command cat\nset -g assume-paste-time 0\nset -wg automatic-rename off\n"},
+    {"path": "options", "kind": "file", "text": "set -g status-left \"[#S] \"\nshow -g status-left\nshow -gv status-left\nset -ag status-left more\nshow -gv status-left\nset @user \"it's $ \\\"quoted\\\"\"\nshow @user\nshow -v @user\nset -gu status-left\nshow -gv status-left\nset -w mode-keys vi\nshow -w\nshow -wA mode-keys\nset -g status-format[1] second\nshow -g status-format[1]\nset -g update-environment[9] EXTRA\nshow -g update-environment\nset -gu update-environment[9]\nset -s user-keys[0] \"\\e[1;9A\"\nshow -s user-keys\nset -o @user again\nset -oq @user again\nshow -gq nosuch\nset -g mouse\nshow -g mouse\nset -g status 3\nshow -gv status\nset -g message-style bg=red,bold\nset -ga message-style \",underscore\"\nshow -gv message-style\nset -p @pane here\nshow -p\nset -g word-separators \" -_\"\nshow -gv word-separators\nset -g repeat-time 700\nshow -gv repeat-time\nset -g prefix C-a\nshow -gv prefix\n"}
+  ]
+}

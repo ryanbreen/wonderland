@@ -1,0 +1,41 @@
+# What the servers answer: method, address, status, type, file, and headers.
+HEAD	https://api.github.com/repos/debezium/debezium/compare/v3.3.0.Final...v3.4.0.Final?page=1&per_page=100	200	application/json; charset=utf-8	-	link: <https://api.github.com/repositories/50422/compare/v3.3.0.Final...v3.4.0.Final?page=2&per_page=100>; rel="next", <https://api.github.com/repositories/50422/compare/v3.3.0.Final...v3.4.0.Final?page=3&per_page=100>; rel="last"	x-ratelimit-remaining: 4	x-ratelimit-used: 56
+GET	https://api.github.com/repos/debezium/debezium/compare/v3.3.0.Final...v3.4.0.Final?page=1&per_page=100	200	application/json; charset=utf-8	2.json
+GET	https://api.github.com/repos/debezium/debezium/compare/v3.3.0.Final...v3.4.0.Final?page=2&per_page=100	200	application/json; charset=utf-8	3.json
+GET	https://api.github.com/repos/debezium/debezium/compare/v3.3.0.Final...v3.4.0.Final?page=3&per_page=100	200	application/json; charset=utf-8	4.json
+HEAD	https://api.github.com/repos/debezium/debezium-server/compare/v3.3.0.Final...v3.4.0.Final?page=1&per_page=100	200	application/json; charset=utf-8	-	x-ratelimit-remaining: 4	x-ratelimit-used: 56
+GET	https://api.github.com/repos/debezium/debezium-server/compare/v3.3.0.Final...v3.4.0.Final	200	application/json; charset=utf-8	6.json
+HEAD	https://api.github.com/repos/debezium/debezium-operator/compare/v3.3.0.Final...v3.4.0.Final?page=1&per_page=100	200	application/json; charset=utf-8	-	x-ratelimit-remaining: 4	x-ratelimit-used: 56
+GET	https://api.github.com/repos/debezium/debezium-operator/compare/v3.3.0.Final...v3.4.0.Final	200	application/json; charset=utf-8	8.json
+HEAD	https://api.github.com/repos/debezium/debezium-connector-db2/compare/v3.3.0.Final...v3.4.0.Final?page=1&per_page=100	200	application/json; charset=utf-8	-	x-ratelimit-remaining: 4	x-ratelimit-used: 56
+GET	https://api.github.com/repos/debezium/debezium-connector-db2/compare/v3.3.0.Final...v3.4.0.Final	200	application/json; charset=utf-8	10.json
+HEAD	https://api.github.com/repos/debezium/debezium-connector-cassandra/compare/v3.3.0.Final...v3.4.0.Final?page=1&per_page=100	200	application/json; charset=utf-8	-	x-ratelimit-remaining: 4	x-ratelimit-used: 56
+GET	https://api.github.com/repos/debezium/debezium-connector-cassandra/compare/v3.3.0.Final...v3.4.0.Final	200	application/json; charset=utf-8	12.json
+HEAD	https://api.github.com/repos/debezium/debezium-connector-vitess/compare/v3.3.0.Final...v3.4.0.Final?page=1&per_page=100	200	application/json; charset=utf-8	-	x-ratelimit-remaining: 4	x-ratelimit-used: 56
+GET	https://api.github.com/repos/debezium/debezium-connector-vitess/compare/v3.3.0.Final...v3.4.0.Final	200	application/json; charset=utf-8	14.json
+HEAD	https://api.github.com/repos/debezium/debezium-connector-spanner/compare/v3.3.0.Final...v3.4.0.Final?page=1&per_page=100	200	application/json; charset=utf-8	-	x-ratelimit-remaining: 4	x-ratelimit-used: 56
+GET	https://api.github.com/repos/debezium/debezium-connector-spanner/compare/v3.3.0.Final...v3.4.0.Final	200	application/json; charset=utf-8	16.json
+HEAD	https://api.github.com/repos/debezium/debezium-ui/compare/v3.3.0.Final...v3.4.0.Final?page=1&per_page=100	200	application/json; charset=utf-8	-	x-ratelimit-remaining: 4	x-ratelimit-used: 56
+GET	https://api.github.com/repos/debezium/debezium-ui/compare/v3.3.0.Final...v3.4.0.Final	200	application/json; charset=utf-8	18.json
+HEAD	https://api.github.com/repos/debezium/container-images/compare/v3.3.0.Final...v3.4.0.Final?page=1&per_page=100	200	application/json; charset=utf-8	-	x-ratelimit-remaining: 4	x-ratelimit-used: 56
+GET	https://api.github.com/repos/debezium/container-images/compare/v3.3.0.Final...v3.4.0.Final	200	application/json; charset=utf-8	20.json
+HEAD	https://api.github.com/repos/debezium/debezium-connector-informix/compare/v3.3.0.Final...v3.4.0.Final?page=1&per_page=100	200	application/json; charset=utf-8	-	x-ratelimit-remaining: 4	x-ratelimit-used: 56
+GET	https://api.github.com/repos/debezium/debezium-connector-informix/compare/v3.3.0.Final...v3.4.0.Final	200	application/json; charset=utf-8	22.json
+HEAD	https://api.github.com/repos/debezium/debezium-connector-ibmi/compare/v3.3.0.Final...v3.4.0.Final?page=1&per_page=100	404	application/json; charset=utf-8	-	x-ratelimit-remaining: 4	x-ratelimit-used: 56
+GET	https://api.github.com/repos/debezium/debezium-connector-ibmi/compare/v3.3.0.Final...v3.4.0.Final	404	application/json; charset=utf-8	24.json
+HEAD	https://api.github.com/repos/debezium/debezium-connector-cockroachdb/compare/v3.3.0.Final...v3.4.0.Final?page=1&per_page=100	200	application/json; charset=utf-8	-	x-ratelimit-remaining: 4	x-ratelimit-used: 56
+GET	https://api.github.com/repos/debezium/debezium-connector-cockroachdb/compare/v3.3.0.Final...v3.4.0.Final	200	application/json; charset=utf-8	26.json
+HEAD	https://api.github.com/repos/debezium/debezium-connector-ingres/compare/v3.3.0.Final...v3.4.0.Final?page=1&per_page=100	200	application/json; charset=utf-8	-	x-ratelimit-remaining: 4	x-ratelimit-used: 56
+GET	https://api.github.com/repos/debezium/debezium-connector-ingres/compare/v3.3.0.Final...v3.4.0.Final	200	application/json; charset=utf-8	28.json
+HEAD	https://api.github.com/repos/debezium/debezium-quarkus/compare/v3.3.0.Final...v3.4.0.Final?page=1&per_page=100	200	application/json; charset=utf-8	-	x-ratelimit-remaining: 4	x-ratelimit-used: 56
+GET	https://api.github.com/repos/debezium/debezium-quarkus/compare/v3.3.0.Final...v3.4.0.Final	200	application/json; charset=utf-8	30.json
+HEAD	https://api.github.com/repos/debezium/debezium-platform/compare/v3.3.0.Final...v3.4.0.Final?page=1&per_page=100	200	application/json; charset=utf-8	-	x-ratelimit-remaining: 4	x-ratelimit-used: 56
+GET	https://api.github.com/repos/debezium/debezium-platform/compare/v3.3.0.Final...v3.4.0.Final	200	application/json; charset=utf-8	32.json
+HEAD	https://api.github.com/repos/debezium/debezium-examples/compare/v3.3.0.Final...v3.4.0.Final?page=1&per_page=100	200	application/json; charset=utf-8	-	x-ratelimit-remaining: 4	x-ratelimit-used: 56
+GET	https://api.github.com/repos/debezium/debezium-examples/compare/v3.3.0.Final...v3.4.0.Final	200	application/json; charset=utf-8	34.json
+HEAD	https://api.github.com/repos/debezium/debezium-descriptors-registry/compare/v3.3.0.Final...v3.4.0.Final?page=1&per_page=100	200	application/json; charset=utf-8	-	x-ratelimit-remaining: 4	x-ratelimit-used: 56
+GET	https://api.github.com/repos/debezium/debezium-descriptors-registry/compare/v3.3.0.Final...v3.4.0.Final	200	application/json; charset=utf-8	36.json
+HEAD	https://api.github.com/repos/debezium/mysql-binlog-connector/compare/v3.3.0.Final...v3.4.0.Final?page=1&per_page=100	200	application/json; charset=utf-8	-	x-ratelimit-remaining: 4	x-ratelimit-used: 56
+GET	https://api.github.com/repos/debezium/mysql-binlog-connector/compare/v3.3.0.Final...v3.4.0.Final	200	application/json; charset=utf-8	38.json
+HEAD	https://api.github.com/repos/debezium/debezium-connector-yashandb/compare/v3.3.0.Final...v3.4.0.Final?page=1&per_page=100	200	application/json; charset=utf-8	-	x-ratelimit-remaining: 4	x-ratelimit-used: 56
+GET	https://api.github.com/repos/debezium/debezium-connector-yashandb/compare/v3.3.0.Final...v3.4.0.Final	200	application/json; charset=utf-8	40.json

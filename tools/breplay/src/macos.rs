@@ -145,14 +145,9 @@ pub fn command(
     if crate::shell(program, case) {
         profile.push_str(r#"(allow file-read-data (literal "/bin/sh"))"#);
     }
-    if matches!(program, "ping" | "traceroute") && case.env.contains_key("LOOPBACK_PEER") {
-        profile.push_str(r#"(allow network-outbound (remote ip "localhost:*"))
-            (allow network-inbound (local ip "localhost:*"))"#);
-        if program == "traceroute" && case.id == "udp" {
-            profile.push_str(r#"(allow network-bind (local udp "*:*"))"#);
-        }
-    }
-    if program == "ping6" || program == "gawk" && case.id.starts_with("network-") {
+    if matches!(program, "ping" | "ping6" | "traceroute")
+        || program == "gawk" && case.id.starts_with("network-")
+    {
         // Every case names this host's own address. Finding the source address
         // binds a UDP socket, and the cases of gawk are both ends of a connection.
         profile.push_str(
@@ -169,8 +164,8 @@ pub fn command(
         // -t opens the port of the configuration, and closes it again.
         profile.push_str(r#"(allow network-bind network-inbound (local ip "*:18099"))"#);
     }
-    if program == "ssh-agent" {
-        // The agent listens at a socket in the case's own folder.
+    if matches!(program, "ssh-agent" | "tmux") {
+        // The agent and the server listen at a socket in the case's own folder.
         profile.push_str(
             r#"(allow network-bind network-inbound (local unix-socket (subpath (param "CASE"))))
             (allow network-outbound (remote unix-socket (subpath (param "CASE"))))"#,
@@ -268,6 +263,7 @@ pub fn command(
         profile.push_str(r#"(allow network-bind network-inbound (local tcp "localhost:29388"))"#);
     }
     if program == "getent" && case.id == "loopback"
+        || program == "traceroute" && case.id == "names"
         || program == "ipcalc" && case.id.starts_with("hostname")
     {
         // The files service reads the address's first host line.
@@ -280,6 +276,12 @@ pub fn command(
     if program == "syslogd" && matches!(case.id.as_str(), "route" | "inet") {
         // The fixture sends to its own pathname inside the case directory.
         profile.push_str(r#"(allow network-bind network-outbound (subpath (param "CASE")))"#);
+    }
+    if program == "tcpdump" && matches!(case.id.as_str(), "names" | "ports") {
+        // The names of this host and of its services stand in the output, or in the filter.
+        profile.push_str(
+            r#"(allow file-read-data (literal "/private/etc/hosts") (literal "/private/etc/services"))"#,
+        );
     }
     if matches!(program, "newgrp" | "sg" | "pwck") {
         // The group is looked up in the group file before any privilege check.

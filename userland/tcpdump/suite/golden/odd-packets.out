@@ -1,0 +1,10 @@
+22:13:20.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 41, options (RR [bad ptr 0] 0.0.0.0,,EOL))
+    10.0.0.1.1000 > 10.0.0.2.2000: [udp sum ok] UDP, length 5
+22:13:21.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 41, options (RR 0.0.0.0,EOL))
+    10.0.0.1.1000 > 10.0.0.2.2000: [udp sum ok] UDP, length 5
+22:13:22.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 307)
+    10.0.0.1.1000 > 10.0.0.2.53: [udp sum ok] 1+ [2q] A? aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa. A? a.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.<DOMAIN NAME TOO LONG> (279)
+22:13:23.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 48)
+    10.0.0.1.1000 > 10.0.0.2.9999: [udp sum ok] UDP, bad length 992 > 20
+22:13:24.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto AH (51), length 57)
+    10.0.0.1 > 10.0.0.2: AH(length=1(12-bytes),spi=0x00000001,seq=0x2,icv=0x): AH(length=1(12-bytes),spi=0x00000001,seq=0x3,icv=0x): 1000 > 2000: [udp sum ok] UDP, length 5

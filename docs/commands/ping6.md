@@ -130,13 +130,16 @@ The interrupt signal prints the totals and stops. The quit signal prints the tot
 - **`-b`**, **`-R`**, **`-T option`**\
   These are for IPv4. They are accepted, and they do nothing here.
 
-- **`-h`**, **`--help`**\
+- **`-h`**\
+  Show the help as an error does, and exit with status 2.
+
+- **`--help`**\
   Show the help and exit.
 
 - **`-V`**, **`--version`**\
   Show the version and exit.
 
-Flow labels (`-F`) and node information queries (`-N`) are not supported.
+Flow labels (`-F`) and node information queries (`-N`) are not supported. The long names of [ping(1)](ping.md) work here as well.
 
 ## Access
 
@@ -151,7 +154,7 @@ The system must allow an ICMPv6 datagram socket or a raw ICMPv6 socket. A raw so
   No reply came, or too few came before the deadline. Also a value for `-c`, `-e`, `-l`, `-m`, `-s`, `-S`, `-t`, or `-w` that is not a whole number, or is out of the option's range.
 
 - **`2`**\
-  Another error, such as a usage error or an unknown host. Also a bad value for `-M`, `-p`, `-Q`, or `-T`, and a value for `-i` or `-W` that is empty or negative, contains nan or inf, or is 2147483.648 or more. Without privilege, also more than 3 for `-l`, and an interval under 0.002 seconds unless `-A` is given.
+  Another error, such as a usage error or an unknown host. Also a bad value for `-M`, `-p`, `-Q`, or `-T`, and a value for `-i` or `-W` that is empty or negative, contains nan or inf, or is 2147483.648 or more. Without privilege, also more than 3 for `-l`, and an interval under 0.002 seconds, or under 1 second for a multicast or broadcast address.
 
 Other text in a value for `-i` or `-W` is not an error. ping6 prints a warning, uses the number that the value starts with, or 0 if it starts with none, and goes on, so the status can still be 0. For example, `-W 1x` waits one second, and `-W invalid` sets no limit.
 

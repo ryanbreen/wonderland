@@ -1,0 +1,10 @@
+{"first-one":"a","b.c":"b"}
+{"été":"a"}
+{"日本":"a","a b":"b"}
+{"a":"b"}
+{"x-y":"a"}
+"Regex failure: invalid group name <1a>"
+"Regex failure: invalid group name <-a>"
+"Regex failure: group name is empty"
+"Regex failure: invalid char in group name <.a>"
+"Regex failure: undefined name <n> reference"

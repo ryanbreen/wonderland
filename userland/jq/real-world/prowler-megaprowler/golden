@@ -1,0 +1,157 @@
+== status
+0
+== stdout
+NEED AN OUTPUT DIRECTORY
+status 2
+aws-cli/2.31.0 Python/3.13 Linux
+jq-1.7
+Prowler 2.12.1
+Using GNU sem/parallel, with NCPU+4 jobs
+Execution Timestamp: 20261227T193320Z
+Preparing Credentials /tmp/prowler.masters-{temporary} ( EcsContainer )
+Preparing Credentials /tmp/prowler.targets-{temporary} ( EcsContainer )
+Preparing organization 111111111111 ( o-1111abcd )
+ skipping account      333311111111 ( o-1111abcd )
+Preparing organization 222222222222 ( o-2222abcd )
+ skipping account      555555550000 ( o-2222abcd )
+Preparing account      999999999999 ( standalone )
+Launching extras audit of 6 accounts
+o-1111abcd-111111111111-prowler-extras finished
+o-1111abcd-444444444444-prowler-extras finished
+o-2222abcd-222222222222-prowler-extras finished
+o-2222abcd-666666666666-prowler-extras finished
+o-2222abcd-777777777777-prowler-extras finished
+standalone-999999999999-prowler-extras finished
+waiting for parallel threads to complete - Sun Dec 27 19:33:20 UTC 2026
+Completed extras audit with stamp 20261227T193320Z
+status 0
+
+== /work/aws 0755 directory now
+== /work/bin 0755 directory now
+== /work/contrib 0755 directory now
+== /work/contrib/other-contrib 0755 directory now
+== /work/contrib/other-contrib/multi-account 0755 directory now
+== /work/out 0755 directory now
+== /work/out/data 0755 directory now
+== /work/out/data/2026 0755 directory now
+== /work/out/data/2026/12 0755 directory now
+== /work/out/data/2026/12/27 0755 directory now
+== /work/out/data/2026/12/27/20261227T193320Z-o-1111abcd-111111111111-prowler-extras.csv 0644 file now
+PROFILE,ACCOUNT,CHECK
+o-1111abcd_111111111111,111111111111,extras
+
+== /work/out/data/2026/12/27/20261227T193320Z-o-1111abcd-444444444444-prowler-extras.csv 0644 file now
+PROFILE,ACCOUNT,CHECK
+o-1111abcd_444444444444,444444444444,extras
+
+== /work/out/data/2026/12/27/20261227T193320Z-o-2222abcd-222222222222-prowler-extras.csv 0644 file now
+PROFILE,ACCOUNT,CHECK
+o-2222abcd_222222222222,222222222222,extras
+
+== /work/out/data/2026/12/27/20261227T193320Z-o-2222abcd-666666666666-prowler-extras.csv 0644 file now
+PROFILE,ACCOUNT,CHECK
+o-2222abcd_666666666666,666666666666,extras
+
+== /work/out/data/2026/12/27/20261227T193320Z-o-2222abcd-777777777777-prowler-extras.csv 0644 file now
+PROFILE,ACCOUNT,CHECK
+o-2222abcd_777777777777,777777777777,extras
+
+== /work/out/data/2026/12/27/20261227T193320Z-standalone-999999999999-prowler-extras.csv 0644 file now
+PROFILE,ACCOUNT,CHECK
+standalone_999999999999,999999999999,extras
+
+== /work/out/logs 0755 directory now
+== /work/out/logs/2026 0755 directory now
+== /work/out/logs/2026/12 0755 directory now
+== /work/out/logs/2026/12/27 0755 directory now
+== /work/out/logs/2026/12/27/20261227T193320Z-o-1111abcd-111111111111-prowler-extras.log 0644 file now
+[o-1111abcd_111111111111]
+role_arn = arn:aws:iam::111111111111:role/audit/AuditRole
+credential_source = EcsContainer
+
+== /work/out/logs/2026/12/27/20261227T193320Z-o-1111abcd-444444444444-prowler-extras.log 0644 file now
+[o-1111abcd_444444444444]
+role_arn = arn:aws:iam::444444444444:role/audit/AuditRole
+credential_source = EcsContainer
+
+== /work/out/logs/2026/12/27/20261227T193320Z-o-1111abcd-account-list.json 0644 file now
+{
+  "Accounts": [
+    {
+      "Id": "111111111111",
+      "Arn": "arn:aws:organizations::111111111111:account/o-1111/111111111111",
+      "Name": "x y",
+      "Status": "ACTIVE",
+      "JoinedTimestamp": 1581000000.5
+    },
+    {
+      "Id": "333311111111",
+      "Arn": "arn:aws:organizations::111111111111:account/o-1111/333311111111",
+      "Name": "x y",
+      "Status": "ACTIVE",
+      "JoinedTimestamp": 1581000000.5
+    },
+    {
+      "Id": "444444444444",
+      "Arn": "arn:aws:organizations::111111111111:account/o-1111/444444444444",
+      "Name": "x y",
+      "Status": "ACTIVE",
+      "JoinedTimestamp": 1581000000.5
+    }
+  ]
+}
+
+== /work/out/logs/2026/12/27/20261227T193320Z-o-2222abcd-222222222222-prowler-extras.log 0644 file now
+[o-2222abcd_222222222222]
+role_arn = arn:aws:iam::222222222222:role/audit/AuditRole
+credential_source = EcsContainer
+
+== /work/out/logs/2026/12/27/20261227T193320Z-o-2222abcd-666666666666-prowler-extras.log 0644 file now
+[o-2222abcd_666666666666]
+role_arn = arn:aws:iam::666666666666:role/audit/AuditRole
+credential_source = EcsContainer
+
+== /work/out/logs/2026/12/27/20261227T193320Z-o-2222abcd-777777777777-prowler-extras.log 0644 file now
+[o-2222abcd_777777777777]
+role_arn = arn:aws:iam::777777777777:role/audit/AuditRole
+credential_source = EcsContainer
+
+== /work/out/logs/2026/12/27/20261227T193320Z-o-2222abcd-account-list.json 0644 file now
+{
+  "Accounts": [
+    {
+      "Id": "222222222222",
+      "Arn": "arn:aws:organizations::222222222222:account/o-2222/222222222222",
+      "Name": "x y",
+      "Status": "ACTIVE",
+      "JoinedTimestamp": 1581000000.5
+    },
+    {
+      "Id": "555555550000",
+      "Arn": "arn:aws:organizations::222222222222:account/o-2222/555555550000",
+      "Name": "x y",
+      "Status": "ACTIVE",
+      "JoinedTimestamp": 1581000000.5
+    },
+    {
+      "Id": "666666666666",
+      "Arn": "arn:aws:organizations::222222222222:account/o-2222/666666666666",
+      "Name": "x y",
+      "Status": "ACTIVE",
+      "JoinedTimestamp": 1581000000.5
+    },
+    {
+      "Id": "777777777777",
+      "Arn": "arn:aws:organizations::222222222222:account/o-2222/777777777777",
+      "Name": "x y",
+      "Status": "ACTIVE",
+      "JoinedTimestamp": 1581000000.5
+    }
+  ]
+}
+
+== /work/out/logs/2026/12/27/20261227T193320Z-standalone-999999999999-prowler-extras.log 0644 file now
+[standalone_999999999999]
+role_arn = arn:aws:iam::999999999999:role/audit/AuditRole
+credential_source = EcsContainer
+

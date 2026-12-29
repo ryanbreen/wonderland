@@ -1,0 +1,9 @@
+{"1":{"id":1,"name":"Ida"},"2":{"id":2,"name":"Bo"}}
+[{"who":"Ida","sum":5},{"who":"Bo","sum":7.5},{"who":"Ida","sum":1},{"who":null,"sum":2}]
+[{"who":1,"sum":5},{"who":2,"sum":7.5},{"who":1,"sum":1}]
+15.5
+[{"who":1,"sum":6},{"who":2,"sum":7.5},{"who":3,"sum":2}]
+"[\"Ida\",\"Bo\"]"
+5
+{"who":1,"sum":5}
+1

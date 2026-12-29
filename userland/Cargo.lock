@@ -1176,6 +1176,7 @@ dependencies = [
  "bu-opt",
  "bu-pcre",
  "bu-proc",
+ "bu-sqlite",
  "bu-sys",
  "bu-syslog",
  "bu-table",
@@ -1205,6 +1206,10 @@ dependencies = [
  "printf",
  "test",
 ]
+
+[[package]]
+name = "bu-sqlite"
+version = "0.1.0"
 
 [[package]]
 name = "bu-ssh"
@@ -3288,6 +3293,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "jq"
+version = "0.1.0"
+dependencies = [
+ "bu-bytes",
+ "bu-json",
+ "bu-nls",
+ "bu-pcre",
+ "bu-sys",
+ "bu-time",
+]
+
+[[package]]
 name = "kbd_mode"
 version = "0.1.5"
 dependencies = [
@@ -3356,6 +3373,7 @@ version = "0.1.1"
 dependencies = [
  "bu-dns",
  "bu-opt",
+ "bu-sqlite",
  "bu-sys",
  "bu-time",
  "bu-utmp",
@@ -5924,6 +5942,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "tcpdump"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-dns",
+ "bu-inet",
+ "bu-nls",
+ "bu-opt",
+ "bu-sys",
+ "bu-time",
+ "libbreenix",
+]
+
+[[package]]
 name = "teapot"
 version = "0.1.0"
 dependencies = [
@@ -6065,6 +6097,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "tmux"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-glob",
+ "bu-locale",
+ "bu-proc",
+ "bu-regex",
+ "bu-sys",
+ "bu-terminfo",
+ "bu-time",
+ "libvt",
+]
+
+[[package]]
 name = "toe"
 version = "0.1.1"
 dependencies = [
@@ -6145,6 +6192,7 @@ name = "traceroute"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-dns",
  "bu-inet",
  "bu-opt",
  "bu-sys",

@@ -1,0 +1,7 @@
+#!/bin/bash
+# Stands in for the build: writes what the test would.
+set +x
+for a; do case $a in ARGS=*) args=$a;; esac; done
+dir=${args##*generate-dir=}; dir=${dir%% *}; runsc=${args##*runsc-bin=}
+[ -x "$runsc" ] && [ -x "$GVISOR_SIDECAR_BINARIES_DIR/runsc-sandbox" ] || exit 1
+printf '{"commit_hash":"","commit_timestamp_unix":0,"files":["%s"],"size":%d}' "$(head -n 2 "$runsc" | tail -n 1)" "$(stat -c %s "$runsc")" > "$dir/metadata.json"

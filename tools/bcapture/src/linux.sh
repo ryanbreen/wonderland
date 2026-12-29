@@ -8,8 +8,8 @@ case "$1" in
             exit
         fi ;;
     klogd) printf '/opt/records/klogd\tsysklogd 1.5.1-r5\n'; exit ;;
-    # Debian's ping package is one of two. ping6 is the other's, unpacked here.
-    ping6) printf '/opt/iputils/usr/bin/ping6\t'; cat /opt/iputils/version; exit ;;
+    # Debian has two packages of ping. This is the one that it installs by itself, unpacked here.
+    ping|ping6) printf '/opt/iputils/usr/bin/%s\t' "$1"; cat /opt/iputils/version; exit ;;
     # Debian's package of cronie conflicts with cron's, and sysvinit's init with systemd's.
     crond|cronnext)
         if [ -d /opt/cronie ]; then
@@ -24,7 +24,7 @@ case "$1" in
             exit
         fi ;;
     tftpd) set -- in.tftpd ;;
-    last|lastb|lastlog|mesg|utmpdump|write)
+    lastb|lastlog|mesg|utmpdump|write)
         if [ -x "/opt/records/$1" ]; then
             package=util-linux
             if [ "$1" = lastlog ]; then package=login; fi

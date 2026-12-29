@@ -60,9 +60,9 @@ pub fn ioctl(family: super::Family, request: u32, record: &mut [u8]) -> Result<(
     Ok(())
 }
 
-/// Whether the kernel has NETLINK_ROUTE.
-pub fn answers() -> bool {
-    open(AF_NETLINK, SOCK_RAW, NETLINK_ROUTE).is_ok()
+/// Whether the kernel has a protocol of netlink(7).
+pub fn answers(protocol: i32) -> bool {
+    open(AF_NETLINK, SOCK_RAW, protocol).is_ok()
 }
 
 pub fn rtnetlink(request: &[u8]) -> Result<Vec<u8>> {

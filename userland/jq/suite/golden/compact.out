@@ -1,0 +1,2 @@
+{"compilerOptions":{"strict":true,"target":"es2020","paths":{"@/*":["src/*"]},"lib":["dom","es2020"]},"include":["src"],"version":1.0,"big":12345678901234567890}
+{"compilerOptions":{"strict":false,"lib":["esnext"]},"extra":{"a":1}}

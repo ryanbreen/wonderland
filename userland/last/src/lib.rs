@@ -14,6 +14,7 @@ use std::{
     process::ExitCode,
     time::Duration,
 };
+mod logins;
 const HELP: &str = "[OPTION]... [USER|TTY]...
 Read login history backwards. Select sessions by login or terminal.
   -n, --limit N       Show at most N entries
@@ -28,8 +29,10 @@ Read login history backwards. Select sessions by login or terminal.
   -a, --hostlast      Move the remote field to the end
   -d, --dns           Look the addresses up and print the names of the hosts
   -i, --ip            Print numeric addresses
-  -R, --nohostname    Omit the remote field";
-const OPTIONS: [Spec; 25] = [
+  -R, --nohostname    Omit the remote field
+  -S, --service       Show the service that began a session (wtmpdb only)
+  -j, --json          Print JSON (wtmpdb only)";
+const OPTIONS: [Spec; 27] = [
     Spec::new("limit", Some('n'), Required),
     Spec::new("file", Some('f'), Required),
     Spec::new("since", Some('s'), Required),
@@ -43,6 +46,8 @@ const OPTIONS: [Spec; 25] = [
     Spec::new("nohostname", Some('R'), Flag),
     Spec::new("dns", Some('d'), Flag),
     Spec::new("ip", Some('i'), Flag),
+    Spec::new("service", Some('S'), Flag),
+    Spec::new("json", Some('j'), Flag),
     Spec::new("help", Some('h'), Flag),
     Spec::new("version", Some('V'), Flag),
     Spec::short_only("0", '0'),
@@ -80,18 +85,58 @@ pub fn history(bad: bool, version: &str, argv: impl Iterator<Item = OsString>) -
                 if bad && cfg!(target_os = "freebsd") {
                     return Err(db::cli::fail("FreeBSD keeps no log of failed logins"));
                 }
-                files.push(OsStr::new(if bad { db::FAILED } else { db::LOG }));
+                files.push(OsStr::new(match bad {
+                    true => db::FAILED,
+                    false if Path::new(logins::DATABASE).exists() => logins::DATABASE,
+                    false => db::LOG,
+                }));
             }
             let mut view = View::new(&p)?;
             let mut out = io::BufWriter::with_capacity(1 << 16, bu_sys::stdout());
+            let mut shown = Ok(());
             for path in files {
-                let done = report(path, &p, bad, &mut view, &mut out);
+                let done = if !bad && (path == logins::DATABASE || bu_sqlite::is_database(Path::new(path))) {
+                    database(path, &p, &mut view, &mut out)
+                } else {
+                    report(path, &p, bad, &mut view, &mut out)
+                };
                 // What was written stands before the message of an error.
-                out.flush().and(done)?;
+                shown = out.flush().and(done);
+                if shown.is_err() {
+                    break;
+                }
             }
-            Ok(())
+            let closed = view.close(&mut out).and_then(|()| out.flush());
+            shown.and(closed)
         },
     )
+}
+/// Show the logins of wtmpdb's database.
+fn database(path: &OsStr, p: &Parsed<'_>, view: &mut View, out: &mut impl Write) -> io::Result<()> {
+    let has = |key| p.options.iter().any(|o| o.name == key);
+    let how = logins::Shown {
+        operands: &p.operands,
+        limit: limit(p)?,
+        json: has("json"),
+        service: has("service"),
+        system: has("system"),
+        wide: has("fullnames"),
+        hostlast: has("hostlast"),
+        nohost: has("nohostname"),
+        ip: has("ip"),
+        dns: has("dns"),
+    };
+    if how.hostlast && how.nohost {
+        return Err(db::cli::fail("-a and -R exclude each other"));
+    }
+    // The database of the system goes by the name of its program.
+    let is_own = path == logins::DATABASE;
+    let name = if is_own { b"wtmpdb" } else { Path::new(path).file_name().unwrap_or(path).as_bytes() };
+    let done = view.database(Path::new(path), name, &how, out);
+    done.map_err(|e| match e.kind() {
+        io::ErrorKind::BrokenPipe => e,
+        _ => db::cli::cannot_open(path, &e),
+    })
 }
 /// The form of the times.
 #[derive(Clone, Copy, PartialEq)]
@@ -137,12 +182,16 @@ impl Form {
 /// What to show, and how.
 struct View {
     form: Form,
+    /// Whether --time-format named the form.
+    chosen: bool,
     zone: bu_time::Zone,
     since: Option<i64>,
     until: Option<i64>,
     present: Option<i64>,
     /// The names of hosts, for -d.
     names: HashMap<IpAddr, Option<Vec<u8>>>,
+    /// The JSON that was begun, which is one object for all databases.
+    object: Option<logins::Object>,
 }
 impl View {
     fn new(p: &Parsed<'_>) -> io::Result<Self> {
@@ -163,33 +212,31 @@ impl View {
             };
             value(key).map(read).transpose()
         };
-        let full = p.options.iter().any(|o| o.name == "fulltimes");
-        let form = match value("time-format") {
-            None if full => Form::Full,
-            None => Form::Short,
-            Some(_) if full => {
-                let text = "mutually exclusive arguments: --fulltimes --time-format";
-                return Err(db::cli::fail(text));
-            }
-            Some(name) => match name.as_bytes() {
-                b"notime" => Form::None,
-                b"short" => Form::Short,
-                b"full" => Form::Full,
-                b"iso" => Form::Iso,
-                name => {
+        // The last of --time-format and -F counts.
+        let mut form = Form::Short;
+        for o in &p.options {
+            form = match (o.name, o.value.map(OsStrExt::as_bytes)) {
+                ("fulltimes", _) | ("time-format", Some(b"full")) => Form::Full,
+                ("time-format", Some(b"notime")) => Form::None,
+                ("time-format", Some(b"short")) => Form::Short,
+                ("time-format", Some(b"iso")) => Form::Iso,
+                ("time-format", Some(name)) => {
                     let parts = [&b"unknown time format: "[..], name];
                     return Err(db::cli::fail(parts.concat()));
                 }
-            },
-        };
+                _ => form,
+            };
+        }
         let (since, until, present) = (time("since")?, time("until")?, time("present")?);
         Ok(Self {
             form,
+            chosen: value("time-format").is_some(),
             zone,
             since,
             until,
             present,
             names: HashMap::new(),
+            object: None,
         })
     }
 
@@ -271,6 +318,9 @@ fn report(
     let hostlast = has("hostlast");
     let limit = limit(p)?;
     let mut log = db::log(path, &mut db::Terminals::new()).map_err(|e| db::cli::cannot_open(path, &e))?;
+    if has("service") || has("json") {
+        return Err(db::cli::fail("-S and -j are for the database of wtmpdb only"));
+    }
     let layout = db::Layout::of_log(&mut log.file)?;
     // A crash can cut the last entry short. The whole ones before it still count.
     let len = log.file.metadata()?.len();

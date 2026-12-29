@@ -1,0 +1,2 @@
+{prog}: error: Could not open file missing.json: No such file or directory
+{"compilerOptions":{"strict":false,"lib":["esnext"]},"extra":{"a":1}}

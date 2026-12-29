@@ -1,212 +1,402 @@
-use super::*;
+use crate::{
+    options::{self, Options, Parsed},
+    report::{loss, reply_time, Times},
+    run::{payload, quotation, resolve, start, Next, Progress, Request, Run, Schedule},
+    show,
+};
+use bu_inet::{echo::Sent, Family};
+use bu_sys::icmp6::{Message, Socket};
+use std::{
+    ffi::{OsStr, OsString},
+    net::{IpAddr, Ipv4Addr, SocketAddr},
+    time::{Duration, Instant},
+};
 
-#[test]
-fn send_cadence_and_last_wait_are_independent() {
-    let args = ["-4q", "-c2", "-i", "1.25", "-W3", "-s0", "target"].map(OsString::from);
-    let o = Options::parse(&args).unwrap();
-    assert_eq!(o.size, 0);
-    assert!(o.quiet);
-    let now = Instant::now();
-    assert_eq!(o.deadline(now, 1) - now, Duration::from_millis(1250));
-    assert_eq!(o.deadline(now, 2) - now, Duration::from_secs(3));
+fn options(args: &[&str], root: bool) -> Result<Options, String> {
+    let args: Vec<OsString> = args.iter().chain(&["::1"]).map(OsString::from).collect();
+    match options::parse(&args, Family::Any, root) {
+        Ok(Parsed::Run(o)) => Ok(*o),
+        Ok(_) => panic!("help or version"),
+        Err(stop) => Err(format!("{}: {}", stop.status, stop.reason.display())),
+    }
 }
 
-#[test]
-fn a_duplicate_is_known_and_does_not_replace_a_newer_send() {
-    let mut pending = Pending::default();
-    pending.insert(4, 17);
-    pending.insert(5, 21);
-    assert_eq!(pending.answer(4), Some((17, false)));
-    assert_eq!(pending.answer(4), Some((17, true)));
-    assert!(!pending.knows(6));
-    pending.insert(5 + WINDOW as u16, 33);
-    assert_eq!(pending.answer(5), None);
-    assert_eq!(pending.answer(5 + WINDOW as u16), Some((33, false)));
-}
-
-#[test]
-fn the_destination_chooses_the_form_before_the_options_are_checked() {
-    let form = |args: &[&str]| {
-        let args: Vec<_> = args.iter().map(OsString::from).collect();
-        match Form::choose(&args) {
-            Ok(Form::Four(..)) => "four".to_owned(),
-            Ok(Form::Six) => "six".to_owned(),
-            Ok(Form::Version) => "version".to_owned(),
-            Err(e) => e.to_str().unwrap().replace(TRY, ""),
-        }
+/// What the schedule asks for this long after the last of the requests.
+fn after(args: &[&str], sent: u64, received: u64, errors: u64, rtt: u64, wait: u64) -> String {
+    let o = options(args, true).unwrap();
+    let last = Instant::now();
+    let mut progress = Progress {
+        sent,
+        received,
+        errors,
+        answered: received,
+        last: Some(last),
+        ..Progress::default()
     };
-    assert_eq!(form(&["-c1", "127.0.0.1"]), "four");
-    assert_eq!(form(&["-c1", "::1"]), "six");
-    // An option that only the IPv6 form has, and values that only it takes.
-    assert_eq!(form(&["-c1", "-w", "2", "::1"]), "six");
-    assert_eq!(form(&["::1", "-nW.5"]), "six");
-    assert_eq!(form(&["-s65527", "::1"]), "six");
-    // The operand of such an option is not the destination.
-    assert_eq!(form(&["-I", "::1", "127.0.0.1"]), "invalid option -- 'I'");
-    assert_eq!(form(&["-w", "2", "127.0.0.1", "::1"]), "four");
-    assert_eq!(form(&["-4", "-w", "2", "::1"]), UNKNOWN);
-    assert_eq!(form(&["-w", "2"]), MISSING);
-    assert_eq!(form(&["-nV"]), "version");
-    // -t names a type here, and a hop limit there.
-    assert_eq!(form(&["-t", "64", "::1"]), "six");
-}
-
-// The words and the limits of the reference.
-#[test]
-fn values_that_do_not_fit() {
-    for (args, text) in [
-        ("-T 256 a", "option value too big: 256"),
-        ("-T x a", "invalid value (`x' near `x')"),
-        ("--ttl 0 a", "option value too small: 0"),
-        ("-w 0 a", "option value too small: 0"),
-        ("-l x a", "invalid preload value (x)"),
-        ("-p xyz a", "error in pattern near xyz"),
-        ("-f -i 1 a", "-f and -i incompatible options"),
-        ("-t 13 a", "unsupported packet type: 13"),
-        ("-R --ip-timestamp=tso a", "unsupported timestamp type: tso"),
-    ] {
-        let args: Vec<_> = args.split(' ').map(OsString::from).collect();
-        assert_eq!(Options::parse(&args).err().unwrap(), text, "{args:?}");
+    if received > 0 {
+        progress.times.add(rtt * 1000);
     }
-    let args = ["-T0x10", "-p", "f0123", "-c0", "a", "b"].map(OsString::from);
-    let o = Options::parse(&args).unwrap();
-    assert_eq!((o.service, o.count, o.hosts.len()), (Some(16), None, 2));
-    assert_eq!(o.pattern, [0xf0, 0x12, 3]);
-}
-
-#[test]
-fn usage_option_is_not_help() {
-    assert!(help(&["--help".into()]));
-    assert!(help(&["-?".into()]));
-    assert!(!help(&["--usage".into()]));
-}
-
-#[test]
-fn types_and_records() {
-    let parse = |args: &str| {
-        let args: Vec<_> = args.split(' ').map(OsString::from).collect();
-        let o = Options::parse(&args).unwrap();
-        (o.kind, o.record)
-    };
-    assert_eq!(parse("a"), (Kind::Echo, Record::Nothing));
-    assert_eq!(parse("-t MASK -R a"), (Kind::Mask, Record::Route));
-    let times = (Kind::Timestamp, Record::Times);
-    assert_eq!(parse("--address --timestamp --ip-ti=TSonly a"), times);
-    let route = (Kind::Echo, Record::Route);
-    assert_eq!(parse("--timestamp --echo -R --ip-ti tsaddr a"), route);
-    for (record, length) in [(Record::Route, 39), (Record::AddressesAndTimes, 36)] {
-        let option = record.option();
-        assert_eq!((option[1], option.len() % 4), (length, 0));
+    match Schedule::new(&o, true).next(&progress, last + Duration::from_millis(wait)) {
+        Next::Send => "send".into(),
+        Next::Finish => "finish".into(),
+        Next::Wait(None) => "wait".into(),
+        Next::Wait(Some(at)) => format!("wait {}", (at - last).as_millis()),
     }
 }
 
-fn shown(options: &[u8], verbose: bool) -> String {
-    let mut out = Vec::new();
-    show::options(&mut out, &mut show::Names::new(true), options, verbose).unwrap();
-    String::from_utf8(out).unwrap()
-}
-
-// The lines of the reference for the same options.
 #[test]
-fn options_of_a_reply() {
-    let route = [1, 7, 11, 12, 192, 0, 2, 9, 198, 51, 100, 7, 0];
-    assert_eq!(shown(&route, false), "NOP\nRR: \t192.0.2.9\n\t198.51.100.7\n");
-    let times = [68, 12, 13, 0x10, 0, 0, 0, 5, 0x80, 0, 0, 7];
-    assert_eq!(
-        shown(&times, true),
-        "TS:\t5 ms = 0x00000005\n\t<7> ms = 0x80000007\n\t(1 overflowing hosts)\n"
-    );
-    let both = [68, 20, 13, 1, 192, 0, 2, 9, 0, 0, 0, 77, 0, 0, 0, 0, 0, 0, 0, 0];
-    assert_eq!(shown(&both, false), "TS:\t192.0.2.9\t77 ms\n\n");
-    assert_eq!(shown(&[0x94, 4, 0, 0], false), "unknown option 94\n");
+fn the_wait_after_the_last_request_depends_on_the_replies() {
+    // Observed: without a reply -W counts, and with one twice the round trip
+    // or the interval, whichever is longer.
+    assert_eq!(after(&["-c2", "-W3"], 2, 0, 0, 0, 0), "wait 3000");
+    assert_eq!(after(&["-c2", "-W3"], 2, 0, 0, 0, 3000), "finish");
+    assert_eq!(after(&["-c2", "-W0"], 2, 0, 0, 0, 99_000), "wait");
+    assert_eq!(after(&["-c2", "-W3", "-i.4"], 2, 1, 0, 1, 0), "wait 400");
+    assert_eq!(after(&["-c2", "-W3", "-i.4"], 2, 1, 0, 300, 0), "wait 600");
 }
 
 #[test]
-fn malformed_options_end_the_list() {
-    for options in [&[7][..], &[7, 0], &[7, 1, 1], &[7, 40, 4], &[7, 2], &[68, 2], &[68, 3, 255]] {
-        assert!(shown(options, true).trim().is_empty(), "{options:?}");
-    }
-    assert_eq!(shown(&[7, 7, 255, 1, 2, 3, 4], false), "RR: \t1.2.3.4\n");
-}
-
-/// The lines that a run with these arguments shows for these messages, and
-/// whether it ends there.
-fn told(args: &str, messages: Vec<What>) -> (String, bool) {
-    let args: Vec<_> = args.split(' ').map(OsString::from).collect();
-    let o = Options::parse(&args).unwrap();
-    let mut run = Run::new(&o);
-    let mut pending = Pending::default();
-    pending.insert(3, Sent::now());
-    let mut out = Vec::new();
-    for what in messages {
-        let message = Message {
-            from: Ipv4Addr::new(192, 0, 2, 9),
-            seq: 3,
-            ttl: Some(63),
-            time: None,
-            options: Vec::new(),
-            size: match &what {
-                What::Reply(data) => data.len() + 8,
-                What::Error { .. } => 36,
-            },
-            intact: true,
-            what,
-        };
-        run.arrive(&mut out, &message, &mut pending).unwrap();
-    }
-    run.totals(&mut out, "h".as_ref(), 1).unwrap();
-    (String::from_utf8(out).unwrap(), run.complete())
-}
-
-// The lines of the reference for the same messages.
-#[test]
-fn replies_of_each_type() {
-    let echo = || What::Reply(vec![0; 8]);
-    let (text, complete) = told("-n -s8 -c2 h", vec![echo(), echo()]);
-    assert_eq!(
-        text,
-        "16 bytes from 192.0.2.9: icmp_seq=3 ttl=63\n\
-         16 bytes from 192.0.2.9: icmp_seq=3 ttl=63 (DUP!)\n\
-         --- h ping statistics ---\n\
-         1 packets transmitted, 1 packets received, +1 duplicates, 0% packet loss\n"
-    );
-    assert!(complete);
-    let times = What::Reply([5u32, 7, 4].iter().flat_map(|t| t.to_be_bytes()).collect());
-    let (text, complete) = told("--timestamp -vqc2 h", vec![times]);
-    assert!(text.starts_with(
-        "40 bytes from 192.0.2.9: icmp_seq=3\n\
-         icmp_otime = 5\nicmp_rtime = 7\nicmp_ttime = 4\ndifference = -1 ms\n"
-    ));
-    assert!(!complete);
-    let (text, complete) = told("--mask -c2 h", vec![What::Reply(vec![255, 255, 255, 0])]);
-    let line = "32 bytes from 192.0.2.9: icmp_seq=3\nicmp_mask = 255.255.255.0\n";
-    assert!(text.starts_with(line), "{text}");
-    assert!(complete);
+fn a_run_ends_at_its_count_or_with_a_deadline_at_the_first_error() {
+    assert_eq!(after(&["-c2"], 2, 1, 1, 1, 0), "finish");
+    assert_eq!(after(&["-c2"], 1, 0, 1, 1, 0), "wait 1000");
+    assert_eq!(after(&["-c2", "-w9"], 2, 1, 0, 1, 1000), "send");
+    assert_eq!(after(&["-c2", "-w9"], 1, 0, 1, 1, 0), "finish");
+    assert_eq!(after(&[], 9, 0, 9, 1, 0), "wait 1000");
 }
 
 #[test]
-fn an_error_with_the_request_it_quotes() {
-    let quote = [
-        0x45, 0, 0, 0x60, 0x6a, 0x16, 0x40, 0, 0x3f, 1, 0xe5, 0x4f, 192, 0, 2, 1, 198, 51, 100, 2,
-        8, 0, 1, 2, 0xf, 0x23, 0, 3,
+fn floods_and_adaptive_runs_wait_for_the_reply() {
+    assert_eq!(after(&["-f"], 1, 1, 0, 1, 0), "send");
+    assert_eq!(after(&["-f"], 2, 1, 0, 1, 0), "wait 10");
+    assert_eq!(after(&["-A"], 2, 1, 0, 1, 10), "wait 1000");
+    assert_eq!(after(&["-l3"], 2, 0, 0, 0, 0), "send");
+    assert_eq!(after(&["-l3"], 3, 0, 0, 0, 0), "wait 1000");
+}
+
+#[test]
+fn figures_have_the_precision_of_the_reference() {
+    let shown = [
+        (943, "0.943"),
+        (1624, "1.62"),
+        (15_978, "16.0"),
+        (150_052, "150"),
+        (1_035_986, "1036"),
     ];
-    let error = |kind| What::Error {
-        kind,
-        code: 0,
-        word: [20, 0, 0, 0],
-        quote: Some(quote.to_vec()),
+    for (micros, text) in shown {
+        assert_eq!(reply_time(micros, false), text);
+    }
+    assert_eq!(reply_time(1_200_804, true), "1200.804");
+    for (sent, received, text) in [
+        (1, 1, "0"),
+        (3, 2, "33.3333"),
+        (2, 1, "50"),
+        (0, 0, "0"),
+        (4, 0, "100"),
+    ] {
+        assert_eq!(loss(sent, received), text);
+    }
+    let mut times = Times::default();
+    [23, 62, 52].into_iter().for_each(|time| times.add(time));
+    assert_eq!(times.summary(), "0.023/0.045/0.062/0.016");
+    let mut times = Times::default();
+    [31, 37, 107].into_iter().for_each(|time| times.add(time));
+    assert_eq!(times.status(), "0.031/0.058/0.041/0.107");
+}
+
+#[test]
+fn bad_operands_get_the_message_and_status_of_the_reference() {
+    for (args, reason) in [
+        (["-c", "1x"], "1: invalid argument: '1x'"),
+        (
+            ["-c", "0"],
+            "1: invalid argument: '0': out of range: 1 <= value <= 9223372036854775807",
+        ),
+        (
+            ["-c", "99999999999999999999"],
+            "1: invalid argument: '99999999999999999999': Numerical result out of range",
+        ),
+        (
+            ["-T", "tsprespec"],
+            "2: option -T tsprespec is not supported",
+        ),
+        (["-i", "-1"], "2: bad timing interval: -1"),
+        (["-W", "2147484"], "2: bad linger time: 2147484"),
+        (
+            ["-Q", "0x100"],
+            "2: the decimal value of TOS bits must be in range 0-255: 256",
+        ),
+        (
+            ["-p", "zz"],
+            "2: patterns must be specified as hex digits: zz",
+        ),
+        (["-M", "bad"], "2: invalid -M argument: bad"),
+        (
+            ["-l", "4"],
+            "2: cannot set preload to value greater than 3: 4",
+        ),
+    ] {
+        assert_eq!(options(&args, false).err().as_deref(), Some(reason));
+    }
+    let o = options(&["-i", "1x", "-p", "fff", "-c", " 010"], false).unwrap();
+    assert_eq!(
+        (o.interval, o.count),
+        (Some(Duration::from_secs(1)), Some(10))
+    );
+    assert_eq!(o.pattern.as_deref(), Some(&[0xff, 0x0f][..]));
+    assert_eq!(o.warnings[0], "option argument contains garbage: x");
+}
+
+/// ping6(1) gives these outcomes for the values of -i and -W.
+#[test]
+fn text_after_the_seconds_is_a_warning_and_other_bad_seconds_are_errors() {
+    let warned = |text: &str| Some(format!("option argument contains garbage: {text}"));
+    for (value, time, warning) in [
+        ("0.5", Duration::from_millis(500), None),
+        ("1x", Duration::from_secs(1), warned("x")),
+        ("invalid", Duration::ZERO, warned("invalid")),
+    ] {
+        let o = options(&["-W", value, "-i", value], false).unwrap();
+        // No time at all leaves the wait for a reply without a limit.
+        assert_eq!(
+            (o.linger, o.interval),
+            (Some(time).filter(|time| !time.is_zero()), Some(time)),
+            "{value}"
+        );
+        assert_eq!(o.warnings.first(), warning.as_ref(), "{value}");
+    }
+    for value in ["", "-1", "-1x", "nan", "info", "2147483.648"] {
+        assert_eq!(
+            options(&["-W", value], false).err(),
+            Some(format!("2: bad linger time: {value}"))
+        );
+        assert_eq!(
+            options(&["-i", value], false).err(),
+            Some(format!("2: bad timing interval: {value}"))
+        );
+    }
+}
+
+#[test]
+fn a_host_needs_an_address_of_its_family() {
+    let reason = |host: &str, family| {
+        let stop = resolve(OsStr::new(host), family).err();
+        stop.map(|stop| stop.reason.into_string().unwrap().split_off(host.len()))
     };
-    let request = "Vr HL TOS  Len   ID Flg  off TTL Pro  cks      Src\tDst\tData\n \
-        4  5  00 0060 6a16   2 0000  3f  01 e54f 192.0.2.1  198.51.100.2 \n\
-        ICMP: type 8, code 0, size 76, id 0x0f23, seq 0x0003\n";
-    let (text, complete) = told("-nqc1 h", vec![error(12)]);
-    let first = "36 bytes from 192.0.2.9: Parameter problem: IP address = 20.0.0.0\n";
-    assert!(text.starts_with(&format!("{first}{request}---")), "{text}");
-    assert!(complete);
-    let (text, _) = told("-nc1 h", vec![error(11)]);
-    let first = "36 bytes from 192.0.2.9: Time to live exceeded\n";
-    assert!(text.starts_with(&format!("{first}---")), "{text}");
-    let (text, _) = told("-nvc1 h", vec![error(11)]);
-    let dump = "IP Hdr Dump:\n 4500 0060 6a16 4000 3f01 e54f c000 0201 c633 6402 \n";
-    assert!(text.starts_with(&format!("{first}{dump}{request}---")), "{text}");
+    let (wrong, unknown) = (
+        ": Address family for hostname not supported".to_owned(),
+        ": Name or service not known".to_owned(),
+    );
+    for host in ["::1", "::1%1"] {
+        assert_eq!(reason(host, Family::Any), None);
+        assert_eq!(reason(host, Family::V4).as_ref(), Some(&wrong));
+    }
+    // The short forms of inet_aton(3) are addresses too.
+    for host in ["127.0.0.1", "127.1", "0x7f000001"] {
+        assert_eq!(reason(host, Family::Any), None);
+        assert_eq!(reason(host, Family::V6).as_ref(), Some(&wrong));
+    }
+    // An interface's name is a scope for a link-local address only.
+    for host in ["", "::z", "::1%lo", "::1%nosuch"] {
+        assert_eq!(reason(host, Family::Any).as_ref(), Some(&unknown));
+    }
+}
+
+/// The largest payload, which depends on the address and on the options.
+#[test]
+fn a_payload_fits_its_packet() {
+    let most = |args: &[&str], six| options(args, false).unwrap().most(six);
+    assert_eq!(
+        (most(&[], true), most(&["-R"], true), most(&[], false)),
+        (65527, 65527, 65507)
+    );
+    assert_eq!(
+        (most(&["-R"], false), most(&["-T", "tsandaddr"], false)),
+        (65467, 65467)
+    );
+}
+
+/// Seen of the reference with replies that a program of our own made up.
+#[test]
+fn the_options_of_a_reply_are_shown_as_the_reference_does() {
+    let mut route = Vec::new();
+    let mut shown = |options: &[u8]| {
+        let mut text = Vec::new();
+        show::options(&mut text, options, &mut route, |ip| {
+            ip.to_string().into_bytes()
+        });
+        String::from_utf8(text).unwrap()
+    };
+    let recorded = [1, 7, 11, 12, 10, 1, 0, 1, 10, 1, 1, 2];
+    assert_eq!(shown(&recorded), "\nRR: \t10.1.0.1\n\t10.1.1.2\n");
+    assert_eq!(shown(&recorded), "\t(same route)");
+    assert_eq!(shown(&[1, 1, 82, 4, 0, 0]), "\nNOP\nNOP\nunknown option 52");
+    // The high bit marks a time that does not count from midnight UT.
+    let times = |state: u8, words: &[u32]| {
+        let length = 4 + 4 * words.len() as u8;
+        let mut option = vec![68, length, length + 1, state];
+        words
+            .iter()
+            .for_each(|word| option.extend(word.to_be_bytes()));
+        option
+    };
+    let text = "\nTS: \t1000 absolute\n\t10\n\t-16\n\t30\nUnrecorded hops: 1\n";
+    assert_eq!(shown(&times(0x10, &[1000, 1010, 994, 1024])), text);
+    let odd = |time: u32| time | 1 << 31;
+    let text = "\nTS: \t1000 absolute not-standard\n\t10 not-standard\n\t1030 absolute\n\t-10 not-standard\n";
+    assert_eq!(
+        shown(&times(0, &[odd(1000), odd(1010), 1030, odd(1000)])),
+        text
+    );
+    let router = u32::from(Ipv4Addr::new(10, 1, 0, 1));
+    assert_eq!(
+        shown(&times(1, &[router, 7])),
+        "\nTS: \t10.1.0.1\t7 absolute\n"
+    );
+    // Lengths that reach past the end.
+    for broken in [
+        &[7][..],
+        &[7, 1],
+        &[7, 39, 40, 0],
+        &[68, 4, 200, 0],
+        &[82, 0],
+    ] {
+        shown(broken);
+    }
+}
+
+/// A host without an error queue hands over the error as a message.
+#[test]
+fn an_error_as_a_message_names_the_request_that_it_quotes() {
+    let mut data = vec![3, 4, 0, 0, 0, 0, 5, 20];
+    data.extend([
+        0x45, 0, 0, 84, 0, 0, 0, 0, 1, 1, 0, 0, 10, 1, 0, 2, 10, 1, 3, 2,
+    ]);
+    data.extend([8, 0, 0, 0, 0x12, 0x34, 0, 7]);
+    let (error, request) = quotation(&data, false).unwrap();
+    assert_eq!(
+        (error.target, error.info),
+        (IpAddr::from([10, 1, 3, 2]), 1300)
+    );
+    assert_eq!(request, Some((0x1234, 7)));
+    assert!(quotation(&data[..30], false).unwrap().1.is_none());
+    assert!((0..28).all(|length| quotation(&data[..length], false).is_none()));
+}
+
+/// The whole command against this host's own loopback, where it may.
+#[test]
+fn loopback_answers_and_a_changed_payload_is_noticed() {
+    for (host, sizes) in [
+        ("::1", "56 data bytes"),
+        ("127.0.0.1", "56(84) bytes of data."),
+    ] {
+        let mut o = options(&["-c2", "-i.01", "-p", "a5", "-n"], false).unwrap();
+        o.host = host.into();
+        let ip: IpAddr = host.parse().unwrap();
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        if std::net::UdpSocket::bind((ip, 0)).is_err() || Socket::open(ip.is_ipv6(), false).is_err()
+        {
+            eprintln!("no echo socket for {host} here");
+            continue;
+        }
+        start("ping", &o, false, &mut out, &mut err)
+            .ok()
+            .expect("a run");
+        let text = String::from_utf8(out).unwrap();
+        let start = format!(
+            "PATTERN: 0xa5\nPING {host} ({host}) {sizes}\n64 bytes from {host}: icmp_seq=1 ttl="
+        );
+        assert!(text.starts_with(&start), "{text}");
+        assert!(
+            text.contains("\n2 packets transmitted, 2 received, 0% packet loss, time "),
+            "{text}"
+        );
+        assert_eq!(err, b"");
+
+        // The same request with another pattern in the reply.
+        o.pattern = None;
+        let mut out = Vec::new();
+        let sent = Sent::now();
+        let kind = if ip.is_ipv6() { 129 } else { 0 };
+        let mut run = Run {
+            name: "ping",
+            o: &o,
+            socket: Socket::open(ip.is_ipv6(), false).ok().unwrap(),
+            target: resolve(OsStr::new(host), Family::Any).ok().unwrap(),
+            identifier: 7,
+            schedule: Schedule::new(&o, false),
+            progress: Progress {
+                sent: 1,
+                ..Progress::default()
+            },
+            requests: vec![
+                None,
+                Some(Request {
+                    sent,
+                    number: 1,
+                    answered: false,
+                }),
+            ],
+            buffer: [
+                &[kind, 0, 0, 0, 0, 7, 0, 1][..],
+                &payload(56, None, sent.wall()),
+            ]
+            .concat(),
+            names: None,
+            route: Vec::new(),
+            out: &mut out,
+            err: &mut err,
+        };
+        run.buffer[8 + 20] ^= 1;
+        let sum = bu_inet::echo::checksum(&run.buffer);
+        run.buffer[2..4].copy_from_slice(&sum.to_be_bytes());
+        let message = Message {
+            from: None,
+            size: 64,
+            hops: Some(64),
+            options: Vec::new(),
+            time: None,
+            trouble: None,
+            local: None,
+        };
+        let from = SocketAddr::new(ip, 0);
+        run.reply(&message, from).unwrap();
+        run.reply(&message, from).unwrap();
+        run.buffer[2] ^= 1;
+        run.reply(&message, from).unwrap();
+        let corrupted = u64::from(ip.is_ipv4());
+        assert_eq!(
+            (run.progress.received, run.progress.corrupted),
+            (1, corrupted)
+        );
+        assert_eq!(run.progress.duplicates, 2 - corrupted);
+        run.reply(
+            &Message {
+                size: 40,
+                ..message
+            },
+            from,
+        )
+        .unwrap();
+        let text = String::from_utf8(out).unwrap();
+        let lines: Vec<_> = text.lines().collect();
+        assert!(
+            lines[0].ends_with(" ms") && lines[4].ends_with(" ms (DUP!)"),
+            "{text}"
+        );
+        assert_eq!(lines[1], "wrong data byte #20 should be 0x14 but was 0x15");
+        assert!(
+            lines[2].starts_with("#16\t10 11 12 13 15 15 16 ") && lines[2].ends_with(" 2e 2f "),
+            "{text}"
+        );
+        assert_eq!(lines[3], "#48\t30 31 32 33 34 35 36 37 ");
+        assert_eq!(
+            lines[8].ends_with(" (BAD CHECKSUM!)"),
+            ip.is_ipv4(),
+            "{text}"
+        );
+        assert!(
+            lines[12].starts_with("40 bytes from ") && lines[12].contains(" ttl=64 (truncated)"),
+            "{text}"
+        );
+    }
 }

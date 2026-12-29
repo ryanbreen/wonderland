@@ -1,0 +1,4 @@
+#!/bin/bash
+# Stands in for the audit.
+[ "$1" = -V ] && { echo 'Prowler 2.12.1'; exit; }
+echo "PROFILE,ACCOUNT,CHECK"; echo "$2,${2#*_},$7"; grep -A 2 -F "[$2]" "$AWS_SHARED_CREDENTIALS_FILE" >&2

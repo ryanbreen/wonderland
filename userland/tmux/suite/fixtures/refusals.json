@@ -1,0 +1,6 @@
+{
+  "entries": [
+    {"path": "conf", "kind": "file", "text": "set -g status-right \"\"\nset -g default-command cat\nset -g assume-paste-time 0\nset -wg automatic-rename off\n"},
+    {"path": "refusals", "kind": "file", "text": "select-window -t main:nope\nselect-pane -t main:0.7\nkill-session -t zzz\nhas-session -t zzz\nsplitw -t %99\nresize-pane -x a\nselect-layout nope\nset -g nosuch 1\nset -g mouse maybe\nset -g status-style fg=nocolor\nset -g history-limit -5\nbind-key NoSuchKey display x\nunbind-key NoSuchKey\nshow-options -g nosuch\nshow-buffer -b nosuch\ndelete-buffer -b nosuch\nset-hook -g nosuch display\nnew-session -d -s main\nswap-window -t main:9\nsend-keys -t main:3 x\njoin-pane -s main:0.0 -t main:0.0\nbreak-pane\npaste-buffer -b nosuch\nrun-shell -d x true\n"}
+  ]
+}

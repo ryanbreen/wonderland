@@ -1,0 +1,929 @@
+{
+  "format": 1,
+  "program": "jq",
+  "binary": "jq",
+  "cases": [
+    {
+      "id": "pretty",
+      "argv": [
+        ".",
+        "orders.json"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "compact",
+      "argv": [
+        "-c",
+        ".",
+        "config.json",
+        "over.json"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "sorted-indent",
+      "argv": [
+        "-S",
+        "--indent",
+        "1",
+        ".compilerOptions, .big",
+        "config.json"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "tabs",
+      "argv": [
+        "--tab",
+        ".",
+        "over.json"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "colors",
+      "argv": [
+        "-C",
+        "."
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "own-colors",
+      "argv": [
+        "-cC",
+        "."
+      ],
+      "source": "gnu",
+      "fixture": "shop",
+      "env": {
+        "JQ_COLORS": "0;31:0;32:0;33:0;34:4;35:1;36:7;37:34;1"
+      }
+    },
+    {
+      "id": "ascii",
+      "argv": [
+        "-ac",
+        "."
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "raw",
+      "argv": [
+        "-r",
+        ".orders[] | .customer.name, .note, .items[0].price",
+        "orders.json"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "joined",
+      "argv": [
+        "-j",
+        ".orders[].id, 5, \"\\n\"",
+        "orders.json"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "nul-between",
+      "argv": [
+        "--raw-output0",
+        ".orders[].customer.name",
+        "orders.json"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "nul-inside",
+      "argv": [
+        "--raw-output0",
+        "\"a\", \"b\\u0000c\", \"d\""
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "records-out",
+      "argv": [
+        "--seq",
+        "-nc",
+        "1, {\"a\":2}"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "records-in",
+      "argv": [
+        "--seq",
+        "-c",
+        "."
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "lines",
+      "argv": [
+        "-R",
+        "split(\",\")",
+        "-c",
+        "people.csv"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "csv",
+      "argv": [
+        "-Rn",
+        "-c",
+        "[inputs / \",\"] | .[0] as $names | .[1:][] | [$names, .] | transpose | map({(.[0]): .[1]}) | add",
+        "people.csv"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "one-string",
+      "argv": [
+        "-Rs",
+        "split(\"\\n\") | length, .[1]",
+        "people.csv"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "slurp",
+      "argv": [
+        "-s",
+        "-c",
+        "map(.level) | group_by(.) | map({(.[0]): length}) | add",
+        "events.jsonl"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "null-input",
+      "argv": [
+        "-n",
+        "reduce inputs as $e ({}; .[$e.user // \"nobody\"] += 1)",
+        "events.jsonl"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "several-files",
+      "argv": [
+        "-c",
+        "[input_filename, (.orders | length? // null), input_line_number]",
+        "orders.json",
+        "over.json",
+        "orders.json"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "one-after-another",
+      "argv": [
+        "-c",
+        "."
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "events",
+      "argv": [
+        "--stream",
+        "-c",
+        ".",
+        "over.json"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "from-events",
+      "argv": [
+        "-n",
+        "-c",
+        "fromstream(1 | truncate_stream(inputs)), \"end\"",
+        "--stream",
+        "over.json"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "numbers",
+      "argv": [
+        "-c",
+        "., map(. + 0), map(-.), (map(tostring) | join(\" \"))"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "broken-value",
+      "argv": [
+        "-c",
+        ".a"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "broken-word",
+      "argv": [
+        "."
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "cut-off",
+      "argv": [
+        "-c",
+        "."
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "single-quotes",
+      "argv": [
+        "."
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "not-utf8",
+      "argv": [
+        "-c",
+        "., (.[0] | length, utf8bytelength)"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "half-pair",
+      "argv": [
+        "-c",
+        "."
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "caught-input",
+      "argv": [
+        "-n",
+        "-c",
+        "try input catch ., try input catch ., [inputs]"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "deep",
+      "argv": [
+        "-c",
+        "flatten | length"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "too-deep",
+      "argv": [
+        "-c",
+        "flatten | length"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "variables",
+      "argv": [
+        "-n",
+        "-c",
+        "--arg",
+        "who",
+        "Zoë",
+        "--argjson",
+        "n",
+        "{\"a\":[1]}",
+        "[$who, $n.a[0], $ARGS.named]"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "words",
+      "argv": [
+        "-n",
+        "-c",
+        "[$ARGS.positional[] | ascii_upcase]",
+        "--args",
+        "a",
+        "b c",
+        "--",
+        "-d"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "words-json",
+      "argv": [
+        "-n",
+        "-c",
+        "$ARGS",
+        "--jsonargs",
+        "1",
+        "{\"a\":2}",
+        "null"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "from-files",
+      "argv": [
+        "-n",
+        "-c",
+        "--slurpfile",
+        "over",
+        "over.json",
+        "--rawfile",
+        "csv",
+        "people.csv",
+        "$over[0].extra, ($csv | split(\"\\n\") | length)"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "program-file",
+      "argv": [
+        "-rf",
+        "report.jq",
+        "orders.json"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "program-file-words",
+      "argv": [
+        "report.jq",
+        "orders.json",
+        "-rf",
+        "--args",
+        "x",
+        "y"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "status-null",
+      "argv": [
+        "-e",
+        ".note",
+        "over.json"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "status-nothing",
+      "argv": [
+        "-e",
+        ".[] | select(false)",
+        "over.json"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "status-true",
+      "argv": [
+        "-e",
+        ".extra.a == 1",
+        "over.json"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "status-error",
+      "argv": [
+        "-c",
+        ".[0]",
+        "over.json",
+        "events.jsonl"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "no-file",
+      "argv": [
+        "-c",
+        ".extra",
+        "missing.json",
+        "over.json"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "halts",
+      "argv": [
+        "-n",
+        "1, (\"bye\\n\" | halt_error(3)), 2"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "halts-json",
+      "argv": [
+        "-n",
+        "{\"a\":1} | halt_error"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "says-syntax",
+      "argv": [
+        ".a | | .b",
+        "over.json"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "says-shell",
+      "argv": [
+        ".extra.a-b",
+        "over.json"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "says-names",
+      "argv": [
+        ".a | foo(1), $nope, bar",
+        "over.json"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "says-input",
+      "argv": [
+        ".extra[0], (.compilerOptions | .lib.x)",
+        "over.json"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "modules",
+      "argv": [
+        "-L",
+        "lib",
+        "-c",
+        "import \"shapes/area\" as area; import \"sizes\" as $s; include \"units\"; $s[0], (2 | area::square, area::circle, named(\"m\")), (\"shapes/area\" | modulemeta)",
+        "-n"
+      ],
+      "source": "gnu",
+      "fixture": "modules"
+    },
+    {
+      "id": "home-file",
+      "argv": [
+        ".orders[] | .items | total",
+        "orders.json"
+      ],
+      "source": "gnu",
+      "fixture": "modules"
+    },
+    {
+      "id": "messages",
+      "argv": [
+        "-c",
+        "debug, (.[0] | stderr), input_line_number, $__loc__, ([limit(2; .[])] | debug(\"two\") // .)?"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "environment",
+      "argv": [
+        "-n",
+        "-c",
+        "env.WHO, $ENV.WHO, ($ENV | type), (env | has(\"NOPE\"))"
+      ],
+      "source": "gnu",
+      "fixture": "shop",
+      "env": {
+        "WHO": "ida"
+      }
+    },
+    {
+      "id": "order",
+      "argv": [
+        "-nc",
+        "-f",
+        "order.jq"
+      ],
+      "source": "gnu",
+      "fixture": "language"
+    },
+    {
+      "id": "functions",
+      "argv": [
+        "-nc",
+        "-f",
+        "functions.jq"
+      ],
+      "source": "gnu",
+      "fixture": "language"
+    },
+    {
+      "id": "loops",
+      "argv": [
+        "-nc",
+        "-f",
+        "loops.jq"
+      ],
+      "source": "gnu",
+      "fixture": "language"
+    },
+    {
+      "id": "text",
+      "argv": [
+        "-nc",
+        "-f",
+        "text.jq"
+      ],
+      "source": "gnu",
+      "fixture": "language"
+    },
+    {
+      "id": "lists",
+      "argv": [
+        "-nc",
+        "-f",
+        "lists.jq"
+      ],
+      "source": "gnu",
+      "fixture": "language"
+    },
+    {
+      "id": "regex",
+      "argv": [
+        "-nc",
+        "-f",
+        "regex.jq"
+      ],
+      "source": "gnu",
+      "fixture": "language"
+    },
+    {
+      "id": "math",
+      "argv": [
+        "-nc",
+        "-f",
+        "math.jq"
+      ],
+      "source": "gnu",
+      "fixture": "language"
+    },
+    {
+      "id": "formats",
+      "argv": [
+        "-nr",
+        "-f",
+        "formats.jq"
+      ],
+      "source": "gnu",
+      "fixture": "language"
+    },
+    {
+      "id": "dates",
+      "argv": [
+        "-nc",
+        "-f",
+        "dates.jq"
+      ],
+      "source": "gnu",
+      "fixture": "language"
+    },
+    {
+      "id": "patterns",
+      "argv": [
+        "-c",
+        "-f",
+        "patterns.jq"
+      ],
+      "source": "gnu",
+      "fixture": "language"
+    },
+    {
+      "id": "errors",
+      "argv": [
+        "-c",
+        "-f",
+        "errors.jq"
+      ],
+      "source": "gnu",
+      "fixture": "language"
+    },
+    {
+      "id": "assign",
+      "argv": [
+        "-c",
+        "-f",
+        "assign.jq"
+      ],
+      "source": "gnu",
+      "fixture": "language"
+    },
+    {
+      "id": "paths",
+      "argv": [
+        "-c",
+        "-f",
+        "paths.jq"
+      ],
+      "source": "gnu",
+      "fixture": "language"
+    },
+    {
+      "id": "tables",
+      "argv": [
+        "-c",
+        "-f",
+        "tables.jq",
+        "sales.json"
+      ],
+      "source": "gnu",
+      "fixture": "language"
+    },
+    {
+      "id": "report-csv",
+      "argv": [
+        "-r",
+        ".orders[] | [.id, .customer.name, (.items | map(.qty * .price) | add // 0)] | @csv",
+        "orders.json"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "servers",
+      "argv": [
+        "-r",
+        ".Reservations[].Instances[] | [.InstanceId, .State.Name, .PrivateIpAddress // \"-\", ((.Tags // []) | from_entries | .Env // \"none\")] | @tsv",
+        "instances.json"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "log",
+      "argv": [
+        "-r",
+        "select(.level == \"error\") | \"\\(.ts | floor | todate) \\(.user): \\(.msg | gsub(\"[0-9]+\"; \"N\"))\"",
+        "events.jsonl"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "merge",
+      "argv": [
+        "-s",
+        ".[0] * .[1] | .compilerOptions.lib += [\"dom\"] | del(.include)",
+        "config.json",
+        "over.json"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "leaves",
+      "argv": [
+        "-r",
+        "paths(scalars) as $p | \"\\($p | map(tostring) | join(\".\")) = \\(getpath($p) | tojson)\"",
+        "config.json"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "each-step",
+      "argv": [
+        "-c",
+        "[.[]?], (try ([{\"a\":1},error(\"before\"),{\"a\":2}] | .[]?) catch .), [([1,2],[3,4])[(0,1)]?], (try (error(\"key\") as $k | .[$k]?) catch .), [([1,2],[3,4])[(0,1):(1,2)]], [.[(0,1):]?], [([1],2,[3])[0]?]"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "slices-gone",
+      "argv": [
+        "-c",
+        ".[0:2][] |= empty, (.[0:1],.[0:1]) |= empty, (.[1:] |= empty), (.[:2] |= map(select(. != \"b\")))"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "arguments",
+      "argv": [
+        "-c",
+        "def pair($a; $b): [$a, $b]; [pair(range(2); input)], [pair(empty; error(\"not asked for\"))], [pair(1, 2; 3, 4)], \"\\(input), \\(input), and \\(input)\", (try \"\\(error(\"first\")) \\(error(\"last\"))\" catch .)"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "places",
+      "argv": [
+        "-c",
+        "[., input_line_number, input_filename]"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "close-numbers",
+      "argv": [
+        "-c",
+        "sort, unique, (.[0] == .[1]), (.[0] < .[2]), max, min"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "ragged",
+      "argv": [
+        "-c",
+        "try transpose catch ."
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "group-names",
+      "argv": [
+        "-c",
+        ". as $p | try (\"ab\" | capture($p)) catch ."
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "group-twice",
+      "argv": [
+        "-c",
+        ". as [$t, $p] | [$t | match($p).string]"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "weeks",
+      "argv": [
+        "-c",
+        ". as [$t, $f] | $t | strptime($f) | ., mktime"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "far-dates",
+      "argv": [
+        "-c",
+        "mktime"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "nul-formats",
+      "argv": [
+        "-r",
+        "@sh, @csv, @tsv, @html, @uri, @json"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "halts-after-missing",
+      "argv": [
+        "halt_error(3)",
+        "missing.json",
+        "over.json"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "raw-records",
+      "argv": [
+        "--seq",
+        "-r",
+        "."
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "cut-record",
+      "argv": [
+        "--seq",
+        "--stream",
+        "-c",
+        "."
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "cut-record-told",
+      "argv": [
+        "--seq",
+        "--stream-errors",
+        "-c",
+        "."
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "reduce-path",
+      "argv": [
+        "-c",
+        "path(reduce empty as $x (.[0]; .)), [path(reduce empty as $x (.[0,1]; .))], (try path(reduce 1 as $x (.; 5)) catch .)"
+      ],
+      "source": "gnu",
+      "fixture": "shop"
+    },
+    {
+      "id": "help",
+      "argv": [
+        "--help"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "version",
+      "argv": [
+        "--version"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "says-option",
+      "argv": [
+        "--nope",
+        "."
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "says-flag",
+      "argv": [
+        "-n",
+        "\"a\" | test(\"a\"; \"l\")"
+      ],
+      "source": "manual"
+    }
+  ]
+}

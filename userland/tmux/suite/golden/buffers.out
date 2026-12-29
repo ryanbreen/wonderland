@@ -1,0 +1,10 @@
+buffer1: 21 bytes: "line one\nline\ttwo é\n"
+named: 14 bytes: "two words more"
+buffer0: 5 bytes: "first"
+buffer1:21
+other:14
+two words moreline one
+line	two é
+
+two words more
+buffer1

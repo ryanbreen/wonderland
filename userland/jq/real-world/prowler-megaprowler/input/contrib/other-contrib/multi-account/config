@@ -1,0 +1,8 @@
+# shellcheck shell=bash
+export PROWLER=/work/bin/prowler
+export CHECKGROUP="extras"
+export CREDSOURCE="EcsContainer"
+export AUDIT_ROLE="/audit/AuditRole"
+export ORG_MASTERS="111111111111 222222222222"
+export STANDALONE_ACCOUNTS="999999999999"
+export SKIP_ACCOUNTS_REGEX='(^3333|0000$)'

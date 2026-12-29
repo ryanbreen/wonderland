@@ -1,0 +1,4 @@
+USER                 LAST-LOGIN LAST-TTY LAST-HOSTNAME
+admin 2025-01-01T10:00:00+00:00 pts/9    two.example
+alpha 2000-01-01T00:00:00+00:00 tty1     
+beta                                     

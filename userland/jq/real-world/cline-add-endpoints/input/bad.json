@@ -1,0 +1,5 @@
+{
+  "appBaseUrl": "ftp://app.corp.example",
+  "apiBaseUrl": "",
+  "mcpBaseUrl": null
+}
