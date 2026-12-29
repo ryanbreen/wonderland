@@ -1,0 +1,23 @@
+can't find window: nope
+can't find pane: 7
+can't find session: zzz
+can't find session: zzz
+can't find pane: %99
+width invalid
+invalid layout: nope
+invalid option: nosuch
+bad value: maybe
+invalid style: fg=nocolor
+value is too small: -5
+unknown key: NoSuchKey
+unknown key: NoSuchKey
+invalid option: nosuch
+no buffer nosuch
+unknown buffer: nosuch
+invalid option: nosuch
+duplicate session: main
+can't find window: 9
+can't find window: 3
+source and target panes must be different
+no buffer nosuch
+invalid delay time: x

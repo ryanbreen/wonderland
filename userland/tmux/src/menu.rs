@@ -1,0 +1,512 @@
+//! What lies over the panes of a client: menus, popups, and the numbers of the panes.
+use crate::{
+    cell::{self, Glyph, Look, Range},
+    command::{Arg, Command},
+    draw::{joint, View, DOWN, LEFT, RIGHT, UP},
+    format::Context,
+    history,
+    keys::{encode, Base, Key, Modes, Mouse, CTRL},
+    model::{Place, Server},
+    panes::Start,
+    queue::{State, Timer},
+    status,
+    terminal::Screen,
+    text,
+};
+use std::time::Duration;
+
+/// The window number of the program in a popup, which is in no window.
+pub const NOWHERE: u32 = u32::MAX;
+
+pub enum Overlay {
+    Menu(Menu),
+    Popup(Popup),
+    Numbers(Numbers),
+}
+
+/// A box with a border.
+#[derive(Clone, Default)]
+pub struct Frame {
+    pub x: usize,
+    pub y: usize,
+    pub w: usize,
+    pub h: usize,
+    pub title: String,
+    pub lines: String,
+    pub look: Look,
+    pub border: Look,
+}
+
+pub enum Does {
+    /// Commands, or the text of some.
+    Run(Arg),
+    /// Take the place of the last word in the prompt.
+    Complete(String),
+}
+
+pub struct Item {
+    pub name: String,
+    pub key: Option<Key>,
+    pub does: Does,
+    pub off: bool,
+}
+
+pub struct Menu {
+    pub frame: Frame,
+    /// Nothing is a line between items.
+    pub items: Vec<Option<Item>>,
+    pub choice: Option<usize>,
+    pub selected: Look,
+    /// It was opened by a mouse button that may still be down.
+    pub by_mouse: bool,
+    pub takes_mouse: bool,
+    pub stays: bool,
+    pub state: State,
+    pub token: Option<u64>,
+}
+
+pub struct Popup {
+    pub frame: Frame,
+    pub pane: u32,
+    /// The place and the size that it was given, for a terminal that has room for them again.
+    pub given: [usize; 4],
+    /// How many times `-E` was given.
+    pub closes: usize,
+    pub token: Option<u64>,
+    /// A drag of its border or its corner, and where it began.
+    drag: Option<(bool, usize, usize)>,
+}
+
+pub struct Numbers {
+    pub template: String,
+    pub state: State,
+    pub token: Option<u64>,
+    pub number: u64,
+    pub ignores_keys: bool,
+}
+
+impl Frame {
+    fn draw(&self, screen: &mut Screen, separators: &[usize]) {
+        let (w, h) = (self.w, self.h);
+        screen.fill(self.x, self.y, w, h, Glyph::space(self.look));
+        if self.lines == "none" { return; }
+        let line = |sides: usize| Glyph::new(corner(&self.lines, sides), self.border);
+        for x in 1..w.saturating_sub(1) {
+            screen.put(self.x + x, self.y, screen.w, &[line(LEFT | RIGHT)]);
+            screen.put(self.x + x, self.y + h - 1, screen.w, &[line(LEFT | RIGHT)]);
+        }
+        for y in 1..h.saturating_sub(1) {
+            let across = separators.contains(&(y - 1));
+            screen.put(self.x, self.y + y, screen.w, &[line(if across { UP | DOWN | RIGHT } else { UP | DOWN })]);
+            screen.put(self.x + w - 1, self.y + y, screen.w, &[line(if across { UP | DOWN | LEFT } else { UP | DOWN })]);
+            if across { for x in 1..w - 1 { screen.put(self.x + x, self.y + y, screen.w, &[line(LEFT | RIGHT)]); } }
+        }
+        for (x, y, sides) in [(0, 0, DOWN | RIGHT), (w - 1, 0, DOWN | LEFT), (0, h - 1, UP | RIGHT), (w - 1, h - 1, UP | LEFT)] {
+            screen.put(self.x + x, self.y + y, screen.w, &[line(sides)]);
+        }
+        if self.title.is_empty() || w < 5 { return; }
+        // Where the title has nothing, the line stays.
+        let laid = status::lay_out(&self.title, &self.border, w - 4);
+        for &(from, to) in &laid.used { screen.put(self.x + 2 + from, self.y, screen.w, &laid.glyphs[from..to]); }
+    }
+}
+
+fn corner(kind: &str, sides: usize) -> char {
+    match (kind, sides) {
+        ("padded", _) => ' ',
+        ("rounded", s) if s == DOWN | RIGHT => '╭',
+        ("rounded", s) if s == DOWN | LEFT => '╮',
+        ("rounded", s) if s == UP | RIGHT => '╰',
+        ("rounded", s) if s == UP | LEFT => '╯',
+        _ => joint(kind, sides),
+    }
+}
+
+impl Menu {
+    fn separators(&self) -> Vec<usize> { self.items.iter().enumerate().filter(|(_, item)| item.is_none()).map(|(at, _)| at).collect() }
+
+    fn can(&self, at: usize) -> bool { self.items.get(at).and_then(Option::as_ref).is_some_and(|item| !item.off) }
+
+    fn go(&mut self, down: bool) {
+        let count = self.items.len();
+        let mut at = self.choice.unwrap_or(if down { count - 1 } else { 0 });
+        for _ in 0..count {
+            at = if down { at + 1 } else { at + count - 1 } % count;
+            if self.can(at) { self.choice = Some(at); return; }
+        }
+    }
+
+    /// The size for a menu with these items.
+    pub fn size(items: &[Option<Item>], title: &str) -> (usize, usize) {
+        let wide = |item: &Item| shown_width(&item.name) + item.key.filter(|_| !item.off).map_or(0, |key| key.to_string().chars().count() + 3);
+        let most = items.iter().flatten().map(wide).max().unwrap_or(0).max(shown_width(title));
+        (most + 4, items.len() + 2)
+    }
+
+    fn draw(&self, screen: &mut Screen) {
+        self.frame.draw(screen, &self.separators());
+        let (x, w) = (self.frame.x, self.frame.w);
+        for (at, item) in self.items.iter().enumerate() {
+            let Some(item) = item else { continue };
+            let base = if self.choice == Some(at) && !item.off { self.selected } else { self.frame.look };
+            let base = if item.off { Look { attrs: base.attrs | cell::DIM, ..base } } else { base };
+            let y = self.frame.y + 1 + at;
+            if self.choice == Some(at) && !item.off { screen.fill(x + 1, y, w.saturating_sub(2), 1, Glyph::space(base)); }
+            let laid = status::lay_out(&item.name, &base, w.saturating_sub(4));
+            for &(from, to) in &laid.used { screen.put(x + 2 + from, y, (x + w).saturating_sub(2), &laid.glyphs[from..to]); }
+            if let Some(key) = item.key.filter(|_| !item.off) {
+                let key: Vec<Glyph> = format!("({key})").chars().map(|c| Glyph::new(c, base)).collect();
+                if let Some(at) = (x + w).checked_sub(2 + key.len()) { screen.put(at, y, x + w - 2, &key); };
+            }
+        }
+    }
+}
+
+/// The columns of a text with styles.
+fn shown_width(text: &str) -> usize { status::pieces(text).iter().filter_map(|piece| piece.ok()).map(text::columns).sum() }
+
+impl Overlay {
+    pub fn draw(&self, server: &Server, context: &Context, view: &View, screen: &mut Screen) {
+        match self {
+            Self::Menu(menu) => {
+                menu.draw(screen);
+                screen.cursor = None;
+            }
+            Self::Popup(popup) => {
+                popup.frame.draw(screen, &[]);
+                let Some(pane) = server.panes.get(&popup.pane) else { return };
+                let edge = usize::from(popup.frame.lines != "none");
+                let (w, h) = pane.size();
+                let colours = server.colours_of(pane);
+                for y in 0..h.min(popup.frame.h.saturating_sub(edge * 2)) {
+                    let mut glyphs = history::glyphs(&pane.vt, pane.row(y));
+                    for glyph in &mut glyphs {
+                        crate::draw::recolour(&mut glyph.look, pane, &colours);
+                        glyph.look = cell::over(glyph.look, &popup.frame.look);
+                    }
+                    screen.put(popup.frame.x + edge, popup.frame.y + edge + y, popup.frame.x + popup.frame.w - edge, &glyphs);
+                }
+                let (x, y) = pane.vt.cursor();
+                screen.cursor = pane.vt.cursor_visible().then_some((popup.frame.x + edge + x.min(w - 1), popup.frame.y + edge + y));
+                screen.shape = pane.vt.cursor_shape();
+            }
+            Self::Numbers(_) => {
+                screen.cursor = None;
+                server.draw_numbers(context, view, screen);
+            }
+        }
+    }
+
+    /// The mouse mode for the terminal while this is there, or 0 if it does not matter.
+    pub fn mouse(&self, on: bool) -> u16 {
+        match self {
+            Self::Menu(menu) if menu.takes_mouse => 1003,
+            Self::Popup(_) if on => 1002,
+            _ => 0,
+        }
+    }
+
+    fn token(&self) -> Option<u64> { match self { Self::Menu(menu) => menu.token, Self::Popup(popup) => popup.token, Self::Numbers(numbers) => numbers.token } }
+}
+
+impl crate::client::Client {
+    /// What lies over the panes stays within the terminal.
+    pub fn overlay_resized(&mut self) {
+        let (w, h) = (self.width, self.height);
+        let frame = match &mut self.overlay {
+            Some(Overlay::Menu(menu)) => &mut menu.frame,
+            Some(Overlay::Popup(popup)) => {
+                [popup.frame.x, popup.frame.y, popup.frame.w, popup.frame.h] = popup.given;
+                &mut popup.frame
+            }
+            _ => return,
+        };
+        (frame.w, frame.h) = (frame.w.min(w), frame.h.min(h));
+        (frame.x, frame.y) = (frame.x.min(w - frame.w), frame.y.min(h - frame.h));
+    }
+}
+
+impl Server {
+    fn draw_numbers(&self, context: &Context, view: &View, screen: &mut Screen) {
+        let Some(window) = context.target.window.and_then(|id| self.windows.get(&id)) else { return };
+        let place: Place = context.target.into();
+        for &id in &window.panes {
+            if !window.shows(id) { continue; }
+            let Some(pane) = self.panes.get(&id) else { continue };
+            let option = if id == window.active { "display-panes-active-colour" } else { "display-panes-colour" };
+            let colour = cell::Colour::parse(self.text(place, option)).unwrap_or_default();
+            let (w, h) = pane.size();
+            let mut put = |x: usize, y: usize, glyph: Glyph| {
+                let (Some(x), Some(y)) = ((pane.x + x).checked_sub(view.x), (pane.y + y).checked_sub(view.y)) else { return };
+                if x < view.w && y < view.h { screen.put(x, y + view.top, screen.w, &[glyph]); }
+            };
+            let number = self.pane_number(id).to_string();
+            let letters = Look { fg: colour, ..Look::default() };
+            // A pane whose number has two digits has a letter for its key.
+            let key = self.pane_key_of(id).filter(|key| key.is_alphabetic());
+            let size = format!("{w}x{h}");
+            if w < number.len() * 6 || h < 5 {
+                if w >= number.len() {
+                    let at = (w / 2).saturating_sub(number.len());
+                    for (x, c) in number.chars().enumerate() { put(at + x, h / 2, Glyph::new(c, letters)); }
+                    let beside = at + number.len() + 2;
+                    if let Some(key) = key.filter(|_| beside < w) { put(beside, h / 2, Glyph::new(key, letters)); }
+                }
+                continue;
+            }
+            let (left, top) = ((w / 2).saturating_sub(number.len() * 3), (h / 2).saturating_sub(2));
+            crate::clock::large(&number, |x, y| put(left + x, top + y, Glyph::space(Look { bg: colour, ..Look::default() })));
+            if let Some(key) = key.filter(|_| top + 5 < h) { put(left + number.len() * 6 - 2, top + 5, Glyph::new(key, letters)); }
+            if h > 6 && w >= size.len() { for (x, c) in size.chars().enumerate() { put(w - size.len() + x, 0, Glyph::new(c, letters)); } }
+        }
+    }
+
+    /// What to press for a pane: its digit, or a letter from 10 on.
+    fn pane_key_of(&self, pane: u32) -> Option<char> { char::from_digit(u32::try_from(self.pane_number(pane)).ok()?, 36) }
+
+    /// Where a box of this size goes, by `-x` and `-y`.
+    pub fn box_place(&self, id: u32, command: &Command, state: &State, target: crate::model::Target, (w, h): (usize, usize)) -> (usize, usize) {
+        let Some(client) = self.clients.get(&id) else { return (0, 0) };
+        let (all_w, all_h) = (client.width, client.height);
+        let mut context = Context { client: Some(id), ..self.context(state, target) };
+        let mut set = |name: &str, value: i64| context = context.with(&format!("popup_{name}"), value.max(0).to_string());
+        let (iw, ih) = (w as i64, h as i64);
+        set("width", iw);
+        set("height", ih);
+        set("centre_x", (all_w as i64 - 1) / 2 - iw / 2);
+        set("centre_y", (all_h as i64 - 1) / 2 + ih / 2);
+        let rows = self.status_rows_of(client) as i64;
+        let on_top = self.text(target.into(), "status-position") == "top";
+        let beside = if on_top { rows + ih } else { all_h as i64 - rows };
+        set("status_line_y", if rows == 0 { all_h as i64 } else { beside });
+        if let (Some(pane), Some(view)) = (target.pane.and_then(|pane| self.panes.get(&pane)), self.view(id)) {
+            let (pane_w, pane_h) = pane.size();
+            let (left, top) = (pane.x as i64 - view.x as i64, (pane.y + view.top) as i64 - view.y as i64);
+            set("pane_left", left);
+            set("pane_right", left + pane_w as i64 - iw);
+            set("pane_top", top + ih);
+            set("pane_bottom", top + pane_h as i64);
+        }
+        if let Some(mouse) = &state.mouse {
+            let (x, y) = (mouse.x as i64, mouse.y as i64);
+            set("mouse_x", x);
+            set("mouse_y", y);
+            set("mouse_centre_x", x - iw / 2);
+            set("mouse_centre_y", y + ih / 2);
+            set("mouse_top", y + ih);
+            set("mouse_bottom", y);
+        }
+        let window = client.lines.iter().enumerate().find_map(|(row, line)| {
+            line.ranges.iter().find(|(_, _, range)| matches!(range, Range::Window(index) if Some(*index) == target.index)).map(|(from, _, _)| (*from, row))
+        });
+        let (window_x, window_row) = window.unwrap_or((0, 0));
+        set("window_status_line_x", window_x as i64);
+        set("window_status_line_y", if on_top { window_row as i64 + 1 + ih } else { all_h as i64 - rows + window_row as i64 });
+        let wanted = |flag: char, usual: &str| {
+            let name = command.value(flag).unwrap_or("C");
+            let format = match name {
+                "C" => usual,
+                "R" => "#{popup_pane_right}",
+                "P" if flag == 'x' => "#{popup_pane_left}",
+                "P" => "#{popup_pane_bottom}",
+                "M" if flag == 'x' => "#{popup_mouse_centre_x}",
+                "M" => "#{popup_mouse_top}",
+                "W" if flag == 'x' => "#{popup_window_status_line_x}",
+                "W" => "#{popup_window_status_line_y}",
+                "S" => "#{popup_status_line_y}",
+                other => other,
+            };
+            self.expand(&context, format).parse::<i64>().unwrap_or(0).max(0) as usize
+        };
+        let (x, y) = (wanted('x', "#{popup_centre_x}"), wanted('y', "#{popup_centre_y}"));
+        (x.min(all_w - w.min(all_w)), y.saturating_sub(h).min(all_h - h.min(all_h)))
+    }
+
+    /// Put a box over the panes of a client.
+    pub fn show_overlay(&mut self, id: u32, overlay: Overlay) {
+        self.close_overlay(id);
+        if let Some(client) = self.clients.get_mut(&id) {
+            client.overlay = Some(overlay);
+            client.dirty = true;
+        }
+    }
+
+    pub fn close_overlay(&mut self, id: u32) {
+        let Some(client) = self.clients.get_mut(&id) else { return };
+        let Some(overlay) = client.overlay.take() else { return };
+        (client.dirty, client.clicks) = (true, Default::default());
+        if let Overlay::Popup(popup) = &overlay { self.drop_pane(popup.pane); }
+        if let Some(token) = overlay.token() { self.resume(token); }
+    }
+
+    pub fn numbers_over(&mut self, id: u32, number: u64) {
+        let shown = self.clients.get(&id).and_then(|client| client.overlay.as_ref());
+        if matches!(shown, Some(Overlay::Numbers(numbers)) if numbers.number == number) { self.close_overlay(id); }
+    }
+
+    pub fn show_numbers(&mut self, id: u32, template: String, state: State, token: Option<u64>, time: u64, ignores_keys: bool) {
+        let number = self.counted();
+        self.show_overlay(id, Overlay::Numbers(Numbers { template, state, token, number, ignores_keys }));
+        if time > 0 { self.after(Duration::from_millis(time), Timer::Numbers(id, number)); }
+    }
+
+    /// Start a program in a box.
+    pub fn show_popup(&mut self, id: u32, frame: Frame, start: &Start, session: u32, closes: usize, token: Option<u64>) -> Result<(), String> {
+        let edge = if frame.lines == "none" { 0 } else { 2 };
+        if frame.w <= edge || frame.h <= edge { return Err("popup is too small".to_owned()); }
+        let size = (frame.w - edge, frame.h - edge);
+        let pane = self.new_pane(session, NOWHERE, size, start)?;
+        self.show_overlay(id, Overlay::Popup(Popup { given: [frame.x, frame.y, frame.w, frame.h], frame, pane, closes, token, drag: None }));
+        Ok(())
+    }
+
+    /// The client that has the program of a pane in a popup.
+    pub fn client_of_popup(&self, pane: u32) -> Option<u32> {
+        self.clients.values().find(|client| matches!(&client.overlay, Some(Overlay::Popup(popup)) if popup.pane == pane)).map(|client| client.id)
+    }
+
+    /// The program in a popup has ended.
+    pub fn popup_ended(&mut self, pane: u32) {
+        let end = self.panes.get(&pane).and_then(|pane| pane.ended);
+        let Some(id) = self.client_of_popup(pane) else { return };
+        let closes = match self.clients.get(&id).and_then(|client| client.overlay.as_ref()) { Some(Overlay::Popup(popup)) => popup.closes, _ => 0 };
+        let good = end == Some(crate::model::End::Status(0));
+        // Who asked for it gets its status.
+        let token = self.clients.get(&id).and_then(|client| client.overlay.as_ref()).and_then(Overlay::token);
+        let asked = token.and_then(|token| self.waiters.get(&token)).and_then(|waiter| self.clients.get_mut(&waiter.queue)).filter(|client| client.session.is_none());
+        if let (Some(client), Some(crate::model::End::Status(status))) = (asked, end) { client.status = status as u32; }
+        if closes == 1 || closes > 1 && good { self.close_overlay(id); }
+        if let Some(client) = self.clients.get_mut(&id) { client.dirty = true; }
+    }
+
+    pub fn overlay_key(&mut self, id: u32, key: Key) {
+        let Some(client) = self.clients.get_mut(&id) else { return };
+        client.dirty = true;
+        match &mut client.overlay {
+            Some(Overlay::Menu(menu)) => {
+                if let Some(at) = menu.items.iter().position(|item| item.as_ref().is_some_and(|item| !item.off && item.key == Some(key))) { return self.choose_item(id, at); }
+                match key {
+                    Key { mods: 0, base: Base::Up | Base::Char('k') } | Key { mods: 0, base: Base::BTab } => menu.go(false),
+                    Key { mods: 0, base: Base::Down | Base::Char('j') } => menu.go(true),
+                    Key { mods: 0, base: Base::Char('\t') } if matches!(menu.items.iter().flatten().next().map(|item| &item.does), Some(Does::Complete(_))) => {
+                        // Behind the last one is nothing.
+                        if menu.choice.is_some_and(|at| at + 1 < menu.items.len()) { menu.go(true); } else { self.close_overlay(id); }
+                    }
+                    // The word can be written on.
+                    Key { mods: 0, base: Base::BSpace } if matches!(menu.items.iter().flatten().next().map(|item| &item.does), Some(Does::Complete(_))) => self.close_overlay(id),
+                    Key { mods: 0, base: Base::Home | Base::Char('g') } => { menu.choice = None; menu.go(true); }
+                    Key { mods: 0, base: Base::End | Base::Char('G') } => { menu.choice = None; menu.go(false); }
+                    Key { mods: 0, base: Base::PPage } | Key { mods: CTRL, base: Base::Char('b') } => for _ in 0..5 { menu.go(false); },
+                    Key { mods: 0, base: Base::NPage } | Key { mods: CTRL, base: Base::Char('f') } => for _ in 0..5 { menu.go(true); },
+                    Key { mods: 0, base: Base::Char('\r') } => match menu.choice { Some(at) => self.choose_item(id, at), None => self.close_overlay(id) },
+                    Key { mods: 0, base: Base::Char('q' | '\x1b') } | Key { mods: CTRL, base: Base::Char('c' | 'g') } => self.close_overlay(id),
+                    _ => {}
+                }
+            }
+            Some(Overlay::Popup(popup)) => {
+                let pane = popup.pane;
+                let ended = self.panes.get(&pane).is_none_or(|pane| pane.is_dead());
+                // One that stays when its program ends goes away with these keys, also before that.
+                if (popup.closes == 0 || ended) && matches!(key, Key { mods: 0, base: Base::Char('\x1b') } | Key { mods: CTRL, base: Base::Char('c') }) { return self.close_overlay(id); }
+                if ended { return; }
+                let backspace = self.key_option_at(Place::default(), "backspace");
+                if let Some(own) = self.panes.get(&pane) {
+                    let mut bytes = Vec::new();
+                    encode(key, &Modes::of(&own.vt, false, false, backspace), &mut bytes);
+                    self.write_pane(pane, &bytes);
+                }
+            }
+            Some(Overlay::Numbers(numbers)) => {
+                if numbers.ignores_keys { return; }
+                let (template, state) = (numbers.template.clone(), numbers.state.clone());
+                self.close_overlay(id);
+                let Key { mods: 0, base: Base::Char(c @ ('0'..='9' | 'a'..='z')) } = key else { return self.key_down(id, key, None, false) };
+                let window = self.current_of(id).window;
+                let found = window.and_then(|window| self.windows.get(&window)).and_then(|window| window.panes.iter().copied().find(|&pane| self.pane_key_of(pane) == Some(c)));
+                if let Some(pane) = found { self.run_template(&template, &[format!("%{pane}")], state); }
+            }
+            None => {}
+        }
+    }
+
+    fn choose_item(&mut self, id: u32, at: usize) {
+        let Some(client) = self.clients.get_mut(&id) else { return };
+        let Some(Overlay::Menu(menu)) = &mut client.overlay else { return };
+        let state = menu.state.clone();
+        let item = menu.items.get_mut(at).and_then(Option::take).filter(|item| !item.off);
+        self.close_overlay(id);
+        match item.map(|item| item.does) {
+            Some(Does::Run(command)) => match self.list_of(&command, &None) {
+                Ok(list) => self.insert(&list, State { queue: id, ..state }),
+                Err(message) => self.show_message(id, &message, None, false),
+            },
+            Some(Does::Complete(text)) => self.prompt_completed(id, &text),
+            None => {}
+        }
+    }
+
+    pub fn overlay_mouse(&mut self, id: u32, mouse: Mouse) {
+        let Some(client) = self.clients.get_mut(&id) else { return };
+        client.dirty = true;
+        let (all_w, all_h) = (client.width, client.height);
+        let wheel = mouse.event & 0xc0 == 0x40;
+        let moves = mouse.event & 32 != 0;
+        match &mut client.overlay {
+            Some(Overlay::Menu(menu)) => {
+                if !menu.takes_mouse { if !moves && !wheel && !mouse.released { self.close_overlay(id); } return; }
+                let frame = &menu.frame;
+                let inside = mouse.x > frame.x && mouse.x < frame.x + frame.w - 1 && mouse.y > frame.y && mouse.y < frame.y + frame.h - 1;
+                if !inside {
+                    menu.choice = None;
+                    let closes = if menu.stays { !moves && !mouse.released && !wheel } else { mouse.released || !moves && !wheel };
+                    if closes { self.close_overlay(id); }
+                    return;
+                }
+                let at = mouse.y - frame.y - 1;
+                if wheel { return menu.go(mouse.event & 1 != 0); }
+                menu.choice = Some(at).filter(|&at| menu.can(at));
+                let chosen = if menu.stays || !menu.by_mouse { !moves && !mouse.released } else { mouse.released };
+                if chosen || mouse.released && menu.choice.is_some() {
+                    match menu.choice { Some(at) => self.choose_item(id, at), None => self.close_overlay(id) }
+                }
+            }
+            Some(Overlay::Popup(popup)) => {
+                let frame = &mut popup.frame;
+                if let Some((sizes, from_x, from_y)) = popup.drag {
+                    if mouse.released { popup.drag = None; return; }
+                    if sizes {
+                        let (most_w, most_h) = (all_w - frame.x, all_h - frame.y);
+                        if most_w < 3 || most_h < 3 { return; }
+                        frame.w = (mouse.x + 1).saturating_sub(frame.x).clamp(3, most_w);
+                        frame.h = (mouse.y + 1).saturating_sub(frame.y).clamp(3, most_h);
+                        let (pane, w, h) = (popup.pane, frame.w - 2, frame.h - 2);
+                        if let Some(pane) = self.panes.get_mut(&pane) {
+                            history::resize(&mut pane.vt, &mut pane.history, w, h);
+                            pane.resize_due = true;
+                        }
+                    } else {
+                        frame.x = mouse.x.saturating_sub(from_x).min(all_w - frame.w);
+                        frame.y = mouse.y.saturating_sub(from_y).min(all_h - frame.h);
+                    }
+                    popup.given = [frame.x, frame.y, frame.w, frame.h];
+                    return;
+                }
+                let (Some(x), Some(y)) = (mouse.x.checked_sub(frame.x), mouse.y.checked_sub(frame.y)) else { return };
+                if x >= frame.w || y >= frame.h { return; }
+                let edge = usize::from(frame.lines != "none");
+                if edge == 1 && (x == 0 || y == 0 || x == frame.w - 1 || y == frame.h - 1) {
+                    if !moves && !mouse.released && !wheel { popup.drag = Some((x == frame.w - 1 && y == frame.h - 1, x, y)); }
+                    return;
+                }
+                let pane = popup.pane;
+                if let Some(own) = self.panes.get_mut(&pane) {
+                    own.vt.mouse(mouse.event, mouse.released, x - edge, y - edge);
+                    let bytes: Vec<u8> = own.vt.replies.drain(..).collect();
+                    self.write_pane(pane, &bytes);
+                }
+            }
+            Some(Overlay::Numbers(_)) => {}
+            None => {}
+        }
+    }
+}

@@ -1,0 +1,5 @@
+{
+  "entries": [
+    {"path": "conf", "kind": "file", "text": "set -g status-right \"\"\nset -g default-command cat\nset -g assume-paste-time 0\nset -wg automatic-rename off\nset -g status 3\nset -g status-format[1] \"#[align=left]left#[align=centre]middle#[align=right]right\"\nset -g status-format[2] \"#[fill=blue]#{W:#[range=window|#{window_index}]<#I>#[norange]}\"\n"}
+  ]
+}

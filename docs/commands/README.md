@@ -983,6 +983,7 @@ Commands of our own, with no counterpart package.
 - [`htop`](htop.md): Watch and manage processes on one screen
 - [`jq`](jq.md): Filter, change, and format JSON
 - [`tcpdump`](tcpdump.md): Show the packets of a network interface or of a file
+- [`tmux`](tmux.md): Keep programs running in sessions that a terminal can leave and come back to
 
 ## Files that the commands read
 

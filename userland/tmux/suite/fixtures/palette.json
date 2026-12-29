@@ -1,0 +1,6 @@
+{
+  "entries": [
+    {"path": "conf", "kind": "file", "text": "set -g status-right \"\"\nset -g default-command cat\nset -g assume-paste-time 0\nset -wg automatic-rename off\nset -g pane-colours[1] \"#112233\"\nset -g pane-colours[9] colour200\nset -ga pane-colours \"green,magenta\"\n"},
+    {"path": "palette", "kind": "file", "text": "\u001b]4;5;#00aa00\u0007\u001b[31mred \u001b[1mbold \u001b[42mongreen\u001b[m \u001b[38;5;5mfive\u001b[m\nlast\n"}
+  ]
+}
