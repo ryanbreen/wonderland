@@ -1,5 +1,5 @@
 //! Signals, what waits for descriptors, and times.
-use crate::show::{Record, Show};
+use crate::show::{Record, Show, MOST_ELEMENTS};
 use bu_calls::*;
 
 /// struct sigaction, as the kernel takes it.
@@ -264,7 +264,7 @@ fn poll_note(show: &mut Show<'_>, address: u64, count: u64, time: Option<Vec<u8>
     let note = show.aside(|show| {
         show.put("[");
         let mut shown = 0;
-        for index in 0..count {
+        for index in 0..count.min(MOST_ELEMENTS) {
             let Some(bytes) = show.get::<8>(address.wrapping_add(index * 8)) else {
                 break;
             };

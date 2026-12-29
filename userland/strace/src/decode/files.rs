@@ -662,10 +662,10 @@ fn handle(show: &mut Show<'_>, address: u64) {
         show.field("f_handle");
         // MAX_HANDLE_SZ.
         let mut bytes = vec![0; handle.u32(0).min(128) as usize];
-        if show.read(address + 8, &mut bytes) == bytes.len() {
+        if show.read(address.wrapping_add(8), &mut bytes) == bytes.len() {
             show.all_in_hex(&bytes);
         } else {
-            show.pointer(address + 8);
+            show.pointer(address.wrapping_add(8));
         }
     });
 }
@@ -678,7 +678,11 @@ pub fn mount_id(show: &mut Show<'_>, address: u64) {
 
 /// The value of an extended attribute. The zero after a text goes without saying, except where -x shows the bytes.
 fn attribute(show: &mut Show<'_>, address: u64, size: u64) {
-    let ends = size.checked_sub(1).filter(|_| address != 0).map(|last| address + last);
+    // XATTR_SIZE_MAX. No call takes more.
+    if size > 65536 {
+        return show.pointer(address);
+    }
+    let ends = size.checked_sub(1).filter(|_| address != 0).map(|last| address.wrapping_add(last));
     let has_zero = ends.and_then(|last| show.get::<1>(last)).is_some_and(|last| last == [0]);
     show.data(address, size - u64::from(has_zero && !show.config.hex.is_for_strings()));
 }
@@ -891,7 +895,7 @@ pub fn rule_set(show: &mut Show<'_>, address: u64) {
         show.field("handled_access_fs");
         show.flags(LANDLOCK_FS, rules.u64(0), "LANDLOCK_ACCESS_FS_???");
         if size >= 16 {
-            if let Some(net) = show.get_u64(address + 8) {
+            if let Some(net) = show.get_u64(address.wrapping_add(8)) {
                 show.field("handled_access_net");
                 show.flags(LANDLOCK_NET, net, "LANDLOCK_ACCESS_NET_???");
             }

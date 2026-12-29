@@ -548,7 +548,7 @@ fn extents(show: &mut Show<'_>, address: u64) -> bool {
             ("FIEMAP_EXTENT_SHARED", 0x2000),
         ];
         show.field("fm_extents");
-        show.array::<56>(address + 32, count, |show, extent, _| {
+        show.array::<56>(address.wrapping_add(32), count, |show, extent, _| {
             show.put("{");
             for (name, at) in [("fe_logical", 0), ("fe_physical", 8), ("fe_length", 16)] {
                 show.field(name);

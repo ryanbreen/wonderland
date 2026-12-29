@@ -3,13 +3,13 @@ use crate::decode::signals::signal_info;
 use crate::filter::MACHINE;
 use crate::inject::{Answer, Injection};
 use crate::options::{error_words, quiet, refuse, status, Config, Refusal};
-use crate::output::Output;
+use crate::output::{self, Output};
 use crate::show::{local_zone, signal_name, Outcome, Record, Show};
 use crate::signatures::{Arg, Returns, Signature};
 use crate::start::Program;
 use crate::summary::Counts;
 use bu_sys::tracer::{self, Event, Follow, Place, Point, Times, Until};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::io;
 use std::os::unix::ffi::OsStrExt;
@@ -42,6 +42,8 @@ struct Call {
     is_delayed: bool,
     /// Whether an injection wrote into the memory of the program.
     is_poked: bool,
+    /// For -r: the time of the line before, and that of this one, which counts only if it is shown.
+    times: (Option<Instant>, Option<Instant>),
 }
 
 struct Thread {
@@ -59,6 +61,8 @@ struct Thread {
     invocations: HashMap<(usize, u32), u32>,
     /// When it goes on, with which signal.
     waits: Option<(Instant, i32)>,
+    /// A signal that it gets at the end of its call, because it can't get one where a filter stopped it.
+    later: i32,
 }
 
 /// How the tracing ended.
@@ -90,10 +94,15 @@ pub struct Tracer<'a> {
     is_leaving: bool,
     /// Whether it began with more than one process.
     is_group: bool,
+    /// The threads that have a file of their own already, for a new thread with the ID of one that ended.
+    written: HashSet<i32>,
+    /// The children that stopped before their parents said that they are there.
+    early: HashSet<i32>,
 }
 
 fn say(message: std::fmt::Arguments<'_>) {
-    bu_sys::eprintln!("strace: {message}");
+    // There is nowhere to say that this failed.
+    let _ = output::send_all(io::stderr(), format!("strace: {message}\n").as_bytes());
 }
 
 impl<'a> Tracer<'a> {
@@ -126,11 +135,18 @@ impl<'a> Tracer<'a> {
             paths,
             is_leaving: false,
             is_group: false,
+            written: HashSet::new(),
+            early: HashSet::new(),
         }
     }
 
     fn add_thread(&mut self, id: i32) -> Result<(), Refusal> {
-        let own = self.config.separate.then(|| Output::own(self.config, id)).transpose()?;
+        let own = if self.config.separate {
+            let is_first = self.written.insert(id);
+            Some(Output::own(self.config, id, is_first)?)
+        } else {
+            None
+        };
         let thread = Thread {
             own,
             call: None,
@@ -141,9 +157,16 @@ impl<'a> Tracer<'a> {
             is_starting: false,
             invocations: HashMap::new(),
             waits: None,
+            later: 0,
         };
         self.threads.insert(id, thread);
         Ok(())
+    }
+    /// Done with the file of a thread. That something was not written there is not forgotten.
+    fn close(&mut self, own: Option<Output>) {
+        if let Some(failure) = own.and_then(|own| own.failure) {
+            self.end.failure.get_or_insert(failure);
+        }
     }
 
     fn options(&self) -> Follow {
@@ -253,7 +276,8 @@ impl<'a> Tracer<'a> {
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
                 Err(_) => break,
             }
-            if self.is_leaving {
+            // With nothing left but delays, a signal ends them.
+            if self.is_leaving && !self.threads.values().any(|thread| thread.waits.is_some()) {
                 continue;
             }
             if let Some(signal) = self.ending_signal() {
@@ -288,16 +312,35 @@ impl<'a> Tracer<'a> {
         self.is_leaving = true;
         if self.config.kill && self.end.signal.is_some() {
             // The kernel kills them all as soon as strace is gone.
-            return self.threads.clear();
+            for thread in std::mem::take(&mut self.threads).into_values() {
+                self.close(thread.own);
+            }
+            return;
         }
         let ids: Vec<i32> = self.threads.keys().copied().collect();
         for id in ids {
-            if let Some((_, signal)) = self.threads.get_mut(&id).and_then(|thread| thread.waits.take()) {
-                self.let_go(id, signal);
+            if let Some(thread) = self.threads.get_mut(&id).filter(|thread| thread.waits.is_some()) {
+                // A delay goes on to its end, unless a signal ends strace.
+                if let Some((_, signal)) = thread.waits.take_if(|_| self.end.signal.is_some()) {
+                    self.leave_delayed(id, signal);
+                }
             } else if tracer::interrupt(id).is_err() {
                 // It has ended, and says so by itself.
             }
         }
+    }
+    /// Let go of a thread that waited. If it is in a call that an injection answers, the answer is still to be given.
+    fn leave_delayed(&mut self, id: i32, signal: i32) {
+        let is_answered = self.threads.get(&id).is_some_and(|thread| thread.is_inside && self.is_answered(thread));
+        if is_answered {
+            self.go(id, Until::Call, signal);
+        } else {
+            self.let_go(id, signal);
+        }
+    }
+    fn is_answered(&self, thread: &Thread) -> bool {
+        let injection = thread.call.as_ref().and_then(|call| call.injection);
+        injection.is_some_and(|index| self.config.injections[index].answer.is_some())
     }
     fn let_go(&mut self, id: i32, signal: i32) {
         let is_shown = self.config.statuses & status::DETACHED != 0;
@@ -316,11 +359,27 @@ impl<'a> Tracer<'a> {
             self.show.put(" <detached ...>\n");
             self.put(id);
         }
-        self.threads.remove(&id);
+        if let Some(thread) = self.threads.remove(&id) {
+            self.close(thread.own);
+        }
+        if self.config.daemon != 0 && self.end.signal.is_none() && self.started == Some(id) {
+            // It is no child of strace, which never hears of its end. Its ID may stand for another process then.
+            self.started = None;
+        }
     }
 
     fn go_on_delayed(&mut self) {
         let now = Instant::now();
+        if self.is_leaving {
+            let is_due = |thread: &Thread| thread.waits.is_some_and(|(when, _)| when <= now);
+            let due: Vec<i32> = self.threads.iter().filter(|(_, thread)| is_due(thread)).map(|(&id, _)| id).collect();
+            for id in due {
+                if let Some((_, signal)) = self.threads.get_mut(&id).and_then(|thread| thread.waits.take()) {
+                    self.leave_delayed(id, signal);
+                }
+            }
+            return;
+        }
         let until = self.until();
         for (&id, thread) in &mut self.threads {
             if let Some((_, signal)) = thread.waits.filter(|(when, _)| *when <= now) {
@@ -365,9 +424,18 @@ impl<'a> Tracer<'a> {
         if !self.threads.contains_key(&id) {
             match event {
                 // The command that takes the output, or a thread that ended while it was attached.
-                Event::Exited(_) | Event::Killed(..) => return Ok(()),
+                Event::Exited(_) | Event::Killed(..) => {
+                    if self.started == Some(id) {
+                        // The program that -b let go. Its ID may stand for another process from now on.
+                        self.started = None;
+                    }
+                    return Ok(());
+                }
                 // It stops for the first time before its parent says that it is there.
-                _ if self.config.children => self.new_child(id)?,
+                _ if self.config.children => {
+                    self.early.insert(id);
+                    self.new_child(id)?;
+                }
                 _ => return Ok(()),
             }
         }
@@ -382,6 +450,11 @@ impl<'a> Tracer<'a> {
                 let is_changed = |thread: &Thread| thread.call.as_ref().is_some_and(|call| call.injection.is_some());
                 if event == Event::Call && self.threads.get(&id).is_some_and(is_changed) {
                     self.call(id, times);
+                    return Ok(());
+                }
+                if event == Event::Child {
+                    // The child stops too, and would wait for strace to end.
+                    self.meet_child(id)?;
                 }
                 self.let_go(id, signal);
                 return Ok(());
@@ -392,11 +465,7 @@ impl<'a> Tracer<'a> {
                 self.go(id, self.until(), signal);
             }
             Event::Child => {
-                if let Ok(child) = tracer::event_message(id) {
-                    if !self.threads.contains_key(&(child as i32)) {
-                        self.new_child(child as i32)?;
-                    }
-                }
+                self.meet_child(id)?;
                 self.go(id, Until::Call, 0);
             }
             Event::Program => {
@@ -431,6 +500,17 @@ impl<'a> Tracer<'a> {
         Ok(())
     }
 
+    /// A thread says that it has a child, which may have stopped, or even ended, before.
+    fn meet_child(&mut self, parent: i32) -> Result<(), Refusal> {
+        let Ok(child) = tracer::event_message(parent) else {
+            return Ok(());
+        };
+        let child = child as i32;
+        if self.early.remove(&child) || self.threads.contains_key(&child) {
+            return Ok(());
+        }
+        self.new_child(child)
+    }
     fn new_child(&mut self, id: i32) -> Result<(), Refusal> {
         self.add_thread(id)?;
         if self.config.quiet & quiet::ATTACH == 0 {
@@ -461,7 +541,8 @@ impl<'a> Tracer<'a> {
                     self.put(id);
                 }
                 if let Some(first) = self.threads.remove(&id) {
-                    thread.own = first.own;
+                    let own = std::mem::replace(&mut thread.own, first.own);
+                    self.close(own);
                 }
                 self.threads.insert(id, thread);
             }
@@ -493,11 +574,12 @@ impl<'a> Tracer<'a> {
             }
             self.put(id);
         }
-        if let Some(mut own) = self.threads.remove(&id).and_then(|thread| thread.own) {
-            self.end.failure = self.end.failure.take().or(own.failure.take());
+        if let Some(thread) = self.threads.remove(&id) {
+            self.close(thread.own);
         }
         if self.started == Some(id) {
-            self.end.program = Some(event);
+            // A later process may get the same ID.
+            self.end.program.get_or_insert(event);
         }
     }
     /// End the line of a call from which the thread never comes back.
@@ -506,7 +588,7 @@ impl<'a> Tracer<'a> {
         let count = signature.map_or(6, |signature| signature.args.len());
         if let Some(held) = call.held {
             if self.config.statuses & status::UNFINISHED == 0 {
-                return;
+                return self.forget_line(call.times);
             }
             self.show.text.extend(held);
         } else if self.output(id).open != Some(id) {
@@ -570,7 +652,7 @@ impl<'a> Tracer<'a> {
             Point::Start { number, arguments, .. } => {
                 let signal = self.begin(id, &place, number, arguments, now, times);
                 if self.is_leaving {
-                    return;
+                    return self.let_go(id, signal);
                 }
                 let is_waiting = self.threads.get(&id).is_some_and(|thread| thread.waits.is_some());
                 if !is_waiting {
@@ -585,13 +667,27 @@ impl<'a> Tracer<'a> {
                 if let Some(call) = call {
                     self.finish(id, &place, call, Outcome { result, failed }, now, times);
                 }
-                self.after_call(id, 0);
+                let signal = self.threads.get_mut(&id).map_or(0, |thread| {
+                    let signal = std::mem::take(&mut thread.later);
+                    if let Some(waits) = &mut thread.waits {
+                        waits.1 = signal;
+                    }
+                    signal
+                });
+                self.after_call(id, signal);
             }
             Point::None => self.go(id, Until::Call, 0),
         }
     }
     fn after_call(&mut self, id: i32, signal: i32) {
-        if self.is_leaving || self.threads.get(&id).is_some_and(|thread| thread.waits.is_some()) {
+        let mut is_waiting = self.threads.get(&id).is_some_and(|thread| thread.waits.is_some());
+        if self.is_leaving {
+            if self.end.signal.is_some() {
+                is_waiting = false;
+            }
+            if !is_waiting {
+                self.let_go(id, signal);
+            }
             return;
         }
         if self.config.limit.is_some_and(|limit| self.calls >= limit) {
@@ -599,9 +695,12 @@ impl<'a> Tracer<'a> {
                 say(format_args!("System call limit has been reached, detaching tracees"));
             }
             self.leave();
-            return self.let_go(id, signal);
+            if !is_waiting {
+                self.let_go(id, signal);
+            }
+        } else if !is_waiting {
+            self.go(id, self.until(), signal);
         }
-        self.go(id, self.until(), signal);
     }
 
     fn signature(&self, call: &Call) -> Option<&'static Signature> {
@@ -641,7 +740,7 @@ impl<'a> Tracer<'a> {
         }
         let is_starting = thread.is_starting;
         let previous = thread.previous.replace(number);
-        let mut is_shown = self.config.traced.has(number);
+        let mut is_shown = self.config.traced.has(is_native, number);
         if is_shown && (self.config.descriptors.is_some() || !self.paths.is_empty()) {
             self.show.turn_to(id);
             is_shown = signature.is_some_and(|signature| self.concerns(id, signature, &arguments));
@@ -655,7 +754,7 @@ impl<'a> Tracer<'a> {
         };
         for (index, given) in self.config.injections.iter().enumerate() {
             // The call with which the program starts is not one of its own.
-            if is_native && !is_starting && given.calls.has(number) {
+            if is_native && !is_starting && given.calls.has(true, number) {
                 let count = thread.invocations.entry((index, number)).or_insert(0);
                 *count += 1;
                 if given.is_due(*count) {
@@ -677,6 +776,7 @@ impl<'a> Tracer<'a> {
             is_delayed: false,
             // The arguments are shown as the program's call will find them.
             is_poked: injection.is_some_and(|index| poke(id, &self.config.injections[index].poke_enter, &arguments)),
+            times: (self.last_line, None),
         };
         if !self.is_only_counted() {
             let show = &mut self.show;
@@ -686,16 +786,17 @@ impl<'a> Tracer<'a> {
             show.previous = previous;
             show.stack = place.stack;
             show.outcome = None;
-            show.short = self.config.abbreviated.has(number);
-            show.follow = self.config.followed.has(number);
+            show.short = self.config.abbreviated.has(is_native, number);
+            show.follow = self.config.followed.has(is_native, number);
             show.given = 0;
             show.kept.clear();
             self.leader_at(id, Some(place.instruction));
+            call.times.1 = self.last_line;
             let show = &mut self.show;
             show.put(&call.name(signature));
             show.put("(");
             call.from = match signature {
-                Some(signature) if !self.config.raw.has(number) => signature.begin(show),
+                Some(signature) if !self.config.raw.has(is_native, number) => signature.begin(show),
                 _ => {
                     let count = signature.map_or(6, |signature| signature.count);
                     for (index, &argument) in arguments[..count].iter().enumerate() {
@@ -715,7 +816,8 @@ impl<'a> Tracer<'a> {
         }
         if let Some(index) = injection {
             call.is_delayed = self.config.injections[index].delay_enter.is_some();
-            return self.tamper_begin(id, index, call);
+            let is_filtered = matches!(place.point, Point::Start { filtered: true, .. });
+            return self.tamper_begin(id, index, call, is_filtered);
         }
         if let Some(thread) = self.threads.get_mut(&id) {
             thread.call = Some(call);
@@ -724,7 +826,7 @@ impl<'a> Tracer<'a> {
     }
 
     /// Change what an injection changes where a call begins.
-    fn tamper_begin(&mut self, id: i32, index: usize, call: Call) -> i32 {
+    fn tamper_begin(&mut self, id: i32, index: usize, call: Call, is_filtered: bool) -> i32 {
         let injection = &self.config.injections[index];
         if injection.answer.is_some() {
             let instead = injection.instead.map_or(-1, i64::from);
@@ -732,9 +834,12 @@ impl<'a> Tracer<'a> {
                 say(format_args!("Failed to change the call of process {id}: {}", bu_diag::file_error(&error)));
             }
         }
-        let signal = injection.signal.unwrap_or(0);
+        let mut signal = injection.signal.unwrap_or(0);
         if let Some(thread) = self.threads.get_mut(&id) {
             thread.call = Some(call);
+            if is_filtered {
+                thread.later = std::mem::take(&mut signal);
+            }
             if let Some(delay) = injection.delay_enter {
                 thread.waits = Some((Instant::now() + Duration::from_nanos(delay), signal));
             }
@@ -788,12 +893,12 @@ impl<'a> Tracer<'a> {
         };
         let wanted = if outcome.failed { status::FAILED } else { status::SUCCESSFUL };
         if self.config.statuses & wanted == 0 {
-            return;
+            return self.forget_line(call.times);
         }
         self.calls += 1;
-        if let Some(summary) = self.config.summary.as_ref().filter(|_| signature.is_some()) {
+        if let Some(summary) = &self.config.summary {
             let time = if summary.wall { wall.as_nanos() as u64 } else { times.system.saturating_sub(call.system) };
-            self.counts.add(call.number, time, outcome.failed);
+            self.counts.add(call.is_native, call.number, time, outcome.failed);
             if summary.only {
                 return;
             }
@@ -802,8 +907,8 @@ impl<'a> Tracer<'a> {
         show.turn_to(id);
         show.number = call.number;
         show.arguments = call.arguments;
-        show.short = self.config.abbreviated.has(call.number);
-        show.follow = self.config.followed.has(call.number);
+        show.short = self.config.abbreviated.has(call.is_native, call.number);
+        show.follow = self.config.followed.has(call.is_native, call.number);
         if let Some(held) = call.held.take() {
             show.text.extend(held);
         } else if self.output(id).open != Some(id) {
@@ -835,10 +940,16 @@ impl<'a> Tracer<'a> {
             show.write(format_args!(" <{}{}>", wall.as_secs(), Fraction(nanoseconds, precision)));
         }
         show.put("\n");
-        self.dump(&call, outcome);
+        self.dump(id, &call, outcome);
         self.put(id);
     }
 
+    /// The line of a call is not shown, so the time since the line before goes on.
+    fn forget_line(&mut self, (before, own): (Option<Instant>, Option<Instant>)) {
+        if own.is_some() && self.last_line == own {
+            self.last_line = before;
+        }
+    }
     fn resumed(&mut self, name: &str) {
         self.show.write(format_args!("<... {name} resumed>"));
     }
@@ -871,7 +982,7 @@ impl<'a> Tracer<'a> {
         } else {
             let returns = signature.map_or(Returns::Number, |signature| signature.returns);
             match returns {
-                _ if show.hex_result || self.config.raw.has(call.number) => show.hex(result as u64),
+                _ if show.hex_result || self.config.raw.has(call.is_native, call.number) => show.hex(result as u64),
                 Returns::Address => show.hex(result as u64),
                 Returns::Permissions => show.octal(result as u32),
                 Returns::Descriptor => show.fd(result as i32),
@@ -910,7 +1021,7 @@ impl<'a> Tracer<'a> {
                 let sets = [arguments[1], arguments[2], arguments[3]];
                 (0..arguments[0].min(1 << 20)).any(|fd| {
                     let has = |show: &mut Show<'_>, set: u64| {
-                        set != 0 && show.get_u64(set + fd / 64 * 8).is_some_and(|word| word >> (fd % 64) & 1 != 0)
+                        set != 0 && show.get_u64(set.wrapping_add(fd / 64 * 8)).is_some_and(|word| word >> (fd % 64) & 1 != 0)
                     };
                     sets.into_iter().any(|set| has(&mut self.show, set)) && self.is_wanted(id, fd as i32)
                 })
@@ -931,53 +1042,77 @@ impl<'a> Tracer<'a> {
     }
 
     /// All data that was read from or written to the descriptors of -e read= and -e write=.
-    fn dump(&mut self, call: &Call, outcome: Outcome) {
+    fn dump(&mut self, id: i32, call: &Call, outcome: Outcome) {
         if outcome.failed || outcome.result <= 0 || self.config.read.is_empty() && self.config.write.is_empty() {
             return;
         }
         let name = self.signature(call).map_or("", |signature| signature.name);
         let done = outcome.result as u64;
         let [fd, address, count, ..] = call.arguments;
-        let is_read = matches!(name, "read" | "pread64" | "recvfrom" | "readv" | "preadv" | "preadv2" | "recvmsg");
+        let is_read = matches!(
+            name,
+            "read" | "pread64" | "recvfrom" | "readv" | "preadv" | "preadv2" | "recvmsg" | "recvmmsg"
+        );
         let wanted = if is_read { &self.config.read } else { &self.config.write };
         if !wanted.has(fd as u32) {
             return;
         }
         match name {
-            "read" | "pread64" | "recvfrom" | "write" | "pwrite64" | "sendto" => self.dump_memory(address, done),
+            // With MSG_TRUNC, recvfrom(2) returns more than there is room for.
+            "read" | "pread64" | "recvfrom" | "write" | "pwrite64" | "sendto" => {
+                self.dump_memory(id, address, done.min(count));
+            }
             "readv" | "preadv" | "preadv2" | "writev" | "pwritev" | "pwritev2" | "vmsplice" => {
-                self.dump_pieces(address, count, done);
+                self.dump_pieces(id, address, count, done);
             }
             "recvmsg" | "sendmsg" => {
                 if let Some(header) = self.show.get::<32>(address) {
                     let header = Record(&header);
-                    self.dump_pieces(header.u64(16), header.u64(24), done);
+                    self.dump_pieces(id, header.u64(16), header.u64(24), done);
+                }
+            }
+            "recvmmsg" | "sendmmsg" => {
+                for index in 0..done.min(1024) {
+                    let Some(message) = self.show.get::<64>(address.wrapping_add(index * 64)) else {
+                        return;
+                    };
+                    let message = Record(&message);
+                    let count = message.u64(24);
+                    self.show.write(format_args!(" = {count} buffers in vector {index}\n"));
+                    self.dump_pieces(id, message.u64(16), count, u64::from(message.u32(56)));
                 }
             }
             _ => {}
         }
     }
-    fn dump_pieces(&mut self, address: u64, count: u64, mut left: u64) {
+    fn dump_pieces(&mut self, id: i32, address: u64, count: u64, mut left: u64) {
         for index in 0..count.min(1024) {
             let Some(piece) = self.show.get::<16>(address.wrapping_add(index * 16)) else {
                 return;
             };
             let piece = Record(&piece);
             let length = piece.u64(8).min(left);
-            if length == 0 {
+            if left == 0 {
                 return;
+            }
+            if length == 0 {
+                continue;
             }
             left -= length;
             self.show.write(format_args!(" * {length} bytes in buffer {index}\n"));
-            self.dump_memory(piece.u64(0), length);
+            self.dump_memory(id, piece.u64(0), length);
         }
     }
-    fn dump_memory(&mut self, address: u64, length: u64) {
+    fn dump_memory(&mut self, id: i32, address: u64, length: u64) {
         let mut bytes = [0; 16];
         for at in (0..length).step_by(16) {
             let count = (length - at).min(16) as usize;
             if self.show.read(address.wrapping_add(at), &mut bytes[..count]) < count {
                 return;
+            }
+            if self.show.text.len() > 1 << 20 {
+                // The data may be larger than what fits in memory once more.
+                self.put(id);
             }
             let show = &mut self.show;
             show.write(format_args!(" | {at:05x} "));
@@ -1015,7 +1150,9 @@ impl<'a> Tracer<'a> {
             // The name of the file says it.
         } else if config.show_pid || is_file && self.is_group {
             if config.pids & crate::options::decode::COMMAND != 0 {
-                show.pid(id);
+                // The kernel tells strace of its threads by the numbers of its own namespace.
+                show.write(format_args!("{id}"));
+                show.command(id);
                 show.put(" ");
             } else {
                 show.write(format_args!("{id:<5} "));
@@ -1064,9 +1201,15 @@ impl Call {
     fn name(&self, signature: Option<&Signature>) -> std::borrow::Cow<'static, str> {
         match signature {
             Some(signature) => signature.name.into(),
-            None => format!("syscall_{:#x}", self.number).into(),
+            None => call_name(self.is_native, self.number),
         }
     }
+}
+
+/// The name of a call, or its number where it has none.
+pub fn call_name(is_native: bool, number: u32) -> std::borrow::Cow<'static, str> {
+    let name = if is_native { crate::names::name(number) } else { bu_calls::old_name(number) };
+    name.map_or_else(|| format!("syscall_{number:#x}").into(), Into::into)
 }
 
 /// The digits after the point of a second, with the point, or nothing for whole seconds.

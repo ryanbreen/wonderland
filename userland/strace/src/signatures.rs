@@ -167,6 +167,42 @@ pub fn class(word: &str) -> Option<u32> {
     })
 }
 
+/// The classes of calls that this processor's own programs don't have, but 32-bit ones do.
+const OLD: &[(u32, &[&str])] = &[
+    (FILE, &["access", "chmod", "chown", "creat", "fstatat64", "futimesat", "lchown", "link", "lstat", "mkdir", "mknod"]),
+    (FILE, &["oldlstat", "oldstat", "open", "readlink", "rename", "rmdir", "stat", "symlink", "umount", "unlink"]),
+    (FILE, &["uselib", "utime", "utimes"]),
+    (DESC, &["_llseek", "_newselect", "creat", "dup2", "epoll_create", "epoll_wait", "eventfd", "fadvise64_64"]),
+    (DESC, &["fstatat64", "futimesat", "getdents", "inotify_init", "mmap2", "oldfstat", "open", "pipe", "poll", "readdir"]),
+    (DESC, &["select", "signalfd", "sync_file_range2"]),
+    (PROCESS, &["fork", "vfork", "waitpid"]),
+    (NETWORK, &["recv", "send", "socketcall"]),
+    (SIGNALS, &["pause", "sgetmask", "sigaction", "signal", "signalfd", "sigpending", "sigprocmask", "sigreturn"]),
+    (SIGNALS, &["sigsuspend", "ssetmask"]),
+    (IPC, &["ipc"]),
+    (MEMORY, &["mmap2"]),
+    (STATS, &["oldstat", "stat"]),
+    (LSTAT, &["lstat", "oldlstat"]),
+    (FSTAT, &["fstatat64", "oldfstat"]),
+    (USTAT, &["ustat"]),
+    (CLOCKS, &["ftime", "stime", "time"]),
+    (PURE, &["getpgrp"]),
+];
+
+/// The classes of a call by its name.
+pub fn classes(name: &str) -> u32 {
+    let known = |name: &str| {
+        let old = OLD.iter().filter(|(_, names)| names.contains(&name)).fold(0, |classes, (class, _)| classes | class);
+        TABLE.iter().find(|signature| signature.name == name).map_or(old, |signature| signature.class)
+    };
+    // A 32-bit program has newer forms of many calls, such as stat64, getuid32, and futex_time64.
+    let base = ["_time64", "64", "32"].iter().find_map(|end| name.strip_suffix(end));
+    match known(name) {
+        0 => base.map_or(0, known),
+        classes => classes,
+    }
+}
+
 // Arguments of several calls.
 const AT_FLAGS: Arg = Flags(AT, "AT_???");
 const AT_FLAGS_XATTR: Arg = Flags(AT_XATTR, "AT_???");

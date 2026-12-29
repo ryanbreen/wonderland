@@ -8,7 +8,8 @@ use std::collections::HashMap;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
-/// What was found out about sockets, by the numbers of their inodes. The address found first stays.
+/// What was found out about sockets, by the numbers of their inodes: the addresses of those that have a peer for good, and
+/// the kinds of netlink.
 #[derive(Default)]
 pub struct Facts {
     connected: HashMap<u64, Vec<u8>>,
@@ -155,7 +156,11 @@ impl Show<'_> {
                 }
                 internet(&sockets, inode)
             }
-            _ if kind.starts_with(b"UNIX") => local(&mut sockets, &process, inode),
+            _ if kind.starts_with(b"UNIX") => {
+                let (address, has_peer) = local(&mut sockets, &process, inode);
+                // A socket for datagrams can get another peer.
+                (address, has_peer && !kind.ends_with(b"DGRAM"))
+            }
             b"NETLINK" => (netlink(&process, inode), false),
             _ => (None, false),
         };
@@ -167,11 +172,20 @@ impl Show<'_> {
         text
     }
 
-    /// A process ID, with the name of its command under -Y.
+    /// Whether the thread is in the same namespace as strace, where a number stands for the same thing: "net" or "pid".
+    pub fn shares(&self, kind: &str) -> bool {
+        let link = |process: &str| std::fs::read_link(format!("/proc/{process}/ns/{kind}")).ok();
+        link("self").is_some_and(|own| link(&self.thread.to_string()) == Some(own))
+    }
+
+    /// A process ID that the program knows, with the name of its command under -Y.
     pub fn pid(&mut self, id: i32) {
         self.signed(i64::from(id));
-        self.command(id);
+        if self.config.pids & decode::COMMAND != 0 && self.shares("pid") {
+            self.command(id);
+        }
     }
+    /// The name of the command of a process, by the number that strace knows it by.
     pub fn command(&mut self, id: i32) {
         if self.config.pids & decode::COMMAND == 0 || id <= 0 {
             return;
@@ -191,7 +205,9 @@ fn numbered(name: &[u8], kind: &[u8]) -> Option<u64> {
     std::str::from_utf8(digits).ok()?.parse().ok()
 }
 
+/// The address of a socket, and whether it stays: that of a TCP connection does, and a UDP socket can be connected again.
 fn internet(sockets: &Sockets, inode: u64) -> (Option<Vec<u8>>, bool) {
+    const ESTABLISHED: u8 = 1;
     let Some(Socket::Inet(socket)) = sockets.numbered(inode) else {
         return (None, false);
     };
@@ -200,7 +216,8 @@ fn internet(sockets: &Sockets, inode: u64) -> (Option<Vec<u8>>, bool) {
         Some(peer) => format!("{}->{}", end(socket.local), end(peer)),
         None => end(socket.local),
     };
-    (Some(text.into_bytes()), true)
+    let stays = socket.protocol == Protocol::Tcp && socket.peer.is_some() && socket.state == ESTABLISHED;
+    (Some(text.into_bytes()), stays)
 }
 
 /// The inode of a UNIX domain socket, that of its peer, and its name.

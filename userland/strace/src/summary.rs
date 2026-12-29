@@ -1,5 +1,6 @@
 //! The table of -c and -C.
 use crate::options::Summary;
+use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::io::{self, Write};
@@ -121,18 +122,21 @@ pub struct Count {
     pub most: u64,
 }
 
+/// The counts by whether the call is one of a 32-bit program, and by its number.
 #[derive(Default)]
-pub struct Counts(Vec<Option<Count>>);
+pub struct Counts(BTreeMap<(bool, u32), Count>);
+
+/// More than the numbers that have names. A program can make calls of any number, and those that have none and come after
+/// this many share the place of the last.
+const MOST: usize = 4096;
 
 impl Counts {
-    pub fn add(&mut self, number: u32, time: u64, failed: bool) {
-        // Numbers that no table has share the last place.
-        let at = (number as usize).min(511);
-        if self.0.is_empty() {
-            self.0 = vec![None; 512];
+    pub fn add(&mut self, is_native: bool, number: u32, time: u64, failed: bool) {
+        let mut key = (!is_native, number);
+        if self.0.len() >= MOST && !self.0.contains_key(&key) {
+            key.1 = u32::MAX;
         }
-        let new = Count { calls: 0, errors: 0, time: 0, least: u64::MAX, most: 0 };
-        let count = self.0[at].get_or_insert(new);
+        let count = self.0.entry(key).or_insert(Count { calls: 0, errors: 0, time: 0, least: u64::MAX, most: 0 });
         count.calls += 1;
         count.errors += u64::from(failed);
         count.time += time;
@@ -142,13 +146,12 @@ impl Counts {
 
     pub fn write(&self, wanted: &Summary, out: &mut dyn Write) -> io::Result<()> {
         let mut rows: Vec<(String, Count)> = Vec::new();
-        for (number, count) in self.0.iter().enumerate() {
-            if let Some(count) = count {
-                let name = crate::names::name(number as u32);
-                let mut count = *count;
-                count.time = count.time.saturating_sub(wanted.overhead * count.calls);
-                rows.push((name.map_or_else(|| format!("syscall_{number:#x}"), str::to_string), count));
-            }
+        for (&(is_old, number), count) in &self.0 {
+            let end = if is_old { "@32" } else { "" };
+            let name = format!("{}{end}", crate::follow::call_name(!is_old, number));
+            let mut count = *count;
+            count.time = count.time.saturating_sub(wanted.overhead.saturating_mul(count.calls));
+            rows.push((name, count));
         }
         if rows.is_empty() {
             return Ok(());

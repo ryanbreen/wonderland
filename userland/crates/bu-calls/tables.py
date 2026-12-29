@@ -6,7 +6,7 @@
     python3 userland/crates/bu-calls/tables.py headers
 
 It takes the numbers of system calls and errors, and the values of the names in sets.txt,
-for x86-64 and for ARM64. clang works the values out: it compiles for both processors on
+for x86-64 and for ARM64, and the numbers of the calls of 32-bit programs. clang works the values out: it compiles for both processors on
 any system, and nothing is run. sets.txt says which names belong together, in the order in
 which strace shows them.
 """
@@ -22,9 +22,6 @@ MACHINES = {"x86_64": "x86_64-linux-gnu", "aarch64": "aarch64-linux-gnu"}
 # These came to Linux 6.13, after the headers of Debian 13. The numbers are those of the
 # rust-lang libc crate, and are the same on both processors.
 LATER = {"setxattrat": 463, "getxattrat": 464, "listxattrat": 465, "removexattrat": 466}
-
-OLD_ARM = ["breakpoint", "cacheflush", "get_tls", "pciconfig_iobase", "pciconfig_read", "pciconfig_write", "set_tls",
-           "sync_file_range2", "usr26", "usr32"]
 
 # What the kernel's headers take from those of the C library: types whose size a value needs, and names that none does.
 LIBRARY = {
@@ -91,6 +88,30 @@ def numbers(headers, prefix, file):
     return result
 
 
+def old_numbers(headers):
+    """The numbers of the calls of 32-bit programs, by name: those of the i386, and of the ARM EABI."""
+    file = "asm/unistd_32.h"
+    names = [n for n in defined(headers, "x86_64", [file]) if re.fullmatch(r"__NR_[a-z_]\w*", n)]
+    result = {}
+    for name, value in values(headers, "x86_64", [file], names).items():
+        result.setdefault(name.removeprefix("__NR_"), {})["x86_64"] = value
+    arm = headers / "usr/include/arm-linux-gnueabihf/asm"
+    # clang would need a third processor for these, and each is only a sum.
+    for name, value in re.findall(r"#define __NR_(\w+)\s+\(__NR_SYSCALL_BASE \+ (\d+)\)", (arm / "unistd-eabi.h").read_text()):
+        name = {"arm_sync_file_range": "sync_file_range2", "arm_fadvise64_64": "fadvise64_64"}.get(name, name)
+        result.setdefault(name, {})["aarch64"] = int(value)
+    for name, value in re.findall(r"#define __ARM_NR_(\w+)\s+\(__ARM_NR_BASE\+(\d+)\)", (arm / "unistd.h").read_text()):
+        result.setdefault(name, {})["aarch64"] = 0xf0000 + int(value)
+    # ARM began with the numbers of the i386, and new calls have one number everywhere since 424. The EABI has dropped
+    # some of them, but a program can still try. 113 was another call on ARM.
+    taken = {value["aarch64"] for value in result.values() if "aarch64" in value} | {113}
+    for value in result.values():
+        number = value.get("x86_64", 200)
+        if "aarch64" not in value and number not in taken and not 191 < number < 424:
+            value["aarch64"] = number
+    return result | {name: dict.fromkeys(MACHINES, number) for name, number in LATER.items()}
+
+
 def read_sets():
     """The sets of sets.txt: a name, the headers, what comes before them, and the members."""
     sets, current = [], None
@@ -137,11 +158,11 @@ def main():
     calls |= {name: dict.fromkeys(MACHINES, number) for name, number in LATER.items()}
     for name, value in sorted(calls.items()):
         out.append(f'    ("{name}", {value.get("x86_64", -1)}, {value.get("aarch64", -1)}),\n')
-    # Only 32-bit programs have these. ARM's own ones are not in the headers of the two machines.
-    old = {n.removeprefix("__NR_") for n in defined(headers, "x86_64", ["asm/unistd_32.h"]) if re.fullmatch(r"__NR_[a-z_]\w*", n)}
-    out.append("];\n\n/// The names of calls that only 32-bit programs have: of both processors, and those of ARM alone.\n"
-               f"pub const OLD_CALLS: &[&str] = &[\n    {quoted(sorted(old - set(calls)))},\n];\n"
-               f"pub const OLD_ARM_CALLS: &[&str] = &[\n    {quoted(OLD_ARM)},\n];\n")
+    out.append("];\n\n/// The calls of 32-bit programs, by name, with their numbers on the i386 and on ARM.\n"
+               "pub const OLD_CALLS: &[(&str, i32, i32)] = &[\n")
+    for name, value in sorted(old_numbers(headers).items()):
+        out.append(f'    ("{name}", {value.get("x86_64", -1)}, {value.get("aarch64", -1)}),\n')
+    out.append("];\n")
     out.append("\n/// The errors, by number. The second name of a number follows the first.\n"
                "pub const ERRORS: &[(&str, u16)] = &[\n")
     errors = {name: value["x86_64"] for name, value in numbers(headers, r"E[A-Z0-9]+", "asm/errno.h").items()}

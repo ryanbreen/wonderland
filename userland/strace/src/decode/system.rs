@@ -185,9 +185,9 @@ pub fn semaphore_control(show: &mut Show<'_>) -> bool {
         }
     }
     match wanted as u32 & !0x100 {
-        STAT => show.filled::<104>(address, |show, set| {
+        // x86-64 has a word that nothing uses after each time.
+        STAT => show.filled::<{ if cfg!(target_arch = "x86_64") { 104 } else { 88 } }>(address, |show, set| {
             owner(show, "sem_perm", set, true);
-            // x86-64 has a word that nothing uses after each time.
             let [changed, count] = if cfg!(target_arch = "x86_64") { [64, 80] } else { [56, 64] };
             numbers(show, set, &[("sem_otime", 48), ("sem_ctime", changed), ("sem_nsems", count)]);
         }),
@@ -243,7 +243,7 @@ fn queue_message(show: &mut Show<'_>, address: u64, length: u64) {
         show.field("mtype");
         show.signed(message.i64(0));
         show.field("mtext");
-        show.data(address + 8, length);
+        show.data(address.wrapping_add(8), length);
     });
 }
 pub fn message_in(show: &mut Show<'_>, address: u64) {

@@ -106,6 +106,20 @@ impl Plan<'_> {
         std::process::exit(1);
     }
     fn become_program(&self) -> String {
+        // While it still has the rights of root. Without them the kernel takes a filter only from a program that gives up
+        // the rights of set-user-ID files, which is not done where it isn't needed.
+        if let Some(filter) = &self.filter {
+            const EACCES: i32 = 13;
+            let result = match privilege::filter_system_calls(filter) {
+                Err(error) if error.raw_os_error() == Some(EACCES) => {
+                    privilege::set_no_new_privs().and_then(|()| privilege::filter_system_calls(filter))
+                }
+                result => result,
+            };
+            if let Err(error) = result {
+                return format!("seccomp filter: {}", bu_diag::file_error(&error));
+            }
+        }
         if let Some(user) = &self.user {
             let steps = [
                 ("setgroups", process::setgroups(&user.groups)),
@@ -116,12 +130,6 @@ impl Plan<'_> {
                 if let Err(error) = result {
                     return format!("{name}: {}", bu_diag::file_error(&error.into()));
                 }
-            }
-        }
-        if let Some(filter) = &self.filter {
-            let result = privilege::set_no_new_privs().and_then(|()| privilege::filter_system_calls(filter));
-            if let Err(error) = result {
-                return format!("seccomp filter: {}", bu_diag::file_error(&error));
             }
         }
         bu_sys::restore_sigpipe();

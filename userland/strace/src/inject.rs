@@ -33,7 +33,11 @@ impl Injection {
     /// `calls[:error=ERROR|:retval=VALUE][:signal=SIGNAL]...[:when=FIRST[..LAST][+[STEP]]]`
     pub fn parse(qualifier: &str, text: &[u8]) -> Result<Self, Refusal> {
         let mut parts = text.split(|&byte| byte == b':');
-        let calls = Calls::parse(parts.next().unwrap_or_default())?;
+        let names = parts.next().unwrap_or_default();
+        if names.split(|&byte| byte == b',').any(|name| name.ends_with(b"@32")) {
+            return refuse(about("the calls of 32-bit programs cannot be changed: '", names, "'"));
+        }
+        let calls = Calls::parse(names)?;
         let mut injection = Self {
             calls,
             answer: None,
@@ -177,7 +181,7 @@ mod tests {
     #[test]
     fn wrong_injections_are_refused() {
         for bad in [
-            "read", "read:foo=1", "read:error=NO", "read:error=0", "read:error=4096", "read:error=EIO:retval=1",
+            "read", "read@32:error=EIO", "read:foo=1", "read:error=NO", "read:error=0", "read:error=4096", "read:error=EIO:retval=1",
             "read:error=EIO:when=0", "read:error=EIO:when=5..3", "read:signal=99", "read:delay_enter=x",
             "read:syscall=read:error=EIO", "read:poke_enter=x", "read:poke_enter=@arg7=00", "read:poke_exit=@arg1=0",
         ] {

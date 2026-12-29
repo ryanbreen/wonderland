@@ -1,6 +1,6 @@
 //! Programs, processes, threads, and what limits them.
 use super::signals::signal_info_or_empty;
-use crate::show::{Record, Show};
+use crate::show::{Record, Show, MOST_ELEMENTS};
 use bu_calls::*;
 
 /// The words of a new program.
@@ -17,14 +17,15 @@ pub fn environment(show: &mut Show<'_>, address: u64) {
         return;
     }
     let mut count = 0u64;
-    let ends = loop {
+    let end = loop {
         match show.get_u64(address.wrapping_add(count * 8)) {
-            Some(0) => break true,
+            Some(0) => break "",
+            // The kernel takes no more than 6 MB of pointers and strings.
+            Some(_) if count == MOST_ELEMENTS => break ", and more",
             Some(_) => count += 1,
-            None => break false,
+            None => break ", unterminated",
         }
     };
-    let end = if ends { "" } else { ", unterminated" };
     let s = if count == 1 { "" } else { "s" };
     show.write(format_args!(" /* {count} var{s}{end} */"));
 }
@@ -370,7 +371,7 @@ fn scheduling(show: &mut Show<'_>, address: u64, size: u64) {
         }
         if size >= 56 {
             for (name, at) in [("sched_util_min", 48), ("sched_util_max", 52)] {
-                if let Some(value) = show.get_u32(address + at) {
+                if let Some(value) = show.get_u32(address.wrapping_add(at)) {
                     show.field(name);
                     show.number(u64::from(value));
                 }
@@ -745,27 +746,37 @@ pub fn seccomp(show: &mut Show<'_>) -> bool {
 
 /// What kcmp(2) compares.
 pub fn compare(show: &mut Show<'_>) -> bool {
-    let [_, _, kind, first, second, _] = show.arguments;
+    let [one, other, kind, first, second, _] = show.arguments;
+    // The descriptors are those of the two processes.
+    let is_known = show.shares("pid");
+    let fd_of = |show: &mut Show<'_>, process: u64, fd: u64| {
+        if !is_known {
+            return show.signed(i64::from(fd as i32));
+        }
+        let caller = std::mem::replace(&mut show.thread, process as i32);
+        show.fd(fd as i32);
+        show.thread = caller;
+    };
     show.next();
     show.choice32(KCMP, kind, "KCMP_???");
     match kind as u32 {
         // KCMP_FILE.
         0 => {
             show.next();
-            show.fd(first as i32);
+            fd_of(show, one, first);
             show.next();
-            show.fd(second as i32);
+            fd_of(show, other, second);
         }
         // KCMP_EPOLL_TFD.
         7 => {
             show.next();
-            show.fd(first as i32);
+            fd_of(show, one, first);
             show.next();
             show.record::<12>(second, |show, slot| {
                 show.field("efd");
-                show.fd(slot.i32(0));
+                fd_of(show, other, u64::from(slot.u32(0)));
                 show.field("tfd");
-                show.fd(slot.i32(4));
+                fd_of(show, other, u64::from(slot.u32(4)));
                 show.field("toff");
                 show.number(u64::from(slot.u32(8)));
             });

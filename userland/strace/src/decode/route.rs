@@ -452,7 +452,11 @@ fn hops(show: &mut Show<'_>, mut rest: &[u8], family: u8) {
         show.put("}");
         if end > 8 {
             show.put(", ");
-            attributes(show, &rest[8..end], family, RTA, "RTA_???", route);
+            // No hop has hops of its own. A program that says so would lead strace deeper and deeper.
+            attributes(show, &rest[8..end], family, RTA, "RTA_???", |show, name, data, family| match name {
+                "RTA_MULTIPATH" => show.quoted_in_hex(data),
+                _ => route(show, name, data, family),
+            });
             show.put("]");
         }
         if length < 8 {

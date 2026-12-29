@@ -3,6 +3,7 @@ use crate::options::{about, refuse, Config, Refusal};
 use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{self, Write};
+use std::os::fd::AsFd;
 use std::os::unix::ffi::OsStrExt;
 use std::process::{Child, Command, Stdio};
 
@@ -23,11 +24,34 @@ pub struct Output {
     pub failure: Option<io::Error>,
 }
 
+/// Write all of the bytes. A descriptor that someone else made nonblocking is waited for when it is full.
+pub fn send_all(mut to: impl Write + AsFd, mut bytes: &[u8]) -> io::Result<()> {
+    while !bytes.is_empty() {
+        match to.write(bytes) {
+            Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+            Ok(count) => bytes = &bytes[count..],
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                match bu_sys::terminal::poll_output(to.as_fd(), -1) {
+                    Err(error) if error.kind() != io::ErrorKind::Interrupted => return Err(error),
+                    _ => {}
+                }
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
+}
+
 impl Output {
     fn new(to: To) -> Self {
         Self { to, open: None, column: 0, line: Vec::new(), failure: None }
     }
 
+    /// Whether the output goes to a command.
+    pub fn is_command(config: &Config) -> bool {
+        matches!(config.output.as_deref(), Some([b'|' | b'!', ..]))
+    }
     /// The output that all threads share. Under -ff each has its own, from [`Output::own`].
     pub fn shared(config: &Config) -> Result<Self, Refusal> {
         let Some(name) = config.output.as_deref().filter(|_| !config.separate) else {
@@ -42,10 +66,10 @@ impl Output {
         }
         Self::file(name, config.append)
     }
-    /// FILE.THREAD.
-    pub fn own(config: &Config, thread: i32) -> Result<Self, Refusal> {
+    /// FILE.THREAD, which goes on where an earlier thread with the same ID wrote it already.
+    pub fn own(config: &Config, thread: i32, is_first: bool) -> Result<Self, Refusal> {
         let name = config.output.as_deref().unwrap_or_default();
-        Self::file(&[name, format!(".{thread}").as_bytes()].concat(), config.append)
+        Self::file(&[name, format!(".{thread}").as_bytes()].concat(), config.append || !is_first)
     }
     fn file(name: &[u8], append: bool) -> Result<Self, Refusal> {
         let mut options = File::options();
@@ -61,10 +85,10 @@ impl Output {
             return;
         }
         let result = match &mut self.to {
-            To::Stderr => io::stderr().write_all(bytes),
-            To::File(file) => file.write_all(bytes),
+            To::Stderr => send_all(io::stderr(), bytes),
+            To::File(file) => send_all(file, bytes),
             To::Command(child) => match &mut child.stdin {
-                Some(stdin) => stdin.write_all(bytes),
+                Some(stdin) => send_all(stdin, bytes),
                 None => Ok(()),
             },
         };

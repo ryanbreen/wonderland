@@ -75,7 +75,7 @@ Tracing makes a program slower, because it stops twice at every call. `--seccomp
 ## What to show
 
 - **`-e trace=SET`**, **`--trace=SET`**, **`-e SET`**\
-  Show only the calls of SET, a list with commas. ! before it means all calls but those. An item is the name of a call, its number, a class, or /EXPRESSION, a regular expression for names. ? before an item accepts a name that this system does not have. `@64` or `@32` after it means the calls of programs of that size.
+  Show only the calls of SET, a list with commas. ! before it means all calls but those. An item is the name of a call, its number, a class, or /EXPRESSION, a regular expression for names. ? before an item accepts a name that this system does not have. `@64` or `@32` after it means only the calls of programs of that size, and without one it means both.
 
 - **`CLASSES`**\
   %file has the calls that take the name of a file, %desc those that take a descriptor, %process those that start, end, or wait for programs, %network, %signal, %ipc, %memory, and %creds what their names say, %clock those that read or set clocks, and %pure those without arguments that cannot fail. %stat, %lstat, %fstat, %statfs, and %fstatfs have the variants of these calls, and %%stat and %%statfs all of a family.
@@ -96,7 +96,7 @@ Tracing makes a program slower, because it stops twice at every call. `--seccomp
   Show only calls that use one of these descriptors.
 
 - **`--seccomp-bpf`**\
-  Let the kernel run the other calls without a stop. This needs `-f` and a program to start, and with it the programs end if strace is killed.
+  Let the kernel run the other calls without a stop. This needs `-f` and a program to start, and with it the programs end if strace is killed. Without the capability `SYS_ADMIN`, set-user-ID programs get no privileges under it, and with `-u` strace leaves the filter out and says so.
 
 - **`--syscall-limit=NUMBER`**\
   Let the programs go after this many calls were shown.
@@ -107,10 +107,10 @@ Tracing makes a program slower, because it stops twice at every call. `--seccomp
   Trace the children and threads that a program starts too.
 
 - **`-ff`**, **`--output-separately`**\
-  With `-o` FILE, write each process to a file of its own, FILE.PID. `-ff` has `-f` in it.
+  With `-o` FILE, write each process to a file of its own, FILE.PID. `-ff` has `-f` in it. When a later process gets the ID of one that ended, its trace goes to the end of the same file.
 
 - **`-p LIST`**, **`--attach=LIST`**\
-  Trace processes that run already, with all of their threads. LIST has process IDs with commas or spaces between them, as [pidof(1)](pidof.md) prints them. `Ctrl-C` ends the trace, and the processes go on.
+  Trace processes that run already. With `-f` that is all of their threads and the children that they start, and without it one thread of each. LIST has process IDs with commas or spaces between them, as [pidof(1)](pidof.md) prints them. `Ctrl-C` ends the trace, and the processes go on.
 
 - **`-b execve`**, **`--detach-on=execve`**\
   Let a process go when it runs another program.
@@ -227,7 +227,7 @@ Tracing makes a program slower, because it stops twice at every call. `--seccomp
 
 ## Exit status
 
-That of the program. If a signal ends the program, strace ends by the same signal. With `-p` and with `-D` it is 0, and 1 after an error of strace itself, as when the program cannot be found, a process cannot be traced, or the trace cannot be written.
+That of the program. If a signal ends the program, strace ends by the same signal. With `-p`, with `-D`, and when `-b` let the program go it is 0, and 1 after an error of strace itself, as when the program cannot be found, a process cannot be traced, or the trace cannot be written.
 
 ## Notes
 
@@ -237,15 +237,21 @@ A set-user-ID program gets no privileges under strace, except as root with `-u`.
 
 A trace can hold passwords and other secrets that the program read or wrote. Look at it before you send it to anybody.
 
+Write a trace into a folder where only you can make files. `-o` and `-ff` follow a symbolic link that has the name of the file, and in a folder such as `/tmp` somebody else can put one there, because FILE.PID is easy to guess.
+
 ## Limits
 
 These are refused with a message: `-k`, which shows the functions that lead to a call, `--secontext`, `--pidns-translation` and `--decode-pids=pidns`, `-e` `kvm=vcpu`, and `--tips`.
 
-A 32-bit program on a 64-bit system is followed, but its calls are shown as numbers.
+A 32-bit program on a 64-bit system is followed, and its calls have their names, but their arguments are shown as six hexadecimal numbers. In the tables of `-c` and `-C` their names end with `@32`. `-P`, `--trace-fds`, `-e` read, and `-e` write leave these calls out, and `-e` inject and `-e` fault don't change them: `@32` is refused there. The calls of x32 programs on x86-64 cannot be chosen: `@x32` is refused.
 
 A call that strace does not know in detail has its arguments as hexadecimal numbers, and so has an argument of ioctl(2) or prctl(2) that depends on a request that it does not know. The structures of bpf(2), io\_uring\_enter(2) and io\_uring\_register(2), perf\_event\_open(2), and io\_submit(2) are shown as addresses. Netlink messages have their headers by name, and what follows by name for links, addresses, routes, and neighbors. The rest of them is shown in hexadecimal.
 
-With `-yy`, the addresses of a socket are those of the network where strace itself runs. A program in another network namespace has the number of the socket.
+With `-yy`, the addresses of a socket are those of the network where strace itself runs. A program in another network namespace has the number of the socket, and the interfaces that it names are shown as numbers. A program in another PID namespace has no names after its process IDs with `-Y`.
+
+A list in a call ends with ... after 1048576 elements, and in a line of more than 64 MB, also with `-v`. Netlink errors inside of errors are shown to a depth of 32, and then in hexadecimal.
+
+Some things are not as in the original on purpose. `-e` read and `-e` write show no more than the call had room for, where the original goes on into the memory behind it, and an empty part of a vector does not end what they show. A UDP socket is shown with the peer that it has now, and not with its first one. `-c` counts calls whose numbers have no names, as `syscall_0x1f4`. After 4096 different ones the others are counted together, as `syscall_0xffffffff`. With `--seccomp-bpf`, the signals of `-e` inject reach the program at the end of the call.
 
 strace says once that the trace cannot be written, and then lets the program run on. Its status is 1. The original says it for each write, and its status is that of the program.
 

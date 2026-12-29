@@ -73,10 +73,17 @@ fn trace(config: &Config, operands: &[&OsStr]) -> Result<ExitCode, Refusal> {
     if !bu_sys::tracer::is_there() {
         return options::refuse("this system cannot trace programs: its kernel has no ptrace(2) like Linux's");
     }
-    let output = output::Output::shared(config)?;
+    // Under -D this process becomes the program, and another one traces it. A command that takes the output is a child of
+    // that one, because the program would wait for a child that it doesn't know.
+    let is_late = config.daemon != 0 && output::Output::is_command(config);
+    let early = if is_late { None } else { Some(output::Output::shared(config)?) };
     let program = match operands {
         [] => None,
         _ => Some(start::start(config, operands)?),
+    };
+    let output = match early {
+        Some(output) => output,
+        None => output::Output::shared(config)?,
     };
     catch_signals(config);
     let mut tracer = follow::Tracer::new(config, output);

@@ -1,49 +1,73 @@
 //! Sets of system calls, of descriptors, and of signals, as -e gives them.
 use crate::options::{about, refuse, Refusal};
 use crate::signatures;
-use bu_calls::{CALLS, OLD_ARM_CALLS, OLD_CALLS};
+use bu_calls::{CALLS, OLD_CALLS};
 use bu_regex::{Options, Regex};
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 
 const WORDS: usize = 8;
 
-/// A set of system calls, by number.
+/// Numbers of system calls.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Calls {
-    known: [u64; WORDS],
+struct Known {
+    bits: [u64; WORDS],
     /// Whether the numbers that no table has belong to it.
     others: bool,
 }
 
-impl Calls {
-    pub const ALL: Self = Self { known: [u64::MAX; WORDS], others: true };
-    pub const NONE: Self = Self { known: [0; WORDS], others: false };
+impl Known {
+    const ALL: Self = Self { bits: [u64::MAX; WORDS], others: true };
+    const NONE: Self = Self { bits: [0; WORDS], others: false };
 
-    pub fn has(&self, number: u32) -> bool {
-        match self.known.get(number as usize / 64) {
-            Some(word) => word >> (number % 64) & 1 != 0,
-            None => self.others,
+    /// The place of a number. ARM's own six calls, which begin at 0xf0001, get places that no other call has.
+    fn place(number: u32) -> usize {
+        match number {
+            0xf0001..=0xf0006 => 500 + (number & 15) as usize,
+            _ => number as usize,
         }
     }
+    fn has(&self, number: u32) -> bool {
+        let place = Self::place(number);
+        self.bits.get(place / 64).map_or(self.others, |word| word >> (place % 64) & 1 != 0)
+    }
     fn add(&mut self, number: u32) {
-        if let Some(word) = self.known.get_mut(number as usize / 64) {
-            *word |= 1 << (number % 64);
+        let place = Self::place(number);
+        if let Some(word) = self.bits.get_mut(place / 64) {
+            *word |= 1 << (place % 64);
         }
     }
     fn without(self) -> Self {
-        Self { known: self.known.map(|word| !word), others: !self.others }
+        Self { bits: self.bits.map(|word| !word), others: !self.others }
     }
-    /// The numbers from the first that is in the set to the last before one that is not, again and again.
+}
+
+/// A set of system calls: those of programs of this processor's own kind, and those of 32-bit programs, whose numbers
+/// are others.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Calls {
+    native: Known,
+    old: Known,
+}
+
+impl Calls {
+    pub const ALL: Self = Self { native: Known::ALL, old: Known::ALL };
+    pub const NONE: Self = Self { native: Known::NONE, old: Known::NONE };
+
+    pub fn has(&self, is_native: bool, number: u32) -> bool {
+        if is_native { self.native.has(number) } else { self.old.has(number) }
+    }
+    /// The numbers of this processor's own calls, from the first that is in the set to the last before one that is not,
+    /// again and again.
     pub fn ranges(&self) -> Vec<(u32, u32)> {
         let mut ranges: Vec<(u32, u32)> = Vec::new();
-        for number in (0..64 * WORDS as u32).filter(|&number| self.has(number)) {
+        for number in (0..64 * WORDS as u32).filter(|&number| self.native.has(number)) {
             match ranges.last_mut() {
                 Some(last) if last.1 + 1 == number => last.1 = number,
                 _ => ranges.push((number, number)),
             }
         }
-        if self.others {
+        if self.native.others {
             match ranges.last_mut() {
                 Some(last) if last.1 + 1 == 64 * WORDS as u32 => last.1 = u32::MAX,
                 _ => ranges.push((64 * WORDS as u32, u32::MAX)),
@@ -63,7 +87,7 @@ impl Calls {
             b"none" => Self::NONE,
             _ => Self::listed(text, list)?,
         };
-        Ok(if negated { set.without() } else { set })
+        Ok(if negated { Self { native: set.native.without(), old: set.old.without() } } else { set })
     }
 
     fn listed(text: &[u8], list: &[u8]) -> Result<Self, Refusal> {
@@ -93,75 +117,62 @@ impl Calls {
             Some(at) => (&value[..at], Some(&value[at + 1..])),
             None => (value, None),
         };
-        let is_native = match only {
-            None | Some(b"64") => true,
-            Some(b"32") => false,
-            Some(b"x32") if cfg!(target_arch = "x86_64") => false,
+        let (native, old) = match only {
+            None => (true, true),
+            Some(b"64") => (true, false),
+            Some(b"32") => (false, true),
+            Some(b"x32") if cfg!(target_arch = "x86_64") => {
+                return refuse(about("the calls of x32 programs cannot be chosen: '", value, "'"));
+            }
             Some(kind) => {
                 let mut message = about("incorrect personality designator '", kind, "' in qualification '");
                 message.push(about("", value, "'"));
                 return refuse(message);
             }
         };
-        if !is_native {
-            // Programs of another kind are shown as numbers, so there is nothing to choose.
-            return { Self::NONE }.include(name);
-        }
+        let mut is_any = false;
+        let mut add = |name: &str| {
+            if let Some(number) = bu_calls::number(name).filter(|_| native) {
+                self.native.add(number);
+                is_any = true;
+            }
+            if let Some(number) = bu_calls::old_number(name).filter(|_| old) {
+                self.old.add(number);
+                is_any = true;
+            }
+        };
+        let names = || CALLS.iter().map(|call| call.0).chain(OLD_CALLS.iter().map(|call| call.0));
         if let Some(pattern) = name.strip_prefix(b"/") {
             let regex = Regex::new_bytes(pattern, Options { sed: true, ..Options::default() }).or_else(|error| {
                 refuse(about("regcomp: ", pattern, &format!(": {}", error.regcomp(pattern))))
             })?;
-            let is_match = |name: &str| regex.is_match_bytes(name.as_bytes()).unwrap_or(false);
-            let mut is_any = OLD_CALLS.iter().any(|name| is_match(name));
-            for call in CALLS.iter().filter(|call| is_match(call.0)) {
-                is_any = true;
-                if let Some(number) = bu_calls::number(call.0) {
-                    self.add(number);
-                }
-            }
+            names().filter(|name| regex.is_match_bytes(name.as_bytes()).unwrap_or(false)).for_each(&mut add);
             return Ok(is_any);
         }
         let Ok(name) = std::str::from_utf8(name) else {
             return Ok(false);
         };
         if let Some(class) = signatures::class(name) {
-            for signature in signatures::TABLE.iter().filter(|signature| signature.class & class != 0) {
-                if let Some(number) = bu_calls::number(signature.name) {
-                    self.add(number);
-                }
-            }
+            names().filter(|name| signatures::classes(name) & class != 0).for_each(&mut add);
             return Ok(true);
         }
         if name.starts_with(|first: char| first.is_ascii_digit()) {
-            let number = name.parse().ok().filter(|number| crate::names::name(*number).is_some());
-            return Ok(number.map(|number| self.add(number)).is_some());
+            let Ok(number) = name.parse() else {
+                return Ok(false);
+            };
+            if native && crate::names::name(number).is_some() {
+                self.native.add(number);
+                is_any = true;
+            }
+            if old && bu_calls::old_name(number).is_some() {
+                self.old.add(number);
+                is_any = true;
+            }
+            return Ok(is_any);
         }
-        if let Some(number) = bu_calls::number(name) {
-            self.add(number);
-            return Ok(true);
-        }
-        // A program of 64 bits has no call of that name, but one of 32 bits has.
-        Ok(only.is_none() && is_old(name))
+        add(name);
+        Ok(is_any)
     }
-}
-
-/// Whether 32-bit programs have the call.
-fn is_old(name: &str) -> bool {
-    // These have no number on a 32-bit ARM processor.
-    const X86: [&str; 9] = [
-        "arch_prctl",
-        "epoll_ctl_old",
-        "epoll_wait_old",
-        "get_thread_area",
-        "security",
-        "set_thread_area",
-        "tuxcall",
-        "uretprobe",
-        "vm86old",
-    ];
-    let is_x86 = cfg!(target_arch = "x86_64");
-    OLD_CALLS.contains(&name) && (is_x86 || !X86.contains(&name))
-        || !is_x86 && (OLD_ARM_CALLS.contains(&name) || CALLS.iter().any(|call| call.0 == name && !X86.contains(&name)))
 }
 
 /// A set of small numbers: descriptors, or signals.
@@ -239,7 +250,7 @@ mod tests {
         Calls::parse(text.as_bytes()).unwrap_or_else(|refusal| panic!("{:?}", refusal.message))
     }
     fn has(set: &Calls, name: &str) -> bool {
-        set.has(bu_calls::number(name).unwrap())
+        set.has(true, bu_calls::number(name).unwrap())
     }
 
     #[test]
@@ -247,10 +258,32 @@ mod tests {
         let set = calls("openat,?nosuch,/^epoll_,%creds");
         assert!(has(&set, "openat") && has(&set, "epoll_ctl") && has(&set, "getuid") && !has(&set, "read"));
         let others = calls("!openat");
-        assert!(!has(&others, "openat") && has(&others, "read") && others.has(9999));
+        assert!(!has(&others, "openat") && has(&others, "read") && others.has(true, 9999));
         assert_eq!(calls("none").ranges(), []);
         assert_eq!(calls("all").ranges(), [(0, u32::MAX)]);
         for bad in ["", ",", "nosuch", "read,nosuch", "9999", "/(", "%nosuch"] {
+            assert!(Calls::parse(bad.as_bytes()).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn calls_of_32_bit_programs() {
+        let old = |set: &Calls, name: &str| set.has(false, bu_calls::old_number(name).unwrap());
+        let set = calls("read@32");
+        assert!(old(&set, "read") && !old(&set, "write") && !has(&set, "read"));
+        let set = calls("read@64");
+        assert!(has(&set, "read") && !old(&set, "read"));
+        // The numbers of a name differ, and none stands for the call of the other kind.
+        let set = calls("read,write");
+        assert!(has(&set, "read") && old(&set, "read") && old(&set, "write") && !old(&set, "open"));
+        assert_ne!(bu_calls::number("read"), bu_calls::old_number("read"));
+        let set = calls("!read@32");
+        assert!(!old(&set, "read") && old(&set, "write") && has(&set, "read") && set.has(false, 9999));
+        let set = calls("%file@32,/^get.*uid32$");
+        assert!(["open", "stat64", "openat", "geteuid32"].iter().all(|name| old(&set, name)) && !old(&set, "close"));
+        assert_eq!(set.ranges(), []);
+        assert!(calls("%creds").has(false, bu_calls::old_number("setuid32").unwrap()));
+        for bad in ["nosuch@32", "stat64@64", "9999@32", "read@16"] {
             assert!(Calls::parse(bad.as_bytes()).is_err(), "{bad}");
         }
     }

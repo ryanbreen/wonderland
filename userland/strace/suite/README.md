@@ -19,11 +19,11 @@ and times are tokens in the goldens.
 | Cases | What they hold |
 | --- | --- |
 | `reads`, `string-*`, `escapes`, `hex-*`, `errors` | Strings, where they are cut, and the errors |
-| `open-flags`, `file-status`, `directory-calls`, `descriptors`, `vectors`, `ioctls` | Files |
+| `open-flags`, `file-status`, `directory-calls`, `descriptors`, `vectors`, `arrays-cut`, `attribute-size`, `ioctls` | Files |
 | `times`, `memory`, `limits`, `signals-masked`, `select`, `epoll` | Structures and sets |
-| `addresses`, `socket-options`, `sockets`, `netlink` | Sockets. Results are injected, so that no case needs a network |
-| `exec-*`, `raw`, `constants-verbose`, `structures-off`, `column`, `paths`, `devices`, `dumps`, `times-*` | The options for how a value or a line looks |
-| `class-file`, `expression`, `old-names`, `path-only`, `only-*`, `call-limit`, `quiet-exit` | The options for what is shown |
+| `addresses`, `socket-options`, `sockets`, `netlink`, `netlink-errors` | Sockets. Results are injected, so that no case needs a network |
+| `exec-*`, `raw`, `constants-verbose`, `structures-off`, `column`, `paths`, `devices`, `dumps`, `dumps-messages`, `times-*` | The options for how a value or a line looks |
+| `class-file`, `expression`, `old-names`, `other-size`, `path-only`, `only-*`, `call-limit*`, `quiet-exit` | The options for what is shown |
 | `fault*`, `made-up-result`, `poke`, `signal*` | Changed calls, and signals |
 | `children*`, `child-ends`, `threads`, `unfinished`, `filter` | Children, threads, calls that end later, and `--seccomp-bpf` |
 | `counts*`, `output-*` | The tables, and where the trace goes |

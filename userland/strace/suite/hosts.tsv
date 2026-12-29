@@ -134,3 +134,15 @@ no-process	macos-unsupported	host lacks the facility
 no-process	freebsd-unsupported	host lacks the facility
 separate-without-file	macos-unsupported	host lacks the facility
 separate-without-file	freebsd-unsupported	host lacks the facility
+netlink-errors	macos-unsupported	host lacks the facility
+netlink-errors	freebsd-unsupported	host lacks the facility
+arrays-cut	macos-unsupported	host lacks the facility
+arrays-cut	freebsd-unsupported	host lacks the facility
+attribute-size	macos-unsupported	host lacks the facility
+attribute-size	freebsd-unsupported	host lacks the facility
+dumps-messages	macos-unsupported	host lacks the facility
+dumps-messages	freebsd-unsupported	host lacks the facility
+call-limit-delayed	macos-unsupported	host lacks the facility
+call-limit-delayed	freebsd-unsupported	host lacks the facility
+other-size	macos-unsupported	host lacks the facility
+other-size	freebsd-unsupported	host lacks the facility

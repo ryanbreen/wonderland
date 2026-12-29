@@ -26,6 +26,18 @@ pub fn number(name: &str) -> Option<u32> {
     either(call.1 as u64, call.2 as u64).try_into().ok()
 }
 
+/// The number of a call of the 32-bit programs that this processor can run.
+pub fn old_number(name: &str) -> Option<u32> {
+    let call = OLD_CALLS[OLD_CALLS.binary_search_by(|call| call.0.cmp(name)).ok()?];
+    either(call.1 as u64, call.2 as u64).try_into().ok()
+}
+
+/// The name of a call of a 32-bit program.
+pub fn old_name(number: u32) -> Option<&'static str> {
+    let is_it = |call: &&(&str, i32, i32)| either(call.1 as u64, call.2 as u64) == u64::from(number);
+    OLD_CALLS.iter().find(is_it).map(|call| call.0)
+}
+
 /// The first name of an error number.
 pub fn error_name(number: u64) -> Option<&'static str> {
     ERRORS.iter().find(|error| u64::from(error.1) == number).map(|error| error.0)

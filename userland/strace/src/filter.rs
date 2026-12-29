@@ -67,7 +67,7 @@ mod tests {
             let calls = Calls::parse(set.as_bytes()).ok().unwrap();
             let program = program(&calls);
             for call in 0..600 {
-                let expected = if calls.has(call) { TRACE } else { ALLOW };
+                let expected = if calls.has(true, call) { TRACE } else { ALLOW };
                 assert_eq!(run(&program, MACHINE, call), expected, "{set} {call}");
             }
             assert_eq!(run(&program, 1, 3), TRACE);

@@ -71,9 +71,10 @@ fn port(show: &mut Show<'_>, address: Record<'_>, at: usize) {
     let port = address.u16(at);
     in_order(show, &port.to_ne_bytes(), |show| show.write(format_args!("htons({})", u16::from_be(port))));
 }
-/// The name of a network interface by its number.
+/// The name of a network interface by its number, unless the program is on another network than strace.
 pub fn interface(show: &mut Show<'_>, index: u32) {
-    match bu_sys::icmp6::interface_name(index).filter(|_| index != 0) {
+    let is_known = index != 0 && show.shares("net");
+    match is_known.then(|| bu_sys::icmp6::interface_name(index)).flatten() {
         Some(name) => show.named(
             |show| show.number(u64::from(index)),
             |show| {
@@ -379,7 +380,7 @@ fn controls(show: &mut Show<'_>, place: u64, length: u64) {
         if size < 16 {
             // The list can't go on from here.
             show.put(", ... /* ");
-            show.pointer(place + at as u64 + 16);
+            show.pointer(place.wrapping_add(at as u64 + 16));
             show.put(" */");
             break;
         }
@@ -857,7 +858,7 @@ impl Show<'_> {
             }
         }
         if let [message] = messages[..] {
-            return self.netlink_message(message, protocol);
+            return self.netlink_message(message, protocol, 0);
         }
         self.put("[");
         for (index, message) in messages.iter().enumerate() {
@@ -869,14 +870,16 @@ impl Show<'_> {
             if message.len() < 16 {
                 self.quoted_in_hex(message);
             } else {
-                self.netlink_message(message, protocol);
+                self.netlink_message(message, protocol, 0);
             }
         }
         self.put("]");
     }
 
-    /// struct nlmsghdr, and what follows it.
-    fn netlink_message(&mut self, bytes: &[u8], protocol: Netlink) {
+    /// struct nlmsghdr, and what follows it. An error holds the message that it is about, which is an error itself only
+    /// where a program writes nonsense, so `depth` ends that.
+    fn netlink_message(&mut self, bytes: &[u8], protocol: Netlink, depth: u32) {
+        const DEEPEST: u32 = 32;
         const DONE: u16 = 3;
         const ERROR: u16 = 2;
         const ROUTE: u64 = 0;
@@ -936,7 +939,7 @@ impl Show<'_> {
         let content = Record(body);
         match kind {
             DONE if body.len() >= 4 => self.signed(i64::from(content.i32(0))),
-            ERROR if body.len() >= 4 => {
+            ERROR if body.len() >= 4 && depth < DEEPEST => {
                 self.put("{");
                 self.field("error");
                 let error = i64::from(content.i32(0));
@@ -954,7 +957,7 @@ impl Show<'_> {
                     self.field("msg");
                     // The kernel says how long the message was, and may leave its content out.
                     let length = (content.u32(4) as usize).clamp(16, body.len() - 4);
-                    self.netlink_message(&body[4..4 + length], protocol);
+                    self.netlink_message(&body[4..4 + length], protocol, depth + 1);
                 }
                 self.put("}");
             }

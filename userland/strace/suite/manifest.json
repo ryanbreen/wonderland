@@ -254,6 +254,32 @@
       "fixture": "files"
     },
     {
+      "id": "arrays-cut",
+      "argv": [
+        "-s",
+        "0",
+        "-e",
+        "trace=writev",
+        "calls",
+        "writev 1 {8:\"ab\\n\" 8:3} 1",
+        "writev 1 {8:\"ab\" 8:2} 0"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "attribute-size",
+      "argv": [
+        "-e",
+        "trace=setxattr",
+        "calls",
+        "setxattr \"nosuch\" \"user.a\" \"x\" -1 0",
+        "setxattr \"nosuch\" \"user.a\" \"x\" 1 0"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
       "id": "ioctls",
       "argv": [
         "-e",
@@ -331,6 +357,18 @@
         "socket 16 3 0",
         "bind $0 {2:16 2:0 4:0 4:0} 12",
         "sendto $0 {4:20 2:18 2:0x301 4:7 4:0 4:0} 20 0 {2:16 2:0 4:0 4:0} 12"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "netlink-errors",
+      "argv": [
+        "-e",
+        "trace=sendto",
+        "calls",
+        "socket 16 3 0",
+        "sendto $0 {4:56 2:2 2:0 4:1 4:0 4:-1 4:36 2:2 2:0 4:2 4:0 4:-2 4:16 2:1 2:0 4:3 4:0} 56 0 0 0"
       ],
       "source": "gnu",
       "fixture": "files"
@@ -460,6 +498,23 @@
       "fixture": "files"
     },
     {
+      "id": "dumps-messages",
+      "argv": [
+        "-e",
+        "trace=sendmmsg,recvmmsg",
+        "-e",
+        "read=3",
+        "-e",
+        "write=4",
+        "calls",
+        "socketpair 1 2 0 *8",
+        "sendmmsg 4 {8:0 8:0 8:{8:\"ab\" 8:2} 8:1 8:0 8:0 8:0 8:0 8:0 8:0 8:{8:\"cde\" 8:3} 8:1 8:0 8:0 8:0 8:0} 2 0",
+        "recvmmsg 3 {8:0 8:0 8:{8:*4 8:4} 8:1 8:0 8:0 8:0 8:0 8:0 8:0 8:{8:*4 8:4} 8:1 8:0 8:0 8:0 8:0} 2 0 0"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
       "id": "times-spent",
       "argv": [
         "-T",
@@ -544,6 +599,18 @@
       "fixture": "files"
     },
     {
+      "id": "other-size",
+      "argv": [
+        "-e",
+        "trace=close@32,dup@64",
+        "calls",
+        "close 99",
+        "dup 99"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
       "id": "path-only",
       "argv": [
         "-P",
@@ -598,6 +665,22 @@
         "close 99",
         "close 98",
         "close 97"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "call-limit-delayed",
+      "argv": [
+        "--syscall-limit=1",
+        "-e",
+        "trace=close",
+        "-e",
+        "inject=close:delay_exit=10ms",
+        "-qqq",
+        "calls",
+        "close 99",
+        "close 98"
       ],
       "source": "gnu",
       "fixture": "files"

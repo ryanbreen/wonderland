@@ -663,6 +663,12 @@ pub fn read<'a>(
     settle(reading, !operands.is_empty(), &mut warn).map(|config| (Request::Trace(Box::new(config)), operands))
 }
 
+/// Whether the kernel takes a filter without no_new_privs, under which set-user-ID programs lose their rights.
+fn can_filter() -> bool {
+    const ADMIN: u64 = 1 << 21;
+    bu_sys::privilege::capabilities().is_ok_and(|sets| sets.effective & ADMIN != 0)
+}
+
 /// Check what does not go together, and put the counted options in place.
 fn settle(mut reading: Reading, has_program: bool, warn: &mut dyn FnMut(&str)) -> Result<Config, Refusal> {
     let mut config = reading.config;
@@ -788,6 +794,9 @@ fn settle(mut reading: Reading, has_program: bool, warn: &mut dyn FnMut(&str)) -
             config.filter = false;
         } else if config.limit.is_some() {
             warn("--seccomp-bpf is not enabled because it is not compatible with --syscall-limit");
+            config.filter = false;
+        } else if config.user.is_some() && !can_filter() {
+            warn("--seccomp-bpf is not enabled because with -u it needs CAP_SYS_ADMIN");
             config.filter = false;
         } else if has_program && config.traced == Calls::ALL {
             warn("Seccomp filter is requested but there are no syscalls to filter.  See -e trace to filter syscalls.");

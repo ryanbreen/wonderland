@@ -22,6 +22,11 @@ impl Outcome {
 
 const PAGE: usize = 4096;
 
+/// How many elements of one list are shown, and how long a line can get before its lists end, whatever -v and -s say.
+/// Otherwise a program could make strace take all memory. No call that works has a longer list.
+pub const MOST_ELEMENTS: u64 = 1 << 20;
+const MOST_TEXT: usize = 64 << 20;
+
 /// The page of the program's memory that was read last. Most calls need one or two.
 struct Page {
     bytes: Box<[u8; PAGE]>,
@@ -459,6 +464,10 @@ impl<'a> Show<'a> {
         }
     }
 
+    /// How many elements of a list are shown.
+    fn most(&self) -> u64 {
+        if self.short { MOST_ELEMENTS.min(self.config.length as u64) } else { MOST_ELEMENTS }
+    }
     /// An array of `count` elements of N bytes.
     pub fn array<const N: usize>(
         &mut self,
@@ -472,9 +481,12 @@ impl<'a> Show<'a> {
         if count == 0 {
             return self.put("[]");
         }
-        let most = if self.short { self.config.length as u64 } else { u64::MAX };
+        let most = self.most();
         for index in 0..count {
-            if index >= most {
+            if index >= most || self.text.len() > MOST_TEXT {
+                if index == 0 {
+                    self.put("[");
+                }
                 self.rest();
                 break;
             }
@@ -633,7 +645,7 @@ impl<'a> Show<'a> {
         if address == 0 || !self.follow {
             return self.pointer(address);
         }
-        let most = if self.short { self.config.length as u64 } else { u64::MAX };
+        let most = self.most();
         for index in 0.. {
             let place = address.wrapping_add(index * 8);
             let Some(word) = self.get_u64(place) else {
@@ -652,7 +664,7 @@ impl<'a> Show<'a> {
                 break;
             }
             self.next();
-            if index >= most {
+            if index >= most || self.text.len() > MOST_TEXT {
                 self.put("...");
                 break;
             }
