@@ -111,10 +111,13 @@ pub fn lookup(name: &[u8], family: Family) -> io::Result<Named> {
         }
         return Ok((name.to_vec(), plain(vec![ip.into()])));
     }
+    let sources = Sources::here();
     // Its library asks the local network for its own names, and knows the
     // servers of the networks that name none.
     #[cfg(target_os = "breenix")]
-    if let Ok(text) = std::str::from_utf8(name) {
+    if let (Ok(text), Who::Servers) =
+        (std::str::from_utf8(name), sources.who(false, sources.machine(name, family).is_some()))
+    {
         use libbreenix::dns;
         if dns::is_local(text) || Resolver::load(53).servers.is_empty() {
             let answer = dns::resolve_auto(text).map_err(|_| unknown())?;
@@ -125,10 +128,14 @@ pub fn lookup(name: &[u8], family: Family) -> io::Result<Named> {
         }
     }
     let getent = |options: &[&[u8]], question: &[&[u8]]| bu_sys::helper::getent(options, question, 1 << 20);
-    Sources::here().ask(name, family, resolver, getent)
+    sources.ask(name, family, resolver, getent)
 }
 /// The canonical name of a host, and its addresses.
 pub type Named = (Vec<u8>, Vec<SocketAddr>);
+
+/// The source of nss-myhostname(8).
+#[cfg(any(test, target_os = "breenix", target_os = "linux"))]
+const MACHINE: &str = "myhostname";
 
 /// The sources of hosts, in the words of nsswitch.conf(5).
 #[cfg(any(test, target_os = "breenix", target_os = "linux"))]
@@ -139,6 +146,10 @@ struct Sources(Vec<Service>);
 enum Who {
     /// Name servers, asked from here.
     Servers,
+    /// This machine, whose own name it is.
+    Machine,
+    /// Name servers, and then this machine.
+    ServersFirst,
     /// The system's own getent(1), for the whole line, because one of its sources is not ours.
     System,
     Nobody,
@@ -146,15 +157,17 @@ enum Who {
 #[cfg(any(test, target_os = "breenix", target_os = "linux"))]
 impl Sources {
     fn here() -> Self {
-        let config = match cfg!(target_os = "linux") {
-            true => crate::config("/etc/nsswitch.conf").unwrap_or_default(),
-            false => Vec::new(),
-        };
+        let config = crate::config("/etc/nsswitch.conf").unwrap_or_default();
         Self(switch::services(&config, b"hosts", &["files", "dns"]))
     }
+    /// What this machine says about a name, if it is one of the sources.
+    fn machine(&self, name: &[u8], family: Family) -> Option<Named> {
+        let is_there = self.0.iter().any(|source| source.name == MACHINE);
+        is_there.then(|| crate::Machine::here().named(name, family)).flatten()
+    }
     /// `has_getent` is whether the system's own getent(1) is there. Without it, a source that is
-    /// not ours is unavailable.
-    fn who(&self, has_getent: bool) -> Who {
+    /// not ours is unavailable, and this machine answers here for a name that `is_own`.
+    fn who(&self, has_getent: bool, is_own: bool) -> Who {
         let mut who = Who::Nobody;
         for source in &self.0 {
             let status = match &source.name[..] {
@@ -165,6 +178,10 @@ impl Sources {
                 "files" if std::path::Path::new("/etc/hosts").exists() => Status::NotFound,
                 "files" => Status::Unavailable,
                 _ if has_getent => return Who::System,
+                MACHINE if is_own && source.ends(Status::Success) => {
+                    return if who == Who::Servers { Who::ServersFirst } else { Who::Machine };
+                }
+                MACHINE => Status::NotFound,
                 _ => Status::Unavailable,
             };
             if source.ends(status) {
@@ -182,7 +199,9 @@ impl Sources {
         getent: impl Fn(&[&[u8]], &[&[u8]]) -> io::Result<Option<Vec<u8>>>,
     ) -> io::Result<Named> {
         let start = Instant::now();
-        let mut who = self.who(true);
+        let own = self.machine(name, family);
+        // Breenix has no getent but ours.
+        let mut who = self.who(!cfg!(target_os = "breenix"), own.is_some());
         if who == Who::System {
             let has_dns = self.0.iter().any(|source| source.name == "dns");
             match system(name, family, getent) {
@@ -190,17 +209,25 @@ impl Sources {
                 // It does not say whether nobody could tell. It took its time then, or no name server is up.
                 Ok(None) if start.elapsed() > Duration::from_secs(2) || has_dns && !is_up(&rules()) => return Err(again()),
                 Ok(None) => return Err(unknown()),
-                Err(why) if why.kind() == io::ErrorKind::NotFound => who = self.who(false),
+                Err(why) if why.kind() == io::ErrorKind::NotFound => who = self.who(false, own.is_some()),
                 // A zero is in no host's name, and in no argument of a program.
                 Err(why) if why.kind() == io::ErrorKind::InvalidInput => return Err(unknown()),
                 Err(_) => return Err(again()),
             }
         }
+        let servers = || {
+            let host = find(name, &rules(), family)?;
+            Ok((host.name, order(host.addresses).into_iter().map(|ip| (ip, 0).into()).collect()))
+        };
+        let own = own.map(|(own, found)| (own, order_zoned(found)));
         match who {
-            Who::Servers => {
-                let host = find(name, &rules(), family)?;
-                Ok((host.name, order(host.addresses).into_iter().map(|ip| (ip, 0).into()).collect()))
-            }
+            Who::Servers => servers(),
+            Who::ServersFirst => servers().or_else(|why| {
+                let status = if silent(&why) { Status::Unavailable } else { Status::NotFound };
+                let is_last = self.0.iter().any(|source| source.name == "dns" && source.ends(status));
+                own.filter(|_| !is_last).ok_or(why)
+            }),
+            Who::Machine => own.ok_or_else(unknown),
             _ => Err(unknown()),
         }
     }
@@ -269,7 +296,18 @@ pub fn resolver() -> Resolver {
 }
 /// The addresses in the order that RFC 6724 has them tried.
 pub fn order(found: Vec<IpAddr>) -> Vec<IpAddr> {
-    sorted(found, source, Policy::here())
+    sorted(found, |to| source((to, 9).into()), Policy::here())
+}
+/// The same for addresses of which some count on one interface alone.
+pub fn order_zoned(found: Vec<SocketAddr>) -> Vec<SocketAddr> {
+    let whole = |ip: IpAddr| found.iter().copied().find(|own| own.ip() == ip);
+    let from = |ip| {
+        let mut to = whole(ip)?;
+        to.set_port(9);
+        source(to)
+    };
+    let ips = found.iter().map(SocketAddr::ip).collect();
+    sorted(ips, from, Policy::here()).into_iter().filter_map(whole).collect()
 }
 
 /// Whether a name can be a host's: labels of letters, digits, `-`, and `_`, and
@@ -724,15 +762,15 @@ fn ask_stream(to: SocketAddr, question: &Question, limit: Duration) -> io::Resul
     Ok(read.map_or(Reply::Unread, |(reply, _)| reply))
 }
 
-/// The address that a connection to `to` would come from.
-fn source(to: IpAddr) -> Option<IpAddr> {
+/// The address that a connection to `to` would come from. Callers give port 9, which is for what
+/// is thrown away, and this sends nothing.
+fn source(to: SocketAddr) -> Option<IpAddr> {
     let any: IpAddr = match to {
-        IpAddr::V4(_) => Ipv4Addr::UNSPECIFIED.into(),
-        IpAddr::V6(_) => Ipv6Addr::UNSPECIFIED.into(),
+        SocketAddr::V4(_) => Ipv4Addr::UNSPECIFIED.into(),
+        SocketAddr::V6(_) => Ipv6Addr::UNSPECIFIED.into(),
     };
-    // Port 9 is for what is thrown away, and this sends nothing.
     let socket = UdpSocket::bind((any, 0)).ok()?;
-    socket.connect((to, 9)).ok()?;
+    socket.connect(to).ok()?;
     Some(socket.local_addr().ok()?.ip())
 }
 /// The tables of section 2.1 and those of gai.conf(5), which can put others in their place. A

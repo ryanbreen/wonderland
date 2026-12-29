@@ -613,8 +613,19 @@ fn sources_of_hosts() {
         ("files [NOTFOUND=return] resolve", Nobody, Nobody),
         ("files [!UNAVAIL=return] dns", Nobody, Nobody),
         ("files [UNAVAIL=return] dns [NOTFOUND=return]", Servers, Servers),
+        ("files myhostname dns", System, Servers),
     ] {
-        assert_eq!((sources(line).who(true), sources(line).who(false)), (with, without), "{line}");
+        assert_eq!((sources(line).who(true, false), sources(line).who(false, false)), (with, without), "{line}");
+    }
+    // The machine's own name, without a getent of the system.
+    for (line, own) in [
+        ("files myhostname dns", Who::Machine),
+        ("files dns myhostname", Who::ServersFirst),
+        ("files dns", Servers),
+        ("files [NOTFOUND=return] myhostname", Nobody),
+        ("files myhostname [SUCCESS=continue] dns", Servers),
+    ] {
+        assert_eq!(sources(line).who(false, true), own, "{line}");
     }
 }
 /// What the getent of the system says is the last word, and no name goes to a name server after it.
@@ -657,6 +668,9 @@ fn the_system_has_the_last_word() {
     assert_eq!(ask("files dns", "four.test", &peer).0, "192.0.2.1");
     fs::remove_dir_all(&folder).unwrap();
     assert_eq!(ask(STOPS, "four.test", &peer).0, "192.0.2.1");
+    assert_eq!(ask("files myhostname dns", "x.localhost", &down).0, "::1");
+    assert_eq!(ask("files dns myhostname", "x.localhost", &down).0, "::1");
+    assert_eq!(ask("files dns [UNAVAIL=return] myhostname", "x.localhost", &down).0, AGAIN);
 }
 /// Lines of Debian 13's getent ahosts and ahostsv6.
 #[test]

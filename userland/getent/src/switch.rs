@@ -9,6 +9,8 @@ pub enum Source {
     /// The files too, with lines that start with a plus or a minus.
     Compat,
     Dns,
+    /// This machine, which knows its own name.
+    Machine,
     /// The directory service of macOS.
     Directory,
     /// One that this program has nothing of.
@@ -84,6 +86,7 @@ fn source(db: &str, name: &str) -> Source {
         // nsswitch.conf(5) of FreeBSD, which has `services: compat`. Only NIS adds to the file.
         "compat" if cfg!(target_os = "freebsd") => Source::Files,
         "dns" if db == "hosts" => Source::Dns,
+        "myhostname" if db == "hosts" => Source::Machine,
         _ => Source::Other,
     }
 }
@@ -113,7 +116,9 @@ pub fn rules(db: &str, text: &[u8]) -> Option<Vec<Rule>> {
         let end = rest.find(|c: char| c.is_ascii_whitespace() || c == '[');
         let (name, after) = rest.split_at(end.unwrap_or(rest.len()));
         let source = source(db, name);
-        rules.push(Rule { is_foreign: source == Source::Other && has_entries(db, name), ..Rule::new(source) });
+        // The system's own getent knows more names of the machine than this one, such as _gateway.
+        let is_foreign = matches!(source, Source::Machine | Source::Other) && has_entries(db, name);
+        rules.push(Rule { is_foreign, ..Rule::new(source) });
         rest = after.trim_ascii_start();
     }
     Some(rules)

@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 pub mod echo;
 mod endpoint;
+mod machine;
 pub mod message;
 mod race;
 mod resolv;
@@ -13,6 +14,7 @@ pub mod socks;
 // this one only to ask name servers alone.
 pub mod stub;
 pub use endpoint::*;
+pub use machine::Machine;
 pub use race::{race, race_by, Family, HEAD_START};
 pub use resolv::Resolver;
 // Numeric scope IDs belong to socket endpoints. Plain addresses and CIDR

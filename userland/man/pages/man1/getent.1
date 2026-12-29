@@ -79,14 +79,19 @@ The file in /etc.
 .B dns
 The name servers, for hosts.
 .TP
+.B myhostname
+This machine, for hosts: its name as hostname(1) shows it now, localhost, and the names that end in .localhost.
+The addresses of its own name are those of its interfaces, or ::1 and 127.0.0.2 if there are none.
+.TP
 .B compat
 For passwd, group, and shadow, the file too. A line that starts with a minus hides
 the name behind it, and one that starts with a plus is about another source, such as NIS.
 .PP
-On Linux, this program has a question about any other source, such as sss, ldap, systemd, myhostname, resolve, or
-mdns4, answered by the getent of the system, /usr/bin/getent, if that is not one of these
+On Linux, this program has a question about any other source, such as sss, ldap, systemd, resolve, or
+mdns4, and about hosts with myhostname, answered by the getent of the system, /usr/bin/getent, if that is not one of these
 programs and only root can change it. Then all sources of the line are asked by that one, in their
-order. So are the lines with a plus. Without such a program, and on other systems, these sources count as unavailable,
+order. So are the lines with a plus. Without such a program, and on other systems, myhostname
+is as above, but for the names _gateway and _outbound, which are not found. The others count as unavailable,
 and the search goes on with the next one. Those that were never set up, which id(1) tells about, count so too.
 .PP
 The other programs look up a host in the same way. If the line hosts has a source other than files and dns that the search

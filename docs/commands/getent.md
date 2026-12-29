@@ -9,7 +9,7 @@ Compared with **GNU C Library 2.41**, the version in Debian 13, in all of its [1
 [Where it works](#where-it-works) says how the systems differ.
 
 > [!NOTE]
-> **What's missing:** The networks that name servers have. On Linux the `getent` of the system has to answer for the sources of `/etc/nsswitch.conf` other than `files`, `dns`, and `compat`. If ours takes its place, accounts on a directory server come only through `systemd-userdbd`.
+> **What's missing:** The networks that name servers have, and the names `_gateway` and `_outbound`. On Linux the `getent` of the system has to answer for the sources of `/etc/nsswitch.conf` other than `files`, `dns`, `myhostname`, and `compat`. If ours takes its place, accounts on a directory server come only through `systemd-userdbd`.
 >
 > **Limits:** The networks that name servers have are not found.
 >
@@ -96,10 +96,13 @@ These sources are known:
 - **`dns`**\
   The name servers, for hosts.
 
+- **`myhostname`**\
+  This machine, for hosts: its name as [hostname(1)](hostname.md) shows it now, localhost, and the names that end in `.localhost`. The addresses of its own name are those of its interfaces, or ::1 and 127.0.0.2 if there are none.
+
 - **`compat`**\
   For passwd, group, and shadow, the file too. A line that starts with a minus hides the name behind it, and one that starts with a plus is about another source, such as NIS.
 
-On Linux, this program has a question about any other source, such as sss, ldap, systemd, myhostname, resolve, or mdns4, answered by the getent of the system, `/usr/bin/getent`, if that is not one of these programs and only root can change it. Then all sources of the line are asked by that one, in their order. So are the lines with a plus. Without such a program, and on other systems, these sources count as unavailable, and the search goes on with the next one. Those that were never set up, which [id(1)](id.md) tells about, count so too.
+On Linux, this program has a question about any other source, such as sss, ldap, systemd, resolve, or mdns4, and about hosts with myhostname, answered by the getent of the system, `/usr/bin/getent`, if that is not one of these programs and only root can change it. Then all sources of the line are asked by that one, in their order. So are the lines with a plus. Without such a program, and on other systems, myhostname is as above, but for the names `_gateway` and `_outbound`, which are not found. The others count as unavailable, and the search goes on with the next one. Those that were never set up, which [id(1)](id.md) tells about, count so too.
 
 The other programs look up a host in the same way. If the line hosts has a source other than files and dns that the search can come to, the getent of the system has the last word about every name, found or not. If it says nothing for 20 seconds, it is ended. It does not say why it finds nothing. So these programs call the failure a temporary one if it took more than 2 seconds, or if no name server answers a question about the root of all names. They do not say when a host only lacks an address of the kind that was wanted.
 
