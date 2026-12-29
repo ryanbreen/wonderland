@@ -116,6 +116,9 @@ pub(crate) fn ed_suffix(first: Option<u8>, s: &[u8]) -> Result<Option<u8>> {
     )
 }
 /// The commands of POSIX ex: the name, how short it can be, and its letter in `single`.
+/// How many lines of commands run for each other, as measured.
+const NESTED: usize = 200;
+pub(crate) const TOO_NESTED: &str = "E169: Command too recursive";
 const COMMANDS: &[(&str, usize, u8)] = &[
     ("append", 1, b'a'),
     ("args", 2, b'F'),
@@ -1075,6 +1078,20 @@ impl Editor {
         result
     }
     pub(crate) fn execute(
+        &mut self,
+        line: &[u8],
+        input: &mut Input<'_>,
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        if self.nested == NESTED {
+            return self.mind(TOO_NESTED, line);
+        }
+        self.nested += 1;
+        let result = self.execute_line(line, input, out);
+        self.nested -= 1;
+        result
+    }
+    fn execute_line(
         &mut self,
         line: &[u8],
         input: &mut Input<'_>,

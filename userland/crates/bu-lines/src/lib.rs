@@ -316,6 +316,8 @@ pub struct Editor {
     returned: Option<value::Value>,
     /// How deep the expressions that run now go.
     deep: usize,
+    /// How many lines of commands run now, each for one before it.
+    nested: usize,
     /// The names of the files that had commands, the number of the one that has those that run,
     /// and the number of this reading of it among all of them.
     scripts: Vec<Vec<u8>>,

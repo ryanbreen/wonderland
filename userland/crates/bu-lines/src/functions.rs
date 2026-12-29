@@ -1,6 +1,7 @@
 //! The functions of the user's own, and where variables live: Vim's reference manual,
 //! userfunc.txt, and eval.txt, internal-variables.
 use super::{
+    commands::TOO_NESTED,
     expression::{
         is_name, name, no_variables, own_script, place_of, Step, Target, NO_KEY, OUTSIDE,
     },
@@ -1017,6 +1018,8 @@ impl Editor {
         let about = named.unwrap_or(about);
         let name = match command {
             b"" => b"Vim:".to_vec(),
+            // Measured: the command that is one too many is not named.
+            _ if error == TOO_NESTED => b"Vim:".to_vec(),
             command => [b"Vim(", command, b"):"].concat(),
         };
         let place = self.throw_place();
