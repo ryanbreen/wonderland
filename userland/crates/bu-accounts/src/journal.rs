@@ -284,6 +284,7 @@ fn supplant(dir: &Path, path: &Path) -> Result<()> {
     let taken = match bu_sys::storage::exchange(&old, path) {
         // Such as UFS of FreeBSD.
         Err(e) if matches!(e.kind(), io::ErrorKind::Unsupported | io::ErrorKind::InvalidInput) => {
+            fs::remove_file(&old).map_err(failure)?;
             return supplant_stepwise(dir, path);
         }
         swapped => swapped,
@@ -914,6 +915,13 @@ mod tests {
             fs::create_dir_all(&dir).unwrap();
             fs::write(dir.join(EDITING), "").unwrap();
             fs::write(dir.join(PID), "2147483646").unwrap();
+            let (one, two) = (dir.join(PID), dir.join(EDITING));
+            let swap = || bu_sys::storage::exchange(&one, &two);
+            // Nothing was ever exchanged on a file system that cannot, such as FreeBSD's UFS.
+            if exchanged && swap().and_then(|()| swap()).is_err() {
+                fs::remove_dir_all(&root).unwrap();
+                continue;
+            }
             // The first lock is taken, and the second was being taken.
             for name in &LOCKS[..if exchanged { 2 } else { 1 }] {
                 fs::hard_link(dir.join(PID), etc.join(name)).unwrap();
