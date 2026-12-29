@@ -41,9 +41,16 @@ impl Tree {
         })?;
         Ok(Self { path: name, top, follow, empty: false, steps: Vec::new(), others: Vec::new(), away: None })
     }
+    /// Whether this user may go to it at all.
+    pub fn enter(&self) -> io::Result<()> {
+        Entry { parent: Some(&self.top), name: path(b".") }.status().map(drop)
+    }
     /// The user named this folder too.
     pub fn also(&mut self, name: &[u8]) {
         self.others.push((name.to_vec(), None));
+    }
+    pub fn is_named(&self, name: &[u8]) -> bool {
+        self.others.iter().any(|(top, _)| top == name)
     }
     pub fn again(&self) -> io::Result<Self> {
         Ok(Self {

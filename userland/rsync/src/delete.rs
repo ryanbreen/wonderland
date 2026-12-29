@@ -5,7 +5,7 @@ use crate::{
     link::lock,
     options::Delete,
     rules::{Ask, Scope, Side},
-    say::{Quit, Shown, IO_DELETIONS},
+    say::{Quit, Shown, IO_ANY, IO_DELETIONS},
     tree::path,
 };
 use bu_rsync::{frame::kind, list};
@@ -33,7 +33,11 @@ impl Generator<'_> {
     }
     /// Delete what is in the folder NAME and not in FILES.
     pub fn delete_in(&mut self, files: &Files, name: &[u8], file: &File) -> Result<(), Quit> {
-        if matches!(self.o.delete, Delete::Some | Delete::During | Delete::Delay) && self.is_cleaned(files, name, file) {
+        let now = match self.o.delete {
+            Delete::Some => self.a.protocol >= 30,
+            when => matches!(when, Delete::During | Delete::Delay),
+        };
+        if now && self.is_cleaned(files, name, file) {
             self.clean(files, name)?;
         }
         Ok(())
@@ -44,17 +48,23 @@ impl Generator<'_> {
         for files in lists {
             for file in &files.items {
                 let name = files.name(file);
-                if !file.has(mark::DOUBLE | mark::LEFT) && self.is_cleaned(&files, &name, file) {
+                if !file.has(mark::DOUBLE | mark::LEFT) && self.is_cleaned(&files, &name, file) && self.is_there(&name) {
+                    if self.o.verbose > 1 && file.has(mark::TOP) {
+                        self.say.line(format_args!("deleting in {}", Shown(&name)));
+                    }
                     self.clean(&files, &name)?;
                 }
             }
         }
         Ok(())
     }
+    fn is_there(&mut self, name: &[u8]) -> bool {
+        matches!(self.place.look(name), Ok(Some(look)) if look.is_folder())
+    }
     pub fn delete_delayed(&mut self) -> Result<(), Quit> {
         for name in std::mem::take(&mut self.delayed) {
             if let Ok(Some(look)) = self.place.look(&name) {
-                if look.is_folder() { self.delete_folder(&name, true, false)? } else { self.delete_one(&name, look.kind())? };
+                if look.is_folder() { self.delete_folder(&name, true, false, true)? } else { self.delete_one(&name, look.kind())? };
             }
         }
         Ok(())
@@ -114,7 +124,16 @@ impl Generator<'_> {
             }
             return Ok(());
         }
-        let Ok(names) = self.names(name) else { return Ok(()) };
+        let names = match self.names(name) {
+            Ok(names) => names,
+            Err(e) => {
+                if e.kind() != io::ErrorKind::NotFound {
+                    self.place.lost("opendir", name, &e);
+                    self.say.io_error.fetch_or(IO_ANY, Relaxed);
+                }
+                return Ok(());
+            }
+        };
         if names.is_empty() {
             return Ok(());
         }
@@ -127,7 +146,7 @@ impl Generator<'_> {
             if o.delete == Delete::Delay {
                 self.delayed.push(gone);
             } else if folder {
-                self.delete_folder(&gone, true, false)?;
+                self.delete_folder(&gone, true, false, true)?;
             } else {
                 self.delete_one(&gone, kind)?;
             }
@@ -138,15 +157,20 @@ impl Generator<'_> {
     /// is said of the folder itself.
     pub fn delete_tree(&mut self, name: &[u8], allowed: bool, way: bool) -> Result<bool, Quit> {
         if allowed {
-            return self.delete_folder(name, true, way);
+            return self.delete_folder(name, true, way, true);
         }
         if self.names(name).is_ok_and(|names| names.is_empty()) {
-            return self.delete_folder(name, false, way);
+            return self.delete_folder(name, false, way, true);
         }
-        self.say.info(format!("cannot delete non-empty directory: {}\n", Shown(name)).as_bytes());
-        Ok(false)
+        Ok(self.is_full(name))
     }
-    fn delete_folder(&mut self, name: &[u8], all: bool, way: bool) -> Result<bool, Quit> {
+    /// The folder NAME has to stay.
+    fn is_full(&self, name: &[u8]) -> bool {
+        self.say.info(format!("cannot delete non-empty directory: {}\n", Shown(name)).as_bytes());
+        false
+    }
+    /// FIRST says that it is not inside of another folder that is deleted.
+    fn delete_folder(&mut self, name: &[u8], all: bool, way: bool, first: bool) -> Result<bool, Quit> {
         let mut empty = true;
         if all {
             let scope = self.scope(name)?;
@@ -155,22 +179,23 @@ impl Generator<'_> {
                 if self.is_kept(scope.as_ref(), &gone, folder, true) {
                     empty = false;
                 } else if folder {
-                    empty &= self.delete_folder(&gone, true, false)?;
+                    empty &= self.delete_folder(&gone, true, false, false)?;
                 } else {
                     empty &= self.delete_one(&gone, kind)?;
                 }
             }
         }
         if !empty {
-            if self.skipped == 0 {
-                self.say.info(format!("cannot delete non-empty directory: {}\n", Shown(name)).as_bytes());
-            }
-            return Ok(false);
+            self.skipped += u64::from(!first && self.is_enough());
+            return Ok(self.is_full(name));
         }
         if way {
             if !self.o.dry {
                 self.place.tree.forget(name);
                 if let Err(e) = self.place.tree_at(name, |entry| entry.remove(true)) {
+                    if e.kind() == io::ErrorKind::DirectoryNotEmpty {
+                        return Ok(self.is_full(name));
+                    }
                     self.place.lost("delete_file: rmdir", name, &e);
                     return Ok(false);
                 }
@@ -179,11 +204,14 @@ impl Generator<'_> {
         }
         self.delete_one(name, list::FOLDER)
     }
+    fn is_enough(&self) -> bool {
+        self.o.max_delete.is_some_and(|most| self.deleted.all() >= most.max(0) as u64)
+    }
     /// Delete one thing. A folder has to be empty by now.
     pub fn delete_one(&mut self, name: &[u8], kind: u32) -> Result<bool, Quit> {
         let o = self.o;
         let folder = kind == list::FOLDER;
-        if o.max_delete.is_some_and(|most| self.deleted.all() >= most.max(0) as u64) {
+        if self.is_enough() {
             self.skipped += 1;
             return Ok(false);
         }
@@ -197,6 +225,9 @@ impl Generator<'_> {
                     return Ok(false);
                 }
             } else if let Err(e) = self.place.tree_at(name, |entry| entry.remove(folder)) {
+                if folder && e.kind() == io::ErrorKind::DirectoryNotEmpty {
+                    return Ok(self.is_full(name));
+                }
                 if e.kind() != io::ErrorKind::NotFound {
                     self.place.lost(if folder { "delete_file: rmdir" } else { "delete_file: unlink" }, name, &e);
                 }

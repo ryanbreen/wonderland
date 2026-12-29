@@ -93,7 +93,9 @@ pub struct Generator<'a> {
     /// With older protocols: what was asked for and did not come yet.
     asked: HashSet<i32>,
     /// Folders that could not be made.
-    closed: Vec<Vec<u8>>,
+    closed: HashSet<Vec<u8>>,
+    /// Names of folders in whose place something else was left.
+    blocked: HashSet<Vec<u8>>,
     strong: Strong,
     pub deleted: Kinds,
     pub skipped: u64,
@@ -138,24 +140,41 @@ fn generate<'a>(
     events: Queue<Event>, places: std::sync::mpsc::Sender<Place<'a>>,
 ) -> Result<(), Quit> {
     // Where all goes depends on what comes.
-    let first = loop {
+    let next = || loop {
         out.flush()?;
         match events.recv_timeout(STEP) {
-            Ok(Event::List(files)) => break files,
-            // There was nothing in the list.
-            Ok(Event::End(result)) => return result,
+            Ok(event) => return Ok(event),
             Err(RecvTimeoutError::Disconnected) => return Err(Quit { code: 12, told: true, ..Quit::default() }),
             _ => stop.check()?,
+        }
+    };
+    let first = loop {
+        match next()? {
+            Event::List(files) => break files,
+            // There was nothing in the list.
+            Event::End(result) => return result,
+            _ => {}
         }
     };
     let parts = a.has(can::PARTS) && a.options.recursive;
     if o.list_only {
         return only_list(o, a, out, say, first, events, parts);
     }
-    let one = !first.items.iter().any(File::is_folder);
+    // A single thing can get the name of the destination, and for that all of a folder has to be known.
+    let mut early = Vec::new();
+    let mut one = first.items.len() == 1 && !first.name(&first.items[0]).contains(&b'/');
+    while one && parts && first.items[0].is_folder() {
+        let event = next()?;
+        one = !matches!(&event, Event::List(files) if !files.items.is_empty());
+        let ends = matches!(event, Event::NoMore | Event::End(_));
+        early.push(event);
+        if ends {
+            break;
+        }
+    }
     let (tree, single, made) = place::find(o, say, dest, &first, one)?;
     let mut place = Place::new(o, say, tree, ROLE, single);
-    place.made = made;
+    place.made = made || place.single.is_some() && first.items[0].is_folder();
     let other = place.again("receiver").map_err(|e| Quit::saying(11, "main.c(855)", bu_sys::errno::reason(&e)))?;
     let _ = places.send(other);
     let mut it = Generator {
@@ -180,7 +199,8 @@ fn generate<'a>(
         links: HashMap::new(),
         again: Vec::new(),
         asked: HashSet::new(),
-        closed: Vec::new(),
+        closed: HashSet::new(),
+        blocked: HashSet::new(),
         strong: Strong::new(a),
         deleted: Kinds::default(),
         skipped: 0,
@@ -189,6 +209,16 @@ fn generate<'a>(
         all: o.itemize > 1 || o.info[info::NAME] > 1,
         names: o.info[info::NAME] > 1 && o.itemize == 0,
     };
+    if let Some(dir) = &o.backup_dir {
+        let there = it.place.look(dir).ok().flatten();
+        if there.is_some_and(|look| !look.is_folder() && !look.is_link()) {
+            let text = format!("The backup-dir is not a directory: {}", Shown(dir));
+            return Err(Quit::saying(1, "main.c(1032)", text).of("Receiver"));
+        }
+        if o.verbose > 1 {
+            say.line(format_args!("{}backup_dir is {}", if there.is_some() { "" } else { "(new) " }, Shown(dir)));
+        }
+    }
     if o.verbose > 1 {
         say.line(match o.whole {
             Some(true) => "delta-transmission disabled for local transfer or --whole-file",
@@ -197,6 +227,9 @@ fn generate<'a>(
     }
     it.expect(&first);
     it.fresh.push_back(first);
+    for event in early {
+        it.event(event)?;
+    }
     it.all_files()
 }
 
@@ -259,7 +292,8 @@ fn only_list(
 impl Generator<'_> {
     fn all_files(&mut self) -> Result<(), Quit> {
         let p = self.a.protocol;
-        if self.o.delete == Delete::Before {
+        let before = self.o.delete == Delete::Before || self.o.delete == Delete::Some && p < 30;
+        if before {
             self.delete_all()?;
         }
         loop {
@@ -304,14 +338,15 @@ impl Generator<'_> {
             self.finish_lists()?;
         }
         if p >= 30 {
-            // The answers say that nothing is under way any more.
+            // The answers say that nothing is under way any more. What the sender could not read it says
+            // ahead of the first of these two, and nothing is deleted then.
+            self.done();
+            self.done();
             self.until(self.told)?;
         }
         self.at_the_end()?;
         match p {
             31.. => {
-                self.done();
-                self.done();
                 if self.deleted.all() > 0 {
                     let (sent, deleted) = (&mut self.sent, self.deleted.0);
                     self.out.put(|w| {
@@ -319,10 +354,6 @@ impl Generator<'_> {
                         deleted.iter().for_each(|n| w.varint(*n as i32));
                     });
                 }
-                self.done();
-            }
-            30 => {
-                self.done();
                 self.done();
             }
             29 => self.done(),
@@ -423,6 +454,9 @@ impl Generator<'_> {
             let extra = files.own_extra.clone().unwrap_or_default();
             self.tell(files.start - 1, &name, &file, &extra, flags, None)?;
         }
+        if let (true, Some((name, file))) = (self.parts, files.own.as_ref().filter(|(name, _)| self.blocked.contains(name))) {
+            self.delete_in(&files, name, file)?;
+        }
         let mut number = files.folders;
         for (at, file) in files.items.iter().enumerate() {
             let index = files.start + at as i32;
@@ -439,7 +473,7 @@ impl Generator<'_> {
                 }
                 continue;
             }
-            if self.closed.iter().any(|dir| name.strip_prefix(&dir[..]).is_some_and(|rest| rest.starts_with(b"/"))) {
+            if is_below(&self.closed, &name) {
                 continue;
             }
             let none;
@@ -613,7 +647,8 @@ impl Generator<'_> {
         &mut self, files: &Arc<Files>, index: i32, number: usize, name: &[u8], file: &File, extra: &Extra,
     ) -> Result<(), Quit> {
         let o = self.o;
-        if !o.takes_folders() && name != b"." {
+        if o.no_implied && o.is_relative() && file.has(mark::TOP) && file.has(mark::EMPTY) {
+            // It is only on the way to another one, and is made when that comes.
             return Ok(());
         }
         let here = self.place.here(name);
@@ -621,20 +656,29 @@ impl Generator<'_> {
         let mut look = match self.place.look(&here) {
             Ok(look) => look,
             Err(e) => {
-                self.place.lost("recv_generator: failed to stat", &here, &e);
+                self.place.failed("recv_generator: failed to stat", &here, &e);
                 None
             }
         };
-        if o.existing && look.as_ref().is_none_or(|look| !look.is_folder()) && !(top && self.place.tree.empty) {
-            if o.info[info::SKIP] > 0 {
+        let skips = o.info[info::SKIP];
+        if let (true, Some(old)) = (o.ignore_existing, look.filter(|look| !look.is_folder())) {
+            if skips > 0 {
+                let why = if skips > 1 { self.why(&here, file, extra, &old, files) } else { "" };
+                self.say.line(format_args!("{} exists{why}", Shown(name)));
+            }
+            self.blocked.insert(name.to_vec());
+            return if self.parts { Ok(()) } else { self.delete_in(files, name, file) };
+        }
+        if o.existing && look.is_none() && !(top && self.place.tree.empty) && !is_below(&self.blocked, name) {
+            if skips > 0 {
                 self.say.line(format_args!("not creating new directory \"{}\"", Shown(name)));
             }
-            self.closed.push(name.to_vec());
+            self.closed.insert(name.to_vec());
             return Ok(());
         }
         if let Some(old) = look.filter(|look| !look.is_folder()) {
             if !self.make_way(&here, &old, "directory", name)? {
-                self.closed.push(name.to_vec());
+                self.closed.insert(name.to_vec());
                 return Ok(());
             }
             look = None;
@@ -649,11 +693,14 @@ impl Generator<'_> {
         }
         if look.is_none() {
             there = !o.dry;
+            if o.dry && is_below(&self.blocked, name) {
+                self.closed.insert(name.to_vec());
+            }
             if !o.dry {
                 if let Err(e) = self.make_folder(&here, name, file) {
                     self.place.lost("recv_generator: mkdir", &here, &e);
                     self.say.error(b"*** Skipping any contents from this failed directory ***\n");
-                    self.closed.push(name.to_vec());
+                    self.closed.insert(name.to_vec());
                     there = false;
                 }
                 look = self.place.look(&here).ok().flatten();
@@ -755,12 +802,17 @@ impl Generator<'_> {
         let mut look = match self.place.look(&here) {
             Ok(look) => look,
             Err(e) => {
-                self.place.lost("recv_generator: failed to stat", &here, &e);
+                self.place.failed("recv_generator: failed to stat", &here, &e);
                 return self.leave(index, extra);
             }
         };
         let skips = o.info[info::SKIP];
-        if o.existing && look.is_none() {
+        if is_below(&self.blocked, name) {
+            if file.is_file() {
+                self.place.failed("recv_generator: failed to stat", &here, &io::Error::from_raw_os_error(20));
+                return self.leave(index, extra);
+            }
+        } else if o.existing && look.is_none() {
             if skips > 0 {
                 self.say.line(format_args!("not creating new file \"{}\"", Shown(name)));
             }
@@ -833,7 +885,9 @@ impl Generator<'_> {
                     .then_some((&[][..], Some(&here[..])));
                 self.place.set(&here, file, extra, look, mode, true, values);
             }
-            self.success(index);
+            if !self.o.remove_sent {
+                self.success(index, name);
+            }
             return Ok(true);
         }
         if waits {
@@ -843,6 +897,9 @@ impl Generator<'_> {
             return Ok(done);
         }
         if file.is_file() {
+            if self.o.backup && !self.o.dry && look.is_some_and(|look| !look.is_file()) {
+                self.place.back_up(&here, false);
+            }
             self.ask(index, name, file, extra, look.as_ref(), files, false)?;
             return Ok(false);
         }
@@ -857,11 +914,15 @@ impl Generator<'_> {
         match old {
             Some(old) => {
                 flags |= self.place.differs(&here, file, extra, old) & !item::SIZE | item::CONTENT;
-                if file.is_link() || !o.times {
+                // A new link has another time, even if it is not to be set.
+                if !o.times || file.is_link() && o.omit_link_times || !self.place.same_time(file.time, file.nanos, old) {
                     flags |= item::TIME;
                 }
             }
             None => flags |= item::NEW | if file.is_link() { item::CONTENT } else { 0 },
+        }
+        if o.dry && o.backup && look.is_some() {
+            self.place.tell_backup(&here);
         }
         if !o.dry {
             let made = match look {
@@ -895,7 +956,7 @@ impl Generator<'_> {
             }
         }
         self.tell(index, name, file, extra, flags, None)?;
-        self.success(index);
+        self.success(index, name);
         Ok(true)
     }
     fn target(&mut self, here: &[u8]) -> Option<Vec<u8>> {
@@ -917,7 +978,7 @@ impl Generator<'_> {
             let sum = self.place.tree_at(here, |entry| entry.open_read_nofollow()).and_then(|data| content_sum(self.a.list_sum, data));
             return sum.is_ok_and(|sum| Some(&sum[..]) == files.sum(file));
         }
-        !o.ignore_times && (o.size_only || self.place.same_time(file.time, file.nanos, look))
+        o.size_only || !o.ignore_times && self.place.same_time(file.time, file.nanos, look)
     }
     /// What --info=skip2 says of a file that is there.
     fn why(&mut self, here: &[u8], file: &File, extra: &Extra, look: &Look, files: &Files) -> &'static str {
@@ -937,9 +998,18 @@ impl Generator<'_> {
         }
     }
     /// With --remove-source-files the source can go.
-    fn success(&self, index: i32) {
+    fn success(&mut self, index: i32, name: &[u8]) {
         if self.o.remove_source && !self.o.dry {
-            self.out.message(kind::SUCCESS, &index.to_le_bytes());
+            let mut told = index.to_le_bytes().to_vec();
+            if self.o.local {
+                // Here the sender can see that it is one and the same file.
+                let here = self.place.here(name);
+                if let Ok(Some(look)) = self.place.look(&here) {
+                    told.extend(look.dev.to_le_bytes());
+                    told.extend(look.inode.to_le_bytes());
+                }
+            }
+            self.out.message(kind::SUCCESS, &told);
         }
     }
 
@@ -950,7 +1020,17 @@ impl Generator<'_> {
     ) -> Result<(), Quit> {
         let (o, a) = (self.o, self.a);
         let here = self.place.here(name);
-        let own = look.filter(|look| look.is_file());
+        let mut own = look.filter(|look| look.is_file());
+        let old = if o.dry { None } else { self.old(&here, file, own, again) };
+        if own.is_some() && old.is_none() && !o.dry && (o.whole != Some(true) || o.append > 0) {
+            if let Err(e) = self.place.tree_at(&here, |entry| entry.open_read_nofollow()) {
+                let (reason, number) = (bu_sys::errno::reason(&e), e.raw_os_error().unwrap_or(0));
+                let name = self.place.tree.full(&here);
+                let text = format!("rsync: [{ROLE}] failed to open \"{}\", continuing: {reason} ({number})\n", Shown(&name));
+                self.say.error(text.as_bytes());
+                own = None;
+            }
+        }
         let mut flags = item::DATA;
         match own {
             Some(own) => {
@@ -964,12 +1044,8 @@ impl Generator<'_> {
             }
             None => flags |= item::NEW,
         }
-        let old = if o.dry { None } else { self.old(&here, file, own, again) };
-        if o.append > 0 && !again {
-            if let Some(own) = own.filter(|own| own.size >= file.size) {
-                let _ = own;
-                return self.leave(index, extra);
-            }
+        if o.append > 0 && !again && own.is_some_and(|own| own.size >= file.size) {
+            return self.leave(index, extra);
         }
         if !o.dry && o.is_relative() && own.is_none() && self.place.tree.folder(crate::tree::Tree::split(&here).0).is_err() {
             let _ = self.make_above(&here);
@@ -1197,7 +1273,7 @@ impl Generator<'_> {
                     self.say.line(format_args!("{} is uptodate", Shown(name)));
                 }
                 self.tell(index, name, file, extra, item::LOCAL | item::NAMED, Some(b""))?;
-                self.success(index);
+                self.success(index, name);
                 return Ok(());
             }
         }
@@ -1222,7 +1298,7 @@ impl Generator<'_> {
             }
         }
         self.tell(index, name, file, extra, flags, Some(done))?;
-        self.success(index);
+        self.success(index, name);
         Ok(())
     }
     /// The data of a file came, or, if it is not RIGHT, will not come.
@@ -1232,7 +1308,7 @@ impl Generator<'_> {
         let Some((files, at)) = self.find(index) else { return Ok(()) };
         let file = &files.items[at];
         if right {
-            self.success(index);
+            self.success(index, &files.name(file));
         }
         let Some(link) = files.extra(file).and_then(|extra| extra.link).filter(|_| self.o.hard_links) else { return Ok(()) };
         if right {
@@ -1266,6 +1342,10 @@ impl Generator<'_> {
     pub fn unread(&self) -> bool {
         self.say.io_error.load(Relaxed) & IO_ANY != 0
     }
+}
+/// Whether one of the folders above NAME is in the set.
+fn is_below(folders: &HashSet<Vec<u8>>, name: &[u8]) -> bool {
+    !folders.is_empty() && name.iter().enumerate().any(|(at, b)| *b == b'/' && folders.contains(&name[..at]))
 }
 fn numbers(w: &mut bu_rsync::wire::Writer, wanted: &[usize]) {
     let mut last = 0;

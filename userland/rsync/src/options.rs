@@ -116,7 +116,11 @@ pub struct Options {
     pub min_size: Option<i64>,
     pub ignore_missing: bool,
     pub delete_missing: bool,
+    /// Both ends are in this process.
+    pub local: bool,
     pub remove_source: bool,
+    /// Only what was sent is removed, and not what was there already.
+    pub remove_sent: bool,
     pub prune: bool,
 
     pub delete: Delete,
@@ -395,6 +399,9 @@ impl Options {
         };
         let size = |unit: f64, least: u64, zero: &str| -> Result<i64> {
             let n = crate::human::size(&value, unit).ok_or_else(|| usage(format!("rsync: {} is invalid", named())))?;
+            if n < 0 {
+                return Err(usage(format!("rsync: {} is too large", named())));
+            }
             if !zero.is_empty() && n != 0 && (n as u64) < least {
                 let least = crate::human::human(least as i64, 3);
                 return Err(usage(format!("rsync: {} is too small (min: {least} {zero})", named())));
@@ -526,7 +533,8 @@ impl Options {
             "rsync-path" => self.rsync_path = Some(value).filter(|path| !path.is_empty()),
             "existing" | "ignore-non-existing" => self.existing = true,
             "ignore-existing" => self.ignore_existing = true,
-            "remove-source-files" | "remove-sent-files" => self.remove_source = true,
+            "remove-source-files" => (self.remove_source, self.remove_sent) = (true, false),
+            "remove-sent-files" => (self.remove_source, self.remove_sent) = (true, true),
             "delete" => self.deletes(Delete::Some)?,
             "del" | "delete-during" => self.deletes(Delete::During)?,
             "delete-before" => self.deletes(Delete::Before)?,
@@ -586,16 +594,16 @@ impl Options {
             "compress-threads" | "zt" => drop(number()?),
             "skip-compress" => self.skip_compress = Some(value),
             "cvs-exclude" => self.cvs = true,
-            "filter" => self.rules.add(&value, rules::Way::Filter)?,
-            "exclude" => self.rules.add(&value, rules::Way::Exclude)?,
-            "include" => self.rules.add(&value, rules::Way::Include)?,
+            "filter" => self.rules.add(&value, rules::Way::Filter, self.from0)?,
+            "exclude" => self.rules.add(&value, rules::Way::Exclude, self.from0)?,
+            "include" => self.rules.add(&value, rules::Way::Include, self.from0)?,
             "exclude-from" => self.rules.file(&value, rules::Way::Exclude, self.from0)?,
             "include-from" => self.rules.file(&value, rules::Way::Include, self.from0)?,
             "F" => {
                 self.per_folder += 1;
                 match self.per_folder {
-                    1 => self.rules.add(b": /.rsync-filter", rules::Way::Filter)?,
-                    2 => self.rules.add(b"- .rsync-filter", rules::Way::Filter)?,
+                    1 => self.rules.add(b": /.rsync-filter", rules::Way::Filter, false)?,
+                    2 => self.rules.add(b"- .rsync-filter", rules::Way::Filter, false)?,
                     _ => {}
                 }
             }
@@ -699,11 +707,14 @@ impl Options {
         if self.help || self.version > 0 {
             return Ok(());
         }
+        if self.from0 {
+            self.rules.end_with_nul();
+        }
         let from = self.files_from.is_some();
         self.recursive |= self.archive && !from;
         if self.old_dirs && !self.recursive {
             self.recursive = true;
-            self.rules.add(b"- /*/*", rules::Way::Filter)?;
+            self.rules.add(b"- /*/*", rules::Way::Filter, false)?;
         }
         if from && !self.server {
             self.relative.get_or_insert(true);
@@ -764,8 +775,14 @@ impl Options {
             }
             self.partial = true;
         }
+        if self.server {
+            self.trim();
+        }
         if self.suffix.as_ref().is_some_and(Vec::is_empty) && self.backup && self.backup_dir.is_none() {
             return Err(usage("rsync: --suffix cannot be empty without a --backup-dir"));
+        }
+        if self.backup && self.suffix().is_empty() && self.backup_dir.as_deref().is_some_and(is_here) {
+            return Err(usage("rsync: --suffix cannot be empty when --backup-dir is the same as the dest dir"));
         }
         self.omit_dir_times |= self.backup && self.backup_dir.is_none();
         if self.super_user.is_some() {
@@ -799,6 +816,14 @@ impl Options {
         Ok(())
     }
 
+    /// The side that writes needs no slash behind the backup folder. The other one gets it as it was given.
+    pub fn trim(&mut self) {
+        if let Some(dir) = &mut self.backup_dir {
+            while dir.len() > 1 && dir.ends_with(b"/") {
+                dir.pop();
+            }
+        }
+    }
     pub fn is_relative(&self) -> bool {
         self.relative == Some(true)
     }
@@ -812,6 +837,10 @@ impl Options {
             None => b"~",
         }
     }
+}
+/// Whether a path is another word for where one is.
+fn is_here(path: &[u8]) -> bool {
+    !path.starts_with(b"/") && path.split(|b| *b == b'/').all(|part| part.is_empty() || part == b".")
 }
 fn missing(arg: &[u8]) -> Quit {
     usage(format!("rsync: {}: missing argument", Shown(arg)))

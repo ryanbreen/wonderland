@@ -140,6 +140,8 @@ pub struct Say {
     open: AtomicBool,
     /// Something was not copied.
     pub failed: AtomicU32,
+    /// Whether the files of a list are counted while it is made: no, not yet, or already.
+    counts: AtomicU32,
 }
 impl Say {
     pub fn new(o: &Options) -> Self {
@@ -158,6 +160,7 @@ impl Say {
             io_error: AtomicU32::new(0),
             open: AtomicBool::new(false),
             failed: AtomicU32::new(0),
+            counts: AtomicU32::new(0),
         }
     }
     pub fn log_to(&mut self, file: File) {
@@ -204,6 +207,29 @@ impl Say {
         out.extend_from_slice(bytes);
         if out.len() >= 4096 || self.now || self.lines && matches!(bytes.last(), Some(b'\n' | b'\r' | b' ')) {
             write_out(&mut out);
+        }
+    }
+    /// A list begins that comes in one piece. COUNTS says whether to show how far it is.
+    pub fn list(&self, what: &str, counts: bool) {
+        self.show(what.as_bytes());
+        self.flush_if_seen();
+        self.counts.store(u32::from(counts), Relaxed);
+    }
+    /// It has N files by now.
+    pub fn count(&self, n: usize) {
+        if n % 100 != 0 || self.counts.load(Relaxed) == 0 {
+            return;
+        }
+        let first = if self.counts.swap(2, Relaxed) == 1 { "\n" } else { "" };
+        self.show(format!("{first} {n} files...\r").as_bytes());
+        self.flush_if_seen();
+    }
+    /// It is whole, with N files.
+    pub fn listed(&self, n: usize) {
+        match (self.counts.swap(0, Relaxed), n) {
+            (0, _) => self.show(b"done\n"),
+            (_, 1) => self.show(b"1 file to consider\n"),
+            _ => self.show(format!("{n} files to consider\n").as_bytes()),
         }
     }
     /// End a line that is open.

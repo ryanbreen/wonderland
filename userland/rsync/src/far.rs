@@ -241,12 +241,15 @@ pub fn arguments(o: &Options, pull: bool, paths: &[Vec<u8>], quote: impl Fn(&[u8
         Some(Names::There(..)) => o.from0,
         None => false,
     } || !pull && o.from0 && matches!(o.files_from, Some(Names::There(..))), "--from0");
-    flag(&mut rest, o.remove_source, "--remove-source-files");
+    flag(&mut rest, o.remove_source, if o.remove_sent { "--remove-sent-files" } else { "--remove-source-files" });
     flag(&mut rest, push && o.preallocate, "--preallocate");
     flag(&mut rest, pull && o.copy_devices, "--copy-devices");
     flag(&mut rest, o.open_noatime, "--open-noatime");
     flag(&mut rest, push && o.mkpath, "--mkpath");
     flag(&mut rest, o.no_implied && o.is_relative(), "--no-implied-dirs");
+    // The other side takes the names of a list to be paths.
+    let list = matches!((&o.files_from, pull), (Some(Names::Here(_)), true) | (Some(Names::There(..)), _));
+    flag(&mut rest, list && !o.is_relative(), "--no-relative");
     if let Some(iconv) = &o.iconv {
         let theirs = iconv.splitn(2, |b| *b == b',').nth(1).unwrap_or(iconv);
         value(&mut rest, "--iconv", Some(theirs.to_vec()));

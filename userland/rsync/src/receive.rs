@@ -167,12 +167,11 @@ impl<'a> Receiver<'a> {
         if told && self.parts {
             self.say.line("receiving incremental file list");
         } else if told {
-            self.say.show(b"receiving file list ... ");
-            self.say.flush_if_seen();
+            self.say.list("receiving file list ... ", o.info[info::FLIST] > 1 || o.progress);
         }
         let first = self.list(from, i32::from(self.parts), None)?;
         if told && !self.parts {
-            self.say.line("done");
+            self.say.listed(first.items.len());
         }
         if first.items.is_empty() && !o.server {
             // The sender has ended after a list with nothing in it.
@@ -294,6 +293,7 @@ impl<'a> Receiver<'a> {
             if !takes {
                 file.marks |= mark::LEFT;
             }
+            self.say.count(files.items.len());
         };
         self.say.io_error.fetch_or(error as u32, Relaxed);
         if of.is_none() && !self.parts {
@@ -301,6 +301,10 @@ impl<'a> Receiver<'a> {
         }
         files.map_ids(self.o, &mut self.users, &mut self.groups);
         files.sort(a.protocol);
+        if self.o.prune {
+            let ask = Ask { side: Side::Receiver, root: b"", scope: None, dying: false, excluded: self.o.delete_excluded };
+            files.prune(|name| self.o.rules.say(&ask, name, true) == Some(false));
+        }
         (files.ahead, files.folders) = (self.count, self.folders.len());
         self.count += files.items.len();
         for file in files.items.iter().filter(|file| file.is_folder() && self.parts) {
@@ -308,7 +312,7 @@ impl<'a> Receiver<'a> {
         }
         if let Some(report) = &mut *lock(self.report) {
             report.stats.list_size += from.came() - before;
-            files.items.iter().filter(|file| !file.has(mark::DOUBLE)).for_each(|file| report.stats.listed(file));
+            files.items.iter().for_each(|file| report.stats.listed(file));
         }
         let files = Arc::new(files);
         self.lists.push_back(files.clone());
@@ -355,6 +359,9 @@ impl<'a> Receiver<'a> {
         let refuse = |what: &str| {
             Err(Quit::saying(2, "flist.c(1062)", format!("ERROR: rejecting {what} name: {} [Receiver]", Shown(name))))
         };
+        let reject = |what: &str, place: &'static str| {
+            Err(Quit::saying(4, place, format!("ERROR: rejecting {what} file-list name: {}", Shown(name))))
+        };
         let bad = |part: &[u8]| matches!(part, b"" | b".." | b".");
         if name != b"." && name.split(|b| *b == b'/').any(bad) {
             return refuse("an unsafe file-list");
@@ -367,12 +374,12 @@ impl<'a> Receiver<'a> {
         }
         if let Some(asked) = self.asked.as_ref().filter(|_| !o.trust) {
             if !self.was_asked(asked, name) {
-                return refuse("unrequested file-list");
+                return reject("unrequested", "flist.c(1370)");
             }
             let folder = entry.is_folder();
             let ask = Ask { side: Side::Sender, root: b"", scope: None, dying: false, excluded: false };
             if !o.rules.is_empty() && !o.rules.has_files() && name != b"." && !o.is_relative() && !o.rules.takes(&ask, name, folder) {
-                return refuse("excluded file-list");
+                return reject("excluded", "flist.c(1366)");
             }
         }
         Ok(!(o.safe_links && entry.kind() == list::LINK && is_unsafe(&entry.target, name)))

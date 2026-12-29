@@ -49,14 +49,13 @@ pub fn run(
     if told && parts {
         say.line("sending incremental file list");
     } else if told {
-        say.show(b"building file list ... ");
-        say.flush_if_seen();
+        say.list("building file list ... ", o.info[info::FLIST] > 1 || o.progress);
     }
     let counted = std::cell::RefCell::new(&mut stats);
     let mut source = Source::new(o, a, out, say, Box::new(|file| counted.borrow_mut().listed(file)));
     source.first(paths, names)?;
     if told && !parts {
-        say.line("done");
+        say.listed(source.count);
     }
     if o.server && source.lists.front().is_some_and(|list| list.items.is_empty()) {
         // There is nothing to ask for, and the client does not wait for more.
@@ -237,11 +236,12 @@ impl Sender<'_, '_> {
             if kind != kind::SUCCESS || !self.o.remove_source {
                 continue;
             }
-            let Ok(index) = <[u8; 4]>::try_from(&*bytes).map(i32::from_le_bytes) else { continue };
-            self.remove(index);
+            let Some((index, there)) = bytes.split_first_chunk::<4>() else { continue };
+            self.remove(i32::from_le_bytes(*index), there);
         }
     }
-    fn remove(&mut self, index: i32) {
+    /// The file has arrived, and what is THERE has these numbers of a device and an inode, if this is known.
+    fn remove(&mut self, index: i32, there: &[u8]) {
         let Some((list, at)) = self.find(index) else { return };
         let (files, roots) = match list {
             Some(list) => (&self.source.lists[list], &mut self.source.roots),
@@ -265,10 +265,19 @@ impl Sender<'_, '_> {
                 self.say.error(text.as_bytes());
                 return;
             }
+            Ok(look) if *there == [look.dev.to_le_bytes(), look.inode.to_le_bytes()].concat() => {
+                let text = format!("ERROR: Skipping sender remove of destination file: {}\n", Shown(&name));
+                self.say.failed.store(1, Relaxed);
+                self.say.error(text.as_bytes());
+                return;
+            }
             _ => {}
         }
         if let Err(e) = tree.at(&name, |entry| entry.remove(false)) {
-            return self.say.lost("sender", "sender_remove: unlink", Some(&tree.full(&name)), &e);
+            let (reason, number) = (bu_sys::errno::reason(&e), e.raw_os_error().unwrap_or(0));
+            self.say.failed.store(1, Relaxed);
+            let text = format!("rsync: [sender] sender failed to remove {}: {reason} ({number})\n", Shown(&name));
+            return self.say.error(text.as_bytes());
         }
         if self.o.info[info::REMOVE] > 0 {
             self.say.line(format_args!("sender removed {}", Shown(&name)));

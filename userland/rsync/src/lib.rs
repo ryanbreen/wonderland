@@ -110,7 +110,8 @@ fn close(out: &Out, protocol: i32, code: u8) {
 }
 
 /// The side that a client started. A LOCAL one is a thread of the client's process.
-fn serve(o: Options, to: To, from: From, stop: Stop, local: bool) -> u8 {
+fn serve(mut o: Options, to: To, from: From, stop: Stop, local: bool) -> u8 {
+    o.local = local;
     let say = Arc::new(Say::new(&o));
     let out = Out::new(to, o.timeout, o.bwlimit, stop.clone());
     let role = if o.sender { "sender" } else { "Receiver" };
@@ -143,8 +144,8 @@ fn talk(mut o: Options, out: &Out, mut from: In, say: &Arc<Say>, stop: &Stop, pr
     *protocol = a.protocol;
     say.connect(out.clone());
     begin::rules(&a, &mut o.rules, false, out, &mut from)?;
-    if o.cvs && (pull || o.delete != Delete::No) && pull {
-        o.rules.add_cvs()?;
+    if o.cvs && pull {
+        o.rules.add_cvs(false)?;
     }
     let mut paths = o.paths.clone();
     if paths.first().is_some_and(|path| path == b".") {
@@ -154,13 +155,13 @@ fn talk(mut o: Options, out: &Out, mut from: In, say: &Arc<Say>, stop: &Stop, pr
         let names = match &o.files_from {
             None => None,
             Some(_) if begin::names_cross(&o, true, true) => Some(begin::hear_names(&a, &mut from)?),
-            Some(Names::Here(name) | Names::There(_, name)) => Some(begin::names(name, o.from0)?),
+            Some(Names::Here(name) | Names::There(_, name)) => Some(begin::names(name, o.from0, false)?),
         };
         let paths = begin::expand(&o, paths);
         return send::run(&o, &a, out, &mut from, say, None, &paths, names);
     }
     if let Some(Names::Here(name)) = &o.files_from {
-        begin::tell_names(&a, &begin::names(name, o.from0)?, out);
+        begin::tell_names(&a, &begin::names(name, o.from0, true)?, out);
     }
     let dest = begin::expand(&o, paths).into_iter().next().unwrap_or_else(|| b".".to_vec());
     generate::run(&o, &a, out, from, say, None, &dest, None, stop).1.map(drop)
@@ -224,6 +225,16 @@ fn begin(o: &mut Options, say: &Arc<Say>, role: &mut &'static str, code: &mut u8
         return Err(no_daemon());
     }
     let pull = sources[0].is_some();
+    match (&o.files_from, sources[0].as_ref().or(there.as_ref())) {
+        (Some(Names::Here(name)), _) if name != b"-" => begin::can_open(name)?,
+        (Some(Names::There(..)), None) => {
+            return Err(Quit::usage("--files-from cannot be remote when the transfer is local", "main.c(1510)").of("sender"));
+        }
+        (Some(Names::There(host, _)), Some(place)) if !host.is_empty() && *host != place.host => {
+            return Err(Quit::usage("--files-from hostname is not the same as the transfer hostname", "main.c(1479)").of(if pull { "Receiver" } else { "sender" }));
+        }
+        _ => {}
+    }
     if pull && there.is_some() {
         return Err(Quit::usage("The source and destination cannot both be remote.", "main.c(1480)"));
     }
@@ -294,7 +305,7 @@ fn pushes(
     o: &mut Options, say: &Arc<Say>, there: Option<far::Place>, paths: Vec<Vec<u8>>, dest: Option<Vec<u8>>, code: &mut u8,
 ) -> Result<(), Quit> {
     if o.cvs {
-        o.rules.add_cvs()?;
+        o.rules.add_cvs(false)?;
     }
     begin::own_rules(o)?;
     let stop = Stop::default();
@@ -349,7 +360,12 @@ fn pushes(
         }
         drop(from);
         *code = thread.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic));
-        return result;
+        return result.map_err(|mut quit| {
+            if quit.code == 12 && *code != 0 {
+                quit.code = *code;
+            }
+            quit
+        });
     }
     drop(from);
     child.map_or(Ok(()), |child| wait(child, result, code))
@@ -367,7 +383,7 @@ fn push(
     begin::rules(&a, &mut o.rules, true, out, from)?;
     let names = match &o.files_from {
         None => None,
-        Some(Names::Here(name)) => Some(begin::names(name, o.from0)?),
+        Some(Names::Here(name)) => Some(begin::names(name, o.from0, false)?),
         Some(Names::There(..)) => Some(begin::hear_names(&a, from)?),
     };
     let mut report = Report::new(o, true, !local, say.has_log());
@@ -397,10 +413,11 @@ fn pulls(
         protocol = a.protocol;
         begin::rules(&a, &mut o.rules, true, &out, &mut from)?;
         if o.cvs {
-            o.rules.add_cvs()?;
+            o.rules.add_cvs(true)?;
+            o.rules.settle(a.protocol);
         }
         if let Some(Names::Here(name)) = &o.files_from {
-            begin::tell_names(&a, &begin::names(name, o.from0)?, &out);
+            begin::tell_names(&a, &begin::names(name, o.from0, true)?, &out);
         }
         let mut report = Report::new(o, false, true, say.has_log());
         report.agreed(a.protocol);
@@ -419,6 +436,7 @@ fn pulls(
             return wait(child, result, code);
         }
     };
+    o.trim();
     let (mut from, result) = generate::run(o, &a, &out, from, say, Some(report), dest, asked, &stop);
     let result = result.map(|report| {
         if let Some(mut report) = report {

@@ -26,6 +26,8 @@ struct Marks {
     receiver: bool,
     perishable: bool,
     xattr: bool,
+    /// The option -C made it. Protocols that lack a part of it go without.
+    own: bool,
 }
 /// Where a pattern with a slash at its beginning starts.
 #[derive(Clone, Debug)]
@@ -46,6 +48,8 @@ struct Rule {
 enum Kind {
     Match { base: Base, wild: bool, folder: bool, anchored: bool, parts: usize, deep: bool },
     PerFolder(Arc<Merge>),
+    /// `-C` as a rule: the names that CVS leaves out.
+    Cvs(Arc<[Rule]>),
 }
 /// A file with rules, which each folder can have.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -54,6 +58,8 @@ struct Merge {
     name: Vec<u8>,
     from: Option<Vec<u8>>,
     how: How,
+    /// --from0
+    nul: bool,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct How {
@@ -142,7 +148,7 @@ impl Rule {
             }
         };
         let path = path.strip_prefix(b"/").unwrap_or(path);
-        let hit = match (anchored, pattern.strip_suffix(b"/***")) {
+        let hit = match (anchored, pattern.strip_suffix(b"/***").filter(|text| !text.is_empty())) {
             (true, whole) => {
                 let whole = whole.map(|text| &text[1..]);
                 let rest = &pattern[1..];
@@ -311,10 +317,19 @@ struct Reading<'a> {
     how: How,
     /// The name of the file and the line, for a message.
     place: Option<(&'a [u8], usize)>,
-    /// The folder that the names of files in a merge file begin at.
-    folder: Option<&'a [u8]>,
+    /// The folder of a merge file, where a path in it begins, and that of the transfer, where a mere name is.
+    folder: Option<(&'a [u8], &'a [u8])>,
     /// A `!` was read: what the folders above say does not count.
     cleared: bool,
+    /// --from0: a NUL ends a line, and not a newline.
+    nul: bool,
+}
+/// How a message names a rule of a file.
+fn source(file: &[u8], line: usize) -> String {
+    match line {
+        0 => format!("<rule from {}>", Shown(file)),
+        line => format!("<rule from {} line {line}>", Shown(file)),
+    }
 }
 impl Rules {
     pub fn is_empty(&self) -> bool {
@@ -322,18 +337,18 @@ impl Rules {
     }
     fn plain() -> Reading<'static> {
         let base = Base::Transfer(Arc::from(&b""[..]));
-        Reading { base, how: How::default(), place: None, folder: None, cleared: false }
+        Reading { base, how: How::default(), place: None, folder: None, cleared: false, nul: false }
     }
-    pub fn add(&mut self, text: &[u8], way: Way) -> Result<(), Quit> {
-        let mut reading = Self::plain();
+    pub fn add(&mut self, text: &[u8], way: Way, nul: bool) -> Result<(), Quit> {
+        let mut reading = Reading { nul, ..Self::plain() };
         self.one(text, way, &mut reading)
     }
     /// The rules of --exclude-from and --include-from, or `.` in a rule.
     pub fn file(&mut self, name: &[u8], way: Way, nul: bool) -> Result<(), Quit> {
-        let mut reading = Self::plain();
-        self.from_file(name, way, nul, &mut reading)
+        let mut reading = Reading { nul, ..Self::plain() };
+        self.from_file(name, way, &mut reading)
     }
-    fn from_file(&mut self, name: &[u8], way: Way, nul: bool, reading: &mut Reading<'_>) -> Result<(), Quit> {
+    fn from_file(&mut self, name: &[u8], way: Way, reading: &mut Reading<'_>) -> Result<(), Quit> {
         let mut text = Vec::new();
         let result = match name {
             b"-" => io::stdin().read_to_end(&mut text),
@@ -341,47 +356,49 @@ impl Rules {
         };
         if let Err(e) = result {
             let (reason, number) = (bu_sys::errno::reason(&e), e.raw_os_error().unwrap_or(0));
-            let text = format!("rsync: [client] failed to open exclude file {}: {reason} ({number})", Shown(name));
+            // The name in a file is not shown: that file can be one that the user may not read.
+            let what = if way == Way::Include { "include" } else { "exclude" };
+            let text = match reading.place {
+                Some((file, line)) => format!("failed to open {what} file {}", source(file, line)),
+                None => format!("rsync: [client] failed to open {what} file {}: {reason} ({number})", Shown(name)),
+            };
             return Err(Quit::saying(11, "exclude.c(1719)", text));
         }
-        self.text(&text, name, way, nul, reading)
+        self.text(&text, name, way, reading)
     }
-    fn text(&mut self, text: &[u8], name: &[u8], way: Way, nul: bool, reading: &mut Reading<'_>) -> Result<(), Quit> {
-        let how = reading.how;
+    fn text(&mut self, text: &[u8], name: &[u8], way: Way, reading: &mut Reading<'_>) -> Result<(), Quit> {
+        let (how, nul) = (reading.how, reading.nul);
         if how.words {
-            let mut words = text.split(u8::is_ascii_whitespace).filter(|word| !word.is_empty());
-            while let Some(word) = words.next() {
-                let mut word = word.to_vec();
-                if how.only.is_none() && !how.cvs && way == Way::Filter && word != b"!" {
-                    // The space behind the prefix does not end the word.
-                    if let Some(next) = words.next() {
-                        word.push(b' ');
-                        word.extend_from_slice(next);
-                    }
-                }
-                self.one(&word, way, reading)?;
+            for word in text.split(u8::is_ascii_whitespace).filter(|word| !word.is_empty()) {
+                let mut inner = Reading { base: reading.base.clone(), place: Some((name, 0)), cleared: false, ..*reading };
+                self.one(word, way, &mut inner)?;
+                reading.cleared |= inner.cleared;
             }
             return Ok(());
         }
         for (i, line) in text.split(|b| if nul { *b == 0 } else { matches!(b, b'\n' | b'\r') }).enumerate() {
+            // Nothing counts behind a NUL in a line.
+            let line = line.split(|b| *b == 0).next().unwrap_or_default();
             if line.is_empty() || !nul && matches!(line[0], b'#' | b';') {
                 continue;
             }
-            self.one(line, way, &mut Reading {
+            let mut inner = Reading {
                 base: reading.base.clone(),
                 how,
                 place: Some((name, i + 1)),
                 folder: reading.folder,
                 cleared: false,
-            })?;
-            reading.cleared |= line == b"!" || way == Way::Filter && how.only.is_none() && line == b"clear";
+                nul,
+            };
+            self.one(line, way, &mut inner)?;
+            reading.cleared |= inner.cleared;
         }
         Ok(())
     }
     /// Take one rule.
     fn one(&mut self, text: &[u8], way: Way, reading: &mut Reading<'_>) -> Result<(), Quit> {
         let named = || match reading.place {
-            Some((file, line)) => format!("<rule from {} line {line}>", Shown(file)),
+            Some((file, line)) => source(file, line),
             None => Shown(text).to_string(),
         };
         let only = match way {
@@ -430,7 +447,7 @@ impl Rules {
         at += usize::from(text.get(at) == Some(&b','));
         let merge = matches!(letter, b'.' | b':');
         let mut how = How { marks: reading.how.marks, ..How::default() };
-        let mut all_cvs = false;
+        let mut cvs = false;
         let sided = how.marks.sender || how.marks.receiver;
         let mut sides = false;
         while let Some(mark) = text.get(at).filter(|b| !matches!(b, b' ' | b'_')) {
@@ -442,16 +459,19 @@ impl Rules {
                 b'r' if b"-+.:".contains(&letter) => (marks.receiver, sides) = (true, true),
                 b'p' => marks.perishable = true,
                 b'x' => marks.xattr = true,
-                b'C' if merge => (how.cvs, how.alone, how.words, how.only) = (true, true, true, Some(false)),
-                b'C' => all_cvs = true,
-                b'-' if merge => how.only = Some(false),
-                b'+' if merge => how.only = Some(true),
+                b'C' if merge && how.only.is_none() => (how.cvs, how.alone, how.words, how.only) = (true, true, true, Some(false)),
+                b'C' if b"-+".contains(&letter) && !cvs => cvs = true,
+                b'-' if merge && how.only.is_none() => how.only = Some(false),
+                b'+' if merge && how.only.is_none() => how.only = Some(true),
                 b'e' if merge => how.hidden = true,
                 b'n' if merge => how.alone = true,
                 b'w' if merge => how.words = true,
                 _ => {
                     let mark = char::from(*mark);
-                    let text = format!("invalid modifier '{mark}' at position {at} in filter rule: {}", named());
+                    let text = match reading.place {
+                        Some(_) => format!("invalid modifier in filter rule: {}", named()),
+                        None => format!("invalid modifier '{mark}' at position {at} in filter rule: {}", named()),
+                    };
                     return Err(Quit::usage(text, "exclude.c(1379)"));
                 }
             }
@@ -466,8 +486,9 @@ impl Rules {
         if sided && sides {
             return Err(wrong(format!("specified-side merge file contains specified-side filter: {}", named())));
         }
-        if all_cvs {
-            self.cvs();
+        if cvs {
+            let list = Self::cvs(letter == b'+', how.marks, how.marks).list.into();
+            self.list.push(Rule { include: letter == b'+', marks: how.marks, pattern: pattern.to_vec(), kind: Kind::Cvs(list) });
             return Ok(());
         }
         if pattern.is_empty() && !(merge && how.cvs) {
@@ -486,46 +507,82 @@ impl Rules {
         }
         if letter == b'.' {
             let mut inner = Reading {
-                base: reading.base.clone(), how, place: None, folder: reading.folder, cleared: false,
+                base: reading.base.clone(), how, place: reading.place, folder: reading.folder, cleared: false, nul: reading.nul,
             };
             let joined = match reading.folder {
-                Some(folder) if !pattern.starts_with(b"/") => [folder, b"/", pattern].concat(),
+                Some((folder, root)) if !pattern.starts_with(b"/") => {
+                    [if name.len() < pattern.len() { folder } else { root }, b"/", pattern].concat()
+                }
                 _ => pattern.to_vec(),
             };
-            return self.from_file(&joined, Way::Filter, false, &mut inner);
+            self.from_file(&joined, Way::Filter, &mut inner)?;
+            reading.cleared |= inner.cleared;
+            return Ok(());
         }
         let from = (name.len() < pattern.len()).then(|| pattern[..pattern.len() - name.len()].to_vec());
         let marks = how.marks;
-        let merge = Merge { name: name.to_vec(), from, how };
+        let merge = Merge { name: name.to_vec(), from, how, nul: reading.nul };
         self.list.push(Rule { include: false, marks, pattern: pattern.to_vec(), kind: Kind::PerFolder(Arc::new(merge)) });
         Ok(())
     }
     /// Take a rule as a client sent it.
     pub fn learn(&mut self, rule: &[u8], protocol: i32) -> Result<(), Quit> {
-        self.add(rule, if protocol >= 29 { Way::Filter } else { Way::Exclude })
+        self.add(rule, if protocol >= 29 { Way::Filter } else { Way::Exclude }, false)
     }
     /// The names that CVS leaves out, those of the user, and those of CVSIGNORE.
-    fn cvs(&mut self) {
+    fn cvs(include: bool, marks: Marks, own: Marks) -> Self {
         let base = Self::plain().base;
-        let marks = Marks { perishable: true, ..Marks::default() };
+        let mut rules = Self::default();
         let mut words = |text: &[u8], marks: Marks| {
             for word in text.split(u8::is_ascii_whitespace).filter(|word| !word.is_empty()) {
-                self.list.push(Rule::new(false, marks, word, &base));
+                match word {
+                    b"!" => rules.list.clear(),
+                    word => rules.list.push(Rule::new(include, marks, word, &base)),
+                }
             }
         };
-        words(CVS, marks);
+        words(CVS, Marks { perishable: true, own: true, ..own });
         if let Some(home) = std::env::var_os("HOME").filter(|home| !home.is_empty()) {
             words(&std::fs::read(std::path::Path::new(&home).join(".cvsignore")).unwrap_or_default(), marks);
         }
         if let Some(more) = std::env::var_os("CVSIGNORE") {
             words(more.as_encoded_bytes(), marks);
         }
+        rules
     }
     /// What -C adds behind all other rules.
-    pub fn add_cvs(&mut self) -> Result<(), Quit> {
-        self.add(b":C", Way::Filter)?;
-        self.cvs();
+    /// They are for BOTH sides even with --delete-excluded if this side alone knows of them.
+    pub fn add_cvs(&mut self, both: bool) -> Result<(), Quit> {
+        let marks = Marks { sender: both, receiver: both, ..Marks::default() };
+        self.add(b":C", Way::Filter, false)?;
+        if let Some(Rule { marks: at, .. }) = self.list.last_mut() {
+            *at = Marks { own: true, ..marks };
+        }
+        self.list.extend(Self::cvs(false, marks, marks).list);
         Ok(())
+    }
+    /// What the protocol, once it is known, changes: before 30 no rule of -C is perishable.
+    pub fn settle(&mut self, protocol: i32) {
+        if protocol >= 30 {
+            return;
+        }
+        for rule in &mut self.list {
+            rule.marks.perishable &= !rule.marks.own;
+            if let Kind::Cvs(list) = &mut rule.kind {
+                *list = list.iter().cloned().map(|mut rule| {
+                    rule.marks.perishable &= !rule.marks.own;
+                    rule
+                }).collect();
+            }
+        }
+    }
+    /// --from0 counts for the files in folders too, wherever it was given.
+    pub fn end_with_nul(&mut self) {
+        for rule in &mut self.list {
+            if let Kind::PerFolder(merge) = &mut rule.kind {
+                Arc::make_mut(merge).nul = true;
+            }
+        }
     }
 
     /// The first rule that says something decides: true to take NAME, and false to leave it out.
@@ -558,60 +615,48 @@ impl Rules {
     fn merges(&self) -> impl Iterator<Item = &Arc<Merge>> {
         self.list.iter().filter_map(|rule| match &rule.kind {
             Kind::PerFolder(merge) => Some(merge),
-            Kind::Match { .. } => None,
+            _ => None,
         })
     }
     /// The rules above the folder ROOT of this computer, where the transfer begins.
     pub fn above(&self, root: &[u8]) -> Result<Option<Arc<Scope>>, Quit> {
-        let mut scope: Option<Arc<Scope>> = None;
         let whole = std::fs::canonicalize(bu_sys::os_str(root)).unwrap_or_default();
         let whole = whole.as_os_str().as_encoded_bytes();
-        let starts: Vec<Option<Vec<u8>>> = self
-            .merges()
-            .map(|merge| {
-                let from = merge.from.as_ref()?;
-                let start = match from.starts_with(b"/") {
-                    true => from.clone(),
-                    false => [whole, b"/", from].concat(),
-                };
-                let start = std::fs::canonicalize(bu_sys::os_str(&start)).ok()?.into_os_string().into_encoded_bytes();
-                Some(start)
-            })
-            .collect();
-        if starts.iter().all(Option::is_none) {
-            return Ok(None);
-        }
-        let mut ends: Vec<usize> = whole.iter().enumerate().filter(|(_, b)| **b == b'/').map(|(at, _)| at).collect();
-        ends.dedup();
-        for end in ends {
-            let folder = if end == 0 { &b"/"[..] } else { &whole[..end] };
-            let mut next = Scope { up: scope.clone(), ..Scope::default() };
-            for (merge, start) in std::iter::zip(self.merges(), &starts) {
-                if start.as_ref().is_some_and(|start| folder.starts_with(start)) {
-                    let at = Base::Here(Arc::from(if end == 0 { &b""[..] } else { folder }));
-                    next.read(merge, folder, at)?;
-                }
-            }
-            if !next.lists.is_empty() {
-                scope = Some(Arc::new(next));
-            }
-        }
-        Ok(scope)
+        let merges: Vec<_> = self.merges().cloned().collect();
+        parents(&merges, whole, whole, None)
     }
     /// The rules in the folder PATH, which is NAME in the transfer, on top of those above it.
     pub fn enter(&self, up: Option<&Arc<Scope>>, path: &[u8], name: &[u8]) -> Result<Option<Arc<Scope>>, Quit> {
-        let mut next = Scope { up: up.cloned(), ..Scope::default() };
         let name = if name == b"." { b"" } else { name };
-        let mut more = Vec::new();
+        let root = path.strip_suffix(name).unwrap_or(path);
+        let mut merges: Vec<Arc<Merge>> = self.merges().cloned().collect();
         let mut at = up;
         while let Some(scope) = at {
-            more.extend(scope.more.iter().cloned());
+            merges.extend(scope.more.iter().cloned());
             at = scope.up.as_ref();
         }
-        for merge in self.merges().chain(&more) {
-            next.read(merge, path, Base::Transfer(Arc::from(name)))?;
+        let mut next = Scope { up: up.cloned(), ..Scope::default() };
+        let mut done = 0;
+        while done < merges.len() {
+            let known = merges.len();
+            for merge in &merges[done..] {
+                next.read(merge, path, root, Base::Transfer(Arc::from(name)))?;
+            }
+            // A file that a rule in one of these names is looked for at once, and in the folders above where it says so.
+            let new: Vec<_> = next.more.iter().filter(|merge| !merges.contains(merge)).cloned().collect();
+            merges.extend(new);
+            if merges.len() > known && merges[known..].iter().any(|merge| merge.from.is_some()) {
+                let whole = std::fs::canonicalize(bu_sys::os_str(root)).unwrap_or_default();
+                let whole = whole.as_os_str().as_encoded_bytes();
+                let over = crate::tree::Tree::split(name).0;
+                let end = if over.is_empty() { whole.to_vec() } else { [whole, b"/", over].concat() };
+                next.up = parents(&merges[known..], whole, &end, next.up.take())?;
+            }
+            done = known;
         }
-        Ok(match next.lists.is_empty() {
+        // Rules that are not inherited count in their own folder alone.
+        let alone = merges.iter().any(|merge| merge.how.alone);
+        Ok(match next.lists.is_empty() && !alone {
             true => up.cloned(),
             false => Some(Arc::new(next)),
         })
@@ -621,6 +666,12 @@ impl Rules {
     pub fn told(&self, protocol: i32, to: Side, excluded: bool) -> Result<Vec<Vec<u8>>, Quit> {
         let mut out = Vec::new();
         for rule in &self.list {
+            if let Kind::Cvs(list) = &rule.kind {
+                if to == Side::Receiver || protocol < 29 {
+                    out.extend(Self { list: list.to_vec() }.told(protocol, to, excluded)?);
+                    continue;
+                }
+            }
             let marks = &rule.marks;
             let both = !marks.sender && !marks.receiver;
             let counts = match to {
@@ -630,30 +681,26 @@ impl Rules {
             if !counts {
                 continue;
             }
-            let Kind::Match { .. } = &rule.kind else {
-                let Kind::PerFolder(merge) = &rule.kind else { continue };
-                let mut text = vec![b':'];
-                let how = &merge.how;
-                if how.cvs {
-                    text.push(b'C');
-                } else {
-                    let known = [(how.words, b'w'), (how.alone, b'n')];
-                    text.extend(how.only.map(|include| if include { b'+' } else { b'-' }));
-                    text.extend(known.iter().filter(|(yes, _)| *yes).map(|(_, mark)| *mark));
-                }
-                text.extend(marks.letters(protocol));
-                text.push(b' ');
-                text.extend_from_slice(&rule.pattern);
-                if protocol < 29 {
-                    return Err(modern());
-                }
-                out.push(text);
-                continue;
+            let (first, mut inner) = match &rule.kind {
+                Kind::PerFolder(_) => (b':', Vec::new()),
+                _ => (if rule.include { b'+' } else { b'-' }, Vec::new()),
             };
-            let letters = marks.letters(protocol);
+            match &rule.kind {
+                Kind::PerFolder(_) if protocol < 29 && marks.own => continue,
+                Kind::PerFolder(_) if protocol < 29 => return Err(modern()),
+                Kind::PerFolder(merge) if !merge.how.cvs => {
+                    let how = &merge.how;
+                    inner.extend([(how.alone, b'n'), (how.words, b'w')].iter().filter(|(yes, _)| *yes).map(|(_, mark)| *mark));
+                    inner.extend(how.only.map(|include| if include { b'+' } else { b'-' }));
+                }
+                Kind::PerFolder(_) | Kind::Cvs(_) => inner.push(b'C'),
+                Kind::Match { .. } => {}
+            }
+            if protocol < 30 && marks.perishable && to == Side::Receiver {
+                return Err(modern());
+            }
             if protocol < 29 {
-                let side = marks.sender || marks.receiver;
-                if marks.absolute || marks.not || marks.xattr || side {
+                if marks.absolute || marks.not || marks.xattr {
                     return Err(modern());
                 }
                 out.push(match rule.include {
@@ -665,8 +712,8 @@ impl Rules {
                 });
                 continue;
             }
-            let mut text = vec![if rule.include { b'+' } else { b'-' }];
-            text.extend(letters);
+            let mut text = vec![first];
+            marks.letters(protocol, &inner, &mut text);
             text.push(b' ');
             text.extend_from_slice(&rule.pattern);
             out.push(text);
@@ -675,21 +722,20 @@ impl Rules {
     }
 }
 fn modern() -> Quit {
-    Quit::saying(2, "exclude.c(1949)", "filter rules are too modern for remote rsync.")
+    Quit::saying(2, "exclude.c(1926)", "filter rules are too modern for remote rsync.")
 }
 impl Marks {
-    fn letters(&self, protocol: i32) -> impl Iterator<Item = u8> {
-        [
-            (self.absolute, b'/'),
-            (self.not, b'!'),
-            (self.sender, b's'),
-            (self.receiver, b'r'),
-            (self.xattr, b'x'),
+    /// The letters of a rule in their order. INNER are those of a merge file.
+    fn letters(&self, protocol: i32, inner: &[u8], text: &mut Vec<u8>) {
+        let mut add = |all: &[(bool, u8)]| text.extend(all.iter().filter(|(yes, _)| *yes).map(|(_, mark)| *mark));
+        // -C gives the same rules to both sides. The marks are its own.
+        let sides = !self.own;
+        add(&[(self.absolute, b'/'), (self.not, b'!')]);
+        inner.iter().for_each(|b| add(&[(true, *b)]));
+        add(&[
+            (self.xattr, b'x'), (self.sender && sides, b's'), (self.receiver && sides, b'r'),
             (self.perishable && protocol >= 30, b'p'),
-        ]
-        .into_iter()
-        .filter(|(yes, _)| *yes)
-        .map(|(_, mark)| mark)
+        ]);
     }
 }
 /// Who asks for a verdict, and where.
@@ -705,6 +751,12 @@ pub struct Ask<'a> {
 }
 fn first(rules: &[Rule], ask: &Ask<'_>, name: &[u8], folder: bool) -> Option<bool> {
     for rule in rules {
+        if let Kind::Cvs(list) = &rule.kind {
+            match first(list, ask, name, folder) {
+                None => continue,
+                said => return said,
+            }
+        }
         let Kind::PerFolder(merge) = &rule.kind else {
             if rule.counts(ask.side, ask.dying, ask.excluded) && rule.hits(name, folder, ask.root) {
                 return Some(rule.include);
@@ -729,15 +781,54 @@ fn first(rules: &[Rule], ask: &Ask<'_>, name: &[u8], folder: bool) -> Option<boo
     }
     None
 }
+/// The rules of the files MERGES in the folders from where each says down to END. WHOLE is where the transfer begins.
+fn parents(merges: &[Arc<Merge>], whole: &[u8], end: &[u8], up: Option<Arc<Scope>>) -> Result<Option<Arc<Scope>>, Quit> {
+    let starts: Vec<Option<Vec<u8>>> = merges
+        .iter()
+        .map(|merge| {
+            let from = merge.from.as_ref()?;
+            if from.starts_with(b"../") {
+                // Only the folder where the transfer begins is looked at.
+                return Some(whole.to_vec());
+            }
+            let start = if from.starts_with(b"/") { from.clone() } else { [whole, b"/", from].concat() };
+            Some(std::fs::canonicalize(bu_sys::os_str(&start)).ok()?.into_os_string().into_encoded_bytes())
+        })
+        .collect();
+    let mut scope = up;
+    if starts.iter().all(Option::is_none) {
+        return Ok(scope);
+    }
+    let mut ends: Vec<usize> = end.iter().enumerate().filter(|(_, b)| **b == b'/').map(|(at, _)| at).collect();
+    if end.len() > 1 {
+        ends.push(end.len());
+    }
+    for at in ends {
+        let folder = if at == 0 { &b"/"[..] } else { &end[..at] };
+        let mut next = Scope { up: scope.clone(), ..Scope::default() };
+        for (merge, start) in std::iter::zip(merges, &starts) {
+            let below = |start: &Vec<u8>| {
+                folder.strip_prefix(&start[..]).is_some_and(|rest| rest.is_empty() || rest[0] == b'/' || start == b"/")
+            };
+            if start.as_ref().is_some_and(below) {
+                next.read(merge, folder, whole, Base::Here(Arc::from(if at == 0 { &b""[..] } else { folder })))?;
+            }
+        }
+        if !next.lists.is_empty() {
+            scope = Some(Arc::new(next));
+        }
+    }
+    Ok(scope)
+}
 impl Scope {
-    fn read(&mut self, merge: &Arc<Merge>, folder: &[u8], base: Base) -> Result<(), Quit> {
+    fn read(&mut self, merge: &Arc<Merge>, folder: &[u8], root: &[u8], base: Base) -> Result<(), Quit> {
         let path = [folder, b"/", &merge.name].concat();
         let Ok(text) = std::fs::read(bu_sys::os_str(&path)) else {
             return Ok(());
         };
         let mut rules = Rules::default();
-        let mut reading = Reading { base, how: merge.how, place: None, folder: Some(folder), cleared: false };
-        rules.text(&text, &path, Way::Filter, false, &mut reading)?;
+        let mut reading = Reading { base, how: merge.how, place: None, folder: Some((folder, root)), cleared: false, nul: merge.nul };
+        rules.text(&text, &path, Way::Filter, &mut reading)?;
         self.more.extend(rules.merges().cloned());
         self.lists.push((merge.clone(), rules.list, reading.cleared));
         Ok(())
@@ -770,7 +861,7 @@ mod tests {
             ("-C", "a b c d d/a d/b d/e d/e/a d/e/f"),
         ] {
             let mut rules = Rules::default();
-            rules.add(rule.as_bytes(), Way::Filter).unwrap_or_else(|quit| panic!("{rule}: {}", quit.said));
+            rules.add(rule.as_bytes(), Way::Filter, false).unwrap_or_else(|quit| panic!("{rule}: {}", quit.said));
             let ask = Ask { side: Side::Sender, root: b"/w/s", scope: None, dying: false, excluded: false };
             let mut gone: Vec<&str> = Vec::new();
             let mut kept = Vec::new();

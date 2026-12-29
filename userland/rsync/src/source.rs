@@ -37,6 +37,8 @@ pub struct Root {
     /// How the user wrote it, for `%f`.
     pub shown: Vec<u8>,
     scope: Option<Arc<Scope>>,
+    /// What is in it is sent, and not only something below: its own rules count.
+    inside: bool,
     dev: u64,
     /// The names begin with a slash.
     rooted: bool,
@@ -169,7 +171,10 @@ impl<'a> Source<'a> {
             self.failed(IO_VANISHED);
             return self.say.error(format!("file has vanished: \"{}\"\n", Shown(full)).as_bytes());
         }
-        self.failed(IO_ANY);
+        if e.kind() != io::ErrorKind::NotFound {
+            self.failed(IO_ANY);
+        }
+        // A name that the user gave and that is not there stops no deleting; it only counts for the status.
         self.say.lost("sender", what, Some(full), e);
     }
     /// The number of the root for DIR, which the user wrote so.
@@ -180,7 +185,7 @@ impl<'a> Source<'a> {
         }
         let (o, follow) = (self.o, self.o.copy_links || self.o.copy_dirlinks || self.o.copy_unsafe);
         let named = if dir.is_empty() { b"." } else { dir };
-        let tree = match Tree::new(named.to_vec(), follow) {
+        let tree = match Tree::new(named.to_vec(), follow).and_then(|tree| tree.enter().map(|()| tree)) {
             Ok(mut tree) => {
                 tree.path = full;
                 tree
@@ -193,7 +198,7 @@ impl<'a> Source<'a> {
         };
         let dev = tree.top().metadata().map_or(0, |m| Look::from(m).dev);
         let scope = if o.rules.has_files() { o.rules.above(&tree.path)? } else { None };
-        self.roots.push(Root { tree, shown: dir.to_vec(), scope, dev, rooted });
+        self.roots.push(Root { tree, shown: dir.to_vec(), scope, inside: false, dev, rooted });
         Ok(Some(self.roots.len() as u16 - 1))
     }
 
@@ -209,6 +214,9 @@ impl<'a> Source<'a> {
             }
             Some(names) => {
                 let base = paths.first().cloned().unwrap_or_default();
+                if self.root(&base, false)?.is_none() {
+                    return Err(Quit::new(3, "flist.c(2791)"));
+                }
                 for name in names {
                     // Nothing leads above the folder that the names begin at.
                     let mut inside: Vec<&[u8]> = Vec::new();
@@ -263,6 +271,7 @@ impl<'a> Source<'a> {
                 dir.pop();
             }
             let Some(root) = self.root(&join(&dir), false)? else { return Ok(()) };
+            self.roots[usize::from(root)].inside |= contents;
             wanted.push(Wanted { root, name: name.to_vec(), implied: false, contents: true });
             return Ok(());
         }
@@ -285,12 +294,22 @@ impl<'a> Source<'a> {
         }
         let Some(root) = self.root(&join(dir), rooted)? else { return Ok(()) };
         if parts.is_empty() {
+            self.roots[usize::from(root)].inside = true;
             wanted.push(Wanted { root, name: b".".to_vec(), implied: false, contents: true });
             return Ok(());
         }
         let name = parts.join(&b'/');
+        // A link on the way is taken for the folder that it leads to, because the user has named it.
+        for end in 1..parts.len() {
+            let on_the_way = parts[..end].join(&b'/');
+            if matches!(self.look(root, &on_the_way, true), Some(Ok(look)) if look.is_link()) {
+                self.roots[usize::from(root)].tree.also(&on_the_way);
+            }
+        }
         // The folders on the way are listed only if the end of it is.
-        if !self.o.no_implied && parts.len() > 1 && self.look(root, &name, true).is_some_and(|found| found.is_ok()) {
+        let with_way = !self.o.no_implied || self.a.protocol >= 30;
+        let there = |found: Option<io::Result<Look>>| found.is_some_and(|found| found.is_ok());
+        if with_way && parts.len() > 1 && (self.o.delete_missing || there(self.look(root, &name, true))) {
             let folder = matches!(self.look(root, &name, true), Some(Ok(look)) if look.is_folder());
             if self.takes(root, None, &name, folder) {
                 for end in 1..parts.len() {
@@ -309,7 +328,7 @@ impl<'a> Source<'a> {
     /// Keep a name for the list of its folder.
     fn put(&mut self, it: Wanted, first: &mut Vec<Wanted>) {
         match it.name.iter().rposition(|b| *b == b'/') {
-            Some(at) if self.parts && !self.o.no_implied => self.named.entry(it.name[..at].to_vec()).or_default().push(it),
+            Some(at) if self.parts => self.named.entry(it.name[..at].to_vec()).or_default().push(it),
             _ => first.push(it),
         }
     }
@@ -319,6 +338,9 @@ impl<'a> Source<'a> {
         let mut scope = at.scope.clone();
         if !self.o.rules.has_files() || name == b"." {
             return Ok(scope);
+        }
+        if at.inside {
+            scope = self.o.rules.enter(scope.as_ref(), &at.tree.path, b".")?;
         }
         for (end, _) in name.iter().enumerate().filter(|(_, b)| **b == b'/') {
             scope = self.o.rules.enter(scope.as_ref(), &at.tree.full(&name[..end]), &name[..end])?;
@@ -336,6 +358,9 @@ impl<'a> Source<'a> {
         let tree = &mut self.roots[usize::from(root)].tree;
         let look = if name == b"." { tree.top().metadata().map(Look::from) } else { tree.status(name).map(Look::from) };
         let look = match look {
+            Ok(look) if look.is_link() && tree.is_named(name) => {
+                return Some(tree.folder(name).and_then(std::fs::File::metadata).map(Look::from));
+            }
             Ok(look) if look.is_link() => look,
             look => return Some(look),
         };
@@ -374,7 +399,7 @@ impl<'a> Source<'a> {
         let through = self.o.copy_links;
         let look = match self.look(root, &name, through).or_else(|| through.then(|| Err(io::Error::from_raw_os_error(2)))) {
             None => return Ok(()),
-            Some(Err(e)) if e.kind() == io::ErrorKind::NotFound && (self.o.ignore_missing || self.o.delete_missing) => {
+            Some(Err(e)) if !implied && e.kind() == io::ErrorKind::NotFound && (self.o.ignore_missing || self.o.delete_missing) => {
                 if self.o.delete_missing {
                     let gone = Entry { name, ..Entry::default() };
                     self.write(&gone, root, files);
@@ -382,12 +407,12 @@ impl<'a> Source<'a> {
                 return Ok(());
             }
             Some(Err(e)) => {
-                self.lost("link_stat", &full, &e);
+                self.lost(if implied { "stat" } else { "link_stat" }, &full, &e);
                 return Ok(());
             }
             Some(Ok(look)) => look,
         };
-        if look.is_folder() && !self.o.takes_folders() {
+        if look.is_folder() && !implied && !self.o.takes_folders() {
             if self.o.info[info::NONREG] > 0 {
                 self.say.line(format_args!("skipping directory {}", Shown(&name)));
             }
@@ -407,7 +432,7 @@ impl<'a> Source<'a> {
         if self.o.one_system > 0 && within && look.dev != self.roots[usize::from(root)].dev {
             let at = &self.roots[usize::from(root)];
             let tree = at.tree.again().map_err(|_| Quit::new(3, "flist.c(2905)"))?;
-            let at = Root { tree, shown: at.shown.clone(), scope: at.scope.clone(), dev: look.dev, rooted: at.rooted };
+            let at = Root { tree, shown: at.shown.clone(), scope: at.scope.clone(), inside: at.inside, dev: look.dev, rooted: at.rooted };
             root = self.roots.len() as u16;
             self.roots.push(at);
         }
@@ -611,6 +636,7 @@ impl<'a> Source<'a> {
         let (a, start) = (self.a, files.start);
         let writer = &mut self.writer;
         self.out.put(|w| writer.write(w, a, start, e));
+        self.say.count(files.items.len());
         let file = files.add(e);
         file.root = root;
     }
@@ -631,10 +657,8 @@ impl<'a> Source<'a> {
         self.waiting += files.items.len();
         let mut pending: Vec<Pending> = Vec::new();
         for (i, file) in files.items.iter().enumerate() {
-            if !file.has(mark::DOUBLE) {
-                (self.listed)(file);
-                self.size += if file.is_file() || file.is_link() { file.size.max(0) as u64 } else { 0 };
-            }
+            (self.listed)(file);
+            self.size += if file.is_file() || file.is_link() { file.size.max(0) as u64 } else { 0 };
             if !file.is_folder() {
                 continue;
             }
@@ -649,7 +673,8 @@ impl<'a> Source<'a> {
             let scope = self.scope(file.root, &name)?;
             match pending.last_mut() {
                 Some(last) if file.has(mark::DOUBLE) && last.own.0 == name => {
-                    if !file.has(mark::EMPTY) {
+                    // The same folder can be named twice.
+                    if !file.has(mark::EMPTY) && last.from.iter().all(|(root, _)| *root != file.root) {
                         last.from.push((file.root, scope));
                     }
                 }

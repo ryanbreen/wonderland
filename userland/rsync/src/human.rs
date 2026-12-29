@@ -47,7 +47,7 @@ pub fn human_part(n: f64, level: u8) -> String {
 }
 
 /// A SIZE of the command line: a number that may have a point, a unit, and a +1 or a -1 behind it.
-/// Without a unit it counts in ONE.
+/// Without a unit it counts in ONE. What is out of the range is -1.
 pub fn size(text: &[u8], one: f64) -> Option<i64> {
     let text = std::str::from_utf8(text).ok()?;
     let (text, more) = match text {
@@ -57,7 +57,10 @@ pub fn size(text: &[u8], one: f64) -> Option<i64> {
     };
     let end = text.find(|c: char| !c.is_ascii_digit() && c != '.').unwrap_or(text.len());
     let (digits, unit) = text.split_at(end);
-    let mut value: f64 = digits.parse().ok()?;
+    if text.starts_with('-') && text.len() > 1 && text[1..].bytes().all(|b| b.is_ascii_digit()) {
+        return Some(-1);
+    }
+    let mut value: f64 = if text.is_empty() { 0.0 } else { digits.parse().ok()? };
     let unit = unit.to_ascii_uppercase();
     let base = match unit.get(1..).unwrap_or_default() {
         "" | "IB" => 1024.0,
@@ -73,7 +76,8 @@ pub fn size(text: &[u8], one: f64) -> Option<i64> {
         Some(letter) => 1 + "KMGTP".find(letter)?,
     };
     value *= f64::powi(base, power as i32);
-    (value < 9.2e18).then_some(value as i64 + more)
+    // As a number of 64 bits, 2^63 is one too many.
+    Some(if value < i64::MAX as f64 { value as i64 + more } else { -1 })
 }
 
 #[cfg(test)]
@@ -85,7 +89,8 @@ mod tests {
         for (text, n) in [("1M", 1 << 20), ("1.5mb-1", 1_499_999), ("2g+1", (2 << 30) + 1), ("700", 700), ("3KiB", 3072)] {
             assert_eq!(size(text.as_bytes(), 1.0), Some(n), "{text}");
         }
-        assert_eq!([size(b"1x", 1.0), size(b"", 1.0), size(b"1Kx", 1.0)], [None; 3]);
+        assert_eq!([size(b"1x", 1.0), size(b"1Kx", 1.0)], [None; 2]);
+        assert_eq!([size(b"", 1.0), size(b"-1", 1.0), size(b"8191p", 1.0), size(b"8192p", 1.0)], [0, -1, 8191 << 50, -1].map(Some));
         assert_eq!([0, 1, 2, 3].map(|level| human(100_415, level)), ["100415", "100,415", "100.42K", "98.06K"]);
         assert_eq!([human(999, 2), human(-1000, 1)], ["999", "-1,000"]);
     }

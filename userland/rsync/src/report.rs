@@ -72,6 +72,7 @@ pub struct Report {
     log: Option<Vec<u8>>,
     itemize: u8,
     names: u8,
+    deletions: u8,
     progress: u8,
     pub stats: Stats,
     /// The bytes of the sum of a file.
@@ -104,12 +105,13 @@ impl Report {
             push: sends && remote,
             sends,
             times: o.times,
-            link_times: !o.omit_link_times,
+            link_times: true,
             format,
             late,
             log: log.filter(|format| !format.is_empty()),
             itemize,
             names: o.info[info::NAME],
+            deletions: o.info[info::DEL],
             progress: o.info[info::PROGRESS],
             stats: Stats::default(),
             sum_size: 16,
@@ -131,7 +133,7 @@ impl Report {
     /// Say what was deleted.
     pub fn deleted(&mut self, say: &Say, name: &[u8]) {
         let line = Line {
-            file: None, flags: 0, name, source: name, target: b"", linked: None, sum: b"", crossed: 0, sums: 0,
+            file: None, flags: 0, name, source: name.strip_suffix(b"/").unwrap_or(name), target: b"", linked: None, sum: b"", crossed: 0, sums: 0,
         };
         let shown = say.name(name);
         self.close(say);
@@ -139,8 +141,8 @@ impl Report {
             Some(format) if has(Some(format), b'i') || has(Some(format), b'o') => {
                 say.show(&self.text(format, &line, say));
             }
-            Some(_) => say.show(&[b"deleting ", &shown[..], b"\n"].concat()),
-            None => {}
+            None if self.deletions == 0 => {}
+            _ => say.show(&[b"deleting ", &shown[..], b"\n"].concat()),
         }
         if let Some(format) = &self.log {
             say.log(&self.text(format, &line, say));
@@ -412,7 +414,9 @@ impl Report {
         let number = |n: u64| human(n as i64, self.level);
         if level > 1 {
             let mut text = format!("\nNumber of files: {}\n", s.files.text(self.level));
-            text += &format!("Number of created files: {}\n", s.created.text(self.level));
+            if protocol >= 29 {
+                text += &format!("Number of created files: {}\n", s.created.text(self.level));
+            }
             if protocol >= 31 {
                 text += &format!("Number of deleted files: {}\n", s.deleted.text(self.level));
             }

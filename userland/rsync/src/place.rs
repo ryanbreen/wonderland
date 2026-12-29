@@ -468,7 +468,7 @@ impl<'a> Place<'a> {
     /// A new file is whole, and goes in the place of the old one.
     pub fn arrive(&mut self, temp: &[u8], name: &[u8], file: &File, old: Option<&Look>) -> bool {
         let _ = file;
-        if self.o.backup && old.is_some() && !self.back_up(name, true) {
+        if self.o.backup && (old.is_some() || self.look(name).is_ok_and(|look| look.is_some())) && !self.back_up(name, true) {
             let _ = self.tree_at(temp, |entry| entry.remove(false));
             return false;
         }
@@ -513,7 +513,7 @@ impl<'a> Place<'a> {
     }
     pub fn lost_link(&self, name: &[u8], extra: &Extra, e: &io::Error) {
         let full = self.tree.full(name);
-        self.lost(&format!("symlink \"{}\" ->", Shown(&full)), &self.target(extra), e);
+        self.say.lost(self.role, &format!("symlink \"{}\" ->", Shown(&full)), Some(&self.target(extra)), e);
     }
     pub fn lost_hard_link(&self, name: &[u8], to: &[u8], e: &io::Error) {
         let full = self.tree.full(name);
@@ -562,6 +562,20 @@ impl<'a> Place<'a> {
     /// Move what is at NAME to its backup, or, if it KEEPS its place, give it a second name there.
     pub fn back_up(&mut self, name: &[u8], keeps: bool) -> bool {
         let to = self.backup_name(name);
+        if let (Ok(Some(old)), Ok(Some(there))) = (self.look(name), self.look(&to)) {
+            if old.is_same(&there) {
+                // It is its own backup, by another name, or by another path.
+                if old.links == 1 {
+                    self.say.io_error.fetch_or(crate::say::IO_VANISHED, std::sync::atomic::Ordering::Relaxed);
+                    let text = format!("file has vanished: \"{}\"\n", Shown(&self.tree.full(name)));
+                    self.say.error(text.as_bytes());
+                    return true;
+                }
+                if keeps {
+                    return true;
+                }
+            }
+        }
         let result = self.backup_folders(name).and_then(|()| {
             if keeps {
                 let made = self.replace(&to, |at, new| at.link(name, new));
@@ -584,11 +598,14 @@ impl<'a> Place<'a> {
             self.lost("make_backup: rename", name, &e);
             return false;
         }
-        if self.o.info[info::BACKUP] > 0 {
-            let (name, to) = (Shown(name), Shown(&to));
-            self.say.line(format_args!("backed up {name} to {to}"));
-        }
+        self.tell_backup(name);
         true
+    }
+    pub fn tell_backup(&self, name: &[u8]) {
+        if self.o.info[info::BACKUP] > 0 {
+            let to = self.backup_name(name);
+            self.say.line(format_args!("backed up {} to {}", Shown(name), Shown(&to)));
+        }
     }
     /// Copy a file of this computer, with its attributes.
     pub fn copy(&mut self, name: &[u8], to: &[u8]) -> io::Result<()> {
@@ -634,14 +651,15 @@ pub fn find(
     let open = |name: &[u8], full: Vec<u8>| -> io::Result<Tree> {
         let mut tree = Tree::new(name.to_vec(), o.keep_dirlinks)?;
         tree.path = full;
+        tree.enter()?;
         Ok(tree)
     };
     let there = fs::metadata(path(dest)).map(Look::from);
     if there.as_ref().is_ok_and(Look::is_folder) {
-        let tree = open(dest, full.clone()).map_err(|e| failed(3, "main.c(766)", "change_dir#1", &full, &e))?;
+        let tree = open(dest, full.clone()).map_err(|e| failed(3, "main.c(768)", "change_dir#1", &full, &e))?;
         return Ok((tree, None, false));
     }
-    let many = first.items.len() > 1 || !one;
+    let many = !one;
     if there.is_ok() && many {
         let text = "ERROR: destination must be a directory when copying more than 1 file";
         return Err(Quit::saying(3, "main.c(777)", text).of(ROLE));
@@ -657,7 +675,7 @@ pub fn find(
             let text = format!("rsync: [{ROLE}] ERROR: cannot stat destination \"{name}\": {reason} ({number})");
             return Err(Quit::saying(3, "main.c(789)", text).of(ROLE));
         }
-        if first.items.is_empty() {
+        if first.items.is_empty() && !slash {
             // There is nothing to put in it.
             let top = open(b".", absolute(b"."));
             return top.map(|tree| (tree, None, false)).map_err(|e| failed(3, "main.c(855)", "change_dir#3", &full, &e));

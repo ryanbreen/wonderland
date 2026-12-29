@@ -97,17 +97,22 @@ pub fn agree(o: &Options, server: bool, pull: bool, out: &Out, from: &mut In) ->
         return Err(Quit::saying(2, "compat.c(635)", text));
     }
     let options = wire(o, pull);
-    let too_old = |least: i32, name: &str| {
+    let too_old = |least: i32, name: &str, place: &'static str| {
         let text = format!("{name} requires protocol {least} or higher (negotiated {shared}).");
-        Err(Quit::saying(2, "compat.c(689)", text))
+        Err(Quit::saying(2, place, text))
     };
     match () {
-        () if shared < 30 && o.acls && !o.server => return too_old(30, "--acls"),
-        () if shared < 30 && o.xattrs > 0 && !o.server => return too_old(30, "--xattrs"),
-        () if shared < 29 && o.fuzzy > 0 => return too_old(29, "--fuzzy"),
-        () if shared < 29 && o.prune => return too_old(29, "--prune-empty-dirs"),
+        () if shared < 30 && o.acls => return too_old(30, "--acls", "compat.c(672)"),
+        () if shared < 30 && o.xattrs > 0 => return too_old(30, "--xattrs", "compat.c(679)"),
+        () if shared < 29 && o.fuzzy > 0 => return too_old(29, "--fuzzy", "compat.c(696)"),
+        () if shared < 29 && o.prune => return too_old(29, "--prune-empty-dirs", "compat.c(720)"),
         () if shared < 29 && o.others.len() > 1 => {
-            return too_old(29, "Using more than one --compare-dest, --copy-dest, or --link-dest option");
+            let kind = match o.other {
+                Some(crate::options::Other::Copy) => "copy",
+                Some(crate::options::Other::Link) => "link",
+                _ => "compare",
+            };
+            return too_old(29, &format!("Using more than one --{kind}-dest option"), "compat.c(712)");
         }
         () => {}
     }
@@ -188,6 +193,7 @@ pub fn rules(a: &Agreed, rules: &mut Rules, client: bool, out: &Out, from: &mut 
             true => (Side::Sender, false),
             false => (Side::Receiver, a.options.delete_excluded),
         };
+        rules.settle(a.protocol);
         let told = rules.told(a.protocol, to, excluded)?;
         out.put(|w| {
             for rule in &told {
@@ -214,7 +220,19 @@ pub fn rules(a: &Agreed, rules: &mut Rules, client: bool, out: &Out, from: &mut 
 }
 
 /// The names of a file for --files-from.
-pub fn names(file: &[u8], nul: bool) -> Result<Vec<Vec<u8>>> {
+fn no_names(file: &[u8], e: &std::io::Error) -> Quit {
+    let text = format!("rsync: failed to open files-from file {}: {}", Shown(file), bu_sys::errno::reason(e));
+    Quit::usage(text, "main.c(1886)")
+}
+/// Whether the list of names can be read, before anything else is begun.
+pub fn can_open(file: &[u8]) -> Result<()> {
+    if file.is_empty() {
+        return Err(no_names(file, &std::io::Error::from_raw_os_error(22)));
+    }
+    std::fs::File::open(bu_sys::os_str(file)).map(drop).map_err(|e| no_names(file, &e))
+}
+/// The names of --files-from. If they are only told to the other side, a line that looks like a comment is one of them.
+pub fn names(file: &[u8], nul: bool, told: bool) -> Result<Vec<Vec<u8>>> {
     let bytes = match file {
         b"-" => {
             let mut bytes = Vec::new();
@@ -222,13 +240,11 @@ pub fn names(file: &[u8], nul: bool) -> Result<Vec<Vec<u8>>> {
         }
         file => std::fs::read(bu_sys::os_str(file)),
     };
-    let bytes = bytes.map_err(|e| {
-        let text = format!("rsync: failed to open files-from file {}: {}", Shown(file), bu_sys::errno::reason(&e));
-        Quit::usage(text, "main.c(1886)")
-    })?;
-    let ends = |b: &u8| if nul { *b == 0 } else { matches!(b, 0 | b'\n' | b'\r') };
-    let comment = |name: &&[u8]| nul || !matches!(name.first(), Some(b'#' | b';'));
-    Ok(bytes.split(ends).filter(|name| !name.is_empty()).filter(comment).map(<[u8]>::to_vec).collect())
+    let bytes = bytes.map_err(|e| no_names(file, &e))?;
+    let ends = |b: &u8| if nul { *b == 0 } else { matches!(b, b'\n' | b'\r') || *b == 0 && told };
+    let name = |line: &[u8]| line.split(|b| *b == 0).next().unwrap_or_default().to_vec();
+    let names = bytes.split(ends).map(name).filter(|name| !name.is_empty());
+    Ok(names.filter(|name| told || !matches!(name[0], b'#' | b';')).collect())
 }
 /// Say the names to the side that has the files.
 pub fn tell_names(a: &Agreed, names: &[Vec<u8>], out: &Out) {
@@ -284,11 +300,11 @@ pub fn names_cross(o: &Options, server: bool, pull: bool) -> bool {
 /// The rules that options make by themselves.
 pub fn own_rules(o: &mut Options) -> Result<()> {
     if let Some(dir) = o.partial_dir.clone().filter(|dir| !dir.starts_with(b"/")) {
-        o.rules.add(&[b"-p ", &dir[..], b"/"].concat(), crate::rules::Way::Filter)?;
+        o.rules.add(&[b"-p ", &dir[..], b"/"].concat(), crate::rules::Way::Filter, false)?;
     }
     if o.backup && o.backup_dir.is_none() && o.delete != Delete::No && !o.delete_excluded {
         let suffix = o.suffix().to_vec();
-        o.rules.add(&[b"P *", &suffix[..]].concat(), crate::rules::Way::Filter)?;
+        o.rules.add(&[b"P *", &suffix[..]].concat(), crate::rules::Way::Filter, false)?;
     }
     Ok(())
 }

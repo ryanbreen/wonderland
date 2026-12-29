@@ -24,6 +24,8 @@ pub mod mark {
     pub const LEFT: u16 = 128;
     /// With -R a path that begins at the root is sent with its slash. It counts for the order only.
     pub const ROOTED: u16 = 256;
+    /// It is an empty folder, and --prune-empty-dirs takes it out. It is marked as a double, too.
+    pub const PRUNED: u16 = 512;
 }
 const NONE: u32 = u32::MAX;
 
@@ -259,6 +261,7 @@ impl Files {
         let (dir, base) = crate::tree::Tree::split(name);
         let order = self.order.get_or_init(|| {
             let mut order: Vec<u32> = (0..self.items.len() as u32).collect();
+            order.retain(|n| !self.items[*n as usize].has(mark::PRUNED));
             order.sort_unstable_by(|a, b| self.key(*a).cmp(&self.key(*b)));
             order
         });
@@ -268,6 +271,26 @@ impl Files {
         let file = &self.items[n as usize];
         (self.dir(file), self.base(file))
     }
+    /// Take out the folders with nothing but folders in them. KEEP says which of them stay all the same.
+    pub fn prune(&mut self, keep: impl Fn(&[u8]) -> bool) {
+        let mut full = std::collections::HashSet::new();
+        for file in &self.items {
+            let name = if file.is_folder() { self.name(file) } else { self.dir(file).to_vec() };
+            if file.is_folder() && !keep(&name) {
+                continue;
+            }
+            let mut name = &name[..];
+            while !name.is_empty() && full.insert(name.to_vec()) {
+                name = crate::tree::Tree::split(name).0;
+            }
+        }
+        for n in 0..self.items.len() {
+            let name = self.name(&self.items[n]);
+            if self.items[n].is_folder() && name != b"." && !full.contains(&name) {
+                self.items[n].marks |= mark::DOUBLE | mark::PRUNED;
+            }
+        }
+    }
     /// Bring the files in the order that both sides count them in, and mark those that came twice.
     pub fn sort(&mut self, protocol: i32) {
         let mut items = std::mem::take(&mut self.items);
@@ -275,8 +298,20 @@ impl Files {
         for i in 1..items.len() {
             let (before, after) = items.split_at_mut(i);
             let (last, file) = (&before[i - 1], &mut after[0]);
-            if last.length == file.length && last.has(mark::ROOTED) == file.has(mark::ROOTED) && self.base(last) == self.base(file) && self.dir(last) == self.dir(file) {
+            if last.length == file.length && last.is_folder() == file.is_folder() && last.has(mark::ROOTED) == file.has(mark::ROOTED) && self.base(last) == self.base(file) && self.dir(last) == self.dir(file) {
                 file.marks |= mark::DOUBLE;
+            }
+        }
+        // A folder wins over something else of its name.
+        for i in 0..items.len() {
+            if !items[i].is_folder() {
+                continue;
+            }
+            let file = File { mode: list::FILE, ..items[i].clone() };
+            let at = items.partition_point(|item| self.compare(protocol, item, &file).is_lt());
+            let same = items[at..].iter_mut().take_while(|item| self.compare(protocol, item, &file).is_eq());
+            for other in same.filter(|item| !item.is_folder()) {
+                other.marks |= mark::DOUBLE;
             }
         }
         self.items = items;
