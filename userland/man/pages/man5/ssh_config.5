@@ -13,7 +13,9 @@ that starts with #. Quotes keep the spaces of an argument together. A line with 
 value is an error, and ssh does not connect.
 .PP
 ~/.ssh/config has to be yours or root's, and nobody else may write to it. The same goes for each file that Include names.
-A group may write to them when it has the number of your account, and /etc/group and /etc/passwd name you alone in it.
+A group may write to them when it has the number of your account and you alone are in it, by the rules of
+.BR sshd (8).
+Only root can read /etc/gshadow, so for everybody else ssh looks for a password and members of the group in /etc/group alone.
 .SH BLOCKS
 Lines before the first Host or Match are for every host. After one, they are for the hosts that it names, up to the next
 one.

@@ -285,7 +285,10 @@ fn run(p: Parsed) -> Result<(), Failure> {
     };
     let mut found = Vec::new();
     if words(&local).next().is_some() {
-        let user = scan::local_user(&setting("localuser", "LOCALUSER", ""))?;
+        // Everybody can read the system's own database. On Breenix it has only what everybody can see.
+        let is_shared = output.is_none() && cfg!(target_os = "breenix") && bu_sys::user_ids().1 == 0;
+        let usual = if is_shared { "nobody" } else { "" };
+        let user = scan::local_user(&setting("localuser", "LOCALUSER", usual))?;
         scan::scan(&expression(&local, &types), user, &mut found)?;
     }
     if words(&net).next().is_some() {

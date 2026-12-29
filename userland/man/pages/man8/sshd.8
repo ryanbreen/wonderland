@@ -154,6 +154,18 @@ the machine reach the port too, but have no cookie, and the client turns them aw
 cookie. The display is there as long as its session. With AddressFamily inet or inet6, sshd also takes the port at the addresses
 of the other family, and does not listen there. A program of another user cannot have it then, and so gets no cookie from a program that tries that address first. With OpenSSH's sshd it can.
 .SS authorized_keys
+The file, its folder, and those above have to be the user's or root's, and nobody else may write to them. A group may
+write to what is the user's when it has the number of the account, and that account alone is in it,
+as after a umask of 002 where each user has a group. This has to be sure: /etc/group and /etc/passwd name nobody else,
+the group has no password, there or in /etc/gshadow, with which others could join it by
+.BR newgrp (1),
+and /etc/gshadow gives it no other member or administrator. Also,
+.BR nsswitch.conf (5)
+names no other source that could add somebody, where systemd counts only for an account that it puts in this group,
+and no access control list,
+.BR acl (5),
+gives the file or the folder to more. Otherwise the keys do not count, and the log says why.
+.PP
 A line of the file is the type of a key, the key, and a comment. Options can
 stand in front, with commas between them:
 .TP
