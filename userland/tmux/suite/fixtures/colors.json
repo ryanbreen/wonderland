@@ -1,0 +1,6 @@
+{
+  "entries": [
+    {"path": "conf", "kind": "file", "text": "set -g status-right \"\"\nset -g default-command cat\nset -g assume-paste-time 0\nset -wg automatic-rename off\n"},
+    {"path": "colors", "kind": "file", "text": "\u001b[1;32mok\u001b[0m plain \u001b[7mreverse\u001b[0m   \n\u001b[38;5;208morange \u001b[48;2;10;20;30mdeep\u001b[0m \u001b[4:3;58;5;1mwave\u001b[0m\n012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789\nwide 日本語 and é and 👩‍💻 end\n\u001b]8;;http://example.com/a\u001b\\link\u001b]8;;\u001b\\ after\n\ttab\u001b[2;9mfaint struck\u001b[m\n"}
+  ]
+}

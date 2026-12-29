@@ -114,6 +114,7 @@ project	beep	https://github.com/spkr-beep/beep/releases	beep
 project	htop	https://github.com/htop-dev/htop/releases	htop
 project	jq	https://github.com/jqlang/jq/releases	jq
 project	strace	https://github.com/strace/strace/releases	strace
+project	tmux	https://github.com/tmux/tmux/releases	tmux
 project	xterm	https://invisible-island.net/xterm/xterm.log.html	xterm
 project	Public Suffix List	https://publicsuffix.org/list/	publicsuffix
 image	sha256:74d3f23045ce	umockdev-run	usbutils 1:018-2

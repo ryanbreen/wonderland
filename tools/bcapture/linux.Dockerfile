@@ -154,3 +154,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends jq=1.7.1-6+deb1
 RUN apt-get update && apt-get install -y --no-install-recommends strace=6.13+ds-1 \
     && dpkg-query -W -f='${Package}\t${Version}\n' strace >> /usr/share/bcapture-versions \
     && rm -rf /var/lib/apt/lists/* && touch /usr/bin/calls
+
+# tmux. Each case starts a server of its own.
+RUN apt-get update && apt-get install -y --no-install-recommends tmux \
+    && dpkg-query -W -f='${Package}\t${Version}\n' tmux >> /usr/share/bcapture-versions \
+    && rm -rf /var/lib/apt/lists/*

@@ -96,11 +96,11 @@ impl Reason {
     }
 }
 
-// The recorder's child uses the host shell and its own nested PTY.
+// The child of a recorder, or of tmux, uses the host shell and its own nested PTY.
 // Only the explicit SHELL fixture selects this profile. A SHELL that is not
 // there still needs the terminal, and the search in PATH that follows it.
 fn recorder_shell(program: &str, case: &Case) -> bool {
-    matches!(program, "script" | "scriptlive")
+    matches!(program, "script" | "scriptlive" | "tmux")
         && (case.id == "default-shell"
             || case.env.get("SHELL").is_some_and(|shell| {
                 shell == "/bin/sh"
@@ -173,6 +173,10 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
     if matches!(program, "bash" | "psh") {
         // Scripts name these in their input, not in argv.
         names.extend(["cat", "env", "kill", "sleep"]);
+    }
+    if program == "tmux" {
+        // The programs in its panes.
+        names.extend(["cat", "seq", "sleep", "stty"]);
     }
     if program == "bsh" {
         names.extend(["bash", "cat", "echo", "env", "false", "head", "kill", "mkdir", "printf", "pwd", "sleep", "sort", "true", "wc"]);
@@ -466,7 +470,7 @@ fn unsupported(program: &str, case: &Case, variant: &variants::Variant<'_>) -> O
     let environment = case.env.iter().filter_map(|(key, value)| {
         let shell = key == "SHELL"
             && value == "/bin/sh"
-            && matches!(program, "script" | "scriptlive" | "resize" | "socat");
+            && matches!(program, "script" | "scriptlive" | "tmux" | "resize" | "socat");
         // which checks executable metadata without launching the result.
         let lookup = program == "which" && key == "PATH" && value == ".:/bin";
         // An absolute name for the case's own directory, for settings that take no other.
