@@ -38,6 +38,13 @@ fn joined_characters_take_one_place() {
 }
 
 #[test]
+fn a_look_that_begins_anew_keeps_its_line() {
+    let mut vt = TermEmu::new_pane(20, 2);
+    vt.feed(b"\x1b[4:3ma\x1b[0;1;4:3mb\x1b[0;4:3;38mc\x1b[0md");
+    assert_eq!([0, 1, 2, 3].map(|x| vt.rare(&vt.row(0)[x]).line), [3, 3, 3, 0]);
+}
+
+#[test]
 fn a_program_is_heard() {
     let mut vt = TermEmu::new_pane(20, 2);
     vt.feed(b"\x1b]2;name\x07\x1b]52;c;YWJj\x1b\\\x07");

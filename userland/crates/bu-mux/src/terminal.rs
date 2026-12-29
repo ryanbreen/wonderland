@@ -214,14 +214,28 @@ impl Screen {
         let room = end.min(self.w).saturating_sub(x);
         let count = glyphs.len().min(room);
         let at = y * self.w + x;
+        if count == 0 { return; }
         self.cells[at..at + count].copy_from_slice(&glyphs[..count]);
-        // Half of a wide character is a space.
-        if count > 0 && self.cells[at + count - 1].width == 2 { self.cells[at + count - 1] = Glyph::space(glyphs[count - 1].look); }
+        self.part(x, y);
+        self.part(x + count, y);
+    }
+
+    /// Something else came to one side of this column: half of a wide character is a space.
+    fn part(&mut self, x: usize, y: usize) {
+        let at = y * self.w + x;
+        let has_first = x > 0 && self.cells[at - 1].width == 2;
+        let has_second = x < self.w && self.cells[at].width == 0;
+        if has_first && !has_second { self.cells[at - 1] = Glyph::space(self.cells[at - 1].look); }
+        if has_second && !has_first { self.cells[at] = Glyph::space(self.cells[at].look); }
     }
 
     pub fn fill(&mut self, x: usize, y: usize, w: usize, h: usize, glyph: Glyph) {
+        let end = x.saturating_add(w).min(self.w);
+        if x >= end { return; }
         for row in y..y.saturating_add(h).min(self.h) {
-            for column in x..x.saturating_add(w).min(self.w) { self.cells[row * self.w + column] = glyph; }
+            self.cells[row * self.w + x..row * self.w + end].fill(glyph);
+            self.part(x, row);
+            self.part(end, row);
         }
     }
 }
@@ -475,6 +489,24 @@ pub fn update(terminal: &Terminal, before: Option<&mut Screen>, now: &Screen, ro
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_covers_half_of_a_wide_character_leaves_a_space() {
+        let look = Look { bg: Colour::Basic(4), ..Look::default() };
+        let wide: Vec<Glyph> = Glyph::of('漢', look).collect();
+        let bar = Glyph::new('|', Look::default());
+        for (at, left) in [(1, 0), (0, 1)] {
+            let mut screens = [Screen::new(2, 1), Screen::new(2, 1)];
+            for screen in &mut screens { screen.put(0, 0, 2, &wide); }
+            screens[0].put(at, 0, 2, &[bar]);
+            screens[1].fill(at, 0, 1, 1, bar);
+            for screen in screens { assert_eq!((screen.cells[at], screen.cells[left]), (bar, Glyph::space(look))); }
+        }
+        let mut screen = Screen::new(3, 1);
+        screen.put(0, 0, 3, &wide[1..]);
+        screen.put(2, 0, 3, &wide);
+        assert!(screen.cells.iter().all(|glyph| glyph.width == 1));
+    }
 
     /// A terminal that is drawn again whole can have any mode set, and so each one comes, wanted or not.
     #[test]

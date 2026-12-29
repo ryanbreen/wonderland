@@ -1225,8 +1225,8 @@ impl TermEmu {
             let after = &parameters[at + 1..];
             at += parts;
             match code {
-                // A link is no part of the look, and stays.
-                0 => self.pen = Pen { rare: Rare { link: before.0.link, ..NOTHING_RARE }, ..Pen::PLAIN },
+                // A link is no part of the look, and stays. The place is that of `before` until the end.
+                0 => self.pen = Pen { rare: Rare { link: before.0.link, ..NOTHING_RARE }, place: self.pen.place, ..Pen::PLAIN },
                 1 => self.pen.bold = true,
                 2 => self.pen.faint = true,
                 3 => self.pen.flags |= ITALIC,
@@ -1262,7 +1262,7 @@ impl TermEmu {
                         }
                         // The rest is the beginning of a color, or one of a kind that is
                         // not known, so nobody can say where it ends.
-                        (1, _) => return,
+                        (1, _) => break,
                         (3, &[5, index, ..]) => u8::try_from(index).ok().map(Ink::Indexed),
                         (5, &[2, r, g, b, ..]) | (6.., &[2, _, r, g, b, ..]) => Self::direct_color(r, g, b),
                         _ => None,
