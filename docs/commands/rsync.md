@@ -570,7 +570,7 @@ rsync -a --read-batch=july /srv/two/
 
 Beside the file is a script, here july.sh, with the options of the first run. It takes another destination as its argument, as in `./july.sh /srv/two/`. Where the old files are other ones than in the first run, their new sums do not fit, and they stay as they are, with the status 23. A file takes the place of the old one only when it is whole and its sum is right, with `--inplace` too. A batch that has `--inplace` does not turn it on: give it again, or use the script.
 
-Only you can read the file and the script. They take their names when the run has gone well, so that one that fails leaves an older batch as it was. A pipe or a device gets the batch at once.
+Only you can read the file and the script. They take their names at the end of the run, so that one that is stopped or breaks off leaves an older batch as it was. A run that ends with 23 or 24, since some files were left out, does give its batch, which holds what was copied. A pipe or a device gets the batch at once.
 
 Give the options of the first run again if you do not use the script. The file knows of `-r`, `-d`, `-l`, `-o`, `-g`, `--devices`, `-H`, `-A`, `-X`, `-c`, `-z`, `--inplace`, and `--append`, and not of the others. In 27 to 29 it knows of the first nine only.
 

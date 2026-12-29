@@ -44,25 +44,33 @@ fn full(name: &[u8]) -> Vec<u8> {
     if name.is_empty() { [&absolute(b"")[..], b"/"].concat() } else { absolute(name) }
 }
 
+/// A batch and its script, both still empty: what they begin with depends on the protocol.
+pub struct Empty<'a> {
+    record: Record,
+    script: File,
+    beside: Vec<u8>,
+    dest: &'a [u8],
+}
+fn failed(code: u8, place: &'static str, name: &[u8], e: &io::Error) -> Quit {
+    Quit::saying(code, place, no_file(name, e)).of("Receiver")
+}
 /// Make the batch that the user asked for and its script, which reads it into DEST.
-pub fn create(o: &Options, dest: &[u8]) -> Result<Option<Record>, Quit> {
+pub fn create<'a>(o: &Options, dest: &'a [u8]) -> Result<Option<Empty<'a>>, Quit> {
     let Some(name) = &o.write_batch else { return Ok(None) };
-    let text = script(o, dest)?;
-    let beside = [name, &b".sh"[..]].concat();
-    let mut fresh = Vec::new();
-    let failed = |code, place, name: &[u8], e: &io::Error| Quit::saying(code, place, no_file(name, e)).of("Receiver");
-    if !name.is_empty() {
-        let (file, new) = trust::fresh(&beside, 0o700).map_err(|e| failed(3, "batch.c(257)", &beside, &e))?;
-        io::Write::write_all(&mut &file, &text).map_err(|e| failed(3, "batch.c(257)", &beside, &e))?;
-        fresh.extend(new);
+    // What no other side can change is refused before one is asked.
+    script(o, dest, o.protocol.unwrap_or(begin::NEWEST))?;
+    if name.is_empty() {
+        return Err(failed(11, "batch.c(271)", name, &io::Error::from_raw_os_error(22)));
     }
-    let made = if name.is_empty() { Err(io::Error::from_raw_os_error(22)) } else { trust::fresh(name, 0o600) };
-    let (file, new) = made.map_err(|e| failed(11, "batch.c(271)", name, &e))?;
+    let beside = [name, &b".sh"[..]].concat();
+    let (script, new) = trust::fresh(&beside, 0o700).map_err(|e| failed(3, "batch.c(257)", &beside, &e))?;
+    let mut fresh = Vec::from_iter(new);
+    let (file, new) = trust::fresh(name, 0o600).map_err(|e| failed(11, "batch.c(271)", name, &e))?;
     fresh.extend(new);
-    Ok(Some(Record::new(file, fresh)))
+    Ok(Some(Empty { record: Record::new(file, fresh), script, beside, dest }))
 }
 /// The words of this run, with another option for the batch, and without the sources and the rules, which come behind.
-fn script(o: &Options, dest: &[u8]) -> Result<Vec<u8>, Quit> {
+fn script(o: &Options, dest: &[u8], protocol: i32) -> Result<Vec<u8>, Quit> {
     fn quoted(text: &mut Vec<u8>, word: &[u8]) {
         text.push(b'\'');
         word.iter().for_each(|b| if *b == b'\'' { text.extend_from_slice(b"'\\''") } else { text.push(*b) });
@@ -70,10 +78,10 @@ fn script(o: &Options, dest: &[u8]) -> Result<Vec<u8>, Quit> {
     }
     // A reader that knows only the old protocols has no other option for the rules, and would take a newer one for the name
     // of a file.
-    let old = o.protocol.filter(|p| *p < 29);
+    let old = protocol < 29;
     let rules = match old {
-        None => o.rules.written(),
-        Some(protocol) => o.rules.written_before_29(o.delete_excluded).map_err(|rule| {
+        false => o.rules.written(),
+        true => o.rules.written_before_29(o.delete_excluded).map_err(|rule| {
             let text = format!("cannot write the filter rule \"{}\" to a batch replay script of protocol {protocol}", Shown(&rule));
             Quit::usage(text, "batch.c(229)")
         })?,
@@ -100,7 +108,7 @@ fn script(o: &Options, dest: &[u8]) -> Result<Vec<u8>, Quit> {
             quoted(&mut text, value);
         }
         if n == 0 && !rules.is_empty() {
-            text.extend_from_slice(if old.is_some() { b" --exclude-from='-'" } else { b" --filter='._-'" });
+            text.extend_from_slice(if old { b" --exclude-from='-'" } else { b" --filter='._-'" });
         }
     }
     text.extend_from_slice(b" ${1:-");
@@ -121,8 +129,18 @@ fn script(o: &Options, dest: &[u8]) -> Result<Vec<u8>, Quit> {
     text.push(b'\n');
     Ok(text)
 }
-/// What a batch begins with. The data of the sender follow it.
-pub fn start(record: &mut Record, o: &Options, a: &Agreed) {
+impl Empty<'_> {
+    /// Write the script, and what a batch begins with. The data of the sender follow it. The rules of O are still those of
+    /// the user.
+    pub fn start(self, o: &Options, a: &Agreed) -> Result<Record, Quit> {
+        let text = script(o, self.dest, a.protocol)?;
+        io::Write::write_all(&mut &self.script, &text).map_err(|e| failed(3, "batch.c(257)", &self.beside, &e))?;
+        let mut record = self.record;
+        record.put(&head(o, a));
+        Ok(record)
+    }
+}
+fn head(o: &Options, a: &Agreed) -> Vec<u8> {
     let has = options(o).into_iter().filter(|(bit, _, yes)| if *bit == bit::COMPRESS { a.squeeze != Squeeze::None } else { *yes });
     let mut w = Writer(Vec::new());
     w.int(has.map(|(bit, ..)| bit).sum::<u32>().cast_signed());
@@ -131,7 +149,7 @@ pub fn start(record: &mut Record, o: &Options, a: &Agreed) {
         w.varint(a.can.cast_signed());
     }
     w.int(a.seed);
-    record.put(&w.0);
+    w.0
 }
 
 /// Open the batch that takes the place of a sender.

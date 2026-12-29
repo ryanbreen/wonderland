@@ -240,6 +240,32 @@ fn the_rules_of_an_old_protocol_count_in_the_script() {
         }
     }
 }
+/// The other side may know only an old protocol, which is what the batch and its script then have.
+#[test]
+fn the_script_has_the_protocol_that_was_agreed_on() {
+    let lab = Lab::new("agreed");
+    fs::write(lab.0.join("shell"), "shift\nexec sh -c \"$*\"\n").unwrap();
+    let there = |name: &str| format!("h:{}/{name}/", lab.0.display());
+    for (from, to) in [(there("src"), "dst/".to_owned()), ("src/".into(), there("dst"))] {
+        for (protocol, option) in [(28, "--exclude-from='-'"), (29, "--filter='._-'")] {
+            lab.write("src/a", b"a", 5);
+            lab.write("dst/keep", b"old", 5);
+            let far = format!("--rsync-path={RSYNC} --protocol={protocol}");
+            let run = |rule: &str| lab.rsync(&["-a", "--delete", "-f", rule, "--write-batch=b", "-e", "sh shell", &far, &from, &to]);
+            let (status, said) = run("P keep");
+            assert_eq!((status, lab.read("b.sh").contains(option)), (0, true), "{protocol}: {said}");
+            lab.write("base/keep", b"old", 5);
+            lab.write("base/gone", b"old", 5);
+            assert_eq!(script(&lab, "b.sh", &["base/"]), 0, "{}", lab.read("said"));
+            assert_eq!(["a", "keep", "gone"].map(|name| lab.exists(&format!("base/{name}"))), [true, true, false], "{protocol}");
+            // A rule that has no old form ends the run, and the older batch stays.
+            let good = lab.read("b.sh");
+            let (status, said) = run("-! keep");
+            let refused = protocol == 28;
+            assert_eq!((status, said.contains("filter rule"), lab.read("b.sh") == good), (refused.into(), refused, refused), "{said}");
+        }
+    }
+}
 /// The other side of a copy on one computer is this program too, and knows of the batch.
 #[test]
 fn lists_of_choices_do_not_stop_a_batch() {

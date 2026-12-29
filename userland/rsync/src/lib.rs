@@ -472,7 +472,7 @@ fn pushes(
         o.rules.add_cvs(false)?;
     }
     begin::own_rules(o)?;
-    let mut record = batch::create(o, shown)?;
+    let mut batch = batch::create(o, shown)?;
     let stop = Stop::at(o.until);
     let local = there.is_none();
     let dest = match (&there, dest) {
@@ -538,7 +538,7 @@ fn pushes(
             };
             (theirs, secluded) = (Some(version), (o.secluded == Some(true)).then_some(rest));
         }
-        push(o, say, &out, &mut from, secluded, &paths, local, theirs, record.take(), &mut protocol)
+        push(o, say, &out, &mut from, secluded, &paths, local, theirs, batch.take(), &mut protocol)
     })();
     let child = child.or_else(|| way.and_then(|(_, way)| way.child));
     let result = close_client(result, &out, &mut from, protocol, code);
@@ -561,13 +561,14 @@ fn pushes(
 #[allow(clippy::too_many_arguments)]
 fn push(
     o: &mut Options, say: &Arc<Say>, out: &Out, from: &mut In, secluded: Option<Vec<Vec<u8>>>, paths: &[Vec<u8>], local: bool,
-    theirs: Option<i32>, mut record: Option<Record>, protocol: &mut i32,
+    theirs: Option<i32>, batch: Option<batch::Empty<'_>>, protocol: &mut i32,
 ) -> Result<(), Quit> {
     if let Some(args) = secluded {
         begin::seclude(out, args, o.convert);
     }
     let a = begin::agree(o, false, false, theirs, out, from)?;
     *protocol = a.protocol;
+    let record = batch.map(|batch| batch.start(o, &a)).transpose()?;
     begin::rules(&a, &mut o.rules, true, out, from)?;
     let names = match &o.files_from {
         None => None,
@@ -577,7 +578,6 @@ fn push(
     let mut report = Report::new(o, true, !local, say.has_log());
     report.agreed(a.protocol);
     report.sum_size = a.sum.size();
-    record.iter_mut().for_each(|record| batch::start(record, o, &a));
     out.record(record);
     send::run(o, &a, out, from, say, Some(&mut report), paths, names)?;
     out.end_record()?;
@@ -590,7 +590,7 @@ fn pulls(
     role: &mut &'static str,
 ) -> Result<(), Quit> {
     begin::own_rules(o)?;
-    let mut record = batch::create(o, shown)?;
+    let mut batch = batch::create(o, shown)?;
     let stop = Stop::at(o.until);
     let raw = |path: bool| o.secluded == Some(true) || o.old_args > u8::from(!path);
     let quote = |text: &[u8], path: bool| if raw(path) { text.to_vec() } else { far::quote(text, path) };
@@ -626,6 +626,7 @@ fn pulls(
         }
         let a = begin::agree(o, false, true, theirs, &out, &mut from)?;
         protocol = a.protocol;
+        let record = batch.take().map(|batch| batch.start(o, &a)).transpose()?;
         begin::rules(&a, &mut o.rules, true, &out, &mut from)?;
         if o.cvs {
             o.rules.add_cvs(true)?;
@@ -644,8 +645,7 @@ fn pulls(
             _ => names,
         };
         let asked = Asked::new(o, &names, listed.as_deref(), !place.daemon);
-        record.iter_mut().for_each(|record| batch::start(record, o, &a));
-        from.record = record.take();
+        from.record = record;
         take(o, &a, &out, &mut from, say, dest, Some(asked), &stop, role)?;
         from.record.take().map_or(Ok(()), Record::end)
     })();

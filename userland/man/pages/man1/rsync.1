@@ -745,9 +745,10 @@ A file takes the place of the old one only when it is whole and its sum is right
 \-\-inplace too. A batch that has \-\-inplace does not turn it on: give it again, or use the
 script.
 .PP
-Only you can read the file and the script. They take their names when the run has gone
-well, so that one that fails leaves an older batch as it was. A pipe or a device gets the
-batch at once.
+Only you can read the file and the script. They take their names at the end of the run, so
+that one that is stopped or breaks off leaves an older batch as it was. A run that ends
+with 23 or 24, since some files were left out, does give its batch, which holds what was
+copied. A pipe or a device gets the batch at once.
 .PP
 Give the options of the first run again if you do not use the script. The file knows
 of \-r, \-d, \-l, \-o, \-g, \-\-devices, \-H, \-A, \-X, \-c, \-z, \-\-inplace, and
