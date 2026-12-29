@@ -836,6 +836,9 @@ A name that \-\-iconv cannot change is left out, with the status 23.
 \-A is for Linux and Breenix. macOS and FreeBSD have lists of another kind, and it
 is refused there.
 .IP \(bu 2
+Symbolic links have modes and flags of their own on macOS and FreeBSD. They are
+not copied.
+.IP \(bu 2
 Sockets are made on Linux only.
 .SH SEE ALSO
 cp(1), scp(1), sftp(1), ssh(1), tar(1)

@@ -586,6 +586,7 @@ If ssh fails, its status is that of rsync: 255 when there is no connection, and 
 - For a link that is followed, the access control list of its target is copied, and its extended attributes are not. This is so in the original as well.
 - A name that `--iconv` cannot change is left out, with the status 23.
 - `-A` is for Linux and Breenix. macOS and FreeBSD have lists of another kind, and it is refused there.
+- Symbolic links have modes and flags of their own on macOS and FreeBSD. They are not copied.
 - Sockets are made on Linux only.
 
 ## Related
