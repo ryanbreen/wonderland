@@ -1,0 +1,397 @@
+14:00:00.137731 02:00:00:00:00:01 > ff:ff:ff:ff:ff:ff, ethertype ARP (0x0806), length 42: Ethernet (len 6), IPv4 (len 4), Request who-has 10.0.0.2 tell 10.0.0.1, length 28
+14:00:00.275462 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype ARP (0x0806), length 42: Ethernet (len 6), IPv4 (len 4), Reverse Reply 00:00:00:00:00:00 at 10.0.0.2, length 28
+14:00:00.413193 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype ARP (0x0806), length 42: Ethernet (len 6), IPv4 (len 4), Unknown (7) 
+	0x0000:  0001 0800 0604 0007 0200 0000 0001 0a00  ................
+	0x0010:  0001 0000 0000 0000 0a00 0002            ............
+14:00:00.550924 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype ARP (0x0806), length 42: ArcNet (len 6), IPv4 (len 4), Request who-has 10.0.0.2 tell 10.0.0.1, length 28
+14:00:00.688655 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype ARP (0x0806), length 42:  [|arp]
+14:00:00.826386 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 47: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 33)
+    10.0.0.1.1111 > 10.0.0.2.9999: [udp sum ok] UDP, length 5
+14:00:00.964117 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 47: (tos 0x0, ttl 64, id 1234, offset 0, flags [rsvd], proto UDP (17), length 33)
+    10.0.0.1.1111 > 10.0.0.2.9999: [udp sum ok] UDP, length 5
+14:00:01.101848 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 47: [total length 100 > length 33] (invalid) (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 100)
+    10.0.0.1.1111 > 10.0.0.2.9999: [udp sum ok] UDP, length 5
+14:00:01.239579 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 59: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 45, options (SSRR 10.0.0.1, 10.0.0.2,,EOL))
+    10.0.0.1.1111 > 10.0.0.2.9999: [udp sum ok] UDP, length 5
+14:00:01.377310 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 51: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 37, options (unknown 153 [bad length 0]))
+    10.0.0.1.1111 > 10.0.0.2.9999: [udp sum ok] UDP, length 5
+14:00:01.515041 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 38: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto unknown (255), length 24)
+    10.0.0.1 > 10.0.0.2:  ip-proto-255 4
+14:00:01.652772 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 42: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto IGMP (2), length 28)
+    10.0.0.1 > 10.0.0.2: igmp v2 report 225.0.0.1 bad igmp cksum 8fa!
+14:00:01.790503 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 71: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto GRE (47), length 57)
+    10.0.0.1 > 10.0.0.2: GREv0, Flags [none], proto IPv4 (0x0800), length 37
+	(tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 33)
+    10.0.0.1.1111 > 10.0.0.2.9999: [udp sum ok] UDP, length 5
+14:00:01.928234 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 42: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto GRE (47), length 28)
+    10.0.0.1 > 10.0.0.2: GREv0, Flags [none], proto unknown (0x9999), length 8
+	gre-proto-0x9999
+14:00:02.065965 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv6 (0x86dd), length 63: (hlim 64, next-header UDP (17) payload length: 9) 2001:db8::1.1 > 2001:db8::2.2: [udp sum ok] UDP, length 1
+14:00:02.203696 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv6 (0x86dd), length 63: [header+payload length 140 > length 49] (invalid) (hlim 64, next-header UDP (17) payload length: 100) 2001:db8::1.1 > 2001:db8::2.2: [udp sum ok] UDP, length 1
+14:00:02.341427 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv6 (0x86dd), length 56:  [version 4 != 6] (invalid)
+14:00:02.479158 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv6 (0x86dd), length 86: (hlim 1, next-header Options (0) payload length: 32) fe80::1 > ff02::1: HBH (rtalert: 0x0000) (padn) [icmp6 sum ok] ICMP6, multicast listener querymax resp delay: 10000 addr: ::
+14:00:02.616889 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv6 (0x86dd), length 71: (hlim 64, next-header Options (0) payload length: 17) 2001:db8::1 > 2001:db8::2: HBH (jumbo: 65536 - payload len != 0)  1 > 2: [udp sum ok] UDP, length 1
+14:00:02.754620 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv6 (0x86dd), length 71: (hlim 64, next-header unknown (60) payload length: 17) 2001:db8::1 > 2001:db8::2: DSTOPT (padn) 1 > 2: [udp sum ok] UDP, length 1
+14:00:02.892351 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv6 (0x86dd), length 103: (hlim 64, next-header Routing (43) payload length: 49) 2001:db8::1 > 2001:db8::2: RT6 (len=4, type=4, segleft=1, last-entry=1, flags=0x0, tag=5, [0]2001:db8::9, [1]2001:db8::a) 1 > 2: [bad udp cksum 0x2c64 -> 0x2c5d!] UDP, length 1
+14:00:03.030082 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv6 (0x86dd), length 73: (hlim 64, next-header Fragment (44) payload length: 19) 2001:db8::1 > 2001:db8::2: frag (0x00001234:0|11) ICMP6, echo request, id 1, seq 2
+14:00:03.167813 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv6 (0x86dd), length 87: (hlim 64, next-header IPIP (4) payload length: 33) 2001:db8::1 > 2001:db8::2: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 33)
+    10.0.0.1.1111 > 10.0.0.2.9999: [udp sum ok] UDP, length 5
+14:00:03.305544 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 98: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto ICMP (1), length 84)
+    10.0.0.1 > 10.0.0.2: ICMP echo request, id 1, seq 2, length 64
+14:00:03.443275 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 70: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto ICMP (1), length 56)
+    10.0.0.1 > 10.0.0.2: ICMP host 10.0.0.1 unreachable, length 36
+	(tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 33)
+    10.0.0.2.1111 > 10.0.0.1.9999: UDP, length 5
+14:00:03.581006 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 70: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto ICMP (1), length 56)
+    10.0.0.1 > 10.0.0.2: ICMP net 10.0.0.1 unreachable - unknown, length 36
+	(tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 33)
+    10.0.0.2.1111 > 10.0.0.1.9999: UDP, length 5
+14:00:03.718737 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 70: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto ICMP (1), length 56)
+    10.0.0.1 > 10.0.0.2: ICMP net 10.0.0.1 unreachable - tos prohibited, length 36
+	(tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 33)
+    10.0.0.2.1111 > 10.0.0.1.9999: UDP, length 5
+14:00:03.856468 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 70: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto ICMP (1), length 56)
+    10.0.0.1 > 10.0.0.2: ICMP 10.0.0.1 unreachable - #16, length 36
+	(tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 33)
+    10.0.0.2.1111 > 10.0.0.1.9999: UDP, length 5
+14:00:03.994199 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 70: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto ICMP (1), length 56)
+    10.0.0.1 > 10.0.0.2: ICMP 10.0.0.2 udp port 5353 unreachable, length 36
+	(tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 28)
+    10.0.0.1.53 > 10.0.0.2.5353: [udp sum ok] domain [length 0 < 12] (invalid)
+14:00:04.131930 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 75: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto ICMP (1), length 61)
+    10.0.0.1 > 10.0.0.2: ICMP redirect 10.0.0.1 to host 10.0.0.9, length 41
+	(tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 33)
+    10.0.0.2.1111 > 10.0.0.1.9999: [udp sum ok] UDP, length 5
+14:00:04.269661 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 58: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto ICMP (1), length 44)
+    10.0.0.1 > 10.0.0.2: ICMP router advertisement lifetime 8 2: {10.0.0.1 5} {10.0.0.3 2147483648}, length 24
+14:00:04.407392 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 75: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto ICMP (1), length 61)
+    10.0.0.1 > 10.0.0.2: ICMP time exceeded-#2, length 41
+	(tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 33)
+    10.0.0.2.1111 > 10.0.0.1.9999: [udp sum ok] UDP, length 5
+14:00:04.545123 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 42: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto ICMP (1), length 28)
+    10.0.0.1 > 10.0.0.2: ICMP information request, length 8
+14:00:04.682854 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 182: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto ICMP (1), length 168)
+    10.0.0.1 > 10.0.0.2: ICMP time exceeded in-transit, length 148
+	(tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 128)
+    10.0.0.1.33434 > 10.0.0.2.33435: [udp sum ok] UDP, length 100
+	ICMP Multi-Part extension v2, checksum 0x0000 (incorrect), length 12
+	  MPLS Stack Entry Object (1), Class-Type: 1, length 8
+	    label 100, tc 0, ttl 1
+14:00:04.820585 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv6 (0x86dd), length 118: (hlim 64, next-header ICMPv6 (58) payload length: 64) 2001:db8::1 > 2001:db8::2: [icmp6 sum ok] ICMP6, echo request, id 1, seq 2
+14:00:04.958316 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv6 (0x86dd), length 115: (hlim 64, next-header ICMPv6 (58) payload length: 61) 2001:db8::1 > 2001:db8::2: [icmp6 sum ok] ICMP6, destination unreachable,  unreachable prohibited 2001:db8::2
+14:00:05.096047 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv6 (0x86dd), length 115: (hlim 64, next-header ICMPv6 (58) payload length: 61) 2001:db8::1 > 2001:db8::2: [icmp6 sum ok] ICMP6, destination unreachable, unreachable port, 2001:db8::2 udp port 9999
+14:00:05.233778 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv6 (0x86dd), length 115: (hlim 64, next-header ICMPv6 (58) payload length: 61) 2001:db8::1 > 2001:db8::2: [icmp6 sum ok] ICMP6, time exceeded in-transit for 2001:db8::2
+14:00:05.371509 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv6 (0x86dd), length 115: (hlim 64, next-header ICMPv6 (58) payload length: 61) 2001:db8::1 > 2001:db8::2: [icmp6 sum ok] ICMP6, parameter problem, erroneous - octet 6
+14:00:05.509240 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv6 (0x86dd), length 115: (hlim 64, next-header ICMPv6 (58) payload length: 61) 2001:db8::1 > 2001:db8::2: [icmp6 sum ok] ICMP6, parameter problem, incomplete header chain - octet 6
+14:00:05.646971 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv6 (0x86dd), length 62: (hlim 64, next-header ICMPv6 (58) payload length: 8) 2001:db8::1 > 2001:db8::2: [icmp6 sum ok] ICMP6, unknown icmp6 type (100), length 8
+14:00:05.784702 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv6 (0x86dd), length 70: (hlim 255, next-header ICMPv6 (58) payload length: 16) fe80::1 > ff02::2: [icmp6 sum ok] ICMP6, router solicitation, length 16
+	  source link-address option (1), length 8 (1): 02:00:00:00:00:01
+	    0x0000:  0200 0000 0001
+14:00:05.922433 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv6 (0x86dd), length 110: (hlim 255, next-header ICMPv6 (58) payload length: 56) fe80::1 > ff02::1: [icmp6 sum ok] ICMP6, router advertisement, length 56
+	hop limit 64, Flags [none], pref high, router lifetime 1800s, reachable time 30000ms, retrans timer 1000ms
+	  rdnss option (25), length 24 (3):  lifetime 3600s, addr: 2001:db8::53
+	    0x0000:  0000 0000 0e10 2001 0db8 0000 0000 0000
+	    0x0010:  0000 0000 0053
+	  dnssl option (31), length 16 (2):  lifetime 3600s, domain(s): lan.
+	    0x0000:  0000 0000 0e10 036c 616e 0000 0000
+14:00:06.060164 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv6 (0x86dd), length 86: (hlim 255, next-header ICMPv6 (58) payload length: 32) fe80::1 > ff02::1:ff00:2: [icmp6 sum ok] ICMP6, neighbor solicitation, length 32, who has 2001:db8::2
+	  source link-address option (1), length 8 (1): 02:00:00:00:00:01
+	    0x0000:  0200 0000 0001
+14:00:06.197895 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv6 (0x86dd), length 86: (hlim 255, next-header ICMPv6 (58) payload length: 32) 2001:db8::2 > fe80::1: [icmp6 sum ok] ICMP6, neighbor advertisement, length 32, tgt is 2001:db8::2, Flags [solicited, override]
+	  destination link-address option (2), length 8 (1): 02:00:00:00:00:02
+	    0x0000:  0200 0000 0002
+14:00:06.335626 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv6 (0x86dd), length 150: (hlim 255, next-header ICMPv6 (58) payload length: 96) fe80::1 > 2001:db8::1: [icmp6 sum ok] ICMP6, redirect, length 96, 2001:db8::7 to fe80::9
+	  destination link-address option (2), length 8 (1): 02:00:00:00:00:02
+	    0x0000:  0200 0000 0002
+	  redirected header option (4), length 48 (6): 
+	    0x0000:  0201 0200 0000 0002 0406 0000 0000 0000
+	    0x0010:  6000 0000 000d 1140 2001 0db8 0000 0000
+	    0x0020:  0000 0000 0000 0001 2001 0db8 0000 0000
+	    0x0000:  0000 0000 0000 6000 0000 000d 1140 2001
+	    0x0010:  0db8 0000 0000 0000 0000 0000 0001 2001
+	    0x0020:  0db8 0000 0000 0000 0000 0000 0002
+14:00:06.473357 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 74: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto TCP (6), length 60)
+    10.0.0.1.40000 > 10.0.0.2.9999: Flags [S], cksum 0x7171 (correct), seq 1000, win 64240, options [mss 1460,sackOK,TS val 100 ecr 0,nop,wscale 7], length 0
+14:00:06.611088 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 66: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto TCP (6), length 52)
+    10.0.0.1.40000 > 10.0.0.2.9999: Flags [P.], cksum 0x2d24 (correct), seq 1001:1013, ack 5001, win 512, length 12
+14:00:06.748819 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 54: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto TCP (6), length 40)
+    10.0.0.1.40000 > 10.0.0.2.9999: Flags [R], cksum 0xd298 (correct), seq 1014, win 512, length 0
+14:00:06.886550 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 75: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto TCP (6), length 61)
+    10.0.0.1.40000 > 10.0.0.2.9999: Flags [R], cksum 0xe001 (correct), seq 1014:1035, win 512, length 21 [RST because of this^M^Jthat]
+14:00:07.024281 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 60: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto TCP (6), length 46)
+    10.0.0.1.40000 > 10.0.0.2.9999: Flags [.U], cksum 0x8723 (correct), seq 4294967295:5, ack 4294962296, win 512, urg 5, length 6
+14:00:07.162012 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 56: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto TCP (6), length 42)
+    10.0.0.1.40000 > 10.0.0.2.9999: Flags [P], cksum 0x713e (correct), seq 1000:1002, win 512, length 2
+14:00:07.299743 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 62: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto TCP (6), length 48)
+    10.0.0.1.40000 > 10.0.0.2.9999: Flags [S], cksum 0x8b97 (correct), seq 1000, win 512, options [tfo  (invalid),nop,nop,nop], length 0
+14:00:07.437474 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 56: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto TCP (6), length 42)
+    10.0.0.1.40000 > 10.0.0.2.9999: Flags [.], cksum 0x1234 (incorrect -> 0x7136), seq 4294967295:1, ack 4294962296, win 512, length 2
+14:00:07.575205 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 54: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto TCP (6), length 40)
+    10.0.0.1.40000 > 10.0.0.2.9999: Flags [.] [bad hdr length 60 - too long, > 20]
+14:00:07.712936 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv6 (0x86dd), length 94: (hlim 64, next-header TCP (6) payload length: 40) 2001:db8::1.40000 > 2001:db8::2.9999: Flags [S], cksum 0x22f0 (correct), seq 1000, win 512, options [mss 1460,sackOK,TS val 100 ecr 0,nop,wscale 7], length 0
+14:00:07.850667 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv6 (0x86dd), length 77: (hlim 64, next-header TCP (6) payload length: 23) 2001:db8::1.40000 > 2001:db8::2.9999: Flags [P.], cksum 0xc6b1 (correct), seq 1001:1004, ack 8, win 512, length 3
+14:00:07.988398 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 59: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto TCP (6), length 30)
+    10.0.0.1.40000 > 10.0.0.2.9999:  [|tcp]
+14:00:08.126129 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 42: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 28)
+    10.0.0.1.1 > 10.0.0.2.2: [udp sum ok] UDP, length 0
+14:00:08.263860 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 45: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 31)
+    10.0.0.1.1 > 10.0.0.2.2: [bad udp cksum 0x1234 -> 0x2770!] UDP, length 3
+14:00:08.401591 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 41: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 27)
+    10.0.0.1.1 > 10.0.0.2.2: truncated-udp 7
+14:00:08.539322 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv6 (0x86dd), length 65: (hlim 64, next-header UDP (17) payload length: 11) 2001:db8::1.1 > 2001:db8::2.2: [bad udp cksum 0x0000 -> 0xdffd!] UDP, length 3
+14:00:08.677053 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 75: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 61)
+    10.0.0.1.40000 > 10.0.0.2.53: [udp sum ok] 1+ A? www.example.com. (33)
+14:00:08.814784 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 98: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 84)
+    10.0.0.1.40000 > 10.0.0.2.53: [udp sum ok] 3+ [1au] AAAA? www.example.com. ar: . OPT UDPsize=1232 DO [COOKIE 0102030405060708] (56)
+14:00:08.952515 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 75: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 61)
+    10.0.0.1.40000 > 10.0.0.2.53: [udp sum ok] 7+ A CHAOS? www.example.com. (33)
+14:00:09.090246 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 90: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 76)
+    10.0.0.1.40000 > 10.0.0.2.53: [udp sum ok] 8+ [2q] A? www.example.com. AAAA? b.example. (48)
+14:00:09.227977 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 75: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 61)
+    10.0.0.1.40000 > 10.0.0.2.53: [udp sum ok] 8 notify+ SOA? www.example.com. (33)
+14:00:09.365708 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 75: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 61)
+    10.0.0.1.40000 > 10.0.0.2.53: [udp sum ok] 8 op3+ SOA? www.example.com. (33)
+14:00:09.503439 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 91: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 77)
+    10.0.0.2.53 > 10.0.0.1.40000: [udp sum ok] 1 q: A? www.example.com. 1/0/0 www.example.com. [5m] A 93.184.216.34 (49)
+14:00:09.641170 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 75: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 61)
+    10.0.0.2.53 > 10.0.0.1.40000: [udp sum ok] 1| q: A? www.example.com. 0/0/0 (33)
+14:00:09.778901 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 142: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 128)
+    10.0.0.2.53 > 10.0.0.1.40000: [udp sum ok] 1 ServFail q: A? www.example.com. 0/1/0 ns: www.example.com. [5m] SOA ns.example.com. admin.example.com. 2024010101 7200 3600 1209600 300 (100)
+14:00:09.916632 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 142: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 128)
+    10.0.0.2.53 > 10.0.0.1.40000: [udp sum ok] 1 Refused q: A? www.example.com. 0/1/0 ns: www.example.com. [5m] SOA ns.example.com. admin.example.com. 2024010101 7200 3600 1209600 300 (100)
+14:00:10.054363 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 142: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 128)
+    10.0.0.2.53 > 10.0.0.1.40000: [udp sum ok] 1 NotAuth q: A? www.example.com. 0/1/0 ns: www.example.com. [5m] SOA ns.example.com. admin.example.com. 2024010101 7200 3600 1209600 300 (100)
+14:00:10.192094 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 166: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 152)
+    10.0.0.2.53 > 10.0.0.1.40000: [udp sum ok] 3 q: AAAA? www.example.com. 2/1/1 www.example.com. [5m] CNAME a.b.c., a.b.c. [5m] AAAA 2001:db8::7 ns: example.com. [5m] NS ns.example.com. ar: . OPT UDPsize=1232 (124)
+14:00:10.329825 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 91: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 77)
+    10.0.0.2.53 > 10.0.0.1.40000: [udp sum ok] 3 q: A? www.example.com. 1/0/0 <BAD PTR> [|domain]
+14:00:10.467556 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 66: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 52)
+    10.0.0.1.40000 > 10.0.0.2.53: [udp sum ok] 3+ A? a b.\". (24)
+14:00:10.605287 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 102: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 88)
+    10.0.0.2.53 > 10.0.0.1.40000: [udp sum ok] 3 BadVers q: A? www.example.com. 1/0/1 www.example.com. [5m] A 1.1.1.1 ar: . OPT UDPsize=1232 (60)
+14:00:10.743018 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 64: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 50)
+    10.0.0.1.40000 > 224.0.0.252.5355: [udp sum ok] UDP, length 22
+14:00:10.880749 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 335: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 321)
+    0.0.0.0.68 > 255.255.255.255.67: [udp sum ok] BOOTP/DHCP, Request from 02:00:00:00:00:01, length 293, xid 0x12345678, Flags [none] (0x0000)
+	  Client-Ethernet-Address 02:00:00:00:00:01
+	  Vendor-rfc1048 Extensions
+	    Magic Cookie 0x63825363
+	    DHCP-Message (53), length 1: Discover
+	    Client-ID (61), length 7: ether 02:00:00:00:00:01
+	    Requested-IP (50), length 4: 10.0.0.50
+	    Hostname (12), length 6: "myhost"
+	    Parameter-Request (55), length 4: 
+	      Subnet-Mask (1), Default-Gateway (3), Domain-Name-Server (6), Domain-Name (15)
+	    END (255), length 0
+	    PAD (0), length 0, occurs 20
+14:00:11.018480 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 292: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 278)
+    0.0.0.0.68 > 255.255.255.255.67: [udp sum ok] BOOTP/DHCP, Request from 02:00:00:00:00:01, length 250, xid 0x12345678, Flags [none] (0x0000)
+	  Client-Ethernet-Address 02:00:00:00:00:01
+	  Vendor-rfc1048 Extensions
+	    Magic Cookie 0x63825363
+	    DHCP-Message (53), length 1: Discover
+	    IEN-Name-Server (5), length 4: 10.0.0.1
+	    END (255), length 0
+14:00:11.156211 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 289: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 275)
+    0.0.0.0.68 > 255.255.255.255.67: [udp sum ok] BOOTP/DHCP, Request from 02:00:00:00:00:01, length 247, xid 0x12345678, Flags [none] (0x0000)
+	  Client-Ethernet-Address 02:00:00:00:00:01
+	  Vendor-rfc1048 Extensions
+	    Magic Cookie 0x63825363
+	    DHCP-Message (53), length 1: Discover
+	    TT (37), length 1: 5
+	    END (255), length 0
+14:00:11.293942 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 292: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 278)
+    0.0.0.0.68 > 255.255.255.255.67: [udp sum ok] BOOTP/DHCP, Request from 02:00:00:00:00:01, length 250, xid 0x12345678, Flags [none] (0x0000)
+	  Client-Ethernet-Address 02:00:00:00:00:01
+	  Vendor-rfc1048 Extensions
+	    Magic Cookie 0x63825363
+	    DHCP-Message (53), length 1: Discover
+	    POP3 (70), length 4: 1.1.1.1
+	    END (255), length 0
+14:00:11.431673 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv6 (0x86dd), length 114: (hlim 64, next-header UDP (17) payload length: 60) fe80::1.546 > ff02::1:2.547: [udp sum ok] dhcp6 solicit (xid=abcdef (client-ID hwaddr/time type 1 time 439041101 020000000001) (IA_NA IAID:1 T1:0 T2:0) (option-request DNS-server DNS-search-list) (elapsed-time 0))
+14:00:11.569404 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv6 (0x86dd), length 72: (hlim 64, next-header UDP (17) payload length: 18) fe80::1.546 > ff02::1:2.547: [udp sum ok] dhcp6 relay-reply ( [|dhcp6]
+14:00:11.707135 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv6 (0x86dd), length 71: (hlim 64, next-header UDP (17) payload length: 17) fe80::1.546 > ff02::1:2.547: [udp sum ok] dhcp6 solicit (xid=abcdef (preference 255))
+14:00:11.844866 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv6 (0x86dd), length 86: (hlim 64, next-header UDP (17) payload length: 32) fe80::1.546 > ff02::1:2.547: [udp sum ok] dhcp6 solicit (xid=abcdef (SIP-servers-address 2001:db8::1))
+14:00:11.982597 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv6 (0x86dd), length 86: (hlim 64, next-header UDP (17) payload length: 32) fe80::1.546 > ff02::1:2.547: [udp sum ok] dhcp6 solicit (xid=abcdef (PANA-agent 2001:db8::1))
+14:00:12.120328 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 90: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 76)
+    10.0.0.1.123 > 10.0.0.2.123: [udp sum ok] NTPv4, Client, length 48
+	Leap indicator:  (0), Stratum 0 (unspecified), poll 6 (64s), precision -20
+	Root Delay: 0.000000, Root dispersion: 0.000000, Reference-ID: (unspec)
+	  Reference Timestamp:  0.000000000
+	  Originator Timestamp: 0.000000000
+	  Receive Timestamp:    0.000000000
+	  Transmit Timestamp:   3908988800.500000000 (2023-11-14T22:13:20Z)
+	    Originator - Receive Timestamp:  0.000000000
+	    Originator - Transmit Timestamp: 3908988800.500000000 (2023-11-14T22:13:20Z)
+14:00:12.258059 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 90: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 76)
+    10.0.0.1.123 > 10.0.0.2.123: [udp sum ok] NTPv4, Server, length 48
+	Leap indicator:  (0), Stratum 16 (reserved), poll 6 (64s), precision -20
+	Root Delay: 0.000000, Root dispersion: 0.000000, Reference-ID: 0x494e4954
+	  Reference Timestamp:  3908988800.500000000 (2023-11-14T22:13:20Z)
+	  Originator Timestamp: 3908988801.250000000 (2023-11-14T22:13:21Z)
+	  Receive Timestamp:    3908988801.281250000 (2023-11-14T22:13:21Z)
+	  Transmit Timestamp:   3908988801.289062500 (2023-11-14T22:13:21Z)
+	    Originator - Receive Timestamp:  +0.031250000
+	    Originator - Transmit Timestamp: +0.039062500
+14:00:12.395790 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 90: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 76)
+    10.0.0.1.123 > 10.0.0.2.123: [udp sum ok] NTPv4, Control Message, length 48
+	Leap indicator:  (0), Request, OK, Last, OpCode=3
+	Sequence=1772, Status=0, Assoc.=0, Offset=0, Count=0
+14:00:12.533521 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 82: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 68)
+    10.0.0.1.123 > 10.0.0.2.123: [udp sum ok] NTPv4, Client, length 40
+	Leap indicator:  (0) (invalid)
+14:00:12.671252 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 47: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 33)
+    10.0.0.1.1111 > 10.0.0.2.9999: [udp sum ok] UDP, length 5
+14:00:12.808983 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype 802.1Q-QinQ (0x88a8), length 50: vlan 7, p 0, ethertype 802.1Q (0x8100), vlan 8, p 0, ethertype ARP (0x0806), Ethernet (len 6), IPv4 (len 4), Request who-has 10.0.0.2 tell 10.0.0.1, length 28
+14:00:12.946714 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype Loopback (0x9000), length 68: Loopback, skipCount 0, Forward Data, forwarding address 02:00:00:00:00:01, data (44 octets)
+14:00:13.084445 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype MPLS unicast (0x8847), length 24: MPLS (label 3 (implicit NULL), tc 0, [S], ttl 64)
+	 [length 6 < 20] (invalid)
+14:00:13.222176 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype PPPoE S (0x8864), length 55: PPPoE  [ses 0x5] IP (0x0021), length 35: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 33)
+    10.0.0.1.1111 > 10.0.0.2.9999: [udp sum ok] UDP, length 5
+14:00:13.359907 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype EAPOL (0x888e), length 111: EAPOL key (3) v2, len 95
+14:00:13.497638 02:00:00:00:00:01 > 02:00:00:00:00:02, 802.3, length 7: LLC, dsap STP (0x42) Individual, ssap STP (0x42) Command, ctrl 0x03: STP 802.1d, Topology Change
+14:00:13.635369 02:00:00:00:00:01 > 02:00:00:00:00:02, 802.3, length 7: LLC, dsap SNA (0x04) Individual, ssap SNA (0x04) Command, ctrl 0xbf: Unnumbered, xid, Flags [Poll], length 7
+	0x0000:  0404 bf61 6263 64                        ...abcd
+14:00:13.773100 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype Unknown (0x0bad), length 34: 
+	0x0000:  0000 0000 0000 0000 0000 0000 0000 0000  ................
+	0x0010:  0000 0000                                ....
+14:00:13.910831 02:00:00:00:00:01 > 01:80:c2:00:00:0e, ethertype LLDP (0x88cc), length 23: LLDP, length 9
+	Chassis ID TLV (1), length 7
+	  Subtype Unknown (0): 
+	  0x0000:  0061 6263 6465 66
+14:00:14.048562 02:00:00:00:00:01 > 01:80:c2:00:00:0e, ethertype LLDP (0x88cc), length 52: LLDP, length 38
+	Organization specific TLV (127), length 36: OUI Ethernet bridged (0x0080c2)
+	  Port VLAN Id Subtype (1)
+	    port vlan id (PVID): 258
+	  0x0000:  0080 c201 0102 0304 0506 0708 090a 0b0c
+	  0x0010:  0d0e 0f10 1112 1314 1516 1718 1920 2122
+	  0x0020:  2324 2526
+14:00:14.186293 02:00:00:00:00:01 > 01:80:c2:00:00:0e, ethertype LLDP (0x88cc), length 25: LLDP, length 11
+	Organization specific TLV (127), length 9: OUI IEEE 802.3 Private (0x00120f)
+	  MAC/PHY configuration/status Subtype (1)
+	    autonegotiation [supported, enabled] (0x03)
+	    PMD autoneg capability [10BASE-T hdx, 10BASE-T fdx, 100BASE-TX hdx, 100BASE-TX fdx, 1000BASE-T fdx] (0x6c01)
+	    MAU type 100BASEFX hdx (0x0011)
+	  0x0000:  0012 0f01 036c 0100 11
+14:00:14.324024 02:00:00:00:00:01 > 01:80:c2:00:00:00, 802.3, length 38: LLC, dsap STP (0x42) Individual, ssap STP (0x42) Command, ctrl 0x03: STP 802.1d, Config, Flags [none], bridge-id 8001.02:00:00:00:00:02.8001, length 35
+	message-age 1.00s, max-age 20.00s, hello-time 2.00s, forwarding-delay 15.00s
+	root-id 8000.02:00:00:00:00:01, root-pathcost 4
+14:00:14.461755 02:00:00:00:00:01 > 01:80:c2:00:00:00, 802.3, length 39: LLC, dsap STP (0x42) Individual, ssap STP (0x42) Command, ctrl 0x03: STP 802.1w, Rapid STP, Flags [Topology change, Learn, Agreement], bridge-id 8001.02:00:00:00:00:02.8001, length 36
+	message-age 1.00s, max-age 20.00s, hello-time 2.00s, forwarding-delay 15.00s
+	root-id 8000.02:00:00:00:00:01, root-pathcost 4, port-role Alternate
+14:00:14.599486 02:00:00:00:00:01 > 01:80:c2:00:00:00, 802.3, length 39: LLC, dsap STP (0x42) Individual, ssap STP (0x42) Command, ctrl 0x03: STP 802.1w, Rapid STP, Flags [Topology change, Proposal, Agreement, Topology change ACK], bridge-id 8001.02:00:00:00:00:02.8001, length 36
+	message-age 1.00s, max-age 20.00s, hello-time 2.00s, forwarding-delay 15.00s
+	root-id 8000.02:00:00:00:00:01, root-pathcost 4, port-role Unknown
+14:00:14.737217 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 97: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 83)
+    10.0.0.1.40000 > 10.0.0.2.4789: [udp sum ok] VXLAN, flags [I] (0x08), vni 100
+02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 47: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 33)
+    10.0.0.1.1111 > 10.0.0.2.9999: [udp sum ok] UDP, length 5
+14:00:14.874948 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 46: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 32)
+    10.0.0.1.40000 > 10.0.0.2.4789: [udp sum ok] VXLAN (invalid)
+14:00:15.012679 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 97: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 83)
+    10.0.0.1.40000 > 10.0.0.2.8472: [udp sum ok] OTV, flags [I] (0x08), overlay 0, instance 100
+02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 47: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 33)
+    10.0.0.1.1111 > 10.0.0.2.9999: [udp sum ok] UDP, length 5
+14:00:15.150410 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 90: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 76)
+    10.0.0.1.4500 > 10.0.0.2.4500: [udp sum ok] UDP-encap: ESP(spi=0x00001234,seq=0x1), length 48
+14:00:15.288141 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 83: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 69)
+    10.0.0.1.40000 > 10.0.0.2.69: [udp sum ok] TFTP, length 41, WRQ "file.txt" netascii blksize 1024 tsize 0
+14:00:15.425872 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 146: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 132)
+    10.0.0.1.40000 > 10.0.0.2.69: [udp sum ok] TFTP, length 104, DATA block 1
+14:00:15.563603 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 57: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 43)
+    10.0.0.1.40000 > 10.0.0.2.69: [udp sum ok] TFTP, length 15, OACK blksize 1024
+14:00:15.701334 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 50: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 36)
+    10.0.0.1.40000 > 10.0.0.2.69: [udp sum ok] TFTP, length 8, ERROR EUNDEF "why"
+14:00:15.839065 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 48: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 34)
+    10.0.0.1.40000 > 10.0.0.2.69: [udp sum ok] TFTP, length 6, RRQ "file" [|tftp]
+14:00:15.976796 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 82: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 68)
+    10.0.0.1.40000 > 10.0.0.2.161: [udp sum ok]  { SNMPv1 { GetRequest(25) R=1  .1.3.6.1.2.1.1.1.0 } } 
+14:00:16.114527 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 83: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 69)
+    10.0.0.1.40000 > 10.0.0.2.161: [udp sum ok]  { SNMPv2c { Report(26) R=1  .1.3.6.1.2.1.1.1.0=1 } } 
+14:00:16.252258 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 82: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 68)
+    10.0.0.1.40000 > 10.0.0.2.161: [udp sum ok]  { SNMPv2c { GetResponse(25) R=1  .1.3.6.1.2.1.1.1.0="" } } 
+14:00:16.389989 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 83: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 69)
+    10.0.0.1.40000 > 10.0.0.2.161: [udp sum ok]  { SNMPv2c { GetResponse(26) R=1  .1.3.6.1.2.1.1.1.0=[P/U/Boolean]_01 } } 
+14:00:16.527720 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 82: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 68)
+    10.0.0.1.40000 > 10.0.0.2.161: [udp sum ok]  { SNMPv1 { GetResponse(25) R=1  genErr@1 .1.3.6.1.2.1.1.1.0= } } 
+14:00:16.665451 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 137: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 123)
+    10.0.0.1.40000 > 10.0.0.2.161: [udp sum ok]  { SNMPv3 { F=r } { USM B=1 T=100 U="user" } { ScopedPDU E=_80_00_1f_88_04_61_62_63 C="ctx" { GetRequest(25) R=1  .1.3.6.1.2.1.1.1.0 } } } 
+14:00:16.803182 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 84: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 70)
+    10.0.0.1.40000 > 10.0.0.2.514: [udp sum ok] SYSLOG, length: 42
+	Facility kernel (0), Severity emergency (0)
+	Msg: Dec 28 10:00:00 host prog[1]: message 0
+	0x0000:  3c30 3e44 6563 2032 3820 3130 3a30 303a
+	0x0010:  3030 2068 6f73 7420 7072 6f67 5b31 5d3a
+	0x0020:  206d 6573 7361 6765 2030
+14:00:16.940913 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 86: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 72)
+    10.0.0.1.40000 > 10.0.0.2.514: [udp sum ok] SYSLOG, length: 44
+	Facility auth (4), Severity warning (4)
+	Msg: Dec 28 10:00:00 host prog[1]: message 36
+	0x0000:  3c33 363e 4465 6320 3238 2031 303a 3030
+	0x0010:  3a30 3020 686f 7374 2070 726f 675b 315d
+	0x0020:  3a20 6d65 7373 6167 6520 3336
+14:00:17.078644 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 86: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 72)
+    10.0.0.1.40000 > 10.0.0.2.514: [udp sum ok] SYSLOG, length: 44
+	Facility cron (9), Severity alert (1)
+	Msg: Dec 28 10:00:00 host prog[1]: message 73
+	0x0000:  3c37 333e 4465 6320 3238 2031 303a 3030
+	0x0010:  3a30 3020 686f 7374 2070 726f 675b 315d
+	0x0020:  3a20 6d65 7373 6167 6520 3733
+14:00:17.216375 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 88: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 74)
+    10.0.0.1.40000 > 10.0.0.2.514: [udp sum ok] SYSLOG, length: 46
+	Facility security (13), Severity notice (5)
+	Msg: Dec 28 10:00:00 host prog[1]: message 109
+	0x0000:  3c31 3039 3e44 6563 2032 3820 3130 3a30
+	0x0010:  303a 3030 2068 6f73 7420 7072 6f67 5b31
+	0x0020:  5d3a 206d 6573 7361 6765 2031 3039
+14:00:17.354106 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 69: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 55)
+    10.0.0.1.40000 > 10.0.0.2.1812: [udp sum ok] RADIUS, length: 27
+	Unknown Command (0), id: 0x05, Authenticator: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+	  User-Name Attribute (1), length: 7, Value: alice
+	    0x0000:  616c 6963 65
+14:00:17.491837 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 69: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 55)
+    10.0.0.1.40000 > 10.0.0.2.1812: [udp sum ok] RADIUS, length: 27
+	Access-Request (1), id: 0x05, Authenticator: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+	  State Attribute (24), length: 7, Value: state
+	    0x0000:  7374 6174 65
+14:00:17.629568 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 66: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 52)
+    10.0.0.1.40000 > 10.0.0.2.1812: [udp sum ok] RADIUS, length: 24
+	Access-Request (1), id: 0x05, Authenticator: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+	  User-Priority-Table Attribute (59), length: 4, Value: 
+	    0x0000:  0102
+14:00:17.767299 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 80: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 66)
+    10.0.0.1.40000 > 10.0.0.2.1812: [udp sum ok] RADIUS, length: 38
+	Access-Request (1), id: 0x05, Authenticator: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+	  NAS-IPv6-Address Attribute (95), length: 18, Value: 2001:db8::1
+	    0x0000:  2001 0db8 0000 0000 0000 0000 0000 0001
+14:00:17.905030 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 106: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 92)
+    10.0.0.1.800 > 10.0.0.2.2049: NFS request xid 256 64 null
+14:00:18.042761 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 122: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 108)
+    10.0.0.1.800 > 10.0.0.2.2049: NFS request xid 287454020 80 nop
+14:00:18.180492 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 66: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 52)
+    10.0.0.2.2049 > 10.0.0.1.800: NFS reply xid 2457 reply ok 24
+14:00:18.318223 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 66: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto UDP (17), length 52)
+    10.0.0.2.2049 > 10.0.0.1.800: NFS reply xid 256 reply ERR 24: RPC Version mismatch (2-2)
+14:00:18.455954 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 121: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto TCP (6), length 107)
+    10.0.0.1.40000 > 10.0.0.2.80: Flags [P.], cksum 0x8c29 (correct), seq 1:68, ack 1, win 512, length 67: HTTP, length: 67
+	GET /index.html HTTP/1.1
+	Host: example.com
+	User-Agent: curl/8
+	
+14:00:18.593685 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 78: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto TCP (6), length 64)
+    10.0.0.1.40000 > 10.0.0.2.80: Flags [P.], cksum 0x1c85 (correct), seq 0:24, ack 1, win 512, length 24: HTTP, length: 24
+	PROPFIND /x HTTP/1.1
+	
+14:00:18.731416 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 75: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto TCP (6), length 61)
+    10.0.0.1.22 > 10.0.0.2.40000: Flags [P.], cksum 0x31ce (correct), seq 1000:1021, ack 0, win 512, length 21: SSH: SSH-2.0-OpenSSH_9.6
+14:00:18.869147 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 60: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto TCP (6), length 46)
+    10.0.0.1.40000 > 10.0.0.2.25: Flags [P.], cksum 0x57dc (correct), seq 1:7, ack 1, win 512, length 6: SMTP, length: 6
+	DATA
+14:00:19.006878 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 73: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto TCP (6), length 59)
+    10.0.0.1.43 > 10.0.0.2.40000: Flags [P.], cksum 0x3f10 (correct), seq 1000:1019, ack 0, win 512, length 19: WHOIS, length: 19
+	Domain: X
+	Reg: Y
+14:00:19.144609 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 46: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto IGMP (2), length 32)
+    10.0.0.1 > 10.0.0.2: igmp query v3 bad igmp cksum 0!
+14:00:19.282340 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 46: (tos 0x0, ttl 64, id 1234, offset 0, flags [none], proto IGMP (2), length 32)
+    10.0.0.1 > 10.0.0.2: igmp query v3 [gaddr 225.0.0.1] bad igmp cksum 0!

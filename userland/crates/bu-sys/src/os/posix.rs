@@ -80,6 +80,8 @@ use crate::configuration;
 pub mod identity;
 pub use identity::{find_group, find_owner, group_name, owner_name};
 mod names;
+#[cfg(any(target_os = "macos", target_os = "freebsd"))]
+pub use names::interface_flags;
 #[cfg(target_os = "freebsd")]
 pub use names::interface_traffic;
 pub use names::{

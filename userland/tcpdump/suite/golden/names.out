@@ -1,0 +1,3 @@
+23:29:29.813462 IP localhost > localhost: ICMP echo request, id 27, seq 0, length 64
+23:29:30.819276 IP localhost > localhost: ICMP echo request, id 27, seq 1, length 64
+23:29:31.831225 IP localhost.59796 > localhost.domain: 4660+ A? www.example.com. (33)
