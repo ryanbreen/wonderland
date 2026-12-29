@@ -143,14 +143,18 @@ impl Server {
             self.leave();
         }
         self.tell_sizes();
-        self.draw_clients();
-        self.start_wanted();
-        self.give_controls();
         let mut gone = Vec::new();
-        for client in self.clients.values_mut() {
-            if client.peer.flush().is_err() { gone.push(client.id); }
-            let more = client.control.as_ref().is_some_and(|control| control.has_more());
-            client.peer.watch(&mut self.poller, CLIENT | u64::from(client.id), more);
+        let mut draws = true;
+        while draws {
+            self.draw_clients();
+            self.start_wanted();
+            self.give_controls();
+            draws = false;
+            for client in self.clients.values_mut() {
+                match client.peer.flush() { Ok(caught_up) => draws |= caught_up, Err(_) => gone.push(client.id) }
+                let more = client.control.as_ref().is_some_and(|control| control.has_more());
+                client.peer.watch(&mut self.poller, CLIENT | u64::from(client.id), more);
+            }
         }
         if gone.is_empty() { return; }
         for id in gone { self.lose_client(id); }

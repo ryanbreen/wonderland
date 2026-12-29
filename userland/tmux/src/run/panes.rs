@@ -280,7 +280,7 @@ impl Server {
             if let Some(event) = state.mouse {
                 let Some(client) = self.clients.get_mut(&event.client) else { return Ok(()) };
                 // From where the button went down.
-                let Some((_, from)) = client.clicks.down else { return Ok(()) };
+                let Some(from) = client.clicks.from else { return Ok(()) };
                 let drag = Drag::Border(from.window_x, from.window_y);
                 client.clicks.drag = Some(drag);
                 self.drag(event.client, drag, &event);

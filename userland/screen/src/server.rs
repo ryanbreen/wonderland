@@ -159,11 +159,15 @@ impl Session {
     /// Do all that can be done now, and show it.
     fn settle(&mut self) {
         if self.ready && !self.leaving && self.windows.is_empty() { self.leave(); }
-        self.draw_displays_due();
         let mut gone = Vec::new();
-        for display in self.displays.values_mut() {
-            if display.peer.flush().is_err() { gone.push(display.id); }
-            display.peer.watch(&mut self.poller, CLIENT | u64::from(display.id), false);
+        let mut draws = true;
+        while draws {
+            self.draw_displays_due();
+            draws = false;
+            for display in self.displays.values_mut() {
+                match display.peer.flush() { Ok(caught_up) => draws |= caught_up, Err(_) => gone.push(display.id) }
+                display.peer.watch(&mut self.poller, CLIENT | u64::from(display.id), false);
+            }
         }
         for visitor in self.visitors.values_mut() {
             if visitor.peer.flush().is_err() { gone.push(visitor.id); }

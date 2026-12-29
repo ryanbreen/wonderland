@@ -1,8 +1,7 @@
 # tmux cases
 
 The reference is tmux 3.5a of Debian 13. `tools/bcapture` captured every case
-from it but six. `version`, `help`, `bad-flag`, and `control` hold our own
-words, and in `failed-save` and `menu-value` ours does something else on
+from it but five. `version`, `help`, and `bad-flag` hold our own words, and in `failed-save` and `menu-value` ours does something else on
 purpose.
 
 Each case starts its own server on the socket `s` in the folder of the case,
@@ -22,9 +21,10 @@ is 0, because keys that come at once would count as pasted.
 | `config`, `config-errors`, `config-mistakes`, `hooks` | Configuration files with `%if`, braces, and mistakes, and hooks |
 | `first`, `split`, `window-keys`, `smaller`, `wide`, `alternate`, `drawing`, `old-terminal` | The screen, cell by cell with its styles |
 | `list-tree`, `list-buffers`, `prompt`, `confirm`, `menu`, `menu-value`, `popup`, `display-panes`, `messages`, `keys-screen` | What opens over the panes or below them |
-| `copy-emacs`, `copy-vi`, `copy-keys`, `search`, `mouse`, `menu-low`, `mouse-copy`, `paste`, `repeat` | Copying, searching, and the mouse |
+| `copy-emacs`, `copy-vi`, `copy-keys`, `search`, `mouse`, `mouse-buttons`, `menu-low`, `mouse-copy`, `paste`, `repeat` | Copying, searching, and the mouse |
 | `styled`, `status-lines`, `bell` | A status line that a user made, and what it says about windows |
-| `ends`, `detach`, `dumb`, `version`, `short-version`, `help`, `control` | How a client ends, and what tmux says about itself |
+| `ends`, `detach`, `dumb`, `version`, `short-version`, `help` |
+| `control`, `control-windows`, `control-output`, `control-sizes`, `control-clients`, `control-reports`, `control-terminal` | Control mode: the answers, what is told without being asked, what panes write, sizes, more than one client, `refresh-client -B`, and `-CC` on a terminal | How a client ends, and what tmux says about itself |
 
 A screen is looked at only after the text that is drawn last is there, because
 the server draws when it can and not once for each key.

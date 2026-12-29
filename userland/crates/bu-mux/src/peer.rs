@@ -116,8 +116,9 @@ impl Peer {
         self.unshown = self.unshown.saturating_sub(count);
     }
 
-    /// Give it what it can take now.
-    pub fn flush(&mut self) -> io::Result<()> {
+    /// Give it what it can take now. This says whether its terminal has shown all only since then, and so may be drawn on again.
+    pub fn flush(&mut self) -> io::Result<bool> {
+        let was_behind = !self.keeps_up();
         if let Some(direct) = &mut self.direct {
             direct.flush();
             if direct.waiting() == 0 && !self.later.is_empty() {
@@ -134,7 +135,7 @@ impl Peer {
                 Err(error) => return Err(error),
             }
         }
-        Ok(())
+        Ok(was_behind && self.keeps_up())
     }
 
     /// Wait until it can take what waits for it here, or `more` that waits elsewhere.

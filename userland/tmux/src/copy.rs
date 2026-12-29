@@ -851,7 +851,7 @@ impl Server {
     fn begin_drag(&mut self, id: u32, event: &Event) {
         let Some(pane) = self.panes.get(&id) else { return };
         // It began where the button went down.
-        let down = self.clients.get(&event.client).and_then(|client| client.clicks.down).map_or(*event, |(_, down)| down);
+        let down = self.clients.get(&event.client).and_then(|client| client.clicks.from).unwrap_or(*event);
         let ((x, y), (now_x, now_y)) = (down.near_pane(pane), event.near_pane(pane));
         let Some(copy) = self.copy_of(id) else { return };
         copy.show_mouse(x, y);

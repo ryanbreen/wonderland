@@ -4694,6 +4694,93 @@
       ]
     },
     {
+      "id": "mouse-buttons",
+      "argv": [
+        "-S",
+        "s",
+        "-f",
+        "conf",
+        "new-session",
+        "-s",
+        "main",
+        "-n",
+        "one"
+      ],
+      "source": "gnu",
+      "fixture": "buttons",
+      "env": {
+        "SHELL": "/bin/sh",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "[main] 0:one*",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "\u0002%"
+        },
+        {
+          "wait": "│",
+          "row": 5,
+          "col": 41
+        },
+        {
+          "send": "\u001b[<0;51;6M\u001b[<32;51;6M\u001b[<32;11;6M\u001b[<32;13;8M\u001b[<32;13;8M\u001b[15~"
+        },
+        {
+          "send": "\u001b[<32;31;24M\u001b[<32;11;6M\u001b[<0;13;8m\u001b[15~"
+        },
+        {
+          "send": "\u001b[<2;11;6M\u001b[<0;51;6M\u001b[<0;51;6m\u001b[<34;13;8M\u001b[<34;11;6M\u001b[<2;13;8m\u001b[15~"
+        },
+        {
+          "send": "\u001b[<2;41;6M\u001b[<34;11;6M\u001b[<0;51;6M\u001b[<2;11;6m\u001b[<0;11;6m\u001b[15~"
+        },
+        {
+          "send": "\u001b[<2;51;6M\u001b[<2;11;6M\u001b[<2;13;8M\u001b[<2;13;8m\u001b[15~"
+        },
+        {
+          "send": "\u001b[<0;10;24M\u001b[<32;31;24M\u001b[<0;31;24m\u001b[15~"
+        },
+        {
+          "send": "\u001b[17~"
+        },
+        {
+          "wait": "end1-Status",
+          "row": 8,
+          "col": 41
+        },
+        {
+          "screen": true
+        },
+        {
+          "send": "\u0002:"
+        },
+        {
+          "wait": ":",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "kill-server"
+        },
+        {
+          "wait": ":kill-server",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
       "id": "menu-low",
       "argv": [
         "-S",
