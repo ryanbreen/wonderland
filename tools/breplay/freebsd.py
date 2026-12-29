@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 from host_safety import linked
 
-target = "x86_64-unknown-freebsd"
+target = os.environ["TARGET"]
 packages = sys.argv[1:]
 if not packages:
     sys.exit("expected the packages to replay")

@@ -72,6 +72,17 @@ pub(crate) fn number(name: &CStr) -> io::Result<u64> {
     }
 }
 
+/// Give an integer variable of 4 bytes a value.
+pub(crate) fn write(name: &CStr, value: i32) -> io::Result<()> {
+    let mib = mib(name)?;
+    let new = value.to_ne_bytes();
+    let none = std::ptr::null_mut();
+    // SAFETY: sysctl(3) reads mib.len() integers and the 4 bytes of the new value. Null for the
+    // old value asks for nothing back.
+    let status = unsafe { sysctl(mib.as_ptr(), mib.len() as u32, none, none.cast(), new.as_ptr(), new.len()) };
+    if status < 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
+}
+
 /// The native integer at a byte offset of a record, or 0 past its end.
 pub(crate) fn u64_at(record: &[u8], at: usize) -> u64 {
     record

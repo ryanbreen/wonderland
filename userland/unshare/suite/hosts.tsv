@@ -1,29 +1,50 @@
 uts	unsupported	privileged
+uts	freebsd-unsupported	host lacks the facility
 uts-long	unsupported	privileged
+uts-long	freebsd-unsupported	host lacks the facility
 ipc	unsupported	privileged
+ipc	freebsd-unsupported	host lacks the facility
 net	unsupported	privileged
+net	freebsd-unsupported	host lacks the facility
 mount	unsupported	privileged
+mount	freebsd-unsupported	host lacks the facility
 cgroup	unsupported	privileged
+cgroup	freebsd-unsupported	host lacks the facility
 pid-fork	unsupported	privileged
+pid-fork	freebsd-unsupported	host lacks the facility
 pid-mount-proc	unsupported	privileged
+pid-mount-proc	freebsd-unsupported	host lacks the facility
 fork-status	unsupported	privileged
 kill-child	unsupported	privileged
+kill-child	freebsd-unsupported	host lacks the facility
 map-root	unsupported	privileged
+map-root	freebsd-unsupported	host lacks the facility
 map-root-group	unsupported	privileged
+map-root-group	freebsd-unsupported	host lacks the facility
 map-root-table	unsupported	privileged
+map-root-table	freebsd-unsupported	host lacks the facility
 map-root-setgroups	unsupported	privileged
+map-root-setgroups	freebsd-unsupported	host lacks the facility
 map-current	unsupported	privileged
+map-current	freebsd-unsupported	host lacks the facility
 map-user	unsupported	privileged
+map-user	freebsd-unsupported	host lacks the facility
 map-group	unsupported	privileged
+map-group	freebsd-unsupported	host lacks the facility
 map-users	unsupported	privileged
+map-users	freebsd-unsupported	host lacks the facility
 user-unmapped	unsupported	privileged
+user-unmapped	freebsd-unsupported	host lacks the facility
 combined	unsupported	privileged
+combined	freebsd-unsupported	host lacks the facility
 propagation	unsupported	privileged
+propagation	freebsd-unsupported	host lacks the facility
 root	unsupported	privileged
 root-directory	unsupported	privileged
 directory	unsupported	privileged
 ids	unsupported	privileged
 exit-status	unsupported	privileged
+exit-status	freebsd-unsupported	host lacks the facility
 nothing	run	unprivileged
 bad-propagation	run	unprivileged
 bad-signal	run	unprivileged

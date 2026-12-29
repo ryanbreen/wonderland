@@ -1,17 +1,29 @@
 enable	unsupported	privileged
+enable	freebsd-unsupported	host lacks the facility
 enable-range	unsupported	privileged
+enable-range	freebsd-unsupported	host lacks the facility
 disable	unsupported	privileged
+disable	freebsd-unsupported	host lacks the facility
 disable-step	unsupported	privileged
+disable-step	freebsd-unsupported	host lacks the facility
 fixed-cpu	unsupported	privileged
+fixed-cpu	freebsd-unsupported	host lacks the facility
 missing-cpu	unsupported	privileged
+missing-cpu	freebsd-unsupported	host lacks the facility
 not-configurable	unsupported	privileged
+not-configurable	freebsd-unsupported	host lacks the facility
 no-dispatch	unsupported	privileged
 no-rescan	unsupported	privileged
 configure	unsupported	privileged
+configure	freebsd-unsupported	host lacks the facility
 deconfigure	unsupported	privileged
+deconfigure	freebsd-unsupported	host lacks the facility
 dispatch	unsupported	privileged
+dispatch	freebsd-unsupported	host lacks the facility
 rescan	unsupported	privileged
+rescan	freebsd-unsupported	host lacks the facility
 refused	unsupported	privileged
+refused	freebsd-unsupported	host lacks the facility
 bad-list	run	unprivileged
 empty-list	run	unprivileged
 backward-list	run	unprivileged

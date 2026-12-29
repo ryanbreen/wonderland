@@ -724,6 +724,10 @@ fn run_case(
         .mode(0o700)
         .create(dir)
         .op("create case directory")?;
+    if bu_sys::user_ids().1 == 0 {
+        // A case that gives up root still starts and writes there.
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o755)).op("open case directory")?;
+    }
     // On macOS and FreeBSD a file takes the group of its directory, which for a
     // directory in /tmp is not the caller's. test -G and the set-group-ID bit
     // need the caller's group.
@@ -942,6 +946,9 @@ fn run_case(
         )
         .into());
     }
+    #[cfg(target_os = "freebsd")]
+    let privileges = host::Privileges::prepare(program, case, dir, binary, &mut cmd)
+        .op("give the case its privileges")?;
     let client = daemon::Client::prepare(&mut cmd, program, &case.id)?;
     let peer = peer::Peer::start(program, &case.id)?;
     #[cfg(target_os = "linux")]
@@ -977,6 +984,8 @@ fn run_case(
         budget,
         tree.as_mut(),
     )?;
+    #[cfg(target_os = "freebsd")]
+    drop(privileges);
     client.finish()?;
     #[cfg(target_os = "linux")]
     if let Some(holder) = holder {
@@ -1068,6 +1077,48 @@ fn shared_account(
     Ok(program == "renice" && case.argv.windows(2).any(reaches) && !private()?)
 }
 
+/// Which cases a runner that is root takes.
+#[derive(Clone, Copy, PartialEq)]
+enum Rooted {
+    No,
+    /// chroot's suite, in a container or a jail.
+    Contained,
+    /// The cases that need root and no others, on a machine that is thrown away afterward.
+    Machine,
+}
+
+/// The names in a case's arguments that a shell or a command could look up in PATH.
+fn named<'a>(case: &'a Case) -> impl Iterator<Item = &'a str> {
+    case.argv
+        .iter()
+        .filter_map(|arg| arg.to_str())
+        .flat_map(|arg| arg.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '/')))
+        .filter(|word| !word.is_empty() && !word.contains('/') && !word.starts_with('-'))
+}
+
+/// Give the machine the name that a case starts with, look at the one it leaves, and put the old
+/// one back, as btest's fixture does in the guest.
+#[cfg(target_os = "freebsd")]
+fn with_name(case: &Case, run: impl FnOnce() -> Result<Outcome>) -> Result<Outcome> {
+    use bu_sys::set_hostname;
+    let (first, last) = (case.env.get("BTEST_HOST_INITIAL"), case.env.get("BTEST_HOST_EXPECT"));
+    if first.is_none() && last.is_none() {
+        return run();
+    }
+    let node = || bu_sys::system_fields().map(|[_, node, ..]| node);
+    let before = node().op("read host name")?;
+    if let Some(name) = first {
+        set_hostname(name.as_bytes()).op("set host name")?;
+    }
+    let result = run();
+    let after = node();
+    set_hostname(before.as_bytes()).op("restore host name")?;
+    if last.is_some_and(|name| after.as_ref().is_ok_and(|after| after != name)) {
+        return Err(format!("the host name after the case: {:?}", after?).into());
+    }
+    result
+}
+
 fn root_suite(suite: &Suite) -> Result<()> {
     if suite.program != "chroot"
         || suite.binary != "chroot"
@@ -1097,7 +1148,7 @@ fn root_gate_suite() {
 }
 
 fn replay(
-    rooted: bool,
+    rooted: Rooted,
     path: &Path,
     suite: Suite,
     installed: bool,
@@ -1115,6 +1166,15 @@ fn replay(
             siblings.insert("cat");
         }
         sh |= path_shell(&suite.program, case);
+    }
+    let mut spoken = std::collections::BTreeSet::new();
+    if rooted == Rooted::Machine {
+        sh = true;
+        for name in suite.cases.iter().flat_map(named) {
+            if name != suite.binary && !siblings.contains(name) && beside(binary, name).is_file() {
+                spoken.insert(name);
+            }
+        }
     }
     // Elsewhere the host safety guard builds them, but not for a folder that was installed.
     if installed || cfg!(any(target_os = "linux", cross_freebsd)) {
@@ -1135,7 +1195,7 @@ fn replay(
     fs::create_dir(&bin).op("create staging directory")?;
     let exe = bin.join(&suite.binary);
     stage(&suite.program, binary, &exe, installed)?;
-    for name in siblings {
+    for name in siblings.into_iter().chain(spoken) {
         stage(name, &beside(binary, name), &bin.join(name), installed)?;
     }
     if sh {
@@ -1157,6 +1217,7 @@ fn replay(
     let mut skipped = 0;
     let mut refused_names = 0;
     let mut missing_facilities = 0;
+    let mut others = 0;
     let mut records = Vec::new();
     let mut passed_ids = std::collections::BTreeSet::new();
     for case in &suite.cases {
@@ -1174,8 +1235,13 @@ fn replay(
             Some(Reason::Privileged)
         } else {
             unsupported(&suite.program, case, &variant)
-                .filter(|reason| !(rooted && *reason == Reason::Privileged))
         };
+        // The other cases ran for an ordinary account, or this host has no way to run them.
+        if rooted == Rooted::Machine && (shared || reason != Some(Reason::Privileged)) {
+            others += 1;
+            continue;
+        }
+        let reason = reason.filter(|reason| rooted == Rooted::No || *reason != Reason::Privileged);
         let run_one = |budget: &Scratch<'_>| match reason {
             Some(reason) => Outcome::Unsupported(reason),
             None => {
@@ -1195,7 +1261,14 @@ fn replay(
                     let node = || bu_sys::system_fields().map(|[_, node, ..]| node);
                     variants::keep_name(node, run)
                 } else {
-                    run()
+                    #[cfg(target_os = "freebsd")]
+                    let result = match rooted {
+                        Rooted::Machine => with_name(case, run),
+                        _ => run(),
+                    };
+                    #[cfg(not(target_os = "freebsd"))]
+                    let result = run();
+                    result
                 }
                 .unwrap_or_else(|e| Outcome::Fail(e.to_string()))
             }
@@ -1255,7 +1328,7 @@ fn replay(
     // A host declaration alone cannot complete a suite. Inferred skips
     // and shared-account restrictions still leave it incomplete.
     let ok = passed + refused_names > 0
-        && passed + refused_names + missing_facilities == suite.cases.len();
+        && passed + refused_names + missing_facilities + others == suite.cases.len();
     let options = options::Inventory::load(&suite.program)
         .map(|inventory| {
             inventory.record(
@@ -1298,11 +1371,24 @@ fn run() -> Result<bool> {
         process_fixture::worker()?;
         return Ok(true);
     }
-    let rooted = host::contained_root()?;
-    let mut args = env::args_os().skip(1);
+    let mut args = env::args_os().skip(1).peekable();
+    #[cfg(target_os = "freebsd")]
+    let machine = args.next_if(|arg| arg == "--root").is_some();
+    #[cfg(not(target_os = "freebsd"))]
+    let machine = false;
+    let rooted = if machine {
+        #[cfg(target_os = "freebsd")]
+        host::whole_machine()?;
+        Rooted::Machine
+    } else if host::contained_root()? {
+        Rooted::Contained
+    } else {
+        Rooted::No
+    };
     const USAGE: &str =
         "Usage: breplay [--nice VALUE] [--installed] BINARY SUITE NEW_WORK_ROOT [ALIAS ...]
-       breplay [--nice VALUE] --all BINARIES SUITES NEW_WORK_ROOT";
+       breplay [--nice VALUE] --all BINARIES SUITES NEW_WORK_ROOT
+On FreeBSD, --root before the rest runs only the cases that need root, and changes the machine.";
     let mut first = args.next().ok_or(USAGE)?;
     if first == "--nice" {
         let value = args
@@ -1313,7 +1399,7 @@ fn run() -> Result<bool> {
         first = args.next().ok_or(USAGE)?;
     }
     if first == "--option-map" {
-        if rooted {
+        if rooted != Rooted::No {
             return Err("option mapping requires an unprivileged account".into());
         }
         let mut next = args.next().ok_or(USAGE)?;
@@ -1360,9 +1446,9 @@ fn run() -> Result<bool> {
         if args.next().is_some() {
             return Err(USAGE.into());
         }
-        return every::replay(&binaries, &suites, &root);
+        return every::replay(rooted == Rooted::Machine, &binaries, &suites, &root);
     }
-    if rooted && binary == Path::new("__pty-job") {
+    if rooted == Rooted::Contained && binary == Path::new("__pty-job") {
         return Err("PTY supervision requires an unprivileged account".into());
     }
     #[cfg(any(target_os = "macos", target_os = "freebsd"))]
@@ -1405,11 +1491,12 @@ fn run() -> Result<bool> {
             }
         }
     }
-    if rooted {
+    if rooted == Rooted::Contained {
         root_suite(&suite)?;
     }
+    // The cases give up root, and still have to reach the programs and the case directory.
     DirBuilder::new()
-        .mode(0o700)
+        .mode(if rooted == Rooted::Machine { 0o755 } else { 0o700 })
         .create(&root)
         .op("create work root")?;
     let result = root

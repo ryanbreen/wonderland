@@ -419,7 +419,7 @@ fn run(name: &str, parsed: &Parsed, logs: &mut Logs) -> Result<(), Vec<u8>> {
         Stop::Failed(why) => why.into_bytes(),
         _ => b"terminal: modes not set".to_vec(),
     })?;
-    let program = value(parsed, "login-program").unwrap_or(OsStr::new("/bin/login"));
+    let program = value(parsed, "login-program").unwrap_or(OsStr::new(crate::LOGIN));
     let mut command = Command::new(program);
     command
         .args(login_arguments(parsed, name.as_deref()))
@@ -847,7 +847,7 @@ impl Dialog<'_> {
 
     /// Without a login program a prompt would only lead to an error.
     fn wait_for_program(&self) -> Result<(), Stop> {
-        let program = value(self.parsed, "login-program").unwrap_or(OsStr::new("/bin/login"));
+        let program = value(self.parsed, "login-program").unwrap_or(OsStr::new(crate::LOGIN));
         let ready = || {
             std::fs::metadata(program)
                 .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)

@@ -242,8 +242,9 @@ mod tests {
         // SAFETY: one struct sembuf: semaphore 1, plus 4, no flags.
         assert_eq!(unsafe { semop(id, &mut [1, 4, 0], 1) }, 0);
         let r = row(Ipc::Semaphore, id).unwrap();
-        assert_eq!(r[10], 3);
-        assert!(r[6] != 0 && r[8] != 0);
+        let (changed, count) = if cfg!(target_arch = "x86_64") { (8, 10) } else { (7, 8) };
+        assert_eq!(r[count], 3);
+        assert!(r[6] != 0 && r[changed] != 0);
         assert_eq!(semaphore_status(id, 0).unwrap()[0], 0);
         assert_eq!(semaphore_status(id, 1).unwrap(), [4, 0, 0, me]);
         ipc_ctl(Ipc::Semaphore, id, Query::Remove).unwrap();

@@ -26,7 +26,9 @@ const PR_CAPBSET_READ: usize = 23;
 const PR_CAPBSET_DROP: usize = 24;
 const PR_GET_SECUREBITS: usize = 27;
 const PR_SET_SECUREBITS: usize = 28;
+#[cfg(not(target_os = "freebsd"))]
 const PR_SET_NO_NEW_PRIVS: usize = 38;
+#[cfg(not(target_os = "freebsd"))]
 const PR_GET_NO_NEW_PRIVS: usize = 39;
 const PR_CAP_AMBIENT: usize = 47;
 const PR_CAP_AMBIENT_IS_SET: usize = 1;
@@ -44,12 +46,49 @@ fn attribute(operation: usize, a: usize, b: usize) -> io::Result<i32> {
     unsafe { call(number::PRCTL, [operation, a, b, 0, 0, 0]) }.map(|value| value as i32)
 }
 
+#[cfg(not(target_os = "freebsd"))]
 pub fn no_new_privs() -> io::Result<bool> {
     attribute(PR_GET_NO_NEW_PRIVS, 0, 0).map(|on| on != 0)
 }
 /// Give up gaining privileges through exec, for this process and its children.
+#[cfg(not(target_os = "freebsd"))]
 pub fn set_no_new_privs() -> io::Result<()> {
     attribute(PR_SET_NO_NEW_PRIVS, 1, 0).map(drop)
+}
+#[cfg(target_os = "freebsd")]
+pub use native::{no_new_privs, set_no_new_privs};
+
+/// procctl(2) of FreeBSD, which has the same promise.
+#[cfg(target_os = "freebsd")]
+mod native {
+    use std::io;
+
+    const P_PID: i32 = 0;
+    const PROC_NO_NEW_PRIVS_CTL: i32 = 19;
+    const PROC_NO_NEW_PRIVS_STATUS: i32 = 20;
+    const PROC_NO_NEW_PRIVS_ENABLE: i32 = 1;
+
+    // SAFETY: the signature follows procctl(2): an idtype_t, an id_t of 64 bits, a command, and
+    // the address of its data.
+    unsafe extern "C" {
+        fn procctl(kind: i32, id: i64, command: i32, data: *mut i32) -> i32;
+    }
+
+    fn control(command: i32, mut value: i32) -> io::Result<i32> {
+        // SAFETY: both commands read or write one int, which lives through the call.
+        if unsafe { procctl(P_PID, std::process::id().into(), command, &mut value) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(value)
+    }
+
+    pub fn no_new_privs() -> io::Result<bool> {
+        control(PROC_NO_NEW_PRIVS_STATUS, 0).map(|value| value == PROC_NO_NEW_PRIVS_ENABLE)
+    }
+    /// Give up gaining privileges through exec, for this process and its children.
+    pub fn set_no_new_privs() -> io::Result<()> {
+        control(PROC_NO_NEW_PRIVS_CTL, PROC_NO_NEW_PRIVS_ENABLE).map(drop)
+    }
 }
 /// Say whether the memory of this process may go to a core file, and whether others of its user
 /// may look at it (proc(5) and ptrace(2)). A new user turns it off, and exec turns it on.
@@ -515,7 +554,10 @@ mod tests {
     #[cfg(not(any(target_os = "linux", target_os = "breenix")))]
     #[test]
     fn other_hosts_refuse() {
+        #[cfg(target_os = "macos")]
         assert_eq!(set_no_new_privs().unwrap_err().raw_os_error(), Some(78));
+        #[cfg(target_os = "freebsd")]
+        assert!(!no_new_privs().unwrap());
         assert_eq!(capabilities().unwrap_err().raw_os_error(), Some(78));
         assert_eq!(filter_system_calls(&[]).unwrap_err().raw_os_error(), Some(78));
     }
