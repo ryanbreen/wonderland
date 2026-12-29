@@ -9,11 +9,11 @@ use crate::{
     server::PANE,
     text,
 };
-use bu_sys::{events::Interest, terminal::Winsize};
+use bu_mux::program::Typed;
+use bu_sys::terminal::Winsize;
 use libvt::{Notice, TermEmu};
 use std::{
-    collections::VecDeque,
-    io::{self, Read, Write},
+    io,
     os::{
         fd::{AsFd, AsRawFd},
         unix::process::CommandExt,
@@ -29,9 +29,6 @@ pub struct Start {
     pub path: Option<String>,
     pub environment: Vec<(String, String)>,
 }
-
-/// What no pane may have waiting for its program.
-const MOST: usize = 1 << 26;
 
 pub const HOST_CELL: (usize, usize) = (16, 32);
 
@@ -57,7 +54,7 @@ impl Server {
             id, window, pid: 0, terminal: None, tty: String::new(), vt: TermEmu::new_pane(size.0, size.1), history: History { limit, ..History::default() },
             options: Default::default(), path, command: if start.command.is_empty() { Vec::new() } else { command.clone() }, shell, title: self.host.clone(),
             reported_path: String::new(), modes: Vec::new(), search: None, ended: None, dead_since: 0, input_off: false, pipe: None,
-            waiting: VecDeque::new(), writes: false, x: 0, y: 0, unseen: false, used: 0, resize_due: false, typed: false, focused: false, empty,
+            typed_ahead: Typed::default(), x: 0, y: 0, unseen: false, used: 0, resize_due: false, typed: false, focused: false, empty,
         };
         if !empty {
             self.launch(&mut pane, session, &command, &start.environment).map_err(|error| format!("create pane failed: {error}"))?;
@@ -77,11 +74,6 @@ impl Server {
     fn launch(&mut self, pane: &mut Pane, session: u32, command: &[String], environment: &[(String, String)]) -> Result<(), String> {
         let failed = |error: io::Error| bu_diag::file_error(&error).to_string();
         let os = |text: &str| bu_sys::os_string(text::to_bytes(text));
-        let (master, slave) = bu_sys::process::terminal_pair().map_err(failed)?;
-        let (w, h) = pane.size();
-        bu_sys::terminal::set_window_size(master.as_fd(), &winsize(w, h)).map_err(failed)?;
-        // One erase of the terminal's own line editor takes a whole character.
-        let _ = bu_sys::set_utf8_input(slave.as_fd(), true);
         let name = pane.shell.rsplit('/').next().unwrap_or("sh").to_owned();
         let popup = pane.window == crate::menu::NOWHERE;
         let mut child = match command {
@@ -98,18 +90,10 @@ impl Server {
         let home = self.environment.get("HOME").unwrap_or("/").to_owned();
         let folder = [&pane.path, &home].into_iter().find(|folder| std::path::Path::new(folder).is_dir()).cloned().unwrap_or_else(|| "/".to_owned());
         child.current_dir(os(&folder)).env("PWD", os(&folder));
-        let tty = bu_sys::identity::session::terminal_name(slave.as_raw_fd());
-        bu_sys::launch::give_terminal(&mut child, slave, [true; 3]).map_err(failed)?;
-        bu_sys::launch::new_session(&mut child, false);
-        // The server itself waits for its signals.
-        bu_sys::launch::ordinary(&mut child, 0, None);
-        bu_sys::launch::controlling_stdout(&mut child);
-        let started = child.spawn().map_err(failed)?;
-        drop(child);
-        bu_sys::nonblocking(master.as_fd()).map_err(failed)?;
-        self.poller.add(master.as_fd(), PANE | u64::from(pane.id), Interest::Read).map_err(failed)?;
-        pane.pid = started.id() as i32;
-        pane.tty = tty.map(|name| std::path::Path::new("/dev").join(name).display().to_string()).unwrap_or_default();
+        let (w, h) = pane.size();
+        let (master, pid, tty) = bu_mux::program::start(child, &winsize(w, h), true).map_err(failed)?;
+        pane.typed_ahead.join(&master, &mut self.poller, PANE | u64::from(pane.id)).map_err(failed)?;
+        (pane.pid, pane.tty) = (pid, tty);
         pane.terminal = Some(master);
         Ok(())
     }
@@ -148,7 +132,7 @@ impl Server {
             drop(terminal);
             if pane.ended.is_none() { let _ = bu_sys::signal::kill(pane.pid, bu_sys::signal::SIGHUP); }
         }
-        (pane.waiting, pane.writes) = (VecDeque::new(), false);
+        pane.typed_ahead = Typed::default();
     }
 
     /// What the options of a pane say about its terminal.
@@ -169,31 +153,16 @@ impl Server {
     pub fn write_pane(&mut self, id: u32, bytes: &[u8]) {
         let Some(pane) = self.panes.get_mut(&id) else { return };
         let Some(terminal) = &mut pane.terminal else { return };
-        let mut rest = bytes;
-        while pane.waiting.is_empty() && !rest.is_empty() {
-            match terminal.write(rest) {
-                Ok(0) => break,
-                Ok(count) => rest = &rest[count..],
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-                Err(_) => break,
-            }
-        }
-        if pane.waiting.len() + rest.len() <= MOST { pane.waiting.extend(rest); }
-        watch(&mut self.poller, pane);
+        pane.typed_ahead.write(terminal, bytes);
+        pane.typed_ahead.watch(terminal, &mut self.poller, PANE | u64::from(id));
     }
 
     /// The program can read again.
     pub fn flush_pane(&mut self, id: u32) {
         let Some(pane) = self.panes.get_mut(&id) else { return };
         let Some(terminal) = &mut pane.terminal else { return };
-        while !pane.waiting.is_empty() {
-            match terminal.write(pane.waiting.as_slices().0) {
-                Ok(count) if count > 0 => { pane.waiting.drain(..count); }
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-                _ => break,
-            }
-        }
-        watch(&mut self.poller, pane);
+        pane.typed_ahead.flush(terminal);
+        pane.typed_ahead.watch(terminal, &mut self.poller, PANE | u64::from(id));
     }
 
     /// Take what a program wrote. Whether its terminal still is there.
@@ -202,16 +171,7 @@ impl Server {
         let mut buffer = std::mem::take(&mut self.buffer);
         buffer.resize(32768, 0);
         // A program gets a turn like all others, whatever it writes.
-        let mut there = true;
-        let mut used = 0;
-        while used < buffer.len() {
-            match terminal.read(&mut buffer[used..]) {
-                Ok(0) => { there = false; break; }
-                Ok(count) => used += count,
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-                Err(error) => { there = error.kind() == io::ErrorKind::WouldBlock; break; }
-            }
-        }
+        let (used, there) = bu_mux::program::read(terminal, &mut buffer);
         if used > 0 { self.feed_pane(id, &buffer[..used]); }
         self.buffer = buffer;
         if !there { self.terminal_closed(id); }
@@ -299,6 +259,8 @@ impl Server {
                 }
             }
             Notice::ForgetHistory => if let Some(pane) = self.panes.get_mut(&id) { pane.history.clear(); },
+            // These come from the terminal of screen alone.
+            Notice::Message(_) | Notice::Global(_) | Notice::Flash | Notice::Command(_) | Notice::Resize(..) => {}
         }
     }
 
@@ -687,15 +649,6 @@ pub struct Split {
 
 /// A title, a name, or a path that a program sets. It is drawn again and again, so it has an end.
 fn short(bytes: &[u8]) -> String { text::from_bytes(&bytes[..bytes.len().min(1 << 16)]) }
-
-fn watch(poller: &mut bu_sys::events::Poller, pane: &mut Pane) {
-    let writes = !pane.waiting.is_empty();
-    if writes == pane.writes { return; }
-    pane.writes = writes;
-    if let Some(terminal) = &pane.terminal {
-        let _ = poller.change(terminal.as_fd(), PANE | u64::from(pane.id), if writes { Interest::Both } else { Interest::Read });
-    }
-}
 
 pub fn winsize(w: usize, h: usize) -> Winsize {
     let short = |n: usize| u16::try_from(n).unwrap_or(u16::MAX);

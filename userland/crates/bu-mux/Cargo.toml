@@ -1,0 +1,16 @@
+[package]
+name = "bu-mux"
+version = "0.1.0"
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+publish.workspace = true
+
+[dependencies]
+bu-diag = { path = "../bu-diag" }
+bu-locale = { path = "../bu-locale" }
+bu-sys = { path = "../bu-sys" }
+bu-terminfo = { path = "../bu-terminfo" }
+libvt = { path = "../../../libs/libvt" }
+
+[lints]
+workspace = true

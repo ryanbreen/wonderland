@@ -123,8 +123,7 @@ pub struct Pane {
     pub input_off: bool,
     pub pipe: Option<u64>,
     /// What waits for the program to read it.
-    pub waiting: VecDeque<u8>,
-    pub writes: bool,
+    pub typed_ahead: bu_mux::program::Typed,
     pub x: usize,
     pub y: usize,
     /// Its colors, from `window-style` and `window-active-style`.
@@ -231,10 +230,7 @@ pub struct Server {
     pub host: String,
 }
 
-pub fn now() -> i64 {
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
-    now.map_or(0, |now| now.as_secs() as i64)
-}
+pub use bu_mux::now;
 
 impl Server {
     pub fn counted(&mut self) -> u64 {

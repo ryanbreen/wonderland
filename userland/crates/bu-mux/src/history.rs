@@ -221,7 +221,7 @@ impl History {
             self.spare = rows;
             return;
         }
-        let time = crate::model::now();
+        let time = crate::now();
         if self.times.back().is_none_or(|&(_, last)| last != time) { self.times.push_back((self.total, time)); }
         self.total += rows.len() as u64;
         let skip = rows.len().saturating_sub(self.limit);
@@ -266,6 +266,20 @@ impl History {
         screen.splice(0..0, back.iter().map(|line| (line.glyphs(), line.is_wrapped())));
         screen.resize_with(rows, Default::default);
         Some(y + back.len())
+    }
+
+    /// The same, but where the history has no more lines, empty rows come at the top.
+    fn fit_top(&mut self, screen: &mut Rows, y: usize, rows: usize) -> usize {
+        let missing = rows.saturating_sub(screen.len() + self.lines.len());
+        let y = self.fit(screen, y, rows).unwrap_or(0);
+        screen.rotate_right(missing);
+        y + missing
+    }
+
+    /// Keep another number of lines.
+    pub fn set_limit(&mut self, limit: usize) {
+        self.limit = limit;
+        self.trim();
     }
 
     /// Lay the lines out for another width.
@@ -320,6 +334,34 @@ pub fn resize(vt: &mut TermEmu, history: &mut History, cols: usize, rows: usize)
             Some(place) => y = place,
             None => (x, y) = (0, 0),
         }
+    }
+    history.count_from(first);
+    history.trim();
+    refit(vt, &screen, (cols, rows), (x, y));
+}
+
+/// The same with the last row as what stays where it is: a higher screen shows more at its top, and a lower one loses rows there.
+pub fn resize_from_bottom(vt: &mut TermEmu, history: &mut History, cols: usize, rows: usize) {
+    let (old_cols, old_rows) = vt.size();
+    if (cols, rows) == (old_cols, old_rows) { return; }
+    history.drain(vt);
+    let first = history.first();
+    let main = vt.main();
+    let (mut x, mut y) = (main.cursor.0 + usize::from(main.is_full), main.cursor.1);
+    let mut screen: Rows = main.cells.chunks_exact(old_cols).map(|row| (text_of(vt, row), continues(vt, row))).collect();
+    // The row with the cursor stays, and what is below goes instead.
+    screen.truncate(old_rows - old_rows.saturating_sub(rows).saturating_sub(y));
+    y = history.fit_top(&mut screen, y, rows);
+    if cols != old_cols {
+        let ours = history.lines.iter().rposition(|line| !line.is_wrapped()).map_or(0, |at| at + 1);
+        let mut lines: Rows = history.lines.drain(ours..).map(|line| (line.glyphs(), true)).collect();
+        y += lines.len();
+        x = x.min(screen[y - lines.len()].0.len());
+        lines.append(&mut screen);
+        (screen, (x, y)) = reflow(lines, cols, Some((x, y)));
+        history.count_from(first);
+        history.reflow(cols);
+        y = history.fit_top(&mut screen, y, rows);
     }
     history.count_from(first);
     history.trim();

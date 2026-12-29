@@ -959,6 +959,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-mux"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-locale",
+ "bu-sys",
+ "bu-terminfo",
+ "libvt",
+]
+
+[[package]]
 name = "bu-netcfg"
 version = "0.1.0"
 dependencies = [
@@ -6082,6 +6093,7 @@ dependencies = [
  "bu-diag",
  "bu-glob",
  "bu-locale",
+ "bu-mux",
  "bu-proc",
  "bu-regex",
  "bu-sys",
