@@ -3,13 +3,12 @@
 use super::{
     buffer::{Buffer, Text},
     commands::Waiting,
-    more::SCRIPT,
     pattern::{Alone, Found, Pattern, Place, Source},
     substitute::Substitution,
-    Editor, Result,
+    Editor, Lock, Result,
 };
 use bu_bytes::{ByteSlice, ByteString, Unit};
-use std::rc::Rc;
+use std::{io::Write, rc::Rc};
 
 /// A part of a replacement.
 #[derive(Clone, Copy, Debug)]
@@ -212,19 +211,16 @@ pub(super) struct Replaced {
 }
 
 impl Made {
-    /// The replacement of :s after a name. Measured: ~ stands for itself, and \r is the
-    /// character.
-    pub(super) fn for_name(replacement: &[u8]) -> Result<Self> {
-        if replacement.starts_with(b"\\=") {
-            return Err(SCRIPT);
-        }
+    /// The replacement of :s after a name, or of substitute(). Measured: ~ stands for itself,
+    /// and \r is the character.
+    pub(super) fn for_text(replacement: &[u8]) -> Self {
         let mut pieces = pieces(replacement);
         for piece in &mut pieces {
             if let Piece::Break = piece {
                 *piece = Piece::Unit(Unit::Scalar('\r'));
             }
         }
-        Ok(Self(pieces))
+        Self(pieces)
     }
 
     /// Change the first match in a text that is no line of a file, or all of them.
@@ -442,6 +438,59 @@ impl Asking {
 }
 
 impl Editor {
+    /// The new text of some lines where an expression says what each match becomes: Vim's
+    /// reference manual, sub-replace-expression. Also returns how many matches there were.
+    pub(super) fn made_lines(
+        &mut self,
+        pattern: &Pattern,
+        sub: &Substitution,
+        global: bool,
+        (lo, hi): (usize, usize),
+        out: &mut dyn Write,
+    ) -> Result<(usize, Vec<(usize, usize, Vec<u8>)>)> {
+        let with = super::value::Value::Text(sub.replacement.clone());
+        let place = (self.buffer.dot, self.cursor);
+        let (mut changes, mut row, mut all) = (Vec::new(), lo, 0);
+        while row <= hi {
+            self.checkpoint()?;
+            let mut matches = Matches::new(global, row, hi);
+            let (mut new, mut copied, mut count) = (Vec::new(), Place { row, col: 0 }, 0);
+            while let Some(found) = matches.next(pattern, &self.buffer)? {
+                let (from, to) = (found.from(), found.to());
+                copy(&self.buffer, copied, from, &mut new);
+                let group = |span: &Option<(Place, Place)>| {
+                    let mut text = Vec::new();
+                    if let Some((from, to)) = *span {
+                        copy(&self.buffer, from, to, &mut text);
+                    }
+                    text
+                };
+                let groups = found.groups.iter().map(group).collect();
+                let version = self.buffer.revision();
+                (self.buffer.dot, self.cursor) = (from.row, from.col);
+                let made = self.locked(Lock::Text, |editor| editor.made_by(&with, groups, out));
+                (self.buffer.dot, self.cursor) = place;
+                self.unchanged(version)?;
+                // A carriage return ends a line too.
+                new.extend(
+                    made?
+                        .into_iter()
+                        .map(|b| if b == b'\r' { b'\n' } else { b }),
+                );
+                (copied, count) = (to, count + 1);
+            }
+            let mut last = row;
+            if count > 0 {
+                let rest = self.buffer.line(copied.row).unwrap_or_default();
+                new.extend_from_slice(&rest[copied.col..]);
+                last = copied.row.min(self.buffer.rows());
+                changes.push((row, last, new));
+            }
+            all += count;
+            row = last + 1;
+        }
+        Ok((all, changes))
+    }
     /// Where the match is that a substitution asks about, and what would take its place.
     pub fn question(&self) -> Option<((usize, usize), (usize, usize), &[u8])> {
         let asking = self.asking.as_ref()?;

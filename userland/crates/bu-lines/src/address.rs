@@ -1,5 +1,6 @@
 //! Address expressions from POSIX.1-2024 ed and ex, Extended Description.
 use super::{
+    expression::after_blanks,
     pattern::{self, Context, Pattern, Place},
     quoted_end, Buffer, Editor, Result, ADDRESS, EMPTY_CASE, NO_MATCH, NO_PATTERN, REFUSED, WRITE,
 };
@@ -96,6 +97,15 @@ impl pattern::Source for Buffer {
 impl Editor {
     /// The pattern up to a delimiter, and whether one ends it.
     pub fn pattern_field(&self, s: &mut &[u8], delim: u8) -> Result<(Vec<u8>, bool)> {
+        self.pattern_with(s, delim, self.flag("magic"))
+    }
+    /// The same with the option magic on or off, whatever it is.
+    pub(crate) fn pattern_with(
+        &self,
+        s: &mut &[u8],
+        delim: u8,
+        magic: bool,
+    ) -> Result<(Vec<u8>, bool)> {
         if !self.options.ex {
             let (text, closed) = field(s, delim, true)?;
             if !closed && quoted_end(&text) {
@@ -103,7 +113,7 @@ impl Editor {
             }
             return Ok((text, closed));
         }
-        let end = pattern::end(s, delim, self.flag("magic"));
+        let end = pattern::end(s, delim, magic);
         let mut text = s[..end].to_vec();
         let closed = end < s.len();
         *s = s.get(end + 1..).unwrap_or_default();
@@ -257,7 +267,7 @@ impl Editor {
 
     /// The same, where the line does not have to be there.
     fn any_address(&mut self, s: &mut &[u8]) -> Result<Option<usize>> {
-        *s = s.trim_ascii_start();
+        *s = after_blanks(s);
         let len = self.buffer.rows();
         let mut n = match s.first() {
             Some(b'0'..=b'9') => number(s)?.ok_or(ADDRESS)?,
@@ -304,7 +314,7 @@ impl Editor {
             _ => return Ok(None),
         };
         loop {
-            *s = s.trim_ascii_start();
+            *s = after_blanks(s);
             let add = match s.first() {
                 Some(b'+' | b'-' | b'^') => take(s)? == b'+',
                 Some(b'/' | b'?') if self.options.ex && n <= len => {
@@ -319,7 +329,7 @@ impl Editor {
             };
             // In ed a sign with a blank after it is one line, and a number after that adds to it.
             if self.options.ex {
-                *s = s.trim_ascii_start();
+                *s = after_blanks(s);
             }
             let count = number(s)?.unwrap_or(1);
             n = if add {
@@ -345,7 +355,7 @@ impl Editor {
         }
         let there = low <= self.buffer.rows();
         let bar = command.starts_with(b"|");
-        if self.hushing || !there && self.ask && bar {
+        if self.hushing || self.capturing || !there && self.ask && bar {
             return if there { Ok((high, low)) } else { Err(ADDRESS) };
         }
         if self.in_global {

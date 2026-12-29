@@ -12,8 +12,10 @@ use std::{
 pub(crate) mod history;
 pub(crate) mod hunks;
 mod lines;
+mod text;
 
-pub(crate) type Text = Rc<[u8]>;
+pub use text::Text;
+
 pub(crate) const OLDEST: &str = "Nothing to undo";
 pub(crate) const NEWEST: &str = "Nothing to redo";
 
@@ -82,6 +84,8 @@ pub struct Buffer {
     /// While this is set every change is a part of one, whose edits up to a number are
     /// known.
     held: Option<usize>,
+    /// Whether the next edit is a part of another change than the one that has started.
+    apart: bool,
     /// The version of the text whose last change has set the marks [ and ].
     marked: u64,
     /// The change that ends next leaves no mark and no place in the list of changes, as after
@@ -134,7 +138,7 @@ impl Buffer {
         self.lines.get(n.checked_sub(1)?).map(|l| l.text.as_ref())
     }
     /// A line to keep. Its text never changes: a change puts another one in its place.
-    pub fn shared_line(&self, n: usize) -> Option<&Rc<[u8]>> {
+    pub fn shared_line(&self, n: usize) -> Option<&Text> {
         self.lines.get(n.checked_sub(1)?).map(|l| &l.text)
     }
     pub fn line_id(&self, n: usize) -> Option<u64> {
@@ -229,7 +233,7 @@ impl Buffer {
         }
         bytes
     }
-    pub(crate) fn load(&mut self, data: &[u8], partial: bool) {
+    pub(crate) fn load(&mut self, data: impl Into<Vec<u8>>, partial: bool) {
         *self = Self {
             clock: self.clock,
             levels: self.levels,
@@ -239,7 +243,7 @@ impl Buffer {
             ..Self::default()
         };
         let mut id = self.clock;
-        self.lines = split(data)
+        self.lines = Text::lines(data.into())
             .map(|text| {
                 id += 1;
                 Line { id, text }
@@ -370,6 +374,7 @@ impl Buffer {
         if remove == 0 && insert.is_empty() {
             return;
         }
+        self.part();
         self.own();
         self.start_change();
         self.alter();
@@ -398,8 +403,15 @@ impl Buffer {
     /// Take some lines out, and put them in after `to` of the others.
     pub(crate) fn relocate(&mut self, at: usize, count: usize, to: usize) {
         let block = self.lines.range(at..at + count).cloned().collect();
+        // The ends of the last selection go along, as all marks do.
+        let ends = b"<>".map(|key| self.marks.get(&key).copied());
+        let selection = self.pending.selection;
         self.splice(at, count, vec![]);
         self.splice(to, 0, block);
+        for (key, end) in b"<>".iter().zip(ends) {
+            end.map(|id| self.marks.insert(*key, id));
+        }
+        self.pending.selection = selection;
         for edit in self.pending.edits.iter_mut().rev().take(2) {
             edit.moves = true;
         }
@@ -445,6 +457,7 @@ impl Buffer {
             }
             end += 1;
         }
+        self.part();
         self.own();
         if registers {
             // More than nine would push the first ones out again.
@@ -512,7 +525,7 @@ impl Buffer {
     /// Consecutive replacements of the line being typed need only its
     /// original version for undo, even for a long insertion. Each line that comes in takes
     /// the place of one that goes away, as far as there are any.
-    pub fn edit(&mut self, at: usize, remove: usize, lines: Vec<Rc<[u8]>>) -> Result<()> {
+    pub fn edit(&mut self, at: usize, remove: usize, lines: Vec<Text>) -> Result<()> {
         if at > self.rows() || remove > self.rows() - at {
             return Err(ADDRESS);
         }
@@ -694,14 +707,16 @@ impl Buffer {
         }
     }
     /// Fill one register and no other, as recording a macro does.
-    pub fn set_register(&mut self, name: u8, data: Vec<Text>, shape: RegisterShape) {
+    pub fn set_register(&mut self, name: u8, data: Vec<Text>, mut shape: RegisterShape) {
         let key = name.to_ascii_lowercase();
         let mut data = data;
         if name.is_ascii_uppercase() {
-            if let Some((old, _)) = self.registers.remove(&key) {
+            if let Some((old, before)) = self.registers.remove(&key) {
                 let mut old = Rc::unwrap_or_clone(old);
-                let end = old.pop().unwrap_or_default();
-                if !data.is_empty() {
+                if (before, shape) != (RegisterShape::Chars, RegisterShape::Chars) {
+                    shape = RegisterShape::Lines;
+                } else if !data.is_empty() {
+                    let end = old.pop().unwrap_or_default();
                     old.push([end.as_ref(), data.remove(0).as_ref()].concat().into());
                 }
                 old.extend(data);
@@ -750,6 +765,15 @@ impl Buffer {
         }
         self.close();
         true
+    }
+    /// Say whether the next edit starts another change, which is not sure to come.
+    pub fn set_apart(&mut self, on: bool) {
+        self.apart = on;
+    }
+    fn part(&mut self) {
+        if std::mem::take(&mut self.apart) {
+            self.settle();
+        }
     }
     /// Finish the change that has started, also while others are held together with it. What
     /// is undone or counted next starts with it.
@@ -803,9 +827,4 @@ impl Buffer {
     pub fn is_held(&self) -> bool {
         self.held.is_some()
     }
-}
-pub(crate) fn split(data: &[u8]) -> impl Iterator<Item = Text> + '_ {
-    let lines = data.strip_suffix(b"\n").unwrap_or(data);
-    let lines = lines.split(|&b| b == b'\n').map(Text::from);
-    lines.take(if data.is_empty() { 0 } else { usize::MAX })
 }

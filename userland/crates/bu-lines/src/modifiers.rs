@@ -4,6 +4,7 @@ use super::{
     maps::Side,
     more,
     redirect::{Tee, Written},
+    script::THROWN,
     Editor, Input, Result, WRITE,
 };
 use std::{io::Write, rc::Rc};
@@ -66,7 +67,7 @@ impl Write for Hushed<'_> {
 }
 
 /// The pattern of :filter at the start of its arguments: up to the same character, or a word.
-fn sieve_pattern<'a>(s: &mut &'a [u8]) -> Option<&'a [u8]> {
+pub(crate) fn sieve_pattern<'a>(s: &mut &'a [u8]) -> Option<&'a [u8]> {
     let text = s.trim_ascii_start();
     let (&delim, rest) = text.split_first()?;
     if delim.is_ascii_alphanumeric() || matches!(delim, b'"' | b'|') {
@@ -132,15 +133,37 @@ impl Editor {
                 self.events.none = before;
                 result
             }
+            Modifier::Silent if self.capturing => {
+                let muted = self.muted;
+                if bang {
+                    self.muted = Some(self.trying);
+                }
+                let result = self.single_with(rest, next, input, out);
+                self.muted = muted;
+                match result {
+                    Err(error) if bang && (error != THROWN || self.trying == 0) => {
+                        self.pass_over(error, out)
+                    }
+                    result => result,
+                }
+            }
             Modifier::Silent => {
+                self.say_pending(out)?;
                 let earlier = std::mem::take(&mut self.note);
+                let muted = self.muted;
+                if bang {
+                    self.muted = Some(self.trying);
+                }
                 let before = std::mem::replace(&mut self.hushing, true);
                 let loud = std::mem::take(&mut self.loud);
                 self.hushing = before;
                 self.keep_written(false);
                 self.hushing = true;
                 let written = self.redirect.is_some().then(|| self.written.clone());
-                let result = self.single_with(rest, next, input, &mut Hushed(out, written));
+                let mut hushed = Hushed(out, written);
+                let result = self.single_with(rest, next, input, &mut hushed);
+                let _ = self.say_pending(&mut hushed);
+                self.muted = muted;
                 self.keep_written(false);
                 if !self.note.is_empty() {
                     self.keep_message(&self.note.clone().into_bytes());
@@ -155,9 +178,13 @@ impl Editor {
                 let written = self.written.clone();
                 let shown = written.again(|| out.write_all(&loud));
                 shown.map_err(|_| WRITE)?;
-                match bang && !self.waits() {
-                    true => Ok(()),
-                    false => result,
+                match result {
+                    Err(error)
+                        if bang && !self.waits() && (error != THROWN || self.trying == 0) =>
+                    {
+                        self.pass_over(error, out)
+                    }
+                    result => result,
                 }
             }
             Modifier::Unsilent if self.hushing => {
@@ -166,6 +193,7 @@ impl Editor {
                 self.hushing = false;
                 let mut tee = Tee(&mut said, self.written.clone());
                 let result = self.single_with(rest, next, input, &mut tee);
+                let _ = self.say_pending(&mut tee);
                 self.keep_written(false);
                 self.hushing = true;
                 let note = self.take_note();

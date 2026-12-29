@@ -1360,7 +1360,18 @@ impl<'a> Machine<'a> {
                         place = after;
                         true
                     }
+                    Some((Unit::Scalar('\n'), after)) if *newline && self.alone => {
+                        place = after;
+                        true
+                    }
                     None if *newline => self.go_below(&mut place),
+                    _ => false,
+                },
+                Inst::Newline if self.alone => match self.next(place) {
+                    Some((Unit::Scalar('\n'), after)) => {
+                        place = after;
+                        true
+                    }
                     _ => false,
                 },
                 Inst::Newline => self.go_below(&mut place),
@@ -1618,6 +1629,12 @@ impl Pattern {
         Ok(found.map(|found| found.from().col..found.to().col))
     }
 
+    /// The first match in a text from an offset on. The text can have newlines, and has no other
+    /// lines around it.
+    pub(crate) fn find_text(&self, text: &[u8], from: usize) -> Result<Option<Found>> {
+        self.search(&Alone(text, 1), 1, from, true)
+    }
+
     fn search(
         &self,
         text: &dyn Source,
@@ -1633,6 +1650,8 @@ impl Pattern {
         // Most lines have nothing, which this says at less cost than what follows.
         let quick = |col| match &self.quick {
             Some(_) if col > line.len() => Ok(None),
+            // The line itself has the newlines.
+            Some(_) if alone && self.lines => Ok(Some(col..col)),
             Some(quick) => quick.find_at_bytes(line, col).map_err(|_| TOO_LONG),
             None => Ok(Some(col..col)),
         };

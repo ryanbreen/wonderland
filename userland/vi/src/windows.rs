@@ -58,6 +58,19 @@ pub(crate) struct Window {
     argument: usize,
 }
 
+impl Window {
+    pub(crate) fn file(&self) -> usize {
+        self.file
+    }
+    /// Its first line, and the cursor's line and column, as they were when it was left.
+    pub(crate) fn place(&self) -> (usize, usize, usize) {
+        (self.top.row.max(1), self.line.row.max(1), self.col)
+    }
+    pub(crate) fn size(&self) -> (usize, usize) {
+        (self.height, self.cols)
+    }
+}
+
 /// How far down its window the cursor is, which the window keeps while its size changes.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Aim {
@@ -318,7 +331,8 @@ impl Visual {
             return Ok(());
         }
         let other = self.windows.others[&id].file != self.editor.number();
-        let unasked = self.leave_window(other, out);
+        let closes = matches!(leave, Leave::Closed { .. });
+        let unasked = self.leave_window(other, closes, out);
         let Some(next) = self.windows.others.remove(&id) else {
             return Ok(());
         };
@@ -342,7 +356,12 @@ impl Visual {
     /// Run the commands for the window that is left, and for its file, if the next window has
     /// another one. At the start no window is left. Returns whether the window has unsaved text
     /// after them that nobody was asked about.
-    pub(super) fn leave_window(&mut self, other: bool, out: &mut dyn io::Write) -> bool {
+    pub(super) fn leave_window(
+        &mut self,
+        other: bool,
+        closes: bool,
+        out: &mut dyn io::Write,
+    ) -> bool {
         if self.editor.first {
             return false;
         }
@@ -351,6 +370,9 @@ impl Visual {
             self.fire("BufLeave", out);
         }
         self.fire("WinLeave", out);
+        if closes && !self.editor.elsewhere.contains(&self.editor.number()) {
+            self.fire("BufWinLeave", out);
+        }
         self.editor.is_new_loss(number, saved)
     }
     /// The same for the window that is entered.
@@ -372,7 +394,7 @@ impl Visual {
         if !matches!(side, bu_lines::Side::Page(_)) {
             self.room_for(across, side, size)?;
         }
-        self.leave_window(false, out);
+        self.leave_window(false, false, out);
         let result = self.split(across, side, size);
         if !self.editor.first {
             self.enter_window(false, out);
@@ -467,7 +489,7 @@ impl Visual {
     }
 
     /// Close all other windows, except those whose text would be lost.
-    fn only(&mut self, force: bool) -> Result<()> {
+    fn only(&mut self, force: bool, out: &mut dyn io::Write) -> Result<()> {
         if !self.windows.are_many() {
             self.say(ALONE);
             return Ok(());
@@ -485,6 +507,20 @@ impl Visual {
                 result = Err(CHANGED);
                 continue;
             }
+            if !shown && self.editor.awaits("BufWinLeave") {
+                let name = self.editor.name_of(file).unwrap_or_default().to_vec();
+                self.run_unseen(|editor| editor.fire("BufWinLeave", &name, out))?;
+                // The commands can have closed the window, or left text in it that is not
+                // saved.
+                let still = self.windows.others.get(&id);
+                if still.is_none_or(|window| window.file != file) {
+                    continue;
+                }
+                if !keeps && self.editor.is_unsaved(file) {
+                    result = Err(CHANGED);
+                    continue;
+                }
+            }
             self.close_other(id);
             self.editor.release(file);
         }
@@ -495,11 +531,12 @@ impl Visual {
     /// window that it could be done with.
     fn window_command(&mut self, command: WindowCommand, out: &mut dyn io::Write) -> Result<bool> {
         match command {
+            WindowCommand::Describe => {}
             WindowCommand::Split { across, side, size } => {
                 self.split_off(across, side, size, out)?;
             }
             WindowCommand::Close { force, hide } => return self.close(force, hide, out),
-            WindowCommand::Only { force } => self.only(force)?,
+            WindowCommand::Only { force } => self.only(force, out)?,
             WindowCommand::Tab(command) => return self.tab_command(command, out),
             WindowCommand::Forget(file) => {
                 self.forget_on_pages(file);
@@ -522,7 +559,15 @@ impl Visual {
                     window.alternate = Some(file);
                 }
             }
-            WindowCommand::Resize { across, size } => self.resize(across, size),
+            WindowCommand::Resize {
+                across,
+                size,
+                window,
+            } => {
+                let ids = self.layout().ids();
+                let window = window.map(|n| ids[n.clamp(1, ids.len()) - 1]);
+                self.resize(window.unwrap_or(self.windows.current), across, size);
+            }
             WindowCommand::Key { key, count } => self.do_window_key(key, count, out)?,
             WindowCommand::History {
                 searches,
@@ -631,11 +676,10 @@ impl Visual {
         self.enter(to, Leave::Open, out)
     }
 
-    fn resize(&mut self, across: bool, size: Size) {
-        let current = self.windows.current;
-        let own = match across {
-            true => self.layout().size(current, true) - 1,
-            false => self.height,
+    fn resize(&mut self, id: usize, across: bool, size: Size) {
+        let own = match !across && id == self.windows.current {
+            true => self.height,
+            false => self.layout().size(id, across).saturating_sub(1),
         };
         let size = match size {
             Size::Most => usize::MAX / 4,
@@ -643,7 +687,7 @@ impl Visual {
             Size::More(by) => own.saturating_add_signed(by),
         };
         if self.windows.are_many() {
-            self.layout().resize(current, across, size);
+            self.layout().resize(id, across, size);
         } else if !across {
             // The rows below a window that is alone stay empty.
             self.lowered = Some(size.max(1));
@@ -653,7 +697,7 @@ impl Visual {
     /// Give the window some rows, as z does with a number.
     pub(crate) fn lower(&mut self, size: usize) {
         if self.windows.are_many() {
-            self.resize(false, Size::Exactly(size));
+            self.resize(self.windows.current, false, Size::Exactly(size));
         } else {
             self.lowered = Some(size);
             self.follow(self.pos);
@@ -683,7 +727,7 @@ impl Visual {
         out: &mut dyn io::Write,
     ) -> Result<()> {
         if !matches!(key, b'q' | b'c' | 3 | 17) {
-            self.editor.not_aside()?;
+            self.editor.can_leave()?;
         }
         let n = count.unwrap_or(1).max(1);
         let current = self.windows.current;
@@ -722,7 +766,7 @@ impl Visual {
             }
             b'q' => return self.run_quietly(b"quit", out),
             b'c' => return self.run_quietly(b"close", out),
-            b'o' => self.only(false)?,
+            b'o' => self.only(false, out)?,
             b'w' | b'W' => {
                 let to = match (count, key) {
                     (Some(count), _) => count.clamp(1, ids.len()) - 1,
@@ -751,12 +795,20 @@ impl Visual {
                 }
                 self.enter(to, Leave::Open, out)?;
             }
-            b'+' => self.resize(false, Size::More(n as isize)),
-            b'-' => self.resize(false, Size::More(-(n as isize))),
-            b'>' => self.resize(true, Size::More(n as isize)),
-            b'<' => self.resize(true, Size::More(-(n as isize))),
-            b'_' => self.resize(false, count.map_or(Size::Most, Size::Exactly)),
-            b'|' => self.resize(true, count.map_or(Size::Most, Size::Exactly)),
+            b'+' => self.resize(self.windows.current, false, Size::More(n as isize)),
+            b'-' => self.resize(self.windows.current, false, Size::More(-(n as isize))),
+            b'>' => self.resize(self.windows.current, true, Size::More(n as isize)),
+            b'<' => self.resize(self.windows.current, true, Size::More(-(n as isize))),
+            b'_' => self.resize(
+                self.windows.current,
+                false,
+                count.map_or(Size::Most, Size::Exactly),
+            ),
+            b'|' => self.resize(
+                self.windows.current,
+                true,
+                count.map_or(Size::Most, Size::Exactly),
+            ),
             b'=' => {
                 let least = self.least();
                 self.layout().equalize(current, None, least);
@@ -797,7 +849,7 @@ impl Visual {
         let result = self.run_command(run);
         let note = self.editor.take_note();
         if result.is_ok() && !note.is_empty() {
-            self.say(note);
+            self.tell(note);
         }
         self.arrive(old);
         result
@@ -808,6 +860,7 @@ impl Visual {
         let current = self.windows.current;
         let at = self.layout().ids().iter().position(|&id| id == current);
         self.editor.window = at.map_or(1, |at| at + 1);
+        self.editor.window_id = self.window_id();
         self.number_page();
     }
 
@@ -819,11 +872,20 @@ impl Visual {
         out: &mut dyn io::Write,
     ) -> Result<bool> {
         std::mem::swap(&mut self.editor, editor);
-        if std::mem::take(&mut self.editor.loaded) {
+        let (place, arrives) = (self.pos, std::mem::take(&mut self.editor.loaded));
+        if arrives {
             self.start_text();
         }
         let row = self.editor.buffer.current().max(1);
         self.pos = self.clamp(Pos::new(row, self.editor.cursor), false);
+        if let WindowCommand::Describe = command {
+            self.editor.shapes = self.describe();
+            std::mem::swap(&mut self.editor, editor);
+            if !arrives {
+                self.pos = place;
+            }
+            return Ok(true);
+        }
         self.follow(self.pos);
         self.take_aim();
         let result = self.window_command(command, out);
@@ -836,7 +898,7 @@ impl Visual {
     }
 
     /// The cell of the cursor in the current window.
-    fn cursor_cell(&self) -> (usize, usize) {
+    pub(crate) fn cursor_cell(&self) -> (usize, usize) {
         let (down, col) = self.cell(&self.rows(), self.pos);
         (self.between(self.top, self.pos.row) + down, col)
     }
@@ -853,7 +915,7 @@ impl Visual {
     }
 
     /// Give the current window its size. The cursor stays as far down in it as it was.
-    fn resized(&mut self, height: usize, cols: usize) {
+    pub(crate) fn resized(&mut self, height: usize, cols: usize) {
         let old = std::mem::replace(&mut self.height, height);
         let (part, whole) = self.aim.part;
         if old != height && whole != 0 {
@@ -879,7 +941,7 @@ impl Visual {
 
     /// Where the windows are. Where the screen has no room for all of them the current one
     /// has it, and the others come back when there is.
-    fn places(&mut self) -> Vec<Place> {
+    pub(crate) fn places(&mut self) -> Vec<Place> {
         let (rows, cols) = self.room();
         let last = self.editor.num("laststatus");
         let current = self.windows.current;
@@ -945,6 +1007,7 @@ impl Visual {
     pub(crate) fn draw(&mut self, here: Pos) -> Drawn {
         let (rows, cols) = self.room();
         let places = self.places();
+        self.drawing = Some(self.mode_name());
         let mut drawn = Drawn {
             lines: vec![Vec::new(); rows],
             ..Default::default()
@@ -958,27 +1021,18 @@ impl Visual {
             };
             if place.id == self.windows.current {
                 self.show(here);
-                let (row, col) = self.draw_window(place, here, beside, &mut drawn);
+                let (row, col) = self.draw_window(place, here, beside, &mut drawn, true);
                 drawn.corner = (place.row, place.col);
                 drawn.cursor = (place.row + row, place.col + col);
                 continue;
             }
-            let Some(window) = self.windows.others.remove(&place.id) else {
-                continue;
-            };
-            let own = self.parked();
-            let inserting = std::mem::take(&mut self.inserting);
-            let home = self.editor.swap_text(window.file);
-            self.take_place(&window);
-            self.resized(place.height, place.width);
-            self.draw_window(place, self.pos, beside, &mut drawn);
-            self.windows.others.insert(place.id, self.parked());
-            self.editor.swap_text(home);
-            self.inserting = inserting;
-            self.take_place(&own);
+            self.in_window(place, |vi| {
+                vi.draw_window(place, vi.pos, beside, &mut drawn, false)
+            });
         }
         if self.tab_rows() > 0 {
             let here = self.pos;
+            self.work_out(&[2]);
             let own = self.formatted("tabline", cols, here, &self.ruler(here));
             let fill = self.look_of(Part::TabLineFill);
             let line = own.map(|line| self.framed(&line, cols, None, fill));
@@ -988,18 +1042,20 @@ impl Visual {
             drawn.cursor.0 += 1;
             drawn.corner.0 += 1;
         }
+        self.drawing = None;
         drawn
     }
 
     /// Draw the window whose state is here. Returns where its cursor is, from 1.
     fn draw_window(
-        &self,
+        &mut self,
         place: &Place,
         here: Pos,
         beside: Option<u8>,
         drawn: &mut Drawn,
+        current: bool,
     ) -> (usize, usize) {
-        let current = place.id == self.windows.current;
+        self.work_out(if place.status { &[0, 1] } else { &[1] });
         let (text, cursor) = self.text_rows(here, current);
         let mut text = text.into_iter();
         for line in &mut drawn.lines[place.row..][..place.height] {
@@ -1043,10 +1099,10 @@ impl Visual {
         let name = editor.name_of(editor.number()).unwrap_or_default();
         let name = |full: bool| match name {
             b"" => b"[No Name]".to_vec(),
-            _ if full => bu_lines::without_controls(&bu_lines::absolute(name)),
+            _ if full => bu_lines::without_controls(&bu_lines::from_home(bu_lines::absolute(name))),
             _ => bu_lines::without_controls(name),
         };
-        let (changed, fixed) = (editor.buffer.modified(), editor.modifiable().is_err());
+        let (changed, fixed) = (editor.buffer.modified(), !editor.flag("modifiable"));
         let changes = [if changed { "+" } else { "" }, if fixed { "-" } else { "" }].concat();
         let boxed = |text: &str| match text {
             "" => String::new(),
@@ -1106,15 +1162,12 @@ impl Visual {
     }
     /// The line that an option asks for, if it has a format.
     fn formatted(&self, option: &str, cols: usize, here: Pos, ruler: &Ruler) -> Option<Shown> {
-        let items = self.editor.format_of(self.editor.value(option)).ok()?;
+        let items = self.line_format(option);
         let value = |key: &Key<'_>| match key {
             Key::Field(key) => self.field(*key, here, ruler),
-            // What is wrong with one was said when the option got it.
-            Key::Value(expression) => {
-                Value::Text(self.editor.text_of(expression).unwrap_or_default())
-            }
+            Key::Value(text) => Value::Text(text.to_vec()),
         };
-        (!items.is_empty()).then(|| show(&items, cols, &value))
+        (!items.is_empty()).then(|| show(items, cols, &value))
     }
     /// The look of a part of such a line, which has a look of its own.
     fn marked_look(&self, mark: &Mark, line: Look, last: Look) -> Look {
@@ -1123,6 +1176,7 @@ impl Visual {
             Mark::Usual => line,
             Mark::User(number) => colors.user(*number, line),
             // Measured: a name that no group has changes nothing.
+            Mark::Label => last,
             Mark::Group(name) if !colors.knows(name) => last,
             Mark::Group(name) => colors.named(name),
         }
@@ -1158,7 +1212,8 @@ impl Visual {
         let line = ruler.show(gap);
         let part = |(text, mark): (&[u8], &Mark)| {
             last = self.marked_look(mark, Look::NONE, last);
-            dressed(last, text)
+            let text = bu_lines::without_controls(text);
+            dressed(last, &one_row(&text, 0, PLAIN.width(&text).max(1)))
         };
         line.parts().into_iter().flat_map(part).collect()
     }
@@ -1166,15 +1221,13 @@ impl Visual {
     /// The ruler, for the last row of the screen or for a row of `width` columns.
     fn own_ruler(&self, width: usize, status: bool, here: Pos) -> Ruler {
         let mut ruler = self.ruler(here);
-        if let Ok(items) = self.editor.format_of(self.editor.value("rulerformat")) {
-            if let Some(asked) = asked_width(&items) {
-                ruler.space = asked + 1;
-            }
-            // The last row leaves its last column alone.
-            let taken = ruler.start(width) + usize::from(!status);
-            let room = width.saturating_sub(taken);
-            ruler.own = self.formatted("rulerformat", room, here, &ruler);
+        if let Some(asked) = asked_width(self.line_format("rulerformat")) {
+            ruler.space = asked + 1;
         }
+        // The last row leaves its last column alone.
+        let taken = ruler.start(width) + usize::from(!status);
+        let room = width.saturating_sub(taken);
+        ruler.own = self.formatted("rulerformat", room, here, &ruler);
         ruler
     }
 

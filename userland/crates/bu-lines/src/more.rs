@@ -5,7 +5,6 @@ use super::{
     buffer::Text,
     buffers::{Deletion, Each, Leaving, List, Step},
     events::Events,
-    files,
     folders::Reach,
     maps::{self, MapCommand, Side as Place, Size, WindowCommand},
     modifiers::Modifier,
@@ -19,7 +18,7 @@ use super::{
     Editor, Input, RegisterShape, Result, Spot, ADDRESS, WRITE,
 };
 use bu_bytes::ByteSlice;
-use std::{cmp::Ordering, ffi::OsStr, io::Write, os::unix::ffi::OsStrExt, path::Path, rc::Rc};
+use std::{cmp::Ordering, ffi::OsStr, io::Write, os::unix::ffi::OsStrExt, rc::Rc};
 
 /// Text at a side of a line's width.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -143,7 +142,9 @@ pub(crate) enum Colors {
     Brackets(bool),
 }
 
-pub(crate) const SCRIPT: &str = "Vim's script language is not here";
+pub(crate) const SCRIPT: &str = "This command of Vim's script language is not here";
+/// Measured: what Vim says without the language.
+pub(crate) const LANGUAGE: &str = "E319: Sorry, the command is not available in this version";
 pub(crate) const COLORS: &str = "This part of the colors is not here";
 pub(crate) const OWN_SYNTAX: &str = "Rules of your own for the colors are not here";
 pub(crate) const PLUGINS: &str = "Packages and runtime files of Vim are not here";
@@ -287,32 +288,44 @@ const COMMANDS: &[(&str, usize, More)] = &[
     ("echo", 2, More::Scripted),
     ("echomsg", 5, More::Scripted),
     ("call", 3, More::Scripted),
-    ("const", 4, More::Refused(SCRIPT)),
+    ("echon", 5, More::Scripted),
+    ("echoerr", 5, More::Scripted),
+    ("echohl", 5, More::Scripted),
+    ("const", 4, More::Scripted),
     ("unlet", 3, More::Scripted),
-    ("function", 2, More::Refused(SCRIPT)),
-    ("endfunction", 4, More::Refused(SCRIPT)),
+    ("lockvar", 5, More::Scripted),
+    ("unlockvar", 4, More::Scripted),
+    ("eval", 2, More::Scripted),
+    ("function", 2, More::Scripted),
+    ("endfunction", 4, More::Scripted),
+    ("delfunction", 4, More::Scripted),
+    ("return", 4, More::Scripted),
+    ("break", 4, More::Scripted),
+    ("continue", 3, More::Scripted),
+    ("throw", 2, More::Scripted),
+    ("finish", 4, More::Scripted),
     ("if", 2, More::Scripted),
     ("elseif", 5, More::Scripted),
     ("else", 2, More::Scripted),
     ("endif", 2, More::Scripted),
-    ("for", 3, More::Refused(SCRIPT)),
-    ("endfor", 5, More::Refused(SCRIPT)),
-    ("while", 2, More::Refused(SCRIPT)),
-    ("endwhile", 4, More::Refused(SCRIPT)),
-    ("try", 3, More::Refused(SCRIPT)),
-    ("catch", 3, More::Refused(SCRIPT)),
-    ("finally", 4, More::Refused(SCRIPT)),
-    ("endtry", 4, More::Refused(SCRIPT)),
+    ("for", 3, More::Scripted),
+    ("endfor", 5, More::Scripted),
+    ("while", 2, More::Scripted),
+    ("endwhile", 4, More::Scripted),
+    ("try", 3, More::Scripted),
+    ("catch", 3, More::Scripted),
+    ("finally", 4, More::Scripted),
+    ("endtry", 4, More::Scripted),
     ("scriptencoding", 7, More::Encoding),
-    ("python3", 3, More::Refused(SCRIPT)),
-    ("perl", 2, More::Refused(SCRIPT)),
-    ("lua", 3, More::Refused(SCRIPT)),
+    ("python3", 3, More::Refused(LANGUAGE)),
+    ("perl", 2, More::Refused(LANGUAGE)),
+    ("lua", 3, More::Refused(LANGUAGE)),
     ("help", 1, More::Refused(HELP)),
     ("helptags", 5, More::Refused(HELP)),
     ("exusage", 3, More::Refused(HELP)),
     ("viusage", 3, More::Refused(HELP)),
     ("helpclose", 5, More::Nothing),
-    ("doautocmd", 4, More::Events(Events::Do)),
+    ("doautocmd", 2, More::Events(Events::Do)),
     ("doautoall", 7, More::Refused(SCRIPT)),
     ("delcommand", 4, More::Events(Events::NotOwn)),
     ("sandbox", 3, More::Refused(SCRIPT)),
@@ -392,6 +405,10 @@ const COMMANDS: &[(&str, usize, More)] = &[
     ("sfind", 2, More::Find { split: true }),
 ];
 
+#[cfg(test)]
+pub(crate) fn table() -> impl Iterator<Item = (&'static str, More)> {
+    COMMANDS.iter().map(|&(name, _, more)| (name, more))
+}
 /// The names of those that do something here.
 pub(crate) fn names() -> impl Iterator<Item = &'static str> {
     let here = COMMANDS
@@ -424,6 +441,10 @@ const CHAINS: ([usize; 256], [usize; NONE]) = {
 };
 
 /// Read the name of one of these commands, and the ! after it.
+pub(crate) fn is_whole(name: &[u8]) -> bool {
+    let mut names = COMMANDS.iter().map(|(full, ..)| *full).chain(maps::NAMES);
+    names.any(|full| full.as_bytes() == name)
+}
 pub(crate) fn command(s: &mut &[u8]) -> Option<(More, bool)> {
     let n = s.iter().take_while(|b| b.is_ascii_alphabetic()).count();
     // python3 has a digit, and k takes the name of a mark without a blank.
@@ -658,7 +679,9 @@ impl More {
             }
             More::Each(List::Buffers) => Some(Unit::Buffer),
             More::Each(List::Arguments) | More::Arguments(_) => Some(Unit::Argument),
-            More::EachWindow | More::Close | More::Hide | More::Only => Some(Unit::Window),
+            More::EachWindow | More::Close | More::Hide | More::Only | More::Resize => {
+                Some(Unit::Window)
+            }
             More::Tab(Tabs::First | Tabs::Last | Tabs::List) => None,
             More::Tab(_) => Some(Unit::Page),
             More::Step(_)
@@ -669,7 +692,6 @@ impl More {
             | More::SplitNew { .. }
             | More::Placed(_)
             | More::Beside
-            | More::Resize
             | More::Fail
             | More::Opens(_)
             | More::Before(Modifier::Verbose)
@@ -770,41 +792,23 @@ impl More {
         )
     }
 
-    /// Whether a bar is a part of the command, and does not end it.
-    pub(crate) fn takes_bars(self) -> bool {
+    /// Whether a command after a + can come before the name of its file.
+    pub(crate) fn opens_files(self) -> bool {
         matches!(
             self,
-            More::Normal
-                | More::Refused(SCRIPT)
-                | More::Events(Events::Command | Events::Do | Events::Own)
-                | More::Each(_)
-                | More::EachWindow
-                | More::Placed(_)
-                | More::Beside
-                | More::Tab(Tabs::Placed | Tabs::Each)
+            More::Previous
+                | More::First
+                | More::Last
+                | More::Opens(_)
+                | More::View
+                | More::Split { .. }
+                | More::SplitNew { .. }
+                | More::Buffer
+                | More::SplitBuffer
+                | More::Find { .. }
+                | More::Arguments(Arguments::Edit)
+                | More::Tab(Tabs::New | Tabs::Find)
         )
-    }
-
-    /// Where the command ends, if another follows after a bar.
-    pub(crate) fn end(self, editor: &Editor, args: &[u8]) -> Option<usize> {
-        if self.takes_bars() {
-            return None;
-        }
-        let map = matches!(self, More::Map(_));
-        let mut at = 0;
-        while at < args.len() {
-            match args[at] {
-                b'|' => return Some(at),
-                22 if map => at += 1,
-                b'\\' if !map || args.get(at + 1) == Some(&b'|') => at += 1,
-                b'/' if matches!(self, More::Sort) => {
-                    at += 1 + super::pattern::end(&args[at + 1..], b'/', editor.flag("magic"));
-                }
-                _ => {}
-            }
-            at += 1;
-        }
-        None
     }
 }
 
@@ -993,7 +997,11 @@ impl Editor {
     ) -> Result<()> {
         let mut args = match what {
             More::Normal => args,
-            More::Map(_) => args.trim_ascii(),
+            // The blanks and the newlines at the end belong to a mapping.
+            More::Map(_) => {
+                let args = args.strip_suffix(b"\n").unwrap_or(args);
+                args.trim_ascii_start()
+            }
             _ => super::commands::trimmed(args),
         };
         if what.takes_file_options() {
@@ -1199,9 +1207,20 @@ impl Editor {
                     hide: true,
                     ..Default::default()
                 };
-                let result = self.new_buffer(how, args.is_empty(), out);
+                let own =
+                    !args.is_empty() && self.number_of(&self.filename(&args)?) == Some(self.number);
+                let result = match own {
+                    true => Ok(()),
+                    false => self.new_buffer(how, args.is_empty(), out),
+                };
                 let result = result.and_then(|()| match &args[..] {
                     b"" => Ok(()),
+                    _ if own => {
+                        // The file is there already, and nothing leaves it.
+                        self.arrive_at((1, 0));
+                        self.note = self.describe();
+                        Ok(())
+                    }
                     _ => {
                         self.by_number = by_number;
                         let new = self.number;
@@ -1276,17 +1295,25 @@ impl Editor {
                     _ => 0,
                 };
                 size = &size[usize::from(sign != 0)..];
-                let given = number(&mut size)?;
-                if !size.is_empty() {
+                if !size.iter().all(u8::is_ascii_digit) {
                     return Err("Invalid argument");
                 }
-                let size = match given.or(range.map(|r| r.1)) {
+                // A window that is too large gets what there is.
+                let given = super::value::number_of(size) as usize;
+                let size = match Some(given).filter(|_| !size.is_empty()) {
                     None if sign == 0 => Size::Most,
                     Some(size) if sign == 0 => Size::Exactly(size),
-                    size => Size::More(sign * size.unwrap_or(1) as isize),
+                    size => {
+                        Size::More(sign * isize::try_from(size.unwrap_or(1)).unwrap_or(isize::MAX))
+                    }
                 };
-                let across = self.shape.1;
-                self.window_command(WindowCommand::Resize { across, size }, out)?;
+                let (across, window) = (self.shape.1, range.map(|r| r.1));
+                let command = WindowCommand::Resize {
+                    across,
+                    size,
+                    window,
+                };
+                self.window_command(command, out)?;
             }
             More::WindowKey => {
                 let [key] = args else {
@@ -1342,7 +1369,7 @@ impl Editor {
             More::WriteNext => {
                 self.file_command(b'X', None, args, bang, out)?;
                 let count = range.map_or(1, |r| r.1);
-                return self.go_to_argument(self.index + count, bang, out);
+                return self.go_to_argument(self.index.saturating_add(count), bang, out);
             }
             More::WritePrevious => {
                 self.file_command(b'X', None, args, bang, out)?;
@@ -1363,16 +1390,28 @@ impl Editor {
                 Events::NotOwn => return self.undefine(Some(args)),
                 Events::NoOwn => return self.undefine(None),
             },
+            More::Messages if args == b"clear" => self.messages.clear(),
+            More::Messages if !args.is_empty() => return Err("Invalid argument"),
             More::Messages => {
                 for line in self.messages.iter().filter(|line| self.sifts(line)) {
                     out.write_all(&seen(line))
                         .and_then(|()| out.write_all(b"\n"))
                         .map_err(|_| WRITE)?;
                 }
+                if self.mode_ended == Some(self.messages.len()) && !self.messages.is_empty() {
+                    // Measured: the name of a mode that went away is an empty message.
+                    out.write_all(b"\n").map_err(|_| WRITE)?;
+                }
             }
             More::Encoding if matches!(args, b"" | b"utf-8" | b"utf8") => {}
             More::Encoding => return Err(super::settings::ONE_VALUE),
-            More::Redraw => self.redrawn = true,
+            More::Redraw => {
+                (self.redrawn, self.answered) = (true, None);
+                self.say_pending(out)?;
+                if self.ask && self.redirect.is_none() {
+                    out.write_all(super::REDRAWN).map_err(|_| WRITE)?;
+                }
+            }
             More::History => {
                 let given = args;
                 let kinds = history_kinds(&mut args);
@@ -1402,6 +1441,9 @@ impl Editor {
                     b"m" => given,
                     _ => return Err(self.blame(rest, "Not an argument")),
                 };
+                if let Some(asker) = self.asker.as_ref().filter(|_| self.has_echoed && self.ask) {
+                    asker.tell(&self.echoed.0);
+                }
                 super::sleep(time);
             }
             More::Character => self.note = self.character(here.0, self.cursor),
@@ -1451,15 +1493,23 @@ impl Editor {
                     .split(|b| b" \t".contains(b))
                     .filter(|name| !name.is_empty())
                 {
-                    let path = files::expanded(&[b"~/.vim/", name].concat());
-                    let there = Path::new(OsStr::from_bytes(&path)).is_file();
-                    if there && !self.options.clean && (bang || !found) {
-                        found = true;
-                        self.source(&path, true, input, out)?;
+                    for folder in self.runtime_folders() {
+                        let path = folder.join(OsStr::from_bytes(name));
+                        if path.is_file() && (bang || !found) {
+                            found = true;
+                            self.source(path.as_os_str().as_bytes(), true, input, out)?;
+                        }
                     }
                 }
-                // Those that come with Vim are not here.
-                if !found {
+                if args == b"defaults.vim" && !found {
+                    return self.source(b"$VIMRUNTIME/defaults.vim", true, input, out);
+                }
+                // Vim says nothing of a file that is not there, and these come with it.
+                let with_vim = |name: &[u8]| {
+                    let ends = [&b"macros/matchit.vim"[..], b"ftplugin/man.vim"];
+                    ends.iter().any(|end| name.ends_with(end))
+                };
+                if !found && args.split(|b| b" \t".contains(b)).any(with_vim) {
                     return Err(PLUGINS);
                 }
             }
@@ -1510,7 +1560,8 @@ impl Editor {
         self.type_keys(keys, self.in_global, !plain, out);
         self.buffer.hold(held);
         self.typed = true;
-        self.checkpoint()
+        self.checkpoint()?;
+        self.thrown_by_keys()
     }
     /// Type keys as a person would. These are commands of their own, and what they do to an
     /// empty text is for the screen editor to say, as it is for the keys of a person.
@@ -1524,6 +1575,32 @@ impl Editor {
         self.running = running;
         self.typist = Some(typist);
     }
+    /// A command that keys typed has failed. Says whether some commands try them.
+    pub fn throw(&mut self, error: &'static str) -> bool {
+        if self.trying > 0 {
+            return self.caught_error(error, b"normal") == super::script::THROWN;
+        }
+        (self.gave_up, self.failed) = (true, true);
+        false
+    }
+    /// Keep an exception for the command that led here, if some commands try that one.
+    pub fn keep_thrown(&mut self, error: &'static str) -> Result<()> {
+        match error == super::script::THROWN && self.thrown_by_keys().is_err() {
+            true => Ok(()),
+            false => Err(error),
+        }
+    }
+    /// What keys threw, for the command that typed them.
+    pub(crate) fn thrown_by_keys(&mut self) -> Result<()> {
+        match self.thrown {
+            Some(_) if self.trying > 0 => Err(super::script::THROWN),
+            _ => Ok(()),
+        }
+    }
+    /// What keys said, that :normal or a function typed.
+    pub fn note_keys(&mut self, note: String) {
+        (self.note, self.noted_by_keys) = (note, true);
+    }
     /// Type keys at the start of each of some lines. Measured: Vim counts them, wherever the
     /// keys leave the lines that they had at first.
     pub(crate) fn type_in_lines(
@@ -1534,10 +1611,15 @@ impl Editor {
         out: &mut dyn Write,
     ) -> Result<()> {
         let held = self.buffer.hold(true);
+        let mut result = Ok(());
         for row in from..=to {
             self.buffer.focus(row.min(self.buffer.len()));
             self.type_keys(keys, true, mapped, out);
             if self.quit || self.aborted || crate::interrupted() {
+                break;
+            }
+            result = self.thrown_by_keys();
+            if result.is_err() {
                 break;
             }
             if self.waits() {
@@ -1550,7 +1632,8 @@ impl Editor {
         self.typed = true;
         // The keys said what there is to say about each line.
         self.quiet = !self.in_global;
-        self.checkpoint()
+        self.checkpoint()?;
+        result
     }
 
     fn sort(&mut self, (lo, hi): (usize, usize), args: &[u8], reverse: bool) -> Result<()> {
