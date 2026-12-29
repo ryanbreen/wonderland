@@ -1,0 +1,4 @@
+openat(AT_FDCWD, "poem", O_RDONLY)      = 3
+write(1, "plain\n", 6)                  = 6
+write(1, "\xc3\xa9\x0a", 3)             = 3
++++ exited with 0 +++

@@ -1,0 +1,2 @@
+dup(99)                                 = -1 EBADF (Bad file descriptor)
++++ exited with 0 +++

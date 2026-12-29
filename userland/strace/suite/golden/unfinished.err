@@ -1,0 +1,3 @@
+[pid{rate}] read(3,  <unfinished ...>
+[pid{rate}] close(99)                   = -1 EBADF (Bad file descriptor)
+[pid{rate}] <... read resumed>"x", 4)   = 1

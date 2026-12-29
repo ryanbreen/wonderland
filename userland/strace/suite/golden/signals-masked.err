@@ -1,0 +1,6 @@
+rt_sigprocmask(SIG_UNBLOCK, [RT_1 RT_2], NULL, 8) = 0
+rt_sigprocmask(SIG_BLOCK, [HUP INT USR1 TERM], NULL, 8) = 0
+rt_sigprocmask(SIG_SETMASK, [], [HUP INT USR1 TERM], 8) = 0
+rt_sigprocmask(SIG_BLOCK, ~[], NULL, 8) = 0
+rt_sigprocmask(0x9 /* SIG_??? */, [HUP], NULL, 8) = -1 EINVAL (Invalid argument)
++++ exited with 0 +++

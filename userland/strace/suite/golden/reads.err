@@ -1,0 +1,5 @@
+openat(AT_FDCWD, "poem", O_RDONLY)      = 3
+read(3, "The owl and the pussy-cat went t"..., 64) = 64
+read(3, "oat.\n", 64)                   = 5
+close(3)                                = 0
++++ exited with 0 +++

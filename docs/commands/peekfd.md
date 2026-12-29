@@ -60,6 +60,6 @@ A line such as "writing fd 1:" comes before the data whenever the descriptor or 
 
 ## Related
 
-strace(1), [lsof(8)](lsof.md), [ps(1)](ps.md), ptrace(2)
+[strace(1)](strace.md), [lsof(8)](lsof.md), [ps(1)](ps.md), ptrace(2)
 
 [Manual page](../../userland/man/pages/man1/peekfd.1) · [All commands](README.md)

@@ -97,6 +97,7 @@ all before it starts.
 | chrt, find, nohup, pipesz, prlimit, setpgid | echo, as named in the arguments |
 | enosys | echo, false, or uname as named in the arguments |
 | unshare | echo, for the case that changes nothing |
+| strace | on Linux, calls, which makes the system calls that its arguments name. It is an example of bu-sys: build it with `-p bu-sys --example calls` |
 | timeout, taskset, flock, xargs | echo, true, or false as named in the arguments, and echo and sleep for flock's `wait` |
 | time | true, false, or sleep as named in the arguments |
 | socat | cat for the cases that run it, and sleep for `system-stop` and `system-second` |
@@ -202,7 +203,7 @@ through `/proc/self`, so the grant names `/proc`. The `losetup` suite can list
 On Linux the suites of the commands that report on processes and the
 system (ps, top, pgrep, pkill, pidwait, killall, pidof, pstree, pmap, pwdx,
 fuser, skill, snice, free, uptime, vmstat, w, slabtop, iostat, pidstat, mpstat,
-sar, sadc, sa1, lsns, getino, and ss)
+sar, sadc, sa1, lsns, getino, strace, and ss)
 can read
 `/proc`, as well as `/etc/passwd` and `/etc/group`. They cannot write
 them. Other suites get only the narrower grants above. In the pinned
@@ -265,6 +266,7 @@ tab-separated fields. Case IDs refer to the shared manifest.
 | `x-refused` | `macos-unsupported` | `host lacks the facility` | Only macOS lacks it. `linux-unsupported` and `freebsd-unsupported` work the same way. |
 | `add-gre` | `linux-interface` | `gre0` | The case asks the Linux kernel for a tunnel of this kind, which it has only with this interface in `/proc/net/dev`. Without it the host lacks the facility. |
 | `linux32` | `golden` | `x86_64` | On x86-64, require the capture under `SUITE/hosts/x86_64/golden/` in place of the shared one, with its exit status and its output tree. |
+| `limits` | `golden` | `breenix` | Only Breenix's test runner reads it, which then takes `SUITE/hosts/breenix/golden/`: there a program's start makes calls of its own. |
 | `native` | `refused-name` | `macos` | The file system on macOS refuses a name this case needs. |
 
 An unsupported case takes one of the five reasons listed below. The test

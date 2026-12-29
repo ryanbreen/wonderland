@@ -1,0 +1,9 @@
+socketpair(AF_UNIX, SOCK_STREAM|SOCK_CLOEXEC, 0, [3, 4]) = 0
+sendmsg(3, {msg_name=NULL, msg_namelen=0, msg_iov=[{iov_base="hello", iov_len=5}], msg_iovlen=1, msg_controllen=0, msg_flags=0}, MSG_NOSIGNAL) = 5
+recvfrom(4, "hello", 16, MSG_DONTWAIT, NULL, NULL) = 5
+shutdown(3, SHUT_WR)                    = 0
+recvfrom(4, "", 16, 0, NULL, NULL)      = 0
+getsockname(3, {sa_family=AF_UNIX}, [16 => 2]) = 0
+socket(AF_INET, SOCK_STREAM|SOCK_CLOEXEC|SOCK_NONBLOCK, IPPROTO_TCP) = 5
+socket(AF_UNIX, SOCK_RAW|0x60 /* SOCK_??? */, 0) = -1 EINVAL (Invalid argument)
++++ exited with 0 +++

@@ -214,7 +214,7 @@ fn own_names(line: &[u8], names: [&[u8]; 2]) -> Vec<Range<usize>> {
     let mut found = Vec::new();
     let mut speaker = named(0, b"", b":");
     if speaker.is_none() {
-        found.extend(named(0, b"Try '", b" --help'"));
+        found.extend(named(0, b"Try '", b" --help'").or_else(|| named(0, b"Try '", b" -h'")));
     }
     loop {
         if let Some(name) = speaker {

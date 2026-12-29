@@ -1,0 +1,4 @@
+openat(AT_FDCWD, "poem", O_RDONLY)      = 3
+openat(AT_FDCWD, "poem", O_RDONLY)      = -1 EMFILE (Too many open files) (INJECTED)
+openat(AT_FDCWD, "poem", O_RDONLY)      = 4
++++ exited with 0 +++

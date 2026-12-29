@@ -10,7 +10,7 @@ description = "Placeholder. A build for Breenix takes the real library from a Br
 # `bdev sync-userland` stops at an older machine. A build for Breenix needs a tree from
 # 145d55c1 on, whose linker takes --strip-all.
 [package.metadata]
-breenix = "728a4e2f1ce434381c9800152420a7d963f5adc4"
+breenix = "31a9b1c0614a4510192fed783d33b5e9aaf090fa"
 
 [workspace]
 

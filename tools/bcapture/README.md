@@ -98,6 +98,13 @@ checks the exchange, and joins the worker. The guest and host use the same
 fixture. The recorder writes the loopback and wildcard addresses as tokens.
 Comparison expands them to their exact numeric values.
 
+## Traces
+
+The cases of strace trace `calls`, an example of `bu-sys` that makes the system calls
+that its arguments name. Build it for Linux with `--release -p bu-sys --example calls`, and set
+`BCAPTURE_CALLS` to its absolute path. The recorder writes process IDs, user IDs, and
+times in a trace as tokens, because they are others in each run.
+
 ## Private networks
 
 ip and ss show and change the kernel's network, so their cases run in a network of

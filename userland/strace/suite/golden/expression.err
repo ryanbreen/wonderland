@@ -1,0 +1,3 @@
+mkdirat(AT_FDCWD, "d", 0700)            = 0
+unlinkat(AT_FDCWD, "d", AT_REMOVEDIR)   = 0
++++ exited with 0 +++

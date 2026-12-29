@@ -1,0 +1,2 @@
+openat(AT_FDCWD, "poem", O_RDONLY)      = 3
++++ exited with 0 +++

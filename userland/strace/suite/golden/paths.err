@@ -1,0 +1,4 @@
+dup(3</dev/null>)                       = 4</dev/null>
+close(99)                               = -1 EBADF (Bad file descriptor)
+close(4</dev/null>)                     = 0
++++ exited with 0 +++

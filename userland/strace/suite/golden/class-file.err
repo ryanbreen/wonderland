@@ -1,0 +1,4 @@
+openat(AT_FDCWD, "nosuch", O_RDONLY)    = -1 ENOENT (No such file or directory)
+close(99)                               = -1 EBADF (Bad file descriptor)
+mkdirat(AT_FDCWD, "directory", 0700)    = -1 EEXIST (File exists)
++++ exited with 0 +++

@@ -1,0 +1,8 @@
+dup(1)                                  = 3
+dup3(1, 9, O_CLOEXEC)                   = 9
+fcntl(9, F_GETFD)                       = 0x1 (flags FD_CLOEXEC)
+fcntl(9, F_GETFL)                       = 0x1 (flags O_WRONLY)
+fcntl(9, F_DUPFD_CLOEXEC, 10)           = 10
+fcntl(9, 0x63 /* F_??? */, 0x1)         = -1 EINVAL (Invalid argument)
+lseek(99, 5, SEEK_END)                  = -1 EBADF (Bad file descriptor)
++++ exited with 0 +++
