@@ -215,6 +215,11 @@ fn no_side_waits_for_ever() {
     std::thread::spawn(move || fs::write(names, "one\n"));
     let (status, said) = lab.rsync(&["-a", "--files-from=names", "src/", "dst/"]);
     assert_eq!((status, &*lab.read("dst/one")), (0, "1"), "{said}");
+    // A signal ends the wait for another side that says nothing, and does not get the signal.
+    let child = lab.start(&["-a", "-e", "sh -c 'sleep 8'", "h:x", "dst/"]);
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(Command::new("kill").arg(child.id().to_string()).status().unwrap().success());
+    assert_eq!(lab.end(child, 5), 20, "{}", lab.read("said"));
     // The first name of a file waits for the second, whose folder cannot be made: a file is in its way, with no backup.
     let lab = Lab::new("denied");
     lab.write("src/a/x", b"x", 0);

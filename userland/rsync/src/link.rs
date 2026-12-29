@@ -595,6 +595,10 @@ impl In {
                 },
                 From::File(file) => {
                     let ready = bu_sys::terminal::poll_inputs(&[file.as_fd()], MILLIS);
+                    if matches!(&ready, Err(e) if e.kind() == io::ErrorKind::Interrupted) {
+                        // Nothing may be there to read, and a signal ends the wait only once.
+                        continue;
+                    }
                     if ready.map_or(true, |ready| ready[0]) {
                         // The buffer keeps its length, so that it need not be filled with zeros for each read.
                         let old = self.bytes.len() - self.at;

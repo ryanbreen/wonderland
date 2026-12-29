@@ -48,6 +48,7 @@ use std::{
         atomic::{AtomicBool, Ordering::Relaxed},
         Arc,
     },
+    time::{Duration, Instant},
 };
 
 const HELP: &str = include_str!("help.txt");
@@ -343,6 +344,8 @@ fn begin(o: &mut Options, say: &Arc<Say>, role: &mut &'static str, code: &mut u8
     pushes(o, say, there, paths, dest, &shown, code)
 }
 
+/// How long the shell may go on after an error on this side.
+const PATIENCE: Duration = Duration::from_millis(400);
 /// The status of the original for a shell that a signal has ended.
 const SIGNALED: u8 = 16;
 /// The status that says more of this side's OWN one and of the OTHER one.
@@ -372,10 +375,22 @@ fn close_client(result: Result<(), Quit>, out: &Out, from: &mut In, protocol: i3
 /// The exit status of the program at the other end. If the connection was lost, it says why.
 fn wait(child: Option<std::process::Child>, result: Result<(), Quit>, code: &mut u8) -> Result<(), Quit> {
     let Some(mut child) = child else { return result };
-    let status = match &result {
-        // It may still run, and it ends when it sees that nobody listens.
-        Err(quit) if quit.code != 12 => child.try_wait().ok().flatten().or_else(|| child.wait().ok()),
-        _ => child.wait().ok(),
+    let status = if result.as_ref().is_err_and(|quit| quit.place != link::LOST) {
+        // It ends when it sees that nobody listens. One that does not see it, as over a dead network, is ended as the
+        // original does it.
+        let until = Instant::now() + PATIENCE;
+        loop {
+            match child.try_wait() {
+                Ok(None) if Instant::now() < until => std::thread::sleep(PATIENCE / 40),
+                Ok(None) => {
+                    let _ = signal::kill(child.id().cast_signed(), signal::SIGUSR1);
+                    return result;
+                }
+                status => break status.ok().flatten(),
+            }
+        }
+    } else {
+        child.wait().ok()
     };
     // One that a signal has ended has no status of its own.
     let other = status.and_then(|status| status.code()).map_or(SIGNALED, |code| u8::try_from(code).unwrap_or(SIGNALED));
