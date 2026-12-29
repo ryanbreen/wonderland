@@ -72,7 +72,13 @@ impl Session {
         key
     }
 
+    /// What `paste` reads and writes as the register `.` is the paste buffer. The table has a place for a `.` too, which only
+    /// `readreg .` fills and only `process .` reads, as in the original.
     fn register(&self, user: usize, key: u8) -> &[u8] { if key == b'.' { &self.users[user].buffer } else { self.registers.get(&key).map_or(&[], Vec::as_slice) } }
+
+    fn fill_register(&mut self, user: usize, key: u8, bytes: Vec<u8>) {
+        if key == b'.' { self.users[user].buffer = bytes; } else { self.registers.insert(key, bytes); }
+    }
 
     pub fn paste_registers(&mut self, context: &Context, words: &[String]) {
         let Some(first) = words.first() else {
@@ -80,11 +86,10 @@ impl Session {
             return;
         };
         let bytes: Vec<u8> = text::to_bytes(first).iter().flat_map(|&key| self.register(context.user, key).to_vec()).collect();
-        if bytes.is_empty() { return self.say(context, if first == "." { "empty buffer" } else { "Empty register." }); }
+        if bytes.is_empty() { return self.say(context, "empty buffer"); }
         if let Some(to) = words.get(1) {
             let Some(key) = self.register_named(context, "paste", to) else { return };
-            if key == b'.' { self.users[context.user].buffer = bytes; } else { self.registers.insert(key, bytes); }
-            return;
+            return self.fill_register(context.user, key, bytes);
         }
         let Some(window) = context.window else { return self.complain(context, "paste: window required") };
         if !self.may_write(context) { return; }
@@ -117,7 +122,7 @@ impl Session {
         let Some(key) = self.register_named(context, "register", key) else { return };
         let bytes = text::to_bytes(value);
         let bytes = if encoding == Some(Encoding::Latin1) { encoding::widened(&bytes).into_owned() } else { bytes };
-        if key == b'.' { self.users[context.user].buffer = bytes; } else { self.registers.insert(key, bytes); }
+        self.fill_register(context.user, key, bytes);
     }
 
     fn slurp(&mut self, context: &Context, name: &str, shared: bool, encoding: Option<Encoding>) -> Option<Vec<u8>> {

@@ -7,14 +7,17 @@ use std::{
     fs::{self, File, OpenOptions},
     io::{self, Write},
     os::unix::fs::{MetadataExt, OpenOptionsExt},
-    path::Path,
+    path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 
 pub struct Log {
     pub name: String,
+    path: PathBuf,
     file: File,
     waiting: Vec<u8>,
+    /// The last bytes that wait can be the line about missing ones: so many are missing, and so long is the line.
+    gap: (u64, usize),
     due: bool,
     last: Instant,
     /// So many bytes were too many while the file took nothing, and they come after what waits.
@@ -28,6 +31,17 @@ pub struct Log {
 const MOST: usize = 1 << 16;
 const KEPT: usize = 1 << 20;
 
+/// A log without a window is given up when it took nothing for so long, and in any case after that.
+const STALLED: Duration = Duration::from_secs(2);
+const LONGEST: Duration = Duration::from_secs(10);
+
+/// What is left of a log whose window is gone, or that was switched off.
+pub struct Rest {
+    log: Log,
+    pub stalled: Instant,
+    pub until: Instant,
+}
+
 /// So long later a file is tried again, and a pipe that is full.
 const AGAIN: Duration = Duration::from_secs(2);
 const SOON: Duration = Duration::from_millis(100);
@@ -40,7 +54,7 @@ impl Log {
         let trusted = about.as_ref().is_ok_and(|about| about.is_symlink() && [0, bu_sys::user_ids().0].contains(&about.uid()));
         let flags = OpenFlags::NONBLOCK | if trusted { 0 } else { OpenFlags::NOFOLLOW };
         let file = OpenOptions::new().append(true).create(true).custom_flags(flags as i32).open(path)?;
-        Ok((Self { name: name.to_owned(), file, waiting: Vec::new(), due: false, last: Instant::now(), missing: 0, fails: false, told: false }, about.is_err()))
+        Ok((Self { name: name.to_owned(), path: path.to_owned(), file, waiting: Vec::new(), gap: (0, 0), due: false, last: Instant::now(), missing: 0, fails: false, told: false }, about.is_err()))
     }
 
     fn add(&mut self, bytes: &[u8]) {
@@ -52,16 +66,25 @@ impl Log {
         loop {
             if self.waiting.is_empty() {
                 if self.missing == 0 { (self.fails, self.told) = (false, false); return Ok(()); }
-                self.waiting = format!("\r\n[screen: {} bytes are missing here]\r\n", std::mem::take(&mut self.missing)).into_bytes();
+                let missing = std::mem::take(&mut self.missing);
+                self.waiting = format!("\r\n[screen: {missing} bytes are missing here]\r\n").into_bytes();
+                self.gap = (missing, self.waiting.len());
             }
             match self.file.write(&self.waiting) {
                 Ok(0) => { self.fails = true; return Err(io::ErrorKind::WriteZero.into()); }
-                Ok(count) => { self.waiting.drain(..count); }
+                Ok(count) => {
+                    self.waiting.drain(..count);
+                    self.gap.1 = self.gap.1.saturating_sub(count);
+                    if self.gap.1 == 0 { self.gap.0 = 0; }
+                }
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
                 Err(error) => { self.fails = true; return Err(error); }
             }
         }
     }
+
+    /// How many bytes of the window are not in the file, and that is not said there.
+    fn left(&self) -> u64 { self.missing + self.gap.0 + (self.waiting.len() - self.gap.1) as u64 }
 }
 
 impl Session {
@@ -90,12 +113,52 @@ impl Session {
         self.after(if is_slow { SOON } else { AGAIN }, Timer::Flush(id));
         if is_known { return; }
         let message = format!("Error writing logfile: {}", bu_diag::file_error(&error));
-        if self.displays.values().any(|display| !display.ending) { self.tell_all(&message); } else { self.unheard = Some(message); }
+        self.tell_someone(message);
     }
 
+    fn is_seen(&self) -> bool { self.displays.values().any(|display| !display.ending) }
+
+    /// Tell all who are there, or else the next one who comes.
+    fn tell_someone(&mut self, message: String) {
+        if self.is_seen() { self.tell_all(&message); } else if self.unheard.len() < 20 { self.unheard.push(message); }
+    }
+
+    /// End a log. What its file does not take now has a short time to get there, and nobody waits for it meanwhile.
     pub fn close_log(&mut self, id: Id) -> bool {
-        self.flush_log(id);
-        self.windows.get_mut(&id).is_some_and(|window| window.log.take().is_some())
+        let Some(mut log) = self.windows.get_mut(&id).and_then(|window| window.log.take()) else { return false };
+        if log.flush().is_err() {
+            let now = Instant::now();
+            self.closing.push(Rest { log, stalled: now + STALLED, until: now + LONGEST });
+            if self.closing.len() == 1 { self.after(SOON, Timer::Logs); }
+        }
+        true
+    }
+
+    /// Go on with the logs that have no window any more, and say what will never be written.
+    pub fn finish_logs(&mut self) {
+        let mut lost = Vec::new();
+        self.closing.retain_mut(|rest| {
+            let before = rest.log.left();
+            let Err(error) = rest.log.flush() else { return false };
+            let (now, left) = (Instant::now(), rest.log.left());
+            if left < before { rest.stalled = now + STALLED; }
+            if now < rest.stalled.min(rest.until) { return true; }
+            let why = if error.kind() == io::ErrorKind::WouldBlock { "Nobody reads it".to_owned() } else { bu_diag::file_error(&error).to_string() };
+            lost.push(format!("Logfile \"{}\" lacks its last {left} bytes: {why}", rest.log.name));
+            false
+        });
+        // Without anybody it is kept for the next one who comes, or for the end of the session.
+        if self.leaving || !self.is_seen() { self.lost.append(&mut lost); } else { for message in lost { self.tell_all(&message); } }
+        if !self.closing.is_empty() { self.after(SOON, Timer::Logs); } else if self.leaving && self.leaves_at.is_none() { self.part(); }
+    }
+
+    /// A new log of the same file comes after what an old one has yet to write there.
+    pub fn go_on(&mut self, id: Id) {
+        let Some(log) = self.windows.get_mut(&id).and_then(|window| window.log.as_mut()) else { return };
+        let Some(at) = self.closing.iter().position(|rest| rest.log.path == log.path) else { return };
+        let old = self.closing.remove(at).log;
+        (log.waiting, log.gap, log.missing, log.fails, log.due) = (old.waiting, old.gap, old.missing, true, true);
+        self.after(SOON, Timer::Flush(id));
     }
 }
 

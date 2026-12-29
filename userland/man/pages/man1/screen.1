@@ -301,8 +301,10 @@ Put the window into a group.
 End the window.
 .TP
 .B clear, reset, wrap, bce, crlf, fit, width [\-w|\-d] [COLUMNS [LINES]], height [\-w|\-d] [LINES [COLUMNS]]
-Change the terminal of the window. bce erases with the background color, and \-w changes only the window. That lasts until
-the window is shown anew, which gives it the size of its region.
+Change the terminal of the window. bce erases with the background color, and \-w changes only the window. It keeps that
+size while it is shown, also when another region gets the focus, when only a title or a string changes, or when
+resize changes nothing. It gets the size of its region again when it is shown anew, after another window or the list of
+windows, when that region gets another size, and with fit, redisplay, caption always, or caption splitonly.
 .TP
 .B monitor [on|off], silence [on|off|SECONDS], activity MESSAGE, silencewait SECONDS
 Tell when there is output in the window while it is not shown, or when there is none for so long.
@@ -342,8 +344,9 @@ Keep several arrangements of regions, and go between them. dump writes the one t
 Enter copy mode, or type the last command again that begins like what is on the line.
 .TP
 .B paste [KEYS [KEY]], register [\-e ENCODING] KEY TEXT, process [KEY]
-Paste registers, where . is the paste buffer, or put them together in another one. process takes a register as if it
-had been typed.
+Paste registers, or put them together in another one. For paste and register, . is the paste buffer, which copy mode,
+readbuf, and writebuf use too. process takes a register as if it had been typed, and its . is another one, which only
+readreg fills.
 .TP
 .B readbuf [FILE], writebuf [FILE], removebuf, bufferfile [FILE], readreg [KEY [FILE]]
 Read the paste buffer from a file or write it to one. The usual file is /tmp/screen\-exchange.
@@ -544,7 +547,10 @@ it means that a file from a stranger is better looked at with less(1) than with 
 .I Logs.
 A log that cannot be written, because the disk is full, goes on when it can. Up to 1 MiB for each window waits meanwhile, and
 where more came, the log says how many bytes are missing. The displays are told once, and without one the next that attaches
-is.
+is. When the window closes or the session ends, what still waits has until 2 seconds pass in which the file takes nothing,
+and 10 seconds at most. The other windows go on meanwhile, and the session ends after that. What was not written then is told
+like that, or when the session ends below its last message, to whoever ended it with \-X, or by screen \-D \-m. When a
+session without a display ends on its own, nobody is there to be told.
 .PP
 .I Messages.
 An option that the command screen in a configuration does not know is told, and not left out in silence. In the list of

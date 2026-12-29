@@ -15,9 +15,9 @@ no prompt of a shell is in them, and the status line shows no clock.
 | `no-sessions`, `nothing-to-detach`, `nothing-to-command`, `nothing-to-resume`, `no-terminal`, `open-folder`, `dead`, `version`, `help`, `bad-option` | Messages and exit statuses without a session, with a dead one, and with a folder that others can read |
 | `sessions`, `resume`, `take`, `resume-or-start`, `settings`, `within`, `ends` | Sessions that are listed, named in part, detached, taken over, and used from within, and the settings that their windows take from the terminal |
 | `windows`, `title-and-number`, `window-list`, `select`, `kill`, `info`, `titles`, `activity`, `start-windows` | Windows, their numbers and titles, and what is told about them |
-| `split`, `layouts`, `smaller`, `help-window` | Regions, layouts, another size of the terminal, and the pages of keys |
+| `split`, `layouts`, `smaller`, `own-size`, `help-window` | Regions, layouts, another size of the terminal or of a window alone, and the pages of keys |
 | `drawing`, `wide`, `answers`, `alternate`, `no-alternate` | What programs draw and ask, cell by cell with its styles |
-| `copy`, `copy-moves`, `copy-search`, `buffers`, `hardcopy` | Copy mode, registers, the paste buffer, and what is written to files |
+| `copy`, `copy-moves`, `copy-search`, `buffers`, `registers`, `hardcopy` | Copy mode, registers, each way to write and read the paste buffer, and what is written to files |
 | `status-line`, `caption`, `backtick`, `own-keys`, `mistakes`, `rc-mistake` | Configuration files, with mistakes in them |
 | `query`, `stuff`, `log`, `exec`, `at-and-swap`, `sharing` | Scripts that command a session, logs, filters, and users |
 

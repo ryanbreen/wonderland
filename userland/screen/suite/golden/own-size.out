@@ -1,0 +1,45 @@
+before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:1:bf:a30:0:0:0:7f:0:4:0:1:0:0:0:0:0:0:0:0:0:0:0:0
+screen 24x80 cursor 23 10 visible true
+1|x
+style 1 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+style 2 1 blank Color { r: 30, g: 30, b: 40 }
+style 3 1 blank Color { r: 30, g: 30, b: 40 }
+style 4 1 blank Color { r: 30, g: 30, b: 40 }
+style 5 1 blank Color { r: 30, g: 30, b: 40 }
+style 6 1 blank Color { r: 30, g: 30, b: 40 }
+style 7 1 blank Color { r: 30, g: 30, b: 40 }
+8|23 132 caption string x hardstatus string x title x select 0
+style 8 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+9|23 80 select 1 select 0
+style 9 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+10|23 132 caption top caption bottom
+style 10 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+11|23 80 caption splitonly
+style 11 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+12|23 80 redisplay
+style 12 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+13|23 80 fit
+style 13 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+14|23 132 resize +0
+style 14 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+15|10 80 split focus select 1 focus
+style 15 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+16|10 132 focus focus
+style 16 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+17|10 132 focus select 2 select 1 focus
+style 17 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+18|11 80 resize +1
+style 18 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+19|11 132 caption string y
+style 19 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+20|11 80 redisplay
+style 20 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+21|23 80 only
+style 21 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+22|23 80 hardstatus alwaysfirstline
+style 22 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+23|-- end --
+style 23 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 24 1 blank Color { r: 30, g: 30, b: 40 }
+after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0

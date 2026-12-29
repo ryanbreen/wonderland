@@ -41,7 +41,7 @@ fn a_client_runs_nothing_that_a_server_names() {
     let server = std::thread::spawn(move || loop {
         // The first ones only look whether someone listens.
         let (stream, _) = listener.accept().unwrap();
-        if wire::send(&stream, Kind::Welcome, b"wonderland screen 1").is_err() { continue; }
+        if wire::send(&stream, Kind::Welcome, b"wonderland screen 2").is_err() { continue; }
         let mut frames = Frames::default();
         while matches!(frames.next(), Ok(None)) && matches!(frames.read(&stream), Ok(1..)) {}
         if wire::send(&stream, Kind::Lock, &body).is_err() { continue; }
@@ -57,6 +57,17 @@ fn a_client_runs_nothing_that_a_server_names() {
     let status = screen(&folder, &["-S", "x", "-X", "version"]).stdout(Stdio::null()).status().unwrap();
     server.join().unwrap();
     assert_eq!((status.code(), done.exists()), (Some(7), false));
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+/// A server of another version says so first, and the client leaves it alone.
+#[test]
+fn a_session_of_another_version_is_named() {
+    let folder = folder("version");
+    let listener = UnixListener::bind(folder.join("1.x")).unwrap();
+    std::thread::spawn(move || for stream in listener.incoming() { let _ = wire::send(&stream.unwrap(), Kind::Welcome, b"wonderland screen 1"); });
+    let output = screen(&folder, &["-S", "x", "-X", "version"]).output().unwrap();
+    assert!(output.status.code() == Some(1) && text(&output).contains("is of another screen"), "{output:?}");
     fs::remove_dir_all(&folder).unwrap();
 }
 

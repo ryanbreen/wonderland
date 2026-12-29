@@ -189,7 +189,7 @@ impl Session {
     pub fn typed(&mut self, id: Id, bytes: &[u8]) {
         if self.asleep.is_some() { self.wake(); }
         // The first key only brings the windows back.
-        let bytes = if self.unblank(id) { bytes.get(1..).unwrap_or_default() } else { bytes };
+        let bytes = if self.unblank(id) { self.refit(id); bytes.get(1..).unwrap_or_default() } else { bytes };
         let Some(display) = self.displays.get_mut(&id) else { return };
         display.typed_at = std::time::Instant::now();
         let bytes = &*if display.utf8 { bytes.into() } else { crate::encoding::widened(bytes) };

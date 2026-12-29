@@ -225,22 +225,312 @@ fn a_password_comes_before_all() {
     assert!(own.display(id).stopped);
 }
 
-#[test]
-fn a_button_comes_up_where_it_went_down() {
-    let mut own = Tried::ready("mouse");
+/// What a program got, which the terminal of its window shows.
+fn seen(own: &mut Tried, window: Id) -> String {
+    std::thread::sleep(Duration::from_millis(200));
+    own.session.read_window(window);
+    own.session.window_text(&own.session.windows[&window], true).split_whitespace().collect()
+}
+
+const DOWN: bool = false;
+const UP: bool = true;
+
+/// Two regions. The upper one has ten rows and the focus, and a program that wants the mouse. The lower one shows another
+/// window with such a program.
+fn two_regions(name: &str) -> (Tried, Id, Id, Id) {
+    let mut own = Tried::ready(name);
     let id = own.attach((80, 24));
-    own.command(id, "mousetrack on");
-    own.command(id, "split");
-    let window = own.window();
-    own.session.feed_window(window, b"\x1b[?1000h\x1b[?1006h");
-    let mut seen = String::new();
-    for (button, y, released) in [(0, 2, false), (0, 18, true)] {
-        own.session.mouse(id, crate::mouse::Event { button, x: 4, y, released });
-        std::thread::sleep(Duration::from_millis(200));
-        own.session.read_window(window);
-        let window = &own.session.windows[&window];
-        seen = own.session.window_text(window, true);
+    let first = own.window();
+    for line in ["mousetrack on", "split", "focus", "screen cat", "focus"] { own.command(id, line); }
+    let second = *own.session.windows.keys().next_back().unwrap();
+    for window in [first, second] { own.session.feed_window(window, b"\x1b[?1002h\x1b[?1006h"); }
+    own.draw();
+    (own, id, first, second)
+}
+
+fn mouse(own: &mut Tried, id: Id, events: &[(u8, usize, bool)]) {
+    for &(button, y, released) in events { own.session.typed(id, format!("\x1b[<{button};5;{}{}", y + 1, if released { 'm' } else { 'M' }).as_bytes()); own.draw(); }
+}
+
+#[test]
+fn a_press_belongs_to_its_window() {
+    let (mut own, id, first, second) = two_regions("mouse");
+    mouse(&mut own, id, &[(0, 2, DOWN), (32, 5, DOWN), (32, 14, DOWN), (0, 18, UP)]);
+    assert_eq!(seen(&mut own, first), "^[[<0;5;3M^[[<32;5;6M^[[<32;5;10M^[[<0;5;10m");
+    assert_eq!(seen(&mut own, second), "");
+    // The end of it chose the lower region.
+    assert_eq!(own.display(id).window(), Some(second));
+    // One that began where no program hears of it is not told to the one that it comes to.
+    mouse(&mut own, id, &[(0, 2, DOWN), (32, 15, DOWN), (0, 15, UP)]);
+    assert_eq!(seen(&mut own, second), "");
+}
+
+#[test]
+fn a_press_lasts_until_the_last_button_is_up() {
+    let (mut own, id, first, second) = two_regions("buttons");
+    mouse(&mut own, id, &[(0, 2, DOWN), (32, 14, DOWN), (2, 14, DOWN), (0, 15, UP), (34, 3, DOWN), (2, 18, UP)]);
+    assert_eq!(seen(&mut own, first), "^[[<0;5;3M^[[<32;5;10M^[[<2;5;10M^[[<0;5;10m^[[<34;5;4M^[[<2;5;10m");
+    assert_eq!((seen(&mut own, second), own.display(id).window()), (String::new(), Some(second)));
+}
+
+#[test]
+fn a_press_ends_with_its_window() {
+    let (mut own, id, first, second) = two_regions("ended");
+    mouse(&mut own, id, &[(0, 2, DOWN), (32, 5, DOWN)]);
+    own.session.close_window(first);
+    own.draw();
+    mouse(&mut own, id, &[(32, 6, DOWN), (0, 6, UP)]);
+    assert_eq!(seen(&mut own, second), "");
+    // The next one is that of the window that is there now.
+    let window = own.display(id).window().unwrap();
+    mouse(&mut own, id, &[(0, 2, DOWN), (0, 2, UP)]);
+    assert_eq!((window, seen(&mut own, window)), (second, "^[[<0;5;3M^[[<0;5;3m".to_owned()));
+}
+
+/// Another window comes in the middle of a press, one that does not want the mouse.
+#[test]
+fn the_end_of_a_press_is_not_typed() {
+    let mut own = Tried::ready("typed");
+    let id = own.attach((80, 24));
+    let first = own.window();
+    own.session.feed_window(first, b"\x1b[?1000h\x1b[?1006h");
+    own.draw();
+    mouse(&mut own, id, &[(0, 2, DOWN)]);
+    own.command(id, "screen cat");
+    own.draw();
+    mouse(&mut own, id, &[(0, 4, UP)]);
+    let second = own.display(id).window().unwrap();
+    assert_eq!((seen(&mut own, second), seen(&mut own, first)), (String::new(), "^[[<0;5;3M^[[<0;5;3m".to_owned()));
+    assert_eq!(own.display(id).mouse_now, 0);
+}
+
+/// All that the client of the last display got: the bytes for its terminal, and the last message.
+fn heard(own: &mut Tried) -> (String, Option<String>) {
+    own.session.settle();
+    let client = own.clients.last().unwrap();
+    client.set_nonblocking(true).unwrap();
+    let (mut frames, mut bytes, mut last) = (bu_mux::wire::Frames::default(), Vec::new(), None);
+    loop {
+        let more = matches!(frames.read(client), Ok(1..));
+        while let Ok(Some((kind, body))) = frames.next() {
+            match kind { Kind::Output => bytes.extend(body), Kind::Exit => { let mut fields = Taken(&body); fields.number(); last = fields.text(); } _ => {} }
+        }
+        if !more { return (String::from_utf8_lossy(&bytes).into_owned(), last); }
+        own.session.settle();
     }
-    // The upper region has ten rows.
-    assert!(seen.contains("[<0;5;3M") && seen.contains("[<0;5;10m"), "{seen}");
+}
+
+#[test]
+fn a_display_that_falls_behind_gets_all_modes_again() {
+    let mut own = Tried::ready("behind");
+    let id = own.attach((80, 24));
+    let first = own.window();
+    own.session.feed_window(first, b"\x1b[?1002h\x1b[?1006h\x1b[?2004h");
+    own.draw();
+    assert!(heard(&mut own).0.contains("\x1b[?1002h"));
+    let string = [b"\x1bP", &[b'x'; 200][..], b"\x1b\\"].concat().repeat(300);
+    for _ in 0..500 { own.session.feed_window(first, &string); }
+    own.command(id, "screen cat");
+    // The flood is over, and the terminal catches up.
+    heard(&mut own);
+    own.draw();
+    let bytes = heard(&mut own).0;
+    for mode in ["\x1b[?1000l", "\x1b[?1002l", "\x1b[?2004l", "\x1b[?1h", "\x1b="] { assert!(bytes.contains(mode), "{mode:?} in {bytes:?}"); }
+    // The same for one that it leaves while nothing is known of it.
+    own.display(id).shown = None;
+    let end = String::from_utf8(own.display(id).leave_bytes()).unwrap();
+    assert!(end.contains("\x1b[?1000l") && end.contains("\x1b[?2004l") && end.contains("\x1b[?25h"), "{end:?}");
+}
+
+#[test]
+fn a_blanked_display_sends_no_mouse() {
+    let mut own = Tried::ready("blank");
+    let id = own.attach((80, 24));
+    let window = own.window();
+    own.session.feed_window(window, b"\x1b[?1003h");
+    own.draw();
+    heard(&mut own);
+    own.command(id, "blanker");
+    assert!(heard(&mut own).0.contains("\x1b[?1003l"));
+    own.session.typed(id, b"x");
+    own.draw();
+    assert!(heard(&mut own).0.contains("\x1b[?1003h"));
+}
+
+/// Each case is one that the original was asked about.
+#[test]
+fn a_window_keeps_its_own_size_while_it_is_shown() {
+    let mut own = Tried::ready("width");
+    let id = own.attach((80, 24));
+    let window = own.window();
+    own.session.new_window(&Context::default(), New { words: vec!["cat".to_owned()], ..New::default() }).unwrap();
+    for (commands, wanted) in [
+        (&["caption string x"][..], (132, 24)), (&["hardstatus string x"], (132, 24)), (&["hardstatus alwaysignore"], (132, 24)), (&["title x"], (132, 24)), (&["select 0"], (132, 24)), (&["caption top", "caption bottom"], (132, 24)),
+        (&["caption splitonly"], (80, 24)), (&["redisplay"], (80, 24)), (&["fit"], (80, 24)), (&["select 1", "select 0"], (80, 24)), (&["split", "only"], (80, 24)), (&["blanker"], (80, 24)),
+        (&["split", "width -w 132", "focus", "focus"], (132, 11)), (&["split", "width -w 132", "resize +0"], (132, 11)), (&["split", "width -w 132", "resize +1"], (80, 12)), (&["split", "width -w 132", "focus", "select 1", "focus"], (132, 11)),
+        (&["hardstatus alwayslastline", "width -w 132", "hardstatus alwaysfirstline"], (80, 23)),
+        (&["hardstatus alwayslastline"], (80, 23)),
+    ] {
+        for line in ["only", "hardstatus alwaysignore", "redisplay", "width -w 132"].iter().chain(commands) {
+            own.command(id, line);
+            if *line == "blanker" { own.session.typed(id, b"x"); }
+        }
+        assert_eq!(own.session.windows[&window].size(), wanted, "{commands:?}");
+    }
+    own.command(id, "only");
+    own.command(id, "width -w 132");
+    let other = own.attach((90, 24));
+    own.session.detach(other, Leave::Detached);
+    assert_eq!(own.session.windows[&window].size(), (132, 23));
+    own.session.display_resized(id, (100, 24));
+    assert_eq!(own.session.windows[&window].size(), (100, 23));
+}
+
+/// Each way to write the register `.`, and what each way to read it finds then, as the original answered.
+#[test]
+fn the_paste_buffer_is_the_register_of_a_dot() {
+    let mut own = Tried::ready("registers");
+    let id = own.attach((80, 24));
+    let window = own.window();
+    let (file, out) = (own.folder.join("file"), own.folder.join("out"));
+    std::fs::write(&file, "FILE").unwrap();
+    let fills = [
+        (vec!["register . NEW".to_owned()], "NEW", ""), (vec![format!("readbuf {}", file.display())], "FILE", ""), (vec![format!("readreg . {}", file.display())], "", "FILE"),
+        (vec!["register . NEW".to_owned(), "readreg .".to_owned()], "NEW", "NEW"), (vec![format!("readreg . {}", file.display()), "register . NEW".to_owned()], "NEW", "FILE"), (vec!["paste a .".to_owned()], "AAA", ""),
+    ];
+    let mut before = String::new();
+    for (writes, pasted, processed) in fills {
+        for (read, wanted) in [(&["paste ."][..], pasted), (&["paste . b", "register . x", "paste b"], pasted), (&["readreg b", "process b"], pasted), (&["process ."], processed)] {
+            own.session.users[0].buffer.clear();
+            own.session.registers.clear();
+            own.command(id, "register a AAA");
+            for line in writes.iter().map(String::as_str).chain(read.iter().copied()) { own.command(id, line); }
+            before += wanted;
+            assert_eq!(seen(&mut own, window), before, "{writes:?} {read:?}");
+        }
+        let _ = std::fs::remove_file(&out);
+        own.session.users[0].buffer.clear();
+        own.command(id, "register a AAA");
+        for line in &writes { own.command(id, line); }
+        own.command(id, &format!("writebuf {}", out.display()));
+        assert_eq!(std::fs::read_to_string(&out).unwrap_or_default(), pasted, "{writes:?}");
+    }
+    // Copy mode writes it too.
+    own.session.feed_window(window, b"\r\nCPY");
+    own.command(id, "copy");
+    for key in "0 $ ".bytes() { own.session.typed(id, &[key]); }
+    assert_eq!(own.session.users[0].buffer, b"CPY");
+}
+
+/// A pipe that is full, with someone who can read it. The answer has also what is in it already.
+fn full_pipe(own: &mut Tried, id: Id) -> (std::fs::File, usize) {
+    use std::io::Write;
+    let path = own.folder.join("pipe");
+    assert!(std::process::Command::new("mkfifo").arg(&path).status().unwrap().success());
+    let mut pipe = std::fs::OpenOptions::new().read(true).write(true).open(&path).unwrap();
+    let mut other = std::os::unix::fs::OpenOptionsExt::custom_flags(std::fs::OpenOptions::new().write(true), bu_sys::OpenFlags::NONBLOCK as i32).open(&path).unwrap();
+    let mut count = 0;
+    while let Ok(more) = other.write(&[b'-'; 512]) { count += more; }
+    pipe.flush().unwrap();
+    for line in [format!("logfile {}", path.display()), "log on".to_owned()] { own.command(id, &line); }
+    (pipe, count)
+}
+
+/// Let the time pass for the server.
+fn pass(own: &mut Tried, until: impl Fn(&Session) -> bool) -> Duration {
+    let begin = Instant::now();
+    while !until(&own.session) {
+        assert!(begin.elapsed() < Duration::from_secs(20));
+        std::thread::sleep(Duration::from_millis(10));
+        own.session.ring();
+        own.session.settle();
+    }
+    begin.elapsed()
+}
+
+#[test]
+fn a_log_is_written_to_its_end_after_its_window() {
+    use std::io::Read;
+    let mut own = Tried::ready("rest");
+    let id = own.attach((80, 24));
+    let (mut pipe, count) = full_pipe(&mut own, id);
+    let window = own.window();
+    own.session.feed_window(window, b"the last words");
+    let begin = Instant::now();
+    // The session ends with the window, and yet it waits.
+    own.session.close_window(window);
+    own.session.settle();
+    assert!(begin.elapsed() < Duration::from_secs(1) && own.session.leaving && !own.session.is_over() && heard(&mut own).1.is_none());
+    let mut bytes = vec![0; count];
+    pipe.read_exact(&mut bytes).unwrap();
+    pass(&mut own, |session| session.leaves_at.is_some());
+    let mut bytes = [0; 14];
+    pipe.read_exact(&mut bytes).unwrap();
+    assert_eq!(&bytes, b"the last words");
+    assert_eq!(heard(&mut own).1.as_deref(), Some("[screen is terminating]"));
+}
+
+#[test]
+fn what_a_log_lacks_is_told() {
+    let mut own = Tried::ready("lost");
+    let id = own.attach((80, 24));
+    let (_pipe, _) = full_pipe(&mut own, id);
+    let window = own.window();
+    // The session goes on with another window.
+    own.command(id, "screen cat");
+    own.command(id, "log on");
+    own.session.feed_window(window, b"the last words");
+    own.session.close_window(window);
+    assert!(pass(&mut own, |session| session.displays[&id].last_message.contains("lacks its last 14 bytes")) < Duration::from_secs(5));
+    // It ends, and someone who asked for that waits for the answer.
+    let window = own.window();
+    own.session.feed_window(window, b"more");
+    let asks = own.visit();
+    own.session.greet(asks, hello(front::COMMAND, 0, (80, 24), &["quit"]));
+    own.session.settle();
+    assert!(own.session.leaving && !own.session.visitors[&asks].ending);
+    pass(&mut own, |session| session.leaves_at.is_some());
+    assert!(heard(&mut own).1.is_some_and(|text| text.contains("lacks its last 4 bytes")));
+    own.clients.pop();
+    let last = heard(&mut own).1.unwrap();
+    assert!(last.starts_with("[screen is terminating]\nLogfile ") && last.ends_with("lacks its last 4 bytes: Nobody reads it"), "{last}");
+}
+
+/// Without a display, whoever ends the session later hears of the log of a window that closed before.
+#[test]
+fn what_a_log_lacks_is_kept_until_the_end() {
+    let mut own = Tried::ready("kept");
+    let id = own.attach((80, 24));
+    let (_pipe, _) = full_pipe(&mut own, id);
+    let window = own.window();
+    own.command(id, "screen cat");
+    own.session.detach(id, Leave::Detached);
+    own.session.settle();
+    own.session.feed_window(window, b"the last words");
+    own.session.close_window(window);
+    pass(&mut own, |session| session.closing.is_empty());
+    let asks = own.visit();
+    own.session.greet(asks, hello(front::COMMAND, 0, (80, 24), &["quit"]));
+    own.session.settle();
+    let last = heard(&mut own);
+    assert!(last.1.as_ref().is_some_and(|text| text.contains("lacks its last 14 bytes")), "{:?} {:?}", last.1, own.session.lost);
+}
+
+/// A log that is switched on again comes after what the last one has yet to write.
+#[test]
+fn a_log_goes_on_in_its_order() {
+    use std::io::Read;
+    let mut own = Tried::ready("order");
+    let id = own.attach((80, 24));
+    let (mut pipe, count) = full_pipe(&mut own, id);
+    let window = own.window();
+    own.session.feed_window(window, b"one ");
+    for line in ["log off", "log on"] { own.command(id, line); }
+    own.session.feed_window(window, b"two");
+    pipe.read_exact(&mut vec![0; count]).unwrap();
+    own.command(id, "log off");
+    pass(&mut own, |session| session.closing.is_empty());
+    let mut bytes = [0; 7];
+    pipe.read_exact(&mut bytes).unwrap();
+    assert_eq!(&bytes, b"one two");
 }

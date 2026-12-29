@@ -37,13 +37,19 @@ impl Session {
         (layout.captions, layout.captions_top) = ((always || layout.regions.len() > 1) && display.h > rows + 1, top);
         layout.arrange();
         display.dirty = true;
-        let shown: Vec<(Id, usize, usize)> = layout.regions.values().filter_map(|region| Some((region.window?, region.w, region.h))).collect();
-        let focused = display.window();
-        for &(window, w, h) in &shown {
+        // A window gets the size of its region when it comes into that, and when that gets another size. Between the two it
+        // keeps the one that `width -w` gave it.
+        let mut shown = Vec::new();
+        for region in layout.regions.values_mut() {
+            let place = region.window.map(|window| (window, region.w, region.h));
+            let is_settled = std::mem::replace(&mut region.fitted, place) == place;
+            shown.extend(place.map(|place| (place, is_settled)));
+        }
+        for &((window, w, h), is_settled) in &shown {
             // Another display keeps the size that it has, and so does another region that fits.
-            let places = || shown.iter().filter(|(other, ..)| *other == window);
-            let fits = self.windows.get(&window).is_some_and(|window| places().any(|(_, w, h)| (*w, *h) == window.size()));
-            if self.showing(window).any(|other| other.id != id) || places().count() > 1 && (fits || focused != Some(window)) { continue; }
+            let mut places = shown.iter().filter(|((other, ..), _)| *other == window);
+            let fits = self.windows.get(&window).is_some_and(|window| places.any(|((_, w, h), is_settled)| *is_settled || (*w, *h) == window.size()));
+            if is_settled || fits || self.showing(window).any(|other| other.id != id) { continue; }
             self.resize_window(window, w, h);
         }
         // Whoever looks back in a window stays within what is there now.
@@ -52,6 +58,12 @@ impl Session {
             let Some(window) = region.window.and_then(|window| self.windows.get(&window)) else { continue };
             for over in &mut region.over { if let Over::Copy(copy) = over { copy.fit(window, region.h); } }
         }
+    }
+
+    /// Give the windows of a display the sizes of their regions, also those that had one of their own.
+    pub fn refit(&mut self, id: Id) {
+        if let Some(display) = self.displays.get_mut(&id) { for region in display.layout.regions.values_mut() { region.fitted = None; } }
+        self.arrange(id);
     }
 
     pub fn arrange_all(&mut self) {
@@ -151,7 +163,11 @@ impl Session {
             }
         }
         if display.mouse { screen.mouse = screen.mouse.max(1000); }
-        let pastes = display.region().over.is_empty() && self.window(display.window()).is_some_and(|window| window.vt.bracketed_paste());
+        if let Some(press) = &display.pressed {
+            // The end of a press is told to the program that knows of its begin, and typed to nobody.
+            screen.mouse = screen.mouse.max(self.window(press.window).map_or(0, |window| window.vt.mouse_mode())).max(1000);
+        }
+        screen.pastes = display.region().over.is_empty() && self.window(display.window()).is_some_and(|window| window.vt.bracketed_paste());
         let Some(display) = self.displays.get_mut(&id) else { return };
         let bytes = terminal::update(&display.terminal, display.shown.as_mut(), &screen);
         display.mouse_now = screen.mouse;
@@ -160,7 +176,6 @@ impl Session {
             display.hard_shown = text;
         }
         display.send_raw(&bytes);
-        if display.pastes != pastes { display.pastes = pastes; display.send_raw(if pastes { b"\x1b[?2004h" } else { b"\x1b[?2004l" }); }
         display.spare = display.shown.replace(screen).map(|old| old.cells).unwrap_or_default();
         if let Some(text) = news {
             display.hard_shown.clone_from(&text);

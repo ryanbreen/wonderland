@@ -477,7 +477,7 @@ impl Session {
                     self.nested -= 1;
                 }
             },
-            "redisplay" | "reset" => { let display = display!(); (display.shown, display.dirty) = (None, true); }
+            "redisplay" | "reset" => { display!().shown = None; self.refit(id); }
             "windowlist" => {
                 match word.map(String::as_str) {
                     Some("string") => { if let Some(string) = words.get(1) { self.settings.list_string.clone_from(string); } let text = format!("windowlist string is '{}'", self.settings.list_string); self.note(context, &text); }
@@ -692,6 +692,7 @@ impl Session {
     }
 
     fn set_hardstatus(&mut self, context: &Context, words: &[String]) {
+        let before: Vec<(Id, Option<usize>)> = self.displays.keys().map(|&id| (id, self.status_row(id))).collect();
         let settings = &mut self.settings;
         let on = |on: bool| says(on, "messages displayed on hardstatus line", "messages displayed on window");
         let Some(word) = words.first() else { settings.hard_on = !settings.hard_on; let text = on(settings.hard_on); return self.note(context, &text) };
@@ -706,7 +707,7 @@ impl Session {
             }
         }
         for display in self.displays.values_mut() { display.hide_title(); }
-        self.arrange_all();
+        for (id, row) in before { if self.status_row(id) == row { self.arrange(id); } else { self.refit(id); } }
     }
 
     fn set_caption(&mut self, context: &Context, words: &[String]) {
@@ -717,7 +718,13 @@ impl Session {
             [] => {}
             [string, text] if string == "string" => self.settings.caption = text.clone(),
             [string] if string == "string" => { let text = format!("caption string is '{}'", self.settings.caption); return self.say(context, &text); }
-            [when, rest @ ..] if when == "always" || when == "splitonly" => { self.settings.caption_always = when == "always"; if let Some(text) = rest.first() { self.settings.caption.clone_from(text); } }
+            [when, rest @ ..] if when == "always" || when == "splitonly" => {
+                self.settings.caption_always = when == "always";
+                if let Some(text) = rest.first() { self.settings.caption.clone_from(text); }
+                let ids: Vec<Id> = self.displays.keys().copied().collect();
+                for id in ids { self.refit(id); }
+                return;
+            }
             _ => return self.complain(context, USAGE),
         }
         self.arrange_all();

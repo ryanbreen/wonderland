@@ -5,13 +5,15 @@ use crate::{
     model::{Context, Display, Id, Message, Pending, Session, Timer},
     regions::Layout,
 };
-use bu_mux::{terminal::{self, Terminal}, text, wire::{Kind, Taken}};
+use bu_mux::{terminal::{self, Screen, Terminal}, text, wire::{Kind, Taken}};
 use bu_sys::{events::Interest, Termios};
 use std::{
     fs,
     os::{fd::AsFd, unix::fs::PermissionsExt},
     time::{Duration, Instant},
 };
+
+const MOUSE_OFF: &[u8] = b"\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l";
 
 /// Why a display leaves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -93,7 +95,8 @@ fn terminal(term: &str, parts: Vec<String>, utf8: bool) -> Result<(Terminal, Opt
     let mut overrides = parts.clone();
     if has("ti") == Some(false) || said(&parts, "ti") == Some("") { overrides.push("smcup@".to_owned()); }
     let mut own = Terminal::new(term, given, &overrides, utf8).map_err(|_| format!("Cannot find terminfo entry for '{term}'."))?;
-    own.has &= !(terminal::PASTE | terminal::FOCUS | terminal::EXTENDED_KEYS);
+    // Pastes are marked for a program that asks for it, whatever the terminal is said to do.
+    own.has = own.has & !(terminal::FOCUS | terminal::EXTENDED_KEYS) | terminal::PASTE;
     own.raw_bytes = !utf8;
     let entry = own.entry.as_ref();
     let text = |name: &str, info: &str| match said(&parts, name) {
@@ -139,7 +142,7 @@ impl Session {
             id, peer: visitor.peer, user, tty: hello.tty.clone(), term: hello.term.clone(), modes: hello.modes, terminal, hard, utf8, w, h,
             shown: None, spare: Vec::new(), dirty: true, drawn: now, busy: false, draw_due: false, layout, layout_number, other, message: None, later: Default::default(),
             last_message: String::new(), keys: Keys::default(), hard_shown: String::new(), status_due: None, stopped: !self.ready, held: false, blanker: None, mouse: self.settings.mouse,
-            mouse_now: 0, pastes: false, ending: false, typed_at: now, pressed: false, scrolled: None, pending: None,
+            mouse_now: 0, ending: false, typed_at: now, pressed: None, scrolled: None, pending: None,
         };
         display.peer.send(Kind::Attach, b"");
         // Nothing is shown before the password is right.
@@ -199,7 +202,7 @@ impl Session {
             Some(name) => if let Some(window) = self.window_named(name) { self.show_window(id, Some(window)); },
         }
         self.watch_idle(id);
-        if let Some(text) = self.unheard.take() { self.tell(id, &text); }
+        for text in std::mem::take(&mut self.unheard).into_iter().chain(std::mem::take(&mut self.lost)) { self.tell(id, &text); }
     }
 
     /// The mode of the socket says whether someone is attached, and whether others may come in.
@@ -219,7 +222,8 @@ impl Session {
         // The terminal of one that is stopped or did not begin is its own already.
         if !display.stopped { let end = display.leave_bytes(); display.send_raw(&end); }
         let words = match leave { Leave::Detached => "detached", Leave::Power => "power detached", Leave::Remote => "remote detached", Leave::RemotePower => "remote power detached", _ => "" };
-        let mut message = match leave { Leave::HungUp => String::new(), Leave::Refused => "\nPassword incorrect.".to_owned(), Leave::Ended => "[screen is terminating]".to_owned(), _ => format!("[{words} from {name}]") };
+        let lost = self.lost.iter().fold(String::new(), |all, text| format!("{all}\n{text}"));
+        let mut message = match leave { Leave::HungUp => String::new(), Leave::Refused => "\nPassword incorrect.".to_owned(), Leave::Ended => format!("[screen is terminating]{lost}"), _ => format!("[{words} from {name}]") };
         if power && !parting.is_empty() { message = format!("{parting}\r\n{message}"); }
         if power { display.peer.send(Kind::HangUp, b""); }
         display.peer.exit(0, &text::to_bytes(&message));
@@ -235,8 +239,9 @@ impl Session {
         let shown: Vec<Id> = self.displays.get(&id).map(|display| display.layout.regions.values().filter_map(|region| region.window).collect()).unwrap_or_default();
         let user = self.displays.get(&id).map_or(0, |display| display.user);
         if let Some(display) = self.displays.get_mut(&id) { for region in display.layout.regions.values_mut() { (region.window, region.over) = (None, Vec::new()); } }
+        // They keep their sizes.
         for window in shown { self.window_left(window, user); }
-        self.arrange_all();
+        self.redraw_all();
     }
 
     /// A display is gone, whether it said so or not.
@@ -266,7 +271,7 @@ impl Session {
         display.stopped = false;
         display.enter();
         display.dirty = true;
-        self.arrange(id);
+        self.refit(id);
     }
 
     pub fn display_resized(&mut self, id: Id, size: (usize, usize)) {
@@ -352,8 +357,9 @@ impl Session {
         let words = self.settings.blanker.clone();
         let Some(display) = self.displays.get_mut(&id).filter(|display| display.blanker.is_none()) else { return };
         let (w, h) = (display.w, display.h);
-        display.send_raw(b"\x1b[m\x1b[H\x1b[2J\x1b[?25l");
-        display.shown = None;
+        // A paste or a move of the mouse would bring the windows back by its first byte, and type the rest.
+        display.send_raw(&[MOUSE_OFF, b"\x1b[?2004l\x1b[m\x1b[H\x1b[2J\x1b[?25l"].concat());
+        (display.shown, display.mouse_now, display.pressed) = (None, 0, None);
         display.blanker = Some(None);
         if words.is_empty() { return; }
         let folder = self.folder.clone();
@@ -407,7 +413,7 @@ impl Display {
         let mut out = self.terminal.enter.clone();
         out.extend_from_slice(format!("\x1b[?1h\x1b=\x1b[m\x1b(B\x1b[1;{}r\x1b[H\x1b[2J", self.h).as_bytes());
         self.shown = None;
-        (self.mouse_now, self.pastes) = (0, false);
+        (self.mouse_now, self.pressed) = (0, None);
         self.hard_shown.clear();
         self.send_raw(&out);
     }
@@ -415,12 +421,12 @@ impl Display {
     /// Give the terminal back as it was. What was on it stays, if it has no other screen.
     pub fn leave_bytes(&self) -> Vec<u8> {
         let mut out = b"\x1b[r\x1b[m".to_vec();
-        if self.mouse_now != 0 { out.extend_from_slice(b"\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l"); }
-        if self.pastes { out.extend_from_slice(b"\x1b[?2004l"); }
-        if let Some(shown) = &self.shown {
-            if shown.shape != 0 && self.terminal.can(terminal::CURSOR_STYLE) { out.extend_from_slice(b"\x1b[0 q"); }
-            if shown.cursor.is_none() { out.extend_from_slice(b"\x1b[?25h"); }
-        }
+        // While nothing is known of what it shows, any mode could be set.
+        let could = |has: fn(&Screen) -> bool| self.shown.as_ref().is_none_or(has);
+        if self.terminal.can(terminal::MOUSE) && could(|shown| shown.mouse != 0) { out.extend_from_slice(MOUSE_OFF); }
+        if could(|shown| shown.pastes) { out.extend_from_slice(b"\x1b[?2004l"); }
+        if self.terminal.can(terminal::CURSOR_STYLE) && could(|shown| shown.shape != 0) { out.extend_from_slice(b"\x1b[0 q"); }
+        if could(|shown| shown.cursor.is_none()) { out.extend_from_slice(b"\x1b[?25h"); }
         if let Some([_, _, clear]) = self.hard.as_ref().filter(|_| !self.hard_shown.is_empty()) { out.extend_from_slice(clear); }
         out.extend_from_slice(format!("\x1b[?1l\x1b>\x1b[{};1H\r\n", self.h).as_bytes());
         out.extend_from_slice(&self.terminal.leave);

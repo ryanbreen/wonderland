@@ -22,8 +22,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// A server says this first, and a client answers with the same.
-pub const GREETING: &str = "wonderland screen 1";
+/// A server says this first, and a client answers with the same. The number goes up when what they say changes.
+pub const GREETING: &str = "wonderland screen 2";
 
 // What a client is there for.
 pub const ATTACH: u32 = 0;

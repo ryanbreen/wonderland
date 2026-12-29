@@ -1717,6 +1717,84 @@
       ]
     },
     {
+      "id": "registers",
+      "argv": [
+        "-c",
+        "conf",
+        "-S",
+        "main"
+      ],
+      "source": "gnu",
+      "fixture": "registers",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "-- now --",
+          "row": 7,
+          "col": 1
+        },
+        {
+          "send": "\u0001[kk0 $ \r"
+        },
+        {
+          "wait": "-- end --",
+          "row": 23,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0001:quit\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "own-size",
+      "argv": [
+        "-c",
+        "conf",
+        "-S",
+        "main"
+      ],
+      "source": "gnu",
+      "fixture": "own-size",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "-- end --",
+          "row": 23,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0001:quit\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
       "id": "status-line",
       "argv": [
         "cat"

@@ -87,6 +87,8 @@ pub fn run(listener: UnixListener, path: PathBuf, start: Start) -> io::Result<()
         session.ring();
     }
     session.end();
+    // With -D -m someone can still read this.
+    for text in &session.untold { bu_sys::eprintln!("{text}"); }
     Ok(())
 }
 
@@ -105,7 +107,7 @@ impl Session {
             users: vec![User::new(&name, escape)], settings, binds: BTreeMap::from([(String::new(), crate::keys::usual_binds(escape))]), maps: crate::keys::usual_maps(), maps_version: 0,
             registers: BTreeMap::new(), layouts: Vec::new(), layout_last: None, backticks: BTreeMap::new(), digraphs: BTreeMap::new(), environment, folder, timers: BTreeMap::new(), count: 0, nested: 0,
             zone: bu_time::Zone::load(std::env::var("TZ").ok().as_deref()).unwrap_or_else(|_| bu_time::Zone::utc()), names: bu_time::Times::current(),
-            leaving: false, leaves_at: None, ready: false, first: None, first_until: Instant::now() + FIRST, unheard: None, buffer: Vec::new(), asleep: None, load: Default::default(), current: None, previous: None, parted: None, typed_lines: Vec::new(),
+            leaving: false, leaves_at: None, ready: false, first: None, first_until: Instant::now() + FIRST, unheard: Vec::new(), closing: Vec::new(), lost: Vec::new(), untold: Vec::new(), buffer: Vec::new(), asleep: None, load: Default::default(), current: None, previous: None, parted: None, typed_lines: Vec::new(),
             tty: String::new(), start,
         }
     }
@@ -174,14 +176,21 @@ impl Session {
     pub fn leave(&mut self) {
         if self.leaving { return; }
         self.leaving = true;
-        self.leaves_at = Some(Instant::now() + Duration::from_secs(2));
-        self.after(Duration::from_secs(2), Timer::Nothing);
         let windows: Vec<Id> = self.windows.keys().copied().collect();
         for window in windows { self.close_window(window); }
+        // Those who are there hear at the end what a log could not take.
+        if self.closing.is_empty() { self.part(); } else { self.tell_all("Waiting for the end of a log"); }
+    }
+
+    /// Let all go who are there.
+    pub fn part(&mut self) {
+        self.leaves_at = Some(Instant::now() + Duration::from_secs(2));
+        self.after(Duration::from_secs(2), Timer::Nothing);
+        if !self.displays.values().any(|display| !display.ending) && !self.visitors.values().any(|visitor| visitor.waits) { self.untold.clone_from(&self.lost); }
         let ids: Vec<Id> = self.displays.keys().copied().collect();
         for id in ids { self.detach(id, Leave::Ended); }
         let waiting: Vec<Id> = self.visitors.values().filter(|visitor| visitor.waits).map(|visitor| visitor.id).collect();
-        for id in waiting { self.dismiss(id, 0, ""); }
+        for id in waiting { self.dismiss(id, u32::from(!self.lost.is_empty()), &self.lost.join("\n")); }
     }
 
     /// Leave no socket and no program behind.
@@ -253,7 +262,8 @@ impl Session {
                 continue;
             }
             match kind {
-                Kind::Input => self.typed(id, &body),
+                // There is no window any more for which a key or a command could be.
+                Kind::Input => if !self.leaving { self.typed(id, &body); },
                 Kind::Size => {
                     let mut fields = Taken(&body);
                     if let (Some(w), Some(h)) = (fields.number(), fields.number()) { self.display_resized(id, (w as usize, h as usize)); }
@@ -281,6 +291,7 @@ impl Session {
     /// A client says who it is and what it wants.
     fn greet(&mut self, id: Id, hello: Hello) {
         let Some(uid) = self.visitors.get(&id).map(|visitor| visitor.uid) else { return };
+        if self.leaving { return self.dismiss(id, 1, "[screen is terminating]"); }
         // Root is the owner everywhere. Someone else can have been known until a moment ago.
         let Some(user) = self.known_user(uid).or((uid == 0).then_some(0)) else { return self.lose(id) };
         let first = !self.ready && self.first.is_none() && hello.flags & front::FIRST != 0;
@@ -312,7 +323,10 @@ impl Session {
             front::READY => if self.ready { self.dismiss(id, 0, ""); } else if let Some(visitor) = self.visitors.get_mut(&id) { visitor.waits = true; },
             task => {
                 self.command_from(id, user, hello, task == front::QUERY);
+                // It ended the session, and hears what a log could not take.
+                if self.leaving && !self.closing.is_empty() { if let Some(visitor) = self.visitors.get_mut(&id) { visitor.waits = true; } return; }
                 let status = self.visitors.get(&id).map_or(0, |visitor| visitor.status);
+                if self.leaving { return self.dismiss(id, status.max(u32::from(!self.lost.is_empty())), &self.lost.join("\n")); }
                 self.dismiss(id, status, "");
             }
         }
@@ -376,6 +390,7 @@ impl Session {
             Timer::Idle(id) => self.is_idle(id),
             Timer::Sleep(number) => if self.asleep.as_ref().is_some_and(|(own, _)| *own == number) { self.wake(); },
             Timer::Zombie(id) => self.revive(id),
+            Timer::Logs => self.finish_logs(),
         }
     }
 

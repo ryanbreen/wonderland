@@ -407,6 +407,8 @@ impl Server {
     }
 
     fn draw_clients(&mut self) {
+        // What was left out could have changed anything on the terminal.
+        for client in self.clients.values_mut() { if client.peer.has_missed() { (client.screen, client.dirty) = (None, true); } }
         let due: Vec<u32> = self.clients.values()
             .filter(|client| client.dirty && client.session.is_some() && !client.stopped && !client.locked && client.peer.keeps_up() && !client.draw_due && client.has_size)
             .map(|client| client.id).collect();

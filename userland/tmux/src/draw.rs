@@ -96,7 +96,8 @@ impl Server {
         let target = self.current_of(id);
         let place: Place = target.into();
         let context = Context { client: Some(id), ..Context::of(target) };
-        let mut screen = Screen::new(client.width, client.height);
+        // The decoder of keys takes pastes apart, and so they always come in brackets.
+        let mut screen = Screen { pastes: true, ..Screen::new(client.width, client.height) };
         if client.width == 0 || client.height == 0 { return Some(screen); }
         let view = self.view(id)?;
         self.draw_window(&mut screen, &view, &context);

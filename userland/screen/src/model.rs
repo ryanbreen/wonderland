@@ -168,6 +168,8 @@ pub struct Region {
     pub left: usize,
     pub top: usize,
     pub over: Vec<Over>,
+    /// The window that was last given the size of the region, and that size.
+    pub fitted: Option<(Id, usize, usize)>,
 }
 
 pub struct Display {
@@ -204,8 +206,6 @@ pub struct Display {
     /// A click gives a region the focus, and what the terminal reports now: 0, 1000, 1002, or 1003.
     pub mouse: bool,
     pub mouse_now: u16,
-    /// Pastes come in brackets.
-    pub pastes: bool,
     /// Its output stands still after `xoff`.
     pub held: bool,
     /// The blanker, with its program and terminal, if it is a program.
@@ -214,8 +214,8 @@ pub struct Display {
     pub pending: Option<Pending>,
     pub ending: bool,
     pub typed_at: Instant,
-    /// A button of the mouse went down in the region with the focus, and its program knows that.
-    pub pressed: bool,
+    /// Buttons of the mouse that are down.
+    pub pressed: Option<crate::mouse::Press>,
     /// The rows that scrolled away go to the terminal, which keeps them itself: so many of a window did.
     pub scrolled: Option<(Id, u64)>,
 }
@@ -269,6 +269,7 @@ pub enum Timer {
     Idle(Id),
     Sleep(u64),
     Zombie(Id),
+    Logs,
 }
 
 pub struct Settings {
@@ -382,7 +383,13 @@ pub struct Session {
     pub first: Option<Id>,
     pub first_until: Instant,
     /// What went wrong while nobody was there to be told.
-    pub unheard: Option<String>,
+    pub unheard: Vec<String>,
+    /// Logs without a window that have yet to be written to their end.
+    pub closing: Vec<crate::log::Rest>,
+    /// What logs without a window lack, for the next one who comes or for the end of the session.
+    pub lost: Vec<String>,
+    /// What logs lack, when the session ended and nobody was there to be told.
+    pub untold: Vec<String>,
     pub buffer: Vec<u8>,
     /// The commands after a `sleep`, with their context.
     pub asleep: Option<(u64, VecDeque<(Context, String)>)>,

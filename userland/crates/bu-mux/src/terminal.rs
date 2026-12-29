@@ -142,9 +142,16 @@ impl Terminal {
     /// What it gets first.
     pub fn begin(&self) -> Vec<u8> {
         let mut out = self.enter.clone();
-        out.extend_from_slice(b"\x1b[?1h\x1b=\x1b[H\x1b[2J");
+        out.extend_from_slice(&self.key_modes());
+        out.extend_from_slice(b"\x1b[H\x1b[2J");
         if self.can(PASTE) { out.extend_from_slice(b"\x1b[?2004h"); }
-        if self.can(FOCUS) && self.wants_focus { out.extend_from_slice(b"\x1b[?1004h"); }
+        out
+    }
+
+    /// What the terminal is to send for keys, and whether it tells of its focus. That is the same whatever it shows.
+    fn key_modes(&self) -> Vec<u8> {
+        let mut out = b"\x1b[?1h\x1b=".to_vec();
+        if self.can(FOCUS) { out.extend_from_slice(if self.wants_focus { b"\x1b[?1004h" } else { b"\x1b[?1004l" }); }
         if self.can(EXTENDED_KEYS) { out.extend_from_slice(b"\x1b[>4;2m"); }
         out
     }
@@ -183,6 +190,8 @@ pub struct Screen {
     pub path: Option<String>,
     /// 0, 1000, 1002, or 1003.
     pub mouse: u16,
+    /// Pastes come in brackets.
+    pub pastes: bool,
     /// The addresses of links in it, by their numbers.
     pub links: std::collections::BTreeMap<u32, String>,
 }
@@ -342,15 +351,20 @@ fn moved(before: &Screen, now: &Screen, changed: &[bool]) -> Option<(usize, usiz
     best.1
 }
 
-/// The bytes that turn what the terminal shows into something else. Without `before`, nothing is known of it.
+/// The bytes that turn what the terminal shows into something else. Without `before`, or with one of another size, nothing is
+/// known of it, and so all of its modes are set too, whatever was sent before.
 /// It is of no use afterwards, because its rows move with those of the terminal.
 pub fn update(terminal: &Terminal, before: Option<&mut Screen>, now: &Screen) -> Vec<u8> {
     let mut writer = Writer { terminal, out: Vec::new(), look: Look::default(), at: None, links: &now.links, graphics: false };
-    let old_cursor = before.as_ref().and_then(|before| before.cursor);
-    let old = before.as_ref().map_or((0, None, None, None, 0), |before| (before.shape, before.cursor_colour, before.title.clone(), before.path.clone(), before.mouse));
+    let old = before.as_ref().map_or((None, None), |before| (before.title.clone(), before.path.clone()));
     let mut blank;
     let same_size = before.filter(|before| (before.w, before.h) == (now.w, now.h));
     let is_known = same_size.is_some();
+    // What is not known is not what it should be.
+    let differs = |is_other: fn(&Screen, &Screen) -> bool| same_size.as_ref().is_none_or(|before| is_other(before, now));
+    let old_cursor = same_size.as_ref().and_then(|before| before.cursor);
+    let (new_mouse, new_pastes, new_shape) = (differs(|a, b| a.mouse != b.mouse), differs(|a, b| a.pastes != b.pastes), differs(|a, b| a.shape != b.shape));
+    let new_colour = differs(|a, b| a.cursor_colour != b.cursor_colour);
     let shown = match same_size {
         Some(before) => before,
         None => {
@@ -420,13 +434,15 @@ pub fn update(terminal: &Terminal, before: Option<&mut Screen>, now: &Screen) ->
     if writer.graphics { writer.text("\x1b(B"); }
     let drew = writer.out.len() > start;
     writer.wear(&Look::default());
-    if now.title != old.2 && terminal.can(TITLE) {
+    if now.title != old.0 && terminal.can(TITLE) {
         if let Some(title) = &now.title { writer.text(&format!("\x1b]0;{}\x07", title.replace(|c: char| c.is_control(), ""))); }
     }
-    if now.path != old.3 && terminal.can(PATH) {
+    if now.path != old.1 && terminal.can(PATH) {
         if let Some(path) = &now.path { writer.text(&format!("\x1b]7;{}\x07", path.replace(|c: char| c.is_control(), ""))); }
     }
-    if now.mouse != old.4 && terminal.can(MOUSE) {
+    if !is_known { writer.out.extend_from_slice(&terminal.key_modes()); }
+    if new_pastes && terminal.can(PASTE) { writer.text(if now.pastes { "\x1b[?2004h" } else { "\x1b[?2004l" }); }
+    if new_mouse && terminal.can(MOUSE) {
         writer.text("\x1b[?1006l\x1b[?1000l\x1b[?1002l\x1b[?1003l");
         match now.mouse {
             0 => {}
@@ -435,8 +451,8 @@ pub fn update(terminal: &Terminal, before: Option<&mut Screen>, now: &Screen) ->
             _ => writer.text("\x1b[?1000h\x1b[?1006h"),
         }
     }
-    if now.shape != old.0 && terminal.can(CURSOR_STYLE) { writer.text(&format!("\x1b[{} q", now.shape)); }
-    if now.cursor_colour != old.1 && terminal.can(CURSOR_COLOUR) {
+    if new_shape && terminal.can(CURSOR_STYLE) { writer.text(&format!("\x1b[{} q", now.shape)); }
+    if new_colour && terminal.can(CURSOR_COLOUR) {
         match now.cursor_colour {
             Some(colour) => writer.text(&format!("\x1b]12;rgb:{:02x}/{:02x}/{:02x}\x07", colour >> 16, colour >> 8 & 255, colour & 255)),
             None => writer.text("\x1b]112\x07"),
@@ -449,9 +465,30 @@ pub fn update(terminal: &Terminal, before: Option<&mut Screen>, now: &Screen) ->
     let mut out = Vec::with_capacity(writer.out.len() + 32);
     let sync = terminal.can(SYNC) && drew;
     if sync { out.extend_from_slice(b"\x1b[?2026h"); }
-    if old_cursor.is_some() && (drew || now.cursor.is_none()) { out.extend_from_slice(b"\x1b[?25l"); }
+    if !is_known || old_cursor.is_some() && (drew || now.cursor.is_none()) { out.extend_from_slice(b"\x1b[?25l"); }
     out.append(&mut writer.out);
     if now.cursor.is_some() && (drew || old_cursor.is_none()) { out.extend_from_slice(b"\x1b[?25h"); }
     if sync { out.extend_from_slice(b"\x1b[?2026l"); }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A terminal that is drawn again whole can have any mode set, and so each one comes, wanted or not.
+    #[test]
+    fn a_terminal_of_which_nothing_is_known_gets_all_modes() {
+        let terminal = Terminal { has: MOUSE | PASTE | CURSOR_STYLE | CURSOR_COLOUR | FOCUS, utf8: true, ..Terminal::default() };
+        let plain = Screen::new(10, 2);
+        let wants = Screen { mouse: 1002, pastes: true, shape: 5, cursor: Some((0, 0)), ..Screen::new(10, 2) };
+        let has = |bytes: &[u8], wanted: &[&str]| { let text = String::from_utf8_lossy(bytes); for mode in wanted { assert!(text.contains(mode), "{mode:?} in {text:?}"); } };
+        for before in [None, Some(Screen { w: 5, cells: Vec::new(), ..wants.clone() }), Some(Screen::new(5, 2))] {
+            has(&update(&terminal, before.clone().as_mut(), &plain), &["\x1b[?1h", "\x1b=", "\x1b[?1000l", "\x1b[?1002l", "\x1b[?1003l", "\x1b[?2004l", "\x1b[?1004l", "\x1b[0 q", "\x1b]112", "\x1b[?25l"]);
+            has(&update(&terminal, before.clone().as_mut(), &wants), &["\x1b[?1h", "\x1b=", "\x1b[?1002h", "\x1b[?1006h", "\x1b[?2004h", "\x1b[5 q", "\x1b[?25h"]);
+        }
+        // What is known comes only when it changes.
+        assert_eq!(update(&terminal, Some(&mut plain.clone()), &plain), b"");
+        assert_eq!(update(&terminal, Some(&mut plain.clone()), &Screen { pastes: true, ..plain.clone() }), b"\x1b[?2004h");
+    }
 }

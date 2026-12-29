@@ -566,23 +566,24 @@ impl Session {
         for saved in self.layouts.iter_mut().flatten() { for shown in saved.windows.values_mut().filter(|shown| **shown == Some(id)) { *shown = None; } }
         let next = self.latest(|_| true);
         let after = self.latest(|window| Some(window.id) != next);
-        let mut changed = Vec::new();
+        let (mut changed, mut showed) = (Vec::new(), Vec::new());
         for display in self.displays.values_mut() {
             if display.other == Some(id) { display.other = None; }
             let shows: Vec<u32> = display.layout.regions.iter().filter(|(_, region)| region.window == Some(id)).map(|(&id, _)| id).collect();
+            if !shows.is_empty() { showed.push(display.id); }
             for region in shows {
                 let focus = region == display.layout.focus;
                 let window = display.other.take().filter(|_| focus).or(if focus { next } else { None });
                 if let Some(region) = display.layout.regions.get_mut(&region) { (region.window, region.left, region.top) = (window, 0, 0); region.over.clear(); }
-                if focus { display.other = if window == next { after } else { next }; changed.push((display.id, window)); }
+                if focus { display.other = if window == next { after } else { next }; changed.push(window); }
             }
         }
-        for (display, window) in changed {
+        for window in changed {
             let used = self.counted();
             if let Some(window) = self.window_mut(window) { (window.used, window.bell, window.active, window.silent) = (used, false, false, false); }
             if window.is_some() { self.current = window; }
-            self.arrange(display);
         }
+        for display in showed { self.refit(display); }
         if self.current.is_none() { self.current = next; }
         self.redraw_all();
     }
@@ -596,7 +597,7 @@ impl Session {
         let opened = Log::open(&name, &path);
         let window = self.windows.get_mut(&id)?;
         Some(match opened {
-            Ok((log, new)) => { window.log = Some(log); self.redraw_all(); Ok(format!("{} logfile \"{name}\".", if new { "Creating" } else { "Appending to" })) }
+            Ok((log, new)) => { window.log = Some(log); self.go_on(id); self.redraw_all(); Ok(format!("{} logfile \"{name}\".", if new { "Creating" } else { "Appending to" })) }
             Err(error) => Err(format!("Error opening logfile \"{name}\": {}", bu_diag::file_error(&error))),
         })
     }

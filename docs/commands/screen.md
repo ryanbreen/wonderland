@@ -4,7 +4,7 @@
 
 Run programs in windows that stay when the terminal goes away.
 
-Compared with **GNU screen 4.9.1**, the version in Debian 13, in 49 of its [52 test cases](../../userland/screen/suite).
+Compared with **GNU screen 4.9.1**, the version in Debian 13, in 49 of its [54 test cases](../../userland/screen/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
@@ -346,7 +346,7 @@ A line begins with the name of a command. Words have blanks between them, and qu
   End the window.
 
 - **`clear`**, **`reset`**, **`wrap`**, **`bce`**, **`crlf`**, **`fit`**, **`width [-w|-d] [COLUMNS [LINES]]`**, **`height [-w|-d] [LINES [COLUMNS]]`**\
-  Change the terminal of the window. bce erases with the background color, and `-w` changes only the window. That lasts until the window is shown anew, which gives it the size of its region.
+  Change the terminal of the window. bce erases with the background color, and `-w` changes only the window. It keeps that size while it is shown, also when another region gets the focus, when only a title or a string changes, or when resize changes nothing. It gets the size of its region again when it is shown anew, after another window or the list of windows, when that region gets another size, and with fit, redisplay, caption always, or caption splitonly.
 
 - **`monitor [on|off]`**, **`silence [on|off|SECONDS]`**, **`activity MESSAGE`**, **`silencewait SECONDS`**\
   Tell when there is output in the window while it is not shown, or when there is none for so long.
@@ -386,7 +386,7 @@ A line begins with the name of a command. Words have blanks between them, and qu
   Enter copy mode, or type the last command again that begins like what is on the line.
 
 - **`paste [KEYS [KEY]]`**, **`register [-e ENCODING] KEY TEXT`**, **`process [KEY]`**\
-  Paste registers, where . is the paste buffer, or put them together in another one. process takes a register as if it had been typed.
+  Paste registers, or put them together in another one. For paste and register, . is the paste buffer, which copy mode, readbuf, and writebuf use too. process takes a register as if it had been typed, and its . is another one, which only readreg fills.
 
 - **`readbuf [FILE]`**, **`writebuf [FILE]`**, **`removebuf`**, **`bufferfile [FILE]`**, **`readreg [KEY [FILE]]`**\
   Read the paste buffer from a file or write it to one. The usual file is `/tmp/screen-exchange`.
@@ -558,7 +558,7 @@ A new window takes the settings of [stty(1)](stty.md), such as the key that eras
 
 ESC P *STRING* ESC \\ goes to the outer terminal as it is, from each window that is shown, also from one without the focus, and what the outer terminal answers is typed into the window with the focus. That is what the sequence is for, and it means that a file from a stranger is better looked at with [less(1)](less.md) than with [cat(1)](cat.md).
 
-`Logs.` A log that cannot be written, because the disk is full, goes on when it can. Up to 1 MiB for each window waits meanwhile, and where more came, the log says how many bytes are missing. The displays are told once, and without one the next that attaches is.
+`Logs.` A log that cannot be written, because the disk is full, goes on when it can. Up to 1 MiB for each window waits meanwhile, and where more came, the log says how many bytes are missing. The displays are told once, and without one the next that attaches is. When the window closes or the session ends, what still waits has until 2 seconds pass in which the file takes nothing, and 10 seconds at most. The other windows go on meanwhile, and the session ends after that. What was not written then is told like that, or when the session ends below its last message, to whoever ended it with `-X`, or by screen `-D` `-m`. When a session without a display ends on its own, nobody is there to be told.
 
 `Messages.` An option that the command screen in a configuration does not know is told, and not left out in silence. In the list of sessions, those that began in the same second are in the order of their numbers.
 
