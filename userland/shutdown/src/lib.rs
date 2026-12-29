@@ -182,8 +182,8 @@ impl Options {
             _ => Stop::Maintenance,
         })
     }
-    /// What each terminal gets when `left` minutes are left.
-    fn notice(&self, left: u32) -> Vec<u8> {
+    /// How each notice begins.
+    fn heading(&self) -> Vec<u8> {
         let (sender, line) = self.sender.clone().unwrap_or_else(bu_utmp::message::sender);
         let mut out = b"\r\nBroadcast message from ".to_vec();
         out.extend(sender);
@@ -192,6 +192,11 @@ impl Options {
             out.extend([b" (".as_slice(), &line, b")"].concat());
         }
         out.extend(format!(" ({}):\r\n\r\n", date(0)).into_bytes());
+        out
+    }
+    /// What each terminal gets when `left` minutes are left.
+    fn notice(&self, left: u32) -> Vec<u8> {
+        let mut out = self.heading();
         if !self.message.is_empty() {
             out.extend_from_slice(&self.message);
             out.extend_from_slice(b"\r\n");
@@ -213,11 +218,32 @@ impl Options {
         out
     }
     fn broadcast(&self, left: u32) {
-        // This runs in the same process, so that the broadcast does not depend on
-        // another system's wall(1), and a terminal that is stopped holds nothing up.
-        if wall::send(&self.notice(left), Duration::from_secs(1)).is_err() {
-            bu_sys::eprintln!("shutdown: could not broadcast warning")
+        tell_all(&self.notice(left));
+    }
+    /// What each terminal gets when the shutdown that it was told of fails.
+    fn failure(&self, why: &io::Error) -> Vec<u8> {
+        let mut out = self.heading();
+        out.extend(format!("\rThe shutdown failed: {}\r\n", bu_sys::errno::reason(why)).into_bytes());
+        out
+    }
+    fn tell_failure(&self, why: &io::Error) {
+        // First the terminals, because a log that is stopped can hold this up.
+        tell_all(&self.failure(why));
+        /// The facility daemon and the level err of syslog(3).
+        const PRIORITY: u8 = 3 << 3 | 3;
+        let text = format!("The shutdown failed: {}", bu_sys::errno::reason(why));
+        let tag = format!("shutdown[{}]", std::process::id());
+        let _ = bu_syslog::local(PRIORITY, tag.as_bytes(), text.as_bytes());
+    }
+    /// `run` in the process of a countdown. Once it counts, nobody reads what it writes, so a
+    /// failure goes to the system log and to the terminals. The lock, the socket, and the file with
+    /// the process ID are gone by then.
+    fn count_down(&self, system: &mut System) -> io::Result<()> {
+        let result = self.run(system);
+        if let Some(why) = result.as_ref().err().filter(|_| system.counts) {
+            (system.failed)(self, why);
         }
+        result
     }
     /// Whether the terminals hear that `left` minutes are left.
     fn tells(&self, left: u32) -> bool {
@@ -283,7 +309,10 @@ impl Options {
             }
         }
         if self.delay != 0 {
-            let started = &system.started;
+            let started = || {
+                system.counts = true;
+                (system.started)()
+            };
             let end = wait_for_cancel(self, &socket, &system.nologin, &system.pid, started, |left| {
                 (system.broadcast)(self, left)
             })?;
@@ -307,6 +336,15 @@ impl Options {
             }
         }
         cancelled(checks, lock, None)
+    }
+}
+
+/// Send a notice to every terminal that somebody has logged in on.
+fn tell_all(notice: &[u8]) {
+    // This runs in the same process, so that the broadcast does not depend on
+    // another system's wall(1), and a terminal that is stopped holds nothing up.
+    if wall::send(notice, Duration::from_secs(1)).is_err() {
+        bu_sys::eprintln!("shutdown: could not broadcast warning")
     }
 }
 
@@ -389,8 +427,13 @@ struct System {
     broadcast: Broadcast,
     /// Tell the process that started this one that the countdown runs, and can be cancelled.
     started: fn(),
+    /// Whether it did so.
+    counts: bool,
+    /// Tell of a countdown that failed.
+    failed: Failed,
 }
 type Broadcast = Box<dyn FnMut(&Options, u32)>;
+type Failed = Box<dyn FnMut(&Options, &io::Error)>;
 impl System {
     fn this() -> Self {
         Self {
@@ -404,6 +447,8 @@ impl System {
             ask: Stop::ask,
             broadcast: Box::new(Options::broadcast),
             started: || (),
+            counts: false,
+            failed: Box::new(Options::tell_failure),
         }
     }
     /// The shutdown of sysvinit knows nothing of our lock. Its countdown, like ours, has
@@ -509,7 +554,7 @@ fn wait_for_cancel(
     socket: &Path,
     block: &Path,
     pid: &Option<PathBuf>,
-    started: &fn(),
+    started: impl FnOnce(),
     mut broadcast: impl FnMut(u32),
 ) -> io::Result<End> {
     let _ = fs::remove_file(socket);
@@ -615,12 +660,13 @@ fn start(args: Vec<OsString>) -> io::Result<ExitCode> {
             system.started = || {
                 let _ = io::stdout().write_all(&[STARTED]).and_then(|()| io::stdout().flush());
             };
-            Options {
+            let opts = Options {
                 sender: Some((sender.as_bytes().to_vec(), line.as_bytes().to_vec())),
                 // The clock may have gone on to another minute since the other one read it.
                 delay: number(delay.as_bytes()).ok_or_else(|| usage("invalid time"))?,
                 ..Options::parse(args.iter().cloned())?
-            }
+            };
+            return opts.count_down(&mut system).map(|()| ExitCode::SUCCESS);
         }
         _ => {
             let opts = Options::parse(args.iter().cloned())?;

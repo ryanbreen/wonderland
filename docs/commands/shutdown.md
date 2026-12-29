@@ -46,6 +46,8 @@ TIME is now, a local hh:mm, or a number of minutes. A plus sign may stand before
 
 The users see the notice with MESSAGE at once when less than 15 minutes are left, and then every hour, every 30 minutes in the last 3 hours, every 15 in the last hour, and every minute in the last 10. During the last five minutes the command keeps users from logging in: it creates `/run/nologin`, with MESSAGE, unless that file exists. This is so with `-k` too, up to the end. Cancellation removes only the files that the command created.
 
+A countdown can fail in the end, such as when init does not answer. The system stays up then, the users get a notice with the reason, and it goes to the system log. Nothing of the shutdown is left, so the next one can start.
+
 Only root may schedule a transition or cancel one. Other callers may send an immediate warning with `-k`. Every refusal exits 1.
 
 ## Options

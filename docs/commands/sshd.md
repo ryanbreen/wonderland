@@ -106,7 +106,7 @@ For a client's display, sshd listens at port 6010, or at the next one that is fr
 
 ### authorized\_keys
 
-The file, its folder, and those above have to be the user's or root's, and nobody else may write to them. A group may write to what is the user's when it has the number of the account, and that account alone is in it, as after a umask of 002 where each user has a group. This has to be sure: `/etc/group` and `/etc/passwd` name nobody else, nsswitch.conf(5) names no other source that could, and no access control list, acl(5), gives the file or the folder to more. Otherwise the keys do not count, and the log says why.
+The file, its folder, and those above have to be the user's or root's, and nobody else may write to them. A group may write to what is the user's when it has the number of the account, and that account alone is in it, as after a umask of 002 where each user has a group. This has to be sure: `/etc/group` and `/etc/passwd` name nobody else, the group has no password, there or in `/etc/gshadow`, with which others could join it by [newgrp(1)](newgrp.md), and `/etc/gshadow` gives it no other member or administrator. Also, nsswitch.conf(5) names no other source that could add somebody, where systemd counts only for an account that it puts in this group, and no access control list, acl(5), gives the file or the folder to more. Otherwise the keys do not count, and the log says why.
 
 A line of the file is the type of a key, the key, and a comment. Options can stand in front, with commas between them:
 

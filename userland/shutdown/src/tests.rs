@@ -70,6 +70,39 @@ fn cancellation_leaves_nothing_behind() {
     std::fs::remove_dir_all(&system.dir).unwrap();
 }
 
+/// The countdown fails here because it cannot make the file that keeps users out.
+#[test]
+fn a_shutdown_that_was_planned_and_fails_says_so() {
+    let opts = Options::parse(["-r", "+5"].into_iter().map(OsString::from)).unwrap();
+    let watched = |name: &str, ready| {
+        let (mut system, _) = system(name, ready);
+        system.broadcast = Box::new(|_, _| ());
+        system.nologin = system.dir.join("none/nologin");
+        let pid = system.dir.join("pid");
+        system.pid = Some(pid.clone());
+        let (sent, told) = std::sync::mpsc::channel();
+        let base = system.dir.clone();
+        system.failed = Box::new(move |opts, why| {
+            // What shutdown -c and the next shutdown find.
+            let left = pid.exists() || base.join("cancel").exists();
+            let text = String::from_utf8(opts.failure(why)).unwrap();
+            sent.send((left, lock(&base).is_ok(), text)).unwrap();
+        });
+        (system, told)
+    };
+    let (mut fails, told) = watched("fails", || Ok(()));
+    assert!(opts.count_down(&mut fails).is_err());
+    let (left, next, text) = told.try_recv().unwrap();
+    assert_eq!((left, next), (false, true));
+    assert!(text.starts_with("\r\nBroadcast message from "));
+    assert!(text.ends_with("):\r\n\r\n\rThe shutdown failed: No such file or directory\r\n"), "{text:?}");
+    // Before it counts, its caller says why.
+    let (mut refused, told) = watched("refused", || Err(io::Error::other("no init")));
+    assert!(opts.count_down(&mut refused).is_err());
+    assert!(told.try_recv().is_err());
+    std::fs::remove_dir_all(fails.dir).unwrap();
+}
+
 /// A process of another program that is called shutdown, as the kernel names it after its
 /// file, and a system whose file for the countdown has its ID.
 #[cfg(target_os = "linux")]
@@ -192,6 +225,8 @@ fn system(name: &str, ready: fn() -> io::Result<()>) -> (System, std::sync::mpsc
         ask: |stop, seconds| Err(io::Error::other(format!("asked {stop:?} {seconds:?}"))),
         broadcast: Box::new(move |_, left| tx.send(left).unwrap()),
         started: || (),
+        counts: false,
+        failed: Box::new(|_, why| panic!("{why}")),
     };
     (system, rx)
 }

@@ -1,8 +1,8 @@
 //! Files that only their owner can change, where each account has a group of its own.
 //!
-//! A group may write to a file only when it is sure that its owner is alone in the group: the two
-//! files have all accounts of the system and name nobody else, and no access list names more.
-//! Every doubt counts as somebody else.
+//! A group may write to a file only when it is sure that its owner is alone in the group: the
+//! files have all accounts of the system and name nobody else, no password lets others join the
+//! group, and no access list names more. Every doubt counts as somebody else.
 use std::{fs, os::unix::fs::MetadataExt, path::Path};
 
 /// How a file is reached, to ask for its access list.
@@ -46,7 +46,7 @@ mod known {
 mod known {
     use super::At;
     use crate::accounts::{switch::services, Group, User};
-    use std::{fs, os::fd::AsFd};
+    use std::{fs, io, os::fd::AsFd};
 
     /// errno(3) of Linux, whose numbers Breenix has.
     const ENOTSUP: i32 = 95;
@@ -59,13 +59,20 @@ mod known {
         else {
             return false;
         };
-        alone(&switch, &groups, &users, id, systemd_adds)
+        let secrets = match fs::read("/etc/gshadow") {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
+            // Only root can read it, and ssh and vi run as their user.
+            Err(e) if e.kind() == io::ErrorKind::PermissionDenied && crate::user_ids().1 != 0 => Vec::new(),
+            Err(_) => return false,
+            Ok(text) => text,
+        };
+        alone(&switch, [&groups, &secrets], &users, id, systemd_joins)
     }
 
-    /// `is_alone` by the text of the three files. `adds` says whether the source `systemd` has
-    /// more than they do.
+    /// `is_alone` by the text of the files, with gshadow(5) after group(5). `joins` says whether
+    /// the source `systemd` puts somebody else into the group of an account.
     fn alone(
-        switch: &[u8], groups: &[u8], users: &[u8], id: u32, adds: impl Fn(&[Group], &[User]) -> bool,
+        switch: &[u8], [groups, secrets]: [&[u8]; 2], users: &[u8], id: u32, joins: impl Fn(&Group, &User) -> bool,
     ) -> bool {
         // A login gets the groups of a line that `#` turns into a comment too.
         let (Some(all), Some(users)) = (entries(groups, Group::parse), entries(users, User::parse)) else {
@@ -81,10 +88,27 @@ mod known {
         (owner.uid, owner.gid, named) == (id, id, 1)
             && group.members.iter().all(|member| *member == owner.name)
             && !comments.into_iter().any(|group| group.gid == id)
+            && !is_open(groups, secrets, group, &owner.name)
             && match beside(switch) {
-                Some(asks) => !asks || !adds(&all, &users),
+                Some(asks) => !asks || !joins(group, owner),
                 None => false,
             }
+    }
+    /// Whether somebody else can join a group with newgrp(1): by its password, or as one that
+    /// gshadow(5) names.
+    fn is_open(groups: &[u8], secrets: &[u8], group: &Group, owner: &[u8]) -> bool {
+        // With no password only the members can, and these marks begin none. The x of /etc/group
+        // stands for the other file.
+        let is_usable = |word: &[u8]| !matches!(word, b"" | b"x" | [b'!' | b'*', ..]);
+        let lines = |text| <[u8]>::split(text, |&b| b == b'\n').map(<[u8]>::trim_ascii_start);
+        let password = |line: &[u8]| line.split(|&b| b == b':').nth(1).is_some_and(is_usable);
+        lines(groups).any(|line| Group::parse(line).is_some_and(|own| own.gid == group.gid) && password(line))
+            || lines(secrets).any(|line| {
+                let is_own = line.strip_prefix(&group.name[..]).is_some_and(|rest| rest.starts_with(b":"));
+                let names = line.split(|&b| b == b':').skip(2).flat_map(|names| names.split(|&b| b == b','));
+                let mut names = names.map(<[u8]>::trim_ascii).filter(|name| !name.is_empty());
+                line.starts_with(b"+") || is_own && (password(line) || names.any(|name| name != owner))
+            })
     }
     /// Every entry of a file, or None if a line makes no sense. That can be one of NIS.
     fn entries<T>(text: &[u8], parse: impl Fn(&[u8]) -> Option<T>) -> Option<Vec<T>> {
@@ -97,8 +121,8 @@ mod known {
     fn beside(switch: &[u8]) -> Option<bool> {
         let (mut asks, mut seen) = (false, [false; 2]);
         for line in switch.split(|&b| b == b'\n') {
-            for (at, database) in ["passwd", "group", "initgroups"].into_iter().enumerate() {
-                // Without a line of its own, initgroups goes by that of group.
+            for (at, database) in ["passwd", "group", "initgroups", "gshadow"].into_iter().enumerate() {
+                // Without a line of its own, initgroups goes by that of group, and gshadow by files.
                 let sources = services(line, database.as_bytes(), &["-"]);
                 if sources.first().is_some_and(|source| source.name == "-") {
                     continue;
@@ -120,13 +144,14 @@ mod known {
         }
         (seen == [true; 2]).then_some(asks)
     }
-    fn systemd_adds(groups: &[Group], users: &[User]) -> bool {
+    /// Nothing answers for `systemd` on Breenix, so it has no accounts there.
+    fn systemd_joins(group: &Group, owner: &User) -> bool {
         #[cfg(target_os = "linux")]
-        return crate::accounts::sources::systemd_adds(groups, users).unwrap_or(true);
+        return crate::accounts::sources::systemd_joins(group, owner).unwrap_or(true);
         #[cfg(not(target_os = "linux"))]
         {
-            let _ = (groups, users);
-            true
+            let _ = (group, owner);
+            false
         }
     }
 
@@ -173,8 +198,8 @@ mod known {
         const GROUPS: &str = "root:x:0:\nuna:x:1000:\nall:x:100:ben,una\n";
         const USERS: &str = "root:x:0:0::/root:/bin/sh\nuna:x:1000:1000::/home/una:/bin/sh\n";
 
-        fn told(switch: &str, groups: &str, users: &str, adds: bool) -> bool {
-            alone(switch.as_bytes(), groups.as_bytes(), users.as_bytes(), 1000, |_, _| adds)
+        fn told(switch: &str, groups: &str, users: &str, joins: bool) -> bool {
+            alone(switch.as_bytes(), [groups.as_bytes(), b""], users.as_bytes(), 1000, |_, _| joins)
         }
 
         #[test]
@@ -210,6 +235,34 @@ mod known {
         }
 
         #[test]
+        fn a_group_that_others_can_join_is_not_the_owners_alone() {
+            const HASH: &str = "$6$salt$hash";
+            let told = |group: &str, secrets: &str| {
+                let groups = format!("una:{group}:1000:\n");
+                alone(SWITCH.as_bytes(), [groups.as_bytes(), secrets.as_bytes()], USERS.as_bytes(), 1000, |_, _| false)
+            };
+            for (group, secrets, want) in [
+                ("x", "".into(), true),
+                ("", "".into(), true),
+                ("!", "una:!::\n".into(), true),
+                ("x", "una:*::\n".into(), true),
+                ("x", "una:::una\n".into(), true),
+                ("x", "una:!:una:una\n".into(), true),
+                ("x", format!("all:{HASH}:ben:ben\nunab:{HASH}::\nuna:!::\n"), true),
+                (HASH, "".into(), false),
+                (HASH, "una:!::\n".into(), false),
+                ("x", format!("una:{HASH}::\n"), false),
+                ("x", format!("una:!::\nuna:{HASH}::\n"), false),
+                // An administrator, and a member that the other file lacks.
+                ("x", "una:!:ben:\n".into(), false),
+                ("x", "una:!::una,ben\n".into(), false),
+                ("x", "+\n".into(), false),
+            ] {
+                assert_eq!(told(group, &secrets), want, "{group} {secrets}");
+            }
+        }
+
+        #[test]
         fn a_source_that_may_have_more_accounts_is_a_doubt() {
             for (switch, asks) in [
                 ("passwd: files\ngroup: files\ninitgroups: files\n", Some(false)),
@@ -221,14 +274,16 @@ mod known {
                 ("passwd: files [NOTFOUND=return] nis\ngroup: files\n", None),
                 ("passwd: files\ngroup: files\ninitgroups: ldap\n", None),
                 ("passwd: files\ngroup: files\ngroup: files extrausers\n", None),
+                ("passwd: files\ngroup: files\ngshadow: files systemd\n", Some(true)),
+                ("passwd: files\ngroup: files\ngshadow: files ldap\n", None),
                 ("passwd: files\n#group: files\n", None),
                 ("passwd: files\ngroup:\n", None),
                 ("group: files\n", None),
                 ("", None),
             ] {
                 assert_eq!(beside(switch.as_bytes()), asks, "{switch}");
-                for adds in [false, true] {
-                    assert_eq!(told(switch, GROUPS, USERS, adds), asks == Some(false) || asks == Some(true) && !adds, "{switch}");
+                for joins in [false, true] {
+                    assert_eq!(told(switch, GROUPS, USERS, joins), asks == Some(false) || asks == Some(true) && !joins, "{switch}");
                 }
             }
         }

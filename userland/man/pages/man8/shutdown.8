@@ -25,6 +25,9 @@ command keeps users from logging in: it creates /run/nologin, with MESSAGE,
 unless that file exists. This is so with \-k too, up to the end. Cancellation
 removes only the files that the command created.
 .PP
+A countdown can fail in the end, such as when init does not answer. The system stays up then, the users get a
+notice with the reason, and it goes to the system log. Nothing of the shutdown is left, so the next one can start.
+.PP
 Only root may schedule a transition or cancel one. Other callers may send an
 immediate warning with \-k. Every refusal exits 1.
 .SH OPTIONS

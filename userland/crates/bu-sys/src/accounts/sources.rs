@@ -593,9 +593,10 @@ fn systemd<T: Entry>(key: Key) -> io::Result<Partial<T>> {
     }
     Ok((found, unasked))
 }
-/// Whether the source `systemd` has an account, a group, or a member of a group that these lack.
-/// An error says that nobody can tell. Root and nobody, which it always has, do not count.
-pub fn systemd_adds(groups: &[Group], users: &[User]) -> io::Result<bool> {
+/// Whether the source `systemd` puts somebody else into the group that is an account's own: an
+/// account with that primary group, a member, or a record of the group, which can have more. Its
+/// other accounts do not count. An error says that nobody can tell.
+pub fn systemd_joins(group: &Group, owner: &User) -> io::Result<bool> {
     fn all<T: Entry>(services: &[String], ending: &str) -> Answer<T> {
         let mut found = Vec::new();
         for service in services {
@@ -609,28 +610,30 @@ pub fn systemd_adds(groups: &[Group], users: &[User]) -> io::Result<bool> {
         Ok(found)
     }
     let services = running()?;
-    let has = |group: &[u8], member: &[u8]| {
-        groups.iter().any(|own| own.name == group && own.members.iter().any(|name| name == member))
-    };
-    let more_users = all::<User>(&services, "user")?.into_iter().any(|user| {
-        !users.iter().any(|own| (&own.name, own.uid, own.gid) == (&user.name, user.uid, user.gid))
+    // Another account of the same name is in each group that names it.
+    let by_account = all::<User>(&services, "user")?.into_iter().any(|user| {
+        (user.gid == group.gid || user.name == owner.name)
+            && (&user.name, user.uid, user.gid) != (&owner.name, owner.uid, owner.gid)
     });
-    let more_groups = all::<Group>(&services, "group")?.into_iter().any(|group| {
-        !groups.iter().any(|own| (&own.name, own.gid) == (&group.name, group.gid))
-            || !group.members.iter().all(|name| has(&group.name, name))
-    });
-    let mut more_members = false;
+    let by_record =
+        all::<Group>(&services, "group")?.into_iter().any(|own| own.gid == group.gid || own.name == group.name);
+    let joins = |user: &[u8], name: &[u8]| name == group.name && user != owner.name;
+    let mut by_membership = false;
     for service in &services {
         call(service, "GetMemberships", None, |reply| {
-            let [group, user] = ["groupName", "userName"].map(|field| text(reply, field).unwrap_or_default());
-            more_members |= !has(&group, &user);
+            let [user, name] = ["userName", "groupName"].map(|field| text(reply, field).unwrap_or_default());
+            by_membership |= joins(&user, &name);
             Ok(())
         })?;
     }
     for folder in FOLDERS {
-        more_members |= !files(Path::new(folder), "membership", Key::Any)?.is_empty();
+        // Their names are USER:GROUP.
+        by_membership |= files(Path::new(folder), "membership", Key::Any)?.iter().any(|file| {
+            let both = file.file_stem().unwrap_or_default().as_bytes();
+            both.iter().position(|&b| b == b':').is_some_and(|at| joins(&both[..at], &both[at + 1..]))
+        });
     }
-    Ok(more_users || more_groups || more_members)
+    Ok(by_account || by_record || by_membership)
 }
 /// The files of the records in a folder. Their names are the name and the ID of what they
 /// are about.
@@ -1187,23 +1190,26 @@ mod tests {
             let (all, unasked) = systemd::<User>(Key::Id(id)).unwrap();
             assert_eq!((all.len(), unasked.is_none()), (found, is_sure), "{id}");
         }
-        // Whether it has more than the files.
-        let adds = |groups: &str, users: &str| {
-            let groups: Vec<_> = groups.lines().filter_map(|line| Group::from_line(line.as_bytes())).collect();
-            let users: Vec<_> = users.lines().filter_map(|line| User::from_line(line.as_bytes())).collect();
-            systemd_adds(&groups, &users)
+        // Whether it puts somebody else into the group of an account. It has the accounts a and b
+        // with groups of the same number, the group a, and b as a member of c.
+        let joins = |group: &str, owner: &str| {
+            systemd_joins(&Group::from_line(group.as_bytes()).unwrap(), &User::from_line(owner.as_bytes()).unwrap())
         };
-        let (groups, users) = ("a:x:1:b\nc:x:3:b,d", "a:x:1:1\nb:x:2:2\nd:x:4:4");
-        assert!(!adds(groups, users).unwrap());
-        for (groups, users) in [
-            (groups, "a:x:1:1\nb:x:2:1"),
-            (groups, "b:x:2:2"),
-            ("c:x:3:b", users),
-            ("a:x:5:b\nc:x:3:b", users),
-            ("a:x:1:\nc:x:3:b", users),
-            ("a:x:1:b\nc:x:3:", users),
+        for (group, owner, wanted) in [
+            // Accounts of systemd with nothing in this group.
+            ("una:x:1000:", "una:x:1000:1000", false),
+            ("una:x:1000:una", "una:x:1000:1000", false),
+            // The same account in both.
+            ("own:x:2:", "b:x:2:2", false),
+            ("c:x:3:", "b:x:2:2", false),
+            // A primary group, a member, the group itself, and another account of the same name.
+            ("una:x:2:", "una:x:2:2", true),
+            ("c:x:3:", "c:x:3:3", true),
+            ("una:x:1:", "a:x:1:1", true),
+            ("a:x:1000:", "una:x:1000:1000", true),
+            ("una:x:1000:b", "b:x:1000:1000", true),
         ] {
-            assert!(adds(groups, users).unwrap(), "{groups} {users}");
+            assert_eq!(joins(group, owner).unwrap(), wanted, "{group} {owner}");
         }
         let listener = UnixListener::bind(folder.join("io.systemd.Machine")).unwrap();
         std::thread::spawn(move || {
@@ -1213,7 +1219,7 @@ mod tests {
                 stream.write_all(b"{\"error\":\"io.systemd.UserDatabase.EnumerationNotSupported\"}\0").unwrap();
             }
         });
-        assert_eq!(adds(groups, users).unwrap_err().kind(), io::ErrorKind::Unsupported);
+        assert_eq!(joins("una:x:1000:", "una:x:1000:1000").unwrap_err().kind(), io::ErrorKind::Unsupported);
         assert!(super::ask::<User>("io.systemd.Machine", Key::Any).unwrap().is_empty());
         drop(lab);
         fs::remove_dir_all(folder).unwrap();
