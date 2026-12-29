@@ -649,7 +649,9 @@ impl<'a> Receiver<'a> {
         let old = match old {
             Ok(old) => Some(old),
             Err(e) => {
-                if head.count > 0 {
+                // A similar file can have given way to something else since it was chosen. If its blocks are in the
+                // new one, the sum says so, and the file comes again.
+                if head.count > 0 && item.base != FUZZY {
                     let place = self.place()?;
                     place.lost("open", name, &e);
                 }
