@@ -215,7 +215,7 @@
         "calls",
         "epoll_create1 0x80000",
         "pipe2 *8 0x800",
-        "epoll_ctl $0 1 5 {4:4 4:7 4:0 4:0}",
+        "epoll_ctl $0 1 5 {4:4 ~4:7 8:9}",
         "epoll_ctl $0 2 5 0",
         "epoll_ctl $0 1 99 {4:1 4:0 4:0 4:0}",
         "epoll_pwait $0 *64 4 0 0 8"

@@ -91,6 +91,7 @@ fn command(name: &'static str, version: &str, argv: impl Iterator<Item = OsStrin
 }
 
 use bu_cron::{mail, spool, Env, Job};
+use bu_sys::procctl::{wait_exits, Watch};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs::{self, File},
@@ -104,7 +105,7 @@ use std::{
     },
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 /// The log of the daemon, or of a worker, which signs with the name in capitals.
 fn log(tag: &str, message: &[u8]) {
@@ -526,7 +527,35 @@ struct Tables<'a> {
     all: bool,
     host: Option<&'a OsStr>,
     seen: BTreeMap<PathBuf, Option<Stamp>>,
-    children: Vec<Child>,
+    workers: Vec<Worker>,
+}
+/// A worker that runs, and what tells of its end.
+struct Worker {
+    child: Child,
+    watch: Option<Watch>,
+}
+/// So many workers have a descriptor that tells of their end. More would only be there if many hang,
+/// and must not take the descriptors that new workers need. Those are looked at each minute.
+const WATCHED: usize = 256;
+fn start(mut worker: Command, workers: &mut Vec<Worker>) -> io::Result<()> {
+    let child = worker.spawn()?;
+    let watch = (workers.len() < WATCHED).then(|| Watch::open(child.id() as i32).ok());
+    workers.push(Worker { child, watch: watch.flatten() });
+    Ok(())
+}
+/// Let the time pass, and take each worker off the list of processes as soon as it ends. One that
+/// does not end holds up nothing.
+fn rest(workers: &mut Vec<Worker>, time: Duration) -> io::Result<()> {
+    let end = Instant::now() + time;
+    loop {
+        workers.retain_mut(|w| matches!(w.child.try_wait(), Ok(None)));
+        let left = end.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Ok(());
+        }
+        let watches: Vec<_> = workers.iter().filter_map(|w| w.watch.as_ref()).collect();
+        wait_exits(&watches, Some(left))?;
+    }
 }
 impl Tables<'_> {
     /// Whether the file is new or was written since the last look, and whether it is new.
@@ -538,7 +567,7 @@ impl Tables<'_> {
     fn spawn(&mut self, name: &OsStr, table: Option<&Path>, changed: bool, times: &[i64]) {
         // One worker per account drops all credentials before it parses the
         // user's calendar, environment, timezone, or shell command.
-        let start = || -> io::Result<Child> {
+        let command = || -> io::Result<Command> {
             let mut worker = bu_sys::again(self.program)?;
             worker
                 .env_clear()
@@ -572,15 +601,12 @@ impl Tables<'_> {
             }
             worker.arg("--dispatch").arg(name).arg("--");
             worker.args(times.iter().map(i64::to_string));
-            worker.spawn()
+            Ok(worker)
         };
-        match start() {
-            Ok(child) => self.children.push(child),
-            Err(e) => {
-                let table = table.map_or_else(|| shown(&Path::new(spool::ROOT).join(name)), shown);
-                let text = format!("({}) ERROR ({}) ({table})", name.display(), bu_diag::file_error(&e));
-                log(self.program, text.as_bytes())
-            }
+        if let Err(e) = command().and_then(|worker| start(worker, &mut self.workers)) {
+            let table = table.map_or_else(|| shown(&Path::new(spool::ROOT).join(name)), shown);
+            let text = format!("({}) ERROR ({}) ({table})", name.display(), bu_diag::file_error(&e));
+            log(self.program, text.as_bytes())
         }
     }
     fn system(&mut self, path: &Path, times: &[i64]) -> io::Result<()> {
@@ -632,8 +658,6 @@ impl Tables<'_> {
     /// Start the jobs that are due. A table that cannot be read is logged and the
     /// others still run.
     fn round(&mut self, times: &[i64]) -> io::Result<()> {
-        self.children
-            .retain_mut(|c| matches!(c.try_wait(), Ok(None)));
         self.seen
             .retain(|path, _| fs::symlink_metadata(path).is_ok());
         let mut system = vec![PathBuf::from("/etc/crontab")];
@@ -816,7 +840,7 @@ fn run(p: Parsed<'_>, args: &[OsString], program: &'static str) -> io::Result<u8
         all: has("all"),
         host: value("host"),
         seen: BTreeMap::new(),
-        children: Vec::new(),
+        workers: Vec::new(),
     };
     if scratch.is_none() && bu_sys::user_ids() != (0, 0) {
         return Err(bad(&format!(
@@ -826,8 +850,8 @@ fn run(p: Parsed<'_>, args: &[OsString], program: &'static str) -> io::Result<u8
     }
     if tables.all && scratch.is_none() {
         tables.round(&times)?;
-        for mut child in tables.children {
-            child.wait()?;
+        for mut worker in tables.workers {
+            worker.child.wait()?;
         }
         return Ok(0);
     }
@@ -875,7 +899,7 @@ fn run(p: Parsed<'_>, args: &[OsString], program: &'static str) -> io::Result<u8
         if times.is_empty() {
             times.push(start as i64);
         }
-        bu_sys::screen::poll_input(None, Duration::from_secs(60 - start % 60))?;
+        rest(&mut tables.workers, Duration::from_secs(60 - start % 60))?;
         if times.len() == 181 {
             times.remove(0);
         }
@@ -907,6 +931,44 @@ fn detach(args: &[OsString], program: &str, leave: bool) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    // Only there does a descriptor tell of the end. Elsewhere it is found at the next minute.
+    #[cfg(any(target_os = "linux", target_os = "breenix"))]
+    #[test]
+    fn fifty_workers_that_hang_hold_up_neither_another_one_nor_the_minute() {
+        // Each ends when it reads the end of its input.
+        let worker = |input: &io::PipeReader| {
+            let mut worker = Command::new("/bin/sh");
+            worker.args(["-c", "read -r _"]).stdin(input.try_clone().unwrap());
+            worker
+        };
+        let mut workers = Vec::new();
+        let (hang, hanging) = io::pipe().unwrap();
+        for _ in 0..50 {
+            start(worker(&hang), &mut workers).unwrap();
+        }
+        let (input, open) = io::pipe().unwrap();
+        start(worker(&input), &mut workers).unwrap();
+        let pid = workers[50].child.id() as i32;
+        let minute = Duration::from_secs(4);
+        let began = Instant::now();
+        let ends = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            bu_sys::process::kill(pid, 0).unwrap();
+            drop(open);
+            // A zombie would still take a signal.
+            while bu_sys::process::kill(pid, 0).is_ok() {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            began.elapsed()
+        });
+        rest(&mut workers, minute).unwrap();
+        assert!((minute..2 * minute).contains(&began.elapsed()));
+        assert!(ends.join().unwrap() < minute / 2);
+        assert_eq!(workers.len(), 50);
+        drop(hanging);
+        rest(&mut workers, Duration::from_secs(2)).unwrap();
+        assert!(workers.is_empty());
+    }
     #[test]
     fn drop_in_names() {
         for name in ["anacron", "e2scrub_all", "A-b_9"] {
