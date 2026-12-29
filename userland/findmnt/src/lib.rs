@@ -109,7 +109,7 @@ What to show:
   -D, --df             Show the columns of df
   -I, --dfi            Show the columns of df -i
   -b, --bytes          Show sizes as bytes
-  -c, --canonicalize   Resolve the links in paths
+  -c, --canonicalize   Resolve the links in sources
   -e, --evaluate       Show the device for a tag
   -v, --nofsroot       Leave out the directory after a source
       --vfs-all        Show each option of the mount in VFS-OPTIONS
@@ -346,6 +346,7 @@ fn run(p: &Parsed<'_>, out: &mut dyn Write) -> Result<bool, Failure> {
         let mut report = verify::Report {
             parse_errors,
             verbose: given.has("verbose"),
+            as_written: given.has("nocanonicalize"),
             ..Default::default()
         };
         report.check(&mounts, &rows, whole, out).map_err(failure)?;
@@ -651,15 +652,24 @@ struct Source<'a> {
     number: Option<(u64, u64)>,
 }
 
+/// A mount point as it was asked for, and with its links resolved.
+struct Point {
+    name: PathBuf,
+    full: Option<PathBuf>,
+}
+
 struct Finder<'a> {
     given: &'a Given<'a>,
     mounts: &'a [Mount],
+    /// The mount points of a table that a person wrote, with their links resolved. The
+    /// kernel's own have none.
+    places: Vec<Option<PathBuf>>,
     /// The mount point of -T.
-    holder: Option<OsString>,
+    holder: Option<Point>,
     missing: bool,
     id: Option<u64>,
     shadowed: HashSet<usize>,
-    last: HashMap<&'a OsStr, usize>,
+    last: HashMap<PathBuf, usize>,
 }
 
 impl<'a> Finder<'a> {
@@ -667,27 +677,33 @@ impl<'a> Finder<'a> {
         let mut finder = Self {
             given,
             mounts,
+            places: vec![None; mounts.len()],
             holder: None,
             missing: false,
             id: given.number("id", "id")?,
             shadowed: HashSet::new(),
             last: HashMap::new(),
         };
-        if let Some(path) = given.value("target") {
-            let full = finder.full(path);
-            let holds = |m: &&Mount| match (&full, m.id) {
-                (None, _) => false,
-                (Some(full), None) if given.has("fstab") || given.has("tab-file") => {
-                    full == Path::new(&m.target)
+        let points = ["target", "mountpoint", "uniq"];
+        if !given.0.operands.is_empty() || points.iter().any(|name| given.has(name)) {
+            for (place, m) in finder.places.iter_mut().zip(mounts) {
+                if m.id.is_none() && !given.has("nocanonicalize") {
+                    *place = std::fs::canonicalize(&m.target).ok();
                 }
-                (Some(full), _) => full.starts_with(&m.target),
-            };
-            let holder = mounts.iter().filter(holds).max_by_key(|m| m.target.len());
-            finder.holder = if given.has("invert") {
-                // Only what is mounted on the path itself is left out.
-                Some(full.map_or(path.to_owned(), PathBuf::into_os_string))
+            }
+        }
+        if let Some(path) = given.value("target") {
+            let own = finder.point(path);
+            // The path itself comes first as it is written, and then what holds it.
+            let above = own.full.iter().flat_map(|full| full.ancestors());
+            let above = above.take(if given.has("fstab") { 1 } else { usize::MAX });
+            let holder = above.map(|path| finder.point(path.as_os_str()));
+            let holds = |point: &Point| (0..mounts.len()).any(|i| finder.is_at(point, i));
+            finder.holder = if given.has("invert") || holds(&own) {
+                // With -i only what is mounted on the path itself is left out.
+                Some(own)
             } else {
-                holder.map(|m| m.target.clone())
+                holder.into_iter().find(holds)
             };
             finder.missing = finder.holder.is_none();
         }
@@ -703,11 +719,30 @@ impl<'a> Finder<'a> {
             }
         }
         if given.has("uniq") {
+            // Each mount point as the table has it and with its links resolved, so that a
+            // later mount hides an earlier one that names it in another way.
             for (i, m) in mounts.iter().enumerate() {
-                finder.last.insert(&m.target, i);
+                let place = finder.places[i].as_deref();
+                finder.last.insert(m.target.clone().into(), i);
+                finder.last.extend(place.map(|place| (place.to_owned(), i)));
             }
         }
         Ok(finder)
+    }
+
+    fn point(&self, path: &OsStr) -> Point {
+        Point {
+            name: path.into(),
+            full: self.full(path),
+        }
+    }
+
+    /// Whether mount `i` is on the point.
+    fn is_at(&self, point: &Point, i: usize) -> bool {
+        let target = Path::new(&self.mounts[i].target);
+        let full = point.full.as_deref();
+        point.name == target
+            || full.is_some_and(|full| full == target || self.places[i].as_deref() == Some(full))
     }
 
     /// The mounts that the options and the operands ask for.
@@ -716,12 +751,16 @@ impl<'a> Finder<'a> {
         match given.0.operands[..] {
             [] => self.rows(given.value("source"), given.value("mountpoint")),
             [either] => {
-                let rows = self.rows(Some(either), None);
+                let mut rows = self.rows(Some(either), None);
                 if rows.is_empty() {
-                    self.rows(None, Some(either))
-                } else {
-                    rows
+                    rows = self.rows(None, Some(either));
+                    // The name itself goes before a link to it. -M takes both alike.
+                    let exact = |&i: &usize| Path::new(&self.mounts[i].target) == Path::new(either);
+                    if given.has("first-only") && rows.iter().any(exact) {
+                        rows.retain(exact);
+                    }
                 }
+                rows
             }
             [source, target, ..] => self.rows(Some(source), Some(target)),
         }
@@ -760,7 +799,7 @@ impl<'a> Finder<'a> {
                 Some((major.parse().ok()?, minor.parse().ok()?))
             }),
         });
-        let point = target.map(|path| (Path::new(path), self.full(path)));
+        let point = target.map(|path| self.point(path));
         let types = given.value("types");
         let options = given.value("options").map(OsStr::as_bytes);
         let bare = given.has("df") || given.has("dfi");
@@ -773,13 +812,10 @@ impl<'a> Finder<'a> {
             types.is_none_or(|types| bu_mount::matches(types, &m.kind))
                 && options.is_none_or(|list| bu_mount::options_match(list, m.options.as_bytes()))
                 && source.as_ref().is_none_or(|source| source.fits(m))
-                && point.as_ref().is_none_or(|(path, full)| {
-                    *path == Path::new(&m.target) || full.as_deref() == Some(Path::new(&m.target))
-                })
-                && self
-                    .holder
-                    .as_ref()
-                    .is_none_or(|holder| *holder == m.target)
+                && [&point, &self.holder]
+                    .into_iter()
+                    .flatten()
+                    .all(|point| self.is_at(point, *i))
                 && self.id.is_none_or(|id| m.id == Some(id))
                 && (!given.has("real") || !pseudo || shown)
                 && (!given.has("pseudo") || pseudo)
@@ -790,8 +826,12 @@ impl<'a> Finder<'a> {
         (0..self.mounts.len())
             .filter(|i| fits(i) != invert)
             .filter(|&i| {
-                let target = &*self.mounts[i].target;
-                self.last.get(target).is_none_or(|&last| last == i)
+                if self.last.is_empty() {
+                    return true;
+                }
+                let Point { name, full } = self.point(&self.mounts[i].target);
+                let mut same = [Some(name), full].into_iter().flatten();
+                same.all(|name| self.last.get(&name).is_none_or(|&last| last <= i))
             })
             .collect()
     }

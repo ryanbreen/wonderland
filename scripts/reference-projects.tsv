@@ -204,6 +204,8 @@ system	chcon	macos	unknown	GNU's output with the system's own error for a file w
 system	date	macos	unknown	GNU's output with the system's own clock resolution.
 system	df	freebsd	FreeBSD 15.2	GNU's output with the system's own root device name, which widens a column.
 system	du	freebsd	unknown	GNU's output with the system's own disk use.
+system	env	breenix	Breenix 0.1	The original's output with the number that a real-time signal has there.
+system	filefrag	breenix	e2fsprogs 1.47.2-3+b12	The original on ext4, which tells where the parts of a file are as BreenFS does.
 system	getconf	freebsd	FreeBSD 15.2	The system's own value of `PATH_MAX`.
 system	getconf	macos	unknown	The system's own values.
 system	getent	freebsd	unknown	GNU's output with the system's own `/etc/hosts`.
@@ -213,18 +215,21 @@ system	groups	freebsd	FreeBSD 15.2	The system's own accounts.
 system	groups	macos	unknown	The system's own accounts.
 system	id	freebsd	FreeBSD 15.2	The system's own accounts.
 system	id	macos	unknown	The system's own accounts.
+system	ifdown	breenix	Breenix 0.1	The original's output with the DHCP commands that interfaces(5) names there.
+system	ifup	breenix	Breenix 0.1	The original's output with the DHCP commands that interfaces(5) names there.
 system	info	freebsd	unknown	GNU's output with the system's own value for a disabled terminal character.
 system	info	macos	unknown	GNU's output with the system's own value for a disabled terminal character.
 system	kill	freebsd	FreeBSD 15.2	The system's own signal list.
 system	kill	macos	unknown	The system's own signal list.
+system	locale	breenix	glibc 2.41-12+deb13u6	The original where `en_US.utf8` is installed, as it is in the system's image.
 system	lsfd	freebsd	unknown	pipe(2), whose ends can both be read and written there.
 system	lzcmp	freebsd	unknown	The original's output with the system's own name for a pipe.
-system	namei	freebsd	unknown	The original's output with the system's own group names.
-system	namei	macos	unknown	The original's output with the system's own group names.
 system	mke2fs	x86_64	e2fsprogs 1.47.2-3+b12	The original on x86-64, where a char has a sign and the superblock says so.
 system	mkfs-ext2	x86_64	e2fsprogs 1.47.2-3+b12	The original on x86-64, where a char has a sign and the superblock says so.
 system	mkfs-ext3	x86_64	e2fsprogs 1.47.2-3+b12	The original on x86-64, where a char has a sign and the superblock says so.
 system	mkfs-ext4	x86_64	e2fsprogs 1.47.2-3+b12	The original on x86-64, where a char has a sign and the superblock says so.
+system	namei	freebsd	unknown	The original's output with the system's own group names.
+system	namei	macos	unknown	The original's output with the system's own group names.
 system	setarch	x86_64	util-linux 2.41.5-0+deb13u1	The original on an x86-64 kernel, with records of its own.
 system	showkey	macos	unknown	The original's output with the system's own error for a file that is not a terminal.
 system	strace	breenix	Breenix 0.1	The original's output, with the calls that a program makes as it starts there, which the case traces.

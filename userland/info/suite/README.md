@@ -12,6 +12,10 @@ FreeBSD use that value for "disabled", and breplay prints 0 for it, so
 `hosts/macos` and `hosts/freebsd` hold the same goldens with that one field
 changed.
 
+The man of `pages` is a shell script in the case's own folder, so the expected output has no page of
+the machine. The reference prints a page only in its reader: without a terminal, a name with
+only a manual page has the message and status 1.
+
 Observed, and followed:
 
 - When the output is not a terminal, the nodes in the menus are printed too,

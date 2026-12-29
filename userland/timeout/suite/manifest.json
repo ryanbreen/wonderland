@@ -46,6 +46,6 @@
     {"id": "foreground", "argv": ["-f", "0.1", "sh", "-c", "trap ': >done; wait; exit 0' TERM; (until test -e done; do :; done; echo alive) & while :; do :; done"], "source": "manual"},
     {"id": "endless-time", "argv": ["inf", "true"], "source": "gnu"},
     {"id": "shortest-time", "argv": ["0x1p-32", "sh", "-c", "while :; do :; done"], "source": "manual"},
-    {"id": "real-time", "argv": ["-v", "-p", "-s", "rtmin+16", "0.1", "sh", "-c", "trap 'echo caught; exit 0' 50; while :; do :; done"], "source": "gnu"}
+    {"id": "real-time", "argv": ["-v", "-p", "-s", "rtmax-14", "0.1", "sh", "-c", "trap 'echo caught; exit 0' 50; while :; do :; done"], "source": "gnu"}
   ]
 }

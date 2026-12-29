@@ -82,7 +82,7 @@ A line that the reference accepts but never runs as written makes its table wron
 
 ## Where it works
 
-On macOS the daemon runs as root beside Apple's own. It does not read Apple's tables in `/usr/lib/cron/tabs`. macOS lets nobody make `/etc/crontab`, so put system tables into `/etc/cron.d`. The folder `/var/spool/cron/crontabs` of the personal tables does not exist there at first: root makes it with mode 0700. Only Linux tells one start of the system from another, so elsewhere the `@reboot` entries run each time the daemon starts. Messages go to syslog(3), and log(1) shows them.
+On macOS the daemon runs as root beside Apple's own. It does not read Apple's tables in `/usr/lib/cron/tabs`. macOS lets nobody make `/etc/crontab`, so put system tables into `/etc/cron.d`. The folder `/var/spool/cron/crontabs` of the personal tables does not exist there at first: root makes it with mode 0700. macOS and FreeBSD keep nothing in `/run`, so there the `@reboot` entries run each time the daemon starts, and not once for each start of the system. Messages go to syslog(3), and log(1) shows them.
 
 ## Related
 

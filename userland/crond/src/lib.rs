@@ -711,10 +711,12 @@ fn names(folder: &Path) -> io::Result<Vec<OsString>> {
 }
 const PID_FILE: &str = "/run/crond.pid";
 const BOOTED: &str = "/run/crond.reboot";
-/// Hold the lock that keeps a second daemon from running every job twice. /run is
-/// empty after a restart only on Linux, so other systems keep no such files.
+/// Whether /run is empty each time the system starts, so that a file there tells of this
+/// start alone. macOS and FreeBSD have no such folder.
+const RUN_IS_NEW: bool = cfg!(any(target_os = "linux", target_os = "breenix"));
+/// Hold the lock that keeps a second daemon from running every job twice.
 fn only() -> io::Result<Option<File>> {
-    if !cfg!(target_os = "linux") {
+    if !RUN_IS_NEW {
         return Ok(None);
     }
     let mut file = File::options()
@@ -746,7 +748,7 @@ fn only() -> io::Result<Option<File>> {
 }
 /// Whether this is the first daemon since the system started.
 fn first_since_boot() -> io::Result<bool> {
-    if !cfg!(target_os = "linux") {
+    if !RUN_IS_NEW {
         return Ok(true);
     }
     match File::options()

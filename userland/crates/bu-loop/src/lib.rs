@@ -182,8 +182,14 @@ impl Loops<'_> {
     /// The first device not in use.
     pub fn free(&mut self) -> io::Result<PathBuf> {
         let number = match self.kernel.free_device() {
-            // Without a control device, look for a gap in the devices in use.
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            // Without a control device that this user may open, look for a gap in the
+            // devices in use.
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::NotFound | io::ErrorKind::PermissionDenied
+                ) =>
+            {
                 let used = self.used();
                 (0..)
                     .find(|n| !used.iter().any(|device| number(&device.path).is_some_and(|(_, m)| m == *n)))

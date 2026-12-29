@@ -103,7 +103,8 @@ Stop at the first match.
 Show everything mounted below the matches as well.
 .TP
 .B \-C, \-\-nocanonicalize
-Do not resolve links in the paths to look for.
+Do not resolve links in the paths to look for, or in the mount points of a table that is
+not the kernel's.
 .SH WHAT TO DO WITH THEM
 .TP
 .B \-p, \-\-poll[=LIST]
@@ -164,7 +165,7 @@ likewise.
 Show sizes in bytes.
 .TP
 .B \-c, \-\-canonicalize
-Resolve links in the paths shown.
+Resolve links in the sources shown. Mount points stay as the table has them.
 .TP
 .B \-e, \-\-evaluate
 Show the device for a source such as LABEL=home, or nothing if there is none.

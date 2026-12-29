@@ -4,7 +4,7 @@
 
 Query the mount tree.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [92 test cases](../../userland/findmnt/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [100 test cases](../../userland/findmnt/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -106,7 +106,7 @@ Read `/proc/self/mountinfo`, falling back to `/proc/mounts` if absent. The fallb
   Show everything mounted below the matches as well.
 
 - **`-C`**, **`--nocanonicalize`**\
-  Do not resolve links in the paths to look for.
+  Do not resolve links in the paths to look for, or in the mount points of a table that is not the kernel's.
 
 ## What to do with them
 
@@ -143,7 +143,7 @@ Read `/proc/self/mountinfo`, falling back to `/proc/mounts` if absent. The fallb
   Show sizes in bytes.
 
 - **`-c`**, **`--canonicalize`**\
-  Resolve links in the paths shown.
+  Resolve links in the sources shown. Mount points stay as the table has them.
 
 - **`-e`**, **`--evaluate`**\
   Show the device for a source such as `LABEL=home`, or nothing if there is none.

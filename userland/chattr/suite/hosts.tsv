@@ -4,3 +4,4 @@ no-atime	macos-unsupported	host lacks the facility
 immutable	freebsd-unsupported	host lacks the facility
 quiet	freebsd-unsupported	host lacks the facility
 no-atime	freebsd-unsupported	host lacks the facility
+no-atime	breenix-unsupported	noatime-attribute

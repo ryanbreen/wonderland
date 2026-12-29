@@ -266,6 +266,27 @@ def system_cases(directory, kept):
             for system in sorted(cases)]
 
 
+# What the words of `breenix-unsupported` in hosts.tsv stand for.
+LACKS = {
+    "deadline-scheduling": "Deadline scheduling (SCHED_DEADLINE)",
+    "ip-tunnels": "IP tunnels, and so the device `tunl0`",
+    "noatime-attribute": "The file attribute `A`",
+    "sysctl-keys": "Some keys of `/proc/sys`",
+}
+
+
+def not_for_breenix(directories):
+    """The cases that need what Breenix lacks on purpose, by the word for it and the program."""
+    found = defaultdict(list)
+    for directory in directories:
+        path = USERLAND / directory / "suite/hosts.tsv"
+        for line in path.read_text(encoding="utf-8").splitlines() if path.exists() else ():
+            case, field, value = line.split("\t")[:3]
+            if field == "breenix-unsupported":
+                found[value, directory].append(case)
+    return found
+
+
 def option_lists(names, tallies, kept):
     """The version of the manual behind each program's row in options.tsv, where it is shown."""
     shown = dict(kept["options"])
@@ -408,6 +429,15 @@ def document(names, tallies, own, systems, options, goals, standings, release, s
     out += table(("Program", "System", "Cases", "Version", "Where the output came from"), [
         (f"`{directory}`", SYSTEMS[system], count, version, origin)
         for directory in directories for system, count, version, origin in systems[directory]])
+    apart = not_for_breenix(directories)
+    out += ["", "## Cases that are not for Breenix", ""]
+    out += para(f"""Breenix's own documents name some things that it does not have.
+        {sum(len(group) for group in apart.values())} cases need one of them, so its test runner
+        leaves them out and counts them apart. A fault of Breenix is never a reason, and such a case fails there.
+        They run on Linux like all others.""")
+    out += table(("What Breenix does not have", "Program", "Cases"), [
+        (LACKS[word], f"`{directory}`", ticked(sorted(cases)))
+        for (word, directory), cases in sorted(apart.items())])
     out += ["", "## Cases that the original did not give", ""]
     out += para("""The row in `ORACLE` for each of these cases names the original, or `none`, and says
         what the original printed instead or why it could not run the case. Their expected output

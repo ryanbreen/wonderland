@@ -3,8 +3,8 @@
   "program": "fstrim",
   "binary": "fstrim",
   "cases": [
-    {"id":"unsupported","argv":["d"],"source":"gnu","fixture":"files"},
-    {"id":"quiet","argv":["--quiet-unsupported","d"],"source":"gnu","fixture":"files"},
+    {"id":"unsupported","argv":["/dev"],"source":"gnu"},
+    {"id":"quiet","argv":["--quiet-unsupported","/dev"],"source":"gnu"},
     {"id":"dry-run","argv":["-n","d"],"source":"gnu","fixture":"files"},
     {"id":"dry-run-verbose","argv":["-nv","d"],"source":"gnu","fixture":"files"},
     {"id":"not-directory","argv":["f"],"source":"gnu","fixture":"files"},

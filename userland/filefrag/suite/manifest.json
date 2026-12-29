@@ -4,7 +4,7 @@
   "binary": "filefrag",
   "cases": [
     {"id":"unsupported","argv":["f"],"source":"gnu","fixture":"files"},
-    {"id":"verbose","argv":["-v","f"],"source":"gnu","fixture":"files"},
+    {"id":"verbose","argv":["-v","empty"],"source":"gnu","fixture":"files"},
     {"id":"bmap","argv":["-B","f"],"source":"gnu","fixture":"files"},
     {"id":"missing","argv":["missing"],"source":"gnu","fixture":"files"},
     {"id":"missing-first","argv":["missing","f"],"source":"gnu","fixture":"files"},

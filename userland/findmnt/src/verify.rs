@@ -24,6 +24,8 @@ pub struct Report {
     pub errors: usize,
     pub warnings: usize,
     pub verbose: bool,
+    /// Whether -C leaves the links in paths alone.
+    pub as_written: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -85,8 +87,11 @@ impl Report {
             .lines()
             .filter_map(|line| line.split_whitespace().next_back())
             .collect();
-        let real =
-            |m: &Mount| fs::canonicalize(&m.target).unwrap_or_else(|_| m.target.clone().into());
+        let as_written = self.as_written;
+        let real = |m: &Mount| match fs::canonicalize(&m.target) {
+            Ok(real) if !as_written => real,
+            _ => m.target.clone().into(),
+        };
         let mut places = HashMap::<PathBuf, Vec<usize>>::new();
         if whole {
             for (i, m) in mounts.iter().enumerate() {
@@ -184,7 +189,7 @@ impl Entry<'_> {
                 };
             }
         };
-        if real.as_os_str() != self.mount.target {
+        if real.as_os_str() != self.mount.target && !self.report.as_written {
             let real = real.as_os_str().as_bytes();
             self.say(Warning, &[b"non-canonical target path (real: ", real, b")"])?;
         }

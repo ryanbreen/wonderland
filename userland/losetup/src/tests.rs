@@ -9,6 +9,7 @@ use std::{collections::BTreeMap, fs::File, os::unix::fs::MetadataExt};
 
 // errno(3): the same numbers on every host here.
 const ENXIO: i32 = 6;
+const EACCES: i32 = 13;
 const EBUSY: i32 = 16;
 
 fn error<T>(errno: i32) -> io::Result<T> {
@@ -21,6 +22,8 @@ struct Fake {
     attached: BTreeMap<u32, Status>,
     /// Free devices to offer that another process has just taken.
     taken: u32,
+    /// The user may open neither the control device nor a loop device.
+    closed: bool,
     calls: Vec<String>,
 }
 
@@ -42,7 +45,7 @@ impl Fake {
         fs::write(root.join("tiny"), vec![0; 100]).unwrap();
         // The commands name files by paths that other tests cannot change.
         let root = fs::canonicalize(root).unwrap();
-        Self { root, attached: BTreeMap::new(), taken: 0, calls: Vec::new() }
+        Self { root, attached: BTreeMap::new(), taken: 0, closed: false, calls: Vec::new() }
     }
     fn number(&self, device: &Path) -> io::Result<u32> {
         // The directory of a relative path has no devices.
@@ -89,6 +92,9 @@ impl Kernel for Fake {
     fn attach(&mut self, device: &Path, file: &Path, setup: &Setup) -> Result<File, Refused> {
         let node = fs::metadata(file).map_err(Refused::Open)?;
         let n = self.number(device).map_err(Refused::Open)?;
+        if self.closed {
+            return error(EACCES).map_err(Refused::Open);
+        }
         self.calls.push(format!("attach {n} sector={} flags={}", setup.sector_size, setup.flags));
         if self.attached.contains_key(&n) || self.taken > 0 {
             self.taken = self.taken.saturating_sub(1);
@@ -145,6 +151,9 @@ impl Kernel for Fake {
         Ok(())
     }
     fn free_device(&mut self) -> io::Result<u32> {
+        if self.closed {
+            return error(EACCES);
+        }
         Ok((0..).find(|n| !self.attached.contains_key(n)).unwrap())
     }
     fn add_device(&mut self, _: u32) -> io::Result<()> {
@@ -319,6 +328,19 @@ fn an_attached_device_changes_in_place() {
     let gone = "No such device or address\n";
     assert_eq!(fake.message("-c loop1"), format!("losetup: /dev/loop1: set capacity failed: {gone}"));
     assert_eq!(fake.message("--direct-io=off loop1"), format!("losetup: /dev/loop1: set direct io failed: {gone}"));
+}
+
+/// An ordinary user can still ask which device is free, and hears about the file first.
+#[test]
+fn a_free_device_is_found_without_the_control_device() {
+    let mut fake = Fake::new("closed");
+    fake.output("loop0 @/img");
+    fake.closed = true;
+    assert_eq!(fake.output("-f"), "/dev/loop1\n");
+    let refused = |why| format!("losetup: @/{why}\n");
+    let failed = "failed to set up loop device:";
+    assert_eq!(fake.message("-f @/odd"), refused(format!("odd: {failed} Permission denied")));
+    assert_eq!(fake.message("-f @/no"), refused(format!("no: {failed} No such file or directory")));
 }
 
 /// The kernel has loop3, but its node is missing from /dev.

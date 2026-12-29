@@ -69,6 +69,14 @@ verify	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 f
 verify-verbose	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 findmnt	util-linux 2.41.5-0+deb13u1
 verify-some	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 findmnt	util-linux 2.41.5-0+deb13u1
 verify-operand	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 findmnt	util-linux 2.41.5-0+deb13u1
+verify-as-written	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 findmnt	util-linux 2.41.5-0+deb13u1
+same-place	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 findmnt	util-linux 2.41.5-0+deb13u1
+same-place-as-written	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 findmnt	util-linux 2.41.5-0+deb13u1
+same-place-uniq	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 findmnt	util-linux 2.41.5-0+deb13u1
+same-place-target	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 findmnt	util-linux 2.41.5-0+deb13u1
+last-operand	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 findmnt	util-linux 2.41.5-0+deb13u1
+last-mountpoint	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 findmnt	util-linux 2.41.5-0+deb13u1
+resolved-sources	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 findmnt	util-linux 2.41.5-0+deb13u1
 verify-good	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 findmnt	util-linux 2.41.5-0+deb13u1
 verify-bad-lines	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 findmnt	util-linux 2.41.5-0+deb13u1; manual: this ends the reference with a segmentation fault, after its first message
 verify-json	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 findmnt	util-linux 2.41.5-0+deb13u1

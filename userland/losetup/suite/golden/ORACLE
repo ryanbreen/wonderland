@@ -6,16 +6,16 @@ list-json	sha256:79a16a19c55dc1a3eb68830dc8bfb47cb05b5844b21fdd5783d465b6b6f05b4
 no-headings	sha256:79a16a19c55dc1a3eb68830dc8bfb47cb05b5844b21fdd5783d465b6b6f05b46 losetup	mount 2.41.5-0+deb13u1
 associated	sha256:79a16a19c55dc1a3eb68830dc8bfb47cb05b5844b21fdd5783d465b6b6f05b46 losetup	mount 2.41.5-0+deb13u1
 associated-missing	sha256:79a16a19c55dc1a3eb68830dc8bfb47cb05b5844b21fdd5783d465b6b6f05b46 losetup	mount 2.41.5-0+deb13u1
-find	sha256:79a16a19c55dc1a3eb68830dc8bfb47cb05b5844b21fdd5783d465b6b6f05b46 losetup	mount 2.41.5-0+deb13u1
-find-file	sha256:79a16a19c55dc1a3eb68830dc8bfb47cb05b5844b21fdd5783d465b6b6f05b46 losetup	mount 2.41.5-0+deb13u1
-find-show	sha256:79a16a19c55dc1a3eb68830dc8bfb47cb05b5844b21fdd5783d465b6b6f05b46 losetup	mount 2.41.5-0+deb13u1
-find-missing-file	sha256:79a16a19c55dc1a3eb68830dc8bfb47cb05b5844b21fdd5783d465b6b6f05b46 losetup	mount 2.41.5-0+deb13u1
-missing-device	sha256:79a16a19c55dc1a3eb68830dc8bfb47cb05b5844b21fdd5783d465b6b6f05b46 losetup	mount 2.41.5-0+deb13u1
-detach-missing	sha256:79a16a19c55dc1a3eb68830dc8bfb47cb05b5844b21fdd5783d465b6b6f05b46 losetup	mount 2.41.5-0+deb13u1
-set-capacity-missing	sha256:79a16a19c55dc1a3eb68830dc8bfb47cb05b5844b21fdd5783d465b6b6f05b46 losetup	mount 2.41.5-0+deb13u1
-block-size-missing	sha256:79a16a19c55dc1a3eb68830dc8bfb47cb05b5844b21fdd5783d465b6b6f05b46 losetup	mount 2.41.5-0+deb13u1
-set-up-missing	sha256:79a16a19c55dc1a3eb68830dc8bfb47cb05b5844b21fdd5783d465b6b6f05b46 losetup	mount 2.41.5-0+deb13u1
-set-up-options	sha256:79a16a19c55dc1a3eb68830dc8bfb47cb05b5844b21fdd5783d465b6b6f05b46 losetup	mount 2.41.5-0+deb13u1
+find	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 losetup manual: losetup -f; it asks which loop devices the machine has, and bcapture's container has none, so the reference ran as user 1000 in the pinned image after root had made /dev/loop-control and /dev/loop0 to /dev/loop2 with mode 660	mount 2.41.5-0+deb13u1
+find-file	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 losetup manual: losetup -f f; it asks which loop devices the machine has, and bcapture's container has none, so the reference ran as user 1000 in the pinned image after root had made /dev/loop-control and /dev/loop0 to /dev/loop2 with mode 660	mount 2.41.5-0+deb13u1
+find-show	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 losetup manual: losetup -f --show f; it asks which loop devices the machine has, and bcapture's container has none, so the reference ran as user 1000 in the pinned image after root had made /dev/loop-control and /dev/loop0 to /dev/loop2 with mode 660	mount 2.41.5-0+deb13u1
+find-missing-file	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 losetup manual: losetup -f missing; it asks which loop devices the machine has, and bcapture's container has none, so the reference ran as user 1000 in the pinned image after root had made /dev/loop-control and /dev/loop0 to /dev/loop2 with mode 660	mount 2.41.5-0+deb13u1
+missing-device	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 losetup	mount 2.41.5-0+deb13u1
+detach-missing	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 losetup	mount 2.41.5-0+deb13u1
+set-capacity-missing	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 losetup	mount 2.41.5-0+deb13u1
+block-size-missing	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 losetup	mount 2.41.5-0+deb13u1
+set-up-missing	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 losetup	mount 2.41.5-0+deb13u1
+set-up-options	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 losetup	mount 2.41.5-0+deb13u1
 bad-offset	sha256:79a16a19c55dc1a3eb68830dc8bfb47cb05b5844b21fdd5783d465b6b6f05b46 losetup	mount 2.41.5-0+deb13u1
 bad-size-limit	sha256:79a16a19c55dc1a3eb68830dc8bfb47cb05b5844b21fdd5783d465b6b6f05b46 losetup	mount 2.41.5-0+deb13u1
 bad-block-size	sha256:79a16a19c55dc1a3eb68830dc8bfb47cb05b5844b21fdd5783d465b6b6f05b46 losetup	mount 2.41.5-0+deb13u1

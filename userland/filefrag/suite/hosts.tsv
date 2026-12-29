@@ -12,3 +12,9 @@ missing-first	freebsd-unsupported	host lacks the facility
 bare-block	freebsd-unsupported	host lacks the facility
 missing-last	freebsd-unsupported	host lacks the facility
 xattr	freebsd-unsupported	host lacks the facility
+unsupported	golden	breenix
+missing-first	golden	breenix
+missing-last	golden	breenix
+bare-block	golden	breenix
+verbose	golden	breenix
+xattr	golden	breenix

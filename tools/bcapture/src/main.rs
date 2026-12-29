@@ -320,7 +320,7 @@ impl Oracle {
     ) -> Result<Cell> {
         let (env, native) = self.environment(case)?;
         let path = self.path();
-        // The cases of a shell and of watchdog also run the scripts in their fixtures, and
+        // The cases of a shell, of info, and of watchdog also run the scripts in their fixtures, and
         // access(2) finds no file executable on a noexec mount, so
         // the program `which` would report none.
         // The loader must be able to map executable segments of the
@@ -331,7 +331,7 @@ impl Oracle {
         }
         let mut cell = Cell::new(
             process
-                || matches!(self.name(), "bash" | "run-parts" | "watchdog" | "which")
+                || matches!(self.name(), "bash" | "info" | "run-parts" | "watchdog" | "which")
                 || self.name() == "ldd" && case.is_some_and(|c| c.id == "versions"),
         );
         // Only these shadow tools need chroot into the private copy.

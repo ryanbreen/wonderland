@@ -155,6 +155,20 @@ fn the_old_map_is_saved_first_and_loads_again() {
 }
 
 #[test]
+fn an_empty_map_is_saved_with_a_word_about_it() {
+    let scratch = Scratch::new("none");
+    let old = scratch.file("old.uni");
+    let mut err = Vec::new();
+    assert_eq!(run(&Fake::default(), Some(&old), None, &mut err), 0);
+    assert_eq!(fs::read(&old).unwrap(), b"");
+    let err = String::from_utf8(err).unwrap();
+    assert!(
+        err.starts_with("loadunimap: the console has no Unicode map of its own, so "),
+        "{err}"
+    );
+}
+
+#[test]
 fn a_map_that_cannot_be_saved_stops_the_load() {
     let scratch = Scratch::new("unsaved");
     let map = scratch.file("t.uni");

@@ -16,7 +16,9 @@ under btest or breplay, so the host tests in `src/tests.rs` hold what it recorde
 - a glyph number past 511, a bad range, ranges of different lengths, and a line
   that does not start with a number, each with status 65 and nothing loaded;
 - -o, which writes the map in use before the new one is looked for, and a file
-  it cannot write (65), after which nothing is loaded;
+  it cannot write (65), after which nothing is loaded. When the console gives no
+  pairs, as Breenix's does with its own font, the reference writes an empty file without a
+  word, and ours says so;
 - a missing map (66), and refused requests (1).
 
 The reference loads a character that two lines name twice, and the console keeps
