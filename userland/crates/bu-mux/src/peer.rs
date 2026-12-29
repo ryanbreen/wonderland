@@ -6,6 +6,10 @@ use std::{
     os::{fd::AsFd, unix::net::UnixStream},
 };
 
+/// The server goes on until so many bytes were not shown, and the client reports no less. So the echo of a key needs no
+/// report.
+pub const AHEAD: usize = 1024;
+
 pub struct Peer {
     pub stream: UnixStream,
     pub frames: Frames,
@@ -13,7 +17,7 @@ pub struct Peer {
     waiting: Vec<u8>,
     writes: bool,
     /// So many bytes went to its terminal that it has not shown yet.
-    pub unshown: usize,
+    unshown: usize,
     pub written: u64,
 }
 
@@ -43,6 +47,9 @@ impl Peer {
         body.put(message);
         self.send(Kind::Exit, &body.0);
     }
+
+    /// Whether its terminal has shown nearly all that it got.
+    pub fn keeps_up(&self) -> bool { self.unshown < AHEAD }
 
     /// Its terminal has shown so many bytes more.
     pub fn shown(&mut self, body: &[u8]) {

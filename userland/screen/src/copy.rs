@@ -274,9 +274,8 @@ impl Copy {
             b'H' => self.at = (margin, self.top.max(0) as usize),
             b'M' => self.at = (margin, (self.top + (h as isize - 1) / 2).max(0) as usize),
             b'L' => self.at = (margin, (self.top + h as isize - 1) as usize),
-            b'g' => { self.at = (margin, 0); middle = true; }
-            b'G' => {
-                let line = given.map_or(lines as isize - 1, |line| line as isize - 1 + Self::floor(window));
+            b'g' | b'G' => {
+                let line = if key == b'g' { Some(1) } else { given }.map_or(lines as isize - 1, |line| line as isize - 1 + Self::floor(window));
                 self.at = (margin, line.clamp(0, lines as isize - 1) as usize);
                 if line < 0 { self.show_oldest(window); }
                 middle = true;
@@ -301,7 +300,11 @@ impl Copy {
             6 => self.at.1 = (self.at.1 + count * h).min(lines - 1),
             b'/' | b'?' => return Then::Ask(key == b'?'),
             19 | 18 => { self.show_growth(Growing { text: String::new(), back: key == 18, failed: false, before: Vec::new() }); }
-            7 => return Then::Tell(format!("Column {} Line {}(+{})", self.at.0 + 1, self.row() + 1, window.history.limit)),
+            7 => {
+                // The first row, counted as if the scrollback were full.
+                let above = (window.history.limit - window.history.lines.len().min(window.history.limit)).saturating_add_signed(self.top);
+                return Then::Tell(format!("Column {} Line {}(+{above})", self.at.0 + 1, self.row() + 1));
+            }
             b'x' | b'o' => if let Some(mark) = self.mark { (self.mark, self.at) = (Some(self.at), mark); },
             b'a' => { self.appends = !self.appends; return Then::Tell(if self.appends { ":set append" } else { ":set noappend" }.to_owned()); }
             b'A' => { self.appends = true; return if self.mark.is_some() { Then::Copy } else { self.mark_here() }; }
@@ -316,7 +319,8 @@ impl Copy {
             }
             b'y' => {
                 // The second one ends what the first began.
-                if self.mark.is_some() { self.at.0 = margin; } else { (self.mark, self.at.0) = (Some((margin, self.at.1)), end_of(&chars(window, self.at.1))); }
+                if self.mark.is_none() { self.mark = Some((margin, self.at.1)); }
+                self.at.0 = if self.mark.is_some_and(|mark| mark.1 > self.at.1) { margin } else { end_of(&chars(window, self.at.1)) };
             }
             b'W' => {
                 let text = chars(window, self.at.1);

@@ -188,7 +188,14 @@ pub struct Screen {
 }
 
 impl Screen {
-    pub fn new(w: usize, h: usize) -> Self { Self { w, h, cells: vec![Glyph::space(Look::default()); w * h], ..Self::default() } }
+    pub fn new(w: usize, h: usize) -> Self { Self::within(Vec::new(), w, h) }
+
+    /// An empty one in the memory of another: a new one for each key costs more than the drawing.
+    pub fn within(mut cells: Vec<Glyph>, w: usize, h: usize) -> Self {
+        cells.clear();
+        cells.resize(w * h, Glyph::space(Look::default()));
+        Self { w, h, cells, ..Self::default() }
+    }
 
     pub fn row(&self, y: usize) -> &[Glyph] { &self.cells[y * self.w..(y + 1) * self.w] }
 
@@ -311,16 +318,15 @@ fn graphic(ch: char) -> Option<u8> {
 }
 
 /// How far rows moved up (or down, if less than 0) between two screens, and from which row to which.
-fn moved(before: &Screen, now: &Screen) -> Option<(usize, usize, isize)> {
+fn moved(before: &Screen, now: &Screen, changed: &[bool]) -> Option<(usize, usize, isize)> {
     use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher, Hash, Hasher};
     let sum = |screen: &Screen, y: usize| {
         let mut hasher = BuildHasherDefault::<DefaultHasher>::default().build_hasher();
         for glyph in screen.row(y) { (glyph.ch, glyph.look.attrs).hash(&mut hasher); }
         hasher.finish()
     };
-    let changed = |y: &usize| before.row(*y) != now.row(*y);
-    let top = (0..now.h).find(changed)?;
-    let bottom = (0..now.h).rev().find(changed)?;
+    let top = changed.iter().position(|changed| *changed)?;
+    let bottom = changed.iter().rposition(|changed| *changed)?;
     let rows = bottom + 1 - top;
     if rows < 5 { return None; }
     let old: Vec<u64> = (top..=bottom).map(|y| sum(before, y)).collect();
@@ -337,23 +343,27 @@ fn moved(before: &Screen, now: &Screen) -> Option<(usize, usize, isize)> {
 }
 
 /// The bytes that turn what the terminal shows into something else. Without `before`, nothing is known of it.
-pub fn update(terminal: &Terminal, before: Option<&Screen>, now: &Screen) -> Vec<u8> {
+/// It is of no use afterwards, because its rows move with those of the terminal.
+pub fn update(terminal: &Terminal, before: Option<&mut Screen>, now: &Screen) -> Vec<u8> {
     let mut writer = Writer { terminal, out: Vec::new(), look: Look::default(), at: None, links: &now.links, graphics: false };
-    let blank;
+    let old_cursor = before.as_ref().and_then(|before| before.cursor);
+    let old = before.as_ref().map_or((0, None, None, None, 0), |before| (before.shape, before.cursor_colour, before.title.clone(), before.path.clone(), before.mouse));
+    let mut blank;
     let same_size = before.filter(|before| (before.w, before.h) == (now.w, now.h));
-    let mut shown = match same_size {
-        Some(before) => before.clone(),
+    let is_known = same_size.is_some();
+    let shown = match same_size {
+        Some(before) => before,
         None => {
             blank = Screen::new(now.w, now.h);
             writer.text("\x1b[r\x1b[m\x1b[H\x1b[2J");
             writer.at = Some((0, 0));
-            blank
+            &mut blank
         }
     };
-    let old_cursor = before.and_then(|before| before.cursor);
-    let old = before.map_or((0, None, None, None, 0), |before| (before.shape, before.cursor_colour, before.title.clone(), before.path.clone(), before.mouse));
     let start = writer.out.len();
-    if let Some((top, bottom, by)) = same_size.and_then(|_| moved(&shown, now)) {
+    let mut changed: Vec<bool> = (0..now.h).map(|y| shown.row(y) != now.row(y)).collect();
+    if let Some((top, bottom, by)) = is_known.then(|| moved(shown, now, &changed)).flatten() {
+        changed[top..=bottom].fill(true);
         let w = now.w;
         let count = by.unsigned_abs();
         writer.text(&format!("\x1b[{};{}r\x1b[{count}{}\x1b[r", top + 1, bottom + 1, if by > 0 { 'S' } else { 'T' }));
@@ -369,7 +379,7 @@ pub fn update(terminal: &Terminal, before: Option<&Screen>, now: &Screen) -> Vec
     }
     for y in 0..now.h {
         let (from, to) = (shown.row(y), now.row(y));
-        if from == to { continue; }
+        if !changed[y] { continue; }
         // The rest of a row in one look is erased at once.
         let last = to[now.w - 1];
         let same = |glyph: &Glyph| glyph.ch == ' ' && glyph.width == 1 && glyph.look == last.look;

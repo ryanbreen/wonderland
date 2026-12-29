@@ -408,7 +408,7 @@ impl Server {
 
     fn draw_clients(&mut self) {
         let due: Vec<u32> = self.clients.values()
-            .filter(|client| client.dirty && client.session.is_some() && !client.stopped && !client.locked && client.peer.unshown == 0 && !client.draw_due && client.has_size)
+            .filter(|client| client.dirty && client.session.is_some() && !client.stopped && !client.locked && client.peer.keeps_up() && !client.draw_due && client.has_size)
             .map(|client| client.id).collect();
         for id in due {
             let Some(client) = self.clients.get_mut(&id) else { continue };

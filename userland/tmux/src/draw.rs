@@ -83,7 +83,7 @@ impl Server {
         if let Some(window) = self.current_of(id).window { self.refresh_choosers(window); }
         let Some(screen) = self.picture(id) else { return };
         let Some(client) = self.clients.get_mut(&id) else { return };
-        let mut bytes = terminal::update(&client.terminal, client.screen.as_ref(), &screen);
+        let mut bytes = terminal::update(&client.terminal, client.screen.as_mut(), &screen);
         if std::mem::take(&mut client.is_new) { bytes.extend_from_slice(client.terminal.questions()); }
         client.screen = Some(screen);
         if std::mem::take(&mut client.rings) { bytes.push(b'\x07'); }

@@ -203,6 +203,13 @@ strip = "symbols"
 opt-level = 3
 strip = "symbols"
 
+[profile.release.package.bu-mux]
+opt-level = 3
+
+[profile.release.package.screen]
+opt-level = 3
+strip = "symbols"
+
 [profile.release.package.tmux]
 opt-level = 3
 strip = "symbols"

@@ -54,7 +54,7 @@ impl Session {
 
     pub fn draw_displays_due(&mut self) {
         let due: Vec<Id> = self.displays.values()
-            .filter(|display| display.dirty && !display.stopped && !display.held && !display.ending && display.peer.unshown == 0 && !display.draw_due && display.blanker.is_none()).map(|display| display.id).collect();
+            .filter(|display| display.dirty && !display.stopped && !display.held && !display.ending && display.peer.keeps_up() && !display.draw_due && display.blanker.is_none()).map(|display| display.id).collect();
         for id in due {
             let Some(display) = self.displays.get_mut(&id) else { continue };
             let since = display.drawn.elapsed();
@@ -74,8 +74,9 @@ impl Session {
 
     fn draw(&mut self, id: Id) {
         self.follow_cursors(id);
+        let spare = self.displays.get_mut(&id).map(|display| std::mem::take(&mut display.spare)).unwrap_or_default();
         let Some(display) = self.displays.get(&id) else { return };
-        let mut screen = Screen::new(display.w, display.h);
+        let mut screen = Screen::within(spare, display.w, display.h);
         let mut fresh: Option<Duration> = None;
         let sooner = |fresh: &mut Option<Duration>, more: Option<Duration>| *fresh = [*fresh, more].into_iter().flatten().min();
         for (&number, region) in &display.layout.regions {
@@ -132,8 +133,8 @@ impl Session {
         }
         if display.mouse { screen.mouse = screen.mouse.max(1000); }
         let pastes = display.region().over.is_empty() && self.window(display.window()).is_some_and(|window| window.vt.bracketed_paste());
-        let bytes = terminal::update(&display.terminal, display.shown.as_ref(), &screen);
         let Some(display) = self.displays.get_mut(&id) else { return };
+        let bytes = terminal::update(&display.terminal, display.shown.as_mut(), &screen);
         display.mouse_now = screen.mouse;
         if let Some(([start, end, _], text)) = title {
             display.send_raw(&[&start[..], text.replace(|c: char| c.is_control(), "").as_bytes(), &end].concat());
@@ -141,7 +142,7 @@ impl Session {
         }
         display.send_raw(&bytes);
         if display.pastes != pastes { display.pastes = pastes; display.send_raw(if pastes { b"\x1b[?2004h" } else { b"\x1b[?2004l" }); }
-        display.shown = Some(screen);
+        display.spare = display.shown.replace(screen).map(|old| old.cells).unwrap_or_default();
         if let Some(text) = news {
             display.hard_shown.clone_from(&text);
             if !text.is_empty() { self.tell(id, &text); }
@@ -217,12 +218,14 @@ impl Session {
 
     fn draw_window(&self, window: &Window, region: &Region, screen: &mut Screen, focus: bool) -> Option<(usize, usize)> {
         let (w, h) = window.vt.size();
+        let mut glyphs = Vec::with_capacity(w);
         for y in 0..region.h {
             let row = y + region.top;
             if row > h { break; }
             // A bigger region shows where the window ends.
             if row == h { screen.fill(region.x, region.y + y, w.min(region.w), 1, Glyph::new('-', Look::default())); break; }
-            let mut glyphs = history::glyphs(&window.vt, window.vt.row(row));
+            glyphs.clear();
+            history::glyphs_into(&window.vt, window.vt.row(row), &mut glyphs);
             for glyph in &mut glyphs { self.wear(glyph); }
             if window.vt.reversed() { for glyph in &mut glyphs { glyph.look.attrs ^= cell::REVERSE; } }
             if region.left > 0 { glyphs.drain(..region.left.min(glyphs.len())); if let Some(first) = glyphs.first_mut().filter(|glyph| glyph.width == 0) { *first = Glyph::space(first.look); } }

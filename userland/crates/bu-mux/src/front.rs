@@ -145,6 +145,7 @@ pub fn lend<F: Front>(own: &mut F, stream: &UnixStream, mut frames: Frames) -> i
     let mut resized = 0;
     let mut watches = false;
     let mut stopped_by = [0; 2];
+    let mut shown = 0;
     const ENDS: [i32; 2] = [signal::SIGTERM, signal::SIGHUP];
     loop {
         while let Some((kind, body)) = frames.next()? {
@@ -153,7 +154,8 @@ pub fn lend<F: Front>(own: &mut F, stream: &UnixStream, mut frames: Frames) -> i
                 Kind::PrintError => { let _ = io::stderr().write_all(&body); }
                 Kind::Output => {
                     write_out(&body)?;
-                    tell(Kind::Shown, &(body.len() as u32).to_le_bytes());
+                    shown += body.len() as u32;
+                    if shown as usize >= crate::peer::AHEAD { tell(Kind::Shown, &std::mem::take(&mut shown).to_le_bytes()); }
                 }
                 Kind::Attach => {
                     lent.attached = true;

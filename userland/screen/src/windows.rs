@@ -178,7 +178,7 @@ impl Session {
         let mut window = Window {
             id, number, title, auto_title: auto, awaits: 0, hstatus: defaults.hstatus.clone(), words: new.words, term: new.term, folder, environment: Vec::new(), program: None, pid: 0, tty: String::new(), ended: None,
             is_zombie: false, vt, history: History { limit: new.lines.unwrap_or(defaults.lines), is_exact: true, ..History::default() }, typed: Default::default(), paste: Default::default(), paste_due: false, slowpaste: defaults.slowpaste,
-            flow: new.flow.unwrap_or(if defaults.flow == Flow::Auto && context.display.is_none() { Flow::On } else { defaults.flow }), monitor: new.monitor || defaults.monitor, silence: defaults.silence.then_some(self.settings.silencewait), quiet: 0, heard: Instant::now(), bell: false, active: false,
+            flow: new.flow.unwrap_or(if defaults.flow == Flow::Auto && context.display.is_none() { Flow::On } else { defaults.flow }), monitor: new.monitor || defaults.monitor, silence: defaults.silence.then_some(self.settings.silencewait), quiet: 0, heard: Instant::now(), echoes: false, bell: false, active: false,
             silent: false, log: None, lock: defaults.writelock, writer: None, encoding: defaults.encoding, bce: defaults.bce,
             dynamic_title: defaults.dynamic_title, group, is_group, exec: None, held: false, used: 0, access: self.first_access(context.user),
         };
@@ -328,7 +328,10 @@ impl Session {
         }
     }
 
-    fn type_through(&mut self, id: Id, bytes: &[u8]) { if !self.type_to_exec(id, bytes) { self.write_window(id, bytes); } }
+    fn type_through(&mut self, id: Id, bytes: &[u8]) {
+        if let Some(window) = self.windows.get_mut(&id) { window.echoes = true; }
+        if !self.type_to_exec(id, bytes) { self.write_window(id, bytes); }
+    }
 
     /// Bytes for the program of a window: keys, pastes, and answers of the terminal.
     pub fn write_window(&mut self, id: Id, bytes: &[u8]) {
@@ -393,9 +396,12 @@ impl Session {
         notices.retain(|notice| *notice != Notice::Bell || !std::mem::replace(&mut rang, true));
         let replies: Vec<u8> = window.vt.replies.drain(..).collect();
         window.heard = Instant::now();
+        let echoes = std::mem::take(&mut window.echoes);
         if !replies.is_empty() { self.write_window(id, &replies); }
         for notice in notices { self.heed(id, notice); }
         self.redraw_window(id);
+        // The echo of a key does not wait for the next frame.
+        if echoes { for display in self.displays.values_mut().filter(|display| display.layout.shows(id)) { (display.busy, display.draw_due) = (false, false); } }
         let seen = self.showing(id).next().is_some();
         let Some(window) = self.windows.get_mut(&id) else { return };
         if !seen && window.monitor && !window.active {

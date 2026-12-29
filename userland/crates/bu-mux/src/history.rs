@@ -183,10 +183,20 @@ pub fn text_of(vt: &TermEmu, row: &[Cell]) -> Vec<Glyph> {
 }
 
 pub fn glyphs(vt: &TermEmu, cells: &[Cell]) -> Vec<Glyph> {
-    let mut out: Vec<Glyph> = Vec::with_capacity(cells.len());
+    let mut out = Vec::with_capacity(cells.len());
+    glyphs_into(vt, cells, &mut out);
+    out
+}
+
+pub fn glyphs_into(vt: &TermEmu, cells: &[Cell], out: &mut Vec<Glyph>) {
+    let mut half = false;
     for (at, cell) in cells.iter().enumerate() {
+        // Nearly all of them.
+        if !half && matches!(cell.ch, ' '..='~') && cell.is_plain() {
+            out.push(Glyph::new(cell.ch, Look::default()));
+            continue;
+        }
         let (look, marks) = look(vt, cell);
-        let half = out.last().is_some_and(|last| last.width == 2);
         let (ch, marks) = (crate::text::seen(cell.display_char()), if marks[0] == '\0' { marks } else { marks.map(crate::text::seen) });
         let mut width = if half { 0 } else { crate::text::columns(ch).max(1) as u8 };
         // Marks can make a character wide, unless something else came to its other half.
@@ -194,10 +204,10 @@ pub fn glyphs(vt: &TermEmu, cells: &[Cell]) -> Vec<Glyph> {
             if !half { width = if cells.get(at + 1).is_none_or(|next| next.ch != ' ') { 1 } else { 2 }; }
         }
         out.push(Glyph { ch, marks, width, look });
+        half = width == 2;
     }
     // A wide character whose other half is not there.
     if let Some(last) = out.last_mut().filter(|last| last.width == 2) { (last.ch, last.width) = (' ', 1); }
-    out
 }
 
 #[derive(Default)]

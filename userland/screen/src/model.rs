@@ -1,6 +1,7 @@
 //! What a session is made of.
 use crate::{copy::Copy, keys::Keys, log::Log, overlay::Pages, prompt::Prompt, regions::Layout};
 use bu_mux::{
+    cell::Glyph,
     history::History,
     peer::Peer,
     program::Typed,
@@ -110,6 +111,8 @@ pub struct Window {
     pub monitor: bool,
     pub silence: Option<u32>,
     pub heard: Instant,
+    /// A key came since the program wrote.
+    pub echoes: bool,
     /// The number of the timer that waits for silence, or 0.
     pub quiet: u64,
     // What the flags tell of a window that nobody looks at.
@@ -177,6 +180,8 @@ pub struct Display {
     pub w: usize,
     pub h: usize,
     pub shown: Option<Screen>,
+    /// The memory of the one before, for the next one.
+    pub spare: Vec<Glyph>,
     pub dirty: bool,
     pub drawn: Instant,
     pub busy: bool,

@@ -42,48 +42,49 @@ pub const FIRST: u32 = 16;
 /// `-R` found nothing, and so there is a new session.
 pub const FRESH: u32 = 32;
 
-const OPTIONS: &str = "\
--4            Resolve hostnames only to IPv4 addresses.
--6            Resolve hostnames only to IPv6 addresses.
--a            Force all capabilities into each window's termcap.
--A -[r|R]     Adapt all windows to the new display width & height.
--c file       Read configuration file instead of '.screenrc'.
--d (-r)       Detach the elsewhere running screen (and reattach here).
--dmS name     Start as daemon: Screen session in detached mode.
--D (-r)       Detach and logout remote (and reattach here).
--D -RR        Do whatever is needed to get a screen session.
--e xy         Change command characters.
--f            Flow control on, -fn = off, -fa = auto.
--h lines      Set the size of the scrollback history buffer.
--i            Interrupt output sooner when flow control is on.
--ls [match]   or
--list         Do nothing, just list our SockDir [on possible matches].
--L            Turn on output logging.
--Logfile file Set logfile name.
--m            ignore $STY variable, do create a new screen session.
--O            Choose optimal output rather than exact vt100 emulation.
--p window     Preselect the named window if it exists.
--q            Quiet startup. Exits with non-zero return code if unsuccessful.
--Q            Commands will send the response to the stdout of the querying process.
--r [session]  Reattach to a detached screen process.
--R            Reattach if possible, otherwise start a new session.
--s shell      Shell to execute rather than $SHELL.
--S sockname   Name this session <pid>.sockname instead of <pid>.<tty>.<host>.
--t title      Set title. (window's name).
--T term       Use term as $TERM for windows, rather than \"screen\".
--U            Tell screen to use UTF-8 encoding.
-";
-const MORE_OPTIONS: &str = "\
--wipe [match] Do nothing, just clean up SockDir [on possible matches].
--x            Attach to a not detached screen. (Multi display mode).
--X            Execute <cmd> as a screen command in the specified session.
+const HELP: &str = "\
+Sessions:
+  -S NAME         give the new session a name, or say which one is meant
+  -r [SESSION]    come back to a detached session
+  -R [SESSION]    the same, or start one if there is none
+  -RR [SESSION]   the same, and take the first if there are several
+  -x [SESSION]    use a session beside the terminals that have it now
+  -d [SESSION]    detach it from its terminal. With -r, -R, or -RR it comes here
+  -D [SESSION]    the same, and end the login there
+  -dm, -Dm        start a session without a terminal, in the background or not
+  -m              start a session although this is a window of another one
+  -ls, -list [SESSION]
+                  list the sessions
+  -wipe [SESSION] list them, and remove what dead ones left
+Commands:
+  -X COMMAND      have the session run a command
+  -Q COMMAND      the same, and print its answer
+  -p WINDOW       the window for that, or the one to begin with
+Windows:
+  -c FILE         read FILE, and not ~/.screenrc
+  -e XY           the command character X, and Y to type it
+  -h LINES        keep so many lines of scrollback
+  -s SHELL        run SHELL, and not $SHELL
+  -t TITLE        the title of a shell's window
+  -T TERM         the value of TERM in windows
+  -U              the terminal takes UTF-8
+  -A              fit all windows to this terminal
+  -L              write what the windows show to files
+  -Logfile FILE   write it to FILE
+  -f, -fn, -fa    flow control on, off, or automatic
+  -i              an interrupt drops what waits for the terminal
+  -a, -O          describe the terminal more fully to programs, or draw faster
+  -4, -6          look up only IPv4 or only IPv6 addresses
+  -q              print no messages
+  -v              print the version
+  --help          print this
 ";
 
 /// The name of the program, and its version, for a message.
 pub fn version() -> String { bu_diag::version_line("screen", env!("CARGO_PKG_VERSION")) }
 
 fn usage(name: &str) -> String {
-    format!("Use: {name} [-opts] [cmd [args]]\n or: {name} -r [host.tty]\n\nOptions:\n{OPTIONS}-v            Print \"{}\".\n{MORE_OPTIONS}", version())
+    format!("Usage: {name} [OPTION]... [PROGRAM [ARGUMENT]...]\n   or: {name} -r [[PID.]NAME]\nRun programs in windows that stay when the terminal goes away.\n\n{HELP}")
 }
 
 /// The end of a message, as it is on a terminal that is not cooked.
