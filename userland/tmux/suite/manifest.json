@@ -1768,6 +1768,349 @@
       "timeout_ms": 20000
     },
     {
+      "id": "control-waits",
+      "argv": [
+        "-S",
+        "s",
+        "-f",
+        "conf",
+        "new-session",
+        "-d",
+        "-s",
+        "main",
+        "-n",
+        "one",
+        "-x",
+        "80",
+        "-y",
+        "24",
+        ";",
+        "run-shell",
+        ". ./run",
+        ";",
+        "kill-server"
+      ],
+      "source": "gnu",
+      "fixture": "control-waits",
+      "env": {
+        "SHELL": "/bin/sh"
+      },
+      "timeout_ms": 20000
+    },
+    {
+      "id": "control-pipe",
+      "argv": [
+        "-S",
+        "s",
+        "-f",
+        "conf",
+        "new-session",
+        "-d",
+        "-s",
+        "main",
+        "-n",
+        "one",
+        "-x",
+        "80",
+        "-y",
+        "24",
+        ";",
+        "run-shell",
+        ". ./run",
+        ";",
+        "kill-server"
+      ],
+      "source": "manual",
+      "fixture": "control-pipe",
+      "env": {
+        "SHELL": "/bin/sh"
+      },
+      "timeout_ms": 20000
+    },
+    {
+      "id": "control-false",
+      "argv": [
+        "-S",
+        "s",
+        "-f",
+        "conf",
+        "new-session",
+        "-d",
+        "-s",
+        "main",
+        "-n",
+        "one",
+        "-x",
+        "80",
+        "-y",
+        "24",
+        ";",
+        "run-shell",
+        ". ./run",
+        ";",
+        "kill-server"
+      ],
+      "source": "gnu",
+      "fixture": "control-false",
+      "env": {
+        "SHELL": "/bin/sh"
+      },
+      "timeout_ms": 20000
+    },
+    {
+      "id": "control-closes",
+      "argv": [
+        "-S",
+        "s",
+        "-f",
+        "conf",
+        "new-session",
+        "-d",
+        "-s",
+        "main",
+        "-n",
+        "one",
+        "-x",
+        "80",
+        "-y",
+        "24",
+        ";",
+        "run-shell",
+        ". ./run",
+        ";",
+        "kill-server"
+      ],
+      "source": "gnu",
+      "fixture": "control-closes",
+      "env": {
+        "SHELL": "/bin/sh"
+      },
+      "timeout_ms": 20000
+    },
+    {
+      "id": "control-window-size",
+      "argv": [
+        "-S",
+        "s",
+        "-f",
+        "conf",
+        "new-session",
+        "-d",
+        "-s",
+        "main",
+        "-n",
+        "one",
+        "-x",
+        "80",
+        "-y",
+        "24",
+        ";",
+        "run-shell",
+        ". ./run",
+        ";",
+        "kill-server"
+      ],
+      "source": "gnu",
+      "fixture": "control-window-size",
+      "env": {
+        "SHELL": "/bin/sh"
+      },
+      "timeout_ms": 20000
+    },
+    {
+      "id": "mouse-select",
+      "argv": [
+        "-S",
+        "s",
+        "-f",
+        "conf",
+        "new-session",
+        "-s",
+        "main",
+        "-n",
+        "one"
+      ],
+      "source": "gnu",
+      "fixture": "mouse-select",
+      "env": {
+        "SHELL": "/bin/sh",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "[main] 0:one*",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "\u0002:"
+        },
+        {
+          "wait": ":",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "respawn-pane -k 'seq 101 120; cat'"
+        },
+        {
+          "wait": ":respawn-pane -k 'seq 101 120; cat'",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "wait": "120",
+          "row": 20,
+          "any_col": true
+        },
+        {
+          "send": "\u0002:"
+        },
+        {
+          "wait": ":",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "split-window -h 'seq 201 220; cat'"
+        },
+        {
+          "wait": ":split-window -h 'seq 201 220; cat'",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "wait": "220",
+          "row": 20,
+          "any_col": true
+        },
+        {
+          "wait": "│",
+          "row": 5,
+          "col": 41
+        },
+        {
+          "send": "\u001b[<0;2;3M\u001b[<32;3;5M\u001b[<32;50;6M\u001b[<0;50;6m"
+        },
+        {
+          "wait": "[main] 0:one*",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "\u0002:"
+        },
+        {
+          "wait": ":",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "list-buffers"
+        },
+        {
+          "wait": ":list-buffers",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "wait": "[0/0]",
+          "row": 1,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "send": "\u001b[<0;43;8M\u001b[<32;44;9M\u001b[<32;43;10M\u001b[<0;43;10m"
+        },
+        {
+          "wait": "[main] 0:one*",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "\u0002:"
+        },
+        {
+          "wait": ":",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "list-buffers"
+        },
+        {
+          "wait": ":list-buffers",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "wait": "[0/0]",
+          "row": 1,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "send": "\u001b[<0;41;12M\u001b[<32;45;12M\u001b[<32;30;12M\u001b[<0;30;12m"
+        },
+        {
+          "wait": "│",
+          "row": 5,
+          "col": 30
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0002:"
+        },
+        {
+          "wait": ":",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "kill-server"
+        },
+        {
+          "wait": ":kill-server",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
       "id": "pipe-pane",
       "argv": [
         "-S",
@@ -6265,7 +6608,7 @@
         "save-buffer",
         "-b",
         "work",
-        "none/file",
+        "/none/file",
         ";",
         "delete-buffer",
         "-b",

@@ -1,0 +1,25 @@
+%begin T N 0
+%end T N 0
+%session-changed $0 main
+%begin T N 1
+%end T N 1
+%paste-buffer-changed false
+%begin T N 1
+%end T N 1
+%exit
+%window-add @9
+
+%end T N 1
+%begin T N 1
+%end T N 1
+%begin T N 1
+%end T N 1
+%exit
+%window-add @9
+%end T N 1
+%end T N 1
+%begin T N 1
+29nd 1 1 1
+%end T N 1
+%exit
+status 0

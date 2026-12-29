@@ -28,6 +28,11 @@ control-sizes	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e9
 control-clients	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
 control-reports	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
 control-terminal	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
+control-waits	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
+control-false	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
+control-closes	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
+control-window-size	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
+mouse-select	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
 pipe-pane	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
 wait-for	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
 environment	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
@@ -96,3 +101,4 @@ capture-pending	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359
 access	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
 logs	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
 customize	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
+control-pipe	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3; manual: the original's server waits until somebody writes to the pipe, and the case never ends
