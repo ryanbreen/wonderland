@@ -6,7 +6,7 @@ Change a password or inspect its status.
 
 Compared with **shadow-utils 4.17.5**, the version in Debian 13, in all of its [12 test cases](../../userland/passwd/suite).
 
-**[Where it works](#where-it-works):** Linux: yes · macOS: only other trees (`-R`) · FreeBSD: only other trees (`-R`) · Breenix: yes
+**[Where it works](#where-it-works):** Linux: yes · macOS: only other trees (`-R`) · FreeBSD: yes · Breenix: yes
 
 > [!NOTE]
 > **What's missing:** PAM. The yescrypt hashes that Debian makes need [another program](../../README.md#passwords-of-debian).
@@ -126,5 +126,11 @@ Without LOGIN, passwd sets the password of the caller, or shows the caller's ent
 ## Where it works
 
 On macOS the accounts are not in `/etc/passwd`, so passwd refuses there with status 1, unless `-R` or `-P` names another tree. Apple's tools for accounts are dscl(1) and sysadminctl(8).
+
+FreeBSD has its accounts in `/etc/master.passwd`, which has the hash too, and no `/etc/shadow`. passwd and the other commands for accounts here write that file: a new one beside it, under the lock that pw(8) and [vipw(8)](vipw.md) take, and pwd\_mkdb(8) makes the databases and `/etc/passwd` of it. The old file stays until the new one is whole. If `pwd_mkdb` does not take the new one, nothing changes.
+
+A new password is hashed as `passwd_format` of the class default in login.conf(5) says. For md5 and des, which are too weak, and for yescrypt, which crypt(3) there does not know, it is SHA512. A password of more than 127 bytes is refused. passwordtime of the class says when a new password has to be changed.
+
+passwd `-l` puts \*LOCKED\* before the hash, as pw(8) does. That stops every kind of login there, also one with a key, where the lock of shadow(5) stops only the password. master.passwd(5) has no field for the least and the greatest age of a password, the days of a warning, and the days until an account is inactive, so options that set these are refused.
 
 [Manual page](../../userland/man/pages/man1/passwd.1) · [All commands](README.md)

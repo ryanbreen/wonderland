@@ -5,8 +5,8 @@ list	golden	x86_64
 list-after-arch	golden	x86_64
 list-then-show	golden	x86_64
 unknown-arch	golden	x86_64
-unknown-arch	macos-x86_64-unsupported	host lacks the facility
-unknown-arch	freebsd-x86_64-unsupported	host lacks the facility
+unknown-arch	macos-unsupported	host lacks the facility
+unknown-arch	freebsd-unsupported	host lacks the facility
 show	macos-unsupported	host lacks the facility
 show	freebsd-unsupported	host lacks the facility
 show-then-list	macos-unsupported	host lacks the facility

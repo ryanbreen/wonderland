@@ -141,4 +141,6 @@ On macOS the accounts are not in `/etc/passwd`, so usermod refuses there with st
 
 On Linux, an ID or a name is taken too if another source of `/etc/nsswitch.conf` has it, such as a directory. If one cannot be asked, usermod says so in one warning and goes on, so the name or the ID can be another account's too. [id(1)](id.md) says how each source is asked, and when one cannot be. With `-R` or `-P` only the files of that tree count.
 
+On FreeBSD usermod changes `/etc/master.passwd`, and pwd\_mkdb(8) makes the databases of it. [passwd(1)](passwd.md) says more under [Where it works](#where-it-works). `-L` puts \*LOCKED\* before the hash, which stops a login with a key too. `-f` is refused, because the file has no field for it.
+
 [Manual page](../../userland/man/pages/man8/usermod.8) · [All commands](README.md)

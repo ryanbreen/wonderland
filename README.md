@@ -130,7 +130,7 @@ the project's test tools and shared libraries.
 | **iputils** | 5 | [`arping`](docs/commands/arping.md) [`clockdiff`](docs/commands/clockdiff.md) [`ping`](docs/commands/ping.md) [`ping6`](docs/commands/ping6.md) [`tracepath`](docs/commands/tracepath.md) |
 | **traceroute** | 1 | [`traceroute`](docs/commands/traceroute.md) |
 | **wtmpdb** | 1 | [`last`](docs/commands/last.md) |
-| **GNU Inetutils**<br>`ftpd` serves only anonymous clients on macOS and FreeBSD | 6 | [`ftp`](docs/commands/ftp.md) [`ftpd`](docs/commands/ftpd.md) [`inetd`](docs/commands/inetd.md) [`syslogd`](docs/commands/syslogd.md) [`telnet`](docs/commands/telnet.md) [`telnetd`](docs/commands/telnetd.md) |
+| **GNU Inetutils**<br>`ftpd` serves only anonymous clients on macOS | 6 | [`ftp`](docs/commands/ftp.md) [`ftpd`](docs/commands/ftpd.md) [`inetd`](docs/commands/inetd.md) [`syslogd`](docs/commands/syslogd.md) [`telnet`](docs/commands/telnet.md) [`telnetd`](docs/commands/telnetd.md) |
 | **BIND 9**<br>DNS lookups | 3 | [`dig`](docs/commands/dig.md) [`host`](docs/commands/host.md) [`nslookup`](docs/commands/nslookup.md) |
 | **whois** | 2 | [`mkpasswd`](docs/commands/mkpasswd.md) [`whois`](docs/commands/whois.md) |
 | **OpenBSD netcat** | 1 | [`nc`](docs/commands/nc.md) |
@@ -426,14 +426,16 @@ either, it isn't here.
 |---|---|---|---|---|
 | [`ps`](docs/commands/ps.md), [`top`](docs/commands/top.md) | yes | with fewer fields | with fewer fields | yes |
 | [`free`](docs/commands/free.md), [`ss`](docs/commands/ss.md), [`vmstat`](docs/commands/vmstat.md) | yes | no | yes | yes |
-| [`ip`](docs/commands/ip.md), [`ifconfig`](docs/commands/ifconfig.md), [`route`](docs/commands/route.md), [`arp`](docs/commands/arp.md) | yes | no | no | yes |
-| [`sudo`](docs/commands/sudo.md), [`su`](docs/commands/su.md), [`login`](docs/commands/login.md) | yes | no | cannot check the system's passwords | yes |
-| [`passwd`](docs/commands/passwd.md), [`useradd`](docs/commands/useradd.md), [`logoutd`](docs/commands/logoutd.md) | yes | only other trees (`-R`) | only other trees (`-R`) | yes |
-| [`sshd`](docs/commands/sshd.md) | yes | only checks its settings | only checks its settings | yes |
+| [`ip`](docs/commands/ip.md), [`ifconfig`](docs/commands/ifconfig.md), [`arp`](docs/commands/arp.md) | yes | no | no | yes |
+| [`route`](docs/commands/route.md) | yes | no | only shows the routes | yes |
+| [`sudo`](docs/commands/sudo.md), [`su`](docs/commands/su.md), [`login`](docs/commands/login.md) | yes | no | yes, without PAM | yes |
+| [`passwd`](docs/commands/passwd.md), [`useradd`](docs/commands/useradd.md) | yes | only other trees (`-R`) | yes | yes |
+| [`logoutd`](docs/commands/logoutd.md) | yes | only other trees (`-R`) | only other trees (`-R`) | yes |
+| [`sshd`](docs/commands/sshd.md) | yes | only checks its settings | yes, without PAM | yes |
 | [`shutdown`](docs/commands/shutdown.md), [`reboot`](docs/commands/reboot.md), [`halt`](docs/commands/halt.md), [`poweroff`](docs/commands/poweroff.md), [`telinit`](docs/commands/telinit.md) | yes | no | no | yes |
 | [`lsusb`](docs/commands/lsusb.md) | yes | no | no | yes |
 | [`watchdog`](docs/commands/watchdog.md) | yes | only without a restart (`-q`) | only without a restart (`-q`) | yes |
-| [`ftpd`](docs/commands/ftpd.md) | yes | only anonymous clients | only anonymous clients | yes |
+| [`ftpd`](docs/commands/ftpd.md) | yes | only anonymous clients | yes, without PAM | yes |
 | [`stdbuf`](docs/commands/stdbuf.md) | yes | only for Wonderland's commands | only for Wonderland's commands | yes |
 | [`loadkeys`](docs/commands/loadkeys.md) | yes | only checks and converts keymaps | only checks and converts keymaps | yes |
 | [`dumpkeys`](docs/commands/dumpkeys.md) | yes | no | no | yes |
@@ -444,8 +446,8 @@ either, it isn't here.
 | [`beep`](docs/commands/beep.md) | yes | only the terminal's bell | only the terminal's bell | yes, with a sound device |
 | [`tones`](docs/commands/tones.md) | no | no | no | yes, with a sound device |
 
-Where the table says no, a command cannot do its main job. FreeBSD keeps its
-accounts and passwords in `master.passwd`, which none of these commands reads or changes.
+Where the table says no, a command cannot do its main job. Without PAM, a rule or a second
+factor from FreeBSD's `/etc/pam.d` does not hold for these commands.
 
 ## How it was built and tested
 

@@ -175,7 +175,8 @@ macos/Entry: <utmpx user=ut_user id=ut_id line=ut_line pid=ut_pid kind=ut_type s
     micros=ut_tv.tv_usec padding=- host=ut_host
 freebsd/Entry: <utmpx kind=ut_type seconds=ut_tv.tv_sec micros=ut_tv.tv_usec
     id=ut_id pid=ut_pid user=ut_user line=ut_line
-    host=ut_host
+    host=ut_host spare=__ut_spare
+freebsd/Range: spacectl_range start=r_offset len=r_len
 cgroup.rs/Instruction: bpf_insn code registers=- offset=off value=imm
 privilege.rs/Instruction: sock_filter code jump_true=jt jump_false=jf value=k
 privilege.rs/Program: sock_fprog len filter

@@ -4,9 +4,9 @@
 
 Run a shell or a command as another user.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in 18 of its [19 test cases](../../userland/su/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in 18 of its [20 test cases](../../userland/su/suite).
 
-**[Where it works](#where-it-works):** Linux: yes · macOS: no · FreeBSD: cannot check the system's passwords · Breenix: yes
+**[Where it works](#where-it-works):** Linux: yes · macOS: no · FreeBSD: yes, without PAM · Breenix: yes
 
 > [!NOTE]
 > **What's missing:** PAM. The yescrypt hashes that Debian makes need [another program](../../README.md#passwords-of-debian).
@@ -125,5 +125,13 @@ The status of the shell or command, 128 plus the signal number if a signal ended
 ## Where it works
 
 On macOS su refuses at the start with status 1. Passwords and sessions belong to Apple's own login system there. Use Apple's su(1).
+
+FreeBSD has its accounts in `/etc/master.passwd`, and su checks the password there. It knows the hashes of crypt(3): SHA512, SHA256, bcrypt, MD5, and DES. An account that pw(8) has locked (\*LOCKED\*), or whose time in the field expire is over, is refused as expired, also when root asks and also after a right password. A password whose time in the field change is over has to be changed first.
+
+The rules of who may do what are those above, and not those of FreeBSD's own su in one point: that one lets only members of the group wheel become root. Here whoever knows root's password may, in wheel or not. Where that is not wanted, do not install this su set-user-ID.
+
+There is no PAM in this su. FreeBSD's own su follows `/etc/pam.d/su`, and that is where its rule for wheel comes from. Nothing in `/etc/pam.d` or `/etc/login.access` counts here, so a second factor, or a rule for a group, that is set there does not hold for this su.
+
+The class of the user in login.conf(5) sets the limits, the priority, the umask, the environment, and the PATH. There is no `/etc/login.defs`, no `/etc/default`, and no [limits.conf(5)](limits.conf.5.md) at first. If they are there, they count as above, and the class counts before UMASK.
 
 [Manual page](../../userland/man/pages/man1/su.1) · [All commands](README.md)

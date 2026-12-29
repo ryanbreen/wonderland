@@ -6,6 +6,8 @@ Write the database of path names that locate reads.
 
 Compared with **GNU Findutils 4.10.0**, the version in Debian 13, in 14 of its [16 test cases](../../userland/updatedb/suite).
 
+[Where it works](#where-it-works) says how the systems differ.
+
 ## Usage
 
 ```
@@ -64,6 +66,10 @@ When the search cannot start, for example because the user is unknown or an opti
 With a `-regextype` whose groups have no backslashes, such as posix-extended, Debian's updatedb leaves out none of the `--prunepaths`. This one leaves them out.
 
 Debian's updatedb takes a \* in a list as a pattern for file names, starts [su(1)](su.md) for the user of `--localuser`, which asks others than root for a password, and adds what a command of `-exec` prints to the database. This one prints that to standard output.
+
+## Where it works
+
+FreeBSD and macOS have no `/var/cache/locate` at first, and updatedb makes it, with the mode 0755. FreeBSD's own database, `/var/db/locate.database`, is of another form, and locate here does not read it. updatedb looks for the files itself, and starts no [find(1)](find.md).
 
 ## Related
 

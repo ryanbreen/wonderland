@@ -56,4 +56,6 @@ On macOS the accounts are not in `/etc/passwd`, so groupadd refuses there with s
 
 On Linux, an ID or a name is taken too if another source of `/etc/nsswitch.conf` has it, such as a directory. If one cannot be asked, groupadd says so in one warning and goes on, so the name or the ID can be another account's too. [id(1)](id.md) says how each source is asked, and when one cannot be. With `-R` or `-P` only the files of that tree count.
 
+On FreeBSD groupadd changes `/etc/group` under the lock of pw(8). There is no gshadow(5).
+
 [Manual page](../../userland/man/pages/man8/groupadd.8) · [All commands](README.md)

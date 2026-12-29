@@ -6,7 +6,7 @@ Serve SSH logins, commands, file transfers, and forwarding.
 
 Compared with **OpenSSH 10.0p1**, the version in Debian 13, in 43 of its [44 test cases](../../userland/sshd/suite).
 
-**Where it works:** Linux: yes · macOS: only checks its settings · FreeBSD: only checks its settings · Breenix: yes
+**[Where it works](#where-it-works):** Linux: yes · macOS: only checks its settings · FreeBSD: yes, without PAM · Breenix: yes
 
 > [!NOTE]
 > **What's missing:** Logins with security keys or through PAM, and tunnels. The yescrypt hashes that Debian's `passwd` makes need [another program](../../README.md#passwords-of-debian). `sshd` warns about a setting that it cannot carry out, or refuses to start with it. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. [Limits](#limits) has more.
@@ -14,7 +14,7 @@ Compared with **OpenSSH 10.0p1**, the version in Debian 13, in 43 of its [44 tes
 > [!WARNING]
 > This server has had no outside audit. Do not rely on it to protect secrets, and do not put it in place of the system's own.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Configuration](#configuration) · [Exit status](#exit-status) · [Files](#files) · [Limits](#limits) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Configuration](#configuration) · [Exit status](#exit-status) · [Files](#files) · [Where it works](#where-it-works) · [Limits](#limits) · [Related](#related)
 
 ## Examples
 
@@ -76,7 +76,7 @@ The file of PidFile has the process ID of the server while it runs. SIGTERM and 
 
 At SIGHUP sshd starts itself again, with the same arguments and process ID, and so it reads its configuration again and takes a new program that was installed in its place. Connections that are open go on with the old configuration, and those that have not logged in yet still count for MaxStartups and PerSourceMaxStartups. The penalties of PerSourcePenalties are forgotten. For a moment nobody can connect. sshd writes PidFile again. With a mistake in the configuration the server ends, says why in its log, and leaves no PidFile, as OpenSSH's does, so check the file with `-t` first. When the program, or without `-D` the folder in which sshd was started, is no longer there under its name, the server says so in its log, and goes on with its old settings. Names of files in the arguments that do not begin with / still work after SIGHUP. OpenSSH's sshd ends with such a name, unless `-D` keeps it in its folder.
 
-Serving connections needs Linux or Breenix. On other systems sshd reads its options, configuration, and host keys, and only `-t`, `-T`, and `-G` are useful.
+Serving connections needs Linux, FreeBSD, or Breenix. On macOS sshd reads its options, configuration, and host keys, and only `-t`, `-T`, and `-G` are useful. [Where it works](#where-it-works) says what is different on FreeBSD.
 
 A server for everyone needs root. One that another account runs lets in that account and no other, and only with a key, because it cannot read shadow(5). It needs a host key of its own, a port from 1024 on, and a PidFile that it can write, or none. When the account has expired or its password is too old, it does not know that and lets it in, as OpenSSH's does. It records nothing in utmp(5), and has no ChrootDirectory.
 
@@ -223,6 +223,16 @@ Breenix's sshd takes two more options, which its own tests use. Other systems re
 
 - **`/etc/security/limits.conf`**, **`/etc/security/limits.d/*.conf`**\
   The limits of each connection, also of one that only forwards ports, and how many sessions the user can have. A client with too many reads so on its standard output, and the session ends with the status 254. So does one whose priority or root directory cannot be set. Neither can forward anything, and sshd says in its log why. With another root directory from there, ChrootDirectory is a path in it, and so are those of forwarded Unix sockets and of the socket of the client's agent. SFTP starts there only if nobody but root can change that directory. Only a server that runs as root reads the files. See [limits.conf(5)](limits.conf.5.md).
+
+## Where it works
+
+On FreeBSD sshd takes keys and passwords, and it checks accounts and passwords in `/etc/master.passwd`, as [login(1)](login.md) says under [Where it works](#where-it-works). An account that pw(8) has locked, or whose time is over, is refused, with a key too. The class of the user in login.conf(5) sets the limits, the priority, the umask, and the environment, and says when and from where a user can log in. Sessions are recorded in utmpx(5).
+
+There is no PAM there either. The system's own sshd follows `/etc/pam.d/sshd`, and nothing in `/etc/pam.d` or `/etc/login.access` counts here. A second factor that is set there does not hold for this server.
+
+The defaults are those of the system's sshd: PasswordAuthentication is no and KbdInteractiveAuthentication yes, so ssh asks for a password by the second way, PermitRootLogin is no, XAuthLocation is `/usr/local/bin/xauth`, and PidFile is `/var/run/sshd.pid`. sshd reads the same `/etc/ssh/sshd_config`.
+
+The file sshd/rc.d/wonderland\_sshd of Wonderland's sources starts it with rc(8), beside the system's own sshd, on the port 2222. Put it into `/usr/local/etc/rc.d` and set `wonderland_sshd_enable` to YES with sysrc(8). The lines at its top say which other settings there are.
 
 ## Limits
 

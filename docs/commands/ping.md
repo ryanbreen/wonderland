@@ -9,7 +9,7 @@ Compared with **iputils 20240905**, the version in Debian 13, in all of its [18 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Access](#access) · [Exit status](#exit-status) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Access](#access) · [Exit status](#exit-status) · [Limits](#limits) · [Related](#related)
 
 ## Examples
 
@@ -157,16 +157,6 @@ The interrupt signal prints the totals and stops. The quit signal prints the tot
 
 `-b`, `-R`, and `-T` do nothing for an IPv6 address.
 
-## Limits
-
-These are not built, and ping says so and exits with status 2: flow labels (`-F`), node information queries (`-N`), time stamps from hosts that you name (`-T tsprespec`), and a path of several hosts for the requests to take.
-
-With `-v`, the reference also shows its sockets and what the name lookup gave. With `-r` and a host that no attached network has, it waits without a word, and this ping reports each request that cannot be sent.
-
-If `/etc/hosts` has only addresses of the other kind for a host, the reference fails with `-4` or `-6`. This ping asks the name servers then.
-
-macOS and FreeBSD have no setting for `-M` and `-m`. Breenix takes the mark of `-m`, but no route goes by it.
-
 ## Access
 
 The system must allow an ICMP datagram socket, or a raw one, which needs privilege. On Linux the setting net.ipv4.ping\_group\_range says who may open the first kind. FreeBSD has only the raw one, so there ping needs root. `-m` needs privilege too. Without it, ping says so, and goes on without the mark.
@@ -183,6 +173,16 @@ The system must allow an ICMP datagram socket, or a raw one, which needs privile
   Another error, such as a usage error or an unknown host. Also a bad value for `-M`, `-p`, `-Q`, or `-T`, and a value for `-i` or `-W` that is empty or negative, contains nan or inf, or is 2147483.648 or more. Without privilege, also more than 3 for `-l`, and an interval under 0.002 seconds, or under 1 second for a multicast or broadcast address.
 
 Other text in a value for `-i` or `-W` is not an error. ping prints a warning, uses the number that the value starts with, or 0 if it starts with none, and goes on, so the status can still be 0. For example, `-W 1x` waits one second, and `-W invalid` sets no limit.
+
+## Limits
+
+These are not built, and ping says so and exits with status 2: flow labels (`-F`), node information queries (`-N`), time stamps from hosts that you name (`-T tsprespec`), and a path of several hosts for the requests to take.
+
+With `-v`, the reference also shows its sockets and what the name lookup gave. With `-r` and a host that no attached network has, it waits without a word, and this ping reports each request that cannot be sent.
+
+If `/etc/hosts` has only addresses of the other kind for a host, the reference fails with `-4` or `-6`. This ping asks the name servers then.
+
+macOS has no setting for `-M` and `-m`, and FreeBSD none for `-m`. Breenix takes the mark of `-m`, but no route goes by it. On FreeBSD `-M` do and `-M` probe forbid fragments, and `-M` want and `-M` dont allow them. FreeBSD does not say which size a path allows.
 
 ## Related
 

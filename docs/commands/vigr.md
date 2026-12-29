@@ -44,4 +44,6 @@ An edit of one group file carries its member lists over to the other. When both 
 
 On macOS the accounts are not in `/etc/passwd`, so vigr refuses there with status 1, unless `-R` names another tree. Apple's tools for accounts are dscl(1) and sysadminctl(8).
 
+On FreeBSD vigr takes the lock of pw(8). There is no gshadow(5).
+
 [Manual page](../../userland/man/pages/man8/vigr.8) · [All commands](README.md)

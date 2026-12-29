@@ -33,3 +33,6 @@ Use an offline account tree owned by the caller.
 On macOS the accounts are not in /etc/passwd, so vipw refuses there with status 1,
 unless \-R names another tree.
 Apple's tools for accounts are dscl(1) and sysadminctl(8).
+.PP
+On FreeBSD vipw edits /etc/master.passwd, with all ten fields, and pwd_mkdb(8) makes the databases of it. It takes no file with
+a line that is no record, two lines of one name, or no user ID 0. passwd(1) says more under HOSTS.

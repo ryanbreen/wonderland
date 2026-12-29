@@ -359,6 +359,9 @@ def root_changes_the_rest():
     assert row("newbie")[1:2] + row("newbie")[4:7] == ["*", "", "0", "0"] and row("newbie")[9] == "/bin/sh"
     assert "ours" in sh("id", "-Gn", "newbie").stdout
     ours("gpasswd", "-d", "newbie", "ours")
+    # There is no place for these, so they are not passed over.
+    for words in (["-A", "una"], ["-r"], ["-R"]):
+        assert "no administrators or password" in ours("gpasswd", *words, "ours", check=False).stderr
     assert re.search(r"^ours:\*:\d+:$", Path("/etc/group").read_text(), re.M)
     ours("userdel", "-r", "newbie")
     ours("groupdel", "ours")

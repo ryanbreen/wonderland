@@ -7,15 +7,16 @@ itself and follow the [breplay guide](../../tools/breplay/README.md). The
 [observations](#probe-record) hold for any such machine.
 
 Use a virtual machine that holds nothing you need, and an account without
-privileges for every suite except [chroot](#chroot-in-a-temporary-jail). The
+privileges for every suite except [chroot](#chroot-in-a-temporary-jail) and the
+[cases for root](#the-cases-for-root). The
 virtual machine is what keeps the suites away from your files. The runner starts
 a new session, caps CPU time, file size, process count, and address space, and
 gives each case private scratch space, but it does not confine access to the file
 system to that directory.
 
 The examples below take the SSH destination from `guest`, for example
-`guest=replay@freebsd.example`. The runs recorded here used a machine with four
-virtual processors, 8 GiB of memory, and a 40 GiB UFS disk.
+`guest=replay@freebsd.example`. The runs recorded here used machines with four
+or eight virtual processors, 8 or 12 GiB of memory, and a UFS disk of at least 40 GiB.
 
 ## Set up a machine
 
@@ -28,6 +29,10 @@ On 2026-12-17 that entry was
 ```text
 e07479cac65f61f44623b3251aeae53223887e0fc2347d84ed190f01e9d1425b
 ```
+
+On an ARM64 Mac, the image for ARM64 runs at full speed:
+`releases/VM-IMAGES/15.2-RELEASE/aarch64/Latest/FreeBSD-15.2-RELEASE-arm64-aarch64-BASIC-CLOUDINIT-ufs.qcow2.xz`,
+with the `CHECKSUM.SHA256` beside it.
 
 `scripts/freebsd-seed.py` writes the seed. Set `account` to a new name for the
 unprivileged account, `identity` to the private half of your Ed25519 login key,
@@ -43,6 +48,9 @@ python3 scripts/freebsd-seed.py target/seed "$account" "$identity.pub" "$signer.
 xorriso -as mkisofs -R -J -V cidata -o target/seed.iso target/seed
 shasum -a 256 scripts/freebsd-chroot-jail.sh
 ```
+
+With `--root`, the seed also lets the login key in as root, which the
+[cases for root](#the-cases-for-root) and the tests of accounts and of sshd need.
 
 Attach the image and `target/seed.iso` to a new virtual machine in the way your
 hypervisor asks for, with UEFI Secure Boot off, and watch its serial console
@@ -106,6 +114,9 @@ cargo build --manifest-path userland/Cargo.toml --target "$target" \
   --release --locked --bins "$@"
 ```
 
+For ARM64, use `aarch64-unknown-freebsd` in the place of `x86_64-unknown-freebsd`, also in the names of the
+variables (`CARGO_TARGET_AARCH64_UNKNOWN_FREEBSD_LINKER`) and in `--target` for Clang.
+
 The [core build record](freebsd-15.2/core.txt) lists the 161 executables
 linked for this release. Only run artifacts that passed the dependency
 and identity checks. Name the commands and required siblings. The build
@@ -152,6 +163,30 @@ of the account's processes, which an unprivileged account cannot undo.
 The runner first lists the account's processes with ps(1). It requires PID,
 PPID, UID, and RUID on each row and runs the case only when the account's
 processes are the runner, its login ancestors, and the probe.
+
+### The cases for root
+
+These need a machine that is thrown away afterward, whose root lets your key in. Stage all
+programs in one folder and the suites in another, as for `--all`, and then
+
+```sh
+root_guest=root@freebsd.example
+ssh "$root_guest" 'pw groupadd adm; pw groupadd users; echo "127.0.0.1 $(hostname)" >> /etc/hosts'
+ssh "$root_guest" ./breplay --root --all bin userland work-root
+```
+
+runs what the ordinary account could not. [The guide to the runner](../../tools/breplay/README.md#root-on-freebsd)
+says what it changes. Two more tests need such a machine, with Python 3 and the FreeBSD builds of the
+programs that they name in one folder. Each makes its own accounts and passwords:
+
+```sh
+ssh "$root_guest" python3 freebsd.py bin --throwaway
+```
+
+* `userland/crates/bu-login/tests/freebsd.py` tries su, sudo, login, and the commands for accounts, as
+  root and as ordinary users, and reads what they wrote with the system's own programs.
+* `userland/sshd/suite/freebsd.py` logs in to our sshd with the system's own ssh and sftp, by
+  key and by password, with terminals, several sessions, and forwarding, and starts it with rc(8).
 
 ### Chroot in a temporary jail
 

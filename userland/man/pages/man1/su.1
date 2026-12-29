@@ -88,6 +88,21 @@ The other files in /etc/security do not take effect.
 .SH HOSTS
 On macOS su refuses at the start with status 1. Passwords and sessions belong to
 Apple's own login system there. Use Apple's su(1).
+.PP
+FreeBSD has its accounts in /etc/master.passwd, and su checks the password there. It knows the hashes of
+crypt(3): SHA512, SHA256, bcrypt, MD5, and DES. An account that pw(8) has locked (*LOCKED*), or whose time in
+the field expire is over, is refused as expired, also when root asks and also after a right password. A
+password whose time in the field change is over has to be changed first.
+.PP
+The rules of who may do what are those above, and not those of FreeBSD's own su in one point: that one lets only
+members of the group wheel become root. Here whoever knows root's password may, in wheel or not. Where that
+is not wanted, do not install this su set\-user\-ID.
+.PP
+There is no PAM in this su. FreeBSD's own su follows /etc/pam.d/su, and that is where its rule for wheel comes from. Nothing in
+/etc/pam.d or /etc/login.access counts here, so a second factor, or a rule for a group, that is set there does not hold for this su.
+.PP
+The class of the user in login.conf(5) sets the limits, the priority, the umask, the environment, and the PATH. There is
+no /etc/login.defs, no /etc/default, and no limits.conf(5) at first. If they are there, they count as above, and the class counts before UMASK.
 .SH SECURITY
 This command has had no outside audit. Outside Breenix, do not install it set\-user\-ID or set\-group\-ID, and do not put it in place of the system's own.
 .SH EXAMPLES

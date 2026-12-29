@@ -128,6 +128,9 @@ On Linux, an ID or a name is taken too if another source of /etc/nsswitch.conf h
 directory. If one cannot be asked, useradd says so in one warning and goes on, so the name or the ID can
 be another account's too. id(1) says how each source is asked,
 and when one cannot be. With \-R or \-P only the files of that tree count.
+.PP
+On FreeBSD useradd changes /etc/master.passwd, and pwd_mkdb(8) makes the databases of it. passwd(1) says more under HOSTS.
+The class of a new account is empty, which stands for default. \-f is refused, because the file has no field for it.
 .SH EXAMPLE
 Make an account with a home directory, a shell, and a second group.
 .EX

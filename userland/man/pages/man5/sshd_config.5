@@ -475,6 +475,9 @@ The log has SHA\-256 fingerprints.
 .TP
 .BR IPQoS ", " ModuliFile ", " SecurityKeyProvider ", " SshdSessionPath ", " SshdAuthPath
 .TP
+.BR UseBlocklist " yes"
+Only FreeBSD's sshd has this keyword, and only there is it known. sshd tells blocklistd(8) nothing.
+.TP
 .BR StrictModes " no"
 sshd always checks the modes and owners of key files.
 .PP
@@ -495,6 +498,9 @@ Options that sftp\-server(8) refuses.
 .PP
 An unknown keyword, a value that is not one, and a Match block with a keyword
 that is for the whole server stop the start too, as in OpenSSH.
+.SH HOSTS
+On FreeBSD some defaults are other ones, as the sshd of that system has them: UsePAM yes, PasswordAuthentication no, PermitRootLogin no,
+PidFile /var/run/sshd.pid, and XAuthLocation /usr/local/bin/xauth. sshd(8) says more under HOSTS.
 .SH EXAMPLES
 Keys only, and no login of root:
 .IP

@@ -229,8 +229,9 @@ this ping reports each request that cannot be sent.
 If /etc/hosts has only addresses of the other kind for a host, the reference
 fails with \-4 or \-6. This ping asks the name servers then.
 .PP
-macOS and FreeBSD have no setting for \-M and \-m. Breenix takes
-the mark of \-m, but no route goes by it.
+macOS has no setting for \-M and \-m, and FreeBSD none for \-m. Breenix takes
+the mark of \-m, but no route goes by it. On FreeBSD \-M do and \-M probe forbid
+fragments, and \-M want and \-M dont allow them. FreeBSD does not say which size a path allows.
 .SH EXAMPLE
 Ask a host four times for an answer.
 .EX

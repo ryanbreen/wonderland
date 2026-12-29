@@ -92,7 +92,9 @@ The program's own status. 1 for a mistake in the arguments, 126 when the program
 
 ## Where it works
 
-On macOS the user and group options work, and names come from the directory service. The kernel keeps the effective group ID as the first supplementary group, so `--clear-groups` leaves that one. It holds 16 groups. `--init-groups` also gives the user those after the sixteenth, and `--groups` fails with more. Capabilities, securebits, `--nnp`, Landlock, seccomp, and the parent death signal belong to Linux, and those options fail elsewhere.
+On macOS the user and group options work, and names come from the directory service. The kernel keeps the effective group ID as the first supplementary group, so `--clear-groups` leaves that one. It holds 16 groups. `--init-groups` also gives the user those after the sixteenth, and `--groups` fails with more. Capabilities, securebits, Landlock, seccomp, and the parent death signal belong to Linux, and those options fail elsewhere. So does `--nnp` on macOS.
+
+On FreeBSD `--nnp` works too, by procctl(2).
 
 ## Related
 

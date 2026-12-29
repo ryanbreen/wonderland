@@ -64,4 +64,6 @@ On Linux, a group also stays if it is the primary group of an account that anoth
 
 If a source cannot be asked, the account goes, and the group stays with a warning. With `-r` userdel then changes nothing and ends with an error if there is a home to remove. If the home does not exist, the account goes with `-r` too, with status 0. `-f` removes the group all the same, and the home too if no source that answered has an account that shares it. [id(1)](id.md) says how each source is asked. A directory, such as ldap, sss, or nis, need not list all of its accounts, so it counts here as one that cannot be asked. With `-R` or `-P` only the files of that tree count.
 
+On FreeBSD userdel changes `/etc/master.passwd`, and pwd\_mkdb(8) makes the databases of it. [passwd(1)](passwd.md) says more under [Where it works](#where-it-works).
+
 [Manual page](../../userland/man/pages/man8/userdel.8) · [All commands](README.md)

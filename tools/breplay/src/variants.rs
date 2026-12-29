@@ -226,12 +226,7 @@ pub fn load<'a>(dir: &Path, suite: &'a Suite) -> Result<BTreeMap<&'a str, Varian
                 let reason = Reason::parse(reason)
                     .ok_or_else(|| format!("{id}: unknown reason {reason:?}"))?;
                 let os = field.strip_suffix("-unsupported");
-                let own = |os: &str| match os.strip_prefix(env::consts::OS) {
-                    Some("") => true,
-                    Some(rest) => rest.strip_prefix('-') == Some(env::consts::ARCH),
-                    None => false,
-                };
-                if os.is_none_or(own) {
+                if os.is_none_or(|os| os == env::consts::OS) {
                     if variant.unsupported.is_some() && variant.reason_of_host == os.is_some() {
                         return Err(format!("{id}: more than one reason").into());
                     }

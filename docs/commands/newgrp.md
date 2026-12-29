@@ -34,4 +34,6 @@ With no group, return to the primary group. Nonmembers must supply a valid group
 
 On macOS the accounts are not in `/etc/passwd`, so newgrp refuses there with status 1. Apple's tools for accounts are dscl(1) and sysadminctl(8).
 
+On FreeBSD newgrp takes the members of a group from `/etc/group`. There is no gshadow(5).
+
 [Manual page](../../userland/man/pages/man1/newgrp.1) · [All commands](README.md)
