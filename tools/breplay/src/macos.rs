@@ -164,8 +164,8 @@ pub fn command(
         // -t opens the port of the configuration, and closes it again.
         profile.push_str(r#"(allow network-bind network-inbound (local ip "*:18099"))"#);
     }
-    if program == "ssh-agent" {
-        // The agent listens at a socket in the case's own folder.
+    if matches!(program, "ssh-agent" | "tmux") {
+        // The agent and the server listen at a socket in the case's own folder.
         profile.push_str(
             r#"(allow network-bind network-inbound (local unix-socket (subpath (param "CASE"))))
             (allow network-outbound (remote unix-socket (subpath (param "CASE"))))"#,
@@ -276,6 +276,12 @@ pub fn command(
     if program == "syslogd" && matches!(case.id.as_str(), "route" | "inet") {
         // The fixture sends to its own pathname inside the case directory.
         profile.push_str(r#"(allow network-bind network-outbound (subpath (param "CASE")))"#);
+    }
+    if program == "tcpdump" && matches!(case.id.as_str(), "names" | "ports") {
+        // The names of this host and of its services stand in the output, or in the filter.
+        profile.push_str(
+            r#"(allow file-read-data (literal "/private/etc/hosts") (literal "/private/etc/services"))"#,
+        );
     }
     if matches!(program, "newgrp" | "sg" | "pwck") {
         // The group is looked up in the group file before any privilege check.

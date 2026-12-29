@@ -1,0 +1,11 @@
+bind-key -T prefix r source-file ./.tmux.conf \; display-message Reloaded!
+bind-key -T prefix | split-window -h -c "#{pane_current_path}"
+bind-key -T prefix - split-window -v
+bind-key -r -T prefix H resize-pane -L 5
+bind-key -T prefix X kill-pane \; display-message "its gone"
+bind-key -T prefix \; last-pane
+bind-key -T prefix \# list-buffers
+bind-key -T mine a switch-client -T root
+bind-key -T root M-Left select-pane -L
+bind-key -T root C-Space if-shell -F "#{pane_in_mode}" { send-keys q } { copy-mode }
+bind-key -T copy-mode-vi y send-keys -X copy-pipe-and-cancel "xclip -in -selection clipboard"

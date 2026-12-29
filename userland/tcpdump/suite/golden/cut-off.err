@@ -1,0 +1,2 @@
+reading from file cut.pcap, link-type EN10MB (Ethernet), snapshot length 262144
+{prog}: pcap_loop: truncated dump file; tried to read 66 captured bytes, only got 60

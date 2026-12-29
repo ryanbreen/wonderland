@@ -588,6 +588,11 @@ pub fn command(
     {
         allow(&rules, Path::new("/etc/hosts"), READ_FILE)?;
     }
+    if program == "tcpdump" && matches!(&case.id[..], "names" | "ports") {
+        // The names of this host and of its services stand in the output, or in the filter.
+        allow(&rules, Path::new("/etc/hosts"), READ_FILE)?;
+        allow(&rules, Path::new("/etc/services"), READ_FILE)?;
+    }
     if cmd.get_program() != binary {
         allow(&rules, Path::new(cmd.get_program()), READ_FILE | EXECUTE)?;
     }

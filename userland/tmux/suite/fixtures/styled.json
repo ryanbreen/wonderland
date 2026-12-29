@@ -1,0 +1,5 @@
+{
+  "entries": [
+    {"path": "conf", "kind": "file", "text": "set -g default-command cat\nset -g assume-paste-time 0\nset -g base-index 1\nsetw -g pane-base-index 1\nset -g status-interval 0\nset -g status-position top\nset -g status-justify centre\nset -g status-style bg=colour235,fg=colour136\nset -g status-left-length 30\nset -g status-left \"#[fg=black,bg=green,bold] #S #[fg=green,bg=colour235,nobold]#[default]\"\nset -g status-right \"#[fg=cyan]#{?client_prefix,PREFIX,ready}#[default] %%d #(echo shell)\"\nsetw -g automatic-rename off\nsetw -g window-status-format \" #I:#W#F \"\nsetw -g window-status-current-format \"#[reverse] #I:#{=8:window_name} #[noreverse]\"\nsetw -g window-status-separator \"|\"\nset -g pane-border-status bottom\nset -g pane-border-format \" #P #{pane_width} \"\nset -g pane-active-border-style fg=colour51,bold\nset -g pane-border-style fg=colour240\nset -g pane-border-lines heavy\nset -g window-active-style bg=colour17\nset -g message-style bg=yellow,fg=black\n"}
+  ]
+}

@@ -1,0 +1,148 @@
+14:00:00.137731 ARP, Request who-has 10.0.0.2 tell 10.0.0.1, length 28
+14:00:00.275462 ARP, Reverse Reply 00:00:00:00:00:00 at 10.0.0.2, length 28
+14:00:00.413193 ARP, Unknown (7) 
+	0x0000:  0001 0800 0604 0007 0200 0000 0001 0a00  ................
+	0x0010:  0001 0000 0000 0000 0a00 0002            ............
+14:00:00.550924 ARP, Request who-has 10.0.0.2 tell 10.0.0.1, length 28
+14:00:00.688655  [|arp]
+14:00:00.826386 IP 10.0.0.1.1111 > 10.0.0.2.9999: UDP, length 5
+14:00:00.964117 IP 10.0.0.1.1111 > 10.0.0.2.9999: UDP, length 5
+14:00:01.101848 IP [total length 100 > length 33] (invalid) 10.0.0.1.1111 > 10.0.0.2.9999: UDP, length 5
+14:00:01.239579 IP 10.0.0.1.1111 > 10.0.0.2.9999: UDP, length 5
+14:00:01.377310 IP 10.0.0.1.1111 > 10.0.0.2.9999: UDP, length 5
+14:00:01.515041 IP 10.0.0.1 > 10.0.0.2:  ip-proto-255 4
+14:00:01.652772 IP 10.0.0.1 > 10.0.0.2: igmp v2 report 225.0.0.1
+14:00:01.790503 IP 10.0.0.1 > 10.0.0.2: GREv0, length 37: IP 10.0.0.1.1111 > 10.0.0.2.9999: UDP, length 5
+14:00:01.928234 IP 10.0.0.1 > 10.0.0.2: GREv0, length 8: gre-proto-0x9999
+14:00:02.065965 IP6 2001:db8::1.1 > 2001:db8::2.2: UDP, length 1
+14:00:02.203696 IP6 [header+payload length 140 > length 49] (invalid) 2001:db8::1.1 > 2001:db8::2.2: UDP, length 1
+14:00:02.341427 IP6  [version 4 != 6] (invalid)
+14:00:02.479158 IP6 fe80::1 > ff02::1: HBH ICMP6, multicast listener querymax resp delay: 10000 addr: ::, length 24
+14:00:02.616889 IP6 2001:db8::1 > 2001:db8::2: HBH 1 > 2: UDP, length 1
+14:00:02.754620 IP6 2001:db8::1 > 2001:db8::2: DSTOPT 1 > 2: UDP, length 1
+14:00:02.892351 IP6 2001:db8::1 > 2001:db8::2: RT6 (len=4, type=4, segleft=1, last-entry=1, tag=5, [0]2001:db8::9, [1]2001:db8::a) 1 > 2: UDP, length 1
+14:00:03.030082 IP6 2001:db8::1 > 2001:db8::2: frag (0|11) ICMP6, echo request, id 1, seq 2, length 11
+14:00:03.167813 IP6 2001:db8::1 > 2001:db8::2: IP 10.0.0.1.1111 > 10.0.0.2.9999: UDP, length 5
+14:00:03.305544 IP 10.0.0.1 > 10.0.0.2: ICMP echo request, id 1, seq 2, length 64
+14:00:03.443275 IP 10.0.0.1 > 10.0.0.2: ICMP host 10.0.0.1 unreachable, length 36
+14:00:03.581006 IP 10.0.0.1 > 10.0.0.2: ICMP net 10.0.0.1 unreachable - unknown, length 36
+14:00:03.718737 IP 10.0.0.1 > 10.0.0.2: ICMP net 10.0.0.1 unreachable - tos prohibited, length 36
+14:00:03.856468 IP 10.0.0.1 > 10.0.0.2: ICMP 10.0.0.1 unreachable - #16, length 36
+14:00:03.994199 IP 10.0.0.1 > 10.0.0.2: ICMP 10.0.0.2 udp port 5353 unreachable, length 36
+14:00:04.131930 IP 10.0.0.1 > 10.0.0.2: ICMP redirect 10.0.0.1 to host 10.0.0.9, length 41
+14:00:04.269661 IP 10.0.0.1 > 10.0.0.2: ICMP router advertisement lifetime 8 2: {10.0.0.1 5} {10.0.0.3 2147483648}, length 24
+14:00:04.407392 IP 10.0.0.1 > 10.0.0.2: ICMP time exceeded-#2, length 41
+14:00:04.545123 IP 10.0.0.1 > 10.0.0.2: ICMP information request, length 8
+14:00:04.682854 IP 10.0.0.1 > 10.0.0.2: ICMP time exceeded in-transit, length 148
+14:00:04.820585 IP6 2001:db8::1 > 2001:db8::2: ICMP6, echo request, id 1, seq 2, length 64
+14:00:04.958316 IP6 2001:db8::1 > 2001:db8::2: ICMP6, destination unreachable,  unreachable prohibited 2001:db8::2, length 61
+14:00:05.096047 IP6 2001:db8::1 > 2001:db8::2: ICMP6, destination unreachable, unreachable port, 2001:db8::2 udp port 9999, length 61
+14:00:05.233778 IP6 2001:db8::1 > 2001:db8::2: ICMP6, time exceeded in-transit for 2001:db8::2, length 61
+14:00:05.371509 IP6 2001:db8::1 > 2001:db8::2: ICMP6, parameter problem, erroneous - octet 6, length 61
+14:00:05.509240 IP6 2001:db8::1 > 2001:db8::2: ICMP6, parameter problem, incomplete header chain - octet 6, length 61
+14:00:05.646971 IP6 2001:db8::1 > 2001:db8::2: ICMP6, unknown icmp6 type (100), length 8
+	0x0000:  6400 4047 0000 0001
+14:00:05.784702 IP6 fe80::1 > ff02::2: ICMP6, router solicitation, length 16
+14:00:05.922433 IP6 fe80::1 > ff02::1: ICMP6, router advertisement, length 56
+14:00:06.060164 IP6 fe80::1 > ff02::1:ff00:2: ICMP6, neighbor solicitation, who has 2001:db8::2, length 32
+14:00:06.197895 IP6 2001:db8::2 > fe80::1: ICMP6, neighbor advertisement, tgt is 2001:db8::2, length 32
+14:00:06.335626 IP6 fe80::1 > 2001:db8::1: ICMP6, redirect, 2001:db8::7 to fe80::9, length 96
+14:00:06.473357 IP 10.0.0.1.40000 > 10.0.0.2.9999: Flags [S], seq 1000, win 64240, options [mss 1460,sackOK,TS val 100 ecr 0,nop,wscale 7], length 0
+14:00:06.611088 IP 10.0.0.1.40000 > 10.0.0.2.9999: Flags [P.], seq 1001:1013, ack 5001, win 512, length 12
+14:00:06.748819 IP 10.0.0.1.40000 > 10.0.0.2.9999: Flags [R], seq 1014, win 512, length 0
+14:00:06.886550 IP 10.0.0.1.40000 > 10.0.0.2.9999: Flags [R], seq 1014:1035, win 512, length 21
+14:00:07.024281 IP 10.0.0.1.40000 > 10.0.0.2.9999: Flags [.U], seq 4294967295:5, ack 4294962296, win 512, urg 5, length 6
+14:00:07.162012 IP 10.0.0.1.40000 > 10.0.0.2.9999: Flags [P], seq 1000:1002, win 512, length 2
+14:00:07.299743 IP 10.0.0.1.40000 > 10.0.0.2.9999: Flags [S], seq 1000, win 512, options [tfo  (invalid),nop,nop,nop], length 0
+14:00:07.437474 IP 10.0.0.1.40000 > 10.0.0.2.9999: Flags [.], seq 4294967295:1, ack 4294962296, win 512, length 2
+14:00:07.575205 IP 10.0.0.1.40000 > 10.0.0.2.9999: Flags [.] [bad hdr length 60 - too long, > 20]
+14:00:07.712936 IP6 2001:db8::1.40000 > 2001:db8::2.9999: Flags [S], seq 1000, win 512, options [mss 1460,sackOK,TS val 100 ecr 0,nop,wscale 7], length 0
+14:00:07.850667 IP6 2001:db8::1.40000 > 2001:db8::2.9999: Flags [P.], seq 1001:1004, ack 8, win 512, length 3
+14:00:07.988398 IP 10.0.0.1.40000 > 10.0.0.2.9999:  [|tcp]
+14:00:08.126129 IP 10.0.0.1.1 > 10.0.0.2.2: UDP, length 0
+14:00:08.263860 IP 10.0.0.1.1 > 10.0.0.2.2: UDP, length 3
+14:00:08.401591 IP 10.0.0.1.1 > 10.0.0.2.2: truncated-udp 7
+14:00:08.539322 IP6 2001:db8::1.1 > 2001:db8::2.2: UDP, length 3
+14:00:08.677053 IP 10.0.0.1.40000 > 10.0.0.2.53: 1+ A? www.example.com. (33)
+14:00:08.814784 IP 10.0.0.1.40000 > 10.0.0.2.53: 3+ [1au] AAAA? www.example.com. (56)
+14:00:08.952515 IP 10.0.0.1.40000 > 10.0.0.2.53: 7+ A CHAOS? www.example.com. (33)
+14:00:09.090246 IP 10.0.0.1.40000 > 10.0.0.2.53: 8+ [2q] A? www.example.com. AAAA? b.example. (48)
+14:00:09.227977 IP 10.0.0.1.40000 > 10.0.0.2.53: 8 notify+ SOA? www.example.com. (33)
+14:00:09.365708 IP 10.0.0.1.40000 > 10.0.0.2.53: 8 op3+ SOA? www.example.com. (33)
+14:00:09.503439 IP 10.0.0.2.53 > 10.0.0.1.40000: 1 1/0/0 A 93.184.216.34 (49)
+14:00:09.641170 IP 10.0.0.2.53 > 10.0.0.1.40000: 1| 0/0/0 (33)
+14:00:09.778901 IP 10.0.0.2.53 > 10.0.0.1.40000: 1 ServFail 0/1/0 (100)
+14:00:09.916632 IP 10.0.0.2.53 > 10.0.0.1.40000: 1 Refused 0/1/0 (100)
+14:00:10.054363 IP 10.0.0.2.53 > 10.0.0.1.40000: 1 NotAuth 0/1/0 (100)
+14:00:10.192094 IP 10.0.0.2.53 > 10.0.0.1.40000: 3 2/1/1 CNAME a.b.c., AAAA 2001:db8::7 (124)
+14:00:10.329825 IP 10.0.0.2.53 > 10.0.0.1.40000: 3 1/0/0 A 1.2.3.4 (49)
+14:00:10.467556 IP 10.0.0.1.40000 > 10.0.0.2.53: 3+ A? a b.\". (24)
+14:00:10.605287 IP 10.0.0.2.53 > 10.0.0.1.40000: 3 BadVers 1/0/1 A 1.1.1.1 (60)
+14:00:10.743018 IP 10.0.0.1.40000 > 224.0.0.252.5355: UDP, length 22
+14:00:10.880749 IP 0.0.0.0.68 > 255.255.255.255.67: BOOTP/DHCP, Request from 02:00:00:00:00:01, length 293
+14:00:11.018480 IP 0.0.0.0.68 > 255.255.255.255.67: BOOTP/DHCP, Request from 02:00:00:00:00:01, length 250
+14:00:11.156211 IP 0.0.0.0.68 > 255.255.255.255.67: BOOTP/DHCP, Request from 02:00:00:00:00:01, length 247
+14:00:11.293942 IP 0.0.0.0.68 > 255.255.255.255.67: BOOTP/DHCP, Request from 02:00:00:00:00:01, length 250
+14:00:11.431673 IP6 fe80::1.546 > ff02::1:2.547: dhcp6 solicit
+14:00:11.569404 IP6 fe80::1.546 > ff02::1:2.547: dhcp6 relay-reply
+14:00:11.707135 IP6 fe80::1.546 > ff02::1:2.547: dhcp6 solicit
+14:00:11.844866 IP6 fe80::1.546 > ff02::1:2.547: dhcp6 solicit
+14:00:11.982597 IP6 fe80::1.546 > ff02::1:2.547: dhcp6 solicit
+14:00:12.120328 IP 10.0.0.1.123 > 10.0.0.2.123: NTPv4, Client, length 48
+14:00:12.258059 IP 10.0.0.1.123 > 10.0.0.2.123: NTPv4, Server, length 48
+14:00:12.395790 IP 10.0.0.1.123 > 10.0.0.2.123: NTPv4, Control Message, length 48
+14:00:12.533521 IP 10.0.0.1.123 > 10.0.0.2.123: NTPv4, Client, length 40
+14:00:12.671252 IP 10.0.0.1.1111 > 10.0.0.2.9999: UDP, length 5
+14:00:12.808983 ARP, Request who-has 10.0.0.2 tell 10.0.0.1, length 28
+14:00:12.946714 Loopback, skipCount 0, Forward Data, forwarding address 02:00:00:00:00:01, data (44 octets)
+14:00:13.084445 MPLS (label 3, tc 0, [S], ttl 64) IP  [length 6 < 20] (invalid)
+14:00:13.222176 PPPoE  [ses 0x5] IP 10.0.0.1.1111 > 10.0.0.2.9999: UDP, length 5
+14:00:13.359907 EAPOL key (3) v2, len 95
+14:00:13.497638 STP 802.1d, Topology Change
+14:00:13.635369 02:00:00:00:00:01 > 02:00:00:00:00:02 SNA Unnumbered, xid, Flags [Poll], length 7
+	0x0000:  0404 bf61 6263 64                        ...abcd
+14:00:13.773100 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype Unknown (0x0bad), length 34: 
+	0x0000:  0000 0000 0000 0000 0000 0000 0000 0000  ................
+	0x0010:  0000 0000                                ....
+14:00:13.910831 LLDP, length 9
+14:00:14.048562 LLDP, length 38
+14:00:14.186293 LLDP, length 11
+14:00:14.324024 STP 802.1d, Config, Flags [none], bridge-id 8001.02:00:00:00:00:02.8001, length 35
+14:00:14.461755 STP 802.1w, Rapid STP, Flags [Topology change, Learn, Agreement], bridge-id 8001.02:00:00:00:00:02.8001, length 36
+14:00:14.599486 STP 802.1w, Rapid STP, Flags [Topology change, Proposal, Agreement, Topology change ACK], bridge-id 8001.02:00:00:00:00:02.8001, length 36
+14:00:14.737217 IP 10.0.0.1.40000 > 10.0.0.2.4789: VXLAN, flags [I] (0x08), vni 100
+IP 10.0.0.1.1111 > 10.0.0.2.9999: UDP, length 5
+14:00:14.874948 IP 10.0.0.1.40000 > 10.0.0.2.4789: VXLAN (invalid)
+14:00:15.012679 IP 10.0.0.1.40000 > 10.0.0.2.8472: OTV, flags [I] (0x08), overlay 0, instance 100
+IP 10.0.0.1.1111 > 10.0.0.2.9999: UDP, length 5
+14:00:15.150410 IP 10.0.0.1.4500 > 10.0.0.2.4500: UDP-encap: ESP(spi=0x00001234,seq=0x1), length 48
+14:00:15.288141 IP 10.0.0.1.40000 > 10.0.0.2.69: TFTP, length 41, WRQ "file.txt" netascii blksize 1024 tsize 0
+14:00:15.425872 IP 10.0.0.1.40000 > 10.0.0.2.69: TFTP, length 104, DATA block 1
+14:00:15.563603 IP 10.0.0.1.40000 > 10.0.0.2.69: TFTP, length 15, OACK blksize 1024
+14:00:15.701334 IP 10.0.0.1.40000 > 10.0.0.2.69: TFTP, length 8, ERROR EUNDEF "why"
+14:00:15.839065 IP 10.0.0.1.40000 > 10.0.0.2.69: TFTP, length 6, RRQ "file" [|tftp]
+14:00:15.976796 IP 10.0.0.1.40000 > 10.0.0.2.161:  GetRequest(25)  .1.3.6.1.2.1.1.1.0
+14:00:16.114527 IP 10.0.0.1.40000 > 10.0.0.2.161:  Report(26)  .1.3.6.1.2.1.1.1.0=1
+14:00:16.252258 IP 10.0.0.1.40000 > 10.0.0.2.161:  GetResponse(25)  .1.3.6.1.2.1.1.1.0=""
+14:00:16.389989 IP 10.0.0.1.40000 > 10.0.0.2.161:  GetResponse(26)  .1.3.6.1.2.1.1.1.0=[P/U/Boolean]_01
+14:00:16.527720 IP 10.0.0.1.40000 > 10.0.0.2.161:  GetResponse(25)  genErr@1 .1.3.6.1.2.1.1.1.0=
+14:00:16.665451 IP 10.0.0.1.40000 > 10.0.0.2.161:  F=r U="user" E=_80_00_1f_88_04_61_62_63 C="ctx" GetRequest(25)  .1.3.6.1.2.1.1.1.0
+14:00:16.803182 IP 10.0.0.1.40000 > 10.0.0.2.514: SYSLOG kernel.emergency, length: 42
+14:00:16.940913 IP 10.0.0.1.40000 > 10.0.0.2.514: SYSLOG auth.warning, length: 44
+14:00:17.078644 IP 10.0.0.1.40000 > 10.0.0.2.514: SYSLOG cron.alert, length: 44
+14:00:17.216375 IP 10.0.0.1.40000 > 10.0.0.2.514: SYSLOG security.notice, length: 46
+14:00:17.354106 IP 10.0.0.1.40000 > 10.0.0.2.1812: RADIUS, Unknown Command (0), id: 0x05 length: 27
+14:00:17.491837 IP 10.0.0.1.40000 > 10.0.0.2.1812: RADIUS, Access-Request (1), id: 0x05 length: 27
+14:00:17.629568 IP 10.0.0.1.40000 > 10.0.0.2.1812: RADIUS, Access-Request (1), id: 0x05 length: 24
+14:00:17.767299 IP 10.0.0.1.40000 > 10.0.0.2.1812: RADIUS, Access-Request (1), id: 0x05 length: 38
+14:00:17.905030 IP 10.0.0.1.800 > 10.0.0.2.2049: NFS request xid 256 64 null
+14:00:18.042761 IP 10.0.0.1.800 > 10.0.0.2.2049: NFS request xid 287454020 80 nop
+14:00:18.180492 IP 10.0.0.2.2049 > 10.0.0.1.800: NFS reply xid 2457 reply ok 24
+14:00:18.318223 IP 10.0.0.2.2049 > 10.0.0.1.800: NFS reply xid 256 reply ERR 24: RPC Version mismatch (2-2)
+14:00:18.455954 IP 10.0.0.1.40000 > 10.0.0.2.80: Flags [P.], seq 1:68, ack 1, win 512, length 67: HTTP: GET /index.html HTTP/1.1
+14:00:18.593685 IP 10.0.0.1.40000 > 10.0.0.2.80: Flags [P.], seq 0:24, ack 1, win 512, length 24: HTTP: PROPFIND /x HTTP/1.1
+14:00:18.731416 IP 10.0.0.1.22 > 10.0.0.2.40000: Flags [P.], seq 1000:1021, ack 0, win 512, length 21: SSH: SSH-2.0-OpenSSH_9.6
+14:00:18.869147 IP 10.0.0.1.40000 > 10.0.0.2.25: Flags [P.], seq 1:7, ack 1, win 512, length 6: SMTP: DATA
+14:00:19.006878 IP 10.0.0.1.43 > 10.0.0.2.40000: Flags [P.], seq 1000:1019, ack 0, win 512, length 19: WHOIS: Domain: X
+14:00:19.144609 IP 10.0.0.1 > 10.0.0.2: igmp query v3
+14:00:19.282340 IP 10.0.0.1 > 10.0.0.2: igmp query v3 [gaddr 225.0.0.1]

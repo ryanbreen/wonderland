@@ -1,0 +1,7 @@
+14:00:00.137731 ARP, Request who-has 10.0.0.2 tell 10.0.0.1, length 28
+14:00:13.910831 LLDP, length 9
+14:00:14.048562 LLDP, length 38
+14:00:14.186293 LLDP, length 11
+14:00:14.324024 STP 802.1d, Config, Flags [none], bridge-id 8001.02:00:00:00:00:02.8001, length 35
+14:00:14.461755 STP 802.1w, Rapid STP, Flags [Topology change, Learn, Agreement], bridge-id 8001.02:00:00:00:00:02.8001, length 36
+14:00:14.599486 STP 802.1w, Rapid STP, Flags [Topology change, Proposal, Agreement, Topology change ACK], bridge-id 8001.02:00:00:00:00:02.8001, length 36

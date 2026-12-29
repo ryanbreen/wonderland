@@ -4,7 +4,7 @@
 
 Show the routers on the way to a host.
 
-Compared with **GNU Inetutils 2.6**, the version in Debian 13, in 3 of its [7 test cases](../../userland/traceroute/suite).
+Compared with **traceroute 2.1.6**, the version in Debian 13, in all of its [7 test cases](../../userland/traceroute/suite).
 
 > [!NOTE]
 > **What's missing:** ICMP extensions such as MPLS (`-e`), flow labels, DCCP, UDP-Lite, and source routes for IPv6. [Limits](#limits) has more.

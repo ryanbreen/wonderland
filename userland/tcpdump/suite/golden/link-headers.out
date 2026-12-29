@@ -1,0 +1,4 @@
+23:29:30.820367 00:00:00:00:00:00 > 00:00:00:00:00:00, ethertype IPv6 (0x86dd), length 118: ::1 > ::1: ICMP6, echo request, id 28, seq 0, length 64
+23:29:30.820375 00:00:00:00:00:00 > 00:00:00:00:00:00, ethertype IPv6 (0x86dd), length 118: ::1 > ::1: ICMP6, echo reply, id 28, seq 0, length 64
+23:29:31.823786 00:00:00:00:00:00 > 00:00:00:00:00:00, ethertype IPv6 (0x86dd), length 118: ::1 > ::1: ICMP6, echo request, id 28, seq 1, length 64
+23:29:31.823797 00:00:00:00:00:00 > 00:00:00:00:00:00, ethertype IPv6 (0x86dd), length 118: ::1 > ::1: ICMP6, echo reply, id 28, seq 1, length 64

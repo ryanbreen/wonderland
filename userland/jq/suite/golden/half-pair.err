@@ -1,0 +1,1 @@
+{prog}: parse error: Invalid \uXXXX\uXXXX surrogate pair escape at line 1, column 11

@@ -1,0 +1,6 @@
+'a\0b' 'it'\''s'
+"a\0b","it's"
+a\0b	it's
+[&quot;a\u0000b&quot;,&quot;it&apos;s&quot;]
+%5B%22a%5Cu0000b%22%2C%22it%27s%22%5D
+["a\u0000b","it's"]

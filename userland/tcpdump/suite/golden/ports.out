@@ -1,0 +1,16 @@
+23:29:29.310670 IP 127.0.0.1.46048 > 127.0.0.1.4433: Flags [S], seq 2099787588, win 65495, options [mss 65495,sackOK,TS val 832817044 ecr 0,nop,wscale 10], length 0
+23:29:29.310681 IP 127.0.0.1.4433 > 127.0.0.1.46048: Flags [S.], seq 823366516, ack 2099787589, win 65483, options [mss 65495,sackOK,TS val 2650899145 ecr 832817044,nop,wscale 10], length 0
+23:29:29.310689 IP 127.0.0.1.46048 > 127.0.0.1.4433: Flags [.], ack 1, win 64, options [nop,nop,TS val 832817044 ecr 2650899145], length 0
+23:29:29.311146 IP 127.0.0.1.46048 > 127.0.0.1.4433: Flags [P.], seq 1:1558, ack 1, win 64, options [nop,nop,TS val 832817044 ecr 2650899145], length 1557
+23:29:29.311160 IP 127.0.0.1.4433 > 127.0.0.1.46048: Flags [.], ack 1558, win 80, options [nop,nop,TS val 2650899145 ecr 832817044], length 0
+23:29:29.312938 IP 127.0.0.1.4433 > 127.0.0.1.46048: Flags [P.], seq 1:2416, ack 1558, win 80, options [nop,nop,TS val 2650899147 ecr 832817044], length 2415
+23:29:29.312953 IP 127.0.0.1.46048 > 127.0.0.1.4433: Flags [.], ack 2416, win 91, options [nop,nop,TS val 832817046 ecr 2650899147], length 0
+23:29:29.313979 IP 127.0.0.1.46048 > 127.0.0.1.4433: Flags [P.], seq 1558:1638, ack 2416, win 91, options [nop,nop,TS val 832817047 ecr 2650899147], length 80
+23:29:29.314166 IP 127.0.0.1.4433 > 127.0.0.1.46048: Flags [P.], seq 2416:2671, ack 1638, win 80, options [nop,nop,TS val 2650899148 ecr 832817047], length 255
+23:29:29.314227 IP 127.0.0.1.4433 > 127.0.0.1.46048: Flags [P.], seq 2671:2926, ack 1638, win 80, options [nop,nop,TS val 2650899148 ecr 832817047], length 255
+23:29:29.314236 IP 127.0.0.1.4433 > 127.0.0.1.46048: Flags [P.], seq 2926:2950, ack 1638, win 80, options [nop,nop,TS val 2650899148 ecr 832817047], length 24
+23:29:29.314254 IP 127.0.0.1.4433 > 127.0.0.1.46048: Flags [F.], seq 2950, ack 1638, win 80, options [nop,nop,TS val 2650899148 ecr 832817047], length 0
+23:29:29.314284 IP 127.0.0.1.46048 > 127.0.0.1.4433: Flags [P.], seq 1638:1662, ack 2951, win 93, options [nop,nop,TS val 832817047 ecr 2650899148], length 24
+23:29:29.314298 IP 127.0.0.1.46048 > 127.0.0.1.4433: Flags [F.], seq 1662, ack 2951, win 93, options [nop,nop,TS val 832817047 ecr 2650899148], length 0
+23:29:29.314308 IP 127.0.0.1.4433 > 127.0.0.1.46048: Flags [.], ack 1663, win 80, options [nop,nop,TS val 2650899148 ecr 832817047], length 0
+23:29:31.831225 IP 127.0.0.1.59796 > 127.0.0.1.53: 4660+ A? www.example.com. (33)

@@ -1,0 +1,20 @@
+[package]
+name = "tmux"
+version = "0.1.0"
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+publish.workspace = true
+
+[dependencies]
+bu-diag = { path = "../crates/bu-diag" }
+bu-glob = { path = "../crates/bu-glob" }
+bu-locale = { path = "../crates/bu-locale" }
+bu-proc = { path = "../crates/bu-proc" }
+bu-regex = { path = "../crates/bu-regex" }
+bu-sys = { path = "../crates/bu-sys" }
+bu-terminfo = { path = "../crates/bu-terminfo" }
+bu-time = { path = "../crates/bu-time" }
+libvt = { path = "../../libs/libvt" }
+
+[lints]
+workspace = true

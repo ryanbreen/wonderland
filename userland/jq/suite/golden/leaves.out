@@ -1,0 +1,8 @@
+compilerOptions.strict = true
+compilerOptions.target = "es2020"
+compilerOptions.paths.@/*.0 = "src/*"
+compilerOptions.lib.0 = "dom"
+compilerOptions.lib.1 = "es2020"
+include.0 = "src"
+version = 1.0
+big = 12345678901234567890

@@ -45,7 +45,7 @@ HEADERS = {
         sched.h pthread.h""",
     "macos": """util.h libproc.h crt_externs.h mach/mach.h mach/mach_time.h sys/sysctl.h sys/xattr.h
         sys/acl.h sys/disk.h sys/event.h sys/proc_info.h sys/clonefile.h sys/reboot.h net/if_dl.h
-        net/if_types.h net/route.h sys/ttycom.h sys/random.h membership.h""",
+        net/if_types.h net/bpf.h net/route.h sys/ttycom.h sys/random.h membership.h""",
     "linux": """pty.h utmp.h mntent.h crypt.h sys/statfs.h sys/syscall.h sys/sysinfo.h sys/xattr.h
         sys/prctl.h sys/ptrace.h sys/epoll.h sys/inotify.h sys/reboot.h sys/klog.h sys/timex.h
         sys/personality.h sys/swap.h sys/auxv.h sys/fsuid.h sys/sendfile.h sys/random.h linux/fs.h
@@ -58,7 +58,7 @@ HEADERS = {
         linux/sched/types.h linux/mman.h""",
     "freebsd": """libutil.h sys/elf_common.h sys/auxv.h sys/acl.h sys/extattr.h sys/sysctl.h sys/user.h
         sys/cpuset.h sys/procctl.h sys/reboot.h sys/disk.h sys/event.h sys/consio.h sys/kbio.h
-        net/if_dl.h net/if_types.h net/route.h sys/rtprio.h pthread_np.h sys/ttycom.h""",
+        net/if_dl.h net/if_types.h net/bpf.h net/route.h sys/rtprio.h pthread_np.h sys/ttycom.h""",
     "breenix": "",
 }
 
@@ -179,6 +179,11 @@ freebsd/Entry: <utmpx kind=ut_type seconds=ut_tv.tv_sec micros=ut_tv.tv_usec
 cgroup.rs/Instruction: bpf_insn code registers=- offset=off value=imm
 privilege.rs/Instruction: sock_filter code jump_true=jt jump_false=jf value=k
 privilege.rs/Program: sock_fprog len filter
+Instruction: sock_filter code jt jf k
+macos/Instruction: bpf_insn code jt jf k
+freebsd/Instruction: bpf_insn code jt jf k
+capture/ring.rs/Program: sock_fprog count=len place=filter
+capture/bpf.rs/Program: bpf_program count=bf_len place=bf_insns
 Load: <bpf_attr kind=prog_type count=insn_cnt instructions=insns license=license log_level=log_level
     log_size=log_size log=log_buf
 SchedAttr: >sched_attr size=size policy=sched_policy flags=sched_flags nice=sched_nice

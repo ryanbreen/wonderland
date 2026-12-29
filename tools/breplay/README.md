@@ -289,7 +289,8 @@ Apple's `-f` prints the node name, and Debian's prints the resolver's name.
 The macOS profile lets this suite read `/etc/hosts` and reach the system
 resolver. On Linux it can read `/etc/hosts`.
 getent's `loopback` case and traceroute's `names` read `/etc/hosts` on both
-hosts, because the address or the name is looked up there. nc's `listen` case may bind and
+hosts, because the address or the name is looked up there. tcpdump's `names` and `ports`
+cases read `/etc/hosts` and `/etc/services` for the same reason. nc's `listen` case may bind and
 accept on its loopback port under the macOS profile; the client that drives
 it waits for nc's `Listening on` line before it connects. The cases of ping,
 ping6, and traceroute send to this host's own addresses, and the macOS profile

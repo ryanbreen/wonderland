@@ -152,3 +152,18 @@ RUN apt-get update && apt-get install -y --no-install-recommends traceroute wtmp
     && update-alternatives --set traceroute /usr/bin/traceroute.db && test -x /usr/bin/last \
     && dpkg-query -W -f='${Package}\t${Version}\n' traceroute wtmpdb lastlog2 >> /usr/share/bcapture-versions \
     && rm -rf /var/lib/apt/lists/*
+
+# jq, with the libraries of its package.
+RUN apt-get update && apt-get install -y --no-install-recommends jq=1.7.1-6+deb13u4 \
+    && dpkg-query -W -f='${Package}\t${Version}\n' jq >> /usr/share/bcapture-versions \
+    && rm -rf /var/lib/apt/lists/*
+
+# tcpdump, with its libpcap. Its cases read packets from files, so no container captures any.
+RUN apt-get update && apt-get install -y --no-install-recommends tcpdump \
+    && dpkg-query -W -f='${Package}\t${Version}\n' tcpdump libpcap0.8t64 >> /usr/share/bcapture-versions \
+    && rm -rf /var/lib/apt/lists/*
+
+# tmux. Each case starts a server of its own.
+RUN apt-get update && apt-get install -y --no-install-recommends tmux \
+    && dpkg-query -W -f='${Package}\t${Version}\n' tmux >> /usr/share/bcapture-versions \
+    && rm -rf /var/lib/apt/lists/*

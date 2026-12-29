@@ -4,9 +4,14 @@ extern crate alloc;
 use alloc::{boxed::Box, collections::{BTreeMap, VecDeque}, format, string::String, vec, vec::Vec};
 
 mod composed;
+mod grid;
+mod pane;
 mod rewrap;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+use grid::Grid;
+pub use pane::{is_regional, joins, unwritten, used, widens, Drawn, Main, Notice, Rare, Rows, MARKS};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Color { pub r: u8, pub g: u8, pub b: u8 }
 impl Color {
     pub const fn rgb(r: u8, g: u8, b: u8) -> Self { Self { r, g, b } }
@@ -48,7 +53,7 @@ const ANSI_COLORS: [Color; 8] = [
 pub struct Cell {
     pub ch: char,
     /// With `RAW` the undecodable byte that is here, and with `MARKED` the place of the marks
-    /// over the character in `Marks`.
+    /// over the character in `Marks`. In a pane it is the place of a `Rare`.
     more: u16,
     pub fg: Color,
     pub bg: Color,
@@ -107,10 +112,16 @@ impl Cell {
 
 /// What the pen writes with. One of the 256 colors is looked up at each graphic, since a program can
 /// change it (OSC 4 and 104) while the pen has it.
-#[derive(Clone, Copy)]
-enum Ink {
-    Fixed(Color),
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Ink {
+    /// What the terminal has without a color.
+    #[default]
+    Default,
+    /// One of the eight colors (SGR 30 to 37), or 8 more for its bright form (SGR 90 to 97).
+    Basic(u8),
+    /// One of the 256 colors (SGR 38;5).
     Indexed(u8),
+    Fixed(Color),
 }
 
 /// How the next graphics look (SGR).
@@ -125,12 +136,24 @@ struct Pen {
     hidden: bool,
     /// `ITALIC`, `STRUCK`, and `BLINK`.
     flags: u8,
+    overline: bool,
+    /// The kind of underline (SGR 4:n).
+    line: u8,
+    /// The color of the underline, and the link of the text (OSC 8).
+    rare: Rare,
+    /// The place of `rare` in the pane.
+    place: u16,
 }
+
+const NOTHING_RARE: Rare = Rare {
+    marks: ['\0'; pane::MARKS], line_ink: Ink::Default, line: 0, overline: false, hidden: false, continues: false, link: 0,
+};
 
 impl Pen {
     const PLAIN: Self = Self {
-        fg: Ink::Fixed(FG_COLOR), bg: Ink::Fixed(BG_COLOR),
+        fg: Ink::Default, bg: Ink::Default,
         bold: false, faint: false, underline: false, inverse: false, hidden: false, flags: 0,
+        overline: false, line: 0, rare: NOTHING_RARE, place: 0,
     };
 }
 
@@ -167,6 +190,8 @@ struct Charsets {
 
 impl Charsets {
     const START: Self = Self { graphics: [false, true], shifted: false };
+    /// Both sets have letters, until a program turns to the graphics.
+    const PLAIN: Self = Self { graphics: [false, false], shifted: false };
 
     fn draws(&self) -> bool { self.graphics[usize::from(self.shifted)] }
 }
@@ -198,7 +223,7 @@ impl Default for SavedCursor {
 }
 
 struct MainScreen {
-    cells: Vec<Cell>,
+    cells: Grid,
     cursor: SavedCursor,
     saved_cursor: SavedCursor,
     scroll_top: usize,
@@ -228,6 +253,8 @@ const CSI_BYTES: usize = 255;
 
 /// The bytes that are kept of a control string, and the titles that a program can put aside.
 const STRING_BYTES: usize = 512;
+/// A pane's can be a whole text for the clipboard, or a picture for the terminal outside.
+const PANE_STRING_BYTES: usize = 1 << 20;
 const TITLES: usize = 10;
 
 /// A control sequence (ECMA-48, section 5.4) as far as it has been read.
@@ -301,7 +328,7 @@ pub struct TermEmu {
     cols: usize,
     rows: usize,
     /// The screen that is shown, row by row.
-    cells: Vec<Cell>,
+    cells: Grid,
     cursor_x: usize,
     cursor_y: usize,
     /// The last graphic filled the last column, where the cursor stays. With autowrap the next
@@ -376,6 +403,8 @@ pub struct TermEmu {
     lifted: usize,
     /// Answers to the program's questions, for the owner to send.
     pub replies: VecDeque<u8>,
+    /// What the pane of a multiplexer has besides.
+    pane: Option<Box<pane::Pane>>,
 }
 
 /// DA: a VT100 with the advanced video option.
@@ -388,14 +417,12 @@ fn usual_tab_stop(column: usize) -> bool { column != 0 && column % 8 == 0 }
 const HISTORY: usize = 1000;
 
 /// A screen of another size with these rows, from the left. A longer one is cut.
-fn resized<'a>(rows: impl Iterator<Item = &'a [Cell]>, new_cols: usize, new_rows: usize, wide_cells: bool) -> Vec<Cell> {
-    let mut result = vec![Cell::blank(); new_cols * new_rows];
+fn resized<'a>(rows: impl Iterator<Item = &'a [Cell]>, new_cols: usize, new_rows: usize, wide_cells: bool, blank: Cell) -> Vec<Cell> {
+    let mut result = vec![blank; new_cols * new_rows];
     for (new, old) in result.chunks_exact_mut(new_cols).zip(rows) {
         let width = old.len().min(new_cols);
         new[..width].copy_from_slice(&old[..width]);
         if wide_cells && width < old.len() { new[width - 1].cut_wide(); }
-        // In a row of another width this cell does not say any more how the text goes on.
-        if new_cols != old.len() { new[width - 1].flags &= !(WRAPS | SPACER); }
     }
     result
 }
@@ -467,7 +494,7 @@ impl TermEmu {
         Self {
             cols,
             rows,
-            cells: vec![Cell::blank(); cols * rows],
+            cells: Grid::new(cols * rows, Cell::blank()),
             cursor_x: start.x,
             cursor_y: 0,
             pending_wrap: start.pending_wrap,
@@ -518,6 +545,7 @@ impl TermEmu {
             below: Vec::new(),
             lifted: 0,
             replies: VecDeque::new(),
+            pane: None,
         }
     }
 
@@ -537,7 +565,9 @@ impl TermEmu {
         let mut here = self.cursor_state();
         if self.alternate {
             let up = (self.cursor_y + 1).saturating_sub(rows);
-            self.cells = resized(self.cells.chunks_exact(old_cols).skip(up), cols, rows, self.wide_cells);
+            self.cells = resized(self.cells.chunks_exact(old_cols).skip(up), cols, rows, self.wide_cells, Cell::blank()).into();
+            // In a row of another width this cell does not say any more how the text goes on.
+            if cols != old_cols { for row in self.cells.chunks_exact_mut(cols) { row[cols.min(old_cols) - 1].flags &= !(WRAPS | SPACER); } }
             here = SavedCursor { x: here.x.min(cols - 1), y: here.y - up as isize, pending_wrap: false, ..here };
             self.saved_cursor.y -= up as isize;
             // The next graphic has a place now in a row that was full, or its last one was cut.
@@ -566,7 +596,7 @@ impl TermEmu {
         let history = self.scrollback.lines.len();
         let row = history - self.view_offset + y;
         let last = if row < history { self.scrollback.lines[row].last() } else { self.cells.get((row - history + 1) * self.cols - 1) };
-        last.is_some_and(|cell| cell.flags & WRAPS != 0)
+        last.is_some_and(|cell| cell.flags & WRAPS & self.row_ends() != 0)
     }
 
     /// A cell of the live screen, from (0, 0) at the top left.
@@ -598,7 +628,7 @@ impl TermEmu {
     pub fn view_text_char(&self, x: usize, y: usize) -> Option<char> {
         let cell = self.view_cell(x, y);
         let ch = cell.display_char();
-        if cell.flags & SPACER != 0 { return None; }
+        if cell.flags & SPACER & self.row_ends() != 0 { return None; }
         if self.wide_cells && ch == ' ' && x > 0 && bu_locale::wcwidth(self.view_cell(x - 1, y).ch) == 2 {
             None
         } else {
@@ -608,7 +638,7 @@ impl TermEmu {
 
     /// The marks over the character of a cell, which no character of Unicode has together with it.
     pub fn marks(&self, cell: &Cell) -> &[char] {
-        if cell.flags & MARKED == 0 { return &[]; }
+        if cell.flags & MARKED == 0 || self.pane.is_some() { return &[]; }
         match self.marks.list.get(usize::from(cell.more)) {
             Some([first, '\0']) => core::slice::from_ref(first),
             Some(both) => both,
@@ -723,6 +753,10 @@ impl TermEmu {
                     let first = *first;
                     self.end_string(first, "\x1b\\");
                 }
+                ESC if *first == b'P' && self.pane.is_some() && self.string.starts_with(b"tmux;") => {
+                    self.parser = Parser::String(b'P');
+                    self.string_byte(ESC);
+                }
                 // An ESC gives up what is not complete, and begins another sequence (VT100 User
                 // Guide, chapter 3, "Control Characters"). This one may be the end after all.
                 ESC => {}
@@ -795,6 +829,7 @@ impl TermEmu {
             }
             SO | SI => self.charsets.shifted = byte == SO,
             ESC => self.parser = Parser::Escape,
+            BEL => self.notify(Notice::Bell),
             0..=0x1f | DEL => {}
             _ if utf8_length(byte).is_some() => {
                 self.utf8[0] = byte;
@@ -831,6 +866,11 @@ impl TermEmu {
             b'c' => self.reset(),
             // DECKPAM and DECKPNM.
             b'=' | b'>' => self.application_keypad = byte == b'=',
+            b'k' if self.pane.is_some() => {
+                self.string.clear();
+                self.string_too_long = false;
+                self.parser = Parser::String(byte);
+            }
             // HP's Memory Lock, for the rows above the cursor, and Unlock.
             b'l' if self.cursor_y < self.scroll_bottom => self.scroll_top = self.cursor_y,
             b'm' => self.scroll_top = 0,
@@ -843,6 +883,7 @@ impl TermEmu {
         let first = sequence.parameters[0];
         match (sequence.private, sequence.intermediate, last) {
             (0, 0, b'm') => return self.select_rendition(sequence),
+            _ if self.pane.is_some() && self.control_pane(last, sequence) => return,
             // Only SGR has parameters in parts.
             _ if sequence.parts != 0 => return,
             (0, 0, _) => {}
@@ -993,6 +1034,10 @@ impl TermEmu {
         }
     }
 
+    fn notify(&mut self, notice: Notice) {
+        if let Some(pane) = &mut self.pane { pane.notices.push(notice); }
+    }
+
     fn reply(&mut self, text: &str) { self.replies.extend(text.bytes()); }
 
     /// Put the cursor in a place, or as near to it as the screen reaches.
@@ -1116,13 +1161,16 @@ impl TermEmu {
             2 => 0..self.cells.len(),
             // The history, which is xterm's own. The screen stays.
             3 => {
+                self.notify(Notice::ForgetHistory);
                 self.scrollback.lines.clear();
+                if let Some(pane) = &mut self.pane { pane.left.clear(); }
                 self.lifted = 0;
                 return;
             }
             _ => return,
         };
         if part != 1 { self.forget_below(); }
+        if self.pane.is_some() && erased.len() == self.cells.len() { self.keep_cleared(); }
         if erased.start == 0 && part != 1 { self.part_from_above(0); }
         if erased.len() == self.cells.len() { self.screen_generation = self.screen_generation.wrapping_add(1); }
         self.cut_wide(erased.start);
@@ -1142,7 +1190,8 @@ impl TermEmu {
     /// A space in the look of the pen. A cell has no faint or hidden text, only the colors that make it so.
     fn space(&self) -> Cell {
         let Pen { bold, faint, underline, inverse, hidden, flags, .. } = self.pen;
-        let (fg, bg) = (self.shown(self.pen.fg), self.shown(self.pen.bg));
+        if let Some(pane) = &self.pane { return pane.space(&self.pen); }
+        let (fg, bg) = (self.shown(self.pen.fg, FG_COLOR), self.shown(self.pen.bg, BG_COLOR));
         let half = |a: u8, b: u8| ((u16::from(a) * 5 + u16::from(b) * 3) / 8) as u8;
         let fg = if hidden { bg } else if faint { Color::rgb(half(fg.r, bg.r), half(fg.g, bg.g), half(fg.b, bg.b)) } else { fg };
         // A terminal can draw bold text in a brighter color, which would show what is hidden.
@@ -1150,11 +1199,16 @@ impl TermEmu {
     }
 
     /// What an erased place shows: the background of the pen, and nothing else of its look.
-    fn erased(&self) -> Cell { Cell { bg: self.shown(self.pen.bg), ..Cell::blank() } }
+    fn erased(&self) -> Cell {
+        if self.pane.is_some() { return pane::erased(self.pen.bg); }
+        Cell { bg: self.shown(self.pen.bg, BG_COLOR), ..Cell::blank() }
+    }
 
     /// SGR.
     fn select_rendition(&mut self, sequence: &ControlSequence) {
         let parameters = sequence.parameters();
+        let rare = |pen: &Pen| (pen.rare, pen.line, pen.overline, pen.hidden);
+        let before = rare(&self.pen);
         let mut at = 0;
         while at < parameters.len() {
             let code = parameters[at];
@@ -1162,7 +1216,8 @@ impl TermEmu {
             let after = &parameters[at + 1..];
             at += parts;
             match code {
-                0 => self.pen = Pen::PLAIN,
+                // A link is no part of the look, and stays.
+                0 => self.pen = Pen { rare: Rare { link: before.0.link, ..NOTHING_RARE }, ..Pen::PLAIN },
                 1 => self.pen.bold = true,
                 2 => self.pen.faint = true,
                 3 => self.pen.flags |= ITALIC,
@@ -1173,9 +1228,14 @@ impl TermEmu {
                 29 => self.pen.flags &= !STRUCK,
                 22 => (self.pen.bold, self.pen.faint) = (false, false),
                 // `4:0` is none, and the other kinds of lines are drawn as this one.
-                4 => self.pen.underline = parts == 1 || after[0] != 0,
-                21 => self.pen.underline = true,
-                24 => self.pen.underline = false,
+                4 => {
+                    self.pen.line = if parts == 1 { 1 } else { after[0].min(5) as u8 };
+                    self.pen.underline = self.pen.line != 0;
+                }
+                21 => (self.pen.underline, self.pen.line) = (true, 2),
+                24 => (self.pen.underline, self.pen.line) = (false, 0),
+                53 | 55 => self.pen.overline = code == 53,
+                59 => self.pen.rare.line_ink = Ink::Default,
                 7 | 27 => self.pen.inverse = code == 7,
                 8 | 28 => self.pen.hidden = code == 8,
                 39 => self.pen.fg = Pen::PLAIN.fg,
@@ -1201,17 +1261,19 @@ impl TermEmu {
                     match (code, color) {
                         (38, Some(color)) => self.pen.fg = color,
                         (48, Some(color)) => self.pen.bg = color,
-                        // 58 is the color of the underline, which has the text's here.
+                        // The underline has the color of the text here, but not in every pane.
+                        (_, Some(color)) => self.pen.rare.line_ink = color,
                         _ => {}
                     }
                 }
-                30..=37 => self.pen.fg = Ink::Indexed((code - 30) as u8),
-                40..=47 => self.pen.bg = Ink::Indexed((code - 40) as u8),
-                90..=97 => self.pen.fg = Ink::Indexed((code - 90 + 8) as u8),
-                100..=107 => self.pen.bg = Ink::Indexed((code - 100 + 8) as u8),
+                30..=37 => self.pen.fg = Ink::Basic((code - 30) as u8),
+                40..=47 => self.pen.bg = Ink::Basic((code - 40) as u8),
+                90..=97 => self.pen.fg = Ink::Basic((code - 90 + 8) as u8),
+                100..=107 => self.pen.bg = Ink::Basic((code - 100 + 8) as u8),
                 _ => {}
             }
         }
+        if rare(&self.pen) != before { self.settle_pen(); }
     }
 
     fn direct_color(r: u16, g: u16, b: u16) -> Option<Ink> {
@@ -1222,7 +1284,7 @@ impl TermEmu {
     fn wrap(&mut self) {
         if core::mem::take(&mut self.pending_wrap) && self.autowrap {
             // Between margins at the sides a row is a piece of several texts.
-            if (self.first_column(), self.end_column()) == (0, self.cols) {
+            if self.pane.is_some() { self.continue_row(); } else if (self.first_column(), self.end_column()) == (0, self.cols) {
                 self.cells[(self.cursor_y + 1) * self.cols - 1].flags |= WRAPS;
             }
             self.index(false);
@@ -1269,6 +1331,7 @@ impl TermEmu {
 
     /// Put a character on the screen, or add it to the one before it.
     fn put_char(&mut self, ch: char) {
+        if self.pane.is_some() { return self.put_pane_char(ch); }
         match bu_locale::wcwidth(ch) {
             0 => self.add_mark(ch),
             // The controls of ISO 6429's second set, which UTF-8 text has no use for.
@@ -1304,12 +1367,14 @@ impl TermEmu {
 
     /// Fill the next cell, or the next two with a wide character. An undecodable byte comes as `raw_byte`.
     fn put_graphic(&mut self, ch: char, raw_byte: Option<u8>) {
-        let wide = self.wide_cells && raw_byte.is_none() && self.cols > 1 && bu_locale::wcwidth(ch) == 2;
+        // What is no text leaves nothing behind in a pane.
+        if raw_byte.is_some() && self.pane.is_some() { return; }
+        let wide = self.wide_cells && raw_byte.is_none() && self.cols > 1 && (bu_locale::wcwidth(ch) == 2 || self.pane.is_some() && pane::is_regional(ch));
         self.wrap();
         if wide && self.cursor_x == self.end_column() - 1 {
             // Both halves have to be in one row: in the next one, or without autowrap at the end of this one.
             if self.autowrap {
-                self.cells[self.cursor_y * self.cols + self.cursor_x].flags |= SPACER;
+                self.cells[self.cursor_y * self.cols + self.cursor_x].flags |= SPACER & self.row_ends();
                 self.pending_wrap = true;
                 self.wrap();
             } else {
@@ -1346,12 +1411,13 @@ impl TermEmu {
     }
 
     fn alternate_screen_mode(&mut self, enabled: bool) {
-        if enabled == self.alternate { return; }
+        if enabled == self.alternate || self.pane.as_ref().is_some_and(|pane| !pane.alternate_allowed) { return; }
         self.screen_generation = self.screen_generation.wrapping_add(1);
         if enabled {
             let cursor = self.cursor_state();
+            let blank = if self.pane.is_some() { pane::erased(Ink::Default) } else { Cell::blank() };
             self.main_screen = Some(MainScreen {
-                cells: core::mem::replace(&mut self.cells, vec![Cell::blank(); self.cols * self.rows]),
+                cells: core::mem::replace(&mut self.cells, Grid::new(self.cols * self.rows, blank)),
                 cursor, saved_cursor: self.saved_cursor,
                 scroll_top: self.scroll_top, scroll_bottom: self.scroll_bottom,
             });
@@ -1369,14 +1435,18 @@ impl TermEmu {
         self.alternate = enabled;
     }
 
+    /// The flags in the last cell of a row that say how its text goes on. A pane keeps that in a `Rare`.
+    fn row_ends(&self) -> u8 { if self.pane.is_some() { 0 } else { WRAPS | SPACER } }
+
     /// End the text of the row above this one with that row.
     fn part_from_above(&mut self, row: usize) {
+        let ends = self.row_ends();
         let above = match (row * self.cols).checked_sub(1) {
             Some(last) => Some(&mut self.cells[last]),
             None if self.alternate => None,
             None => self.scrollback.lines.back_mut().and_then(|row| row.last_mut()),
         };
-        if let Some(cell) = above { cell.flags &= !(WRAPS | SPACER); }
+        if let Some(cell) = above { cell.flags &= !ends; }
     }
 
     fn scroll_region(&mut self, top: usize, bottom: usize, count: usize, down: bool) {
@@ -1393,7 +1463,7 @@ impl TermEmu {
         let shift = n * self.cols;
         let blank = self.erased();
         // The text of the last row that moves down does not go on in what is below it then.
-        if down && end - shift > start { self.cells[end - shift - 1].flags &= !(WRAPS | SPACER); }
+        if down && end - shift > start { self.cells[end - shift - 1].flags &= !self.row_ends(); }
         if (self.left, self.right) != (0, self.cols - 1) {
             for i in 0..=bottom - top {
                 // The rows are taken in an order in which none is needed after it was written.
@@ -1407,6 +1477,8 @@ impl TermEmu {
         } else if down {
             self.cells.copy_within(start..end - shift, start + shift);
             self.cells[start..start + shift].fill(blank);
+        } else if shift < end && (start, end) == (0, self.cells.len()) {
+            self.cells.advance(shift, blank);
         } else {
             self.cells.copy_within(start + shift..end, start);
             self.cells[end - shift..end].fill(blank);
@@ -1426,13 +1498,18 @@ impl TermEmu {
 
     /// Scroll toward the top. What leaves the main screen there goes to the history.
     fn scroll_up(&mut self, count: usize) {
-        if !self.alternate && (self.scroll_top, self.scroll_bottom) == (0, self.rows - 1) && (self.left, self.right) == (0, self.cols - 1) {
-            for row in self.cells.chunks_exact(self.cols).take(count) {
+        let whole = (self.scroll_top, self.scroll_bottom) == (0, self.rows - 1);
+        if !self.alternate && (whole || self.pane.is_some()) && (self.left, self.right) == (0, self.cols - 1) {
+            for row in self.cells.chunks_exact(self.cols).take(self.scroll_bottom + 1).skip(self.scroll_top).take(count) {
+                if let Some(pane) = &mut self.pane {
+                    pane.left.push(pane::used(row));
+                    continue;
+                }
                 // A narrower window can have made more rows of them.
                 while self.scrollback.lines.len() >= HISTORY { self.scrollback.lines.pop_front(); }
                 self.scrollback.lines.push_back(row.to_vec());
             }
-            return self.move_rows(0, self.rows - 1, count, false);
+            return self.move_rows(self.scroll_top, self.scroll_bottom, count, false);
         }
         self.scroll_region(self.scroll_top, self.scroll_bottom, count, false);
     }
@@ -1444,8 +1521,8 @@ impl TermEmu {
         let n = count.min(end - start);
         let blank = self.erased();
         // A row that text moves in still goes on in the next one, unless its last cell is empty then.
-        let goes_on = self.cells[end - 1].flags & WRAPS;
-        self.cells[end - 1].flags &= !(WRAPS | SPACER);
+        let goes_on = self.cells[end - 1].flags & WRAPS & self.row_ends();
+        self.cells[end - 1].flags &= !self.row_ends();
         match cmd {
             b'@' => {
                 self.cells.copy_within(start..end - n, start + n);
@@ -1480,12 +1557,17 @@ impl TermEmu {
     /// RIS (ECMA-48, VT100). Keep the display configuration and replies the
     /// owner has yet to send, and signal a new screen to observers such as bterm.
     fn reset(&mut self) {
+        // The owner of a pane keeps the screen that goes.
+        self.keep_cleared();
         *self = Self {
             replies: core::mem::take(&mut self.replies),
             wide_cells: self.wide_cells,
             screen_generation: self.screen_generation.wrapping_add(1),
             scroll_generation: self.scroll_generation,
-            ..Self::new(self.cols, self.rows)
+            ..match self.pane.take() {
+                None => Self::new(self.cols, self.rows),
+                Some(pane) => Self { pane: Some(pane.after_reset()), ..Self::new_pane(self.cols, self.rows) },
+            }
         };
     }
 
@@ -1503,7 +1585,7 @@ impl TermEmu {
     }
 
     fn string_byte(&mut self, byte: u8) {
-        if self.string.len() < STRING_BYTES { self.string.push(byte); } else { self.string_too_long = true; }
+        if self.string.len() < if self.pane.is_some() { PANE_STRING_BYTES } else { STRING_BYTES } { self.string.push(byte); } else { self.string_too_long = true; }
     }
 
     /// Carry out a control string. An answer to a command of xterm's ends as the command did.
@@ -1511,6 +1593,7 @@ impl TermEmu {
         self.parser = Parser::Text;
         if self.string_too_long { return; }
         let string = core::mem::take(&mut self.string);
+        if self.pane.is_some() && self.end_pane_string(first, &string, end) { return; }
         match (first, string.as_slice()) {
             (b']', [b'0' | b'2', b';', title @ ..]) => self.title = String::from_utf8_lossy(title).into_owned(),
             (b']', [b'1', which @ (b'0' | b'1'), b';', b'?']) => {
@@ -1527,7 +1610,7 @@ impl TermEmu {
                 while let (Some(index), Some(color)) = (parts.next(), parts.next()) {
                     let Some(index) = core::str::from_utf8(index).ok().and_then(|index| index.parse::<u16>().ok()) else { return };
                     match (u8::try_from(index), parse_color(color)) {
-                        (Ok(index), _) if color == b"?" => self.reply_color(&format!("4;{index}"), self.shown(Ink::Indexed(index)), end),
+                        (Ok(index), _) if color == b"?" => self.reply_color(&format!("4;{index}"), self.shown(Ink::Indexed(index), FG_COLOR), end),
                         (Ok(index), Some(new)) => self.palette()[usize::from(index)] = new,
                         _ => {}
                     }
@@ -1567,11 +1650,12 @@ impl TermEmu {
     }
 
     /// The color that this is now.
-    fn shown(&self, ink: Ink) -> Color {
+    fn shown(&self, ink: Ink, usual: Color) -> Color {
         match (ink, &self.palette) {
+            (Ink::Default, _) => usual,
             (Ink::Fixed(color), _) => color,
-            (Ink::Indexed(index), Some(palette)) => palette[usize::from(index)],
-            (Ink::Indexed(index), None) => Self::indexed_color(index),
+            (Ink::Basic(index) | Ink::Indexed(index), Some(palette)) => palette[usize::from(index)],
+            (Ink::Basic(index) | Ink::Indexed(index), None) => Self::indexed_color(index),
         }
     }
 

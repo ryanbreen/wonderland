@@ -221,6 +221,7 @@ iptunnel
 irqtop
 isosize
 join
+jq
 kbd_mode
 kbdinfo
 kbdrate
@@ -480,6 +481,7 @@ tac
 tail
 tar
 taskset
+tcpdump
 teapot
 tee
 telinit
@@ -492,6 +494,7 @@ tic
 time
 timeout
 tload
+tmux
 toe
 tones
 top

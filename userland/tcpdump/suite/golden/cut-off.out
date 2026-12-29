@@ -1,0 +1,10 @@
+23:29:28.883443 IP 127.0.0.1.57974 > 127.0.0.1.8080: Flags [S], seq 3383739594, win 65495, options [mss 65495,sackOK,TS val 559370597 ecr 0,nop,wscale 10], length 0
+23:29:28.883468 IP 127.0.0.1.8080 > 127.0.0.1.57974: Flags [S.], seq 2630625193, ack 3383739595, win 65483, options [mss 65495,sackOK,TS val 4165231780 ecr 559370597,nop,wscale 10], length 0
+23:29:28.883477 IP 127.0.0.1.57974 > 127.0.0.1.8080: Flags [.], ack 1, win 64, options [nop,nop,TS val 559370597 ecr 4165231780], length 0
+23:29:28.883539 IP 127.0.0.1.57974 > 127.0.0.1.8080: Flags [P.], seq 1:17, ack 1, win 64, options [nop,nop,TS val 559370597 ecr 4165231780], length 16: HTTP: GET / HTTP/1.1
+23:29:28.883543 IP 127.0.0.1.8080 > 127.0.0.1.57974: Flags [.], ack 17, win 64, options [nop,nop,TS val 4165231780 ecr 559370597], length 0
+23:29:28.883549 IP 127.0.0.1.57974 > 127.0.0.1.8080: Flags [P.], seq 17:34, ack 1, win 64, options [nop,nop,TS val 559370597 ecr 4165231780], length 17: HTTP
+23:29:28.883552 IP 127.0.0.1.8080 > 127.0.0.1.57974: Flags [.], ack 34, win 64, options [nop,nop,TS val 4165231780 ecr 559370597], length 0
+23:29:28.883555 IP 127.0.0.1.57974 > 127.0.0.1.8080: Flags [P.], seq 34:52, ack 1, win 64, options [nop,nop,TS val 559370597 ecr 4165231780], length 18: HTTP
+23:29:28.883557 IP 127.0.0.1.8080 > 127.0.0.1.57974: Flags [.], ack 52, win 64, options [nop,nop,TS val 4165231780 ecr 559370597], length 0
+23:29:28.883559 IP 127.0.0.1.57974 > 127.0.0.1.8080: Flags [P.], seq 52:65, ack 1, win 64, options [nop,nop,TS val 559370597 ecr 4165231780], length 13: HTTP

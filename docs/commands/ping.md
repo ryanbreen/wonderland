@@ -4,7 +4,7 @@
 
 Measure echo delivery and delay.
 
-Compared with **GNU Inetutils 2.6**, the version in Debian 13, in all of its [18 test cases](../../userland/ping/suite).
+Compared with **iputils 20240905**, the version in Debian 13, in all of its [18 test cases](../../userland/ping/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
