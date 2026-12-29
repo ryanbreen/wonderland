@@ -107,7 +107,8 @@ impl Session {
             Some(term) => vec![term.to_owned()],
             None => {
                 let mut names = Vec::new();
-                if let Some(display) = display.and_then(|id| self.displays.get(&id)) { names.push(format!("screen.{}", display.term)); }
+                // With -a a program sees what this terminal can do, whatever the outer one can.
+                if let Some(display) = display.and_then(|id| self.displays.get(&id)).filter(|_| !self.start.all_capabilities) { names.push(format!("screen.{}", display.term)); }
                 if w >= 132 { names.push("screen-w".to_owned()); }
                 names.push("screen".to_owned());
                 names

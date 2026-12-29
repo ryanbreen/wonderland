@@ -74,9 +74,8 @@ Windows:
   -L              write what the windows show to files
   -Logfile FILE   write it to FILE
   -f, -fn, -fa    flow control on, off, or automatic
-  -i              an interrupt drops what waits for the terminal
-  -a, -O          describe the terminal more fully to programs, or draw faster
-  -4, -6          look up only IPv4 or only IPv6 addresses
+  -a              TERM in windows is screen, whatever the terminal is
+  -i, -O, -4, -6  taken, although nothing here depends on them
   -q              print no messages
   -v              print the version
   --help          print this
@@ -580,7 +579,10 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     }
 
     if folder.foreign { return fail("Cannot start a session for another user."); }
-    if let Some(path) = &own.start.config { if fs::File::open(OsStr::from_bytes(&text::to_bytes(path))).is_err() { eprintln!("Unable to open \"{path}\"."); return if own.detach > 0 { ExitCode::FAILURE } else { ExitCode::SUCCESS }; } }
+    if let Some(path) = own.start.config.as_ref().filter(|path| fs::File::open(OsStr::from_bytes(&text::to_bytes(path))).is_err()) {
+        bu_sys::eprintln!("Unable to open \"{path}\".");
+        return if own.detach > 0 { ExitCode::FAILURE } else { ExitCode::SUCCESS };
+    }
     begin(own, folder, words, flags | fresh)
 }
 
