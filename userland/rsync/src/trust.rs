@@ -1,8 +1,11 @@
 //! Paths that the user of this run gave. A symbolic link on such a path is followed only if root or this user
 //! made it, so that nobody else can lead the run to another place. --insecure-links turns that off.
+//! In a daemon's module all of them stay behind its `wall`.
 use crate::{
+    attrs::Look,
     place::{temporary_name, RANDOM},
     tree::path,
+    wall,
 };
 use bu_rsync::list::{FILE, FOLDER, LINK, PIPE};
 use bu_sys::Entry;
@@ -45,7 +48,7 @@ fn plain(name: &[u8], want: Want) -> io::Result<File> {
     }
 }
 /// One that cannot be read can still lead further.
-fn folder(entry: &Entry<'_>, follow: bool) -> io::Result<File> {
+pub fn folder(entry: &Entry<'_>, follow: bool) -> io::Result<File> {
     entry.open_read(follow, true).or_else(|e| match e.kind() {
         ErrorKind::PermissionDenied if follow => entry.pin_directory(),
         ErrorKind::PermissionDenied => entry.pin_directory_nofollow(),
@@ -57,16 +60,17 @@ fn top(name: &[u8]) -> io::Result<File> {
     folder(&Entry { parent: None, name: path(name) }, true)
 }
 /// The parts of a path, the last one first.
-fn parts(name: &[u8]) -> Vec<Vec<u8>> {
+pub fn parts(name: &[u8]) -> Vec<Vec<u8>> {
     name.split(|b| *b == b'/').rev().filter(|part| !part.is_empty() && *part != b".").map(<[u8]>::to_vec).collect()
 }
 fn kind(status: &bu_sys::Status) -> u32 {
-    crate::attrs::Look::from(*status).kind()
+    Look::from(*status).kind()
 }
 /// Where the link ENTRY, which was OLD a moment ago, leads to, if it can be followed. LINKS counts those on a path.
-fn target(entry: &Entry<'_>, old: &bu_sys::Status, links: &mut usize) -> io::Result<Vec<u8>> {
+/// CHECKED says that it matters who made it.
+pub fn target(entry: &Entry<'_>, old: &bu_sys::Status, links: &mut usize, checked: bool) -> io::Result<Vec<u8>> {
     let trusted = |uid: u32| uid == 0 || uid == bu_sys::user_ids().1 || INSECURE.load(Relaxed);
-    if !trusted(old.st_uid) {
+    if checked && !trusted(old.st_uid) {
         return Err(refused());
     }
     *links += 1;
@@ -84,6 +88,8 @@ fn target(entry: &Entry<'_>, old: &bu_sys::Status, links: &mut usize) -> io::Res
 pub struct Way {
     /// The last folder on the way that is there, or, if the way does not leave it, the folder that it began at.
     pub from: File,
+    /// Its path in a daemon's module.
+    pub real: Vec<u8>,
     /// The parts of the way from there on, without links.
     pub parts: Vec<Vec<u8>>,
     /// Whether FROM is the folder that it began at.
@@ -92,14 +98,17 @@ pub struct Way {
 /// Follow NAME from the folder START on, as far as it is there. That is done once, ahead of all that a run
 /// changes, so that no link that comes with the files can lead there or away.
 pub fn far(start: &File, name: &[u8]) -> io::Result<Way> {
+    if wall::stands() {
+        return wall::far(start, name);
+    }
     let of_system = [&b"/dev/"[..], b"/proc/"].iter().any(|top| name.starts_with(top));
     if of_system {
         if let Ok(from) = plain(name, Want::Folder) {
-            return Ok(Way { from, parts: Vec::new(), inside: false });
+            return Ok(Way { from, real: Vec::new(), parts: Vec::new(), inside: false });
         }
     }
     let same = |a: &File, b: &File| -> io::Result<bool> {
-        let look = |file: &File| file.metadata().map(crate::attrs::Look::from);
+        let look = |file: &File| file.metadata().map(Look::from);
         Ok(look(a)?.is_same(&look(b)?))
     };
     let mut here = if name.starts_with(b"/") { top(b"/")? } else { start.try_clone()? };
@@ -124,7 +133,7 @@ pub fn far(start: &File, name: &[u8]) -> io::Result<Way> {
         };
         match old {
             Some(old) if kind(&old) == LINK => {
-                let target = target(&entry, &old, &mut links)?;
+                let target = target(&entry, &old, &mut links, true)?;
                 if target.starts_with(b"/") {
                     here = top(b"/")?;
                     inside = same(&here, start)?.then(Vec::new);
@@ -148,9 +157,9 @@ pub fn far(start: &File, name: &[u8]) -> io::Result<Way> {
     Ok(match inside {
         Some(mut inside) => {
             inside.append(&mut missing);
-            Way { from: start.try_clone()?, parts: inside, inside: true }
+            Way { from: start.try_clone()?, real: Vec::new(), parts: inside, inside: true }
         }
-        None => Way { from: here, parts: missing, inside: false },
+        None => Way { from: here, real: Vec::new(), parts: missing, inside: false },
     })
 }
 
@@ -195,7 +204,7 @@ pub fn fresh(name: &[u8], mode: u32) -> io::Result<(File, Option<Fresh>)> {
             status => Some(status?),
         };
         if let Some(old) = old.as_ref().filter(|old| kind(old) == LINK) {
-            let target = target(&entry, old, &mut links)?;
+            let target = target(&entry, old, &mut links, true)?;
             if target.starts_with(b"/") {
                 dir = top(b"/")?;
             }
@@ -234,10 +243,14 @@ pub fn fresh(name: &[u8], mode: u32) -> io::Result<(File, Option<Fresh>)> {
 
 /// Open what the user named.
 pub fn open(name: &[u8], want: Want) -> io::Result<File> {
-    walk(None, name, want)
-}
-/// The same for a path that begins at the folder START.
-pub fn walk(start: Option<&File>, name: &[u8], want: Want) -> io::Result<File> {
+    if wall::stands() {
+        return match want {
+            _ if name.is_empty() => Err(ErrorKind::NotFound.into()),
+            Want::Folder => wall::open_folder(name, true).map(|(file, _)| file),
+            Want::File => wall::find(name, true, true)?.entry().open_read_nofollow(),
+            Want::Log => Err(ErrorKind::PermissionDenied.into()),
+        };
+    }
     // Only the system puts something there, and its links to open files are no paths.
     let of_system = [&b"/dev/"[..], b"/proc/"].iter().any(|top| name.starts_with(top));
     if INSECURE.load(Relaxed) || of_system {
@@ -246,11 +259,7 @@ pub fn walk(start: Option<&File>, name: &[u8], want: Want) -> io::Result<File> {
     if name.is_empty() {
         return Err(ErrorKind::NotFound.into());
     }
-    let mut here = match start {
-        _ if name.starts_with(b"/") => top(b"/")?,
-        Some(start) => start.try_clone()?,
-        None => top(b".")?,
-    };
+    let mut here = top(if name.starts_with(b"/") { b"/" } else { b"." })?;
     let mut left = parts(name);
     let mut links = 0;
     while let Some(part) = left.pop() {
@@ -264,7 +273,7 @@ pub fn walk(start: Option<&File>, name: &[u8], want: Want) -> io::Result<File> {
             status => status?,
         };
         if kind(&old) == LINK {
-            let target = target(&entry, &old, &mut links)?;
+            let target = target(&entry, &old, &mut links, true)?;
             if target.starts_with(b"/") {
                 here = top(b"/")?;
             }
@@ -302,4 +311,52 @@ pub fn read(name: &[u8]) -> io::Result<Vec<u8>> {
     let mut text = Vec::new();
     open(name, Want::File)?.read_to_end(&mut text)?;
     Ok(text)
+}
+
+/// The folder NAME, and its path in a daemon's module. If it is not CHECKED, it does not matter who made the links on
+/// the way, as for a source.
+pub fn at(name: &[u8], checked: bool) -> io::Result<(File, Vec<u8>)> {
+    match (wall::stands(), checked) {
+        (true, _) => wall::open_folder(name, checked),
+        (false, true) => open(name, Want::Folder).map(|file| (file, Vec::new())),
+        (false, false) => top(name).map(|file| (file, Vec::new())),
+    }
+}
+/// What is at the end of the path NAME, through links.
+pub fn look(name: &[u8]) -> io::Result<Look> {
+    match wall::stands() {
+        true => wall::find(name, true, false)?.entry().status().map(Look::from),
+        false => std::fs::metadata(path(name)).map(Look::from),
+    }
+}
+/// Whether there is something at the path NAME, if only a link.
+pub fn is_there(name: &[u8]) -> bool {
+    match wall::stands() {
+        true => wall::find(name, false, false).is_ok_and(|spot| spot.entry().status().is_ok()),
+        false => std::fs::symlink_metadata(path(name)).is_ok(),
+    }
+}
+/// The path NAME without links.
+pub fn real(name: &[u8]) -> io::Result<Vec<u8>> {
+    if wall::stands() {
+        let spot = wall::find(name, true, false)?;
+        spot.entry().status()?;
+        let way = spot.way();
+        return Ok(if way.is_empty() { b"/".to_vec() } else { way });
+    }
+    std::fs::canonicalize(path(name)).map(|path| path.into_os_string().into_encoded_bytes())
+}
+/// The names in the folder NAME, or none.
+pub fn names(name: &[u8]) -> Vec<Vec<u8>> {
+    let names = at(name, false).and_then(|(dir, _)| bu_sys::directory_names(&dir)).unwrap_or_default();
+    names.into_iter().map(std::ffi::OsString::into_encoded_bytes).collect()
+}
+/// Make the folder NAME, if it is not there.
+pub fn make(name: &[u8]) -> io::Result<()> {
+    let made = match wall::stands() {
+        true if wall::hides_any(name) => Err(ErrorKind::PermissionDenied.into()),
+        true => wall::find(name, false, true)?.entry().create_directory(0o777),
+        false => std::fs::create_dir(path(name)),
+    };
+    made.or_else(|e| if e.kind() == ErrorKind::AlreadyExists { Ok(()) } else { Err(e) })
 }

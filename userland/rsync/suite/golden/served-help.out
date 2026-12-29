@@ -1,0 +1,25 @@
+rsync (Wonderland) {version:rsync}
+rsync  version 3.5.0  protocol version 32
+Checksum list:
+    xxh128 xxh3 xxh64 md5 md4 sha1 none
+Compress list:
+    zstd lz4 zlibx zlib none
+
+Usage: rsync --daemon [OPTION]...
+Serve the folders that a file names to other computers, as rsyncd.conf(5) says.
+If standard input is a connection, only the client at its other end is served.
+
+  --daemon                  serve, which no other option brings
+  --config=FILE             what is served, and to whom (/etc/rsyncd.conf)
+  -M, --dparam=NAME=VALUE   a parameter that the file does not change
+  --no-detach               stay in the foreground
+  --address=ADDRESS         listen at this address alone
+  --port=PORT               listen at another port than 873
+  -4, --ipv4                listen at IPv4 addresses alone
+  -6, --ipv6                listen at IPv6 addresses alone
+  --sockopts=OPTIONS        options for the connections, such as SO_SNDBUF=65536
+  --bwlimit=RATE            the most that each connection sends, in KiB a second
+  --log-file=FILE           the log, whatever the file with the parameters says
+  --log-file-format=FORMAT  a line of the log for each file
+  -v, --verbose             say more
+  -h, --help                show this help

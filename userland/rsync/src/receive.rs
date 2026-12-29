@@ -11,9 +11,9 @@ use crate::{
     options::Options,
     pack::Unpacker,
     place::Place,
-    report::{item, Line, Report},
+    report::{item, Line, Put, Report},
     rules::{Ask, Side},
-    say::{IO_ANY, Quit, Say, Shown},
+    say::{Full, IO_ANY, Quit, Say, Shown},
     source::{is_unsafe, MUNGED},
 };
 use bu_rsync::{
@@ -149,6 +149,8 @@ pub struct Receiver<'a> {
     count: usize,
     more: bool,
     again: HashSet<i32>,
+    /// Whether the file that came last is in its place.
+    stands: bool,
     matched: u64,
     literal: u64,
     /// Old blocks of the file that is read now are not there, so what is written of it is no part of it.
@@ -241,6 +243,7 @@ impl<'a> Receiver<'a> {
             count: 0,
             more: true,
             again: HashSet::new(),
+            stands: true,
             matched: 0,
             literal: 0,
             lacks: false,
@@ -733,6 +736,7 @@ impl<'a> Receiver<'a> {
                 sum = self.skip(file, from)?;
             }
         } else if flags & item::DATA != 0 {
+            self.stands = false;
             (sum, arrived.mode) = self.data(&mut wish, name, file, extra, from)?;
             let place = at.map_or(0, |at| files.ahead + at + 1);
             if let Some(report) = &mut *lock(self.report) {
@@ -748,11 +752,18 @@ impl<'a> Receiver<'a> {
             let gone = self.place()?.unload(name, extra);
             self.held = self.held.saturating_sub(gone);
         }
+        let put = if !std::mem::replace(&mut self.stands, true) {
+            Put::Nowhere
+        } else if o.delay && !o.dry && file.is_file() && self.is_waiting(name)? {
+            Put::Waits(index)
+        } else {
+            Put::There
+        };
         line.sum = if a.protocol >= 30 { &sum } else { b"" };
         line.file = Some(&arrived);
         line.crossed = from.data() - start;
         if let Some(report) = lock(self.report).as_mut().filter(|_| !skips) {
-            report.after(self.say, &line);
+            report.after(self.say, &line, put);
         }
         Ok(())
     }
@@ -795,6 +806,10 @@ impl<'a> Receiver<'a> {
         place.lacking = false;
         place.set(&here, file, extra, &place.near(file, &look), mode, !file.is_folder(), Some(None));
         Ok(!place.lacking)
+    }
+    fn is_waiting(&mut self, name: &[u8]) -> Result<bool, Quit> {
+        let place = self.place()?;
+        Ok(place.waiting(&place.here(name)).is_some())
     }
     fn place(&mut self) -> Result<&mut Place<'a>, Quit> {
         if self.place.is_none() {
@@ -843,7 +858,8 @@ impl<'a> Receiver<'a> {
         let like = look.filter(|look| look.is_file() || o.write_devices).or_else(|| if o.perms { None } else { place.found_elsewhere(&here) });
         let mode = place.mode(&here, file, like.as_ref());
         let made = if in_place {
-            open_in_place(place, &here, look.as_ref()).map(|file| (here.clone(), file)).inspect_err(|e| {
+            let own = look.map(|look| place.own(&here, &look)).transpose();
+            own.and_then(|own| open_in_place(place, &here, own.as_ref())).map(|file| (here.clone(), file)).inspect_err(|e| {
                 place.lost("open", &here, e);
             })
         } else {
@@ -913,6 +929,7 @@ impl<'a> Receiver<'a> {
                 place.lacking = false;
                 place.set(&here, file, extra, &look, mode, true, Some(Some(&here)));
                 let whole = !place.lacking;
+                self.stands = true;
                 self.tell(Event::Arrived(wish.index, whole))?;
                 return Ok((sum, file.kind() | mode));
             }
@@ -926,7 +943,8 @@ impl<'a> Receiver<'a> {
                 self.tell(Event::Lost(wish.index))?;
                 return Ok((sum, file.kind() | mode));
             }
-            let written = write_over(place, &temp, &here, look.as_ref(), o.fsync);
+            let own = look.map(|look| place.own(&here, &look)).transpose();
+            let written = own.and_then(|own| write_over(place, &temp, &here, own.as_ref(), o.fsync));
             place.discard(&temp);
             (made, at) = (written.map_err(|e| crate::link::interrupted().unwrap_or_else(|| write_failed(place, &here, &e)))?, &here);
         }
@@ -949,6 +967,7 @@ impl<'a> Receiver<'a> {
         if arrived && !o.delay && o.partial_dir.is_some() {
             place.forget_partial(&here);
         }
+        self.stands = arrived;
         self.tell(if arrived { Event::Arrived(wish.index, whole) } else { Event::Lost(wish.index) })?;
         Ok((sum, file.kind() | mode))
     }
@@ -1208,7 +1227,7 @@ fn open_in_place(place: &mut Place<'_>, name: &[u8], look: Option<&Look>) -> io:
 fn write_failed(place: &Place<'_>, name: &[u8], e: &io::Error) -> Quit {
     let (reason, number) = (bu_sys::errno::reason(e), e.raw_os_error().unwrap_or(0));
     let full = place.tree.full(name);
-    let text = format!("rsync: [receiver] write failed on \"{}\": {reason} ({number})", Shown(&full));
+    let text = format!("rsync: [receiver] write failed on {}: {reason} ({number})", Full(&full));
     Quit::saying(11, "receiver.c(384)", text).of("receiver")
 }
 /// Make a hole in a file, if the system can do that.

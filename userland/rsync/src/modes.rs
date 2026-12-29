@@ -31,10 +31,14 @@ impl Modes {
             true
         })
     }
-    /// The mode that MODE becomes.
+    /// Have all of these behind those of FIRST.
+    pub fn behind(&mut self, first: Self) {
+        self.0.splice(..0, first.0);
+    }
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
+    /// The mode that MODE becomes.
     pub fn of(&self, mode: u32) -> u32 {
         if self.0.is_empty() || mode & list::KIND == list::LINK {
             return mode;

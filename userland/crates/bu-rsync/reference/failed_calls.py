@@ -11,7 +11,7 @@ a file fails, then the second one, until a run has fewer calls than that. KINDS 
     a source is gone only if all of it is at the destination, and if no call for it failed
     the exit status is 0 only if everything is as after a run without a failure
     a second run without a failure finds a way out of what the first one left
-and it ended by itself. A set with DAEMON goes through the daemon of the rsync that is installed. One with BATCH writes a
+and it ended by itself. A set with DAEMON goes through the daemon of the rsync that is installed, and one with SERVED through that of PROGRAM. One with BATCH writes a
 batch, and if the status is 0, the batch has to make the same files. One with READ reads a batch. The environment: KINDS and WAYS take some of these, STEP=N takes each Nth call, ONE=SET:WAY:FAULT
 runs one and shows it.
 """
@@ -46,10 +46,12 @@ SETS = [
     "-a -f:_.rules --delete", "-a -f:_.rules --delete-after --delay-updates --force", "-a -f:e_.rules --remove-source-files",
     "-a --temp-dir=HERE/scratch", "-a --fuzzy --delete-delay", "-a -z --no-W", "-a --ignore-errors --delete",
     "MANY -aH", "MANY -aH --remove-source-files",
-    "DAEMON -a -b --backup-dir=bak --delete", "DAEMON -a --remove-source-files", "BATCH -aH --delete", "READ -aH -b --backup-dir=bak --delete",
+    "DAEMON -a -b --backup-dir=bak --delete", "DAEMON -a --remove-source-files",
+    "SERVED -a -b --backup-dir=bak --delete", "SERVED -aH --remove-source-files --delay-updates --partial-dir=.part",
+    "SERVED -aAX --delete-after --force", "SERVED -a --inplace --link-dest=../other", "SERVED -a --partial -f:_.rules --delete", "BATCH -aH --delete", "READ -aH -b --backup-dir=bak --delete",
 ]
 # The words ahead of the options, and the ways in which they go. A stranger's daemon has no calls that fail.
-WORDS = {"MANY": WAYS, "DAEMON": ["push/here", "pull/here"], "BATCH": ["local", "push/here", "pull/here"], "READ": ["local"]}
+WORDS = {"MANY": WAYS, "DAEMON": ["push/here", "pull/here"], "SERVED": WAYS[1:], "BATCH": ["local", "push/here", "pull/here"], "READ": ["local"]}
 # In a tree with more files than one list holds, only these fail.
 MANY = [f"1:{kind}:{call}@{name}" for kind in ("once", "stays") for call, name in (
     ("openat", "/src/a/h1"), ("read", "/src/a/h1"), ("openat", "/dst/a/.h1."), ("rename", "/dst/a/h1"), ("link", "/dst/z/"),
@@ -180,11 +182,12 @@ def run(program, options, way, fault=None, name="ready"):
     paths = {"local": ["src/", "dst/"], "push": ["src/", f"h:{here}/dst/"], "pull": [f"h:{here}/src/", "dst/"]}[way]
     if "BATCH" in options:
         words.append(f"--write-batch={here}/batch")
-    if "DAEMON" in options:
+    if "DAEMON" in options or "SERVED" in options:
         paths = [path.replace(f"h:{here}", "h::here") for path in paths]
         with open("daemon", "w", encoding="utf-8") as out:
             out.write(f"use chroot = no\nuid = 0\ngid = 0\nmunge symlinks = no\n[here]\npath = {here}\nread only = no\n")
-        env["RSYNC_CONNECT_PROG"] = f"rsync --server --daemon --config={here}/daemon ."
+        daemon = "rsync" if "DAEMON" in options else f"BU_FAULT=$FAR_FAULT exec {program}"
+        env["RSYNC_CONNECT_PROG"] = f"{daemon} --server --daemon --config={here}/daemon ."
     else:
         words += ["-e", here + "/rsh"]
     if "READ" in options:
