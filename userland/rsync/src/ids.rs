@@ -66,7 +66,7 @@ impl Map {
     }
     /// The number that a name has on this computer.
     fn here(users: bool, name: &[u8]) -> Option<u32> {
-        if users { bu_sys::identity::user_by_name(name).map(|account| account.uid) } else { bu_sys::identity::group_id(name) }
+        if users { bu_sys::acl::user_id(name) } else { bu_sys::acl::group_id(name) }
     }
     /// The number here of the sender's ID, which has a NAME there.
     pub fn learn(&mut self, id: u32, name: Option<&[u8]>) -> u32 {
