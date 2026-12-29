@@ -50,11 +50,13 @@ impl Generator<'_> {
         for files in lists {
             for file in &files.items {
                 let name = files.name(file);
-                if !file.has(mark::DOUBLE | mark::LEFT) && self.is_cleaned(&files, &name, file) && self.is_there(&name) {
+                if !file.has(mark::DOUBLE | mark::LEFT) && self.is_cleaned(&files, &name, file) {
                     if self.o.verbose > 1 && file.has(mark::TOP) {
                         self.say.line(format_args!("deleting in {}", Shown(&name)));
                     }
-                    self.clean(&files, &name)?;
+                    if self.is_there(&name) {
+                        self.clean(&files, &name)?;
+                    }
                 }
             }
         }
@@ -65,28 +67,50 @@ impl Generator<'_> {
     }
     pub fn delete_delayed(&mut self) -> Result<(), Quit> {
         for name in std::mem::take(&mut self.delayed) {
+            // Since it was put in the queue, the sender may have found that it cannot read all.
+            if self.is_stopped() {
+                break;
+            }
             if let Ok(Some(look)) = self.place.look(&name) {
                 if look.is_folder() { self.delete_folder(&name, true, false, true)? } else { self.delete_one(&name, look.kind())? };
             }
         }
         Ok(())
     }
-    /// The rules for what is in the folder NAME here.
-    fn scope(&self, name: &[u8]) -> Result<Option<Arc<Scope>>, Quit> {
+    /// The rules for what is in the folder NAME here, as they were when it was looked at first. What this run
+    /// deletes, or puts there, changes nothing more in them.
+    fn scope(&mut self, name: &[u8]) -> Result<Option<Arc<Scope>>, Quit> {
         let rules = &self.o.rules;
         if !rules.has_files() {
             return Ok(None);
         }
-        let tree = &self.place.tree;
-        let mut scope = rules.above(&tree.path)?;
-        scope = rules.enter(scope.as_ref(), &tree.path, b".")?;
-        if name != b"." {
-            let ends = name.iter().enumerate().filter(|(_, b)| **b == b'/').map(|(at, _)| at).chain([name.len()]);
-            for end in ends {
-                scope = rules.enter(scope.as_ref(), &tree.full(&name[..end]), &name[..end])?;
-            }
+        if let Some(scope) = self.scopes.get(name) {
+            return Ok(scope.clone());
         }
+        let (above, path) = if name == b"." {
+            (rules.above(&self.place.tree.path)?, self.place.tree.path.clone())
+        } else {
+            let above = Tree::split(name).0;
+            (self.scope(if above.is_empty() { b"." } else { above })?, self.place.tree.full(name))
+        };
+        let scope = self.o.rules.enter(above.as_ref(), &path, name)?;
+        let new = scope.iter().filter(|scope| above.as_ref().is_none_or(|above| !Arc::ptr_eq(above, scope)));
+        for (path, number) in new.flat_map(|scope| &scope.unread) {
+            // What such a file keeps is not known.
+            self.say.lost(crate::generate::ROLE, "open filter file", Some(path), &io::Error::from_raw_os_error(*number));
+            self.say.io_error.fetch_or(IO_ANY, Relaxed);
+        }
+        self.scopes.insert(name.to_vec(), scope.clone());
         Ok(scope)
+    }
+    /// Whether nothing more can be deleted, because the sender, or this side, could not read all.
+    fn is_stopped(&mut self) -> bool {
+        let stopped = self.unread() && !self.o.ignore_errors;
+        if stopped && !self.warned {
+            self.warned = true;
+            self.say.info(b"IO error encountered -- skipping file deletion\n");
+        }
+        stopped
     }
     fn is_kept(&self, scope: Option<&Arc<Scope>>, name: &[u8], folder: bool, dying: bool) -> bool {
         let ask = Ask { side: Side::Receiver, root: &self.place.tree.path, scope, dying, excluded: self.o.delete_excluded };
@@ -96,8 +120,14 @@ impl Generator<'_> {
         }
     }
     /// The names in a folder, each with its kind, in the order in which they go: the last one of a list first.
+    /// With --one-file-system, a folder of another file system has no kind, and stays.
     fn names(&mut self, name: &[u8]) -> io::Result<Vec<(Vec<u8>, u32)>> {
-        let mut out: Vec<_> = self.entries(name)?.into_iter().map(|(name, look)| (name, look.kind())).collect();
+        let mut own = None;
+        if self.o.one_system > 0 {
+            own = self.place.look_through(name)?.map(|look| look.dev);
+        }
+        let kind = |look: Look| if look.is_folder() && own.is_some_and(|own| own != look.dev) { 0 } else { look.kind() };
+        let mut out: Vec<_> = self.entries(name)?.into_iter().map(|(name, look)| (name, kind(look))).collect();
         let protocol = self.a.protocol;
         out.sort_by(|a, b| list::order(protocol, (&b.0, b.1 == list::FOLDER), (&a.0, a.1 == list::FOLDER)));
         Ok(out)
@@ -127,11 +157,7 @@ impl Generator<'_> {
         if self.place.made {
             return Ok(());
         }
-        if self.unread() && !o.ignore_errors {
-            if !self.warned {
-                self.warned = true;
-                self.say.info(b"IO error encountered -- skipping file deletion\n");
-            }
+        if self.is_stopped() {
             return Ok(());
         }
         let names = match self.names(name) {
@@ -148,7 +174,13 @@ impl Generator<'_> {
             return Ok(());
         }
         let scope = self.scope(name)?;
+        if self.is_stopped() {
+            return Ok(());
+        }
         for (gone, kind) in names {
+            if kind == 0 {
+                continue;
+            }
             let folder = kind == list::FOLDER;
             // With -vv the rule is told for each name.
             let kept = o.verbose > 1 && self.is_kept(scope.as_ref(), &gone, folder, false);
@@ -186,9 +218,21 @@ impl Generator<'_> {
         let mut empty = true;
         if all {
             let scope = self.scope(name)?;
-            for (gone, kind) in self.names(name).unwrap_or_default() {
+            if !way && self.is_stopped() {
+                return Ok(false);
+            }
+            self.open_up(name);
+            let names = match self.names(name) {
+                Ok(names) => names,
+                Err(e) if e.kind() == io::ErrorKind::NotFound || leads_away(&e) => Vec::new(),
+                Err(e) => {
+                    self.place.lost("opendir", name, &e);
+                    return Ok(self.is_full(name));
+                }
+            };
+            for (gone, kind) in names {
                 let folder = kind == list::FOLDER;
-                if self.is_kept(scope.as_ref(), &gone, folder, true) {
+                if kind == 0 || self.is_kept(scope.as_ref(), &gone, folder, true) {
                     empty = false;
                 } else if folder {
                     empty &= self.delete_folder(&gone, true, false, false)?;
@@ -212,7 +256,7 @@ impl Generator<'_> {
                     if e.kind() == io::ErrorKind::DirectoryNotEmpty {
                         return Ok(self.is_full(name));
                     }
-                    self.place.lost("delete_file: rmdir", name, &e);
+                    self.place.stays("rmdir", name, &e);
                     return Ok(false);
                 }
             }
@@ -220,8 +264,16 @@ impl Generator<'_> {
         }
         self.delete_one(name, list::FOLDER)
     }
+    /// The owner of a folder that goes can empty it whatever its mode says.
+    fn open_up(&mut self, name: &[u8]) {
+        let Ok(Some(look)) = self.place.look(name) else { return };
+        if !self.o.dry && look.is_folder() && look.mode & 0o200 == 0 && look.uid == bu_sys::user_ids().1 {
+            let mode = look.mode & 0o7777 | 0o200;
+            let _ = self.place.tree_at(name, |entry| bu_sys::Found::named(entry)?.set_mode(mode));
+        }
+    }
     fn is_enough(&self) -> bool {
-        self.o.max_delete.is_some_and(|most| self.deleted.all() >= most.max(0) as u64)
+        self.o.max_delete.is_some_and(|most| self.deleted.all() >= most.max(0).unsigned_abs())
     }
     /// Delete one thing. A folder has to be empty by now.
     pub fn delete_one(&mut self, name: &[u8], kind: u32) -> Result<bool, Quit> {
@@ -245,7 +297,7 @@ impl Generator<'_> {
                     return Ok(self.is_full(name));
                 }
                 if e.kind() != io::ErrorKind::NotFound && !leads_away(&e) {
-                    self.place.lost(if folder { "delete_file: rmdir" } else { "delete_file: unlink" }, name, &e);
+                    self.place.stays(if folder { "rmdir" } else { "unlink" }, name, &e);
                 }
                 return Ok(false);
             }

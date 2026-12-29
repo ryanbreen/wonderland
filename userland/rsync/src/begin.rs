@@ -9,12 +9,14 @@ use crate::{
 };
 use bu_rsync::{
     plan::{self, can, Agreed, Squeeze, Sum},
-    wire::Source,
+    wire::{number, Source},
 };
 
 /// The newest version, which this rsync speaks, and the oldest.
 pub const NEWEST: i32 = 32;
 const OLDEST: i32 = 27;
+/// What the other side tells ahead of the lists, all rules or all names, takes no more than this.
+const MOST: usize = 1 << 30;
 pub const SUMS: &str = "xxh128 xxh3 xxh64 md5 md4 sha1";
 pub const SQUEEZES: &str = "zstd lz4 zlibx zlib";
 
@@ -155,9 +157,13 @@ pub fn agree(o: &Options, server: bool, pull: bool, out: &Out, from: &mut In) ->
     if shared >= 30 {
         if server {
             a.can = crate::far::answers(o);
-            out.put(|w| w.varint(a.can as i32));
+            out.put(|w| w.varint(a.can.cast_signed()));
         } else {
-            a.can = from.get(|r| r.varint())? as u32;
+            a.can = from.get(|r| r.varint())?.cast_unsigned();
+            if a.can & can::PARTS != 0 && !crate::far::wants_parts(o, pull) {
+                let text = "rsync: the server sends its list in parts, which it was not asked for";
+                return Err(Quit::saying(2, "compat.c(720)", text));
+            }
         }
     }
     let by_itself = a.sum;
@@ -180,7 +186,10 @@ pub fn agree(o: &Options, server: bool, pull: bool, out: &Out, from: &mut In) ->
             found.filter(|name| *name != "INVALID").map(str::to_owned).ok_or_else(|| {
                 let text = match server {
                     true => String::new(),
-                    false => format!("Failed to negotiate a {what} choice.\nServer list: {other}\nClient list: {mine}"),
+                    false => {
+                        let other = String::from_utf8_lossy(&crate::say::tame(other.as_bytes())).into_owned();
+                        format!("Failed to negotiate a {what} choice.\nServer list: {other}\nClient list: {mine}")
+                    }
                 };
                 Quit::saying(4, "compat.c(406)", text)
             })
@@ -198,7 +207,8 @@ pub fn agree(o: &Options, server: bool, pull: bool, out: &Out, from: &mut In) ->
     }
     a.seed_last = o.sum_choice.is_none() && a.can & (can::NAMES | can::SEED_FIRST) == 0;
     if server {
-        a.seed = o.seed.filter(|seed| *seed != 0).unwrap_or_else(|| time::now() as i32);
+        // Any number will do, so the low half of the time is enough.
+        a.seed = o.seed.filter(|seed| *seed != 0).unwrap_or_else(|| (time::now() & 0x7fff_ffff).try_into().unwrap_or(1));
         out.put(|w| w.int(a.seed));
     } else {
         a.seed = from.get(|r| r.int())?;
@@ -226,17 +236,19 @@ pub fn rules(a: &Agreed, rules: &mut Rules, client: bool, out: &Out, from: &mut 
         let told = rules.told(a.protocol, to, excluded)?;
         out.put(|w| {
             for rule in &told {
-                w.int(rule.len() as i32);
+                w.int(number(rule.len()));
                 w.bytes(rule);
             }
             w.int(0);
         });
         return Ok(());
     }
+    let mut all = 0;
     loop {
         let rule = from.get(|r| {
             let size = r.count()?;
-            if size > 1 << 16 {
+            all += size + 1;
+            if size > 1 << 16 || all > MOST {
                 return r.fault("a filter rule that is too long");
             }
             Ok(r.take(size)?.to_vec())
@@ -253,27 +265,24 @@ fn no_names(file: &[u8], e: &std::io::Error) -> Quit {
     let text = format!("rsync: failed to open files-from file {}: {}", Shown(file), bu_sys::errno::reason(e));
     Quit::usage(text, "main.c(1886)")
 }
-/// Whether the list of names can be read, before anything else is begun.
-pub fn can_open(file: &[u8]) -> Result<()> {
-    if file.is_empty() {
-        return Err(no_names(file, &std::io::Error::from_raw_os_error(22)));
-    }
-    trust::open(file, trust::Want::File).map(drop).map_err(|e| no_names(file, &e))
-}
-/// The names of --files-from. If they are only told to the other side, a line that looks like a comment is one of them.
-pub fn names(file: &[u8], nul: bool, told: bool) -> Result<Vec<Vec<u8>>> {
+/// What is in the file of --files-from, before anything else is begun.
+pub fn listing(file: &[u8]) -> Result<Vec<u8>> {
     let bytes = match file {
+        b"" => Err(std::io::Error::from_raw_os_error(22)),
         b"-" => {
             let mut bytes = Vec::new();
             std::io::Read::read_to_end(&mut std::io::stdin(), &mut bytes).map(|_| bytes)
         }
         file => trust::read(file),
     };
-    let bytes = bytes.map_err(|e| no_names(file, &e))?;
+    bytes.map_err(|e| no_names(file, &e))
+}
+/// The names of --files-from. If they are only told to the other side, a line that looks like a comment is one of them.
+pub fn names(bytes: &[u8], nul: bool, told: bool) -> Vec<Vec<u8>> {
     let ends = |b: &u8| if nul { *b == 0 } else { matches!(b, b'\n' | b'\r') || *b == 0 && told };
     let name = |line: &[u8]| line.split(|b| *b == 0).next().unwrap_or_default().to_vec();
     let names = bytes.split(ends).map(name).filter(|name| !name.is_empty());
-    Ok(names.filter(|name| told || !matches!(name[0], b'#' | b';')).collect())
+    names.filter(|name| told || !matches!(name[0], b'#' | b';')).collect()
 }
 /// What converts the names of --files-from on their way: they are as they are without --secluded-args.
 pub fn named(o: &Options) -> Option<Convert> {
@@ -299,25 +308,31 @@ pub fn hear_names(a: &Agreed, convert: Option<Convert>, from: &mut In) -> Result
     if a.protocol < 31 {
         from.frames(false);
     }
-    let mut names = Vec::new();
+    let names = until_empty(from, 1 << 16, "a name that is too long")?;
+    from.frames(framed);
+    Ok(names.into_iter().map(|name| convert::here(convert, name)).collect())
+}
+/// Texts with a NUL behind each, up to an empty one. None is longer than LONGEST.
+fn until_empty(from: &mut In, longest: usize, what: &str) -> Result<Vec<Vec<u8>>> {
+    let (mut all, mut size) = (Vec::new(), 0);
     loop {
-        let name = from.get(|r| {
-            let mut name = Vec::new();
+        let text = from.get(|r| {
+            let mut text = Vec::new();
             loop {
                 match r.byte()? {
-                    0 => return Ok(name),
-                    _ if name.len() > 1 << 16 => return r.fault("a name that is too long"),
-                    b => name.push(b),
+                    0 => return Ok(text),
+                    _ if text.len() > longest || size + text.len() > MOST => return r.fault(what),
+                    b => text.push(b),
                 }
             }
         })?;
-        if name.is_empty() {
-            break;
+        if text.is_empty() {
+            return Ok(all);
         }
-        names.push(convert::here(convert, name));
+        // Each takes room of its own, too.
+        size += text.len() + 32;
+        all.push(text);
     }
-    from.frames(framed);
-    Ok(names)
 }
 /// Whether the names of --files-from come to this side, or go from it.
 pub fn names_cross(o: &Options, server: bool, pull: bool) -> bool {
@@ -353,23 +368,7 @@ pub fn seclude(out: &Out, args: Vec<Vec<u8>>, convert: Option<Convert>) {
 }
 /// The server's side of this. The letters that it was started with say nothing that does not come again.
 pub fn secluded(from: &mut In, first: &[Vec<u8>]) -> Result<Options> {
-    let mut args = Vec::new();
-    loop {
-        let arg = from.get(|r| {
-            let mut arg = Vec::new();
-            loop {
-                match r.byte()? {
-                    0 => return Ok(arg),
-                    _ if arg.len() > 1 << 20 => return r.fault("an argument that is too long"),
-                    b => arg.push(b),
-                }
-            }
-        })?;
-        if arg.is_empty() {
-            break;
-        }
-        args.push(arg);
-    }
+    let mut args = until_empty(from, 1 << 20, "an argument that is too long")?;
     if !args.is_empty() {
         args.remove(0);
     }
@@ -408,7 +407,7 @@ pub fn expand(o: &Options, paths: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
                     .flatten()
                     .flatten()
                     .map(|entry| entry.file_name().into_encoded_bytes())
-                    .filter(|name| (name[0] != b'.' || part.starts_with(b".")) && crate::rules::matches(part, name))
+                    .filter(|name| crate::rules::matches(part, name))
                     .collect();
                 names.sort();
                 next.extend(names.iter().map(|name| join(name)));

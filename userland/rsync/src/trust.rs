@@ -1,6 +1,7 @@
 //! Paths that the user of this run gave. A symbolic link on such a path is followed only if root or this user
 //! made it, so that nobody else can lead the run to another place. --insecure-links turns that off.
 use crate::tree::path;
+use bu_rsync::list::{FOLDER, LINK, PIPE};
 use bu_sys::Entry;
 use std::{
     fs::File,
@@ -49,6 +50,107 @@ fn folder(entry: &Entry<'_>, follow: bool) -> io::Result<File> {
     })
 }
 
+fn top(name: &[u8]) -> io::Result<File> {
+    folder(&Entry { parent: None, name: path(name) }, true)
+}
+/// The parts of a path, the last one first.
+fn parts(name: &[u8]) -> Vec<Vec<u8>> {
+    name.split(|b| *b == b'/').rev().filter(|part| !part.is_empty() && *part != b".").map(<[u8]>::to_vec).collect()
+}
+fn kind(status: &bu_sys::Status) -> u32 {
+    crate::attrs::Look::from(*status).kind()
+}
+/// Where the link ENTRY, which was OLD a moment ago, leads to, if it can be followed. LINKS counts those on a path.
+fn target(entry: &Entry<'_>, old: &bu_sys::Status, links: &mut usize) -> io::Result<Vec<u8>> {
+    let trusted = |uid: u32| uid == 0 || uid == bu_sys::user_ids().1 || INSECURE.load(Relaxed);
+    if !trusted(old.st_uid) {
+        return Err(refused());
+    }
+    *links += 1;
+    let target = entry.read_link(1 << 16)?;
+    // It has to be the same link before and after.
+    let new = entry.status()?;
+    let same = |a: &bu_sys::Status| (a.st_dev, a.st_ino, a.st_uid, a.st_ctime, a.st_ctime_nsec);
+    if *links > LINKS || same(old) != same(&new) {
+        return Err(io::Error::from_raw_os_error(too_many()));
+    }
+    Ok(target)
+}
+
+/// Where a folder that the user named is.
+pub struct Way {
+    /// The last folder on the way that is there, or, if the way does not leave it, the folder that it began at.
+    pub from: File,
+    /// The parts of the way from there on, without links.
+    pub parts: Vec<Vec<u8>>,
+    /// Whether FROM is the folder that it began at.
+    pub inside: bool,
+}
+/// Follow NAME from the folder START on, as far as it is there. That is done once, ahead of all that a run
+/// changes, so that no link that comes with the files can lead there or away.
+pub fn far(start: &File, name: &[u8]) -> io::Result<Way> {
+    let of_system = [&b"/dev/"[..], b"/proc/"].iter().any(|top| name.starts_with(top));
+    if of_system {
+        if let Ok(from) = plain(name, Want::Folder) {
+            return Ok(Way { from, parts: Vec::new(), inside: false });
+        }
+    }
+    let same = |a: &File, b: &File| -> io::Result<bool> {
+        let look = |file: &File| file.metadata().map(crate::attrs::Look::from);
+        Ok(look(a)?.is_same(&look(b)?))
+    };
+    let mut here = if name.starts_with(b"/") { top(b"/")? } else { start.try_clone()? };
+    // The parts behind START, as long as the way is in it.
+    let mut inside = same(&here, start)?.then(Vec::new);
+    let mut left = parts(name);
+    let mut links = 0;
+    let mut missing: Vec<Vec<u8>> = Vec::new();
+    while let Some(part) = left.pop() {
+        if !missing.is_empty() {
+            if part == b".." {
+                missing.pop();
+            } else {
+                missing.push(part);
+            }
+            continue;
+        }
+        let entry = Entry { parent: Some(&here), name: path(&part) };
+        let old = match entry.status() {
+            Err(e) if e.kind() == ErrorKind::NotFound => None,
+            old => Some(old?),
+        };
+        match old {
+            Some(old) if kind(&old) == LINK => {
+                let target = target(&entry, &old, &mut links)?;
+                if target.starts_with(b"/") {
+                    here = top(b"/")?;
+                    inside = same(&here, start)?.then(Vec::new);
+                }
+                left.extend(parts(&target));
+            }
+            Some(old) if kind(&old) == FOLDER => {
+                here = folder(&entry, false)?;
+                if part != b".." {
+                    inside.iter_mut().for_each(|inside| inside.push(part.clone()));
+                } else if inside.as_mut().is_some_and(|inside| inside.pop().is_none()) {
+                    inside = None;
+                }
+                if same(&here, start)? {
+                    inside = Some(Vec::new());
+                }
+            }
+            _ => missing.push(part),
+        }
+    }
+    Ok(match inside {
+        Some(mut inside) => {
+            inside.append(&mut missing);
+            Way { from: start.try_clone()?, parts: inside, inside: true }
+        }
+        None => Way { from: here, parts: missing, inside: false },
+    })
+}
+
 /// Open what the user named.
 pub fn open(name: &[u8], want: Want) -> io::Result<File> {
     walk(None, name, want)
@@ -63,14 +165,10 @@ pub fn walk(start: Option<&File>, name: &[u8], want: Want) -> io::Result<File> {
     if name.is_empty() {
         return Err(ErrorKind::NotFound.into());
     }
-    let top = |name: &[u8]| folder(&Entry { parent: None, name: path(name) }, true);
     let mut here = match start {
         _ if name.starts_with(b"/") => top(b"/")?,
         Some(start) => start.try_clone()?,
         None => top(b".")?,
-    };
-    let parts = |name: &[u8]| -> Vec<Vec<u8>> {
-        name.split(|b| *b == b'/').rev().filter(|part| !part.is_empty() && *part != b".").map(<[u8]>::to_vec).collect()
     };
     let mut left = parts(name);
     let mut links = 0;
@@ -84,19 +182,8 @@ pub fn walk(start: Option<&File>, name: &[u8], want: Want) -> io::Result<File> {
             }
             status => status?,
         };
-        if old.st_mode as u32 & bu_rsync::list::KIND == bu_rsync::list::LINK {
-            let trusted = |uid: u32| uid == 0 || uid == bu_sys::user_ids().1;
-            if !trusted(old.st_uid) {
-                return Err(refused());
-            }
-            links += 1;
-            let target = entry.read_link(1 << 16)?;
-            // It has to be the same link before and after.
-            let new = entry.status()?;
-            let same = |a: &bu_sys::Status| (a.st_dev, a.st_ino, a.st_uid, a.st_ctime, a.st_ctime_nsec);
-            if links > LINKS || same(&old) != same(&new) {
-                return Err(io::Error::from_raw_os_error(too_many()));
-            }
+        if kind(&old) == LINK {
+            let target = target(&entry, &old, &mut links)?;
             if target.starts_with(b"/") {
                 here = top(b"/")?;
             }
@@ -110,11 +197,11 @@ pub fn walk(start: Option<&File>, name: &[u8], want: Want) -> io::Result<File> {
         return match want {
             Want::Log => {
                 let file = entry.open_write_nofollow()?;
-                bu_sys::change_status(file.as_fd(), bu_sys::shell::O_APPEND as i32, 0)?;
+                bu_sys::change_status(file.as_fd(), bu_sys::shell::O_APPEND.cast_signed(), 0)?;
                 Ok(file)
             }
             // A pipe is waited for.
-            _ if old.st_mode as u32 & bu_rsync::list::KIND == bu_rsync::list::PIPE => File::open(path(name)),
+            _ if kind(&old) == PIPE => File::open(path(name)),
             _ => entry.open_read_nofollow(),
         };
     }

@@ -117,8 +117,9 @@ A source that is not there is no error.
 Delete at the destination a source that is not there.
 .TP
 .B \-\-remove\-source\-files
-Delete each file at the source when it has arrived, or is there already.
-Folders stay.
+Delete each file at the source when it is at the destination, whole and with
+all attributes that were asked for. A file that has changed since it was read
+stays, and so do folders.
 .TP
 .B \-\-list\-only
 List the files, and copy none.
@@ -183,7 +184,9 @@ Take files that are the same from this folder.
 .BI \-\-link\-dest= folder
 Make a hard link to files that are the same in this folder, with the attributes
 that are kept. This is how a new backup shares its files with that of the day
-before.
+before. Copy into a new folder each time: a file that is there already as a
+link to the older one shares its mode, owner, and time with it, and a change of
+these changes both.
 .TP
 .BR \-y ", " \-\-fuzzy
 If a file is not there yet, look in its folder for one with a similar name, and
@@ -305,8 +308,10 @@ whole backup. For the other computer alone, write
 .TP
 .B \-\-delete
 Delete at the destination what is not at the source, in the folders that are
-copied. What the filter rules leave out stays. It needs \-r or \-d. If a folder
-of the source could not be read, nothing is deleted. Try it with \-n first.
+copied. What the filter rules leave out stays, by the rules that were there
+before the run. It needs \-r or \-d. When something of the source, or a file with
+rules, could not be read, nothing more is deleted. With \-x, folders on which
+another file system is mounted stay. Try it with \-n first.
 .TP
 .BR \-\-delete\-before ", " \-\-delete\-during ", " \-\-del ", " \-\-delete\-delay ", " \-\-delete\-after
 Choose when: ahead of the copying, folder by folder while it goes on (what
@@ -325,7 +330,7 @@ Delete a folder with contents where a file takes its place. \-\-delete does this
 too.
 .TP
 .B \-\-ignore\-errors
-Delete although a folder of the source could not be read.
+Delete although something of the source could not be read.
 .SS How files are written
 .TP
 .BR \-W ", " \-\-whole\-file
@@ -359,7 +364,8 @@ Ask for the space of a file before writing it.
 .TP
 .B \-\-partial
 When it is interrupted, keep the part of a file that has come, so that the next
-run needs only the rest. It takes the place of the file.
+run needs only the rest. It takes the place of the file, which is lost unless
+\-b keeps it. \-\-partial\-dir leaves it alone.
 .TP
 .BI \-\-partial\-dir= folder
 Keep that part in this folder, which is made next to the file and goes away
@@ -378,7 +384,8 @@ Keep what is replaced or deleted, with ~ at the end of its name.
 .TP
 .BI \-\-backup\-dir= folder
 Keep it in this folder, in the same tree. Give it a place outside the
-destination, or a rule that protects it from \-\-delete. This turns on \-b.
+destination, or a rule that protects it from \-\-delete. This turns on \-b. If the
+backup of a file cannot be made, the file stays as it was, and the status is 23.
 .TP
 .BI \-\-suffix= suffix
 What to put at the end of the name.
@@ -390,8 +397,8 @@ Make the folders above the destination, too.
 Have each file on the disk before its name is given to it.
 .TP
 .BI \-\-max\-alloc= size
-No single thing may take more memory than this. The default is 1G, and 0 is no
-limit.
+No single thing may take more memory than this, such as the table of the sums of
+one file. The default is 1G, and 0 is no limit.
 .SS What is shown
 .TP
 .BR \-v ", " \-\-verbose
@@ -481,7 +488,11 @@ Do not quote paths for the shell of the other computer, so that one argument can
 hold several of them. Given twice, nothing is quoted at all.
 .TP
 .B \-\-trust\-sender
-Do not check that the other computer sends only what was asked for.
+Do not check that the other computer sends only what was asked for. Without
+this, a name that no source, no line of \-\-files\-from, and no wildcard stands
+for ends the run. It cannot be checked when the other computer reads the list
+.RB ( \-\-files\-from=host:file ),
+nor when its shell reads more than words and wildcards with \-\-old\-args.
 .TP
 .B \-\-insecure\-links
 In the paths of the destination and of options such as \-\-backup\-dir and
@@ -820,7 +831,21 @@ on this computer. The original takes them.
 original the file is wrong.
 .IP \(bu 2
 \-\-link\-dest without \-p does not change the mode of the file in the other
-folder.
+folder. Symbolic links below that folder are not followed.
+.IP \(bu 2
+These keep a file that the original loses: \-u with \-H leaves each name alone
+that is newer, \-b also keeps the old file when \-\-link\-dest,
+\-\-copy\-dest, or \-\-compare\-dest has the new one, \-\-delete\-delay deletes
+nothing after an error of reading, and \-\-remove\-source\-files leaves a file
+whose attributes could not be set, or that only the folder of \-\-compare\-dest
+has. A backup does not take the place of a folder that is not empty.
+.IP \(bu 2
+The folder of an option such as \-\-backup\-dir can be inside the destination.
+What the source has there under its name, and is no folder, is left out, with the
+status 23.
+.IP \(bu 2
+\-\-copy\-devices reads as much as the size that the device tells, and nothing of
+one that tells none.
 .IP \(bu 2
 \-H with \-\-compare\-dest leaves out only the names that are in the other
 folder. The original can leave out the others of a group too.

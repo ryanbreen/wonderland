@@ -52,6 +52,19 @@ pub fn shown(name: &[u8], eight_bit: bool) -> std::borrow::Cow<'_, [u8]> {
     out.into()
 }
 
+/// A text that the other side wrote, without what a terminal would take for an order.
+pub fn tame(text: &[u8]) -> std::borrow::Cow<'_, [u8]> {
+    let wild = |b: &u8| (*b < 0x20 && !matches!(b, b'\n' | b'\t' | b'\r')) || *b == 0x7f;
+    if !text.iter().any(wild) {
+        return text.into();
+    }
+    let mut out = Vec::new();
+    for b in text {
+        if wild(b) { out.extend_from_slice(format!("\\#{b:03o}").as_bytes()) } else { out.push(*b) }
+    }
+    out.into()
+}
+
 /// The end of a run ahead of time.
 #[derive(Debug, Clone, Default)]
 pub struct Quit {
@@ -301,6 +314,9 @@ impl Say {
     }
     /// The same without a mark, for what does not count.
     pub fn trouble(&self, role: &str, what: &str, name: Option<&[u8]>, error: &io::Error) {
+        if error.kind() == io::ErrorKind::Interrupted && crate::link::signal().is_some() {
+            return;
+        }
         // Some are told as a call with the name in it.
         let call = what.ends_with('(');
         let mut text = format!("rsync: [{role}] {what}{}", if call { "" } else { " " }).into_bytes();

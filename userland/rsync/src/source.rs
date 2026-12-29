@@ -12,12 +12,12 @@ use crate::{
     tree::{path, Tree},
 };
 use bu_rsync::{
-    attrs::{Xattr, SHORT_VALUE},
+    attrs::{Xattr, LARGEST_VALUE, LONGEST_XATTR, SHORT_VALUE},
     frame::kind,
     list::{self, flag, Entry, Lists},
     plan::{can, Agreed, Sum},
     sums::Running,
-    wire::{Indexes, Writer, LIST_OF, NO_MORE_LISTS},
+    wire::{number, Indexes, Writer, LIST_OF, NO_MORE_LISTS},
 };
 use std::{
     collections::{HashMap, VecDeque},
@@ -28,7 +28,7 @@ use std::{
 /// So many entries can wait before further lists are held back.
 const ENOUGH: usize = 1000;
 /// The longest target of a link.
-pub const TARGET: usize = 1 << 16;
+pub const TARGET: usize = list::LONGEST_TARGET;
 /// What --munge-links puts ahead of a target.
 pub const MUNGED: &[u8] = b"/rsyncd-munged/";
 
@@ -133,6 +133,23 @@ pub fn absolute(path: &[u8]) -> Vec<u8> {
     }
     if out.is_empty() { b"/".to_vec() } else { out }
 }
+/// A NAME of --files-from without what says nothing. `..` leads back, but not above the folder that the names
+/// begin at.
+pub fn inside(name: &[u8]) -> Vec<u8> {
+    let mut parts: Vec<&[u8]> = Vec::new();
+    for part in name.split(|b| *b == b'/') {
+        match part {
+            b".." => drop(parts.pop()),
+            b"" => {}
+            part => parts.push(part),
+        }
+    }
+    let mut clean = parts.join(&b'/');
+    if clean.is_empty() || name.ends_with(b"/") {
+        clean.extend_from_slice(if clean.is_empty() { b"." } else { b"/" });
+    }
+    clean
+}
 /// The sum of the content of a file for --checksum. BYTES is room for the parts of it, for all files.
 pub fn content_sum(kind: Sum, mut file: impl Read, size: u64, bytes: &mut Vec<u8>) -> io::Result<Vec<u8>> {
     bytes.resize(1 << 17, 0);
@@ -140,6 +157,7 @@ pub fn content_sum(kind: Sum, mut file: impl Read, size: u64, bytes: &mut Vec<u8
     let mut sum = Running::new(kind);
     // Most files end where they should, which saves a call for each.
     while done < size {
+        crate::link::go_on()?;
         match file.read(bytes) {
             Ok(0) => break,
             Ok(n) => {
@@ -187,6 +205,11 @@ impl<'a> Source<'a> {
     fn failed(&self, bit: u32) {
         self.say.io_error.fetch_or(bit, Relaxed);
     }
+    /// The number that a further root gets.
+    fn next_root(&self) -> Result<u16, Quit> {
+        let text = "rsync: the names begin in more folders than can be counted";
+        u16::try_from(self.roots.len()).map_err(|_| Quit::saying(22, "flist.c(2905)", text))
+    }
     /// Say that something could not be read, or that it is gone.
     pub fn lost(&self, what: &str, full: &[u8], e: &io::Error) {
         if e.kind() == io::ErrorKind::NotFound && what != "link_stat" {
@@ -203,8 +226,9 @@ impl<'a> Source<'a> {
     fn root(&mut self, dir: &[u8], rooted: bool) -> Result<Option<u16>, Quit> {
         let full = absolute(dir);
         if let Some(at) = self.roots.iter().rposition(|root| root.tree.path == full && root.shown == dir && root.rooted == rooted) {
-            return Ok(Some(at as u16));
+            return Ok(u16::try_from(at).ok());
         }
+        let next = self.next_root()?;
         let (o, follow) = (self.o, self.o.copy_links || self.o.copy_dirlinks || self.o.copy_unsafe);
         let named = if dir.is_empty() { b"." } else { dir };
         let tree = match Tree::new(named.to_vec(), follow).and_then(|tree| tree.enter().map(|()| tree)) {
@@ -221,7 +245,7 @@ impl<'a> Source<'a> {
         let dev = tree.top().metadata().map_or(0, |m| Look::from(m).dev);
         let scope = if o.rules.has_files() { o.rules.above(&tree.path)? } else { None };
         self.roots.push(Root { tree, shown: dir.to_vec(), scope, inside: false, dev, rooted });
-        Ok(Some(self.roots.len() as u16 - 1))
+        Ok(Some(next))
     }
 
     /// Take what the user has named: the paths of the command, or NAMES below the only one of them.
@@ -241,20 +265,7 @@ impl<'a> Source<'a> {
                     return Err(Quit::new(3, "flist.c(2791)"));
                 }
                 for name in names {
-                    // Nothing leads above the folder that the names begin at.
-                    let mut inside: Vec<&[u8]> = Vec::new();
-                    for part in name.split(|b| *b == b'/') {
-                        match part {
-                            b".." => drop(inside.pop()),
-                            b"" => {}
-                            part => inside.push(part),
-                        }
-                    }
-                    let mut clean = inside.join(&b'/');
-                    if clean.is_empty() || name.ends_with(b"/") {
-                        clean.extend_from_slice(if clean.is_empty() { b"." } else { b"/" });
-                    }
-                    self.name(&base, &clean, &mut wanted, &mut implied)?;
+                    self.name(&base, &inside(&name), &mut wanted, &mut implied)?;
                 }
             }
         }
@@ -326,7 +337,7 @@ impl<'a> Source<'a> {
         for end in 1..parts.len() {
             let on_the_way = parts[..end].join(&b'/');
             if matches!(self.look(root, &on_the_way, true), Some(Ok(look)) if look.is_link()) {
-                self.roots[usize::from(root)].tree.also(&on_the_way);
+                self.roots[usize::from(root)].tree.also(&on_the_way, true);
             }
         }
         // The folders on the way are listed only if the end of it is.
@@ -460,7 +471,9 @@ impl<'a> Source<'a> {
             Some(Err(e)) if !implied && e.kind() == io::ErrorKind::NotFound && (self.o.ignore_missing || self.o.delete_missing) => {
                 if self.o.delete_missing {
                     let gone = Entry { name, ..Entry::default() };
-                    self.write(&gone, root, files);
+                    if self.fits(&gone) {
+                        self.write(&gone, root, files)?;
+                    }
                 }
                 return Ok(());
             }
@@ -491,11 +504,12 @@ impl<'a> Source<'a> {
             let at = &self.roots[usize::from(root)];
             let tree = at.tree.again().map_err(|_| Quit::new(3, "flist.c(2905)"))?;
             let at = Root { tree, shown: at.shown.clone(), scope: at.scope.clone(), inside: at.inside, dev: look.dev, rooted: at.rooted };
-            root = self.roots.len() as u16;
+            root = self.next_root()?;
             self.roots.push(at);
         }
         let Some(entry) = self.entry(root, &name, &look, flags, files)? else { return Ok(()) };
-        self.write(&entry, root, files);
+        self.write(&entry, root, files)?;
+        self.stamp(&look, files);
         // In parts, what a folder holds comes in its own list, but for the top itself.
         if within && (name == b"." || !self.parts) {
             let scope = self.enter(root, &name, scope)?;
@@ -562,7 +576,8 @@ impl<'a> Source<'a> {
             }
             let flags = if other || look.is_folder() && !self.o.recursive { flag::SAME_MAJOR } else { 0 };
             let Some(entry) = self.entry(root, &path, &look, flags, files)? else { continue };
-            self.write(&entry, root, files);
+            self.write(&entry, root, files)?;
+        self.stamp(&look, files);
             if deep && look.is_folder() && !other {
                 below.push(path.clone());
             }
@@ -578,13 +593,19 @@ impl<'a> Source<'a> {
     fn entry(&mut self, root: u16, name: &[u8], look: &Look, flags: u32, files: &Files) -> Result<Option<Entry>, Quit> {
         let (o, a) = (self.o, self.a);
         let tree = &mut self.roots[usize::from(root)].tree;
+        let (mut mode, mut size) = (look.mode, look.size);
+        if o.copy_devices && look.is_device() {
+            // It goes as a file with all that is in it. One that has no size, such as a terminal, has nothing.
+            let end = open(tree, name, o).and_then(|mut file| io::Seek::seek(&mut file, io::SeekFrom::End(0)));
+            (mode, size) = (list::FILE | mode & 0o7777, end.ok().and_then(|end| i64::try_from(end).ok()).unwrap_or(0));
+        }
         let mut e = Entry {
             flags,
             name: name.to_vec(),
-            size: look.size,
+            size,
             time: look.time,
-            nanos: look.nanos as i32,
-            mode: look.mode,
+            nanos: i32::try_from(look.nanos).unwrap_or(0),
+            mode,
             atime: if o.atimes > 0 { look.atime } else { 0 },
             uid: look.uid,
             gid: look.gid,
@@ -606,7 +627,7 @@ impl<'a> Source<'a> {
             match target {
                 Ok(target) => {
                     let munged = target.strip_prefix(MUNGED).filter(|_| o.munge_links);
-                    e.target = munged.unwrap_or(&target).to_vec();
+                    e.target = munged.unwrap_or(&target).into();
                 }
                 Err(error) => {
                     let full = tree.full(name);
@@ -628,9 +649,12 @@ impl<'a> Source<'a> {
                 return Ok(None);
             }
         }
+        if !self.fits(&e) {
+            return Ok(None);
+        }
         let tree = &mut self.roots[usize::from(root)].tree;
         if o.checksum && e.kind() == list::FILE {
-            let sum = open(tree, name, o).and_then(|file| content_sum(a.list_sum, file, e.size.max(0) as u64, &mut self.bytes));
+            let sum = open(tree, name, o).and_then(|file| content_sum(a.list_sum, file, e.size.unsigned_abs(), &mut self.bytes));
             e.sum = sum.unwrap_or_default();
         }
         let named = self.parts && !o.numeric;
@@ -661,7 +685,8 @@ impl<'a> Source<'a> {
         if o.hard_links && e.kind() != list::FOLDER && (a.protocol >= 28 || e.kind() == list::FILE) {
             let id = (look.dev, look.inode);
             if a.protocol < 30 {
-                e.link = (a.protocol < 28 || look.links > 1).then_some((look.dev as i64 + 1, look.inode as i64));
+                let number = (look.dev.cast_signed().wrapping_add(1), look.inode.cast_signed());
+                e.link = (a.protocol < 28 || look.links > 1).then_some(number);
             } else if look.links > 1 {
                 e.flags |= flag::LINKED;
                 match self.links.get(&id) {
@@ -690,7 +715,7 @@ impl<'a> Source<'a> {
                 }
             };
             // The rights of the group are told where the mode does not say the same.
-            if !default && acl.group == Some((e.mode >> 3 & 7) as u8) && acl != Default::default() {
+            if !default && acl.group == Some(attrs::bits(e.mode, 3)) && acl != Default::default() {
                 acl.group = None;
             }
             for one in acl.named.iter_mut().filter(|_| !self.o.numeric) {
@@ -698,7 +723,7 @@ impl<'a> Source<'a> {
                 let (name, new) = names.of(one.is_user, one.id);
                 one.name = name.filter(|_| new && named).cloned();
             }
-            *if default { &mut e.attrs.default } else { &mut e.attrs.access } = Some(acl);
+            *if default { &mut e.attrs.default } else { &mut e.attrs.access } = Some(Arc::new(acl));
         }
     }
     fn xattrs(&mut self, at: &std::path::Path, full: &[u8], e: &mut Entry) {
@@ -708,13 +733,33 @@ impl<'a> Source<'a> {
             self.say.lost("sender", "rsync_xal_get: llistxattr", Some(full), &error);
             Vec::new()
         });
+        let mut all = Vec::new();
         for (name, value) in found {
             let size = value.len();
+            if name.len() > LONGEST_XATTR || size > LARGEST_VALUE {
+                self.failed(IO_ANY);
+                let text = format!("rsync: [sender] \"{}\" has an extended attribute that is too long to be sent\n", Shown(full));
+                self.say.error(text.as_bytes());
+                continue;
+            }
             let value = if size > SHORT_VALUE { short_sum(&value) } else { value };
-            e.attrs.xattrs.push(Xattr { name, size, value });
+            all.push(Xattr { name, size, value });
         }
+        e.attrs.xattrs = all.into();
     }
-    fn write(&mut self, e: &Entry, root: u16, files: &mut Files) {
+    /// Whether the name can be told. One that is too long is left out, which is told here.
+    fn fits(&self, e: &Entry) -> bool {
+        let name = convert::out(self.o.convert, e.name.clone());
+        let longest = name.split(|b| *b == b'/').map(<[u8]>::len).max().unwrap_or(0);
+        // A slash can come ahead of it.
+        if name.len() < list::LONGEST_NAME && longest <= list::LONGEST_PART {
+            return true;
+        }
+        self.failed(IO_ANY);
+        self.say.error(format!("rsync: [sender] the name is too long to be sent: \"{}\"\n", Shown(&e.name)).as_bytes());
+        false
+    }
+    fn write(&mut self, e: &Entry, root: u16, files: &mut Files) -> Result<(), Quit> {
         let (a, start) = (self.a, files.start);
         let writer = &mut self.writer;
         match self.o.convert {
@@ -723,14 +768,21 @@ impl<'a> Source<'a> {
                 let mut e = e.clone();
                 e.name = convert::out(Some(convert), e.name);
                 if a.protocol >= 30 {
-                    e.target = convert::out(Some(convert), e.target);
+                    e.target = convert::out(Some(convert), e.target.to_vec()).into();
                 }
                 self.out.put(|w| writer.write(w, a, start, &e));
             }
         }
         self.say.count(files.items.len());
-        let file = files.add(e);
-        file.root = root;
+        let text = "rsync: a list with more names than can be counted";
+        files.add(e).ok_or_else(|| Quit::saying(22, "flist.c(2905)", text))?.root = root;
+        Ok(())
+    }
+    /// Keep what the last file was, if it goes when it has arrived.
+    fn stamp(&self, look: &Look, files: &mut Files) {
+        if self.o.remove_source && !look.is_folder() {
+            files.stamp(*look);
+        }
     }
 
     /// Write the end of FILES, and keep it for the receiver's questions.
@@ -738,7 +790,7 @@ impl<'a> Source<'a> {
         let error = self.say.io_error.load(Relaxed);
         self.error = error;
         let a = self.a;
-        let told = if a.protocol >= 30 { error as i32 } else { 0 };
+        let told = if a.protocol >= 30 { error.cast_signed() } else { 0 };
         if !self.out.put(|w| Lists::end(w, a, told)) {
             self.out.message(kind::IO_ERROR, &error.to_le_bytes());
         }
@@ -751,7 +803,7 @@ impl<'a> Source<'a> {
         let mut numbers = files.numbers(self.folders).into_iter();
         for file in &files.items {
             (self.listed)(file);
-            self.size += if file.is_file() || file.is_link() { file.size.max(0) as u64 } else { 0 };
+            self.size = self.size.saturating_add(if file.is_file() || file.is_link() { file.size.unsigned_abs() } else { 0 });
             if !file.is_folder() {
                 continue;
             }
@@ -796,7 +848,7 @@ impl<'a> Source<'a> {
                 break;
             };
             let sent = &mut self.sent;
-            self.out.put(|w| sent.write(w, LIST_OF - next.number as i32));
+            self.out.put(|w| sent.write(w, LIST_OF - number(next.number)));
             let mut files = Files::new(self.last_end + 1, next.number, self.sum_size());
             for it in self.named.remove(&next.own.0).unwrap_or_default() {
                 let scope = self.scope(it.root, &it.name)?;
@@ -822,21 +874,20 @@ impl<'a> Source<'a> {
                 if !wanted || o.numeric {
                     continue;
                 }
-                let number = |w: &mut Writer, id: u32| if a.protocol >= 30 { w.varint(id as i32) } else { w.int(id as i32) };
+                let number = |w: &mut Writer, id: u32| {
+                    if a.protocol >= 30 { w.varint(id.cast_signed()) } else { w.int(id.cast_signed()) }
+                };
                 for (id, name) in names.all().filter(|(id, _)| *id != 0) {
                     number(w, id);
-                    w.byte(name.len() as u8);
-                    w.bytes(name);
+                    w.short_string(name);
                 }
                 number(w, 0);
                 if a.has(can::ID0) {
-                    let name = ids::name(users, 0).unwrap_or_default();
-                    w.byte(name.len() as u8);
-                    w.bytes(&name);
+                    w.short_string(&ids::name(users, 0).unwrap_or_default());
                 }
             }
             if a.protocol < 30 {
-                w.int(error as i32);
+                w.int(error.cast_signed());
             }
         });
     }
@@ -867,7 +918,7 @@ pub fn open(tree: &mut Tree, name: &[u8], o: &Options) -> io::Result<std::fs::Fi
         let at = attrs::reach(tree.folder(dir)?, base, || full);
         let flags = OpenFlags::NOATIME | OpenFlags::NONBLOCK | if through { 0 } else { OpenFlags::NOFOLLOW };
         // Only the owner of a file may ask for that.
-        if let Ok(file) = std::fs::OpenOptions::new().read(true).custom_flags(flags as i32).open(at) {
+        if let Ok(file) = std::fs::OpenOptions::new().read(true).custom_flags(flags.cast_signed()).open(at) {
             return Ok(file);
         }
     }

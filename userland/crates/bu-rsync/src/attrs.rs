@@ -1,16 +1,22 @@
 //! Access control lists and extended attributes, as they stand in the list of files.
-use crate::wire::{Result, Source, Writer};
-use std::collections::HashMap;
-use std::hash::Hash;
+use crate::wire::{number, Result, Source, Writer};
+use std::{collections::HashMap, hash::Hash, sync::Arc};
 
 /// A longer value stays out of the list, which has its MD5 sum in its place.
 pub const SHORT_VALUE: usize = 32;
+/// More than any system lets a file have: the names in an access list, the attributes, the bytes of the name
+/// of one, and those of its value.
+pub const MOST_NAMED: usize = 1 << 14;
+pub const MOST_XATTRS: usize = 1 << 16;
+pub const LONGEST_XATTR: usize = 1 << 10;
+pub const LARGEST_VALUE: usize = 1 << 28;
 
+/// Files that have the same share them: a sender names a set of before in two bytes.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct Attrs {
-    pub access: Option<Acl>,
-    pub default: Option<Acl>,
-    pub xattrs: Vec<Xattr>,
+    pub access: Option<Arc<Acl>>,
+    pub default: Option<Arc<Acl>>,
+    pub xattrs: Arc<[Xattr]>,
 }
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct Acl {
@@ -38,27 +44,27 @@ pub struct Xattr {
 /// The sets that were sent so far. A later file names one by its number.
 #[derive(Clone, Default)]
 pub struct Tables {
-    access: Vec<Acl>,
-    default: Vec<Acl>,
-    xattrs: Vec<Vec<Xattr>>,
+    access: Vec<Arc<Acl>>,
+    default: Vec<Arc<Acl>>,
+    xattrs: Vec<Arc<[Xattr]>>,
     /// Those that were written, with their numbers.
     said: Said,
 }
 #[derive(Clone, Default)]
 struct Said {
-    access: HashMap<Acl, i32>,
-    default: HashMap<Acl, i32>,
-    xattrs: HashMap<Vec<Xattr>, i32>,
+    access: HashMap<Arc<Acl>, usize>,
+    default: HashMap<Arc<Acl>, usize>,
+    xattrs: HashMap<Arc<[Xattr]>, usize>,
 }
 
 /// Name SET by its number, or give it the next one and say that it follows.
-fn number<T: Clone + Eq + Hash>(w: &mut Writer, said: &mut HashMap<T, i32>, set: &T) -> bool {
+fn say<T: Clone + Eq + Hash>(w: &mut Writer, said: &mut HashMap<T, usize>, set: &T) -> bool {
     if let Some(n) = said.get(set) {
-        w.varint(n + 1);
+        w.varint(number(n + 1));
         return false;
     }
     w.varint(0);
-    said.insert(set.clone(), said.len() as i32);
+    said.insert(set.clone(), said.len());
     true
 }
 
@@ -77,6 +83,7 @@ fn numbered<S: Source, T: Clone>(r: &mut S, sets: &mut Vec<T>, new: impl FnOnce(
 
 impl Tables {
     pub fn read_acl(&mut self, r: &mut impl Source, attrs: &mut Attrs, folder: bool) -> Result<()> {
+        let acl = |r: &mut _| acl(r).map(Arc::new);
         attrs.access = Some(numbered(r, &mut self.access, acl)?);
         if folder {
             attrs.default = Some(numbered(r, &mut self.default, acl)?);
@@ -86,17 +93,20 @@ impl Tables {
     pub fn read_xattrs(&mut self, r: &mut impl Source, attrs: &mut Attrs) -> Result<()> {
         attrs.xattrs = numbered(r, &mut self.xattrs, |r| {
             let count = r.var_count()?;
+            r.at_most(count, MOST_XATTRS, "extended attributes")?;
             let mut set = Vec::new();
             for _ in 0..count {
                 let (name, size) = (r.var_count()?, r.var_count()?);
+                r.at_most(name, LONGEST_XATTR, "bytes in the name of an attribute")?;
+                r.at_most(size, LARGEST_VALUE, "bytes in an attribute")?;
                 let name = match r.take(name)? {
-                    [name @ .., 0] if !name.contains(&0) => name.to_vec(),
-                    _ => return r.fault("an attribute's name that no NUL ends"),
+                    [name @ .., 0] if !name.is_empty() && !name.contains(&0) => name.to_vec(),
+                    _ => return r.fault("an attribute without a name that a NUL ends"),
                 };
                 let value = r.take(if size > SHORT_VALUE { 16 } else { size })?.to_vec();
                 set.push(Xattr { name, size, value });
             }
-            Ok(set)
+            Ok(set.into())
         })?;
         Ok(())
     }
@@ -106,18 +116,19 @@ impl Tables {
             .into_iter()
             .take(1 + usize::from(folder))
         {
-            let acl = acl.as_ref().unwrap_or(const { &Acl::NONE });
-            if number(w, sets, acl) {
+            let none = Arc::default();
+            let acl = acl.as_ref().unwrap_or(&none);
+            if say(w, sets, acl) {
                 acl.write(w);
             }
         }
     }
-    pub fn write_xattrs(&mut self, w: &mut Writer, set: &Vec<Xattr>) {
-        if number(w, &mut self.said.xattrs, set) {
-            w.varint(set.len() as i32);
-            for x in set {
-                w.varint(x.name.len() as i32 + 1);
-                w.varint(x.size as i32);
+    pub fn write_xattrs(&mut self, w: &mut Writer, set: &Arc<[Xattr]>) {
+        if say(w, &mut self.said.xattrs, set) {
+            w.varint(number(set.len()));
+            for x in set.iter() {
+                w.varint(number(x.name.len() + 1));
+                w.varint(number(x.size));
                 w.bytes(&x.name);
                 w.byte(0);
                 w.bytes(&x.value);
@@ -126,7 +137,6 @@ impl Tables {
     }
 }
 impl Acl {
-    const NONE: Self = Self { user: None, group: None, mask: None, other: None, named: Vec::new() };
     fn write(&self, w: &mut Writer) {
         let parts = [self.user, self.group, self.mask, self.other];
         let has = std::iter::zip([1, 2, 4, 8], parts).filter(|(_, part)| part.is_some()).map(|(bit, _)| bit).sum::<u8>();
@@ -137,13 +147,13 @@ impl Acl {
         if self.named.is_empty() {
             return;
         }
-        w.varint(self.named.len() as i32);
+        w.varint(number(self.named.len()));
         for one in &self.named {
-            w.varint(one.id as i32);
-            w.varint(i32::from(one.access) << 2 | i32::from(one.is_user) << 1 | i32::from(one.name.is_some()));
-            if let Some(name) = &one.name {
-                w.byte(name.len() as u8);
-                w.bytes(name);
+            let name = one.name.as_ref().filter(|name| name.len() <= crate::list::LONGEST_ID);
+            w.varint(one.id.cast_signed());
+            w.varint(i32::from(one.access) << 2 | i32::from(one.is_user) << 1 | i32::from(name.is_some()));
+            if let Some(name) = name {
+                w.short_string(name);
             }
         }
     }
@@ -166,12 +176,13 @@ fn acl(r: &mut impl Source) -> Result<Acl> {
     let (user, group, mask, other) = (entry(1)?, entry(2)?, entry(4)?, entry(8)?);
     let mut named = Vec::new();
     if has & 0x10 != 0 {
-        for _ in 0..r.var_count()? {
-            let id = r.varint()? as u32;
-            let access = r.varint()?;
-            if access & !0x1f != 0 {
-                return r.fault(format!("the access {access:x}"));
-            }
+        let count = r.var_count()?;
+        for _ in 0..r.at_most(count, MOST_NAMED, "names in an access list")? {
+            let id = r.varint()?.cast_unsigned();
+            let access = match u8::try_from(r.varint()?) {
+                Ok(access @ 0..=0x1f) => access,
+                _ => return r.fault("an access of more than 5 bits"),
+            };
             let name = match access & 1 {
                 0 => None,
                 _ => {
@@ -179,7 +190,7 @@ fn acl(r: &mut impl Source) -> Result<Acl> {
                     Some(r.take(n)?.to_vec())
                 }
             };
-            named.push(Named { id, is_user: access & 2 != 0, access: (access >> 2) as u8, name });
+            named.push(Named { id, is_user: access & 2 != 0, access: access >> 2, name });
         }
     }
     Ok(Acl { user, group, mask, other, named })

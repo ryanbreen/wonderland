@@ -73,9 +73,9 @@ pub fn size(text: &[u8], one: f64) -> Option<i64> {
             0
         }
         Some("B") if unit.len() == 1 => 0,
-        Some(letter) => 1 + "KMGTP".find(letter)?,
+        Some(letter) => 1 + i32::try_from("KMGTP".find(letter)?).ok()?,
     };
-    value *= f64::powi(base, power as i32);
+    value *= f64::powi(base, power);
     // As a number of 64 bits, 2^63 is one too many.
     Some(if value < i64::MAX as f64 { value as i64 + more } else { -1 })
 }

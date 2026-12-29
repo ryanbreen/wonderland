@@ -59,6 +59,8 @@ pub struct Options {
     pub secluded: bool,
     /// --remove-source-files.
     pub remove_source: bool,
+    /// --delete-missing-args: an entry without a mode stands for a name that the sender does not have.
+    pub missing: bool,
     pub sum_choice: Option<String>,
     pub compress_choice: Option<String>,
     /// What stands behind the `.` of -e.
@@ -143,7 +145,8 @@ impl Options {
             "files-from" if value.is_none() => self.names_out = !self.server_sends,
             "files-from" => self.names_in = value.as_deref() == Some("-"),
             "remove-source-files" => self.remove_source = true,
-            _ if name.starts_with("delete") && name != "delete-missing-args" => {
+            "delete-missing-args" => self.missing = true,
+            _ if name.starts_with("delete") => {
                 self.delete = true;
                 self.delete_excluded |= name == "delete-excluded";
             }
@@ -275,7 +278,7 @@ pub fn start(
         return Ok((c, s, None));
     }
     if protocol >= 30 {
-        can = server.varint()? as u32;
+        can = server.varint()?.cast_unsigned();
         s.can = Some(can);
         if can & !0x1ff != 0 {
             return server.fault(format!("the flags {can:03x}"));

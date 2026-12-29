@@ -15,6 +15,12 @@ impl fmt::Display for Fault {
 impl std::error::Error for Fault {}
 pub type Result<T> = std::result::Result<T, Fault>;
 
+/// N as the conversation counts. A longer name, list, or value never gets this far: it is refused where it is
+/// read or found.
+pub fn number(n: impl TryInto<i32>) -> i32 {
+    n.try_into().ok().expect("a count of more than 31 bits")
+}
+
 /// Where the numbers come from: bytes that are there, or a conversation that goes on.
 pub trait Source {
     /// How many bytes were taken so far.
@@ -28,6 +34,13 @@ pub trait Source {
         let mut out = [0; N];
         out.copy_from_slice(self.take(N)?);
         Ok(out)
+    }
+    /// Refuse N of WHAT if it is over MOST.
+    fn at_most(&self, n: usize, most: usize, what: &str) -> Result<usize> {
+        if n > most {
+            return self.fault(format!("{n} {what}, and at most {most} make sense"));
+        }
+        Ok(n)
     }
     fn byte(&mut self) -> Result<u8> {
         Ok(self.array::<1>()?[0])
@@ -77,15 +90,20 @@ pub trait Source {
     /// The same for a number of 32 bits.
     fn varint(&mut self) -> Result<i32> {
         let at = self.at();
-        let n = self.var(1)?;
         // Four more bytes are all that 32 bits need.
-        if n >> 32 != 0 {
-            return Err(Fault {
-                at,
-                what: "a number of more than 32 bits".into(),
-            });
+        match u32::try_from(self.var(1)?) {
+            Ok(n) => Ok(n.cast_signed()),
+            Err(_) => Err(Fault { at, what: "a number of more than 32 bits".into() }),
         }
-        Ok(n as u32 as i32)
+    }
+    /// The next of numbers that grow, told by how much more it is than LAST, and at most MOST. 0 ends them.
+    fn step(&mut self, last: usize, most: usize) -> Result<Option<usize>> {
+        let step = self.var_count()?;
+        match last.checked_add(step) {
+            _ if step == 0 => Ok(None),
+            Some(n) if n <= most => Ok(Some(n)),
+            _ => self.fault(format!("number {last} and {step} more, of {most}")),
+        }
     }
     fn var_count(&mut self) -> Result<usize> {
         let at = self.at();
@@ -192,11 +210,19 @@ impl Writer {
     pub fn varint(&mut self, n: i32) {
         self.var(i64::from(n as u32), 1);
     }
+    /// A string of up to 32,767 bytes.
     pub fn string(&mut self, text: &[u8]) {
-        if text.len() > 0x7f {
-            self.byte(0x80 | (text.len() >> 8) as u8);
+        let size = u16::try_from(text.len()).ok().filter(|size| *size < 0x8000).expect("a string of over 32,767 bytes");
+        let [high, low] = size.to_be_bytes();
+        if size > 0x7f {
+            self.byte(0x80 | high);
         }
-        self.byte(text.len() as u8);
+        self.byte(low);
+        self.bytes(text);
+    }
+    /// How many bytes TEXT has, in one byte, and TEXT.
+    pub fn short_string(&mut self, text: &[u8]) {
+        self.byte(u8::try_from(text.len()).expect("a string of over 255 bytes"));
         self.bytes(text);
     }
 }
@@ -272,12 +298,10 @@ impl Indexes {
         };
         let step = n.wrapping_sub(*last);
         *last = n;
+        let [low, high, ..] = step.to_le_bytes();
         match step {
-            1..=0xfd => w.byte(step as u8),
-            0 | 0xfe..=0x7fff => {
-                w.byte(0xfe);
-                w.bytes(&(step as u16).to_be_bytes());
-            }
+            1..=0xfd => w.byte(low),
+            0 | 0xfe..=0x7fff => w.bytes(&[0xfe, high, low]),
             _ => {
                 let [a, b, c, d] = n.to_le_bytes();
                 w.bytes(&[0xfe, d | 0x80, a, b, c]);

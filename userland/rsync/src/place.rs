@@ -10,8 +10,11 @@ use crate::{
     source::absolute,
     tree::{path, Tree},
 };
-use bu_rsync::{attrs::SHORT_VALUE, list};
-use bu_sys::Entry;
+use bu_rsync::{
+    attrs::{Acl, SHORT_VALUE},
+    list,
+};
+use bu_sys::{server::close_checked, Entry};
 use std::{
     collections::{HashMap, HashSet},
     fs,
@@ -57,6 +60,10 @@ pub struct Place<'a> {
     asked: HashSet<Vec<u8>>,
     /// The new file that `set` works on, if it is open. That is quicker than by its name.
     pub open: Option<fs::File>,
+    /// Something that was asked for could not be given to a file since this was reset. Its source stays then.
+    pub lacking: bool,
+    /// Where files wait until the end, by their names here. The other thread has the same.
+    waiting: Arc<Mutex<HashMap<Vec<u8>, Vec<u8>>>>,
     /// For the names of temporary files.
     random: Vec<u8>,
 }
@@ -66,12 +73,39 @@ impl<'a> Place<'a> {
         let umask = crate::modes::umask();
         let far = o.partial_dir.as_ref().filter(|dir| dir.starts_with(b"/"));
         for dir in o.temp_dir.iter().chain(&o.backup_dir).chain(far) {
-            tree.also(dir);
+            tree.also(dir, false);
         }
         for dir in &o.others {
-            tree.also(bare(dir));
+            tree.also(bare(dir), false);
         }
-        Self { o, say, tree, role, root, groups: groups(), umask, denied: (None, 0), single, backups: Vec::new(), made: false, known: Arc::default(), asked: HashSet::new(), open: None, random: Vec::new() }
+        Self {
+            o,
+            say,
+            tree,
+            role,
+            root,
+            groups: groups(),
+            umask,
+            denied: (None, 0),
+            single,
+            backups: Vec::new(),
+            made: false,
+            known: Arc::default(),
+            asked: HashSet::new(),
+            open: None,
+            lacking: false,
+            waiting: Arc::default(),
+            random: Vec::new(),
+        }
+    }
+    /// Whether an option uses NAME, or something below it, for a folder of its own. Nothing else can come there.
+    pub fn is_taken(&self, name: &[u8]) -> bool {
+        // --partial-dir can be in every folder.
+        let partial = self.o.partial_dir.as_deref().filter(|dir| !dir.starts_with(b"/")).is_some_and(|dir| {
+            let ends = dir.iter().enumerate().filter(|(_, b)| **b == b'/').map(|(at, _)| at).chain([dir.len()]);
+            ends.into_iter().any(|end| name.strip_suffix(&dir[..end]).is_some_and(|above| above.is_empty() || above.ends_with(b"/")))
+        });
+        partial || self.tree.leads_to_named(name)
     }
     /// The same for another thread.
     pub fn again(&self, role: &'static str) -> io::Result<Self> {
@@ -90,6 +124,8 @@ impl<'a> Place<'a> {
             known: self.known.clone(),
             asked: HashSet::new(),
             open: None,
+            lacking: false,
+            waiting: self.waiting.clone(),
             random: Vec::new(),
         })
     }
@@ -106,6 +142,13 @@ impl<'a> Place<'a> {
     }
     pub fn lost(&self, what: &str, name: &[u8], e: &io::Error) {
         self.say.lost(self.role, what, Some(&self.tree.full(name)), e);
+    }
+    /// The same of a deletion: `delete_file: CALL(NAME) failed: REASON`.
+    pub fn stays(&self, call: &str, name: &[u8], e: &io::Error) {
+        self.say.failed.store(1, std::sync::atomic::Ordering::Relaxed);
+        let (reason, number) = (bu_sys::errno::reason(e), e.raw_os_error().unwrap_or(0));
+        let text = format!("rsync: [{}] delete_file: {call}({}) failed: {reason} ({number})\n", self.role, Shown(name));
+        self.say.error(text.as_bytes());
     }
     /// The other form of the same: `failed to WHAT on "NAME": REASON`.
     pub fn failed(&self, what: &str, name: &[u8], e: &io::Error) {
@@ -154,7 +197,7 @@ impl<'a> Place<'a> {
         match self.o.window {
             0 => time == look.time,
             n if n < 0 => (time, nanos) == (look.time, look.nanos),
-            n => (time - look.time).abs() <= n,
+            n => time.saturating_sub(look.time).saturating_abs() <= n,
         }
     }
     /// LOOK as far as the time matters: one that counts as the same stays as it is.
@@ -220,11 +263,11 @@ impl<'a> Place<'a> {
         if o.acls || o.xattrs > 0 {
             if let Ok(at) = self.reach(name) {
                 if o.acls && !file.is_link() {
-                    let same = |default: bool, wanted: &Option<bu_rsync::attrs::Acl>| {
-                        let whole = |mut acl: bu_rsync::attrs::Acl| {
+                    let same = |default: bool, wanted: &Option<Arc<Acl>>| {
+                        let whole = |mut acl: Acl| {
                             if !default && acl != Default::default() {
                                 // The mode says it where the list does not.
-                                acl.group.get_or_insert((file.mode >> 3 & 7) as u8);
+                                acl.group.get_or_insert(attrs::bits(file.mode, 3));
                                 if !acl.named.is_empty() {
                                     acl.mask = None;
                                 }
@@ -232,7 +275,7 @@ impl<'a> Place<'a> {
                             acl
                         };
                         let own = if o.fake_super { Ok(fake::acl(&at, default)) } else { attrs::acl(&at, default) };
-                        own.is_ok_and(|own| whole(own) == whole(wanted.clone().unwrap_or_default()))
+                        own.is_ok_and(|own| whole(own) == whole(wanted.as_deref().cloned().unwrap_or_default()))
                     };
                     also(!same(false, &extra.attrs.access) || file.is_folder() && !same(true, &extra.attrs.default), item::ACL);
                 }
@@ -250,13 +293,12 @@ impl<'a> Place<'a> {
     fn same_xattrs(&self, at: &std::path::Path, extra: &Extra) -> bool {
         let own = self.own_xattrs(at);
         own.len() == extra.attrs.xattrs.len()
-            && std::iter::zip(&own, &extra.attrs.xattrs).all(|((name, value), wanted)| {
+            && std::iter::zip(&own, extra.attrs.xattrs.iter()).all(|((name, value), wanted)| {
                 *name == wanted.name && value.len() == wanted.size && is_value(value, wanted)
             })
     }
-    /// The numbers of the long values that the file at NAME does not have, and that were not asked for yet.
-    pub fn wanted_values(&mut self, name: Option<&[u8]>, extra: &Extra) -> Vec<usize> {
-        let mut lacks = self.lacks(name, extra);
+    /// Those of the long values with the numbers LACKS that were not asked for yet.
+    pub fn wanted_values(&mut self, mut lacks: Vec<usize>, extra: &Extra) -> Vec<usize> {
         lacks.retain(|n| self.asked.insert(extra.attrs.xattrs[n - 1].value.clone()));
         lacks
     }
@@ -278,11 +320,12 @@ impl<'a> Place<'a> {
             self.look(&path).ok().flatten().filter(Look::is_file)
         })
     }
-    /// Values came from the sender.
+    /// Values came from the sender. What is not the value that the list tells of counts as not there.
     pub fn learn(&self, extra: &Extra, values: Vec<(usize, Vec<u8>)>) {
         let mut known = crate::link::lock(&self.known);
         for (n, value) in values {
-            if let Some(one) = n.checked_sub(1).and_then(|n| extra.attrs.xattrs.get(n)) {
+            let one = n.checked_sub(1).and_then(|n| extra.attrs.xattrs.get(n));
+            if let Some(one) = one.filter(|one| one.size > SHORT_VALUE && value.len() == one.size && is_value(&value, one)) {
                 known.insert(one.value.clone(), value);
             }
         }
@@ -299,7 +342,11 @@ impl<'a> Place<'a> {
         &self, at: &std::path::Path, old: Option<&std::path::Path>, extra: &Extra,
     ) -> io::Result<()> {
         let own = self.own_xattrs(at);
-        for wanted in &extra.attrs.xattrs {
+        for wanted in extra.attrs.xattrs.iter() {
+            // The attributes that rsync keeps for itself, and those that are access lists, are no plain ones.
+            if !attrs::is_plain(&wanted.name, self.o.xattrs > 1) {
+                return Err(io::Error::new(ErrorKind::PermissionDenied, "an attribute that is not to be set so"));
+            }
             let mine = own.iter().find(|(name, _)| *name == wanted.name).map(|(_, value)| value);
             if mine.is_some_and(|value| value.len() == wanted.size && is_value(value, wanted)) {
                 continue;
@@ -312,7 +359,8 @@ impl<'a> Place<'a> {
                     Ok(value) if is_value(&value, wanted) => value,
                     // The receiver sets it when it comes.
                     _ if self.role == crate::generate::ROLE => continue,
-                    result => result?,
+                    Ok(_) => return Err(ErrorKind::InvalidData.into()),
+                    Err(e) => return Err(e),
                 },
             };
             attrs::set_xattr(at, &wanted.name, &value)?;
@@ -329,8 +377,16 @@ impl<'a> Place<'a> {
     pub fn set(
         &mut self, name: &[u8], file: &File, extra: &Extra, look: &Look, mode: u32, times: bool,
         old: Option<Option<&[u8]>>,
+    ) {
+        self.lacking |= !self.set_all(name, file, extra, look, mode, times, old);
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn set_all(
+        &mut self, name: &[u8], file: &File, extra: &Extra, look: &Look, mode: u32, times: bool,
+        old: Option<Option<&[u8]>>,
     ) -> bool {
         let o = self.o;
+        let mut ok = true;
         let mut look = *look;
         if o.fake_super {
             return self.set_fake(name, file, &look, mode, times, extra, old);
@@ -351,15 +407,15 @@ impl<'a> Place<'a> {
             let old = old.and_then(|old| self.reach(old).ok());
             if let Err(e) = at.and_then(|at| self.set_xattrs(&at, old.as_deref(), extra)) {
                 self.lost("rsync_xal_set: lsetxattr", name, &e);
+                ok = false;
             }
         }
-        let mut ok = true;
         if o.acls && !file.is_link() {
             let result = self.reach(name).and_then(|at| {
                 let none = Default::default();
-                attrs::set_acl(&at, extra.attrs.access.as_ref().unwrap_or(&none), mode, false)?;
+                attrs::set_acl(&at, extra.attrs.access.as_deref().unwrap_or(&none), mode, false)?;
                 if file.is_folder() {
-                    attrs::set_acl(&at, extra.attrs.default.as_ref().unwrap_or(&none), mode, true)?;
+                    attrs::set_acl(&at, extra.attrs.default.as_deref().unwrap_or(&none), mode, true)?;
                 }
                 Ok(())
             });
@@ -385,7 +441,7 @@ impl<'a> Place<'a> {
         }
         ok
     }
-    pub fn set_time(&mut self, name: &[u8], file: &File, extra: &Extra, look: &Look) -> bool {
+    fn set_time(&mut self, name: &[u8], file: &File, extra: &Extra, look: &Look) -> bool {
         // With --fake-super the original does not count links for --omit-link-times here.
         let late = file.is_link() && self.o.omit_link_times;
         if late && !(self.o.fake_super && self.o.times) {
@@ -430,13 +486,13 @@ impl<'a> Place<'a> {
                 self.set_xattrs(&at, old.as_deref(), extra)?;
             }
             if o.acls && !file.is_link() {
-                let mut access = extra.attrs.access.clone();
+                let mut access = extra.attrs.access.as_deref().cloned();
                 if let Some(acl) = access.as_mut().filter(|acl| !acl.named.is_empty()) {
-                    acl.mask.get_or_insert((mode >> 3 & 7) as u8);
+                    acl.mask.get_or_insert(attrs::bits(mode, 3));
                 }
                 fake::set_acl(&at, access.as_ref(), false)?;
                 if file.is_folder() {
-                    fake::set_acl(&at, extra.attrs.default.as_ref(), true)?;
+                    fake::set_acl(&at, extra.attrs.default.as_deref(), true)?;
                 }
             }
             let look = self.tree.status(name).map(Look::from)?;
@@ -485,15 +541,29 @@ impl<'a> Place<'a> {
         }
         self.tree_at(name, |entry| entry.make_node(mode, device as _))
     }
-    /// A name in the folder of NAME, or in --temp-dir, that nothing has. MAKE tries it.
+    /// A name in --temp-dir, or else in the folder of NAME, that nothing has. MAKE tries it.
     pub fn temporary<T>(
-        &mut self, name: &[u8], mut make: impl FnMut(&mut Self, &[u8]) -> io::Result<T>,
+        &mut self, name: &[u8], make: impl FnMut(&mut Self, &[u8]) -> io::Result<T>,
     ) -> Result<(Vec<u8>, T), (Vec<u8>, io::Error)> {
-        let (dir, base) = Tree::split(name);
-        let dir = match &self.o.temp_dir {
-            Some(temp) => temp.clone(),
-            None => dir.to_vec(),
-        };
+        let temp = self.o.temp_dir.as_deref();
+        self.unused(temp.unwrap_or(Tree::split(name).0), name, temp.is_none(), make)
+    }
+    /// The same in the folder of NAME in any case, so that one step brings it from there to NAME. What MAKE has
+    /// begun goes again if it fails.
+    fn beside(&mut self, name: &[u8], mut make: impl FnMut(&mut Self, &[u8]) -> io::Result<()>) -> io::Result<Vec<u8>> {
+        let made = self.unused(Tree::split(name).0, name, true, |place, new| {
+            make(place, new).inspect_err(|e| {
+                if e.kind() != ErrorKind::AlreadyExists {
+                    place.discard(new);
+                }
+            })
+        });
+        made.map(|(new, ())| new).map_err(|(_, e)| e)
+    }
+    fn unused<T>(
+        &mut self, dir: &[u8], name: &[u8], hidden: bool, mut make: impl FnMut(&mut Self, &[u8]) -> io::Result<T>,
+    ) -> Result<(Vec<u8>, T), (Vec<u8>, io::Error)> {
+        let base = Tree::split(name).1;
         // The name can already look like that, and a long one is cut.
         let base = base.strip_prefix(b".").unwrap_or(base);
         let mut base = &base[..base.len().min(LONGEST - RANDOM - 2)];
@@ -501,11 +571,8 @@ impl<'a> Place<'a> {
             base = &base[..base.len() - 1];
         }
         // In a folder for these files alone, they need not be hidden.
-        let dot = if self.o.temp_dir.is_some() { &b""[..] } else { b"." };
-        let shape = |random: &[u8]| {
-            let file = [dot, base, b".", random].concat();
-            if dir.is_empty() { file } else { [&dir[..], b"/", &file].concat() }
-        };
+        let dot = if hidden { &b"."[..] } else { b"" };
+        let shape = |random: &[u8]| Tree::join(dir, &[dot, base, b".", random].concat());
         for _ in 0..100 {
             if self.random.len() < RANDOM {
                 self.random.resize(RANDOM * 32, 0);
@@ -538,43 +605,143 @@ impl<'a> Place<'a> {
         let from = Entry { parent: Some(&first), name: path(base) };
         self.tree.at(to, |to| from.link_to(&to))
     }
-    /// Put something in the place of NAME in one step, so that there is always the old one or the new one.
-    pub fn replace(
-        &mut self, name: &[u8], mut make: impl FnMut(&mut Self, &[u8]) -> io::Result<()>,
-    ) -> io::Result<()> {
-        match self.temporary(name, |at, new| make(at, new)) {
-            Ok((new, ())) => self.rename(&new, name).inspect_err(|_| drop(self.tree_at(&new, |entry| entry.remove(false)))),
-            Err((_, e)) => Err(e),
+    /// Take away a new file that does not come to its place.
+    pub fn discard(&mut self, temp: &[u8]) {
+        let _ = self.tree_at(temp, |entry| entry.remove(false));
+    }
+    /// Move a new file, or bring a copy of it to another file system. In both cases one step puts it there.
+    fn bring(&mut self, from: &[u8], to: &[u8]) -> io::Result<()> {
+        match self.rename(from, to) {
+            Err(e) if e.kind() == ErrorKind::CrossesDevices => {
+                self.copy(from, to)?;
+                self.discard(from);
+                Ok(())
+            }
+            result => result,
         }
     }
 
+    /// Something new takes the place of NAME: MAKE makes it under another name, whole and closed. This and what
+    /// it calls is the only way on which something old goes: the options that keep it were asked before,
+    /// then its backup is made, and then one step puts the new one there. If anything of that fails, the old
+    /// one stays. `false` says that there is no backup, which was told.
+    pub fn put(&mut self, name: &[u8], make: impl FnMut(&mut Self, &[u8]) -> io::Result<()>) -> io::Result<bool> {
+        let new = self.beside(name, make)?;
+        self.settle(&new, name)
+    }
+    /// The same if the new file TEMP is there already.
+    fn settle(&mut self, temp: &[u8], name: &[u8]) -> io::Result<bool> {
+        let result = match self.keep_old(name) {
+            true => self.bring(temp, name).map(|()| true),
+            false => Ok(false),
+        };
+        if !matches!(result, Ok(true)) {
+            self.discard(temp);
+        }
+        result
+    }
+    /// Make the backup of what is at NAME, if there has to be one.
+    fn keep_old(&mut self, name: &[u8]) -> bool {
+        if !self.o.backup {
+            return true;
+        }
+        match self.look(name) {
+            Ok(old) => old.is_none_or(|old| old.is_folder()) || self.back_up(name, true),
+            Err(e) => {
+                self.lost("make_backup: stat", name, &e);
+                false
+            }
+        }
+    }
+    /// What is at NAME, which is no folder, goes, and nothing new of its kind takes its place.
+    pub fn take_away(&mut self, name: &[u8]) -> io::Result<bool> {
+        if self.o.backup {
+            return Ok(self.back_up(name, false));
+        }
+        self.tree_at(name, |entry| entry.remove(false)).map(|()| true)
+    }
+    /// The folder NAME takes the place of something that is none. It is made before that goes.
+    pub fn put_folder(&mut self, name: &[u8], file: &File) -> io::Result<bool> {
+        let new = self.beside(name, |place, new| place.make_folder(new, file))?;
+        let result = self.take_away(name).and_then(|gone| if gone { self.rename(&new, name).map(|()| true) } else { Ok(false) });
+        if !matches!(result, Ok(true)) {
+            let _ = self.tree_at(&new, |entry| entry.remove(true));
+        }
+        result
+    }
+
+    /// Whether two paths are the same place, by whatever way.
+    fn is_one_place(&mut self, a: &[u8], b: &[u8]) -> bool {
+        let mut folder = |name: &[u8]| self.tree.folder(Tree::split(name).0).and_then(fs::File::metadata).map(Look::from).ok();
+        let (one, two) = (folder(a), folder(b));
+        Tree::split(a).1 == Tree::split(b).1 && one.zip(two).is_some_and(|(one, two)| one.is_same(&two))
+    }
     /// Where --partial-dir keeps what came of NAME.
-    pub fn partial(&self, name: &[u8]) -> Option<Vec<u8>> {
+    pub fn partial(&mut self, name: &[u8]) -> Option<Vec<u8>> {
         let partial = self.o.partial_dir.as_ref()?;
         let (dir, base) = Tree::split(name);
-        Some(match dir {
-            _ if partial.starts_with(b"/") => [partial, &b"/"[..], base].concat(),
-            b"" => [partial, &b"/"[..], base].concat(),
-            dir => [dir, b"/", partial, b"/", base].concat(),
-        })
+        if !partial.starts_with(b"/") {
+            return Some(Tree::join(&Tree::join(dir, partial), base));
+        }
+        // The folder of the file itself keeps nothing beside it.
+        let partial = Tree::join(partial, base);
+        (!self.is_one_place(name, &partial)).then_some(partial)
+    }
+    /// Have the folder of a file that is kept there.
+    fn have_folder(&mut self, kept: &[u8]) {
+        let dir = Tree::split(kept).0;
+        // What fails here is told of the file.
+        let _ = match kept.starts_with(b"/") {
+            true => self.tree.make_named(dir, 0o700),
+            false => self.tree_at(dir, |entry| entry.create_directory(0o700)),
+        };
+    }
+    /// Where NAME waits until the end. In a folder for all files, another one can have its place.
+    fn waits_at(&mut self, name: &[u8]) -> Option<Vec<u8>> {
+        let first = self.partial(name)?;
+        let mut waiting = crate::link::lock(&self.waiting);
+        let mut to = first.clone();
+        let mut n = 0;
+        while waiting.iter().any(|(other, there)| other != name && *there == to) {
+            n += 1;
+            let (dir, base) = Tree::split(&first);
+            let end = format!(".{n}");
+            to = Tree::join(dir, &[&base[..base.len().min(LONGEST - end.len())], end.as_bytes()].concat());
+        }
+        waiting.insert(name.to_vec(), to.clone());
+        Some(to)
+    }
+    /// The file that waits to become NAME.
+    pub fn waiting(&self, name: &[u8]) -> Option<Vec<u8>> {
+        crate::link::lock(&self.waiting).get(name).cloned()
     }
     /// Move a whole file to where --delay-updates keeps it until the end.
     pub fn delay(&mut self, temp: &[u8], name: &[u8]) -> bool {
-        let Some(to) = self.partial(name) else { return false };
-        let _ = self.tree_at(Tree::split(&to).0, |entry| entry.create_directory(0o700));
-        if let Err(e) = self.rename(temp, &to) {
+        let Some(to) = self.waits_at(name) else {
+            // It waits where it is.
+            crate::link::lock(&self.waiting).insert(name.to_vec(), temp.to_vec());
+            return true;
+        };
+        self.have_folder(&to);
+        if let Err(e) = self.bring(temp, &to) {
             let what = format!("rename \"{}\" ->", Shown(&self.tree.full(temp)));
             self.lost(&what, &to, &e);
-            let _ = self.tree_at(temp, |entry| entry.remove(false));
+            self.discard(temp);
+            crate::link::lock(&self.waiting).remove(name);
             return false;
         }
         true
     }
     /// The same for a file that is a hard link to KEPT, which waits there.
     pub fn link_kept(&mut self, kept: &[u8], name: &[u8]) -> io::Result<()> {
-        let Some(to) = self.partial(name) else { return Ok(()) };
-        let _ = self.tree_at(Tree::split(&to).0, |entry| entry.create_directory(0o700));
-        self.replace(&to, |place, new| place.link(kept, new))
+        let to = self.waits_at(name).unwrap_or_else(|| name.to_vec());
+        self.have_folder(&to);
+        let new = self.beside(&to, |place, new| place.link(kept, new))?;
+        if to == name {
+            crate::link::lock(&self.waiting).insert(name.to_vec(), new);
+            return Ok(());
+        }
+        self.rename(&new, &to).inspect_err(|_| self.discard(&new))
     }
     /// Keep the part of a file that came, for the next run.
     pub fn keep(&mut self, temp: &[u8], name: &[u8], file: &File, extra: &Extra) -> bool {
@@ -582,18 +749,13 @@ impl<'a> Place<'a> {
         let Ok(Some(now)) = self.look(temp) else { return false };
         let mode = self.mode(name, file, old.as_ref());
         self.set(temp, file, extra, &now, mode, false, None);
-        let to = match self.partial(name) {
-            Some(to) => {
-                let _ = self.tree_at(Tree::split(&to).0, |entry| entry.create_directory(0o700));
-                to
-            }
-            None => {
-                // Such a time says that the file is not whole, so that nothing passes over it.
-                let _ = self.tree_at(temp, |entry| entry.set_times(OMIT, (0, 0)));
-                name.to_vec()
-            }
-        };
-        self.rename(temp, &to).is_ok()
+        if let Some(to) = self.partial(name) {
+            self.have_folder(&to);
+            return self.bring(temp, &to).inspect_err(|_| self.discard(temp)).is_ok();
+        }
+        // Such a time says that the file is not whole, so that nothing passes over it.
+        let _ = self.tree_at(temp, |entry| entry.set_times(OMIT, (0, 0)));
+        matches!(self.settle(temp, name), Ok(true))
     }
     /// What was kept is not needed any more, and its folder goes with the last file.
     pub fn forget_partial(&mut self, name: &[u8]) {
@@ -605,33 +767,22 @@ impl<'a> Place<'a> {
     }
     /// The file KEPT is gone, and so its folder can go if it was the last one.
     pub fn forget_folder(&mut self, kept: &[u8]) {
-        if !kept.starts_with(b"/") {
-            let dir = Tree::split(kept).0;
+        let dir = Tree::split(kept).0;
+        if !kept.starts_with(b"/") && self.o.partial_dir.as_deref().is_some_and(|partial| dir.ends_with(partial)) {
             self.tree.forget(dir);
             let _ = self.tree_at(dir, |entry| entry.remove(true));
         }
     }
-    /// A new file is whole, and goes in the place of the old one.
+    /// A new file is whole and closed, and goes in the place of the old one.
     pub fn arrive(&mut self, temp: &[u8], name: &[u8]) -> bool {
-        if self.o.backup && self.look(name).is_ok_and(|look| look.is_some()) && !self.back_up(name, true) {
-            let _ = self.tree_at(temp, |entry| entry.remove(false));
-            return false;
-        }
-        let result = self.rename(temp, name).or_else(|e| {
-            if e.kind() != ErrorKind::CrossesDevices {
-                return Err(e);
+        match self.settle(temp, name) {
+            Ok(done) => done,
+            Err(e) => {
+                let what = format!("rename \"{}\" ->", Shown(&self.tree.full(temp)));
+                self.lost(&what, name, &e);
+                false
             }
-            self.copy(temp, name)?;
-            self.tree_at(temp, |entry| entry.remove(false))
-        });
-        if let Err(e) = result {
-            let full = self.tree.full(temp);
-            let what = format!("rename \"{}\" ->", Shown(&full));
-            self.lost(&what, name, &e);
-            let _ = self.tree_at(temp, |entry| entry.remove(false));
-            return false;
         }
-        true
     }
     /// The path of NAME in the folder N of --compare-dest and the like.
     pub fn elsewhere(&self, n: usize, name: &[u8]) -> Vec<u8> {
@@ -641,19 +792,18 @@ impl<'a> Place<'a> {
         }
     }
     /// Make NAME with the content of the file FROM and the attributes of the list.
-    pub fn take(&mut self, from: &[u8], name: &[u8], file: &File, extra: &Extra) -> io::Result<()> {
-        let mut data = self.tree_at(from, |entry| entry.open_read_nofollow())?;
-        let made = self.temporary(name, |at, new| at.tree_at(new, |entry| entry.create_new(0o600)));
-        let (new, mut copy) = made.map_err(|(_, e)| e)?;
-        let result = (|| {
-            io::copy(&mut data, &mut copy)?;
+    pub fn take(&mut self, from: &[u8], name: &[u8], file: &File, extra: &Extra) -> io::Result<bool> {
+        let data = self.tree_at(from, |entry| entry.open_read_nofollow())?;
+        self.put(name, |place, new| {
+            let mut copy = place.tree_at(new, |entry| entry.create_new(0o600))?;
+            io::Seek::rewind(&mut &data)?;
+            crate::link::copy(&data, &mut copy)?;
             let look = Look::from(copy.metadata()?);
-            drop(copy);
-            let mode = self.mode(name, file, None);
-            self.set(&new, file, extra, &look, mode, true, Some(Some(from)));
-            self.rename(&new, name)
-        })();
-        result.inspect_err(|_| drop(self.tree_at(&new, |entry| entry.remove(false))))
+            close_checked(copy)?;
+            let mode = place.mode(name, file, None);
+            place.set(new, file, extra, &look, mode, true, Some(Some(from)));
+            Ok(())
+        })
     }
     /// The last step for a folder.
     pub fn finish(&mut self, name: &[u8], file: &File, extra: &Extra, look: &Look, mode: u32) {
@@ -669,11 +819,26 @@ impl<'a> Place<'a> {
         }
         self.set_time(name, file, extra, look);
     }
-    pub fn copy_backup(&mut self, name: &[u8]) {
+    /// The backup of a file that is written in its place, which has to be a copy.
+    pub fn copy_backup(&mut self, name: &[u8]) -> bool {
         let to = self.backup_name(name);
-        if let Err(e) = self.backup_folders(name).and_then(|()| self.copy(name, &to)) {
-            self.lost("make_backup: copy", name, &e);
+        if self.is_its_own(name, &to) {
+            return false;
         }
+        let result = self.backup_folders(name).and_then(|()| self.copy(name, &to));
+        if let Err(e) = &result {
+            self.lost("make_backup: copy", name, e);
+        }
+        result.is_ok()
+    }
+    /// Whether the backup TO of NAME would be the file itself, so that there is none.
+    fn is_its_own(&mut self, name: &[u8], to: &[u8]) -> bool {
+        if self.o.backup_dir.is_none() || !self.is_one_place(name, to) {
+            return false;
+        }
+        self.say.failed.store(1, std::sync::atomic::Ordering::Relaxed);
+        self.say.error(format!("the backup of \"{}\" would be the file itself\n", Shown(&self.tree.full(name))).as_bytes());
+        true
     }
     pub fn lost_link(&self, name: &[u8], extra: &Extra, e: &io::Error) {
         let full = self.tree.full(name);
@@ -701,11 +866,20 @@ impl<'a> Place<'a> {
             return Ok(());
         }
         let folder = folder.to_vec();
+        self.tree.make_named(&dir, 0o777)?;
         let ends = folder.iter().enumerate().filter(|(_, b)| **b == b'/').map(|(at, _)| at).chain([folder.len()]);
-        for end in ends.filter(|end| *end > 0) {
+        for end in ends.filter(|end| *end > dir.len()) {
             let step = &folder[..end];
-            match self.tree_at(step, |entry| entry.create_directory(0o777)) {
-                Ok(()) if step.len() > dir.len() => {
+            let made = self.tree_at(step, |entry| entry.create_directory(0o777)).or_else(|e| {
+                // The backup of something else can have this name, and gives way as an older backup does.
+                if e.kind() != ErrorKind::AlreadyExists || self.look(step)?.is_some_and(|look| look.is_folder()) {
+                    return Err(e);
+                }
+                self.tree_at(step, |entry| entry.remove(false))?;
+                self.tree_at(step, |entry| entry.create_directory(0o777))
+            });
+            match made {
+                Ok(()) => {
                     // It is like the one that the file was in.
                     let like = step[dir.len() + 1..].to_vec();
                     if let (Ok(Some(old)), Ok(Some(new))) = (self.look_through(&like), self.look(step)) {
@@ -725,7 +899,7 @@ impl<'a> Place<'a> {
                     }
                 }
                 Err(e) if e.kind() != ErrorKind::AlreadyExists => return Err(e),
-                _ => {}
+                Err(_) => {}
             }
         }
         self.backups.clear();
@@ -735,29 +909,22 @@ impl<'a> Place<'a> {
     /// Move what is at NAME to its backup, or, if it KEEPS its place, give it a second name there.
     pub fn back_up(&mut self, name: &[u8], keeps: bool) -> bool {
         let to = self.backup_name(name);
-        if let (Ok(Some(old)), Ok(Some(there))) = (self.look(name), self.look(&to)) {
-            if old.is_same(&there) {
-                // It is its own backup, by another name, or by another path.
-                if old.links == 1 {
-                    self.say.io_error.fetch_or(crate::say::IO_VANISHED, std::sync::atomic::Ordering::Relaxed);
-                    let text = format!("file has vanished: \"{}\"\n", Shown(&self.tree.full(name)));
-                    self.say.error(text.as_bytes());
-                    return true;
-                }
-                if keeps {
-                    return true;
-                }
-            }
+        if self.is_its_own(name, &to) {
+            return false;
         }
         let result = self.backup_folders(name).and_then(|()| {
-            if keeps {
-                let made = self.replace(&to, |at, new| at.link(name, new));
-                return made.or_else(|_| self.copy(name, &to));
-            }
-            if let Ok(Some(old)) = self.look(&to) {
-                if old.is_folder() {
+            let (old, there) = (self.look(name)?, self.look(&to)?);
+            if let Some(there) = there {
+                if there.is_folder() {
                     self.tree_at(&to, |entry| entry.remove(true))?;
+                } else if old.is_some_and(|old| old.is_same(&there)) {
+                    // It is another name of the same file already.
+                    return if keeps { Ok(()) } else { self.tree_at(name, |entry| entry.remove(false)) };
                 }
+            }
+            if keeps {
+                let new = self.beside(&to, |place, new| place.link(name, new).or_else(|_| place.copy_as(name, new)))?;
+                return self.rename(&new, &to).inspect_err(|_| self.discard(&new));
             }
             self.rename(name, &to).or_else(|e| match e.kind() {
                 ErrorKind::CrossesDevices => {
@@ -780,27 +947,51 @@ impl<'a> Place<'a> {
             self.say.line(format_args!("backed up {} to {}", Shown(name), Shown(&to)));
         }
     }
-    /// Copy a file of this computer, with its attributes.
-    pub fn copy(&mut self, name: &[u8], to: &[u8]) -> io::Result<()> {
-        let mut data = self.tree_at(name, |entry| entry.open_read_nofollow())?;
-        let look = Look::from(data.metadata()?);
-        if !look.is_file() {
-            return Err(ErrorKind::Unsupported.into());
+    /// Copy a file of this computer, with its attributes, and put it at TO in one step.
+    fn copy(&mut self, name: &[u8], to: &[u8]) -> io::Result<()> {
+        let new = self.beside(to, |place, new| place.copy_as(name, new))?;
+        self.rename(&new, to).inspect_err(|_| self.discard(&new))
+    }
+    /// The copy itself, under a name that nothing has. It is whole and closed.
+    fn copy_as(&mut self, name: &[u8], new: &[u8]) -> io::Result<()> {
+        let look = self.tree.status(name).map(Look::from)?;
+        let mode = look.mode & 0o7777;
+        let mut copy = None;
+        if look.is_link() {
+            let target = self.tree_at(name, |entry| entry.read_link(crate::source::TARGET))?;
+            self.tree_at(new, |entry| entry.symlink(bu_sys::os_str(&target)))?;
+        } else if look.is_file() {
+            let data = self.tree_at(name, |entry| entry.open_read_nofollow())?;
+            let mut file = self.tree_at(new, |entry| entry.create_new(0o600))?;
+            crate::link::copy(&data, &mut file)?;
+            copy = Some(file);
+        } else {
+            self.tree_at(new, |entry| entry.make_node(look.kind() | mode, attrs::device_number(look.device) as _))?;
         }
-        let made = self.temporary(to, |at, new| at.tree_at(new, |entry| entry.create_new(0o600)));
-        let (new, mut copy) = made.map_err(|(_, e)| e)?;
-        let result = (|| {
-            io::copy(&mut data, &mut copy)?;
-            if self.root {
-                self.tree_at(&new, |entry| entry.set_owner_nofollow(look.uid, look.gid))?;
+        if bu_sys::user_ids().1 == 0 || look.gid != bu_sys::effective_gid() {
+            let owned = self.tree_at(new, |entry| entry.set_owner_nofollow(look.uid, look.gid));
+            // Only root can give a file away. The group may not be one of this user.
+            if self.is_root() {
+                owned?;
             }
-            bu_sys::Found::from(&copy).set_mode(look.mode & 0o7777)?;
-            self.tree_at(&new, |entry| entry.set_times(OMIT, (look.time, look.nanos.into())))?;
-            self.rename(&new, to)
-        })();
-        result.inspect_err(|_| drop(self.tree_at(&new, |entry| entry.remove(false))))
+        }
+        if !look.is_link() {
+            let (from, to) = (self.reach(name)?, self.reach(new)?);
+            if self.o.xattrs > 0 || self.o.fake_super {
+                for (name, value) in attrs::xattrs(&from, true, |_| true)? {
+                    attrs::set_xattr(&to, &name, &value)?;
+                }
+            }
+            if self.o.acls && !self.o.fake_super {
+                attrs::set_acl(&to, &attrs::acl(&from, false)?, look.mode, false)?;
+            }
+            self.tree_at(new, |entry| bu_sys::Found::named(entry)?.set_mode(mode))?;
+        }
+        self.tree_at(new, |entry| entry.set_times(OMIT, (look.time, look.nanos.into())))?;
+        copy.map_or(Ok(()), close_checked)
     }
 }
+
 /// A folder without the slashes behind it.
 fn bare(dir: &[u8]) -> &[u8] {
     let end = dir.iter().rposition(|b| *b != b'/').map_or(1, |at| at + 1);

@@ -248,7 +248,7 @@ impl Report {
         }
         if flags & item::DATA != 0 {
             stats.sent += 1;
-            stats.sent_size += file.size.max(0) as u64;
+            stats.sent_size = stats.sent_size.saturating_add(file.size.unsigned_abs());
         }
     }
     /// The eleven characters of `%i`.
@@ -379,7 +379,7 @@ impl Report {
         }
         let (done, size) = match self.progress {
             1 => (done, size),
-            _ => (self.stats.before + done, self.stats.size),
+            _ => (self.stats.before.saturating_add(done), self.stats.size),
         };
         let now = Instant::now();
         match self.shown {
@@ -420,7 +420,7 @@ impl Report {
     }
     /// The file NAME of SIZE bytes is copied. LEFT of ALL files are still to look at, and MORE lists may come.
     pub fn copied(&mut self, say: &Say, name: &[u8], size: u64, left: usize, all: usize, more: bool) {
-        self.stats.before += size;
+        self.stats.before = self.stats.before.saturating_add(size);
         self.copied += 1;
         if self.progress > 0 {
             self.line(say, size, left, all, more);
@@ -566,7 +566,8 @@ impl Stats {
     pub fn listed(&mut self, file: &File) {
         self.files.add(file.kind());
         if file.is_file() || file.is_link() {
-            self.size += file.size.max(0) as u64;
+            // Files with holes can say that they are larger than all disks.
+            self.size = self.size.saturating_add(file.size.unsigned_abs());
         }
     }
 }

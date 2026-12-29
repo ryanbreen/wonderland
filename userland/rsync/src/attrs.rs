@@ -29,6 +29,8 @@ pub struct Look {
     pub time: i64,
     pub nanos: u32,
     pub atime: i64,
+    /// When the inode changed, which nobody can set back.
+    pub changed: (i64, i64),
 }
 impl Look {
     pub fn kind(&self) -> u32 {
@@ -40,17 +42,29 @@ impl Look {
     pub fn is_file(&self) -> bool {
         self.kind() == list::FILE
     }
+    pub fn is_device(&self) -> bool {
+        matches!(self.kind(), bu_rsync::list::BLOCK | bu_rsync::list::CHAR)
+    }
     pub fn is_link(&self) -> bool {
         self.kind() == list::LINK
     }
     pub fn is_same(&self, other: &Self) -> bool {
         (self.dev, self.inode) == (other.dev, other.inode)
     }
+    /// Whether nobody has written the file or put another one in its place since it was OTHER.
+    pub fn is_unchanged(&self, other: &Self) -> bool {
+        self.is_same(other)
+            && self.kind() == other.kind()
+            && (self.size, self.time, self.nanos) == (other.size, other.time, other.nanos)
+            // Taking a further name away counts as a change of the inode as well.
+            && (self.changed == other.changed || self.links < other.links)
+    }
 }
 /// The major and the minor number of a device, and the number that the system makes of them.
 #[cfg(any(target_os = "macos", target_os = "freebsd"))]
 fn device(n: u64) -> (u32, u32) {
-    (bu_sys::device::major(n) as u32, bu_sys::device::minor(n) as u32)
+    let bits = |n: u64| u32::try_from(n).unwrap_or(u32::MAX);
+    (bits(bu_sys::device::major(n).into()), bits(bu_sys::device::minor(n).into()))
 }
 #[cfg(any(target_os = "macos", target_os = "freebsd"))]
 pub fn device_number((major, minor): (u32, u32)) -> u64 {
@@ -59,7 +73,8 @@ pub fn device_number((major, minor): (u32, u32)) -> u64 {
 // makedev(3)
 #[cfg(not(any(target_os = "macos", target_os = "freebsd")))]
 fn device(n: u64) -> (u32, u32) {
-    ((n >> 8 & 0xfff | n >> 32 & 0xffff_f000) as u32, (n & 0xff | n >> 12 & 0xffff_ff00) as u32)
+    let bits = |n: u64| u32::try_from(n).unwrap_or(u32::MAX);
+    (bits(n >> 8 & 0xfff | n >> 32 & 0xffff_f000), bits(n & 0xff | n >> 12 & 0xffff_ff00))
 }
 #[cfg(not(any(target_os = "macos", target_os = "freebsd")))]
 pub fn device_number((major, minor): (u32, u32)) -> u64 {
@@ -88,6 +103,7 @@ impl From<bu_sys::Status> for Look {
             time: s.st_mtime as _,
             nanos: s.st_mtime_nsec as _,
             atime: s.st_atime as _,
+            changed: (s.st_ctime as _, s.st_ctime_nsec as _),
         }
     }
 }
@@ -101,10 +117,11 @@ impl From<Metadata> for Look {
             uid: m.uid(),
             gid: m.gid(),
             device: device(m.rdev()),
-            size: m.size() as i64,
+            size: i64::try_from(m.size()).unwrap_or(i64::MAX),
             time: m.mtime(),
-            nanos: m.mtime_nsec() as u32,
+            nanos: u32::try_from(m.mtime_nsec()).unwrap_or(0),
             atime: m.atime(),
+            changed: (m.ctime(), m.ctime_nsec()),
         }
     }
 }
@@ -137,7 +154,8 @@ pub fn acl(path: &Path, default: bool) -> io::Result<Acl> {
     };
     let mut acl = Acl::default();
     for entry in bu_acl::Acl::decode(&bytes).map(|acl| acl.0).unwrap_or_default() {
-        let access = entry.perm as u8 & 7;
+        let [low, ..] = entry.perm.to_le_bytes();
+        let access = low & 7;
         match entry.tag {
             bu_acl::USER_OBJ => acl.user = Some(access),
             bu_acl::GROUP_OBJ => acl.group = Some(access),
@@ -157,12 +175,16 @@ pub fn acl(path: &Path, default: bool) -> io::Result<Acl> {
     }
     Ok(acl)
 }
+/// The three bits of MODE from SHIFT on.
+pub fn bits(mode: u32, shift: u32) -> u8 {
+    mode.to_le_bytes()[0] >> shift & 7 | if shift == 6 { mode.to_le_bytes()[1] << 2 & 4 } else { 0 }
+}
 /// The same as the system wants it, for a file with MODE. `None` if the mode says it all.
 fn acl_bytes(acl: &Acl, mode: u32, default: bool) -> Option<Vec<u8>> {
     if *acl == Acl::default() {
         return None;
     }
-    let bits = |shift: u32| (mode >> shift & 7) as u8;
+    let bits = |shift: u32| bits(mode, shift);
     let group = acl.group.unwrap_or(bits(3));
     let mut out = bu_acl::Acl(Vec::new());
     let mut add = |tag: u16, id: u32, access: u8| out.0.push(bu_acl::Entry::new(tag, id, access.into()));
@@ -205,6 +227,11 @@ pub fn here(acl: &Acl, users: &mut ids::Map, groups: &mut ids::Map) -> Acl {
     acl
 }
 
+/// Whether NAME is an attribute that is copied as such. ALL has those that rsync keeps for itself too.
+pub fn is_plain(name: &[u8], all: bool) -> bool {
+    !name.starts_with(b"system.") && (all || !name.starts_with(b"user.rsync."))
+}
+
 const ERANGE: i32 = 34;
 /// What a system answers if a file does not have an attribute.
 const MISSING: i32 = if cfg!(target_os = "macos") {
@@ -244,9 +271,8 @@ pub fn xattrs(path: &Path, all: bool, takes: impl Fn(&[u8]) -> bool) -> io::Resu
     let root = bu_sys::user_ids().1 == 0;
     let mut out = Vec::new();
     for name in names.split(|b| *b == 0).filter(|name| !name.is_empty()) {
-        let ours = name.starts_with(b"user.rsync.");
-        let seen = if root { !name.starts_with(b"system.") } else { !cfg!(target_os = "linux") || name.starts_with(b"user.") };
-        if !seen || ours && !all || !takes(name) {
+        let seen = root || !cfg!(target_os = "linux") || name.starts_with(b"user.");
+        if !seen || !is_plain(name, all) || !takes(name) {
             continue;
         }
         match xattr(path, name) {

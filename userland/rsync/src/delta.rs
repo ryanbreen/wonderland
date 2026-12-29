@@ -16,6 +16,8 @@ pub const PIECE: usize = 32_768;
 #[derive(Default)]
 pub struct Sums {
     pub head: Head,
+    /// They may take so many bytes. Without a number there is no limit.
+    most: Option<u64>,
     rolling: Vec<u32>,
     strong: Vec<u8>,
     first: Vec<u32>,
@@ -26,14 +28,22 @@ fn slot(rolling: u32, bits: u32) -> usize {
     (rolling.wrapping_mul(0x9e37_79b1) >> (32 - bits)) as usize
 }
 impl Sums {
+    /// MOST is the size of --max-alloc.
+    pub fn limited(most: u64) -> Self {
+        Self { most: Some(most).filter(|most| *most > 0), ..Self::default() }
+    }
     /// Read the sums that follow HEAD.
     pub fn read(&mut self, from: &mut In, head: Head) -> Result<(), Quit> {
         self.head = head;
         self.rolling.clear();
         self.strong.clear();
+        if let Some(most) = self.most.filter(|most| head.count as u64 * (16 + head.strong as u64) > *most) {
+            let text = format!("[sender] exceeded --max-alloc={most} setting (file=sender.c, line=364)");
+            return Err(Quit::saying(22, "util2.c(80)", text));
+        }
         for _ in 0..head.count {
             from.get(|r| {
-                self.rolling.push(r.int()? as u32);
+                self.rolling.push(r.int()?.cast_unsigned());
                 self.strong.extend_from_slice(r.take(head.strong)?);
                 Ok(())
             })?;
@@ -41,7 +51,7 @@ impl Sums {
         if head.count == 0 {
             return Ok(());
         }
-        self.bits = (head.count as u32 * 2).next_power_of_two().ilog2().clamp(4, 28);
+        self.bits = (head.count * 2).next_power_of_two().ilog2().clamp(4, 28);
         self.first.clear();
         self.first.resize(1 << self.bits, NONE);
         self.next.clear();
@@ -49,7 +59,7 @@ impl Sums {
         // The lowest block of those that are alike comes first.
         for (n, rolling) in self.rolling.iter().enumerate().rev() {
             let slot = &mut self.first[slot(*rolling, self.bits)];
-            self.next[n] = std::mem::replace(slot, n as u32);
+            self.next[n] = std::mem::replace(slot, u32::try_from(n).unwrap_or(NONE));
         }
         Ok(())
     }
@@ -89,10 +99,11 @@ impl Text<'_> {
         self.len -= *keep;
         *at -= *keep;
         *keep = 0;
-        if self.bytes.len() < *at + n {
-            self.bytes.resize((*at + n).max(1 << 18), 0);
-        }
         while self.len < *at + n {
+            // The receiver chose the length of a block, and a short file needs no room for it.
+            if self.len == self.bytes.len() {
+                self.bytes.resize((self.len * 2).min(*at + n).max(1 << 18), 0);
+            }
             match self.file.read(&mut self.bytes[self.len..]) {
                 Ok(0) => {
                     self.ended = true;
@@ -122,6 +133,7 @@ pub fn compare(
     let mut place = 0_u64;
     let mut wanted = 0_usize;
     let mut fresh = true;
+    let length = u32::try_from(head.block).unwrap_or(u32::MAX);
     let (mut low, mut high) = (0_u32, 0_u32);
     loop {
         if let Err(e) = text.fill(&mut at, &mut from, head.block + 1) {
@@ -199,9 +211,11 @@ pub fn compare(
             }
             break;
         }
-        let (old, new) = (text.bytes[at] as i8 as u32, text.bytes[at + size] as i8 as u32);
+        // Only a whole block gets here, so that its length is always the same.
+        let signed = |b: u8| i32::from(b.cast_signed()).cast_unsigned();
+        let (old, new) = (signed(text.bytes[at]), signed(text.bytes[at + size]));
         low = low.wrapping_sub(old).wrapping_add(new);
-        high = high.wrapping_sub(old.wrapping_mul(size as u32)).wrapping_add(low);
+        high = high.wrapping_sub(old.wrapping_mul(length)).wrapping_add(low);
         at += 1;
         if at - from >= PIECE {
             flush(&mut text, &mut from, at, &mut place, sum, say)?;

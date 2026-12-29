@@ -1,8 +1,16 @@
 //! The list of files: an entry, with what it leaves out because the one before had it too.
 use crate::plan::{can, Agreed};
 use crate::attrs::{self, Attrs};
-use std::cmp::Ordering;
-use crate::wire::{Result, Source, Writer};
+use std::{cmp::Ordering, sync::Arc};
+use crate::wire::{number, Result, Source, Writer};
+
+/// The longest name that has a sense here, and the longest part of one: a name of 255 letters can have three
+/// bytes for each. The system may take less, which is an error of that one file.
+pub const LONGEST_NAME: usize = 0x7fff;
+pub const LONGEST_PART: usize = 1023;
+/// The longest target of a link, and the longest name of a user or group.
+pub const LONGEST_TARGET: usize = 0xffff;
+pub const LONGEST_ID: usize = 255;
 
 /// The bits of an entry's flags.
 pub mod flag {
@@ -54,7 +62,8 @@ pub struct Entry {
     pub user: Option<Vec<u8>>,
     pub group: Option<Vec<u8>>,
     pub device: (u32, u32),
-    pub target: Vec<u8>,
+    /// Further links to the same file share it.
+    pub target: Arc<[u8]>,
     /// Protocols 27 to 29: the file system and the inode of a hard link. From 30 on: (0, the index of the first).
     pub link: Option<(i64, i64)>,
     pub sum: Vec<u8>,
@@ -117,7 +126,7 @@ impl Lists {
     /// Read the flags of an entry, and tell whether the list goes on.
     fn flags(&self, r: &mut impl Source, a: &Agreed) -> Result<Option<u32>> {
         if a.has(can::NAMES) {
-            let flags = r.varint()? as u32;
+            let flags = r.varint()?.cast_unsigned();
             return Ok((flags != 0).then_some(flags));
         }
         let first = u32::from(r.byte()?);
@@ -155,17 +164,25 @@ impl Lists {
         if shared > self.last.name.len() {
             return r.fault("more of the last name than it has");
         }
+        r.at_most(shared.saturating_add(more), LONGEST_NAME, "bytes in a name")?;
         e.name.extend_from_slice(&self.last.name[..shared]);
         e.name.extend_from_slice(r.take(more)?);
         if e.name.is_empty() {
             return r.fault("an empty name");
         }
+        if let Some(part) = e.name.split(|b| *b == b'/').find(|part| part.len() > LONGEST_PART || part.contains(&0)) {
+            return r.fault(format!("a name with a part of {} bytes", part.len()));
+        }
         if p >= 30 && flags & flag::LINKED != 0 && flags & flag::FIRST_LINK == 0 {
             let first = r.varint()?;
+            if first < 0 {
+                return r.fault(format!("a link to entry {first}"));
+            }
             e.link = Some((0, i64::from(first)));
             // The first one is in this list: it has said the rest.
             if first >= start {
-                let Some(leader) = leader((first - start) as usize) else {
+                let place = usize::try_from(i64::from(first) - i64::from(start));
+                let Some(leader) = place.ok().and_then(leader) else {
                     return r.fault(format!("a link to entry {first}, which is not there yet"));
                 };
                 let name = std::mem::take(&mut e.name);
@@ -177,30 +194,40 @@ impl Lists {
             }
         }
         e.size = if p >= 30 { r.var(3)? } else { r.long()? };
+        if e.size < 0 {
+            return r.fault(format!("a file of {} bytes", e.size));
+        }
         e.time = match (flags & flag::SAME_TIME != 0, p >= 30) {
             (true, _) => self.last.time,
             (false, true) => r.var(4)?,
             // The old form has no sign: a time before 1970 comes out in the next century.
-            (false, false) => i64::from(r.int()? as u32),
+            (false, false) => i64::from(r.int()?.cast_unsigned()),
         };
         if p >= 31 && flags & flag::NANOS != 0 {
             e.nanos = r.varint()?;
+            if !(0..1_000_000_000).contains(&e.nanos) {
+                return r.fault(format!("{} nanoseconds", e.nanos));
+            }
         }
-        e.mode = if flags & flag::SAME_MODE != 0 { self.last.mode } else { r.int()? as u32 };
+        e.mode = if flags & flag::SAME_MODE != 0 { self.last.mode } else { r.int()?.cast_unsigned() };
+        let is_known = matches!(e.kind(), FILE | FOLDER | LINK | CHAR | BLOCK | PIPE | SOCKET);
+        if e.mode & !(KIND | 0o7777) != 0 || !is_known && !(e.mode == 0 && o.missing) {
+            return r.fault(format!("the mode {:o}", e.mode));
+        }
         e.atime = self.last.atime;
         if o.atimes && !e.is_folder() && flags & flag::SAME_ATIME == 0 {
             e.atime = r.var(4)?;
         }
         (e.uid, e.gid) = (self.last.uid, self.last.gid);
         if o.owner && flags & flag::SAME_UID == 0 {
-            e.uid = if p >= 30 { r.varint()? } else { r.int()? } as u32;
+            e.uid = if p >= 30 { r.varint()? } else { r.int()? }.cast_unsigned();
             if p >= 30 && flags & flag::USER_NAME != 0 {
                 let n = usize::from(r.byte()?);
                 e.user = Some(r.take(n)?.to_vec());
             }
         }
         if o.group && flags & flag::SAME_GID == 0 {
-            e.gid = if p >= 30 { r.varint()? } else { r.int()? } as u32;
+            e.gid = if p >= 30 { r.varint()? } else { r.int()? }.cast_unsigned();
             if p >= 30 && flags & flag::GROUP_NAME != 0 {
                 let n = usize::from(r.byte()?);
                 e.group = Some(r.take(n)?.to_vec());
@@ -214,19 +241,19 @@ impl Lists {
         if o.devices && e.is_device() || o.specials && e.is_special() && p < 31 {
             if p < 28 {
                 if flags & flag::LONG == 0 {
-                    self.packed = r.int()? as u32;
+                    self.packed = r.int()?.cast_unsigned();
                 }
                 e.device = if e.is_device() { unpacked(self.packed) } else { self.last.device };
             } else {
                 let major = match (flags & flag::SAME_MAJOR != 0, p >= 30) {
                     (true, _) => self.last.device.0,
-                    (false, true) => r.varint()? as u32,
-                    (false, false) => r.int()? as u32,
+                    (false, true) => r.varint()?.cast_unsigned(),
+                    (false, false) => r.int()?.cast_unsigned(),
                 };
                 let minor = match (p >= 30, flags & flag::GROUP_NAME != 0) {
-                    (true, _) => r.varint()? as u32,
+                    (true, _) => r.varint()?.cast_unsigned(),
                     (false, true) => u32::from(r.byte()?),
-                    (false, false) => r.int()? as u32,
+                    (false, false) => r.int()?.cast_unsigned(),
                 };
                 e.device = (major, minor);
             }
@@ -235,7 +262,11 @@ impl Lists {
         }
         if o.links && e.kind() == LINK {
             let n = if p >= 30 { r.var_count()? } else { r.count()? };
-            e.target = r.take(n)?.to_vec();
+            r.at_most(n, LONGEST_TARGET, "bytes in the target of a link")?;
+            e.target = r.take(n)?.into();
+            if e.target.contains(&0) {
+                return r.fault("a NUL in the target of a link");
+            }
         }
         if o.hard_links && p < 30 && if p < 28 { e.kind() == FILE } else { flags & flag::LINKED != 0 } {
             let dev = match p >= 28 && flags & flag::USER_NAME != 0 {
@@ -294,8 +325,10 @@ impl Lists {
                 flags |= bit;
             }
         };
-        let shared = std::iter::zip(&last.name, &entry.name).take_while(|(a, b)| a == b).count().min(255);
+        let shared = std::iter::zip(&last.name, &entry.name).take(255).take_while(|(a, b)| a == b).count();
         let rest = &entry.name[shared..];
+        // A name that is too long for its place is left out, as that of a user without a name is.
+        let known = |name: &Option<Vec<u8>>| name.as_ref().is_some_and(|name| name.len() <= LONGEST_ID);
         same(entry.mode == last.mode, flag::SAME_MODE);
         same(entry.time == last.time, flag::SAME_TIME);
         same(!o.owner || entry.uid == last.uid && !self.first, flag::SAME_UID);
@@ -305,8 +338,8 @@ impl Lists {
         same(p >= 31 && entry.nanos != 0, flag::NANOS);
         same(o.atimes && !entry.is_folder() && entry.atime == last.atime, flag::SAME_ATIME);
         if p >= 30 {
-            same(o.owner && (entry.uid != last.uid || self.first) && entry.user.is_some(), flag::USER_NAME);
-            same(o.group && (entry.gid != last.gid || self.first) && entry.group.is_some(), flag::GROUP_NAME);
+            same(o.owner && (entry.uid != last.uid || self.first) && known(&entry.user), flag::USER_NAME);
+            same(o.group && (entry.gid != last.gid || self.first) && known(&entry.group), flag::GROUP_NAME);
         } else if p >= 28 {
             same(entry.link.is_some(), flag::LINKED);
             same(entry.link.is_some_and(|link| last.link.is_some_and(|last| last.0 == link.0)), flag::USER_NAME);
@@ -327,24 +360,25 @@ impl Lists {
             flags = if a.has(can::NAMES) || entry.is_folder() { flag::LONG } else { flag::TOP };
         }
         if a.has(can::NAMES) {
-            w.varint((flags & !flag::LONG | if flags == flag::LONG { flag::LONG } else { 0 }) as i32);
+            w.varint(number(flags & !flag::LONG | if flags == flag::LONG { flag::LONG } else { 0 }));
         } else {
-            w.byte(flags as u8);
+            let [low, high, ..] = flags.to_le_bytes();
+            w.byte(low);
             if p >= 28 && flags & flag::LONG != 0 {
-                w.byte((flags >> 8) as u8);
+                w.byte(high);
             }
         }
-        if shared > 0 {
-            w.byte(shared as u8);
+        if let Ok(shared @ 1..) = u8::try_from(shared) {
+            w.byte(shared);
         }
-        match (rest.len() > 255, p >= 30) {
-            (false, _) => w.byte(rest.len() as u8),
-            (true, true) => w.varint(rest.len() as i32),
-            (true, false) => w.int(rest.len() as i32),
+        match (u8::try_from(rest.len()), p >= 30) {
+            (Ok(size), _) => w.byte(size),
+            (Err(_), true) => w.varint(number(rest.len())),
+            (Err(_), false) => w.int(number(rest.len())),
         }
         w.bytes(rest);
         if p >= 30 && flags & flag::LINKED != 0 && flags & flag::FIRST_LINK == 0 {
-            let first = entry.link.map_or(0, |link| link.1 as i32);
+            let first = entry.link.map_or(0, |link| number(link.1));
             w.varint(first);
             if first >= start {
                 self.write_attrs(w, a, entry);
@@ -359,13 +393,16 @@ impl Lists {
         match (flags & flag::SAME_TIME != 0, p >= 30) {
             (true, _) => {}
             (false, true) => w.var(entry.time, 4),
-            (false, false) => w.int(entry.time as i32),
+            // The old form has the low 32 bits of a time.
+            (false, false) => w.int(i32::try_from(entry.time).unwrap_or_else(|_| {
+                u32::try_from(entry.time & 0xffff_ffff).unwrap_or_default().cast_signed()
+            })),
         }
         if flags & flag::NANOS != 0 {
             w.varint(entry.nanos);
         }
         if flags & flag::SAME_MODE == 0 {
-            w.int(entry.mode as i32);
+            w.int(entry.mode.cast_signed());
         }
         if o.atimes && !entry.is_folder() && flags & flag::SAME_ATIME == 0 {
             w.var(entry.atime, 4);
@@ -376,40 +413,39 @@ impl Lists {
         ] {
             if wanted && flags & bit == 0 {
                 if p >= 30 {
-                    w.varint(id as i32);
-                    if let Some(name) = name {
-                        w.byte(name.len() as u8);
-                        w.bytes(name);
+                    w.varint(id.cast_signed());
+                    if let Some(name) = name.as_ref().filter(|_| known(name)) {
+                        w.short_string(name);
                     }
                 } else {
-                    w.int(id as i32);
+                    w.int(id.cast_signed());
                 }
             }
         }
         if numbered && p < 28 {
             if flags & flag::LONG == 0 {
                 self.packed = packed(device.0, device.1);
-                w.int(self.packed as i32);
+                w.int(self.packed.cast_signed());
             }
         } else if numbered {
             match (flags & flag::SAME_MAJOR != 0, p >= 30) {
                 (true, _) => {}
-                (false, true) => w.varint(device.0 as i32),
-                (false, false) => w.int(device.0 as i32),
+                (false, true) => w.varint(device.0.cast_signed()),
+                (false, false) => w.int(device.0.cast_signed()),
             }
-            match (p >= 30, device.1 < 256) {
-                (true, _) => w.varint(device.1 as i32),
-                (false, true) => w.byte(device.1 as u8),
-                (false, false) => w.int(device.1 as i32),
+            match (p >= 30, u8::try_from(device.1)) {
+                (true, _) => w.varint(device.1.cast_signed()),
+                (false, Ok(minor)) => w.byte(minor),
+                (false, Err(_)) => w.int(device.1.cast_signed()),
             }
         } else if !entry.is_special() {
             self.packed = 0;
         }
         if o.links && entry.kind() == LINK {
             if p >= 30 {
-                w.varint(entry.target.len() as i32);
+                w.varint(number(entry.target.len()));
             } else {
-                w.int(entry.target.len() as i32);
+                w.int(number(entry.target.len()));
             }
             w.bytes(&entry.target);
         }
@@ -444,7 +480,8 @@ impl Lists {
             w.varint(0);
             w.varint(error);
         } else if error != 0 && (a.protocol >= 31 || a.has(can::SAFE_LIST)) {
-            w.bytes(&[flag::LONG as u8, (flag::FIRST_LINK >> 8) as u8]);
+            let [low, high, ..] = (flag::LONG | flag::FIRST_LINK).to_le_bytes();
+            w.bytes(&[low, high]);
             w.varint(error);
         } else {
             w.byte(0);

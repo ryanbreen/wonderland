@@ -1,12 +1,13 @@
 //! The part of the receiver that reads: lists, what the sender says of each file, and the data of files.
 //! It never writes to the sender, so that this one can always go on.
 use crate::{
+    asked::Asked,
     convert,
     attrs::Look,
     files::{mark, Extra, File, Files},
     ids::Map,
     info,
-    link::{lock, In, Out},
+    link::{lock, In, Out, Stop},
     options::Options,
     pack::Unpacker,
     place::Place,
@@ -14,16 +15,16 @@ use crate::{
     rules::{Ask, Side},
     say::{IO_ANY, Quit, Say, Shown},
     source::{is_unsafe, MUNGED},
-    tree::Tree,
 };
 use bu_rsync::{
-    attrs::SHORT_VALUE,
+    attrs::{LARGEST_VALUE, MOST_XATTRS},
     data::Head,
     list::{self, flag, Entry, Lists},
     plan::{can, Agreed, Squeeze},
     sums::Running,
     wire::{Indexes, Source as _, DELETED, DONE, LIST_OF, NO_MORE_LISTS},
 };
+use bu_sys::server::close_checked;
 use std::{
     collections::{HashSet, VecDeque},
     io::{self, Seek, SeekFrom, Write},
@@ -43,15 +44,37 @@ pub const FUZZY: u8 = 0x83;
 pub enum Event {
     List(Arc<Files>),
     NoMore,
-    /// The file is in its place, or it will not come at all.
-    Arrived(i32),
+    /// The file is in its place, and whole if all was set that was asked for. Or it will not come at all.
+    Arrived(i32, bool),
     Lost(i32),
+    /// The long values of its extended attributes were set, or not all of them.
+    Set(i32, bool),
     /// Its data was not right.
     Again(i32),
     Done,
     End(Result<(), Quit>),
     Many(Vec<Event>),
 }
+/// What the generator has said to the sender of a file. The sender says it again ahead of the data, and what it
+/// says is only compared with this: the file that is used and how it was cut come from here.
+#[derive(Default)]
+pub struct Wish {
+    pub index: i32,
+    pub flags: u16,
+    pub base: Option<u8>,
+    /// As it was sent.
+    pub name: Option<Vec<u8>>,
+    /// The numbers of the long values that were asked for.
+    pub values: Vec<usize>,
+    pub head: Head,
+    /// The file that was cut.
+    pub old: Option<Vec<u8>>,
+    /// The file lacks long values, and gets them when they are here.
+    pub owes: bool,
+}
+/// All of them, in the order in which the answers come.
+pub type Wishes = Arc<Mutex<VecDeque<Wish>>>;
+
 /// The way to the generator. What only says that a file is there or not waits for the next ones, because each
 /// call would wake it up: until there are many, something else is told, or this side waits itself.
 #[derive(Clone)]
@@ -75,7 +98,7 @@ impl Post {
         self.to.send(event).map_err(|_| Quit { code: 12, told: true, ..Quit::default() })
     }
     pub fn tell(&self, event: Event) -> Result<(), Quit> {
-        if !matches!(event, Event::Arrived(_) | Event::Lost(_)) {
+        if !matches!(event, Event::Arrived(..) | Event::Lost(_)) {
             self.send()?;
             return self.now(event);
         }
@@ -98,7 +121,8 @@ pub struct Receiver<'a> {
     /// Where the files go, once the generator has found that out.
     pub places: Queue<Place<'a>>,
     /// The names that the user asked for, if this side is the client.
-    pub asked: Option<Vec<Vec<u8>>>,
+    pub asked: Option<Asked>,
+    wishes: Wishes,
     place: Option<Place<'a>>,
     lists: VecDeque<Arc<Files>>,
     kept: Option<Arc<Files>>,
@@ -127,6 +151,8 @@ struct Target {
     sparse: bool,
     /// Up to here the file has blocks already, so zeros have to be made there.
     had: u64,
+    /// It is a file, and no device, which has no size to be set.
+    plain: bool,
 }
 impl Target {
     fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
@@ -137,34 +163,26 @@ impl Target {
         const HOLE: usize = 1024;
         let is_hole = |part: &[u8]| part.iter().all(|b| *b == 0);
         for run in bytes.chunks(HOLE) {
-            if is_hole(run) && (self.at >= self.had || punch(&self.file, self.at, run.len() as u64)) {
-                self.file.seek(SeekFrom::Current(run.len() as i64))?;
+            if self.plain && is_hole(run) && (self.at >= self.had || punch(&self.file, self.at, run.len() as u64)) {
+                self.skip(run.len())?;
             } else {
                 self.file.write_all(run)?;
+                self.at += run.len() as u64;
             }
-            self.at += run.len() as u64;
         }
         Ok(())
     }
     fn skip(&mut self, n: usize) -> io::Result<()> {
         self.at += n as u64;
-        self.file.seek(SeekFrom::Current(n as i64)).map(drop)
+        self.file.seek(SeekFrom::Start(self.at)).map(drop)
     }
-}
-/// What the sender says of a file.
-struct Item {
-    index: i32,
-    flags: u16,
-    base: u8,
-    name: Vec<u8>,
-    values: Vec<(usize, Vec<u8>)>,
 }
 
 impl<'a> Receiver<'a> {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         o: &'a Options, a: &'a Agreed, out: &'a Out, say: &'a Say, report: &'a Mutex<Option<Report>>, tell: Sender<Event>,
-        places: Queue<Place<'a>>, asked: Option<Vec<Vec<u8>>>,
+        places: Queue<Place<'a>>, asked: Option<Asked>, wishes: Wishes,
     ) -> Result<Self, Quit> {
         Ok(Self {
             o,
@@ -175,6 +193,7 @@ impl<'a> Receiver<'a> {
             tell: Post::new(tell),
             places,
             asked,
+            wishes,
             place: None,
             lists: VecDeque::new(),
             kept: None,
@@ -196,12 +215,16 @@ impl<'a> Receiver<'a> {
     fn tell(&self, event: Event) -> Result<(), Quit> {
         self.tell.tell(event)
     }
-    pub fn run(mut self, mut from: In) -> In {
+    pub fn run(mut self, from: &mut In, stop: &Stop) -> Result<(), Quit> {
         from.lost = Some(self.tell.clone());
-        let result = self.read(&mut from);
+        let result = self.read(from);
         from.lost = None;
-        let _ = self.tell(Event::End(result));
-        from
+        let _ = self.tell(Event::End(result.clone()));
+        if result.is_err() {
+            // The sender may wait until somebody takes what it writes, and the generator for the sender.
+            from.swallow(|| stop.is_set());
+        }
+        result
     }
     fn read(&mut self, from: &mut In) -> Result<(), Quit> {
         let o = self.o;
@@ -269,7 +292,7 @@ impl<'a> Receiver<'a> {
                     }
                 }
                 index if index <= LIST_OF => {
-                    let number = (LIST_OF - index) as usize;
+                    let number = usize::try_from(i64::from(LIST_OF) - i64::from(index)).unwrap_or(usize::MAX);
                     let start = self.lists.back().or(self.kept.as_ref()).map_or(1, |last| last.end() + 1);
                     let list = self.list(from, start, Some(number))?;
                     self.tell(Event::List(list))?;
@@ -289,7 +312,7 @@ impl<'a> Receiver<'a> {
         let count = if p >= 29 { 5 } else { 3 };
         let mut numbers = [0_u64; 5];
         for number in &mut numbers[..count] {
-            *number = from.get(|r| if p >= 30 { r.var(3) } else { r.long() })?.max(0) as u64;
+            *number = from.get(|r| if p >= 30 { r.var(3) } else { r.long() })?.try_into().unwrap_or(0);
         }
         if let Some(report) = &mut *lock(self.report) {
             let [read, written, size, made, told] = numbers;
@@ -321,7 +344,7 @@ impl<'a> Receiver<'a> {
             }
             // The first name of a file is known by its place, as it was sent.
             if a.protocol >= 30 && entry.flags & flag::FIRST_LINK != 0 && entry.flags & flag::LINKED != 0 {
-                entry.link = Some((0, i64::from(start) + files.items.len() as i64));
+                entry.link = Some((0, i64::from(files.end())));
             }
             if entry.uid != 0 || entry.user.is_some() {
                 self.learn(true, entry.uid, entry.user.as_deref());
@@ -335,9 +358,11 @@ impl<'a> Receiver<'a> {
                 entry.mode = self.o.chmod.of(entry.mode);
             }
             if self.o.munge_links && entry.kind() == list::LINK {
-                entry.target.splice(..0, MUNGED.iter().copied());
+                entry.target = [MUNGED, &entry.target].concat().into();
             }
-            let file = files.add(&entry);
+            let Some(file) = files.add(&entry) else {
+                return Err(Quit::saying(22, "flist.c(2905)", "rsync: a list with more names than can be counted"));
+            };
             if !takes {
                 file.marks |= mark::LEFT;
             }
@@ -347,7 +372,7 @@ impl<'a> Receiver<'a> {
             }
             self.say.count(files.items.len());
         };
-        self.say.io_error.fetch_or(error as u32, Relaxed);
+        self.say.io_error.fetch_or(error.cast_unsigned(), Relaxed);
         if of.is_none() && !self.parts {
             self.ids(from)?;
         }
@@ -394,7 +419,7 @@ impl<'a> Receiver<'a> {
         }
         if entry.kind() == list::LINK && self.a.protocol >= 30 {
             match convert.here(&entry.target) {
-                Ok(target) => entry.target = target,
+                Ok(target) => entry.target = target.into(),
                 Err(why) => {
                     failed(&format!("symlink data for: \"{}\"", Shown(&crate::source::absolute(&entry.name))), why);
                     return false;
@@ -418,7 +443,7 @@ impl<'a> Receiver<'a> {
             }
             loop {
                 let (id, name) = from.get(|r| {
-                    let id = if a.protocol >= 30 { r.varint()? } else { r.int()? } as u32;
+                    let id = if a.protocol >= 30 { r.varint()? } else { r.int()? }.cast_unsigned();
                     if id == 0 && !a.has(can::ID0) {
                         return Ok((0, None));
                     }
@@ -433,7 +458,7 @@ impl<'a> Receiver<'a> {
         }
         if a.protocol < 30 {
             let error = from.get(|r| r.int())?;
-            self.say.io_error.fetch_or(error as u32, Relaxed);
+            self.say.io_error.fetch_or(error.cast_unsigned(), Relaxed);
         }
         Ok(())
     }
@@ -458,10 +483,10 @@ impl<'a> Receiver<'a> {
             }
         }
         if let Some(asked) = self.asked.as_ref().filter(|_| !o.trust) {
-            if !self.was_asked(asked, name) {
+            let folder = entry.is_folder();
+            if !asked.has(name, folder) {
                 return reject("unrequested", "flist.c(1370)");
             }
-            let folder = entry.is_folder();
             let ask = Ask { side: Side::Sender, root: b"", scope: None, dying: false, excluded: false };
             if !o.rules.is_empty() && !o.rules.has_files() && name != b"." && !o.is_relative() && !o.rules.takes(&ask, name, folder) {
                 return reject("excluded", "flist.c(1366)");
@@ -469,74 +494,40 @@ impl<'a> Receiver<'a> {
         }
         Ok(!(o.safe_links && o.links && entry.kind() == list::LINK && is_unsafe(&entry.target, name)))
     }
-    /// Whether NAME is one of those that the user ASKED for, or in one of them.
-    fn was_asked(&self, asked: &[Vec<u8>], name: &[u8]) -> bool {
-        let relative = self.o.is_relative();
-        asked.iter().any(|path| {
-            let path = match path.windows(3).position(|three| three == b"/./") {
-                Some(at) if relative => &path[at + 3..],
-                _ if relative && name == b"." && path.starts_with(b"./") => return true,
-                _ => &path[..],
-            };
-            let mut parts: Vec<&[u8]> = path.split(|b| *b == b'/').collect();
-            let contents = matches!(parts.last(), Some(&b"" | &b"." | &b".."));
-            if !relative {
-                if contents {
-                    return true;
-                }
-                parts.drain(..parts.len() - 1);
-            }
-            parts.retain(|part| !matches!(*part, b"" | b"."));
-            let fits = |(wanted, part): (&&[u8], &[u8])| *wanted == part || crate::rules::matches(wanted, part);
-            parts.is_empty() || std::iter::zip(&parts, name.split(|b| *b == b'/')).all(fits)
-        })
-    }
-
     fn find(&self, index: i32) -> Option<(Arc<Files>, Option<usize>)> {
         self.lists.iter().chain(&self.kept).find_map(|files| {
-            let at = index - files.start;
-            match at {
+            match i64::from(index) - i64::from(files.start) {
                 -1 => Some((files.clone(), None)),
                 0.. => Some((files.clone(), Some(files.place(index)?))),
                 _ => None,
             }
         })
     }
+    /// What this side has said of the file with INDEX. What it said ahead of that is not answered any more.
+    fn wish(&mut self, index: i32) -> Option<Wish> {
+        let mut wishes = lock(&self.wishes);
+        let at = wishes.iter().position(|wish| wish.index == index)?;
+        let wish = wishes.drain(..=at).next_back();
+        wish
+    }
     fn item(&mut self, index: i32, from: &mut In) -> Result<(), Quit> {
         let (o, a) = (self.o, self.a);
-        let mut item = Item { index, flags: item::DATA, base: 0, name: Vec::new(), values: Vec::new() };
+        let odd = |what: &str| Err(Quit::saying(2, "rsync.c(406)", format!("rsync: the sender speaks of file {index}, {what}")));
+        let Some((files, at)) = self.find(index) else { return odd("which is not there") };
+        let Some(wish) = self.wish(index) else { return odd("which nobody asked for") };
+        let (mut flags, mut values) = (item::DATA, Vec::new());
         if a.protocol >= 29 {
-            item = from.get(|r| {
-                item.flags = r.short()?;
-                if item.flags & item::BASE != 0 {
-                    item.base = r.byte()?;
-                }
-                if item.flags & item::NAMED != 0 {
-                    item.name = r.string()?.to_vec();
-                }
-                let bare = item.flags & item::NAMED != 0 && !a.has(can::LINK_XATTRS);
-                if item.flags & item::XATTR != 0 && o.xattrs > 0 && !o.dry && !bare {
-                    let mut last = 0_usize;
-                    loop {
-                        match r.var_count()? {
-                            0 => break,
-                            step => last += step,
-                        }
-                        let size = r.var_count()?;
-                        item.values.push((last, r.take(size)?.to_vec()));
-                    }
-                }
-                Ok(item)
-            })?;
-            item.name = convert::here(o.convert, item.name);
-            // What is like a file is in the same folder.
-            if item.flags & item::BASE != 0 && item.base >= FUZZY && (item.name.contains(&b'/') || item.name == b"..") {
-                return Err(Quit::saying(2, "rsync.c(406)", format!("rsync: the sender names a file in another folder: {}", Shown(&item.name))));
+            flags = from.get(|r| r.short())?;
+            let base = if flags & item::BASE != 0 { Some(from.get(|r| r.byte())?) } else { None };
+            let name = if flags & item::NAMED != 0 { Some(from.get(|r| r.string().map(<[u8]>::to_vec))?) } else { None };
+            if (flags, base, &name) != (wish.flags, wish.base, &wish.name) {
+                return odd("and not of what was asked for");
+            }
+            let bare = name.is_some() && !a.has(can::LINK_XATTRS);
+            if flags & item::XATTR != 0 && o.xattrs > 0 && !o.dry && !bare {
+                values = self.values_of(&wish, from)?;
             }
         }
-        let Some((files, at)) = self.find(index) else {
-            return Err(Quit::saying(2, "rsync.c(406)", format!("rsync: the sender speaks of file {index}, which is not there")));
-        };
         let none = Extra::default();
         let own;
         let (name, file, extra) = match (at, &files.own) {
@@ -546,20 +537,24 @@ impl<'a> Receiver<'a> {
                 (&own[..], file, files.extra(file).unwrap_or(&none))
             }
             (None, Some((name, file))) => (&name[..], file, files.own_extra.as_ref().unwrap_or(&none)),
-            (None, None) => (&b"."[..], &files.items[0], files.extra(&files.items[0]).unwrap_or(&none)),
+            (None, None) => match files.items.first() {
+                Some(file) => (&b"."[..], file, files.extra(file).unwrap_or(&none)),
+                None => return odd("which is not there"),
+            },
         };
         let mut shown = name.to_vec();
         if file.is_folder() {
             shown.push(b'/');
         }
-        let linked = item.flags & (item::LOCAL | item::NAMED) == item::LOCAL | item::NAMED;
+        let linked = flags & (item::LOCAL | item::NAMED) == item::LOCAL | item::NAMED;
+        let other = convert::here(o.convert, wish.name.clone().unwrap_or_default());
         let mut line = Line {
             file: Some(file),
-            flags: item.flags,
+            flags,
             name: &shown,
             source: name,
             target: &extra.target,
-            linked: linked.then_some(&item.name[..]),
+            linked: linked.then_some(&other[..]),
             sum: b"",
             crossed: 0,
             sums: 0,
@@ -570,17 +565,18 @@ impl<'a> Receiver<'a> {
         let mut sum = Vec::new();
         let mut arrived = file.clone();
         let start = from.data();
-        if !item.values.is_empty() {
-            self.place()?.learn(extra, std::mem::take(&mut item.values));
+        if !values.is_empty() {
+            self.place()?.learn(extra, values);
         }
-        if item.flags & item::DATA != 0 && !o.dry {
-            (sum, arrived.mode) = self.data(&item, name, file, extra, from)?;
+        if flags & item::DATA != 0 && !o.dry {
+            (sum, arrived.mode) = self.data(&wish, name, file, extra, from)?;
             let place = at.map_or(0, |at| files.ahead + at + 1);
             if let Some(report) = &mut *lock(self.report) {
-                report.copied(self.say, name, file.size.max(0) as u64, self.count - place, self.count, self.more);
+                report.copied(self.say, name, file.size.unsigned_abs(), self.count - place, self.count, self.more);
             }
-        } else if !linked && item.flags & item::XATTR != 0 && o.xattrs > 0 && !o.dry && extra.attrs.xattrs.iter().any(|one| one.size > SHORT_VALUE) {
-            self.values(name, file, extra)?;
+        } else if wish.owes {
+            let whole = self.set_values(name, file, extra)?;
+            self.tell(Event::Set(index, whole))?;
         }
         line.sum = if a.protocol >= 30 { &sum } else { b"" };
         line.file = Some(&arrived);
@@ -590,15 +586,33 @@ impl<'a> Receiver<'a> {
         }
         Ok(())
     }
-    /// Now all long values of the extended attributes are here for a file that needs no data.
-    fn values(&mut self, name: &[u8], file: &File, extra: &Extra) -> Result<(), Quit> {
+    /// The long values that were asked for of a file.
+    fn values_of(&self, wish: &Wish, from: &mut In) -> Result<Vec<(usize, Vec<u8>)>, Quit> {
+        let mut last = 0;
+        let mut values = Vec::new();
+        while let Some(n) = from.get(|r| r.step(last, MOST_XATTRS))? {
+            if !wish.values.contains(&n) {
+                return Err(Quit::saying(2, "xattrs.c(797)", format!("rsync: the sender gives value {n} of file {}, which nobody asked for", wish.index)));
+            }
+            values.push((n, from.get(|r| {
+                let size = r.var_count()?;
+                r.at_most(size, LARGEST_VALUE, "bytes of a value")?;
+                r.take(size).map(<[u8]>::to_vec)
+            })?));
+            last = n;
+        }
+        Ok(values)
+    }
+    /// Now all long values of the extended attributes are here for a file that needs no data. Gives whether it
+    /// has all of them.
+    fn set_values(&mut self, name: &[u8], file: &File, extra: &Extra) -> Result<bool, Quit> {
         let place = self.place()?;
         let here = place.here(name);
-        if let Ok(Some(look)) = place.look(&here) {
-            let mode = place.mode(&here, file, Some(&look));
-            place.set(&here, file, extra, &place.near(file, &look), mode, !file.is_folder(), Some(None));
-        }
-        Ok(())
+        let Ok(Some(look)) = place.look(&here) else { return Ok(false) };
+        let mode = place.mode(&here, file, Some(&look));
+        place.lacking = false;
+        place.set(&here, file, extra, &place.near(file, &look), mode, !file.is_folder(), Some(None));
+        Ok(!place.lacking)
     }
     fn place(&mut self) -> Result<&mut Place<'a>, Quit> {
         if self.place.is_none() {
@@ -608,59 +622,30 @@ impl<'a> Receiver<'a> {
         self.place.as_mut().ok_or_else(Quit::default)
     }
 
-    /// Where the old file is that the sender counted with.
-    fn old(&mut self, item: &Item, name: &[u8]) -> io::Result<std::fs::File> {
-        let (o, old_protocol) = (self.o, self.a.protocol < 29);
-        let place = self.place().map_err(|_| io::ErrorKind::NotFound)?;
-        let here = place.here(name);
-        let (dir, _) = Tree::split(&here);
-        let old = match item.base {
-            PARTIAL => place.partial(&here).unwrap_or(here),
-            BACKUP => place.backup_name(&here),
-            FUZZY => Tree::join(dir, &item.name),
-            n if item.flags & item::BASE != 0 => {
-                if n > FUZZY {
-                    place.elsewhere((n - FUZZY - 1).into(), &Tree::join(dir, &item.name))
-                } else {
-                    place.elsewhere(n.into(), &here)
-                }
-            }
-            // Below 29 nothing says which one it is.
-            _ if old_protocol => {
-                let partial = place.partial(&here).filter(|name| place.look(name).is_ok_and(|look| look.is_some()));
-                match partial {
-                    Some(partial) => partial,
-                    None if o.others.is_empty() || place.look(&here).is_ok_and(|look| look.is_some()) => here,
-                    None => place.elsewhere(0, &here),
-                }
-            }
-            _ => here,
-        };
-        place.tree_at(&old, |entry| entry.open_read_nofollow())
-    }
-
     /// Take the data of a file, and put it in its place. Gives the sum, and the mode that it has.
-    fn data(&mut self, item: &Item, name: &[u8], file: &File, extra: &Extra, from: &mut In) -> Result<(Vec<u8>, u32), Quit> {
-        let o = self.o;
-        let head = from.get(Head::read)?;
-        let again = self.again.contains(&item.index);
-        let in_place = o.inplace;
-        let old = if head.count > 0 { self.old(item, name) } else { Err(io::ErrorKind::NotFound.into()) };
-        let old = match old {
-            Ok(old) => Some(old),
-            Err(e) => {
-                // A similar file can have given way to something else since it was chosen. If its blocks are in the
-                // new one, the sum says so, and the file comes again.
-                if head.count > 0 && item.base != FUZZY {
-                    let place = self.place()?;
-                    place.lost("open", name, &e);
-                }
-                None
-            }
-        };
+    fn data(&mut self, wish: &Wish, name: &[u8], file: &File, extra: &Extra, from: &mut In) -> Result<(Vec<u8>, u32), Quit> {
+        let (o, a, head) = (self.o, self.a, wish.head);
+        let told = from.get(|r| Head::read(r, a))?;
+        if told != head && (told.count > 0 || head.count > 0) {
+            let text = format!("rsync: the sender counts with other blocks than those of file {}", wish.index);
+            return Err(Quit::saying(2, "receiver.c(430)", text));
+        }
+        let again = self.again.contains(&wish.index);
         let place = self.place()?;
         let here = place.here(name);
-        let look = if item.flags & item::NEW != 0 && !in_place { None } else { place.look(&here).ok().flatten() };
+        let old = match wish.old.as_ref().filter(|_| head.count > 0) {
+            // A similar file can have given way to something else since it was chosen. If its blocks are in the
+            // new one, the sum says so, and the file comes again.
+            Some(old) => place.tree_at(old, |entry| entry.open_read_nofollow()).inspect_err(|e| {
+                if wish.base != Some(FUZZY) {
+                    place.lost("open", name, e);
+                }
+            }).ok(),
+            None => None,
+        };
+        let look = if wish.flags & item::NEW != 0 && !o.inplace { None } else { place.look(&here).ok().flatten() };
+        // Only a file can be written where it is, or a device if the user says so. All else gives way to a new file.
+        let in_place = o.inplace && look.is_none_or(|look| look.is_file() || o.write_devices && look.is_device());
         let look = look.filter(|look| in_place || look.is_file());
         let like = look.filter(|look| look.is_file() || o.write_devices).or_else(|| if o.perms { None } else { place.found_elsewhere(&here) });
         let mode = place.mode(&here, file, like.as_ref());
@@ -675,41 +660,48 @@ impl<'a> Receiver<'a> {
             })
         };
         // What cannot be written is read all the same, to come to what follows it.
-        let had = match look.filter(|_| in_place) {
-            Some(look) => look.size.max(0) as u64,
-            None if o.preallocate => file.size.max(0) as u64,
-            None => 0,
-        };
-        let mut target = made.ok().map(|(at, file)| (at, Target { file, at: 0, sparse: o.sparse, had }));
-        if let (Some((_, target)), true) = (&target, o.preallocate && file.size > 0) {
-            reserve(&target.file, file.size.max(0) as u64);
+        let size = file.size.unsigned_abs();
+        let before = look.filter(|_| in_place).map_or(0, |look| look.size.unsigned_abs());
+        let had = if in_place && look.is_some() { before } else if o.preallocate { size } else { 0 };
+        let plain = !(in_place && look.is_some_and(|look| !look.is_file()));
+        let mut target = made.ok().map(|(at, file)| (at, Target { file, at: 0, sparse: o.sparse, had, plain }));
+        if let (Some((_, target)), true) = (&target, plain && o.preallocate && size > 0) {
+            reserve(&target.file, size);
         }
-        let result = self.pieces(from, item, &head, old.as_ref(), target.as_mut().map(|(_, target)| target), file, in_place, again);
+        let result = self.pieces(from, wish, old.as_ref(), target.as_mut().map(|(_, target)| target), file, in_place, again);
         let (sum, right) = match result {
             Ok(result) => result,
             Err(quit) => {
-                if let Some((temp, target)) = target.filter(|_| !in_place) {
-                    drop(target);
-                    let place = self.place()?;
-                    if !(o.partial && place.keep(&temp, &here, file, extra)) {
-                        let _ = place.tree_at(&temp, |entry| entry.remove(false));
-                    }
+                let Some((temp, target)) = target else { return Err(quit) };
+                let at = target.at;
+                if in_place && o.preallocate && plain {
+                    // The room that was reserved is no part of the file.
+                    let _ = target.file.set_len(at.max(before));
+                }
+                drop(target);
+                let place = self.place()?;
+                // With nothing in it, it would not even be a part of the file.
+                if !in_place && !(o.partial && at > 0 && place.keep(&temp, &here, file, extra)) {
+                    place.discard(&temp);
                 }
                 return Err(quit);
             }
         };
         let place = self.place()?;
-        let Some((temp, mut target)) = target else {
-            self.tell(Event::Lost(item.index))?;
+        let Some((temp, target)) = target else {
+            self.tell(Event::Lost(wish.index))?;
             return Ok((sum, file.mode));
         };
-        let finish = |target: &mut Target| -> io::Result<()> {
-            if target.sparse || in_place || o.preallocate {
+        let finish = || -> io::Result<()> {
+            if plain && (target.sparse || in_place || o.preallocate) {
                 target.file.set_len(target.at)?;
             }
             if o.fsync { target.file.sync_all() } else { Ok(()) }
         };
-        if let Err(e) = finish(&mut target) {
+        if let Err(e) = finish() {
+            if !in_place {
+                place.discard(&temp);
+            }
             return Err(write_failed(place, &here, &e));
         }
         if !right {
@@ -717,51 +709,59 @@ impl<'a> Receiver<'a> {
             if !in_place {
                 let kept = again && o.partial && place.keep(&temp, &here, file, extra);
                 if !kept {
-                    let _ = place.tree_at(&temp, |entry| entry.remove(false));
+                    place.discard(&temp);
                 }
             }
             let what = if in_place || again && o.partial { "retained" } else { "discarded" };
             if again {
                 self.say.failed.store(1, Relaxed);
                 self.say.error(format!("ERROR: {name} failed verification -- update {what}.\n").as_bytes());
-                self.tell(Event::Lost(item.index))?;
+                self.tell(Event::Lost(wish.index))?;
             } else {
                 if o.info[info::NAME] > 0 || o.itemize > 0 || o.out_format.is_some() {
                     self.say.error(format!("WARNING: {name} failed verification -- update {what} (will try again).\n").as_bytes());
                 }
-                self.again.insert(item.index);
-                self.tell(Event::Again(item.index))?;
+                self.again.insert(wish.index);
+                self.tell(Event::Again(wish.index))?;
             }
             return Ok((sum, file.kind() | mode));
         }
         let now = target.file.metadata().map(Look::from).unwrap_or_default();
         place.open = Some(target.file);
+        place.lacking = false;
         place.set(&temp, file, extra, &now, mode, true, Some(Some(&here)));
-        place.open = None;
+        // Some file systems tell only now that the data could not be written.
+        if let Err(e) = place.open.take().map_or(Ok(()), close_checked) {
+            if !in_place {
+                place.discard(&temp);
+            }
+            return Err(write_failed(place, &here, &e));
+        }
+        let whole = !place.lacking;
         let mut arrived = true;
         if !in_place {
             arrived = if o.delay { place.delay(&temp, &here) } else { place.arrive(&temp, &here) };
         }
-        if arrived && !o.delay && (item.flags & item::BASE != 0 && item.base == PARTIAL || o.partial_dir.is_some()) {
+        if arrived && !o.delay && o.partial_dir.is_some() {
             place.forget_partial(&here);
         }
-        self.tell(if arrived { Event::Arrived(item.index) } else { Event::Lost(item.index) })?;
+        self.tell(if arrived { Event::Arrived(wish.index, whole) } else { Event::Lost(wish.index) })?;
         Ok((sum, file.kind() | mode))
     }
     /// Read the pieces of a file and its sum. Gives this sum, and whether it is right.
     #[allow(clippy::too_many_arguments)]
     fn pieces(
-        &mut self, from: &mut In, item: &Item, head: &Head, old: Option<&std::fs::File>, mut target: Option<&mut Target>,
+        &mut self, from: &mut In, wish: &Wish, old: Option<&std::fs::File>, mut target: Option<&mut Target>,
         file: &File, in_place: bool, again: bool,
     ) -> Result<(Vec<u8>, bool), Quit> {
-        let (o, a) = (self.o, self.a);
+        let (o, a, head) = (self.o, self.a, wish.head);
         let mut sum = Running::whole(a);
-        let size = file.size.max(0) as u64;
+        let size = file.size.unsigned_abs();
         let mut done = 0_u64;
         let mut bad = head.count > 0 && old.is_none();
-        let own = in_place && item.flags & item::BASE == 0;
+        let own = in_place && wish.base.is_none();
         let name = |it: &mut Self| -> Vec<u8> {
-            it.find(item.index).and_then(|(files, at)| Some(files.name(files.items.get(at?)?))).unwrap_or_default()
+            it.find(wish.index).and_then(|(files, at)| Some(files.name(files.items.get(at?)?))).unwrap_or_default()
         };
         if o.append > 0 && !again && head.count > 0 {
             // Only what is behind the old file comes.
@@ -769,7 +769,8 @@ impl<'a> Receiver<'a> {
             if a.protocol < 30 || o.append > 1 {
                 let mut at = 0;
                 while let Some(old) = old.filter(|_| at < had) {
-                    let n = self.bytes.len().min((had - at) as usize);
+                    self.out.bulk()?;
+                    let n = self.bytes.len().min(usize::try_from(had - at).unwrap_or(usize::MAX));
                     if old.read_exact_at(&mut self.bytes[..n], at).is_err() {
                         bad = true;
                         break;
@@ -838,8 +839,10 @@ impl<'a> Receiver<'a> {
             } else {
                 match from.get(|r| r.int())? {
                     0 => break,
-                    n if n > 0 => plain = n as usize,
-                    n => blocks = Some((!n as usize, 1)),
+                    n => match usize::try_from(n) {
+                        Ok(n) => plain = n,
+                        Err(_) => blocks = Some((usize::try_from(!n).unwrap_or(usize::MAX), 1)),
+                    },
                 }
             }
             if !o.server && (plain > 0 || blocks.is_some() || packed && done > 0) {
@@ -866,7 +869,7 @@ impl<'a> Receiver<'a> {
                 self.literal += n as u64;
             }
             if let Some((first, count)) = blocks {
-                if first + count > head.count {
+                if first.checked_add(count).is_none_or(|end| end > head.count) {
                     let text = format!("rsync: the sender names block {first} and {} more, of {}", count - 1, head.count);
                     return Err(Quit::saying(12, "receiver.c(430)", text));
                 }
@@ -900,8 +903,9 @@ impl<'a> Receiver<'a> {
         }
         let theirs = from.get(|r| r.take(a.sum.size()).map(<[u8]>::to_vec))?;
         let mine = sum.finish();
-        let right = matches!(a.sum, bu_rsync::plan::Sum::None) || mine == theirs;
-        Ok((theirs, right && !bad))
+        // Without a checksum this is still the word of the sender that it has read the whole file.
+        let right = mine == theirs && !bad;
+        Ok((theirs, right))
     }
 }
 fn open_in_place(place: &mut Place<'_>, name: &[u8], look: Option<&Look>) -> io::Result<std::fs::File> {
@@ -917,10 +921,7 @@ fn open_in_place(place: &mut Place<'_>, name: &[u8], look: Option<&Look>) -> io:
                 place.tree_at(name, |entry| entry.open_write_nofollow())
             })
         }
-        Some(_) => {
-            place.tree_at(name, |entry| entry.remove(false))?;
-            place.tree_at(name, |entry| entry.create_new(0o600))
-        }
+        Some(_) => Err(io::ErrorKind::AlreadyExists.into()),
         None => place.tree_at(name, |entry| entry.create_new(0o600)),
     }
 }
@@ -940,10 +941,10 @@ fn punch(file: &std::fs::File, at: u64, size: u64) -> bool {
         false
     }
 }
-/// Have the room for a file ahead of its data, if the system can do that.
+/// Have the room for a file ahead of its data, if the system can do that. On Linux the file does not grow by it.
 fn reserve(file: &std::fs::File, size: u64) {
     #[cfg(target_os = "linux")]
-    let _ = bu_sys::fallocate(file, 0, 0, size);
+    let _ = bu_sys::fallocate(file, 1, 0, size);
     #[cfg(target_os = "freebsd")]
     let _ = bu_sys::reserve(file, 0, size);
     #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]

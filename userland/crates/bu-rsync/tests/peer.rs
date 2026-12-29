@@ -219,7 +219,7 @@ fn entry(root: &Path, name: &Path) -> Entry {
     let info = fs::symlink_metadata(&path).expect("it is there");
     let target = if info.is_symlink() { fs::read_link(&path).expect("a link").into_os_string().into_vec() } else { Vec::new() };
     let name = if name.as_os_str().is_empty() { b".".to_vec() } else { name.as_os_str().as_bytes().to_vec() };
-    Entry { name, size: info.size() as i64, time: info.mtime(), mode: info.mode(), target, ..Entry::default() }
+    Entry { name, size: info.size() as i64, time: info.mtime(), mode: info.mode(), target: target.into(), ..Entry::default() }
 }
 fn path(root: &Path, e: &Entry) -> PathBuf {
     root.join(std::ffi::OsStr::from_bytes(&e.name))
@@ -315,7 +315,7 @@ fn send(program: &str, protocol: i32, from: &Path, to: &Path) -> usize {
                     });
                     continue;
                 }
-                let head = peer.read(|r| Head::read(r));
+                let head = peer.read(|r| Head::read(r, &a));
                 let mut blocks: HashMap<u32, Vec<(usize, Vec<u8>)>> = HashMap::new();
                 for i in 0..head.count {
                     let (sum, strong) = peer.read(|r| Ok((r.int()? as u32, r.take(head.strong)?.to_vec())));
@@ -429,7 +429,7 @@ fn receive(program: &str, protocol: i32, from: &Path, to: &Path) -> usize {
             index => {
                 assert_ne!(peer.item() & item::TRANSFER, 0);
                 let (e, old, asked) = wanted.remove(&index).expect("a file that we asked for");
-                let head = peer.read(|r| Head::read(r));
+                let head = peer.read(|r| Head::read(r, &a));
                 assert_eq!(head, asked);
                 let mut new = Vec::new();
                 loop {
@@ -516,7 +516,7 @@ fn all(root: &Path) -> Vec<(String, u32, i64, Vec<u8>)> {
     let mut out: Vec<_> = entries.into_iter().map(|e| {
         let content = match e.kind() {
             FILE => fs::read(path(root, &e)).expect("a file"),
-            _ => e.target.clone(),
+            _ => e.target.to_vec(),
         };
         // The time of a link is not what the small receiver sets.
         (String::from_utf8_lossy(&e.name).into_owned(), e.mode, if e.kind() == LINK { 0 } else { e.time }, content)

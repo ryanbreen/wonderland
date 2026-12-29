@@ -188,7 +188,7 @@ fn with_names(bytes: &[u8], from: usize, client: bool) -> Result<Frames> {
             let Some(n) = frames.data.get(enough - 4..enough) else { break };
             match u32::from_le_bytes([n[0], n[1], n[2], n[3]]) {
                 0 => break,
-                n => enough = enough.saturating_add(n as usize),
+                n => enough = enough.saturating_add(usize::try_from(n).unwrap_or(0)),
             }
         }
     }
@@ -299,7 +299,7 @@ impl Explained {
     pub fn entry(&self, index: i32) -> Option<&Entry> {
         let i = self.lists.partition_point(|list| list.start <= index).checked_sub(1)?;
         let list = &self.lists[i];
-        list.entries.get((index - list.start) as usize)
+        list.entries.get(usize::try_from(i64::from(index) - i64::from(list.start)).ok()?)
     }
     /// The name of a file. The index before a list is that of its folder.
     pub fn name(&self, index: i32) -> Option<String> {
@@ -414,7 +414,7 @@ impl Side<'_, '_> {
             }
             loop {
                 let at = self.r.at();
-                let id = if a.protocol >= 30 { self.r.varint()? } else { self.r.int()? } as u32;
+                let id = if a.protocol >= 30 { self.r.varint()? } else { self.r.int()? }.cast_unsigned();
                 if id != 0 || a.has(can::ID0) {
                     let n = usize::from(self.r.byte()?);
                     let name = text(self.r.take(n)?).into_owned();
@@ -451,12 +451,8 @@ impl Side<'_, '_> {
         }
         if flags & item::XATTR != 0 && a.options.xattrs && !a.options.dry && (flags & item::NAME == 0 || a.has(can::LINK_XATTRS)) {
             let mut number = 0;
-            loop {
-                let step = self.r.var_count()?;
-                if step == 0 {
-                    break;
-                }
-                number += step;
+            while let Some(next) = self.r.step(number, crate::attrs::MOST_XATTRS)? {
+                number = next;
                 what += &format!(", attribute {number}");
                 if from_sender {
                     let n = self.r.var_count()?;
@@ -499,7 +495,7 @@ impl Side<'_, '_> {
                         continue;
                     }
                     let at = self.r.at();
-                    let head = Head::read(&mut self.r)?;
+                    let head = Head::read(&mut self.r, a)?;
                     // What --append asks for a second time is not appended.
                     if !asked.insert(index) || !a.options.append {
                         self.r.take(head.count.saturating_mul(head.strong + 4))?;
@@ -549,7 +545,7 @@ impl Side<'_, '_> {
                 }
                 DELETED => self.deleted(at)?,
                 index if index <= LIST_OF => {
-                    let number = (LIST_OF - index) as usize;
+                    let number = usize::try_from(i64::from(LIST_OF) - i64::from(index)).unwrap_or(usize::MAX);
                     let Some(name) = self.it.folders().get(number).cloned() else {
                         return self.r.fault(format!("a list of folder {number}, which is not known"));
                     };
@@ -574,7 +570,7 @@ impl Side<'_, '_> {
     fn file(&mut self, index: i32) -> Result<Sent> {
         let a = self.a;
         let at = self.r.at();
-        let head = Head::read(&mut self.r)?;
+        let head = Head::read(&mut self.r, self.a)?;
         let pieces = data::read(&mut self.r, a, &head)?;
         let sum = self.r.take(a.sum.size())?.to_vec();
         let (mut bytes, mut blocks) = (0, 0);
@@ -705,7 +701,7 @@ fn describe(e: &Entry, a: &Agreed) -> String {
     if let Some(acl) = &e.attrs.default {
         out += &format!(", default {acl:?}");
     }
-    for x in &e.attrs.xattrs {
+    for x in e.attrs.xattrs.iter() {
         out += &format!(", {} of {} bytes", text(&x.name), x.size);
     }
     out

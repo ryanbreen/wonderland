@@ -1,9 +1,11 @@
 //! A list of files as it is kept: a small record for each, and their names one behind the other.
+use crate::attrs::Look;
 use bu_rsync::{
     attrs::Attrs,
     list::{self, Entry},
+    wire::number,
 };
-use std::cmp::Ordering;
+use std::{cmp::Ordering, sync::Arc};
 
 /// Marks of a file.
 pub mod mark {
@@ -69,11 +71,13 @@ impl File {
 #[derive(Clone, Debug, Default)]
 pub struct Extra {
     pub device: (u32, u32),
-    pub target: Vec<u8>,
+    pub target: Arc<[u8]>,
     /// What the names of one file have in common.
     pub link: Option<(i64, i64)>,
     pub attrs: Attrs,
     pub atime: i64,
+    /// What the source was as the list was made, for --remove-source-files.
+    pub source: Option<Box<Look>>,
 }
 
 #[derive(Default)]
@@ -105,11 +109,11 @@ impl Files {
         Self { start, folder, sum, ..Self::default() }
     }
     pub fn end(&self) -> i32 {
-        self.start + self.items.len() as i32
+        self.start + number(self.items.len())
     }
     /// The index of the entry at the place AT.
     pub fn index(&self, at: usize) -> i32 {
-        self.start + self.sent.get(at).map_or(at as i32, |n| *n as i32)
+        self.start + self.sent.get(at).map_or_else(|| number(at), |n| number(*n))
     }
     /// The place of the entry with INDEX.
     pub fn place(&self, index: i32) -> Option<usize> {
@@ -126,8 +130,12 @@ impl Files {
         }
         numbers
     }
-    /// Add what ENTRY says, and give its record.
-    pub fn add(&mut self, e: &Entry) -> &mut File {
+    /// Add what ENTRY says, and give its record. `None`: there are more files than can be counted.
+    pub fn add(&mut self, e: &Entry) -> Option<&mut File> {
+        // The list behind this one begins two further on.
+        self.start.checked_add(i32::try_from(self.items.len()).ok()?)?.checked_add(2)?;
+        let place = |n: usize| u32::try_from(n).ok().filter(|n| *n != NONE);
+        place(self.names.len() + 2 * e.name.len() + e.sum.len())?;
         let rooted = e.name.starts_with(b"/");
         let name = &e.name[usize::from(rooted)..];
         let (dir, base) = match name.iter().rposition(|b| *b == b'/') {
@@ -135,7 +143,7 @@ impl Files {
             None => (&b""[..], name),
         };
         if self.dirs.is_empty() || self.folder_name(self.dirs.len() - 1) != dir {
-            self.dirs.push((self.names.len() as u32, dir.len() as u16));
+            self.dirs.push((place(self.names.len())?, u16::try_from(dir.len()).ok()?));
             self.names.extend_from_slice(dir);
         }
         let mut marks = if rooted { mark::ROOTED } else { 0 };
@@ -148,36 +156,46 @@ impl Files {
             marks |= if yes { mark } else { 0 };
         }
         self.names.extend_from_slice(&e.sum);
-        let at = self.names.len() as u32;
+        let at = place(self.names.len())?;
         self.names.extend_from_slice(base);
         let special = !matches!(e.kind(), list::FILE | list::FOLDER);
         let mut extra = NONE;
         if special || e.link.is_some() || e.atime != 0 || e.attrs != Attrs::default() {
-            extra = self.extras.len() as u32;
+            extra = place(self.extras.len())?;
             self.extras.push(Extra {
                 device: e.device,
                 target: e.target.clone(),
                 link: e.link,
                 attrs: e.attrs.clone(),
                 atime: e.atime,
+                source: None,
             });
         }
         self.items.push(File {
             size: e.size,
             time: e.time,
-            nanos: e.nanos as u32,
+            nanos: e.nanos.unsigned_abs(),
             mode: e.mode,
             uid: e.uid,
             gid: e.gid,
             at,
-            length: base.len() as u16,
+            length: u16::try_from(base.len()).ok()?,
             root: 0,
-            dir: self.dirs.len() as u32 - 1,
+            dir: place(self.dirs.len() - 1)?,
             extra,
             marks,
         });
-        let last = self.items.len() - 1;
-        &mut self.items[last]
+        self.items.last_mut()
+    }
+    /// Keep what the source of the last file is.
+    pub fn stamp(&mut self, look: Look) {
+        let Some(file) = self.items.last_mut() else { return };
+        if file.extra == NONE {
+            let Some(n) = u32::try_from(self.extras.len()).ok().filter(|n| *n != NONE) else { return };
+            file.extra = n;
+            self.extras.push(Extra::default());
+        }
+        self.extras[file.extra as usize].source = Some(Box::new(look));
     }
     fn folder_name(&self, dir: usize) -> &[u8] {
         let (at, length) = self.dirs[dir];
@@ -221,7 +239,7 @@ impl Files {
             name: self.name(file),
             size: file.size,
             time: file.time,
-            nanos: file.nanos as i32,
+            nanos: file.nanos.cast_signed(),
             mode: file.mode,
             atime: extra.atime,
             uid: file.uid,
@@ -280,7 +298,7 @@ impl Files {
         if o.acls && !(o.numeric && parts) {
             for extra in &mut self.extras {
                 for acl in [&mut extra.attrs.access, &mut extra.attrs.default].into_iter().flatten() {
-                    *acl = crate::attrs::here(acl, users, groups);
+                    *acl = Arc::new(crate::attrs::here(acl, users, groups));
                 }
             }
         }
@@ -304,8 +322,8 @@ impl Files {
     fn of_name<'a>(&'a self, name: &'a [u8]) -> impl Iterator<Item = &'a File> {
         let (dir, base) = crate::tree::Tree::split(name);
         let order = self.order.get_or_init(|| {
-            let mut order: Vec<u32> = (0..self.items.len() as u32).collect();
-            order.retain(|n| !self.items[*n as usize].has(mark::PRUNED));
+            let numbers = std::iter::zip(0.., &self.items);
+            let mut order: Vec<u32> = numbers.filter(|(_, file)| !file.has(mark::PRUNED)).map(|(n, _)| n).collect();
             order.sort_unstable_by(|a, b| self.key(*a).cmp(&self.key(*b)));
             order
         });
@@ -360,11 +378,11 @@ impl Files {
     pub fn sort(&mut self, protocol: i32, converted: bool) {
         let mut items = std::mem::take(&mut self.items);
         if converted {
-            let mut sent: Vec<u32> = (0..items.len() as u32).collect();
+            let mut sent: Vec<u32> = std::iter::zip(0.., &items).map(|(n, _)| n).collect();
             sent.sort_by(|a, b| self.compare(protocol, &items[*a as usize], &items[*b as usize]));
             self.places = vec![0; items.len()];
-            for (at, n) in sent.iter().enumerate() {
-                self.places[*n as usize] = at as u32;
+            for (at, n) in std::iter::zip(0.., &sent) {
+                self.places[*n as usize] = at;
             }
             items = sent.iter().map(|n| items[*n as usize].clone()).collect();
             self.sent = sent;

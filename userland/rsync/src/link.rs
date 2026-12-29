@@ -2,7 +2,7 @@
 //! this one. What goes out is put in frames, and what comes in is taken out of them.
 use crate::{
     receive::{Event, Post},
-    say::{Quit, Say},
+    say::{tame, Quit, Say},
 };
 use bu_rsync::{
     frame::kind,
@@ -21,13 +21,16 @@ use std::{
 };
 
 /// How long a side waits before it looks whether it should end.
-const STEP: Duration = Duration::from_millis(250);
+const STEP: Duration = Duration::from_millis(MILLIS.unsigned_abs() as u64);
+const MILLIS: i32 = 250;
 /// A frame ends when it has so many bytes, and one more piece can come on top of them.
 const FULL: usize = 28_000;
 /// So many bytes are read at once. A pipe holds as many.
 const BULK: usize = 1 << 16;
 /// So many bytes are written at once: less than a pipe holds, so that the two sides need not take turns.
 const PART: usize = 1 << 15;
+/// Messages that wait for a reader take no more than this.
+const MOST_MAIL: usize = 1 << 26;
 
 pub fn lock<T>(it: &Mutex<T>) -> MutexGuard<'_, T> {
     it.lock().unwrap_or_else(PoisonError::into_inner)
@@ -44,6 +47,17 @@ pub fn signal() -> Option<i32> {
     [bu_sys::signal::SIGINT, bu_sys::signal::SIGTERM, bu_sys::signal::SIGHUP]
         .into_iter()
         .find(|n| bu_sys::handlers::caught(*n) > 0)
+}
+/// An error if a signal has ended the run. What reads or copies a whole file asks for it now and then.
+pub fn go_on() -> io::Result<()> {
+    if signal().is_some() { Err(io::ErrorKind::Interrupted.into()) } else { Ok(()) }
+}
+/// Copy all that is left of a file.
+pub fn copy(from: &File, to: &mut File) -> io::Result<()> {
+    while io::copy(&mut io::Read::take(from, 1 << 26), to)? > 0 {
+        go_on()?;
+    }
+    Ok(())
 }
 /// What all threads of a side share to end together.
 #[derive(Clone, Default)]
@@ -66,6 +80,9 @@ impl Stop {
     }
     pub fn set(&self) {
         self.0.store(true, Relaxed);
+    }
+    pub fn is_set(&self) -> bool {
+        self.0.load(Relaxed) || signal().is_some()
     }
     pub fn check(&self) -> Result<(), Quit> {
         if signal().is_some() {
@@ -115,9 +132,14 @@ impl Waiting {
             let size = self.bytes.len() - at - 4;
             if size == 0 {
                 self.bytes.truncate(at);
+            } else if let [low, middle, high, 0, ..] = size.to_le_bytes() {
+                self.bytes[at..at + 4].copy_from_slice(&[low, middle, high, kind::DATA + 7]);
             } else {
-                let head = size as u32 | u32::from(kind::DATA + 7) << 24;
-                self.bytes[at..at + 4].copy_from_slice(&head.to_le_bytes());
+                // A long value is more than one frame can hold.
+                let all = self.bytes.split_off(at);
+                let mut w = Writer(std::mem::take(&mut self.bytes));
+                bu_rsync::frame::write(&mut w, kind::DATA, &all[4..]);
+                self.bytes = w.0;
             }
         }
     }
@@ -219,9 +241,15 @@ impl Out {
     }
     /// Send off what waits if it is much.
     pub fn bulk(&self) -> Result<(), Quit> {
-        if lock(&self.0.waiting).bytes.len() >= PART { self.flush() } else { Ok(()) }
+        self.0.stop.check()?;
+        if lock(&self.0.waiting).bytes.len() >= PART { self.send() } else { Ok(()) }
     }
     pub fn flush(&self) -> Result<(), Quit> {
+        self.0.stop.check()?;
+        self.send()
+    }
+    /// The same at the end of a run that was stopped, too.
+    pub fn send(&self) -> Result<(), Quit> {
         let mut to = lock(&self.0.to);
         let bytes = {
             let mut waiting = lock(&self.0.waiting);
@@ -240,7 +268,6 @@ impl Out {
             };
             std::mem::replace(&mut waiting.bytes, spare)
         };
-        self.0.stop.late()?;
         self.0.wrote.fetch_add(bytes.len() as u64, Relaxed);
         self.slow_down(bytes.len());
         let lost = |error: &io::Error| {
@@ -275,7 +302,7 @@ impl Out {
             let part = match timeout.is_zero() {
                 true => bytes,
                 false => {
-                    if !bu_sys::terminal::poll_output(file.as_fd(), STEP.as_millis() as i32).map_err(Err)? {
+                    if !bu_sys::terminal::poll_output(file.as_fd(), MILLIS).map_err(Err)? {
                         self.0.stop.check().map_err(Ok)?;
                         if since.elapsed() > timeout {
                             return Err(Ok(timed_out("sender", timeout)));
@@ -289,7 +316,7 @@ impl Out {
                 Ok(n) => bytes = &bytes[n..],
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => self.0.stop.check().map_err(Ok)?,
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
-                    let _ = bu_sys::terminal::poll_output(file.as_fd(), STEP.as_millis() as i32);
+                    let _ = bu_sys::terminal::poll_output(file.as_fd(), MILLIS);
                     self.0.stop.check().map_err(Ok)?;
                 }
                 Err(e) => return Err(Err(e)),
@@ -311,7 +338,10 @@ impl Out {
         pace.since = Instant::now();
         let ahead = pace.sent / pace.limit;
         if ahead > 0.1 {
-            std::thread::sleep(Duration::from_secs_f64(ahead));
+            let until = Instant::now() + Duration::from_secs_f64(ahead);
+            while !self.0.stop.is_set() && until > Instant::now() {
+                std::thread::sleep(until.saturating_duration_since(Instant::now()).min(STEP));
+            }
         }
     }
     /// Tell the other side that this one is still there, if it was silent for long.
@@ -359,6 +389,8 @@ pub struct In {
     failed: Option<Quit>,
     /// The messages that are not only a text, and what was said behind them.
     pub mail: Vec<(u8, Vec<u8>)>,
+    /// The size of all of them.
+    mailed: usize,
     /// Who hears at once that a file could not be sent. No data may come behind that message.
     pub lost: Option<Post>,
 }
@@ -381,6 +413,7 @@ impl In {
             say,
             failed: None,
             mail: Vec::new(),
+            mailed: 0,
             lost: None,
         }
     }
@@ -472,7 +505,7 @@ impl In {
                     Err(RecvTimeoutError::Disconnected) => return Ok(false),
                 },
                 From::File(file) => {
-                    let ready = bu_sys::terminal::poll_inputs(&[file.as_fd()], STEP.as_millis() as i32);
+                    let ready = bu_sys::terminal::poll_inputs(&[file.as_fd()], MILLIS);
                     if ready.map_or(true, |ready| ready[0]) {
                         self.bytes.drain(..self.at);
                         self.at = 0;
@@ -535,12 +568,14 @@ impl In {
             }
             let bytes = self.raw(size)?.to_vec();
             match kind {
-                kind::INFO if self.mail.is_empty() => self.say.info(&bytes),
-                kind::ERROR | kind::WARNING if self.mail.is_empty() => self.say.error(&bytes),
+                kind::INFO if self.mail.is_empty() => self.say.info(&tame(&bytes)),
+                kind::ERROR | kind::WARNING if self.mail.is_empty() => self.say.error(&tame(&bytes)),
                 kind::EXIT => {
                     let code = <[u8; 4]>::try_from(&*bytes).map_or(12, i32::from_le_bytes);
                     if code != 0 {
-                        return self.fail(Quit { code: code as u8, told: true, ..Quit::default() });
+                        // What is no status of a program is an error all the same.
+                        let code = u8::try_from(code).unwrap_or(12);
+                        return self.fail(Quit { code, told: true, ..Quit::default() });
                     }
                 }
                 kind::TIMEOUT => {}
@@ -553,7 +588,14 @@ impl In {
                         let _ = tell.tell(Event::Lost(i32::from_le_bytes(index)));
                     }
                 }
-                kind::ERROR | kind::INFO | kind::WARNING | kind::SUCCESS | kind::DELETED => self.mail.push((kind, bytes)),
+                kind::ERROR | kind::INFO | kind::WARNING | kind::SUCCESS | kind::DELETED => {
+                    self.mailed = if self.mail.is_empty() { 0 } else { self.mailed } + bytes.len() + 64;
+                    if self.mailed > MOST_MAIL {
+                        let text = format!("more messages than can wait [{}]", self.role);
+                        return self.fail(Quit::saying(12, "io.c(1896)", text));
+                    }
+                    self.mail.push((kind, bytes));
+                }
                 _ => {
                     let text = format!("unexpected tag {kind} [{}]", self.role);
                     return self.fail(Quit::saying(12, "io.c(1896)", text));
@@ -575,15 +617,42 @@ impl In {
         self.at += n;
         Ok(&self.bytes[self.at - n..self.at])
     }
+    /// Read all that still comes, and forget it, until DONE says that nobody waits any more for this side to do
+    /// that, or until the stream ends.
+    pub fn swallow(&mut self, done: impl Fn() -> bool) {
+        const SHORT: Duration = Duration::from_millis(20);
+        let mut waste = Vec::new();
+        while !done() {
+            match &mut self.from {
+                From::Thread(from, _) => {
+                    if let Err(RecvTimeoutError::Disconnected) = from.recv_timeout(SHORT) {
+                        break;
+                    }
+                }
+                From::File(file) => {
+                    match bu_sys::terminal::poll_inputs(&[file.as_fd()], 20) {
+                        Ok(ready) if !ready[0] => continue,
+                        Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                        _ => {}
+                    }
+                    waste.resize(BULK, 0);
+                    match file.read(&mut waste) {
+                        Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                        Ok(0) | Err(_) => break,
+                        Ok(_) => {}
+                    }
+                }
+            }
+            // What was read before has lost what belongs to it.
+            self.bytes.clear();
+            (self.at, self.left) = (0, 0);
+        }
+    }
     /// Read messages that came behind the data, up to the end of the stream. Gives the error that the other
     /// side ended with, if it has said so.
     pub fn drain(&mut self) -> Option<Quit> {
-        while self.left == 0 && self.framed && self.frame().is_ok() {
-            if self.left > 0 {
-                self.at += self.left.min(self.bytes.len() - self.at);
-                self.left = 0;
-            }
-        }
+        // Some of a frame of data can be left, of which nothing is needed any more.
+        while self.framed && self.piece(usize::MAX).is_ok() {}
         self.failed.take().filter(|quit| quit.told)
     }
 }

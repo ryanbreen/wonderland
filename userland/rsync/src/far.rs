@@ -156,8 +156,8 @@ pub fn arguments(o: &Options, pull: bool, paths: &[Vec<u8>], quote: impl Fn(&[u8
     if let Some(n) = o.block_size {
         rest.push(format!("-B{n}").into_bytes());
     }
-    value(&mut rest, "--timeout", number(Some(o.timeout as i64).filter(|n| *n > 0)));
-    value(&mut rest, "--bwlimit", number(o.bwlimit.map(|n| n as i64)));
+    value(&mut rest, "--timeout", number(o.timeout.try_into().ok().filter(|n| *n > 0)));
+    value(&mut rest, "--bwlimit", number(o.bwlimit.and_then(|n| n.try_into().ok())));
     pair(&mut rest, "--backup-dir", &o.backup_dir);
     value(&mut rest, "--suffix", o.suffix.clone().filter(|suffix| suffix != if o.backup_dir.is_some() { &b""[..] } else { b"~" }));
     value(&mut rest, "--checksum-choice", o.sum_choice.clone().map(String::into_bytes));
@@ -236,15 +236,14 @@ pub fn arguments(o: &Options, pull: bool, paths: &[Vec<u8>], quote: impl Fn(&[u8
         Some(Names::Here(_)) if pull => rest.push(b"--files-from=-".to_vec()),
         _ => {}
     }
-    // Names that the client sends have a NUL behind each.
-    flag(&mut rest, pull && match o.files_from {
-        Some(Names::Here(_)) => true,
-        Some(Names::There(..)) => o.from0,
-        None => false,
-    } || !pull && o.from0 && matches!(o.files_from, Some(Names::There(..))), "--from0");
+    // Names that the client sends have a NUL behind each. The rules in files of the other side can have that, too.
+    let crosses = pull && matches!(o.files_from, Some(Names::Here(_)));
+    let reads = matches!(o.files_from, Some(Names::There(..))) || o.rules.has_files();
+    flag(&mut rest, crosses || o.from0 && reads, "--from0");
     flag(&mut rest, o.no_implied && o.is_relative(), "--no-implied-dirs");
     flag(&mut rest, o.remove_source, if o.remove_sent { "--remove-sent-files" } else { "--remove-source-files" });
     flag(&mut rest, push && o.preallocate, "--preallocate");
+    flag(&mut rest, push && o.drop_devices, "--drop-D");
     flag(&mut rest, pull && o.copy_devices, "--copy-devices");
     flag(&mut rest, o.open_noatime, "--open-noatime");
     flag(&mut rest, push && o.mkpath, "--mkpath");
@@ -259,16 +258,34 @@ pub fn arguments(o: &Options, pull: bool, paths: &[Vec<u8>], quote: impl Fn(&[u8
             [b'-', ..] => [b"./", &path[..]].concat(),
             path => path.to_vec(),
         };
-        quote(&path, true)
+        let mut quoted = quote(&path, true);
+        // The home of a user has a name that this side does not know, so it is only taken as a way to something.
+        let leads = path.contains(&b'/') && (!o.is_relative() || path.windows(3).any(|three| three == b"/./"));
+        if pull && o.old_args == 0 && quoted.starts_with(b"~") && !leads {
+            quoted.splice(..1, quote(b"~", false));
+        }
+        quoted
     }));
     Arguments { first, rest }
 }
 
-/// Put a backslash ahead of what a shell would take for its own. In a PATH a wildcard keeps its meaning.
+/// Put a backslash ahead of what a shell would take for its own. In a PATH a wildcard keeps its meaning, and so
+/// does a `~` that it begins with.
 pub fn quote(text: &[u8], path: bool) -> Vec<u8> {
+    if text.is_empty() {
+        return b"''".to_vec();
+    }
     let mut out = Vec::new();
     for (i, b) in text.iter().enumerate() {
+        if *b == b'\n' {
+            // A shell takes a line break behind a backslash away, but not one in quotes.
+            out.extend_from_slice(b"'\n'");
+            continue;
+        }
         let own = match b {
+            b'~' => !path && i == 0,
+            // Some shells look for a program of that name.
+            b'=' => i == 0,
             b'\\' => !(path && text.get(i + 1).is_some_and(|next| b"*?[]".contains(next))),
             b'*' | b'?' | b'[' | b']' => !path,
             b => b" \t!\"#$&'();<>`{|}".contains(b),
@@ -326,6 +343,11 @@ pub fn start(o: &Options, place: &Place, args: &Arguments, role: &str, say: &Say
     let is_ssh = command.first().is_some_and(|name| name == b"ssh" || name.ends_with(b"/ssh"));
     if is_ssh && matches!(o.family, 4 | 6) {
         command.push(vec![b'-', b'0' + o.family]);
+    }
+    if host.starts_with(b"-") {
+        // It would be an option of the shell.
+        let text = "Invalid remote host: hostnames may not start with '-'.";
+        return Err(Quit::usage(text, "main.c(1620)").of("sender"));
     }
     if let Some(user) = user {
         command.extend([b"-l".to_vec(), user.to_vec()]);
@@ -427,7 +449,68 @@ mod tests {
                 args.first.iter().chain(&args.rest).map(|arg| String::from_utf8_lossy(arg).into_owned()).collect();
             assert_eq!(all.join(" "), wanted, "{line}");
         }
+        for (line, path, wanted) in [
+            ("-r x", "~", "\\~"), ("-r x", "~a", "\\~a"), ("-r x", "~a/b", "~a/b"), ("-rR x", "~/b", "\\~/b"),
+            ("-rR x", "~/b/./c", "~/b/./c"), ("-r --old-args x", "~", "~"),
+        ] {
+            let o = Options::read(line.split(' ').map(|arg| arg.as_bytes().to_vec())).unwrap();
+            let last = |pull| arguments(&o, pull, &[path.as_bytes().to_vec()], |text, path| if path && o.old_args > 0 { text.to_vec() } else { quote(text, path) }).rest.pop();
+            assert_eq!((last(true).unwrap(), last(false).unwrap()), (wanted.into(), path.into()));
+        }
+    }
+    /// What only the client uses, or gives to the other side in another way.
+    const HERE: &str = "server sender letters paths archive first human out_format log_file info progress outbuf until \
+        old_args old_args_given trust protocol parts munge_links rules per_folder old_dirs files_from extra chmod chowns whole";
+    /// What only a sender uses, and what only a receiver uses.
+    const SENDERS: &str = "copy_links copy_dirlinks ignore_missing copy_devices skip_compress dirs_by_list no_recursive";
+    const RECEIVERS: &str = "drop_devices keep_dirlinks omit_dir_times omit_link_times prune fuzzy size_only existing \
+        ignore_existing delete delete_excluded max_delete force max_size min_size partial partial_dir delay temp_dir other \
+        others users groups window preallocate mkpath fsync write_devices stats itemize executability super_user";
+    const LINES: &str = "-r|-ab|-ab --backup-dir=bak --suffix=.old|-b --backup-dir=bak --suffix=~|-a --no-D|-a --drop-D|\
+        -a --no-devices --specials|-rlHXXotgUUE|-aHAXUUxxyyS|-rcIu|-W --existing --ignore-existing --size-only|\
+        -a --delete|-a --del --max-delete=7|-a --delete-before --force|-a --delete-after --ignore-errors|\
+        -a --delete-delay --delete-excluded|-a --max-size=5M --min-size=3|-a --partial|-a --partial-dir=.p_q|\
+        -a --partial-dir=.p --delay-updates|-a --delay-updates|-a --inplace --partial|-a --append|-a --append-verify|\
+        -a --temp-dir=/t_x|-a --link-dest=../a --link-dest=/b_c|-a --copy-dest=a|-a --compare-dest=a|-a --chown=a:b|\
+        -a --usermap=1:2,3:4 --groupmap=*:7|-a --numeric-ids --super|-a --chmod=u+w|-az --zl=3|-a --zc=zstd|-a --zc=zlib|\
+        -a --zc=zlibx --skip-compress=gz/x_y|-a --cc=md5,none --checksum-seed=5|-a --protocol=29|\
+        -a --bwlimit=100 --timeout=30|-a --modify-window=2|-a --modify-window=-1|-a -B 3000 --max-alloc=1M|\
+        -a --remove-source-files|-a --remove-sent-files|-a --ignore-missing-args|-a --delete-missing-args|\
+        -a -0 --files-from=:l_x --no-implied-dirs|-aR --no-implied-dirs|-a -0 --filter=:_.r|-a -C -F --exclude=y|-LkKmOJ|\
+        -a --safe-links --copy-unsafe-links --munge-links|-a --open-noatime --preallocate --fsync --mkpath|\
+        -a --copy-devices --write-devices|-d|-d --delete|--old-dirs|-ann --stats -vv -hh -i|-aq --stderr=all|\
+        -a --stderr=client --out-format=%n|-as|-a --no-inc-recursive --old-args|-P";
+    #[test]
+    fn a_server_has_all_options_of_its_client() {
+        // Each field of the options, on one line.
+        let fields = |o: &Options| -> Vec<String> {
+            let mut out: Vec<String> = Vec::new();
+            for line in format!("{o:#?}").lines().skip(1) {
+                match line.strip_prefix("    ").filter(|line| !line.starts_with([' ', '}', ']', ')'])) {
+                    Some(line) => out.push(line.to_string()),
+                    None => out.last_mut().unwrap().push_str(line.trim()),
+                }
+            }
+            out
+        };
+        for (line, pull) in LINES.split('|').flat_map(|line| [(line, false), (line, true)]) {
+            let words = line.split(' ').chain(["x"]).map(|word| word.replace('_', " ").into_bytes());
+            let here = Options::read(words).unwrap();
+            let args = arguments(&here, pull, &[b"d".to_vec()], |text, _| text.to_vec());
+            let there = Options::read(args.first.into_iter().chain(args.rest)).unwrap();
+            for (a, b) in std::iter::zip(fields(&here), fields(&there)).filter(|(a, b)| a != b) {
+                let name = a.split(':').next();
+                let mut unused = HERE.split(' ').chain(if pull { RECEIVERS } else { SENDERS }.split(' '));
+                assert!(unused.any(|one| Some(one) == name), "{line}, pull {pull}: {a} {b}");
+            }
+        }
+    }
+    #[test]
+    fn what_a_shell_reads() {
         assert_eq!(quote(b"a b*$'\\?\\n", true), b"a\\ b*\\$\\'\\?\\\\n");
         assert_eq!(quote(b"a*~", false), b"a\\*~");
+        assert_eq!([quote(b"~a", false), quote(b"~a", true), quote(b"=a=", true)], [&b"\\~a"[..], b"~a", b"\\=a="]);
+        assert_eq!(quote(b"", false), b"''");
+        assert_eq!(quote(b"a\nb\\\n", true), b"a'\n'b\\\\'\n'");
     }
 }

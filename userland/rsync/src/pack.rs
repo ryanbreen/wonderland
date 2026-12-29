@@ -2,7 +2,7 @@
 use crate::say::Quit;
 use bu_rsync::{
     plan::{Agreed, Squeeze},
-    wire::Writer,
+    wire::{number, Writer},
 };
 use std::io;
 
@@ -34,7 +34,7 @@ pub struct Packer {
 }
 impl Packer {
     pub fn new(a: &Agreed, level: Option<i32>) -> Self {
-        let zlib = level.filter(|n| (1..=9).contains(n)).map_or(6, |n| n as u8);
+        let zlib = level.and_then(|n| u8::try_from(n).ok()).filter(|n| (1..=9).contains(n)).unwrap_or(6);
         let kind = match a.squeeze {
             Squeeze::None => Kind::None,
             Squeeze::Zlib | Squeeze::Zlibx => {
@@ -67,7 +67,7 @@ impl Packer {
         self.ready.clear();
         match &mut self.kind {
             Kind::None => {
-                w.int(data.len() as i32);
+                w.int(number(data.len()));
                 w.bytes(data);
             }
             Kind::Zlib(packer, ..) => {
@@ -95,7 +95,7 @@ impl Packer {
         self.held = false;
         self.flush(w);
         if self.is_plain() {
-            w.int(!(n as i32));
+            w.int(!number(n));
             return Ok(());
         }
         if let Kind::Zlib(packer, _, true) = &mut self.kind {
@@ -121,14 +121,14 @@ impl Packer {
     fn end_run(&mut self, w: &mut Writer) {
         let Some((first, more)) = self.run.take() else { return };
         match first.checked_sub(self.last) {
-            Some(step @ 0..=63) => w.byte(if more > 0 { 0xc0 } else { 0x80 } | step as u8),
+            Some(step @ 0..=63) => w.byte(if more > 0 { 0xc0 } else { 0x80 } | step.to_le_bytes()[0]),
             _ => {
                 w.byte(if more > 0 { 0x21 } else { 0x20 });
-                w.int(first as i32);
+                w.int(number(first));
             }
         }
         if more > 0 {
-            w.short(more as u16);
+            w.short(u16::try_from(more).unwrap_or(u16::MAX));
         }
         self.last = first + more;
     }
@@ -141,8 +141,9 @@ impl Packer {
 }
 fn pieces(w: &mut Writer, packed: &[u8]) {
     for part in packed.chunks(PIECE) {
-        w.byte(0x40 | (part.len() >> 8) as u8);
-        w.byte(part.len() as u8);
+        let [low, high, ..] = part.len().to_le_bytes();
+        w.byte(0x40 | high);
+        w.byte(low);
         w.bytes(part);
     }
 }
@@ -208,7 +209,7 @@ impl Unpacker {
     pub fn learn(&mut self, data: &[u8]) -> Result<(), Quit> {
         if let Un::Zlib(zlib, true) = &mut self.kind {
             for part in data.chunks(0xffff) {
-                let size = part.len() as u16;
+                let size = u16::try_from(part.len()).unwrap_or(u16::MAX);
                 let head = [&[0][..], &size.to_le_bytes(), &(!size).to_le_bytes()].concat();
                 zlib.unpack(&head, &mut self.work).map_err(broken)?;
                 zlib.unpack(part, &mut self.work).map_err(broken)?;

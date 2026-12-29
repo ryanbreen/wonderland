@@ -40,10 +40,10 @@ fn acl_name(default: bool) -> &'static [u8] {
 pub fn acl(at: &Path, default: bool) -> Acl {
     let bytes = xattr(at, acl_name(default)).unwrap_or_default();
     let mut numbers = bytes.chunks_exact(4).map(|four| u32::from_le_bytes([four[0], four[1], four[2], four[3]]));
-    let mut one = || numbers.next().filter(|n| *n != NONE).map(|n| n as u8 & 7);
+    let mut one = || numbers.next().filter(|n| *n != NONE).map(|n| crate::attrs::bits(n, 0));
     let mut acl = Acl { user: one(), group: one(), mask: one(), other: one(), named: Vec::new() };
     while let (Some(id), Some(access)) = (numbers.next(), numbers.next()) {
-        acl.named.push(Named { id, is_user: access & USER != 0, access: access as u8 & 7, name: None });
+        acl.named.push(Named { id, is_user: access & USER != 0, access: crate::attrs::bits(access, 0), name: None });
     }
     acl
 }

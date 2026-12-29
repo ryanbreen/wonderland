@@ -1,7 +1,9 @@
 //! A folder and what is below it, reached step by step from the top, so that nobody who can change the tree
 //! can lead a step out of it with a symbolic link.
-use crate::trust::{self, Want};
-use bu_rsync::list::{KIND, LINK};
+use crate::{
+    attrs::Look,
+    trust::{self, Want},
+};
 use bu_sys::Entry;
 use std::{fs::File, io, path::Path};
 
@@ -21,33 +23,29 @@ pub struct Tree {
     pub path: Vec<u8>,
     top: File,
     follow: Follow,
-    /// Those of this user and of root are.
-    own_links: bool,
     /// There is no folder yet, and this run only says what it would do.
     pub empty: bool,
     steps: Vec<(Vec<u8>, Option<File>)>,
-    /// Folders that the user named for this run, such as that of --backup-dir. They can be anywhere, and what
-    /// is below them is reached step by step too, once they are there.
-    others: Vec<(Vec<u8>, Option<Box<Tree>>)>,
-    /// The folder outside of all these that was opened last.
-    away: Option<(Vec<u8>, File)>,
+    others: Vec<Named>,
+}
+/// A folder that the user named for this run, such as that of --backup-dir. It can be anywhere, and need not be
+/// there yet. The way to it was followed once, and what is below it is reached step by step too.
+struct Named {
+    /// As the user wrote it.
+    name: Vec<u8>,
+    /// The folder that is there, and the way from there on. Or what is wrong with it.
+    from: Result<Box<Tree>, i32>,
+    way: Vec<u8>,
+    /// It is in this tree.
+    inside: bool,
 }
 /// NAME below the folder TOP.
 fn below<'a>(name: &'a [u8], top: &[u8]) -> Option<&'a [u8]> {
     let rest = name.strip_prefix(top)?;
     if rest.is_empty() || top.ends_with(b"/") { Some(rest) } else { rest.strip_prefix(b"/") }
 }
-/// An absolute path without `.` and `..`, by its words alone.
-fn plain(name: &[u8]) -> Vec<u8> {
-    let mut parts: Vec<&[u8]> = Vec::new();
-    for part in name.split(|b| *b == b'/') {
-        match part {
-            b"" | b"." => {}
-            b".." => drop(parts.pop()),
-            part => parts.push(part),
-        }
-    }
-    [b"/", &parts.join(&b'/')[..]].concat()
+fn is_link(entry: &Entry<'_>) -> io::Result<bool> {
+    entry.status().map(|status| Look::from(status).is_link())
 }
 pub fn path(name: &[u8]) -> &Path {
     Path::new(bu_sys::os_str(name))
@@ -60,7 +58,7 @@ impl Tree {
     }
     fn at_top(name: Vec<u8>, top: File, follow: Follow) -> Self {
         let (steps, others) = (Vec::new(), Vec::new());
-        Self { path: name, top, follow, own_links: false, empty: false, steps, others, away: None }
+        Self { path: name, top, follow, empty: false, steps, others }
     }
     /// The PATH of a source is followed as it is.
     pub fn new(name: Vec<u8>, follow: bool) -> io::Result<Self> {
@@ -77,23 +75,77 @@ impl Tree {
     pub fn enter(&self) -> io::Result<()> {
         Entry { parent: Some(&self.top), name: path(b".") }.status().map(drop)
     }
-    /// The user named this folder too.
-    pub fn also(&mut self, name: &[u8]) {
-        self.others.push((name.to_vec(), None));
+    /// The user named this folder too. Links below it are followed if they are in this tree and FOLLOW says so.
+    pub fn also(&mut self, name: &[u8], follow: bool) {
+        // If there is no folder yet, the way begins at the root. No `..` leads out of what is not there.
+        let full = if self.empty { crate::source::absolute(&self.full(name)) } else { name.to_vec() };
+        let named = trust::far(&self.top, &full).map(|way| {
+            let tree = Self::at_top(self.full(name), way.from, if follow { self.follow } else { Follow::None });
+            (Box::new(tree), way.parts.join(&b'/'), way.inside && !self.empty)
+        });
+        let (from, way, inside) = match named {
+            Ok((tree, way, inside)) => (Ok(tree), way, inside),
+            Err(e) => (Err(e.raw_os_error().unwrap_or(bu_sys::errno::ELOOP)), Vec::new(), false),
+        };
+        self.others.push(Named { name: name.to_vec(), from, way, inside });
     }
     pub fn is_named(&self, name: &[u8]) -> bool {
-        self.others.iter().any(|(top, _)| top == name)
+        self.others.iter().any(|other| other.name == name)
+    }
+    /// Whether NAME is a folder that the user named, or on the way to one.
+    pub fn leads_to_named(&self, name: &[u8]) -> bool {
+        self.others.iter().any(|other| other.inside && below(&other.way, name).is_some())
+    }
+    /// The number of the folder that the user named and that has NAME in it, and the way from the one that is there.
+    fn other(&self, name: &[u8]) -> Option<(usize, Vec<u8>)> {
+        let all = self.others.iter().enumerate().filter_map(|(n, other)| Some((n, below(name, &other.name)?, other)));
+        let (n, rest, other) = all.max_by_key(|(_, _, other)| other.name.len())?;
+        Some((n, Self::join(&other.way, rest)))
+    }
+    fn named(&mut self, n: usize) -> io::Result<&mut Self> {
+        self.others[n].from.as_deref_mut().map_err(|e| io::Error::from_raw_os_error(*e))
+    }
+    /// What the folder NAME is that the user named. A name of the tree itself would say what the link there is.
+    pub fn look_named(&mut self, name: &[u8]) -> io::Result<Look> {
+        match self.other(name) {
+            Some((n, way)) => {
+                let tree = self.named(n)?;
+                if way.is_empty() { tree.top.metadata().map(Look::from) } else { tree.status(&way).map(Look::from) }
+            }
+            None => self.status(name).map(Look::from),
+        }
+    }
+    /// Have the folder NAME that the user named, with all on the way to it.
+    pub fn make_named(&mut self, name: &[u8], mode: u32) -> io::Result<()> {
+        let Some((n, way)) = self.other(name) else { return Ok(()) };
+        let tree = self.named(n)?;
+        let ends = way.iter().enumerate().filter(|(_, b)| **b == b'/').map(|(at, _)| at).chain([way.len()]);
+        for end in ends.filter(|end| *end > 0) {
+            match tree.at(&way[..end], |entry| entry.create_directory(mode)) {
+                Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
+                _ => {}
+            }
+        }
+        Ok(())
     }
     pub fn again(&self) -> io::Result<Self> {
         Ok(Self {
             path: self.path.clone(),
             top: self.top.try_clone()?,
             follow: self.follow,
-            own_links: self.own_links,
             empty: self.empty,
             steps: Vec::new(),
-            others: self.others.iter().map(|(name, _)| (name.clone(), None)).collect(),
-            away: None,
+            others: self
+                .others
+                .iter()
+                .map(|other| {
+                    let from = match &other.from {
+                        Ok(tree) => Ok(Box::new(tree.again()?)),
+                        Err(e) => Err(*e),
+                    };
+                    Ok(Named { name: other.name.clone(), from, way: other.way.clone(), inside: other.inside })
+                })
+                .collect::<io::Result<_>>()?,
         })
     }
     pub fn top(&self) -> &File {
@@ -115,12 +167,13 @@ impl Tree {
     }
     /// Forget the folders that are open at and below NAME, because it changes.
     pub fn forget(&mut self, name: &[u8]) {
-        self.away = None;
-        for (top, tree) in &mut self.others {
-            match (below(name, top), &mut *tree) {
-                (Some(b""), _) => *tree = None,
-                (Some(rest), Some(tree)) => tree.forget(rest),
-                _ => {}
+        for other in &mut self.others {
+            let Ok(tree) = &mut other.from else { continue };
+            if other.inside {
+                tree.forget(name);
+            }
+            if let Some(rest) = below(name, &other.name) {
+                tree.forget(&Self::join(&other.way, rest));
             }
         }
         let mut parts = name.split(|b| *b == b'/');
@@ -131,32 +184,16 @@ impl Tree {
     }
     /// Open the folder NAME below the top. It stays open for the next one.
     pub fn folder(&mut self, name: &[u8]) -> io::Result<&File> {
-        let other = self.others.iter().position(|(top, _)| below(name, top).is_some());
-        if self.empty && other.is_none() {
+        if !self.others.is_empty() {
+            if let Some((n, way)) = self.other(name) {
+                return self.named(n)?.folder(&way);
+            }
+        }
+        if self.empty {
             return Err(io::ErrorKind::NotFound.into());
         }
         if name.is_empty() || name == b"." {
             return Ok(&self.top);
-        }
-        if let Some(at) = other {
-            if self.others[at].1.is_none() {
-                let full = self.full(&self.others[at].0);
-                // No `..` leads out of a folder that is not there.
-                let full = if self.empty { plain(&full) } else { full };
-                let mut tree = Self::trusted(full, self.follow != Follow::None)?;
-                tree.own_links = true;
-                self.others[at].1 = Some(Box::new(tree));
-            }
-            let (top, tree) = &mut self.others[at];
-            let tree = tree.as_mut().ok_or(io::ErrorKind::NotFound)?;
-            return tree.folder(below(name, top).unwrap_or(b""));
-        }
-        // The way to such a folder is the user's too.
-        if name.starts_with(b"/") || self.others.iter().any(|(top, _)| below(top, name).is_some()) {
-            if self.away.as_ref().is_none_or(|(away, _)| away != name) {
-                self.away = Some((name.to_vec(), trust::open(&self.full(name), Want::Folder)?));
-            }
-            return self.away.as_ref().map(|(_, file)| file).ok_or_else(|| io::ErrorKind::NotFound.into());
         }
         let mut same = 0;
         for part in name.split(|b| *b == b'/') {
@@ -180,10 +217,7 @@ impl Tree {
             let file = entry.open_read(through, true).or_else(|e| match e.kind() {
                 io::ErrorKind::PermissionDenied if through => entry.pin_directory(),
                 io::ErrorKind::PermissionDenied => entry.pin_directory_nofollow(),
-                _ if self.own_links && entry.status()?.st_mode as u32 & KIND == LINK => {
-                    trust::walk(Some(parent), part, Want::Folder)
-                }
-                _ if self.follow == Follow::Within && entry.status()?.st_mode as u32 & KIND == LINK => {
+                _ if self.follow == Follow::Within && is_link(&entry)? => {
                     self.within(&name.split(|b| *b == b'/').take(at + 1).collect::<Vec<_>>())
                 }
                 _ => Err(e),
@@ -217,7 +251,7 @@ impl Tree {
             });
             match next {
                 Ok(next) => held.push(next),
-                Err(e) if entry.status()?.st_mode as u32 & KIND != LINK => return Err(e),
+                Err(e) if !is_link(&entry)? => return Err(e),
                 Err(_) => {
                     let target = entry.read_link(crate::source::TARGET)?;
                     links += 1;
@@ -240,7 +274,11 @@ impl Tree {
     }
     /// NAME in the folder DIR.
     pub fn join(dir: &[u8], name: &[u8]) -> Vec<u8> {
-        if dir.is_empty() || dir == b"." { name.to_vec() } else { [dir, b"/", name].concat() }
+        match (dir, name) {
+            (b"" | b".", name) => name.to_vec(),
+            (dir, b"") => dir.to_vec(),
+            (dir, name) => [dir, b"/", name].concat(),
+        }
     }
     /// NAME in the folder where OTHER is.
     pub fn beside(other: &[u8], name: &[u8]) -> Vec<u8> {

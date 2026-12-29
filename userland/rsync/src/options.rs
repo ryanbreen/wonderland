@@ -148,6 +148,8 @@ pub struct Options {
     pub cvs: bool,
     pub per_folder: u8,
     pub files_from: Option<Names>,
+    /// What is in the file of --files-from, if this side is the client and has it.
+    pub listing: Option<std::sync::Arc<[u8]>>,
     pub from0: bool,
 
     pub whole: Option<bool>,
@@ -184,6 +186,8 @@ pub struct Options {
     pub until: Option<i64>,
     pub max_alloc: Option<Vec<u8>>,
     pub max_alloc_given: bool,
+    /// The same in bytes. 0 is no limit.
+    pub most: u64,
 
     pub rsh: Option<Vec<u8>>,
     pub rsync_path: Option<Vec<u8>>,
@@ -210,6 +214,8 @@ pub struct Options {
     pub password_file: bool,
 }
 
+/// So many folders of --link-dest and the like can be given.
+const OTHERS: usize = 20;
 /// Where --delay-updates keeps files if there is no --partial-dir.
 pub const DELAYED: &[u8] = b".~tmp~";
 
@@ -271,7 +277,7 @@ fn find(name: &str) -> Option<(&'static str, bool)> {
 impl Options {
     /// Read ARGS, which come behind the program's name.
     pub fn read(args: impl Iterator<Item = Vec<u8>>) -> Result<Self> {
-        let mut o = Self::default();
+        let mut o = Self { most: 1 << 30, ..Self::default() };
         let args: Vec<Vec<u8>> = args.collect();
         let first = args.clone();
         if args.first().is_none_or(|arg| arg != b"--server") {
@@ -416,19 +422,20 @@ impl Options {
     fn on(&mut self, name: &'static str, value: Option<Vec<u8>>, arg: &[u8]) -> Result<()> {
         let value = value.unwrap_or_default();
         let named = || format!("--{name}={}", Shown(&value));
-        let number = || -> Result<i64> {
+        let number = || -> Result<i32> {
             let text = std::str::from_utf8(&value).ok();
             let given = if arg.starts_with(b"--") { named() } else { Shown(arg).to_string() };
-            text.and_then(|n| n.trim_start().parse::<i64>().ok())
-                .ok_or_else(|| usage(format!("rsync: {given}: invalid numeric value")))
+            let n = text.and_then(|n| n.trim_start().parse::<i128>().ok());
+            let n = n.ok_or_else(|| usage(format!("rsync: {given}: invalid numeric value")))?;
+            i32::try_from(n).map_err(|_| usage(format!("rsync: {given}: number too large or too small")))
         };
-        let size = |unit: f64, least: u64, zero: &str| -> Result<i64> {
+        let size = |unit: f64, least: i64, zero: &str| -> Result<i64> {
             let n = crate::human::size(&value, unit).ok_or_else(|| usage(format!("rsync: {} is invalid", named())))?;
             if n < 0 {
                 return Err(usage(format!("rsync: {} is too large", named())));
             }
-            if !zero.is_empty() && n != 0 && (n as u64) < least {
-                let least = crate::human::human(least as i64, 3);
+            if !zero.is_empty() && n != 0 && n < least {
+                let least = crate::human::human(least, 3);
                 return Err(usage(format!("rsync: {} is too small (min: {least} {zero})", named())));
             }
             Ok(n)
@@ -500,7 +507,7 @@ impl Options {
             }
             "update" => self.update = true,
             "inplace" => self.inplace = true,
-            "append" if self.server => self.append += 1,
+            "append" if self.server => self.append = self.append.saturating_add(1),
             "append" => self.append = 1,
             "append-verify" => self.append = 2,
             "dirs" => self.dirs = Some(true),
@@ -574,13 +581,14 @@ impl Options {
             "delete-missing-args" => self.delete_missing = true,
             "ignore-errors" => self.ignore_errors = true,
             "force" => self.force = true,
-            "max-delete" => self.max_delete = Some(number()?),
+            "max-delete" => self.max_delete = Some(number()?.into()),
             "max-size" => self.max_size = Some(size(1.0, 0, "")?),
             "min-size" => self.min_size = Some(size(1.0, 0, "")?),
             "max-alloc" => {
                 // The other side has this limit by itself.
-                let same = size(1.0, 1 << 20, "or 0 for unlimited")? == 1 << 30;
-                self.max_alloc = (!same).then_some(value);
+                let most = size(1.0, 1 << 20, "or 0 for unlimited")?.unsigned_abs();
+                self.most = most;
+                self.max_alloc = (most != 1 << 30).then_some(value);
                 self.max_alloc_given = true;
             }
             "partial" => self.partial = true,
@@ -599,11 +607,11 @@ impl Options {
                     }
                 }
             }
-            "timeout" => self.timeout = number()?.max(0) as u64,
+            "timeout" => self.timeout = number()?.max(0).unsigned_abs().into(),
             "contimeout" => self.contimeout = number()? > 0,
             "ignore-times" => self.ignore_times = true,
             "size-only" => self.size_only = true,
-            "modify-window" => self.window = number()?,
+            "modify-window" => self.window = number()?.into(),
             "temp-dir" => self.temp_dir = Some(value),
             "fuzzy" => self.fuzzy = self.fuzzy.saturating_add(1),
             "compare-dest" => self.other(Other::Compare, value)?,
@@ -620,7 +628,7 @@ impl Options {
             }
             "new-compress" => (self.compress, self.compress_choice) = (1, Some("zlibx".into())),
             "old-compress" => (self.compress, self.compress_choice) = (1, Some("zlib".into())),
-            "compress-level" | "zl" => self.compress_level = Some(number()? as i32),
+            "compress-level" | "zl" => self.compress_level = Some(number()?),
             "compress-threads" | "zt" => drop(number()?),
             "skip-compress" => self.skip_compress = Some(value),
             "cvs-exclude" => self.cvs = true,
@@ -630,7 +638,7 @@ impl Options {
             "exclude-from" => self.rules.file(&value, rules::Way::Exclude, self.from0)?,
             "include-from" => self.rules.file(&value, rules::Way::Include, self.from0)?,
             "F" => {
-                self.per_folder += 1;
+                self.per_folder = self.per_folder.saturating_add(1);
                 match self.per_folder {
                     1 => self.rules.add(b": /.rsync-filter", rules::Way::Filter, false)?,
                     2 => self.rules.add(b"- .rsync-filter", rules::Way::Filter, false)?,
@@ -676,7 +684,7 @@ impl Options {
             "list-only" => self.list_only = true,
             "bwlimit" => {
                 let n = size(1024.0, 512, "or 0 for unlimited")?;
-                self.bwlimit = Some((n as u64).div_ceil(1024)).filter(|n| *n > 0);
+                self.bwlimit = Some(n.unsigned_abs().div_ceil(1024)).filter(|n| *n > 0);
             }
             "stop-after" | "time-limit" => {
                 // What stands behind the digits does not count.
@@ -700,9 +708,9 @@ impl Options {
             }
             "fsync" => self.fsync = true,
             "write-batch" | "only-write-batch" | "read-batch" => return Err(not_here(&format!("--{name}"))),
-            "protocol" => self.protocol = Some(number()? as i32),
+            "protocol" => self.protocol = Some(number()?),
             "iconv" => self.iconv = Some(value).filter(|name| name != b"-"),
-            "checksum-seed" => self.seed = Some(number()? as i32),
+            "checksum-seed" => self.seed = Some(number()?),
             "ipv4" => self.family = 4,
             "ipv6" => self.family = 6,
             _ => return Err(usage(format!("rsync: {}: unknown option", Shown(arg)))),
@@ -722,6 +730,9 @@ impl Options {
         if let Some(first) = self.other.filter(|first| *first != kind) {
             let (this, first) = (kind.name(), first.name());
             return Err(usage(format!("rsync: ERROR: the {this} option conflicts with the {first} option")));
+        }
+        if self.others.len() >= OTHERS {
+            return Err(usage(format!("rsync: ERROR: at most {OTHERS} {} args may be specified", kind.name())));
         }
         self.other = Some(kind);
         self.others.push(dir);
@@ -815,6 +826,13 @@ impl Options {
             return Err(usage(format!("rsync: {mode} cannot be used with {word}")));
         }
         self.partial |= self.inplace;
+        // The folder of the file itself keeps nothing apart from it.
+        if self.partial_dir.as_deref().is_some_and(is_here) {
+            (self.partial, self.partial_dir) = (true, None);
+        }
+        if let Some(dir) = self.partial_dir.as_mut().filter(|dir| !dir.starts_with(b"/")) {
+            *dir = dir.split(|b| *b == b'/').filter(|part| !matches!(*part, b"" | b".")).collect::<Vec<_>>().join(&b'/');
+        }
         if !self.inplace && self.partial_dir.is_none() {
             if self.partial && !self.server {
                 self.partial_dir = std::env::var_os("RSYNC_PARTIAL_DIR")

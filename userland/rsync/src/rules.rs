@@ -86,6 +86,8 @@ pub struct Scope {
     /// The files that are looked for below, too, because a rule of a file named them.
     more: Vec<Arc<Merge>>,
     lists: Vec<(Arc<Merge>, Vec<Rule>, bool)>,
+    /// The files that are there and could not be read, each with the number of the error.
+    pub unread: Vec<(Vec<u8>, i32)>,
 }
 
 const CVS: &[u8] = b"RCS SCCS CVS CVS.adm RCSLOG cvslog.* tags TAGS .make.state .nse_depinfo *~ #* .#* ,* _$* *$ \
@@ -692,7 +694,7 @@ impl Rules {
         }
         // Rules that are not inherited count in their own folder alone.
         let alone = merges.iter().any(|merge| merge.how.alone);
-        Ok(match next.lists.is_empty() && !alone {
+        Ok(match next.lists.is_empty() && next.unread.is_empty() && !alone {
             true => up.cloned(),
             false => Some(Arc::new(next)),
         })
@@ -853,7 +855,7 @@ fn parents(merges: &[Arc<Merge>], whole: &[u8], end: &[u8], up: Option<Arc<Scope
                 next.read(merge, folder, whole, Base::Here(Arc::from(if at == 0 { &b""[..] } else { folder })))?;
             }
         }
-        if !next.lists.is_empty() {
+        if !next.lists.is_empty() || !next.unread.is_empty() {
             scope = Some(Arc::new(next));
         }
     }
@@ -862,8 +864,14 @@ fn parents(merges: &[Arc<Merge>], whole: &[u8], end: &[u8], up: Option<Arc<Scope
 impl Scope {
     fn read(&mut self, merge: &Arc<Merge>, folder: &[u8], root: &[u8], base: Base) -> Result<(), Quit> {
         let path = [folder, b"/", &merge.name].concat();
-        let Ok(text) = crate::trust::read(&path) else {
-            return Ok(());
+        let text = match crate::trust::read(&path) {
+            Ok(text) => text,
+            Err(e) => {
+                if !matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory) {
+                    self.unread.push((path, e.raw_os_error().unwrap_or(0)));
+                }
+                return Ok(());
+            }
         };
         let mut rules = Rules::default();
         let mut reading = Reading { base, how: merge.how, place: None, folder: Some((folder, root)), cleared: false, nul: merge.nul };

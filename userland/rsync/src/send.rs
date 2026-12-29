@@ -9,16 +9,17 @@ use crate::{
     options::Options,
     pack::Packer,
     report::{item, Line, Report},
-    say::{Quit, Say, Shown, IO_ANY},
+    say::{tame, Quit, Say, Shown, IO_ANY},
     source::{self, Source},
-    tree::Tree,
+    tree::{path, Tree},
 };
 use bu_rsync::{
+    attrs::MOST_XATTRS,
     data::Head,
     frame::kind,
     plan::{can, Agreed, Sum},
     sums::Running,
-    wire::{Indexes, Source as _, Writer, DELETED, DONE},
+    wire::{number, Indexes, Source as _, Writer, DELETED, DONE},
 };
 use std::{
     fs::File,
@@ -26,6 +27,9 @@ use std::{
     sync::atomic::Ordering::Relaxed,
     time::Instant,
 };
+
+/// The system's number for data that is not there, or for a failed read where it has none.
+const NO_DATA: i32 = if cfg!(target_os = "macos") { 96 } else if cfg!(target_os = "freebsd") { 5 } else { 61 };
 
 /// What the receiver says of a file.
 struct Asked {
@@ -66,7 +70,7 @@ pub fn run(
         // There is nothing to ask for, and the client does not wait for more.
         return out.flush();
     }
-    let made = began.elapsed().as_millis() as u64;
+    let made = u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX);
     let mut it = Sender {
         o,
         a,
@@ -75,7 +79,7 @@ pub fn run(
         source,
         got: Indexes::new(a.protocol),
         packer: Packer::new(a, o.compress_level),
-        sums: Sums::default(),
+        sums: Sums::limited(o.most),
         hits: Hits::default(),
         literal: 0,
         matched: 0,
@@ -174,12 +178,12 @@ impl Sender<'_, '_> {
                 }
                 DELETED if p >= 31 => {
                     for n in &mut self.deleted {
-                        *n = from.get(|r| r.varint())?.max(0) as u64;
+                        *n = from.get(|r| r.varint())?.max(0).unsigned_abs().into();
                     }
                     let (sent, deleted) = (&mut self.source.sent, self.deleted);
                     self.out.put(|w| {
                         sent.write(w, DELETED);
-                        deleted.iter().for_each(|n| w.varint(*n as i32));
+                        deleted.iter().for_each(|n| w.varint(i32::try_from(*n).unwrap_or(i32::MAX)));
                     });
                 }
                 index => {
@@ -214,7 +218,10 @@ impl Sender<'_, '_> {
         let p = self.a.protocol;
         let sizes = self.source.size;
         self.out.put(|w| {
-            let mut number = |n: u64| if p >= 30 { w.var(n as i64, 3) } else { w.long(n as i64) };
+            let mut number = |n: u64| {
+                let n = i64::try_from(n).unwrap_or(i64::MAX);
+                if p >= 30 { w.var(n, 3) } else { w.long(n) }
+            };
             number(read);
             number(written);
             number(sizes);
@@ -228,8 +235,8 @@ impl Sender<'_, '_> {
     fn mail(&mut self, from: &mut In) {
         for (kind, bytes) in std::mem::take(&mut from.mail) {
             match kind {
-                kind::INFO => self.say.info(&bytes),
-                kind::ERROR | kind::WARNING => self.say.error(&bytes),
+                kind::INFO => self.say.info(&tame(&bytes)),
+                kind::ERROR | kind::WARNING => self.say.error(&tame(&bytes)),
                 _ => {}
             }
             if let (kind::DELETED, Some(report)) = (kind, &mut self.report) {
@@ -261,10 +268,15 @@ impl Sender<'_, '_> {
         if file.is_folder() {
             return;
         }
+        let listed = files.extra(file).and_then(|extra| extra.source.as_deref());
         let tree = &mut roots[usize::from(file.root)].tree;
-        // What has changed since it was sent stays.
-        match tree.status(&name).map(attrs::Look::from) {
-            Ok(look) if file.is_file() && look.is_file() && (look.size, look.time) != (file.size, file.time) => {
+        // What has changed since it was listed stays.
+        let own = tree.status(&name).map(attrs::Look::from).map(|look| match look.is_link() && !file.is_link() {
+            true => std::fs::metadata(path(&tree.full(&name))).map_or(look, attrs::Look::from),
+            false => look,
+        });
+        match own {
+            Ok(look) if listed.is_none_or(|listed| !look.is_unchanged(listed)) => {
                 let text = format!("ERROR: Skipping sender remove for changed file: {}\n", Shown(&name));
                 self.say.failed.store(1, Relaxed);
                 self.say.error(text.as_bytes());
@@ -292,8 +304,7 @@ impl Sender<'_, '_> {
     /// there for the folder of the list itself.
     fn find(&self, index: i32) -> Option<(Option<usize>, Option<usize>)> {
         let place = |files: &Files| {
-            let at = index - files.start;
-            match at {
+            match i64::from(index) - i64::from(files.start) {
                 -1 => Some(None),
                 0.. => Some(Some(files.place(index)?)),
                 _ => None,
@@ -323,13 +334,8 @@ impl Sender<'_, '_> {
             }
             let bare = asked.flags & item::NAMED != 0 && !a.has(can::LINK_XATTRS);
             if asked.flags & item::XATTR != 0 && o.xattrs > 0 && !o.dry && !bare {
-                let mut last = 0_usize;
-                loop {
-                    match r.var_count()? {
-                        0 => break,
-                        step => last += step,
-                    }
-                    asked.values.push(last);
+                while let Some(n) = r.step(asked.values.last().copied().unwrap_or(0), MOST_XATTRS)? {
+                    asked.values.push(n);
                 }
             }
             Ok(asked)
@@ -351,8 +357,8 @@ impl Sender<'_, '_> {
         let Some(values) = values else { return };
         let mut last = 0;
         for (n, value) in std::iter::zip(&asked.values, values) {
-            w.varint((n - last) as i32);
-            w.varint(value.len() as i32);
+            w.varint(number(n - last));
+            w.varint(number(value.len()));
             w.bytes(value);
             last = *n;
         }
@@ -383,7 +389,13 @@ impl Sender<'_, '_> {
                 (files.name(&before), before.clone(), files.extra(&before).cloned().unwrap_or_default(), place)
             }
             (None, Some((name, file))) => (name.clone(), file.clone(), files.own_extra.clone().unwrap_or_default(), files.ahead),
-            (None, None) => (files.name(&files.items[0]), files.items[0].clone(), Default::default(), 1),
+            (None, None) => match files.items.first() {
+                Some(file) => (files.name(file), file.clone(), files.extra(file).cloned().unwrap_or_default(), 1),
+                None => {
+                    let text = format!("rsync: the receiver asks for file {} of a list with nothing in it", asked.index);
+                    return Err(Quit::saying(2, "rsync.c(406)", text));
+                }
+            },
         };
         let bare = asked.flags & item::NAMED != 0 && !a.has(can::LINK_XATTRS);
         let mut values = None;
@@ -394,7 +406,7 @@ impl Sender<'_, '_> {
             let path = root.tree.folder(dir).map(|dir| attrs::reach(dir, base, || full)).ok();
             let value = |n: &usize| {
                 let set = extra.attrs.xattrs.get(n.wrapping_sub(1))?;
-                attrs::xattr(path.as_ref()?, &set.name).ok()
+                attrs::xattr(path.as_ref()?, &set.name).ok().filter(|value| value.len() == set.size)
             };
             values = Some(asked.values.iter().map(|n| value(n).unwrap_or_default()).collect::<Vec<_>>());
         }
@@ -432,7 +444,7 @@ impl Sender<'_, '_> {
             }
             return Ok(());
         }
-        let head = from.get(Head::read)?;
+        let head = from.get(|r| Head::read(r, a))?;
         // What is only added to an old file is not compared, but for a second time.
         let adds = o.append > 0 && !file.has(mark::SENT);
         if adds {
@@ -447,7 +459,7 @@ impl Sender<'_, '_> {
             size.map(|look| (file, look))
         });
         let (mut data, look) = match opened {
-            Ok((data, look)) if look.is_file() || o.copy_devices => (data, look),
+            Ok((data, look)) if look.is_file() || o.copy_devices && look.is_device() => (data, look),
             result => {
                 let full = root.tree.full(&name);
                 match result {
@@ -481,7 +493,7 @@ impl Sender<'_, '_> {
             Self::echo(sent, w, a, &asked, values.as_deref());
             head.write(w);
         });
-        let size = if look.is_file() { look.size.max(0) as u64 } else { u64::MAX };
+        let size = if look.is_file() { look.size } else { file.size }.unsigned_abs();
         let packed = |e: io::Error| Quit::saying(12, "token.c(677)", format!("rsync: cannot pack data: {e}"));
         self.packer.start().map_err(packed)?;
         let mut sum = Running::whole(a);
@@ -490,13 +502,18 @@ impl Sender<'_, '_> {
         } else {
             self.compared(&mut data, size, asked.flags & item::BASE != 0, &mut sum)?
         };
+        // A file that ends ahead of its size is no whole one.
+        let result = result.and_then(|done| if done < size { Err(io::Error::from_raw_os_error(NO_DATA)) } else { Ok(()) });
         let mut sum = sum.finish();
         if let Err(e) = result {
             // The receiver must not take this for the file.
             sum.iter_mut().for_each(|b| *b = !*b);
             let full = self.source.roots[usize::from(file.root)].tree.full(&name);
             self.say.io_error.fetch_or(IO_ANY, Relaxed);
-            self.say.lost("sender", "read errors mapping", Some(&full), &e);
+            self.say.failed.store(1, Relaxed);
+            let (reason, number) = (bu_sys::errno::reason(&e), e.raw_os_error().unwrap_or(0));
+            let text = format!("rsync: [sender] read errors mapping \"{}\": {reason} ({number})\n", Shown(&full));
+            self.say.error(text.as_bytes());
         }
         let packer = &mut self.packer;
         self.out.put(|w| {
@@ -512,13 +529,13 @@ impl Sender<'_, '_> {
             if !matches!(a.sum, Sum::None | Sum::OldMd4) {
                 line.sum = &sum;
             }
-            report.copied(self.say, line.name, file.size.max(0) as u64, all - place, all, more);
+            report.copied(self.say, line.name, file.size.unsigned_abs(), all - place, all, more);
             report.after(self.say, &line);
         }
         Ok(())
     }
-    /// Send all of a file, or what is behind the old one's size.
-    fn whole(&mut self, data: &mut File, size: u64, adds: bool, sum: &mut Running) -> Result<io::Result<()>, Quit> {
+    /// Send all of a file, or what is behind the old one's size. Gives how far it came.
+    fn whole(&mut self, data: &mut File, size: u64, adds: bool, sum: &mut Running) -> Result<io::Result<u64>, Quit> {
         let mut done = 0;
         if adds && self.sums.head.count > 0 {
             let head = self.sums.head;
@@ -526,9 +543,11 @@ impl Sender<'_, '_> {
             if self.a.protocol < 30 || self.o.append > 1 {
                 let mut start = (&*data).take(old);
                 loop {
+                    self.out.bulk()?;
                     match start.read(&mut self.bytes) {
                         Ok(0) => break,
                         Ok(n) => sum.add(&self.bytes[..n]),
+                        Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
                         Err(e) => return Ok(Err(e)),
                     }
                 }
@@ -545,14 +564,14 @@ impl Sender<'_, '_> {
                 let result = self.out.put(|w| {
                     let head = w.0.len();
                     w.int(0);
-                    w.0.reserve(part as usize);
+                    w.0.reserve(PIECE);
                     let result = (&*data).take(part).read_to_end(&mut w.0);
                     let at = head + 4;
                     let n = w.0.len() - at;
                     if n == 0 {
                         w.0.truncate(head);
                     } else {
-                        w.0[head..at].copy_from_slice(&(n as i32).to_le_bytes());
+                        w.0[head..at].copy_from_slice(&number(n).to_le_bytes());
                         sum.add(&w.0[at..]);
                     }
                     result.map(|_| n)
@@ -587,12 +606,12 @@ impl Sender<'_, '_> {
                 }
             }
         }
-        Ok(Ok(()))
+        Ok(Ok(done))
     }
     /// Send what differs from the old file, which is an OTHER one than the one that is written.
     fn compared(
         &mut self, data: &mut File, size: u64, other: bool, sum: &mut Running,
-    ) -> Result<io::Result<()>, Quit> {
+    ) -> Result<io::Result<u64>, Quit> {
         let (out, packer) = (self.out, &mut self.packer);
         let (mut literal, mut matched) = (0, 0);
         let mut report = self.report.as_deref_mut();
@@ -621,7 +640,7 @@ impl Sender<'_, '_> {
         let result = delta::compare(data, &self.sums, self.a, in_place, sum, &mut self.hits, &mut tell)?;
         self.literal += literal;
         self.matched += matched;
-        Ok(result)
+        Ok(result.map(|()| literal + matched))
     }
 }
 /// The name of a source as `%f` shows it.
