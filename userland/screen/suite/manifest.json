@@ -2010,6 +2010,11 @@
           "any_col": true
         },
         {
+          "wait": "typed",
+          "row": 2,
+          "col": 1
+        },
+        {
           "screen": true,
           "ink": true
         },
