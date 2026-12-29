@@ -340,6 +340,10 @@ pub struct Editor {
     wrong: Vec<Vec<u8>>,
     /// What :echo says, while :echon can add to it, and the highlight group for it.
     echoing: Option<Vec<u8>>,
+    /// How much of that the screen has already.
+    told: std::cell::Cell<usize>,
+    /// Whether the command that runs has said what `echoed` has.
+    has_echoed: bool,
     echo_look: Option<Vec<u8>>,
     /// Where the parts of that text start, each with the group of its look, and the last text
     /// that was written with them.
@@ -745,6 +749,7 @@ impl Editor {
             self.forget_modifiers();
         }
         let first = !self.running && self.sources.is_empty();
+        self.has_echoed &= !first;
         self.grouped(|editor| {
             let result = editor.execute(line, input, out);
             if !first {
@@ -931,9 +936,21 @@ impl Editor {
         if interrupted() {
             return Err("Interrupted");
         }
+        if self.echoing.is_some() && interrupt::is_long() {
+            self.tell_pending();
+        }
         match self.aborted {
             true => Err(REFUSED),
             false => Ok(()),
+        }
+    }
+    /// Show what :echo said before a command that takes its time.
+    fn tell_pending(&self) {
+        let text = self.echoing.as_deref().unwrap_or_default();
+        if self.told.replace(text.len()) != text.len() && self.ask && !self.capturing {
+            if let Some(asker) = &self.asker {
+                asker.tell(&seen(text));
+            }
         }
     }
     pub fn run(&mut self, input: &mut dyn BufRead, out: &mut dyn Write) -> Result<()> {

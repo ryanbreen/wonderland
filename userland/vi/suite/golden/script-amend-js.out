@@ -1,0 +1,134 @@
+before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 24 4 visible true
+1|import { readFile, writeFile } from "node:fs/promises";
+style 1 1 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 1 8 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 1 10 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 1 30 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 1 32 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 1 37 (Color { r: 224, g: 91, b: 91 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 1 55 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 2 1 blank Color { r: 30, g: 30, b: 40 }
+3|const path = process.env.STORE || "store.json";
+style 3 1 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 3 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 3 21 (Color { r: 204, g: 204, b: 204 }, Color { r: 255, g: 255, b: 120 }, false, false, false)
+style 3 22 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 3 25 (Color { r: 204, g: 204, b: 204 }, Color { r: 255, g: 255, b: 120 }, false, false, false)
+style 3 26 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 3 35 (Color { r: 224, g: 91, b: 91 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 3 41 (Color { r: 224, g: 91, b: 91 }, Color { r: 255, g: 255, b: 120 }, false, false, false)
+style 3 42 (Color { r: 224, g: 91, b: 91 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 3 47 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 4 1 blank Color { r: 30, g: 30, b: 40 }
+5|// All changes go through here.
+style 5 1 (Color { r: 79, g: 136, b: 222 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 5 31 (Color { r: 79, g: 136, b: 222 }, Color { r: 255, g: 255, b: 120 }, false, false, false)
+style 5 32 blank Color { r: 30, g: 30, b: 40 }
+6|export class Store {
+style 6 1 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 6 14 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 6 20 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+7|    constructor(name, options = {}) {
+style 7 1 blank Color { r: 30, g: 30, b: 40 }
+style 7 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 7 33 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 7 35 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 7 37 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+8|        this.name = name;
+style 8 1 blank Color { r: 30, g: 30, b: 40 }
+style 8 9 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 8 13 (Color { r: 204, g: 204, b: 204 }, Color { r: 255, g: 255, b: 120 }, false, false, false)
+style 8 14 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+9|        this.name = name
+style 9 1 blank Color { r: 30, g: 30, b: 40 }
+style 9 9 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 9 13 (Color { r: 204, g: 204, b: 204 }, Color { r: 255, g: 255, b: 120 }, false, false, false)
+style 9 14 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+10|        this.items = new Map();
+style 10 1 blank Color { r: 30, g: 30, b: 40 }
+style 10 9 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 10 13 (Color { r: 204, g: 204, b: 204 }, Color { r: 255, g: 255, b: 120 }, false, false, false)
+style 10 14 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 10 22 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 10 26 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+11|        this.limit = options.limit ?? 100;
+style 11 1 blank Color { r: 30, g: 30, b: 40 }
+style 11 9 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 11 13 (Color { r: 204, g: 204, b: 204 }, Color { r: 255, g: 255, b: 120 }, false, false, false)
+style 11 14 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 11 29 (Color { r: 204, g: 204, b: 204 }, Color { r: 255, g: 255, b: 120 }, false, false, false)
+style 11 30 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 11 39 (Color { r: 224, g: 91, b: 91 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 11 42 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+12|    }
+style 12 1 blank Color { r: 30, g: 30, b: 40 }
+style 12 5 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 13 1 blank Color { r: 30, g: 30, b: 40 }
+14|    async load() {
+style 14 1 blank Color { r: 30, g: 30, b: 40 }
+style 14 5 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 14 11 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 14 18 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+15|        const text = await readFile(path, "utf8");
+style 15 1 blank Color { r: 30, g: 30, b: 40 }
+style 15 9 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 15 15 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 15 22 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 15 28 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 15 43 (Color { r: 224, g: 91, b: 91 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 15 49 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+16|        for (const [key, value] of Object.entries(JSON.parse(text))) {
+style 16 1 blank Color { r: 30, g: 30, b: 40 }
+style 16 9 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 16 13 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 16 14 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 16 20 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 16 21 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 16 31 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 16 33 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 16 36 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 16 42 (Color { r: 204, g: 204, b: 204 }, Color { r: 255, g: 255, b: 120 }, false, false, false)
+style 16 43 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 16 55 (Color { r: 204, g: 204, b: 204 }, Color { r: 255, g: 255, b: 120 }, false, false, false)
+style 16 56 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 16 70 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+17|            this.items.set(key, value);
+style 17 1 blank Color { r: 30, g: 30, b: 40 }
+style 17 13 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 17 17 (Color { r: 204, g: 204, b: 204 }, Color { r: 255, g: 255, b: 120 }, false, false, false)
+style 17 18 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 17 23 (Color { r: 204, g: 204, b: 204 }, Color { r: 255, g: 255, b: 120 }, false, false, false)
+style 17 24 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+18|        }
+style 18 1 blank Color { r: 30, g: 30, b: 40 }
+style 18 9 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+19|        return this;
+style 19 1 blank Color { r: 30, g: 30, b: 40 }
+style 19 9 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 19 16 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 19 20 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+20|    }
+style 20 1 blank Color { r: 30, g: 30, b: 40 }
+style 20 5 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 21 1 blank Color { r: 30, g: 30, b: 40 }
+22|    add(key, value) {
+style 22 1 blank Color { r: 30, g: 30, b: 40 }
+style 22 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 22 21 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+23| store.js[+]   CWD: 1   Line: 1  Column: 1
+style 23 1 blank Color { r: 204, g: 204, b: 204 }
+style 23 2 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, true)
+24|:q!
+style 24 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0

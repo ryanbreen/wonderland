@@ -528,6 +528,26 @@ impl Asks for Console {
         let lines = asked.iter().map(|line| String::from_utf8_lossy(line));
         (agreed, lines.map(|line| line + "\n").collect())
     }
+    fn tell(&self, text: &[u8]) {
+        let show = || {
+            let mut parts = self.parts()?;
+            let (rows, cols) = parts.tty.size();
+            let mut screen = parts.drawn.clone();
+            screen.resize(rows, Vec::new());
+            screen.pop();
+            screen.extend(
+                text.split(|&b| b == b'\n')
+                    .map(|line| one_row(line, 0, cols)),
+            );
+            screen.drain(..screen.len() - rows);
+            match &mut parts.screen {
+                Some(display) => display.draw_at(rows, cols, &screen, rows, 1),
+                None => Ok(()),
+            }
+        };
+        // A terminal that is gone ends the program at its next key.
+        let _: io::Result<()> = show();
+    }
     fn stay(&self) {
         self.stays.set(true);
     }

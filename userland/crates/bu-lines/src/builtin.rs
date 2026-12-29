@@ -1904,6 +1904,7 @@ impl Editor {
     fn output_of(&mut self, command: &[u8], input: &[u8]) -> Result<Vec<u8>> {
         self.unrestricted()?;
         self.expect_changes();
+        self.tell_pending();
         let (mut reader, writer) = io::pipe().map_err(|_| "Cannot open filter pipe")?;
         let errors = writer
             .try_clone()

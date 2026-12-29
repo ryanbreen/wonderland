@@ -1441,6 +1441,9 @@ impl Editor {
                     b"m" => given,
                     _ => return Err(self.blame(rest, "Not an argument")),
                 };
+                if let Some(asker) = self.asker.as_ref().filter(|_| self.has_echoed && self.ask) {
+                    asker.tell(&self.echoed.0);
+                }
                 super::sleep(time);
             }
             More::Character => self.note = self.character(here.0, self.cursor),

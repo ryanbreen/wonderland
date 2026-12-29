@@ -832,6 +832,7 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                     console,
                 };
                 console.stays.set(false);
+                vi.ended = false;
                 bu_lines::begin_work();
                 match key {
                     Some(key) => vi.key(key, &mut out),
@@ -888,7 +889,9 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                     }
                 } else if parts.screen.is_some() && !out.text.is_empty() {
                     let mut text = since_redraw(std::mem::take(&mut out.text));
-                    if std::mem::take(&mut vi.noted) && !vi.editor.table {
+                    // Measured: after what a script said, nothing says that Ctrl-C ended it.
+                    vi.ended = vi.message == b"Interrupted";
+                    if std::mem::take(&mut vi.noted) && !vi.editor.table && !vi.ended {
                         text.extend_from_slice(&vi.message);
                     }
                     vi.print(&text, rows);
@@ -948,7 +951,8 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                 if let Some(active) = &mut parts.screen {
                     active.invalidate();
                     // What it interrupted has said so.
-                    if vi.inserting || vi.message != b"Interrupted" {
+                    let ended = std::mem::take(&mut vi.ended) || vi.message == b"Interrupted";
+                    if vi.inserting || !ended {
                         ring = !vi.inserting;
                         drop(own);
                         vi.key(Key::Byte(3), &mut io::sink());

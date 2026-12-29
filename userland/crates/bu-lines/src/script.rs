@@ -976,6 +976,7 @@ impl Editor {
     }
     /// Write what :echo said last.
     pub(crate) fn say_pending(&mut self, out: &mut dyn Write) -> Result<()> {
+        self.told.set(0);
         let Some(mut text) = self.echoing.take() else {
             return Ok(());
         };
@@ -984,6 +985,7 @@ impl Editor {
             self.echo_marks.clear();
             return Ok(());
         }
+        self.has_echoed = true;
         self.echoed = (seen(&text).into(), std::mem::take(&mut self.echo_marks));
         text.push(b'\n');
         let written = self.written.clone();

@@ -170,6 +170,8 @@ pub struct Visual {
     pub(crate) picked: String,
     /// The message comes after what the command printed.
     pub(crate) noted: bool,
+    /// Ctrl-C ended the last command, and its own message is on the message line.
+    pub(crate) ended: bool,
     /// The message is only what was typed, which the screen loses when it scrolls.
     pub(crate) typed: bool,
     /// A command line started where the output of a command was, so that the whole screen
