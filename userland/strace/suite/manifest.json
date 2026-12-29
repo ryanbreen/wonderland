@@ -159,10 +159,10 @@
         "-e",
         "trace=madvise,mlock,msync",
         "calls",
-        "madvise 0x10000000 4096 4",
+        "madvise 0x700000000000 4096 4",
         "madvise 0 4096 999",
-        "mlock 0x10000000 4096",
-        "msync 0x10000000 4096 5"
+        "mlock 0x700000000000 4096",
+        "msync 0x700000000000 4096 5"
       ],
       "source": "gnu",
       "fixture": "files"
@@ -175,7 +175,7 @@
         "calls",
         "prlimit64 0 7 {8:64 8:64} 0",
         "prlimit64 0 7 0 *16",
-        "prlimit64 0 4 {8:0 8:-1} 0"
+        "prlimit64 0 10 {8:0 8:-1} 0"
       ],
       "source": "gnu",
       "fixture": "files"
@@ -289,7 +289,8 @@
         "ioctl 1 0x5401 *64",
         "ioctl 1 0x541b *8",
         "ioctl 1 0x5421 {4:1}",
-        "ioctl 1 0x12345678 5"
+        "ioctl 1 0x12345678 5",
+        "exit_group 0"
       ],
       "source": "gnu",
       "fixture": "files"
@@ -686,6 +687,54 @@
       "fixture": "files"
     },
     {
+      "id": "call-limit-threads",
+      "argv": [
+        "-qqq",
+        "-f",
+        "-c",
+        "-U",
+        "name,calls,errors",
+        "--syscall-limit=1",
+        "-e",
+        "trace=dup,close",
+        "-e",
+        "inject=close:error=EIO:delay_enter=300ms",
+        "calls",
+        "thread [",
+        "close 77",
+        "]",
+        "spin 100",
+        "dup 99",
+        "join"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "connect-again",
+      "argv": [
+        "-yy",
+        "-e",
+        "trace=write",
+        "calls",
+        "socket 2 1 0",
+        "socket 2 1 0",
+        "socket 2 1 0",
+        "bind 3 {2:2 2:0x214e 4:0x0100007f 8:0} 16",
+        "bind 4 {2:2 2:0x224e 4:0x0100007f 8:0} 16",
+        "bind 5 {2:2 2:0x234e 4:0x0100007f 8:0} 16",
+        "listen 3 5",
+        "listen 4 5",
+        "connect 5 {2:2 2:0x214e 4:0x0100007f 8:0} 16",
+        "write 5 \"a\" 1",
+        "connect 5 {2:0 2:0 4:0 8:0} 16",
+        "connect 5 {2:2 2:0x224e 4:0x0100007f 8:0} 16",
+        "write 5 \"b\" 1"
+      ],
+      "source": "manual",
+      "fixture": "files"
+    },
+    {
       "id": "exit-status",
       "argv": [
         "-e",
@@ -874,6 +923,7 @@
         "close 98",
         "]",
         "join",
+        "spin 30",
         "close 99"
       ],
       "source": "gnu",

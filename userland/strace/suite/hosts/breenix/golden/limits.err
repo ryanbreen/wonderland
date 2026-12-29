@@ -1,0 +1,5 @@
+prlimit64(0, RLIMIT_STACK, NULL, {rlim_cur=2048*1024, rlim_max=RLIM64_INFINITY}) = 0
+prlimit64(0, RLIMIT_NOFILE, {rlim_cur=64, rlim_max=64}, NULL) = 0
+prlimit64(0, RLIMIT_NOFILE, NULL, {rlim_cur=64, rlim_max=64}) = 0
+prlimit64(0, RLIMIT_LOCKS, {rlim_cur=0, rlim_max=RLIM64_INFINITY}, NULL) = 0
++++ exited with 0 +++

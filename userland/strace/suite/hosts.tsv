@@ -146,3 +146,9 @@ call-limit-delayed	macos-unsupported	host lacks the facility
 call-limit-delayed	freebsd-unsupported	host lacks the facility
 other-size	macos-unsupported	host lacks the facility
 other-size	freebsd-unsupported	host lacks the facility
+call-limit-threads	macos-unsupported	host lacks the facility
+call-limit-threads	freebsd-unsupported	host lacks the facility
+connect-again	macos-unsupported	host lacks the facility
+connect-again	freebsd-unsupported	host lacks the facility
+limits	golden	breenix
+signals-masked	golden	breenix

@@ -21,7 +21,7 @@ and times are tokens in the goldens.
 | `reads`, `string-*`, `escapes`, `hex-*`, `errors` | Strings, where they are cut, and the errors |
 | `open-flags`, `file-status`, `directory-calls`, `descriptors`, `vectors`, `arrays-cut`, `attribute-size`, `ioctls` | Files |
 | `times`, `memory`, `limits`, `signals-masked`, `select`, `epoll` | Structures and sets |
-| `addresses`, `socket-options`, `sockets`, `netlink`, `netlink-errors` | Sockets. Results are injected, so that no case needs a network |
+| `addresses`, `socket-options`, `sockets`, `connect-again`, `netlink`, `netlink-errors` | Sockets. Results are injected or loopback is used, so that no case needs a network |
 | `exec-*`, `raw`, `constants-verbose`, `structures-off`, `column`, `paths`, `devices`, `dumps`, `dumps-messages`, `times-*` | The options for how a value or a line looks |
 | `class-file`, `expression`, `old-names`, `other-size`, `path-only`, `only-*`, `call-limit*`, `quiet-exit` | The options for what is shown |
 | `fault*`, `made-up-result`, `poke`, `signal*` | Changed calls, and signals |
@@ -29,6 +29,9 @@ and times are tokens in the goldens.
 | `counts*`, `output-*` | The tables, and where the trace goes |
 | `exit-status`, `nothing-to-do`, `no-*`, `bad-*`, `both-tables`, `separate-without-file` | The exit status, and what is refused |
 | `help`, `version` | Our own words, written by hand |
+
+On Breenix, a program's start asks for the limit of its stack and for its signal mask. So
+the first line of `limits` and `signals-masked` is another one there, in `hosts/breenix/golden`.
 
 macOS and FreeBSD have no ptrace(2) of this form. Only the cases about the command line
 itself run there.

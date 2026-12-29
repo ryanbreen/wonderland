@@ -679,6 +679,9 @@ impl<'a> Tracer<'a> {
             Point::None => self.go(id, Until::Call, 0),
         }
     }
+    fn is_limit_reached(&self) -> bool {
+        self.config.limit.is_some_and(|limit| self.calls >= limit)
+    }
     fn after_call(&mut self, id: i32, signal: i32) {
         let mut is_waiting = self.threads.get(&id).is_some_and(|thread| thread.waits.is_some());
         if self.is_leaving {
@@ -690,7 +693,7 @@ impl<'a> Tracer<'a> {
             }
             return;
         }
-        if self.config.limit.is_some_and(|limit| self.calls >= limit) {
+        if self.is_limit_reached() {
             if self.config.quiet & quiet::ATTACH == 0 {
                 say(format_args!("System call limit has been reached, detaching tracees"));
             }
@@ -745,7 +748,11 @@ impl<'a> Tracer<'a> {
             self.show.turn_to(id);
             is_shown = signature.is_some_and(|signature| self.concerns(id, signature, &arguments));
         }
+        let connects = signature.is_some_and(|signature| signature.name == "connect");
         if !is_shown {
+            if connects {
+                self.forget_peer(id, &arguments);
+            }
             return 0;
         }
         let mut injection = None;
@@ -814,6 +821,10 @@ impl<'a> Tracer<'a> {
                 call.held = Some(std::mem::take(&mut self.show.text));
             }
         }
+        if connects {
+            // Only now, because the line of the call has the peer that the socket had before it.
+            self.forget_peer(id, &arguments);
+        }
         if let Some(index) = injection {
             call.is_delayed = self.config.injections[index].delay_enter.is_some();
             let is_filtered = matches!(place.point, Point::Start { filtered: true, .. });
@@ -823,6 +834,11 @@ impl<'a> Tracer<'a> {
             thread.call = Some(call);
         }
         0
+    }
+
+    fn forget_peer(&mut self, id: i32, arguments: &[u64; 6]) {
+        self.show.thread = id;
+        self.show.forget_peer(arguments[0] as i32);
     }
 
     /// Change what an injection changes where a call begins.
@@ -885,6 +901,13 @@ impl<'a> Tracer<'a> {
             call.is_poked |= poke(id, &injection.poke_exit, &call.arguments);
             outcome = self.tamper_end(id, injection, outcome);
             call.is_delayed |= injection.delay_exit.is_some();
+        }
+        if self.is_limit_reached() {
+            // Another thread came first, and this one was only let finish its delay. It is let go of inside its call.
+            if let Some(thread) = self.threads.get_mut(&id) {
+                thread.call = Some(call);
+            }
+            return;
         }
         let signature = self.signature(&call);
         let wall = match (now, call.start) {

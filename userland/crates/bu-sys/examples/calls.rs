@@ -1,4 +1,4 @@
-//! Makes the system calls that its arguments name, for the suite of strace, on Linux.
+//! Makes the system calls that its arguments name, for the suite of strace, on Linux and Breenix.
 //!
 //! Each argument is a call and what it takes: `calls 'openat -100 "f" 0' 'read $0 *8 8' 'close $0'`.
 //! A name is one of the table of strace, or the number itself. What a call takes is
@@ -13,12 +13,12 @@
 //! The memory starts at the same address in every run. `fork [` and `thread [` run the calls up to `]` in a
 //! child or a thread, and go on at once, `join` waits for the threads, and `spin MS` sleeps.
 fn main() {
-    #[cfg(target_os = "linux")]
-    linux::main();
+    #[cfg(any(target_os = "linux", target_os = "breenix"))]
+    system::main();
 }
 
-#[cfg(target_os = "linux")]
-mod linux {
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+mod system {
     use std::ffi::c_long;
 
     extern "C" {
@@ -28,7 +28,8 @@ mod linux {
         fn _exit(status: i32) -> !;
     }
 
-    const START: usize = 0x1000_0000;
+    /// Free in every program, and where Breenix lets a program choose an address itself.
+    const START: usize = 0x7000_0000_0000;
     const LENGTH: usize = 0x100_0000;
 
     /// The memory for what calls point to, and what each call returned.
@@ -192,7 +193,7 @@ mod linux {
 
     pub fn main() {
         // PROT_READ | PROT_WRITE, and MAP_PRIVATE | MAP_FIXED | MAP_ANONYMOUS.
-        // SAFETY: nothing of the program lies at this low address, which mmap(2) is asked for.
+        // SAFETY: nothing of the program lies at this address, which mmap(2) is asked for.
         let at = unsafe { mmap(START as *mut u8, LENGTH, 3, 0x32, -1, 0) };
         assert_eq!(at as usize, START);
         let calls: Vec<String> = std::env::args().skip(1).collect();

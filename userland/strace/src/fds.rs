@@ -8,8 +8,8 @@ use std::collections::HashMap;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
-/// What was found out about sockets, by the numbers of their inodes: the addresses of those that have a peer for good, and
-/// the kinds of netlink.
+/// What was found out about sockets, by the numbers of their inodes: the addresses of those that have a peer until the
+/// next connect(2), and the kinds of netlink.
 #[derive(Default)]
 pub struct Facts {
     connected: HashMap<u64, Vec<u8>>,
@@ -103,6 +103,25 @@ impl Show<'_> {
         found
     }
 
+    /// The program calls connect(2), which can end the connection of a TCP socket or give it another peer.
+    pub fn forget_peer(&mut self, fd: i32) {
+        if self.facts.connected.is_empty() {
+            return;
+        }
+        match std::fs::read_link(format!("/proc/{}/fd/{fd}", self.thread)) {
+            Ok(target) => {
+                if let Some(inode) = numbered(target.as_os_str().as_bytes(), b"socket:[") {
+                    self.facts.connected.remove(&inode);
+                }
+            }
+            Err(_) => self.facts.connected.clear(),
+        }
+    }
+    /// Whether strace hears of each connect(2). Under --seccomp-bpf only the calls that are shown stop.
+    fn sees_connect(&self) -> bool {
+        !self.config.filter || bu_calls::number("connect").is_some_and(|number| self.config.traced.has(true, number))
+    }
+
     /// A path in angle brackets, with the number of a device in it.
     fn object(&mut self, name: &[u8], link: Option<&Path>) {
         use std::os::unix::fs::FileTypeExt;
@@ -166,7 +185,7 @@ impl Show<'_> {
         };
         let address = address.unwrap_or_else(|| inode.to_string().into_bytes());
         let text = [&kind[..], b":[", &address, b"]"].concat();
-        if stays {
+        if stays && self.sees_connect() {
             self.facts.connected.insert(inode, text.clone());
         }
         text
@@ -205,7 +224,8 @@ fn numbered(name: &[u8], kind: &[u8]) -> Option<u64> {
     std::str::from_utf8(digits).ok()?.parse().ok()
 }
 
-/// The address of a socket, and whether it stays: that of a TCP connection does, and a UDP socket can be connected again.
+/// The address of a socket, and whether it stays until connect(2): that of a TCP connection does, and a UDP socket gets
+/// one from bind(2) and its first message as well.
 fn internet(sockets: &Sockets, inode: u64) -> (Option<Vec<u8>>, bool) {
     const ESTABLISHED: u8 = 1;
     let Some(Socket::Inet(socket)) = sockets.numbered(inode) else {

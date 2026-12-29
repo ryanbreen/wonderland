@@ -241,7 +241,8 @@ errors inside of errors are shown to a depth of 32, and then in hexadecimal.
 .PP
 Some things are not as in the original on purpose. \-e read and \-e write show no more than the call had room for,
 where the original goes on into the memory behind it, and an empty part of a vector does not end what they show. A UDP
-socket is shown with the peer that it has now, and not with its first one. \-c counts calls whose numbers have no
+socket is shown with the peer that it has now, and not with its first one, and so is a TCP socket that was
+disconnected and connected again. \-c counts calls whose numbers have no
 names, as syscall_0x1f4. After 4096 different ones the others are counted together, as syscall_0xffffffff.
 With \-\-seccomp\-bpf, the signals of \-e inject reach the program at the end of the call. With \-D, a command that
 \-o names is a child of strace and not of the program, which would wait for it.
@@ -249,8 +250,9 @@ With \-\-seccomp\-bpf, the signals of \-e inject reach the program at the end of
 strace says once that the trace cannot be written, and then lets the program run on. Its status is 1.
 The original says it for each write, and its status is that of the program.
 .SH HOSTS
-strace works on Linux, for x86\-64 and ARM64. It needs ptrace(2) in the form that Linux has. On macOS, FreeBSD, and
-Breenix it reads its options, says that the system cannot trace programs, and exits with status 1.
+strace works on Linux and Breenix, for x86\-64 and ARM64. It needs ptrace(2) in the form that Linux has. On macOS,
+FreeBSD, and a Breenix older than its ptrace(2), it reads its options, says that the system cannot trace programs, and
+exits with status 1.
 .SH EXAMPLES
 See which files a program looks for, and which it does not find.
 .EX

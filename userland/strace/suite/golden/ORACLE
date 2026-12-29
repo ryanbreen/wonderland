@@ -46,6 +46,8 @@ only-good	sha256:bf9e587bca6fa9665917142d34396bd48d159ee246578831d21c279db6d08f7
 only-failed	sha256:bf9e587bca6fa9665917142d34396bd48d159ee246578831d21c279db6d08f73 strace	strace 6.13+ds-1
 call-limit	sha256:bf9e587bca6fa9665917142d34396bd48d159ee246578831d21c279db6d08f73 strace	strace 6.13+ds-1
 call-limit-delayed	sha256:bf9e587bca6fa9665917142d34396bd48d159ee246578831d21c279db6d08f73 strace	strace 6.13+ds-1
+call-limit-threads	sha256:bf9e587bca6fa9665917142d34396bd48d159ee246578831d21c279db6d08f73 strace	strace 6.13+ds-1
+connect-again	sha256:bf9e587bca6fa9665917142d34396bd48d159ee246578831d21c279db6d08f73 strace	strace 6.13+ds-1; manual: the reference prints the first peer, port 20001, in both lines; ours asks again after connect(2)
 exit-status	sha256:bf9e587bca6fa9665917142d34396bd48d159ee246578831d21c279db6d08f73 strace	strace 6.13+ds-1
 quiet-exit	sha256:bf9e587bca6fa9665917142d34396bd48d159ee246578831d21c279db6d08f73 strace	strace 6.13+ds-1
 fault	sha256:bf9e587bca6fa9665917142d34396bd48d159ee246578831d21c279db6d08f73 strace	strace 6.13+ds-1
