@@ -88,6 +88,7 @@ project	net-tools	https://sourceforge.net/projects/net-tools/files/	net-tools
 project	iputils	https://github.com/iputils/iputils/releases	iputils-arping iputils-clockdiff iputils-ping iputils-tracepath
 project	GNU Inetutils	https://ftp.gnu.org/gnu/inetutils/	inetutils-ftp inetutils-ftpd inetutils-inetd inetutils-syslogd inetutils-telnet inetutils-telnetd
 project	traceroute	https://sourceforge.net/projects/traceroute/files/traceroute/	traceroute
+project	wtmpdb	https://github.com/thkukuk/wtmpdb/releases	wtmpdb
 project	BIND 9	https://downloads.isc.org/isc/bind9/	bind9-dnsutils bind9-host
 project	whois	https://tracker.debian.org/pkg/whois	whois
 project	OpenBSD netcat	https://tracker.debian.org/pkg/netcat-openbsd	netcat-openbsd
@@ -185,7 +186,6 @@ absent	irqtop	Fedora Rawhide. Debian 13's util-linux packages do not have it, an
 absent	getino	Debian testing (forky). It is new in util-linux 2.42.
 absent	lsclocks	Debian unstable. Debian 13's util-linux packages do not have it.
 absent	hugetop	openSUSE Tumbleweed. Debian 13's procps does not have it.
-absent	last	Debian 12. Debian 13's `last`, in `wtmpdb`, is another program.
 absent	lastb mesg utmpdump write	Debian 12. Debian 13's util-linux packages do not have it.
 absent	faillog groupmems lastlog	Debian 12. Debian 13's shadow-utils packages do not have it.
 absent	klogd	Alpine Linux 3.20. Debian 13 has no sysklogd package, and its `klogd` is BusyBox's.

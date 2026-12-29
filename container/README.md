@@ -74,7 +74,7 @@ that made them.
 - `tones` is left out: it plays only on Breenix.
 - These have no original beside them, because Debian 13 has no such program or not for
   this processor: `addpart`, `bsh`, `delpart`, `faillog`, `getino`, `groupmems`, `hugetop`,
-  `i386`, `irqtop`, `klogd`, `last`, `lastb`, `lastlog`, `logoutd`, `lsclocks`, `mesg`,
+  `i386`, `irqtop`, `klogd`, `lastb`, `lastlog`, `logoutd`, `lsclocks`, `mesg`,
   `psh`, `resizecons`, `setpgid`, `uname26`, `utmpdump`, `write`, and `x86_64`. On x86-64,
   `i386`, `resizecons`, and `x86_64` have one.
 - The originals of `crond` and `cronnext` are unpacked in `/usr/lib/debian`, and

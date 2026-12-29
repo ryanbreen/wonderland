@@ -1176,6 +1176,7 @@ dependencies = [
  "bu-opt",
  "bu-pcre",
  "bu-proc",
+ "bu-sqlite",
  "bu-sys",
  "bu-syslog",
  "bu-table",
@@ -1205,6 +1206,10 @@ dependencies = [
  "printf",
  "test",
 ]
+
+[[package]]
+name = "bu-sqlite"
+version = "0.1.0"
 
 [[package]]
 name = "bu-ssh"
@@ -3356,6 +3361,7 @@ version = "0.1.1"
 dependencies = [
  "bu-dns",
  "bu-opt",
+ "bu-sqlite",
  "bu-sys",
  "bu-time",
  "bu-utmp",

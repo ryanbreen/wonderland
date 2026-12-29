@@ -429,7 +429,6 @@ Disks, mounts, logins, namespaces, scheduling, and more.
 - [`ipcs`](ipcs.md): List the System V objects that processes use to communicate
 - [`irqtop`](irqtop.md): Watch how often each interrupt comes
 - [`isosize`](isosize.md): Measure an ISO 9660 volume
-- [`last`](last.md): List past sessions
 - [`lastb`](lastb.md): List failed logins
 - [`linux32`](setarch.md): Run a program with another execution domain or personality flags
 - [`linux64`](setarch.md): Run a program with another execution domain or personality flags
@@ -691,7 +690,7 @@ Locales, time zones, and system queries.
 
 ## Networking
 
-[curl](#curl) · [GNU Wget](#gnu-wget) · [nginx](#nginx) · [Certbot](#certbot) · [OpenSSH](#openssh) · [iproute2](#iproute2) · [net-tools](#net-tools) · [iputils](#iputils) · [traceroute](#traceroute) · [GNU Inetutils](#gnu-inetutils) · [BIND 9](#bind-9) · [whois](#whois) · [OpenBSD netcat](#openbsd-netcat) · [socat](#socat) · [tftp-hpa](#tftp-hpa) · [hostname](#hostname) · [ifupdown](#ifupdown) · [ipcalc-ng](#ipcalc-ng) · [NTPsec](#ntpsec) · [rdate](#rdate) · [Sendmail](#sendmail)
+[curl](#curl) · [GNU Wget](#gnu-wget) · [nginx](#nginx) · [Certbot](#certbot) · [OpenSSH](#openssh) · [iproute2](#iproute2) · [net-tools](#net-tools) · [iputils](#iputils) · [traceroute](#traceroute) · [wtmpdb](#wtmpdb) · [GNU Inetutils](#gnu-inetutils) · [BIND 9](#bind-9) · [whois](#whois) · [OpenBSD netcat](#openbsd-netcat) · [socat](#socat) · [tftp-hpa](#tftp-hpa) · [hostname](#hostname) · [ifupdown](#ifupdown) · [ipcalc-ng](#ipcalc-ng) · [NTPsec](#ntpsec) · [rdate](#rdate) · [Sendmail](#sendmail)
 
 ### curl
 
@@ -750,6 +749,10 @@ Locales, time zones, and system queries.
 ### traceroute
 
 - [`traceroute`](traceroute.md): Show the routers on the way to a host
+
+### wtmpdb
+
+- [`last`](last.md): List past sessions
 
 ### GNU Inetutils
 

@@ -4,14 +4,14 @@
 
 List past sessions.
 
-Compared with **util-linux 2.38.1** in all of its [23 test cases](../../userland/last/suite).
+Compared with **util-linux 2.38.1** in 22 and with **wtmpdb 0.73.0** in 6 of its [28 test cases](../../userland/last/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
 > [!NOTE]
-> **What's missing:** The newer login databases of Debian 13, `wtmpdb` and `lastlog2`.
+> See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Times](#times) · [States](#states) · [Where it works](#where-it-works) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Times](#times) · [States](#states) · [Database](#database) · [Where it works](#where-it-works) · [Related](#related)
 
 ## Examples
 
@@ -27,7 +27,9 @@ last -n 5 -F
 last [OPTION]... [USER|TTY]...
 ```
 
-Read `/var/log/wtmp` and pair sessions with logout or system events. Show newest records first. Match any supplied login name or terminal. A record that is cut off at the end of the file is passed over, and those before it are shown. The original shows none of them. When the log ends within an entry, as it can after a crash, the whole entries before it are shown.
+Show the logins and the boots of this system, the newest first. When there is a database of wtmpdb(8) in `/var/log/wtmp.db`, as on Debian 13, they come from it. Without one, last reads `/var/log/wtmp` and pairs sessions with logout or system events. Match any supplied login name or terminal. In a database the name of the terminal has to be whole: tty1, and not 1.
+
+A record of `/var/log/wtmp` that is cut off at the end of the file is passed over, and those before it are shown. The original shows none of them. When the log ends within an entry, as it can after a crash, the whole entries before it are shown.
 
 ## Options
 
@@ -35,7 +37,7 @@ Read `/var/log/wtmp` and pair sessions with logout or system events. Show newest
   Stop after N matching rows. 0 and a number below it show all.
 
 - **`-f FILE`**, **`--file FILE`**\
-  Read the specified log. Repeat to read several logs.
+  Read this database or log. The start of the file tells which of the two it is. Repeat to read several.
 
 - **`-s TIME`**, **`--since TIME`**\
   Show only the sessions that started at this time or later.
@@ -50,10 +52,10 @@ Read `/var/log/wtmp` and pair sessions with logout or system events. Show newest
   Show both dates with seconds and years.
 
 - **`--time-format FORMAT`**\
-  Show the times in one of these forms: notime for only the length of a session, short, which is the default, full, which is that of `-F`, and iso for ISO 8601. notime leaves out the last line too, and `-F` cannot come with this option.
+  Show the times in one of these forms: notime for only the length of a session, short, which is the default, full, which is that of `-F`, and iso for ISO 8601. notime leaves out the last line too, and the last of this option and `-F` counts.
 
 - **`-x`**, **`--system`**\
-  Include shutdowns and run level changes in session history.
+  Include shutdowns and run level changes in session history. A database has shutdowns only.
 
 - **`-w`**, **`--fullnames`**\
   Keep long names and remote fields.
@@ -69,6 +71,24 @@ Read `/var/log/wtmp` and pair sessions with logout or system events. Show newest
 
 - **`-d`**, **`--dns`**\
   Show the name that `/etc/hosts` or a name server gives for the address. Without an answer, or without an address, the name in the log stays. `-i` goes before `-d`.
+
+- **`-S`**, **`--service`**\
+  Show the service that began each session, such as sshd or login. Only a database has it.
+
+- **`-j`**, **`--json`**\
+  Print the sessions of a database as JSON: a list named entries, whose members have user, tty, hostname, login, logout, and length, and the start of the database. `-S` adds service, and `-R` leaves hostname out.
+
+## Limits
+
+wtmpdb takes a number for `-n` that it cannot read as no limit. last refuses it.
+
+A session that ended before it began, after a change of the clock, has the length 00:00.
+
+In `--json`, wtmpdb does not escape the characters that JSON reserves, pads some values with blanks, and leaves the output for an empty database open. last writes valid JSON.
+
+Control characters in a name are shown as \* and a letter.
+
+`-i` does not take the version of the kernel in the line of a boot for an address.
 
 ## Times
 
@@ -91,9 +111,15 @@ A date can have a year of two digits, and a day of the week in front that has to
 
 ## States
 
-still logged in means that the process of the session is there, and on Linux that its login user is the one of the record. Without that user, which a system or a container may not keep, the session counts as gone.
+In a database, a session or a boot without an end goes on, unless a later boot is among the rows that are shown: then it says crash.
+
+In `/var/log/wtmp`, still logged in means that the process of the session is there, and on Linux that its login user is the one of the record. Without that user, which a system or a container may not keep, the session counts as gone.
 
 still running stands for a boot or a run level that nothing in the log ended. A boot that ended without a shutdown has the time of the next shutdown in the log as its end, as with the original.
+
+## Database
+
+last only reads the database, and never locks it. While another program writes to it, last shows what was there before, and a write-ahead log counts up to its last complete transaction. When programs write to it without a pause for two seconds, last says so and stops. A database larger than 1 GiB is refused.
 
 ## Where it works
 
@@ -101,6 +127,6 @@ FreeBSD keeps its log in `/var/log/utx.log`, in a form of its own that getutxent
 
 ## Related
 
-[lastb(1)](lastb.md), [lastlog(8)](lastlog.md)
+[lastb(1)](lastb.md), [lastlog(8)](lastlog.md), [lslogins(1)](lslogins.md)
 
 [Manual page](../../userland/man/pages/man1/last.1) · [All commands](README.md)

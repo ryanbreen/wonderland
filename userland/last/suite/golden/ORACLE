@@ -19,5 +19,10 @@ negative-limit	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e935733
 dns-address	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 last	util-linux 2.38.1-5+deb12u4
 bad-time	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 last	util-linux 2.38.1-5+deb12u4
 bad-form	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 last	util-linux 2.38.1-5+deb12u4
-two-forms	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 last	util-linux 2.38.1-5+deb12u4
 restarts	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 last	util-linux 2.38.1-5+deb12u4
+database	sha256:bc64f5540abbbd97c32a07e4c513ce3bc6ec7bda6a818629c44e41b823db1935 last	wtmpdb 0.73.0-3+deb13u1
+database-system	sha256:bc64f5540abbbd97c32a07e4c513ce3bc6ec7bda6a818629c44e41b823db1935 last	wtmpdb 0.73.0-3+deb13u1
+database-hosts	sha256:bc64f5540abbbd97c32a07e4c513ce3bc6ec7bda6a818629c44e41b823db1935 last	wtmpdb 0.73.0-3+deb13u1
+database-names	sha256:bc64f5540abbbd97c32a07e4c513ce3bc6ec7bda6a818629c44e41b823db1935 last	wtmpdb 0.73.0-3+deb13u1
+database-until	sha256:bc64f5540abbbd97c32a07e4c513ce3bc6ec7bda6a818629c44e41b823db1935 last	wtmpdb 0.73.0-3+deb13u1
+database-times	sha256:bc64f5540abbbd97c32a07e4c513ce3bc6ec7bda6a818629c44e41b823db1935 last	wtmpdb 0.73.0-3+deb13u1

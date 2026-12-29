@@ -1,14 +1,14 @@
 # Debian stable's packages, written by `python3 scripts/reference-versions.py stable`.
 # release, its version, its codename, and the day that its package index was read
 # package, its project, its name, its version, and which of our commands it has
-release	13.8	trixie	2026-12-26
+release	13.8	trixie	2026-12-28
 package	GNU Accounting Utilities	acct	6.6.4-8	ac accton dump-acct dump-utmp lastcomm sa
 package	acl	acl	2.3.2-2+b1	chacl getfacl setfacl
 package	adduser	adduser	3.152	addgroup adduser delgroup deluser
 package	adjtimex	adjtimex	1.29-12	adjtimex
 package	anacron	anacron	2.3-43	anacron
 package	attr	attr	1:2.5.2-3	attr getfattr setfattr
-package	GNU Bash	bash	5.2.37-2+b10	bash
+package	GNU Bash	bash	5.2.37-2+b10	bash rbash
 package	GNU bc	bc	1.07.1-4+b1	bc
 package	beep	beep	1.4.9-1.1+b1	beep
 package	BIND 9	bind9-dnsutils	1:9.20.30-1~deb13u1	dig nslookup
@@ -17,6 +17,7 @@ package	GNU Binutils	binutils	2.44-3	addr2line ar c++filt elfedit nm objcopy obj
 package	util-linux	bsdextrautils	2.41.5-0+deb13u1	col colcrt colrm column hd hexdump look ul
 package	util-linux	bsdutils	1:2.41.5-0+deb13u1	logger renice script scriptlive scriptreplay wall
 package	bzip2	bzip2	1.0.8-6	bunzip2 bzcat bzcmp bzdiff bzegrep bzfgrep bzgrep bzip2 bzip2recover bzless bzmore
+package	Certbot	certbot	4.0.0-2+deb13u1	waxseal
 package	GNU Coreutils	coreutils	9.7-3	[ arch b2sum base32 base64 basename basenc cat chcon chgrp chmod chown chroot cksum comm cp csplit cut date dd df dir dircolors dirname du echo env expand expr factor false fmt fold groups head hostid id install join link ln logname ls md5sum mkdir mkfifo mknod mktemp mv nice nl nohup nproc numfmt od paste pathchk pinky pr printenv printf ptx pwd readlink realpath rm rmdir runcon seq sha1sum sha224sum sha256sum sha384sum sha512sum shred shuf sleep sort split stat stdbuf stty sum sync tac tail tee test timeout touch tr true truncate tsort tty uname unexpand uniq unlink users vdir wc who whoami yes
 package	GNU cpio	cpio	2.15+dfsg-2	cpio
 package	cron	cron	3.0pl1-197	cron crontab
@@ -52,7 +53,6 @@ package	GNU Inetutils	inetutils-ping	2:2.6-3+deb13u3	ping ping6
 package	GNU Inetutils	inetutils-syslogd	2:2.6-3+deb13u3	syslogd
 package	GNU Inetutils	inetutils-telnet	2:2.6-3+deb13u3	
 package	GNU Inetutils	inetutils-telnetd	2:2.6-3+deb13u3	telnetd
-package	GNU Inetutils	inetutils-traceroute	2:2.6-3+deb13u3	
 package	GNU Texinfo	info	7.1.1-1+b1	info
 package	ipcalc-ng	ipcalc-ng	1.0.3-2+b1	
 package	iproute2	iproute2	6.15.0-1	ip ss
@@ -79,11 +79,10 @@ package	GNU ncurses	ncurses-bin	6.5+20250216-2	captoinfo clear infocmp infotocap
 package	net-tools	net-tools	2.10-1.3	arp ifconfig ipmaddr iptunnel nameif netstat route
 package	OpenBSD netcat	netcat-openbsd	1.229-1	nc
 package	nginx	nginx	1.26.3-3+deb13u12	teapot
-package	Certbot	certbot	4.0.0-2+deb13u1	waxseal
 package	NTPsec	ntpsec	1.2.3+dfsg1-8	ntpd
 package	OpenSSH	openssh-client	1:10.0p1-7+deb13u4	scp sftp ssh ssh-add ssh-agent ssh-copy-id ssh-keygen ssh-keyscan
 package	OpenSSH	openssh-server	1:10.0p1-7+deb13u4	sshd
-package	OpenSSH	openssh-sftp-server	1:10.0p1-7+deb13u4	sftp-server
+package	OpenSSH	openssh-sftp-server	1:10.0p1-7+deb13u4	
 package	GNU Parted	parted	3.6-5+deb13u1	partprobe
 package	shadow-utils	passwd	1:4.17.5-0+deb13u1	chage chfn chgpasswd chpasswd chsh expiry gpasswd groupadd groupdel groupmod grpck grpconv grpunconv newusers passwd pwck pwconv pwunconv useradd userdel usermod vigr vipw
 package	GNU patch	patch	2.8-2+deb13u1	patch
@@ -106,6 +105,7 @@ package	GNU tar	tar	1.35+dfsg-3.1	tar
 package	tftp-hpa	tftp-hpa	5.2+20240610-3	tftp
 package	tftp-hpa	tftpd-hpa	5.2+20240610-3	
 package	GNU Time	time	1.9-0.2+b1	time
+package	traceroute	traceroute	1:2.1.6-1	traceroute
 package	tree	tree	2.2.1-1	tree
 package	shadow-utils	uidmap	1:4.17.5-0+deb13u1	getsubids newgidmap newuidmap
 package	UnZip	unzip	6.0-29+deb13u1	funzip unzip zipinfo
@@ -118,6 +118,7 @@ package	vlock	vlock	2.2.2-12+b1	vlock
 package	watchdog	watchdog	5.16-1.1	watchdog
 package	GNU Wget	wget	1.25.0-2	wget
 package	whois	whois	5.6.3	mkpasswd whois
+package	wtmpdb	wtmpdb	0.73.0-3+deb13u1	last
 package	xterm	xterm	398-1	resize
 package	Vim	xxd	2:9.1.1230-2+deb13u2	xxd
 package	XZ Utils	xz-utils	5.8.1-1+deb13u2	lzmainfo unxz xz xzcat xzcmp xzdiff xzegrep xzfgrep xzgrep xzless xzmore
