@@ -98,7 +98,7 @@ def floods(program, hostile):
             while child.poll() is None:
                 peak = max(peak, memory(program))
             said, status = child.communicate()[0].decode(errors="replace"), child.returncode
-            bad = peak > 40 or status == 0 and way != "receives" or not peak and way != "batch"
+            bad = peak > 40 or status == 0 and way != "receives" or not peak and status != 22
             wrong += bad
             print(f"{'== ' if bad else ''}{what}, {way}, --max-alloc={most}: at most {peak} MB, status {status}")
             if bad or os.environ.get("SHOW"):
