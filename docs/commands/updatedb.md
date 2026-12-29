@@ -36,7 +36,7 @@ Each option has its value after an equals sign. The variable that is named with 
   Give these options, such as `-follow`, to [find(1)](find.md) after the paths. A test needs a `-o` behind it, because the pruning and the printing follow. With `-depth`, [find(1)](find.md) prunes nothing, so what is in the directories of `--prunepaths` is then in the database, as in Debian's. When [find(1)](find.md) refuses an option, such as `-L`, which must stand before the paths, the old database stays and the status is 1. Debian's puts an empty database in its place, and its status is 0. The variable is `FINDOPTIONS`.
 
 - **`--localuser=user`**\
-  Search the local directories as this user. Only root can name another user. The variable is `LOCALUSER`.
+  Search the local directories as this user. Only root can name another user. The variable is `LOCALUSER`. On Breenix, root searches as nobody without this option, unless `--output` names another file, so that [locate(1)](locate.md) shows no names from a folder that only some can read.
 
 - **`--netuser=user`**\
   Search the network directories as this user, by default daemon. Without root's rights the search is the caller's. The variable is `NETUSER`.

@@ -107,7 +107,8 @@ fn expand(text: &[u8], token: impl Fn(u8) -> Option<Vec<u8>>) -> Result<Vec<u8>,
 
 /// Refuse a path that someone other than the owners could change: each part
 /// of it, from the root down, must be theirs, writable by no one else, and no
-/// symbolic link.
+/// symbolic link. A user's own group, with nobody else in it, may write to
+/// what is the user's.
 pub fn check_path(path: &Path, owners: [u32; 2], directory: bool) -> Result<(), String> {
     let mut full = PathBuf::new();
     let mut parts = path.components().peekable();
@@ -131,7 +132,11 @@ pub fn check_path(path: &Path, owners: [u32; 2], directory: bool) -> Result<(), 
         if !kind {
             return Err(format!("{name} is not the right kind of file"));
         }
-        if !owners.contains(&meta.uid()) || meta.mode() & 0o022 != 0 {
+        let shared = match meta.uid() {
+            0 => meta.mode() & 0o022 != 0,
+            _ => !bu_sys::tight(&full, &meta),
+        };
+        if !owners.contains(&meta.uid()) || shared {
             return Err(format!("bad ownership or modes for {name}"));
         }
     }

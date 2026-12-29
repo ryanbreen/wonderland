@@ -593,6 +593,48 @@ fn systemd<T: Entry>(key: Key) -> io::Result<Partial<T>> {
     }
     Ok((found, unasked))
 }
+/// Whether the source `systemd` puts somebody else into the group that is an account's own: an
+/// account with that primary group, a member, or a record of the group, which can have more. Its
+/// other accounts do not count. An error says that nobody can tell.
+pub fn systemd_joins(group: &Group, owner: &User) -> io::Result<bool> {
+    fn all<T: Entry>(services: &[String], ending: &str) -> Answer<T> {
+        let mut found = Vec::new();
+        for service in services {
+            found.extend(asked::<T>(service, Key::Any)?);
+        }
+        for folder in FOLDERS {
+            for file in files(Path::new(folder), ending, Key::Any)? {
+                found.extend(dropped::<T>(&file, Key::Any)?);
+            }
+        }
+        Ok(found)
+    }
+    let services = running()?;
+    // Another account of the same name is in each group that names it.
+    let by_account = all::<User>(&services, "user")?.into_iter().any(|user| {
+        (user.gid == group.gid || user.name == owner.name)
+            && (&user.name, user.uid, user.gid) != (&owner.name, owner.uid, owner.gid)
+    });
+    let by_record =
+        all::<Group>(&services, "group")?.into_iter().any(|own| own.gid == group.gid || own.name == group.name);
+    let joins = |user: &[u8], name: &[u8]| name == group.name && user != owner.name;
+    let mut by_membership = false;
+    for service in &services {
+        call(service, "GetMemberships", None, |reply| {
+            let [user, name] = ["userName", "groupName"].map(|field| text(reply, field).unwrap_or_default());
+            by_membership |= joins(&user, &name);
+            Ok(())
+        })?;
+    }
+    for folder in FOLDERS {
+        // Their names are USER:GROUP.
+        by_membership |= files(Path::new(folder), "membership", Key::Any)?.iter().any(|file| {
+            let both = file.file_stem().unwrap_or_default().as_bytes();
+            both.iter().position(|&b| b == b':').is_some_and(|at| joins(&both[..at], &both[at + 1..]))
+        });
+    }
+    Ok(by_account || by_record || by_membership)
+}
 /// The files of the records in a folder. Their names are the name and the ID of what they
 /// are about.
 fn files(folder: &Path, ending: &str, key: Key) -> io::Result<Vec<PathBuf>> {
@@ -653,8 +695,16 @@ fn entry<T: Entry>(record: &Json, key: Key) -> io::Result<Option<T>> {
     }
 }
 
-/// Ask a service for the entry of a key.
+/// Ask a service for the entry of a key. One that lists nothing has nothing to list, as with the
+/// other sources.
 fn ask<T: Entry>(service: &str, key: Key) -> Answer<T> {
+    match asked(service, key) {
+        Err(why) if why.kind() == io::ErrorKind::Unsupported => Ok(Vec::new()),
+        told => told,
+    }
+}
+/// `ask`, with an error of the kind `Unsupported` from a service that does not say what it has.
+fn asked<T: Entry>(service: &str, key: Key) -> Answer<T> {
     let [name, id] = T::NAMES;
     let method = match T::TABLE {
         Table::Users => "GetUserRecord",
@@ -708,8 +758,8 @@ fn call(
         };
         if let Some(Json::String(error)) = reply.get("error") {
             return match error.strip_prefix(PREFIX) {
-                // The second one is of a service that lists nothing, as others do not either.
-                Some("NoRecordFound" | "EnumerationNotSupported") => Ok(()),
+                Some("NoRecordFound") => Ok(()),
+                Some("EnumerationNotSupported") => Err(io::ErrorKind::Unsupported.into()),
                 _ => Err(io::Error::other(format!("{service} answered {error}"))),
             };
         }
@@ -1100,6 +1150,10 @@ mod tests {
                 b"{\"parameters\":{\"rec"
             } else if request.contains("uid") {
                 b"{\"error\":\"io.systemd.UserDatabase.NoRecordFound\"}\0"
+            } else if request.contains("GetGroupRecord") {
+                b"{\"parameters\":{\"record\":{\"groupName\":\"a\",\"gid\":1,\"members\":[\"b\"]}}}\0"
+            } else if request.contains("GetMemberships") {
+                b"{\"parameters\":{\"userName\":\"b\",\"groupName\":\"c\"}}\0"
             } else {
                 b"{\"continues\":true,\"parameters\":{\"record\":{\"userName\":\"a\",\"uid\":1}}}\0{\"parameters\":{\"record\":{\"userName\":\"b\",\"uid\":2}}}\0"
             };
@@ -1136,6 +1190,37 @@ mod tests {
             let (all, unasked) = systemd::<User>(Key::Id(id)).unwrap();
             assert_eq!((all.len(), unasked.is_none()), (found, is_sure), "{id}");
         }
+        // Whether it puts somebody else into the group of an account. It has the accounts a and b
+        // with groups of the same number, the group a, and b as a member of c.
+        let joins = |group: &str, owner: &str| {
+            systemd_joins(&Group::from_line(group.as_bytes()).unwrap(), &User::from_line(owner.as_bytes()).unwrap())
+        };
+        for (group, owner, wanted) in [
+            // Accounts of systemd with nothing in this group.
+            ("una:x:1000:", "una:x:1000:1000", false),
+            ("una:x:1000:una", "una:x:1000:1000", false),
+            // The same account in both.
+            ("own:x:2:", "b:x:2:2", false),
+            ("c:x:3:", "b:x:2:2", false),
+            // A primary group, a member, the group itself, and another account of the same name.
+            ("una:x:2:", "una:x:2:2", true),
+            ("c:x:3:", "c:x:3:3", true),
+            ("una:x:1:", "a:x:1:1", true),
+            ("a:x:1000:", "una:x:1000:1000", true),
+            ("una:x:1000:b", "b:x:1000:1000", true),
+        ] {
+            assert_eq!(joins(group, owner).unwrap(), wanted, "{group} {owner}");
+        }
+        let listener = UnixListener::bind(folder.join("io.systemd.Machine")).unwrap();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                BufReader::new(&stream).read_until(0, &mut Vec::new()).unwrap();
+                stream.write_all(b"{\"error\":\"io.systemd.UserDatabase.EnumerationNotSupported\"}\0").unwrap();
+            }
+        });
+        assert_eq!(joins("una:x:1000:", "una:x:1000:1000").unwrap_err().kind(), io::ErrorKind::Unsupported);
+        assert!(super::ask::<User>("io.systemd.Machine", Key::Any).unwrap().is_empty());
         drop(lab);
         fs::remove_dir_all(folder).unwrap();
     }
