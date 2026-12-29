@@ -1,0 +1,4 @@
+#!/bin/bash
+# Stands in for GNU Parallel as sem: runs the command in the foreground.
+case "$*" in *--citation*|*--wait*) exit;; esac
+eval "${!#}"

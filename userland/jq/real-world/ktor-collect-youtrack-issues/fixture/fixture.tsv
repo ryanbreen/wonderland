@@ -1,0 +1,8 @@
+# What the servers answer: method, address, status, type, file, and headers.
+GET	https://youtrack.jetbrains.com/api/issues/KTOR-8123?fields=customFields%28name%2Cvalue%28name%29%29%2Clinks%28id%2Cdirection%2ClinkType%28name%29%29	200	application/json;charset=utf-8	1.json
+GET	https://youtrack.jetbrains.com/api/issues/KTOR-7001?fields=customFields%28name%2Cvalue%28name%29%29%2Clinks%28id%2Cdirection%2ClinkType%28name%29%29	200	application/json;charset=utf-8	2.json
+GET	https://youtrack.jetbrains.com/api/issues/KTOR-7002?fields=customFields%28name%2Cvalue%28name%29%29%2Clinks%28id%2Cdirection%2ClinkType%28name%29%29	200	application/json;charset=utf-8	3.json
+GET	https://youtrack.jetbrains.com/api/issues/KTOR-9999?fields=customFields%28name%2Cvalue%28name%29%29%2Clinks%28id%2Cdirection%2ClinkType%28name%29%29	404	application/json	4.json
+GET	https://youtrack.jetbrains.com/api/issues/KTOR-55?fields=customFields%28name%2Cvalue%28name%29%29%2Clinks%28id%2Cdirection%2ClinkType%28name%29%29	200	application/json;charset=utf-8	5.json
+GET	https://youtrack.jetbrains.com/api/issues/KTOR-8123/links/82-3t/issues?fields=idReadable%2Cproject%28shortName%29&$top=100&$skip=0	200	application/json	6.json
+GET	https://youtrack.jetbrains.com/api/issues/KTOR-8123/links/82-3t/issues?fields=idReadable%2Cproject%28shortName%29&$top=100&$skip=100	200	application/json	7.json

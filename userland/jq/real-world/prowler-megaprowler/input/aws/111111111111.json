@@ -1,0 +1,25 @@
+{
+  "Accounts": [
+    {
+      "Id": "111111111111",
+      "Arn": "arn:aws:organizations::111111111111:account/o-1111/111111111111",
+      "Name": "x y",
+      "Status": "ACTIVE",
+      "JoinedTimestamp": 1581000000.5
+    },
+    {
+      "Id": "333311111111",
+      "Arn": "arn:aws:organizations::111111111111:account/o-1111/333311111111",
+      "Name": "x y",
+      "Status": "ACTIVE",
+      "JoinedTimestamp": 1581000000.5
+    },
+    {
+      "Id": "444444444444",
+      "Arn": "arn:aws:organizations::111111111111:account/o-1111/444444444444",
+      "Name": "x y",
+      "Status": "ACTIVE",
+      "JoinedTimestamp": 1581000000.5
+    }
+  ]
+}

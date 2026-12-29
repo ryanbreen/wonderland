@@ -46,7 +46,6 @@ if [ "$absent" != - ]; then
 fi
 
 control() {
-    case $side in debian | ours | breenix) return ;; esac
     for ((i = 0; i < 100; i++)); do
         if { exec 3<>/dev/tcp/control.real-world.invalid/80; } 2>/dev/null; then
             printf 'GET /%s HTTP/1.1\r\nHost: control.real-world.invalid\r\n\r\n' "$1" >&3
