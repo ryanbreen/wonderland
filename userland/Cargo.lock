@@ -5138,6 +5138,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "screen"
+version = "0.1.0"
+dependencies = [
+ "bu-crypt",
+ "bu-diag",
+ "bu-locale",
+ "bu-mux",
+ "bu-proc",
+ "bu-sys",
+ "bu-terminfo",
+ "bu-time",
+ "libvt",
+]
+
+[[package]]
 name = "script"
 version = "0.1.5"
 dependencies = [
