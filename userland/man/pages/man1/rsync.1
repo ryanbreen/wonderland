@@ -16,6 +16,21 @@ rsync \- make files the same in two places, and send only what differs
 [options]
 .IR source ...
 .RI [ user @] host : destination
+.br
+.B rsync
+[options]
+.BI rsync:// \fR[\fPuser @\fR]\fPhost\fR[\fP : port\fR]\fP / module / path
+.RI [ destination ]
+.br
+.B rsync
+[options]
+.IR source ...
+.BI rsync:// \fR[\fPuser @\fR]\fPhost\fR[\fP : port\fR]\fP / module / path
+.br
+.B rsync
+[options]
+.BI \-\-read\-batch= file
+.I destination
 .SH DESCRIPTION
 rsync makes the files of the destination the same as those of the source. It
 leaves out files whose size and time are the same already, and of the others it
@@ -40,6 +55,12 @@ A path of this computer that has a colon needs ./ ahead of it.
 .PP
 With one source and no destination, rsync lists the files, as \-\-list\-only
 does.
+.PP
+Some computers have rsync as a daemon, which needs no login. What it offers are
+modules, each with a name. rsync://host/module/path and host::module/path are the
+same, as a source or as the destination, and
+.B rsync host::
+lists the modules. A module can want a user and a password. See DAEMONS.
 .PP
 A new file gets a name of its own that begins with a point, and takes the place
 of the old one when it is complete. An interruption leaves the old file as it
@@ -404,6 +425,18 @@ No single thing may take more memory than this, such as the table of the sums of
 one file, nor may the lists, the access control lists, and the attributes that
 the other side sends take more together. The default is 1G. 0 is no limit for one
 thing, and 64G for all that is sent.
+.SS Batch files
+.TP
+.BI \-\-write\-batch= file
+Copy, and also write all that was sent into this file, to do the same to other
+copies of the old files. See BATCH FILES.
+.TP
+.BI \-\-only\-write\-batch= file
+Write the file, and leave the destination as it is.
+.TP
+.BI \-\-read\-batch= file
+Do to the destination what the file says. \- is standard input. No source is
+named.
 .SS What is shown
 .TP
 .BR \-v ", " \-\-verbose
@@ -559,7 +592,33 @@ folder by folder, except with \-m, \-\-delay\-updates, \-\-delete\-before, and
 \-\-delete\-after.
 .TP
 .BR \-4 ", " \-6 ", " \-\-ipv4 ", " \-\-ipv6
-Give ssh the option of the same name.
+Reach a daemon by IPv4 or IPv6 only. ssh gets the option of the same name.
+.SS Daemons only
+.TP
+.BI \-\-port= number
+The port of the daemon, if the address has none. It is 873 without this.
+.TP
+.BI \-\-password\-file= file
+The first line of this file is the password. Nobody but its owner and group may
+have access to it, and for root it has to be a file of root. \- is standard input.
+.TP
+.B \-\-no\-motd
+Do not print what the daemon says at first, nor the list of modules.
+.TP
+.BI \-\-contimeout= seconds
+Give up when there is no connection after so long.
+.TP
+.BI \-\-address= address
+The address of this computer to connect from.
+.TP
+.BI \-\-sockopts= options
+Options of the socket, with commas between them, such as
+.BR SO_SNDBUF=65536 .
+.TP
+.BI \-\-early\-input= file
+Send up to 5 KB of this file to the daemon ahead of the name of the module, for a
+program that it runs.
+.SS Help
 .TP
 .BR \-h ", " \-\-help
 Print the list of options.
@@ -644,6 +703,52 @@ and
 (not for folders below), and
 .B w
 (words, and not lines).
+.SH DAEMONS
+The connection to a daemon is not encrypted, so anybody on the way can read and
+change what is copied. The password itself is not sent, only a sum of it and of a
+word that the daemon chose. With
+.BR "\-e ssh" ,
+ssh(1) logs in at the host as the user of its own command, and starts a daemon for
+this one copy, which reads its configuration there:
+.PP
+.EX
+rsync \-a \-e \(aqssh \-l backup\(aq host::module/ copy/
+.EE
+.PP
+The password comes from \-\-password\-file, or else from RSYNC_PASSWORD, or else rsync
+asks for it. There is no option for the password itself, as others could read it. The user
+is the one of the address, or else USER, LOGNAME, or nobody.
+.PP
+A path can hold patterns, and further sources of the same daemon can go without
+its name, as in
+.BR "host::module/a ::module/b" .
+All of them are read by one run.
+.PP
+What a daemon says is shown with \e# and a number for each control character. Lines of
+more than 5 KB end the run.
+.SH BATCH FILES
+A batch is for many copies of the same old files. The first run finds out what
+differs, and writes it down. The others need only that file:
+.PP
+.EX
+rsync \-a \-\-write\-batch=july new/ /srv/one/
+rsync \-a \-\-read\-batch=july /srv/two/
+.EE
+.PP
+Beside the file is a script, here july.sh, with the options of the first run. It takes
+another destination as its argument, as in
+.BR "./july.sh /srv/two/" .
+Where the old files are other ones than in the first run, their new sums do not fit, and
+they stay as they are, with the status 23.
+.PP
+Give the options of the first run again if you do not use the script. The file knows
+of \-r, \-d, \-l, \-o, \-g, \-\-devices, \-H, \-A, \-X, \-c, \-z, \-\-inplace, and
+\-\-append, and not of the others. In 27 to 29 it knows of the first nine only.
+.PP
+A batch is as much a stranger as another computer: read only one that you
+trust to say what is to be in the destination. Whatever is in it, nothing is
+written outside of that. Batches go between this rsync and the original
+in both directions.
 .SH OUTPUT
 \-i prints eleven characters and the name, as in
 .BR ">f.st...... name" .
@@ -733,6 +838,12 @@ Copy a project without what can be built again.
 rsync \-a \-\-exclude=/target/ \-\-exclude=\(aq*.o\(aq project host:src/
 .EE
 .PP
+See what a daemon has, and fetch one folder.
+.EX
+rsync rsync://host/
+rsync \-av rsync://host/module/folder/ folder/
+.EE
+.PP
 Copy a whole system, as root.
 .EX
 rsync \-aHAXx \-\-numeric\-ids / /mnt/new/
@@ -753,6 +864,9 @@ A folder that is needed is not there.
 .TP
 4
 The other side cannot do what was asked.
+.TP
+5
+The daemon refused, or was none.
 .TP
 10, 12
 The connection was lost, or what came makes no sense.
@@ -780,6 +894,9 @@ Some files went away while they were copied.
 .TP
 30
 \-\-timeout, \-\-stop\-after, or \-\-stop\-at.
+.TP
+35
+\-\-contimeout.
 .PP
 If ssh fails, its status is that of rsync: 255 when there is no connection, and
 127 when the other computer has no rsync.
@@ -801,6 +918,20 @@ The folder of \-\-partial\-dir, if there is \-\-partial.
 The names to choose from, in their order, with blanks between them. An & is
 ahead of the names for a server.
 .TP
+.B RSYNC_PASSWORD
+The password for a daemon. No program that rsync starts sees it. Other programs of the
+same user can read it from the one that set it, so \-\-password\-file is better.
+.TP
+.BR USER ", " LOGNAME
+The user for a daemon, if the address names none.
+.TP
+.B RSYNC_PROXY
+A web proxy to reach a daemon through, as host:port or user:password@host:port.
+.TP
+.B RSYNC_CONNECT_PROG
+A command whose standard input and output are the connection to a daemon. %H in it is
+the host, and %% is a %. RSYNC_SHELL is the shell for it.
+.TP
 .B RSYNC_MAX_ALLOC
 The size of \-\-max\-alloc.
 .TP
@@ -808,21 +939,21 @@ The size of \-\-max\-alloc.
 More patterns for \-C.
 .SH LIMITS
 .IP \(bu 2
-There is no daemon: \-\-daemon,
-.BR rsync://host/module ,
-and
-.B host::module
-are refused. So are \-\-write\-batch, \-\-only\-write\-batch, \-\-read\-batch,
-\-\-copy\-as, \-\-confine\-root, \-\-crtimes, and the flags of \-\-debug.
+This rsync talks with daemons, and is none: \-\-daemon is refused, with its own
+options \-\-config, \-\-dparam, and \-\-no\-detach. So are \-\-copy\-as,
+\-\-confine\-root, \-\-crtimes, and the flags of \-\-debug.
 .IP \(bu 2
-.BR \-\-address ,
-.BR \-\-port ,
-.BR \-\-sockopts ,
-.BR \-\-password\-file ,
-.BR \-\-contimeout ,
-and
-.B \-\-early\-input
-are for a daemon only, and do the same as in the original without one.
+There is no encryption to a daemon but that of \-e, and no rsync\-ssl.
+.IP \(bu 2
+Refused, where the original goes on or tries: an address with a port that is no
+number, a daemon that asks twice for a password, a line break in the name of a
+module, a user, or, below protocol 30, a path, and a folder for \-\-early\-input.
+.IP \(bu 2
+A batch that is read with \-\-inplace into files that are hard links of each other can
+leave one with the old contents, and says so with the status 23.
+.IP \(bu 2
+With RSYNC_CHECKSUM_LIST or RSYNC_COMPRESS_LIST a batch is written as without them. Only
+\-\-checksum\-choice and \-\-compress\-choice change what it has.
 .IP \(bu 2
 Protocols older than 27, from before 2004, are not spoken.
 .IP \(bu 2
