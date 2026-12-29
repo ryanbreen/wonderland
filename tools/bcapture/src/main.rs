@@ -259,6 +259,9 @@ impl Oracle {
                     || matches!(self, Self::Linux { .. }) && matches!(value, "" | "fr_FR.UTF-8");
                 if key == "LC_ALL" && known {
                     locale = value;
+                } else if key == "PATH" && value == "." && matches!(self, Self::Linux { .. }) {
+                    // The case's own folder: what a command says when it finds no other program.
+                    env[0] = "PATH=.".into();
                 } else if matches!(key.as_str(), "PATH" | "HOME" | "TZ" | "LC_ALL") {
                     if !env.contains(&format!("{key}={value}")) {
                         return Err(format!("cannot override {key}").into());
