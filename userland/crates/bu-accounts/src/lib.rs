@@ -13,6 +13,7 @@
 mod carry;
 mod home;
 pub mod journal;
+pub mod master;
 pub mod parse;
 pub mod session;
 mod store;

@@ -72,7 +72,7 @@ impl Startups {
     /// Whether to turn a connection away when `waiting` others have not logged
     /// in. Between the start and the full number, more and more of them are,
     /// by `chance`, a random number below 100.
-    #[cfg(any(target_os = "linux", target_os = "breenix", test))]
+    #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "breenix", test))]
     pub fn refuse(self, waiting: usize, chance: u32) -> bool {
         let waiting = u32::try_from(waiting).unwrap_or(u32::MAX);
         if waiting < self.start {
@@ -180,7 +180,7 @@ impl Settings {
         found
     }
     /// Whether nothing says where to listen, and a system need not have every address.
-    #[cfg(any(target_os = "linux", target_os = "breenix"))]
+    #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "breenix"))]
     pub fn listens_anywhere(&self) -> bool {
         self.config.family().is_none() && self.config.addresses().is_empty()
     }
@@ -203,7 +203,7 @@ pub enum Request {
     Help,
     Version,
     Sftp(Vec<Vec<u8>>),
-    #[cfg(any(target_os = "linux", target_os = "breenix"))]
+    #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "breenix"))]
     ConfinedSftp(Vec<Vec<u8>>),
 }
 
@@ -255,7 +255,7 @@ pub fn command_line(args: impl Iterator<Item = OsString>) -> Result<Request, Exi
         Some(b"--help") if args.len() == 1 => return Ok(Request::Help),
         Some(b"--version") if args.len() == 1 => return Ok(Request::Version),
         Some(b"--sftp-server") => return Ok(Request::Sftp(args[1..].to_vec())),
-        #[cfg(any(target_os = "linux", target_os = "breenix"))]
+        #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "breenix"))]
         Some(b"--confined-sftp-server") => return Ok(Request::ConfinedSftp(args)),
         _ => {}
     }

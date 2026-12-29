@@ -152,6 +152,9 @@ pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
     match tool {
         "logoutd" => return porttime::run(&root, offline),
         "faillog" => return faillog::run(&root, a),
+        "pwconv" | "pwunconv" | "grpconv" | "grpunconv" if ac::master::used(&root) => {
+            return Err("FreeBSD keeps the passwords in /etc/master.passwd, so there is nothing to convert".into());
+        }
         "pwconv" | "pwunconv" | "grpconv" | "grpunconv" => return convert::run(&root, tool, live),
         _ => {}
     }
@@ -170,6 +173,9 @@ pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
     } else {
         snapshot(&root)?
     };
+    if tool == "vipw" && !a.has("group") && ac::master::used(&root) || tool == "vigr" && a.has("passwd") && ac::master::used(&root) {
+        return guarded(&root, &old, |dir| editor::edit_master(&root, tool, a, dir));
+    }
     if matches!(tool, "vipw" | "vigr") {
         return guarded(&root, &old, |dir| editor::edit(&root, tool, a, &old, dir));
     }
@@ -376,7 +382,7 @@ fn publish(root: &Path, old: &Db, db: &Db) -> Result<()> {
 fn publish_at(root: &Path, old: &Db, db: &Db, hook: ac::journal::Hook) -> Result<()> {
     db.check(old)?;
     let mut old = old.clone();
-    if old.secrets.is_none() && db.secrets.is_some() {
+    if old.secrets.is_none() && db.secrets.is_some() && !ac::master::used(root) {
         // First use on a system without gshadow. This locked mirror of the
         // old groups stays if the edit is undone.
         let bytes = encode(groups::protected(&mut old));
@@ -389,6 +395,7 @@ fn publish_at(root: &Path, old: &Db, db: &Db, hook: ac::journal::Hook) -> Result
 
 /// Under the locks, replace a set of databases with a journal.
 pub(super) fn replace(root: &Path, writes: &[Change], hook: ac::journal::Hook) -> Result<()> {
+    let writes = &ac::master::changes(root, writes)?[..];
     ac::journal::begin(root, writes, hook)?;
     ac::replace_set(root, writes, &mut || hook("publish").map_err(ioerr))?;
     ac::journal::commit(root, hook)?;

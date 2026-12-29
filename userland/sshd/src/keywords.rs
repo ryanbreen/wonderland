@@ -181,6 +181,16 @@ const fn matched(name: &'static str, form: Form, usual: &'static str, able: Able
     }
 }
 
+/// Where the original of FreeBSD has another default. Whoever keeps that system's file, which
+/// says these in comments, and closes one of the two ways to a password has closed both here too.
+const fn there(freebsd: &'static str, usual: &'static str) -> &'static str {
+    if cfg!(target_os = "freebsd") {
+        freebsd
+    } else {
+        usual
+    }
+}
+
 use Able::{Every, Judge, Only};
 use Form::{Algorithms, Choice, Command, File, Number, Own, Rest, Time, TimeOrNone, Unread, Word};
 
@@ -199,7 +209,7 @@ pub const TABLE: &[Keyword] = &[
     global(
         "usepam",
         FLAG,
-        "no",
+        there("yes", "no"),
         Only(
             &["no"],
             "there is no PAM, and sshd makes its own account checks",
@@ -232,7 +242,7 @@ pub const TABLE: &[Keyword] = &[
             ],
             OPTION,
         ),
-        "without-password",
+        there("no", "without-password"),
         Every,
     ),
     matched(
@@ -277,7 +287,7 @@ pub const TABLE: &[Keyword] = &[
         Only(&[], KERBEROS),
     ),
     global("gssapikexalgorithms", Unread, "", Only(&[], KERBEROS)),
-    matched("passwordauthentication", FLAG, "yes", Every),
+    matched("passwordauthentication", FLAG, there("no", "yes"), Every),
     matched("kbdinteractiveauthentication", FLAG, "yes", Every),
     global("printmotd", FLAG, "yes", Every),
     global("printlastlog", FLAG, "yes", Every),
@@ -343,14 +353,20 @@ pub const TABLE: &[Keyword] = &[
         "no",
         Only(&["no"], "the server's version does not name Debian"),
     ),
-    global("pidfile", File, "/run/sshd.pid", Every),
+    global(
+        "useblocklist",
+        FLAG,
+        "",
+        Only(&["no"], "this server says nothing to blocklistd, and has PerSourcePenalties"),
+    ),
+    global("pidfile", File, there("/var/run/sshd.pid", "/run/sshd.pid"), Every),
     global(
         "modulifile",
         File,
         "",
         Only(&[], "this server has the groups of RFC 7919 for that"),
     ),
-    global("xauthlocation", File, "/usr/bin/xauth", Every),
+    global("xauthlocation", File, there("/usr/local/bin/xauth", "/usr/bin/xauth"), Every),
     global(
         "ciphers",
         Algorithms(&Family::CIPHER, CIPHER_SPEC),
@@ -516,6 +532,7 @@ const ALIASES: &[Shown] = &[
     ("keepalive", "tcpkeepalive"),
     ("pubkeyacceptedkeytypes", "pubkeyacceptedalgorithms"),
     ("skeyauthentication", "kbdinteractiveauthentication"),
+    ("useblacklist", "useblocklist"),
 ];
 /// Keywords that the original warns about and leaves out, with its word for
 /// them, or without one for `protocol`.
@@ -556,6 +573,8 @@ pub fn find(typed: &[u8]) -> Found {
     match name {
         "include" => return Found::Include,
         "match" => return Found::Match,
+        // Only FreeBSD's has it.
+        "useblocklist" if !cfg!(target_os = "freebsd") => return Found::Unknown,
         _ => {}
     }
     if let Some((_, word)) = LEFT_OUT.iter().find(|(old, _)| *old == name) {

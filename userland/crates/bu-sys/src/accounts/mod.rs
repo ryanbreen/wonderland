@@ -7,6 +7,7 @@ mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 
+pub mod class;
 pub mod database;
 mod lock;
 #[cfg(target_os = "linux")]

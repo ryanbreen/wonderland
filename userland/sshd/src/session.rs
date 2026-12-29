@@ -234,13 +234,13 @@ impl Visit<'_> {
         let host = name.unwrap_or_else(|| address(self.ends.peer.ip()));
         let origin = origin(&terminal.name, self.ends.peer.ip(), &host);
         let records = Store(Path::new("/"));
-        let done = records
-            .started(&origin, pid, self.account.name.as_bytes())
-            .and_then(|()| records.last_login(&origin, self.account.uid));
-        done.unwrap_or_else(|error| {
-            fault!("sshd: login records: {}", bu_diag::file_error(&error));
-            bu_utmp::LastLogin::default()
-        })
+        let name = self.account.name.as_bytes();
+        let last = records.last_login(&origin, self.account.uid, name);
+        let started = records.started(&origin, pid, name);
+        if let Err(error) = last.as_ref().map(drop).and(started.as_ref().map(drop)) {
+            fault!("sshd: login records: {}", bu_diag::file_error(error));
+        }
+        last.unwrap_or_default()
     }
 }
 /// Whether a shell with this PATH finds a program of this name. One that the account may not see or

@@ -393,6 +393,9 @@ fn trimmed(dir: &[u8]) -> &[u8] {
 }
 /// The shell of a new account where nothing sets one.
 pub(super) fn usual_shell(root: &Path) -> &'static str {
+    if cfg!(target_os = "freebsd") {
+        return "/bin/sh";
+    }
     match root.join("bin/bsh").is_file() {
         true => "/bin/bsh",
         false => "/bin/bash",

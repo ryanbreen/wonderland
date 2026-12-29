@@ -30,9 +30,14 @@ pub fn real_uid() -> u32 {
 
 /// The caller's supplementary groups in the kernel's order. On macOS the
 /// first is the effective group.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "freebsd"))]
 pub(crate) fn ordered_groups() -> Vec<u32> {
     imp::groups()
+}
+/// The real, effective, and saved user IDs, or group IDs, of this process.
+#[cfg(target_os = "freebsd")]
+pub(crate) fn own_ids(group: bool) -> io::Result<[u32; 3]> {
+    imp::own_ids(group)
 }
 
 /// The caller's supplementary groups, sorted, without repeats.
@@ -376,19 +381,17 @@ mod imp {
         checked(numbers::setresuid(uid, uid, uid)).map(drop)
     }
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    pub fn own_ids(group: bool) -> io::Result<[u32; 3]> {
+        let mut v = [u32::MAX; 3];
+        let get = if group { getresgid } else { getresuid };
+        // SAFETY: getresuid(2) and getresgid(2) write one ID through each of the three
+        // distinct live pointers.
+        checked(unsafe { get(&mut v[0], &mut v[1], &mut v[2]) })?;
+        Ok(v)
+    }
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     pub fn ids_are(uid: u32, gid: u32) -> bool {
-        // # Safety
-        // `get` is only getresuid(2) or getresgid(2), passed below. Each writes
-        // one ID through each of its three pointers and drops them on return, so
-        // calling it with three distinct live elements of `v` is sound.
-        let read = |get: unsafe extern "C" fn(*mut u32, *mut u32, *mut u32) -> i32| {
-            let mut v = [u32::MAX; 3];
-            // SAFETY: getresuid(2) and getresgid(2) write one ID through
-            // each of the three live pointers.
-            let rc = unsafe { get(&mut v[0], &mut v[1], &mut v[2]) };
-            (rc == 0).then_some(v)
-        };
-        read(getresuid) == Some([uid; 3]) && read(getresgid) == Some([gid; 3])
+        own_ids(false).is_ok_and(|ids| ids == [uid; 3]) && own_ids(true).is_ok_and(|ids| ids == [gid; 3])
     }
 
     // macOS has no setresuid(2). For a process whose effective user is root,

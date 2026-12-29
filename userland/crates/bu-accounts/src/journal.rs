@@ -34,7 +34,7 @@
 //! that is cut short. A directory that is not empty and has no state file, or
 //! that lacks any other file that its state implies, is a refusal.
 use crate::store::{flush, keep_old};
-use crate::{replace_set, Result};
+use crate::{master, replace_set, Result};
 use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
@@ -71,6 +71,13 @@ const EDITING: &str = "editing";
 const PENDING: &str = "publishing";
 const SETTLED: &str = "settled";
 
+/// The databases, where the accounts are in shadow(5) and where they are in master.passwd(5).
+fn databases(root: &Path) -> &'static [(&'static str, u32)] {
+    match master::used(root) {
+        true => &[(master::NAME, master::MODE), ("group", 0o644), ("subuid", 0o644), ("subgid", 0o644)],
+        false => &TABLES,
+    }
+}
 const TABLES: [(&str, u32); 6] = [
     ("shadow", 0o600),
     ("gshadow", 0o600),
@@ -164,7 +171,7 @@ struct Table {
 /// Read the databases and both copies of each.
 fn survey(root: &Path, dir: &Path, hook: Hook) -> Result<Vec<Table>> {
     let mut tables = Vec::new();
-    for (name, mode) in TABLES {
+    for &(name, mode) in databases(root) {
         let original = copy(&original(dir, name), hook)?;
         let replacement = copy(&replacement(dir, name), hook)?;
         let apart = lock_of_range(name).is_some() && original.is_none() && replacement.is_none();
@@ -416,6 +423,8 @@ pub fn begin(
     hook: Hook,
 ) -> std::result::Result<(), Unopened> {
     let dir = own(root);
+    // An earlier set of this process has put a new file in the place of a locked one.
+    master::lock(root).map_err(Unopened::Failed)?;
     for (_, lock) in RANGES.iter().filter(|range| writes.iter().any(|w| w.0 == range.0)) {
         take(&dir, &root.join("etc"), lock)?;
     }
@@ -429,7 +438,7 @@ fn save_set(
     hook: Hook,
 ) -> Result<()> {
     let mut tables = Vec::new();
-    for (name, mode) in TABLES {
+    for &(name, mode) in databases(root) {
         let write = writes.iter().find(|w| w.0 == name);
         let new = write.map(|w| w.2.clone());
         let range = lock_of_range(name).is_some();
@@ -437,8 +446,9 @@ fn save_set(
             continue;
         }
         let now = published(root, name, mode, hook)?;
-        // The new contents were made of these before their lock was taken.
-        if range && now.as_ref() != write.map(|w| &w.3) {
+        // The new contents were made of these, maybe before their lock was taken.
+        let made = write.is_some() && (range || master::used(root));
+        if made && now.as_ref() != write.map(|w| &w.3) {
             return Err(format!("{name} changed in the meantime"));
         }
         let optional = matches!(name, "shadow" | "gshadow");
@@ -488,7 +498,7 @@ pub fn commit(root: &Path, hook: Hook) -> Result<()> {
 /// undo the set.
 pub fn keep_originals(root: &Path) -> Vec<String> {
     let dir = own(root);
-    let replaced = TABLES.iter().filter(|(name, _)| replacement(&dir, name).exists());
+    let replaced = databases(root).iter().filter(|(name, _)| replacement(&dir, name).exists());
     let kept = replaced.map(|(name, mode)| {
         keep_old(&root.join("etc"), name, *mode, &original(&dir, name))
             .map_err(|why| format!("the old {name} is not kept as {name}-: {why}"))
@@ -599,10 +609,14 @@ const UNLOCKED: &str = "a lock file of a lost edit is missing";
 fn restore(root: &Path, dir: &Path, hook: Hook) -> Result<()> {
     let mut writes = Vec::new();
     for t in pending(root, dir, hook)? {
-        if t.now == t.original {
+        // The lost writer may not have come to what is made of the file.
+        if t.now == t.original && (t.name != master::NAME || t.replacement.is_none()) {
             continue;
         }
         match (t.now, t.original, t.replacement) {
+            (Some(now), Some(original), _) if now == original => {
+                writes.push((t.name, t.mode, original, now))
+            }
             (Some(now), Some(original), Some(new)) if now == new => {
                 writes.push((t.name, t.mode, original, now))
             }
@@ -629,7 +643,7 @@ fn restore(root: &Path, dir: &Path, hook: Hook) -> Result<()> {
 }
 
 /// `editing` says that the writer had not replaced a database. It makes
-/// the copies in the order of `TABLES`, and the new contents after them. So each
+/// the copies in the order of `databases`, and the new contents after them. So each
 /// table up to the last copy must be the same as its copy, and with new contents
 /// that is the last table. A refusal comes before the first change.
 fn unused(root: &Path, dir: &Path, names: &[OsString], hook: Hook) -> Result<()> {
@@ -785,7 +799,7 @@ pub fn reclaim(root: &Path, hook: Hook) -> Result<()> {
 fn scratch(root: &Path, dir: &Path, hook: Hook) -> Result<()> {
     let etc = root.join("etc");
     let marker = lookup(&dir.join(PID), hook)?;
-    for (name, _) in TABLES {
+    for &(name, _) in databases(root) {
         if let (Some(lock), Some(marker)) = (lock_of_range(name), &marker) {
             if !linked(&etc.join(lock), marker, hook)? {
                 continue;
@@ -796,8 +810,12 @@ fn scratch(root: &Path, dir: &Path, hook: Hook) -> Result<()> {
     Ok(())
 }
 
-/// The bytes of a file under etc, if it exists with this mode and a safe owner.
+/// The bytes of a file under etc, if it exists with this mode and a safe owner. Where the
+/// accounts are in master.passwd(5), passwd and shadow are what an edit sees of that.
 pub fn read(root: &Path, name: &str, mode: u32) -> Result<Option<Vec<u8>>> {
+    if matches!(name, "passwd" | "shadow") && master::used(root) {
+        return master::part(root, name);
+    }
     let path = root.join("etc").join(name);
     let m = match fs::symlink_metadata(&path) {
         Ok(m) => m,

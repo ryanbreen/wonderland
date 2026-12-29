@@ -7,7 +7,7 @@ use crate::{
     log, Exit,
 };
 pub use bu_ssh::key::{fingerprint, title as kind};
-#[cfg(any(target_os = "linux", target_os = "breenix", test))]
+#[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "breenix", test))]
 pub use bu_ssh::key::encode;
 pub use bu_ssh::rsa_bits;
 use bu_ssh::{
@@ -32,14 +32,14 @@ pub const DEFAULT_HOST_KEYS: [&str; 3] = [
     "/etc/ssh/ssh_host_ed25519_key",
 ];
 
-#[cfg_attr(any(target_os = "macos", target_os = "freebsd"), allow(dead_code))]
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub struct Key {
     pub path: PathBuf,
     pub key: Signer,
 }
 
 /// The keys that loaded.
-#[cfg_attr(any(target_os = "macos", target_os = "freebsd"), allow(dead_code))]
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub struct Loaded {
     pub keys: Vec<Key>,
     /// Nothing names a key, and the server may make one on its first start.

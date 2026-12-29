@@ -17,7 +17,13 @@ const HOOK_KILLED: u8 = 83;
 /// Where a program is looked for, whatever the caller's PATH is.
 const DIRECTORIES: [&str; 4] = ["/bin", "/usr/bin", "/sbin", "/usr/sbin"];
 
-const SHELL: &str = if cfg!(target_os = "breenix") { "/bin/bsh" } else { "/bin/bash" };
+const SHELL: &str = if cfg!(target_os = "breenix") {
+    "/bin/bsh"
+} else if cfg!(target_os = "freebsd") {
+    "/bin/sh"
+} else {
+    "/bin/bash"
+};
 /// Every setting, with its value where no file has it.
 const SETTINGS: [(&str, &str); 39] = [
     ("ADD_EXTRA_GROUPS", "0"),

@@ -10,8 +10,8 @@
 //! 3. `take_identity`: supplementary groups, then the group IDs, then the user
 //!    IDs, each read back; for a target other than root, regaining uid 0 must
 //!    then fail.
-use bu_accounts::{parse, today, Account, Database, Result};
-use bu_sys::accounts::session as sys;
+use bu_accounts::{master, parse, today, Account, Database, Result};
+use bu_sys::accounts::{class, session as sys};
 pub use bu_sys::accounts::session::{groups, real_uid, Secret};
 use std::{
     collections::BTreeMap,
@@ -25,11 +25,17 @@ use std::{
 };
 
 /// The group that owns terminals, tty.
-pub const TTY_GROUP: u32 = 5;
+pub const TTY_GROUP: u32 = if cfg!(target_os = "freebsd") { 4 } else { 5 };
 /// The mode of a session's terminal: its group can write messages to it.
 pub const TTY_MODE: u32 = 0o620;
 /// The PATH an administrative command receives (sudo resets to it).
-pub const SECURE_PATH: &str = "/usr/sbin:/usr/bin:/sbin:/bin";
+pub const SECURE_PATH: &str = if cfg!(target_os = "freebsd") {
+    "/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin"
+} else {
+    "/usr/sbin:/usr/bin:/sbin:/bin"
+};
+/// The file that keeps out everyone but root, as nologin(5) names it.
+pub const NOLOGIN: &str = if cfg!(target_os = "freebsd") { "/var/run/nologin" } else { "/etc/nologin" };
 
 /// `/etc/login.defs`: one `KEY value` per line, `#` comments. A missing or
 /// unreadable file, or a malformed value, keeps the secure default.
@@ -107,6 +113,12 @@ impl LoginDefs {
         });
         if let Some(mask) = own {
             return mask;
+        }
+        if cfg!(target_os = "freebsd") {
+            // login.conf(5) has it, and gives nobody the bits of a group of one's own.
+            let mask = class::text(&account.name, "umask");
+            let mask = mask.and_then(|mask| u32::from_str_radix(&mask, 8).ok()).filter(|mask| *mask <= 0o777);
+            return mask.or(self.umask).unwrap_or(before);
         }
         let mask = self.umask.unwrap_or(before);
         let group = fs::read(root.join("etc/group")).unwrap_or_default();
@@ -208,6 +220,9 @@ pub fn inspect_in(db: &Database, root: &Path, name: &str) -> Result<Status> {
 /// elsewhere, and so for none.
 fn password_rows(root: &Path) -> Vec<u8> {
     let read = |name: &str| fs::read(root.join("etc").join(name)).unwrap_or_default();
+    if master::used(root) {
+        return read(master::NAME);
+    }
     let text = read("passwd");
     let rows = text.split(|&b| b == b'\n').map(|row| {
         let mut fields = row.splitn(3, |&b| b == b':');
@@ -274,10 +289,51 @@ pub fn caller_name(root: &Path) -> String {
 /// (`terminal_name`): on the local console and virtual terminals whatever
 /// `ROOT_LOGIN` says, on another line as it says. Without the item root logs in
 /// on every line, as in Debian, but on Breenix only on the local ones.
+///
+/// On FreeBSD it is ttys(5) that says which terminals are secure, and only on those
+/// root logs in, unless `ROOT_LOGIN` says something.
 pub fn root_may_log_in(defs: &LoginDefs, tty: &str) -> bool {
+    if cfg!(target_os = "freebsd") {
+        let ttys = fs::read_to_string("/etc/ttys").unwrap_or_default();
+        return defs.root_login.unwrap_or_else(|| secure(&ttys, tty));
+    }
     let local = tty == "console"
         || tty.strip_prefix("tty").is_some_and(|n| matches!(n, "1" | "2" | "3" | "4" | "5" | "6"));
     local || defs.root_login.unwrap_or(!cfg!(target_os = "breenix"))
+}
+
+/// Whether ttys(5) has the word `secure` for a terminal. The second field is a command,
+/// which can be in quotes.
+fn secure(ttys: &str, tty: &str) -> bool {
+    let line = ttys.lines().filter_map(|line| line.trim_start().strip_prefix(tty));
+    let mut line = line.filter(|rest| rest.starts_with([' ', '\t']));
+    let Some(rest) = line.next().map(str::trim_start) else {
+        return false;
+    };
+    let flags = match rest.strip_prefix('"') {
+        Some(rest) => rest.split_once('"').map_or("", |(_, flags)| flags),
+        None => rest,
+    };
+    let flags = flags.split('#').next().unwrap_or_default();
+    flags.split_whitespace().any(|word| word == "secure")
+}
+
+/// Why this account may not log in now, on this terminal and from this address, which
+/// its class in login.conf(5) can say. The class can also name a file like nologin(5).
+pub fn barred(account: &Account, tty: Option<&str>, address: Option<&str>) -> Option<String> {
+    if !cfg!(target_os = "freebsd") {
+        return None;
+    }
+    if let Some(why) = class::refusal(&account.name, tty, address) {
+        return Some(why.into());
+    }
+    let closed = class::text(&account.name, "nologin").filter(|file| Path::new(file).exists());
+    closed.filter(|_| !passes_nologin(account)).map(|_| "nologin".into())
+}
+/// Whether nologin(5) does not count for the account: that is root, and on FreeBSD
+/// whoever has a class that says so.
+pub fn passes_nologin(account: &Account) -> bool {
+    account.uid == 0 || class::flag(&account.name, "ignorenologin")
 }
 
 /// The terminal's device number, when `fd` is a character device.
@@ -379,6 +435,9 @@ pub fn login_environment(account: &Account, term: Option<&str>) -> Vec<String> {
         format!("SHELL={}", account.shell),
         format!("PATH={path}"),
     ];
+    // What the class of login.conf(5) sets counts before these.
+    let own = class::variables(&account.name).into_iter().filter(|(name, _)| name != "TERM");
+    environment.extend(own.filter_map(|(name, value)| Some(format!("{}={}", name.to_str()?, value.to_str()?))));
     if let Some(term) = term.filter(|t| !t.is_empty() && t.bytes().all(|b| b.is_ascii_graphic())) {
         environment.push(format!("TERM={term}"));
     }

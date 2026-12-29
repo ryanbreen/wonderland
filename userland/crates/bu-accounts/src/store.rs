@@ -1,6 +1,6 @@
 //! The account files under `/etc`, or under the tree that -R names: their
 //! locks, their owners and modes, and replacing them whole.
-use crate::{home_path, parse};
+use crate::{home_path, master, parse};
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
@@ -175,12 +175,14 @@ impl Lock {
             file,
             _thread: thread,
         };
+        master::lock(root)?;
         crate::journal::reclaim(root, &mut crate::journal::no_hook)?;
         Ok(lock)
     }
 }
 impl Drop for Lock {
     fn drop(&mut self) {
+        master::unlock();
         let _ = bu_sys::accounts::lock_whole_file(self.file.as_fd(), false);
     }
 }
@@ -264,6 +266,19 @@ fn paired(passwd: &str, shadow: Option<&str>) -> (String, String) {
 
 impl Database {
     pub fn read_for_login(root: &Path) -> Result<Self> {
+        if master::used(root) {
+            let bytes = read_bytes(root, master::NAME, master::MODE)?;
+            let warning = |class: &[u8]| {
+                let time = bu_sys::accounts::class::seconds(class, "warnpassword")?;
+                u32::try_from(time.div_ceil(86400)).ok()
+            };
+            let [passwd, shadow] = master::login_view(&bytes, master::now(), &warning);
+            return Ok(Self {
+                passwd: login_passwd(&passwd),
+                group: read_file(root, "group", 0o644)?,
+                shadow: String::from_utf8_lossy(&shadow).into_owned(),
+            });
+        }
         let passwd = login_passwd(&read_bytes(root, "passwd", 0o644)?);
         let group = read_file(root, "group", 0o644)?;
         let shadow = match fs::symlink_metadata(root.join("etc/shadow")) {
@@ -414,11 +429,19 @@ pub fn replace(
 ) -> Result<()> {
     let scratch = stage(root, name, bytes, mode, checkpoint)?;
     checkpoint()?;
-    io(fs::rename(&scratch.0, root.join("etc").join(name)))?;
+    put(&scratch.0, &root.join("etc"), name)?;
     checkpoint()?; // after rename
     checkpoint()?; // before directory sync
     sync_dir(scratch.0.parent().ok_or("file has no parent")?)?;
     checkpoint()
+}
+
+/// Give a staged file its name.
+fn put(staged: &Path, etc: &Path, name: &str) -> Result<()> {
+    match name {
+        master::NAME => master::install(etc, staged),
+        _ => io(fs::rename(staged, etc.join(name))),
+    }
 }
 
 /// The staged copy of a file under etc. That of a database has the name that every
@@ -457,8 +480,10 @@ pub fn replace_set(
         let mut count = i;
         let mut publish = || {
             checkpoint()?;
-            io(fs::rename(&scratch.0, etc.join(writes[i].0)))?;
-            count += 1;
+            // Of this one, a failure can leave some of what is made of it.
+            count += usize::from(writes[i].0 == master::NAME);
+            put(&scratch.0, &etc, writes[i].0)?;
+            count = i + 1;
             checkpoint()?;
             sync_dir(scratch.0.parent().ok_or("file has no parent")?)?;
             checkpoint()
@@ -486,7 +511,7 @@ fn stage(
 ) -> Result<Scratch> {
     if !matches!(
         (name, mode),
-        ("passwd" | "group", 0o644) | ("shadow" | "gshadow", 0o600) | ("sudoers", 0o440)
+        ("passwd" | "group", 0o644) | ("shadow" | "gshadow" | master::NAME, 0o600) | ("sudoers", 0o440)
             | ("subuid" | "subgid" | "default/useradd" | "default/useradd-", 0o644)
     ) {
         return Err("invalid account file".into());
@@ -544,6 +569,22 @@ pub fn has_password(text: &[u8]) -> bool {
 }
 /// The number of a process that runs with a user ID, if there is one.
 pub fn user_process(root: &Path, uid: u32) -> Result<Option<u32>> {
+    // There is no /proc there, unless somebody mounts it.
+    #[cfg(target_os = "freebsd")]
+    {
+        use bu_sys::procinfo::{pids, task};
+        let _ = root;
+        let failed = |e: std::io::Error| format!("cannot check processes: {}", bu_sys::errno::reason(&e));
+        let mut own = pids().map_err(failed)?.into_iter().filter_map(|pid| task(pid).ok());
+        Ok(own.find(|task| task.state != b'Z' && task.uid.contains(&uid)).map(|task| task.pid))
+    }
+    #[cfg(not(target_os = "freebsd"))]
+    {
+        user_of_proc(root, uid)
+    }
+}
+#[cfg(not(target_os = "freebsd"))]
+fn user_of_proc(root: &Path, uid: u32) -> Result<Option<u32>> {
     for e in io(fs::read_dir(root.join("proc")))? {
         let e = io(e)?;
         let Some(pid) = parse::id(e.file_name().as_encoded_bytes()) else {
