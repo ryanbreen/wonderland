@@ -73,6 +73,7 @@ pub mod swap;
 mod sysctl;
 pub mod sysinfo;
 pub mod trace;
+pub mod tracer;
 pub mod tunnel;
 pub mod tuntap;
 pub mod usb;

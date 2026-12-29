@@ -1,0 +1,18 @@
+{
+  "entries": [
+    {
+      "kind": "file",
+      "path": "poem",
+      "text": "The owl and the pussy-cat went to sea\nin a beautiful pea-green boat.\n"
+    },
+    {
+      "kind": "directory",
+      "path": "directory"
+    },
+    {
+      "kind": "file",
+      "path": "out",
+      "text": "before\n"
+    }
+  ]
+}

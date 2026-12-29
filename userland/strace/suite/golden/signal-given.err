@@ -1,0 +1,3 @@
+close(99)                               = -1 EBADF (Bad file descriptor)
+--- SIGUSR1 {si_signo=SIGUSR1, si_code=SI_KERNEL} ---
++++ exited with 0 +++

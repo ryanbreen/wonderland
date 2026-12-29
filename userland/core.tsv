@@ -460,6 +460,7 @@ sshd
 start-stop-daemon
 stat
 stdbuf
+strace
 strings
 strip
 stty

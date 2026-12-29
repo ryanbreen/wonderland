@@ -4,7 +4,7 @@
 
 Ask name servers about a name or an address.
 
-Compared with **BIND 9 9.20.30**, the version in Debian 13, in 68 of its [69 test cases](../../userland/host/suite).
+Compared with **BIND 9 9.20.30**, the version in Debian 13, in 69 of its [70 test cases](../../userland/host/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

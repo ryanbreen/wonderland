@@ -1,0 +1,3 @@
+writev(1, [...], 1)                     = 3
+writev(1, [], 0)                        = 0
++++ exited with 0 +++

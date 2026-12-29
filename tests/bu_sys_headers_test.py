@@ -65,7 +65,7 @@ HEADERS = {
 # Files whose numbers and records are Linux's on every system, because no request leaves the others.
 LINUX_ONLY = {"netcfg/mod.rs", "mounting.rs", "namespace.rs", "privilege.rs", "console/mod.rs",
               "console/speaker.rs", "klog/mod.rs", "calls.rs", "storage.rs", "disk.rs", "loopdev.rs",
-              "residency.rs", "sched.rs", "cgroup.rs", "tunnel.rs"}
+              "residency.rs", "sched.rs", "cgroup.rs", "tunnel.rs", "tracer.rs"}
 # Constants whose name in the headers is another one, or none. The last two are addresses, which a
 # static assertion refuses.
 NAMES = dict(pair.split() for pair in """
@@ -182,7 +182,7 @@ privilege.rs/Program: sock_fprog len filter
 Instruction: sock_filter code jt jf k
 macos/Instruction: bpf_insn code jt jf k
 freebsd/Instruction: bpf_insn code jt jf k
-capture/ring.rs/Program: sock_fprog count=len place=filter
+capture/tap.rs/Program: sock_fprog count=len place=filter
 capture/bpf.rs/Program: bpf_program count=bf_len place=bf_insns
 Load: <bpf_attr kind=prog_type count=insn_cnt instructions=insns license=license log_level=log_level
     log_size=log_size log=log_buf

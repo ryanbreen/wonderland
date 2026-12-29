@@ -4,7 +4,7 @@
 
 Render overstruck text for a terminal.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [15 test cases](../../userland/ul/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [16 test cases](../../userland/ul/suite).
 
 ## Usage
 

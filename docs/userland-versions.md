@@ -1,7 +1,7 @@
 # Userland command versions
 
 Each command in `userland/` has its own version. `COMMAND --version` prints the
-version in that command's `Cargo.toml`, with this first line:
+version in that command's `Cargo.toml`, with this first line in all but two:
 
 ```text
 NAME (Wonderland) VERSION
@@ -20,7 +20,10 @@ for example `ip`, `netstat`, `route`, `ss`, `setfont`, `ps`, `chsh`, `chfn`,
 `--version` works for them as well. The version goes up only when the command
 changes, so it tells you whether a host runs the bytes you expect.
 
-## The command that does not print a version
+## The commands that do not print their own version
+
+`jq --version` prints `jq-1.7`, as Debian's does, because scripts take the number
+out of that line. The last line of `jq --help` is `jq (Wonderland) VERSION`.
 
 `test` returns 0 without output for `--version`. The word is an operand, and a
 lone nonempty string is true. `[ --version` prints the version of `bracket`,

@@ -1,51 +1,65 @@
 //! A packet socket that gives one packet with each call.
-use super::{Counts, Each, Frame, From, Instruction, Wish, ROOM};
-use crate::netcfg::packet::{LinkAddress, PacketSocket};
+use super::{
+    tap::{Tap, SOL_SOCKET},
+    Counts, Each, Frame, From, Instruction, Wish, ROOM,
+};
 use std::{
     io,
     os::fd::AsFd,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-const ETH_P_ALL: u16 = 3;
+const SO_RCVBUF: i32 = 8;
+const SO_TIMESTAMPNS: i32 = 35;
+const ENOPROTOOPT: i32 = 92;
+/// The instruction that ends a program and says how many bytes to take.
+const RETURN: u16 = 6;
 
 pub struct Capture {
-    socket: PacketSocket,
-    index: i32,
+    tap: Tap,
     snap: usize,
     buffer: Vec<u8>,
     received: u64,
 }
 impl Capture {
     pub fn open(wish: &Wish<'_>) -> io::Result<Self> {
-        // Opened while the program still has the right to. It takes nothing before `start` names
-        // a protocol.
-        let socket = PacketSocket::capture(wish.whole, 0)?;
-        // SOL_SOCKET and SO_RCVBUF. The kernel may give less.
+        let tap = Tap::open(wish)?;
+        // The kernel may give less.
         let room = i32::try_from(wish.buffer).unwrap_or(i32::MAX);
-        crate::socket::set_bytes(socket.as_fd(), 1, 8, &room.to_ne_bytes())?;
+        let set = |name, value: i32| {
+            crate::socket::set_bytes(tap.socket.as_fd(), SOL_SOCKET, name, &value.to_ne_bytes())
+        };
+        set(SO_RCVBUF, room)?;
+        // An older Breenix has neither. The time is then when the packet is read.
+        let _ = set(SO_TIMESTAMPNS, 1);
+        match tap.widen(wish) {
+            Err(e) if e.raw_os_error() != Some(ENOPROTOOPT) => return Err(e),
+            _ => {}
+        }
         Ok(Self {
-            socket,
-            index: wish.index,
+            tap,
             snap: wish.snap,
             // A packet may be longer than the wire allows, when an interface cuts it up itself.
             buffer: vec![0; ROOM + 1024 + (1 << 18)],
             received: 0,
         })
     }
-    pub fn start(&mut self, _: &[Instruction]) -> io::Result<bool> {
-        self.socket.bind(&LinkAddress {
-            ifindex: self.index,
-            protocol: ETH_P_ALL,
-            ..LinkAddress::default()
-        })?;
-        Ok(false)
+    pub fn start(&mut self, program: &[Instruction]) -> io::Result<bool> {
+        // A packet that a program cuts has only its new length, so it stays whole here.
+        let whole = |&one: &Instruction| match one.code {
+            RETURN if one.k != 0 => Instruction { k: u32::MAX, ..one },
+            _ => one,
+        };
+        let program: Vec<_> = program.iter().map(whole).collect();
+        let runs = self.tap.attach(&program).is_ok();
+        self.tap.bind()?;
+        Ok(runs)
     }
     pub fn read(&mut self, wait: Duration, each: &mut Each<'_>) -> io::Result<()> {
-        let socket = &self.socket;
+        let socket = &self.tap.socket;
         // Enough to keep up, and still to hear a signal.
         for turn in 0..1024 {
-            let (length, from) = match socket.receive_whole(&mut self.buffer[ROOM..]) {
+            let (length, from, time) = match socket.receive_whole(&mut self.buffer[ROOM..]) {
                 Ok(found) => found,
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock && turn == 0 => {
                     match crate::screen::poll_input(Some(socket.as_fd()), wait) {
@@ -60,16 +74,16 @@ impl Capture {
                 Err(e) => return Err(e),
             };
             self.received += 1;
-            let now = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
+            let time = time
+                .or_else(|| SystemTime::now().duration_since(UNIX_EPOCH).ok())
                 .unwrap_or_default();
             let mut address = [0; 8];
             let known = from.address.len().min(8);
             address[..known].copy_from_slice(&from.address[..known]);
             let taken = length.min(self.snap).min(self.buffer.len() - ROOM);
             let frame = Frame {
-                seconds: now.as_secs() as i64,
-                nanos: now.subsec_nanos(),
+                seconds: time.as_secs() as i64,
+                nanos: time.subsec_nanos(),
                 length,
                 bytes: &mut self.buffer[..ROOM + taken],
                 start: ROOM,
@@ -90,9 +104,10 @@ impl Capture {
         Ok(())
     }
     pub fn counts(&mut self) -> io::Result<Counts> {
-        Ok(Counts {
+        // An older Breenix does not count.
+        Ok(self.tap.counts().unwrap_or(Counts {
             received: self.received,
             dropped: None,
-        })
+        }))
     }
 }

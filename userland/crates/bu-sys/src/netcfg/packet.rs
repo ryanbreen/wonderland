@@ -6,6 +6,7 @@
 //! sockets, so opening one there is unsupported.
 use std::io;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
+use std::time::Duration;
 
 /// A link-layer address as `struct sockaddr_ll` gives it: the interface's
 /// index, the protocol (host order), the hardware type, the packet type a
@@ -68,6 +69,9 @@ impl LinkAddress {
     }
 }
 
+/// A packet's length, who sent it, and when it came, since 1970.
+type Received = (usize, LinkAddress, Option<Duration>);
+
 /// An AF_PACKET datagram socket.
 pub struct PacketSocket {
     fd: OwnedFd,
@@ -81,20 +85,11 @@ impl AsFd for PacketSocket {
 
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
 mod c {
-    // SAFETY: the signatures follow bind(2), sendto(2), and recvfrom(2), with the address
-    // passed as bytes.
+    // SAFETY: the signatures follow bind(2) and sendto(2), with the address passed as bytes.
     unsafe extern "C" {
         pub fn bind(fd: i32, addr: *const u8, len: u32) -> i32;
         pub fn sendto(fd: i32, buf: *const u8, len: usize, flags: i32, to: *const u32, tolen: u32)
             -> isize;
-        pub fn recvfrom(
-            fd: i32,
-            buf: *mut u8,
-            len: usize,
-            flags: i32,
-            from: *mut u32,
-            fromlen: *mut u32,
-        ) -> isize;
     }
 }
 
@@ -152,36 +147,50 @@ impl PacketSocket {
     /// Receive one waiting payload and who sent it, without blocking; the
     /// error is WouldBlock when none waits.
     pub fn receive(&self, buffer: &mut [u8]) -> io::Result<(usize, LinkAddress)> {
-        let (length, from) = self.receive_with(buffer, 0)?;
+        let (length, from, _) = self.receive_with(buffer, 0)?;
         Ok((length.min(buffer.len()), from))
     }
-    /// The same with the packet's own length, which can be more than there was room for.
-    pub(crate) fn receive_whole(&self, buffer: &mut [u8]) -> io::Result<(usize, LinkAddress)> {
+    /// The same with the packet's own length, which can be more than there was room for, and when
+    /// it came, if SO_TIMESTAMPNS asked for that.
+    pub(crate) fn receive_whole(&self, buffer: &mut [u8]) -> io::Result<Received> {
         self.receive_with(buffer, MSG_TRUNC)
     }
-    fn receive_with(&self, buffer: &mut [u8], more: i32) -> io::Result<(usize, LinkAddress)> {
+    fn receive_with(&self, buffer: &mut [u8], more: i32) -> io::Result<Received> {
+        use crate::icmp6::{control_header, recvmsg, Header, Vector};
         use std::os::fd::AsRawFd;
-        let mut raw = [0u8; SOCKADDR_LL];
-        let mut length = SOCKADDR_LL as u32;
-        // SAFETY: the buffer and the sockaddr_ll are writable for the sizes
-        // given, and length holds the latter's size.
-        let n = unsafe {
-            c::recvfrom(
-                self.fd.as_raw_fd(),
-                buffer.as_mut_ptr(),
-                buffer.len(),
-                MSG_DONTWAIT | more,
-                raw.as_mut_ptr().cast(),
-                &mut length,
-            )
+        /// The control message of SO_TIMESTAMPNS: a struct timespec.
+        const STAMP: (usize, i32, i32) = (32, 1, 35);
+        // Words, as the kernel's records want them.
+        let mut raw = [0u32; SOCKADDR_LL / 4];
+        let mut control = [0u64; 8];
+        let mut vector = Vector {
+            base: buffer.as_mut_ptr(),
+            len: buffer.len(),
         };
+        let mut header = Header {
+            name: raw.as_mut_ptr().cast(),
+            name_len: SOCKADDR_LL as u32,
+            vectors: &mut vector,
+            vectors_len: 1,
+            control: control.as_mut_ptr(),
+            control_len: size_of_val(&control),
+            flags: 0,
+        };
+        // SAFETY: the address, the vector, the buffer, and the control buffer are distinct live
+        // buffers of the lengths given.
+        let n = unsafe { recvmsg(self.fd.as_raw_fd(), &mut header, MSG_DONTWAIT | more) };
         if n < 0 {
             return Err(io::Error::last_os_error());
         }
-        if (length as usize) < 12 {
+        if header.name_len < 12 {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        Ok((n as usize, LinkAddress::decode(&raw)))
+        let stamped = header.control_len >= STAMP.0
+            && control_header(control.map(u64::to_ne_bytes).as_flattened()) == Some(STAMP);
+        let time = stamped.then(|| Duration::new(control[2], control[3] as u32));
+        let mut address = [0; SOCKADDR_LL];
+        address.copy_from_slice(raw.map(u32::to_ne_bytes).as_flattened());
+        Ok((n as usize, LinkAddress::decode(&address), time))
     }
 }
 

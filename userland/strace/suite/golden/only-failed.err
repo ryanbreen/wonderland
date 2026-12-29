@@ -1,0 +1,2 @@
+openat(AT_FDCWD, "nosuch", O_RDONLY)    = -1 ENOENT (No such file or directory)
++++ exited with 0 +++

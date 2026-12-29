@@ -173,7 +173,7 @@ These keys act on all tagged processes, or on the one under the bar when none is
   Show the locks it has on files.
 
 - **`s`**\
-  Show its system calls, for which strace(1) runs. Wonderland has no strace, so the page says that it is not there unless one is installed.
+  Show its system calls, for which [strace(1)](strace.md) runs. The page says so if strace is not installed.
 
 On these pages F3 searches, F4 filters, F5 reads again, and Esc goes back.
 

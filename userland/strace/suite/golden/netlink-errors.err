@@ -1,0 +1,2 @@
+sendto(3, [{nlmsg_len=56, nlmsg_type=NLMSG_ERROR, nlmsg_flags=0, nlmsg_seq=1, nlmsg_pid=0}, {error=-EPERM, msg=[{nlmsg_len=36, nlmsg_type=NLMSG_ERROR, nlmsg_flags=0, nlmsg_seq=2, nlmsg_pid=0}, {error=-ENOENT, msg={nlmsg_len=16, nlmsg_type=NLMSG_NOOP, nlmsg_flags=0, nlmsg_seq=3, nlmsg_pid=0}}]}], 56, 0, NULL, 0) = 56
++++ exited with 0 +++

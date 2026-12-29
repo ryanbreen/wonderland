@@ -1,0 +1,2 @@
+{prog}: invalid -s argument: 'x'
+Try '{prog} -h' for more information.

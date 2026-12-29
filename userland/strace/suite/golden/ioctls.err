@@ -1,0 +1,6 @@
+ioctl(1, TIOCGWINSZ, 0x700000000000)    = -1 ENOTTY (Inappropriate ioctl for device)
+ioctl(1, TCGETS, 0x700000000010)        = -1 ENOTTY (Inappropriate ioctl for device)
+ioctl(1, FIONREAD, [0])                 = 0
+ioctl(1, FIONBIO, [1])                  = 0
+ioctl(1, _IOC(_IOC_NONE, 0x56, 0x78, 0x1234), 0x5) = -1 ENOTTY (Inappropriate ioctl for device)
++++ exited with 0 +++

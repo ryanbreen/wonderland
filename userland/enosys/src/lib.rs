@@ -6,7 +6,6 @@
 //! aarch64. It reads struct seccomp_data (seccomp(2)): the call number at
 //! byte 0, the architecture at 4, and six 64-bit arguments from 16 on.
 #![forbid(unsafe_code)]
-mod table;
 
 use bu_opt::{Arg::*, Spec};
 use bu_sys::privilege::Instruction;
@@ -65,7 +64,7 @@ const IOCTLS: &[(&str, u64)] = &[("FIOCLEX", 0x5451)];
 struct Machine {
     /// The AUDIT_ARCH value in struct seccomp_data.
     audit: u32,
-    call: fn(&(&'static str, i16, i16)) -> i16,
+    call: fn(&bu_calls::Call) -> i16,
 }
 #[cfg_attr(target_arch = "aarch64", allow(dead_code))]
 const X86_64: Machine = Machine { audit: 0xc000_003e, call: |row| row.1 };
@@ -78,7 +77,10 @@ const HOST: Machine = AARCH64;
 
 impl Machine {
     fn calls(self) -> impl Iterator<Item = (&'static str, u64)> {
-        table::CALLS.iter().map(move |row| (row.0, (self.call)(row))).filter(|row| row.1 >= 0).map(|(n, v)| (n, v as u64))
+        // The enosys of util-linux 2.41.5 knows the calls up to those of Linux 6.12, whose last one this is.
+        const NEWEST: i16 = 462;
+        let numbers = bu_calls::CALLS.iter().map(move |row| (row.0, (self.call)(row)));
+        numbers.filter(|row| (0..=NEWEST).contains(&row.1)).map(|(name, number)| (name, number as u64))
     }
     fn number(self, name: &str) -> u64 {
         self.calls().find(|(known, _)| *known == name).map_or(u64::MAX, |(_, number)| number)
@@ -108,7 +110,7 @@ fn block(arg: &OsStr, names: impl Iterator<Item = (&'static str, u64)>, error: u
         .ok_or_else(|| format!("Unknown syscall: '{name}'"))?;
     let error = match code {
         None => error,
-        Some(code) => table::ERRORS
+        Some(code) => bu_calls::ERRORS
             .iter()
             .find(|(known, _)| *known == code)
             .map(|(_, number)| *number)

@@ -336,6 +336,8 @@ fn process_table(program: &str) -> bool {
             | "lslocks"
             // The namespaces of each process.
             | "lsns"
+            // What the programs under it have open, and which protocol a netlink socket is for.
+            | "strace"
             | "getino"
             // Socket tables under /proc/net, and their owners for -p.
             | "ss"

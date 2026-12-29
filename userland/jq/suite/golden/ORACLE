@@ -86,3 +86,4 @@ raw-records	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa
 cut-record	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 jq	jq 1.7.1-6+deb13u4
 cut-record-told	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 jq	jq 1.7.1-6+deb13u4
 reduce-path	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 jq	jq 1.7.1-6+deb13u4
+version	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 jq	jq 1.7.1-6+deb13u4
