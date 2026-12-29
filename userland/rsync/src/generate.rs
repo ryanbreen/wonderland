@@ -188,7 +188,9 @@ pub fn run(
             stop.set();
         }
         let read = reader.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic));
-        if deaf { read.and(result) } else { result }
+        // The same if the reader has ended the run, and this side only saw that it did.
+        let led = result.as_ref().is_err_and(|quit| quit.told);
+        if deaf || led { read.and(result) } else { result }
     });
     result.map(|()| report.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner))
 }
@@ -434,7 +436,7 @@ impl Generator<'_> {
             let again = std::mem::take(&mut self.again);
             let lost = std::mem::take(&mut self.asked);
             for index in lost.into_iter().filter(|index| !again.contains(index)) {
-                self.arrived(index, false, false)?;
+                self.never_came(index)?;
             }
             for index in again {
                 self.ask_again(index)?;
@@ -444,7 +446,7 @@ impl Generator<'_> {
                 self.done();
                 self.until(before + 1)?;
                 for index in std::mem::take(&mut self.asked) {
-                    self.arrived(index, false, false)?;
+                    self.never_came(index)?;
                 }
                 if self.asked.is_empty() {
                     break;
@@ -1395,7 +1397,7 @@ impl Generator<'_> {
         if o.append > 0 && !again && own.is_some_and(|own| own.size >= file.size) {
             return Ok(());
         }
-        if o.backup && o.inplace && own.is_some() && !o.dry && !again && !self.place.copy_backup(&here) {
+        if o.backup && o.inplace && own.is_some() && !o.dry && !again && o.read_batch.is_none() && !self.place.copy_backup(&here) {
             // Without a backup nothing is written over.
             return Ok(());
         }
@@ -1557,7 +1559,9 @@ impl Generator<'_> {
         }
         if own.is_some() {
             if o.backup && o.inplace {
-                let name = self.place.backup_name(here);
+                // Where no backup was made now, the file is what it will be. One that is there is an older one.
+                let made = !o.dry && o.read_batch.is_none();
+                let name = if made { self.place.backup_name(here) } else { here.to_vec() };
                 if let Some(old) = open(&mut self.place, &name, Some(BACKUP)) {
                     return Some(old);
                 }
@@ -1818,6 +1822,13 @@ impl Generator<'_> {
             return self.group_done(link, index, &files.name(file));
         }
         self.go_on(link)
+    }
+    /// The sender has passed over a file. Below 30 a daemon says so only in a text, or in its own log.
+    fn never_came(&mut self, index: i32) -> Result<(), Quit> {
+        if self.o.by_daemon {
+            self.say.failed.store(1, Relaxed);
+        }
+        self.arrived(index, false, false)
     }
     /// Nothing comes for the name that the others waited for, so another one is asked for.
     fn go_on(&mut self, link: (i64, i64)) -> Result<(), Quit> {

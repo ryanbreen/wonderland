@@ -15,7 +15,8 @@ Each fact names what shows it:
 
       cargo run -p bu-rsync --bin bu-rsync-decode -- crates/bu-rsync/tests/recordings/first-32.rec
 
-- E1 to E46 are experiments whose recordings are too many, or too big, to keep. The section
+- E1 to E47 are experiments whose recordings are too many, or too big, to keep. Where a small one shows the same, it is
+  kept, and named beside the experiment. The section
   [Experiments](#experiments) says how each was made, with `reference/relay.py` and `reference/lab.py` of the crate.
 - rsync(1), rsync-ssl(1), and rsyncd.conf(5) are the manual pages of rsync 3.5.0. rsync(5) and rsyncd(5) are the
   manual pages of openrsync, which describe protocol 27 in prose. "The report" is "The rsync algorithm" by Andrew
@@ -337,10 +338,14 @@ folder, it is the one that stays. A folder that was left out still counts in F o
 - rsync sends the list of a folder, then those of the folders in it, and then that of the next folder. (`deep`)
 - Lists and files are mixed. rsync sends lists until those behind the one that the receiver is at have 1,000 entries or more. The
   receiver is at the first list that it has not ended, or at a later one of which it has asked for a file. So a receiver has to
-  ask for files, or end lists, before it has all of them, or both sides wait for ever. In 300 folders with 30 files each, 36
-  lists came ahead of the first file. (E27, E46)
+  ask for files, or end lists, before it has all of them, or both sides wait for ever. In `parts-asked` another list
+  comes behind 999 entries and none behind 1,000, and the request for a file of the next list brings one more, while
+  the list ahead of that has no end yet. In 300 folders with 30 files each, 36 lists came ahead of the first file.
+  (`parts-asked`, E27, E46)
+- While the sender has a part of a message, and waits for the rest of it, it sends lists without this limit. (E47)
 - The receiver of rsync 3.5.0 ends no list before it knows what comes behind it: another list, or the -2. So a sender must not
-  hold that back because the list itself is long. The -2 comes right behind the last list. (E46)
+  hold that back because the list itself is long. In `parts-ended` a list has 1,000 entries, and its end comes only when
+  the next list is there. The -2 comes right behind the last list. (`parts-ended`, `parts-asked`, E46)
 
 **The end of a list.** (`first-29`, `first-32`, E6)
 
@@ -785,6 +790,7 @@ record. "Both ways" means once with the server as the receiver and once as the s
 | E44 | Random batches, and random copies through a daemon of rsync 3.5.0, with the program `rsync` of this repository and with rsync 3.5.0, and each batch read by both |
 | E45 | Paths with spaces and the name of the module in them, with and without `--old-args` and `-s`, to and from a daemon, in 27 to 32 |
 | E46 | Folders with 1 to 5,000 files, new and unchanged, from a server that got what the client said in pieces of 32 bytes, each when nothing more came from it |
+| E47 | Two to eight folders with 1 to 1,500 files, new and unchanged, with `RELAY_DRIP`: the server got one byte at a time, or all that the client had said, each when nothing more came from either side |
 
 **How far it was tested.** After the decoder was finished, `reference/random_copies.py` made conversations
 that it had never read: 340 numbers, of which rsync refused 4 before the server was started. It read the 336 others to the

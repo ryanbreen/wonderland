@@ -156,6 +156,8 @@ pub struct Options {
 
     pub whole: Option<bool>,
     pub inplace: bool,
+    /// The user of this run asked for that, and not only a batch, which has it for how its data is to be read.
+    pub over: bool,
     pub append: u8,
     pub sparse: bool,
     pub preallocate: bool,
@@ -224,6 +226,10 @@ pub struct Options {
     /// The data go to the batch alone. A server hears of it too, but not of the file.
     pub only_batch: bool,
     pub read_batch: Option<Vec<u8>>,
+    /// The client, which is another thread of this program, writes a batch.
+    pub batched: bool,
+    /// The sender is a daemon.
+    pub by_daemon: bool,
     /// The words of the options, for the script beside a batch, with the long name of the first of each.
     pub words: Vec<(&'static str, Vec<Vec<u8>>)>,
 }

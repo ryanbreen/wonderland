@@ -4,7 +4,7 @@
 Runs as root in a container with rsync, setfacl, and setfattr. NAME.rec is what the two programs said, and
 NAME.batch is a batch file that rsync wrote.
 contents.txt has a part for each recording: its name, how rsync was run, how it ended, and what was in the
-source folder, a line "MODE SIZE SECONDS NAME" for each thing. With names, only those are made, and take the place
+source folder, a line "MODE SIZE SECONDS NAME" for each thing, or for those with the names 0 to N if they are alike. With names, only those are made, and take the place
 of the ones in the folder.
 """
 import hashlib
@@ -62,6 +62,9 @@ ACLS = {"a": f("a", acl="u:1001:rw,g:1002:r"), "b": f("b", acl="u:1001:rw,g:1002
 TIMES = {
     "nanos": f("n", ns=123_456_789), "old": f("o", t=-5), "zero": f("z", t=0), "far": f("f", t=2**32 + 7), "d": d(ns=5),
 }
+# Behind the list of a come 998 entries, one more, and one more.
+ASKED = {f"{name}/{i}": f() for name, count in (("a", 2), ("b", 900), ("c", 98), ("d", 1), ("e", 1), ("f", 1)) for i in range(count)}
+ENDED = {**{f"a/{i}": f() for i in range(1000)}, "b/0": f()}
 NAMES = {"a": f("1"), "ab": f("2"), "abc": f("3"), "x" * 200: f("4"), "x" * 200 + "y": f("5"), "a b": f("6"), "\u00e9": f("7")}
 
 
@@ -124,6 +127,8 @@ def plan():
     yield "batch-packed", "-rltz --write-batch=batch", MIXED, CHANGED, "push"
     yield "batch-owned", "-rlptgoDHAX --write-batch=batch", {**OWNED, **LINKED, **ACLS, **XATTRS}, {}, "push"
     yield "batch-only", "-rlt --only-write-batch=batch", MIXED, CHANGED, "push"
+    yield "parts-asked", "-rt", ASKED, {name: it for name, it in ASKED.items() if name[0] in "bcde" and name != "b/0"}, "pull"
+    yield "parts-ended", "-rt", ENDED, ENDED, "pull"
     yield "daemon-refused", "-rt --password-file=wrong", {}, {}, ["second@lab::locked/src/", "dst/"]
 
 
@@ -136,6 +141,11 @@ def write(name, text, mode=0o644):
 def contents():
     """A line for the source folder and for each thing in it."""
     for folder, folders, files in os.walk("src"):
+        infos = {os.lstat(os.path.join(folder, name)) for name in files}
+        alike = {f"{info.st_mode:o} {info.st_size} {info.st_mtime_ns // 10**9}" for info in infos}
+        if len(files) > 1 and len(alike) == 1 and set(files) == set(map(str, range(len(files)))):
+            yield f"{alike.pop()} {os.path.relpath(folder, 'src')}/{{0..{len(files) - 1}}}\n"
+            files = []
         for name in [folder, *(os.path.join(folder, name) for name in files + [n for n in folders if os.path.islink(n)])]:
             info = os.lstat(name)
             yield f"{info.st_mode:o} {info.st_size} {info.st_mtime_ns // 10**9} {os.path.relpath(name, 'src')}\n"
@@ -146,6 +156,11 @@ def run(name, options, way, env=None):
     env = {"RELAY_CONFIG": "daemon.conf", **(env or {})}
     if name not in ("first-32", "changed-32", "daemon-32"):  # MD5, which our decoder can make
         env["RSYNC_CHECKSUM_LIST"] = "md5 md4 sha1 xxh64 none"
+    # What the server says when it has heard so much, and what the client says. All that waits goes to the server at once,
+    # for in the middle of a message it sends lists without a limit.
+    drip = {"parts-asked": ">:1000000", "parts-ended": "<:32"}.get(name)
+    if drip:
+        env["RELAY_DRIP"] = drip
     folder = "src" if name.startswith("relative-dot") else "."
     return rsync(f"{LAB}/{name}.rec", options, way, paths, env=env, cwd=folder)
 

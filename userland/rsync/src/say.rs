@@ -6,6 +6,7 @@ use std::{
     fmt,
     fs::File,
     io::{self, IsTerminal, Write},
+    os::fd::{AsFd, AsRawFd, BorrowedFd},
     sync::{
         atomic::{AtomicBool, AtomicU32, Ordering::Relaxed},
         Mutex, OnceLock,
@@ -366,9 +367,29 @@ impl Say {
     }
 }
 fn write_out(out: &mut Vec<u8>) {
-    let _ = io::stdout().write_all(out).and_then(|()| io::stdout().flush());
+    give(io::stdout().as_fd(), out);
     out.clear();
 }
 pub fn direct(bytes: &[u8]) {
-    let _ = io::stderr().write_all(bytes);
+    give(io::stderr().as_fd(), bytes);
+}
+/// Write all, as far as that goes. Once a signal came, nothing waits for somebody who does not read.
+fn give(to: BorrowedFd<'_>, mut bytes: &[u8]) {
+    let mut left = 10;
+    while !bytes.is_empty() {
+        let hurry = crate::link::signal().is_some();
+        if hurry && !bu_sys::terminal::poll_output(to, 10).unwrap_or(true) {
+            left -= 1;
+            if left == 0 {
+                return;
+            }
+            continue;
+        }
+        match bu_sys::shell::write(to.as_raw_fd(), if hurry { &bytes[..bytes.len().min(512)] } else { bytes }) {
+            Ok(n @ 1..) => bytes = &bytes[n..],
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => drop(bu_sys::terminal::poll_output(to, 100)),
+            _ => return,
+        }
+    }
 }

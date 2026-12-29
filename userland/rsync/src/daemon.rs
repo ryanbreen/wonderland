@@ -161,7 +161,7 @@ fn connect(o: &Options, host: &[u8], port: u16, role: &str, say: &Say) -> Result
             Ok(fd) => {
                 let file = File::from(fd);
                 let from = file.try_clone().map_err(|e| no_socket(reason(&e)))?;
-                return Ok((To::Socket(file), From::File(from)));
+                return Ok((To::own(file, true).map_err(|e| no_socket(reason(&e)))?, From::File(from)));
             }
             Err(_) if o.contimeout > 0 && Instant::now() >= until => return Err(Quit::new(35, "socket.c(429)")),
             Err(e) if own.is_some() && e.raw_os_error().is_none() => {}
@@ -211,7 +211,7 @@ fn run(command: &[u8]) -> io::Result<(To, From)> {
     let mut child = child.spawn()?;
     let ends = child.stdin.take().map(OwnedFd::from).zip(child.stdout.take().map(OwnedFd::from));
     let (to, from) = ends.ok_or(io::ErrorKind::BrokenPipe)?;
-    Ok((To::File(to.into()), From::File(from.into())))
+    Ok((To::own(to.into(), false)?, From::File(from.into())))
 }
 
 /// What a name of --sockopts stands for.

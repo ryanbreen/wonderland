@@ -192,7 +192,7 @@ pub fn agree(o: &Options, server: bool, pull: bool, theirs: Option<i32>, out: &O
     let by_itself = a.sum;
     if a.has(can::NAMES) {
         // A batch does not say which one was chosen, so it has the one that needs no word.
-        let offer = |variable, all, one: &str| if o.write_batch.is_some() { one.to_owned() } else { offer(variable, all, server) };
+        let offer = |variable, all, one: &str| if o.write_batch.is_some() || o.batched { one.to_owned() } else { offer(variable, all, server) };
         let sums = o.sum_choice.is_none().then(|| offer("RSYNC_CHECKSUM_LIST", SUMS, "md5"));
         let squeezes = (o.compress > 0 && o.compress_choice.is_none())
             .then(|| offer("RSYNC_COMPRESS_LIST", SQUEEZES, "zlib"));

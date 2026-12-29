@@ -54,6 +54,8 @@ WORDS = {"MANY": WAYS, "DAEMON": ["push/here", "pull/here"], "BATCH": ["local", 
 MANY = [f"1:{kind}:{call}@{name}" for kind in ("once", "stays") for call, name in (
     ("openat", "/src/a/h1"), ("read", "/src/a/h1"), ("openat", "/dst/a/.h1."), ("rename", "/dst/a/h1"), ("link", "/dst/z/"),
     ("openat", "/src/a/h1"), ("stat", "/src/a/h1"))]
+# The calls that give a file its attributes.
+SETTING = ("chmod", "chown", "utimes", "setxattr", "removexattr")
 ROOTS = ("src", "dst", "other", "bak", "stage", "scratch")
 
 
@@ -286,10 +288,12 @@ def heals(program, options, way, before, clean, hit, fine):
     # What was named and is gone by now is told, and so is a file whose backup would take the place of a folder of backups.
     if status == 23 and "make_backup" in said and "not empty" in said:
         return bad
-    # A file whose attributes could not be set is not the old one of the batch any more.
-    if status == 23 and "(No batched update" in said:
-        return bad
-    if status != fine and not (status == 23 and "--files-from" in options and "--remove" in options):
+    # A file whose data came and whose attributes could not be set is not the old one of the batch any more, and it is
+    # the only one. All its data has to be there, as that of the others.
+    changed = re.findall(r'\(No batched update for "(.*)"\)', said)
+    failed = {re.sub(r"/\.([^/]+)\.\w{6}$", r"/\1", word) for word in hit.split()[1:]} if hit.split()[0] in SETTING else set()
+    known = status == 23 and changed and all("dst/" + name in before and "dst/" + name in failed for name in changed)
+    if status != fine and not known and not (status == 23 and "--files-from" in options and "--remove" in options):
         return [*bad, f"the second run ends with {status}: {said.strip()[-300:]}"]
     names = {name for name in before if name.startswith("src/") and name[4:] not in ("a/kept.tmp",)}
     diff = [name for name in sorted(names) if (after.get("dst" + name[3:]) or (0,))[:2] != (clean.get("dst" + name[3:]) or (0,))[:2]]

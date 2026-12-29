@@ -16,12 +16,13 @@ import collections
 import hashlib
 import os
 import random
-import resource
 import shutil
 import signal
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 
 GETS = ["--delete", "--delete-after", "--delete-delay --force", "-b", "-b --backup-dir=.old", "-b --backup-dir=d/.old", "--partial",
         "--partial-dir=.p", "--delay-updates", "--partial-dir=.p --delay-updates", "-T .t", "-T d", "--link-dest=../more", "--copy-dest=../more",
@@ -62,9 +63,34 @@ def seen(*roots):
 
 
 FLOODS = {
-    "30 values of 4 MiB": ("-aX", "entry name=a data=x xattrs=30 each=4194304\nend\nwhole\n"),
+    "64 values of 4 MiB": ("-aX", "entry name=a data=x xattrs=64 each=4194304\nend\nwhole\n"),
     "a piece of 16 kB for 500 MiB": ("-a --zc=zstd", "entry name=a data=blow%20up%204000 size=100\nend\nwhole\n"),
 }
+
+
+# What the batch has at least: the values alone, or the piece in its packed form.
+FLOODED = {"64 values of 4 MiB": 64 << 22, "a piece of 16 kB for 500 MiB": 16000}
+
+
+def write(command, option):
+    """Run COMMAND with OPTION for a batch b, and give its size. It goes through a pipe, so that what a run that fails has written stays."""
+    os.mkfifo("w")
+    keeper = os.open("w", os.O_RDWR)
+    with open("b", "wb") as out:
+        end = os.open("w", os.O_RDONLY)
+        cat = subprocess.Popen(["cat"], stdin=end, stdout=out)
+        os.close(end)
+    child = subprocess.Popen([*command[:-2], f"{option}=w", *command[-2:]], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+    try:
+        child.wait(40)
+    except subprocess.TimeoutExpired:
+        os.killpg(child.pid, signal.SIGKILL)
+        child.wait()
+    os.close(keeper)
+    cat.wait()
+    os.unlink("w")
+    return os.path.getsize("b")
 
 
 def floods(program, hostile):
@@ -85,8 +111,7 @@ def floods(program, hostile):
             if way == "pull":
                 command += ["h:from/", "to/"]
             elif way == "batch":
-                subprocess.run([*command[:-1], "--write-batch=b", "h:from/", "new/"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                               stderr=subprocess.DEVNULL, check=False)
+                written = write([*command[:-1], "h:from/", "new/"], "--write-batch")
                 command = [program, *opts.split(), f"--max-alloc={most}", "--read-batch=b", "to/"]
             else:
                 subprocess.run([*command, "./", "h:to/"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
@@ -94,16 +119,40 @@ def floods(program, hostile):
                     command = [hostile, "script", "--client", program, *text.read().split("\0")[:-1]]
             # The other end takes memory too, so that of the program alone is asked of the system.
             child = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
-            peak = 0
-            while child.poll() is None:
-                peak = max(peak, memory(program))
-            said, status = child.communicate()[0].decode(errors="replace"), child.returncode
-            bad = peak > 40 or status == 0 and way != "receives" or not peak and status != 22
+            peaks = [0]
+            said, status, used = finish(child, 60, lambda: peaks.append(memory(program)))
+            # A run may end before anybody has looked. What the system says of it holds for the other end too.
+            peak = max(peaks) or used
+            bad = not 0 < peak <= 40 or status == 0 and way != "receives"
+            if way == "batch" and written < FLOODED[what]:
+                bad, said = True, f"the batch has only {written} bytes\n" + said
             wrong += bad
             print(f"{'== ' if bad else ''}{what}, {way}, --max-alloc={most}: at most {peak} MB, status {status}")
             if bad or os.environ.get("SHOW"):
                 print(said[-600:])
     return wrong
+
+
+def finish(child, limit, look=lambda: None):
+    """Wait for CHILD, and give what it said, its status, and the most memory in MB that it or a process of its took.
+    LOOK is called again and again until then."""
+    text = tempfile.TemporaryFile()
+    drain = threading.Thread(target=shutil.copyfileobj, args=(child.stdout, text))
+    drain.start()
+    start, late = time.monotonic(), False
+    while True:
+        look()
+        number, end, used = os.wait4(child.pid, os.WNOHANG)
+        if number:
+            break
+        if not late and time.monotonic() - start > limit:
+            os.killpg(child.pid, signal.SIGKILL)
+            late = True
+        time.sleep(0.0005)
+    child.returncode = os.waitstatus_to_exitcode(end)
+    drain.join()
+    text.seek(0)
+    return text.read().decode(errors="replace"), "hangs" if late else child.returncode, used.ru_maxrss // 1024
 
 
 def memory(program):
@@ -125,12 +174,9 @@ def batch(r, command, opts):
     command = [word for word in command if not word.startswith("--files-from")]
     if r.random() < .5:
         command = [command[0], *opts, "from/", "to/"]
-    subprocess.run([*command[:-2], r.choice(["--write-batch=b", "--only-write-batch=b"]), *command[-2:]], stdin=subprocess.DEVNULL,
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=40, check=False)
-    data = bytearray()
-    if os.path.exists("b"):
-        with open("b", "rb") as text:
-            data += text.read()
+    write(command, r.choice(["--write-batch", "--only-write-batch"]))
+    with open("b", "rb") as text:
+        data = bytearray(text.read())
     for _ in range(r.choice([0, 1, 1, 2, 5, 50])):
         at = r.randrange(min(len(data), r.choice([20, 200, 2000, 200000])) + 1)
         way = r.randrange(6)
@@ -204,12 +250,7 @@ def main():
         safe = ["outside", "more", "names"] + (["from"] if gets or "--remove-source-files" not in opts else [])
         before = seen(*safe)
         child = subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
-        try:
-            said = child.communicate(timeout=40)[0].decode(errors="replace")
-            status = child.returncode
-        except subprocess.TimeoutExpired:
-            os.killpg(child.pid, signal.SIGKILL)
-            said, status = child.communicate()[0].decode(errors="replace"), "hangs"
+        said, status, memory = finish(child, 40)
         after, bad = seen(*safe), []
         for path in sorted(set(before) | set(after)):
             # A file here can get one more name by --link-dest, and that is all.
@@ -219,11 +260,9 @@ def main():
             bad.append(f"it ends with {status}")
         if "\x1b" in said or "open sesame" in said:
             bad.append("it shows what it must not")
-        memory = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss // 1024
-        if memory > most:
-            most = memory
-            if memory > 150:
-                bad.append(f"{memory} MB")
+        most = max(most, memory)
+        if memory > 150:
+            bad.append(f"{memory} MB")
         statuses[status] += 1
         if bad:
             wrong += 1

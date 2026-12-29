@@ -43,21 +43,23 @@ fn no_file(name: &[u8], e: &io::Error) -> String {
 fn full(name: &[u8]) -> Vec<u8> {
     if name.is_empty() { [&absolute(b"")[..], b"/"].concat() } else { absolute(name) }
 }
-fn open(name: &[u8], want: Want) -> io::Result<File> {
-    if name.is_empty() { Err(io::Error::from_raw_os_error(22)) } else { trust::open(name, want) }
-}
 
 /// Make the batch that the user asked for and its script, which reads it into DEST.
 pub fn create(o: &Options, dest: &[u8]) -> Result<Option<Record>, Quit> {
     let Some(name) = &o.write_batch else { return Ok(None) };
     let text = script(o, dest)?;
     let beside = [name, &b".sh"[..]].concat();
+    let mut fresh = Vec::new();
     let failed = |code, place, name: &[u8], e: &io::Error| Quit::saying(code, place, no_file(name, e)).of("Receiver");
     if !name.is_empty() {
-        let file = open(&beside, Want::New(0o700)).map_err(|e| failed(3, "batch.c(257)", &beside, &e))?;
+        let (file, new) = trust::fresh(&beside, 0o700).map_err(|e| failed(3, "batch.c(257)", &beside, &e))?;
         io::Write::write_all(&mut &file, &text).map_err(|e| failed(3, "batch.c(257)", &beside, &e))?;
+        fresh.extend(new);
     }
-    open(name, Want::New(0o600)).map(|file| Some(Record::new(file))).map_err(|e| failed(11, "batch.c(271)", name, &e))
+    let made = if name.is_empty() { Err(io::Error::from_raw_os_error(22)) } else { trust::fresh(name, 0o600) };
+    let (file, new) = made.map_err(|e| failed(11, "batch.c(271)", name, &e))?;
+    fresh.extend(new);
+    Ok(Some(Record::new(file, fresh)))
 }
 /// The words of this run, with another option for the batch, and without the sources and the rules, which come behind.
 fn script(o: &Options, dest: &[u8]) -> Result<Vec<u8>, Quit> {
@@ -66,7 +68,16 @@ fn script(o: &Options, dest: &[u8]) -> Result<Vec<u8>, Quit> {
         word.iter().for_each(|b| if *b == b'\'' { text.extend_from_slice(b"'\\''") } else { text.push(*b) });
         text.push(b'\'');
     }
-    let rules = o.rules.written();
+    // A reader that knows only the old protocols has no other option for the rules, and would take a newer one for the name
+    // of a file.
+    let old = o.protocol.filter(|p| *p < 29);
+    let rules = match old {
+        None => o.rules.written(),
+        Some(protocol) => o.rules.written_before_29(o.delete_excluded).map_err(|rule| {
+            let text = format!("cannot write the filter rule \"{}\" to a batch replay script of protocol {protocol}", Shown(&rule));
+            Quit::usage(text, "batch.c(229)")
+        })?,
+    };
     let mut text = Vec::new();
     for (n, (name, words)) in o.words.iter().enumerate() {
         match *name {
@@ -89,7 +100,7 @@ fn script(o: &Options, dest: &[u8]) -> Result<Vec<u8>, Quit> {
             quoted(&mut text, value);
         }
         if n == 0 && !rules.is_empty() {
-            text.extend_from_slice(if o.protocol.is_some_and(|p| p < 29) { b" --exclude-from='-'" } else { b" --filter='._-'" });
+            text.extend_from_slice(if old.is_some() { b" --exclude-from='-'" } else { b" --filter='._-'" });
         }
     }
     text.extend_from_slice(b" ${1:-");
@@ -128,7 +139,8 @@ pub fn find(name: &[u8]) -> Result<File, Quit> {
     if name == b"-" {
         return io::stdin().as_fd().try_clone_to_owned().map(File::from).map_err(|_| Quit::new(11, "batch.c(271)"));
     }
-    let file = open(name, Want::File).map_err(|e| Quit::saying(11, "batch.c(271)", no_file(name, &e)))?;
+    let file = if name.is_empty() { Err(io::Error::from_raw_os_error(22)) } else { trust::open(name, Want::File) };
+    let file = file.map_err(|e| Quit::saying(11, "batch.c(271)", no_file(name, &e)))?;
     if !file.metadata().is_ok_and(|look| look.is_file() || look.file_type().is_fifo()) {
         let text = format!("Batch file \"{}\" is neither a regular file nor a FIFO", Shown(&full(name)));
         return Err(Quit::saying(11, "batch.c(281)", text));

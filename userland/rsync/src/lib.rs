@@ -127,6 +127,10 @@ fn close(out: &Out, from: Option<&mut In>, protocol: i32, code: u8) {
     if code != 0 && protocol >= 31 && out.framed() {
         out.message(bu_rsync::frame::kind::EXIT, &i32::from(code).to_le_bytes());
     }
+    if out.at_once() {
+        out.say_at_once();
+        return out.end();
+    }
     let told = AtomicBool::new(false);
     let tell = || {
         let _ = out.send();
@@ -362,7 +366,10 @@ fn close_client(result: Result<(), Quit>, out: &Out, from: &mut In, protocol: i3
     let failed = result.as_ref().is_err_and(|quit| quit.place != link::LOST);
     close(out, Some(&mut *from).filter(|_| failed), protocol, status);
     match result {
-        Ok(()) => *code = from.drain().map_or(0, |quit| quit.code),
+        Ok(()) => match from.drain() {
+            Some(quit) if !quit.told => return Err(quit),
+            quit => *code = quit.map_or(0, |quit| quit.code),
+        },
         // What the other side said before it went away is still on its way.
         Err(quit) if quit.place == link::LOST => {
             from.flushes(None);
@@ -373,24 +380,28 @@ fn close_client(result: Result<(), Quit>, out: &Out, from: &mut In, protocol: i3
     Ok(())
 }
 /// The exit status of the program at the other end. If the connection was lost, it says why.
-fn wait(child: Option<std::process::Child>, result: Result<(), Quit>, code: &mut u8) -> Result<(), Quit> {
+fn wait(child: Option<std::process::Child>, mut result: Result<(), Quit>, code: &mut u8) -> Result<(), Quit> {
     let Some(mut child) = child else { return result };
-    let status = if result.as_ref().is_err_and(|quit| quit.place != link::LOST) {
-        // It ends when it sees that nobody listens. One that does not see it, as over a dead network, is ended as the
-        // original does it.
-        let until = Instant::now() + PATIENCE;
-        loop {
-            match child.try_wait() {
-                Ok(None) if Instant::now() < until => std::thread::sleep(PATIENCE / 40),
-                Ok(None) => {
-                    let _ = signal::kill(child.id().cast_signed(), signal::SIGUSR1);
-                    return result;
-                }
-                status => break status.ok().flatten(),
+    let mut until = None;
+    let mut nap = Duration::from_micros(200);
+    let status = loop {
+        if until.is_none() {
+            if let Some(quit) = link::interrupted() {
+                result = Err(quit);
             }
+            // It ends when it sees that nobody listens. One that does not see it, as over a dead network, is ended as the
+            // original does it.
+            until = result.as_ref().is_err_and(|quit| quit.place != link::LOST).then(|| Instant::now() + PATIENCE);
         }
-    } else {
-        child.wait().ok()
+        match child.try_wait() {
+            Ok(None) if until.is_some_and(|until| Instant::now() >= until) => {
+                let _ = signal::kill(child.id().cast_signed(), signal::SIGUSR1);
+                return result;
+            }
+            Ok(None) => std::thread::sleep(nap),
+            status => break status.ok().flatten(),
+        }
+        nap = (nap * 2).min(PATIENCE / 40);
     };
     // One that a signal has ended has no status of its own.
     let other = status.and_then(|status| status.code()).map_or(SIGNALED, |code| u8::try_from(code).unwrap_or(SIGNALED));
@@ -423,6 +434,7 @@ fn reads(o: &mut Options, say: &Arc<Say>, dest: Option<Vec<u8>>, role: &mut &'st
     // Nobody hears what this side says.
     let out = Out::new(To::Nobody, 0, None, stop.clone());
     let mut from = In::new(From::File(file), o.timeout, stop.clone(), say.clone(), "Receiver");
+    o.over = o.inplace;
     let a = batch::agree(o, say, &mut from)?;
     if o.cvs {
         o.rules.add_cvs(true)?;
@@ -499,7 +511,7 @@ fn pushes(
             other.super_user = other.super_user.or(o.super_user.filter(|yes| !yes && !other.fake_super));
             other.whole = Some(o.whole.unwrap_or(o.write_batch.is_none()));
             (other.human, other.eight_bit, other.secluded) = (o.human, o.eight_bit, None);
-            other.munge_links = false;
+            (other.munge_links, other.batched) = (false, o.write_batch.is_some());
             // --progress brings names, but not beside -i.
             let info = if o.itemize > 0 { o.info.with_names(other.info) } else { o.info };
             (other.info, other.list_only, other.perms, other.no_implied) = (info, o.list_only, o.perms, o.no_implied);
@@ -515,6 +527,7 @@ fn pushes(
     };
     let out = Out::new(to, o.timeout, o.bwlimit, stop.clone());
     let mut from = In::new(from, o.timeout, stop.clone(), say.clone(), "sender");
+    from.daemon = way.is_some();
     from.flushes(Some(out.clone()));
     let mut protocol = 0;
     let result = (|| {
@@ -587,6 +600,7 @@ fn pulls(
     let (to, from) = if place.daemon {
         let (found, to, from) = daemon::reach(o, place, "Receiver", say)?;
         way = Some(found);
+        o.by_daemon = true;
         (to, from)
     } else {
         let args = far::arguments(o, true, &names, quote);
@@ -597,6 +611,7 @@ fn pulls(
     let out = Out::new(to, o.timeout, o.bwlimit, stop.clone());
     let mut from = In::new(from, o.timeout, stop.clone(), say.clone(), "Receiver");
     from.flushes(Some(out.clone()));
+    from.daemon = way.is_some();
     let mut protocol = 0;
     let result = (|| {
         let mut theirs = None;

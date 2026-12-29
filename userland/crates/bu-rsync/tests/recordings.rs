@@ -4,7 +4,7 @@ use bu_rsync::record::Recording;
 use std::path::Path;
 
 /// The name of a recording, how rsync ended, and the mode, size, time, and name of each thing in the source.
-type Note<'a> = (&'a str, i32, Vec<(u32, i64, i64, &'a str)>);
+type Note<'a> = (&'a str, i32, Vec<(u32, i64, i64, String)>);
 
 fn notes(text: &str) -> Vec<Note<'_>> {
     text.split("\n\n")
@@ -13,10 +13,15 @@ fn notes(text: &str) -> Vec<Note<'_>> {
             let name = lines.next().expect("a name");
             let _command = lines.next();
             let status = lines.next().and_then(|line| line.strip_prefix("exit ")).expect("a status");
-            let things = lines.map(|line| {
+            let things = lines.flat_map(|line| {
                 let words: Vec<&str> = line.splitn(4, ' ').collect();
                 let number = |i: usize| words[i].parse().expect("a number");
-                (u32::from_str_radix(words[0], 8).expect("a mode"), number(1), number(2), words[3])
+                let (mode, size, time) = (u32::from_str_radix(words[0], 8).expect("a mode"), number(1), number(2));
+                let names = match words[3].strip_suffix('}').and_then(|name| name.split_once("{0..")) {
+                    Some((folder, last)) => (0..=last.parse::<u32>().expect("a number")).map(|n| format!("{folder}{n}")).collect(),
+                    None => vec![words[3].to_owned()],
+                };
+                names.into_iter().map(move |name| (mode, size, time, name))
             });
             (name, status.parse().expect("a status"), things.collect())
         })
@@ -82,6 +87,49 @@ fn a_link_to_a_file_does_not_change_the_last_device() {
         ];
         assert_eq!(numbers, wanted.map(|(name, number)| (name.to_string(), number)), "{name}");
     }
+}
+
+/// When each list comes (E27, E46). Each side got what the other one said only when it had nothing more to say itself.
+#[test]
+fn lists_wait_for_each_other() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/recordings");
+    // What was said, in the order in which it went through the relay.
+    let order = |name: &str| {
+        let recording = Recording::read(&std::fs::read(folder.join(name).with_extension("rec")).expect("a recording")).expect("a recording");
+        let mut said: Vec<_> = explain(&recording).lines.into_iter().map(|line| {
+            let mut before = 0;
+            let piece = recording.pieces.iter().position(|piece| {
+                before += if piece.0 == line.client { piece.2.len() } else { 0 };
+                before > line.at
+            });
+            (piece.expect("a piece"), line)
+        }).collect();
+        said.sort_by_key(|(piece, line)| (*piece, line.at));
+        said.into_iter().map(|(_, line)| (line.client, line.what)).collect::<Vec<_>>()
+    };
+    let place = |said: &[(bool, String)], client: bool, start: &str| {
+        said.iter().position(|(who, what)| *who == client && what.starts_with(start)).unwrap_or_else(|| panic!("{start}"))
+    };
+    let dones = |said: &[(bool, String)]| said.iter().filter(|(client, what)| *client && what == "done").count();
+
+    let said = order("parts-asked");
+    let list = |number: u8, name: &str| place(&said, false, &format!("the list of folder {number} \"{name}\""));
+    // The client is at the first list. Behind it are 2 entries, 902, and then 1,000.
+    let first = said.iter().rposition(|(client, what)| *client && what.starts_with("end of the filter rules")).expect("rules");
+    assert!(first < list(1, "a") && list(3, "c") < place(&said, true, "file"));
+    // It has ended that one, and is at the list of a. Behind that are 998, 999, and then 1,000.
+    let heard = place(&said, true, "done");
+    assert!(heard < list(4, "d") && list(5, "e") < place(&said, false, "file"), "{said:?}");
+    // Not the files of a, but one of b makes room for the next list, although the one of a has no end yet.
+    let of_b = said.iter().position(|(client, what)| *client && what.contains("\"b/0\"")).expect("a request");
+    let sent = said.iter().position(|(client, what)| !*client && what.contains("\"a/1\"")).expect("a file");
+    assert!(of_b < list(6, "f") && sent < list(6, "f") && dones(&said[..list(6, "f")]) == 1, "{said:?}");
+
+    let said = order("parts-ended");
+    let list = |number: u8, name: &str| place(&said, false, &format!("the list of folder {number} \"{name}\""));
+    // The list of a has 1,000 entries, and the client has nothing to ask for. It ends each list only when it has the next one.
+    assert!(place(&said, true, "done") > list(1, "a"));
+    assert!(dones(&said[..list(2, "b")]) == 1, "{said:?}");
 }
 
 /// Bytes that are missing or changed give a fault, or another reading, and never a panic.

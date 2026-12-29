@@ -27,7 +27,7 @@ use std::{
 /// The time of access stays as it is.
 const OMIT: (i64, i64) = (0, 0x3fff_fffe);
 /// The name of a new file is this long behind the point and the name.
-const RANDOM: usize = 6;
+pub const RANDOM: usize = 6;
 const LONGEST: usize = 255;
 
 /// A path that goes through an open folder. It keeps the folder open, as the number of a closed one could soon
@@ -635,30 +635,24 @@ impl<'a> Place<'a> {
         &mut self, dir: &[u8], name: &[u8], hidden: bool, mut make: impl FnMut(&mut Self, &[u8]) -> io::Result<T>,
     ) -> Result<(Vec<u8>, T), (Vec<u8>, io::Error)> {
         let base = Tree::split(name).1;
-        // The name can already look like that, and a long one is cut.
-        let base = base.strip_prefix(b".").unwrap_or(base);
-        let mut base = &base[..base.len().min(LONGEST - RANDOM - 2)];
-        while base.last().is_some_and(|b| *b >= 0x80) && base.len() == LONGEST - RANDOM - 2 {
-            base = &base[..base.len() - 1];
-        }
         // In a folder for these files alone, they need not be hidden.
-        let dot = if hidden { &b"."[..] } else { b"" };
-        let shape = |random: &[u8]| Tree::join(dir, &[dot, base, b".", random].concat());
+        let shape = |random: Option<&[u8]>| {
+            let new = temporary_name(base, random);
+            Tree::join(dir, if hidden { &new } else { &new[1..] })
+        };
         for _ in 0..100 {
             if self.random.len() < RANDOM {
                 self.random.resize(RANDOM * 32, 0);
                 let _ = bu_sys::random_bytes(&mut self.random);
             }
-            let mut random = self.random.split_off(self.random.len() - RANDOM);
-            random.iter_mut().for_each(|b| *b = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"[usize::from(*b) % 62]);
-            let new = shape(&random);
+            let new = shape(Some(&self.random.split_off(self.random.len() - RANDOM)));
             match make(self, &new) {
                 Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
                 Err(e) => return Err((new, e)),
                 Ok(made) => return Ok((new, made)),
             }
         }
-        Err((shape(b"XXXXXX"), ErrorKind::AlreadyExists.into()))
+        Err((shape(None), ErrorKind::AlreadyExists.into()))
     }
     pub fn rename(&mut self, from: &[u8], to: &[u8]) -> io::Result<()> {
         let (dir, base) = Tree::split(from);
@@ -1161,6 +1155,18 @@ impl<'a> Place<'a> {
     }
 }
 
+/// A hidden name for the file that is to become BASE. Without RANDOM bytes it is the pattern of such names.
+pub fn temporary_name(base: &[u8], random: Option<&[u8]>) -> Vec<u8> {
+    // The name can already look like that, and a long one is cut.
+    let base = base.strip_prefix(b".").unwrap_or(base);
+    let mut base = &base[..base.len().min(LONGEST - RANDOM - 2)];
+    while base.last().is_some_and(|b| *b >= 0x80) && base.len() == LONGEST - RANDOM - 2 {
+        base = &base[..base.len() - 1];
+    }
+    let letters = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    let end = random.map_or(b"XXXXXX".to_vec(), |random| random.iter().map(|b| letters[usize::from(*b) % 62]).collect());
+    [b".", base, b".", &end].concat()
+}
 /// A folder without the slashes behind it.
 fn bare(dir: &[u8]) -> &[u8] {
     let end = dir.iter().rposition(|b| *b != b'/').map_or(1, |at| at + 1);

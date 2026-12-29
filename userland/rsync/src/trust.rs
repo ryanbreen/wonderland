@@ -1,7 +1,10 @@
 //! Paths that the user of this run gave. A symbolic link on such a path is followed only if root or this user
 //! made it, so that nobody else can lead the run to another place. --insecure-links turns that off.
-use crate::tree::path;
-use bu_rsync::list::{FOLDER, LINK, PIPE};
+use crate::{
+    place::{temporary_name, RANDOM},
+    tree::path,
+};
+use bu_rsync::list::{FILE, FOLDER, LINK, PIPE};
 use bu_sys::Entry;
 use std::{
     fs::File,
@@ -22,8 +25,6 @@ pub enum Want {
     File,
     /// A file to write behind its end. It is made if there is none.
     Log,
-    /// A file to write from its start. If there is none, it is made with this mode.
-    New(u32),
 }
 
 fn refused() -> io::Error {
@@ -41,10 +42,6 @@ fn plain(name: &[u8], want: Want) -> io::Result<File> {
         Want::Folder => folder(&Entry { parent: None, name: path(name) }, true),
         Want::File => File::open(path(name)),
         Want::Log => File::options().append(true).create(true).open(path(name)),
-        Want::New(mode) => {
-            let mut options = File::options();
-            std::os::unix::fs::OpenOptionsExt::mode(&mut options, mode).write(true).create(true).truncate(true).open(path(name))
-        }
     }
 }
 /// One that cannot be read can still lead further.
@@ -157,6 +154,84 @@ pub fn far(start: &File, name: &[u8]) -> io::Result<Way> {
     })
 }
 
+/// A file that is written under another name beside its own one, and takes this when it is whole. Until then an older
+/// file of that name stays as it is, and one that is not finished goes.
+pub struct Fresh {
+    dir: File,
+    temp: Vec<u8>,
+    name: Vec<u8>,
+}
+impl Fresh {
+    pub fn settle(mut self) -> io::Result<()> {
+        let to = Entry { parent: Some(&self.dir), name: path(&self.name) };
+        Entry { parent: Some(&self.dir), name: path(&self.temp) }.rename(&to)?;
+        self.temp.clear();
+        Ok(())
+    }
+}
+impl Drop for Fresh {
+    fn drop(&mut self) {
+        if !self.temp.is_empty() {
+            let _ = Entry { parent: Some(&self.dir), name: path(&self.temp) }.remove(false);
+        }
+    }
+}
+/// Make the file NAME anew with this MODE, or write to what is there if that is no file.
+pub fn fresh(name: &[u8], mode: u32) -> io::Result<(File, Option<Fresh>)> {
+    // These are files that are open already, whatever they are. Not each of them can be cut.
+    if [&b"/dev/fd/"[..], b"/dev/std", b"/proc/"].iter().any(|top| name.starts_with(top)) {
+        if let Ok(file) = File::options().write(true).open(path(name)) {
+            let _ = file.set_len(0);
+            return Ok((file, None));
+        }
+    }
+    let mut dir = top(if name.starts_with(b"/") { b"/" } else { b"." })?;
+    let mut left = parts(name);
+    let mut links = 0;
+    while let Some(part) = left.pop() {
+        let entry = Entry { parent: Some(&dir), name: path(&part) };
+        let old = match entry.status() {
+            Err(e) if e.kind() == ErrorKind::NotFound && left.is_empty() => None,
+            status => Some(status?),
+        };
+        if let Some(old) = old.as_ref().filter(|old| kind(old) == LINK) {
+            let target = target(&entry, old, &mut links)?;
+            if target.starts_with(b"/") {
+                dir = top(b"/")?;
+            }
+            left.extend(parts(&target));
+            continue;
+        }
+        if !left.is_empty() {
+            dir = folder(&entry, false)?;
+            continue;
+        }
+        match old.as_ref().map(kind) {
+            // A pipe is waited for.
+            Some(PIPE) => return File::options().write(true).open(path(name)).map(|file| (file, None)),
+            Some(old) => {
+                // A file that this user may not write stays, too.
+                let file = entry.open_write_nofollow()?;
+                if old != FILE {
+                    return Ok((file, None));
+                }
+            }
+            None => {}
+        }
+        for _ in 0..100 {
+            let mut random = [0; RANDOM];
+            let _ = bu_sys::random_bytes(&mut random);
+            let temp = temporary_name(&part, Some(&random));
+            match (Entry { parent: Some(&dir), name: path(&temp) }).create_new(mode) {
+                Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+                file => return file.map(|file| (file, Some(Fresh { dir, temp, name: part }))),
+            }
+        }
+        return Err(ErrorKind::AlreadyExists.into());
+    }
+    Err(io::Error::from_raw_os_error(21))
+}
+
 /// Open what the user named.
 pub fn open(name: &[u8], want: Want) -> io::Result<File> {
     walk(None, name, want)
@@ -182,9 +257,8 @@ pub fn walk(start: Option<&File>, name: &[u8], want: Want) -> io::Result<File> {
         let entry = Entry { parent: Some(&here), name: path(&part) };
         let last = left.is_empty();
         let old = match entry.status() {
-            Err(e) if e.kind() == ErrorKind::NotFound && last && matches!(want, Want::Log | Want::New(_)) => {
-                let mode = if let Want::New(mode) = want { mode } else { 0o666 & !crate::modes::umask() };
-                entry.create_new(mode)?;
+            Err(e) if e.kind() == ErrorKind::NotFound && last && want == Want::Log => {
+                entry.create_new(0o666 & !crate::modes::umask())?;
                 entry.status()?
             }
             status => status?,
@@ -208,12 +282,6 @@ pub fn walk(start: Option<&File>, name: &[u8], want: Want) -> io::Result<File> {
                 Ok(file)
             }
             // A pipe is waited for.
-            Want::New(_) if kind(&old) == PIPE => File::options().write(true).open(path(name)),
-            Want::New(_) => {
-                let file = entry.open_write_nofollow()?;
-                file.set_len(0)?;
-                Ok(file)
-            }
             _ if kind(&old) == PIPE => File::open(path(name)),
             _ => entry.open_read_nofollow(),
         };

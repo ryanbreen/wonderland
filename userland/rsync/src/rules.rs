@@ -754,6 +754,19 @@ impl Rules {
     pub fn written(&self) -> Vec<Vec<u8>> {
         self.list.iter().filter(|rule| !rule.marks.own).map(|rule| rule.text(crate::begin::NEWEST, &rule.inner())).collect()
     }
+    /// The same in the form from before protocol 29, which knows only `+` and `-`, for a run that has no sender: those for the
+    /// sender are left out, and those for the receiver need not say so. A rule that cannot be said is the error. With
+    /// EXCLUDED, as for --delete-excluded, that is one for the receiver too, for a plain one keeps nothing there then.
+    pub fn written_before_29(&self, excluded: bool) -> Result<Vec<Vec<u8>>, Vec<u8>> {
+        let here = self.list.iter().filter(|rule| !rule.marks.own && (rule.marks.receiver || !rule.marks.sender));
+        here.map(|rule| {
+            let text = rule.text(crate::begin::NEWEST, &rule.inner());
+            let one = rule.marks.receiver && !rule.marks.sender;
+            let sides = text.iter().take_while(|b| **b != b' ').filter(|b| matches!(b, b'r' | b's')).count();
+            let plain = matches!(text[0], b'+' | b'-') && text.get(1 + sides) == Some(&b' ') && !(one && excluded);
+            if plain { Ok([&text[..1], &text[1 + sides..]].concat()) } else { Err(text) }
+        }).collect()
+    }
 }
 impl Rule {
     /// The letters of what the rule itself is.

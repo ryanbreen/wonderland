@@ -456,7 +456,7 @@ An option that can be turned off has a second form with `--no-` ahead of its nam
   Send no more than this in a second, in KiB without a letter, as in 500 or 1.5m.
 
 - **`--timeout=seconds`**\
-  Give up when nothing comes for so long.
+  Give up when no byte has come or gone for so long, also at the end, as long as the remote shell keeps the connection open.
 
 - **`--stop-after=minutes`**, **`--stop-at=time`**\
   Stop after so many minutes, or at a time such as 2026-12-31T23:59, 12/31, or 23:59.
@@ -568,7 +568,9 @@ rsync -a --write-batch=july new/ /srv/one/
 rsync -a --read-batch=july /srv/two/
 ```
 
-Beside the file is a script, here july.sh, with the options of the first run. It takes another destination as its argument, as in `./july.sh /srv/two/`. Where the old files are other ones than in the first run, their new sums do not fit, and they stay as they are, with the status 23.
+Beside the file is a script, here july.sh, with the options of the first run. It takes another destination as its argument, as in `./july.sh /srv/two/`. Where the old files are other ones than in the first run, their new sums do not fit, and they stay as they are, with the status 23. A file takes the place of the old one only when it is whole and its sum is right, with `--inplace` too. A batch that has `--inplace` does not turn it on: give it again, or use the script.
+
+Only you can read the file and the script. They take their names when the run has gone well, so that one that fails leaves an older batch as it was. A pipe or a device gets the batch at once.
 
 Give the options of the first run again if you do not use the script. The file knows of `-r`, `-d`, `-l`, `-o`, `-g`, `--devices`, `-H`, `-A`, `-X`, `-c`, `-z`, `--inplace`, and `--append`, and not of the others. In 27 to 29 it knows of the first nine only.
 
@@ -672,7 +674,8 @@ If ssh fails, its status is that of rsync: 255 when there is no connection, and 
 - This rsync talks with daemons, and is none: `--daemon` is refused, with its own options `--config`, `--dparam`, and `--no-detach`. So are `--copy-as`, `--confine-root`, `--crtimes`, and the flags of `--debug`.
 - There is no encryption to a daemon but that of `-e`, and no rsync-ssl.
 - Refused, where the original goes on or tries: an address with a port that is no number, a daemon that asks twice for a password, a line break in the name of a module, a user, or, below protocol 30, a path, and a folder for `--early-input`.
-- A batch that is read with `--inplace` into files that are hard links of each other can leave one with the old contents, and says so with the status 23.
+- The names of a list that the other computer has (`--files-from=host:file`) go through no symbolic link below the source and not above it, except for a last one with `-L`. Such a name is left out, with the status 23.
+- In 27 and 28 a batch is refused with filter rules that its script cannot have: merge files, rules with the modifiers /, !, x, and p, and P and R with `--delete-excluded`.
 - With `RSYNC_CHECKSUM_LIST` or `RSYNC_COMPRESS_LIST` a batch is written as without them. Only `--checksum-choice` and `--compress-choice` change what it has.
 - Protocols older than 27, from before 2004, are not spoken.
 - `--compress-threads` is taken, but one thread compresses. `--skip-compress` does nothing, as in the original.
