@@ -212,8 +212,9 @@ class Breenix:
         if subprocess.run([*self.ssh, "test -e /etc/throwaway"], stdin=subprocess.DEVNULL).returncode:
             sys.exit(f"{self.host}: it has no /etc/throwaway, and a run empties /tmp, /work, /box, and /home/user there")
         # What Breenix's bdev wrote when it put the programs there.
-        self.programs = json.loads(subprocess.run([*self.ssh, "cat /var/lib/btest/userland-sync.json"], check=True,
-                                                  stdin=subprocess.DEVNULL, stdout=subprocess.PIPE).stdout)["programs"]
+        synced = json.loads(subprocess.run([*self.ssh, "cat /var/lib/btest/userland-sync.json"], check=True,
+                                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE).stdout)
+        self.programs, self.image = synced["programs"], synced["wonderland"]  # since the image was made, and the image's
         lib = "/usr/local/lib/real-world"
         folders = f"{lib} /work /box /home/user"
         # It knows only the names of a script's fixture, trusts only the proxy, and so has no way to a server.
@@ -242,7 +243,7 @@ class Breenix:
     def commit(self, row):
         """The commit of the programs that the script of ROW calls there, or each when they are not from one."""
         names = {"bash", "psh", *row["commands"]}
-        return " ".join(sorted({self.programs.get(name, {}).get("wonderland", "unknown")[:12] for name in names}))
+        return " ".join(sorted({self.programs.get(name, {}).get("wonderland", self.image)[:12] for name in names}))
 
     def run(self, given, seconds, *args):
         command = shlex.join(["bash", "/usr/local/lib/real-world/guest.sh", *args[:5]])
