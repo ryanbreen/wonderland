@@ -577,7 +577,7 @@ impl<'a> Receiver<'a> {
             (sum, arrived.mode) = self.data(&item, name, file, extra, from)?;
             let place = at.map_or(0, |at| files.ahead + at + 1);
             if let Some(report) = &mut *lock(self.report) {
-                report.copied(self.say, file.size.max(0) as u64, self.count - place, self.count, self.more);
+                report.copied(self.say, name, file.size.max(0) as u64, self.count - place, self.count, self.more);
             }
         } else if !linked && item.flags & item::XATTR != 0 && o.xattrs > 0 && !o.dry && extra.attrs.xattrs.iter().any(|one| one.size > SHORT_VALUE) {
             self.values(name, file, extra)?;

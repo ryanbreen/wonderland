@@ -512,7 +512,7 @@ impl Sender<'_, '_> {
             if !matches!(a.sum, Sum::None | Sum::OldMd4) {
                 line.sum = &sum;
             }
-            report.copied(self.say, file.size.max(0) as u64, all - place, all, more);
+            report.copied(self.say, line.name, file.size.max(0) as u64, all - place, all, more);
             report.after(self.say, &line);
         }
         Ok(())

@@ -60,6 +60,12 @@ pub struct Line<'a> {
     pub sums: u64,
 }
 
+/// The signals that ask for a line about the progress.
+#[cfg(any(target_os = "macos", target_os = "freebsd"))]
+pub const ASKING: &[i32] = &[bu_sys::signal::SIGVTALRM, bu_sys::signal::SIGINFO];
+#[cfg(not(any(target_os = "macos", target_os = "freebsd")))]
+pub const ASKING: &[i32] = &[bu_sys::signal::SIGVTALRM];
+
 pub struct Report {
     /// The client sends to another computer.
     push: bool,
@@ -89,6 +95,8 @@ pub struct Report {
     copied: u64,
     /// The length of the open line.
     wide: usize,
+    /// How many signals asked for the progress until now.
+    asked: u32,
     /// The other side does not say what changes.
     old: bool,
 }
@@ -130,6 +138,7 @@ impl Report {
             since: Instant::now(),
             shown: None,
             wide: 0,
+            asked: 0,
             old: false,
             left: usize::MAX,
             copied: 0,
@@ -409,12 +418,23 @@ impl Report {
         };
         format!("\r{:>15} {percent:3}% {rate:7.2}{unit} {time}", human(done as i64, self.level))
     }
-    /// A file of SIZE bytes is copied. LEFT of ALL files are still to look at, and MORE lists may come.
-    pub fn copied(&mut self, say: &Say, size: u64, left: usize, all: usize, more: bool) {
+    /// The file NAME of SIZE bytes is copied. LEFT of ALL files are still to look at, and MORE lists may come.
+    pub fn copied(&mut self, say: &Say, name: &[u8], size: u64, left: usize, all: usize, more: bool) {
         self.stats.before += size;
         self.copied += 1;
         if self.progress > 0 {
             self.line(say, size, left, all, more);
+            return;
+        }
+        let asked = ASKING.iter().map(|signal| bu_sys::handlers::caught(*signal)).fold(0, u32::wrapping_add);
+        if asked != std::mem::replace(&mut self.asked, asked) {
+            if self.format.is_none() {
+                say.show(&[&say.name(name)[..], b"\n"].concat());
+            }
+            self.progress = 2;
+            self.line(say, size, left, all, more);
+            self.close(say);
+            (self.progress, self.shown, self.wide) = (0, None, 0);
         }
     }
     /// A list is done, or a round of files.

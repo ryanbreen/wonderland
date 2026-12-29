@@ -88,6 +88,10 @@ pub fn main(args: impl Iterator<Item = OsString>) -> ExitCode {
             let _ = signal::sigaction(number, Some(&Sigaction::counted()), None);
         }
     }
+    for number in report::ASKING {
+        let action = if options.server { Sigaction::ignore() } else { Sigaction { flags: signal::SA_RESTART, ..Sigaction::counted() } };
+        let _ = signal::sigaction(*number, Some(&action), None);
+    }
     ExitCode::from(if options.server { server(options) } else { client(options) })
 }
 
@@ -222,13 +226,11 @@ fn begin(o: &mut Options, say: &Arc<Say>, role: &mut &'static str, code: &mut u8
     let mut paths = std::mem::take(&mut o.paths);
     if paths.is_empty() {
         let text = format!("{}\n{HELP}", version(1));
-        say.show(text.as_bytes());
-        say.flush();
+        bu_sys::eprint!("{text}");
         return Err(Quit::usage("", "main.c(1886)"));
     }
     if paths.len() == 1 && o.files_from.is_some() {
-        say.show(format!("{}\n{HELP}", version(1)).as_bytes());
-        say.flush();
+        bu_sys::eprint!("{}\n{HELP}", version(1));
         return Err(Quit::usage("", "main.c(1886)"));
     }
     if paths.len() == 1 && !o.list_only {
@@ -265,12 +267,12 @@ fn begin(o: &mut Options, say: &Arc<Say>, role: &mut &'static str, code: &mut u8
             return Err(Quit::usage("--files-from cannot be remote when the transfer is local", "main.c(1510)").of("sender"));
         }
         (Some(Names::There(host, _)), Some(place)) if !host.is_empty() && *host != place.host => {
-            return Err(Quit::usage("--files-from hostname is not the same as the transfer hostname", "main.c(1479)").of(if pull { "Receiver" } else { "sender" }));
+            return Err(Quit::usage("--files-from hostname is not the same as the transfer hostname", if pull { "main.c(1479)" } else { "main.c(1503)" }).of(if pull { "Receiver" } else { "sender" }));
         }
         _ => {}
     }
     if pull && there.is_some() {
-        return Err(Quit::usage("The source and destination cannot both be remote.", "main.c(1480)"));
+        return Err(Quit::usage("The source and destination cannot both be remote.", "main.c(1471)").of("Receiver"));
     }
     if pull {
         let first = sources[0].clone().unwrap_or(far::Place { host: Vec::new(), path: Vec::new(), daemon: false });
@@ -278,10 +280,10 @@ fn begin(o: &mut Options, say: &Arc<Say>, role: &mut &'static str, code: &mut u8
         for (source, path) in std::iter::zip(sources, &paths) {
             match source {
                 Some(place) if place.host.is_empty() || place.host == first.host => names.push(place.path),
-                Some(_) => return Err(Quit::usage("All source args must come from the same machine.", "main.c(1536)")),
+                Some(_) => return Err(Quit::usage("All source args must come from the same machine.", "main.c(1575)").of("Receiver")),
                 None => {
                     let text = format!("Unexpected local arg: {}\nIf arg is a remote file/dir, prefix it with a colon (:).", Shown(path));
-                    return Err(Quit::usage(text, "main.c(1489)"));
+                    return Err(Quit::usage(text, "main.c(1571)").of("Receiver"));
                 }
             }
         }
@@ -291,7 +293,7 @@ fn begin(o: &mut Options, say: &Arc<Say>, role: &mut &'static str, code: &mut u8
     }
     if let Some(at) = sources.iter().position(Option::is_some) {
         let text = format!("Unexpected remote arg: {}", Shown(&paths[at]));
-        return Err(Quit::usage(text, "main.c(1505)"));
+        return Err(Quit::usage(text, "main.c(1555)").of("sender"));
     }
     *role = "sender";
     if paths.iter().any(Vec::is_empty) {
@@ -327,7 +329,7 @@ fn wait(mut child: std::process::Child, result: Result<(), Quit>, code: &mut u8)
     };
     let other = status.and_then(|status| status.code()).unwrap_or(0) as u8;
     match result {
-        Err(mut quit) if quit.code == 12 && !quit.told && matches!(other, 124..=127) => {
+        Err(mut quit) if quit.code == 12 && !quit.told && other > 12 => {
             quit.code = other;
             Err(quit)
         }
@@ -349,6 +351,7 @@ fn pushes(
     let local = there.is_none();
     let dest = match (&there, dest) {
         (Some(place), _) => place.path.clone(),
+        (None, Some(dest)) if dest.is_empty() && o.old_args > 0 => b".".to_vec(),
         (None, Some(dest)) if dest.is_empty() => {
             return Err(Quit::usage("Empty destination arg specified (use \".\" or see --old-args).", "main.c(685)"));
         }
@@ -359,7 +362,8 @@ fn pushes(
     let mut secluded = None;
     let (to, from) = match &there {
         Some(place) => {
-            let quote = |text: &[u8], path: bool| if o.old_args || o.secluded == Some(true) { text.to_vec() } else { far::quote(text, path) };
+            let raw = |path: bool| o.secluded == Some(true) || o.old_args > u8::from(!path);
+            let quote = |text: &[u8], path: bool| if raw(path) { text.to_vec() } else { far::quote(text, path) };
             let args = far::arguments(o, false, std::slice::from_ref(&dest), quote);
             let (running, to, from) = far::start(o, place, &args, "sender", say)?;
             child = Some(running);
@@ -439,7 +443,8 @@ fn pulls(
 ) -> Result<(), Quit> {
     begin::own_rules(o)?;
     let stop = Stop::at(o.until);
-    let quote = |text: &[u8], path: bool| if o.old_args || o.secluded == Some(true) { text.to_vec() } else { far::quote(text, path) };
+    let raw = |path: bool| o.secluded == Some(true) || o.old_args > u8::from(!path);
+    let quote = |text: &[u8], path: bool| if raw(path) { text.to_vec() } else { far::quote(text, path) };
     let args = far::arguments(o, true, &names, quote);
     let (child, to, from) = far::start(o, place, &args, "Receiver", say)?;
     let out = Out::new(to, o.timeout, o.bwlimit, stop.clone());
@@ -464,7 +469,7 @@ fn pulls(
         report.agreed(a.protocol);
         report.sum_size = a.sum.size();
         // With names from a file, or arguments that the other shell splits, no name is known here.
-        let asked = (o.files_from.is_none() && !o.old_args).then_some(names);
+        let asked = (o.files_from.is_none() && o.old_args == 0).then_some(names);
         *role = "generator";
         let dest_file = dest;
         Ok((a, report, asked, dest_file))

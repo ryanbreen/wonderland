@@ -123,6 +123,8 @@ pub struct Generator<'a> {
     strong: Strong,
     /// The file that the sender was asked for last.
     asked_now: Option<i32>,
+    /// The first item goes off by itself when the whole list is here, ahead of what is to be said about later files.
+    first: bool,
     /// The file that was looked at last is not made, because --compare-dest has it.
     absent: bool,
     /// With --delay-updates: the files that are whole, and not in their places yet.
@@ -255,6 +257,7 @@ fn generate<'a>(
         blocked: HashSet::new(),
         strong: Strong::new(a),
         asked_now: None,
+        first: !parts,
         absent: false,
         bytes: Vec::new(),
         later: BTreeSet::new(),
@@ -688,6 +691,9 @@ impl Generator<'_> {
                 numbers(w, &wanted);
             }
         });
+        if std::mem::take(&mut self.first) {
+            self.out.flush()?;
+        }
         Ok(())
     }
     /// In 27 and 28 the sender does not hear of it, so this side says it.
@@ -1369,7 +1375,7 @@ impl Generator<'_> {
             }
         });
         if o.dry {
-            return Ok(());
+            return if std::mem::take(&mut self.first) { self.out.flush() } else { Ok(()) };
         }
         if let Some(work) = self.lists.iter_mut().find(|work| (work.files.start..work.files.end()).contains(&index)) {
             work.open += usize::from(!again);
@@ -1377,7 +1383,11 @@ impl Generator<'_> {
         if a.protocol < 30 {
             self.asked.insert(index);
         }
-        self.tell_sums(old, again)
+        self.tell_sums(old, again)?;
+        if std::mem::take(&mut self.first) {
+            self.out.flush()?;
+        }
+        Ok(())
     }
     fn tell_sums(&mut self, old: Option<Old>, again: bool) -> Result<(), Quit> {
         let (o, a) = (self.o, self.a);

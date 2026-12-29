@@ -189,7 +189,9 @@ pub struct Options {
     pub rsync_path: Option<Vec<u8>>,
     pub extra: Vec<Vec<u8>>,
     pub secluded: Option<bool>,
-    pub old_args: bool,
+    /// 1: the shell of the other side may split the paths. 2: all arguments go as they are.
+    pub old_args: u8,
+    old_args_given: bool,
     pub trust: bool,
     pub family: u8,
     /// What a client asked for behind the `.` of -e, and --log-format.
@@ -387,7 +389,7 @@ impl Options {
             "mkpath" => self.mkpath = false,
             "munge-links" => self.munge_links = false,
             "numeric-ids" => self.numeric = false,
-            "old-args" => self.old_args = false,
+            "old-args" => (self.old_args, self.old_args_given) = (0, true),
             "omit-dir-times" => self.omit_dir_times = false,
             "omit-link-times" => self.omit_link_times = false,
             "one-file-system" => self.one_system = 0,
@@ -647,8 +649,8 @@ impl Options {
                 });
             }
             "from0" => self.from0 = true,
-            "old-args" => (self.old_args, self.secluded) = (true, Some(false)),
-            "secluded-args" | "protect-args" => (self.secluded, self.old_args) = (Some(true), false),
+            "old-args" => (self.old_args, self.old_args_given) = (self.old_args.saturating_add(1), true),
+            "secluded-args" | "protect-args" => self.secluded = Some(true),
             "trust-sender" => self.trust = true,
             "copy-as" => return Err(not_here("--copy-as")),
             "address" | "port" | "sockopts" | "early-input" => {}
@@ -749,6 +751,22 @@ impl Options {
     fn settle(&mut self) -> Result<()> {
         if self.help || self.version > 0 {
             return Ok(());
+        }
+        if !self.server {
+            // A variable that is not empty hides the next one, whatever it says.
+            let set = |name: &str| {
+                let value = std::env::var(name).ok().filter(|value| !value.is_empty())?;
+                let digits = value.trim_start().split(|c: char| !c.is_ascii_digit()).next().unwrap_or_default().len();
+                Some(value.trim_start()[..digits].parse::<u8>().unwrap_or(u8::from(digits > 0)))
+            };
+            let old = Some(()).filter(|()| !self.old_args_given && self.secluded != Some(true)).and_then(|()| set("RSYNC_OLD_ARGS"));
+            self.old_args = old.unwrap_or(self.old_args);
+            if old.is_none() && self.old_args == 0 && self.secluded.is_none() {
+                self.secluded = set("RSYNC_PROTECT_ARGS").map(|n| n > 0);
+            }
+            if self.old_args > 0 && self.secluded == Some(true) {
+                return Err(Quit::usage("rsync: --secluded-args conflicts with --old-args.", "main.c(1886)"));
+            }
         }
         if self.from0 {
             self.rules.end_with_nul();
@@ -882,4 +900,28 @@ fn is_here(path: &[u8]) -> bool {
 }
 fn missing(arg: &[u8]) -> Quit {
     usage(format!("rsync: {}: missing argument", Shown(arg)))
+}
+
+/// Names that another one in the help stands for, and what is refused or has no effect without a daemon.
+#[cfg(test)]
+const NOT_IN_HELP: &[&str] = &[
+    "D", "F", "P", "crtimes", "msgs2stderr", "no-msgs2stderr", "no-motd", "inc-recursive", "i-r", "implied-dirs", "i-d", "old-d",
+    "ignore-non-existing", "remove-sent-files", "new-compress", "old-compress", "protect-args", "log-format", "time-limit", "confine-root",
+    "copy-as", "address", "port", "sockopts", "blocking-io", "password-file", "early-input", "contimeout", "write-batch",
+    "only-write-batch", "read-batch", "server", "sender", "daemon", "config", "dparam", "detach", "no-detach", "qsort",
+];
+
+#[test]
+fn help_names_every_option() {
+    let help = include_str!("help.txt");
+    let named = |name: &str| help.split(|c: char| c.is_whitespace() || matches!(c, ',' | '=')).any(|word| word.strip_prefix("--") == Some(name));
+    for (letter, name) in SHORT {
+        let form = format!("  -{}", *letter as char);
+        assert!(*letter == b'N' || help.contains(&form), "{form}");
+        assert!(NOT_IN_HELP.contains(name) || named(name.trim_end_matches('=')), "--{name}");
+    }
+    for name in LONG {
+        let name = name.trim_end_matches('=');
+        assert!(named(name) != NOT_IN_HELP.contains(&name), "--{name}");
+    }
 }

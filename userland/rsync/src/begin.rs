@@ -69,6 +69,10 @@ pub fn tell_charset(o: &Options, role: &str, say: &Say) {
 
 /// Look at the names that the options have for sums and compressions, ahead of all else.
 pub fn check(o: &Options) -> Result<()> {
+    if o.acls && !cfg!(any(target_os = "linux", target_os = "breenix")) {
+        let said = "rsync: this system has no access control lists of this kind (--acls)".to_owned();
+        return Err(Quit::saying(4, "main.c(1886)", said));
+    }
     for name in o.sum_choice.iter().flat_map(|names| names.split(',')) {
         if name != "auto" && Sum::named(name).is_none() {
             return Err(Quit::saying(4, "checksum.c(157)", format!("unknown checksum name: {}", Shown(name.as_bytes()))));
