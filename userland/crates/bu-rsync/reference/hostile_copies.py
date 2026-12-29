@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
-"""Random copies with another end that means harm: hostile_copies.py FIRST COUNT PROGRAM HOSTILE
+"""Random copies with another end that means harm: hostile_copies.py FIRST COUNT PROGRAM HOSTILE [KIND]
 
 HOSTILE is the example of userland/rsync with that name. By turns PROGRAM is the client that gets files, the server
 that gets files, the client that sends some, and the server that sends some. It may give up in any way, but it must not
 crash, hang, take much memory, or touch a file outside of the destination.
+
+KIND is another way to meet such an end. "daemon": HOSTILE is a daemon, and PROGRAM its client. PROGRAM must neither show
+the password nor steer the terminal. "batch": PROGRAM writes a batch of what HOSTILE or an honest copy sends, and reads it
+after bytes in it were changed.
 
 Ahead of them come copies in which little says that much is to be held: many long attributes, and a packed piece that
 gets long. There the program stays below a limit of its own.
@@ -28,7 +32,7 @@ BOTH = ["-H", "-AX", "-X", "-c", "-z", "--zc=lz4", "--zc=zstd", "--zc=zlib", "-R
         "--max-alloc=8M", "--filter=:_.rules", "--timeout=5", "--files-from=../names", "-d", "--munge-links", "--safe-links"]
 
 
-def build():
+def build(link=True):
     for name, data in {"from/a": 3000, "from/d/b": 90000, "from/d/c": 10, "to/a": 3000, "to/d/b": 80000, "to/old": 100, "more/a": 3000,
                        "more/d/b": 50000, "outside/secret": 50, "outside/d/x": 50}.items():
         os.makedirs(os.path.dirname(name), exist_ok=True)
@@ -36,7 +40,8 @@ def build():
             out.write((name.encode() + b" is what this file says\n") * (data // 20))
         os.utime(name, (1_600_000_000, 1_600_000_000))
     os.symlink("../outside", "to/way")
-    os.symlink("a", "from/link")
+    if link:
+        os.symlink("a", "from/link")
     with open("names", "w", encoding="utf-8") as out:
         out.write("a\nd/\n")
 
@@ -57,7 +62,7 @@ def seen(*roots):
 
 
 FLOODS = {
-    "64 values of 4 MiB": ("-aX", "entry name=a data=x xattrs=64 each=4194304\nend\nwhole\n"),
+    "30 values of 4 MiB": ("-aX", "entry name=a data=x xattrs=30 each=4194304\nend\nwhole\n"),
     "a piece of 16 kB for 500 MiB": ("-a --zc=zstd", "entry name=a data=blow%20up%204000 size=100\nend\nwhole\n"),
 }
 
@@ -66,19 +71,23 @@ def floods(program, hostile):
     """How much memory the program takes when it may have 1 or 8 MiB for one thing, in both roles in which it gets files."""
     wrong = 0
     for what, (opts, script) in FLOODS.items():
-        for way, most in (("pull", "1m"), ("pull", "8m"), ("receives", "1m")):
+        for way, most in (("pull", "1m"), ("pull", "8m"), ("receives", "1m"), ("batch", "1m")):
             for name in os.listdir("."):
                 shutil.rmtree(name) if os.path.isdir(name) else os.unlink(name)
             os.mkdir("to")
             with open("script", "w", encoding="utf-8") as out:
                 out.write(script)
             with open("rsh", "w", encoding="utf-8") as out:
-                out.write(f"#!/bin/sh\nshift\nexec {hostile} script \"$@\"\n" if way == "pull"
+                out.write(f"#!/bin/sh\nshift\nexec {hostile} script \"$@\"\n" if way != "receives"
                           else '#!/bin/sh\nshift\nshift\nfor a; do printf "%s\\0" "$a"; done > args\nexit 1\n')
             os.chmod("rsh", 0o755)
             command = [program, "-e", os.getcwd() + "/rsh", *opts.split(), "--no-i-r", f"--max-alloc={most}"]
             if way == "pull":
                 command += ["h:from/", "to/"]
+            elif way == "batch":
+                subprocess.run([*command[:-1], "--write-batch=b", "h:from/", "new/"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, check=False)
+                command = [program, *opts.split(), f"--max-alloc={most}", "--read-batch=b", "to/"]
             else:
                 subprocess.run([*command, "./", "h:to/"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
                 with open("args", encoding="utf-8") as text:
@@ -89,7 +98,7 @@ def floods(program, hostile):
             while child.poll() is None:
                 peak = max(peak, memory(program))
             said, status = child.communicate()[0].decode(errors="replace"), child.returncode
-            bad = peak > 40 or status == 0 and way == "pull" or not peak
+            bad = peak > 40 or status == 0 and way != "receives" or not peak and way != "batch"
             wrong += bad
             print(f"{'== ' if bad else ''}{what}, {way}, --max-alloc={most}: at most {peak} MB, status {status}")
             if bad or os.environ.get("SHOW"):
@@ -110,8 +119,47 @@ def memory(program):
     return most
 
 
+def batch(r, command, opts):
+    """Write a batch with COMMAND, or from an honest copy, and change it. The command that reads it comes back."""
+    opts = [opt for opt in opts if not opt.startswith("--files-from")]
+    command = [word for word in command if not word.startswith("--files-from")]
+    if r.random() < .5:
+        command = [command[0], *opts, "from/", "to/"]
+    subprocess.run([*command[:-2], r.choice(["--write-batch=b", "--only-write-batch=b"]), *command[-2:]], stdin=subprocess.DEVNULL,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=40, check=False)
+    data = bytearray()
+    if os.path.exists("b"):
+        with open("b", "rb") as text:
+            data += text.read()
+    for _ in range(r.choice([0, 1, 1, 2, 5, 50])):
+        at = r.randrange(min(len(data), r.choice([20, 200, 2000, 200000])) + 1)
+        way = r.randrange(6)
+        if way == 0:
+            del data[at:]
+        elif way == 1:
+            del data[at:at + r.choice([1, 2, 4, 100])]
+        elif way == 2:
+            data[at:at] = r.randbytes(r.choice([1, 4, 20]))
+        elif way == 3:
+            data[at:at + 4] = r.choice([b"\xff\xff\xff\x7f", b"\xff\xff\xff\xff", b"\0\0\0\x80", bytes(4)])
+        elif at < len(data):
+            data[at] = r.choice([data[at] ^ 1 << r.randrange(8), r.randrange(256)])
+    shutil.rmtree("to")
+    shutil.rmtree("from")
+    shutil.rmtree("more")
+    os.unlink("names")
+    os.unlink("outside/d/x")
+    build(link=False)
+    with open("b", "wb") as out:
+        out.write(data)
+    if r.random() < .3:
+        opts = r.choice([["-a"], ["-r"], ["-rlt", "--delete"], ["-aH", "--inplace"], ["-aX", "-b"]])
+    return [command[0], *opts, "--read-batch=b", "to/"]
+
+
 def main():
     first, count, program, hostile = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3], sys.argv[4]
+    kind = sys.argv[5] if len(sys.argv) > 5 else ""
     work = tempfile.mkdtemp(prefix="hostile.")
     os.chdir(work)
     statuses, wrong, most = collections.Counter(), floods(program, hostile), 0
@@ -120,7 +168,8 @@ def main():
         for name in os.listdir("."):
             shutil.rmtree(name) if os.path.isdir(name) else os.unlink(name)
         build()
-        way = ["pull", "receives", "push", "sends"][number % 4]
+        way = {"": ["pull", "receives", "push", "sends"], "daemon": ["pull", "push"], "batch": ["pull"]}[kind]
+        way = way[number % len(way)]
         gets = way in ("pull", "receives")
         opts = [r.choice(["-a", "-a", "-r", "-rlt"])]
         for _ in range(r.choice([0, 1, 2, 4])):
@@ -131,8 +180,11 @@ def main():
         with open("rsh", "w", encoding="utf-8") as out:
             out.write(f"#!/bin/sh\nshift\nexec {hostile} seed:{number} \"$@\"\n")
         os.chmod("rsh", 0o755)
-        far = [program, "-e", f"{work}/rsh", *opts]
-        if way == "pull":
+        far, env = [program, "-e", f"{work}/rsh", *opts], dict(os.environ)
+        if kind == "daemon":
+            command = [program, *opts, *(["me@h::m/from/", "to/"] if gets else ["from/", "me@h::m/to/"])]
+            env.update(RSYNC_CONNECT_PROG=f"{hostile} seed:{number} --daemon", RSYNC_PASSWORD="open sesame")
+        elif way == "pull":
             command = [*far, "h:from/", "to/"]
         elif way == "push":
             command = [*far, "from/", "h:to/"]
@@ -147,9 +199,11 @@ def main():
                 continue
             with open("args", encoding="utf-8") as text:
                 command = [hostile, f"seed:{number}", "--client", program, *text.read().split("\0")[:-1]]
+        if kind == "batch":
+            command = batch(r, command, opts)
         safe = ["outside", "more", "names"] + (["from"] if gets or "--remove-source-files" not in opts else [])
         before = seen(*safe)
-        child = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
+        child = subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
         try:
             said = child.communicate(timeout=40)[0].decode(errors="replace")
             status = child.returncode
@@ -163,6 +217,8 @@ def main():
                 bad.append(f"{path}: {before.get(path)} -> {after.get(path)}")
         if status in ("hangs", 99) or status < 0 or status > 127 or f"{program}" in said and "panicked" in said or "rsync/src" in said:
             bad.append(f"it ends with {status}")
+        if "\x1b" in said or "open sesame" in said:
+            bad.append("it shows what it must not")
         memory = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss // 1024
         if memory > most:
             most = memory

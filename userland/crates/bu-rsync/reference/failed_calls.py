@@ -11,7 +11,8 @@ a file fails, then the second one, until a run has fewer calls than that. KINDS 
     a source is gone only if all of it is at the destination, and if no call for it failed
     the exit status is 0 only if everything is as after a run without a failure
     a second run without a failure finds a way out of what the first one left
-and it ended by itself. The environment: KINDS and WAYS take some of these, STEP=N takes each Nth call, ONE=SET:WAY:FAULT
+and it ended by itself. A set with DAEMON goes through the daemon of the rsync that is installed. One with BATCH writes a
+batch, and if the status is 0, the batch has to make the same files. One with READ reads a batch. The environment: KINDS and WAYS take some of these, STEP=N takes each Nth call, ONE=SET:WAY:FAULT
 runs one and shows it.
 """
 import collections
@@ -45,7 +46,10 @@ SETS = [
     "-a -f:_.rules --delete", "-a -f:_.rules --delete-after --delay-updates --force", "-a -f:e_.rules --remove-source-files",
     "-a --temp-dir=HERE/scratch", "-a --fuzzy --delete-delay", "-a -z --no-W", "-a --ignore-errors --delete",
     "MANY -aH", "MANY -aH --remove-source-files",
+    "DAEMON -a -b --backup-dir=bak --delete", "DAEMON -a --remove-source-files", "BATCH -aH --delete", "READ -aH -b --backup-dir=bak --delete",
 ]
+# The words ahead of the options, and the ways in which they go. A stranger's daemon has no calls that fail.
+WORDS = {"MANY": WAYS, "DAEMON": ["push/here", "pull/here"], "BATCH": ["local", "push/here", "pull/here"], "READ": ["local"]}
 # In a tree with more files than one list holds, only these fail.
 MANY = [f"1:{kind}:{call}@{name}" for kind in ("once", "stays") for call, name in (
     ("openat", "/src/a/h1"), ("read", "/src/a/h1"), ("openat", "/dst/a/.h1."), ("rename", "/dst/a/h1"), ("link", "/dst/z/"),
@@ -157,10 +161,10 @@ def look():
     return out
 
 
-def run(program, options, way, fault=None):
+def run(program, options, way, fault=None, name="ready"):
     """Copy, with FAULT or none, and give the status, what it says, and the call that failed."""
     here = os.getcwd()
-    words = [word.replace("HERE", here).replace("_", " ") if not word.startswith("RSYNC") else word for word in options.split() if word != "MANY"]
+    words = [word.replace("HERE", here).replace("_", " ") if not word.startswith("RSYNC") else word for word in options.split() if word not in WORDS]
     own = dict(word.split("=", 1) for word in words if word.startswith("RSYNC"))
     words = [word for word in words if not word.startswith("RSYNC")]
     env = {**os.environ, **own, "BU_FAULT_ROOT": here + "/", "BU_FAULT_LOG": here + "/log"}
@@ -172,7 +176,18 @@ def run(program, options, way, fault=None):
         out.write(f"#!/bin/sh\nshift\nshift\nBU_FAULT=$FAR_FAULT exec {program} \"$@\"\n")
     os.chmod("rsh", 0o755)
     paths = {"local": ["src/", "dst/"], "push": ["src/", f"h:{here}/dst/"], "pull": [f"h:{here}/src/", "dst/"]}[way]
-    child = subprocess.Popen([program, "-e", here + "/rsh", *words, *paths], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+    if "BATCH" in options:
+        words.append(f"--write-batch={here}/batch")
+    if "DAEMON" in options:
+        paths = [path.replace(f"h:{here}", "h::here") for path in paths]
+        with open("daemon", "w", encoding="utf-8") as out:
+            out.write(f"use chroot = no\nuid = 0\ngid = 0\nmunge symlinks = no\n[here]\npath = {here}\nread only = no\n")
+        env["RSYNC_CONNECT_PROG"] = f"rsync --server --daemon --config={here}/daemon ."
+    else:
+        words += ["-e", here + "/rsh"]
+    if "READ" in options:
+        words, paths = [*words, f"--read-batch={here}/{name}"], ["dst/"]
+    child = subprocess.Popen([program, *words, *paths], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                              stderr=subprocess.STDOUT, start_new_session=True)
     try:
         said = child.communicate(timeout=25)[0].decode(errors="replace")
@@ -271,13 +286,23 @@ def heals(program, options, way, before, clean, hit, fine):
     # What was named and is gone by now is told, and so is a file whose backup would take the place of a folder of backups.
     if status == 23 and "make_backup" in said and "not empty" in said:
         return bad
+    # A file whose attributes could not be set is not the old one of the batch any more.
+    if status == 23 and "(No batched update" in said:
+        return bad
     if status != fine and not (status == 23 and "--files-from" in options and "--remove" in options):
-        return [*bad, f"the second run ends with {status}: {said.strip()[:200]}"]
+        return [*bad, f"the second run ends with {status}: {said.strip()[-300:]}"]
     names = {name for name in before if name.startswith("src/") and name[4:] not in ("a/kept.tmp",)}
     diff = [name for name in sorted(names) if (after.get("dst" + name[3:]) or (0,))[:2] != (clean.get("dst" + name[3:]) or (0,))[:2]]
     if diff and "--append" not in options and fine != 1:
         bad.append("the second run does not mend " + " ".join(diff[:3]))
     return bad
+
+
+def first(program, files, options):
+    build(files, options)
+    if "READ" in options:
+        subprocess.run([program, "-aH", "--delete", "--only-write-batch=ready", "src/", "dst/"], check=True)
+    return look()
 
 
 def job(work):
@@ -286,8 +311,7 @@ def job(work):
     os.makedirs(top, exist_ok=True)
     os.chdir(top)
     files = tree(options)
-    build(files, options)
-    before = look()
+    before = first(program, files, options)
     status, said, _ = run(program, options, way)
     clean = look()
     out = [("no failure", bad, said) for bad in judge(options, before, clean, clean, status, "")]
@@ -312,8 +336,19 @@ def job(work):
             after = look()
             hit += " kill" if kind == "kill" else ""
             bads = judge(options, before, after, clean, status, hit)
+            made = status == 0 and "BATCH" in options
+            if made:
+                os.rename("batch", "made")
+            if "DAEMON" in options and way.startswith("push"):
+                # What that daemon does with the files is its own affair.
+                bads = [bad for bad in bads if not re.match("LOST: (?!the source)", bad)]
             if status != "hangs":
                 bads += heals(program, options, way, before, clean, hit, fine)
+            if made:
+                build(files, options)
+                again = run(program, options.replace("BATCH", "READ"), "local", name="made")
+                if again[0] or look() != clean:
+                    bads.append(f"the batch does not make the same: {again[0]} {again[1][:300]}")
             out += [(f"{fault} = {hit}", bad, said) for bad in bads]
             count += 1
         n += step
@@ -327,8 +362,7 @@ def main():
         os.makedirs("/work/failed/one", exist_ok=True)
         os.chdir("/work/failed/one")
         files = tree(options)
-        build(files, options)
-        before = look()
+        before = first(program, files, options)
         fine = run(program, options, way)[0]
         clean = look()
         build(files, options)
@@ -342,7 +376,8 @@ def main():
         print(*heals(program, options, way, before, clean, hit, fine), sep="\n")
         return
     kinds, ways = os.environ.get("KINDS", " ".join(KINDS)).split(), os.environ.get("WAYS", " ".join(WAYS)).split()
-    work = [(program, options, way, kind, int(os.environ.get("STEP", 1))) for options in SETS if re.search(pattern, options) for kind in kinds for way in ways]
+    work = [(program, options, way, kind, int(os.environ.get("STEP", 1))) for options in SETS if re.search(pattern, options) for kind in kinds
+            for way in ways if way in WORDS.get(options.split()[0], WAYS)]
     runs, seen = 0, collections.Counter()
     with multiprocessing.Pool(int(os.environ.get("JOBS", os.cpu_count()))) as pool:
         for options, way, kind, count, out in pool.imap_unordered(job, work):

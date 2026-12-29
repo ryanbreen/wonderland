@@ -3,6 +3,7 @@
 //!
 //!     rsync -e 'hostile SCRIPT' ... h:from/ to/       it is the server that rsync starts
 //!     hostile SCRIPT --client rsync --server ...      it is the client, and starts the server
+//!     RSYNC_CONNECT_PROG='hostile seed:NUMBER --daemon' rsync ... h::m/from/ to/      it is a daemon
 //!
 //! SCRIPT is a file with one step in each line, or `seed:NUMBER` for steps by chance. A word is `name=value`, and in a
 //! value `%XX` is a byte, and `%{N}X` is the byte X so many times.
@@ -57,6 +58,22 @@ struct Peer {
     a: Agreed,
     said: Indexes,
     heard: Indexes,
+}
+/// A line that means harm to a client of a daemon.
+fn noise(chance: &mut Chance) -> Vec<u8> {
+    let size = chance.one(&[1, 80, 1000, 5117, 5118, 5119, 70_000]);
+    let mut line = match chance.below(9) {
+        0 => b"@RSYNCD: 32.0 md5".to_vec(),
+        1 => b"@RSYNCD: AUTHREQD ".to_vec(),
+        2 => b"@RSYNCD: EXIT".to_vec(),
+        3 => b"@RSYNCD: OK\0@RSYNCD: OK".to_vec(),
+        4 => b"@ERROR: \x1b[2J\x1b]0;x\x07 no\r\x08".to_vec(),
+        5 => vec![b'x'; size as usize],
+        6 => (0..size).map(|_| chance.below(256) as u8).collect(),
+        _ => b"\x1b]0;x\x07 hello\r\x1b[31m \xc2\x9b2J".to_vec(),
+    };
+    line.push(b'\n');
+    line
 }
 /// The other side is gone, which is how most of these runs end.
 fn gone() -> ! {
@@ -129,10 +146,58 @@ impl Peer {
         self.heard = heard;
         n
     }
-    /// What the two sides say ahead of the list.
-    fn agree(&mut self, client: bool, wanted: i32) {
-        self.send(|w| w.int(wanted));
-        let other = self.read(|r| r.int());
+    fn line(&mut self, end: u8) -> Vec<u8> {
+        let mut line = Vec::new();
+        loop {
+            match self.read(|r| r.byte()) {
+                b if b == end => return line,
+                b => line.push(b),
+            }
+        }
+    }
+    /// What a daemon says, with lines among it that it should not say. The arguments that the client sends come back.
+    fn greet(&mut self, chance: &mut Chance, own: i32) -> i32 {
+        if chance.is(5) {
+            self.raw(&noise(chance));
+        }
+        let sums = if own < 30 { "" } else { chance.one(&[" sha512 sha256 sha1 md5 md4", " md5", " fish md4", " fish", ""]) };
+        self.raw(format!("@RSYNCD: {own}.0{sums}\n").as_bytes());
+        let line = String::from_utf8_lossy(&self.line(b'\n')).into_owned();
+        let other = line.trim_start_matches("@RSYNCD: ").split('.').next().and_then(|n| n.parse().ok()).unwrap_or(own);
+        while chance.is(40) {
+            self.raw(&noise(chance));
+        }
+        while let Some(size) = self.line(b'\n').strip_prefix(b"#early_input=") {
+            for _ in 0..String::from_utf8_lossy(size).parse().unwrap_or(0) {
+                self.read(|r| r.byte());
+            }
+        }
+        while chance.is(20) {
+            let challenge = noise(chance);
+            self.raw(&[b"@RSYNCD: AUTHREQD ", &challenge[..]].concat());
+            self.line(b'\n');
+        }
+        while chance.is(30) {
+            self.raw(&noise(chance));
+        }
+        self.raw(b"@RSYNCD: OK\n");
+        let mut args = Vec::new();
+        loop {
+            let arg = self.line(if own.min(other) < 30 { b'\n' } else { 0 });
+            if arg.is_empty() {
+                break;
+            }
+            args.push(arg);
+        }
+        self.a.options = Options::parse(args.iter().map(|arg| &arg[..]));
+        other
+    }
+    /// What the two sides say ahead of the list. TOLD is the client's version if a daemon knows it.
+    fn agree(&mut self, client: bool, wanted: i32, told: Option<i32>) {
+        let other = told.unwrap_or_else(|| {
+            self.send(|w| w.int(wanted));
+            self.read(|r| r.int())
+        });
         let protocol = wanted.min(other);
         self.a.protocol = protocol;
         (self.said, self.heard) = (Indexes::new(protocol), Indexes::new(protocol));
@@ -847,7 +912,8 @@ fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let script = args.remove(0);
     let client = args.first().is_some_and(|arg| arg == "--client");
-    let at = args.iter().position(|arg| arg == "--server").expect("the arguments of a server");
+    let daemon = args.first().is_some_and(|arg| arg == "--daemon");
+    let at = args.iter().position(|arg| arg == "--server").unwrap_or(0);
     let options = Options::parse(args[at + 1..].iter().map(String::as_bytes));
     let (mut from, out): (Box<dyn std::io::Read + Send>, Box<dyn Write>) = match client {
         true => {
@@ -892,7 +958,8 @@ fn main() {
     }
     let a = Agreed { protocol, can: 0, seed: 0, sum: Sum::OldMd4, list_sum: Sum::OldMd4, seed_last: false, squeeze: Squeeze::None, options };
     let mut peer = Peer { out: Some(out), input, raw: Vec::new(), data: Vec::new(), framed: (false, false), a, said: Indexes::new(protocol), heard: Indexes::new(protocol) };
-    peer.agree(client, protocol);
+    let told = chance.as_mut().filter(|_| daemon).map(|chance| peer.greet(chance, protocol));
+    peer.agree(client, protocol, told);
     let script = chance.map_or(Ok(steps), Err);
     if client != peer.a.options.server_sends {
         sends(Sender { peer, lists: Vec::new(), writer: Lists::new(), fresh: Vec::new(), dones: 0, more: true, client }, script);
