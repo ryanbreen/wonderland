@@ -5521,6 +5521,7 @@ dependencies = [
  "bu-initctl",
  "bu-proc",
  "bu-sys",
+ "bu-syslog",
  "bu-utmp",
  "wall",
 ]
