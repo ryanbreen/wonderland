@@ -261,6 +261,27 @@ mod linux {
         }
     }
 
+    /// The sender gives such a value once, and the second file gets it from the first, in another folder.
+    #[test]
+    fn a_long_attribute_of_two_files_reaches_both() {
+        let lab = Lab::new("long");
+        let value = [b'v'; 100];
+        for name in ["src/f", "src/a/f", "src/a/b/f"] {
+            lab.write(name, b"data", 0);
+            let set = bu_sys::xattr::path::set(&lab.0.join(name), true, b"user.long", &value);
+            if set.is_err() {
+                return; // This file system has none.
+            }
+        }
+        let (status, said) = lab.rsync(&["-aX", "src", "dst/"]);
+        assert_eq!(status, 0, "{said}");
+        for name in ["dst/src/f", "dst/src/a/f", "dst/src/a/b/f"] {
+            let mut buf = [0; 200];
+            let size = bu_sys::xattr::path::get(&lab.0.join(name), true, b"user.long", &mut buf).unwrap();
+            assert_eq!(buf[..size], value, "{name}");
+        }
+    }
+
     #[test]
     fn a_temporary_folder_is_on_another_file_system() {
         let lab = Lab::new("other");

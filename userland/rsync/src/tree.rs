@@ -5,7 +5,7 @@ use crate::{
     trust::{self, Want},
 };
 use bu_sys::Entry;
-use std::{fs::File, io, path::Path};
+use std::{fs::File, io, path::Path, sync::Arc};
 
 /// So many folders stay open on the way to the one that is used.
 const KEPT: usize = 32;
@@ -21,11 +21,11 @@ enum Follow {
 pub struct Tree {
     /// The path of the top, for messages.
     pub path: Vec<u8>,
-    top: File,
+    top: Arc<File>,
     follow: Follow,
     /// There is no folder yet, and this run only says what it would do.
     pub empty: bool,
-    steps: Vec<(Vec<u8>, Option<File>)>,
+    steps: Vec<(Vec<u8>, Option<Arc<File>>)>,
     others: Vec<Named>,
 }
 /// A folder that the user named for this run, such as that of --backup-dir. It can be anywhere, and need not be
@@ -58,7 +58,7 @@ impl Tree {
     }
     fn at_top(name: Vec<u8>, top: File, follow: Follow) -> Self {
         let (steps, others) = (Vec::new(), Vec::new());
-        Self { path: name, top, follow, empty: false, steps, others }
+        Self { path: name, top: Arc::new(top), follow, empty: false, steps, others }
     }
     /// The PATH of a source is followed as it is.
     pub fn new(name: Vec<u8>, follow: bool) -> io::Result<Self> {
@@ -135,7 +135,7 @@ impl Tree {
     pub fn again(&self) -> io::Result<Self> {
         Ok(Self {
             path: self.path.clone(),
-            top: self.top.try_clone()?,
+            top: self.top.clone(),
             follow: self.follow,
             empty: self.empty,
             steps: Vec::new(),
@@ -188,9 +188,13 @@ impl Tree {
     }
     /// Open the folder NAME below the top. It stays open for the next one.
     pub fn folder(&mut self, name: &[u8]) -> io::Result<&File> {
+        self.held(name).map(|folder| &**folder)
+    }
+    /// The same for who needs it to stay open when the next one is asked for.
+    pub fn held(&mut self, name: &[u8]) -> io::Result<&Arc<File>> {
         if !self.others.is_empty() {
             if let Some((n, way)) = self.other(name) {
-                return self.named(n)?.folder(&way);
+                return self.named(n)?.held(&way);
             }
         }
         if self.empty {
@@ -216,7 +220,7 @@ impl Tree {
                 self.steps.clear();
                 return Err(io::Error::from_raw_os_error(22));
             }
-            let parent = self.steps.last().and_then(|(_, file)| file.as_ref()).unwrap_or(&self.top);
+            let parent = self.steps.last().and_then(|(_, file)| file.as_deref()).unwrap_or(&self.top);
             let entry = Entry { parent: Some(parent), name: path(part) };
             let file = entry.open_read(through, true).or_else(|e| match e.kind() {
                 io::ErrorKind::PermissionDenied if through => entry.pin_directory(),
@@ -226,7 +230,7 @@ impl Tree {
                 }
                 _ => Err(e),
             })?;
-            self.steps.push((part.to_vec(), Some(file)));
+            self.steps.push((part.to_vec(), Some(Arc::new(file))));
             if let Some(old) = self.steps.len().checked_sub(KEPT + 1) {
                 self.steps[old].1 = None;
             }

@@ -15,7 +15,7 @@ Each fact names what shows it:
 
       cargo run -p bu-rsync --bin bu-rsync-decode -- crates/bu-rsync/tests/recordings/first-32.rec
 
-- E1 to E36 are experiments whose recordings are too many, or too big, to keep. The section
+- E1 to E39 are experiments whose recordings are too many, or too big, to keep. The section
   [Experiments](#experiments) says how each was made, with `reference/relay.py` and `reference/lab.py` of the crate.
 - rsync(1), rsync-ssl(1), and rsyncd.conf(5) are the manual pages of rsync 3.5.0. rsync(5) and rsyncd(5) are the
   manual pages of openrsync, which describe protocol 27 in prose. "The report" is "The rsync algorithm" by Andrew
@@ -680,7 +680,8 @@ record. "Both ways" means once with the server as the receiver and once as the s
 | E35 | The order of the lines of `-v` and `-i` and of the frames, with folders of different sizes and with lists in parts and in one piece |
 | E36 | Random folders, options, and changes with the program `rsync` of this repository at one end and rsync 3.5.0 at the other, beside two of rsync 3.5.0 |
 | E37 | Random folders in which files are replaced, backed up, moved, and deleted, with a full disk and with a signal at some moment, and what is lost with rsync 3.5.0 and with ours (`reference/kept_copies.py`) |
-| E38 | Random copies of ours with another end that sends wrong names, lengths, modes, indexes, and links (`reference/hostile_copies.py`) |
+| E38 | Random copies of ours with another end that sends wrong names, lengths, modes, indexes, links, and compressed data, and too much of each (`reference/hostile_copies.py`) |
+| E39 | Copies of ours in which one system call fails, or the program ends there: each call of a run in turn, with 53 sets of options (`reference/failed_calls.py`) |
 
 **How far it was tested.** After the decoder was finished, `reference/random_copies.py` made conversations
 that it had never read: 340 numbers, of which rsync refused 4 before the server was started. It read the 336 others to the
@@ -689,10 +690,15 @@ in both directions, and 68 of them with a daemon. The sum of the file was counte
 bytes alone and whose kind of sum `bu-rsync` can count, and each was right. Another 336 were read before that, with the same
 result. A conversation that rsync itself broke off with an error is read as far as it goes.
 
-The program `rsync` ran against `reference/hostile_copies.py` with 2,100 numbers, as the client and the server, and as the
-sender and the receiver: no crash, no hang, nothing outside the destination touched, and at most 16 MB of memory. In
-`reference/kept_copies.py`, 1,200 numbers, a third of them with a full disk and a third with a signal, it lost no file that
-rsync 3.5.0 keeps.
+The program `rsync` ran against `reference/hostile_copies.py` with 8,200 numbers, as the client and the server, and as the
+sender and the receiver: nothing outside the destination was touched, and it took at most 16 MB of memory. One number did
+not end, as backups of backups were deleted without an end. That is repaired. In `reference/kept_copies.py`, 7,200 numbers,
+a third of them with a full disk and a third with a signal, it lost no file that rsync 3.5.0 keeps. Two numbers lost one with
+both programs, and LIMITS in the manual page names the reasons.
+
+`reference/failed_calls.py` made some 180,000 runs, on one computer and through a shell in both directions. A call failed
+once, or each read of a file from there on did, or the disk was full from there on, or the program was killed. No file was
+lost, no status was 0 when something was missing, and a second run without a failure finished each copy.
 
 `tests/peer.rs` has a small sender and a small receiver of our own. With a real `rsync --server` they copy a folder in both
 directions, first whole and then changed, in protocols 27, 29, 30, and 32.

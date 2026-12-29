@@ -30,6 +30,18 @@ const OMIT: (i64, i64) = (0, 0x3fff_fffe);
 const RANDOM: usize = 6;
 const LONGEST: usize = 255;
 
+/// A path that goes through an open folder. It keeps the folder open, as the number of a closed one could soon
+/// stand for another.
+pub struct Held {
+    path: PathBuf,
+    _dir: Arc<fs::File>,
+}
+impl std::ops::Deref for Held {
+    type Target = std::path::Path;
+    fn deref(&self) -> &std::path::Path {
+        &self.path
+    }
+}
 /// A long value that another file can have too. The sender gives it only once.
 #[derive(Clone)]
 enum Known {
@@ -182,11 +194,12 @@ impl<'a> Place<'a> {
         self.say.error(text.as_bytes());
     }
     /// A path of NAME for the calls that take no open folder.
-    pub fn reach(&mut self, name: &[u8]) -> io::Result<PathBuf> {
+    pub fn reach(&mut self, name: &[u8]) -> io::Result<Held> {
         let full = self.tree.full(name);
         let (dir, base) = Tree::split(name);
         let base = if base.is_empty() { b"." } else { base };
-        Ok(attrs::reach(self.tree.folder(dir)?, base, || full))
+        let dir = self.tree.held(dir)?.clone();
+        Ok(Held { path: attrs::reach(&dir, base, || full), _dir: dir })
     }
 
     /// The same for a name that is a folder at the sender. With --keep-dirlinks a link to a folder is as good.
