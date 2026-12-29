@@ -8,14 +8,16 @@ with only ours, and a Breenix.
     python3 userland/batteries/real-world/run.py whole --breenix SSH_CONFIG:HOST jq/real-world
 
 They are ten of thirty, from thirty projects, that were chosen by their work before anybody looked at what ours could do with
-them, and that ran for the first time on December 28, 2026, at `865f641e`. Of the thirty, 28 gave the same result on Debian and
-26 on Breenix, and none took longer than with Debian's programs. No difference was a fault of a command or a shell:
+them, and that ran for the first time on December 28, 2026, at `865f641e`. Of the thirty, 27 gave the same result on Debian and
+26 on Breenix, and none took longer than with Debian's programs. One of the three on Debian was the runner's own fault,
+and with that repaired it was 28. No difference was a fault of a command or a shell:
 
 - `cline-add-endpoints` packs a folder with `zip -r`. The original takes the names in the order in which the file
   system lists them, and ours sorts them. `masks.tsv` now leaves the archive's bytes out, and what `unzip -t` finds in it
   is compared.
 - `prowler-megaprowler` prints `jq --version`, and ours has a name of its own there. A script that takes the
-  version from it with `sed 's/jq-//'` would not get a number.
+  version from it with `sed 's/jq-//'` would not get a number. That line is masked too, so `later run` says
+  `same` for these two because of the masks and not of a repair.
 - Two scripts, which are not kept, show the order of `find` and of `grep -r`. That is the file system's, on any machine.
 
 `results.tsv` has the first run, which stays, and the last one since. In the first run, `ruflo-daemon-manager` did not find nohup
