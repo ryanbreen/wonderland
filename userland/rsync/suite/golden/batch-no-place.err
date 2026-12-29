@@ -1,0 +1,2 @@
+{prog}: [Receiver] Batch file "/work/none/batch.sh" open error: No such file or directory (2)
+rsync error: errors selecting input/output files, dirs (code 3) at batch.c(257) [Receiver=3.5.0]

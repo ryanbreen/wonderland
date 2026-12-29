@@ -149,12 +149,17 @@ pub fn agree(o: &mut Options, say: &Say, from: &mut In) -> Result<Agreed, Quit> 
     let seed = from.get(|r| r.int())?;
     let parts = flags & can::PARTS != 0;
     let wrong = |text: &str, place| Err(Quit::usage(text, place));
-    if parts && !far::wants_parts(o, true) {
-        return wrong("Incompatible options specified for inc-recursive batch file.", "compat.c(785)");
-    }
+    let alone = o.dirs == Some(true) && !o.recursive;
+    let fits = !parts || far::wants_parts(o, true);
     for (bit, name, own) in options(o) {
         let has = bits & bit != 0;
-        if has == own {
+        // The first nine bits are all that a file of 29 and below tells of.
+        if protocol < 30 && bit >= bit::ICONV {
+            continue;
+        }
+        // -r and -d are more than what the bit asks for, and are told of even so.
+        let told = bit == bit::RECURSIVE && o.recursive_alone || bit == bit::DIRS && alone;
+        if has == own && !(has && told) {
             continue;
         }
         match bit {
@@ -176,9 +181,12 @@ pub fn agree(o: &mut Options, say: &Say, from: &mut In) -> Result<Agreed, Quit> 
             _ if has => o.append = if bit == bit::VERIFY { 2 } else { 1 },
             _ => o.append = 0,
         }
-        if o.verbose > 0 && !(parts && bit == bit::DIRS) {
+        if o.verbose > 0 {
             say.line(format_args!("{} the --{name} option to match the batchfile.", if has { "Setting" } else { "Clearing" }));
         }
+    }
+    if !fits {
+        return wrong("Incompatible options specified for inc-recursive batch file.", "compat.c(785)");
     }
     begin::check(o)?;
     // The blocks of old files are what the batch is made of.

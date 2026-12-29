@@ -2,3 +2,5 @@ links	macos-unsupported	host lacks the facility
 links	freebsd-unsupported	host lacks the facility
 iconv	create	tree-bytes
 iconv	refused-name	macos
+daemon-refused	stderr	macos
+daemon-refused	stderr	freebsd

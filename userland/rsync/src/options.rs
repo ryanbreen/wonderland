@@ -77,6 +77,8 @@ pub struct Options {
     pub outbuf: Option<u8>,
 
     pub recursive: bool,
+    /// By an option of its own, and not by -a.
+    pub recursive_alone: bool,
     archive: bool,
     no_recursive: bool,
     pub parts: Option<bool>,
@@ -434,7 +436,7 @@ impl Options {
             "progress" => self.progress = false,
             "protect-args" | "secluded-args" => self.secluded = Some(false),
             "prune-empty-dirs" => self.prune = false,
-            "recursive" => (self.recursive, self.archive, self.no_recursive) = (false, false, true),
+            "recursive" => (self.recursive, self.recursive_alone, self.archive, self.no_recursive) = (false, false, false, true),
             "relative" => self.relative = Some(false),
             "sparse" => self.sparse = false,
             "super" => self.super_user = Some(false),
@@ -521,7 +523,7 @@ impl Options {
                 (self.links, self.perms, self.times, self.group, self.owner) = (true, true, true, true, true);
                 (self.devices, self.specials) = (true, true);
             }
-            "recursive" => (self.recursive, self.no_recursive) = (true, false),
+            "recursive" => (self.recursive, self.recursive_alone, self.no_recursive) = (true, true, false),
             "inc-recursive" | "i-r" => self.parts = Some(true),
             "relative" => self.relative = Some(true),
             "no-implied-dirs" => self.no_implied = true,

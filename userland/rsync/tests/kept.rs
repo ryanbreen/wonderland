@@ -310,3 +310,26 @@ mod linux {
         assert!(lab.read("dst/f") == lab.read("src/f"));
     }
 }
+
+/// The suite cannot show the script, since the path of the program stands in it. The words here are of rsync 3.5.0.
+#[test]
+fn a_batch_and_its_script_give_the_same_files() {
+    let lab = Lab::new("batch");
+    lab.write("src/f", b"new", 5);
+    lab.write("src/x.sh", b"left out", 5);
+    for copy in ["dst", "other"] {
+        lab.write(&format!("{copy}/f"), b"old", 6);
+        lab.write(&format!("{copy}/gone"), b"kept", 6);
+        lab.write(&format!("{copy}/more"), b"deleted", 6);
+    }
+    let rules = ["--exclude=*.sh", "-f", "P gone"];
+    let (status, said) = lab.rsync(&["-a", "--delete", "--only-write-batch=it's a batch", rules[0], rules[1], rules[2], "src/", "dst/"]);
+    assert_eq!((status, &*lab.read("dst/f")), (0, "old"), "{said}");
+    let words = r#" --filter='._-' '-a' '--delete' --read-batch='it'\''s a batch' ${1:-'dst/'} <<'#E#'"#;
+    assert_eq!(lab.read("it's a batch.sh"), format!("'{RSYNC}'{words}\n- *.sh\n-r gone\n#E#\n"));
+    let script = |place: &[&str]| Command::new("./it's a batch.sh").args(place).current_dir(&lab.0).status().unwrap();
+    assert!(script(&[]).success() && script(&["other"]).success());
+    for copy in ["dst", "other"] {
+        assert_eq!(["f", "gone", "x.sh", "more"].map(|name| lab.read(&format!("{copy}/{name}"))), ["new", "kept", "-", "-"], "{copy}");
+    }
+}

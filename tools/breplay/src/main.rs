@@ -178,6 +178,10 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
         // The programs in their windows.
         names.extend(["cat", "seq", "sleep", "stty"]);
     }
+    if program == "rsync" && path_shell(program, case) {
+        // The script that stands for a daemon.
+        names.extend(["cat", "dd"]);
+    }
     if program == "bsh" {
         names.extend(["bash", "cat", "echo", "env", "false", "head", "kill", "mkdir", "printf", "pwd", "sleep", "sort", "true", "wc"]);
     }
@@ -294,8 +298,9 @@ fn path_shell(program: &str, case: &Case) -> bool {
     matches!(program, "timeout" | "nohup") && case.argv.iter().any(|a| a == "sh")
         // The cases run sh for what it says, and the sessions start in it.
         || program == "bsh"
-        // The script that stands for ssh, and starts the other end from PATH.
-        || program == "rsync" && case.argv.iter().any(|a| a.as_bytes().starts_with(b"sh "))
+        // The scripts that stand for ssh and for a daemon, and start the other end from PATH.
+        || program == "rsync"
+            && (case.argv.iter().any(|a| a.as_bytes().starts_with(b"sh ")) || case.env.contains_key("RSYNC_CONNECT_PROG"))
         || matches!(
             (program, case.id.as_str()),
             ("vi", "filter-lines")

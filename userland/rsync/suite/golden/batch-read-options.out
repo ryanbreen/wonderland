@@ -1,0 +1,10 @@
+Setting the --recurse (-r) option to match the batchfile.
+Setting the --links (-l) option to match the batchfile.
+receiving incremental file list
+./
+data.txt
+docs/
+docs/a b.txt
+docs/guide.txt
+docs/old/
+docs/old/notes

@@ -15,12 +15,24 @@ The reference is rsync 3.5.0 from Debian 13
 | `backup*`, `link-dest`, `compare-dest`, `move` | What a backup needs |
 | `inplace`, `append*`, `partial-dir`, `delay`, `make-path` | How files are written |
 | `missing*`, `no-*`, `delete-without-r`, `unknown`, `two-hosts` | Mistakes |
-| `daemon`, `batch`, `version` | Written by hand: what this rsync does not have, and its version |
+| `daemon-modules*`, `daemon-files`, `daemon-pull*`, `daemon-push`, `daemon-early-input` | The list of modules, a listing, and copies in both directions, with what a daemon says ahead of them |
+| `daemon-password*` | Where a password comes from, and who may read its file. The answer that crosses is in the file `asked` |
+| `daemon-reach*` | A daemon that a remote shell starts, and which user goes to whom |
+| `daemon-unknown`, `daemon-full`, `daemon-noise`, `daemon-gone`, `daemon-leaves`, `daemon-silent`, `daemon-refused`, `two-daemons`, `contimeout-ssh` | A daemon that refuses, that is none, or that stops, and mistakes |
+| `daemon-socket*`, `daemon-sockopts`, `daemon-proxy*` | TCP, IPv6, the options of the socket, and a web proxy |
+| `batch-write`, `batch-only`, `batch-push`, `batch-dry`, `batch-no-place` | What a run that writes a batch does. A test of the program `rsync` looks at the script, since the path of the program stands in it |
+| `batch-read*`, `batch-both` | Reading the files `made` and `made-29`, which the reference wrote |
+| `daemon-serve`, `batch-read-text`, `version` | Written by hand: what this rsync does not have, a file that is no batch, and its version |
 
 The other computer is the script `over` of the fixtures, which stands for ssh and runs the command that
 it gets on this one. So both ends are the reference in a capture, and ours in a replay. How ours talks to
 the reference is in [the description of the protocol](../../../docs/rsync-protocol.md), whose recordings
 the tests of `bu-rsync` read.
+
+The daemon is the script `module`. It says a daemon's lines, puts the client's in the file `asked`, and then starts the
+other end as a daemon does. `RSYNC_CONNECT_PROG` or the script `reach` puts it in the place of a connection. So the cases with it are the same on
+every system, and no port is needed. A real daemon would have to run as a service beside the replay, which only Linux
+could give it. The cases that need TCP talk to a peer of the runner's, which only tells its modules.
 
 `{time}` stands for the numbers in `verbose` and `stats` that are others in each run: the speed, and the bytes that
 crossed, which depend on how many frames they were put in.

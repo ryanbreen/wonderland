@@ -491,7 +491,7 @@ mod tests {
     /// What only the client uses, or gives to the other side in another way.
     const HERE: &str = "server sender letters paths archive first human out_format log_file info progress outbuf until \
         old_args old_args_given trust protocol parts munge_links rules per_folder old_dirs files_from extra chmod chowns whole \
-        port address sockopts contimeout password_file early_input no_motd write_batch read_batch words";
+        port address sockopts contimeout password_file early_input no_motd write_batch read_batch words recursive_alone";
     /// What only a sender uses, and what only a receiver uses.
     const SENDERS: &str = "copy_links copy_dirlinks ignore_missing copy_devices skip_compress dirs_by_list no_recursive";
     const RECEIVERS: &str = "drop_devices keep_dirlinks omit_dir_times omit_link_times prune fuzzy size_only existing \
