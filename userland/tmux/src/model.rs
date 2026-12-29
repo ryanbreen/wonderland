@@ -225,6 +225,8 @@ pub struct Server {
     pub access: BTreeMap<u32, (String, bool)>,
     /// What clients read or write for commands.
     pub readings: BTreeMap<u64, crate::run::Reading>,
+    /// What has come of files, for the commands that wait for it.
+    pub answers: VecDeque<(u64, std::io::Result<Vec<u8>>)>,
     /// How many buffers got a name of their own.
     pub buffers_made: u64,
     /// What panes are read into.

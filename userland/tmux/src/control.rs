@@ -21,6 +21,9 @@ const AHEAD: usize = 1 << 16;
 /// How much may wait for a client that does not read.
 const MOST: usize = 1 << 28;
 
+/// How much of what a client writes may wait for its turn.
+const MOST_LINES: usize = 1 << 26;
+
 /// How long it may wait there, when the client does not say.
 const LONGEST: Duration = Duration::from_secs(300);
 
@@ -66,6 +69,8 @@ pub struct Control {
     /// The start of a line, and those that wait until the commands before them have run.
     line: Vec<u8>,
     lines: VecDeque<String>,
+    /// What those that wait cost.
+    ahead: usize,
     /// No more lines come.
     over: bool,
     /// The time, the number, and the flags of the block that has begun.
@@ -87,6 +92,9 @@ pub struct Control {
     /// Why it has to go.
     pub reason: &'static str,
 }
+
+/// What it costs to keep a line of commands.
+fn cost(line: &str) -> usize { 64 + line.len() }
 
 /// A line of its own, whatever a name has in it.
 fn one_line(text: &str) -> Vec<u8> {
@@ -136,16 +144,33 @@ impl Control {
         for held in std::mem::take(&mut self.aside) { self.hold(held); }
     }
 
-    /// Lines from its standard input. The first that is empty is the last.
-    fn hear(&mut self, bytes: &[u8]) {
+    /// Lines from its standard input. The first that is empty is the last. The answer is whether so much may wait.
+    fn hear(&mut self, bytes: &[u8]) -> bool {
         for part in bytes.split_inclusive(|&byte| byte == b'\n') {
-            if self.over { return; }
+            if self.over { break; }
             self.line.extend_from_slice(part);
-            if self.line.pop_if(|&mut byte| byte == b'\n').is_none() { return; }
+            if self.line.pop_if(|&mut byte| byte == b'\n').is_none() { break; }
             let line = std::mem::take(&mut self.line);
-            if line.is_empty() { self.over = true; } else { self.lines.push_back(text::from_bytes(&line)); }
+            if line.is_empty() { self.over = true; continue; }
+            let line = text::from_bytes(&line);
+            self.ahead += cost(&line);
+            self.lines.push_back(line);
         }
+        self.ahead + self.line.len() <= MOST_LINES
     }
+
+    /// The line whose turn it is.
+    fn next_line(&mut self) -> Option<String> {
+        let line = self.lines.pop_front()?;
+        self.ahead -= cost(&line);
+        Some(line)
+    }
+
+    /// Hear no more, and forget what was not begun.
+    pub fn stop(&mut self) { (self.over, self.line, self.lines, self.ahead) = (true, Vec::new(), VecDeque::new(), 0); }
+
+    /// How much it has not read yet.
+    pub fn behind(&self) -> usize { self.size }
 
     fn oldest(&mut self) -> Option<(Instant, u32)> {
         if self.oldest.is_none() {
@@ -226,7 +251,7 @@ fn size(text: &str) -> Option<(usize, usize)> {
 impl Server {
     /// All clients in control mode hear of this, once the commands that run have come to their end.
     pub fn happened(&mut self, name: &str, target: Target, about: &str) {
-        for control in self.clients.values_mut().filter_map(|client| client.control.as_mut()) {
+        for control in self.clients.values_mut().filter(|client| !client.ending).filter_map(|client| client.control.as_mut()) {
             control.events.push(Event { name: name.to_owned(), target, about: about.to_owned() });
         }
     }
@@ -288,9 +313,9 @@ impl Server {
     pub fn tell_events(&mut self, id: u32) {
         let Some(events) = self.clients.get_mut(&id).and_then(|client| client.control.as_mut()).map(|control| std::mem::take(&mut control.events)) else { return };
         let Some(client) = self.clients.get(&id) else { return };
-        // What is said once need not be said again, since all of it is as of now.
+        // What is said once need not be said again, since all of it is as of now. But a window goes from each place on its own.
         let mut said = BTreeSet::new();
-        let lines: Vec<String> = events.iter().filter_map(|event| self.notice(client, event)).filter(|line| said.insert(line.clone())).collect();
+        let lines: Vec<String> = events.iter().filter_map(|event| self.notice(client, event).filter(|line| said.insert(line.clone()) || event.name == "window-unlinked")).collect();
         if let Some(control) = self.clients.get_mut(&id).and_then(|client| client.control.as_mut()) { for line in lines { control.tell(&line); } }
     }
 
@@ -304,22 +329,32 @@ impl Server {
     pub fn heard_lines(&mut self, id: u32, bytes: Option<&[u8]>) {
         let Some(client) = self.clients.get_mut(&id) else { return };
         let Some(control) = &mut client.control else { return };
-        match bytes { Some(bytes) => control.hear(bytes), None => control.over = true }
+        let fits = bytes.is_none_or(|bytes| control.hear(bytes));
+        if bytes.is_none() { control.over = true; }
+        if !fits { (control.reason, client.status) = ("too many commands", 1); }
         client.activity = now();
+        if !fits { self.give_up(id); }
+    }
+
+    /// Nothing that a client still had to do happens, and it ends.
+    pub fn give_up(&mut self, id: u32) {
+        if let Some(control) = self.clients.get_mut(&id).and_then(|client| client.control.as_mut()) { control.stop(); }
+        if let Some(queue) = self.queues.get_mut(&id) { (queue.items, queue.waiting) = (VecDeque::new(), None); }
+        self.end_client(id, "");
     }
 
     /// Run the next line that a client in control mode wrote, if there is one whose turn it is.
     pub fn run_line(&mut self) -> bool {
         let ready = self.clients.values().filter(|client| client.session.is_some() && client.control.as_ref().is_some_and(|control| !control.lines.is_empty()));
-        let Some(id) = ready.map(|client| client.id).find(|&id| self.has_run(id)) else { return false };
+        let Some(id) = ready.map(|client| client.id).find(|&id| self.has_run(id) && self.reads_answers(id)) else { return false };
         self.settle_sizes();
         self.tell_events(id);
-        let Some(line) = self.clients.get_mut(&id).and_then(|client| client.control.as_mut()).and_then(|control| control.lines.pop_front()) else { return false };
+        let Some(line) = self.clients.get_mut(&id).and_then(|client| client.control.as_mut()).and_then(|control| control.next_line()) else { return false };
         // A line that has something in it gets an answer.
-        let list = if line.trim_start().starts_with(';') { Err("syntax error".to_owned()) } else { self.parse(&line) };
+        let list = if line.trim_start().starts_with(';') { Err("syntax error".to_owned()) } else { self.parse_for(id, &line) };
         let refused = list.as_ref().is_ok_and(|list| !self.may(id, list));
         match list {
-            Ok(list) if !refused => self.append(&list, State { queue: id, follows: true, typed: true, ..State::default() }),
+            Ok(list) if !refused => self.append(&list, State { queue: id, follows: true, typed: true, by: self.user_of(id), ..State::default() }),
             result => {
                 let message = result.err().map_or(READ_ONLY.to_owned(), |message| format!("parse error: {message}"));
                 let number = self.counted();
@@ -333,9 +368,16 @@ impl Server {
         true
     }
 
-    /// Whether a client has nothing more to say.
+    /// Whether a client has nothing more to say, and either everything has run or something is waited for: a program that
+    /// goes does not wait.
     pub fn is_through(&self, client: &Client) -> bool {
-        client.session.is_some() && client.control.as_ref().is_some_and(|control| control.over && control.lines.is_empty())
+        let waits = self.queues.get(&client.id).is_some_and(|queue| queue.waiting.is_some());
+        client.session.is_some() && client.control.as_ref().is_some_and(|control| control.over && (waits || control.lines.is_empty() && self.has_run(client.id)))
+    }
+
+    /// Whether a client has read enough of what was printed for it. Until then, no other command of it runs.
+    pub fn reads_answers(&self, id: u32) -> bool {
+        self.clients.get(&id).is_none_or(|client| client.ending || client.peer.waiting() + client.control.as_ref().map_or(0, |control| control.behind()) <= MOST_LINES)
     }
 
     /// Begin the block of a command. What was wrong in the configuration comes before the first one.
@@ -374,7 +416,7 @@ impl Server {
             if let Some(control) = &mut client.control { control.reason = "too far behind"; }
             client.status = 1;
         }
-        self.end_client(id, "");
+        self.give_up(id);
     }
 
     /// Give all of them what they can take.
@@ -427,7 +469,11 @@ impl Server {
         let fits = |&(w, h): &(usize, usize)| (1..=10_000).contains(&w) && (1..=10_000).contains(&h);
         if let Some((window, wish)) = text.strip_prefix('@').and_then(|text| text.split_once(':')) {
             let Ok(window) = window.parse() else { return Ok(()) };
-            if wish.is_empty() { control.sizes.remove(&window); } else if let Some(size) = size(wish).filter(fits) { control.sizes.insert(window, size); }
+            if wish.is_empty() { control.sizes.remove(&window); } else if let Some(size) = size(wish).filter(fits) {
+                control.sizes.insert(window, size);
+                // From now on it has a size for all others too.
+                client.has_size = true;
+            }
         } else {
             let size = size(text).ok_or("bad size argument")?;
             if !fits(&size) { return Err("size too small or too big".to_owned()); }
@@ -503,14 +549,6 @@ impl Server {
         match which { "10" => pane.answered[0] = Some(color), "11" => pane.answered[1] = Some(color), _ => return }
         pane.vt.set_outside_colors(pane.answered);
     }
-
-    /// The least of a size and those that clients in control mode want for a window.
-    pub fn limited(&self, window: u32, size: Option<(usize, usize)>) -> Option<(usize, usize)> {
-        let sessions = self.links_of(window);
-        let counts = |client: &&Client| !client.ignores_size && client.session.is_some_and(|own| sessions.iter().any(|&(session, _)| session == own));
-        let all = self.clients.values().filter(counts).filter_map(|client| client.control.as_ref()?.sizes.get(&window).copied());
-        all.fold(size, |size, (w, h)| Some(size.map_or((w, h), |own| (own.0.min(w), own.1.min(h)))))
-    }
 }
 
 #[cfg(test)]
@@ -526,9 +564,20 @@ mod tests {
     #[test]
     fn a_line_ends_only_with_its_newline_and_an_empty_one_is_the_last() {
         let mut control = Control::default();
-        for part in [&b"new"[..], b"-window\nls\n\nls\n"] { control.hear(part); }
+        for part in [&b"new"[..], b"-window\nls\n\nls\n"] { assert!(control.hear(part)); }
         assert_eq!(control.lines, ["new-window", "ls"]);
         assert!(control.over);
+    }
+
+    #[test]
+    fn what_waits_to_be_run_has_a_limit() {
+        for part in [vec![b'x'; 1 << 16], b"ls\n".repeat(1 << 14)] {
+            let mut control = Control::default();
+            let count = (0..5000).take_while(|_| control.hear(&part)).count();
+            assert!(count > 40 && count < 1025, "{count}");
+            while control.next_line().is_some() {}
+            assert_eq!(control.ahead, 0);
+        }
     }
 
     #[test]

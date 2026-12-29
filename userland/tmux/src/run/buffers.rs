@@ -147,15 +147,19 @@ impl Server {
         let path = command.arg(0).map(|path| self.told_for(state, state.current, &path));
         match path.as_deref() {
             None => {
+                // In control mode a line ends after it in any case.
+                let end: &[u8] = if self.is_control(state) && !data.is_empty() { b"\n" } else { b"" };
+                self.print_raw(state, &[&data[..], end].concat());
+                Ok(Flow::Next)
+            }
+            Some("-") if !self.is_control(state) => {
                 self.print_raw(state, &data);
                 Ok(Flow::Next)
             }
-            Some("-") => { self.print_raw(state, &data); Ok(Flow::Next) }
             Some(path) => self.write_file(path, command.has('a'), &data, state),
         }
     }
 
-    /// Bytes for the standard output of a client, as they are.
     /// Print something as it is, for a client that only runs commands.
     pub fn print_raw(&mut self, state: &State, bytes: &[u8]) {
         match self.clients.get_mut(&state.queue).filter(|client| client.session.is_none() || client.control.is_some()) { Some(client) => client.print(bytes), None => self.print_bytes(state, bytes) }

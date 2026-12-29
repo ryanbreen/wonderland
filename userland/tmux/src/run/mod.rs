@@ -11,7 +11,7 @@ mod shell;
 mod typing;
 mod windows;
 
-pub use access::READ_ONLY;
+pub use access::{is_open, READ_ONLY};
 pub use files::Reading;
 pub use shell::{Channel, Later};
 

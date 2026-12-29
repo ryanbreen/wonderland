@@ -66,7 +66,6 @@ impl Server {
                 }
             }
         }
-        self.sizes_due = true;
     }
 
     /// Detach the other clients of a session.
@@ -86,7 +85,7 @@ impl Server {
         let session = target.session.ok_or("no sessions")?;
         if !self.clients.contains_key(&id) { return Ok(()); }
         self.check_client(id)?;
-        self.go_to(&target, false);
+        if !self.only_looks(state) { self.go_to(&target, false); }
         if let Some(path) = command.value('c') {
             let path = self.told_for(state, target, path);
             if let Some(session) = self.sessions.get_mut(&session) { session.path = path; }
@@ -195,7 +194,7 @@ impl Server {
         }
         let rows = if self.clients.get(&id).is_some_and(|client| client.control.is_some()) { 0 } else { self.status_rows(session) };
         let attached = self.clients.get(&id).is_some_and(|client| client.session.is_some());
-        let size = match client.filter(|_| !detached || attached && wanted == [None; 2]) { Some((w, h)) => (w, h.saturating_sub(rows).max(1)), None => self.default_size(session) };
+        let size = match client.filter(|_| !detached || attached && wanted == [None; 2]) { Some((w, h)) => (w, h.saturating_sub(rows).max(1)), None => self.size_for(None).filter(|_| wanted == [None; 2]).unwrap_or_else(|| self.default_size(session)) };
         if let Some(beside) = beside {
             let links = self.sessions.get(&beside).map(|own| (own.windows.clone(), own.current)).unwrap_or_default();
             if let Some(known) = self.sessions.get_mut(&beside) { known.group.clone_from(&group); }
@@ -237,9 +236,10 @@ impl Server {
         Ok(())
     }
 
-    /// Put a shell command in the place of a client.
+    /// Put a shell command in the place of a client. One in control mode stays, as with the original: the program that
+    /// speaks with it expects no other.
     fn replace_client(&mut self, id: u32, command: &str) {
-        let Some(session) = self.clients.get(&id).and_then(|client| client.session) else { return };
+        let Some(session) = self.clients.get(&id).filter(|client| client.control.is_none()).and_then(|client| client.session) else { return };
         let shell = self.shell(Place { session: Some(session), ..Place::default() });
         let mut fields = Fields::default();
         fields.put(&crate::text::to_bytes(&shell));
@@ -270,7 +270,7 @@ impl Server {
                 self.clients.get(&id).and_then(|client| client.last_session).filter(|session| self.sessions.contains_key(session)).ok_or("can't find last session")?
             } else {
                 let target = self.target_to_show(command.value('t'), state)?;
-                self.go_to(&target, command.has('Z'));
+                if !self.only_looks(state) { self.go_to(&target, command.has('Z')); }
                 let session = target.session.ok_or("no current session")?;
                 state.moved.set(Some(self.target_of(session)));
                 session
@@ -303,7 +303,13 @@ impl Server {
             client.pan = Some((x, y));
             return Ok(());
         }
-        if let Some(flags) = command.value('f') { self.set_client_flags(id, flags); return Ok(()); }
+        if let Some(flags) = command.value('f') {
+            // Windows get their sizes by the flags from before, and by the new ones when something else changes them.
+            self.sizes_due = true;
+            self.settle_sizes();
+            self.set_client_flags(id, flags);
+            return Ok(());
+        }
         let Some(client) = self.clients.get_mut(&id) else { return Ok(()) };
         if command.has('l') {
             client.send_raw(b"\x1b]52;;?\x07");

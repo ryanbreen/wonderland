@@ -80,8 +80,8 @@ pub struct Popup {
     /// How many times `-E` was given.
     pub closes: usize,
     pub token: Option<u64>,
-    /// The file that an editor in it has, and the buffer that the text comes from.
-    pub edits: Option<(PathBuf, String)>,
+    /// The file that an editor in it has, and the buffer that the text comes from with that text.
+    pub edits: Option<(PathBuf, String, Rc<Vec<u8>>)>,
     /// A drag of its border or its corner, and where it began.
     drag: Option<(bool, usize, usize)>,
 }
@@ -347,7 +347,7 @@ impl Server {
         (client.dirty, client.clicks) = (true, Default::default());
         if let Overlay::Popup(popup) = &overlay {
             self.drop_pane(popup.pane);
-            if let Some((path, _)) = &popup.edits { let _ = fs::remove_file(path); }
+            if let Some((path, ..)) = &popup.edits { let _ = fs::remove_file(path); }
         }
         if let Some(token) = overlay.token() { self.resume(token); }
     }
@@ -397,13 +397,13 @@ impl Server {
         let start = Start { command: vec![format!("{} {}", self.text(Place::default(), "editor"), path.display())], path: Some("/tmp".to_owned()), ..Start::default() };
         let is_shown = file.write_all(&data).is_ok() && self.show_popup(id, frame, &start, session, 1, None).is_ok();
         let popup = self.clients.get_mut(&id).and_then(|client| client.overlay.as_mut());
-        match popup { Some(Overlay::Popup(popup)) if is_shown => popup.edits = Some((path, name.to_owned())), _ => { let _ = fs::remove_file(path); } }
+        match popup { Some(Overlay::Popup(popup)) if is_shown => popup.edits = Some((path, name.to_owned(), data)), _ => { let _ = fs::remove_file(path); } }
     }
 
-    /// The buffer has what the editor left in the file.
-    fn edited(&mut self, path: &Path, name: &str) {
-        let Ok(mut data) = fs::read(path) else { return };
-        let Some(buffer) = self.buffers.iter_mut().find(|buffer| buffer.name == name).filter(|_| !data.is_empty()) else { return };
+    /// The buffer has what the editor left in the file. One that got another text meanwhile keeps that.
+    fn edited(&mut self, path: &Path, name: &str, before: &Rc<Vec<u8>>) {
+        let Ok(mut data) = bu_mux::files::read_now(path) else { return };
+        let Some(buffer) = self.buffers.iter_mut().find(|buffer| buffer.name == name && Rc::ptr_eq(&buffer.data, before)).filter(|_| !data.is_empty()) else { return };
         // Editors end the last line, and a text without that end stays without.
         if data.ends_with(b"\n") && !buffer.data.ends_with(b"\n") { data.pop(); }
         if data.is_empty() || *buffer.data == data { return; }
@@ -427,7 +427,7 @@ impl Server {
         let asked = token.and_then(|token| self.waiters.get(&token)).and_then(|waiter| self.clients.get_mut(&waiter.queue)).filter(|client| client.session.is_none());
         if let (Some(client), Some(crate::model::End::Status(status))) = (asked, end) { client.status = status as u32; }
         let edits = match self.clients.get(&id).and_then(|client| client.overlay.as_ref()) { Some(Overlay::Popup(popup)) if good => popup.edits.clone(), _ => None };
-        if let Some((path, name)) = edits { self.edited(&path, &name); }
+        if let Some((path, name, before)) = edits { self.edited(&path, &name, &before); }
         if closes == 1 || closes > 1 && good { self.close_overlay(id); }
         if let Some(client) = self.clients.get_mut(&id) { client.dirty = true; }
     }
@@ -476,7 +476,7 @@ impl Server {
                 let Key { mods: 0, base: Base::Char(c @ ('0'..='9' | 'a'..='z')) } = key else { return self.key_down(id, key, None, false) };
                 let window = self.current_of(id).window;
                 let found = window.and_then(|window| self.windows.get(&window)).and_then(|window| window.panes.iter().copied().find(|&pane| self.pane_key_of(pane) == Some(c)));
-                if let Some(pane) = found { self.run_template(&template, &[format!("%{pane}")], state); }
+                if let Some(pane) = found { self.run_template(&template, &[format!("%{pane}")], State { by: self.user_of(id), ..state }); }
             }
             None => {}
         }
@@ -490,7 +490,7 @@ impl Server {
         self.close_overlay(id);
         match item.map(|item| item.does) {
             Some(Does::Run(command)) => match self.list_of(&command, &None) {
-                Ok(list) => self.insert(&list, State { queue: id, ..state }),
+                Ok(list) => self.insert(&list, self.state_for(id, state)),
                 Err(message) => self.show_message(id, &message, None, false),
             },
             Some(Does::Complete(text)) => self.prompt_completed(id, &text),

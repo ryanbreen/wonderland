@@ -312,7 +312,8 @@ impl Server {
     pub fn target_client(&self, name: Option<&str>, state: &State) -> Result<u32, String> {
         match name {
             Some(name) => self.find_client(name).ok_or_else(|| missing("client", name.strip_suffix(':').unwrap_or(name))),
-            None => self.client_of(state).ok_or_else(|| "no current client".to_owned()),
+            // Nobody who may only look does something with a client of another.
+            None => self.client_of(state).filter(|&id| id == state.queue || !self.only_looks(state)).ok_or_else(|| "no current client".to_owned()),
         }
     }
 }

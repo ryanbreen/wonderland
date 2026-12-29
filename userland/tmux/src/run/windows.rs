@@ -26,9 +26,7 @@ impl Server {
         }
         let slot = self.slot_for(command, state, session, index)?;
         let start = self.start_of(command, state, place);
-        // A session that nobody looks at gets a window as large as those of who asks for it.
-        let own = self.clients.get(&state.queue).filter(|client| self.attached(session).next().is_none() && client.session.is_some() && client.has_size);
-        let size = own.map_or_else(|| self.size_for(session), |client| self.window_size_of(client));
+        let size = self.size_for(Some(session)).unwrap_or_else(|| self.default_size(session));
         let window = self.new_window(session, size, name.as_deref(), &start).map_err(|message| message.replacen("create pane failed", "create window failed", 1))?;
         self.clear_slot(session, slot);
         let index = self.join(session, window, slot).map_err(|message| format!("create window failed: {message}"))?;
@@ -79,12 +77,11 @@ impl Server {
         self.clear_slot(session, slot);
         if !self.windows.contains_key(&window) { return Ok(()); }
         let index = self.link(session, window, slot)?;
+        if !command.has('d') { self.select_window(session, index); }
         if moves {
             self.unlink(from_session, from_index);
-            if from_session != session { self.settle_session(from_session); }
+            self.settle_session(from_session);
         }
-        if !command.has('d') { self.select_window(session, index); }
-        if moves && from_session == session { self.settle_session(session); }
         self.sizes_due = true;
         Ok(())
     }

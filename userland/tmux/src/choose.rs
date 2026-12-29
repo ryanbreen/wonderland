@@ -750,7 +750,7 @@ impl Server {
                 if answer.is_empty() { return; }
                 let state = choose.state.clone();
                 let all = if choose.tagged.is_empty() { choose.meant(false) } else { choose.meant(true) };
-                for thing in all { let name = self.target_text(&thing); self.run_template(answer, &[name], State { queue: client, ..state.clone() }); }
+                for thing in all { let name = self.target_text(&thing); self.run_template(answer, &[name], self.state_for(client, state.clone())); }
             }
             Ask::Kill | Ask::KillTagged => {
                 if !matches!(answer, "y" | "Y") { return; }

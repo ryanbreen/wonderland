@@ -61,6 +61,10 @@ impl Server {
         let Later { command, own, pane, folder, token, state } = later;
         let finished = |server: &mut Self| if let Some(token) = *token { server.resume(token); };
         let Some(command) = command else { return finished(self) };
+        if let Some(message) = self.demoted(state) {
+            self.tell_error(state, message);
+            return finished(self);
+        }
         if *own {
             match self.parse(command) {
                 Ok(list) => if token.is_some() { self.insert(&list, state.clone()); } else { self.append(&list, state.clone()); },

@@ -107,7 +107,7 @@ impl Session {
 
     /// The commands of a file. Its name is what complaints begin with.
     fn source(&mut self, context: &Context, path: &Path) -> std::io::Result<()> {
-        let bytes = std::fs::read(path)?;
+        let bytes = bu_mux::files::read_now(path)?;
         let from = text::from_bytes(std::os::unix::ffi::OsStrExt::as_bytes(path.as_os_str()));
         let context = Context { from, depth: context.depth + 1, ..context.clone() };
         let whole = text::from_bytes(&bytes);

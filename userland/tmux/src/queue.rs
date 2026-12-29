@@ -31,6 +31,8 @@ pub struct State {
     pub hook: bool,
     /// A client in control mode wrote them.
     pub typed: bool,
+    /// The user who asked for them. Nobody did when they come from a hook or a configuration file.
+    pub by: Option<u32>,
 }
 
 impl State {
@@ -100,6 +102,8 @@ pub enum Timer {
     Gone(u32, i32),
     Nothing,
     Shown(String),
+    /// A file is looked at again.
+    File(u64),
 }
 
 impl Server {
@@ -147,22 +151,23 @@ impl Server {
     /// Run all commands that can run now.
     pub fn run_queues(&mut self) {
         loop {
-            let ready = self.queues.iter().find(|(_, queue)| queue.waiting.is_none() && !queue.items.is_empty()).map(|(&id, _)| id);
+            let ready = self.queues.iter().find(|&(&id, queue)| queue.waiting.is_none() && !queue.items.is_empty() && self.reads_answers(id)).map(|(&id, _)| id);
             let Some(id) = ready else {
-                if self.release_held() || self.run_line() { continue; }
+                if self.take_answer() || self.release_held() || self.run_line() { continue; }
                 break;
             };
             // Those of one queue run until it has to wait: what an event asks for comes after them.
-            while let Some(item) = self.queues.get_mut(&id).filter(|queue| queue.waiting.is_none()).and_then(|queue| queue.items.pop_front()) {
+            while self.reads_answers(id) {
+                let Some(item) = self.queues.get_mut(&id).filter(|queue| queue.waiting.is_none()).and_then(|queue| queue.items.pop_front()) else { break };
                 self.run_item(id, item);
             }
         }
         // A client without a session ends when its commands have, and one in control mode after its last line.
-        let done: Vec<u32> = self.clients.values().filter(|client| client.greeted && (client.session.is_none() || self.is_through(client)) && !client.ending)
-            .filter(|client| self.has_run(client.id)).map(|client| client.id).collect();
+        let done: Vec<u32> = self.clients.values().filter(|client| client.greeted && !client.ending && (client.session.is_none() && self.has_run(client.id) || self.is_through(client)))
+            .map(|client| client.id).collect();
         for id in done {
             self.tell_events(id);
-            self.end_client(id, "");
+            self.give_up(id);
         }
     }
 
@@ -176,7 +181,7 @@ impl Server {
         if let Some(queue) = self.queues.get_mut(&id) { queue.group = group; }
         log!("queue {id} runs: {}", command.text());
         self.begin_block(id, &state);
-        let result = self.run(&command, &state);
+        let result = match self.refusal(&state, &command) { Some(message) => Err(message.to_owned()), None => self.run(&command, &state) };
         if let Err(message) = &result { log!("queue {id}: {} fails: {message}", command.name()); }
         if let Err(message) = &result { self.complain(&command, &state, message); }
         self.end_block(id, result.is_err());
@@ -233,7 +238,7 @@ impl Server {
         if let Some(client) = self.clients.get(&state.queue) { extra.push(("hook_client".to_owned(), client.name.clone())); }
         for text in all.iter().rev() {
             match self.parse(text) {
-                Ok(list) => self.insert(&list, State { hook: true, typed: false, extra: Rc::new(extra.clone()), ..state.at(*target) }),
+                Ok(list) => self.insert(&list, State { hook: true, typed: false, by: None, extra: Rc::new(extra.clone()), ..state.at(*target) }),
                 Err(message) => self.log(&message),
             }
         }
@@ -297,8 +302,8 @@ impl Server {
     /// What a format in a command is about.
     pub fn context(&self, state: &State, target: Target) -> Context {
         let client = self.client_of(state);
-        let quiet = self.clients.get(&state.queue).is_some_and(|client| client.is_guest) && !state.hook;
-        Context { target, client, extra: state.extra.clone(), mouse: state.mouse, quiet, ..Context::default() }
+        let guest = self.only_looks(state);
+        Context { target, client, extra: state.extra.clone(), mouse: state.mouse, quiet: guest, guest, ..Context::default() }
     }
 
     /// The client that runs these commands, or the best one for them.

@@ -114,9 +114,9 @@ fn attached(stream: &UnixStream, before: Option<Termios>, leaves: &Arc<AtomicBoo
     welcome.block()?;
     let known = ENDS.map(|signal| handlers::caught(signal.number()));
     let (own, ended) = (stream.try_clone()?, ended.clone());
-    thread::spawn(move || watch_signals(&own, before, welcome, known, &ended));
+    thread::Builder::new().spawn(move || watch_signals(&own, before, welcome, known, &ended))?;
     let (own, leaves, (tell, told)) = (stream.try_clone()?, leaves.clone(), mpsc::channel());
-    thread::spawn(move || read_input(&own, &leaves, &tell));
+    thread::Builder::new().spawn(move || read_input(&own, &leaves, &tell))?;
     Ok(told)
 }
 

@@ -48,6 +48,8 @@ impl Direct {
     /// The client changes the modes itself, and the server only puts them right after it.
     pub fn keep(&mut self, theirs: Termios, last: &'static [u8]) { (self.ours, self.last) = (Some(theirs), last); }
 
+    pub fn is_kept(&self) -> bool { !self.last.is_empty() }
+
     /// From now on it is the server's.
     pub fn take(&mut self) {
         self.reads = true;

@@ -238,7 +238,7 @@ impl Server {
             if binding.repeats && time > 0 { self.set_table(id, &first, Some(Duration::from_millis(time))); } else { self.reset_table(id); }
         }
         if !self.may(id, &binding.list) { return; }
-        self.append(&binding.list, State { queue: id, current: target, key: Some(key), mouse, ..State::default() });
+        self.append(&binding.list, State { queue: id, current: target, key: Some(key), mouse, by: self.user_of(id), ..State::default() });
     }
 
     fn is_fast(&mut self, id: u32) -> bool {

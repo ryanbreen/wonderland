@@ -201,7 +201,7 @@ impl Server {
         self.target_client(command.value('t'), state)?;
         let mut out = String::new();
         if command.has('T') {
-            for (at, client) in self.clients.values().filter(|client| client.session.is_some()).enumerate() {
+            for (at, client) in self.clients.values().filter(|client| client.session.is_some() && client.control.is_none()).enumerate() {
                 let (flags, parts) = crate::terminal::parts(&client.terminal);
                 out += &format!("Terminal {at}: {} for {}, flags=0x{flags:x}:\n{parts}", client.term, client.tty);
             }

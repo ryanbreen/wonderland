@@ -159,8 +159,12 @@ impl Server {
         let mut screen = Screen { w, h, cells: std::mem::take(&mut client.spare), pastes: true, title, path, ..Screen::default() };
         let view = self.view(id).filter(|view| *view == seen.view)?;
         let mut rows = vec![false; h];
+        let target = self.current_of(id);
         for seen in &mut seen.panes {
             let pane = self.panes.get(&seen.id).filter(|pane| seen.is_of(pane))?;
+            // A style can ask for anything, also for what the program in the pane did just now.
+            let context = Context { client: Some(id), ..Context::of(Target { pane: Some(seen.id), ..target }) };
+            if self.base_of(pane, &context) != seen.base || self.colours_of(pane) != seen.colours { return None; }
             let (w, h) = seen.size;
             seen.rares = pane.vt.rare_count();
             for y in 0..h {
@@ -179,7 +183,6 @@ impl Server {
                 rows[on_screen + view.top] = true;
             }
         }
-        let target = self.current_of(id);
         self.put_cursor(&mut screen, &view, target);
         screen.mouse = self.mouse_wish(id, target);
         let client = self.clients.get_mut(&id)?;

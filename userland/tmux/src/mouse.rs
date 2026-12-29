@@ -56,7 +56,7 @@ pub struct Clicks {
     last: Option<(u8, Event)>,
     /// The button that is dragged. Nothing is known of it (0) when none went down right before.
     dragged: Option<u8>,
-    /// Where that began.
+    /// Where the mouse was before what it does now, while a button is dragged and nothing follows that.
     pub from: Option<Event>,
     pub drag: Option<Drag>,
     /// The mouse selects at the first (true) or the last row of a pane, and the timer that moves the text.
@@ -134,7 +134,7 @@ impl Server {
     }
 
     pub fn mouse(&mut self, id: u32, mouse: Mouse) {
-        if self.clients.get(&id).is_some_and(|client| client.overlay.is_some()) { return self.overlay_mouse(id, mouse); }
+        if let Some(client) = self.clients.get(&id).filter(|client| client.overlay.is_some()) { return if !client.is_guest { self.overlay_mouse(id, mouse); }; }
         let button = match mouse.event & 0xc3 { n @ 0..=2 => n + 1, n if n & 0x80 != 0 => (n & 3) + 6, _ => 0 };
         let mods = [(4, SHIFT), (8, META), (16, CTRL)].iter().fold(0, |mods, &(bit, has)| if mouse.event & bit != 0 { mods | has } else { mods });
         let (moves, wheel) = (mouse.event & 32 != 0, mouse.event & 0xc0 == 0x40);
@@ -155,11 +155,11 @@ impl Server {
             if clicks.dragged.is_some() && last.is_some_and(|(_, last)| (last.x, last.y) == (mouse.x, mouse.y)) { return; }
             clicks.last = Some((0, event));
             if let Some(drag) = clicks.drag { return self.drag(id, drag, &event); }
+            clicks.from = last.map(|(_, last)| last).or(Some(event));
             // The first one is about the place where the button went down.
             let (button, event) = if clicks.dragged.is_some() { (button, event) } else {
                 let (button, from) = last.unwrap_or((0, event));
-                clicks.from = Some(from);
-                (button, Event { target: from.target, spot: from.spot, ..event })
+                (button, Event { target: from.target, spot: from.spot, status: event.status.or(from.status), ..event })
             };
             clicks.dragged = Some(button);
             if button > 0 { self.key(id, make(Act::Drag, button, event.spot), Some(event)); }

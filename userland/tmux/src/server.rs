@@ -31,6 +31,7 @@ const LISTENER: u64 = 0;
 pub const CLIENT: u64 = 1 << 60;
 pub const PANE: u64 = 2 << 60;
 pub const JOB: u64 = 3 << 60;
+pub const FILE: u64 = 4 << 60;
 const KIND: u64 = 7 << 60;
 
 /// While a pane writes without end, its clients see a frame each time that this has passed.
@@ -119,7 +120,7 @@ impl Server {
             channels: BTreeMap::new(), jobs: BTreeMap::new(), shown: BTreeMap::new(), wanted: Default::default(), told: Default::default(), timers: BTreeMap::new(), config_files: files,
             config_errors: Vec::new(), ready: false, read_config: false, history: BTreeMap::new(), count: 0,
             zone: bu_time::Zone::load(std::env::var("TZ").ok().as_deref()).unwrap_or_else(|_| bu_time::Zone::utc()),
-            names: bu_time::Times::current(), leaving: false, leaves_at: None, user: (uid, name), host, sizes_due: false, buffer: Vec::new(), served: false, held: Vec::new(), read_history: false, access: BTreeMap::new(), readings: BTreeMap::new(), buffers_made: 0,
+            names: bu_time::Times::current(), leaving: false, leaves_at: None, user: (uid, name), host, sizes_due: false, buffer: Vec::new(), served: false, held: Vec::new(), read_history: false, access: BTreeMap::new(), readings: BTreeMap::new(), answers: VecDeque::new(), buffers_made: 0,
         }
     }
 
@@ -226,6 +227,7 @@ impl Server {
                 // Nobody reads any more if there is something to tell and nothing to write.
                 match self.jobs.get(&(id >> 1)) { Some(job) if job.waiting.is_empty() => self.close_input(id >> 1), _ => self.write_job(id >> 1) }
             }
+            FILE => self.step_file(id, true),
             _ => self.welcome(),
         }
     }
@@ -317,7 +319,7 @@ impl Server {
         // Only the user, root, and those whom `server-access` added may come in, whoever can open the socket.
         let uid = self.clients.get(&id)?.uid;
         log!("client {id} is process {pid} at \"{tty}\", TERM {term}, features \"{features}\", flags {flags}, size {size:?}, folder {cwd}, {} words", words.len());
-        let writes = if uid == self.user.0 || uid == 0 { Some(true) } else { self.access.get(&uid).map(|(_, writes)| *writes) };
+        let writes = self.rights(uid);
         let has = |flag: u32| flags & flag != 0;
         let client = self.clients.get_mut(&id)?;
         client.greeted = true;
@@ -351,7 +353,7 @@ impl Server {
         }
         // The commands of others run at once: they may come from a program that the configuration waits for.
         let hold = if first { self.config_hold() } else { None };
-        let state = State { queue: id, follows: true, ..State::default() };
+        let state = State { queue: id, follows: true, by: Some(uid), ..State::default() };
         match self.parse_words(&words).and_then(|list| if self.may(id, &list) { Ok(list) } else { Err(READ_ONLY.to_owned()) }) {
             Ok(list) => self.append(&list, state),
             Err(message) => {
@@ -436,6 +438,7 @@ impl Server {
     fn timed(&mut self, timer: Timer) {
         match timer {
             Timer::Nothing => {}
+            Timer::File(token) => self.step_file(token, false),
             Timer::Listen => if let Some(listener) = &self.listener { let _ = self.poller.add(listener.as_fd(), LISTENER, Interest::Accept); },
             Timer::Message(id, number) => {
                 if let Some(client) = self.clients.get_mut(&id).filter(|client| client.message.as_ref().is_some_and(|message| message.number == number)) {

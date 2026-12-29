@@ -102,7 +102,7 @@ impl Peer {
                     self.written += body.len() as u64;
                     return direct.write(body);
                 }
-                Kind::Attach => {
+                Kind::Attach if !direct.is_kept() => {
                     // The client knows of it before anything changes, and so can put it right if the server is gone.
                     self.waiting.extend(wire::frame(Kind::Direct, b""));
                     let _ = push(&self.stream, &mut self.waiting);

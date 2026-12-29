@@ -22,6 +22,8 @@ pub struct Context {
     pub timed: bool,
     /// Shell commands in the format do not run.
     pub quiet: bool,
+    /// The format is from a user who may only look, and knows no more than such a user may.
+    pub guest: bool,
     /// The format is the text of commands. What it has itself is read, and its values are only values there.
     pub commands: bool,
 }
@@ -609,7 +611,7 @@ impl Server {
 
     /// The first line of the screen with a text, counted from 1.
     pub fn search_pane(&self, context: &Context, pattern: &str, flags: &str) -> usize {
-        let Some(pane) = context.target.pane.and_then(|id| self.panes.get(&id)) else { return 0 };
+        let Some(pane) = context.target.pane.filter(|_| !context.guest).and_then(|id| self.panes.get(&id)) else { return 0 };
         let ignore = flags.contains('i');
         let regular = flags.contains('r').then(|| regex(pattern, ignore));
         let loose = format!("*{pattern}*");
@@ -624,7 +626,7 @@ impl Server {
 
     /// The value of a variable, an option, or a variable of the environment.
     fn find(&self, context: &Context, name: &str) -> Option<String> {
-        if name.is_empty() { return None; }
+        if name.is_empty() || context.guest && !crate::run::is_open(name) { return None; }
         if name.starts_with('@') || options::find(name).is_some() {
             let (name, _) = options::index(name);
             let kind = options::find(name).map(|spec| spec.kind);

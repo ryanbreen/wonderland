@@ -78,13 +78,23 @@ impl Server {
     /// How large a window is that a client shows.
     pub fn window_size_of(&self, client: &Client) -> (usize, usize) { (client.width.max(1), client.height.saturating_sub(self.status_rows_of(client)).max(1)) }
 
-    /// The size that a new window of a session has.
-    pub fn size_for(&self, session: u32) -> (usize, usize) {
-        let current = self.sessions.get(&session).and_then(Session::window);
-        let of_client = self.attached(session).filter(|client| !client.ignores_size && client.has_size).max_by_key(|client| client.used);
-        if let Some(client) = of_client { return self.window_size_of(client); }
-        if let Some(window) = current.and_then(|id| self.windows.get(&id)) { return (window.w, window.h); }
-        self.default_size(session)
+    /// The clients whose sizes count. Those that ignore theirs do so for others: without one of these they count themselves.
+    fn deciding(&self) -> impl Iterator<Item = &Client> {
+        let here = |client: &&Client| client.session.is_some() && !client.stopped;
+        let is_other = self.clients.values().filter(here).any(|client| !client.ignores_size);
+        self.clients.values().filter(here).filter(move |client| !(is_other && client.ignores_size) && client.has_size)
+    }
+
+    /// The size that a new window of a session has, or, without a session, the first one of a new session that nobody has yet.
+    /// By `latest`, the clients of all sessions count.
+    pub fn size_for(&self, session: Option<u32>) -> Option<(usize, usize)> {
+        let sizes = |all: &mut dyn Iterator<Item = &Client>, pick: fn(usize, usize) -> usize| all.map(|client| self.window_size_of(client)).reduce(|a, b| (pick(a.0, b.0), pick(a.1, b.1)));
+        match (self.text(Place::default(), "window-size"), session) {
+            ("latest", Some(_)) => self.deciding().max_by_key(|client| client.used).map(|client| self.window_size_of(client)),
+            ("latest", None) => sizes(&mut self.deciding(), usize::min),
+            ("manual", _) | (_, None) => None,
+            (policy, session) => sizes(&mut self.deciding().filter(|client| client.session == session), if policy == "smallest" { usize::min } else { usize::max }),
+        }
     }
 
     pub fn default_size(&self, session: u32) -> (usize, usize) {
@@ -441,9 +451,12 @@ impl Server {
         let Some(client) = self.clients.get(&id) else { return };
         let Some(name) = client.session.and_then(|id| self.sessions.get(&id)).map(|session| session.name.clone()) else { return };
         let message = if hangs_up { format!("[detached and SIGHUP (from session {name})]") } else { format!("[detached (from session {name})]") };
+        let has_more = self.queues.get(&id).is_some_and(|queue| !queue.items.is_empty());
         if let Some(client) = self.clients.get_mut(&id) {
             client.status = 0;
             if hangs_up { client.send(Kind::HangUp, b""); }
+            // The answers to the commands after this one still come.
+            if let Some(control) = client.control.as_mut().filter(|_| has_more) { return control.stop(); }
         }
         self.end_client(id, &message);
     }
@@ -453,31 +466,30 @@ impl Server {
         if !std::mem::take(&mut self.sizes_due) { return; }
         let all: Vec<u32> = self.windows.keys().copied().collect();
         for id in all {
-            let size = self.wanted_size(id, None);
-            if let Some((w, h)) = self.limited(id, size) { self.resize_window(id, w, h); }
+            if let Some((w, h)) = self.wanted_size(id, None) { self.resize_window(id, w, h); }
         }
     }
 
-    /// The size for a window, by its own policy or another one.
+    /// The size for a window, by its own policy or another one. No client in control mode gets more than it wants for this
+    /// window alone, whatever the policy.
     pub fn wanted_size(&self, id: u32, policy: Option<&str>) -> Option<(usize, usize)> {
         let place = Place { window: Some(id), ..Place::default() };
         let policy = policy.unwrap_or_else(|| self.text(place, "window-size"));
         let only_current = self.flag(place, "aggressive-resize");
-        if policy == "manual" { return self.windows.get(&id).map(|window| window.manual); }
         let links = self.links_of(id);
-        // A control client can want a size of its own for one window.
         let own = |client: &Client| client.control.as_ref().and_then(|control| control.sizes.get(&id).copied());
-        let counts = |client: &&crate::client::Client| {
-            let Some(session) = client.session else { return false };
-            !client.ignores_size && !client.stopped && (client.has_size || own(client).is_some()) && links.iter().any(|&(own, index)| {
-                own == session && (!only_current || self.sessions.get(&own).is_some_and(|own| own.current == index))
-            })
-        };
+        let sees = |client: &&Client| client.session.is_some_and(|session| links.iter().any(|&(own, _)| own == session));
+        let counts = |client: &&Client| !only_current || links.iter().any(|&(own, index)| client.session == Some(own) && self.sessions.get(&own).is_some_and(|own| own.current == index));
         let size = |client: &Client| own(client).unwrap_or_else(|| self.window_size_of(client));
-        let mut all = self.clients.values().filter(counts);
-        if policy == "latest" { return all.max_by_key(|client| client.used).map(size); }
-        let (first, all) = (all.next().map(size)?, all.map(size));
-        Some(all.fold(first, |(w, h), (more_w, more_h)| if policy == "smallest" { (w.min(more_w), h.min(more_h)) } else { (w.max(more_w), h.max(more_h)) }))
+        let least = |a: (usize, usize), b: (usize, usize)| (a.0.min(b.0), a.1.min(b.1));
+        let all = self.deciding().filter(sees).filter(counts);
+        let wanted = match policy {
+            "manual" => self.windows.get(&id).map(|window| window.manual),
+            "latest" => all.max_by_key(|client| client.used).map(size),
+            "smallest" => all.map(size).reduce(least),
+            _ => all.map(size).reduce(|a, b| (a.0.max(b.0), a.1.max(b.1))),
+        };
+        self.clients.values().filter(sees).filter_map(own).chain(wanted).reduce(least)
     }
 
     /// Begin the time after which the status line of a client is drawn anew.

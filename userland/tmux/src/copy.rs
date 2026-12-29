@@ -850,9 +850,9 @@ impl Server {
 
     fn begin_drag(&mut self, id: u32, event: &Event) {
         let Some(pane) = self.panes.get(&id) else { return };
-        // It began where the button went down.
-        let down = self.clients.get(&event.client).and_then(|client| client.clicks.from).unwrap_or(*event);
-        let ((x, y), (now_x, now_y)) = (down.near_pane(pane), event.near_pane(pane));
+        // It begins where the mouse was before. If that is another pane, the next move is the first one here.
+        let before = self.clients.get(&event.client).and_then(|client| client.clicks.from).unwrap_or(*event);
+        let (Some((x, y)), (now_x, now_y)) = (before.in_pane(pane), event.near_pane(pane)) else { return };
         let Some(copy) = self.copy_of(id) else { return };
         copy.show_mouse(x, y);
         let start = copy.spot();
