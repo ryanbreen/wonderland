@@ -163,6 +163,13 @@
     {"id": "script-heredoc", "argv": ["-s", "-N", "-u", "NONE", "-i", "NONE", "-n", "-S", "heredoc.vim", "doc"], "source": "gnu", "fixture": "scripts", "tree": ["out", "doc"]},
     {"id": "script-events", "argv": ["-s", "-N", "-u", "NONE", "-i", "NONE", "-n", "-S", "events.vim", "doc"], "source": "gnu", "fixture": "scripts", "tree": ["out", "doc"]},
     {"id": "script-deep", "argv": ["-s", "-N", "-u", "NONE", "-i", "NONE", "-n", "-S", "deep.vim", "doc"], "source": "gnu", "fixture": "scripts", "tree": ["out", "doc"]},
-    {"id": "script-wrong", "argv": ["-s", "-N", "-u", "NONE", "-i", "NONE", "-n", "-S", "wrong.vim", "doc"], "source": "gnu", "fixture": "scripts", "tree": ["out", "doc"]}
+    {"id": "script-wrong", "argv": ["-s", "-N", "-u", "NONE", "-i", "NONE", "-n", "-S", "wrong.vim", "doc"], "source": "gnu", "fixture": "scripts", "tree": ["out", "doc"]},
+    {"id": "script-own", "argv": ["-s", "-N", "-u", "NONE", "-i", "NONE", "-n", "-S", "own.vim", "doc"], "source": "gnu", "fixture": "callbacks", "tree": ["out", "doc"]},
+    {"id": "script-moved", "argv": ["-s", "-N", "-u", "NONE", "-i", "NONE", "-n", "-S", "moved.vim", "doc"], "source": "gnu", "fixture": "callbacks", "tree": ["out", "doc"]},
+    {"id": "script-locked", "argv": ["-s", "-N", "-u", "NONE", "-i", "NONE", "-n", "-S", "locked.vim", "doc"], "source": "gnu", "fixture": "callbacks", "tree": ["out", "doc"]},
+    {"id": "script-sizes", "argv": ["-s", "-N", "-u", "NONE", "-i", "NONE", "-n", "-S", "sizes.vim", "doc"], "source": "gnu", "fixture": "callbacks", "tree": ["out", "doc"]},
+    {"id": "script-stops", "argv": ["-s", "-N", "-u", "NONE", "-i", "NONE", "-n", "-S", "stops.vim", "doc"], "source": "gnu", "fixture": "callbacks", "tree": ["out", "doc"]},
+    {"id": "script-breaks", "argv": ["-s", "-N", "-u", "NONE", "-i", "NONE", "-n", "-S", "breaks.vim", "doc"], "source": "gnu", "fixture": "callbacks", "tree": ["out", "doc"]},
+    {"id": "script-laid", "argv": ["-s", "-N", "-u", "NONE", "-i", "NONE", "-n", "-S", "laid.vim", "doc"], "source": "gnu", "fixture": "callbacks", "tree": ["out", "doc"]}
   ]
 }

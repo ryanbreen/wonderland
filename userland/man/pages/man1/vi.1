@@ -655,7 +655,7 @@ Run a value as a command, call a function, for each line of a range, and work ou
 Run COMMAND each time that EVENT comes for a file whose name fits PATTERN, take such commands away, put those that follow into a group, and run
 them now. PATTERN is as for files, with commas between several, and \fB<buffer>\fR is this file. The events are BufRead, which is BufReadPost, BufNewFile,
 BufEnter, BufLeave, BufWinEnter, BufWritePre, which is BufWrite, BufWritePost, FileType, ColorScheme, InsertEnter, InsertLeave, VimEnter, VimLeave, VimLeavePre, VimResized, WinEnter, and WinLeave, and \fBUser NAME\fR, which comes only from \fB:do User NAME\fR. \fB++once\fR
-runs a command one time, and \fB++nested\fR lets it lead to other events. BufWritePre and BufWritePost come only for a write of the whole text to a file. What a command for
+runs a command one time, and \fB++nested\fR lets it lead to other events. BufWritePre and BufWritePost come only for a write of the whole text to a file. When a command for BufWritePre ends with :throw, nothing is written, and :wq and :x stay in vi. What a command for
 BufWritePost or BufReadPost changes counts as not saved. A file that is left for another runs BufLeave, and with its window WinLeave. Then WinEnter, BufEnter, and BufWinEnter come, but
 for the first file BufWinEnter is before BufEnter.
 .TP
@@ -676,6 +676,7 @@ $NAME, &OPTION, @a, variables, items as in list[0], list[1:2], and dict.key, the
 Of the variables with v:, count, count1, errmsg, exception, false, hlsearch, key, lang, maxcol, null, numbermax, numbermin, operator, progname, progpath, register, servername, shell_error, t_list and the other types, this_session, throwpoint, true, val, version, versionlong, and vim_did_enter are here. has("NAME") is 1 only for what is here.
 .PP
 An expression also stands in a mapping with \fB<expr>\fR, whose keys are its value, in \fB\e=\fR at the start of a replacement of :s, in \fB:put =\fR, and in the register \fB=\fR, as in \fB"=\fR and Ctrl-R \fB=\fR.
+While vi looks for the value of a mapping or of a replacement, the text, the file, and the windows stay as they are, and a command that would change them is the error E565.
 In a mapping, \fB<SID>\fR is the \fBs:\fR of the file that made it, and \fB<Plug>\fR starts keys that nobody types.
 .PP
 These functions are here:
@@ -983,7 +984,7 @@ above the window or Top, Bot, or All, the number of the buffer, and (2 of 3) for
 The type of the file, as in [python] or ,PYTHON.
 .TP
 .B %{EXPRESSION}, %!EXPRESSION
-The value of an expression, as COMMANDS OF STARTUP FILES has them, or the whole line from one.
+The value of an expression, as COMMANDS OF STARTUP FILES has them, or the whole line from one. It can change no text, file, window, or option, and read no key. What fails in it shows in :messages.
 .TP
 .B %#GROUP#, %1*, %*
 What follows has the colors of the group, those of the group User1 up to User9, or its usual ones.
@@ -1069,7 +1070,7 @@ if !isdirectory(&undodir) | call mkdir(&undodir, "p", 0700) | endif
 .IP \(bu 2
 Of the script language only what COMMANDS OF STARTUP FILES names is here. The functions that it does not name are missing, each with an error that has its name, among them byte2line, chdir, charcol, getcompletion, getwininfo, histget, iconv, inputlist, matchaddpos, searchcount, setbufline, synID, synIDattr,
 tempname, undotree, win_execute, win_findbuf, wordcount, and those about folds, jobs, timers, and pop-up windows. So are blobs such as 0z12, names with a part in braces such as my_{x}, :def and all else of Vim9 script, :defer, :sandbox, :scriptnames, :profile, :debug, and the
-languages behind :python3, :lua, and :perl. maxfuncdepth is 100, a list from range() has at most 50 million numbers, and the items of a dictionary come in the order of their keys, where Vim has them in none.
+languages behind :python3, :lua, and :perl. maxfuncdepth is 100, a function gives no list of more than 50 million items and no text of more than 1 GiB, and the items of a dictionary come in the order of their keys, where Vim has them in none. Ctrl-C ends a script, also in :try, where Vim's :catch can take it. An expression in the status line can set an option in Vim, and not here.
 .IP \(bu 2
 Plug-ins are not read: neither the files in ~/.vim/plugin and ~/.vim/pack nor those that come with Vim, and :packadd says so. The files that a startup file reads with :so or :ru run, and so do those in ~/.vim/autoload when one of their functions is called. The reference manual, :help, is missing.
 .IP \(bu 2
@@ -1158,7 +1159,7 @@ Only vi asks about a file that is open elsewhere, and only about one that it ope
 not ask, and :w to such a file does not either. An editor of another kind is not known, but the one that saves last is told
 that the file has changed.
 .IP \(bu 2
-:g cannot run :so. In an empty text, :>, :<, and :center are no change that has to be saved, and in Vim they are. :sil! norm stops where one of its commands fails, and Vim goes on with the next. The text of :append, :insert, and :change gets no indentation of its own on the command line, and one that
+:g cannot run :so and :e. In an empty text, :>, :<, and :center are no change that has to be saved, and in Vim they are. :sil! norm stops where one of its commands fails, and Vim goes on with the next. The text of :append, :insert, and :change gets no indentation of its own on the command line, and one that
 comes after another command and a |, as in :2ka|a, takes its text only from after a second one. A " in text after a | is
 kept, where Vim drops it and the rest.
 .IP \(bu 2

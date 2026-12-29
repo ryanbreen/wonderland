@@ -14,6 +14,13 @@ use bu_lines::{
 };
 use bu_screen::Key;
 
+impl Insertion {
+    /// The text is another one now, and the insertion starts at a place in it.
+    pub(crate) fn moved_to(&mut self, start: Pos) {
+        (self.start, self.block) = (start, None);
+        self.replaced.clear();
+    }
+}
 /// What an insertion remembers until Escape.
 #[derive(Default)]
 pub struct Insertion {

@@ -31,6 +31,7 @@ mod here;
 mod interrupt;
 mod journal;
 mod kinds;
+mod locks;
 mod maps;
 mod messages;
 mod modelines;
@@ -75,6 +76,7 @@ pub use commands::{global_command, is_substitution, takes_text};
 pub use endings::Ending;
 pub use folders::Folder;
 pub use interrupt::{begin_work, end_work, interrupted, rest, sleep};
+pub use locks::Lock;
 pub use maps::{
     modified_key, modifiers, shown as shown_keys, Mapping, Side, Size, TabCommand, Typist,
     WindowCommand, SPECIAL,
@@ -210,6 +212,10 @@ pub struct Editor {
     /// The number of a text that has a window for a while and is no file. While it is
     /// edited no command goes to a file or another window.
     aside: Option<usize>,
+    /// What scripts cannot do now, because something waits for the value of an expression.
+    lock: Lock,
+    /// The files that functions and events are away from for a while.
+    homes: Vec<usize>,
     /// A command such as :q wants to leave that text.
     pub aside_closes: bool,
     /// The user has no startup file, so that what is seldom meant is explained.
@@ -337,8 +343,9 @@ pub struct Editor {
     trying: usize,
     thrown: Option<script::Thrown>,
     caught: Option<script::Thrown>,
-    /// Whether errors are nothing, as after :silent!.
-    muted: bool,
+    /// Whether errors are nothing, as after :silent!, and how many :try were open when that
+    /// came. One that opened later still catches them.
+    muted: Option<usize>,
     /// Whether :finish or :return ends what runs.
     ended: bool,
     /// What is wrong with the startup files.

@@ -3,7 +3,8 @@ use super::{functions::Function, Result};
 use std::{
     cell::{Cell, RefCell},
     cmp::Ordering,
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap, HashSet},
+    ops::Range,
     rc::{Rc, Weak},
 };
 
@@ -26,8 +27,16 @@ const NO_FUNCTIONS: &str = "E694: Invalid operation for Funcrefs";
 const DEEP: &str = "E724: Variable nested too deep for displaying";
 const DEEP_COPY: &str = "E698: Variable nested too deep for making a copy";
 pub(crate) const FIXED: &str = "E741: Value is locked:";
-/// How deep values are that are compared, copied, or shown.
+pub(crate) const CONSTANT: &str = "E742: Cannot change value";
+pub(crate) const TOO_LARGE: &str = "E1510: Value too large";
+/// How deep values are that are copied or shown.
 const DEPTH: usize = 100;
+/// How deep those are that are compared, or that JSON has.
+pub(crate) const MOST_NESTED: usize = 1000;
+/// The most bytes that the text of values has.
+const MOST_BYTES: usize = 1 << 30;
+/// The most items that a list gets at once.
+const MOST_ITEMS: usize = 50_000_000;
 
 #[derive(Clone, Debug)]
 pub(crate) enum Value {
@@ -56,6 +65,10 @@ pub(crate) struct Shared<T: Default + Items> {
     /// Whether :lockvar or :const keeps items from coming and going, and from changing.
     pub locked: Cell<bool>,
     pub fixed: Cell<bool>,
+    /// Whether reduce() goes through the items, so that none can come or go.
+    held: Cell<bool>,
+    /// Whether `locked` is only for as long as a function goes through the items.
+    busy: Cell<bool>,
     /// Which item each :for that goes through a list has next, if there is one.
     nexts: RefCell<Vec<Weak<Cell<Option<usize>>>>>,
 }
@@ -116,6 +129,12 @@ impl<T: Default + Items> Drop for Shared<T> {
                     if let Some(callee) = Rc::into_inner(callee) {
                         left.extend(callee.given);
                         left.extend(callee.own.map(Value::Dict));
+                        if let Some(function) = callee.function.and_then(Rc::into_inner) {
+                            let mut around = function.outer.and_then(Rc::into_inner);
+                            while let Some(frame) = around {
+                                around = frame.end(&mut left);
+                            }
+                        }
                     }
                 }
                 _ => {}
@@ -129,15 +148,45 @@ impl<T: Default + Items> Shared<T> {
             items: RefCell::new(items),
             locked: Cell::new(false),
             fixed: Cell::new(false),
+            held: Cell::new(false),
+            busy: Cell::new(false),
             nexts: RefCell::default(),
         })
     }
-    /// Fail if items cannot come or go.
-    pub fn open(&self) -> Result<()> {
-        match self.locked.get() {
+    /// Fail if a list or a dictionary keeps its values. Measured: map() changes those also while
+    /// another function goes through the items.
+    pub fn changes(&self) -> Result<()> {
+        match self.locked.get() && !self.busy.get() {
             true => Err(FIXED),
             false => Ok(()),
         }
+    }
+    /// Fail if items cannot come or go.
+    pub fn open(&self) -> Result<()> {
+        match (self.held.get(), self.locked.get()) {
+            (true, _) => Err(CONSTANT),
+            (_, true) => Err(FIXED),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// Keeps items from coming and going while a function of a script runs for each of them.
+/// Measured: for filter(), map(), and the like they are locked, which :unlockvar ends.
+pub(crate) struct Held<'a>(&'a Cell<bool>, bool, &'a Cell<bool>, bool);
+impl<'a> Held<'a> {
+    pub fn new<T: Default + Items>(shared: &'a Shared<T>, whole: bool) -> Self {
+        let cell = if whole { &shared.held } else { &shared.locked };
+        let before = cell.replace(true);
+        let busy = shared.busy.get();
+        shared.busy.set(busy || !whole && !before);
+        Self(cell, before, &shared.busy, busy)
+    }
+}
+impl Drop for Held<'_> {
+    fn drop(&mut self) {
+        self.0.set(self.1);
+        self.2.set(self.3);
     }
 }
 
@@ -178,6 +227,45 @@ impl From<BTreeMap<Vec<u8>, Value>> for Value {
     }
 }
 
+/// Fail if a text or a list that a script asks for has more than there is room for.
+pub(crate) fn fits(size: usize) -> Result<()> {
+    match size > MOST_BYTES {
+        true => Err(TOO_LARGE),
+        false => Ok(()),
+    }
+}
+/// The same for the items of a list.
+pub(crate) fn fits_items(count: usize) -> Result<()> {
+    match count > MOST_ITEMS {
+        true => Err(TOO_LARGE),
+        false => Ok(()),
+    }
+}
+/// Fail after Ctrl-C. Whatever goes over the items of a value asks this, because a script can
+/// make one that has no end.
+pub(crate) fn still_wanted() -> Result<()> {
+    match crate::interrupted() {
+        true => Err("Interrupted"),
+        false => Ok(()),
+    }
+}
+
+/// The place that a number of a script means among so many items: one below 0 counts from the
+/// end, and can come before the first.
+pub(crate) fn counted(n: i64, length: usize) -> i64 {
+    match n < 0 {
+        true => n.saturating_add(length as i64),
+        false => n,
+    }
+}
+/// The items from one place up to another one with it, as far as there are any: Vim's reference
+/// manual, expr-[:].
+pub(crate) fn between(from: i64, to: i64, length: usize) -> Range<usize> {
+    let limit = |n: i64| n.clamp(0, length as i64) as usize;
+    let start = limit(counted(from, length));
+    start..limit(counted(to, length).saturating_add(1)).max(start)
+}
+
 /// The number that a text starts with, or 0.
 pub(crate) fn number_of(text: &[u8]) -> i64 {
     let (sign, digits) = match text.strip_prefix(b"-") {
@@ -198,6 +286,13 @@ impl Value {
             Value::Dict(_) => return Err(DICT_NUMBER),
             Value::Function(_) => return Err(FUNCTION_NUMBER),
         })
+    }
+    /// The number of an item. Measured: a value that is no text is no text first.
+    pub(crate) fn index(&self) -> Result<i64> {
+        match self {
+            Value::List(_) | Value::Dict(_) | Value::Function(_) => self.text().map(|_| 0),
+            other => other.number(),
+        }
     }
     pub fn text(&self) -> Result<Vec<u8>> {
         Ok(match self {
@@ -252,9 +347,9 @@ impl Value {
     /// floating-point number if one of them is.
     pub fn with(&self, sign: u8, other: &Value) -> Result<Value> {
         if let (Value::List(a), Value::List(b), b'+') = (self, other, sign) {
-            let mut all = a.items.borrow().clone();
-            all.extend(b.items.borrow().iter().cloned());
-            return Ok(all.into());
+            let (a, b) = (a.items.borrow(), b.items.borrow());
+            fits_items(a.len().saturating_add(b.len()))?;
+            return Ok(a.iter().chain(b.iter()).cloned().collect::<Vec<_>>().into());
         }
         if let (Float(_), _) | (_, Float(_)) = (self, other) {
             if sign == b'%' {
@@ -277,6 +372,8 @@ impl Value {
             (b'/', 0) if a == 0 => i64::MIN,
             (b'/', 0) if a < 0 => -i64::MAX,
             (b'/', 0) => i64::MAX,
+            // Measured: the number below 0 that has none above 0 gets the largest one.
+            (b'/', -1) => a.saturating_neg(),
             (b'/', _) => a.wrapping_div(b),
             (_, 0) => 0,
             _ => a.wrapping_rem(b),
@@ -293,40 +390,48 @@ impl Value {
     }
     /// Whether two values are equal, for == and for items: those of two kinds are not.
     fn equals(&self, other: &Value, any_case: bool) -> Result<bool> {
-        self.equal(other, any_case, 0)
+        self.equal(other, any_case, 0, &mut HashSet::new())
     }
-    fn equal(&self, other: &Value, any_case: bool, depth: usize) -> Result<bool> {
-        if depth > DEPTH {
-            // Two that hold themselves have no difference that anybody could find.
+    /// Each pair of lists or dictionaries is compared once, though it can be in many others,
+    /// or in itself: `seen` has those that are done or on the way.
+    fn equal(
+        &self,
+        other: &Value,
+        any_case: bool,
+        depth: usize,
+        seen: &mut HashSet<[*const (); 2]>,
+    ) -> Result<bool> {
+        if depth > MOST_NESTED {
+            // Measured: what is deeper than that counts as equal.
             return Ok(true);
+        }
+        if let (Some(a), Some(b)) = (self.place(), other.place()) {
+            if a == b || !seen.insert([a, b]) {
+                return Ok(true);
+            }
+            still_wanted()?;
         }
         Ok(match (self, other) {
             (Value::List(a), Value::List(b)) => {
-                if Rc::ptr_eq(a, b) {
-                    return Ok(true);
-                }
                 let (a, b) = (a.items.borrow(), b.items.borrow());
                 if a.len() != b.len() {
                     return Ok(false);
                 }
                 for (a, b) in a.iter().zip(b.iter()) {
-                    if a.kind() != b.kind() || !a.equal(b, any_case, depth + 1)? {
+                    if a.kind() != b.kind() || !a.equal(b, any_case, depth + 1, seen)? {
                         return Ok(false);
                     }
                 }
                 true
             }
             (Value::Dict(a), Value::Dict(b)) => {
-                if Rc::ptr_eq(a, b) {
-                    return Ok(true);
-                }
                 let (a, b) = (a.items.borrow(), b.items.borrow());
                 if a.len() != b.len() {
                     return Ok(false);
                 }
                 for ((key, a), (other, b)) in a.iter().zip(b.iter()) {
                     let same = key == other && a.kind() == b.kind();
-                    if !same || !a.equal(b, any_case, depth + 1)? {
+                    if !same || !a.equal(b, any_case, depth + 1, seen)? {
                         return Ok(false);
                     }
                 }
@@ -381,30 +486,55 @@ impl Value {
 
     /// Another value with the same items, or with copies of all that are in it.
     pub fn copy(&self, deep: bool) -> Result<Value> {
-        self.copied(deep, 0)
+        match (self, deep) {
+            (_, true) => self.copied(0, &mut HashMap::new()),
+            (Value::List(list), _) => Ok(list.items.borrow().clone().into()),
+            (Value::Dict(dict), _) => Ok(dict.items.borrow().clone().into()),
+            (other, _) => Ok(other.clone()),
+        }
     }
-    fn copied(&self, deep: bool, depth: usize) -> Result<Value> {
+    /// `done` has the copies that are there already, by what they are of. Measured: a list that
+    /// is in two places, or in itself, is one list in the copy too.
+    fn copied(&self, depth: usize, done: &mut HashMap<*const (), Value>) -> Result<Value> {
         if depth > DEPTH {
             return Err(DEEP_COPY);
         }
-        let item = |value: &Value| match deep {
-            true => value.copied(true, depth + 1),
-            false => Ok(value.clone()),
+        let Some(here) = self.place() else {
+            return Ok(self.clone());
         };
-        Ok(match self {
+        if let Some(copy) = done.get(&here) {
+            return Ok(copy.clone());
+        }
+        still_wanted()?;
+        match self {
             Value::List(list) => {
-                let items: Result<Vec<_>> = list.items.borrow().iter().map(item).collect();
-                items?.into()
+                let copy = List::new(Vec::new());
+                done.insert(here, Value::List(copy.clone()));
+                for item in list.items.borrow().iter() {
+                    let item = item.copied(depth + 1, done)?;
+                    copy.items.borrow_mut().push(item);
+                }
+                Ok(Value::List(copy))
             }
             Value::Dict(dict) => {
-                let items = dict.items.borrow();
-                let items = items
-                    .iter()
-                    .map(|(key, value)| Ok((key.clone(), item(value)?)));
-                items.collect::<Result<BTreeMap<_, _>>>()?.into()
+                let copy = Dict::new(BTreeMap::new());
+                done.insert(here, Value::Dict(copy.clone()));
+                for (key, item) in dict.items.borrow().iter() {
+                    let item = item.copied(depth + 1, done)?;
+                    copy.items.borrow_mut().insert(key.clone(), item);
+                }
+                Ok(Value::Dict(copy))
             }
-            other => other.clone(),
-        })
+            other => Ok(other.clone()),
+        }
+    }
+    /// Which list or dictionary it is, if it is one.
+    pub fn place(&self) -> Option<*const ()> {
+        match self {
+            Value::List(list) => Some(Rc::as_ptr(list).cast()),
+            Value::Dict(dict) => Some(Rc::as_ptr(dict).cast()),
+            _ => None,
+        }
     }
 
     /// The text that string() makes, which is an expression with this value.
@@ -419,9 +549,36 @@ impl Value {
         self.write(false, &mut Vec::new(), &mut out)?;
         Ok(out)
     }
+    /// The text that goes into the buffer. Measured: a list or a dictionary there, which is an
+    /// item of a list or the value of a mapping, has the text of string().
+    pub fn laid(&self) -> Result<Vec<u8>> {
+        match self {
+            Value::List(_) | Value::Dict(_) => self.written(),
+            value => value.text(),
+        }
+    }
+    /// The same, with each item of a list on a line of its own.
+    pub fn lines_laid(&self) -> Result<Vec<u8>> {
+        let Value::List(list) = self else {
+            return self.laid();
+        };
+        let mut all = Vec::new();
+        for item in list.items.borrow().iter() {
+            all.extend(item.laid()?);
+            fits(all.len())?;
+            all.push(b'\n');
+        }
+        Ok(all)
+    }
     fn write(&self, quotes: bool, above: &mut Vec<*const ()>, out: &mut Vec<u8>) -> Result<()> {
         if above.len() > DEPTH {
             return Err(DEEP);
+        }
+        if self.place().is_some() {
+            // One list can be in another many times, and that in the next, so that the text of
+            // a few of them has no end.
+            still_wanted()?;
+            fits(out.len())?;
         }
         match self {
             Text(text) if quotes => quote(text, out),
@@ -482,34 +639,41 @@ impl Value {
         Ok(())
     }
 
-    /// Lock what a variable holds, or unlock it, so many levels deep.
-    pub fn lock(&self, on: bool, depth: usize) {
-        if depth == 0 {
-            return;
-        }
-        match self {
-            Value::List(list) => {
-                list.locked.set(on);
-                if depth > 1 {
-                    list.fixed.set(on);
-                    list.items
-                        .borrow()
-                        .iter()
-                        .for_each(|item| item.lock(on, depth - 1));
+    /// Lock what a variable holds, or unlock it, so many levels deep. This goes level by level,
+    /// so that each list and dictionary has its turn once, with the most levels below it.
+    pub fn lock(&self, on: bool, depth: usize) -> Result<()> {
+        let (mut level, mut seen) = (vec![self.clone()], HashSet::new());
+        for left in (0..depth).rev() {
+            let mut next = Vec::new();
+            for value in level {
+                if !value.place().is_some_and(|place| seen.insert(place)) {
+                    continue;
+                }
+                still_wanted()?;
+                match &value {
+                    Value::List(list) => {
+                        list.locked.set(on);
+                        if left > 0 {
+                            list.fixed.set(on);
+                            next.extend(list.items.borrow().iter().cloned());
+                        }
+                    }
+                    Value::Dict(dict) => {
+                        dict.locked.set(on);
+                        if left > 0 {
+                            dict.fixed.set(on);
+                            next.extend(dict.items.borrow().values().cloned());
+                        }
+                    }
+                    _ => {}
                 }
             }
-            Value::Dict(dict) => {
-                dict.locked.set(on);
-                if depth > 1 {
-                    dict.fixed.set(on);
-                    dict.items
-                        .borrow()
-                        .values()
-                        .for_each(|item| item.lock(on, depth - 1));
-                }
+            if next.is_empty() {
+                break;
             }
-            _ => {}
+            level = next;
         }
+        Ok(())
     }
 }
 

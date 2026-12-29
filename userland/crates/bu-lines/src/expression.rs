@@ -3,7 +3,7 @@ use super::{
     functions::{Body, Function, Param, UNKNOWN},
     maps,
     script::{BAD_EXPRESSION, NO_OPTION, UNDEFINED},
-    value::{constant, float_length, parsed, Callee, Dict, Shared, Value},
+    value::{between, constant, counted, fits, float_length, parsed, Callee, Dict, Shared, Value},
     Editor, Result,
 };
 use std::{collections::BTreeMap, ffi::OsStr, io::Write, os::unix::ffi::OsStrExt, rc::Rc};
@@ -218,7 +218,9 @@ impl<'a> Reader<'a, '_> {
                         Text(text) => text,
                         value => value.text()?,
                     };
-                    text.extend(other.text()?);
+                    let other = other.text()?;
+                    fits(text.len().saturating_add(other.len()))?;
+                    text.extend(other);
                     value = Text(text);
                 }
             } else if self.next_is(b"+") {
@@ -581,11 +583,10 @@ impl<'a> Reader<'a, '_> {
             return Ok(Number(0));
         }
         let from = match &first {
-            Some(first) if !matches!(value, Value::Dict(_)) => first.number()?,
+            Some(first) if !matches!(value, Value::Dict(_)) => first.index()?,
             _ => 0,
         };
-        let to = last.map_or(Ok(-1), |last| last.number())?;
-        let at = |n: i64, length: usize| if n < 0 { n + length as i64 } else { n };
+        let to = last.map_or(Ok(-1), |last| last.index())?;
         match value {
             Value::Dict(_) if many => Err(NO_SLICE),
             Value::Dict(dict) => {
@@ -595,17 +596,15 @@ impl<'a> Reader<'a, '_> {
             }
             Value::List(list) => {
                 let items = list.items.borrow();
-                let start = at(from, items.len());
                 if !many {
-                    let item = usize::try_from(start).ok().and_then(|at| items.get(at));
-                    return item
-                        .cloned()
-                        .ok_or_else(|| self.blame(from.to_string().as_bytes(), OUTSIDE));
+                    let item = place_of(from, items.len()).map(|at| items[at].clone());
+                    return item.ok_or_else(|| self.blame(from.to_string().as_bytes(), OUTSIDE));
                 }
-                let (start, end) = (start.max(0) as usize, at(to, items.len()) + 1);
-                let end = end.clamp(0, items.len() as i64) as usize;
-                let some = items.get(start..end.max(start)).unwrap_or_default();
-                Ok(some.to_vec().into())
+                // Measured: a list has nothing from before its first item on, and a text has.
+                if counted(from, items.len()) < 0 {
+                    return Ok(Vec::new().into());
+                }
+                Ok(items[between(from, to, items.len())].to_vec().into())
             }
             Value::Function(_) => Err(NO_INDEX),
             Value::Special(_) => Err(NO_SPECIAL_INDEX),
@@ -616,9 +615,7 @@ impl<'a> Reader<'a, '_> {
                     let byte = usize::try_from(from).ok().and_then(|at| text.get(at));
                     return Ok(Text(byte.map_or(Vec::new(), |&b| vec![b])));
                 }
-                let start = at(from, text.len()).max(0) as usize;
-                let end = (at(to, text.len()) + 1).clamp(0, text.len() as i64) as usize;
-                Ok(text.get(start..end.max(start)).unwrap_or_default().into())
+                Ok(text[between(from, to, text.len())].into())
             }
         }
     }
@@ -756,25 +753,24 @@ impl Editor {
         }
     }
     /// What an expression puts in a text: each item of a list is a line.
-    pub fn text_made(&mut self, expression: &[u8], out: &mut dyn Write) -> Result<Vec<u8>> {
-        let value = self.whole_value(expression, out)?;
-        let Value::List(list) = value else {
-            return value.text();
+    /// The text of the buffer stays as it is meanwhile with `stays`.
+    pub fn text_made(
+        &mut self,
+        expression: &[u8],
+        stays: bool,
+        out: &mut dyn Write,
+    ) -> Result<Vec<u8>> {
+        let lock = if stays {
+            super::Lock::Text
+        } else {
+            super::Lock::Free
         };
-        let mut all = Vec::new();
-        for item in list.items.borrow().iter() {
-            all.extend(item.text()?);
-            all.push(b'\n');
-        }
-        Ok(all)
+        self.locked(lock, |editor| editor.whole_value(expression, out))?
+            .lines_laid()
     }
     /// The text of an expression in the value of an option, or what is wrong with it.
     pub fn text_of(&mut self, expression: &[u8]) -> Result<Vec<u8>> {
-        let value = self.whole_value(expression, &mut std::io::sink())?;
-        match value {
-            Value::List(_) | Value::Dict(_) => value.written(),
-            value => value.text(),
-        }
+        self.whole_value(expression, &mut std::io::sink())?.laid()
     }
     /// Whether a pattern is in a text, with magic as if by default.
     pub(crate) fn matches(&mut self, text: &[u8], pattern: &[u8], any_case: bool) -> Result<bool> {
@@ -902,10 +898,10 @@ impl Editor {
                             _ => {
                                 let (value, tail) = self.evaluate(rest, false, out)?;
                                 rest = tail.trim_ascii_start();
-                                Some(value.number()?)
+                                Some(value.index()?)
                             }
                         };
-                        let first = first.map_or(Ok(0), |first| first.number())?;
+                        let first = first.map_or(Ok(0), |first| first.index())?;
                         steps.push(Step::Items(first, last));
                     } else {
                         steps.extend(first.map(Step::Item));
@@ -943,8 +939,8 @@ pub(crate) enum Step {
 
 /// The place of an item of a list by its number, which counts from the end below 0.
 pub(crate) fn place_of(n: i64, length: usize) -> Option<usize> {
-    let at = if n < 0 { n + length as i64 } else { n };
-    usize::try_from(at).ok().filter(|&at| at < length)
+    let at = usize::try_from(counted(n, length)).ok();
+    at.filter(|&at| at < length)
 }
 
 /// An empty dictionary for the variables of a scope.

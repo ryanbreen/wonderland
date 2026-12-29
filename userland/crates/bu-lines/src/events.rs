@@ -1,8 +1,14 @@
 //! Commands that run by themselves: :autocmd and :augroup, and with them :filetype. Vim's
 //! reference manual, autocmd.txt and filetype.txt.
 use super::{
-    files, kinds, names::matches, recovery, seen, settings::Scope, startup::Source, Editor, Input,
-    Result, WRITE,
+    files, kinds,
+    names::matches,
+    recovery,
+    script::{full_name, THROWN},
+    seen,
+    settings::Scope,
+    startup::Source,
+    Editor, Input, Result, WRITE,
 };
 use std::{
     ffi::OsString,
@@ -114,7 +120,8 @@ fn event(name: &[u8]) -> Option<&'static str> {
 }
 
 /// The patterns that a pattern with braces stands for: Vim's reference manual, file-pattern.
-fn unfolded(pattern: &[u8]) -> Vec<Vec<u8>> {
+/// They are no more than `most`.
+fn unfolded(pattern: &[u8], most: usize) -> Vec<Vec<u8>> {
     let mut depth = 0;
     let (mut open, mut commas) = (None, Vec::new());
     let mut at = 0;
@@ -134,7 +141,9 @@ fn unfolded(pattern: &[u8]) -> Vec<Vec<u8>> {
                     let mut all = Vec::new();
                     for end in commas {
                         let one = [&pattern[..first], &pattern[from..end], &pattern[at + 1..]];
-                        all.extend(unfolded(&one.concat()));
+                        if all.len() < most {
+                            all.extend(unfolded(&one.concat(), most - all.len()));
+                        }
                         from = end + 1;
                     }
                     return all;
@@ -170,7 +179,7 @@ fn listed(list: &[u8]) -> Vec<Vec<u8>> {
 /// Whether a pattern fits a name. Without a slash it is for the last part of the name, and
 /// with one for all of it, or for the full name.
 fn fits(pattern: &[u8], name: &[u8], full: &[u8]) -> bool {
-    unfolded(pattern).iter().any(|pattern| {
+    unfolded(pattern, 1000).iter().any(|pattern| {
         // A backslash takes the meaning from the character after it.
         let (mut text, mut wild) = (Vec::new(), Vec::new());
         let mut rest = &pattern[..];
@@ -430,11 +439,12 @@ impl Editor {
     /// Run what is to be done at the end.
     pub fn leave(&mut self, out: &mut dyn Write) {
         let quit = std::mem::take(&mut self.quit);
-        let name = self.name.clone();
-        let _ = self.fire("BufWinLeave", &name, out);
-        for event in ["VimLeavePre", "VimLeave"] {
+        for event in ["BufWinLeave", "VimLeavePre", "VimLeave"] {
             let name = self.name.clone();
-            let _ = self.fire(event, &name, out);
+            if let Err(error) = self.fire(event, &name, out) {
+                // The editor ends all the same.
+                let _ = self.report(error, out);
+            }
         }
         self.quit = quit;
     }
@@ -482,9 +492,10 @@ impl Editor {
         let forced = std::mem::take(&mut self.forced);
         let ended = std::mem::take(&mut self.ended);
         let (here, frames) = (self.here.take(), std::mem::take(&mut self.frames));
-        let (script, trying) = (self.script, std::mem::take(&mut self.trying));
+        let (script, trying) = (self.script, self.trying);
         let (note, quiet, hushed) = (self.take_note(), self.quiet, self.hushed);
         let mut result = self.say_pending(out);
+        let mut thrown = false;
         for auto in list {
             self.events.depth += 1;
             // Commands of an event lead to no other, if they do not say so.
@@ -513,9 +524,22 @@ impl Editor {
                     let open = self.branches.last().map(super::script::Branch::missing);
                     let done = done.and(open.filter(|_| !ended).map_or(Ok(()), Err));
                     self.branches.clear();
-                    self.trying = 0;
+                    self.trying = trying;
                     let done = match done {
-                        Err(error) if !self.aborted => self.report(error, out),
+                        Err(error) if self.trying > 0 => {
+                            Err(self.caught_error(error, &full_name(command)))
+                        }
+                        done => done,
+                    };
+                    // Measured: an exception ends the command that led here, before a write
+                    // that is the write itself. An error that nothing tries only says so.
+                    thrown = done == Err(THROWN);
+                    let said = !thrown || self.muted.is_some() && self.trying == 0;
+                    let done = match done {
+                        Err(error) if !self.aborted && said && self.muted.is_some() => {
+                            self.pass_over(error, &mut io::sink())
+                        }
+                        Err(error) if !self.aborted && said => self.report(error, out),
                         done => done,
                     };
                     self.sources.pop();
@@ -525,7 +549,7 @@ impl Editor {
             self.events.off = off;
             self.events.depth -= 1;
             result = result.and(done);
-            if self.quit || self.aborted {
+            if self.quit || self.aborted || thrown {
                 break;
             }
         }

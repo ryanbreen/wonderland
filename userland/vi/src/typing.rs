@@ -19,6 +19,7 @@ impl Visual {
         }
         if self.expansion > 0 {
             self.feed(key, out);
+            self.fire_mode(out);
             return;
         }
         (self.said, self.typed, self.noted) = (false, false, false);
@@ -26,10 +27,9 @@ impl Visual {
             (self.top, self.skip) = view;
         }
         let before = self.look();
-        let inserting = self.inserting;
         self.feed(key, out);
         self.type_waiting(out);
-        self.fire_mode(inserting, out);
+        self.fire_mode(out);
         if self.typed && self.anchor.is_some() && matches!(self.message.first(), Some(b'/' | b'?'))
         {
             // Measured: the mode takes the place of the pattern.
@@ -197,10 +197,9 @@ impl Visual {
         }
         (self.said, self.typed, self.noted) = (false, false, false);
         let before = self.look();
-        let inserting = self.inserting;
         self.settle(true, out);
         self.type_waiting(out);
-        self.fire_mode(inserting, out);
+        self.fire_mode(out);
         self.settle_message(before);
     }
 
@@ -211,14 +210,36 @@ impl Visual {
         }
         let name = self.editor.name_of(self.editor.number());
         let name = name.unwrap_or_default().to_vec();
-        if let Err(error) = self.run_unseen(|editor| editor.fire(event, &name, out)) {
+        let result = self.run_unseen(|editor| editor.fire(event, &name, out));
+        // What they threw is for the command that led here.
+        if let Err(error) = result.or_else(|error| self.editor.keep_thrown(error)) {
             self.fail(error);
         }
     }
-    fn fire_mode(&mut self, before: bool, out: &mut dyn io::Write) {
-        if before != self.inserting {
-            let event = if before { "InsertLeave" } else { "InsertEnter" };
-            self.fire(event, out);
+    /// Run the commands for the start or the end of insert mode, also where a mapping or :normal
+    /// typed the keys for it.
+    pub(crate) fn fire_mode(&mut self, out: &mut dyn io::Write) {
+        if std::mem::replace(&mut self.fired, self.inserting) == self.inserting {
+            return;
+        }
+        if !self.inserting {
+            return self.fire("InsertLeave", out);
+        }
+        if !self.editor.awaits("InsertEnter") {
+            return;
+        }
+        // Measured: insert mode starts after the commands. Vim's reference manual, InsertEnter:
+        // the cursor comes back to its place.
+        let (place, version) = (self.pos, self.editor.buffer.revision());
+        let insertion = std::mem::take(&mut self.insertion);
+        self.inserting = false;
+        self.fired = false;
+        self.fire("InsertEnter", out);
+        self.insertion = insertion;
+        (self.inserting, self.fired) = (true, true);
+        self.pos = self.clamp(place, true);
+        if self.editor.buffer.revision() != version {
+            self.insertion.moved_to(self.pos);
         }
     }
 
@@ -372,6 +393,7 @@ impl Typist for Visual {
         }
         // A command since the last keys can have left a shorter line.
         self.pos = self.clamp(Pos::new(row, col), false);
+        self.keep_anchor();
         let typed = std::mem::take(&mut self.keys);
         let waiting = std::mem::take(&mut self.waiting);
         let normal = std::mem::replace(&mut self.normal, true);
@@ -380,6 +402,7 @@ impl Typist for Visual {
         self.expand(keys, 1, mapped, false, out);
         let silent = !self.said || self.failed;
         self.end_keys(out);
+        self.fire_mode(out);
         if !silent && !matches!(self.message.first(), None | Some(b'/' | b'?' | b':' | b'"')) {
             let note = String::from_utf8_lossy(&self.message).into_owned();
             self.editor.note_keys(note);
@@ -425,7 +448,14 @@ impl Visual {
             *self = *own;
         }
         self.editor = editor;
+        self.keep_anchor();
         result
+    }
+    /// Keep the start of the selection in the text, which a command can have changed.
+    fn keep_anchor(&mut self) {
+        if let Some((anchor, shape)) = self.anchor {
+            self.anchor = Some((self.clamp(anchor, true), shape));
+        }
     }
 
     /// Read command lines without the screen, whose windows wait.
@@ -462,12 +492,15 @@ impl Visual {
             return mapping.keys.clone();
         }
         self.note_count();
+        let place = self.pos;
         let mut keys = Vec::new();
         let result = self.run_unseen(|editor| {
             keys = editor.keys_of(mapping, out)?;
             Ok(())
         });
-        if let Err(error) = result {
+        // Vim's reference manual, :map-expression: the cursor comes back to its place.
+        self.pos = self.clamp(place, self.inserting);
+        if let Err(error) = result.or_else(|error| self.editor.keep_thrown(error)) {
             self.complain(error);
         }
         keys

@@ -7,7 +7,7 @@ use super::{
     },
     script::{Thrown, BAD_EXPRESSION, THROWN, UNDEFINED},
     startup::{End, Source},
-    value::{Callee, Dict, Shared, Value, FIXED},
+    value::{between, counted, Callee, Dict, Shared, Value, FIXED},
     Editor, Input, Result,
 };
 use std::{io, io::Write, rc::Rc};
@@ -28,6 +28,8 @@ const DOTTED: &str = "E1203: Dot not allowed after a list:";
 const NO_END: &str = "E126: Missing :endfunction";
 const NO_USUAL: &str = "E989: Non-default argument follows default argument";
 const NONE_THERE: &str = "E123: Undefined function:";
+pub(crate) const IN_USE: &str = "E127: Cannot redefine function";
+pub(crate) const STAYS: &str = "E131: Cannot delete function";
 pub(crate) const OUTSIDE_FUNCTION: &str = "E461: Illegal variable name:";
 const READ_ONLY: &str = "E46: Cannot change read-only variable";
 const VARIABLE_CAPITAL: &str = "E704: Funcref variable name must start with a capital:";
@@ -127,6 +129,13 @@ pub(crate) struct Frame {
     /// Those around a function without a name, which finds its arguments by their names alone.
     outer: Option<Rc<Frame>>,
     bare: bool,
+}
+impl Frame {
+    /// Give the variables away, and return the frame around it if nothing else has that.
+    pub(crate) fn end(self, to: &mut Vec<Value>) -> Option<Self> {
+        to.extend([self.locals, self.args].map(Value::Dict));
+        self.outer.and_then(Rc::into_inner)
+    }
 }
 
 /// Whether commands of files and functions define a function by this line, or list some.
@@ -339,7 +348,7 @@ impl Editor {
         };
         let key = (Rc::as_ptr(&scope), rest.to_vec());
         if let Some(value) = scope.items.borrow().get(rest) {
-            value.lock(on, depth);
+            value.lock(on, depth)?;
         }
         match on {
             true => self.locked.insert(key),
@@ -363,7 +372,7 @@ impl Editor {
     fn item_of(&mut self, value: &Value, key: &Value) -> Result<Value> {
         match value {
             Value::List(list) => {
-                let (n, items) = (key.number()?, list.items.borrow());
+                let (n, items) = (key.index()?, list.items.borrow());
                 let item = place_of(n, items.len()).map(|at| items[at].clone());
                 item.ok_or_else(|| self.blame(n.to_string().as_bytes(), OUTSIDE))
             }
@@ -421,7 +430,7 @@ impl Editor {
                 return Err(self.blame(&target.text, DOTTED));
             }
             (Step::Item(key), Value::List(list)) => {
-                let n = key.number()?;
+                let n = key.index()?;
                 if list.fixed.get() {
                     return Err(locked(self));
                 }
@@ -438,7 +447,7 @@ impl Editor {
                 if list.fixed.get() {
                     return Err(locked(self));
                 }
-                let new = new.items.borrow().clone();
+                let mut new = new.items.borrow().clone();
                 let mut items = list.items.borrow_mut();
                 let length = items.len();
                 let start = match place_of(from, length) {
@@ -446,23 +455,24 @@ impl Editor {
                     None if from == length as i64 => length,
                     None => return Err(self.blame(from.to_string().as_bytes(), OUTSIDE)),
                 };
-                let wanted = match to {
-                    None => None,
-                    Some(to) => {
-                        let end = if to < 0 { to + length as i64 } else { to };
-                        Some(usize::try_from(end + 1).unwrap_or(0).saturating_sub(start))
-                    }
-                };
-                if wanted.is_some_and(|count| new.len() > count) {
-                    return Err(MORE_ITEMS);
-                }
-                if wanted.unwrap_or(length - start) > new.len() {
-                    return Err(FEWER_ITEMS);
-                }
+                let wanted = to.map(|to| {
+                    let end = counted(to, length).saturating_add(1);
+                    usize::try_from(end).unwrap_or(0).saturating_sub(start)
+                });
+                // Measured: the items that there are, or have a place, go in all the same.
+                let more = wanted.is_some_and(|count| new.len() > count);
+                new.truncate(wanted.unwrap_or(usize::MAX));
+                let fewer = wanted.unwrap_or(length - start) > new.len();
                 let end = (start + new.len()).min(length);
                 let old: Vec<_> = items.splice(start..end, new).collect();
                 drop(items);
                 drop(old);
+                if more {
+                    return Err(MORE_ITEMS);
+                }
+                if fewer {
+                    return Err(FEWER_ITEMS);
+                }
             }
             (Step::Items(..), Value::Dict(_)) => return Err(NO_SLICE),
             _ => return Err(NO_LIST),
@@ -498,7 +508,7 @@ impl Editor {
                 let length = list.items.borrow().len();
                 let (from, to) = match step {
                     Step::Item(key) => {
-                        let n = key.number()?;
+                        let n = key.index()?;
                         (n, Some(n))
                     }
                     &Step::Items(from, to) => (from, to),
@@ -506,12 +516,7 @@ impl Editor {
                 let Some(start) = place_of(from, length) else {
                     return Err(self.blame(from.to_string().as_bytes(), OUTSIDE));
                 };
-                let end = match to {
-                    Some(to) if to < 0 => to + length as i64 + 1,
-                    Some(to) => (to + 1).min(length as i64),
-                    None => length as i64,
-                };
-                let end = usize::try_from(end).unwrap_or(0).max(start);
+                let end = between(from, to.unwrap_or(-1), length).end;
                 list.moved(start, end - start, 0);
                 let old: Vec<_> = list.items.borrow_mut().drain(start..end).collect();
                 drop(old);
@@ -653,7 +658,7 @@ impl Editor {
         let (pattern, given) = (self.last_pattern.clone(), self.pattern_given.take());
         let mut nobody = io::empty();
         let input = &mut Input::typed(&mut nobody);
-        let result = self.run_all(lines, None, function.abort, input, out);
+        let result = self.run_all(lines, (0, None), None, function.abort, input, out);
         self.last_pattern = self.pattern_given.clone().unwrap_or(pattern);
         self.pattern_given = self.pattern_given.take().or(given);
         let value = std::mem::replace(&mut self.returned, returned);
@@ -698,6 +703,13 @@ impl Editor {
             .is_some_and(|function| function.range);
         let mut rest = args;
         for row in low.max(1)..=if ranged { low } else { high } {
+            self.checkpoint()?;
+            // Measured: the function can take the next line away, or go to another file, where
+            // the numbers go on.
+            self.buffer.lend();
+            if row > self.buffer.rows() {
+                return Err(super::ADDRESS);
+            }
             self.buffer.focus(row);
             (self.cursor, self.typed) = (0, true);
             self.called_for = Some((low, high));
@@ -844,6 +856,9 @@ impl Editor {
             if !force && !(again && old.read != self.reading) {
                 return Err(self.blame(&whole, EXISTS));
             }
+            if self.runs(&whole) {
+                return Err(self.blame(&whole, IN_USE));
+            }
         }
         function.name.clone_from(&whole);
         self.functions.insert(whole, Rc::new(function));
@@ -886,6 +901,11 @@ impl Editor {
             None => Ok(()),
         }
     }
+    /// Whether a function is one of those that run.
+    fn runs(&self, name: &[u8]) -> bool {
+        let mut sources = self.sources.iter();
+        sources.any(|source| source.function && source.name == name)
+    }
     pub(crate) fn delete_function(&mut self, args: &[u8], out: &mut dyn Write) -> Result<()> {
         let force = args.starts_with(b"!");
         let mut s = args[usize::from(force)..].trim_ascii();
@@ -898,6 +918,9 @@ impl Editor {
         }
         let name = s.trim_ascii();
         let whole = self.function_name(name);
+        if self.runs(&whole) {
+            return Err(self.blame(&whole, STAYS));
+        }
         match self.functions.remove(&whole).is_some() || force {
             true => Ok(()),
             false => Err(self.blame(name, UNKNOWN)),
@@ -1003,7 +1026,8 @@ impl Editor {
     /// Turn an error of a command into an exception, if commands try something now.
     pub(crate) fn caught_error(&mut self, error: &'static str, command: &[u8]) -> &'static str {
         let ends = matches!(error, THROWN | super::REFUSED | "Interrupted");
-        if self.trying == 0 || self.muted || ends {
+        let muted = self.muted.is_some_and(|tries| self.trying <= tries);
+        if self.trying == 0 || muted || ends {
             return error;
         }
         let before = self.own_variables.get(&b"errmsg"[..]).cloned();

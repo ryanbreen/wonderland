@@ -182,8 +182,9 @@ pub(crate) enum End {
     /// A command waits for an answer. The line with this number is the next one, if there is
     /// one.
     Waits(Option<usize>),
-    /// Whether a backslash goes on with a line is another matter from this place on.
-    Changed(usize),
+    /// Whether a backslash goes on with a line is another matter from this line on, or from
+    /// some bytes at its end.
+    Changed(usize, Option<usize>),
 }
 
 impl Editor {
@@ -375,11 +376,15 @@ impl Editor {
         self.sources.push(source.clone());
         let mut joined = !self.compatible;
         let mut lines = Rc::new(logical_lines(text, first, joined));
+        let mut from = (0, None);
         let result = loop {
-            match self.run_all(&lines, Some(joined), false, input, out) {
-                Ok(End::Changed(next)) => {
+            match self.run_all(&lines, from, Some(joined), false, input, out) {
+                Ok(End::Changed(at, left)) => {
                     joined = !joined;
-                    lines = Rc::new(logical_lines(text, next, joined));
+                    // Those that ran keep their places, because a loop can go back to them.
+                    let mut all = lines[..at].to_vec();
+                    all.extend(logical_lines(text, lines[at].0, joined));
+                    (lines, from) = (Rc::new(all), (at, left));
                 }
                 result => break result,
             }
@@ -406,10 +411,12 @@ impl Editor {
         said
     }
     /// Run the lines of a file or a function, or those of a loop that a person typed. Whatever
-    /// is wrong with one is said, and the next ones run, unless `aborts` is set.
+    /// is wrong with one is said, and the next ones run, unless `aborts` is set. It starts with
+    /// the line `from`, or with some bytes at the end of it.
     pub(crate) fn run_all(
         &mut self,
         lines: &Rc<Lines>,
+        from: (usize, Option<usize>),
         joined: Option<bool>,
         aborts: bool,
         input: &mut Input<'_>,
@@ -423,7 +430,7 @@ impl Editor {
             written: self.written.clone(),
         };
         let (here, jump) = (self.here.take(), self.jump.take());
-        let result = self.run_each(lines, joined, aborts, input, out);
+        let result = self.run_each(lines, from, joined, aborts, input, out);
         (self.here, self.jump) = (here, jump);
         let result = result?;
         if out.loose && self.echoing.is_some() {
@@ -435,20 +442,18 @@ impl Editor {
     fn run_each(
         &mut self,
         lines: &Rc<Lines>,
+        // The next line, and how much of its end is left, where a loop goes back to it.
+        (mut at, mut left): (usize, Option<usize>),
         joined: Option<bool>,
         aborts: bool,
         input: &mut Input<'_>,
         out: &mut Output<'_>,
     ) -> Result<End> {
-        let mut at = 0;
-        // How much of the end of the line is left, where a loop goes back to it.
-        let mut left = None;
-
         while at < lines.len() && !self.done() {
             let (number, line) = &lines[at];
             if joined.is_some_and(|joined| joined == self.compatible) {
                 // :set nocompatible counts from the next line on.
-                return Ok(End::Changed(*number));
+                return Ok(End::Changed(at, left));
             }
             let line = &line[line.len() - left.take().unwrap_or(line.len())..];
             // Text for :append and the like is on the lines that follow.
@@ -462,6 +467,7 @@ impl Editor {
             }
             self.here = Some((lines.clone(), at));
             self.gave_up = false;
+            let went = self.went;
             let result = match self.sourced(line).filter(|_| !self.skips()) {
                 Some(path) => {
                     let result = self.source_file(&path, input, out);
@@ -469,6 +475,14 @@ impl Editor {
                 }
                 None => self.command_from(line, &mut input.within(&mut after), out),
             };
+            let place = self.went.filter(|_| self.ask);
+            if let Some((row, col)) = place.filter(|_| !self.loaded || place != went) {
+                // The next line starts where this one has moved the cursor.
+                self.buffer.focus(row);
+                let col = col.unwrap_or_else(|| self.first_text());
+                self.stand_at(row, col);
+                self.went = place.filter(|_| self.loaded);
+            }
             let next = (after.at + usize::from(after.read > 0)).max(at + block(&lines[at..]));
             let mut gave_up = std::mem::take(&mut self.gave_up);
             match result {
@@ -515,7 +529,7 @@ impl Editor {
                 }
                 Ok(()) => (),
             }
-            if gave_up && !self.muted && self.frames.is_empty() {
+            if gave_up && self.muted.is_none() && self.frames.is_empty() {
                 self.leave_loops(joined.is_none());
             }
             at = next;
@@ -542,7 +556,7 @@ impl Editor {
         let lines = Rc::new(lines);
         self.grouped(|editor| {
             let input = &mut Input::typed(input);
-            let result = editor.run_all(&lines, None, false, input, out);
+            let result = editor.run_all(&lines, (0, None), None, false, input, out);
             let said = editor.say_pending(out);
             editor.branches.clear();
             editor.trying = 0;
@@ -550,11 +564,23 @@ impl Editor {
         })
     }
 
+    /// What :silent! does with an error. Measured: an exception that nothing caught is said, and
+    /// what comes after the command runs.
+    pub(crate) fn pass_over(&mut self, error: &'static str, out: &mut dyn Write) -> Result<()> {
+        let thrown = error == THROWN && self.thrown.is_some();
+        let mut text = self.explain(error);
+        if thrown {
+            self.keep_message(&text);
+            text.push(b'\n');
+            out.write_all(&text).map_err(|_| WRITE)?;
+        }
+        Ok(())
+    }
+
     /// Say what is wrong with the line of a file that runs, or keep it for the screen.
     pub(crate) fn wrong_line(&mut self, error: &'static str, out: &mut dyn Write) -> Result<()> {
-        if self.muted {
-            self.explain(error);
-            return Ok(());
+        if self.muted.is_some() {
+            return self.pass_over(error, out);
         }
         if !self.starting {
             return self.report(error, out);

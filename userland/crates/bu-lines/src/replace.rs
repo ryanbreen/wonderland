@@ -5,7 +5,7 @@ use super::{
     commands::Waiting,
     pattern::{Alone, Found, Pattern, Place, Source},
     substitute::Substitution,
-    Editor, Result,
+    Editor, Lock, Result,
 };
 use bu_bytes::{ByteSlice, ByteString, Unit};
 use std::{io::Write, rc::Rc};
@@ -468,11 +468,9 @@ impl Editor {
                 let groups = found.groups.iter().map(group).collect();
                 let version = self.buffer.revision();
                 (self.buffer.dot, self.cursor) = (from.row, from.col);
-                let made = self.made_by(&with, groups, out);
+                let made = self.locked(Lock::Text, |editor| editor.made_by(&with, groups, out));
                 (self.buffer.dot, self.cursor) = place;
-                if version != self.buffer.revision() {
-                    return Err("E565: Not allowed to change text here");
-                }
+                self.unchanged(version)?;
                 // A carriage return ends a line too.
                 new.extend(
                     made?

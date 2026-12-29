@@ -143,8 +143,10 @@ impl Visual {
         self.leave_expression();
         let line = std::mem::take(&mut self.expression);
         let mut text = Vec::new();
+        // Vim's reference manual, c_CTRL-R_=: the text cannot change meanwhile.
+        let stays = self.asking.is_some();
         let result = self.run_unseen(|editor| {
-            text = editor.text_made(&line, out)?;
+            text = editor.text_made(&line, stays, out)?;
             Ok(())
         });
         self.expression = line;
@@ -196,6 +198,7 @@ impl Visual {
         let window = self.windows.others.remove(&place.id)?;
         let current = self.windows.current;
         let inserting = std::mem::take(&mut self.inserting);
+        let fired = std::mem::take(&mut self.fired);
         let own = self.parked();
         let home = self.editor.swap_text(window.file());
         self.windows.others.insert(current, own);
@@ -207,7 +210,7 @@ impl Visual {
         self.windows.current = current;
         self.windows.others.insert(place.id, parked);
         self.editor.swap_text(home);
-        self.inserting = inserting;
+        (self.inserting, self.fired) = (inserting, fired);
         let own = self.windows.others.remove(&current).unwrap_or_default();
         self.take_place(&own);
         Some(result)

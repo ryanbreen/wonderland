@@ -986,6 +986,7 @@ impl Editor {
         let s = &whole(s)[..];
         self.in_global = true;
         self.buffer.watch(true);
+        let home = self.number;
         let result = (|| {
             let mut previous = Vec::new();
             let mut hint = 1;
@@ -1034,7 +1035,8 @@ impl Editor {
                     self.wait(Later::Global(ids.collect(), s.to_vec()));
                     break;
                 }
-                if self.quit || self.cut {
+                if self.quit || self.cut || self.number != home {
+                    // The lines that are left are not those of the file that is here now.
                     break;
                 }
                 if deletes && ids.len() > 1 {
@@ -1359,6 +1361,11 @@ impl Editor {
             if range.is_some() {
                 what.allow_range(counted.is_some())?;
             }
+            if modifier.is_none() && what.moves() {
+                self.unlocked()?;
+            } else if what.acts() {
+                self.not_drawing()?;
+            }
             if let Some(modifier) = modifier {
                 let split = {
                     use Modifier::{Beside, Paged, Placed};
@@ -1417,6 +1424,9 @@ impl Editor {
         }
         if exit_if_clean {
             cmd = if self.buffer.modified() { b'X' } else { b'q' }
+        }
+        if ex {
+            self.allows(cmd, range.is_some(), s)?;
         }
         // These act on the whole buffer or on none of it.
         if !ex && range.is_some() && b"!EHPQefhqu".contains(&cmd) {
@@ -1640,11 +1650,24 @@ impl Editor {
             b'x' => {
                 let mut made = None;
                 if let Some(expression) = s.strip_prefix(b"=") {
+                    if hi > len {
+                        return Err(ADDRESS);
+                    }
+                    // Measured: the line is the current one while the expression makes the
+                    // text, and that goes below or above the line that is the current one then,
+                    // in the file that is here now.
+                    let above = hi == 0;
+                    if len > 0 {
+                        self.buffer.focus(hi.max(1));
+                    }
                     made = Some(self.lines_made(expression, out)?);
                     s = b"";
+                    self.modifiable()?;
+                    self.buffer.lend();
+                    hi = self.buffer.dot.clamp(1, self.buffer.rows()) - usize::from(above);
                 }
                 print = self.print_suffix(s)?;
-                if hi > len {
+                if made.is_none() && hi > len {
                     return Err(ADDRESS);
                 }
                 let named = hi;
@@ -1932,7 +1955,7 @@ impl Editor {
             }
             4 if ex => {
                 let rows = self.num("scroll").max(1);
-                self.print(hi + 1, (hi + rows).min(len), b'p', out)?;
+                self.print(hi + 1, hi.saturating_add(rows).min(len), b'p', out)?;
             }
             b'P' => {
                 print = self.print_suffix(s)?;

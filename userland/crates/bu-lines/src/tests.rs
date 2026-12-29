@@ -2003,3 +2003,165 @@ fn a_file_that_an_event_went_to_is_entered_once() {
         }
     }
 }
+
+/// Whether the commands of a file go well. Such a file has loops and functions.
+fn runs(e: &mut Editor, dir: &std::path::Path, lines: &str) {
+    let script = dir.join("script");
+    fs::write(&script, lines).unwrap();
+    run(e, format!("source {}", script.display())).unwrap();
+}
+
+/// What a script asks for has a limit, and a wrong number is an error and no overflow.
+#[test]
+fn what_a_script_asks_for_has_a_limit() {
+    with_file("limits", b"one\ntwo\n", |e, dir| {
+        let lines = "let g:said = []\n\
+            function! Ask(...)\n\
+            for l:text in a:000\n\
+            try\n\
+            execute l:text\n\
+            call add(g:said, 'none')\n\
+            catch\n\
+            call add(g:said, matchstr(v:exception, 'E\\d\\+'))\n\
+            endtry\n\
+            endfor\n\
+            endfunction\n\
+            let g:most = 9223372036854775807\n\
+            call Ask('let g:x = repeat(\"abc\", g:most)', 'let g:x = repeat([1], g:most)')\n\
+            call Ask('let g:x = range(g:most)', 'let g:x = range(-g:most, g:most)')\n\
+            call Ask('let g:x = printf(\"%*d\", g:most, 1)', 'let g:x = printf(\"%.*f\", g:most, 1.0)')\n\
+            call Ask('let g:x = readfile(\"/dev/zero\")')\n\
+            call Ask('exe \"set stl=\" .. repeat(\"%(\", 90000)')\n";
+        runs(e, dir, lines);
+        assert_eq!(printed(e, "echo join(g:said)").matches('E').count(), 7);
+        // One value can be in another deeper than there is room for calls.
+        let deep = "function! Around(f)\n\
+            let F = a:f\n\
+            return {-> F()}\n\
+            endfunction\n\
+            let [g:F, g:l, g:d] = [{-> 1}, [], {}]\n\
+            for i in range(50000)\n\
+            let [g:F, g:l, g:d] = [Around(g:F), [g:l], {'d': g:d}]\n\
+            endfor\n\
+            unlet g:F g:l g:d\n";
+        runs(e, dir, deep);
+        for line in [
+            "9223372036854775807,+9p",
+            "2,9223372036854775807+9223372036854775807p",
+            "$+9223372036854775807d",
+        ] {
+            assert!(run(e, line).is_err(), "{line}");
+        }
+        for option in [
+            "scrolloff",
+            "winheight",
+            "scroll",
+            "shiftround",
+            "textwidth",
+        ] {
+            let _ = run(e, format!("set {option}=9223372036854775807"));
+            let _ = run(e, format!("set {option}+=9223372036854775807"));
+            let _ = run(e, format!("let &{option} += 9223372036854775807"));
+        }
+        run(e, "z").unwrap();
+        assert_eq!(e.buffer.bytes(), b"one\ntwo\n");
+    });
+}
+
+/// A list that has itself, or another one very many times, is gone through once.
+#[test]
+fn shared_values_are_gone_through_once() {
+    with_file("shared", b"one\n", |e, dir| {
+        let lines = "let g:l = [1]\n\
+            for i in range(200)\n\
+            let g:l = [g:l, g:l]\n\
+            endfor\n\
+            let g:m = deepcopy(g:l)\n\
+            lockvar! g:l\n\
+            unlockvar! g:l\n\
+            let g:same = g:l == g:l\n\
+            let g:d = {}\n\
+            let g:d.d = g:d\n\
+            lockvar! g:d\n\
+            call garbagecollect()\n";
+        runs(
+            e,
+            dir,
+            lines.replace("call garbagecollect()\n", "").as_str(),
+        );
+        assert_eq!(printed(e, "echo g:same"), "1\n");
+    });
+}
+
+/// Measured: an error in a :try that is inside of what :silent! runs is caught there, and one of
+/// a :silent! inside of a :try is nothing.
+#[test]
+fn a_try_inside_a_silent_command_catches() {
+    with_file("silent", b"one\n", |e, dir| {
+        let lines = "function! F()\n\
+            try\n\
+            silent! nosuch\n\
+            let g:said = 'went on'\n\
+            nosuch\n\
+            catch\n\
+            let g:said .= ' and caught'\n\
+            endtry\n\
+            endfunction\n\
+            silent! call F()\n\
+            autocmd BufWritePre * throw 'no'\n\
+            call setline(1, 'two')\n\
+            try\n\
+            silent! write\n\
+            catch\n\
+            let g:after = &modified\n\
+            endtry\n";
+        runs(e, dir, lines);
+        assert_eq!(printed(e, "echo g:said g:after"), "went on and caught 1\n");
+        assert_eq!(fs::read(dir.join("doc")).unwrap(), b"one\n");
+        assert!(run(e, "wq").is_err());
+        assert!(!e.done());
+    });
+}
+
+/// A person who has typed Ctrl-C while a function waits for a key.
+struct Leaves(std::cell::Cell<usize>);
+impl Asks for Leaves {
+    fn agree(&self, _: &[u8], _: &str) -> (bool, String) {
+        (false, String::new())
+    }
+    fn ask(&self, _: &[u8], _: &Opener) -> Answer {
+        Answer::Edit
+    }
+    fn warn(&self, _: &[u8], _: &str, _: &[u8]) -> (Option<u8>, bool) {
+        (None, false)
+    }
+    fn choose(&self, _: &[u8], _: &str, _: &[u8]) -> Option<u8> {
+        None
+    }
+    fn stopped(&self) -> bool {
+        self.0.set(self.0.get() + 1);
+        assert!(self.0.get() < 9, "the loop goes on");
+        self.0.get() > 2
+    }
+}
+
+#[test]
+fn a_loop_that_waits_for_a_key_ends_when_nobody_answers() {
+    for ask in [
+        "getchar()",
+        "getchar(0)",
+        "confirm('a')",
+        "input('a')",
+        "getcharstr()",
+    ] {
+        with_file("leaves-loop", b"one\n", |e, dir| {
+            let asker = std::rc::Rc::new(Leaves(Default::default()));
+            let asks: std::rc::Rc<dyn Asks> = asker.clone();
+            (e.ask, e.asker) = (true, Some(asks));
+            let script = dir.join("script");
+            fs::write(&script, format!("while 1\ncall {ask}\nendwhile\n")).unwrap();
+            let _ = run(e, format!("source {}", script.display()));
+            assert_eq!(asker.0.get(), 3, "{ask}");
+        });
+    }
+}

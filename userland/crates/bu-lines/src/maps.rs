@@ -1,5 +1,5 @@
 //! Mappings and abbreviations: Vim's reference manual, map.txt.
-use super::{seen, Editor, Result, WRITE};
+use super::{seen, Editor, Lock, Result, WRITE};
 use std::{any::Any, cmp::Reverse, collections::BTreeMap, io::Write};
 
 /// Types keys as a screen editor does, for :normal. The editor owns it while a command runs.
@@ -139,6 +139,12 @@ impl Editor {
         command: WindowCommand,
         out: &mut dyn Write,
     ) -> Result<bool> {
+        use WindowCommand::{Alternate, Describe, History, Shows};
+        match command {
+            Alternate(_) | Describe | History { .. } | Shows(_) => {}
+            WindowCommand::Resize { .. } => self.not_drawing()?,
+            _ => self.unlocked()?,
+        }
         if self.aside.is_some() {
             return match command {
                 WindowCommand::Close { .. } => {
@@ -171,7 +177,9 @@ impl Editor {
             .ok_or("Recursive use of a window command")?;
         let result = typist.window(self, command, out);
         self.typist = Some(typist);
-        result
+        // An event of the windows can have thrown something.
+        let done = result?;
+        self.thrown_by_keys().map(|()| done)
     }
 }
 
@@ -685,14 +693,18 @@ impl Editor {
         }
         let script = std::mem::replace(&mut self.script, mapping.script);
         let place = (self.buffer.dot, self.cursor, self.typed, self.went);
+        let moved = self.moved;
         let result = self
-            .whole_value(&expression, out)
-            .and_then(|value| value.text());
+            .locked(Lock::Keys, |editor| editor.whole_value(&expression, out))
+            .and_then(|value| value.laid());
         (self.buffer.dot, self.cursor, self.typed, self.went) = place;
+        self.moved = moved;
         self.script = script;
         let said = self.say_pending(out);
         match result {
-            Err(super::script::THROWN) => self.report_thrown(out).map(|()| Vec::new()),
+            Err(super::script::THROWN) if self.trying == 0 => {
+                self.report_thrown(out).map(|()| Vec::new())
+            }
             result => said.and(result),
         }
     }

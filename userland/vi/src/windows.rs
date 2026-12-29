@@ -510,6 +510,16 @@ impl Visual {
             if !shown && self.editor.awaits("BufWinLeave") {
                 let name = self.editor.name_of(file).unwrap_or_default().to_vec();
                 self.run_unseen(|editor| editor.fire("BufWinLeave", &name, out))?;
+                // The commands can have closed the window, or left text in it that is not
+                // saved.
+                let still = self.windows.others.get(&id);
+                if still.is_none_or(|window| window.file != file) {
+                    continue;
+                }
+                if !keeps && self.editor.is_unsaved(file) {
+                    result = Err(CHANGED);
+                    continue;
+                }
             }
             self.close_other(id);
             self.editor.release(file);
@@ -717,7 +727,7 @@ impl Visual {
         out: &mut dyn io::Write,
     ) -> Result<()> {
         if !matches!(key, b'q' | b'c' | 3 | 17) {
-            self.editor.not_aside()?;
+            self.editor.can_leave()?;
         }
         let n = count.unwrap_or(1).max(1);
         let current = self.windows.current;
@@ -862,7 +872,8 @@ impl Visual {
         out: &mut dyn io::Write,
     ) -> Result<bool> {
         std::mem::swap(&mut self.editor, editor);
-        if std::mem::take(&mut self.editor.loaded) {
+        let (place, arrives) = (self.pos, std::mem::take(&mut self.editor.loaded));
+        if arrives {
             self.start_text();
         }
         let row = self.editor.buffer.current().max(1);
@@ -870,6 +881,9 @@ impl Visual {
         if let WindowCommand::Describe = command {
             self.editor.shapes = self.describe();
             std::mem::swap(&mut self.editor, editor);
+            if !arrives {
+                self.pos = place;
+            }
             return Ok(true);
         }
         self.follow(self.pos);
@@ -1088,7 +1102,7 @@ impl Visual {
             _ if full => bu_lines::without_controls(&bu_lines::from_home(bu_lines::absolute(name))),
             _ => bu_lines::without_controls(name),
         };
-        let (changed, fixed) = (editor.buffer.modified(), editor.modifiable().is_err());
+        let (changed, fixed) = (editor.buffer.modified(), !editor.flag("modifiable"));
         let changes = [if changed { "+" } else { "" }, if fixed { "-" } else { "" }].concat();
         let boxed = |text: &str| match text {
             "" => String::new(),
@@ -1198,7 +1212,8 @@ impl Visual {
         let line = ruler.show(gap);
         let part = |(text, mark): (&[u8], &Mark)| {
             last = self.marked_look(mark, Look::NONE, last);
-            dressed(last, text)
+            let text = bu_lines::without_controls(text);
+            dressed(last, &one_row(&text, 0, PLAIN.width(&text).max(1)))
         };
         line.parts().into_iter().flat_map(part).collect()
     }

@@ -407,7 +407,7 @@ impl Editor {
 
     /// Decide whether the text stays when another file takes its place, or fail.
     fn parting(&mut self, how: Leaving) -> Result<bool> {
-        self.not_aside()?;
+        self.can_leave()?;
         if how.hide || self.flag("hidden") || self.elsewhere.contains(&self.number) {
             return Ok(true);
         }
@@ -525,9 +525,10 @@ impl Editor {
                 here = self.other_file(number).is_some_and(there);
             }
         }
-        match number == self.number && before != number {
+        let gone = number != 0 && number != self.number && self.other_file(number).is_none();
+        match number == self.number && before != number || gone {
             // The commands went there themselves, and to read it again would lose what they did.
-            // Measured: the file is not entered again.
+            // Measured: the file is not entered again, and neither is one that they wiped out.
             true => {
                 self.back = Back::default();
                 return Ok(());
@@ -540,7 +541,8 @@ impl Editor {
         if !here && !name.is_empty() {
             let new = self.disk == Disk::Missing;
             let event = if new { "BufNewFile" } else { "BufReadPost" };
-            self.with_place(|editor| editor.fire(event, &name, out))?;
+            let result = self.with_place(|editor| editor.fire(event, &name, out));
+            self.go_on_after(result, out)?;
             // The commands can have gone to another file.
             if self.number == taken {
                 self.follow_modelines(out)?;
@@ -566,10 +568,21 @@ impl Editor {
             (true, false) => &["BufWinEnter"],
             _ => &["BufEnter", "BufWinEnter"],
         };
-        self.with_place(|editor| {
+        let result = self.with_place(|editor| {
             let mut events = events.iter();
             events.try_for_each(|event| editor.fire(event, &name, out))
-        })
+        });
+        self.go_on_after(result, out)
+    }
+    /// Measured: the file is here, and what comes after its command runs though a command for an
+    /// event threw something, unless a :try waits for that.
+    fn go_on_after(&mut self, result: Result<()>, out: &mut dyn Write) -> Result<()> {
+        match result {
+            Err(super::script::THROWN) if self.trying == 0 => {
+                self.report(super::script::THROWN, out)
+            }
+            result => result,
+        }
     }
     /// Run commands with the cursor where it goes, and keep the place that they leave it at.
     fn with_place(&mut self, run: impl FnOnce(&mut Self) -> Result<()>) -> Result<()> {
@@ -592,7 +605,7 @@ impl Editor {
         out: &mut dyn Write,
     ) -> Result<()> {
         let back = std::mem::take(&mut self.back);
-        self.not_aside()?;
+        self.can_leave()?;
         self.quiet = true;
         let there = self
             .other_file(number)
@@ -1318,7 +1331,7 @@ impl Editor {
         args: &[u8],
         out: &mut dyn Write,
     ) -> Result<()> {
-        self.not_aside()?;
+        self.can_leave()?;
         let mut numbers = Vec::new();
         let mut wrong = Ok(());
         for word in words(args) {
@@ -1348,6 +1361,7 @@ impl Editor {
         // Going to another file that goes away too is no use.
         numbers.sort_by_key(|&n| n == self.number);
         for number in numbers {
+            self.not_home(number)?;
             let here = number == self.number && self.buffer.modified();
             if !force && self.is_unsaved(number) && !(here && self.asks_to_save(out)?) {
                 let text = number.to_string();
@@ -1778,6 +1792,10 @@ impl Editor {
         out: &mut dyn Write,
     ) -> Result<()> {
         self.parted = false;
+        if result == Err(super::script::THROWN) && from != self.number {
+            // The file was there when a command for its event threw that.
+            return result;
+        }
         if let Err(error) = result {
             let close = WindowCommand::Close {
                 force: true,
@@ -1860,7 +1878,9 @@ impl Editor {
         let home = current.number;
         self.add(current);
         self.adopt(next);
+        self.homes.push(home);
         let result = run(self);
+        self.homes.pop();
         let done = self.stash(true);
         self.add(done);
         let at = self.others.iter().position(|o| o.number == home);

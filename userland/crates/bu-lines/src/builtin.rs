@@ -12,7 +12,7 @@ use super::{
     pattern::Found,
     script::{PATCH, THROWN, VERSION},
     texts::{self, number_at, text_at, Order, EITHER},
-    value::{List, Special, Value},
+    value::{counted, fits, Held, List, Special, Value},
     Editor, Input, Result,
 };
 use bu_bytes::ByteSlice;
@@ -32,10 +32,10 @@ use std::{
 use Value::{Float, Number, Text};
 
 pub(crate) const NO_FOLDER: &str = "E739: Cannot create directory:";
-const NO_BUFFER: &str = "E158: Invalid buffer name:";
 const BAD_ARGUMENT: &str = "E475: Invalid argument:";
 const NO_READING: &str = "E484: Can't open file";
 const NO_WRITING: &str = "E482: Can't create file";
+const INVALID: &str = "E474: Invalid argument";
 const NO_ORDER: &str = "E702: Sort compare function failed";
 
 /// The functions, with how many arguments each takes at least and at most.
@@ -320,6 +320,13 @@ fn numbers(items: &[usize]) -> Value {
 fn path_of(name: &[u8]) -> &Path {
     Path::new(OsStr::from_bytes(name))
 }
+/// The lines that a value makes in the buffer.
+fn lines_laid(value: &Value) -> Result<Vec<Vec<u8>>> {
+    match value {
+        Value::List(list) => list.items.borrow().iter().map(Value::laid).collect(),
+        value => Ok(vec![value.laid()?]),
+    }
+}
 /// The lines of something that is a text or a list of texts.
 fn lines_in(value: &Value) -> Result<Vec<Vec<u8>>> {
     match value {
@@ -327,8 +334,15 @@ fn lines_in(value: &Value) -> Result<Vec<Vec<u8>>> {
         value => Ok(vec![value.text()?]),
     }
 }
-/// A text goes into one line, where Vim shows its newlines as those of a file's byte 0.
-fn one_line(text: Vec<u8>) -> Line {
+/// The value that a line has for a script. Vim's reference manual, NL-used-for-Nul: a zero byte
+/// in it is a newline there.
+fn of_line(line: &[u8]) -> Vec<u8> {
+    let byte = |&b: &u8| if b == 0 { b'\n' } else { b };
+    line.iter().map(byte).collect()
+}
+/// A text of a script goes into one line, wherever that is, in the buffer or in a register.
+/// Vim shows its newlines as those of a file's byte 0.
+pub(crate) fn one_line(text: Vec<u8>) -> Line {
     let text = match text.contains(&b'\n') {
         true => text
             .iter()
@@ -378,8 +392,12 @@ impl Editor {
     }
     /// Say what an error of a function is about, where Vim does.
     fn blame_call(&mut self, name: &[u8], given: &[Value], error: &'static str) -> &'static str {
-        if error == super::value::FIXED {
+        if let super::value::FIXED | super::value::CONSTANT = error {
             return self.blame(&[name, b"() argument"].concat(), error);
+        }
+        if name == b"count" && error == super::expression::OUTSIDE {
+            let start = number_at(given, 3, 0).unwrap_or(0).to_string();
+            return self.blame(start.as_bytes(), error);
         }
         let which = match error {
             super::expression::OUTSIDE if name == b"insert" => given.get(2),
@@ -443,17 +461,15 @@ impl Editor {
                         start = from.number()?;
                     }
                 }
-                if start < 0 {
-                    start += list.items.borrow().len() as i64;
-                }
-                let mut at = start.max(0) as usize;
+                let mut at = counted(start, list.items.borrow().len()).max(0) as usize;
                 loop {
                     let item = list.items.borrow().get(at).cloned();
                     let Some(item) = item else {
                         break Value::Number(-1);
                     };
                     self.checkpoint()?;
-                    if self.on_item(&given[1], number(at), item, out)?.is_true()? {
+                    let found = self.on_item(&given[1], number(at), item, false, out)?;
+                    if found.is_true()? {
                         break number(at);
                     }
                     at += 1;
@@ -463,6 +479,8 @@ impl Editor {
                 let Value::List(list) = &given[0] else {
                     return Err(texts::LIST);
                 };
+                // Measured: while the function runs, nothing of the list can change.
+                let _held = Held::new(&**list, true);
                 let mut items = list.items.borrow().clone().into_iter();
                 let mut value = match given.get(2) {
                     Some(value) => value.clone(),
@@ -471,6 +489,7 @@ impl Editor {
                         .ok_or("E998: Reduce of an empty List with no initial value")?,
                 };
                 for item in items {
+                    self.checkpoint()?;
                     value = self.call_value(&given[1], vec![value, item], out)?;
                 }
                 value
@@ -495,16 +514,19 @@ impl Editor {
         } else {
             b"silent".to_vec()
         };
+        let lines = lines_in(&given[0])?;
+        self.say_pending(out)?;
         let mut said = Vec::new();
         let mut nobody = io::empty();
         let note = self.take_note();
         let muted = self.muted;
-        self.muted |= how == b"silent!";
-        self.say_pending(out)?;
+        if how == b"silent!" {
+            self.muted = Some(self.trying);
+        }
         let captures = std::mem::replace(&mut self.capturing, true);
         let redirect = self.redirect.take();
         let mut result = Ok(());
-        for line in lines_in(&given[0])? {
+        for line in lines {
             let input = &mut Input::typed(&mut nobody);
             result = self.apart(|editor| editor.execute(&line, input, &mut said));
             let _ = self.say_pending(&mut said);
@@ -539,16 +561,25 @@ impl Editor {
         how: &Value,
         key: Value,
         value: Value,
+        commands: bool,
         out: &mut dyn Write,
     ) -> Result<Value> {
-        let expression = match how {
+        let text = match how {
             Value::Function(_) => return self.call_value(how, vec![key, value], out),
             Text(text) => text,
             how => &how.text()?,
         };
         let mut put = |name: &[u8], value| self.own_variables.insert(name.to_vec(), value);
         let before = (put(b"key", key), put(b"val", value));
-        let result = self.whole_value(expression, out);
+        let result = match commands {
+            true => {
+                let (mut nobody, text) = (io::empty(), text.to_vec());
+                let input = &mut Input::typed(&mut nobody);
+                self.apart(|editor| editor.execute(&text, input, out))
+                    .map(|()| Number(0))
+            }
+            false => self.whole_value(text, out),
+        };
         for (name, value) in [(&b"key"[..], before.0), (b"val", before.1)] {
             match value {
                 Some(value) => self.own_variables.insert(name.to_vec(), value),
@@ -564,18 +595,34 @@ impl Editor {
             _ => given[0].clone(),
         };
         let keeps = name == b"filter";
+        // Measured: also what mapnew() makes a copy of has to stay.
+        let _held = match &given[0] {
+            Value::List(list) if name == b"mapnew" => Some(Held::new(&**list, false)),
+            Value::Dict(dict) if name == b"mapnew" => Some(Held::new(&**dict, false)),
+            _ => None,
+        };
         let how = match &given[1] {
             how @ Value::Function(_) => how.clone(),
             text => Text(text.text()?),
         };
         let mut run = |editor: &mut Self, key: Value, value: Value| -> Result<Value> {
-            editor.on_item(&how, key, value, out)
+            // Vim's reference manual, foreach(): a text is a command there.
+            editor.on_item(&how, key, value, name == b"foreach", out)
         };
         match &whole {
             Value::List(list) => {
-                if name != b"foreach" && list.locked.get() {
-                    return Err(self.blame(&[name, b"() argument"].concat(), super::value::FIXED));
+                let allowed = match name {
+                    // It changes nothing.
+                    b"foreach" => Ok(()),
+                    b"filter" => list.open(),
+                    _ => list.changes(),
+                };
+                if let Err(error) = allowed {
+                    return Err(self.blame(&[name, b"() argument"].concat(), error));
                 }
+                // Measured: no item can come or go while the function runs. :unlockvar in it
+                // changes that, so that the item is looked for again each time.
+                let _held = Held::new(&**list, false);
                 let mut at = 0;
                 let mut key = 0;
                 loop {
@@ -596,18 +643,25 @@ impl Editor {
                             at += 1;
                         }
                         _ if made.is_true()? => at += 1,
-                        _ => {
+                        _ if at < list.items.borrow().len() => {
                             list.moved(at, 1, 0);
                             let gone = list.items.borrow_mut().remove(at);
                             drop(gone);
                         }
+                        _ => {}
                     }
                 }
             }
             Value::Dict(dict) => {
-                if name != b"foreach" && dict.locked.get() {
-                    return Err(self.blame(&[name, b"() argument"].concat(), super::value::FIXED));
+                let allowed = match name {
+                    b"foreach" => Ok(()),
+                    b"filter" => dict.open(),
+                    _ => dict.changes(),
+                };
+                if let Err(error) = allowed {
+                    return Err(self.blame(&[name, b"() argument"].concat(), error));
                 }
+                let _held = Held::new(&**dict, false);
                 let items = dict.items.borrow().clone();
                 for (key, item) in items {
                     self.checkpoint()?;
@@ -628,11 +682,15 @@ impl Editor {
                     .map(|(at, unit)| text[at..at + unit.width()].to_vec())
                     .collect();
                 for (key, part) in parts.into_iter().enumerate() {
+                    self.checkpoint()?;
                     let made = run(self, number(key), Text(part.clone()))?;
                     match keeps {
                         true if made.is_true()? => all.extend(part),
                         true => {}
-                        false => all.extend(made.text()?),
+                        false => match made {
+                            Text(made) => all.extend(made),
+                            _ => return Err("E928: String required"),
+                        },
                     }
                 }
                 return Ok(Text(all));
@@ -649,13 +707,13 @@ impl Editor {
         given: &[Value],
         out: &mut dyn Write,
     ) -> Result<()> {
-        if list.locked.get() {
+        if let Err(error) = list.open() {
             let name: &[u8] = if sorts {
                 b"sort() argument"
             } else {
                 b"uniq() argument"
             };
-            return Err(self.blame(name, super::value::FIXED));
+            return Err(self.blame(name, error));
         }
         let how = match given.get(1) {
             None => Some(Order::Text { any_case: false }),
@@ -674,12 +732,12 @@ impl Editor {
             _ => None,
         };
         let mut compare = |editor: &mut Self, a: &Value, b: &Value| -> Result<i64> {
+            editor.checkpoint()?;
             match (&how, &callee) {
                 (Some(order), _) => order.of(a, b).map(|order| order as i64),
                 (_, Some(callee)) => {
                     let given = vec![a.clone(), b.clone()];
-                    let value = editor.call(callee, given, own.clone(), out)?;
-                    value.number().map_err(|_| NO_ORDER)
+                    editor.call(callee, given, own.clone(), out)?.number()
                 }
                 _ => Err(NO_ORDER),
             }
@@ -702,7 +760,6 @@ impl Editor {
         while width < items.len() {
             let mut merged = Vec::with_capacity(items.len());
             for pair in items.chunks(2 * width) {
-                self.checkpoint()?;
                 let (mut a, mut b) = pair.split_at(width.min(pair.len()));
                 while let (Some((x, more)), Some((y, others))) = (a.split_first(), b.split_first())
                 {
@@ -782,13 +839,9 @@ impl Editor {
                 let (mut at, mut text, mut found) = (-1, Vec::new(), None);
                 if let Value::List(list) = &given[0] {
                     let items = list.items.borrow();
-                    let start = if start < 0 {
-                        start + items.len() as i64
-                    } else {
-                        start
-                    }
-                    .max(0);
-                    for (i, item) in items.iter().enumerate().skip(start as usize) {
+                    let start = counted(start, items.len()).max(0) as usize;
+                    for (i, item) in items.iter().enumerate().skip(start) {
+                        self.checkpoint()?;
                         let item = match item {
                             Text(text) => text.clone(),
                             item => item.echoed()?,
@@ -816,6 +869,7 @@ impl Editor {
                         from = 0;
                     }
                     while !past && from <= text.len() {
+                        self.checkpoint()?;
                         let Some(there) = pattern.find_text(&text, from)? else {
                             break;
                         };
@@ -921,6 +975,7 @@ impl Editor {
         }
         let (mut made, mut copied, mut from) = (Vec::new(), 0, 0);
         while let Some(found) = pattern.find_text(text, from)? {
+            self.checkpoint()?;
             let (first, last) = (found.from().col, found.to().col);
             made.extend_from_slice(&text[copied..first]);
             let part = |span: &Option<_>| match span {
@@ -969,15 +1024,9 @@ impl Editor {
             }
         };
         self.groups = before;
-        match value? {
-            Value::List(list) => {
-                let lines: Result<Vec<_>> = list.items.borrow().iter().map(Value::text).collect();
-                Ok(lines?
-                    .iter()
-                    .flat_map(|line| [line, &b"\n"[..]].concat())
-                    .collect())
-            }
-            value => value.text(),
+        match with {
+            Value::Function(_) => value?.text(),
+            _ => value?.lines_laid(),
         }
     }
 
@@ -1000,7 +1049,9 @@ impl Editor {
                 Some(col) => col.number()?,
                 None => 0,
             };
-            let col = usize::try_from(col - 1).ok().filter(|&col| col <= length);
+            let col = usize::try_from(col.saturating_sub(1))
+                .ok()
+                .filter(|&col| col <= length);
             return Ok(col.map(|col| (row, col)));
         }
         let text = value.text()?;
@@ -1023,13 +1074,21 @@ impl Editor {
     }
     /// The number of a line that an argument names, or 0.
     fn row_named(&self, value: &Value) -> Result<usize> {
-        if let Number(n) = value {
-            return Ok(usize::try_from(*n).unwrap_or(0));
+        match value {
+            Text(_) => Ok(self.place_named(value)?.map_or(0, |(row, _)| row)),
+            value => Ok(usize::try_from(value.number()?).unwrap_or(0)),
         }
-        Ok(self.place_named(value)?.map_or(0, |(row, _)| row))
+    }
+    /// The same in a file that need not be the current one, where only $ stands for a line.
+    fn row_there(&self, value: &Value) -> Result<usize> {
+        let row = match value {
+            Text(text) if text == b"$" => return Ok(self.buffer.rows()),
+            value => value.number()?,
+        };
+        Ok(usize::try_from(row).unwrap_or(0))
     }
     /// Go to a place, and keep a command from another one.
-    fn stand_at(&mut self, row: usize, col: usize) {
+    pub(crate) fn stand_at(&mut self, row: usize, col: usize) {
         self.buffer.focus(row);
         let line = self.buffer.line(self.buffer.dot).unwrap_or_default();
         let last = match matches!(self.mode, "i" | "R") {
@@ -1040,8 +1099,9 @@ impl Editor {
         self.went = None;
     }
     /// Change the text, and leave the cursor in its line.
-    fn change(&mut self, at: usize, remove: usize, lines: Vec<Line>) -> Result<()> {
+    fn change(&mut self, at: usize, remove: usize, lines: Vec<Vec<u8>>) -> Result<()> {
         self.modifiable()?;
+        let lines = lines.into_iter().map(one_line).collect();
         let (dot, col) = (self.buffer.dot.max(1), self.cursor);
         let id = self.buffer.line_id(dot);
         self.buffer.replace_each(at, remove, lines);
@@ -1067,12 +1127,16 @@ impl Editor {
         Ok(Some(match name {
             b"getline" => {
                 let row = self.row_named(&given[0])?;
+                let line = |row| of_line(self.buffer.line(row).unwrap_or_default());
+                if matches!((&given[0], given.get(1)), (Number(..0), Some(_))) {
+                    // Measured: 0 is the first line, and one below that has none.
+                    return Ok(Some(Vec::new().into()));
+                }
                 match given.get(1) {
-                    None => Text(self.buffer.line(row).unwrap_or_default().to_vec()),
+                    None => Text(line(row)),
                     Some(last) => {
                         let last = self.row_named(last)?.min(self.buffer.len().max(1));
-                        let rows = row.max(1)..=last;
-                        texts_of(rows.map(|row| self.buffer.line(row).unwrap_or_default().to_vec()))
+                        texts_of((row.max(1)..=last).map(line))
                     }
                 }
             }
@@ -1081,13 +1145,13 @@ impl Editor {
                     return Ok(Some(Vec::new().into()));
                 };
                 let lines = |editor: &mut Self| -> Result<Vec<Value>> {
-                    let first = editor.row_named(&given[1])?;
+                    let first = editor.row_there(&given[1])?;
                     let last = given
                         .get(2)
-                        .map_or(Ok(first), |last| editor.row_named(last))?;
+                        .map_or(Ok(first), |last| editor.row_there(last))?;
                     let rows = first.max(1)..=last.min(editor.buffer.len());
                     Ok(rows
-                        .map(|row| editor.buffer.line(row).unwrap_or_default().into())
+                        .map(|row| Text(of_line(editor.buffer.line(row).unwrap_or_default())))
                         .collect())
                 };
                 match file == self.number {
@@ -1097,23 +1161,26 @@ impl Editor {
             }
             b"setline" => {
                 let row = self.row_named(&given[0])?;
-                let lines = lines_in(&given[1])?;
-                let last = self.buffer.len();
+                let lines = lines_laid(&given[1])?;
+                // Measured: an empty text has an empty line for both of these.
+                self.buffer.lend();
+                let last = self.buffer.rows();
                 if row == 0 || row > last + 1 || lines.is_empty() {
                     return Ok(Some(number(usize::from(!lines.is_empty()))));
                 }
                 let remove = lines.len().min(last + 1 - row);
-                self.change(row - 1, remove, lines.into_iter().map(one_line).collect())?;
+                self.change(row - 1, remove, lines)?;
                 Number(0)
             }
             b"append" => {
                 let row = self.row_named(&given[0])?;
-                let lines = lines_in(&given[1])?;
-                if row > self.buffer.len() {
+                let lines = lines_laid(&given[1])?;
+                self.buffer.lend();
+                if row > self.buffer.rows() {
                     return Ok(Some(Number(1)));
                 }
                 if !lines.is_empty() {
-                    self.change(row, 0, lines.into_iter().map(one_line).collect())?;
+                    self.change(row, 0, lines)?;
                 }
                 Number(0)
             }
@@ -1122,10 +1189,10 @@ impl Editor {
                     return Ok(Some(Number(1)));
                 };
                 let delete = |editor: &mut Self| -> Result<Value> {
-                    let first = editor.row_named(&given[1])?;
+                    let first = editor.row_there(&given[1])?;
                     let last = given
                         .get(2)
-                        .map_or(Ok(first), |last| editor.row_named(last))?;
+                        .map_or(Ok(first), |last| editor.row_there(last))?;
                     let last = last.min(editor.buffer.len());
                     if first == 0 || first > last {
                         return Ok(Number(1));
@@ -1198,9 +1265,25 @@ impl Editor {
                     _ => return Err(texts::LIST),
                 };
                 let at = usize::from(name == b"setpos");
-                let row = list.get(at).map_or(Ok(0), Value::number)?;
+                if at == 0 {
+                    let whole = |value: &Value| matches!(value, Number(_) | Text(_));
+                    if list.len() < 2 || !list[..2].iter().all(whole) {
+                        return Err(INVALID);
+                    }
+                }
+                let row = match list.get(at) {
+                    // Only where it is an argument of its own.
+                    Some(Text(text)) if text == b"$" && given.len() > 1 && at == 0 => {
+                        self.buffer.rows() as i64
+                    }
+                    row => row.map_or(Ok(0), Value::number)?,
+                };
                 let col = list.get(at + 1).map_or(Ok(0), Value::number)?;
                 if row < 0 || col < 0 {
+                    if at == 0 {
+                        let about = row.min(col).to_string();
+                        return Err(self.blame(about.as_bytes(), "E475: Invalid argument:"));
+                    }
                     return Ok(Some(Number(-1)));
                 }
                 let (row, col) = (row as usize, col as usize);
@@ -1228,7 +1311,7 @@ impl Editor {
                         let done = self.buffer.mark(*mark, row, col.max(1) - 1);
                         Number(if done.is_ok() { 0 } else { -1 })
                     }
-                    _ => return Err("E474: Invalid argument"),
+                    _ => return Err(INVALID),
                 }
             }
             b"indent" => {
@@ -1270,7 +1353,8 @@ impl Editor {
             b"strwidth" => number(columns.width(&given[0].text()?)),
             b"strdisplaywidth" => {
                 let start = number_at(given, 1, 0)?.max(0) as usize;
-                number(columns.width_from(&given[0].text()?, start) - start)
+                let end = columns.width_from(&given[0].text()?, start);
+                number(end.saturating_sub(start))
             }
             b"getreg" | b"getregtype" => {
                 let register = match given.first() {
@@ -1280,11 +1364,11 @@ impl Editor {
                 if name == b"getreg" {
                     let text = self.register_text(register);
                     return Ok(Some(match number_at(given, 2, 0)? {
-                        0 => Text(text),
+                        0 => Text(of_line(&text)),
                         _ if text.is_empty() => Vec::new().into(),
                         _ => {
                             let text = text.strip_suffix(b"\n").unwrap_or(&text);
-                            texts_of(text.split(|&b| b == b'\n').map(<[u8]>::to_vec))
+                            texts_of(text.split(|&b| b == b'\n').map(of_line))
                         }
                     }));
                 }
@@ -1379,7 +1463,7 @@ impl Editor {
         if !name.is_ascii_alphanumeric() && !b"\"-*+_".contains(&name) {
             return Ok(Number(1));
         }
-        let lines = lines.into_iter().map(Line::from).collect();
+        let lines = lines.into_iter().map(one_line).collect();
         self.buffer.set_register(name, lines, shape);
         Ok(Number(0))
     }
@@ -1456,6 +1540,14 @@ impl Editor {
                 rows.extend(around.then_some((end, start.0)));
             }
         }
+        // Those on the other side of the cursor come only after the end of the text.
+        let fits = |place: (usize, usize), turn: usize| match (back, turn) {
+            (false, 0) => place > start || has(b'c') && place == start,
+            (true, 0) => place < start || has(b'c') && place == start,
+            (false, _) => place <= start,
+            (true, _) => place >= start,
+        };
+        let home = self.number;
         for (turn, (first, last)) in rows.into_iter().enumerate() {
             let mut row = first;
             loop {
@@ -1464,44 +1556,62 @@ impl Editor {
                     return Ok(None);
                 }
                 let mut hits = Vec::new();
+                // Measured: none starts inside another, counted from the start of the line.
                 let mut from = 0;
                 while let Some(found) = pattern.find_from(&self.buffer, row, from)? {
+                    self.checkpoint()?;
                     let place = if has(b'e') { found.to() } else { found.from() };
                     let mut place = (place.row, place.col);
                     if has(b'e') && place.1 > 0 {
                         let line = self.buffer.line(place.0).unwrap_or_default();
                         let before = line[..place.1.min(line.len())].units().next_back();
                         place.1 -= before.map_or(0, |unit| unit.width());
+                    } else if has(b'e') && place.0 > found.from().row {
+                        // The match ends with the end of the line before.
+                        let line = self.buffer.line(place.0 - 1).unwrap_or_default();
+                        let last = line.units().next_back().map_or(0, |unit| unit.width());
+                        place = (place.0 - 1, line.len() - last);
                     }
                     let group = (1..10)
                         .find(|&n| found.groups[n].is_some())
                         .map_or(1, |n| n + 1);
-                    hits.push((place.0, place.1, group));
+                    if fits(place, turn) {
+                        let hit = (place.0, place.1, group);
+                        if back {
+                            hits.push(hit);
+                        } else if !self.is_skipped(skip, hit, out)? {
+                            hits.push(hit);
+                            break;
+                        }
+                    } else if back && turn == 0 && !has(b'e') && place.0 == row {
+                        // Those behind it are even farther.
+                        break;
+                    }
+                    if self.number != home || row > self.buffer.rows() {
+                        // The expression took the line away, or went to another file.
+                        return Ok(None);
+                    }
                     let line = self.buffer.line(row).unwrap_or_default();
-                    let next = if found.from().row == row {
-                        found.from().col
-                    } else {
-                        line.len()
-                    };
-                    match line.get(next..).and_then(|rest| rest.units().next()) {
-                        Some(unit) => from = next + unit.width(),
+                    let (first, end) = (found.from(), found.to());
+                    if first.row != row || end.row != row {
+                        break;
+                    }
+                    let rest = line.get(end.col..).unwrap_or_default();
+                    match rest.units().next() {
+                        Some(_) if end.col > first.col => from = end.col,
+                        Some(unit) => from = end.col + unit.width(),
                         None => break,
                     }
                 }
-                // Those on the other side of the cursor come only after the end of the text.
-                let here = |hit: &(usize, usize, usize)| (hit.0, hit.1);
-                hits.retain(|hit| match (back, turn) {
-                    (false, 0) => here(hit) > start || has(b'c') && here(hit) == start,
-                    (true, 0) => here(hit) < start || has(b'c') && here(hit) == start,
-                    (false, _) => here(hit) <= start,
-                    (true, _) => here(hit) >= start,
-                });
-                if back {
-                    hits.reverse();
-                }
-                for hit in hits {
-                    if self.is_skipped(skip, hit, out)? {
+                for hit in hits.into_iter().rev() {
+                    if back && self.is_skipped(skip, hit, out)? {
+                        if self.number != home || hit.0 > self.buffer.rows() {
+                            return Ok(None);
+                        }
                         continue;
+                    }
+                    if self.number != home || hit.0 > self.buffer.rows() {
+                        return Ok(None);
                     }
                     if has(b's') && !has(b'n') {
                         let _ = self.buffer.mark(b'\'', start.0, start.1);
@@ -1515,6 +1625,9 @@ impl Editor {
                     break;
                 }
                 row = if back { row - 1 } else { row + 1 };
+                if row > self.buffer.rows() {
+                    return Ok(None);
+                }
             }
         }
         Ok(None)
@@ -1620,8 +1733,8 @@ impl Editor {
         let file = path_of(&first);
         Ok(Some(match name {
             b"filereadable" => {
-                let opens = fs::File::open(file).and_then(|file| file.metadata());
-                opens.is_ok_and(|meta| meta.is_file()).into()
+                // A pipe would wait for somebody to write to it.
+                (file.is_file() && fs::File::open(file).is_ok()).into()
             }
             b"filewritable" => {
                 let entry = bu_sys::Entry {
@@ -1681,7 +1794,17 @@ impl Editor {
                 texts_of(names)
             }
             b"readfile" => {
-                let data = fs::read(file).map_err(|_| self.blame(&first, NO_READING))?;
+                let mut open = fs::File::open(file).map_err(|_| self.blame(&first, NO_READING))?;
+                let mut data = Vec::new();
+                // One such as /dev/zero has no end.
+                loop {
+                    self.checkpoint()?;
+                    let part = io::Read::take(&mut open, 1 << 20).read_to_end(&mut data);
+                    if part.map_err(|_| self.blame(&first, NO_READING))? == 0 {
+                        break;
+                    }
+                    fits(data.len())?;
+                }
                 let binary = text_at(given, 1)?.contains(&b'b');
                 let mut lines: Vec<_> = data.split(|&b| b == b'\n').map(<[u8]>::to_vec).collect();
                 if !binary && lines.last().is_some_and(Vec::is_empty) {
@@ -1855,7 +1978,7 @@ impl Editor {
                 let now = now.unwrap_or_default().as_micros() as i64;
                 let from = given.first().map_or(Ok(0), span)?;
                 let to = given.get(1).map_or(Ok(now), span)?;
-                let left = to - from;
+                let left = to.saturating_sub(from);
                 vec![
                     Number(left.div_euclid(1_000_000)),
                     Number(left.rem_euclid(1_000_000)),
@@ -2187,6 +2310,9 @@ impl Editor {
                 let Some(shape) = all.iter().find(|shape| shape.id as i64 == id) else {
                     return Ok(Some(Number(0)));
                 };
+                if shape.current {
+                    return Ok(Some(Number(1)));
+                }
                 if shape.page != page {
                     let page = super::maps::TabCommand::Go(shape.page);
                     self.window_command(WindowCommand::Tab(page), out)?;
@@ -2284,8 +2410,8 @@ impl Editor {
                     _ => (b't', usize::try_from(given[0].number()?).ok()),
                 };
                 let Some(number) = number else {
-                    let about = given[0].text()?;
-                    return Err(self.blame(&about, NO_BUFFER));
+                    // Measured: that there is no such file or window is no error.
+                    return Ok(Some(Number(0)));
                 };
                 if let Some(option) = wanted.strip_prefix(b"&") {
                     let name = [b"l:", option].concat();
@@ -2402,11 +2528,13 @@ impl Editor {
                 } else {
                     b"m".to_vec()
                 };
+                self.not_drawing()?;
                 let keys = given[0].text()?;
                 self.keys_to_type.push((keys, !how.contains(&b'n')));
                 Number(0)
             }
             b"input" | b"getchar" | b"getcharstr" | b"confirm" => {
+                self.not_drawing()?;
                 self.say_pending(out)?;
                 let Some(asker) = self.asker.clone().filter(|_| self.ask) else {
                     return Ok(Some(match name {
@@ -2414,7 +2542,7 @@ impl Editor {
                         _ => Number(0),
                     }));
                 };
-                match name {
+                let answer = match name {
                     b"input" => {
                         let question = given[0].text()?;
                         let text = asker.read(&question, &text_at(given, 1)?);
@@ -2424,17 +2552,25 @@ impl Editor {
                     b"confirm" => Number(self.confirmed(&*asker, given)?),
                     _ if number_at(given, 0, -1)? == 1 => Number(0),
                     _ => {
-                        let key = asker.key();
+                        let key = asker.key(number_at(given, 0, -1)? == -1);
                         let plain = std::str::from_utf8(&key).ok().and_then(|key| {
                             let mut all = key.chars();
                             all.next().filter(|_| all.next().is_none())
                         });
                         match plain.filter(|_| name == b"getchar") {
                             Some(c) => Number(u32::from(c).into()),
+                            None if key.is_empty() && name == b"getchar" => Number(0),
                             None => Text(key),
                         }
                     }
+                };
+                if asker.stopped() {
+                    // Ctrl-C ends all that runs, or else nobody can answer any more.
+                    self.checkpoint()?;
+                    self.aborted = true;
+                    return Err(super::REFUSED);
                 }
+                answer
             }
             _ => return Ok(None),
         }))
@@ -2531,7 +2667,7 @@ impl Editor {
         keys.extend(b": ");
         // The first letter is for Enter.
         let mut order = letters.clone();
-        if let Some(at) = usize::try_from(usual - 1)
+        if let Some(at) = usize::try_from(usual.saturating_sub(1))
             .ok()
             .filter(|&at| at < order.len())
         {
@@ -2641,7 +2777,9 @@ fn span(value: &Value) -> Result<i64> {
         return Err(texts::LIST);
     };
     match &list.items.borrow()[..] {
-        [seconds, rest] => Ok(texts::whole(seconds)? * 1_000_000 + texts::whole(rest)?),
+        [seconds, rest] => Ok(texts::whole(seconds)?
+            .saturating_mul(1_000_000)
+            .saturating_add(texts::whole(rest)?)),
         _ => Err("E474: Invalid argument"),
     }
 }

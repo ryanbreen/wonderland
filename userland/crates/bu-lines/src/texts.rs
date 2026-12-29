@@ -2,7 +2,11 @@
 //! manual, builtin.txt.
 use super::{
     columns::Columns,
-    value::{constant, digits, folded, number_of, parsed, Shared, Special, Value, FLOAT_NUMBER},
+    expression::{place_of, OUTSIDE},
+    value::{
+        constant, counted, digits, fits, folded, number_of, parsed, still_wanted, Shared, Special,
+        Value, FLOAT_NUMBER, MOST_NESTED, TOO_LARGE as LONG_RANGE,
+    },
     Result,
 };
 use bu_bytes::{ByteSlice, Unit};
@@ -17,7 +21,6 @@ const FEW_FOR_FORMAT: &str = "E766: Insufficient arguments for printf()";
 const MANY_FOR_FORMAT: &str = "E767: Too many arguments for printf()";
 const NO_STRIDE: &str = "E726: Stride is zero";
 const START_PAST: &str = "E727: Start past end";
-const LONG_RANGE: &str = "E1510: Value too large";
 const NO_DIRECTION: &str = "E475: Invalid argument: the direction of trim() is 0, 1, or 2";
 const UNEVEN: &str = "E475: Invalid argument: the two texts of tr() are not equally long";
 const NOT_JSON: &str = "E491: JSON decode error at";
@@ -126,9 +129,9 @@ fn in_text(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
             }
             b"slice" => {
                 let whole = |last: i64| -> Result<(i64, i64)> {
-                    let at = |n: i64| if n < 0 { n + last } else { n };
-                    let (start, end) = (at(number(1, 0)?).max(0), at(number(2, last)?));
-                    Ok((start, end.min(last) - start))
+                    let at = |n: i64| counted(n, last as usize).clamp(0, last);
+                    let (start, end) = (at(number(1, 0)?), at(number(2, last)?));
+                    Ok((start, end - start))
                 };
                 match &given[0] {
                     Value::List(list) => {
@@ -173,6 +176,7 @@ fn in_text(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
                 for (i, item) in list_of(&given[0])?.iter().enumerate() {
                     out.extend_from_slice(if i > 0 { &between } else { b"" });
                     out.extend(item.echoed()?);
+                    fits(out.len())?;
                 }
                 Text(out)
             }
@@ -333,7 +337,7 @@ fn in_text(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
             b"simplify" => Text(simplified(&text(0)?)),
             b"json_encode" => {
                 let mut out = Vec::new();
-                encode(&given[0], &mut out)?;
+                encode(&given[0], &mut Vec::new(), &mut out)?;
                 Text(out)
             }
             b"json_decode" => {
@@ -435,7 +439,7 @@ fn formatted(given: &[Value]) -> Result<Vec<u8>> {
         };
         let mut width = size(&mut rest, &mut given)?;
         if width < 0 {
-            (left, width) = (true, -width);
+            (left, width) = (true, width.saturating_neg());
         }
         let most = match rest.strip_prefix(b".") {
             Some(tail) => {
@@ -765,24 +769,22 @@ fn of_lists(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
                 if count > i128::from(MOST) {
                     return Err(LONG_RANGE);
                 }
-                let count = if past { 0 } else { count as i64 };
-                (0..count)
-                    .map(|n| Number(start + n * step))
-                    .collect::<Vec<_>>()
-                    .into()
+                let mut next = Some(start).filter(|_| !past);
+                let mut all = Vec::with_capacity(if past { 0 } else { count as usize });
+                while let Some(n) = next.filter(|&n| if step > 0 { n <= end } else { n >= end }) {
+                    all.push(Number(n));
+                    next = n.checked_add(step);
+                }
+                all.into()
             }
             b"index" => {
                 let items = list_of(&given[0])?;
-                let start = number_at(given, 2, 0)?;
-                let start = if start < 0 {
-                    start + items.len() as i64
-                } else {
-                    start
-                }
-                .max(0);
+                let start = counted(number_at(given, 2, 0)?, items.len());
+                // Measured: nothing is found from before the first one.
+                let start = usize::try_from(start).unwrap_or(usize::MAX);
                 let any_case = number_at(given, 3, 0)? != 0;
                 let mut found = -1;
-                for (at, item) in items.iter().enumerate().skip(start as usize) {
+                for (at, item) in items.iter().enumerate().skip(start) {
                     if same(item, &given[1], any_case)? {
                         found = at as i64;
                         break;
@@ -808,14 +810,12 @@ fn of_lists(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
                         return Ok(Some(Number(count)));
                     }
                     Value::List(list) => {
-                        let start = number_at(given, 3, 0)?;
                         let items = list.items.borrow();
-                        let start = if start < 0 {
-                            start + items.len() as i64
-                        } else {
-                            start
+                        let start = match given.get(3) {
+                            None => 0,
+                            Some(start) => place_of(start.number()?, items.len()).ok_or(OUTSIDE)?,
                         };
-                        items.iter().skip(start.max(0) as usize).cloned().collect()
+                        items[start..].to_vec()
                     }
                     Value::Dict(dict) => dict.items.borrow().values().cloned().collect(),
                     _ => return Err(EITHER),
@@ -829,7 +829,7 @@ fn of_lists(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
             b"flattennew" | b"flatten" => {
                 let depth = number_at(given, 1, i64::MAX)?;
                 let mut out = Vec::new();
-                flatten(&list_of(&given[0])?, depth, &mut out);
+                flatten(&list_of(&given[0])?, depth, &mut 0, &mut out)?;
                 match (name, &given[0]) {
                     (b"flatten", Value::List(list)) => {
                         list.open()?;
@@ -851,15 +851,9 @@ fn of_lists(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
             b"insert" => match &given[0] {
                 Value::List(list) => {
                     list.open()?;
-                    let mut items = list.items.borrow_mut();
-                    let (at, length) = (number_at(given, 2, 0)?, items.len() as i64);
-                    let place = if at < 0 { at + length } else { at };
-                    if !(0..=length).contains(&place) {
-                        return Err(super::expression::OUTSIDE);
-                    }
-                    items.insert(place as usize, given[1].clone());
-                    drop(items);
-                    list.moved(place as usize, 0, 1);
+                    let place = gap(number_at(given, 2, 0)?, list.items.borrow().len())?;
+                    list.items.borrow_mut().insert(place, given[1].clone());
+                    list.moved(place, 0, 1);
                     given[0].clone()
                 }
                 _ => return Err("E899: Argument of insert() must be a List or Blob"),
@@ -874,10 +868,10 @@ fn of_lists(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
                         list.open()?;
                         let more = more.items.borrow().clone();
                         let length = list.items.borrow().len();
-                        let at = number_at(given, 2, length as i64)?;
-                        let place = if at < 0 { at + length as i64 } else { at };
-                        let place = usize::try_from(place).ok().filter(|&at| at <= length);
-                        let place = place.ok_or(super::expression::OUTSIDE)?;
+                        if length.saturating_add(more.len()) > MOST as usize {
+                            return Err(LONG_RANGE);
+                        }
+                        let place = gap(number_at(given, 2, length as i64)?, length)?;
                         list.moved(place, 0, more.len());
                         list.items.borrow_mut().splice(place..place, more);
                     }
@@ -888,7 +882,9 @@ fn of_lists(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
                         } else {
                             b"force".to_vec()
                         };
-                        for (key, value) in more.items.borrow().clone() {
+                        // It can be the same dictionary.
+                        let more = more.items.borrow().clone();
+                        for (key, value) in more {
                             let there = dict.items.borrow().contains_key(&key);
                             match &how[..] {
                                 b"keep" if there => continue,
@@ -931,7 +927,8 @@ fn of_lists(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
                 }
                 Value::Dict(dict) => {
                     dict.open()?;
-                    let gone = dict.items.borrow_mut().remove(&given[1].text()?);
+                    let key = given[1].text()?;
+                    let gone = dict.items.borrow_mut().remove(&key);
                     gone.ok_or(super::expression::NO_KEY)?
                 }
                 _ => return Err(EITHER),
@@ -964,17 +961,30 @@ fn same(item: &Value, wanted: &Value, any_case: bool) -> Result<bool> {
     }
     item.compare(b"==", wanted, any_case)
 }
-fn flatten(items: &[Value], depth: i64, out: &mut Vec<Value>) {
+/// The place between the items of a list that a number of a script means.
+fn gap(n: i64, length: usize) -> Result<usize> {
+    let place = usize::try_from(counted(n, length)).ok();
+    let place = place.filter(|&place| place <= length);
+    place.ok_or(super::expression::OUTSIDE)
+}
+/// `steps` counts the items that this went over: a list that holds itself, or one that is in
+/// many others, has no end.
+fn flatten(items: &[Value], depth: i64, steps: &mut i64, out: &mut Vec<Value>) -> Result<()> {
+    still_wanted()?;
     for item in items {
+        *steps += 1;
+        if *steps > MOST {
+            return Err(LONG_RANGE);
+        }
         match item {
-            // A list that holds itself has no end.
-            Value::List(list) if depth > 0 && out.len() < MOST as usize => {
+            Value::List(list) if depth > 0 => {
                 let items = list.items.borrow().clone();
-                flatten(&items, depth.min(100) - 1, out);
+                flatten(&items, depth.min(MOST_NESTED as i64) - 1, steps, out)?;
             }
             item => out.push(item.clone()),
         }
     }
+    Ok(())
 }
 
 /// How sort() and uniq() compare two items without a function.
@@ -1036,11 +1046,22 @@ impl Order {
     }
 }
 
-fn encode(value: &Value, out: &mut Vec<u8>) -> Result<()> {
-    if out.len() > 1 << 30 {
-        return Err(LONG_RANGE);
+/// The JSON of a value. `above` has the lists and dictionaries that it is in. Measured: one
+/// that is in itself is empty there.
+fn encode(value: &Value, above: &mut Vec<*const ()>, out: &mut Vec<u8>) -> Result<()> {
+    fits(out.len())?;
+    let place = value.place();
+    let again = place.is_some_and(|place| above.contains(&place));
+    if place.is_some() {
+        still_wanted()?;
+        if above.len() >= MOST_NESTED {
+            return Err("E724: Variable nested too deep for displaying");
+        }
     }
+    above.extend(place);
     match value {
+        Value::List(_) if again => out.extend(b"[]"),
+        Value::Dict(_) if again => out.extend(b"{}"),
         Text(text) => {
             out.push(b'"');
             for c in String::from_utf8_lossy(text).chars() {
@@ -1058,28 +1079,20 @@ fn encode(value: &Value, out: &mut Vec<u8>) -> Result<()> {
             out.push(b'"');
         }
         Value::List(list) => {
-            let items = list
-                .items
-                .try_borrow_mut()
-                .map_err(|_| "E724: Variable nested too deep for displaying")?;
             out.push(b'[');
-            for (i, item) in items.iter().enumerate() {
+            for (i, item) in list.items.borrow().iter().enumerate() {
                 out.extend(if i > 0 { &b","[..] } else { b"" });
-                encode(item, out)?;
+                encode(item, above, out)?;
             }
             out.push(b']');
         }
         Value::Dict(dict) => {
-            let items = dict
-                .items
-                .try_borrow_mut()
-                .map_err(|_| "E724: Variable nested too deep for displaying")?;
             out.push(b'{');
-            for (i, (key, item)) in items.iter().enumerate() {
+            for (i, (key, item)) in dict.items.borrow().iter().enumerate() {
                 out.extend(if i > 0 { &b","[..] } else { b"" });
-                encode(&Text(key.clone()), out)?;
+                encode(&Text(key.clone()), above, out)?;
                 out.push(b':');
-                encode(item, out)?;
+                encode(item, above, out)?;
             }
             out.push(b'}');
         }
@@ -1090,6 +1103,9 @@ fn encode(value: &Value, out: &mut Vec<u8>) -> Result<()> {
         }),
         Value::Function(_) => return Err("E1161: Cannot json encode a func"),
         value => out.extend(value.text()?),
+    }
+    if place.is_some() {
+        above.pop();
     }
     Ok(())
 }

@@ -245,6 +245,8 @@ pub struct Visual {
     /// What selection a text was put over last.
     pub(crate) replaced: Option<Replaced>,
     pub(crate) expansion: usize,
+    /// Whether the last commands for a change of the mode were those of InsertEnter.
+    pub(crate) fired: bool,
     /// Where the search that is being typed starts, after Ctrl-G or Ctrl-T.
     pub(crate) search_start: Option<Pos>,
     /// What a command printed last, for g<.
@@ -1781,6 +1783,7 @@ impl Visual {
         self.repeating = true;
         for k in keys {
             self.raw_key(k, out);
+            self.fire_mode(out);
             if self.inserting && !self.said {
                 self.message.clear();
             }

@@ -131,8 +131,18 @@ pub(crate) struct Console {
     record: Option<File>,
     /// The next command leaves the text on the screen.
     pub stays: Cell<bool>,
+    /// What ended the last question: Ctrl-C, or that no answer can come any more.
+    cut: Cell<Cut>,
     /// The editor never stops for the shell.
     pub restricted: bool,
+}
+
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Cut {
+    #[default]
+    No,
+    ByUser,
+    Gone,
 }
 
 fn enter() -> io::Result<Display> {
@@ -181,13 +191,15 @@ impl Console {
             keys: keys.into(),
             record,
             stays: Cell::new(false),
+            cut: Cell::default(),
             restricted,
         }
     }
 
     /// The terminal and the screen, which start with the first use.
     pub fn parts(&self) -> io::Result<RefMut<'_, Parts>> {
-        let mut parts = self.parts.borrow_mut();
+        // Nothing asks while the screen is drawn, and a question that does gets no answer.
+        let mut parts = self.parts.try_borrow_mut().map_err(io::Error::other)?;
         let own = match parts.take() {
             Some(own) => own,
             None => {
@@ -258,6 +270,7 @@ impl Console {
 
     /// Ask something on the last rows of the screen. Vim's reference manual, :confirm.
     fn pick(&self, question: &[u8], keys: &str, letters: &[u8]) -> io::Result<Option<u8>> {
+        self.cut.set(Cut::No);
         let mut parts = self.parts()?;
         parts.tty.raw()?;
         parts.tty.discard_input()?;
@@ -281,21 +294,30 @@ impl Console {
                 Input::Key(key) => key,
                 Input::Signal(SIGINT | SIGQUIT) => {
                     parts.tty.raw()?;
+                    self.cut.set(Cut::ByUser);
                     return Ok(None);
                 }
                 Input::Signal(signal) => {
                     parts.signal = Some(signal);
+                    self.cut.set(Cut::Gone);
                     return Ok(None);
                 }
                 Input::Suspend => {
                     parts.suspend()?;
                     continue;
                 }
-                Input::Eof => return Ok(None),
+                Input::Eof => {
+                    self.cut.set(Cut::Gone);
+                    return Ok(None);
+                }
                 Input::Resize | Input::Timeout => continue,
             };
             match key {
-                Key::Escape | Key::Byte(3) => return Ok(None),
+                Key::Byte(3) => {
+                    self.cut.set(Cut::ByUser);
+                    return Ok(None);
+                }
+                Key::Escape => return Ok(None),
                 Key::Enter => return Ok(letters.first().copied()),
                 Key::Byte(b) if letters.contains(&b.to_ascii_lowercase()) => {
                     return Ok(Some(b.to_ascii_lowercase()));
@@ -308,6 +330,7 @@ impl Console {
     /// The next key, with some lines at the bottom of the screen and the cursor in a column of
     /// the last one. None is for the end of the program or of what is typed.
     fn next_key(&self, lines: &[Vec<u8>], col: usize) -> io::Result<Option<Key>> {
+        self.cut.set(Cut::No);
         let mut parts = self.parts()?;
         parts.tty.raw()?;
         loop {
@@ -323,20 +346,49 @@ impl Console {
             if let Some(display) = &mut parts.screen {
                 display.draw_at(rows, cols, &screen, rows, (col + 1).min(cols))?;
             }
-            match self.input(&mut parts, Duration::MAX, ESCAPE)? {
-                Input::Key(Key::Unknown(_)) => {}
-                Input::Key(key) => return Ok(Some(key)),
-                Input::Signal(SIGINT | SIGQUIT) => {
-                    parts.tty.raw()?;
-                    return Ok(Some(Key::Byte(3)));
+            let input = self.input(&mut parts, Duration::MAX, ESCAPE)?;
+            if let Some(key) = self.taken(&mut parts, input)? {
+                return Ok(key);
+            }
+        }
+    }
+    /// The key that came, or nothing for the end of all keys. None is for what is no key.
+    fn taken(&self, parts: &mut Parts, input: Input) -> io::Result<Option<Option<Key>>> {
+        match input {
+            Input::Key(Key::Unknown(_)) => return Ok(None),
+            Input::Key(Key::Byte(3)) => {}
+            Input::Key(key) => return Ok(Some(Some(key))),
+            Input::Signal(SIGINT | SIGQUIT) => parts.tty.raw()?,
+            Input::Signal(signal) => {
+                parts.signal = Some(signal);
+                self.cut.set(Cut::Gone);
+                return Ok(Some(None));
+            }
+            Input::Eof => {
+                self.cut.set(Cut::Gone);
+                return Ok(Some(None));
+            }
+            Input::Suspend => {
+                parts.suspend()?;
+                return Ok(None);
+            }
+            Input::Resize | Input::Timeout => return Ok(None),
+        }
+        self.cut.set(Cut::ByUser);
+        Ok(Some(Some(Key::Byte(3))))
+    }
+    /// A key that was typed already, if there is one.
+    fn typed_key(&self) -> io::Result<Option<Key>> {
+        self.cut.set(Cut::No);
+        let mut parts = self.parts()?;
+        loop {
+            match self.input(&mut parts, Duration::ZERO, ESCAPE)? {
+                Input::Timeout => return Ok(None),
+                input => {
+                    if let Some(key) = self.taken(&mut parts, input)? {
+                        return Ok(key);
+                    }
                 }
-                Input::Signal(signal) => {
-                    parts.signal = Some(signal);
-                    return Ok(None);
-                }
-                Input::Suspend => parts.suspend()?,
-                Input::Eof => return Ok(None),
-                Input::Resize | Input::Timeout => {}
             }
         }
     }
@@ -554,8 +606,26 @@ impl Asks for Console {
     fn read(&self, prompt: &[u8], text: &[u8]) -> Option<Vec<u8>> {
         bu_lines::rest(|_| self.line(prompt, text)).unwrap_or(None)
     }
-    fn key(&self) -> Vec<u8> {
-        let key = bu_lines::rest(|_| self.next_key(&[], 0)).unwrap_or(None);
+    fn stopped(&self) -> bool {
+        match self.cut.take() {
+            Cut::No => false,
+            Cut::Gone => true,
+            Cut::ByUser => {
+                // From here on it is as if Ctrl-C had come while the commands ran.
+                let _ = bu_sys::process::kill(std::process::id() as i32, SIGINT);
+                true
+            }
+        }
+    }
+    fn key(&self, wait: bool) -> Vec<u8> {
+        let key = match wait {
+            true => bu_lines::rest(|_| self.next_key(&[], 0)),
+            false => self.typed_key(),
+        };
+        let key = key.unwrap_or_else(|_| {
+            self.cut.set(Cut::Gone);
+            None
+        });
         let mut bytes = Vec::new();
         if let Some(key) = key {
             crate::typing::encode(&key, &mut bytes);

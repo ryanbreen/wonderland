@@ -1,9 +1,10 @@
 //! The formats of statusline, rulerformat, and tabline: Vim's reference manual, statusline.
-use crate::Result;
+use crate::{locks::Lock, Result};
 
 pub(crate) const ILLEGAL: &str = "Illegal character";
 pub(crate) const UNCLOSED: &str = "Unclosed expression sequence";
 pub(crate) const UNBALANCED: &str = "Unbalanced groups";
+const TOO_MANY: &str = "Too many groups in each other";
 /// The items that show something of the text. Those for a quickfix list, a preview, a keymap,
 /// a help file, or a file type show nothing, because there are none of these here.
 const FIELDS: &[u8] = b"fFtmMrRhHwWyYqknlLcvVpPbBoOa";
@@ -47,7 +48,7 @@ pub struct Size {
 
 /// Read a format, or say what is wrong with it.
 pub fn parse(format: &[u8]) -> Result<Vec<Item>> {
-    items(&mut &format[..], false)
+    items(&mut &format[..], 0)
 }
 impl crate::Editor {
     /// The items of an option that has a format, or an expression that makes one after "%!".
@@ -70,12 +71,27 @@ impl crate::Editor {
     /// these.
     pub fn format_now(&mut self, option: &str) -> Result<Vec<Item>> {
         let value = self.value(option).to_vec();
-        let items = self.format_of(&value)?;
-        self.filled(items, 0)
+        // Nothing of what the expressions do shows, but for the variables that they set.
+        let place = (self.buffer.dot, self.cursor, self.went, self.view);
+        let state = (self.typed, self.moved, self.jumped, self.loaded);
+        let (starts, note) = (self.starts, std::mem::take(&mut self.note));
+        let (redrawn, asker) = (self.redrawn, self.asker.take());
+        let keys = self.keys_to_type.len();
+        let items = self.locked(Lock::Drawing, |editor| {
+            let items = editor.format_of(&value)?;
+            editor.filled(items, 0)
+        });
+        self.keys_to_type.truncate(keys);
+        (self.redrawn, self.asker) = (redrawn, asker);
+        (self.starts, self.note) = (starts, note);
+        (self.typed, self.moved, self.jumped, self.loaded) = state;
+        (self.buffer.dot, self.cursor, self.went, self.view) = place;
+        items
     }
     fn filled(&mut self, items: Vec<Item>, depth: usize) -> Result<Vec<Item>> {
         let mut all = Vec::with_capacity(items.len());
         for item in items {
+            self.checkpoint()?;
             match item {
                 Item::Value(expression, size) => {
                     all.push(Item::Value(self.text_of(&expression)?, size));
@@ -100,7 +116,15 @@ impl crate::Editor {
 /// How many formats can come out of each other.
 const DEEPEST: usize = 10;
 
-fn items(rest: &mut &[u8], inside: bool) -> Result<Vec<Item>> {
+/// How many groups can be in each other.
+const MOST_GROUPS: usize = 100;
+
+/// Read items to the end, or in a group, to the end of that.
+fn items(rest: &mut &[u8], groups: usize) -> Result<Vec<Item>> {
+    if groups > MOST_GROUPS {
+        return Err(TOO_MANY);
+    }
+    let inside = groups > 0;
     let mut found = Vec::new();
     while let Some((&b, tail)) = rest.split_first() {
         *rest = tail;
@@ -132,17 +156,19 @@ fn items(rest: &mut &[u8], inside: bool) -> Result<Vec<Item>> {
             b'%' => Item::Text(b"%".to_vec()),
             b'=' => Item::Spread,
             b'<' => Item::Cut,
-            b'(' => Item::Group(items(rest, true)?, size),
+            b'(' => Item::Group(items(rest, groups + 1)?, size),
             b')' if inside => return Ok(found),
             b')' => return Err(UNBALANCED),
             // One whose value is another format, and one that is a call of a function.
             b'{' if rest.starts_with(b"%") => {
-                let end = rest
-                    .windows(2)
-                    .position(|part| part == b"%}")
-                    .ok_or(UNCLOSED)?;
-                let expression = rest[1..end].to_vec();
-                *rest = &rest[end + 2..];
+                let tail = &rest[1..];
+                let mut parts = tail.windows(2);
+                let Some(end) = parts.position(|part| part == b"%}") else {
+                    // Measured: in %{%} the bracket is one too many.
+                    return Err(if tail == b"}" { ILLEGAL } else { UNCLOSED });
+                };
+                let expression = tail[..end].to_vec();
+                *rest = &tail[end + 2..];
                 Item::Format(expression)
             }
             b'{' => {

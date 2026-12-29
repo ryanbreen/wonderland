@@ -554,11 +554,15 @@ impl Editor {
                 b" already exists, add ! to replace it",
             ]
             .concat(),
+            super::functions::IN_USE | super::functions::STAYS => {
+                [&text[..], b" ", detail, b": It is in use"].concat()
+            }
             super::script::SAID => detail.to_vec(),
             super::script::BAD_EXPRESSION if !detail.is_empty() => {
                 [&text[..], b": \"", detail, b"\""].concat()
             }
             super::script::BAD_INNER => [&text[..], b": \"", detail, b"\""].concat(),
+            super::value::CONSTANT if !detail.is_empty() => [&text[..], b" of ", detail].concat(),
             super::script::THROWN => match self.thrown.take() {
                 // One that was made from an error is that error again.
                 Some(Thrown {

@@ -7,7 +7,7 @@ use super::{
     functions::{defines, word_of, Lines},
     more, read_line, seen,
     startup::Source,
-    value::{List, Value},
+    value::{fits, fits_items, List, Value},
     Editor, Input, Result, WRITE,
 };
 use bu_bytes::{ByteSlice, Unit};
@@ -259,7 +259,7 @@ impl Word {
     }
 }
 /// The whole name of a command, for an exception.
-fn full_name(line: &[u8]) -> Vec<u8> {
+pub(crate) fn full_name(line: &[u8]) -> Vec<u8> {
     let line = super::unmodified(line);
     let line = super::commands::after_address(line).unwrap_or(line);
     let (word, _) = word_of(line);
@@ -639,12 +639,12 @@ impl Editor {
                 return result;
             }
             Word::EchoMessage => {
-                let text = self.texts_joined(args, next, out)?;
+                let text = self.texts_joined(args, next, true, out)?;
                 self.messages.push(text.clone());
                 return self.echo(&text, false, out);
             }
             Word::EchoError => {
-                let text = self.texts_joined(args, next, out)?;
+                let text = self.texts_joined(args, next, true, out)?;
                 return Err(self.blame(&text, SAID));
             }
             Word::EchoLook => {
@@ -655,7 +655,7 @@ impl Editor {
                 self.echo_look = (!none).then(|| name.to_vec());
             }
             Word::Execute => {
-                let text = self.texts_joined(args, next, out)?;
+                let text = self.texts_joined(args, next, false, out)?;
                 if let Some((first, rest)) = split_function(&text) {
                     let mut rest = rest;
                     return self
@@ -1040,18 +1040,20 @@ impl Editor {
             }
         }
         let value = self.whole_value(&text, out)?;
-        let all = match value {
-            Value::List(list) => {
-                let texts: Result<Vec<_>> = list.items.borrow().iter().map(Value::text).collect();
-                texts?
-            }
-            value => {
-                let text = value.text()?;
-                let text = text.strip_suffix(b"\n").unwrap_or(&text);
-                text.split(|&b| b == b'\n').map(<[u8]>::to_vec).collect()
-            }
-        };
-        Ok(all.into_iter().map(Into::into).collect())
+        // Measured: a newline ends a line of the text also in an item of a list.
+        let texts = match value {
+            Value::List(list) => list.items.borrow().iter().map(Value::laid).collect(),
+            value => value.laid().map(|mut text| {
+                text.pop_if(|b| *b == b'\n');
+                vec![text]
+            }),
+        }?;
+        if texts.is_empty() {
+            // Measured: a list without items has an empty text.
+            return Ok(vec![Vec::new().into()]);
+        }
+        let lines = texts.iter().flat_map(|text| text.split(|&b| b == b'\n'));
+        Ok(lines.map(|line| line.to_vec().into()).collect())
     }
     /// Forget a question that a command asked.
     fn give_up_answers(&mut self) {
@@ -1090,12 +1092,17 @@ impl Editor {
         &mut self,
         args: &'a [u8],
         next: &mut Option<&'a [u8]>,
+        shows: bool,
         out: &mut dyn Write,
     ) -> Result<Vec<u8>> {
         let mut text = Vec::new();
         for (i, value) in self.values(args, next, out)?.iter().enumerate() {
             text.extend(if i > 0 { &b" "[..] } else { b"" });
-            text.extend(value.echoed()?);
+            text.extend(match shows {
+                true => value.echoed()?,
+                false => value.text()?,
+            });
+            super::value::fits(text.len())?;
         }
         Ok(text)
     }
@@ -1224,6 +1231,7 @@ impl Editor {
                     _ => error,
                 })?;
                 let new = new.items.borrow().clone();
+                fits_items(list.items.borrow().len().saturating_add(new.len()))?;
                 list.items.borrow_mut().extend(new);
                 return Ok(());
             }
@@ -1238,7 +1246,9 @@ impl Editor {
                 if matches!(old.kind(), 2..=4) {
                     return Err(self.blame(sign, WRONG_SIGN));
                 }
-                Text([old.text()?, value.text()?].concat())
+                let (old, new) = (old.text()?, value.text()?);
+                fits(old.len().saturating_add(new.len()))?;
+                Text([old, new].concat())
             }
         };
         match place {
@@ -1496,31 +1506,53 @@ impl Editor {
     /// The commands of a loop or a function that a person types, or a script of ex -s has, up to
     /// its end: all its lines, or None if the line has all of it.
     pub(crate) fn whole_block(&mut self, line: &[u8], input: &mut Input<'_>) -> Option<Lines> {
-        let opens = |line: &[u8]| {
-            let mut depth = 0i32;
-            for part in line.split(|&b| b == b'|') {
-                match Word::of(word_of(part).0) {
-                    Some(Word::For | Word::While | Word::Try) => depth += 1,
-                    Some(Word::EndFor | Word::EndWhile | Word::EndTry) => depth -= 1,
-                    _ => {}
-                }
-            }
-            depth
-        };
         if !self.options.ex || self.skips() {
             return None;
         }
-        let mut depth = opens(line);
+        let mut depth = self.blocks_in(line);
         if depth <= 0 {
             return None;
         }
         let mut lines = vec![(1, line.to_vec())];
+        // The end of the text that a :let has in the lines after it.
+        let mut end: Option<(Vec<u8>, bool)> = None;
         while depth > 0 {
             let line = read_line(input.text()).ok().flatten()?;
-            depth += opens(&line);
+            match &end {
+                Some((marker, trims)) if ends_there(&line, marker, *trims) => end = None,
+                Some(_) => {}
+                None => {
+                    depth += self.blocks_in(&line);
+                    let (name, args) = word_of(&line);
+                    if matches!(Word::of(name), Some(Word::Let | Word::Constant)) {
+                        let marker = heredoc(args).and_then(|at| marker_of(&args[at..]).ok());
+                        end = marker.map(|(marker, _, trims)| (marker, trims));
+                    }
+                }
+            }
             lines.push((lines.len() + 1, line));
         }
         Some(lines)
+    }
+    /// How many blocks that go over lines a line opens, less those that it ends.
+    fn blocks_in(&mut self, line: &[u8]) -> i32 {
+        let steps = |line: &[u8]| match Word::of(word_of(line).0) {
+            Some(Word::For | Word::While | Word::Try) => 1,
+            Some(Word::EndFor | Word::EndWhile | Word::EndTry) => -1,
+            _ => 0,
+        };
+        if line.split(|&b| b == b'|').all(|part| steps(part) == 0) {
+            return 0;
+        }
+        // A bar can be a part of a command, and then no other one starts there.
+        let detail = std::mem::take(&mut self.detail);
+        let (mut depth, mut rest) = (0, Some(line));
+        while let Some(line) = rest {
+            depth += steps(line);
+            rest = self.rest_of(line);
+        }
+        self.detail = detail;
+        depth
     }
 }
 

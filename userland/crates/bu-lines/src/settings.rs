@@ -761,6 +761,7 @@ impl Editor {
         args: &[u8],
         out: &mut dyn Write,
     ) -> Result<()> {
+        self.not_drawing()?;
         let before = (self.local(), self.buffer.form);
         let own = (self.unlisted, self.buffer.before_binary);
         let saved = self.buffer.what_is_saved();
@@ -1069,6 +1070,7 @@ impl Editor {
     }
     /// Fail if the option modifiable keeps the text as it is.
     pub fn modifiable(&self) -> Result<()> {
+        self.unlocked()?;
         match self.flag("modifiable") {
             true => Ok(()),
             false => Err(UNMODIFIABLE),
@@ -1288,6 +1290,7 @@ impl Editor {
                     b'^' => old.saturating_mul(n),
                     _ => n,
                 };
+                let n = n.clamp(-(MOST as isize), MOST as isize);
                 if key == "scrolljump" && n < -100 {
                     return Err("E49: Invalid scroll size");
                 }
@@ -1440,6 +1443,7 @@ impl Editor {
     /// Give an option a value of a script, as :let does. The name can have the letter of a
     /// scope.
     pub(crate) fn set_value(&mut self, name: &[u8], value: &Value) -> Result<()> {
+        self.not_drawing()?;
         let (scope, name) = match name {
             [b'g', b':', name @ ..] => (Scope::Global, name),
             [b'l', b':', name @ ..] => (Scope::Local, name),
@@ -1470,6 +1474,7 @@ impl Editor {
     }
 
     pub(crate) fn set_number(&mut self, key: &'static str, n: usize) -> Result<()> {
+        let n = n.min(MOST);
         let sizes = ["cmdwinheight", "winheight", "winwidth", "scroll"];
         if n == 0 && (sizes.contains(&key) || matches!(key, "tabstop" | "numberwidth")) {
             return Err("Expected positive number");
@@ -1511,6 +1516,8 @@ impl Editor {
     }
 }
 
+/// The largest number of an option, so that two of them can be added wherever they are used.
+const MOST: usize = 1 << 40;
 /// Options whose value is letters, each of them for something.
 const LETTERS: &[&str] = &["formatoptions", "shortmess"];
 /// The letters of formatoptions that do something here.

@@ -1031,8 +1031,10 @@ impl Editor {
     ) -> Result<()> {
         // A no that was said before is about another write.
         self.declined = false;
-        if arg.is_empty() || cmd == b'f' {
+        if arg.is_empty() {
             self.not_aside()?;
+        } else if cmd == b'f' {
+            self.can_leave()?;
         }
         // Decide whether this is a shell command before expanding a
         // pathname. The current file's name may itself begin with '!'.

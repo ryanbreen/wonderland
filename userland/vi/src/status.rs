@@ -53,6 +53,10 @@ impl Shown {
 pub(crate) fn show(items: &[Item], columns: usize, value: &dyn Fn(&Key<'_>) -> Value) -> Shown {
     let mut line = Line::default();
     line.put(items, value);
+    // As in a line of the text, a line break of a value is a zero byte.
+    for b in line.text.iter_mut().filter(|b| **b == b'\n') {
+        *b = 0;
+    }
     let cells = PLAIN.width(&line.text);
     if cells > columns {
         line.cut(columns, cells);

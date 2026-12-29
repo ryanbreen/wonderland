@@ -135,19 +135,25 @@ impl Editor {
             }
             Modifier::Silent if self.capturing => {
                 let muted = self.muted;
-                self.muted |= bang;
+                if bang {
+                    self.muted = Some(self.trying);
+                }
                 let result = self.single_with(rest, next, input, out);
                 self.muted = muted;
-                match bang && result != Err(THROWN) {
-                    true => Ok(()),
-                    false => result,
+                match result {
+                    Err(error) if bang && (error != THROWN || self.trying == 0) => {
+                        self.pass_over(error, out)
+                    }
+                    result => result,
                 }
             }
             Modifier::Silent => {
                 self.say_pending(out)?;
                 let earlier = std::mem::take(&mut self.note);
                 let muted = self.muted;
-                self.muted |= bang;
+                if bang {
+                    self.muted = Some(self.trying);
+                }
                 let before = std::mem::replace(&mut self.hushing, true);
                 let loud = std::mem::take(&mut self.loud);
                 self.hushing = before;
@@ -173,9 +179,10 @@ impl Editor {
                 let shown = written.again(|| out.write_all(&loud));
                 shown.map_err(|_| WRITE)?;
                 match result {
-                    Err(error) if bang && !self.waits() && error != THROWN => {
-                        self.explain(error);
-                        Ok(())
+                    Err(error)
+                        if bang && !self.waits() && (error != THROWN || self.trying == 0) =>
+                    {
+                        self.pass_over(error, out)
                     }
                     result => result,
                 }

@@ -1523,3 +1523,94 @@ fn what_a_yaml_text_and_a_shell_script_say_stays() {
     let want = "if a; then\n    let n+=1; cat <<EOF\nb\n  c\nEOF\n    d\nfi\n";
     assert_eq!(reindented("sh", text), want);
 }
+
+/// A status line, a tab line, or a ruler can call functions that change what it is drawn from.
+#[test]
+fn a_line_of_the_screen_changes_nothing() {
+    for option in [
+        "statusline=%{S()}",
+        "statusline=%{%S()%}",
+        "rulerformat=%{S()}",
+        "tabline=%!S()",
+    ] {
+        let mut vi = edit(
+            b"one\ntwo\nthree",
+            b":set hidden laststatus=2 showtabline=2 ruler\r",
+        );
+        let script = [
+            "function! S()",
+            "  for l in g:lines",
+            "    silent! execute l",
+            "  endfor",
+            "  return 'drawn'",
+            "endfunction",
+            "let g:lines = ['call setline(1, 5)', '1delete', 'normal! x', 'normal! ggdG', 'undo', 'split', 'new']",
+            "let g:lines += ['edit! vi-no-file', 'enew!', 'quit!', 'bdelete!', 'tabnew', 'set ts=3', 'let &sw=1']",
+            "let g:lines += ['call getchar(0)', 'call cursor(3, 2)', 'call search(\"three\")', '2', 'call feedkeys(\"dd\")']",
+            "let g:lines += ['call winrestview({\"topline\": 3})', 'wincmd s', 'startinsert', 'stopinsert', 'redraw']",
+        ];
+        let mut lines = script.join("\n").into_bytes();
+        lines.push(b'\n');
+        let path = std::env::temp_dir().join(format!("vi-drawn-{}", std::process::id()));
+        std::fs::write(&path, &lines).unwrap();
+        press(
+            &mut vi,
+            format!(":source {}\r:set {option}\r", path.display()).as_bytes(),
+        );
+        std::fs::remove_file(&path).unwrap();
+        press(&mut vi, b"lx");
+        // The insertion point stays while the arrow keys move it.
+        press(&mut vi, b"iab\x1bjA");
+        for key in [
+            Key::Left,
+            Key::Left,
+            Key::Byte(b'c'),
+            Key::Right,
+            Key::Byte(b'd'),
+        ] {
+            vi.key(key, &mut io::sink());
+            vi.frame(24, 40);
+        }
+        assert_eq!(
+            vi.editor.buffer.bytes(),
+            b"oabe\ntcwdo\nthree\n",
+            "{option}"
+        );
+        assert_eq!((vi.windows.count(), vi.editor.number()), (1, 1), "{option}");
+        assert_eq!((vi.editor.num("tabstop"), vi.pos.row), (8, 2), "{option}");
+        let drawn = vi.frame(24, 40).0.concat();
+        assert!(drawn.windows(5).any(|part| part == b"drawn"), "{option}");
+    }
+}
+
+/// Control characters of a value do not reach the terminal, and wrong formats show nothing.
+#[test]
+fn the_values_of_a_ruler_show_as_text() {
+    for value in ["\\\"a\\\\e[31mb\\\\nc\\\"", "\\\"a\\\\x9bb\\\""] {
+        for option in ["rulerformat", "statusline"] {
+            let mut vi = edit(b"one", b":set ruler\r");
+            press(&mut vi, format!(":set {option}=%{{{value}}}\r").as_bytes());
+            press(&mut vi, b":set laststatus=2\r");
+            let without_ruler = vi.frame(24, 40).0.concat();
+            press(&mut vi, b":set laststatus=0\r");
+            for screen in [without_ruler, vi.frame(24, 40).0.concat()] {
+                assert!(
+                    !screen.windows(5).any(|part| part == b"\x1b[31m"),
+                    "{option}"
+                );
+                assert!(
+                    !screen.contains(&0x9b) && !screen.contains(&b'\n'),
+                    "{option}"
+                );
+            }
+        }
+    }
+    for format in ["%{%}", "%{%%}", "%{", "%(", &"%(".repeat(9000)] {
+        let mut vi = edit(b"one", b"");
+        press(
+            &mut vi,
+            format!(":set laststatus=2 statusline={format}\rx").as_bytes(),
+        );
+        assert_eq!(vi.editor.buffer.bytes(), b"ne\n");
+    }
+}

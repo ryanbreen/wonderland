@@ -325,7 +325,7 @@ const COMMANDS: &[(&str, usize, More)] = &[
     ("exusage", 3, More::Refused(HELP)),
     ("viusage", 3, More::Refused(HELP)),
     ("helpclose", 5, More::Nothing),
-    ("doautocmd", 4, More::Events(Events::Do)),
+    ("doautocmd", 2, More::Events(Events::Do)),
     ("doautoall", 7, More::Refused(SCRIPT)),
     ("delcommand", 4, More::Events(Events::NotOwn)),
     ("sandbox", 3, More::Refused(SCRIPT)),
@@ -794,7 +794,7 @@ impl More {
             self,
             More::Normal
                 | More::Refused(SCRIPT | LANGUAGE)
-                | More::Events(Events::Command | Events::Do | Events::Own)
+                | More::Events(Events::Command | Events::Own)
                 | More::Each(_)
                 | More::EachWindow
                 | More::Placed(_)
@@ -1221,9 +1221,20 @@ impl Editor {
                     hide: true,
                     ..Default::default()
                 };
-                let result = self.new_buffer(how, args.is_empty(), out);
+                let own =
+                    !args.is_empty() && self.number_of(&self.filename(&args)?) == Some(self.number);
+                let result = match own {
+                    true => Ok(()),
+                    false => self.new_buffer(how, args.is_empty(), out),
+                };
                 let result = result.and_then(|()| match &args[..] {
                     b"" => Ok(()),
+                    _ if own => {
+                        // The file is there already, and nothing leaves it.
+                        self.arrive_at((1, 0));
+                        self.note = self.describe();
+                        Ok(())
+                    }
                     _ => {
                         self.by_number = by_number;
                         let new = self.number;
@@ -1298,14 +1309,17 @@ impl Editor {
                     _ => 0,
                 };
                 size = &size[usize::from(sign != 0)..];
-                let given = number(&mut size)?;
-                if !size.is_empty() {
+                if !size.iter().all(u8::is_ascii_digit) {
                     return Err("Invalid argument");
                 }
-                let size = match given {
+                // A window that is too large gets what there is.
+                let given = super::value::number_of(size) as usize;
+                let size = match Some(given).filter(|_| !size.is_empty()) {
                     None if sign == 0 => Size::Most,
                     Some(size) if sign == 0 => Size::Exactly(size),
-                    size => Size::More(sign * size.unwrap_or(1) as isize),
+                    size => {
+                        Size::More(sign * isize::try_from(size.unwrap_or(1)).unwrap_or(isize::MAX))
+                    }
                 };
                 let (across, window) = (self.shape.1, range.map(|r| r.1));
                 let command = WindowCommand::Resize {
@@ -1369,7 +1383,7 @@ impl Editor {
             More::WriteNext => {
                 self.file_command(b'X', None, args, bang, out)?;
                 let count = range.map_or(1, |r| r.1);
-                return self.go_to_argument(self.index + count, bang, out);
+                return self.go_to_argument(self.index.saturating_add(count), bang, out);
             }
             More::WritePrevious => {
                 self.file_command(b'X', None, args, bang, out)?;
@@ -1545,6 +1559,7 @@ impl Editor {
         if let Some((lo, hi)) = range.filter(|_| !self.buffer.is_empty()) {
             self.buffer.check(lo, hi)?;
         }
+        self.types_keys()?;
         if self.typist.is_none() {
             return Err("Recursive use of :normal");
         }
@@ -1583,8 +1598,15 @@ impl Editor {
         (self.gave_up, self.failed) = (true, true);
         false
     }
+    /// Keep an exception for the command that led here, if some commands try that one.
+    pub fn keep_thrown(&mut self, error: &'static str) -> Result<()> {
+        match error == super::script::THROWN && self.thrown_by_keys().is_err() {
+            true => Ok(()),
+            false => Err(error),
+        }
+    }
     /// What keys threw, for the command that typed them.
-    fn thrown_by_keys(&mut self) -> Result<()> {
+    pub(crate) fn thrown_by_keys(&mut self) -> Result<()> {
         match self.thrown {
             Some(_) if self.trying > 0 => Err(super::script::THROWN),
             _ => Ok(()),

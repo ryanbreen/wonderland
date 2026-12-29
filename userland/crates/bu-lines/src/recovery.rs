@@ -686,7 +686,7 @@ impl Editor {
 
     /// Take up the edits of a file that were not saved, from their latest copy.
     pub fn recover(&mut self, name: &[u8], force: bool) -> Result<()> {
-        self.not_aside()?;
+        self.can_leave()?;
         if !force && self.buffer.modified() {
             return Err(MODIFIED);
         }
