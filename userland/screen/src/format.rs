@@ -147,7 +147,7 @@ impl Session {
     pub fn load_averages(&self) -> String {
         let mut load = self.load.borrow_mut();
         if load.0.is_none_or(|time| time.elapsed() > Duration::from_secs(5)) {
-            let all = bu_sys::load_averages().map(|all| all.map(|one| format!("{one:.2}")).join(" ")).unwrap_or_default();
+            let all = bu_proc::Proc::new("/").loadavg().map(|load| load.averages.map(|one| format!("{one:.2}")).join(" ")).unwrap_or_default();
             *load = (Some(std::time::Instant::now()), all);
         }
         load.1.clone()

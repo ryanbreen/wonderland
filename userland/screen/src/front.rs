@@ -258,7 +258,7 @@ fn folder(owner: Option<&str>) -> Result<Folder, String> {
     // The folder of another user is open to root alone.
     if mine != 0 && owner.is_some_and(|name| user_name(mine).as_deref() != Some(name)) { return Err("Must run suid root for multiuser support.".to_owned()); }
     let uid = match owner {
-        Some(name) => bu_sys::identity::user_by_name(&text::to_bytes(name)).map(|user| user.uid).ok_or_else(|| format!("Cannot identify account '{name}'."))?,
+        Some(name) => bu_sys::accounts::user(&text::to_bytes(name)).map(|user| user.uid).ok_or_else(|| format!("Cannot identify account '{name}'."))?,
         None => mine,
     };
     let foreign = uid != mine;
@@ -435,11 +435,11 @@ impl Front for Client {
     const ENDED: &'static [u8] = b"[terminated]\r\n";
 
     fn make_raw(modes: &mut bu_sys::Termios) {
-        use bu_sys::terminal::{cc, iflag, lflag, oflag};
-        modes.c_iflag &= !(iflag::BRKINT | iflag::ICRNL | iflag::INLCR | iflag::IGNCR | iflag::ISTRIP | iflag::IXON);
+        use bu_sys::{screen::{BRKINT, DISABLED}, terminal::{cc, iflag, lflag, oflag}};
+        modes.c_iflag &= !(BRKINT | iflag::ICRNL | iflag::INLCR | iflag::IGNCR | iflag::ISTRIP | iflag::IXON);
         modes.c_oflag &= !oflag::ONLCR;
         modes.c_lflag &= !(lflag::ICANON | lflag::ECHO | lflag::ISIG | lflag::IEXTEN);
-        for key in [cc::VINTR, cc::VQUIT, cc::VKILL, cc::VSTART, cc::VSTOP, cc::VSUSP, cc::VREPRINT, cc::VDISCARD, cc::VWERASE, cc::VLNEXT] { modes.c_cc[key] = bu_sys::terminal::DISABLED; }
+        for key in [cc::VINTR, cc::VQUIT, cc::VKILL, cc::VSTART, cc::VSTOP, cc::VSUSP, cc::VREPRINT, cc::VDISCARD, cc::VWERASE, cc::VLNEXT] { modes.c_cc[key] = DISABLED; }
         (modes.c_cc[cc::VMIN], modes.c_cc[cc::VTIME]) = (1, 0);
     }
 
