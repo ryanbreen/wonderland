@@ -351,7 +351,7 @@ impl<'a> Receiver<'a> {
         if of.is_none() && !self.parts {
             self.ids(from)?;
         }
-        files.map_ids(self.o, &mut self.users, &mut self.groups);
+        files.map_ids(self.o, self.parts, &mut self.users, &mut self.groups);
         files.sort(a.protocol, self.o.convert.is_some());
         files.join_doubles();
         if self.o.prune {

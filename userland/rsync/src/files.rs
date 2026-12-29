@@ -265,7 +265,7 @@ impl Files {
         list::order(protocol, (&one, a.is_folder()), (&two, b.is_folder()))
     }
     /// Put the numbers of this computer in the place of the sender's.
-    pub fn map_ids(&mut self, o: &crate::options::Options, users: &mut crate::ids::Map, groups: &mut crate::ids::Map) {
+    pub fn map_ids(&mut self, o: &crate::options::Options, parts: bool, users: &mut crate::ids::Map, groups: &mut crate::ids::Map) {
         let (mut user, mut group) = (None, None);
         for file in &mut self.items {
             if o.owner && user.is_none_or(|(from, _)| from != file.uid) {
@@ -276,7 +276,8 @@ impl Files {
             }
             (file.uid, file.gid) = (user.map_or(file.uid, |(_, to)| to), group.map_or(file.gid, |(_, to)| to));
         }
-        if o.acls && !o.numeric {
+        // With --numeric-ids the original maps them only where the list is in one piece.
+        if o.acls && !(o.numeric && parts) {
             for extra in &mut self.extras {
                 for acl in [&mut extra.attrs.access, &mut extra.attrs.default].into_iter().flatten() {
                     *acl = crate::attrs::here(acl, users, groups);

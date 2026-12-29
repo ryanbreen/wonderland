@@ -395,7 +395,7 @@ impl<'a> Place<'a> {
             return true;
         }
         let atime = if self.o.atimes > 0 && !file.is_folder() { (extra.atime, 0) } else { OMIT };
-        let time = if self.keeps_time(file) { (file.time, i64::from(file.nanos)) } else { OMIT };
+        let time = if time { (file.time, i64::from(file.nanos)) } else { OMIT };
         let result = match &self.open {
             Some(file) => bu_sys::datetime::set_fd_times(file.as_raw_fd(), atime, time),
             None => self.tree_at(name, |entry| entry.set_times(atime, time)),

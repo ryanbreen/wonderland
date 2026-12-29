@@ -610,6 +610,10 @@ impl Generator<'_> {
                 if files.own.is_some() || folder.name == b"." {
                     if let Some(folder) = self.folders.remove(&files.folder) {
                         self.finish_folder(&folder);
+                        // A later backup can still make its folder in here.
+                        if self.o.backup_dir.as_ref().is_some_and(|dir| folder.name == b"." || dir.strip_prefix(&folder.name[..]).is_some_and(|rest| rest.starts_with(b"/"))) {
+                            self.folders.insert(files.folder, folder);
+                        }
                     }
                 }
             }
