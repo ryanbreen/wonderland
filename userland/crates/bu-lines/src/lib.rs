@@ -185,6 +185,9 @@ pub struct Options {
     pub charset: Charset,
 }
 
+/// Stands where :redraw came in what commands print for a screen.
+pub const REDRAWN: &[u8] = b"\x1b[2J";
+
 #[derive(Default)]
 pub struct Editor {
     pub buffer: Buffer,
@@ -341,6 +344,9 @@ pub struct Editor {
     /// Where the parts of that text start, each with the group of its look, and the last text
     /// that was written with them.
     echo_marks: Vec<(usize, Vec<u8>)>,
+    /// What was asked for and typed at input(), which stays on its line. What :echo says next
+    /// goes on there.
+    answered: Option<Vec<u8>>,
     pub echoed: (Vec<u8>, Vec<(usize, Vec<u8>)>),
     /// The parts of the last match, for submatch().
     groups: Vec<Vec<u8>>,
@@ -358,6 +364,10 @@ pub struct Editor {
     pub typing: Option<(u8, Vec<u8>, usize)>,
     /// Whether a menu of completion is there.
     pub menu: bool,
+    /// Whether the command line shows what it can be completed with.
+    pub wild: bool,
+    /// The register that keys are recorded into, and the one whose keys run.
+    pub macros: [Option<u8>; 2],
     /// The kind of the last selection, and where the other end of the one that is there is.
     pub last_selection: &'static str,
     /// The count and the register that the keys of a command had, and its operator.
@@ -422,6 +432,8 @@ pub struct Editor {
     /// What a command says about the form of the file that it reads or writes.
     forced: format::Forced,
     last_pattern: Vec<u8>,
+    /// What the function that runs has put into the register /, which stays when it ends.
+    pattern_given: Option<Vec<u8>>,
     /// Whether case counts in it, for an empty pattern of ed.
     last_icase: Option<bool>,
     /// The last pattern that a command named since the screen looked, for its search history.
@@ -476,6 +488,10 @@ pub struct Editor {
     ahead: String,
     /// What the last command did, when it did it to more lines than the option report says.
     note: String,
+    /// How many messages there were when Insert mode ended last.
+    pub mode_ended: Option<usize>,
+    /// Whether keys said that, which :normal typed.
+    pub noted_by_keys: bool,
     /// Whether the last command does not say how many lines came or went.
     quiet: bool,
     /// Whether the last command printed a line.
@@ -734,6 +750,11 @@ impl Editor {
             if !first {
                 return result;
             }
+            if let Some(line) = editor.answered.take() {
+                if editor.note.is_empty() && editor.echoing.is_none() && result.is_ok() {
+                    editor.echoing = Some(line);
+                }
+            }
             let said = editor.say_pending(out);
             match result {
                 Err(script::THROWN) => editor.report_thrown(out),
@@ -799,7 +820,10 @@ impl Editor {
         let result = run(self);
         self.running = part;
         self.settle_text();
-        self.finish_line();
+        if !part || !self.ask {
+            // On the screen all that a typed command leads to is one change.
+            self.finish_line();
+        }
         let after = self.buffer.len();
         let changed = before.abs_diff(after);
         let quiet = std::mem::take(&mut self.quiet);

@@ -512,9 +512,13 @@ impl Editor {
         // Measured: a new text that the file takes the place of is not left.
         let vacant = number == 0 && self.is_vacant();
         let (mut number, mut keep) = (number, keep);
-        if before != number && !passed && !vacant && self.awaits("BufLeave") {
+        let last = !self.elsewhere.contains(&before) && self.awaits("BufWinLeave");
+        if before != number && !passed && !vacant && (last || self.awaits("BufLeave")) {
             let saved = !self.buffer.modified();
             name = self.fire_before("BufLeave", &old, &name, out)?;
+            if last && self.number == before {
+                name = self.fire_before("BufWinLeave", &old, &name, out)?;
+            }
             keep |= self.is_new_loss(before, saved);
             if number == 0 {
                 number = self.number_of(&name).unwrap_or(0);
@@ -1494,6 +1498,9 @@ impl Editor {
             let (number, saved) = (self.number, !self.buffer.modified());
             let name = self.name.clone();
             self.fire("BufLeave", &name, out)?;
+            if self.number == number && !self.elsewhere.contains(&number) {
+                self.fire("BufWinLeave", &name, out)?;
+            }
             keep |= self.is_new_loss(number, saved);
         }
         self.make_new(keep);
@@ -1534,6 +1541,25 @@ impl Editor {
             self.parting(how)?;
         }
         let command = std::mem::take(&mut each.command);
+        // Vim's reference manual, :bufdo: the files that are read meanwhile get no colors, but
+        // for the last one.
+        let plain = std::mem::replace(&mut self.events.plain, true);
+        let result = self.do_each(each, command, input, out);
+        self.events.plain = plain;
+        if !plain && self.events.bare.remove(&self.number) {
+            let kind = self.value("filetype").to_vec();
+            self.set_text("syntax", kind);
+        }
+        result
+    }
+    fn do_each(
+        &mut self,
+        mut each: Each,
+        command: Vec<u8>,
+        input: &mut Input<'_>,
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        let how = each.how;
         let mut next = Some(each.range.0);
         while let Some(at) = next.filter(|at| *at <= each.range.1) {
             self.checkpoint()?;

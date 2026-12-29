@@ -1300,7 +1300,7 @@ impl Editor {
             return Err(self.blame(name, NO_ENCODING));
         }
         if matches!(key, "statusline" | "rulerformat" | "tabline") {
-            self.format_of(&value)?;
+            Self::check_format(&value)?;
         }
         let letters: &[u8] = match key {
             "shortmess" => b"rmfixlnwaWtToOsAIcCqFSu",

@@ -47,10 +47,11 @@ pub enum WindowCommand {
     Forget(usize),
     /// Name the alternate file of the window that was split.
     Alternate(usize),
-    /// Give the window more or fewer rows or columns.
+    /// Give the window, or the one with a number, more or fewer rows or columns.
     Resize {
         across: bool,
         size: Size,
+        window: Option<usize>,
     },
     /// What a key does after Ctrl-W.
     Key {
@@ -180,6 +181,8 @@ pub struct Mapping {
     pub keys: Vec<u8>,
     /// Whether they can be mapped again.
     pub again: bool,
+    /// Whether only mappings of a script's own can come in them.
+    pub local: bool,
     /// Whether the message line shows no command that they type.
     pub silent: bool,
     /// Whether the keys are an expression, whose value is what is typed.
@@ -698,7 +701,7 @@ impl Editor {
         const TABLE: &str = "No such mode";
         let mut s = args.trim_ascii_start();
         let (mut silent, mut own, mut unique) = (false, false, false);
-        let mut expression = false;
+        let (mut expression, mut local) = (false, false);
         while s.starts_with(b"<") {
             let end = s.iter().position(|&b| b == b'>').map_or(0, |at| at + 1);
             let argument = s[..end].to_ascii_lowercase();
@@ -706,12 +709,12 @@ impl Editor {
             own |= argument == b"<buffer>";
             unique |= argument == b"<unique>";
             expression |= argument == b"<expr>";
+            local |= argument == b"<script>";
             match &argument[..] {
                 b"<silent>" | b"<nowait>" | b"<special>" | b"<buffer>" | b"<unique>"
-                | b"<expr>" => {
+                | b"<expr>" | b"<script>" => {
                     s = s[end..].trim_ascii_start();
                 }
-                b"<script>" => return Err("A mapping with <script> is not here"),
                 _ => break,
             }
         }
@@ -731,6 +734,7 @@ impl Editor {
         let keys = Mapping {
             keys: self.maps.keys(to, script),
             again: how.again,
+            local,
             silent,
             expression,
             script,
@@ -870,7 +874,12 @@ fn show_tables(
             let listed = places.iter().filter_map(|&place| tables[place].get(from));
             if from.starts_with(start) && listed.into_iter().any(|one| one.made == to.made) {
                 let first = from.first().filter(|_| !how.short);
-                let key = (first, Reverse(to.made), &from[..], to.shown(), to.again);
+                let mark = match (to.local, to.again) {
+                    (true, _) => b'&',
+                    (_, true) => b' ',
+                    _ => b'*',
+                };
+                let key = (first, Reverse(to.made), &from[..], to.shown(), mark);
                 lines.entry(key).or_default().push(names[place]);
             }
         }
@@ -887,7 +896,7 @@ fn show_tables(
         line.resize(3, b' ');
         line.extend(shown(from));
         line.resize(line.len().max(15), b' ');
-        line.extend([if again { b' ' } else { b'*' }, mark]);
+        line.extend([again, mark]);
         line.extend(to);
         line.push(b'\n');
         if shows(&line) {

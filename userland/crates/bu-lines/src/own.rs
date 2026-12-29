@@ -130,12 +130,14 @@ impl Editor {
         self.own.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(())
     }
-    fn list_own(&self, start: &[u8], out: &mut dyn Write) -> Result<()> {
+    fn list_own(&mut self, start: &[u8], out: &mut dyn Write) -> Result<()> {
+        self.table = true;
         let listed = |own: &&Own| {
             own.name.starts_with(start) && own.file.is_none_or(|file| file == self.number)
         };
         let mut listed = self.own.iter().filter(listed).peekable();
         if listed.peek().is_none() {
+            self.table = false;
             return writeln!(out, "No user-defined commands found").map_err(|_| WRITE);
         }
         let mut text = b"    Name              Args Address Complete    Definition\n".to_vec();
@@ -275,7 +277,8 @@ impl Editor {
                 (count, count)
             }
             Range::All => range.unwrap_or((1.min(last), last)),
-            _ => range.unwrap_or((self.buffer.dot, self.buffer.dot)),
+            // A text without lines has no current one.
+            _ => range.unwrap_or((self.buffer.dot.min(last), self.buffer.dot.min(last))),
         };
         if high > last && !matches!(own.range, Range::Count(_)) {
             return Err(ADDRESS);

@@ -952,7 +952,18 @@ impl Editor {
         if !goes_on {
             self.say_pending(out)?;
         }
+        if self.ask && self.redirect.is_none() && !self.note.is_empty() {
+            // What the command before it did comes first.
+            let note = self.take_note().into_bytes();
+            self.note_down(&note);
+            out.write_all(&[&seen(&note)[..], b"\n"].concat())
+                .map_err(|_| WRITE)?;
+        }
         let look = self.echo_look.clone().unwrap_or_default();
+        if let Some(line) = self.answered.take() {
+            self.echo_marks.push((0, Vec::new()));
+            self.echoing = Some(line);
+        }
         let whole = self.echoing.get_or_insert_default();
         self.echo_marks.push((whole.len(), look));
         whole.extend(text);

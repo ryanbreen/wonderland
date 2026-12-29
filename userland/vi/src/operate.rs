@@ -228,7 +228,7 @@ impl Visual {
                 self.change_case(a, b, op)?;
                 self.span(a, b);
                 if rows > self.editor.num("report") {
-                    self.say(format!("{rows} lines changed"));
+                    self.tell(format!("{rows} lines changed"));
                 }
                 return Ok(());
             }
@@ -329,7 +329,7 @@ impl Visual {
             let register = self.register.map(char::from);
             let into = register.map(|name| format!(" into \"{name}"));
             let into = into.unwrap_or_default();
-            self.say(format!("{of}{rows} {lines} yanked{into}"));
+            self.tell(format!("{of}{rows} {lines} yanked{into}"));
         }
     }
 
@@ -421,7 +421,7 @@ impl Visual {
     fn report_shift(&mut self, rows: usize, sign: char, times: usize) {
         if rows > self.editor.num("report") {
             let s = if times > 1 { "s" } else { "" };
-            self.say(format!("{rows} lines {sign}ed {times} time{s}"));
+            self.tell(format!("{rows} lines {sign}ed {times} time{s}"));
         }
     }
 
@@ -544,6 +544,13 @@ impl Visual {
 
     pub(crate) fn put(&mut self, after: bool, n: usize, follow: bool) -> Result<()> {
         let name = self.register.unwrap_or(b'"');
+        let given = self.editor.buffer.register(name);
+        if given.is_some_and(|(data, _)| data.iter().all(|line| line.is_empty()) && data.len() < 2)
+            && given.is_some_and(|(_, shape)| shape == RegisterShape::Chars)
+        {
+            // Measured: a register whose text is empty is no mistake.
+            return Ok(());
+        }
         let (data, shape) = self
             .contents(name)
             .map_err(|error| self.editor.blame(&[name], error))
@@ -581,7 +588,7 @@ impl Visual {
                 }
                 let more = (data.len() - 1) * n;
                 if more > self.editor.num("report") {
-                    self.say(format!("{more} more lines"));
+                    self.tell(format!("{more} more lines"));
                 }
             }
             RegisterShape::Lines => {
@@ -604,7 +611,7 @@ impl Visual {
                     Pos::new(at + 1, first(self.line(at + 1)))
                 };
                 if count > self.editor.num("report") {
-                    self.say(format!("{count} more lines"));
+                    self.tell(format!("{count} more lines"));
                 }
             }
             RegisterShape::Block(width) => self.put_block(data, width, after, n, follow)?,
@@ -691,7 +698,7 @@ impl Visual {
         let corner = Pos::new(row, columns.reach(self.line(row), left).0);
         self.span(corner, Pos::new(row + data.len() - 1, end));
         if data.len() - old > self.editor.num("report") {
-            self.say(format!("{} more lines", data.len() - old));
+            self.tell(format!("{} more lines", data.len() - old));
         }
         self.pos = if follow {
             Pos::new(row + data.len() - 1, end)

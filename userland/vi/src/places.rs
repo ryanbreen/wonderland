@@ -288,7 +288,7 @@ impl Visual {
         let result = self.run_command(run);
         let note = self.editor.take_note();
         if result.is_ok() && !note.is_empty() {
-            self.say(note);
+            self.tell(note);
         }
         let loaded = self.editor.loaded;
         self.arrive(old);

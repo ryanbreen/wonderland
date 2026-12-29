@@ -32,6 +32,9 @@ pub enum Mark {
     /// One of User1 to User9.
     User(u8),
     Group(Vec<u8>),
+    /// The label of a tab page, or of what closes one, for the mouse. It looks as what is
+    /// before it.
+    Label,
 }
 
 #[derive(Clone, Copy)]
@@ -52,6 +55,13 @@ impl crate::Editor {
         match value.strip_prefix(b"%!") {
             Some(expression) => parse(&self.text_of(expression)?),
             None => parse(value),
+        }
+    }
+    /// Whether an option can have a format. One that an expression makes is not known yet.
+    pub(crate) fn check_format(value: &[u8]) -> Result<()> {
+        match value.starts_with(b"%!") {
+            true => Ok(()),
+            false => parse(value).map(drop),
         }
     }
 }
@@ -157,6 +167,7 @@ fn items(rest: &mut &[u8], inside: bool) -> Result<Vec<Item>> {
                 0 => Mark::Usual,
                 n => Mark::User(if n > 9 { 1 } else { n as u8 }),
             }),
+            b'T' | b'X' => Item::Look(Mark::Label),
             key if FIELDS.contains(&key) => Item::Field(key, size),
             _ => return Err(ILLEGAL),
         });

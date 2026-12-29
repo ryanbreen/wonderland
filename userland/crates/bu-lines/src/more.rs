@@ -671,7 +671,9 @@ impl More {
             }
             More::Each(List::Buffers) => Some(Unit::Buffer),
             More::Each(List::Arguments) | More::Arguments(_) => Some(Unit::Argument),
-            More::EachWindow | More::Close | More::Hide | More::Only => Some(Unit::Window),
+            More::EachWindow | More::Close | More::Hide | More::Only | More::Resize => {
+                Some(Unit::Window)
+            }
             More::Tab(Tabs::First | Tabs::Last | Tabs::List) => None,
             More::Tab(_) => Some(Unit::Page),
             More::Step(_)
@@ -682,7 +684,6 @@ impl More {
             | More::SplitNew { .. }
             | More::Placed(_)
             | More::Beside
-            | More::Resize
             | More::Fail
             | More::Opens(_)
             | More::Before(Modifier::Verbose)
@@ -1006,7 +1007,11 @@ impl Editor {
     ) -> Result<()> {
         let mut args = match what {
             More::Normal => args,
-            More::Map(_) => args.trim_ascii(),
+            // The blanks and the newlines at the end belong to a mapping.
+            More::Map(_) => {
+                let args = args.strip_suffix(b"\n").unwrap_or(args);
+                args.trim_ascii_start()
+            }
             _ => super::commands::trimmed(args),
         };
         if what.takes_file_options() {
@@ -1293,13 +1298,18 @@ impl Editor {
                 if !size.is_empty() {
                     return Err("Invalid argument");
                 }
-                let size = match given.or(range.map(|r| r.1)) {
+                let size = match given {
                     None if sign == 0 => Size::Most,
                     Some(size) if sign == 0 => Size::Exactly(size),
                     size => Size::More(sign * size.unwrap_or(1) as isize),
                 };
-                let across = self.shape.1;
-                self.window_command(WindowCommand::Resize { across, size }, out)?;
+                let (across, window) = (self.shape.1, range.map(|r| r.1));
+                let command = WindowCommand::Resize {
+                    across,
+                    size,
+                    window,
+                };
+                self.window_command(command, out)?;
             }
             More::WindowKey => {
                 let [key] = args else {
@@ -1376,16 +1386,28 @@ impl Editor {
                 Events::NotOwn => return self.undefine(Some(args)),
                 Events::NoOwn => return self.undefine(None),
             },
+            More::Messages if args == b"clear" => self.messages.clear(),
+            More::Messages if !args.is_empty() => return Err("Invalid argument"),
             More::Messages => {
                 for line in self.messages.iter().filter(|line| self.sifts(line)) {
                     out.write_all(&seen(line))
                         .and_then(|()| out.write_all(b"\n"))
                         .map_err(|_| WRITE)?;
                 }
+                if self.mode_ended == Some(self.messages.len()) && !self.messages.is_empty() {
+                    // Measured: the name of a mode that went away is an empty message.
+                    out.write_all(b"\n").map_err(|_| WRITE)?;
+                }
             }
             More::Encoding if matches!(args, b"" | b"utf-8" | b"utf8") => {}
             More::Encoding => return Err(super::settings::ONE_VALUE),
-            More::Redraw => self.redrawn = true,
+            More::Redraw => {
+                (self.redrawn, self.answered) = (true, None);
+                self.say_pending(out)?;
+                if self.ask && self.redirect.is_none() {
+                    out.write_all(super::REDRAWN).map_err(|_| WRITE)?;
+                }
+            }
             More::History => {
                 let given = args;
                 let kinds = history_kinds(&mut args);
@@ -1544,6 +1566,10 @@ impl Editor {
         typist.type_keys(self, keys, whole, mapped, out);
         self.running = running;
         self.typist = Some(typist);
+    }
+    /// What keys said, that :normal or a function typed.
+    pub fn note_keys(&mut self, note: String) {
+        (self.note, self.noted_by_keys) = (note, true);
     }
     /// Type keys at the start of each of some lines. Measured: Vim counts them, wherever the
     /// keys leave the lines that they had at first.

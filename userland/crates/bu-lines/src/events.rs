@@ -33,6 +33,7 @@ const EVENTS: &[(&str, &str)] = &[
     ("BufNewFile", ""),
     ("BufReadPost", "BufRead"),
     ("BufWinEnter", ""),
+    ("BufWinLeave", ""),
     ("BufWritePost", ""),
     ("BufWritePre", "BufWrite"),
     ("ColorScheme", ""),
@@ -87,6 +88,10 @@ pub(crate) struct Registry {
     /// How many events lead to the command that runs, and whether it is one of a file type.
     depth: usize,
     typing: bool,
+    /// Whether a type gives no colors now.
+    pub(crate) plain: bool,
+    /// The files that got a type while that was so.
+    pub(crate) bare: std::collections::HashSet<usize>,
     /// The file of the event whose commands run, and what their patterns are for: its full
     /// name, or a type.
     pub file: Option<Vec<u8>>,
@@ -413,6 +418,8 @@ impl Editor {
     /// Run what is to be done at the end.
     pub fn leave(&mut self, out: &mut dyn Write) {
         let quit = std::mem::take(&mut self.quit);
+        let name = self.name.clone();
+        let _ = self.fire("BufWinLeave", &name, out);
         for event in ["VimLeavePre", "VimLeave"] {
             let name = self.name.clone();
             let _ = self.fire(event, &name, out);
@@ -708,7 +715,10 @@ impl Editor {
         }
         let off = std::mem::replace(&mut self.events.off, false);
         let kind = self.value("filetype").to_vec();
-        if self.colors.on {
+        if self.colors.on && self.events.plain {
+            self.events.bare.insert(self.number);
+        } else if self.colors.on {
+            self.events.bare.remove(&self.number);
             self.set_text("syntax", kind.clone());
         }
         let result = self.fire("FileType", &kind, out);

@@ -1022,6 +1022,7 @@ impl Editor {
                     self.filetype(b"on", out)?;
                     self.filetype(b"detect", out)?;
                 }
+                self.events.bare.clear();
                 self.recolor();
                 Ok(())
             }
@@ -1075,6 +1076,9 @@ impl Editor {
     /// The language that the text is colored for.
     pub fn language(&self) -> Option<&str> {
         if !self.colors.on {
+            return None;
+        }
+        if self.events.bare.contains(&self.number) {
             return None;
         }
         let name = match self.value("syntax") {

@@ -729,9 +729,12 @@ impl Editor {
             depth: 0,
             joined: false,
         };
+        let lines = reader.editor.buffer.len();
         let value = reader.whole();
         let rest = reader.s;
         self.deep = deep;
+        // Only the commands of a function say how many lines came or went.
+        self.quiet |= self.buffer.len() != lines;
         match value {
             Ok(value) => {
                 self.detail.clear();

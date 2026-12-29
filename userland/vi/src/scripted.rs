@@ -51,6 +51,8 @@ impl Visual {
             Some(_) => "v",
         };
         self.editor.menu = self.insertion.completion.is_some();
+        self.editor.wild = self.prompt.listing.is_some();
+        self.editor.macros[0] = self.recording.as_ref().map(|(name, _)| *name);
         self.editor.typing = self.asking.map(|kind| {
             let at = self.prompt.before_cursor().len();
             (kind, self.prompt.line().to_vec(), at)

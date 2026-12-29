@@ -92,7 +92,19 @@ impl Scan<'_> {
                 }
                 VALUE => {
                     let next = self.find(self.at, |b| matches!(b, b'}' | b'$' | b'"' | b'\''));
-                    self.value_part(next);
+                    // After another $ or a quotation mark there is no name.
+                    let start = self.s[..self.at].iter().rposition(|&b| b == b'{');
+                    let inner = &self.s[start.unwrap_or(0)..self.at];
+                    match self.before() {
+                        b'{' | b'#' | b'[' => self.value_part(next),
+                        _ if inner.contains(&b'[') && !inner.contains(&b']') => {
+                            self.value_part(next)
+                        }
+                        _ if self.peek(0) == b':' && self.peek(1).is_ascii_digit() => {
+                            self.to(next, b'o')
+                        }
+                        _ => self.at = next,
+                    }
                     match self.peek(0) {
                         b'}' => {
                             self.put(1, b'P');
@@ -104,7 +116,11 @@ impl Scan<'_> {
                             self.put(1, b'o');
                             self.push(QUOTED);
                         }
-                        b'\'' => self.put(1, b'P'),
+                        b'\'' => {
+                            self.put(1, b'o');
+                            self.to(self.find(self.at, |b| b == b'\''), b'S');
+                            self.put(1, b'o');
+                        }
                         _ => {}
                     }
                 }
@@ -153,9 +169,15 @@ impl Scan<'_> {
                 b':' | b'#' | b'%' | b'/' if self.before() != b'{' => {
                     let more = match b {
                         b':' => b":-+=?".contains(&self.peek(1)),
+                        b'/' => b"/#%".contains(&self.peek(1)),
                         _ => self.peek(1) == b,
                     };
                     self.put(1 + usize::from(more), b'o');
+                    let second = self.s[self.at..end].iter().position(|&c| c == b'/');
+                    if let Some(on) = second.filter(|_| b == b'/') {
+                        self.at += on;
+                        self.put(1, b'o');
+                    }
                     // What comes after it is not a name.
                     return self.at = end;
                 }
@@ -182,7 +204,7 @@ impl Scan<'_> {
                 self.put(2, b'P');
                 self.push(VALUE);
                 if self.peek(0) == b'#' && self.peek(1) != b'}' {
-                    self.put(1, b'o');
+                    self.put(1, b'P');
                 }
             }
             b if is_word(b) => {

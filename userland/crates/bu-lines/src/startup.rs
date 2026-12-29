@@ -42,12 +42,21 @@ fn is(line: &[u8], names: &[&str]) -> bool {
 /// lost when the next has something to say of one.
 struct Output<'a> {
     kept: String,
+    /// Whether something came before that.
+    wrote: bool,
+    /// Whether the screen was drawn again since, so that what comes next takes its place.
+    loose: bool,
     out: &'a mut dyn Write,
     /// :redir has it already.
     written: Rc<Written>,
 }
 
 impl Output<'_> {
+    /// Write what waits, whatever comes next.
+    fn finish(&mut self) -> Result<()> {
+        self.loose = false;
+        self.release()
+    }
     fn release(&mut self) -> Result<()> {
         self.write_all(b"").map_err(|_| WRITE)
     }
@@ -59,7 +68,15 @@ impl Write for Output<'_> {
         Ok(bytes.len())
     }
     fn write_all(&mut self, bytes: &[u8]) -> io::Result<()> {
-        let kept = std::mem::take(&mut self.kept);
+        if bytes == super::REDRAWN {
+            (self.wrote, self.loose) = (false, true);
+            return self.out.write_all(bytes);
+        }
+        let mut kept = std::mem::take(&mut self.kept);
+        if std::mem::take(&mut self.loose) {
+            kept.clear();
+        }
+        self.wrote |= !kept.is_empty() || !bytes.is_empty();
         if !kept.is_empty() {
             self.written.again(|| writeln!(self.out, "{kept}"))?;
         }
@@ -400,6 +417,8 @@ impl Editor {
     ) -> Result<End> {
         let out = &mut Output {
             kept: String::new(),
+            wrote: false,
+            loose: false,
             out,
             written: self.written.clone(),
         };
@@ -407,7 +426,10 @@ impl Editor {
         let result = self.run_each(lines, joined, aborts, input, out);
         (self.here, self.jump) = (here, jump);
         let result = result?;
-        out.release()?;
+        if out.loose && self.echoing.is_some() {
+            out.kept.clear();
+        }
+        out.finish()?;
         Ok(result)
     }
     fn run_each(
@@ -421,8 +443,7 @@ impl Editor {
         let mut at = 0;
         // How much of the end of the line is left, where a loop goes back to it.
         let mut left = None;
-        // Whether a command said something. How many lines came or went is only said first.
-        let mut told = false;
+
         while at < lines.len() && !self.done() {
             let (number, line) = &lines[at];
             if joined.is_some_and(|joined| joined == self.compatible) {
@@ -460,28 +481,33 @@ impl Editor {
                 Ok(()) if !self.starting => {
                     // Measured: what is said of a file takes the place of what the last
                     // command said of one.
+                    let by_keys = std::mem::take(&mut self.noted_by_keys);
                     let note = self.take_note();
                     if self.keeping && !note.is_empty() {
                         // :redir gets each as it comes.
                         self.keep_message(note.as_bytes());
                     }
-                    if self.options.script {
+                    let counts = [" more line", " more lines", " fewer lines", "1 line less"];
+                    let more = [" substitution", " written"];
+                    let least = !out.wrote && more.iter().any(|said| out.kept.contains(said));
+                    if self.options.script || note.is_empty() {
                         // Nobody sees it.
-                    } else if self.ask && (note.starts_with('"') || note.ends_with(" yanked")) {
-                        if note.contains("\" ") && note.contains(" --") {
-                            // What :f says takes the place of nothing.
+                    } else if least && counts.iter().any(|end| note.ends_with(end)) {
+                        // Measured: that says less than what is there already.
+                    } else if self.ask {
+                        self.answered = None;
+                        // Measured: what keys say takes the place of one line, and what is said
+                        // of a file that of another file, but what :f says that of nothing.
+                        let of_file =
+                            |note: &str| note.starts_with('"') || note.ends_with(" yanked");
+                        let name = note.contains("\" ") && note.contains(" --");
+                        if !by_keys && (name || !of_file(&note) || !of_file(&out.kept)) {
                             out.release()?;
                         }
                         out.kept = note;
-                        told = true;
-                    } else if self.ask && note.contains(" substitution") {
-                        // Nothing is said of these, and what was said before stays.
-                        out.release()?;
-                        told = true;
-                    } else if !note.is_empty() && !(self.ask && told) {
+                    } else {
                         let shown = self.written.clone().again(|| writeln!(out, "{note}"));
                         shown.map_err(|_| WRITE)?;
-                        told = true;
                     }
                 }
                 Ok(()) => (),

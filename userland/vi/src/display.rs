@@ -347,6 +347,12 @@ pub(crate) fn part_of(message: &[u8]) -> Option<Part> {
     };
     match () {
         () if numbered(b'E').is_some() => Some(Part::ErrorMsg),
+        () if message.starts_with(b"Error detected while processing ") => Some(Part::ErrorMsg),
+        () if message.starts_with(b"line ") && message.ends_with(b":") => {
+            let row = message[5..message.len() - 1].trim_ascii_start();
+            let digits = !row.is_empty() && row.iter().all(u8::is_ascii_digit);
+            digits.then_some(Part::LineNr)
+        }
         () if numbered(b'W').is_some() || message.starts_with(b"search hit ") => {
             Some(Part::WarningMsg)
         }
@@ -355,7 +361,8 @@ pub(crate) fn part_of(message: &[u8]) -> Option<Part> {
 }
 
 /// How the titles of listings start.
-const TITLES: [&[u8]; 6] = [
+const TITLES: [&[u8]; 7] = [
+    b"    Name              Args",
     b"Type Name Content",
     b"mark line",
     b" jump line",
@@ -924,6 +931,7 @@ impl Visual {
     pub(crate) fn paged(&self, pager: &Pager, rows: usize, cols: usize) -> Vec<Vec<u8>> {
         let command = self.editor.last_command();
         let groups = command.starts_with(b"hi");
+        let own = command.starts_with(b"com");
         let places = [&b"marks"[..], b"ju", b"changes"];
         let places = places.iter().any(|name| command.starts_with(name));
         pager.screen(&self.drawn, rows, cols, |line| {
@@ -934,6 +942,12 @@ impl Visual {
             if let Some(at) = places.then(|| self.own_text(line)).flatten() {
                 let text = dressed(self.look_of(Part::Directory), &line[at..]);
                 return [&line[..at], &text].concat();
+            }
+            if own && line.get(4).is_some_and(u8::is_ascii_uppercase) {
+                let end = line[4..].iter().position(|&b| b == b' ');
+                let (name, rest) = line[4..].split_at(end.unwrap_or(line.len() - 4));
+                let name = dressed(self.look_of(Part::Directory), name);
+                return [&line[..4], &name, rest].concat();
             }
             let name = line.iter().position(|&b| b == b' ').unwrap_or(line.len());
             let at = name.max(14);

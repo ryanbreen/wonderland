@@ -295,6 +295,12 @@ pub struct Visual {
     pub(crate) waiting: Vec<Key>,
     /// Whether the keys that come now are not to be mapped.
     pub(crate) literal: bool,
+    /// Whether the keys of the mapping that comes next are only mapped where a script's own
+    /// mapping is named.
+    pub(crate) local: bool,
+    /// Whether the keys that come now are those of a mapping that was typed into the text,
+    /// which can end a change, and do not make one together.
+    pub(crate) splits: bool,
     /// The character that r, f, or t takes comes with Ctrl-V or Ctrl-K.
     awaited: Option<Awaited>,
     /// The line of the cursor as it was before it was changed, for U.
@@ -455,6 +461,12 @@ impl Visual {
         self.reset();
     }
 
+    /// Say what was done, which :messages shows again.
+    pub(crate) fn tell(&mut self, text: impl Into<Vec<u8>>) {
+        let text = text.into();
+        self.editor.note_down(&text);
+        self.say(text);
+    }
     /// Put something on the message line.
     pub(crate) fn say(&mut self, text: impl Into<Vec<u8>>) {
         self.message = text.into();
@@ -1039,7 +1051,9 @@ impl Visual {
                 let (_, count) = self.take_count()?;
                 let bytes = self.editor.macro_bytes(r)?;
                 self.keys.clear();
+                let before = self.editor.macros[1].replace(r);
                 self.expand(&bytes, count.max(1), true, false, out);
+                self.editor.macros[1] = before;
                 if self.failed {
                     // The message of the key that failed stays.
                     self.keys.clear();
@@ -1287,6 +1301,8 @@ impl Visual {
         (self.force, self.keys) = (force, keys);
         if self.anchor.is_some() {
             // Vim's reference manual, omap-info: a command can select what it means.
+            // Measured: the window scrolls to the end of that first.
+            self.follow(self.pos);
             return op.map_or(Ok(()), |op| self.operate_selection(op, out));
         }
         let to = self.pos;
@@ -1330,7 +1346,7 @@ impl Visual {
                 if note.is_empty() {
                     self.unsay();
                 } else {
-                    self.say(note);
+                    self.tell(note);
                 }
                 let result = self.go_on(out);
                 self.editor.opened();
@@ -1351,7 +1367,7 @@ impl Visual {
         let result = self.run_command(|editor| editor.go_on(out));
         let note = self.editor.take_note();
         if result.is_ok() && !note.is_empty() {
-            self.say(note);
+            self.tell(note);
         }
         self.arrive(old);
         result
@@ -1503,7 +1519,7 @@ impl Visual {
                     Ok(())
                 })?;
                 let note = self.editor.take_note();
-                self.say(note);
+                self.tell(note);
                 self.keys.clear();
             }
             (0, b'v' | b'V' | 22) => {
@@ -1645,14 +1661,14 @@ impl Visual {
             (0, 1 | 24) => self.add(n, k == 24)?,
             (0, 7) => {
                 self.editor.buffer.focus(self.pos.row);
-                self.say(self.editor.describe());
+                self.tell(self.editor.describe());
                 self.cut = Cut::Never;
             }
             (b'g', 7) => {
                 self.say(self.count_words());
                 self.cut = Cut::Never;
             }
-            (b'g', b'a') => self.say(self.editor.character(self.pos.row, self.pos.col)),
+            (b'g', b'a') => self.tell(self.editor.character(self.pos.row, self.pos.col)),
             (b'g', b's') => bu_lines::sleep(1000 * n as u64),
             (b'g', b'8') => {
                 let line = &self.line(self.pos.row)[self.pos.col..];
@@ -1789,7 +1805,7 @@ impl Visual {
             vi.go(place);
             vi.select_undone();
             let note = vi.editor.take_note();
-            vi.say(note);
+            vi.tell(note);
             Ok(())
         })
     }
@@ -1993,8 +2009,12 @@ impl Visual {
             }
         }
         let refused = result == Err(bu_lines::REFUSED);
+        let by_keys = std::mem::take(&mut self.editor.noted_by_keys);
         if (result.is_ok() || refused) && !note.is_empty() {
-            self.say(note);
+            match by_keys {
+                true => self.say(note),
+                false => self.tell(note),
+            }
             self.noted = true;
             if reads.is_some() {
                 self.cut = Cut::Middle;
@@ -2079,7 +2099,7 @@ impl Visual {
         }
         let note = self.editor.take_note();
         if !note.is_empty() {
-            self.say(note);
+            self.tell(note);
         }
         if self.editor.loaded {
             self.arrive(old);
@@ -2100,7 +2120,12 @@ impl Visual {
         } else if let Some(place) = self.editor.went.take() {
             self.go(place);
         } else if self.editor.typed {
-            // The keys of :normal have left the cursor where it is.
+            // The keys of :normal, or a function, have left the cursor there.
+            let there = Pos::new(self.editor.buffer.current().max(1), self.editor.cursor);
+            if there != self.pos {
+                self.pos = self.clamp(there, self.inserting);
+                self.goal = None;
+            }
         } else if self.editor.moved
             || old != (self.editor.buffer.current(), self.editor.buffer.revision())
         {
@@ -2137,7 +2162,7 @@ impl Visual {
         let result = self.run_command(|editor| editor.jump_to(file, place, out));
         let note = self.editor.take_note();
         if result.is_ok() {
-            self.say(note);
+            self.tell(note);
         }
         self.arrive(old);
         if place.is_some() {

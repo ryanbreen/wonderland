@@ -522,6 +522,7 @@ pub fn run_with_args(
             note = String::from_utf8_lossy(&vi.message).into();
         }
     }
+    vi.editor.note_down(note.as_bytes());
     // What is wrong with a startup file counts more than the size of the file.
     let note = if warning.is_empty() || !visual {
         note
@@ -640,6 +641,22 @@ fn stop(vi: &mut Visual, console: &Console) -> io::Result<()> {
         vi.print(&said, rows);
     }
     Ok(())
+}
+
+/// What was said after the screen was drawn again. Without that a line that was alone stays.
+fn since_redraw(mut text: Vec<u8>) -> Vec<u8> {
+    let mark = bu_lines::REDRAWN;
+    if let Some(at) = text.windows(mark.len()).rposition(|part| part == mark) {
+        let after = text.split_off(at + mark.len());
+        text.truncate(at);
+        let before = text.windows(mark.len()).rposition(|part| part == mark);
+        let line = text[before.map_or(0, |at| at + mark.len())..].trim_ascii_end();
+        return match after.is_empty() && !line.contains(&b'\n') {
+            true => line.to_vec(),
+            false => after,
+        };
+    }
+    text
 }
 
 fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
@@ -797,6 +814,7 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                 let revision = (vi.editor.buffer.modified(), vi.editor.buffer.revision());
                 let mut out = ExOutput {
                     text: Vec::new(),
+                    gone: Vec::new(),
                     console,
                 };
                 console.stays.set(false);
@@ -810,6 +828,11 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                     vi.unsay();
                 }
                 let covered = console.parts()?.screen.is_none();
+                if vi.editor.hushed && out.text.starts_with(bu_lines::REDRAWN) {
+                    // What was said before the command that ran there still counts.
+                    out.gone.append(&mut out.text);
+                    out.text = std::mem::take(&mut out.gone);
+                }
                 if vi.editor.is_unsure() && (!covered || vi.editor.hushed) {
                     if covered {
                         let mut parts = console.parts()?;
@@ -842,11 +865,17 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                         vi.message.extend_from_slice(line);
                     }
                 } else if parts.screen.is_some() && !out.text.is_empty() {
-                    let mut text = std::mem::take(&mut out.text);
+                    let mut text = since_redraw(std::mem::take(&mut out.text));
                     if std::mem::take(&mut vi.noted) && !vi.editor.table {
                         text.extend_from_slice(&vi.message);
                     }
                     vi.print(&text, rows);
+                    if vi.asking.is_some() {
+                        // The keys of a mapping went on to another command below that.
+                        if let Some(pager) = vi.pager.take() {
+                            vi.covered = Some(vi.paged(&pager, rows, parts.tty.size().1));
+                        }
+                    }
                 }
                 let left = std::mem::take(&mut out.text);
                 let changed = revision.1 != vi.editor.buffer.revision();
@@ -864,6 +893,9 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                 if parts.screen.is_none() && std::mem::take(&mut vi.editor.hushed) {
                     parts.tty.raw()?;
                     parts.resume()?;
+                    if !left.is_empty() {
+                        vi.print(&since_redraw(left), rows);
+                    }
                 } else if parts.screen.is_none() {
                     // POSIX vi: leave child output visible until acknowledged.
                     if left != b"!\n" {

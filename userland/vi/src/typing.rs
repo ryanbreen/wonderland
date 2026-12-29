@@ -260,7 +260,8 @@ impl Visual {
             let keys = self.keys_of(&mapping, out);
             // A key that the expression itself typed is mapped where it can be.
             let skip = skip && !mapping.expression;
-            self.expand(&keys, 1, mapping.again, skip, out);
+            self.local = mapping.local;
+            self.expand(&keys, 1, mapping.again || mapping.local, skip, out);
             self.silent = silent;
             if !self.failed {
                 self.feed_all(rest.into_iter(), asked, out);
@@ -315,12 +316,14 @@ impl Visual {
             self.fail("Recursive or oversized mapping");
             return;
         }
+        let local = std::mem::take(&mut self.local);
         let literal = std::mem::replace(&mut self.literal, !mapped);
         // Vim's help, undo-blocks: one undo takes back what one typed command did, however
         // many changes the command made.
         let typed = self.expansion == 0 && !self.editor.buffer.is_held();
         if typed {
             self.editor.buffer.hold(true);
+            self.splits = self.inserting;
         }
         self.expansion += 1;
         // Measured: a question about a file ends the keys, whatever its answer is.
@@ -331,7 +334,8 @@ impl Visual {
                 break;
             }
             for (i, key) in decode_all(bytes).into_iter().enumerate() {
-                self.literal = !mapped || skip && i == 0;
+                let other = local && self.waiting.is_empty() && key != SCRIPT;
+                self.literal = !mapped || skip && i == 0 || other;
                 self.key(key, out);
                 if self.editor.done() || self.failed || self.editor.asked != asked {
                     break 'expand;
@@ -342,6 +346,7 @@ impl Visual {
         self.expansion -= 1;
         self.literal = literal;
         if typed {
+            self.splits = false;
             self.editor.buffer.hold(false);
             if !self.inserting {
                 self.editor.buffer.finish();
@@ -370,8 +375,16 @@ impl Typist for Visual {
         let typed = std::mem::take(&mut self.keys);
         let waiting = std::mem::take(&mut self.waiting);
         let normal = std::mem::replace(&mut self.normal, true);
+        let said = std::mem::take(&mut self.said);
+        self.failed = false;
         self.expand(keys, 1, mapped, false, out);
+        let silent = !self.said || self.failed;
         self.end_keys(out);
+        if !silent && !matches!(self.message.first(), None | Some(b'/' | b'?' | b':' | b'"')) {
+            let note = String::from_utf8_lossy(&self.message).into_owned();
+            self.editor.note_keys(note);
+        }
+        self.said |= said;
         self.normal = normal;
         self.keys = typed;
         self.waiting = waiting;

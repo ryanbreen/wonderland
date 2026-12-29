@@ -644,11 +644,12 @@ impl Editor {
         let (trying, ended) = (self.trying, std::mem::take(&mut self.ended));
         let returned = self.returned.take();
         // Vim's reference manual, function-search-undo.
-        let pattern = self.last_pattern.clone();
+        let (pattern, given) = (self.last_pattern.clone(), self.pattern_given.take());
         let mut nobody = io::empty();
         let input = &mut Input::typed(&mut nobody);
         let result = self.run_all(lines, None, function.abort, input, out);
-        self.last_pattern = pattern;
+        self.last_pattern = self.pattern_given.clone().unwrap_or(pattern);
+        self.pattern_given = self.pattern_given.take().or(given);
         let value = std::mem::replace(&mut self.returned, returned);
         let open = !self.ended && self.branches.last().is_some();
         let result = match (result, self.branches.last()) {
@@ -693,6 +694,8 @@ impl Editor {
             self.called_for = Some((low, high));
             let result = self.evaluate(args, false, out);
             self.called_for = None;
+            // The cursor is still there if the function has not moved it.
+            self.typed |= self.buffer.current() == row;
             rest = result?.1;
         }
         Ok(rest)

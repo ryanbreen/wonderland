@@ -75,6 +75,7 @@ const FUNCTIONS: &[(&str, usize, usize)] = &[
     ("deepcopy", 1, 2),
     ("delete", 1, 2),
     ("deletebufline", 2, 3),
+    ("did_filetype", 0, 0),
     ("empty", 1, 1),
     ("environ", 0, 0),
     ("escape", 2, 2),
@@ -91,6 +92,8 @@ const FUNCTIONS: &[(&str, usize, usize)] = &[
     ("filereadable", 1, 1),
     ("filewritable", 1, 1),
     ("filter", 2, 2),
+    ("finddir", 1, 3),
+    ("findfile", 1, 3),
     ("flatten", 1, 2),
     ("flattennew", 1, 2),
     ("float2nr", 1, 1),
@@ -102,6 +105,7 @@ const FUNCTIONS: &[(&str, usize, usize)] = &[
     ("funcref", 1, 3),
     ("function", 1, 3),
     ("get", 2, 3),
+    ("getbufinfo", 0, 1),
     ("getbufline", 2, 3),
     ("getbufvar", 2, 3),
     ("getchar", 0, 2),
@@ -134,8 +138,11 @@ const FUNCTIONS: &[(&str, usize, usize)] = &[
     ("indent", 1, 1),
     ("index", 2, 4),
     ("input", 1, 3),
+    ("inputrestore", 0, 0),
+    ("inputsave", 0, 0),
     ("insert", 2, 3),
     ("invert", 1, 1),
+    ("isabsolutepath", 1, 1),
     ("isdirectory", 1, 1),
     ("isinf", 1, 1),
     ("isnan", 1, 1),
@@ -178,6 +185,8 @@ const FUNCTIONS: &[(&str, usize, usize)] = &[
     ("readdir", 1, 3),
     ("readfile", 1, 3),
     ("reduce", 2, 3),
+    ("reg_executing", 0, 0),
+    ("reg_recording", 0, 0),
     ("reltime", 0, 2),
     ("reltimefloat", 1, 1),
     ("reltimestr", 1, 1),
@@ -241,6 +250,7 @@ const FUNCTIONS: &[(&str, usize, usize)] = &[
     ("values", 1, 1),
     ("virtcol", 1, 3),
     ("visualmode", 0, 1),
+    ("wildmenumode", 0, 0),
     ("win_getid", 0, 2),
     ("win_gotoid", 1, 1),
     ("win_id2win", 1, 1),
@@ -249,6 +259,7 @@ const FUNCTIONS: &[(&str, usize, usize)] = &[
     ("winheight", 1, 1),
     ("winline", 0, 0),
     ("winnr", 0, 1),
+    ("winrestcmd", 0, 0),
     ("winrestview", 1, 1),
     ("winsaveview", 0, 0),
     ("winwidth", 1, 1),
@@ -1119,12 +1130,7 @@ impl Editor {
             b"virtcol" => match self.place_named(&given[0])? {
                 Some((row, col)) => {
                     let line = self.buffer.line(row).unwrap_or_default();
-                    let past = usize::from(col >= line.len());
-                    let col = col.min(line.len());
-                    number(
-                        columns.column(line, col) + 1
-                            - usize::from(past == 1 && line.is_empty() && false),
-                    )
+                    number(columns.column(line, col.min(line.len())) + 1)
                 }
                 None => Number(0),
             },
@@ -1314,6 +1320,7 @@ impl Editor {
     ) -> Result<Value> {
         if name == b'/' {
             self.last_pattern = lines.concat();
+            self.pattern_given = Some(self.last_pattern.clone());
             return Ok(Number(0));
         }
         let more = how.iter().any(|b| matches!(b, b'a' | b'A'));
@@ -1352,6 +1359,7 @@ impl Editor {
     pub(crate) fn fill_register(&mut self, name: u8, text: &[u8]) -> Result<()> {
         if name == b'/' {
             self.last_pattern = text.to_vec();
+            self.pattern_given = Some(self.last_pattern.clone());
             return Ok(());
         }
         if !name.is_ascii_alphanumeric() && !b"\"@-_".contains(&name) {
@@ -2036,6 +2044,19 @@ impl Editor {
                 };
                 Number(shape.map_or(-1, part))
             }
+            // Measured: all of it twice, because one window can be in another one's way.
+            b"winrestcmd" => {
+                let mut all = Vec::new();
+                for shape in self
+                    .windows_now(out)?
+                    .iter()
+                    .filter(|shape| shape.page == page)
+                {
+                    let (n, height, width) = (shape.number, shape.height, shape.width);
+                    all.extend(format!(":{n}resize {height}|vert :{n}resize {width}|").bytes());
+                }
+                Text(all.repeat(2))
+            }
             b"winnr" => {
                 let what = text_at(given, 0)?;
                 let all = self.windows_now(out)?;
@@ -2281,6 +2302,29 @@ impl Editor {
             b"visualmode" => Text(self.last_selection.into()),
             b"hlexists" => self.colors.knows(&given[0].text()?).into(),
             b"pumvisible" => self.menu.into(),
+            b"wildmenumode" => self.wild.into(),
+            // The keys that wait are not read for input().
+            b"inputsave" | b"inputrestore" => Number(0),
+            b"isabsolutepath" => given[0].text()?.starts_with(b"/").into(),
+            b"did_filetype" => (!self.value("filetype").is_empty()).into(),
+            b"reg_recording" => Text(self.macros[0].into_iter().collect()),
+            b"reg_executing" => Text(self.macros[1].into_iter().collect()),
+            b"findfile" | b"finddir" => {
+                let path = match given.get(1) {
+                    Some(path) => path.text()?,
+                    None => self.value("path").to_vec(),
+                };
+                let nth = number_at(given, 2, 1)?;
+                let folders = name == b"finddir";
+                let mut found = self
+                    .find_named(&given[0].text()?, &path, folders)
+                    .into_iter();
+                match usize::try_from(nth) {
+                    Err(_) => texts_of(found),
+                    Ok(nth) => Text(found.nth(nth.max(1) - 1).unwrap_or_default()),
+                }
+            }
+            b"getbufinfo" => self.buffers_known(given.first(), out)?,
             b"getcmdline" => Text(
                 self.typing
                     .as_ref()
@@ -2312,7 +2356,9 @@ impl Editor {
                 };
                 match name {
                     b"input" => {
-                        let text = asker.read(&given[0].text()?, &text_at(given, 1)?);
+                        let question = given[0].text()?;
+                        let text = asker.read(&question, &text_at(given, 1)?);
+                        self.answered = text.as_ref().map(|text| [&question, &text[..]].concat());
                         Text(text.unwrap_or_default())
                     }
                     b"confirm" => Number(self.confirmed(&*asker, given)?),
@@ -2332,6 +2378,68 @@ impl Editor {
             }
             _ => return Ok(None),
         }))
+    }
+    /// getbufinfo(): what is known of the buffers, or of one.
+    fn buffers_known(&mut self, which: Option<&Value>, out: &mut dyn Write) -> Result<Value> {
+        let (listed, loaded) = (self.listed(), self.loaded());
+        let mut all: Vec<usize> = listed.iter().chain(&loaded).copied().collect();
+        all.sort_unstable();
+        all.dedup();
+        match which {
+            Some(Value::Dict(wanted)) => {
+                let wanted = wanted.items.borrow();
+                let is = |name: &str| {
+                    wanted
+                        .get(name.as_bytes())
+                        .is_some_and(|value| value.number() != Ok(0))
+                };
+                let (only_listed, only_loaded) = (is("buflisted"), is("bufloaded"));
+                let changed = is("bufmodified");
+                all.retain(|n| !only_listed || listed.contains(n));
+                all.retain(|n| !only_loaded || loaded.contains(n));
+                all.retain(|n| !changed || self.is_unsaved(*n));
+            }
+            Some(which) => all = self.buffer_named(which)?.into_iter().collect(),
+            None => {}
+        }
+        let shapes = self.windows_now(out)?;
+        let mut known: Vec<Value> = Vec::new();
+        for file in all {
+            let windows: Vec<_> = shapes.iter().filter(|shape| shape.file == file).collect();
+            let name = self.name_of(file).unwrap_or_default().to_vec();
+            let name = if name.is_empty() {
+                name
+            } else {
+                super::absolute(&name)
+            };
+            let loads = loaded.contains(&file);
+            let measure = |editor: &mut Self| (editor.buffer.len(), editor.buffer.current().max(1));
+            let (count, row) = match file == self.number {
+                true => measure(self),
+                false => self
+                    .within(file, measure)
+                    .filter(|_| loads)
+                    .unwrap_or((0, 0)),
+            };
+            let mut items = BTreeMap::new();
+            let mut put =
+                |name: &str, value: Value| drop(items.insert(name.as_bytes().to_vec(), value));
+            put("bufnr", number(file));
+            put("name", Text(name));
+            put("listed", listed.contains(&file).into());
+            put("loaded", loads.into());
+            put("changed", self.is_unsaved(file).into());
+            put("hidden", (loads && windows.is_empty()).into());
+            put("linecount", number(count));
+            put("lnum", number(row));
+            put(
+                "windows",
+                numbers(&windows.iter().map(|shape| shape.id).collect::<Vec<_>>()),
+            );
+            put("variables", Value::Dict(self.scope_of(b'b', file)));
+            known.push(items.into());
+        }
+        Ok(known.into())
     }
     /// confirm(): which of the choices the user takes, or 0.
     fn confirmed(&self, asker: &dyn super::Asks, given: &[Value]) -> Result<i64> {

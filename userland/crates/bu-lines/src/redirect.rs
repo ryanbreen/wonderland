@@ -57,6 +57,9 @@ impl Write for Tee<'_> {
     }
 }
 
+/// How many messages are kept.
+const MESSAGES: usize = 500;
+
 impl Editor {
     pub(crate) fn redirect_to(&mut self, args: &[u8], force: bool) -> Result<()> {
         let to = match args {
@@ -145,6 +148,21 @@ impl Editor {
             self.redirect = None;
             self.unkept = true;
         }
+    }
+
+    /// Insert mode ends, whose name goes from the message line.
+    pub fn end_mode(&mut self) {
+        self.mode_ended = self.flag("showmode").then_some(self.messages.len());
+    }
+    /// Keep what was done for :messages.
+    pub fn note_down(&mut self, note: &[u8]) {
+        // Measured: that a file is new, or a text empty, is not among them.
+        let passing =
+            |line: &&[u8]| line.is_empty() || line.ends_with(b"]") || line.starts_with(b"--");
+        let lines = note.split(|&b| b == b'\n').filter(|line| !passing(line));
+        self.messages.extend(lines.map(<[u8]>::to_vec));
+        let many = self.messages.len().saturating_sub(MESSAGES);
+        self.messages.drain(..many);
     }
 
     /// Keep a message. Measured: each starts a line of its own, and so does a command that a

@@ -582,6 +582,8 @@ pub(crate) fn die(signal: i32) -> ExitCode {
 // signal handlers while the child uses the original terminal settings.
 pub(crate) struct ExOutput<'a> {
     pub text: Vec<u8>,
+    /// What went to the terminal itself, for a command that runs there.
+    pub gone: Vec<u8>,
     pub console: &'a Console,
 }
 
@@ -601,7 +603,8 @@ impl Write for ExOutput<'_> {
             parts.tty.restore()?;
             let mut stdout = io::stdout().lock();
             stdout.write_all(b"\r\n")?;
-            stdout.write_all(&std::mem::take(&mut self.text))?;
+            stdout.write_all(&self.text)?;
+            self.gone.append(&mut self.text);
             stdout.flush()?;
         }
         Ok(())

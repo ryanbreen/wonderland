@@ -125,7 +125,7 @@ impl Visual {
         let stays = matches!(leave, Leave::Open) && !self.editor.first;
         let other = self.is_other_page(to);
         if stays {
-            self.leave_window(other, out);
+            self.leave_window(other, false, out);
             if to == self.windows.page || to >= self.windows.pages.len() {
                 return Ok(());
             }
@@ -270,7 +270,7 @@ impl Visual {
                 false => at - 1,
             };
             let other = self.is_other_page(to);
-            let hide = self.leave_window(other, out) || hide;
+            let hide = self.leave_window(other, true, out) || hide;
             if at != self.windows.page || to >= self.windows.pages.len() {
                 return Ok(());
             }

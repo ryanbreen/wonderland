@@ -660,11 +660,13 @@ impl Editor {
         Ok(())
     }
     /// Undo or redo. On the screen the other commands of the line run when there is nothing.
-    fn undone(
-        &mut self,
-        run: fn(&mut crate::Buffer) -> Result<(usize, Option<usize>)>,
-    ) -> Result<()> {
-        match self.with_losses(run) {
+    fn undone(&mut self, back: bool) -> Result<()> {
+        let done = match self.ask {
+            true => self.travel(if back { -1 } else { 1 }),
+            false if back => self.with_losses(crate::Buffer::undo),
+            false => self.with_losses(crate::Buffer::redo),
+        };
+        match done {
             Ok(place) if self.ask => self.went = Some(place),
             Ok((row, _)) if self.options.ex => self.buffer.focus(row),
             // Measured: that there is nothing to undo is no failure.
@@ -1096,6 +1098,8 @@ impl Editor {
             let typed = std::mem::take(&mut self.typed);
             let said = self.ask && !self.in_global;
             let chain = said && (chained || part.contains(&b'|'));
+            let echoes = bare(part.trim_ascii_start()).starts_with(b"ec");
+            let chain = chain && !echoes;
             let (lines, earlier) = (self.buffer.len(), chain.then(|| self.take_note()));
             let mut result = self.single(part, &mut next, input, out);
             if let Err(error) = result {
@@ -1743,12 +1747,12 @@ impl Editor {
                     self.side = Some(self.buffer.flip(self.side.take(), self.started)?);
                     self.cut = true;
                 } else if ex && cmd == b'R' && self.toggle && !own {
-                    self.undone(crate::Buffer::undo)?;
+                    self.undone(true)?;
                 } else if cmd == b'R' || (self.options.ed_compat || ex) && self.toggle && !own {
-                    self.undone(crate::Buffer::redo)?;
+                    self.undone(false)?;
                     self.toggle = false;
                 } else {
-                    self.undone(crate::Buffer::undo)?;
+                    self.undone(true)?;
                     self.toggle = true;
                 }
             }
