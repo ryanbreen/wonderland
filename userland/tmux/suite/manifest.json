@@ -4414,6 +4414,113 @@
       ]
     },
     {
+      "id": "menu-low",
+      "argv": [
+        "-S",
+        "s",
+        "-f",
+        "conf",
+        "new-session",
+        "-s",
+        "main",
+        "-n",
+        "one",
+        ";",
+        "split-window"
+      ],
+      "source": "gnu",
+      "fixture": "mouse",
+      "env": {
+        "SHELL": "/bin/sh",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "[main] 0:one*",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "wait": "─",
+          "row": 12,
+          "col": 1
+        },
+        {
+          "send": "\u001b[<2;5;22M"
+        },
+        {
+          "wait": "└",
+          "row": 23,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b[<2;5;22m"
+        },
+        {
+          "wait": "─",
+          "row": 12,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b[<0;5;3M\u001b[<0;5;3m"
+        },
+        {
+          "send": "\u001b[<2;5;3M"
+        },
+        {
+          "wait": "└",
+          "row": 15,
+          "any_col": true
+        },
+        {
+          "send": "\u001b[<34;6;14M"
+        },
+        {
+          "send": "\u001b[<2;6;14m"
+        },
+        {
+          "wait": "[main] 0:one*Z",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0002:"
+        },
+        {
+          "wait": ":",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "kill-server"
+        },
+        {
+          "wait": ":kill-server",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
       "id": "mouse-copy",
       "argv": [
         "-S",

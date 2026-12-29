@@ -22,7 +22,7 @@ is 0, because keys that come at once would count as pasted.
 | `config`, `config-errors`, `config-mistakes`, `hooks` | Configuration files with `%if`, braces, and mistakes, and hooks |
 | `first`, `split`, `window-keys`, `smaller`, `wide`, `alternate`, `drawing`, `old-terminal` | The screen, cell by cell with its styles |
 | `list-tree`, `list-buffers`, `prompt`, `confirm`, `menu`, `menu-value`, `popup`, `display-panes`, `messages`, `keys-screen` | What opens over the panes or below them |
-| `copy-emacs`, `copy-vi`, `copy-keys`, `search`, `mouse`, `mouse-copy`, `paste`, `repeat` | Copying, searching, and the mouse |
+| `copy-emacs`, `copy-vi`, `copy-keys`, `search`, `mouse`, `menu-low`, `mouse-copy`, `paste`, `repeat` | Copying, searching, and the mouse |
 | `styled`, `status-lines`, `bell` | A status line that a user made, and what it says about windows |
 | `ends`, `detach`, `dumb`, `version`, `short-version`, `help`, `control` | How a client ends, and what tmux says about itself |
 

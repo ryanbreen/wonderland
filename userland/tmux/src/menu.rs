@@ -55,10 +55,9 @@ pub struct Menu {
     pub frame: Frame,
     /// Nothing is a line between items.
     pub items: Vec<Option<Item>>,
+    /// With the mouse it can be a line or an item that is off, which nothing marks.
     pub choice: Option<usize>,
     pub selected: Look,
-    /// It was opened by a mouse button that may still be down.
-    pub by_mouse: bool,
     pub takes_mouse: bool,
     pub stays: bool,
     pub state: State,
@@ -293,7 +292,8 @@ impl Server {
             set("mouse_y", y);
             set("mouse_centre_x", x - iw / 2);
             set("mouse_centre_y", y + ih / 2);
-            set("mouse_top", y + ih);
+            // It leaves the last row of the terminal, where the status line mostly is.
+            set("mouse_top", (y + ih).min(all_h as i64 - 1));
             set("mouse_bottom", y);
         }
         let window = client.lines.iter().enumerate().find_map(|(row, line)| {
@@ -453,21 +453,20 @@ impl Server {
         let moves = mouse.event & 32 != 0;
         match &mut client.overlay {
             Some(Overlay::Menu(menu)) => {
-                if !menu.takes_mouse { if !moves && !wheel && !mouse.released { self.close_overlay(id); } return; }
+                // A move with no button held counts as letting go too.
+                let lets_go = mouse.released || !wheel && mouse.event & 3 == 3;
+                if !menu.takes_mouse { if lets_go { self.close_overlay(id); } return; }
+                let pressed = !moves && !mouse.released && !wheel;
                 let frame = &menu.frame;
                 let inside = mouse.x > frame.x && mouse.x < frame.x + frame.w - 1 && mouse.y > frame.y && mouse.y < frame.y + frame.h - 1;
-                if !inside {
-                    menu.choice = None;
-                    let closes = if menu.stays { !moves && !mouse.released && !wheel } else { mouse.released || !moves && !wheel };
-                    if closes { self.close_overlay(id); }
-                    return;
-                }
-                let at = mouse.y - frame.y - 1;
-                if wheel { return menu.go(mouse.event & 1 != 0); }
-                menu.choice = Some(at).filter(|&at| menu.can(at));
-                let chosen = if menu.stays || !menu.by_mouse { !moves && !mouse.released } else { mouse.released };
-                if chosen || mouse.released && menu.choice.is_some() {
-                    match menu.choice { Some(at) => self.choose_item(id, at), None => self.close_overlay(id) }
+                let ends = if menu.stays { pressed || mouse.released && inside } else { lets_go };
+                if !ends { menu.choice = inside.then(|| mouse.y - frame.y - 1); return; }
+                if !inside { return self.close_overlay(id); }
+                // It runs what was chosen before. The menu may have opened with an item under the mouse, and nobody chose that one.
+                match menu.choice {
+                    Some(at) if menu.can(at) => self.choose_item(id, at),
+                    Some(_) if menu.stays => {}
+                    _ => self.close_overlay(id),
                 }
             }
             Some(Overlay::Popup(popup)) => {

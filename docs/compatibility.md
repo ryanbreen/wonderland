@@ -9,11 +9,11 @@ to a new one, nothing here speaks for it until its output has been captured and 
 
 Debian stable's versions are those in its package index, Debian 13.8 with its updates and
 security updates, on 2026-12-26. The original's own version decides, so the revision of
-Debian's package can differ. The 625 installed names stand like this:
+Debian's package can differ. The 626 installed names stand like this:
 
 | Names | Compared with |
 |---|---|
-| 597 | Debian stable's version, in every recorded case |
+| 598 | Debian stable's version, in every recorded case |
 | 4 | [another version](#commands-on-another-version), or another project's program, in some cases or all |
 | 15 | [another source's version](#commands-that-debian-stable-does-not-have), because no package in Debian stable has the command |
 | 6 | [no original yet](#programs-with-no-original-or-no-record-of-one) |
@@ -21,9 +21,9 @@ Debian's package can differ. The 625 installed names stand like this:
 
 Each version was read from the records that captures keep, in
 `userland/COMMAND/suite/golden/ORACLE`: a case's row names the original that gave the
-expected output, or that read ours back, and its version. 625 names are installed, second
-spellings such as `mkfs-ext2` for `mkfs.ext2` included. 616 of them have such records,
-from 93 projects, and 6 have none. Being listed does not mean that every option works: see
+expected output, or that read ours back, and its version. 626 names are installed, second
+spellings such as `mkfs-ext2` for `mkfs.ext2` included. 617 of them have such records,
+from 94 projects, and 6 have none. Being listed does not mean that every option works: see
 the [status](../README.md#status).
 
 An original gave a case's expected output when its bytes are in it, or its form is, where
@@ -142,8 +142,8 @@ the one that these cases were run from.
 | [fbset](https://tracker.debian.org/pkg/fbset) | 2.1 | same | fbset 2.1-34 | 3 | `fbset` |
 | [beep](https://github.com/spkr-beep/beep/releases) | 1.4.9 | same | beep 1.4.9-1.1+b1 | 4 | `beep` |
 | [htop](https://github.com/htop-dev/htop/releases) | 3.4.1 | same | htop 3.4.1-5 | 66 | `htop` |
-| [jq](https://github.com/jqlang/jq/releases) | 1.7.1 | same | jq 1.7.1-6+deb13u4 | 87 | `jq` |
-| [tmux](https://github.com/tmux/tmux/releases) | 3.5a | same | tmux 3.5a-3 | 78 | `tmux` |
+| [jq](https://github.com/jqlang/jq/releases) | 1.7.1 | same | jq 1.7.1-6+deb13u4 | 88 | `jq` |
+| [tmux](https://github.com/tmux/tmux/releases) | 3.5a | same | tmux 3.5a-3 | 85 | `tmux` |
 | [xterm](https://invisible-island.net/xterm/xterm.log.html) | 398 | same | xterm 398-1 | 6 | `resize` |
 
 `zip`: Zip gave the expected output. UnZip read back archives that our `zip` made.
@@ -333,7 +333,7 @@ version. Their cases were written by hand.
 [`tools/breplay/options.tsv`](../tools/breplay/options.tsv) lists each program's options,
 but not the version of the manual that the list was made from. A suite's notes show that
 version for 56 names, below. The lists of `bsh`, `crond`, `klogd`, and `tones` are of our
-own manuals' options, and `psh` has no original manual. For the other 564 names the
+own manuals' options, and `psh` has no original manual. For the other 565 names the
 version is unknown.
 
 | Project | Manual | Commands |

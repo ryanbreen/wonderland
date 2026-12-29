@@ -431,7 +431,7 @@ impl Server {
         if w > client.width || h + rows > client.height { return; }
         let menu = Menu {
             frame: Frame { x, y, w, h, title: String::new(), lines: self.text(target.into(), "menu-border-lines").to_owned(), look: self.look(&context, "menu-style"), border: self.look(&context, "menu-border-style") },
-            items, choice: Some(0), selected: self.look(&context, "menu-selected-style"), by_mouse: false, takes_mouse: false, stays: false,
+            items, choice: Some(0), selected: self.look(&context, "menu-selected-style"), takes_mouse: false, stays: false,
             state: State::default(), token: None,
         };
         self.show_overlay(id, Overlay::Menu(menu));
