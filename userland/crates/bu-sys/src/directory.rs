@@ -166,6 +166,11 @@ impl Entry<'_> {
         done(unsafe { raw::syscall3(nr::UNLINKAT, dir, name.as_ptr() as u64, flags) })
     }
 
+    /// Set both times, as seconds and nanoseconds since the epoch. A link gets them itself.
+    pub fn set_times(&self, accessed: (i64, i64), modified: (i64, i64)) -> io::Result<()> {
+        crate::set_entry_times(self, accessed, modified)
+    }
+
     pub fn create_directory(&self, mode: u32) -> io::Result<()> {
         let (dir, name) = self.parts()?;
         // SAFETY: the kernel only reads the terminated name, which outlives the call.

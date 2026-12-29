@@ -1,0 +1,17 @@
+created directory new
+cd+++++++++ ./
+>f+++++++++ core
+>f+++++++++ keep.log
+>f+++++++++ other.log
+>f+++++++++ prog.c
+>f+++++++++ x.tmp
+cd+++++++++ photos/
+>f+++++++++ photos/one.jpg
+>f+++++++++ photos/one.raw
+cd+++++++++ photos/raw/
+>f+++++++++ photos/raw/two.raw
+cd+++++++++ sub/
+>f+++++++++ sub/secret
+>f+++++++++ sub/x.tmp
+cd+++++++++ sub/target/
+>f+++++++++ sub/target/out

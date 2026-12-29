@@ -1,6 +1,6 @@
 //! What a sender says about the content of a file: bytes, and blocks that the receiver has.
 use crate::plan::{Agreed, Squeeze};
-use crate::wire::{Fault, Reader, Result, Writer};
+use crate::wire::{number, Fault, Reader, Result, Source, Writer};
 
 /// How the receiver's old file was cut into blocks.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -13,16 +13,21 @@ pub struct Head {
     pub rest: usize,
 }
 impl Head {
-    pub fn read(r: &mut Reader<'_>) -> Result<Self> {
+    /// The longest block. An old protocol lets it grow with the file.
+    pub fn longest(protocol: i32) -> usize {
+        if protocol >= 30 { 1 << 17 } else { 1 << 29 }
+    }
+    pub fn read(r: &mut impl Source, a: &Agreed) -> Result<Self> {
         let head = Self { count: r.count()?, block: r.count()?, strong: r.count()?, rest: r.count()? };
-        if head.strong > 64 || head.block > 1 << 29 || head.rest > head.block || head.count > 0 && head.block == 0 {
+        let is_odd = head.strong > a.sum.size() || head.block > Self::longest(a.protocol) || head.rest > head.block;
+        if is_odd || head.count > 0 && (head.block == 0 || head.strong == 0) {
             return r.fault(format!("the blocks {head:?}"));
         }
         Ok(head)
     }
     pub fn write(&self, w: &mut Writer) {
         for n in [self.count, self.block, self.strong, self.rest] {
-            w.int(n as i32);
+            w.int(number(n));
         }
     }
     /// The length of block N.
@@ -53,8 +58,10 @@ pub fn read(r: &mut Reader<'_>, a: &Agreed, head: &Head) -> Result<Vec<Piece>> {
         if a.squeeze == Squeeze::None {
             match r.int()? {
                 0 => return Ok(pieces),
-                n if n > 0 => pieces.push(Piece::Bytes(r.take(n as usize)?.to_vec())),
-                n => pieces.push(blocks(r, !n as usize, 0)?),
+                n => match usize::try_from(n) {
+                    Ok(n) => pieces.push(Piece::Bytes(r.take(n)?.to_vec())),
+                    Err(_) => pieces.push(blocks(r, usize::try_from(!n).unwrap_or(usize::MAX), 0)?),
+                },
             }
             continue;
         }
@@ -110,7 +117,7 @@ pub fn unpack(a: &Agreed, head: &Head, pieces: &[Piece], mut old: impl FnMut(usi
                     let block = old(n);
                     debug_assert_eq!(block.len(), head.length(n));
                     for part in block.chunks(0xffff) {
-                        let size = part.len() as u16;
+                        let size = u16::try_from(part.len()).unwrap_or(u16::MAX);
                         inflate(&[&[0][..], &size.to_le_bytes(), &(!size).to_le_bytes(), part].concat())?;
                     }
                 }

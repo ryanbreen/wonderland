@@ -2,12 +2,12 @@
 //! `rsync --server` in both directions. Where there is no rsync (or this one was not asked for), the test
 //! says so and ends: set BU_RSYNC_REFERENCE to the program to run it.
 use bu_rsync::data::Head;
-use bu_rsync::explain::{item, order};
+use bu_rsync::explain::item;
 use bu_rsync::frame::kind;
-use bu_rsync::list::{flag, Entry, Lists, Next, FILE, FOLDER, LINK};
+use bu_rsync::list::{flag, order, Entry, Lists, FILE, FOLDER, LINK};
 use bu_rsync::plan::{can, Agreed, Options, Squeeze, Sum};
 use bu_rsync::sums;
-use bu_rsync::wire::{Indexes, Reader, Result, Writer, DELETED, DONE, LIST_OF, NO_MORE_LISTS};
+use bu_rsync::wire::{Indexes, Reader, Result, Source, Writer, DELETED, DONE, LIST_OF, NO_MORE_LISTS};
 use std::collections::HashMap;
 use std::fs;
 use std::io::{Read, Write};
@@ -191,7 +191,7 @@ fn differences(a: &Agreed, data: &[u8], head: &Head, blocks: &HashMap<u32, Vec<(
         let found = [head.block, head.rest].into_iter().filter(|n| *n > 0 && at + n <= data.len()).find_map(|n| {
             let here = &data[at..at + n];
             let candidates = blocks.get(&sums::rolling(here))?;
-            let strong = sums::strong(a, here)?;
+            let strong = sums::Strong::new(a).of(here);
             candidates.iter().find(|(i, sum)| head.length(*i) == n && strong.starts_with(sum)).map(|(i, _)| (*i, n))
         });
         match found {
@@ -219,7 +219,7 @@ fn entry(root: &Path, name: &Path) -> Entry {
     let info = fs::symlink_metadata(&path).expect("it is there");
     let target = if info.is_symlink() { fs::read_link(&path).expect("a link").into_os_string().into_vec() } else { Vec::new() };
     let name = if name.as_os_str().is_empty() { b".".to_vec() } else { name.as_os_str().as_bytes().to_vec() };
-    Entry { name, size: info.size() as i64, time: info.mtime(), mode: info.mode(), target, ..Entry::default() }
+    Entry { name, size: info.size() as i64, time: info.mtime(), mode: info.mode(), target: target.into(), ..Entry::default() }
 }
 fn path(root: &Path, e: &Entry) -> PathBuf {
     root.join(std::ffi::OsStr::from_bytes(&e.name))
@@ -266,14 +266,14 @@ fn send(program: &str, protocol: i32, from: &Path, to: &Path) -> usize {
                 announced.write(w, LIST_OF - number);
             }
             for e in &entries {
-                writer.write(w, &a, e);
+                writer.write(w, &a, start, e);
             }
             Lists::end(w, &a, 0);
             if protocol < 30 {
                 w.int(0);
             }
         });
-        entries.sort_by(|a, b| order(protocol, a, b));
+        entries.sort_by(|a, b| order(protocol, (&a.name, a.is_folder()), (&b.name, b.is_folder())));
         folders.extend(entries.iter().filter(|e| e.is_folder()).map(|e| e.name.clone()));
         let after = start + entries.len() as i32 + 1;
         lists.push((start, entries));
@@ -315,7 +315,7 @@ fn send(program: &str, protocol: i32, from: &Path, to: &Path) -> usize {
                     });
                     continue;
                 }
-                let head = peer.read(Head::read);
+                let head = peer.read(|r| Head::read(r, &a));
                 let mut blocks: HashMap<u32, Vec<(usize, Vec<u8>)>> = HashMap::new();
                 for i in 0..head.count {
                     let (sum, strong) = peer.read(|r| Ok((r.int()? as u32, r.take(head.strong)?.to_vec())));
@@ -326,7 +326,7 @@ fn send(program: &str, protocol: i32, from: &Path, to: &Path) -> usize {
                 let mut w = Writer::default();
                 differences(&a, &data, &head, &blocks, &mut w);
                 literal += w.0.len();
-                w.bytes(&sums::whole(&a, &data).expect("a sum that we have"));
+                w.bytes(&sums::whole(&a, &data));
                 peer.send(|out| {
                     announced.write(out, index);
                     if protocol >= 29 {
@@ -358,19 +358,20 @@ fn receive(program: &str, protocol: i32, from: &Path, to: &Path) -> usize {
         loop {
             let next = peer.read(|r| {
                 let mut state = reader.clone();
-                let next = state.read(r, &a, start, &entries)?;
+                let mut e = Entry::default();
+                let end = state.read(r, &a, start, |n| entries.get(n).cloned(), &mut e)?;
                 reader = state;
-                Ok(next)
+                Ok((e, end))
             });
             match next {
-                Next::Entry(e) => entries.push(*e),
-                Next::End(error) => {
+                (e, None) => entries.push(e),
+                (_, Some(error)) => {
                     assert_eq!(error, 0);
                     break;
                 }
             }
         }
-        entries.sort_by(|a, b| order(protocol, a, b));
+        entries.sort_by(|a, b| order(protocol, (&a.name, a.is_folder()), (&b.name, b.is_folder())));
         let after = start + entries.len() as i32 + 1;
         lists.push((start, entries));
         start = after;
@@ -428,7 +429,7 @@ fn receive(program: &str, protocol: i32, from: &Path, to: &Path) -> usize {
             index => {
                 assert_ne!(peer.item() & item::TRANSFER, 0);
                 let (e, old, asked) = wanted.remove(&index).expect("a file that we asked for");
-                let head = peer.read(Head::read);
+                let head = peer.read(|r| Head::read(r, &a));
                 assert_eq!(head, asked);
                 let mut new = Vec::new();
                 loop {
@@ -445,7 +446,7 @@ fn receive(program: &str, protocol: i32, from: &Path, to: &Path) -> usize {
                     }
                 }
                 let sum = peer.read(|r| r.take(a.sum.size()).map(<[u8]>::to_vec));
-                assert_eq!(Some(sum), sums::whole(&a, &new), "{}", String::from_utf8_lossy(&e.name));
+                assert_eq!(sum, sums::whole(&a, &new), "{}", String::from_utf8_lossy(&e.name));
                 assert_eq!(new.len() as i64, e.size);
                 fs::write(path(to, &e), new).expect("the new file");
                 again.push(e);
@@ -495,7 +496,7 @@ fn ask(peer: &mut Peer, asks: &mut Indexes, index: i32, old: &[u8]) -> Head {
         head.write(w);
         for block in old.chunks(head.block.max(1)) {
             w.int(sums::rolling(block) as i32);
-            w.bytes(&sums::strong(&a, block).expect("a sum that we have")[..head.strong]);
+            w.bytes(&sums::Strong::new(&a).of(block)[..head.strong]);
         }
     });
     head
@@ -515,7 +516,7 @@ fn all(root: &Path) -> Vec<(String, u32, i64, Vec<u8>)> {
     let mut out: Vec<_> = entries.into_iter().map(|e| {
         let content = match e.kind() {
             FILE => fs::read(path(root, &e)).expect("a file"),
-            _ => e.target.clone(),
+            _ => e.target.to_vec(),
         };
         // The time of a link is not what the small receiver sets.
         (String::from_utf8_lossy(&e.name).into_owned(), e.mode, if e.kind() == LINK { 0 } else { e.time }, content)

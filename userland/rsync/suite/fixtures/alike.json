@@ -1,0 +1,20 @@
+{"entries": [
+  {"path": "a", "kind": "directory", "mode": "0755", "mtime": 1700000000},
+  {"path": "b", "kind": "directory", "mode": "0755", "mtime": 1700000000},
+  {"path": "a/same", "kind": "file", "text": "one\n", "mode": "0644", "mtime": 1700000000},
+  {"path": "b/same", "kind": "file", "text": "one\n", "mode": "0644", "mtime": 1700000000},
+  {"path": "a/content", "kind": "file", "text": "one\n", "mode": "0644", "mtime": 1700000000},
+  {"path": "b/content", "kind": "file", "text": "two\n", "mode": "0644", "mtime": 1700000000},
+  {"path": "a/size", "kind": "file", "text": "longer than it was\n", "mode": "0644", "mtime": 1700000000},
+  {"path": "b/size", "kind": "file", "text": "short\n", "mode": "0644", "mtime": 1700000000},
+  {"path": "a/time", "kind": "file", "text": "one\n", "mode": "0644", "mtime": 1700000000},
+  {"path": "b/time", "kind": "file", "text": "one\n", "mode": "0644", "mtime": 1699999900},
+  {"path": "a/mode", "kind": "file", "text": "one\n", "mode": "0600", "mtime": 1700000000},
+  {"path": "b/mode", "kind": "file", "text": "one\n", "mode": "0644", "mtime": 1700000000},
+  {"path": "a/newer-there", "kind": "file", "text": "source\n", "mode": "0644", "mtime": 1700000000},
+  {"path": "b/newer-there", "kind": "file", "text": "target\n", "mode": "0644", "mtime": 1700000100},
+  {"path": "a/second", "kind": "file", "text": "one\n", "mode": "0644", "mtime": 1700000000},
+  {"path": "b/second", "kind": "file", "text": "two\n", "mode": "0644", "mtime": 1700000001},
+  {"path": "a/only-here", "kind": "file", "text": "new\n", "mode": "0644", "mtime": 1700000000},
+  {"path": "b/only-there", "kind": "file", "text": "kept\n", "mode": "0644", "mtime": 1700000000}
+]}

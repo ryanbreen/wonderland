@@ -1,49 +1,134 @@
 //! The sums of blocks and of whole files.
 use crate::plan::{Agreed, Sum};
+use crate::xxh::{Key, Xxh3, Xxh64};
 use bu_hash::Digest;
+use bu_ntlm::Md4;
 
 /// The sum that can roll on by a byte: the low half adds the bytes, and the high half adds the low
 /// ones as they grow. A byte counts as a number from -128 to 127.
 pub fn rolling(block: &[u8]) -> u32 {
+    const MANY: usize = 64;
+    const WEIGHTS: [i16; MANY] = {
+        let mut weights = [0; MANY];
+        let mut i = 0;
+        while i < MANY {
+            weights[i] = (MANY - i) as i16;
+            i += 1;
+        }
+        weights
+    };
     let (mut low, mut high) = (0_u32, 0_u32);
-    for byte in block {
+    // Of many bytes at once, the first one is in all of the sums that the high half adds. No sum here can
+    // leave its type, and the compiler makes vectors only of those that wrap.
+    let (parts, rest) = block.as_chunks::<MANY>();
+    for part in parts {
+        let mut sum = 0_i16;
+        let mut weighed = 0_i32;
+        for (byte, weight) in std::iter::zip(part, &WEIGHTS) {
+            let n = i16::from(*byte as i8);
+            sum = sum.wrapping_add(n);
+            weighed = weighed.wrapping_add(i32::from(n.wrapping_mul(*weight)));
+        }
+        high = high.wrapping_add(low.wrapping_mul(MANY as u32)).wrapping_add(weighed as u32);
+        low = low.wrapping_add(i32::from(sum) as u32);
+    }
+    for byte in rest {
         low = low.wrapping_add(*byte as i8 as u32);
         high = high.wrapping_add(low);
     }
     low & 0xffff | high << 16
 }
 
-/// `None` for the sums that this crate cannot make yet.
-fn sum(kind: Sum, parts: &[&[u8]]) -> Option<Vec<u8>> {
-    let mut digest: Box<dyn Digest> = match kind {
-        Sum::OldMd4 | Sum::Md4 => return Some(bu_ntlm::md4(&parts.concat()).to_vec()),
-        Sum::Md5 => bu_hash::new("md5", None)?,
-        Sum::Sha1 => bu_hash::new("sha1", None)?,
-        Sum::None => return Some(vec![0]),
-        Sum::Xxh64 | Sum::Xxh3 | Sum::Xxh128 => return None,
-    };
-    for part in parts {
-        digest.update(part);
+/// The sum of a file, as its data comes.
+pub enum Running {
+    None,
+    Md4(Md4),
+    /// MD5 or SHA-1.
+    Digest(Box<dyn Digest>),
+    Xxh64(Xxh64),
+    /// XXH3 or XXH128.
+    Xxh3(Xxh3, bool),
+}
+impl Running {
+    /// The sum that follows the data of a file.
+    pub fn whole(a: &Agreed) -> Self {
+        let mut it = Self::new(a.sum);
+        if a.sum == Sum::OldMd4 {
+            it.add(&a.seed.to_le_bytes());
+        }
+        it
     }
-    Some(digest.finish())
+    /// The plain sum of data, as --checksum compares it.
+    pub fn new(kind: Sum) -> Self {
+        let digest = |name| bu_hash::new(name, None).map_or(Self::None, Self::Digest);
+        match kind {
+            Sum::None => Self::None,
+            Sum::OldMd4 | Sum::Md4 => Self::Md4(Md4::default()),
+            Sum::Md5 => digest("md5"),
+            Sum::Sha1 => digest("sha1"),
+            Sum::Xxh64 => Self::Xxh64(Xxh64::new(0)),
+            Sum::Xxh3 | Sum::Xxh128 => Self::Xxh3(Xxh3::default(), kind == Sum::Xxh128),
+        }
+    }
+    pub fn add(&mut self, data: &[u8]) {
+        match self {
+            Self::None => {}
+            Self::Md4(it) => it.add(data),
+            Self::Digest(it) => it.update(data),
+            Self::Xxh64(it) => it.add(data),
+            Self::Xxh3(it, _) => it.add(data),
+        }
+    }
+    pub fn finish(self) -> Vec<u8> {
+        match self {
+            Self::None => vec![0],
+            Self::Md4(it) => it.finish().to_vec(),
+            Self::Digest(it) => it.finish(),
+            Self::Xxh64(it) => it.finish().to_vec(),
+            Self::Xxh3(it, false) => it.xxh3().to_vec(),
+            Self::Xxh3(it, true) => it.xxh128().to_vec(),
+        }
+    }
 }
 
 /// The strong sum of a block, of which a head's `strong` bytes are sent.
-pub fn strong(a: &Agreed, block: &[u8]) -> Option<Vec<u8>> {
-    let seed = a.seed.to_le_bytes();
-    match a.sum {
-        Sum::OldMd4 | Sum::Md4 => sum(a.sum, &[block, &seed]),
-        Sum::Md5 if a.seed_last => sum(a.sum, &[block, &seed]),
-        _ => sum(a.sum, &[&seed, block]),
+pub struct Strong {
+    kind: Sum,
+    seed: i32,
+    seed_last: bool,
+    key: Option<Key>,
+}
+impl Strong {
+    pub fn new(a: &Agreed) -> Self {
+        let key = matches!(a.sum, Sum::Xxh3 | Sum::Xxh128).then(|| Key::new(i64::from(a.seed) as u64));
+        Self { kind: a.sum, seed: a.seed, seed_last: a.seed_last, key }
+    }
+    pub fn of(&self, block: &[u8]) -> Vec<u8> {
+        match (&self.key, self.kind) {
+            (Some(key), Sum::Xxh3) => return key.xxh3(block).to_vec(),
+            (Some(key), _) => return key.xxh128(block).to_vec(),
+            (None, Sum::Xxh64) => {
+                let mut sum = Xxh64::new(i64::from(self.seed) as u64);
+                sum.add(block);
+                return sum.finish().to_vec();
+            }
+            _ => {}
+        }
+        let seed = self.seed.to_le_bytes();
+        let last = matches!(self.kind, Sum::OldMd4 | Sum::Md4) || self.seed_last;
+        let mut sum = Running::new(self.kind);
+        for part in if last { [block, &seed] } else { [&seed, block] } {
+            sum.add(part);
+        }
+        sum.finish()
     }
 }
 
-/// The sum that follows the data of a file.
-pub fn whole(a: &Agreed, data: &[u8]) -> Option<Vec<u8>> {
-    match a.sum {
-        Sum::OldMd4 => sum(a.sum, &[&a.seed.to_le_bytes(), data]),
-        _ => sum(a.sum, &[data]),
-    }
+/// The sum of the whole of a file.
+pub fn whole(a: &Agreed, data: &[u8]) -> Vec<u8> {
+    let mut sum = Running::whole(a);
+    sum.add(data);
+    sum.finish()
 }
 
 /// The length of the blocks that a receiver cuts an old file of SIZE bytes into.
@@ -61,7 +146,20 @@ pub fn strong_length(size: u64, block: usize, all: usize) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::{block_length, strong_length};
+    use super::{block_length, rolling, strong_length};
+
+    #[test]
+    fn many_bytes_at_once_are_the_same_as_one_by_one() {
+        let bytes: Vec<u8> = (0..1000_u32).map(|n| (n * n >> 3) as u8).collect();
+        for size in [0, 1, 63, 64, 65, 700, 1000] {
+            let (mut low, mut high) = (0_u32, 0_u32);
+            for byte in &bytes[..size] {
+                low = low.wrapping_add(*byte as i8 as u32);
+                high = high.wrapping_add(low);
+            }
+            assert_eq!(rolling(&bytes[..size]), low & 0xffff | high << 16, "{size}");
+        }
+    }
 
     /// What rsync chose for files of these sizes.
     #[test]

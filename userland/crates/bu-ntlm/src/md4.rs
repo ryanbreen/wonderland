@@ -1,4 +1,4 @@
-//! The MD4 digest of RFC 1320. It is broken, and NTLM is the only reason for it.
+//! The MD4 digest of RFC 1320. It is broken, and NTLM and old rsync programs are the only reasons for it.
 
 const ROUNDS: [(u32, [usize; 16], [u32; 4]); 3] = [
     (
@@ -20,20 +20,61 @@ const ROUNDS: [(u32, [usize; 16], [u32; 4]); 3] = [
 
 /// The MD4 digest of a text.
 pub fn md4(text: &[u8]) -> [u8; 16] {
-    let mut data = text.to_vec();
-    data.push(0x80);
-    data.resize(data.len().next_multiple_of(64), 0);
-    if data.len() - text.len() < 9 {
-        data.resize(data.len() + 64, 0);
+    let mut sum = Md4::default();
+    sum.add(text);
+    sum.finish()
+}
+
+/// The sum of a text that comes in parts.
+#[derive(Clone)]
+pub struct Md4 {
+    state: [u32; 4],
+    length: u64,
+    /// The bytes of a block that is not full yet.
+    held: [u8; 64],
+}
+impl Default for Md4 {
+    fn default() -> Self {
+        Self { state: [0x6745_2301, 0xefcd_ab89, 0x98ba_dcfe, 0x1032_5476], length: 0, held: [0; 64] }
     }
-    let end = data.len() - 8;
-    data[end..].copy_from_slice(&(text.len() as u64 * 8).to_le_bytes());
-    let mut state = [0x6745_2301u32, 0xefcd_ab89, 0x98ba_dcfe, 0x1032_5476];
-    for block in data.chunks_exact(64) {
-        let words = block.chunks_exact(4);
-        let words = words.map(|w| u32::from_le_bytes([w[0], w[1], w[2], w[3]]));
-        let words: Vec<_> = words.collect();
-        let [mut a, mut b, mut c, mut d] = state;
+}
+impl Md4 {
+    pub fn add(&mut self, mut data: &[u8]) {
+        let waiting = self.length as usize % 64;
+        self.length = self.length.wrapping_add(data.len() as u64);
+        if waiting > 0 {
+            let (part, rest) = data.split_at(data.len().min(64 - waiting));
+            self.held[waiting..][..part.len()].copy_from_slice(part);
+            data = rest;
+            if waiting + part.len() < 64 {
+                return;
+            }
+            let held = self.held;
+            self.block(&held);
+        }
+        let (blocks, rest) = data.as_chunks::<64>();
+        for block in blocks {
+            self.block(block);
+        }
+        self.held[..rest.len()].copy_from_slice(rest);
+    }
+    pub fn finish(mut self) -> [u8; 16] {
+        let bits = self.length.wrapping_mul(8).to_le_bytes();
+        let used = self.length as usize % 64;
+        let zeros = if used < 56 { 56 - used } else { 120 - used };
+        let mut end = [0; 64];
+        end[0] = 0x80;
+        self.add(&end[..zeros]);
+        self.add(&bits);
+        let mut out = [0; 16];
+        for (part, word) in out.chunks_exact_mut(4).zip(self.state) {
+            part.copy_from_slice(&word.to_le_bytes());
+        }
+        out
+    }
+    fn block(&mut self, block: &[u8; 64]) {
+        let words = block.as_chunks::<4>().0;
+        let [mut a, mut b, mut c, mut d] = self.state;
         for (round, (add, order, shifts)) in ROUNDS.iter().enumerate() {
             for (step, word) in order.iter().enumerate() {
                 let mix = match round {
@@ -43,20 +84,15 @@ pub fn md4(text: &[u8]) -> [u8; 16] {
                 };
                 let sum = a
                     .wrapping_add(mix)
-                    .wrapping_add(words[*word])
+                    .wrapping_add(u32::from_le_bytes(words[*word]))
                     .wrapping_add(*add);
                 (a, d, c, b) = (d, c, b, sum.rotate_left(shifts[step % 4]));
             }
         }
-        for (own, new) in state.iter_mut().zip([a, b, c, d]) {
+        for (own, new) in self.state.iter_mut().zip([a, b, c, d]) {
             *own = own.wrapping_add(new);
         }
     }
-    let mut out = [0; 16];
-    for (part, word) in out.chunks_exact_mut(4).zip(state) {
-        part.copy_from_slice(&word.to_le_bytes());
-    }
-    out
 }
 
 /// RFC 1320 section A.5.

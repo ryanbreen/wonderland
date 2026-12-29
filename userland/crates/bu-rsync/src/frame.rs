@@ -1,6 +1,6 @@
 //! Frames: a little-endian number of 32 bits, whose low 24 are the length and whose high 8 are 7 and
 //! the kind, and the bytes.
-use crate::wire::{Fault, Reader, Result, Writer};
+use crate::wire::{Fault, Reader, Result, Source, Writer};
 
 pub mod kind {
     /// A frame of data without any byte only says that the side is still there.
@@ -8,6 +8,8 @@ pub mod kind {
     /// Text for the user, on standard error and on standard output.
     pub const ERROR: u8 = 1;
     pub const INFO: u8 = 2;
+    /// Text for standard error too, such as that --max-delete was reached.
+    pub const WARNING: u8 = 4;
     /// An error number of the sender, as at the end of a list.
     pub const IO_ERROR: u8 = 22;
     /// A daemon's timeout in seconds (protocol 31 and up).
@@ -63,11 +65,11 @@ impl Frames {
         let place = |fault: Fault| Fault { at: fault.at + from, ..fault };
         while r.left() > 0 && it.data.len() < enough {
             let at = r.at() + from;
-            let head = r.int().map_err(place)? as u32;
-            let Some(kind) = ((head >> 24) as u8).checked_sub(7) else {
-                return Err(Fault { at, what: format!("a frame that begins with {head:08x}") });
+            let [a, b, c, kind] = r.array().map_err(place)?;
+            let Some(kind) = kind.checked_sub(7) else {
+                return Err(Fault { at, what: format!("a frame that begins with {kind:02x}{c:02x}{b:02x}{a:02x}") });
             };
-            let payload = r.take(head as usize & 0xff_ffff).map_err(place)?;
+            let payload = r.take(usize::from(a) | usize::from(b) << 8 | usize::from(c) << 16).map_err(place)?;
             if kind == kind::DATA && !payload.is_empty() {
                 it.places.push((it.data.len(), at + 4));
                 it.data.extend_from_slice(payload);
@@ -90,7 +92,8 @@ impl Frames {
 /// Put BYTES in frames of KIND.
 pub fn write(w: &mut Writer, kind: u8, bytes: &[u8]) {
     for part in bytes.chunks(0x7fff) {
-        w.int(i32::from_le_bytes([part.len() as u8, (part.len() >> 8) as u8, 0, kind + 7]));
+        let [low, high, ..] = part.len().to_le_bytes();
+        w.bytes(&[low, high, 0, kind + 7]);
         w.bytes(part);
     }
 }

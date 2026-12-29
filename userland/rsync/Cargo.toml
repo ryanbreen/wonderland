@@ -1,0 +1,24 @@
+[package]
+name = "rsync"
+version = "0.1.0"
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+publish.workspace = true
+
+[dependencies]
+bu-acl = { path = "../crates/bu-acl" }
+bu-bytes = { path = "../crates/bu-bytes" }
+bu-flate = { path = "../crates/bu-flate" }
+bu-locale = { path = "../crates/bu-locale" }
+bu-lz4 = { path = "../crates/bu-lz4" }
+bu-rsync = { path = "../crates/bu-rsync" }
+bu-sys = { path = "../crates/bu-sys" }
+bu-time = { path = "../crates/bu-time" }
+bu-zstd = { path = "../crates/bu-zstd" }
+
+[features]
+# System calls that fail on purpose, for crates/bu-rsync/reference/failed_calls.py.
+faults = ["bu-sys/faults"]
+
+[lints]
+workspace = true

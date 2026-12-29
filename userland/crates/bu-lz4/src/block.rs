@@ -11,7 +11,7 @@ pub const TAIL: usize = 5;
 pub const LAST: usize = 12;
 
 /// Copies go by whole steps, and can pass their end by this much.
-const STEP: usize = 16;
+pub const STEP: usize = 16;
 
 /// The output of a frame, as far back as a match can reach.
 pub struct Window {

@@ -297,6 +297,8 @@ fn path_shell(program: &str, case: &Case) -> bool {
     matches!(program, "timeout" | "nohup") && case.argv.iter().any(|a| a == "sh")
         // The cases run sh for what it says, and the sessions start in it.
         || program == "bsh"
+        // The script that stands for ssh, and starts the other end from PATH.
+        || program == "rsync" && case.argv.iter().any(|a| a.as_bytes().starts_with(b"sh "))
         || matches!(
             (program, case.id.as_str()),
             ("vi", "filter-lines")
