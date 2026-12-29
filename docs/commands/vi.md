@@ -4,10 +4,10 @@
 
 Edit text on a terminal screen.
 
-Compared with **Vim 9.1.1230**, the version in Debian 13, in 169 of its [184 test cases](../../userland/vi/suite).
+Compared with **Vim 9.1.1230**, the version in Debian 13, in 179 of its [184 test cases](../../userland/vi/suite).
 
 > [!NOTE]
-> **What's missing:** Folds, the mouse, plug-ins, and `:help`. [Limits](#limits) has more.
+> **What's missing:** Folds, plug-ins, and `:help`. [Limits](#limits) has more.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Moving](#moving) · [Changing text](#changing-text) · [Windows and buffers](#windows-and-buffers) · [The mouse](#the-mouse) · [Command line](#command-line) · [Commands of startup files](#commands-of-startup-files) · [Line ends](#line-ends) · [Encodings](#encodings) · [Settings](#settings) · [Status line](#status-line) · [Files](#files) · [Files that are open elsewhere](#files-that-are-open-elsewhere) · [Between sessions](#between-sessions) · [Limits](#limits) · [Related](#related)
 
