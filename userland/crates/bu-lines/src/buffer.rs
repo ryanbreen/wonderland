@@ -400,8 +400,15 @@ impl Buffer {
     /// Take some lines out, and put them in after `to` of the others.
     pub(crate) fn relocate(&mut self, at: usize, count: usize, to: usize) {
         let block = self.lines.range(at..at + count).cloned().collect();
+        // The ends of the last selection go along, as all marks do.
+        let ends = b"<>".map(|key| self.marks.get(&key).copied());
+        let selection = self.pending.selection;
         self.splice(at, count, vec![]);
         self.splice(to, 0, block);
+        for (key, end) in b"<>".iter().zip(ends) {
+            end.map(|id| self.marks.insert(*key, id));
+        }
+        self.pending.selection = selection;
         for edit in self.pending.edits.iter_mut().rev().take(2) {
             edit.moves = true;
         }
