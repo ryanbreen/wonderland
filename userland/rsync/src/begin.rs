@@ -231,6 +231,8 @@ pub fn agree(o: &Options, server: bool, pull: bool, theirs: Option<i32>, out: &O
     let framed = |server: bool| server || shared >= 30 || pull && o.remove_source;
     out.frames(framed(server));
     from.frames(framed(!server));
+    from.tells = from.daemon && a.protocol >= 31;
+    out.live(from.daemon);
     out.count();
     from.mark();
     Ok(a)

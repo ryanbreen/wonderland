@@ -273,6 +273,7 @@ impl<'a> Source<'a> {
                 tree
             }
             Err(e) => {
+                let e = if o.only_readable && e.kind() == io::ErrorKind::PermissionDenied { crate::wall::nothing() } else { e };
                 self.failed(IO_ANY);
                 self.say.lost("sender", "change_dir", Some(&full), &e);
                 return Ok(None);
@@ -547,6 +548,11 @@ impl<'a> Source<'a> {
             }
             Some(Err(e)) => {
                 self.lost(if implied { "stat" } else { "link_stat" }, &full, &e);
+                return Ok(());
+            }
+            // What the module leaves out if it cannot be read is not there for somebody who names it either.
+            Some(Ok(look)) if self.o.only_readable && !implied && full != b"/" && !self.can_read(root, &name, &look) => {
+                self.lost("link_stat", &full, &crate::wall::nothing());
                 return Ok(());
             }
             Some(Ok(look)) => look,
@@ -1030,7 +1036,7 @@ pub fn open(tree: &mut Tree, name: &[u8], o: &Options) -> io::Result<std::fs::Fi
         None => tree.at(name, |entry| if through { entry.open_read(true, false) } else { entry.open_read_nofollow() }),
     }?;
     #[cfg(any(target_os = "linux", target_os = "breenix"))]
-    if o.open_noatime || o.atimes > 1 {
+    if o.reads_unseen {
         // Only the owner of a file may ask for that. Its time of access changes when it is read, not before.
         let _ = bu_sys::change_status(std::os::fd::AsFd::as_fd(&file), bu_sys::OpenFlags::NOATIME.cast_signed(), 0);
     }

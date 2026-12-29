@@ -39,7 +39,9 @@ could give it. The cases that need TCP talk to a peer of the runner's, which onl
 In the `served-*` cases the program is the daemon as well. The script `serve` of their fixture writes the rsyncd.conf of the case and starts
 `rsync --server --daemon`, which `RSYNC_CONNECT_PROG` connects to the client. So the reference's client talks to the reference's
 daemon in a capture, and ours to ours in a replay. Some are written by hand: the reference's client can lose the end of a refusal when the daemon is gone
-already, ours tells of files that failed with the status 23 also over such a connection, and ours names a wrong line of rsyncd.conf at the start.
+already, ours tells of files that failed with the status 23 also over such a connection, and of `--max-delete` with 25, and ours names a wrong line of rsyncd.conf at
+the start. `served-list-status` is the daemon alone, so that the status is its own. `served-rules-delete`, `served-rules-direct`, `served-rules-broken`, `served-two-modules`,
+`served-chmod-in-linked`, and `served-refuse-parts` hold what our rsyncd.conf(5) promises.
 
 The port, the log, the file with the process ID, and the places of `max connections` are in `../tests/serve.rs`. What only root can try, such as
 `use chroot`, `uid`, `gid`, `name converter`, and `fake super`, was tried by random copies through both daemons (E50 of the description).

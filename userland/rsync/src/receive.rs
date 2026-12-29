@@ -149,6 +149,8 @@ pub struct Receiver<'a> {
     count: usize,
     more: bool,
     again: HashSet<i32>,
+    /// Whether the file that came last is in its place.
+    stands: bool,
     matched: u64,
     literal: u64,
     /// Old blocks of the file that is read now are not there, so what is written of it is no part of it.
@@ -241,6 +243,7 @@ impl<'a> Receiver<'a> {
             count: 0,
             more: true,
             again: HashSet::new(),
+            stands: true,
             matched: 0,
             literal: 0,
             lacks: false,
@@ -733,6 +736,7 @@ impl<'a> Receiver<'a> {
                 sum = self.skip(file, from)?;
             }
         } else if flags & item::DATA != 0 {
+            self.stands = false;
             (sum, arrived.mode) = self.data(&mut wish, name, file, extra, from)?;
             let place = at.map_or(0, |at| files.ahead + at + 1);
             if let Some(report) = &mut *lock(self.report) {
@@ -752,8 +756,9 @@ impl<'a> Receiver<'a> {
         line.file = Some(&arrived);
         line.crossed = from.data() - start;
         if let Some(report) = lock(self.report).as_mut().filter(|_| !skips) {
-            report.after(self.say, &line);
+            report.after(self.say, &line, self.stands);
         }
+        self.stands = true;
         Ok(())
     }
     /// Read the data of a file, and forget them. Gives the sum.
@@ -913,6 +918,7 @@ impl<'a> Receiver<'a> {
                 place.lacking = false;
                 place.set(&here, file, extra, &look, mode, true, Some(Some(&here)));
                 let whole = !place.lacking;
+                self.stands = true;
                 self.tell(Event::Arrived(wish.index, whole))?;
                 return Ok((sum, file.kind() | mode));
             }
@@ -949,6 +955,7 @@ impl<'a> Receiver<'a> {
         if arrived && !o.delay && o.partial_dir.is_some() {
             place.forget_partial(&here);
         }
+        self.stands = arrived;
         self.tell(if arrived { Event::Arrived(wish.index, whole) } else { Event::Lost(wish.index) })?;
         Ok((sum, file.kind() | mode))
     }

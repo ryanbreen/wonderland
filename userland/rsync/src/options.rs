@@ -110,6 +110,8 @@ pub struct Options {
     pub times: bool,
     pub atimes: u8,
     pub open_noatime: bool,
+    /// Whether the times of access stay as they are while the files are read.
+    pub reads_unseen: bool,
     /// Leave out what cannot be read, and say nothing. Only a daemon's module asks for that.
     pub only_readable: bool,
     /// What such a module does to the modes of what comes, and whether the targets of links that come may not lead
@@ -236,6 +238,8 @@ pub struct Options {
     pub batched: bool,
     /// The sender is a daemon.
     pub by_daemon: bool,
+    /// These are the arguments of a daemon, which reads them itself.
+    pub daemon: bool,
     /// What was wrong first with the options of a daemon's client.
     wrong: Option<Quit>,
     /// The words of the options, for the script beside a batch, with the long name of the first of each.
@@ -327,6 +331,9 @@ impl Options {
             o.iconv = std::env::var_os("RSYNC_ICONV").map(std::os::unix::ffi::OsStringExt::into_vec).filter(|name| name != b"-" && !name.is_empty());
         }
         o.take(args.into_iter())?;
+        if o.daemon {
+            return Ok(o);
+        }
         o.settle()?;
         if o.server && o.secluded == Some(true) {
             o.first = first;
@@ -389,6 +396,9 @@ impl Options {
             }
             let result = self.option(arg, &mut args, sends);
             self.later(result)?;
+            if self.daemon {
+                return Ok(());
+            }
         }
         // Alone, -h is --help.
         self.help |= self.human.is_some_and(|n| n == 2) && self.paths.is_empty() && !self.server && !self.any();
@@ -555,10 +565,7 @@ impl Options {
             "version" => self.version = self.version.saturating_add(1),
             "server" => self.server = true,
             "sender" => self.sender = true,
-            "daemon" | "config" | "dparam" | "detach" | "no-detach" => {
-                let hint = "(Type \"rsync --daemon --help\" for assistance with daemon mode.)";
-                return Err(usage(format!("Daemon option(s) used without --daemon.\n{hint}")));
-            }
+            "daemon" | "config" | "dparam" | "detach" | "no-detach" => self.daemon = true,
             "verbose" => self.verbose = self.verbose.saturating_add(1),
             "quiet" => self.quiet = true,
             "info" => {
@@ -567,7 +574,7 @@ impl Options {
                     return Err(Quit::text(info::HELP));
                 }
                 self.info.read(&wanted).map_err(|item| {
-                    Quit::usage(format!("Unknown --info item: \"{item}\""), "options.c(487)")
+                    Quit::usage(format!("Unknown --info item: \"{}\"", Shown(item.as_bytes())), "options.c(487)")
                 })?;
             }
             "debug" => {
@@ -586,7 +593,7 @@ impl Options {
                     () if is("all") => Errors::All,
                     () if is("client") => Errors::Client,
                     () => {
-                        let said = format!("rsync: --stderr mode \"{mode}\" is not one of errors, all, or client");
+                        let said = format!("rsync: --stderr mode \"{}\" is not one of errors, all, or client", Shown(&value));
                         return Err(usage(said));
                     }
                 };
@@ -919,6 +926,11 @@ impl Options {
         if self.from0 {
             self.rules.end_with_nul();
         }
+        if self.delete == Delete::Some && self.server {
+            // Without another word it is done while the files come.
+            let admitted = guest::admit("delete-during", self.sender);
+            self.later(admitted)?;
+        }
         let from = self.files_from.is_some();
         self.recursive |= self.archive && !from;
         if self.old_dirs && !self.recursive {
@@ -947,6 +959,7 @@ impl Options {
         if self.sum_choice.as_ref().is_some_and(|name| name.split(',').next() == Some("none")) {
             self.whole = Some(true);
         }
+        self.reads_unseen = self.open_noatime || self.atimes > 1;
         if self.append > 0 {
             if self.whole == Some(true) {
                 return Err(usage("rsync: --append cannot be used with --whole-file"));

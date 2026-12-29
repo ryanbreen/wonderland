@@ -4,7 +4,7 @@
 
 Make files the same in two places, and send only what differs.
 
-Compared with **rsync 3.5.0**, the version in Debian 13, in 163 of its [191 test cases](../../userland/rsync/suite).
+Compared with **rsync 3.5.0**, the version in Debian 13, in 163 of its [204 test cases](../../userland/rsync/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -296,7 +296,7 @@ An option that can be turned off has a second form with `--no-` ahead of its nam
   Delete also what the rules leave out.
 
 - **`--max-delete=number`**\
-  Delete no more files and folders than this, and end with the status 25 if there were more. With 0 none is deleted, but the status tells of them.
+  Delete no more files and folders than this, and end with the status 25 if there were more. With 0 none is deleted, but the status tells of them. A daemon of this rsync tells it too, from protocol 31 on.
 
 - **`--force`**\
   Delete a folder with contents where a file takes its place. `--delete` does this too.

@@ -347,7 +347,8 @@ Delete also what the rules leave out.
 .TP
 .BI \-\-max\-delete= number
 Delete no more files and folders than this, and end with the status 25 if there
-were more. With 0 none is deleted, but the status tells of them.
+were more. With 0 none is deleted, but the status tells of them. A daemon of
+this rsync tells it too, from protocol 31 on.
 .TP
 .B \-\-force
 Delete a folder with contents where a file takes its place. \-\-delete does this

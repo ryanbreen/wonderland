@@ -1,0 +1,17 @@
+@RSYNCD: 32.0 sha512 sha256 sha1 md5 md4
+
+plain          	All of               the files
+in             	To fill
+no where       	
+r w            	
+only           	
+less           	
+munged         	
+tamed          	
+quiet          	
+plenty         	
+letters        	
+modes in       	
+modes out      	
+tmp            	
+@RSYNCD: EXIT

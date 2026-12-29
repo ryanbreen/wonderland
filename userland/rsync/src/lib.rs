@@ -80,13 +80,11 @@ pub fn main(args: impl Iterator<Item = OsString>) -> ExitCode {
     let mut args = args.map(OsString::into_vec);
     let program = args.next().unwrap_or_default();
     let args: Vec<Vec<u8>> = args.collect();
-    if serve::is_meant(&args) {
-        return ExitCode::from(serve::main(args));
-    }
     let none = Options::default();
     let first = Say::new(&none);
     let role = if args.first().is_some_and(|arg| arg == b"--server") { "server" } else { "client" };
-    let mut options = match Options::read(args.into_iter()) {
+    let mut options = match Options::read(args.iter().cloned()) {
+        Ok(options) if options.daemon => return ExitCode::from(serve::main(args)),
         Ok(options) => options,
         Err(quit) => {
             first.end(role, &quit);
@@ -187,8 +185,7 @@ fn end(result: Result<(), Quit>, role: &str, out: &Out, from: &mut In, say: &Say
         }
     };
     say.flush();
-    // The client of a daemon hears of nothing more once all was done.
-    close(out, Some(from).filter(|_| failed), protocol, if failed || guest::get().is_none() { code } else { 0 });
+    close(out, Some(from).filter(|_| failed), protocol, code);
     code
 }
 /// What a daemon and its client know of each other ahead of the conversation.
@@ -351,11 +348,14 @@ fn begin(o: &mut Options, say: &Arc<Say>, role: &mut &'static str, code: &mut u8
     if pull {
         let first = sources[0].clone().unwrap_or(far::Place { host: Vec::new(), path: Vec::new(), daemon: false, port: Some(0) });
         let mut names = Vec::new();
+        let module = |place: &far::Place| place.path.split(|b| *b == b'/').next().map(<[u8]>::to_vec);
         let port = |place: &far::Place| place.port.filter(|port| *port > 0).unwrap_or(if o.port > 0 { o.port } else { daemon::PORT });
         for (source, path) in std::iter::zip(sources, &paths) {
             let differs = |what: &str, place| Err(Quit::usage(format!("All source args must {what}."), place).of("Receiver"));
             match source {
                 Some(place) if !place.host.is_empty() && place.host != first.host => return differs("come from the same machine", "main.c(1575)"),
+                // One connection leads to one module, whose folder the other's name would be looked for in.
+                Some(place) if first.daemon && place.daemon && module(&place) != module(&first) => return differs("be of the same module", "main.c(1575)"),
                 Some(place) if place.daemon != first.daemon => return differs("use the same hostspec format", "main.c(1582)"),
                 Some(place) if !place.host.is_empty() && port(&place) != port(&first) => return differs("use the same port number", "main.c(1582)"),
                 Some(place) => names.push(place.path),
@@ -648,10 +648,12 @@ fn pulls(
     from.flushes(Some(out.clone()));
     from.daemon = way.is_some();
     let mut protocol = 0;
+    let mut listed = false;
     let result = (|| {
         let mut theirs = None;
         if let Some(way) = &mut way {
             let Some((version, rest)) = daemon::greet(o, place, true, &names, way, &out, &mut from, "Receiver", say)? else {
+                listed = true;
                 return Ok(());
             };
             (theirs, secluded) = (Some(version), rest);
@@ -686,5 +688,11 @@ fn pulls(
     })();
     let result = close_client(result, &out, &mut from, protocol, code);
     drop(from);
-    wait(child.or_else(|| way.and_then(|way| way.child)), result, code)
+    // A list of modules is whole, whatever the status of a daemon at the end of a remote shell is.
+    let own = *code;
+    let result = wait(child.or_else(|| way.and_then(|way| way.child)), result, code);
+    if listed {
+        *code = own;
+    }
+    result
 }

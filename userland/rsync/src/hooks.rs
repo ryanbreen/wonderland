@@ -13,10 +13,20 @@ use std::{
     io::{self, Read, Write},
     os::{fd::OwnedFd, unix::{net::UnixStream, process::ExitStatusExt}},
     process::{Command, ExitStatus, Stdio},
+    sync::OnceLock,
 };
 
 /// What of the text of `pre-xfer exec` a client hears.
 const MOST_TEXT: u64 = 4096;
+
+/// The device without content. A daemon opens it ahead of the steps behind which there may be none.
+pub fn null() -> io::Result<File> {
+    static NULL: OnceLock<File> = OnceLock::new();
+    if NULL.get().is_none() {
+        let _ = NULL.set(File::options().read(true).write(true).open("/dev/null")?);
+    }
+    NULL.get().ok_or(io::ErrorKind::NotFound)?.try_clone()
+}
 
 fn set(name: &str, value: &[u8]) {
     // None of them can have a NUL in it.
@@ -57,7 +67,7 @@ pub fn command(text: &[u8]) -> Result<Vec<u8>, String> {
 fn shell(command: &[u8]) -> Command {
     let shell = variable("RSYNC_SHELL").filter(|shell| !shell.is_empty()).unwrap_or_else(|| b"/bin/sh".to_vec());
     let mut child = Command::new(bu_sys::os_str(&shell));
-    child.arg("-c").arg(bu_sys::os_str(command)).stdin(Stdio::null());
+    child.arg("-c").arg(bu_sys::os_str(command)).stdin(null().map_or_else(|_| Stdio::null(), Stdio::from));
     child
 }
 /// Start the program that converts names. Gives the way to it, and the way back.

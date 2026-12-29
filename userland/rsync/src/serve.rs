@@ -14,7 +14,10 @@ use crate::{
     report,
     rules::{Rules, Way},
     say::{self, Log, Quit, Say, Shown, LIKE, REFUSED},
-    source, trust, wall, Known,
+    attrs::Look,
+    source,
+    tree::{path, Tree},
+    trust, wall, Known,
 };
 use bu_inet::{endpoints_of, lookup_reason, Family};
 use bu_rsync::wire::Source;
@@ -24,6 +27,7 @@ use bu_sys::{
     shell::{fork, replace, wait, Fork},
     signal::{self, Sigaction},
     socket::{self, Setting},
+    Entry,
 };
 use std::{
     fs::File,
@@ -31,7 +35,7 @@ use std::{
     net::{IpAddr, SocketAddr, TcpListener},
     os::{
         fd::{AsFd, AsRawFd, OwnedFd},
-        unix::{fs::{FileTypeExt, OpenOptionsExt}, net::UnixStream},
+        unix::{fs::FileTypeExt, net::UnixStream},
     },
     sync::Arc,
     time::Duration,
@@ -40,20 +44,17 @@ use std::{
 const HELP: &str = include_str!("daemon.txt");
 /// The longest line of a client.
 const LINE: usize = 1023;
-/// How long a client may take to say what it wants, and how long a person may take to type a password.
-const PATIENCE: i64 = 60;
-const TYPING: i64 = 120;
+/// How many seconds a client has for its greeting and the name of the module, how many a person has to type a password,
+/// and how many the client has for its arguments.
+const GREETING: i64 = 15;
+const TYPING: i64 = 60;
+const PATIENCE: i64 = 30;
 /// All arguments of a client together.
 const MOST: usize = 1 << 22;
 /// The most memory for one piece of a client's data.
 const MOST_MEMORY: u64 = 1 << 30;
 /// The status of a connection that ended ahead of the conversation, as the original has it.
 const NOTHING_DONE: u8 = 255;
-
-/// Whether these are arguments for a daemon. Behind `.` stand the paths of a server.
-pub fn is_meant(args: &[Vec<u8>]) -> bool {
-    args.iter().take_while(|arg| !matches!(&arg[..], b"." | b"--")).any(|arg| arg == b"--daemon")
-}
 
 /// What the command line says.
 struct Start {
@@ -67,15 +68,35 @@ struct Start {
 }
 type Result<T> = std::result::Result<T, Quit>;
 
-fn usage(text: String) -> Quit {
+fn usage(text: impl std::fmt::Display) -> Quit {
     Quit::usage(format!("{text}\n(Type \"rsync --daemon --help\" for assistance with daemon mode.)"), "options.c(1596)")
 }
 /// Read ARGS. Nothing is the wish for help.
 fn read(args: Vec<Vec<u8>>) -> Result<Option<Start>> {
     const WITH: &[&[u8]] = &[b"--address", b"--bwlimit", b"--log-file", b"--log-file-format", b"--port", b"--sockopts"];
-    let (mut server, mut detach, mut config, mut given, mut shared) = (false, true, None, Vec::new(), Vec::new());
+    let (mut daemon, mut server, mut detach, mut config, mut given, mut shared) = (false, false, true, None, Vec::new(), Vec::new());
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
+        let unknown = || usage(format!("rsync: {}: unknown option (in daemon mode)", Shown(&arg)));
+        if arg == b"--" {
+            break;
+        }
+        if let Some(letters) = arg.strip_prefix(b"-").filter(|letters| !letters.is_empty() && !letters.starts_with(b"-")) {
+            for (at, letter) in letters.iter().enumerate() {
+                match letter {
+                    b'h' => return Ok(None),
+                    b'v' | b'4' | b'6' => shared.push(vec![b'-', *letter]),
+                    b'M' => {
+                        let rest = &letters[at + 1..];
+                        let rest = Some(rest.strip_prefix(b"=").unwrap_or(rest)).filter(|rest| !rest.is_empty()).map(<[u8]>::to_vec);
+                        given.push(rest.or_else(|| args.next()).ok_or_else(|| usage(format!("rsync: {}: missing argument (in daemon mode)", Shown(&arg))))?);
+                        break;
+                    }
+                    _ => return Err(unknown()),
+                }
+            }
+            continue;
+        }
         let (name, value) = match arg.iter().position(|b| *b == b'=').filter(|_| arg.starts_with(b"--")) {
             Some(at) => (&arg[..at], Some(arg[at + 1..].to_vec())),
             None => (&arg[..], None),
@@ -84,20 +105,21 @@ fn read(args: Vec<Vec<u8>>) -> Result<Option<Start>> {
             value.clone().or_else(|| args.next()).ok_or_else(|| usage(format!("rsync: {}: missing argument (in daemon mode)", Shown(&arg))))
         };
         match name {
-            b"--daemon" => {}
+            b"--daemon" => daemon = true,
             b"--server" => server = true,
             b"--detach" => detach = true,
             b"--no-detach" => detach = false,
-            b"--help" | b"-h" => return Ok(None),
+            b"--help" => return Ok(None),
             b"--config" => config = Some(value(&mut args)?),
-            b"--dparam" | b"-M" => given.push(value(&mut args)?),
-            b"--verbose" | b"-v" | b"--ipv4" | b"-4" | b"--ipv6" | b"-6" => shared.push(arg.clone()),
+            b"--dparam" => given.push(value(&mut args)?),
+            b"--verbose" | b"--no-verbose" | b"--ipv4" | b"--ipv6" => shared.push(arg.clone()),
             name if WITH.contains(&name) => shared.push([name, b"=", &value(&mut args)?[..]].concat()),
-            name if name.starts_with(b"-") && name != b"-" => {
-                return Err(usage(format!("rsync: {}: unknown option (in daemon mode)", Shown(&arg))));
-            }
+            name if name.starts_with(b"--") => return Err(unknown()),
             _ => {}
         }
+    }
+    if !daemon {
+        return Err(usage("Daemon option(s) used without --daemon."));
     }
     if let Some(wrong) = given.iter().find(|one| !one.contains(&b'=')) {
         return Err(usage(format!("--dparam value is missing an '=': {}", Shown(wrong))));
@@ -150,7 +172,7 @@ pub fn main(args: Vec<Vec<u8>>) -> u8 {
 /// Serve the client that is at the standard streams, which are a connection or lead to a remote shell.
 fn serve_streams(start: &Start, is_socket: bool) -> u8 {
     let Ok((To::File(to), From::File(from))) = crate::streams() else { return 14 };
-    let Ok(null) = File::options().read(true).write(true).open("/dev/null") else { return 14 };
+    let Ok(null) = hooks::null() else { return 14 };
     // Nothing but this conversation may use them.
     for stream in 0..if is_socket { 3 } else { 2 } {
         if replace(null.as_raw_fd(), stream).is_err() {
@@ -169,7 +191,7 @@ fn serve_streams(start: &Start, is_socket: bool) -> u8 {
     signals();
     let to = if is_socket { from.try_clone().unwrap_or(to) } else { to };
     let kept = load(start).and_then(|kept| give_up(&kept.conf.all).map(|()| kept));
-    connection(start, kept, Wire { to, is_socket }, from, peer.unwrap_or_else(Peer::nobody))
+    connection(start, kept, Wire { to, is_socket }, from, peer.unwrap_or_else(Peer::nobody), None)
 }
 /// The signals of a process that serves one client.
 fn signals() {
@@ -185,8 +207,8 @@ fn signals() {
 fn no_listener(text: String) -> Quit {
     Quit::saying(10, "socket.c(699)", text)
 }
-/// The sockets for all addresses that this daemon has to listen at.
-fn sockets(o: &Options, conf: &Conf, say: &Say) -> Result<Vec<TcpListener>> {
+/// The sockets for all addresses that this daemon has to listen at, and what is wrong with those that it cannot have.
+fn sockets(o: &Options, conf: &Conf, say: &Say) -> Result<(Vec<TcpListener>, Vec<String>)> {
     let port = u16::try_from(conf.all.number("port")).unwrap_or(daemon::PORT);
     let backlog = i32::try_from(conf.all.number("listen backlog")).unwrap_or(5);
     let any = [SocketAddr::new(IpAddr::V6([0; 16].into()), port), SocketAddr::new(IpAddr::V4([0; 4].into()), port)];
@@ -201,8 +223,7 @@ fn sockets(o: &Options, conf: &Conf, say: &Say) -> Result<Vec<TcpListener>> {
             .map_err(|e| no_listener(format!("rsync: getaddrinfo: {} {port}: {}", Shown(&name), lookup_reason(&e))))?,
     };
     let options = o.sockopts.clone().unwrap_or_else(|| conf.all.text("socket options"));
-    let open = |address: SocketAddr| -> io::Result<TcpListener> {
-        let fd = socket::create(address, socket::Kind::Stream)?;
+    let open = |fd: OwnedFd, address: SocketAddr| -> io::Result<TcpListener> {
         socket::set(fd.as_fd(), Setting::ReuseAddress, 1)?;
         if address.is_ipv6() {
             socket::set(fd.as_fd(), Setting::OnlySix, 1)?;
@@ -215,39 +236,68 @@ fn sockets(o: &Options, conf: &Conf, say: &Say) -> Result<Vec<TcpListener>> {
         listener.set_nonblocking(true).map(|()| listener)
     };
     let (mut found, mut wrong) = (Vec::new(), Vec::new());
+    let mut lacking = Vec::new();
     for address in addresses {
-        match open(address) {
+        // A system without one of the two families is no trouble if nobody asked for that one.
+        let usual = o.family == 0 && conf.all.some("address").is_none();
+        let (known, listener) = match socket::create(address, socket::Kind::Stream) {
+            Ok(fd) => (true, open(fd, address)),
+            Err(e) => (false, Err(e)),
+        };
+        match listener {
             Ok(listener) => found.push(listener),
-            Err(e) => wrong.push(format!("rsync: cannot listen at {address}: {}", reason(&e))),
+            Err(e) => {
+                let lacks = usual && (!known || e.kind() == io::ErrorKind::AddrNotAvailable);
+                (if lacks { &mut lacking } else { &mut wrong }).push(format!("rsync: cannot listen at {address}: {}", reason(&e)));
+            }
         }
     }
     if found.is_empty() {
+        wrong.append(&mut lacking);
         wrong.push(format!("unable to bind any inbound sockets on port {port}"));
         return Err(no_listener(wrong.join("\n")));
     }
-    Ok(found)
+    Ok((found, wrong))
 }
-/// The file with the number of this process. It stays locked, so that no second daemon takes it.
-fn pid_file(name: &[u8]) -> Result<File> {
-    let path = bu_sys::os_str(name);
+/// The file with the number of this process. It stays locked, so that no second daemon takes it. Its folder stays open, for
+/// its path may lead elsewhere at the end.
+struct PidFile {
+    folder: File,
+    name: Vec<u8>,
+    file: File,
+}
+impl PidFile {
+    fn remove(self) {
+        let entry = Entry { parent: Some(&self.folder), name: path(&self.name) };
+        let own = self.file.metadata().map(Look::from);
+        if own.is_ok_and(|own| entry.status().is_ok_and(|there| own.is_same(&Look::from(there)))) {
+            let _ = entry.remove(false);
+        }
+    }
+}
+fn pid_file(name: &[u8]) -> Result<PidFile> {
     let wrong = |what: String| Quit::saying(11, "clientserver.c(1430)", format!("rsync: pid file {}: {what}", Shown(name)));
     let failed = |e: io::Error| wrong(reason(&e));
-    match File::options().read(true).write(true).open(path) {
+    let (folder, base) = Tree::split(name);
+    let folder = trust::open(if folder.is_empty() { b"." } else { folder }, trust::Want::Folder).map_err(failed)?;
+    let entry = Entry { parent: Some(&folder), name: path(base) };
+    match entry.open_write_nofollow() {
         Ok(old) => match try_lock_whole_file(old.as_fd()) {
             Ok(false) => return Err(wrong("another daemon has it".into())),
             result => drop(result.map_err(failed)?),
         },
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        // A link is no such file, and goes.
+        Err(e) if e.kind() == io::ErrorKind::NotFound || e.raw_os_error() == Some(bu_sys::errno::ELOOP) => {}
         Err(e) => return Err(failed(e)),
     }
-    match std::fs::remove_file(path) {
+    match entry.remove(false) {
         Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(failed(e)),
         _ => {}
     }
-    let mut file = File::options().write(true).create_new(true).mode(0o644).open(path).map_err(failed)?;
+    let mut file = entry.create_new(0o644).map_err(failed)?;
     try_lock_whole_file(file.as_fd()).map_err(failed)?;
     writeln!(file, "{}", std::process::id()).map_err(failed)?;
-    Ok(file)
+    Ok(PidFile { name: base.to_vec(), folder, file })
 }
 /// Go on in a process that no terminal and no shell knows of. The first one stays until the other says that all is well,
 /// or has ended.
@@ -266,15 +316,21 @@ fn detach() -> io::Result<UnixStream> {
 }
 fn listen(start: &Start, conf: Conf, plain: &Say) -> Result<()> {
     let ipc = |e: io::Error| Quit::saying(14, "clientserver.c(1440)", format!("rsync: {}", reason(&e)));
+    // What is needed of the system outside is opened while it can be reached.
+    let null = hooks::null().map_err(ipc)?;
+    let _ = (crate::time::log_stamp(), Log::system(0, Vec::new()));
     let ready = if start.detach { Some(detach().map_err(ipc)?) } else { None };
     let log = Arc::new(Say::new(&start.o));
     log.log_into(open_log(start, &conf.all, plain));
-    let listeners = sockets(&start.o, &conf, plain)?;
-    let pid = conf.all.some("pid file");
-    let held = pid.as_ref().map(|name| pid_file(name)).transpose()?;
-    let result = give_up(&conf.all);
-    if let Err(what) = result {
-        pid.iter().for_each(|name| drop(std::fs::remove_file(bu_sys::os_str(name))));
+    let (listeners, wrong) = sockets(&start.o, &conf, plain)?;
+    for what in wrong {
+        let what = format!("{what}, and this daemon goes on without it\n");
+        log.log(what.as_bytes());
+        plain.error(what.as_bytes());
+    }
+    let held = conf.all.some("pid file").map(|name| pid_file(&name)).transpose()?;
+    if let Err(what) = give_up(&conf.all) {
+        held.into_iter().for_each(PidFile::remove);
         return Err(Quit::saying(1, "clientserver.c(1450)", what));
     }
     for number in [signal::SIGINT, signal::SIGTERM, signal::SIGCHLD] {
@@ -282,9 +338,11 @@ fn listen(start: &Start, conf: Conf, plain: &Say) -> Result<()> {
     }
     let _ = signal::sigaction(signal::SIGHUP, Some(&Sigaction::ignore()), None);
     if let Some(mut ready) = ready {
-        let null = File::options().read(true).write(true).open("/dev/null").map_err(ipc)?;
         for stream in 0..3 {
-            replace(null.as_raw_fd(), stream).map_err(ipc)?;
+            if let Err(e) = replace(null.as_raw_fd(), stream) {
+                held.into_iter().for_each(PidFile::remove);
+                return Err(ipc(e));
+            }
         }
         let _ = ready.write_all(b"k");
     }
@@ -293,10 +351,8 @@ fn listen(start: &Start, conf: Conf, plain: &Say) -> Result<()> {
     }
     log.log(format!("rsyncd version {LIKE} starting, listening on port {}", conf.all.number("port")).as_bytes());
     let far = ["daemon chroot", "daemon uid", "daemon gid"].into_iter().any(|name| conf.all.some(name).is_some());
-    accept(start, listeners, held, &Ready { conf, say: log }, far);
-    if let Some(name) = pid {
-        let _ = std::fs::remove_file(bu_sys::os_str(&name));
-    }
+    let held = accept(start, listeners, held, &Ready { conf, say: log }, far);
+    held.into_iter().for_each(PidFile::remove);
     Ok(())
 }
 /// What the daemon as a whole gives up once it listens.
@@ -310,23 +366,65 @@ fn give_up(all: &Values) -> std::result::Result<(), String> {
     };
     if let Some(root) = all.some("daemon chroot") {
         let failed = |e: io::Error| format!("rsync: daemon chroot {}: {}", Shown(&root), reason(&e));
-        enter(&trust::open(&root, trust::Want::Folder).map_err(failed)?).map_err(failed)?;
+        let folder = trust::open(&root, trust::Want::Folder).map_err(failed)?;
+        bu_sys::change_directory(folder.as_fd()).and_then(|()| enter()).map_err(failed)?;
     }
     if let Some((name, uid, first, groups)) = who {
         take_identity(&name, uid, first, &if gid.is_none() { bu_sys::accounts::session::groups() } else { groups })?;
     }
     Ok(())
 }
-/// Make FOLDER the root of this process, and be there.
-fn enter(folder: &File) -> io::Result<()> {
-    bu_sys::change_directory(folder.as_fd())?;
+/// Make the folder where this process is its root.
+fn enter() -> io::Result<()> {
     chroot(c".")?;
     std::env::set_current_dir("/")
 }
+/// The clients that have not yet said what they want, each with its address and an end of a pair whose other one is gone
+/// once it has. Those that hold such a place without a word take none from the others.
+struct Unknown {
+    all: Vec<(IpAddr, UnixStream)>,
+    most: usize,
+    of_one: usize,
+    told: Option<std::time::Instant>,
+}
+impl Unknown {
+    fn new(all: &Values) -> Self {
+        let number = |name| usize::try_from(all.number(name)).ok().filter(|n| *n > 0).unwrap_or(usize::MAX);
+        // Behind a proxy they all have one address.
+        let of_one = if all.yes("proxy protocol") { usize::MAX } else { number("max new connections per host") };
+        Self { all: Vec::new(), most: number("max new connections"), of_one, told: None }
+    }
+    /// A place for a client from ADDRESS: the end that its process keeps, if there is room.
+    fn place(&mut self, address: IpAddr) -> io::Result<Option<UnixStream>> {
+        let fds: Vec<_> = self.all.iter().map(|(_, end)| end.as_fd()).collect();
+        let mut ends = bu_sys::terminal::poll_inputs(&fds, 0).unwrap_or_default().into_iter();
+        self.all.retain(|_| !ends.next().unwrap_or(false));
+        // Whoever has one address of the sixth version has the whole net below it.
+        let address = match address {
+            IpAddr::V6(six) => IpAddr::V6((u128::from(six) >> 64 << 64).into()),
+            four => four,
+        };
+        if self.all.len() >= self.most || self.all.iter().filter(|(one, _)| *one == address).count() >= self.of_one {
+            return Ok(None);
+        }
+        let (here, there) = UnixStream::pair()?;
+        self.all.push((address, here));
+        Ok(Some(there))
+    }
+    /// Whether to say that one was sent away, which is said once in a second.
+    fn tells(&mut self) -> bool {
+        let tells = self.told.is_none_or(|told| told.elapsed() >= Duration::from_secs(1));
+        if tells {
+            self.told = Some(std::time::Instant::now());
+        }
+        tells
+    }
+}
 /// Take the clients, one process for each, until a signal ends this one. The configuration is read again for each, but
-/// for a daemon that is FAR from it, since it has given up its rights or its root.
-fn accept(start: &Start, listeners: Vec<TcpListener>, held: Option<File>, first: &Ready, far: bool) {
+/// for a daemon that is FAR from it, since it has given up its rights or its root. Gives HELD back.
+fn accept(start: &Start, listeners: Vec<TcpListener>, held: Option<PidFile>, first: &Ready, far: bool) -> Option<PidFile> {
     let log = &first.say;
+    let mut unknown = Unknown::new(&first.conf.all);
     let ends = || [signal::SIGINT, signal::SIGTERM].into_iter().any(|number| bu_sys::handlers::caught(number) > 0);
     while !ends() {
         while matches!(wait(-1, false, false), Ok(Some(_))) {}
@@ -344,21 +442,32 @@ fn accept(start: &Start, listeners: Vec<TcpListener>, held: Option<File>, first:
                     continue;
                 }
             };
+            let place = match unknown.place(address.ip()) {
+                Ok(Some(place)) => place,
+                refused => {
+                    if unknown.tells() {
+                        let why = refused.map_or_else(|e| reason(&e), |_| "too many clients have not said what they want".into());
+                        log.log(format!("rsync: a connection from {} was closed: {why}", address.ip()).as_bytes());
+                    }
+                    continue;
+                }
+            };
             match fork() {
                 Ok(Fork::Parent(_)) => {}
                 Err(e) => log.log(format!("rsync: no process for a connection: {}", reason(&e)).as_bytes()),
                 Ok(Fork::Child) => {
-                    drop((listeners, held));
+                    drop((listeners, held, unknown));
                     signals();
                     let _ = client.set_nonblocking(false);
                     let from = File::from(OwnedFd::from(client));
                     let Ok(to) = from.try_clone() else { std::process::exit(14) };
                     let kept = if far { Ok(first.clone()) } else { load(start) };
-                    std::process::exit(connection(start, kept, Wire { to, is_socket: true }, from, Peer::new(address)).into());
+                    std::process::exit(connection(start, kept, Wire { to, is_socket: true }, from, Peer::new(address), Some(place)).into());
                 }
             }
         }
     }
+    held
 }
 
 /// The log that VALUES ask for. If there cannot be one in a file, it is that of the system.
@@ -438,17 +547,26 @@ struct Door<'a> {
     say: Arc<Say>,
     peer: Peer,
     place: Place,
-    /// What the log of the daemon is made of.
-    log_of: Values,
+    /// What the log of the daemon was opened with.
+    log_of: [Vec<u8>; 3],
+    /// Its place among those of whom nobody knows what they want.
+    unknown: Option<UnixStream>,
+}
+/// What says where the log is.
+fn log_of(values: &Values) -> [Vec<u8>; 3] {
+    ["log file", "syslog facility", "syslog tag"].map(|name| values.text(name))
 }
 /// Serve one client, and give the status.
-fn connection(start: &Start, kept: std::result::Result<Ready, String>, wire: Wire, from: File, peer: Peer) -> u8 {
+fn connection(
+    start: &Start, kept: std::result::Result<Ready, String>, wire: Wire, from: File, peer: Peer, unknown: Option<UnixStream>,
+) -> u8 {
     let (Ready { conf, say }, wrong) = match kept {
         Ok(kept) => (kept, None),
         Err(what) => {
             let say = as_server();
             say.log_into(open_log(start, &Values::default(), &say));
-            say.end("Receiver", &Quit::usage(what.clone(), "clientserver.c(1435)"));
+            what.lines().for_each(|line| say.log(line.as_bytes()));
+            say.end("Receiver", &Quit::usage("", "clientserver.c(1435)"));
             (Ready { conf: Conf::default(), say }, Some(End { code: Some(1), ..End::told("the configuration of this daemon is wrong", "") }))
         }
     };
@@ -456,11 +574,11 @@ fn connection(start: &Start, kept: std::result::Result<Ready, String>, wire: Wir
         // As on the client's side: whatever is written waits for an answer, or is much.
         let _ = socket::set(from.as_fd(), Setting::NoDelay, 1);
     }
-    let stop = Stop::at(Some(crate::time::now() + PATIENCE));
+    let stop = Stop::at(Some(crate::time::now() + GREETING));
     let Ok(out) = wire.out(0, None, stop.clone()) else { return 14 };
     let mut from = In::new(From::File(from), 0, stop, say.clone(), "Receiver");
     from.flushes(Some(out.clone()));
-    let mut door = Door { start, wire, out, from, say, peer, place: Place::default(), log_of: conf.all.clone() };
+    let mut door = Door { start, wire, out, from, say, peer, place: Place::default(), log_of: log_of(&conf.all), unknown };
     if let Some(wrong) = wrong {
         door.hello();
         return door.refuse(&wrong);
@@ -496,9 +614,9 @@ impl Door<'_> {
         self.from.swallow(|| std::time::Instant::now() > until);
         end.code.unwrap_or(NOTHING_DONE)
     }
-    /// Start the time again that the client has for its next words.
+    /// Start the time again that the client has for its next words. The clock counts whole seconds, and the first may be almost over.
     fn wait_for(&mut self, seconds: i64) {
-        self.from.renew(0, Stop::at(Some(crate::time::now() + seconds)), self.say.clone(), "Receiver");
+        self.from.renew(0, Stop::at(Some(crate::time::now() + seconds + 1)), self.say.clone(), "Receiver");
     }
     /// The next line of the client. One that is too long, or never comes, ends the connection.
     fn line(&mut self) -> Step<Vec<u8>> {
@@ -526,6 +644,8 @@ impl Door<'_> {
             self.through_proxy(&conf.all)?;
         }
         self.look_up(conf.all.yes("reverse lookup"));
+        // The time of the servers of names is not the client's.
+        self.wait_for(GREETING);
         self.log(&format!("connect from {}", self.who()));
         self.hello();
         let line = self.line()?;
@@ -557,7 +677,7 @@ impl Door<'_> {
                 self.out.put(|w| w.bytes(&line));
             }
             self.out.put(|w| w.bytes(b"@RSYNCD: EXIT\n"));
-            return Err(End::default());
+            return Err(End { code: Some(0), ..End::default() });
         }
         if name.starts_with(b"#") {
             return Err(End::told(format!("Unknown command '{}'", Shown(&name)), ""));
@@ -638,14 +758,15 @@ impl Door<'_> {
             Some(hooks::Side::Watcher(watcher)) => {
                 self.out = Out::new(To::Nobody, 0, None, Stop::at(None));
                 self.from = In::new(link::queue().1, 0, Stop::at(None), self.say.clone(), "");
-                self.wire.to = File::open("/dev/null").map_err(|_| End::default())?;
+                self.wire.to = hooks::null().map_err(|_| End::default())?;
+                self.unknown = None;
                 return Ok(watcher.run(&self.say));
             }
         };
         if let Some(what) = hooks::early(values, early) {
             return Err(End::told("early exec failed", what));
         }
-        let per_folder = self.move_in(values, &path)?;
+        self.move_in(values, &path)?;
         guest::serve(Guest {
             module: module.name.clone(),
             path: values.text("path"),
@@ -657,7 +778,7 @@ impl Door<'_> {
         });
         self.out.put(|w| w.bytes(b"@RSYNCD: OK\n"));
         let _ = self.out.send();
-        self.talk(values, rights, version, per_folder, hooks.as_mut())
+        self.talk(values, rights, version, hooks.as_mut())
     }
     /// Ask for a password. Whatever is wrong with the answer, the client hears the same.
     fn password(&mut self, name: &str, values: &Values, version: i32, names: Option<Vec<u8>>) -> Step<(Vec<u8>, Rights)> {
@@ -674,7 +795,6 @@ impl Door<'_> {
         self.out.put(|w| w.bytes(format!("@RSYNCD: AUTHREQD {challenge}\n").as_bytes()));
         self.wait_for(TYPING);
         let line = self.line()?;
-        self.wait_for(PATIENCE);
         let failed = |rest: String| End::told(format!("auth failed on module {name}"), format!("auth failed on module {name} from {}{rest}", self.who()));
         let at = line.iter().rposition(|b| *b == b' ').ok_or_else(|| failed(": invalid challenge response".into()))?;
         let (user, answer) = (&line[..at], &line[at + 1..]);
@@ -683,7 +803,7 @@ impl Door<'_> {
     }
 
     /// Read the client's arguments, and do what they ask for.
-    fn talk(&mut self, values: &Values, rights: Rights, version: i32, mut per_folder: Rules, hooks: Option<&mut hooks::Worker>) -> Step<u8> {
+    fn talk(&mut self, values: &Values, rights: Rights, version: i32, hooks: Option<&mut hooks::Worker>) -> Step<u8> {
         let Some(guest) = guest::get() else { return Err(End::default()) };
         let patience = u64::try_from(values.number("timeout")).unwrap_or(0);
         let limit = if patience == 0 { PATIENCE } else { PATIENCE.min(patience.cast_signed()) };
@@ -713,6 +833,7 @@ impl Door<'_> {
             args.extend(rest);
             (o, result) = Options::read_guest(args.clone());
         }
+        self.unknown = None;
         let mut trouble = result.err();
         let mut paths = std::mem::take(&mut o.paths);
         // The first one says only that no option follows.
@@ -727,9 +848,11 @@ impl Door<'_> {
         let whole = |path: &Vec<u8>| vec![path.clone()];
         let apart = |path: &Vec<u8>| daemon::apart(path, &guest.module).into_iter().map(<[u8]>::to_vec).collect();
         let paths: Vec<Vec<u8>> = paths.iter().flat_map(|path| if o.sender && !secluded { apart(path) } else { whole(path) }).collect();
+        if let Some(other) = paths.iter().find(|path| within(path, &guest.module).is_none()) {
+            trouble.get_or_insert(Quit::saying(4, REFUSED, format!("rsync: {} is not in the module {}", Shown(other), Shown(&guest.module))));
+        }
         let paths: Vec<Vec<u8>> = paths.iter().map(|path| in_module(path, &guest.module)).collect();
         o.paths = [b".".to_vec()].into_iter().chain(paths).collect();
-        o.rules.take_files(&mut per_folder);
         if let Some(hooks) = hooks {
             let options = args.iter().take_while(|arg| *arg != b".").cloned();
             let words = options.chain(o.paths.iter().cloned()).collect::<Vec<_>>();
@@ -773,7 +896,7 @@ impl Door<'_> {
         if values.yes("fake super") {
             (o.fake_super, o.super_user) = (true, None);
         }
-        o.open_noatime = values.maybe("open noatime").unwrap_or(o.open_noatime);
+        o.reads_unseen = values.maybe("open noatime").unwrap_or(o.reads_unseen);
         o.munge_links = self.place.munges;
         o.tame_links = !o.munge_links && !self.place.rooted;
         o.ignore_errors |= values.yes("ignore errors");
@@ -781,7 +904,7 @@ impl Door<'_> {
         let modes = values.modes(if o.sender { "outgoing chmod" } else { "incoming chmod" });
         // What the module does to what it gives comes ahead of what the client wants.
         if o.sender { o.chmod.behind(modes) } else { o.incoming = modes }
-        if values.text("dont compress").split(u8::is_ascii_whitespace).any(|word| word == b"*") && o.compress > 0 {
+        if values.text("dont compress").split(u8::is_ascii_whitespace).any(|word| word == b"*") && o.compress > 0 && o.compress_level != Some(0) {
             o.compress_level = Some(1);
         }
         o.temp_dir = o.temp_dir.take().or_else(|| values.some("temp dir")).filter(|_| !o.sender);
@@ -794,7 +917,9 @@ impl Door<'_> {
         if let Some(log) = self.place.log.take() {
             say.log_into(log);
         }
-        Arc::new(say)
+        let say = Arc::new(say);
+        wall::tells(say.clone());
+        say
     }
 }
 
@@ -826,9 +951,11 @@ fn unquoted(arg: &[u8]) -> Vec<u8> {
     out
 }
 /// PATH without the name of the MODULE, which stands ahead of each.
+fn within<'a>(path: &'a [u8], module: &[u8]) -> Option<&'a [u8]> {
+    path.strip_prefix(module).filter(|rest| matches!(rest.first(), None | Some(b'/')))
+}
 fn in_module(path: &[u8], module: &[u8]) -> Vec<u8> {
-    let rest = path.strip_prefix(module).filter(|rest| matches!(rest.first(), None | Some(b'/')));
-    source::inside(rest.unwrap_or(path))
+    source::inside(within(path, module).unwrap_or(path))
 }
 /// What the module does not allow.
 fn forbidden(o: &Options, read_only: bool, write_only: bool) -> Option<Quit> {
@@ -914,8 +1041,8 @@ struct Place {
 }
 impl Door<'_> {
     /// Go into the folder PATH of a module, and give up all rights that nobody needs there. What is outside of it, the
-    /// logs and files with rules, is opened first. Gives the rules that name a file in each folder.
-    fn move_in(&mut self, values: &Values, path: &[u8]) -> Step<Rules> {
+    /// logs and files with rules, is opened first.
+    fn move_in(&mut self, values: &Values, path: &[u8]) -> Step<()> {
         let is_root = bu_sys::user_ids().1 == 0;
         let who = if is_root {
             let uid = values.some("uid").unwrap_or_else(|| b"nobody".to_vec());
@@ -932,12 +1059,9 @@ impl Door<'_> {
             }
             rules.add_all(&values.text(name), way).map_err(broken)?;
         }
-        let mut per_folder = Rules::default();
-        per_folder.take_files(&mut rules);
-
         // Whatever a line of the log needs is read while it is still in reach.
         let _ = crate::time::log_stamp();
-        let same = self.start.o.log_file.is_some() || ["log file", "syslog facility", "syslog tag"].into_iter().all(|name| values.text(name) == self.log_of.text(name));
+        let same = self.start.o.log_file.is_some() || log_of(values) == self.log_of;
         let log = self.say.its_log().filter(|_| same).unwrap_or_else(|| open_log(self.start, values, &self.say));
         if values.yes("insecure links") {
             trust::INSECURE.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -945,32 +1069,33 @@ impl Door<'_> {
         let failed = |what: &str, path: &[u8], e: &io::Error| End::told(format!("{what} failed"), format!("rsync: [Receiver] {what} {} failed: {}", Shown(path), reason(e)));
         let within = path.windows(3).position(|part| part == b"/./");
         let wanted = values.maybe("use chroot").or(within.map(|_| true));
-        let converter = values.some("name converter");
-        let (mut top, mut jailed, mut rooted) = (None, false, false);
+        // Where only numbers count, nobody is asked for a name.
+        let converter = values.some("name converter").filter(|_| values.maybe("numeric ids") != Some(true));
+        // Each path is looked up once. From then on its folder is held, whatever the path would lead to later.
+        let whole = source::absolute(path);
+        let (outer, inner) = match within.filter(|_| wanted != Some(false)) {
+            Some(at) => (&path[..at.max(1)], path[at + 3..].iter().position(|b| *b != b'/').map_or(&b""[..], |more| &path[at + 3 + more..])),
+            None => (path, &b""[..]),
+        };
+        let mut top = trust::open(outer, trust::Want::Folder).map_err(|e| failed("chdir", outer, &e))?;
+        // The program is one of the system outside, and its path can begin where the daemon is.
+        if let Some(program) = &converter {
+            self.convert_names(program)?;
+        }
+        bu_sys::change_directory(top.as_fd()).map_err(|e| failed("chdir", outer, &e))?;
+        let mut jailed = false;
         if wanted != Some(false) {
-            let (outer, inner) = within.map_or((path, &b"/"[..]), |at| (&path[..at.max(1)], &path[at + 2..]));
-            let folder = trust::open(outer, trust::Want::Folder).map_err(|e| failed("chdir", outer, &e))?;
-            // The program is one of the system outside.
-            if let Some(program) = &converter {
-                self.convert_names(program)?;
-            }
-            match enter(&folder) {
-                Ok(()) => {
-                    jailed = true;
-                    rooted = source::absolute(inner) == b"/";
-                    top = Some(trust::open(inner, trust::Want::Folder).map_err(|e| failed("chdir", inner, &e))?);
-                }
+            match enter() {
+                Ok(()) => jailed = true,
                 Err(e) if wanted == Some(true) => return Err(failed("chroot", outer, &e)),
                 Err(e) if is_root => self.log(&format!("rsync: [Receiver] chroot {} failed: {}, and the module goes on without it", Shown(outer), reason(&e))),
                 Err(_) => {}
             }
-        } else if let Some(program) = &converter {
-            self.convert_names(program)?;
         }
-        let top = match top {
-            Some(top) => top,
-            None => trust::open(path, trust::Want::Folder).map_err(|e| failed("chdir", path, &e))?,
-        };
+        if !inner.is_empty() {
+            top = trust::open(inner, trust::Want::Folder).map_err(|e| failed("chdir", inner, &e))?;
+        }
+        let rooted = jailed && source::absolute(&[b"/", inner].concat()) == b"/";
         if values.maybe("numeric ids").unwrap_or(jailed && converter.is_none()) {
             ids::look_up_by(ids::Lookup::None);
         }
@@ -983,11 +1108,10 @@ impl Door<'_> {
             take_identity(&name, uid, gid, &groups).map_err(|what| End::told("this module cannot be served", format!("the rights of the daemon could not be given up: {what}")))?;
         }
         bu_sys::change_directory(top.as_fd()).map_err(|e| failed("chdir", path, &e))?;
-        let rooted_at = if jailed { path[within.map_or(path.len(), |at| at + 2)..].to_vec() } else { path.to_vec() };
-        wall::build(top, rooted, rules, source::absolute(&rooted_at));
+        wall::build(top, rooted, rules, if jailed { source::absolute(&[b"/", inner].concat()) } else { whole });
         say::rooted(rooted);
         self.place = Place { log: Some(log), rooted, munges };
-        Ok(per_folder)
+        Ok(())
     }
     /// Start the program that knows the names of users and groups.
     fn convert_names(&self, program: &[u8]) -> Step<()> {
@@ -1026,8 +1150,18 @@ mod tests {
         }
     }
     #[test]
-    fn a_daemon_is_asked_for_ahead_of_the_paths() {
-        let is = |args: &[&str]| is_meant(&args.iter().map(|arg| arg.as_bytes().to_vec()).collect::<Vec<_>>());
-        assert!(is(&["--server", "--daemon", "."]) && !is(&["--server", ".", "--daemon"]) && !is(&["--", "--daemon"]));
+    fn only_an_option_asks_for_a_daemon() {
+        let words = |args: &str| args.split(' ').map(|arg| arg.as_bytes().to_vec()).collect::<Vec<_>>();
+        for (args, is) in [
+            ("--server --daemon .", true), ("-v a --daemon", true), ("--config=x --daemon", true), ("-- --daemon", false), ("--exclude --daemon a b", false),
+            ("-e --daemon a b", false),
+        ] {
+            assert_eq!(Options::read(words(args).into_iter()).unwrap().daemon, is, "{args}");
+        }
+        let start = read(words("-v4 --daemon -vMport=9 -M address=x --no-detach -- --bogus")).unwrap().unwrap();
+        assert_eq!((start.o.verbose, start.o.family, start.detach, start.given), (2, 4, false, words("port=9 address=x")));
+        for wrong in ["--daemon -r", "--daemon . --sender", "--config=x", "--daemon --port --config=x", "--daemon -M"] {
+            assert!(read(words(wrong)).is_err(), "{wrong}");
+        }
     }
 }

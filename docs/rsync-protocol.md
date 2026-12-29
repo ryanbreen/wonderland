@@ -537,7 +537,8 @@ sender only learns of it from step 4 and from messages of kind 101. (`changed-32
 - A file that cannot be opened gives a text. From 30 on also a message of kind 102 with its index, and no data. In 27 to
   29 the file is just not answered. (`vanished`, E6)
 - **Keep-alive.** With `--timeout=N`, a side that has written nothing for N/2 seconds writes an empty frame of data,
-  `00 00 00 07`. A client without frames cannot. (`waiting`, E11)
+  `00 00 00 07`. A client without frames cannot. (`waiting`, E11) While it reads one big file for its sum, rsync 3.5.0 writes none, so with a short
+  timeout the other side ends. (E54) Ours writes them then too, and from the first second on to a daemon that has not told its limit.
 - A daemon with a timeout tells it in a message of kind 33, from 31 on: the shorter of its own and the client's. (E11)
 - The program refuses with status 2, below 29, `-m`, `-y`, and more than one `--compare-dest`, and below 30, `-A` and
   `-X`. (E18, E14)
@@ -698,7 +699,8 @@ module with a `timeout`. An error behind them is a frame: (E48)
   and kind 1 below it. Then the server ends, from 31 on with an EXIT frame. The statuses are 1 for the folder that is only read or only
   written, and 4 for the others. What the hook printed stands behind the error.
 - A warning, such as a file that vanished, an argument that is missing, and `--max-delete`: kind 4 from 30 on, and kind 2 below it.
-- A file that failed: kind 1. The run goes on, and its end has no EXIT frame, whatever the status is.
+- A file that failed: kind 1. The run goes on, and its end has no EXIT frame, whatever the status is. Ours sends one from 31 on, such as with 25 for
+  `--max-delete`, and a client of rsync 3.5.0 ends as it does without it. (E55)
 
 A path in such a text is told as `"NAME" (in MODULE)`, with NAME from the module's folder on.
 
@@ -864,8 +866,11 @@ record. "Both ways" means once with the server as the receiver and once as the s
 | E49 | Chosen arguments by hand, with and without `-s`: backslashes, patterns, `..`, links, spaces, each option that names a path, and each word of `refuse options`; and hooks and a name converter that wrote down what they were given |
 | E50 | Random folders, options, parameters, and changes with rsync 3.5.0 as the client and with ours, at a daemon of ours, beside a client and a daemon of rsync 3.5.0, both ways, in 27 to 32, 3,680 times |
 | E51 | Each `served-*` case of the suite with rsync 3.5.0 at both ends, and with ours at both ends |
-| E52 | Clients that change, repeat, leave out, and cut what a real client sends, or stop in the middle, at our daemon, 50 at a time beside honest copies, 4,000 times (`reference/hostile_guests.py`) |
+| E52 | Clients that change, repeat, leave out, and cut what a real client sends, or stop in the middle, at our daemon, 50 at a time beside honest copies, 5,000 times, 1,000 of them beside 200 clients that stopped talking (`reference/hostile_guests.py`) |
 | E53 | Our daemon with one system call after the other failing, or the program ending there (`reference/failed_calls.py`, `SERVED`) |
+| E54 | `-c` with one file of 4 GB and a daemon with `timeout = 2`, both ways, in 30 and 32, with and without `--timeout=2`, and when each piece came |
+| E55 | `--max-delete` and files that fail, with each of the two programs at either end, in 30 to 32 |
+| E56 | Files with rules in the folders of a module, its rules in several orders, `--link-dest` beside `incoming chmod`, two modules in one command, a port that is taken, and each option in several spellings beside `refuse options`, at both daemons |
 
 **How far it was tested.** After the decoder was finished, `reference/random_copies.py` made conversations
 that it had never read: 340 numbers, of which rsync refused 4 before the server was started. It read the 336 others to the

@@ -3,21 +3,26 @@
 //! symbolic link leads out, whoever changes the folders meanwhile. All that opens a path goes through here or `trust`.
 use crate::{
     attrs::Look,
-    rules::{Ask, Rules, Side},
+    rules::{Ask, Rules, Scope, Side},
+    say::{Say, Shown, IO_ANY},
     source::absolute,
+    tree::Tree,
     trust::{self, folder, parts, target},
 };
 use bu_rsync::list::{FOLDER, LINK};
 use bu_sys::Entry;
 use std::{
+    collections::HashMap,
     fs::File,
-    io::{self, ErrorKind},
-    sync::{Arc, OnceLock},
+    io::{self, ErrorKind, Read},
+    sync::{atomic::Ordering::Relaxed, Arc, Mutex, OnceLock, PoisonError},
 };
 
 /// What a system says of a name that is not there, and of a folder that is none.
 const NOTHING: i32 = 2;
 const NO_FOLDER: i32 = 20;
+/// The largest file with rules in a folder.
+const MOST: u64 = 1 << 22;
 
 /// The error for what is hidden: the same as for what is not there.
 pub fn nothing() -> io::Error {
@@ -30,12 +35,76 @@ struct Wall {
     /// What the configuration hides, and the path of the folder for the patterns that begin at the root.
     rules: Rules,
     path: Vec<u8>,
+    /// The rules of the files in each folder that somebody asked for.
+    scopes: Mutex<HashMap<Vec<u8>, Found>>,
+    /// Who hears that one of them is wrong.
+    say: OnceLock<Arc<Say>>,
+}
+/// What the files with rules in a folder, and in those above it, say. Without all of them nobody knows what is hidden.
+type Found = Result<Option<Arc<Scope>>, ()>;
+impl Wall {
+    /// The rules for what is in the folder NAME. They stay as they were when this process first asked, whatever becomes of
+    /// their files.
+    fn scope(&self, name: &[u8]) -> Found {
+        let mut known = self.scopes.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(found) = known.get(name) {
+            return found.clone();
+        }
+        let mut found = Ok(None);
+        let ends = name.iter().enumerate().filter(|(_, b)| **b == b'/').map(|(at, _)| at);
+        for end in [0].into_iter().chain(ends).chain([name.len()]) {
+            let folder = &name[..end];
+            if let Some(here) = known.get(folder) {
+                found = here.clone();
+                continue;
+            }
+            found = found.and_then(|up| self.enter(up.as_ref(), folder));
+            known.insert(folder.to_vec(), found.clone());
+        }
+        found
+    }
+    fn enter(&self, up: Option<&Arc<Scope>>, name: &[u8]) -> Found {
+        let path = if name.is_empty() { self.path.clone() } else { [self.path.strip_suffix(b"/").unwrap_or(&self.path), b"/", name].concat() };
+        let what = match self.rules.enter(up, &path, name) {
+            Ok(scope) => {
+                let unread = scope.iter().flat_map(|scope| scope.unread()).next();
+                let what = unread.map(|(file, number)| format!("{}: {}", Shown(file), crate::daemon::reason(&io::Error::from_raw_os_error(*number))));
+                let Some(what) = what else { return Ok(scope) };
+                what
+            }
+            Err(quit) => quit.said,
+        };
+        if let Some(say) = self.say.get() {
+            say.log(format!("rsync: the rules of a folder cannot be read, and all in it is hidden: {what}").as_bytes());
+            say.error(b"rsync: the rules of a folder in this module cannot be read\n");
+            say.failed.store(1, Relaxed);
+            say.io_error.fetch_or(IO_ANY, Relaxed);
+        }
+        Err(())
+    }
 }
 static WALL: OnceLock<Wall> = OnceLock::new();
 
 /// From now on, this process serves only what is in the folder TOP, which is at PATH, and what RULES do not hide.
 pub fn build(top: File, rooted: bool, rules: Rules, path: Vec<u8>) {
-    let _ = WALL.set(Wall { top: Arc::new(top), rooted, rules, path });
+    let rules = rules.of_module();
+    let _ = WALL.set(Wall { top: Arc::new(top), rooted, rules, path, scopes: Mutex::default(), say: OnceLock::new() });
+}
+/// SAY hears that a file with rules is wrong.
+pub fn tells(say: Arc<Say>) {
+    WALL.get().map(|wall| wall.say.set(say));
+}
+/// The text of the file NAME, whose path begins with that of the module's folder, for the rules of the module. They hide
+/// nothing from themselves.
+pub fn own_file(name: &[u8]) -> io::Result<Vec<u8>> {
+    let wall = WALL.get().ok_or_else(nothing)?;
+    let name = name.strip_prefix(&wall.path[..]).ok_or_else(nothing)?;
+    let mut text = Vec::new();
+    let file = go(name, To::End, true, true)?.entry().open_read_nofollow()?;
+    match file.take(MOST + 1).read_to_end(&mut text)? as u64 > MOST {
+        true => Err(ErrorKind::FileTooLarge.into()),
+        false => Ok(text),
+    }
 }
 pub fn stands() -> bool {
     WALL.get().is_some()
@@ -45,8 +114,12 @@ pub fn stands() -> bool {
 pub fn hides(way: &[u8], folder: bool) -> bool {
     let Some(wall) = WALL.get().filter(|wall| !wall.rules.is_empty()) else { return false };
     let name = way.strip_prefix(b"/").unwrap_or(way);
-    let ask = |side| Ask { side, root: &wall.path, scope: None, dying: false, excluded: false };
-    !name.is_empty() && [Side::Sender, Side::Receiver].into_iter().any(|side| !wall.rules.takes(&ask(side), name, folder))
+    if name.is_empty() {
+        return false;
+    }
+    let Ok(scope) = (if wall.rules.has_files() { wall.scope(Tree::split(name).0) } else { Ok(None) }) else { return true };
+    let ask = |side| Ask { side, root: &wall.path, scope: scope.as_ref(), dying: false, excluded: false };
+    [Side::Sender, Side::Receiver].into_iter().any(|side| !wall.rules.takes(&ask(side), name, folder))
 }
 /// The same where it is not known whether WAY is a folder.
 pub fn hides_both(way: &[u8]) -> bool {
@@ -103,8 +176,9 @@ enum To {
     /// The same, and the path can be one that is not there yet. A folder at its end is on the way.
     Far,
 }
-/// Follow NAME behind the wall. CHECKED says that a link is followed only if root or this user made it.
-fn go(name: &[u8], to: To, checked: bool) -> io::Result<Spot> {
+/// Follow NAME behind the wall. CHECKED says that a link is followed only if root or this user made it, and ALL that
+/// nothing is hidden.
+fn go(name: &[u8], to: To, checked: bool, all: bool) -> io::Result<Spot> {
     let error = |number| Err(io::Error::from_raw_os_error(number));
     let Some(wall) = WALL.get() else { return error(NOTHING) };
     let mut spot = Spot { top: wall.top.clone(), held: Vec::new(), rest: Vec::new() };
@@ -129,7 +203,7 @@ fn go(name: &[u8], to: To, checked: bool) -> io::Result<Spot> {
             continue;
         }
         let way = [&spot.way()[..], b"/", &part].concat();
-        if hides_both(&way) {
+        if !all && hides_both(&way) {
             return error(NOTHING);
         }
         let entry = Entry { parent: Some(spot.here()), name: crate::tree::path(&part) };
@@ -141,7 +215,7 @@ fn go(name: &[u8], to: To, checked: bool) -> io::Result<Spot> {
             old => old?,
         };
         match Look::from(old).kind() {
-            kind if hides(&way, kind == FOLDER) => return error(NOTHING),
+            kind if !all && hides(&way, kind == FOLDER) => return error(NOTHING),
             LINK if !last || to != To::Name => {
                 let target = target(&entry, &old, &mut links, checked)?;
                 if target.starts_with(b"/") {
@@ -168,15 +242,15 @@ fn go(name: &[u8], to: To, checked: bool) -> io::Result<Spot> {
 
 /// Where NAME is, and with FOLLOW where it leads to.
 pub fn find(name: &[u8], follow: bool, checked: bool) -> io::Result<Spot> {
-    go(name, if follow { To::End } else { To::Name }, checked)
+    go(name, if follow { To::End } else { To::Name }, checked, false)
 }
 pub fn open_folder(name: &[u8], checked: bool) -> io::Result<(File, Vec<u8>)> {
-    go(name, To::Far, checked)?.folder()
+    go(name, To::Far, checked, false)?.folder()
 }
 /// The same as `trust::far`: the way from the folder START to NAME, as far as it is there.
 pub fn far(start: &File, name: &[u8]) -> io::Result<trust::Way> {
     let look = |file: &File| file.metadata().map(Look::from);
-    let spot = go(name, To::Far, true)?;
+    let spot = go(name, To::Far, true, false)?;
     let begin = look(start)?;
     let mut inside = look(&spot.top)?.is_same(&begin).then_some(0);
     for (n, (_, file)) in spot.held.iter().enumerate() {

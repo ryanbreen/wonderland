@@ -173,8 +173,13 @@ pub enum Log {
 }
 impl Log {
     pub fn system(facility: u8, tag: Vec<u8>) -> Self {
-        let socket = UnixDatagram::unbound().and_then(|socket| socket.connect(bu_syslog::SOCKET).map(|()| socket));
-        Self::System(socket.ok(), facility, tag)
+        // Behind the root of a daemon there may be no way to it, and the first one is kept.
+        static FIRST: OnceLock<UnixDatagram> = OnceLock::new();
+        let socket = UnixDatagram::unbound().and_then(|socket| socket.connect(bu_syslog::SOCKET).map(|()| socket)).ok();
+        if let Some(Ok(socket)) = socket.as_ref().filter(|_| FIRST.get().is_none()).map(UnixDatagram::try_clone) {
+            let _ = FIRST.set(socket);
+        }
+        Self::System(socket.or_else(|| FIRST.get()?.try_clone().ok()), facility, tag)
     }
     /// Another way to the same place.
     fn again(&self) -> Option<Self> {
@@ -183,7 +188,7 @@ impl Log {
             Self::System(socket, facility, tag) => Self::System(socket.as_ref().and_then(|socket| socket.try_clone().ok()), *facility, tag.clone()),
         })
     }
-    /// Write each line of TEXT, whose end can be missing. What a client has said makes no line of its own.
+    /// Write each line of TEXT, whose end can be missing.
     pub fn line(&mut self, text: &[u8]) {
         for line in text.strip_suffix(b"\n").unwrap_or(text).split(|b| *b == b'\n') {
             match self {
@@ -429,8 +434,9 @@ impl Say {
     /// A line of the log file, with the time and the number of the process.
     pub fn log(&self, bytes: &[u8]) {
         let Some(log) = self.log.get() else { return };
-        // On a server, every name may be a stranger's.
-        let wild = |b: &u8| self.server && b.is_ascii_control() && *b != b'\n';
+        // On a server any text may be a stranger's, and none makes a line of its own.
+        let wild = |b: &u8| self.server && b.is_ascii_control();
+        let bytes = bytes.strip_suffix(b"\n").unwrap_or(bytes);
         let mut text = std::borrow::Cow::from(bytes);
         if bytes.iter().any(wild) {
             text = bytes.iter().flat_map(|b| if wild(b) { format!("\\#{b:03o}").into_bytes() } else { vec![*b] }).collect::<Vec<_>>().into();

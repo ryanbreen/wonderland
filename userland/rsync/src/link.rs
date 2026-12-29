@@ -259,7 +259,7 @@ struct Shared {
     before: AtomicU64,
     timeout: Duration,
     /// After how many seconds the other side takes this one for lost.
-    patience: AtomicU64,
+    patience: Arc<AtomicU64>,
     last: Mutex<Instant>,
     /// Only a part of a frame was written. All that comes behind it would be taken for the rest.
     cut: AtomicBool,
@@ -282,7 +282,7 @@ impl Out {
             wrote: AtomicU64::new(0),
             before: AtomicU64::new(0),
             timeout: Duration::from_secs(timeout),
-            patience: AtomicU64::new(timeout),
+            patience: Arc::new(AtomicU64::new(timeout)),
             last: Mutex::new(Instant::now()),
             cut: AtomicBool::new(false),
             heard: Mutex::new((0, "sender")),
@@ -376,9 +376,8 @@ impl Out {
             (waiting.bytes.len(), waiting.only)
         };
         match only {
-            true => self.alive(),
             false if size >= PART => self.send(),
-            false => Ok(()),
+            _ => Ok(()),
         }
     }
     pub fn flush(&self) -> Result<(), Quit> {
@@ -542,17 +541,47 @@ impl Out {
             }
         }
     }
-    /// Tell the other side that this one is still there, if it was silent for long.
-    pub fn alive(&self) -> Result<(), Quit> {
+    /// From here on the other side hears that this one is still there, whatever this one does: it may read a big file for
+    /// longer than the other one waits. A DAEMON may have a limit of which this side has not heard yet, or never does.
+    pub fn live(&self, daemon: bool) {
+        if daemon {
+            self.0.patience.store(1, Relaxed);
+        }
+        if self.0.patience.load(Relaxed) == 0 || !self.framed() {
+            return;
+        }
+        let out = Arc::downgrade(&self.0);
+        // Without the thread only a long wait can fail.
+        let _ = std::thread::Builder::new().spawn(move || loop {
+            std::thread::sleep(STEP / 2);
+            match out.upgrade() {
+                Some(out) if !out.stop.is_set() => Self(out).alive(),
+                _ => return,
+            }
+        });
+    }
+    /// Tell the other side that this one is still there, if it was silent for long. Where that would have to wait, the other
+    /// side has enough to read, or this one is writing.
+    fn alive(&self) {
         let half = Duration::from_secs(self.0.patience.load(Relaxed)) / 2;
-        if half.is_zero() || lock(&self.0.last).elapsed() < half {
-            return Ok(());
+        let Ok(mut to) = self.0.to.try_lock() else { return };
+        if half.is_zero() || lock(&self.0.last).elapsed() < half || self.0.cut.load(Relaxed) || lock(&self.0.waiting).bare > 0 {
+            return;
         }
-        if self.framed() && lock(&self.0.waiting).bytes.is_empty() {
-            lock(&self.0.waiting).bytes.extend_from_slice(&(u32::from(kind::DATA + 7) << 24).to_le_bytes());
+        let empty = (u32::from(kind::DATA + 7) << 24).to_le_bytes();
+        let sent = match to.as_mut() {
+            Some(To::Thread(to, _)) => to.try_send(empty.to_vec()).map_or(0, |()| empty.len()),
+            Some(To::File(file) | To::Pipe(file) | To::Socket(file)) => match bu_sys::terminal::poll_output(file.as_fd(), 0) {
+                Ok(true) => file.write(&empty).unwrap_or(0),
+                _ => 0,
+            },
+            _ => 0,
+        };
+        self.0.cut.fetch_or(sent > 0 && sent < empty.len(), Relaxed);
+        self.0.wrote.fetch_add(sent as u64, Relaxed);
+        if sent > 0 {
+            *lock(&self.0.last) = Instant::now();
         }
-        self.0.stop.check()?;
-        self.send_off(false)
     }
     /// End the stream, so that the other side sees it.
     pub fn end(&self) {
@@ -596,6 +625,9 @@ pub struct In {
     pub lost: Option<Post>,
     /// Where all data goes too.
     pub record: Option<Record>,
+    /// How long the other side waits, and whether its first frame tells that.
+    patience: Arc<AtomicU64>,
+    pub tells: bool,
     /// The other side is a daemon, whose status nobody sees: a text of the first kind says that something was not copied.
     pub daemon: bool,
 }
@@ -625,6 +657,8 @@ impl In {
             mailed: 0,
             lost: None,
             record: None,
+            patience: Arc::default(),
+            tells: false,
             daemon: false,
         }
     }
@@ -659,6 +693,7 @@ impl In {
     pub fn flushes(&mut self, out: Option<Out>) {
         if let Some(out) = &out {
             *lock(&out.0.heard) = (self.received, self.role);
+            self.patience = out.0.patience.clone();
         }
         self.out = out;
     }
@@ -760,9 +795,6 @@ impl In {
                     }
                 }
             }
-            if let Some(out) = &self.out {
-                out.alive()?;
-            }
             self.stop.in_time(since, self.timeout, self.role)?;
         }
     }
@@ -795,6 +827,9 @@ impl In {
                 let text = format!("unexpected tag {} [{}]", i32::from(head[3]) - 7, self.role);
                 return self.fail(Quit::saying(12, "io.c(1896)", text));
             };
+            if std::mem::take(&mut self.tells) {
+                self.patience.store(self.timeout.as_secs(), Relaxed);
+            }
             if kind == kind::DATA {
                 self.left = size;
                 continue;
@@ -821,8 +856,8 @@ impl In {
                 kind::TIMEOUT => {
                     // A daemon ends the connection when it hears nothing for so long.
                     let seconds = <[u8; 4]>::try_from(&*bytes).map_or(0, u32::from_le_bytes).into();
-                    if let Some(out) = self.out.as_ref().filter(|_| seconds > 0) {
-                        let _ = out.0.patience.fetch_update(Relaxed, Relaxed, |own| Some(if own == 0 { seconds } else { own.min(seconds) }));
+                    if seconds > 0 {
+                        let _ = self.patience.fetch_update(Relaxed, Relaxed, |own| Some(if own == 0 { seconds } else { own.min(seconds) }));
                     }
                 }
                 kind::IO_ERROR => {

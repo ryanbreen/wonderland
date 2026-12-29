@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Clients that mean harm, at a daemon that serves others meanwhile: hostile_guests.py FIRST COUNT PROGRAM HOSTILE [WIDTH]
+"""Clients that mean harm, at a daemon that serves others meanwhile: hostile_guests.py FIRST COUNT PROGRAM HOSTILE [WIDTH [SILENT]]
 
 PROGRAM is the daemon, and HOSTILE the example of userland/rsync with that name. WIDTH clients (50) come at a time, and
-beside them good ones copy in both directions without a pause. Somebody on the daemon's computer changes a folder of the
+beside them good ones copy in both directions without a pause. SILENT more (none) stay connected from four other addresses
+and stop talking somewhere ahead of a copy; the daemon has to end each, and a new one takes its place. Somebody on the daemon's computer changes a folder of the
 modules for a link that leads out of them all the while. The daemon must serve the good ones, leave what is outside
 of the modules alone and untold, not grow, and still be there at the end.
 
@@ -100,9 +101,34 @@ def good(program, port, work, n, stop, times, wrong):
         times.append(time.monotonic() - start)
 
 
+def silent(port, n, stop, held, wrong):
+    """Connect, say a part of what a client says, and wait for the end, until STOP."""
+    said = [b"", b"@RSYNCD: 32.0 sha512", b"@RSYNCD: 32.0 sha512\n", b"@RSYNCD: 32.0 sha512\nopen\n", b"@RSYNCD: 32.0 sha512\nopen\n--server\0--sender\0"][n % 5]
+    while not stop.is_set():
+        with socket.socket() as one:
+            one.settimeout(1)
+            try:
+                one.bind((f"127.0.0.{2 + n % 4}", 0))
+                one.connect(("127.0.0.1", port))
+                start = time.monotonic()
+                one.sendall(said)
+                while not stop.is_set():
+                    try:
+                        if not one.recv(1000):
+                            break
+                    except TimeoutError:
+                        pass
+            except OSError as error:
+                wrong.append(f"a silent client: {error}")
+                return
+        if not stop.is_set():
+            held.append(time.monotonic() - start)
+
+
 def main():
     first, count, program, hostile = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3], sys.argv[4]
     width = int(sys.argv[5]) if len(sys.argv) > 5 else 50
+    quiet = int(sys.argv[6]) if len(sys.argv) > 6 else 0
     work = tempfile.mkdtemp(prefix="guests.")
     os.chmod(work, 0o755)
     os.makedirs(work + "/m/outside/d")
@@ -141,7 +167,7 @@ def main():
             if one.connect_ex(("127.0.0.1", port)) == 0:
                 break
         time.sleep(.05)
-    stop, times, wrong, peak = threading.Event(), [], [], [0]
+    stop, times, wrong, peak, held = threading.Event(), [], [], [0], []
 
     def look():
         while not stop.is_set():
@@ -150,6 +176,7 @@ def main():
     places = [f"{work}/m/{name}" for name in modules if name not in ("read", "locked")]
     helpers = [threading.Thread(target=turn, args=(places, stop)), threading.Thread(target=look)]
     helpers += [threading.Thread(target=good, args=(program, port, work, n, stop, times, wrong)) for n in range(3)]
+    helpers += [threading.Thread(target=silent, args=(port, n, stop, held, wrong)) for n in range(quiet)]
     for helper in helpers:
         helper.start()
     told, late = [0], [0]
@@ -188,11 +215,13 @@ def main():
         wrong.append("the log has control characters")
     if peak[0] > 150:
         wrong.append(f"{peak[0]} MB")
+    if held and not 10 < min(held) <= max(held) < 40:
+        wrong.append(f"silent clients were held for {min(held):.1f} to {max(held):.1f} s")
     daemon.terminate()
     daemon.wait()
     for line in wrong[:20]:
         print("==", line)
-    print("clients", told[0], "wrong", len(wrong), "good copies", len(times), f"the slowest {max(times, default=0):.2f} s, at most {peak[0]} MB")
+    print("clients", told[0], "wrong", len(wrong), "good copies", len(times), f"the slowest {max(times, default=0):.2f} s, at most {peak[0]} MB", f"silent {quiet}, ended {len(held)} times")
     if wrong:
         print("the folder stays:", work)
     else:

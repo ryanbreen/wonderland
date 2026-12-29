@@ -41,7 +41,7 @@ pub fn refusals(text: &[u8]) -> std::result::Result<Vec<Refusal>, String> {
     let words = text.split_whitespace().map(|word| {
         let (allows, word) = word.strip_prefix('!').map_or((false, word), |word| (true, word));
         let wild = word.contains(['*', '?', '[']);
-        let pattern = if wild { word.to_owned() } else { same(&options::named(word).ok_or_else(|| format!("there is no option {word}"))?).to_owned() };
+        let pattern = if wild { word.to_owned() } else { same(&options::named(word).ok_or_else(|| format!("there is no option {word}"))?) };
         Ok(Refusal { allows, pattern, wild })
     });
     words.collect()
@@ -67,23 +67,30 @@ const SAME: &[(&str, &str)] = &[
     ("old-d", "old-dirs"), ("protect-args", "secluded-args"), ("log-format", "out-format"), ("time-limit", "stop-after"),
     ("i-d", "implied-dirs"),
 ];
-/// The name that the tables below have for the option NAME.
-fn same(name: &str) -> &str {
-    SAME.iter().find(|one| one.0 == name).map_or(name, |one| one.1)
+/// The name that the table below has for the option NAME, also behind `no-`.
+fn same(name: &str) -> String {
+    let (no, bare) = name.strip_prefix("no-").map_or(("", name), |bare| ("no-", bare));
+    let bare = SAME.iter().find(|one| one.0 == bare).map_or(bare, |one| one.1);
+    format!("{no}{bare}")
 }
-/// What each of these options stands for or brings with it. It is refused with any of them.
+/// What each of these options stands for or brings with it, however it is written. It is refused with any of them.
 const BRINGS: &[(&str, &[&str])] = &[
+    ("archive", &["recursive", "links", "perms", "times", "group", "owner", "devices", "specials", "D"]),
     ("delete-before", &["delete"]), ("delete-during", &["delete"]), ("delete-delay", &["delete"]),
     ("delete-after", &["delete"]), ("delete-excluded", &["delete"]), ("delete-missing-args", &["delete"]),
     // Without another word, that is what --delete does.
     ("delete", &["delete-during"]),
-    ("D", &["devices", "specials"]), ("P", &["partial", "progress"]), ("F", &["filter"]), ("append", &["inplace"]),
+    ("D", &["devices", "specials"]), ("no-D", &["no-devices", "no-specials"]), ("P", &["partial", "progress"]), ("F", &["filter"]),
+    ("append", &["inplace"]), ("write-devices", &["inplace"]), ("old-dirs", &["dirs"]), ("compress-level", &["compress"]),
     ("append-verify", &["append", "inplace"]), ("backup-dir", &["backup"]), ("partial-dir", &["partial"]),
     ("compress-choice", &["compress"]), ("new-compress", &["compress"]), ("old-compress", &["compress"]),
-    ("usermap", &["owner"]), ("groupmap", &["group"]), ("chown", &["owner", "group"]), ("acls", &["perms"]),
+    ("usermap", &["owner"]), ("groupmap", &["group"]), ("chown", &["owner", "group", "usermap", "groupmap"]), ("acls", &["perms"]),
 ];
-/// What --archive stands for.
-const ARCHIVE: &[&str] = &["recursive", "links", "perms", "times", "group", "owner", "devices", "specials", "D"];
+/// A word that is one of these says the same of all that it stands for.
+const SEVERAL: &[&str] = &["archive", "D", "P"];
+fn brought(name: &str) -> &'static [&'static str] {
+    BRINGS.iter().find(|one| one.0 == name).map_or(&[], |one| one.1)
+}
 
 impl Guest {
     /// Whether the words refuse the option NAME by itself.
@@ -94,7 +101,7 @@ impl Guest {
             let pattern = word.pattern.as_bytes();
             let hit = match word.wild {
                 true => !VITAL.contains(&name) && !name.starts_with("no-") && (matches(pattern, name.as_bytes()) || matches(pattern, letter.as_bytes())),
-                false => word.pattern == name || word.pattern == "archive" && ARCHIVE.contains(&name),
+                false => word.pattern == name || SEVERAL.contains(&&*word.pattern) && brought(&word.pattern).contains(&name),
             };
             // Nothing but `charset` allows a character set.
             if hit && !(word.allows && name == "iconv") {
@@ -105,21 +112,20 @@ impl Guest {
     }
     /// What of the option NAME the client may not send: the option, or one that it brings. SENDS says that this side has
     /// the files.
-    fn refuses<'n>(&self, name: &'n str, sends: bool) -> Option<&'n str> {
+    fn refuses(&self, name: &str, sends: bool) -> Option<String> {
         let name = same(name);
-        let brings = BRINGS.iter().find(|one| one.0 == name).map_or(&[][..], |one| one.1);
         let of_delete = sends && name == "remove-source-files" && self.is_refused("delete");
-        if NEVER.contains(&name) || of_delete {
+        if NEVER.contains(&&*name) || of_delete || self.is_refused(&name) {
             return Some(name);
         }
-        std::iter::once(&name).chain(brings).find(|name| self.is_refused(name)).copied()
+        brought(&name).iter().find(|name| self.is_refused(name)).map(|name| (*name).to_owned())
     }
 }
 /// The gate for an option that this program has read: only what the client may send goes through. NAME is its long
 /// name, and SENDS says that this side has the files. Those that the program itself was started with all do.
 pub fn admit(name: &str, sends: bool) -> Result<()> {
     let Some(name) = get().and_then(|guest| guest.refuses(name, sends)) else { return Ok(()) };
-    let letter = options::letter(name).map_or(String::new(), |letter| format!(" (-{})", char::from(letter)));
+    let letter = options::letter(&name).map_or(String::new(), |letter| format!(" (-{})", char::from(letter)));
     let name = if name.len() == 1 { format!("-{name}") } else { format!("--{name}{letter}") };
     Err(Quit::saying(4, REFUSED, format!("rsync: The server is configured to refuse {name}")))
 }
@@ -142,6 +148,13 @@ mod tests {
             ("!write-devices !iconv !daemon", false, "write-devices", "copy-devices iconv daemon"),
             ("no-iconv backup", false, "suffix", "no-iconv backup-dir backup"),
             ("no-*", false, "no-recursive no-iconv", ""),
+            // However a client writes it, each option that it comes to is asked for.
+            ("perms", false, "D recursive", "archive acls"),
+            ("D", false, "recursive", "archive D devices specials"),
+            ("P", false, "compress", "partial progress partial-dir P"),
+            ("* !D !D", false, "D devices", "links"),
+            ("no-inc-recursive no-devices", false, "inc-recursive no-specials", "no-i-r no-D"),
+            ("compress inplace dirs groupmap", false, "owner", "compress-level zl append-verify old-d chown"),
         ] {
             let guest = Guest { refused: refusals(words.as_bytes()).unwrap(), ..Guest::default() };
             for name in allowed.split_whitespace() {
@@ -156,7 +169,7 @@ mod tests {
     }
     #[test]
     fn the_tables_have_only_options() {
-        let names = NEVER.iter().chain(VITAL).chain(DEVICES).chain(ARCHIVE).chain(SAME.iter().flat_map(|(a, b)| [a, b])).chain(BRINGS.iter().flat_map(|(name, all)| all.iter().chain([name])));
+        let names = NEVER.iter().chain(VITAL).chain(DEVICES).chain(SEVERAL).chain(SAME.iter().flat_map(|(a, b)| [a, b])).chain(BRINGS.iter().flat_map(|(name, all)| all.iter().chain([name])));
         for name in names {
             assert_eq!(options::named(name).as_deref(), Some(*name));
         }

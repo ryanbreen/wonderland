@@ -239,8 +239,8 @@ impl Report {
             self.log(format, line, say);
         }
     }
-    /// It was done.
-    pub fn after(&mut self, say: &Say, line: &Line<'_>) {
+    /// It was done. The log names no file that got data and does not STAND in its place.
+    pub fn after(&mut self, say: &Say, line: &Line<'_>, stands: bool) {
         let Some(file) = line.file else { return };
         if self.late && self.tells(file, line) {
             self.close(say);
@@ -248,7 +248,7 @@ impl Report {
                 say.show(&self.text(format, line, &|name| say.name(name).into_owned()));
             }
         }
-        if let Some(format) = self.log.as_ref().filter(|format| {
+        if let Some(format) = self.log.as_ref().filter(|_| stands).filter(|format| {
             line.flags & item::DATA != 0 || has(Some(format), b'i') && self.tells(file, line)
         }) {
             self.log(format, line, say);

@@ -513,10 +513,7 @@ impl Generator<'_> {
         self.meets.clear();
         match self.events.recv_timeout(STEP) {
             Ok(event) => self.event(event)?,
-            Err(RecvTimeoutError::Timeout) => {
-                self.stop.check()?;
-                self.out.alive()?;
-            }
+            Err(RecvTimeoutError::Timeout) => self.stop.check()?,
             Err(RecvTimeoutError::Disconnected) => return Err(Quit { code: 12, told: true, ..Quit::default() }),
         }
         self.look_up()
@@ -1164,7 +1161,11 @@ impl Generator<'_> {
             let path = self.place.elsewhere(n, here);
             let Some(look) = self.place.look(&path).ok().flatten().filter(|look| look.kind() == file.kind()) else { continue };
             let same = file.is_folder() || self.has_content(&path, file, extra, &look, files);
-            let flags = self.place.differs(&path, file, extra, &look);
+            let mut flags = self.place.differs(&path, file, extra, &look);
+            // A link to it would have its mode, and not the one that a module gives to all that comes.
+            if self.o.other == Some(Other::Link) && !file.is_link() && self.place.mode(&path, file, Some(&look)) != look.mode & 0o7777 {
+                flags |= item::MODE;
+            }
             let found = Found { n, path, look, flags, same };
             if found.is_exact() {
                 return Some(found);
