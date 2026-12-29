@@ -206,7 +206,7 @@ mod line {
         field.filter(|name| !name.is_empty() && !name.starts_with(b"#")).map(<[u8]>::to_vec)
     }
     impl User {
-        pub(in crate::accounts) fn parse(line: &[u8]) -> Option<Self> {
+        pub(crate) fn parse(line: &[u8]) -> Option<Self> {
             let mut fields = line.trim_ascii_start().split(|&b| b == b':');
             let name = name(fields.next())?;
             let uid = id(fields.nth(1)?)?;
@@ -216,7 +216,7 @@ mod line {
         }
     }
     impl Group {
-        pub(in crate::accounts) fn parse(line: &[u8]) -> Option<Self> {
+        pub(crate) fn parse(line: &[u8]) -> Option<Self> {
             let mut fields = line.trim_ascii_start().split(|&b| b == b':');
             let name = name(fields.next())?;
             let gid = id(fields.nth(1)?)?;

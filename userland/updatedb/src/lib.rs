@@ -285,8 +285,12 @@ fn run(p: Parsed) -> Result<(), Failure> {
     };
     // FreeBSD's own database has what the user nobody can see. So a search for root is one as
     // nobody there, and only root can read what another user found.
-    let careful = cfg!(target_os = "freebsd") && bu_sys::user_ids().1 == 0;
-    let [local_default, net_default] = if careful { ["nobody"; 2] } else { ["", "daemon"] };
+    let is_root = bu_sys::user_ids().1 == 0;
+    let careful = cfg!(target_os = "freebsd") && is_root;
+    // Everybody can read the system's own database. On Breenix it has only what everybody can see.
+    let is_shared = output.is_none() && cfg!(target_os = "breenix") && is_root;
+    let local_default = if careful || is_shared { "nobody" } else { "" };
+    let net_default = if careful { "nobody" } else { "daemon" };
     let mut mode = 0o644;
     let mut found = Vec::new();
     if words(&local).next().is_some() {

@@ -38,7 +38,7 @@ Each option has its value after an equals sign. The variable that is named with 
   Give these options, such as `-follow`, to [find(1)](find.md) after the paths. A test needs a `-o` behind it, because the pruning and the printing follow. With `-depth`, [find(1)](find.md) prunes nothing, so what is in the directories of `--prunepaths` is then in the database, as in Debian's. When [find(1)](find.md) refuses an option, such as `-L`, which must stand before the paths, the old database stays and the status is 1. Debian's puts an empty database in its place, and its status is 0. The variable is `FINDOPTIONS`.
 
 - **`--localuser=user`**\
-  Search the local directories as this user. Only root can name another user. The variable is `LOCALUSER`.
+  Search the local directories as this user. Only root can name another user. The variable is `LOCALUSER`. On Breenix, root searches as nobody without this option, unless `--output` names another file, so that [locate(1)](locate.md) shows no names from a folder that only some can read.
 
 - **`--netuser=user`**\
   Search the network directories as this user, by default daemon. Without root's rights the search is the caller's. The variable is `NETUSER`.
@@ -73,7 +73,7 @@ FreeBSD and macOS have no `/var/cache/locate` at first, and updatedb makes it, w
 
 On FreeBSD the database of root has only what the user nobody can see, as FreeBSD's own has. A child process of updatedb takes on the user ID and the groups of nobody for good, searches, and hands the names to its parent, which writes the database. This is the default of both `--localuser` and `--netuser` there when root runs updatedb. If root names another user, only root can read the database.
 
-On Linux, as with Debian's updatedb, and on Breenix, root searches as root when `--localuser` names nobody else, and everyone can read the database. So it shows the names in directories that are closed to others. Write `--localuser=nobody` to leave those out.
+On Linux, as with Debian's updatedb, on macOS, and on Breenix with `--output`, root searches as root when `--localuser` names nobody else, and everyone can read the database. So it shows the names in directories that are closed to others. Write `--localuser=nobody` to leave those out.
 
 ## Related
 

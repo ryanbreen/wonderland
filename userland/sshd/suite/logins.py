@@ -529,6 +529,29 @@ def files(lab):
 
 
 @scene
+def shared(lab):
+    """Who else may write to authorized_keys and to the folder that has it: the user's own group, as
+    after a umask of 002, while nobody else is in it."""
+    lab.serve()
+    folder = lab.home("una") / ".ssh"
+    lab.lets("una", (KEYS / "one.pub").read_text())
+    sh("chown", "-R", "una:una", folder)
+    for inside, outside in (0o664, 0o700), (0o664, 0o775), (0o666, 0o700), (0o600, 0o777):
+        (folder / "authorized_keys").chmod(inside)
+        folder.chmod(outside)
+        print(f"  file {inside:o}, folder {outside:o}")
+        lab.run("una", keys=["one"])
+    folder.chmod(0o775)
+    (folder / "authorized_keys").chmod(0o664)
+    for more, less in (["usermod", "-aG", "una", "ben"], ["gpasswd", "-d", "ben", "una"]), (["chgrp", "-R", "users", folder], None):
+        sh(*more)
+        print("  after", *more[:-1])
+        lab.run("una", keys=["one"])
+        if less:
+            sh(*less)
+
+
+@scene
 def times(lab):
     """How long a refusal takes, which must not say whether there is such an account."""
     lab.serve()
