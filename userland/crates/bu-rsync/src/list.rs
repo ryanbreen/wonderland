@@ -1,7 +1,7 @@
 //! The list of files: an entry, with what it leaves out because the one before had it too.
 use crate::plan::{can, Agreed};
-use crate::attrs::{self, Attrs};
-use std::{cmp::Ordering, sync::Arc};
+use crate::attrs::{self, Attrs, Shared};
+use std::cmp::Ordering;
 use crate::wire::{number, Result, Source, Writer};
 
 /// The longest name that has a sense here, and the longest part of one: a name of 255 letters can have three
@@ -63,7 +63,7 @@ pub struct Entry {
     pub group: Option<Vec<u8>>,
     pub device: (u32, u32),
     /// Further links to the same file share it.
-    pub target: Arc<[u8]>,
+    pub target: Shared<u8>,
     /// Protocols 27 to 29: the file system and the inode of a hard link. From 30 on: (0, the index of the first).
     pub link: Option<(i64, i64)>,
     pub sum: Vec<u8>,
@@ -170,8 +170,11 @@ impl Lists {
         if e.name.is_empty() {
             return r.fault("an empty name");
         }
-        if let Some(part) = e.name.split(|b| *b == b'/').find(|part| part.len() > LONGEST_PART || part.contains(&0)) {
-            return r.fault(format!("a name with a part of {} bytes", part.len()));
+        if e.name[shared..].contains(&0) {
+            return r.fault("a name with a zero byte");
+        }
+        if e.name.len() > LONGEST_PART && e.name.split(|b| *b == b'/').any(|part| part.len() > LONGEST_PART) {
+            return r.fault("a name with a part that is too long");
         }
         if p >= 30 && flags & flag::LINKED != 0 && flags & flag::FIRST_LINK == 0 {
             let first = r.varint()?;

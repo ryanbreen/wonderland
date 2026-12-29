@@ -1552,7 +1552,7 @@ impl Generator<'_> {
             let trees = if self.o.fuzzy > 1 { self.o.others.len() } else { 0 };
             let names = (0..=trees).map(|n| {
                 let there = n.checked_sub(1).map(|n| self.place.elsewhere(n, here));
-                let names = self.entries(there.as_ref().map_or(dir, |there| Tree::split(there).0)).unwrap_or_default();
+                let names = self.entries(there.as_ref().map_or(dir, |there| Tree::split(there).0), |look| look).unwrap_or_default();
                 Names::new(names.into_iter().map(|(name, look)| (Tree::split(&name).1.to_vec(), look)))
             });
             let names = names.collect();

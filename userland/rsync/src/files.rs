@@ -1,7 +1,7 @@
 //! A list of files as it is kept: a small record for each, and their names one behind the other.
 use crate::attrs::Look;
 use bu_rsync::{
-    attrs::Attrs,
+    attrs::{Attrs, Shared},
     list::{self, Entry},
     wire::number,
 };
@@ -71,7 +71,7 @@ impl File {
 #[derive(Clone, Debug, Default)]
 pub struct Extra {
     pub device: (u32, u32),
-    pub target: Arc<[u8]>,
+    pub target: Shared<u8>,
     /// What the names of one file have in common.
     pub link: Option<(i64, i64)>,
     pub attrs: Attrs,

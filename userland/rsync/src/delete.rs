@@ -127,13 +127,13 @@ impl Generator<'_> {
             own = self.place.look_through(name)?.map(|look| look.dev);
         }
         let kind = |look: Look| if look.is_folder() && own.is_some_and(|own| own != look.dev) { 0 } else { look.kind() };
-        let mut out: Vec<_> = self.entries(name)?.into_iter().map(|(name, look)| (name, kind(look))).collect();
+        let mut out = self.entries(name, kind)?;
         let protocol = self.a.protocol;
         out.sort_by(|a, b| list::order(protocol, (&b.0, b.1 == list::FOLDER), (&a.0, a.1 == list::FOLDER)));
         Ok(out)
     }
-    /// All that is in a folder.
-    pub fn entries(&mut self, name: &[u8]) -> io::Result<Vec<(Vec<u8>, Look)>> {
+    /// All that is in a folder, and what WANTED takes of each.
+    pub fn entries<T>(&mut self, name: &[u8], wanted: impl Fn(Look) -> T) -> io::Result<Vec<(Vec<u8>, T)>> {
         let dir = self.place.tree.folder(if name == b"." { b"" } else { name })?;
         let dir = bu_sys::Entry { parent: Some(dir), name: path(b".") }.open_read(true, true)?;
         let mut names = Vec::new();
@@ -144,10 +144,10 @@ impl Generator<'_> {
             }
             Ok(true)
         })?;
-        let mut out = Vec::new();
+        let mut out = Vec::with_capacity(names.len());
         for name in names {
             if let Ok(look) = self.place.tree.status(&name) {
-                out.push((name, Look::from(look)));
+                out.push((name, wanted(Look::from(look))));
             }
         }
         Ok(out)

@@ -11,12 +11,38 @@ pub const MOST_XATTRS: usize = 1 << 16;
 pub const LONGEST_XATTR: usize = 1 << 10;
 pub const LARGEST_VALUE: usize = 1 << 28;
 
+/// What many files have in common, once in memory. Most files have none, which counts nothing: a counter that two
+/// threads share is slow.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Shared<T>(Option<Arc<[T]>>);
+impl<T> Default for Shared<T> {
+    fn default() -> Self {
+        Self(None)
+    }
+}
+impl<T> std::ops::Deref for Shared<T> {
+    type Target = [T];
+    fn deref(&self) -> &[T] {
+        self.0.as_deref().unwrap_or_default()
+    }
+}
+impl<T> From<Vec<T>> for Shared<T> {
+    fn from(all: Vec<T>) -> Self {
+        Self(if all.is_empty() { None } else { Some(all.into()) })
+    }
+}
+impl<T: Clone> From<&[T]> for Shared<T> {
+    fn from(all: &[T]) -> Self {
+        all.to_vec().into()
+    }
+}
+
 /// Files that have the same share them: a sender names a set of before in two bytes.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct Attrs {
     pub access: Option<Arc<Acl>>,
     pub default: Option<Arc<Acl>>,
-    pub xattrs: Arc<[Xattr]>,
+    pub xattrs: Shared<Xattr>,
 }
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct Acl {
@@ -46,7 +72,7 @@ pub struct Xattr {
 pub struct Tables {
     access: Vec<Arc<Acl>>,
     default: Vec<Arc<Acl>>,
-    xattrs: Vec<Arc<[Xattr]>>,
+    xattrs: Vec<Shared<Xattr>>,
     /// Those that were written, with their numbers.
     said: Said,
 }
@@ -54,7 +80,7 @@ pub struct Tables {
 struct Said {
     access: HashMap<Arc<Acl>, usize>,
     default: HashMap<Arc<Acl>, usize>,
-    xattrs: HashMap<Arc<[Xattr]>, usize>,
+    xattrs: HashMap<Shared<Xattr>, usize>,
 }
 
 /// Name SET by its number, or give it the next one and say that it follows.
@@ -123,7 +149,7 @@ impl Tables {
             }
         }
     }
-    pub fn write_xattrs(&mut self, w: &mut Writer, set: &Arc<[Xattr]>) {
+    pub fn write_xattrs(&mut self, w: &mut Writer, set: &Shared<Xattr>) {
         if say(w, &mut self.said.xattrs, set) {
             w.varint(number(set.len()));
             for x in set.iter() {
