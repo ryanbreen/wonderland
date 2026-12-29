@@ -877,7 +877,7 @@ mod tests {
         for (mode, read) in [(0o644, true), (0o664, true), (0o666, false)] {
             fs::set_permissions(&path, fs::Permissions::from_mode(mode)).unwrap();
             // Where others are in the user's group, as in macOS, it is refused.
-            let read = read && bu_sys::tight(&fs::metadata(&path).unwrap());
+            let read = read && bu_sys::tight(&path, &fs::metadata(&path).unwrap());
             let mut editor = Editor::new(Options {
                 ex: true,
                 ..Default::default()

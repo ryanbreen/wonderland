@@ -28,7 +28,7 @@ fn safe(path: &Path) -> bool {
         };
         let own = [0, bu_sys::user_ids().0].contains(&status.uid());
         // In a folder such as /tmp, others can add files, but not take away this one's folder.
-        own && (bu_sys::tight(&status) || up > 1 && status.mode() & 0o1000 != 0)
+        own && (bu_sys::tight(path, &status) || up > 1 && status.mode() & 0o1000 != 0)
     })
 }
 /// The program, by the folders of PATH.

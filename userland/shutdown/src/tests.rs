@@ -191,6 +191,7 @@ fn system(name: &str, ready: fn() -> io::Result<()>) -> (System, std::sync::mpsc
         ready,
         ask: |stop, seconds| Err(io::Error::other(format!("asked {stop:?} {seconds:?}"))),
         broadcast: Box::new(move |_, left| tx.send(left).unwrap()),
+        started: || (),
     };
     (system, rx)
 }

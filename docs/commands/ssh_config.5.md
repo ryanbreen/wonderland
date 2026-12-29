@@ -47,7 +47,7 @@ ssh takes its settings from the command line, then from `~/.ssh/config`, and the
 
 Each line has a keyword and its arguments. The case of a keyword does not matter, and one = may stand between the two. Blank lines and lines that start with # are left out, and so is the rest of a line after a word that starts with #. Quotes keep the spaces of an argument together. A line with an unknown keyword or a wrong value is an error, and ssh does not connect.
 
-`~/.ssh/config` has to be yours or root's, and nobody else may write to it. The same goes for each file that Include names. A group may write to them when it has the number of your account, and `/etc/group` and `/etc/passwd` name you alone in it.
+`~/.ssh/config` has to be yours or root's, and nobody else may write to it. The same goes for each file that Include names. A group may write to them when it has the number of your account and you alone are in it, by the rules of [sshd(8)](sshd.md).
 
 ## Blocks
 

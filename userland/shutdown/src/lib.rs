@@ -1,4 +1,4 @@
-//! SysV shutdown(8). A foreground countdown owns the cancellation socket.
+//! SysV shutdown(8). A countdown owns the cancellation socket, in a process of its own.
 #![forbid(unsafe_code)]
 use bu_initctl::Stop;
 use bu_sys::signal::{sigaction, Sigaction, SIGHUP, SIGINT, SIGQUIT, SIGTERM};
@@ -15,7 +15,7 @@ use std::{
         },
     },
     path::{Path, PathBuf},
-    process::ExitCode,
+    process::{ExitCode, Stdio},
     time::{Duration, Instant, SystemTime},
 };
 #[cfg(test)]
@@ -100,6 +100,8 @@ struct Options {
     quiet: u8,
     delay: u32,
     message: Vec<u8>,
+    /// Who sends the notices, and from which terminal, if this process does not know.
+    sender: Option<(Vec<u8>, Vec<u8>)>,
 }
 impl Options {
     /// Options may stand anywhere, so that `shutdown now -k` only warns.
@@ -182,7 +184,7 @@ impl Options {
     }
     /// What each terminal gets when `left` minutes are left.
     fn notice(&self, left: u32) -> Vec<u8> {
-        let (sender, line) = bu_utmp::message::sender();
+        let (sender, line) = self.sender.clone().unwrap_or_else(bu_utmp::message::sender);
         let mut out = b"\r\nBroadcast message from ".to_vec();
         out.extend(sender);
         // The name of a terminal, if there is one.
@@ -281,7 +283,8 @@ impl Options {
             }
         }
         if self.delay != 0 {
-            let end = wait_for_cancel(self, &socket, &system.nologin, &system.pid, |left| {
+            let started = &system.started;
+            let end = wait_for_cancel(self, &socket, &system.nologin, &system.pid, started, |left| {
                 (system.broadcast)(self, left)
             })?;
             if let End::Cancelled(peer) = end {
@@ -384,6 +387,8 @@ struct System {
     ready: fn() -> io::Result<()>,
     ask: fn(Stop, Option<i32>) -> io::Result<()>,
     broadcast: Broadcast,
+    /// Tell the process that started this one that the countdown runs, and can be cancelled.
+    started: fn(),
 }
 type Broadcast = Box<dyn FnMut(&Options, u32)>;
 impl System {
@@ -398,6 +403,7 @@ impl System {
             ready: bu_initctl::ready,
             ask: Stop::ask,
             broadcast: Box::new(Options::broadcast),
+            started: || (),
         }
     }
     /// The shutdown of sysvinit knows nothing of our lock. Its countdown, like ours, has
@@ -503,6 +509,7 @@ fn wait_for_cancel(
     socket: &Path,
     block: &Path,
     pid: &Option<PathBuf>,
+    started: &fn(),
     mut broadcast: impl FnMut(u32),
 ) -> io::Result<End> {
     let _ = fs::remove_file(socket);
@@ -514,6 +521,7 @@ fn wait_for_cancel(
             return Err(already());
         }
     }
+    started();
     let start = Instant::now();
     let total = u64::from(opts.delay) * 60;
     let mut told = None;
@@ -556,6 +564,75 @@ fn wait_for_cancel(
         }
     }
 }
+
+/// The first word of a shutdown that counts down for another one. Then come the sender, the
+/// terminal, and the minutes, and the words of the other one.
+const COUNTDOWN: &str = "--countdown";
+/// What it writes when it counts. Until then it writes why it does not.
+const STARTED: u8 = 0;
+
+/// Count down in a process of its own, which goes on when the terminal is gone, and return as soon
+/// as it can be cancelled.
+fn detach(opts: &Options, args: &[OsString]) -> io::Result<ExitCode> {
+    let at = bu_utmp::now() + i64::from(opts.delay) * 60;
+    let when = bu_utmp::date(&bu_utmp::zone(), at, "%a %Y-%m-%d %H:%M:%S %Z");
+    let what = if opts.action == Some(b'r') { "Reboot" } else { "Shutdown" };
+    let (sender, line) = bu_utmp::message::sender();
+    let (mut said, says) = io::pipe()?;
+    let mut command = bu_sys::again("shutdown")?;
+    command
+        .arg(COUNTDOWN)
+        .args([OsStr::from_bytes(&sender), OsStr::from_bytes(&line)])
+        .arg(opts.delay.to_string())
+        .args(args)
+        .current_dir("/")
+        .stdin(Stdio::null())
+        .stdout(says.try_clone()?)
+        .stderr(says);
+    bu_sys::launch::new_session(&mut command, false);
+    let mut countdown = command.spawn()?;
+    // The write ends that this process has would hide the end of the other one.
+    drop(command);
+    let mut why = Vec::new();
+    let mut byte = [0];
+    while said.read(&mut byte)? != 0 {
+        if byte[0] == STARTED {
+            bu_sys::eprintln!("{what} scheduled for {when}, use 'shutdown -c' to cancel.");
+            return Ok(ExitCode::SUCCESS);
+        }
+        why.push(byte[0]);
+    }
+    let _ = io::stderr().write_all(&why);
+    let status = countdown.wait()?;
+    Ok(if status.success() { ExitCode::SUCCESS } else { ExitCode::FAILURE })
+}
+
+/// Do what the words ask for.
+fn start(args: Vec<OsString>) -> io::Result<ExitCode> {
+    let mut system = System::this();
+    let opts = match &args[..] {
+        [first, sender, line, delay, args @ ..] if first == COUNTDOWN => {
+            system.started = || {
+                let _ = io::stdout().write_all(&[STARTED]).and_then(|()| io::stdout().flush());
+            };
+            Options {
+                sender: Some((sender.as_bytes().to_vec(), line.as_bytes().to_vec())),
+                // The clock may have gone on to another minute since the other one read it.
+                delay: number(delay.as_bytes()).ok_or_else(|| usage("invalid time"))?,
+                ..Options::parse(args.iter().cloned())?
+            }
+        }
+        _ => {
+            let opts = Options::parse(args.iter().cloned())?;
+            if !opts.cancel && opts.delay != 0 {
+                return detach(&opts, &args);
+            }
+            opts
+        }
+    };
+    opts.run(&mut system).map(|()| ExitCode::SUCCESS)
+}
+
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::quiet_sigpipe();
     let mut args = argv.skip(1).peekable();
@@ -570,8 +647,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     }
     // The stop that was asked for comes, whether or not somebody reads the messages.
     let result = bu_sys::outlive_reader()
-        .and_then(|()| Options::parse(args))
-        .and_then(|o| o.run(&mut System::this()));
+        .and_then(|()| start(args.collect()));
     if let Some(Usage(message)) = result
         .as_ref()
         .err()
@@ -581,5 +657,8 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         let _ = writeln!(io::stderr(), "shutdown: {message}\n{HELP}");
         return ExitCode::FAILURE;
     }
-    bu_sys::finish("shutdown", result)
+    match result {
+        Ok(status) => status,
+        result => bu_sys::finish("shutdown", result.map(|_| ())),
+    }
 }

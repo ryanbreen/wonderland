@@ -593,6 +593,45 @@ fn systemd<T: Entry>(key: Key) -> io::Result<Partial<T>> {
     }
     Ok((found, unasked))
 }
+/// Whether the source `systemd` has an account, a group, or a member of a group that these lack.
+/// An error says that nobody can tell. Root and nobody, which it always has, do not count.
+pub fn systemd_adds(groups: &[Group], users: &[User]) -> io::Result<bool> {
+    fn all<T: Entry>(services: &[String], ending: &str) -> Answer<T> {
+        let mut found = Vec::new();
+        for service in services {
+            found.extend(asked::<T>(service, Key::Any)?);
+        }
+        for folder in FOLDERS {
+            for file in files(Path::new(folder), ending, Key::Any)? {
+                found.extend(dropped::<T>(&file, Key::Any)?);
+            }
+        }
+        Ok(found)
+    }
+    let services = running()?;
+    let has = |group: &[u8], member: &[u8]| {
+        groups.iter().any(|own| own.name == group && own.members.iter().any(|name| name == member))
+    };
+    let more_users = all::<User>(&services, "user")?.into_iter().any(|user| {
+        !users.iter().any(|own| (&own.name, own.uid, own.gid) == (&user.name, user.uid, user.gid))
+    });
+    let more_groups = all::<Group>(&services, "group")?.into_iter().any(|group| {
+        !groups.iter().any(|own| (&own.name, own.gid) == (&group.name, group.gid))
+            || !group.members.iter().all(|name| has(&group.name, name))
+    });
+    let mut more_members = false;
+    for service in &services {
+        call(service, "GetMemberships", None, |reply| {
+            let [group, user] = ["groupName", "userName"].map(|field| text(reply, field).unwrap_or_default());
+            more_members |= !has(&group, &user);
+            Ok(())
+        })?;
+    }
+    for folder in FOLDERS {
+        more_members |= !files(Path::new(folder), "membership", Key::Any)?.is_empty();
+    }
+    Ok(more_users || more_groups || more_members)
+}
 /// The files of the records in a folder. Their names are the name and the ID of what they
 /// are about.
 fn files(folder: &Path, ending: &str, key: Key) -> io::Result<Vec<PathBuf>> {
@@ -653,8 +692,16 @@ fn entry<T: Entry>(record: &Json, key: Key) -> io::Result<Option<T>> {
     }
 }
 
-/// Ask a service for the entry of a key.
+/// Ask a service for the entry of a key. One that lists nothing has nothing to list, as with the
+/// other sources.
 fn ask<T: Entry>(service: &str, key: Key) -> Answer<T> {
+    match asked(service, key) {
+        Err(why) if why.kind() == io::ErrorKind::Unsupported => Ok(Vec::new()),
+        told => told,
+    }
+}
+/// `ask`, with an error of the kind `Unsupported` from a service that does not say what it has.
+fn asked<T: Entry>(service: &str, key: Key) -> Answer<T> {
     let [name, id] = T::NAMES;
     let method = match T::TABLE {
         Table::Users => "GetUserRecord",
@@ -708,8 +755,8 @@ fn call(
         };
         if let Some(Json::String(error)) = reply.get("error") {
             return match error.strip_prefix(PREFIX) {
-                // The second one is of a service that lists nothing, as others do not either.
-                Some("NoRecordFound" | "EnumerationNotSupported") => Ok(()),
+                Some("NoRecordFound") => Ok(()),
+                Some("EnumerationNotSupported") => Err(io::ErrorKind::Unsupported.into()),
                 _ => Err(io::Error::other(format!("{service} answered {error}"))),
             };
         }
@@ -1100,6 +1147,10 @@ mod tests {
                 b"{\"parameters\":{\"rec"
             } else if request.contains("uid") {
                 b"{\"error\":\"io.systemd.UserDatabase.NoRecordFound\"}\0"
+            } else if request.contains("GetGroupRecord") {
+                b"{\"parameters\":{\"record\":{\"groupName\":\"a\",\"gid\":1,\"members\":[\"b\"]}}}\0"
+            } else if request.contains("GetMemberships") {
+                b"{\"parameters\":{\"userName\":\"b\",\"groupName\":\"c\"}}\0"
             } else {
                 b"{\"continues\":true,\"parameters\":{\"record\":{\"userName\":\"a\",\"uid\":1}}}\0{\"parameters\":{\"record\":{\"userName\":\"b\",\"uid\":2}}}\0"
             };
@@ -1136,6 +1187,34 @@ mod tests {
             let (all, unasked) = systemd::<User>(Key::Id(id)).unwrap();
             assert_eq!((all.len(), unasked.is_none()), (found, is_sure), "{id}");
         }
+        // Whether it has more than the files.
+        let adds = |groups: &str, users: &str| {
+            let groups: Vec<_> = groups.lines().filter_map(|line| Group::from_line(line.as_bytes())).collect();
+            let users: Vec<_> = users.lines().filter_map(|line| User::from_line(line.as_bytes())).collect();
+            systemd_adds(&groups, &users)
+        };
+        let (groups, users) = ("a:x:1:b\nc:x:3:b,d", "a:x:1:1\nb:x:2:2\nd:x:4:4");
+        assert!(!adds(groups, users).unwrap());
+        for (groups, users) in [
+            (groups, "a:x:1:1\nb:x:2:1"),
+            (groups, "b:x:2:2"),
+            ("c:x:3:b", users),
+            ("a:x:5:b\nc:x:3:b", users),
+            ("a:x:1:\nc:x:3:b", users),
+            ("a:x:1:b\nc:x:3:", users),
+        ] {
+            assert!(adds(groups, users).unwrap(), "{groups} {users}");
+        }
+        let listener = UnixListener::bind(folder.join("io.systemd.Machine")).unwrap();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                BufReader::new(&stream).read_until(0, &mut Vec::new()).unwrap();
+                stream.write_all(b"{\"error\":\"io.systemd.UserDatabase.EnumerationNotSupported\"}\0").unwrap();
+            }
+        });
+        assert_eq!(adds(groups, users).unwrap_err().kind(), io::ErrorKind::Unsupported);
+        assert!(super::ask::<User>("io.systemd.Machine", Key::Any).unwrap().is_empty());
         drop(lab);
         fs::remove_dir_all(folder).unwrap();
     }

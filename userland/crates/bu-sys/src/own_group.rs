@@ -1,76 +1,272 @@
 //! Files that only their owner can change, where each account has a group of its own.
-use std::{
-    fs,
-    os::unix::{ffi::OsStrExt, fs::MetadataExt},
-    path::Path,
-};
+//!
+//! A group may write to a file only when it is sure that its owner is alone in the group: the two
+//! files have all accounts of the system and name nobody else, and no access list names more.
+//! Every doubt counts as somebody else.
+use std::{fs, os::unix::fs::MetadataExt, path::Path};
 
-/// Whether the owner is the one account in a group, by the files of groups and of accounts. An
-/// account whose own group it is counts too, though no list names it. Without one of the files,
-/// nobody knows who else is in it.
-fn lonely([groups, accounts]: [&Path; 2], group: u32, owner: &[u8]) -> bool {
-    let (Ok(groups), Ok(accounts)) = (fs::read(groups), fs::read(accounts)) else {
-        return false;
-    };
-    // The names in one field of the lines that have the group in another.
-    let names = |text: &[u8], at: usize, names: usize| -> Vec<Vec<u8>> {
-        let lines = text.split(|b| *b == b'\n').filter_map(|line| {
-            let fields: Vec<_> = line.split(|b| *b == b':').collect();
-            let number: u32 = std::str::from_utf8(fields.get(at)?).ok()?.parse().ok()?;
-            let names = fields.get(names).filter(|_| number == group)?;
-            Some(names.split(|b| *b == b',').map(<[u8]>::to_vec))
-        });
-        lines.flatten().filter(|name| !name.is_empty()).collect()
-    };
-    let all = [names(&groups, 2, 3), names(&accounts, 3, 0)].concat();
-    !all.is_empty() && all.iter().all(|name| name == owner)
+/// How a file is reached, to ask for its access list.
+enum At<'a> {
+    Path(&'a Path),
+    File(&'a fs::File),
 }
-/// Whether nobody but the owner can change a file, or a group that is the owner's alone.
-pub fn tight(status: &fs::Metadata) -> bool {
+
+/// Whether nobody but the owner can change a file, or a group that is the owner's alone. `status`
+/// is that of the file, and a link at the end of the path is followed.
+pub fn tight(path: &Path, status: &fs::Metadata) -> bool {
+    only_owner(&At::Path(path), status)
+}
+/// `tight` for an open file.
+pub fn tight_open(file: &fs::File, status: &fs::Metadata) -> bool {
+    only_owner(&At::File(file), status)
+}
+fn only_owner(at: &At, status: &fs::Metadata) -> bool {
     match status.mode() & 0o22 {
         0 => true,
-        0o20 => {
-            let files = ["/etc/group", "/etc/passwd"].map(Path::new);
-            let alone = |name: &[u8]| {
-                crate::shell::home_directory(name).is_some()
-                    && status.gid() == status.uid()
-                    && lonely(files, status.gid(), name)
-            };
-            let owner = crate::listed_owner(status.uid());
-            owner.is_some_and(|owner| alone(owner.as_bytes()))
-        }
+        // With an access list, this bit is the limit for everybody that the list names, acl(5).
+        0o20 => status.gid() == status.uid() && known::is_alone(status.uid()) && known::is_plain(at),
         _ => false,
     }
 }
 
-#[test]
-fn a_group_is_the_owners_alone_only_without_any_other_account() {
-    let home = std::env::temp_dir().join(format!("bu-sys-group-{}", std::process::id()));
-    fs::create_dir_all(&home).unwrap();
-    let files = [home.join("group"), home.join("passwd")];
-    let account = |name: &str, group: u32| format!("{name}:x:{group}:{group}::/:/bin/sh\n");
-    let una = account("una", 1000);
-    for (groups, accounts, want) in [
-        ("una:x:1000:\n", una.clone(), true),
-        ("una:x:1000:una\nall:x:100:ben,una\n", una.clone(), true),
-        ("una:x:1000:una,ben\n", una.clone(), false),
-        // Another name of the same group.
-        ("una:x:1000:\nmore:x:1000:ben\n", una.clone(), false),
-        // No list names an account whose own group it is.
-        ("una:x:1000:\n", una.clone() + &account("ben", 1000), false),
-        ("una:x:1000:\n", una.clone() + &account("ben", 1001), true),
-        ("una:x:1000:\n", account("ben", 1000), false),
-        ("una:x:1000:\n", String::new(), false),
-    ] {
-        fs::write(&files[0], groups).unwrap();
-        fs::write(&files[1], &accounts).unwrap();
-        let [group, passwd] = &files;
-        let lone = lonely([group, passwd], 1000, b"una");
-        assert_eq!(lone, want, "{groups} {accounts}");
-        // Without one of the two files nobody knows.
-        let none = home.join("none");
-        assert!(!lonely([&none, passwd], 1000, b"una"));
-        assert!(!lonely([group, &none], 1000, b"una"));
+/// The other systems have accounts elsewhere, and access lists of other kinds.
+#[cfg(not(any(target_os = "linux", target_os = "breenix")))]
+mod known {
+    pub(super) fn is_alone(_: u32) -> bool {
+        false
     }
-    fs::remove_dir_all(&home).unwrap();
+    pub(super) fn is_plain(at: &super::At) -> bool {
+        match at {
+            super::At::Path(_) | super::At::File(_) => false,
+        }
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+mod known {
+    use super::At;
+    use crate::accounts::{switch::services, Group, User};
+    use std::{fs, os::fd::AsFd};
+
+    /// errno(3) of Linux, whose numbers Breenix has.
+    const ENOTSUP: i32 = 95;
+
+    /// Whether an account is the only one in the group of the same number, on this system.
+    pub(super) fn is_alone(id: u32) -> bool {
+        let read = |file| fs::read(file).ok();
+        let (Some(switch), Some(groups), Some(users)) =
+            (read("/etc/nsswitch.conf"), read("/etc/group"), read("/etc/passwd"))
+        else {
+            return false;
+        };
+        alone(&switch, &groups, &users, id, systemd_adds)
+    }
+
+    /// `is_alone` by the text of the three files. `adds` says whether the source `systemd` has
+    /// more than they do.
+    fn alone(
+        switch: &[u8], groups: &[u8], users: &[u8], id: u32, adds: impl Fn(&[Group], &[User]) -> bool,
+    ) -> bool {
+        // A login gets the groups of a line that `#` turns into a comment too.
+        let (Some(all), Some(users)) = (entries(groups, Group::parse), entries(users, User::parse)) else {
+            return false;
+        };
+        let comments = groups.split(|&b| b == b'\n').map(<[u8]>::trim_ascii_start);
+        let comments = comments.filter_map(|line| Group::parse(line.strip_prefix(b"#")?));
+        let mut own = users.iter().filter(|user| user.uid == id || user.gid == id);
+        let (Some(owner), None) = (own.next(), own.next()) else { return false };
+        let named = users.iter().filter(|user| user.name == owner.name).count();
+        let mut same = all.iter().filter(|group| group.gid == id);
+        let (Some(group), None) = (same.next(), same.next()) else { return false };
+        (owner.uid, owner.gid, named) == (id, id, 1)
+            && group.members.iter().all(|member| *member == owner.name)
+            && !comments.into_iter().any(|group| group.gid == id)
+            && match beside(switch) {
+                Some(asks) => !asks || !adds(&all, &users),
+                None => false,
+            }
+    }
+    /// Every entry of a file, or None if a line makes no sense. That can be one of NIS.
+    fn entries<T>(text: &[u8], parse: impl Fn(&[u8]) -> Option<T>) -> Option<Vec<T>> {
+        let lines = text.split(|&b| b == b'\n').map(<[u8]>::trim_ascii_start);
+        let lines = lines.filter(|line| !line.is_empty() && !line.starts_with(b"#"));
+        lines.map(|line| parse(line).filter(|_| !matches!(line[0], b'+' | b'-'))).collect()
+    }
+    /// Whether nsswitch.conf(5) names `systemd` beside the files, or None if it names another
+    /// source or does not say. `compat` has no more than the files, whose lines have no plus here.
+    fn beside(switch: &[u8]) -> Option<bool> {
+        let (mut asks, mut seen) = (false, [false; 2]);
+        for line in switch.split(|&b| b == b'\n') {
+            for (at, database) in ["passwd", "group", "initgroups"].into_iter().enumerate() {
+                // Without a line of its own, initgroups goes by that of group.
+                let sources = services(line, database.as_bytes(), &["-"]);
+                if sources.first().is_some_and(|source| source.name == "-") {
+                    continue;
+                }
+                if sources.is_empty() {
+                    return None;
+                }
+                if let Some(seen) = seen.get_mut(at) {
+                    *seen = true;
+                }
+                for source in sources {
+                    match &source.name[..] {
+                        "files" | "compat" => {}
+                        "systemd" => asks = true,
+                        _ => return None,
+                    }
+                }
+            }
+        }
+        (seen == [true; 2]).then_some(asks)
+    }
+    fn systemd_adds(groups: &[Group], users: &[User]) -> bool {
+        #[cfg(target_os = "linux")]
+        return crate::accounts::sources::systemd_adds(groups, users).unwrap_or(true);
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = (groups, users);
+            true
+        }
+    }
+
+    /// Whether a file has no access list with more than its owner, its group, and all others.
+    pub(super) fn is_plain(at: &At) -> bool {
+        let list = match at {
+            At::Path(path) => crate::acl::get(path, false, true),
+            At::File(file) => crate::acl::get_open(file, false),
+        };
+        match list {
+            Ok(None) => true,
+            Ok(Some(list)) => is_basic(&list),
+            // The filesystem has no such lists, and may have others.
+            Err(e) if e.raw_os_error() == Some(ENOTSUP) => {
+                let status = match at {
+                    At::Path(path) => crate::statfs(path),
+                    At::File(file) => crate::fstatfs(file.as_fd()),
+                };
+                status.is_ok_and(|status| LOCAL.contains(&(status.f_type as u32)))
+            }
+            Err(_) => false,
+        }
+    }
+    /// The filesystems of statfs(2) that keep no other access lists: ext2 to ext4, tmpfs, ramfs,
+    /// XFS, Btrfs, F2FS, and overlayfs.
+    const LOCAL: [u32; 7] =
+        [0xef53, 0x0102_1994, 0x8584_58f6, 0x5846_5342, 0x9123_683e, 0xf2f5_2010, 0x794c_7630];
+
+    /// Whether a list has only the three entries that are the mode. The layout is that of `acl`.
+    fn is_basic(list: &[u8]) -> bool {
+        const OWNER: u16 = 1;
+        const GROUP: u16 = 4;
+        const OTHERS: u16 = 0x20;
+        let Some((version, entries)) = list.split_first_chunk() else { return false };
+        let tags = entries.chunks(8).map(|entry| entry.first_chunk().map(|tag| u16::from_le_bytes(*tag)));
+        u32::from_le_bytes(*version) == 2 && entries.len() == 24 && tags.eq([OWNER, GROUP, OTHERS].map(Some))
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        const SWITCH: &str = "passwd: files\ngroup: files\nshadow: files ldap\n";
+        const GROUPS: &str = "root:x:0:\nuna:x:1000:\nall:x:100:ben,una\n";
+        const USERS: &str = "root:x:0:0::/root:/bin/sh\nuna:x:1000:1000::/home/una:/bin/sh\n";
+
+        fn told(switch: &str, groups: &str, users: &str, adds: bool) -> bool {
+            alone(switch.as_bytes(), groups.as_bytes(), users.as_bytes(), 1000, |_, _| adds)
+        }
+
+        #[test]
+        fn a_group_is_the_owners_alone_only_without_any_other_account() {
+            assert!(told(SWITCH, GROUPS, USERS, true));
+            for (groups, users, want) in [
+                ("una:x:1000:una\n", "", true),
+                ("una:x:1000:una,ben\n", "", false),
+                // Another name of the same group.
+                ("una:x:1000:\nmore:x:1000:\n", "", false),
+                ("una:x:1000:\n#more:x:1000:ben\n", "", false),
+                ("una:x:1000:\n# People\n\n", "", true),
+                // No list names an account whose own group it is.
+                (GROUPS, "ben:x:1001:1000:::\n", false),
+                (GROUPS, "ben:x:1001:1001:::\n", true),
+                // Another name of the same account, and another account of the same name.
+                (GROUPS, "ben:x:1000:1001:::\n", false),
+                (GROUPS, "una:x:1001:1001:::\n", false),
+                // Lines that somebody else may read in another way.
+                (GROUPS, "ben:x:1001: 1000:::\n", false),
+                (GROUPS, "+::::::\n", false),
+                (GROUPS, "+ben:x:1001:1001:::\n", false),
+                ("una:x:1000:\n+\n", "", false),
+                ("una:x:1000:\nmore:x\n", "", false),
+                ("all:x:100:una\n", "", false),
+            ] {
+                let users = USERS.to_owned() + users;
+                assert_eq!(told(SWITCH, groups, &users, true), want, "{groups} {users}");
+            }
+            // The group is not the account's own.
+            assert!(!told(SWITCH, GROUPS, "una:x:1000:100:::\n", false));
+            assert!(!told(SWITCH, GROUPS, "ben:x:1001:1000:::\n", false));
+        }
+
+        #[test]
+        fn a_source_that_may_have_more_accounts_is_a_doubt() {
+            for (switch, asks) in [
+                ("passwd: files\ngroup: files\ninitgroups: files\n", Some(false)),
+                ("passwd: compat\ngroup: compat # sss\n", Some(false)),
+                ("passwd: files systemd\ngroup: files\n", Some(true)),
+                ("passwd: files\ngroup: files [SUCCESS=merge] systemd\n", Some(true)),
+                ("passwd: files ldap\ngroup: files\n", None),
+                ("passwd: files\ngroup: files sss\n", None),
+                ("passwd: files [NOTFOUND=return] nis\ngroup: files\n", None),
+                ("passwd: files\ngroup: files\ninitgroups: ldap\n", None),
+                ("passwd: files\ngroup: files\ngroup: files extrausers\n", None),
+                ("passwd: files\n#group: files\n", None),
+                ("passwd: files\ngroup:\n", None),
+                ("group: files\n", None),
+                ("", None),
+            ] {
+                assert_eq!(beside(switch.as_bytes()), asks, "{switch}");
+                for adds in [false, true] {
+                    assert_eq!(told(switch, GROUPS, USERS, adds), asks == Some(false) || asks == Some(true) && !adds, "{switch}");
+                }
+            }
+        }
+
+        #[test]
+        fn an_access_list_that_names_somebody_is_a_doubt() {
+            let list = |entries: &[(u16, u16, u32)]| {
+                let entries = entries.iter().flat_map(|(tag, may, id)| {
+                    [&tag.to_le_bytes()[..], &may.to_le_bytes(), &id.to_le_bytes()].concat()
+                });
+                2u32.to_le_bytes().into_iter().chain(entries).collect::<Vec<u8>>()
+            };
+            const NONE: u32 = u32::MAX;
+            let plain = list(&[(1, 6, NONE), (4, 6, NONE), (0x20, 4, NONE)]);
+            let user = list(&[(1, 6, NONE), (2, 6, 1001), (4, 4, NONE), (0x10, 6, NONE), (0x20, 4, NONE)]);
+            let group = list(&[(1, 6, NONE), (4, 4, NONE), (8, 6, 1001), (0x10, 6, NONE), (0x20, 4, NONE)]);
+            assert!(is_basic(&plain));
+            for list in [&user[..], &group, b"", &plain[..27], &plain[..12]] {
+                assert!(!is_basic(list), "{list:?}");
+            }
+            // The same with a file and with a folder, where the filesystem has such lists.
+            let home = std::env::temp_dir().join(format!("bu-sys-group-{}", std::process::id()));
+            fs::create_dir_all(&home).unwrap();
+            let file = home.join("file");
+            fs::write(&file, "").unwrap();
+            for path in [&file, &home] {
+                let open = fs::File::open(path).unwrap();
+                assert!(is_plain(&At::Path(path)) && is_plain(&At::File(&open)));
+                for (list, want) in [(&user, false), (&group, false), (&plain, true)] {
+                    match crate::acl::set(path, false, true, list) {
+                        Err(e) if e.raw_os_error() == Some(ENOTSUP) => continue,
+                        done => done.unwrap(),
+                    }
+                    assert_eq!([is_plain(&At::Path(path)), is_plain(&At::File(&open))], [want; 2]);
+                }
+            }
+            assert!(!is_plain(&At::Path(&home.join("none"))));
+            fs::remove_dir_all(&home).unwrap();
+        }
+    }
 }

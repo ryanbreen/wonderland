@@ -134,7 +134,7 @@ pub fn check_path(path: &Path, owners: [u32; 2], directory: bool) -> Result<(), 
         }
         let shared = match meta.uid() {
             0 => meta.mode() & 0o022 != 0,
-            _ => !bu_sys::tight(&meta),
+            _ => !bu_sys::tight(&full, &meta),
         };
         if !owners.contains(&meta.uid()) || shared {
             return Err(format!("bad ownership or modes for {name}"));
