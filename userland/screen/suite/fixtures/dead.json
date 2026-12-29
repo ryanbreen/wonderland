@@ -18,7 +18,7 @@
     {
       "path": "run",
       "kind": "file",
-      "text": "names() { screen \"$@\" | while read -r a b; do case $a in *.*) echo \"${a#*.} ${b##*(}\";; ?*) echo \"$a $b\";; esac; done; }\nscreen -dmS work cat\nsleep 0.2\npid=$(screen -ls work | while read -r a b; do case $a in *.work) echo \"${a%%.*}\";; esac; done)\nkill -9 $pid\nsleep 0.2\nnames -ls work\nnames -wipe work\nscreen -ls work; echo \"status $?\"\nprintf '\\033[23;1H-- end --'\nread -r _\n"
+      "text": "names() { screen \"$@\" | while read -r a b; do case $a in *.*) echo \"${a#*.} ${b##*(}\";; ?*) echo \"$a $b\";; esac; done; }\nscreen -dmS work cat\nsleep 0.2\npid=$(screen -ls work | while read -r a b; do case $a in (*.work) echo \"${a%%.*}\";; esac; done)\nkill -9 $pid\nsleep 0.2\nnames -ls work\nnames -wipe work\nscreen -ls work; echo \"status $?\"\nprintf '\\033[23;1H-- end --'\nread -r _\n"
     }
   ]
 }

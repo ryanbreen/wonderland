@@ -505,7 +505,7 @@ In the flags, \* is the window that is shown, `-` the one before it, @ one with 
 
 ## Programs in windows
 
-`$TERM` is screen.*TYPE* if there is a description of that, or screen. Programs can use 256 colors, and colors of 24 bits too, which the outer terminal gets as the nearest that it has. ESC k *TITLE* ESC \\ sets the title of the window, and ESC `_` *TEXT* ESC \\ its part of the status line.
+`$TERM` is screen.*TYPE* if there is a description of that, or screen. Programs can use 256 colors, and the outer terminal gets the nearest that it has. Colors of 24 bits are not known, as in the original. ESC k *TITLE* ESC \\ sets the title of the window, and ESC `_` *TEXT* ESC \\ its part of the status line.
 
 ## Files
 
@@ -564,7 +564,7 @@ These commands take only the setting in brackets and say so for another one: all
 
 The encodings are UTF-8 and ISO8859-1, and no others. No window is entered in the list of logins, and so there is no command login.
 
-Colors are those of the terminal: pictures as sixels, and links, are not passed on. A character can have up to 6 marks on it. A program that does not read its input gets no more once 64 MiB wait for it. The filter of exec shows what is typed to it when its input is the terminal.
+Pictures as sixels and links are not passed on. A character can have up to 6 marks on it. A program that does not read its input gets no more once 64 MiB wait for it. The filter of exec shows what is typed to it when its input is the terminal.
 
 A terminal of the type vt100 gets no colors, as it has none.
 

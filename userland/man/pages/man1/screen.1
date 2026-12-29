@@ -466,8 +466,8 @@ The output of a backtick, or a percent sign.
 In the flags, * is the window that is shown, \- the one before it, @ one with output, ! one with a bell, & one that is
 shown elsewhere, (L) one with a log, and Z one whose program ended.
 .SH PROGRAMS IN WINDOWS
-$TERM is screen.\fITYPE\fP if there is a description of that, or screen. Programs can use 256 colors, and colors of 24
-bits too, which the outer terminal gets as the nearest that it has. ESC k \fITITLE\fP ESC \e sets the title of the
+$TERM is screen.\fITYPE\fP if there is a description of that, or screen. Programs can use 256 colors, and the
+outer terminal gets the nearest that it has. Colors of 24 bits are not known, as in the original. ESC k \fITITLE\fP ESC \e sets the title of the
 window, and ESC _ \fITEXT\fP ESC \e its part of the status line.
 .SH FILES
 .TP
@@ -540,7 +540,7 @@ before their names.
 The encodings are UTF\-8 and ISO8859\-1, and no others. No window is entered in the list of logins, and so there is no
 command login.
 .PP
-Colors are those of the terminal: pictures as sixels, and links, are not passed on. A character can have up to 6 marks
+Pictures as sixels and links are not passed on. A character can have up to 6 marks
 on it. A program that does not read its input gets no more once 64 MiB wait for it. The filter of exec shows what is
 typed to it when its input is the terminal.
 .PP
