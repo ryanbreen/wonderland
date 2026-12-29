@@ -1,0 +1,34 @@
+# The first run of each script on each machine, which stays, and the last one since.
+# Written by run.py whole, and the last three columns by hand.
+# README.md says what each column means.
+script	side	wonderland	exit	first run	later wonderland	later run	ms	debian ms	ratio	spread	first command that differs	shortest command	fault
+clickhouse-good-prs	breenix	865f641ea357	0	same	-	-	1083.6	1923.4	-	-	-	-	-
+clickhouse-good-prs	debian	-	0	the reference	-	-	1923.4	1923.4	-	-	-	-	-
+clickhouse-good-prs	ours	3d39afdeb32d	0	same	-	-	702.2	1923.4	0.37	0.36-0.52	-	-	-
+cline-add-endpoints	breenix	865f641ea357	0	differs: files	-	-	10.8	21.9	-	-	zip -r	zip -qr - . > a.zip; unzip -Z1 a.zip	none: the order in a folder is free
+cline-add-endpoints	debian	-	0	the reference	-	-	21.9	21.9	-	-	-	-	-
+cline-add-endpoints	ours	3d39afdeb32d	0	differs: files	-	-	6.9	21.9	0.32	0.29-0.32	zip -r	zip -qr - . > a.zip; unzip -Z1 a.zip	none: the order in a folder is free
+debezium-list-contributors	breenix	865f641ea357	0	same	-	-	597.9	1258.4	-	-	-	-	-
+debezium-list-contributors	debian	-	0	the reference	-	-	1258.4	1258.4	-	-	-	-	-
+debezium-list-contributors	ours	3d39afdeb32d	0	same	-	-	577.8	1258.4	0.46	0.40-0.48	-	-	-
+gvisor-backfill-releases	breenix	865f641ea357	0	same	-	-	39.4	72.1	-	-	-	-	-
+gvisor-backfill-releases	debian	-	0	the reference	-	-	72.1	72.1	-	-	-	-	-
+gvisor-backfill-releases	ours	3d39afdeb32d	0	same	-	-	32.3	72.1	0.45	0.43-0.52	-	-	-
+ktor-collect-youtrack-issues	breenix	865f641ea357	1	same	-	-	69.6	190.4	-	-	-	-	-
+ktor-collect-youtrack-issues	debian	-	1	the reference	-	-	190.4	190.4	-	-	-	-	-
+ktor-collect-youtrack-issues	ours	3d39afdeb32d	1	same	-	-	77.5	190.4	0.41	0.37-0.47	-	-	-
+omarchy-theme-set-vscode	breenix	865f641ea357	0	same	-	-	38.3	82.7	-	-	-	-	-
+omarchy-theme-set-vscode	debian	-	0	the reference	-	-	82.7	82.7	-	-	-	-	-
+omarchy-theme-set-vscode	ours	3d39afdeb32d	0	same	-	-	26.5	82.7	0.32	0.30-0.36	-	-	-
+prowler-megaprowler	breenix	865f641ea357	0	differs: stdout	-	-	45.1	71.1	-	-	jq --version	jq --version	none: our name and version
+prowler-megaprowler	debian	-	0	the reference	-	-	71.1	71.1	-	-	-	-	-
+prowler-megaprowler	ours	3d39afdeb32d	0	differs: stdout	-	-	31.3	71.1	0.44	0.33-0.90	jq --version	jq --version	none: our name and version
+rscode-fetch-extensions	breenix	865f641ea357	0	same	-	-	185.2	426.3	-	-	-	-	-
+rscode-fetch-extensions	debian	-	0	the reference	-	-	426.3	426.3	-	-	-	-	-
+rscode-fetch-extensions	ours	3d39afdeb32d	0	same	-	-	199.9	426.3	0.47	0.42-0.55	-	-	-
+ruflo-daemon-manager	breenix	865f641ea357	0	same	-	-	2128.0	2158.5	-	-	-	-	-
+ruflo-daemon-manager	debian	-	0	the reference	-	-	2158.5	2158.5	-	-	-	-	-
+ruflo-daemon-manager	ours	3d39afdeb32d	0	differs: stdout, files	-	-	-	-	-	-	nohup	nohup true	the runner's: nohup was not in its list
+temporal-visibility-rollback	breenix	865f641ea357	0	same	-	-	122.8	281.6	-	-	-	-	-
+temporal-visibility-rollback	debian	-	0	the reference	-	-	281.6	281.6	-	-	-	-	-
+temporal-visibility-rollback	ours	3d39afdeb32d	0	same	-	-	127.1	281.6	0.45	0.42-0.45	-	-	-

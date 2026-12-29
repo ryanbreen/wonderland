@@ -1,0 +1,12 @@
+#!/bin/bash
+# Stands in for GitHub's client: answers from prs.json, and fails now and then as the service does.
+data=$PWD/prs.json; filter=. who=; number=$3
+[ "$1 $2" = "api user" ] && { echo '{"login":"somebody"}' | jq -r .login; exit; }
+while [ $# -gt 0 ]; do case $1 in --jq) filter=$2; shift;; --author) who=".author.login == \"$2\""; shift;; --assignee) who=".assignees | index(\"$2\")"; shift;; esac; verb=${verb:-$2}; shift; done
+if [ "$verb" = list ]; then jq "map(select(.state == \"OPEN\" and ($who)))" "$data" | jq -r "$filter"; exit; fi
+if [ $((number % 9)) = 0 ] && mkdir "$GOOD_PRS_WORK/seen-$verb-$number" 2>/dev/null; then echo "HTTP 502: Bad Gateway" >&2; exit 1; fi
+pr=$(jq -c --argjson n "$number" '.[] | select(.number == $n)' "$data")
+case $verb in
+checks) checks=$(jq -c .checks <<< "$pr"); [ "$checks" != "[]" ] || { echo "no checks reported on the 'x' branch" >&2; exit 1; }; echo "$checks";;
+view) jq -r "$filter" <<< "$pr";;
+esac

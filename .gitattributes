@@ -3,3 +3,4 @@
 userland/*/suite/** -text
 userland/data/** -text
 userland/batteries/fresh-scripts/*/** -text
+userland/jq/real-world/*/** -text

@@ -8,16 +8,17 @@
                                  inventory, is the script's or a mask's to settle
     run.py compare [SCRIPT...]   replay: compare each result, time the programs, and write
                                  results.tsv. --pairs N times N pairs (10), and 0 times none
-    run.py whole [SCRIPT...]     the fresh scripts on whole machines, shells included: Debian's
-                                 programs, then ours alone, and with --breenix SSH_CONFIG:HOST a
-                                 Breenix too. --pairs N times as above (5). The first result of
-                                 each script and side goes to fresh-scripts/results.tsv and stays
+    run.py whole [SCRIPT...]     the fresh scripts, and those about jq, on whole machines, shells
+                                 included: Debian's programs, then ours alone, and with --breenix
+                                 SSH_CONFIG:HOST a Breenix too. --pairs N times as above (5). The first
+                                 result of each script and side goes to the folder's results.tsv and stays
     run.py trace [SCRIPT...]     the traced copies of the fresh scripts, on the same machines: each hop
                                  compared with Debian's, and then each hop alone, --pairs N times (10).
                                  fresh-scripts/traces/ gets a file for each script and side
     run.py readme                write the table of scripts in each README
 
-A SCRIPT is a name `list` prints, such as curl/real-world/NAME, or a folder of them.
+A SCRIPT is a name `list` prints, such as curl/real-world/NAME, or a folder of them. --set FOLDER adds a
+folder of scripts from outside this repository, laid out as fresh-scripts is, for `check` and `whole`.
 """
 import argparse
 import base64
@@ -46,12 +47,15 @@ USERLAND = HERE.parents[1]
 ROOT = USERLAND.parent
 CACHE = Path.home() / "Library/Caches/breenix-wonderland/real-scripts"
 FRESH = HERE.parent / "fresh-scripts"  # These ask nothing of the network, so they have no recordings.
-FOLDERS = [USERLAND / "curl/real-world", USERLAND / "wget/real-world", HERE, HERE / "proof", FRESH]
+WHOLE_SETS = [FRESH, USERLAND / "jq/real-world"]  # Their scripts run on whole machines.
+FOLDERS = [USERLAND / "curl/real-world", USERLAND / "wget/real-world", HERE, HERE / "proof", *WHOLE_SETS]
 GUEST_FILES = ("guest.sh", "at.sh", "trace.sh", "clock.sh")
 TARGET = "aarch64-unknown-linux-musl" if os.uname().machine in ("arm64", "aarch64") else "x86_64-unknown-linux-musl"
 NETWORK, PROXY, GUEST = "real-world", "198.18.77.2", "198.18.77.3"  # the range RFC 2544 sets aside for benchmarks
+MAC = "10.0.2.2"  # where a guest of QEMU's user network finds the machine that it runs on
 BAR = 1.20
 SHORT = 20.0  # milliseconds: when both programs take less, a ratio is not a measurement
+GIVEN = 1_700_000_000  # the time of each file in a run's work folder
 PASSES = 2  # live runs of one script, ever
 BEGIN, END = "<!-- scripts: written by run.py readme -->", "<!-- scripts: end -->"
 RESULTS = ["script", "exit", "output", "speed", "reference ms", "ours ms", "ratio", "spread", "cpu ratio", "note"]
@@ -86,7 +90,9 @@ def scripts():
             row["commands"] = row["commands"].split()
             if row["program"] == "batteries":
                 row["program"] = None
-            found[row["dir"].relative_to(USERLAND).as_posix()] = row
+            row["key"] = (row["dir"].relative_to(USERLAND) if USERLAND in folder.parents else
+                          Path(folder.name, row["name"])).as_posix()
+            found[row["key"]] = row
     return found
 
 
@@ -117,17 +123,21 @@ def build():
 
 
 class Proxy:
-    """The proxy container for one script, recording or replaying."""
+    """The proxy container for one script, recording or replaying. PUBLISH lets a Breenix on this machine ask it too."""
 
-    def __init__(self, recording=None, post=False):
+    def __init__(self, recording=None, post=False, publish=False):
         self.name = f"real-world-proxy-{os.getpid()}"
         mode = [] if recording else ["-e", "RECORD=1", "-e", f"HIDDEN={os.environ['PUBLIC_ADDRESS']}"]
         mode += ["-e", "ALLOW_POST=1"] if post else []
+        if publish:
+            mode += ["-p", "127.0.0.1:80:80", "-p", "127.0.0.1:443:443"]
         docker("create", "--name", self.name, "--network", NETWORK, "--ip", PROXY, "-e", f"ADDRESS={PROXY}", *mode,
                "--cpuset-cpus", "2,3", "--memory", "1g", "real-world-proxy")
+        docker("cp", str(HERE / "proxy.py"), f"{self.name}:/proxy.py", stderr=subprocess.DEVNULL)
         if recording:
-            docker("cp", str(recording), f"{self.name}:/recording.flows", stderr=subprocess.DEVNULL)
-        else:
+            place = "/fixture" if recording.is_dir() else "/recording.flows"
+            docker("cp", str(recording), f"{self.name}:{place}", stderr=subprocess.DEVNULL)
+        if publish or not recording:
             docker("network", "connect", "bridge", self.name)
 
     def __enter__(self):
@@ -150,7 +160,7 @@ def packed(row, script=None, trace=()):
         for name in sorted({*folders, *files}):
             info = tarfile.TarInfo(name)
             info.uid = info.gid = 1000
-            info.mtime = 1_700_000_000
+            info.mtime = GIVEN
             if name in folders:
                 info.type, info.mode = tarfile.DIRTYPE, 0o755
                 tar.addfile(info)
@@ -206,6 +216,11 @@ class Breenix:
                                                   stdin=subprocess.DEVNULL, stdout=subprocess.PIPE).stdout)["programs"]
         lib = "/usr/local/lib/real-world"
         folders = f"{lib} /work /box /home/user"
+        # It knows only the names of a script's fixture, trusts only the proxy, and so has no way to a server.
+        certificate = docker("run", "--rm", "--network", "none", "real-world-test", "cat", "/usr/local/share/ca-certificates/replay.crt")
+        subprocess.run([*self.ssh, "sudo -n rm -f /etc/resolv.conf && echo nameserver 127.0.0.1 | sudo -n tee /etc/resolv.conf > /dev/null && "
+                        "sudo -n mkdir -p /etc/ssl/certs && sudo -n tee /etc/ssl/certs/ca-certificates.crt > /dev/null"],
+                       check=True, input=certificate)
         subprocess.run([*self.ssh, f"sudo -n mkdir -p {folders} && sudo -n chown 1000:1000 {folders} && "
                         "sudo -n find /tmp -mindepth 1 -delete"], check=True, stdin=subprocess.DEVNULL)
         for name in GUEST_FILES:
@@ -215,6 +230,14 @@ class Breenix:
 
     def __exit__(self, *_):
         pass
+
+    def know(self, recording):
+        """Lead every host of the fixture RECORDING to the proxy."""
+        lines = (recording / "fixture.tsv").read_text(encoding="utf-8").splitlines() if recording.is_dir() else []
+        hosts = {line.split("\t")[1].split("/")[2] for line in lines if "\t" in line and line[0] != "#"}
+        names = "".join(f"{MAC} {host}\n" for host in sorted({"control.real-world.invalid", *hosts}))
+        subprocess.run([*self.ssh, "sudo -n tee /etc/hosts > /dev/null"], check=True,
+                       input=f"127.0.0.1 localhost\n::1 localhost\n{names}".encode())
 
     def commit(self, row):
         """The commit of the programs that the script of ROW calls there, or each when they are not from one."""
@@ -231,8 +254,7 @@ class Box:
     """The throwaway container that all runs of a comparison share. box.sh gives each run a private space in it."""
 
     def __init__(self, whole=False):
-        self.image = ["--network", "none", "fresh-scripts"] if whole else [
-            "--network", NETWORK, "--ip", GUEST, "--dns", PROXY, "real-world-test"]
+        self.image = ["--network", NETWORK, "--ip", GUEST, "--dns", PROXY, "fresh-scripts" if whole else "real-world-test"]
 
     def __enter__(self):
         self.name = f"real-world-test-{os.getpid()}"
@@ -289,14 +311,13 @@ def run(box, row, side, names, mode="plain", seconds=150, keep=None, given=None)
         path: (f"{m.mode:04o} {'directory' if m.isdir() else 'link' if m.issym() else 'file'} "
                f"{int(m.mtime) if m.isreg() and m.mtime < started else 'now'}", data)
         for path, (m, data) in made.items()}
-    result["requests"] = ({"requests": []} if side in ("debian", "ours", "breenix")  # These have no network.
-                          else json.loads(result["requests"].split(b"\r\n\r\n", 1)[1]))
+    result["requests"] = json.loads(result["requests"].split(b"\r\n\r\n", 1)[1])
     return result
 
 
 def timed(box, row, side, names, first):
     """One timed run. One that did not end as the FIRST of its side did would be the time of other work."""
-    result, name = run(box, row, side, names, "timed"), row["dir"].relative_to(USERLAND).as_posix()
+    result, name = run(box, row, side, names, "timed"), row["key"]
     for part in ("status", "stdout"):
         if masked(part, name, result[part]) != masked(part, name, first[part]):
             sys.exit(f"{name} {side}: the {part} of a timed run is not that of the first run")
@@ -362,7 +383,9 @@ def busy(result, names):
 
 
 def recording_path(name, row):
-    if row["dir"].parent == FRESH:
+    if (row["dir"] / "fixture").exists():
+        return row["dir"] / "fixture"
+    if row["dir"].parent in WHOLE_SETS:
         (CACHE / "none.flows").touch()
         return CACHE / "none.flows"
     kept = row["dir"] / "recording.flows"
@@ -428,7 +451,7 @@ def compare(name, row, pairs, every):
     out = dict.fromkeys(RESULTS, "-") | {"script": name}
     path = recording_path(name, row)
     known = {r["script"]: r["sha256"] for r in table(HERE / "recordings.tsv")}
-    if row["dir"].parent != FRESH and (not path.exists() or hashlib.sha256(path.read_bytes()).hexdigest() != known.get(name)):
+    if not path.exists() or hashlib.sha256(path.read_bytes()).hexdigest() != known.get(name):
         print(f"{name}: no recording with the SHA-256 in recordings.tsv")
         return out | {"note": "no recording with the SHA-256 in recordings.tsv"}
     with Proxy(recording=path), Box() as box:
@@ -467,14 +490,14 @@ def compare(name, row, pairs, every):
 def committed(row):
     """Whether the script and its table are in a commit, as they are here."""
     paths = [str(row["dir"]), str(row["dir"].parent / "scripts.tsv")]
-    state = subprocess.run(["git", "status", "--porcelain", "--", *paths], cwd=ROOT, check=True, capture_output=True)
+    state = subprocess.run(["git", "status", "--porcelain", "--", *paths], cwd=row["dir"].parent, check=True, capture_output=True)
     return not state.stdout
 
 
-def commands(fresh=False):
-    """Every command of ours, by the names in the image. For FRESH scripts it is every program of
+def commands(whole=False):
+    """Every command of ours, by the names in the image. For scripts on WHOLE machines it is every program of
     Debian's but the shells, so that their inventory does not say what we lack."""
-    if fresh:
+    if whole:
         names = docker("run", "--rm", "--network", "none", "real-world-test", "ls", "/usr/bin", text=True).split()
         return [name for name in names if name not in ("bash", "dash", "sh")]
     return docker("run", "--rm", "--network", "none", "real-world-test", "ls",
@@ -491,7 +514,7 @@ def compare_all(chosen, pairs):
                     text=True).strip()
     rows = {r["script"]: r for r in table(HERE / "results.tsv")}
     for name, row in chosen.items():
-        rows[name] = compare(name, row, pairs, commands(row["dir"].parent == FRESH))
+        rows[name] = compare(name, row, pairs, commands())
         write_table(HERE / "results.tsv", RESULTS, [rows[k] for k in sorted(rows) if k in scripts()],
                     f"# Written by run.py compare; README.md says what each column means.\n"
                     f"# Last run {datetime.date.today()}: Wonderland {commit[:12]} against Debian's {versions}.\n")
@@ -504,7 +527,7 @@ def compare_all(chosen, pairs):
 def build_whole():
     """The image of the whole-machine runs: the test image, with our programs for box.sh to put in place."""
     names = sorted({"bash", "psh", "chmod", "cmp", "env", "md5sum", "tee", "whoami"}.union(
-        *(row["commands"] for row in scripts().values() if row["dir"].parent == FRESH)))
+        *(row["commands"] for row in scripts().values() if row["dir"].parent in WHOLE_SETS)))
     env = dict(os.environ, CARGO_TARGET_DIR=str(USERLAND / "target"))
     env[f"CARGO_TARGET_{TARGET.upper().replace('-', '_')}_LINKER"] = "rust-lld"
     subprocess.run(["cargo", "build", "--release", "--locked",
@@ -524,53 +547,77 @@ def build_whole():
                     str(context)], check=True)
 
 
+def golden(kept):
+    """What Debian's programs did, from the aspects KEPT of a run, as one text without the files that it was given."""
+    text = [f"== status\n{kept['status'].decode().strip()}"]
+    text += [f"== {part}\n" + "\n".join(shown(kept[part])) for part in ("stdout", "stderr", "requests") if kept[part]]
+    for path, data in sorted(kept["files"].items()):
+        kind, _, data = data.partition(b"\n")
+        if not kind.endswith(str(GIVEN).encode()):
+            text += [f"== {path.decode(errors='replace')} {kind.decode()}", *(shown(data) if data else [])]
+    return "\n".join(text) + "\n"
+
+
 def whole(chosen, pairs, breenix):
     """Each script once on each machine, compared with Debian's result, and then the times."""
-    path = FRESH / "results.tsv"
-    rows = {(r["script"], r["side"]): r for r in table(path)}
     commit = docker("image", "inspect", "fresh-scripts", "--format", '{{index .Config.Labels "wonderland"}}',
                     text=True).strip()[:12]
     kept = CACHE / "first"
     kept.mkdir(exist_ok=True)
     with Box(whole=True) as box, Breenix(breenix) if breenix else contextlib.nullcontext() as other:
         machines = {"debian": box, "ours": box} | ({"breenix": other} if breenix else {})
-        results = {}
         for name, row in chosen.items():
-            for side, machine in machines.items():
-                results[name, side] = run(machine, row, side, [], keep=kept / f"{row['name']}.{side}.tar")
-        for (name, side), result in results.items():
-            reference = results[name, "debian"]
-            differ, text = differences(aspects(name, reference), aspects(name, result), side)
-            (kept / f"{chosen[name]['name']}.{side}.diff").write_text(text, encoding="utf-8")
-            entry = dict.fromkeys(WHOLE, "-") | {
-                "script": chosen[name]["name"], "side": side,
-                "wonderland": {"debian": "-", "ours": commit}.get(side) or other.commit(chosen[name]),
-                "exit": result["status"].decode().strip(),
-                "first run": "the reference" if side == "debian" else "differs: " + ", ".join(differ) if differ else "same"}
-            print("  ".join(entry[c] for c in WHOLE[:5]), flush=True)
-            first = rows.setdefault((entry["script"], side), entry)
-            if side != "debian" and first is not entry:
-                first["later wonderland"], first["later run"] = entry["wonderland"], entry["first run"]
-        write_whole(path, rows)
-        for name, row in chosen.items():
-            times = {side: [] for side in machines}
-            for i in range(pairs):
-                for side in sorted(["debian", "ours"], reverse=i % 2 == 1):
-                    times[side].append(int(timed(box, row, side, [], results[name, side])["elapsed"]) / 1000)
-                if breenix:
-                    times["breenix"].append(int(timed(other, row, "breenix", [], results[name, "breenix"])["elapsed"]) / 1000)
-            for side, taken in times.items() if pairs else ():
-                entry = rows[row["name"], side]
-                if entry["ms"] != "-":
-                    print(f"{row['name']} {side}: {statistics.median(taken):.1f} ms now")
-                    continue
-                left, right = statistics.median(times["debian"]), statistics.median(taken)
-                entry["ms"], entry["debian ms"] = f"{right:.1f}", f"{left:.1f}"
-                if side == "ours":
-                    ratios = sorted(y / x for x, y in zip(times["debian"], taken))
-                    entry["ratio"], entry["spread"] = f"{right / left:.2f}", f"{ratios[0]:.2f}-{ratios[-1]:.2f}"
-                print("  ".join(entry.values()), flush=True)
+            path = row["dir"].parent / "results.tsv"
+            rows = {(r["script"], r["side"]): r for r in table(path)}
+            if breenix:
+                other.know(recording_path(name, row))
+            with Proxy(recording=recording_path(name, row), publish=bool(breenix)):
+                results = {side: run(machine, row, side, [], keep=kept / f"{row['name']}.{side}.tar")
+                           for side, machine in machines.items()}
+                reference = aspects(name, results["debian"])
+                if row["dir"].parent != FRESH:
+                    text, place = golden(reference), row["dir"] / "golden"
+                    if place.exists() and place.read_text(encoding="utf-8") != text:
+                        print(f"{name}: Debian's programs did not do what {place} says", flush=True)
+                    elif not place.exists():
+                        place.write_text(text, encoding="utf-8")
+                for side, result in results.items():
+                    differ, text = differences(reference, aspects(name, result), side)
+                    (kept / f"{row['name']}.{side}.diff").write_text(text, encoding="utf-8")
+                    entry = dict.fromkeys(WHOLE, "-") | {
+                        "script": row["name"], "side": side,
+                        "wonderland": {"debian": "-", "ours": commit}.get(side) or other.commit(row),
+                        "exit": result["status"].decode().strip(),
+                        "first run": "the reference" if side == "debian" else "differs: " + ", ".join(differ) if differ else "same"}
+                    print("  ".join(entry[c] for c in WHOLE[:5]), flush=True)
+                    first = rows.setdefault((entry["script"], side), entry)
+                    if side != "debian" and first is not entry:
+                        first["later wonderland"], first["later run"] = entry["wonderland"], entry["first run"]
+                write_whole(path, rows)
+                time_whole(machines, row, pairs, results, rows)
             write_whole(path, rows)
+
+
+def time_whole(machines, row, pairs, results, rows):
+    """The times of one script, in ROWS, the table of its folder."""
+    box, other, breenix = machines["debian"], machines.get("breenix"), "breenix" in machines
+    times = {side: [] for side in machines}
+    for i in range(pairs):
+        for side in sorted(["debian", "ours"], reverse=i % 2 == 1):
+            times[side].append(int(timed(box, row, side, [], results[side])["elapsed"]) / 1000)
+        if breenix:
+            times["breenix"].append(int(timed(other, row, "breenix", [], results["breenix"])["elapsed"]) / 1000)
+    for side, taken in times.items() if pairs else ():
+        entry = rows[row["name"], side]
+        if entry["ms"] != "-":
+            print(f"{row['name']} {side}: {statistics.median(taken):.1f} ms now")
+            continue
+        left, right = statistics.median(times["debian"]), statistics.median(taken)
+        entry["ms"], entry["debian ms"] = f"{right:.1f}", f"{left:.1f}"
+        if side == "ours":
+            ratios = sorted(y / x for x, y in zip(times["debian"], taken))
+            entry["ratio"], entry["spread"] = f"{right / left:.2f}", f"{ratios[0]:.2f}-{ratios[-1]:.2f}"
+        print("  ".join(entry.values()), flush=True)
 
 
 def write_whole(path, rows):
@@ -666,8 +713,12 @@ def trace(chosen, pairs, breenix):
     folder.mkdir(exist_ok=True)
     hops = table(FRESH / "hops.tsv")
     first = {row["name"] for row in chosen.values()} - {r["script"] for r in hops}  # Their records stay.
-    with Box(whole=True) as box, Breenix(breenix) if breenix else contextlib.nullcontext() as other:
+    (CACHE / "none.flows").touch()
+    with (Proxy(recording=CACHE / "none.flows", publish=bool(breenix)), Box(whole=True) as box,
+          Breenix(breenix) if breenix else contextlib.nullcontext() as other):
         machines = {"debian": box, "ours": box} | ({"breenix": other} if breenix else {})
+        if breenix:
+            other.know(CACHE / "none.flows")
         for name, row in chosen.items():
             short, own = row["name"], f"/work/{row['path']}"
             script = row["dir"] / (Path(row["path"]).name + ".traced")
@@ -751,20 +802,25 @@ def main():
     parser.add_argument("--pairs", type=int)
     parser.add_argument("--breenix", metavar="SSH_CONFIG:HOST", help="a throwaway copy of a virtual machine")
     parser.add_argument("--allow-post", action="store_true", help="record a script whose POST only reads")
+    parser.add_argument("--set", type=Path, help="a folder of scripts from outside this repository")
     args = parser.parse_args()
+    if args.set:
+        for sets in (FOLDERS, WHOLE_SETS):
+            sets.append(args.set.resolve())
     if args.action in ("build", "readme"):
         return {"build": build, "readme": readme}[args.action]()
     found = scripts()
     wanted = [w.rstrip("/") for w in args.script] or ([] if args.action == "record" else [""])
-    if args.action in ("compare", "whole", "trace"):  # The fresh scripts have a runner of their own.
-        found = {n: r for n, r in found.items() if (r["dir"].parent == FRESH) == (args.action != "compare")}
+    if args.action in ("compare", "whole", "trace"):  # The scripts for whole machines have a runner of their own.
+        found = {n: r for n, r in found.items() if (r["dir"].parent in WHOLE_SETS) == (args.action != "compare")
+                 and (r["dir"].parent == FRESH or args.action != "trace")}
     chosen = {n: r for n, r in found.items() if any(w in ("", n) or n.startswith(w + "/") for w in wanted)}
     if args.action == "list":
         return print("\n".join(chosen))
     for w in wanted or [""]:
         if not any(w in ("", n) or n.startswith(w + "/") for n in chosen):
             sys.exit(f"{w or 'no script'}: nothing that `{args.action}` runs" + ("" if args.action == "record" else
-                     ". The fresh scripts have `whole` and `trace`, and the others have `compare`"))
+                     ". The fresh scripts have `whole` and `trace`, those about jq `whole`, and the others `compare`"))
     if args.action == "record" and not os.environ.get("PUBLIC_ADDRESS"):
         sys.exit("set PUBLIC_ADDRESS to your address on the Internet: a recording must not hold it")
     CACHE.mkdir(parents=True, exist_ok=True)
@@ -785,7 +841,7 @@ def main():
                 record(name, row, args.allow_post)
         elif args.action == "check":
             for name, row in chosen.items():
-                check(name, row, commands(row["dir"].parent == FRESH))
+                check(name, row, commands(row["dir"].parent in WHOLE_SETS))
         else:
             compare_all(chosen, 10 if args.pairs is None else args.pairs)
 

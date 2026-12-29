@@ -1,0 +1,17 @@
+[
+  {
+    "identifier": {
+      "id": "enkia.tokyo-night",
+      "uuid": "1cac7443"
+    },
+    "version": "1.1.2",
+    "relativeLocation": "enkia.tokyo-night-1.1.2"
+  },
+  {
+    "identifier": {
+      "id": "local.omarchy-theme"
+    },
+    "version": "1.0.0",
+    "relativeLocation": "omarchy-theme"
+  }
+]

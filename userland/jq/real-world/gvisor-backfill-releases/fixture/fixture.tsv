@@ -1,0 +1,4 @@
+# What the servers answer: method, address, status, type, file, and headers.
+GET	https://storage.googleapis.com/gvisor/releases/release/20260907.0/aarch64/gvisor.tar.bz2	200	application/x-tar	1.bin	x-goog-hash: crc32c=AAAAAA==
+GET	https://storage.googleapis.com/gvisor/releases/release/20261005.0/aarch64/gvisor.tar.bz2	200	application/x-tar	2.bin
+GET	https://storage.googleapis.com/gvisor/releases/release/20200101.0/aarch64/gvisor.tar.bz2	404	application/xml	3.xml
