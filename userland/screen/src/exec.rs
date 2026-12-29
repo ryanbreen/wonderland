@@ -76,11 +76,16 @@ impl Session {
         bu_sys::launch::new_session(&mut child, files[0] == b'.');
         bu_sys::launch::ordinary(&mut child, 0, None);
         if files[0] != b'.' && files[1] == b'.' { bu_sys::launch::controlling_stdout(&mut child); }
-        let started = child.spawn().map_err(failed)?;
+        // The program shares the terminal's other end, and expects to wait at it from the start.
+        let shares = files.contains(&b'!');
+        if shares { let _ = bu_sys::change_status(own.as_fd(), 0, OpenFlags::NONBLOCK as i32); }
+        let started = match child.spawn() {
+            Ok(started) => started,
+            Err(error) => { let _ = bu_sys::nonblocking(own.as_fd()); return Err(failed(error)); }
+        };
         drop(child);
         for file in [Some(&master), feeds.as_ref(), gives.as_ref()].into_iter().flatten() { let _ = bu_sys::nonblocking(file.as_fd()); }
-        // The program shares the terminal's other end, and expects to wait at it.
-        if files.contains(&b'!') { let _ = bu_sys::change_status(own.as_fd(), 0, OpenFlags::NONBLOCK as i32); window.typed.careful = true; }
+        window.typed.careful = shares;
         window.typed.mute = window.held || files[0] == b'!';
         window.typed.watch(own, &mut self.poller, WINDOW | u64::from(id));
         let mut typed = Typed::default();

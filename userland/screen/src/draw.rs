@@ -131,7 +131,7 @@ impl Session {
             screen.cursor = Some((end.min(display.w - 1), y));
         }
         if display.mouse { screen.mouse = screen.mouse.max(1000); }
-        let pastes = self.window(display.window()).is_some_and(|window| window.vt.bracketed_paste());
+        let pastes = display.region().over.is_empty() && self.window(display.window()).is_some_and(|window| window.vt.bracketed_paste());
         let bytes = terminal::update(&display.terminal, display.shown.as_ref(), &screen);
         let Some(display) = self.displays.get_mut(&id) else { return };
         display.mouse_now = screen.mouse;

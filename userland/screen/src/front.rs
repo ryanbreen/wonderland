@@ -544,6 +544,8 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             }
             Ok(None) => {
                 fresh = FRESH;
+                // There was nothing to detach, and this terminal gets the new session.
+                own.detach = 0;
                 // The session gets the name that was looked for.
                 own.name = own.name.or(own.wanted.take());
             }

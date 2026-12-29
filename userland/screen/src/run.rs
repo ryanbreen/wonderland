@@ -329,7 +329,7 @@ impl Session {
             "title" => match word {
                 None if context.asker.is_some() => { let title = window!().title.clone(); self.say(context, &title); }
                 None => { let title = window!().title.clone(); if let Some(display) = context.display { self.ask(display, "Set window's title to: ", Ask::Word(Action { name: "title", words: Vec::new() }), &title); } }
-                Some(title) => { window!().retitle(title); self.redraw_all(); }
+                Some(title) => { window!().title = title.replace(|c: char| c.is_control(), ""); self.redraw_all(); }
             },
             "wrap" => { let now = switch!(window!().vt.autowrap()); window!().vt.set_autowrap(now); self.note(context, &on(now, "wrap")); }
             "writelock" => {
@@ -560,7 +560,10 @@ impl Session {
             "escape" | "defescape" => match parse::two_keys(&words[0]) {
                 Some(keys) => {
                     let before = self.settings.escape;
-                    if name == "escape" { self.users[context.user].escape = keys; }
+                    if name == "escape" {
+                        let own = std::mem::replace(&mut self.users[context.user].escape, keys);
+                        if let Some(binds) = self.binds.get_mut("") { keys::move_escape(binds, own, keys); }
+                    }
                     // Users who had the usual characters get the new ones.
                     if name == "defescape" || context.depth > 0 { self.settings.escape = keys; for user in &mut self.users { if user.escape == before && name == "escape" { user.escape = keys; } } }
                 }
@@ -802,12 +805,13 @@ impl Session {
             }
             "source" => {
                 if context.depth >= 10 { return self.complain(context, &format!("source {}: recursion limit reached", words[0])); }
-                let file = bu_sys::os_string(text::to_bytes(&words[0]));
+                let name = match (words[0].strip_prefix("~/"), self.environment.get("HOME")) { (Some(rest), Some(home)) => format!("{home}/{rest}"), _ => words[0].clone() };
+                let file = bu_sys::os_string(text::to_bytes(&name));
                 // Beside the file that asks for it, or in the folder of the session.
                 let beside = if context.depth > 0 { Path::new(&bu_sys::os_string(text::to_bytes(&context.from))).parent().map(|folder| folder.join(&file)) } else { None };
                 let folder = PathBuf::from(bu_sys::os_string(text::to_bytes(context.folder.as_ref().unwrap_or(&self.folder)))).join(&file);
                 let path = beside.filter(|path| path.exists()).unwrap_or(folder);
-                if let Err(error) = self.source(context, &path) { self.refuse(context, &format!("source {}: {}", words[0], bu_diag::file_error(&error))); }
+                if let Err(error) = self.source(context, &path) { self.refuse(context, &format!("source {name}: {}", bu_diag::file_error(&error))); }
             }
             "time" => { let string = word.unwrap_or(&self.settings.time_string).clone(); let text = self.expand_text(self.place(context), &string); self.say(context, &text); }
             "version" => self.say(context, &crate::front::version()),
@@ -840,14 +844,14 @@ impl Session {
     }
 
     fn show_beside(&mut self, context: &Context, next: bool) {
-        let mine = context.window.or(context.display.and_then(|id| self.displays.get(&id)).and_then(|display| display.other));
-        let group = self.window(mine).and_then(|window| window.group);
+        let group = self.window(context.window).and_then(|window| window.group);
         let all: Vec<(u32, Id)> = self.in_order().iter().filter(|window| window.group == group && self.has_right(context.user, Some(window), 'r')).map(|window| (window.number, window.id)).collect();
-        let own = self.window(mine).map(|window| window.number);
+        let own = self.window(context.window).map(|window| window.number);
         let found = match (own, next) {
             (Some(own), true) => all.iter().find(|(number, _)| *number > own).or(all.first()),
             (Some(own), false) => all.iter().rev().find(|(number, _)| *number < own).or(all.last()),
-            (None, _) => all.first(),
+            (None, true) => all.first(),
+            (None, false) => all.last(),
         };
         match found { Some((_, id)) if Some(*id) != context.window => self.pick(context, Some(*id)), _ => self.say(context, "No other window.") }
     }
@@ -856,6 +860,7 @@ impl Session {
         let mut new = New::default();
         let mut words = words.iter().peekable();
         while let Some(word) = words.next_if(|word| word.starts_with('-') && word.len() > 1) {
+            if word == "--" { break; }
             let mut letters = word[1..].chars();
             while let Some(letter) = letters.next() {
                 let rest = letters.as_str();

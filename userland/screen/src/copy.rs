@@ -83,12 +83,21 @@ impl Copy {
 
     fn row(&self) -> isize { self.at.1 as isize - self.top }
 
+    /// The highest that the view goes: lines that were never written are empty rows before the oldest one.
+    fn floor(window: &Window) -> isize { -(window.history.limit.saturating_sub(window.history.lines.len()) as isize) }
+
+    /// Show the oldest line in the middle, as far as that goes.
+    fn show_oldest(&mut self, window: &Window) {
+        self.at.1 = 0;
+        self.top = (-(self.h as isize - 1) / 2).max(Self::floor(window));
+    }
+
     /// Bring the line with the cursor into view: as little as possible, or to the middle.
     fn follow(&mut self, window: &Window, middle: bool) {
         let (line, h) = (self.at.1 as isize, self.h as isize);
         if middle && !(self.top..self.top + h).contains(&line) { self.top = line - (h - 1) / 2; }
         self.top = self.top.min(line).max(line + 1 - h);
-        self.top = self.top.min(line_count(window) as isize - h);
+        self.top = self.top.min(line_count(window) as isize - h).max(Self::floor(window));
     }
 
     fn margin(&self) -> usize { if self.numbers { 8 } else { 0 } }
@@ -267,8 +276,9 @@ impl Copy {
             b'L' => self.at = (margin, (self.top + h as isize - 1) as usize),
             b'g' => { self.at = (margin, 0); middle = true; }
             b'G' => {
-                let line = given.map_or(lines - 1, |line| line.saturating_sub(1 + window.history.limit.saturating_sub(window.history.lines.len())));
-                self.at = (margin, line.min(lines - 1));
+                let line = given.map_or(lines as isize - 1, |line| line as isize - 1 + Self::floor(window));
+                self.at = (margin, line.clamp(0, lines as isize - 1) as usize);
+                if line < 0 { self.show_oldest(window); }
                 middle = true;
             }
             b'%' => { self.at = (margin, (lines * count.min(100) / 100).min(lines - 1)); middle = true; }
@@ -276,11 +286,12 @@ impl Copy {
             b'f' | b'F' | b't' | b'T' => { self.waits = Some(key); self.count = given; }
             key @ (b';' | b',') => if let Some((find, back)) = self.find { self.jump(window, find, back != (key == b','), count); },
             5 => { self.top = (self.top + count as isize).min(lines as isize - h as isize); self.at.1 = self.at.1.max(self.top.max(0) as usize); }
-            25 => { self.top = (self.top - count as isize).max(self.top.min(0)); self.at.1 = self.at.1.min((self.top + h as isize - 1) as usize); }
+            25 => { self.top = (self.top - count as isize).max(Self::floor(window)); self.at.1 = self.at.1.min((self.top + h as isize - 1) as usize); }
             key @ (21 | 4) => {
                 if given.is_some() { self.half = given; }
                 let by = self.half.unwrap_or((h / 2).max(1)) as isize;
                 let (by, h) = (if key == 21 { -by } else { by }, h as isize);
+                if self.at.1 == 0 && by < 0 { return Then::Stay; }
                 let line = (self.at.1 as isize + by).clamp(0, lines as isize - 1);
                 self.at.1 = line as usize;
                 // Above the oldest line there can be empty rows, and below the last one there are none.

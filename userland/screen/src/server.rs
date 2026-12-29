@@ -97,7 +97,7 @@ impl Session {
         let escape = settings.escape;
         Self {
             poller, listener, socket, pid: std::process::id(), windows: BTreeMap::new(), displays: BTreeMap::new(), visitors: BTreeMap::new(),
-            users: vec![User::new(&name, escape)], settings, binds: BTreeMap::from([(String::new(), crate::keys::usual_binds())]), maps: crate::keys::usual_maps(), maps_version: 0,
+            users: vec![User::new(&name, escape)], settings, binds: BTreeMap::from([(String::new(), crate::keys::usual_binds(escape))]), maps: crate::keys::usual_maps(), maps_version: 0,
             registers: BTreeMap::new(), layouts: Vec::new(), layout_last: None, backticks: BTreeMap::new(), digraphs: BTreeMap::new(), environment, folder, timers: BTreeMap::new(), count: 0, nested: 0,
             zone: bu_time::Zone::load(std::env::var("TZ").ok().as_deref()).unwrap_or_else(|_| bu_time::Zone::utc()), names: bu_time::Times::current(),
             leaving: false, leaves_at: None, ready: false, buffer: Vec::new(), asleep: None, load: Default::default(), current: None, previous: None, parted: None, typed_lines: Vec::new(),
@@ -120,7 +120,7 @@ impl Session {
         let context = display.map(|id| self.context_of(id)).unwrap_or_default();
         let notice = self.start.plain && self.windows.is_empty() && self.settings.startup_message;
         if !words.is_empty() || self.windows.is_empty() {
-            let new = crate::windows::New { words, title: self.start.title.take(), ..Default::default() };
+            let new = crate::windows::New { words, title: self.settings.shell_title.clone(), ..Default::default() };
             if let Err(message) = self.new_window(&context, new) { self.say(&context, &message); }
         }
         self.ready = true;

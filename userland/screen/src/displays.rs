@@ -159,7 +159,7 @@ impl Session {
     pub fn first_display(&mut self, id: Id) {
         let Some(display) = self.displays.get_mut(&id) else { return };
         if let Ok((terminal, hard)) = terminal(&display.term, capabilities(&self.settings.capabilities, &display.term, false), display.utf8) { (display.terminal, display.hard) = (terminal, hard); }
-        display.mouse = self.settings.mouse;
+        display.mouse |= self.settings.mouse;
         display.stopped = false;
         display.enter();
         // What went wrong until now is there for a moment, until the first window is drawn. `lastmsg` still knows the last of it.

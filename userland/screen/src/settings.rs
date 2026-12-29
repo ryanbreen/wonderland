@@ -18,7 +18,7 @@ impl Settings {
             new, msgwait: Duration::from_secs(5), msgminwait: Duration::from_secs(1), vbell: false, vbellwait: Duration::from_secs(1), bell_msg: "Bell in window %n".to_owned(),
             activity: "Activity in window %n".to_owned(), vbell_msg: "   Wuff,  Wuff!!  ".to_owned(), silencewait: 30, caption: CAPTION.to_owned(), caption_always: false, caption_top: false,
             hard: Hard::Message, hard_always: false, hard_on: true, hard_string: "%h".to_owned(), buffer_file: "/tmp/screen-exchange".to_owned(), log_file: start.log_file.clone().unwrap_or_else(|| "screenlog.%n".to_owned()), log_flush: 10,
-            stamp: false, stamp_after: 120, stamp_string: "-- %n:%t -- time-stamp -- %M/%d/%y %c:%s --\n".to_owned(), shell, shell_title: None, term: start.term.clone(), maptimeout: 300, startup_message: true,
+            stamp: false, stamp_after: 120, stamp_string: "-- %n:%t -- time-stamp -- %M/%d/%y %c:%s --\n".to_owned(), shell, shell_title: start.title.clone(), term: start.term.clone(), maptimeout: 300, startup_message: true,
             zombie: None, zombie_onerror: false, zombie_timeout: 0, hardcopy_append: false, hardcopy_folder: None, idle: None, blanker: Vec::new(), detach_message: String::new(), autodetach: true,
             list_string: "%4n %t%=%f".to_owned(), list_title: " Num Name%=Flags".to_owned(), time_string: "%c:%s %M %d %H%? %l%?".to_owned(),
             renditions: BTreeMap::from([("bell", "=ub".to_owned()), ("monitor", "=b".to_owned()), ("silence", "=u".to_owned())]), attribute_colors: BTreeMap::new(), crlf: false, ignorecase: false,

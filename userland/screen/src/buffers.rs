@@ -75,17 +75,8 @@ impl Session {
         }
         let Some(window) = context.window else { return self.complain(context, "paste: window required") };
         if !self.may_write(context) { return; }
-        // A program that asked for it learns where a paste begins and ends, and an end within the text is none.
-        let mut out = bytes;
-        if self.windows.get(&window).is_some_and(|window| window.vt.bracketed_paste()) {
-            let end = b"\x1b[201~";
-            while let Some(at) = out.windows(end.len()).position(|part| part == end) { out.drain(at..at + end.len()); }
-            out = [b"\x1b[200~", &out[..], end].concat();
-        } else {
-            // A line is ended by the key for that.
-            for byte in &mut out { if *byte == b'\n' { *byte = b'\r'; } }
-        }
-        self.paste(window, &out);
+        // A line is ended by the key for that. Scripts send commands like this, and so they are typed and not marked as a paste.
+        self.paste(window, &bytes.iter().map(|&byte| if byte == b'\n' { b'\r' } else { byte }).collect::<Vec<u8>>());
     }
 
     pub fn read_register(&mut self, context: &Context, words: &[String]) {

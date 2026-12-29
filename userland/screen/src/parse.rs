@@ -18,7 +18,7 @@ fn variable<'a>(rest: &'a str, variables: Variables<'_>, out: &mut String) -> &'
     let (name, after) = if let Some(rest) = rest.strip_prefix('{') { rest.split_once('}').unwrap_or((rest, "")) }
         else if rest.starts_with(':') { rest[1..].find(':').map_or((rest, ""), |end| (&rest[..=end], &rest[end + 2..])) }
         else { rest.split_at(rest.find(|c: char| !c.is_ascii_alphanumeric() && c != '_').unwrap_or(rest.len())) };
-    out.push_str(&variables(name));
+    if name.is_empty() && !rest.starts_with(['{', ':']) { out.push('$'); } else { out.push_str(&variables(name)); }
     after
 }
 
@@ -136,7 +136,7 @@ mod tests {
     fn words_of_a_line() {
         let cases: &[(&str, &[&str])] = &[
             ("a  b\tc", &["a", "b", "c"]), ("a#b #c", &["a#b"]), (r#""a"b'c d'"#, &["abc d"]), (r"a\tb\eb\012", &["a\tb\\eb\n"]), (r"'\n^M$AB'", &[r"\n^M$AB"]),
-            (r#"$AB "$AB" ${AB}x $NOPE."#, &["abc", "abc", "abcx", "."]), (r"\^M \$AB ^M ^? ^", &["^M", "$AB", "\r", "\x7f", ""]), (r"a\ b", &[r"a\", "b"]), ("$:cd:x", &["\x1b[Jx"]),
+            (r#"$AB "$AB" ${AB}x $NOPE."#, &["abc", "abc", "abcx", "."]), (r"\^M \$AB ^M ^? ^", &["^M", "$AB", "\r", "\x7f", ""]), (r"a\ b", &[r"a\", "b"]), (r#""$ |sh" $"#, &["$ |sh", "$"]), ("$:cd:x", &["\x1b[Jx"]),
             (r"\303\251", &["é"]), (r#""""#, &[""]), ("# all", &[]),
         ];
         for (line, all) in cases { assert_eq!(words(line, &variables).unwrap(), *all, "{line}"); }

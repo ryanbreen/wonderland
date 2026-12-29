@@ -204,6 +204,8 @@ pub fn glyphs(vt: &TermEmu, cells: &[Cell]) -> Vec<Glyph> {
 pub struct History {
     pub lines: VecDeque<Line>,
     pub limit: usize,
+    /// The oldest line goes when a new one comes, and not many at once.
+    pub is_exact: bool,
     /// How many lines were ever put here, for places that move with the text.
     pub total: u64,
     /// When lines came: the number of the first line that came at a time.
@@ -244,10 +246,11 @@ impl History {
         while self.times.len() > 1 && self.times.back().is_some_and(|&(number, _)| number >= self.total) { self.times.pop_back(); }
     }
 
-    /// When the history is full, a tenth of it goes at once.
+    /// When the history is full, a tenth of it goes at once, unless it is exact.
     fn trim(&mut self) {
         if self.lines.len() > self.limit {
-            let gone = if self.limit == 0 { self.lines.len() } else { (self.limit / 10).max(self.lines.len() - self.limit) };
+            let over = self.lines.len() - self.limit;
+            let gone = if self.is_exact { over } else { over.max(self.limit / 10) };
             self.lines.drain(..gone.min(self.lines.len()));
             let first = self.first();
             while self.times.get(1).is_some_and(|&(number, _)| number <= first) { self.times.pop_front(); }

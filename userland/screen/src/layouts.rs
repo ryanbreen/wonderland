@@ -129,7 +129,14 @@ impl Session {
             }
             "select" => match name {
                 None => self.ask(id, "Switch to layout: ", Ask::Filled(Action { name: "layout", words: vec!["select".to_owned()] }), ""),
-                Some(name) => match self.layout_named(name) { Some(number) => self.take_layout(id, number), None => self.say(context, "No such layout") },
+                Some(name) => match self.layout_named(name) {
+                    Some(number) if Some(number) == mine => {
+                        let title = self.layouts[number].as_ref().map_or("", |saved| &saved.title).to_owned();
+                        self.say(context, &format!("This IS layout {number} ({title})."));
+                    }
+                    Some(number) => self.take_layout(id, number),
+                    None => self.say(context, "No such layout"),
+                },
             },
             "save" => {
                 let number = match name { Some(name) => self.layout_named(name), None => mine };

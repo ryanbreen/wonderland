@@ -95,6 +95,14 @@ impl Typed {
     }
 }
 
+/// Take what is there now of what a program wrote: how much it is, and whether the terminal is still there.
+pub fn read_once(terminal: &mut File, buffer: &mut [u8]) -> (usize, bool) {
+    match terminal.read(buffer) {
+        Ok(count) => (count, count > 0),
+        Err(error) => (0, matches!(error.kind(), io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock)),
+    }
+}
+
 /// Take what a program wrote, as much as fits: how much it is, and whether the terminal is still there.
 pub fn read(terminal: &mut File, buffer: &mut [u8]) -> (usize, bool) {
     let mut used = 0;

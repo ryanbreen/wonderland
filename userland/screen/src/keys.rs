@@ -85,7 +85,7 @@ pub fn usual_maps() -> [Vec<Mapped>; 3] {
 }
 
 /// The keys after the command character.
-pub fn usual_binds() -> BTreeMap<u8, Action> {
+pub fn usual_binds(escape: (u8, u8)) -> BTreeMap<u8, Action> {
     #[rustfmt::skip]
     const KEYS: &[(&str, &str)] = &[
         ("^@", "next"), ("^H", "prev"), ("^A", "other"), ("^B", "break"), ("^C", "screen"), ("^D", "detach"), ("^F", "flow"), ("^G", "vbell"), ("^I", "focus"), ("^K", "kill"), ("^L", "redisplay"), ("^M", "lastmsg"), ("^N", "next"),
@@ -101,7 +101,14 @@ pub fn usual_binds() -> BTreeMap<u8, Action> {
         Some((parse::one_key(key)?, Action { name: crate::table::find(&words.next()?)?.0, words: words.collect() }))
     }).collect();
     for digit in b'0'..=b'9' { out.insert(digit, Action { name: "select", words: vec![char::from(digit).to_string()] }); }
+    move_escape(&mut out, (1, b'a'), escape);
     out
+}
+
+/// The command character shows the other window, and the one that stands for it types it. What these keys did before is gone.
+pub fn move_escape(binds: &mut BTreeMap<u8, Action>, from: (u8, u8), to: (u8, u8)) {
+    for key in [from.0, from.1] { binds.remove(&key); }
+    for (key, name) in [(to.0, "other"), (to.1, "meta")] { binds.insert(key, Action { name, words: Vec::new() }); }
 }
 
 /// What a key of the terminal sends.

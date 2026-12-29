@@ -87,7 +87,7 @@ const TERMCAP: &str = concat!(r"DO=\E[%dB:LE=\E[%dD:RI=\E[%dC:UP=\E[%dA:bs:bt=\E
 
 /// The first word of a line after the end of the prompt.
 fn command_after(line: &str, prompt: &str) -> Option<String> {
-    let at = line.rfind(prompt).filter(|_| !prompt.is_empty()).map_or(0, |at| at + prompt.len());
+    let at = if prompt.is_empty() { 0 } else { line.rfind(prompt)? + prompt.len() };
     line[at..].split_whitespace().next().map(str::to_owned)
 }
 
@@ -165,8 +165,8 @@ impl Session {
         let (title, auto) = match title {
             Some(title) => split_title(&title),
             None => {
-                let program = new.words.first().map_or(&self.settings.shell, |word| word);
-                (program.trim_start_matches('-').rsplit('/').next().unwrap_or(program).to_owned(), None)
+                let program = new.words.first().unwrap_or(&self.settings.shell);
+                (program.rsplit('/').next().unwrap_or(program).to_owned(), None)
             }
         };
         let group = self.window(context.window).and_then(|window| if window.is_group { Some(window.id) } else { window.group });
@@ -177,7 +177,7 @@ impl Session {
         let folder = context.folder.clone().unwrap_or_else(|| self.folder.clone());
         let mut window = Window {
             id, number, title, auto_title: auto, awaits: 0, hstatus: defaults.hstatus.clone(), words: new.words, term: new.term, folder, environment: Vec::new(), program: None, pid: 0, tty: String::new(), ended: None,
-            is_zombie: false, vt, history: History { limit: new.lines.unwrap_or(defaults.lines), ..History::default() }, typed: Default::default(), paste: Default::default(), paste_due: false, slowpaste: defaults.slowpaste,
+            is_zombie: false, vt, history: History { limit: new.lines.unwrap_or(defaults.lines), is_exact: true, ..History::default() }, typed: Default::default(), paste: Default::default(), paste_due: false, slowpaste: defaults.slowpaste,
             flow: new.flow.unwrap_or(if defaults.flow == Flow::Auto && context.display.is_none() { Flow::On } else { defaults.flow }), monitor: new.monitor || defaults.monitor, silence: defaults.silence.then_some(self.settings.silencewait), quiet: 0, heard: Instant::now(), bell: false, active: false,
             silent: false, log: None, lock: defaults.writelock, writer: None, encoding: defaults.encoding, bce: defaults.bce,
             dynamic_title: defaults.dynamic_title, group, is_group, exec: None, held: false, used: 0, access: self.first_access(context.user),
@@ -350,7 +350,12 @@ impl Session {
     pub fn read_window(&mut self, id: Id) -> bool {
         let mut buffer = std::mem::take(&mut self.buffer);
         buffer.resize(1 << 16, 0);
-        let Some((used, there)) = self.windows.get_mut(&id).and_then(|window| window.program.as_mut()).map(|program| program::read(program, &mut buffer)) else { self.buffer = buffer; return false };
+        let read = |window: &mut Window| {
+            // Beside a filter, only the first read is sure not to wait.
+            let careful = window.typed.careful;
+            window.program.as_mut().map(|program| if careful { program::read_once(program, &mut buffer) } else { program::read(program, &mut buffer) })
+        };
+        let Some((used, there)) = self.windows.get_mut(&id).and_then(read) else { self.buffer = buffer; return false };
         if used > 0 { self.feed_window(id, &buffer[..used]); }
         self.buffer = buffer;
         // Nobody has the terminal open: the program ends, or runs on without it.
@@ -662,6 +667,6 @@ mod tests {
     fn a_title_follows_the_shell() {
         assert_eq!(split_title("$ |sh:"), ("sh:".to_owned(), Some(("$ ".to_owned(), "sh:".to_owned()))));
         assert_eq!(command_after("dir$ make -j4", "$ ").as_deref(), Some("make"));
-        assert_eq!(command_after("dir$ ", "$ "), None);
+        for line in ["dir$ ", "dir# make"] { assert_eq!(command_after(line, "$ "), None); }
     }
 }
