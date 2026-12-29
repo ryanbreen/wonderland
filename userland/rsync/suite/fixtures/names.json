@@ -1,0 +1,11 @@
+{"entries": [
+  {"path": "n", "kind": "directory", "mode": "0755", "mtime": 1700000000},
+  {"path": "n/café", "kind": "file", "text": "coffee\n", "mode": "0644", "mtime": 1700000000},
+  {"path": "n/a b*c", "kind": "file", "text": "stars\n", "mode": "0644", "mtime": 1700000000},
+  {"path": "n/a b1", "kind": "file", "text": "one\n", "mode": "0644", "mtime": 1700000000},
+  {"path": "n/-x", "kind": "file", "text": "dash\n", "mode": "0644", "mtime": 1700000000},
+  {"path": "n/x y", "kind": "directory", "mode": "0755", "mtime": 1700000000},
+  {"path": "n/x y/$HOME", "kind": "file", "text": "dollar\n", "mode": "0644", "mtime": 1700000000},
+  {"path": "over", "kind": "file", "text": "shift\nexec /bin/sh -c \"$*\"\n", "mode": "0644", "mtime": 1700000000},
+  {"path": "list", "kind": "file", "text": "café\nx y/$HOME\nnot there\n", "mode": "0644", "mtime": 1700000000}
+]}

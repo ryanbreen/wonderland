@@ -1,0 +1,6 @@
+rsync (Wonderland) {version:rsync}
+rsync  version 3.5.0  protocol version 32
+Checksum list:
+    xxh128 xxh3 xxh64 md5 md4 sha1 none
+Compress list:
+    zstd lz4 zlibx zlib none

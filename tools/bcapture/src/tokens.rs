@@ -56,6 +56,25 @@ pub fn replace(program: &str, id: &str, out: Vec<u8>) -> Result<Vec<u8>, String>
             }
         }
     }
+    if program == "rsync" {
+        // The speed, how long the list took, and how many bytes crossed, which depends on how many
+        // frames they were put in.
+        for text in &mut lines {
+            let starts = [&b"sent "[..], b"Total bytes ", b"File list generation time: ", b"File list transfer time: "];
+            if !starts.iter().any(|start| text.starts_with(start)) {
+                continue;
+            }
+            let words = text.split(|b| *b == b' ').map(|word| match word.first() {
+                Some(b'0'..=b'9') => {
+                    let parts = word.split(|b| *b == b',').count();
+                    let end = if word.ends_with(b"\n") { &b"\n"[..] } else { b"" };
+                    [&vec![&b"{time}"[..]; parts].join(&b',')[..], end].concat()
+                }
+                _ => word.to_vec(),
+            });
+            *text = words.collect::<Vec<_>>().join(&b' ');
+        }
+    }
     if matches!(program, "dig" | "host") {
         // How long a reply took, where a line ends with it, and a message's ID,
         // which only dig has an option for.
@@ -478,6 +497,12 @@ mod tests {
                 "trace",
                 "MX 5 . from server ::1 in 12 ms.\n;; Received 5 bytes in 0 ms\n".into(),
                 "MX 5 . from server ::1 in {time} ms.\n;; Received 5 bytes in {time} ms\n".into(),
+            ),
+            (
+                "rsync",
+                "stats",
+                "File list transfer time: 0.001 seconds\nsent 1 bytes  received 2,345 bytes  4,692.00 bytes/sec\n".into(),
+                "File list transfer time: {time} seconds\nsent {time} bytes  received {time},{time} bytes  {time},{time} bytes/sec\n".into(),
             ),
             // Every other case keeps its bytes.
             ("ls", "sizes", "12 f2\n".into(), "12 f2\n".into()),

@@ -286,6 +286,12 @@ impl Entry<'_> {
         }
     }
 
+    /// Set both times, as seconds and nanoseconds since the epoch. A link gets them itself.
+    pub fn set_times(&self, accessed: (i64, i64), modified: (i64, i64)) -> io::Result<()> {
+        let (dir, name) = self.parts()?;
+        super::set_times(dir, &name, super::times([accessed, modified]), true)
+    }
+
     pub fn create_directory(&self, mode: u32) -> io::Result<()> {
         let (dir, name) = self.parts()?;
         // SAFETY: mkdirat(2) only reads the terminated name, which outlives the call.

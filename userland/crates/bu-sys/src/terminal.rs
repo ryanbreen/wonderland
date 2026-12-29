@@ -112,6 +112,19 @@ pub fn poll_any(
     .map_err(os_error)
 }
 
+/// Wait until a terminal or a pipe accepts output.
+#[cfg(target_os = "breenix")]
+pub fn poll_output(fd: BorrowedFd<'_>, timeout_ms: i32) -> io::Result<bool> {
+    use libbreenix::io::{poll_events::POLLOUT, PollFd};
+    let mut fds = [PollFd::new(descriptor(fd), POLLOUT)];
+    libbreenix::io::poll_ns(
+        &mut fds,
+        u64::try_from(timeout_ms).ok().map(|ms| ms * 1_000_000),
+    )
+    .map_err(os_error)?;
+    Ok(fds[0].revents & POLLOUT != 0)
+}
+
 /// Wait for input on any of a set of listening sockets.
 #[cfg(target_os = "breenix")]
 pub fn poll_inputs(input: &[BorrowedFd<'_>], timeout_ms: i32) -> io::Result<Vec<bool>> {

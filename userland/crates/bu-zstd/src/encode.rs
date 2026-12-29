@@ -750,3 +750,41 @@ pub fn encode(input: impl Read, out: impl Write, level: i32, checksum: bool) -> 
     };
     encode_with(input, out, &settings).map(|_| ())
 }
+
+/// One frame that goes out in parts and never ends. After each `flush` a reader can have all that went in.
+pub struct Stream {
+    head: Vec<u8>,
+    text: Text,
+    worker: Worker,
+    sizes: Sizes,
+}
+impl Stream {
+    pub fn new(level: i32) -> Self {
+        let settings = Settings { checksum: false, ..Settings::new(level, None) };
+        let (head, limit) = settings.header();
+        let mut text = Text::new(Vec::new(), &[], true, limit);
+        let mut worker = Worker::new(settings.params, None);
+        worker.start(&mut text, true, None);
+        Self { head, text, worker, sizes: Sizes { limit: limit.clamp(1, BLOCK), target: 0 } }
+    }
+    /// Pack PART, and put each block that gets full behind OUT.
+    pub fn pack(&mut self, part: &[u8], out: &mut Vec<u8>) -> Result<()> {
+        let mut source = Source { reader: part, ahead: Vec::new(), ended: false, hash: None, total: 0 };
+        loop {
+            self.text.fill(&mut source, self.sizes.limit)?;
+            if self.text.len - self.text.at < self.sizes.limit {
+                return Ok(());
+            }
+            self.flush(out);
+        }
+    }
+    /// Put what waits behind OUT as a block.
+    pub fn flush(&mut self, out: &mut Vec<u8>) {
+        let n = self.text.len - self.text.at;
+        if n > 0 {
+            out.append(&mut self.head);
+            self.worker.number(&mut self.text);
+            self.worker.blocks(&mut self.text, n, &self.sizes, false, out);
+        }
+    }
+}

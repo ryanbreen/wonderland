@@ -432,28 +432,41 @@ pub(super) fn deflate(
 
 /// Encodes a zlib stream (RFC 1950) that goes out in parts. Each part ends at a whole
 /// byte, and holds all of what went into it.
-#[derive(Default)]
 pub struct Packer {
     /// The window, once the stream has begun.
     text: Option<Box<(Text, Block)>>,
+    level: u8,
+}
+impl Default for Packer {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 impl Packer {
     pub fn new() -> Self {
-        Self::default()
+        Self::at_level(6)
+    }
+    /// LEVEL is one from 1 to 9.
+    pub fn at_level(level: u8) -> Self {
+        Self { text: None, level }
     }
     /// The next part of the stream.
     pub fn pack(&mut self, part: &[u8]) -> io::Result<Vec<u8>> {
-        const LEVEL: u8 = 6;
         let mut bits = Bits::default();
         if self.text.is_none() {
             bits.bytes.extend([0x78, 0x9c]);
         }
         let (text, block) = &mut **self.text.get_or_insert_default();
-        append(text, block, &mut bits, part, LEVEL, false)?;
+        append(text, block, &mut bits, part, self.level, false)?;
         // An empty block ends at a whole byte, whatever is ahead of it.
         bits.put(0, 3);
         bits.stored(&[]);
         Ok(bits.bytes)
+    }
+    /// Take PART as if it had been packed, for a reader that gets it in another way.
+    pub fn learn(&mut self, part: &[u8]) -> io::Result<()> {
+        let (text, block) = &mut **self.text.get_or_insert_default();
+        append(text, block, &mut Bits::default(), part, 1, false)
     }
 }
 

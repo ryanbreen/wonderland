@@ -1,0 +1,312 @@
+//! No file is lost in a copy: what the suite cannot show, since the program is interrupted, a read or a backup fails,
+//! or Debian's program loses the file. reference/kept_copies.py compares the two by chance.
+use std::{
+    fs::{self, File, FileTimes},
+    os::unix::fs::MetadataExt,
+    process::Command,
+    thread::sleep,
+    time::Duration,
+};
+
+mod lab;
+use lab::{Lab, RSYNC};
+
+/// The arguments of a copy to "another computer", which is this one.
+fn far(lab: &Lab) -> [String; 4] {
+    fs::write(lab.0.join("shell"), "shift\nexec sh -c \"$*\"\n").unwrap();
+    ["-e".into(), format!("sh {}/shell", lab.0.display()), format!("--rsync-path={RSYNC}"), format!("h:{}/dst/", lab.0.display())]
+}
+fn root() -> bool {
+    fs::metadata("/proc/self").or_else(|_| fs::metadata(std::env::temp_dir())).is_ok_and(|it| it.uid() == 0)
+}
+
+#[test]
+fn a_part_is_not_the_file_itself() {
+    let lab = Lab::new("dot");
+    lab.write("src/f", b"data", 0);
+    lab.rsync(&["-a", "--partial-dir=.", "--remove-source-files", "src/", "dst/"]);
+    assert_eq!(lab.read("dst/f"), "data");
+}
+
+#[test]
+fn files_of_one_name_share_no_part() {
+    let lab = Lab::new("shared");
+    lab.write("src/a/report", b"one", 0);
+    lab.write("src/b/report", b"two2", 0);
+    let stage = format!("--partial-dir={}/stage", lab.0.display());
+    let (_, said) = lab.rsync(&["-a", "--delay-updates", &stage, "--remove-source-files", "src/", "dst/"]);
+    let kept = |name: &str| [lab.read(&format!("dst/{name}")), lab.read(&format!("src/{name}"))];
+    assert!(kept("a/report").contains(&"one".into()) && kept("b/report").contains(&"two2".into()), "{said}");
+    assert_ne!(lab.read("dst/a/report"), "two2");
+}
+
+/// A backup and a file that waits would have one name.
+#[test]
+fn folders_that_two_options_share_are_refused() {
+    let lab = Lab::new("two");
+    lab.write("src/f", b"new", 0);
+    lab.write("dst/f", b"old", 5);
+    for (partial, backup) in [(".old", ".old"), ("./.old/", ".old"), (".old/x", ".old"), (".old", "sub/.old")] {
+        let (partial, backup) = (format!("--partial-dir={partial}"), format!("--backup-dir={backup}"));
+        let (status, said) = lab.rsync(&["-ab", "--delay-updates", &partial, &backup, "--remove-source-files", "src/", "dst/"]);
+        assert_eq!((status, &*lab.read("src/f"), &*lab.read("dst/f")), (1, "new", "old"), "{partial} {backup}: {said}");
+    }
+    let (status, _) = lab.rsync(&["-a", "--partial-dir=x/..", "src/", "dst/"]);
+    assert_eq!((status, &*lab.read("dst/f")), (1, "old"));
+}
+
+/// The folder that has to make way stays until the file is there.
+#[test]
+fn a_folder_goes_only_for_a_whole_file() {
+    let lab = Lab::new("whole");
+    lab.write("src/f", &vec![b'n'; 8_000_000], 0);
+    lab.write("dst/f/x", b"unique", 7);
+    let far = far(&lab);
+    let child = lab.start(&["-a", "--force", "--bwlimit=500", &far[0], &far[1], &far[2], "src/", &far[3]]);
+    sleep(Duration::from_millis(1500));
+    assert!(Command::new("kill").arg(child.id().to_string()).status().unwrap().success());
+    lab.end(child, 5);
+    assert_eq!(lab.read("dst/f/x"), "unique", "{}", lab.read("said"));
+    let (status, said) = lab.rsync(&["-a", "--force", "src/", "dst/"]);
+    assert_eq!((status, fs::metadata(lab.0.join("dst/f")).unwrap().len()), (0, 8_000_000), "{said}");
+}
+
+/// Each backup of what is deleted lands in a folder that is deleted next.
+#[test]
+fn backups_of_backups_come_to_an_end() {
+    let lab = Lab::new("twice");
+    lab.write("src/d/f", b"new", 0);
+    lab.write("dst/d/.old/e/x", b"unique", 5);
+    lab.write("dst/d/.old/d/.old/y", b"older", 6);
+    let child = lab.start(&["-ab", "--delete", "--backup-dir=d/.old", "src/", "dst/"]);
+    lab.end(child, 10);
+    assert_eq!([lab.read("dst/d/.old/d/.old/e/x"), lab.read("dst/d/.old/d/.old/y")], ["unique", "older"], "{}", lab.read("said"));
+}
+
+#[test]
+fn update_keeps_the_newer_name_of_a_linked_file() {
+    let lab = Lab::new("newer");
+    lab.write("src/a", b"aaaa", 5);
+    fs::hard_link(lab.0.join("src/a"), lab.0.join("src/b")).unwrap();
+    lab.write("dst/a", b"aaaa", 5);
+    lab.write("dst/b", b"newer work", 1);
+    let (_, said) = lab.rsync(&["-aHu", "src/", "dst/"]);
+    assert_eq!(lab.read("dst/b"), "newer work", "{said}");
+}
+
+#[test]
+fn a_backup_is_made_in_each_way() {
+    for args in ["--link-dest=../prev", "--copy-dest=../prev", "--compare-dest=../prev"] {
+        let lab = Lab::new("backup");
+        lab.write("src/f", b"same", 5);
+        lab.write("prev/f", b"same", 5);
+        lab.write("dst/f", b"unique", 7);
+        let (_, said) = lab.rsync(&["-ab", args, "src/", "dst/"]);
+        assert_eq!(lab.read("dst/f~"), "unique", "{args}: {said}");
+    }
+}
+
+#[test]
+fn the_old_file_stays_when_its_backup_fails() {
+    // A folder that is not empty has the name of the backup.
+    for (args, new) in [(&["--inplace"][..], "src/f"), (&[], "src/f"), (&["--delay-updates"], "src/f"), (&["--force"], "src/f/x")] {
+        let lab = Lab::new("failed");
+        lab.write(new, b"new data", 1);
+        lab.write("dst/f", b"unique", 7);
+        lab.write("bk/f/x/y", b"", 0);
+        let (status, said) = lab.rsync(&[&["-ab", "--backup-dir=../bk"][..], args, &["src/", "dst/"]].concat());
+        assert_eq!((status, &*lab.read("dst/f")), (23, "unique"), "{args:?}: {said}");
+    }
+}
+
+/// A signal ends a long file at once, and the old one is the backup of its part.
+#[test]
+fn a_part_takes_no_place_without_a_backup() {
+    let lab = Lab::new("part");
+    lab.write("src/f", &vec![b'n'; 8_000_000], 0);
+    lab.write("dst/f", b"unique", 7);
+    let far = far(&lab);
+    let child = lab.start(&["-ab", "--partial", "--bwlimit=500", &far[0], &far[1], &far[2], "src/", &far[3]]);
+    sleep(Duration::from_millis(1500));
+    assert!(Command::new("kill").arg(child.id().to_string()).status().unwrap().success());
+    assert_eq!(lab.end(child, 5), 20);
+    // The other end keeps the part after this one has ended.
+    sleep(Duration::from_secs(1));
+    assert!([lab.read("dst/f"), lab.read("dst/f~")].contains(&"unique".into()), "{}", lab.read("said"));
+}
+
+#[test]
+fn rules_protect_as_they_were_before_the_run() {
+    let lab = Lab::new("rules");
+    lab.write("dst/.rules", b"P keep\n", 0);
+    lab.write("dst/sub/keep", b"x", 0);
+    lab.write("src/sub/x", b"x", 0);
+    lab.rsync(&["-a", "--delete-before", "-f: .rules", "src/", "dst/"]);
+    assert!(lab.exists("dst/sub/keep"));
+    // The names in this file end in a zero byte, and the server has to know that.
+    for name in ["src/.rules", "dst/.rules"] {
+        lab.write(name, b"- first\0- keep\0", 0);
+    }
+    lab.write("dst/keep", b"x", 0);
+    lab.rsync(&["-a0", "--delete", "-f: .rules", "src/", "dst/"]);
+    assert!(lab.exists("dst/keep"));
+}
+
+#[test]
+fn nothing_more_is_deleted_after_a_read_error() {
+    if root() {
+        return;
+    }
+    let lab = Lab::new("queue");
+    (0..1500).for_each(|n| lab.write(&format!("src/d/{n}"), b"", 0));
+    lab.write("src/z/s", b"", 0);
+    lab.write("dst/gone", b"x", 0);
+    lab.mode("src/z", 0);
+    let (status, said) = lab.rsync(&["-r", "--delete-delay", "src/", "dst/"]);
+    assert_eq!((status, lab.exists("dst/gone")), (23, true), "{said}");
+}
+
+#[test]
+fn a_source_that_changed_is_not_removed() {
+    let lab = Lab::new("changed");
+    lab.write("src/a", b"old", 0);
+    lab.write("src/b", &vec![b'n'; 3_000_000], 0);
+    let child = lab.start(&["-a", "--delay-updates", "--remove-source-files", "--bwlimit=1000", "src/", "dst/"]);
+    while !lab.exists("dst/.~tmp~/a") {
+        sleep(Duration::from_millis(5));
+    }
+    // The same size, and the same second.
+    lab.write("src/a", b"new", 0);
+    let file = File::options().write(true).open(lab.0.join("src/a")).unwrap();
+    let time = file.metadata().unwrap().modified().unwrap() + Duration::from_millis(7);
+    file.set_times(FileTimes::new().set_modified(time)).unwrap();
+    lab.end(child, 20);
+    assert_eq!((&*lab.read("src/a"), lab.exists("src/b")), ("new", false), "{}", lab.read("said"));
+}
+
+#[test]
+fn an_option_that_the_server_must_know() {
+    let lab = Lab::new("fifo");
+    assert!(Command::new("mkfifo").arg(lab.0.join("src/f")).status().unwrap().success());
+    lab.write("dst/f", b"data", 0);
+    lab.rsync(&["-a", "--drop-D", "src/", "dst/"]);
+    assert_eq!(lab.read("dst/f"), "data");
+}
+
+#[test]
+fn append_leaves_a_file_that_is_as_long() {
+    let lab = Lab::new("append");
+    lab.write("src/a", b"aaaa", 1);
+    fs::hard_link(lab.0.join("src/a"), lab.0.join("src/b")).unwrap();
+    lab.write("dst/a", b"longer than that", 3);
+    lab.write("dst/b", b"another long one", 3);
+    let (_, said) = lab.rsync(&["-aH", "--append", "src/", "dst/"]);
+    assert_eq!([lab.read("dst/a"), lab.read("dst/b")], ["longer than that", "another long one"], "{said}");
+}
+
+/// Each side ends when another one cannot go on.
+#[test]
+fn no_side_waits_for_ever() {
+    let lab = Lab::new("waits");
+    lab.write("src/one", b"1", 0);
+    // The names come once, from a pipe that is read once.
+    assert!(Command::new("mkfifo").arg(lab.0.join("names")).status().unwrap().success());
+    let names = lab.0.join("names");
+    std::thread::spawn(move || fs::write(names, "one\n"));
+    let (status, said) = lab.rsync(&["-a", "--files-from=names", "src/", "dst/"]);
+    assert_eq!((status, &*lab.read("dst/one")), (0, "1"), "{said}");
+    // The first name of a file waits for the second, whose folder cannot be made: a file is in its way, with no backup.
+    let lab = Lab::new("denied");
+    lab.write("src/a/x", b"x", 0);
+    fs::create_dir(lab.0.join("src/b")).unwrap();
+    fs::hard_link(lab.0.join("src/a/x"), lab.0.join("src/b/y")).unwrap();
+    fs::create_dir(lab.0.join("dst/a")).unwrap();
+    lab.write("dst/b", b"unique", 0);
+    lab.write("bk/b/x", b"", 0);
+    let (status, said) = lab.rsync(&["-rlHb", "--no-i-r", "--backup-dir=../bk", "src/", "dst/"]);
+    assert_eq!((status, &*lab.read("dst/b")), (23, "unique"), "{said}");
+}
+
+#[test]
+fn a_device_is_copied_and_written_when_that_is_asked() {
+    let lab = Lab::new("device");
+    let (status, said) = lab.rsync(&["--copy-devices", "/dev/null", "dst/z"]);
+    assert!(status == 0 && fs::symlink_metadata(lab.0.join("dst/z")).is_ok_and(|it| it.is_file()), "{said}");
+    lab.write("src/n", b"data", 0);
+    let (status, said) = lab.rsync(&["--write-devices", "src/n", "/dev/null"]);
+    assert_eq!(status, 0, "{said}");
+}
+
+#[test]
+fn a_table_of_sums_has_a_limit() {
+    let lab = Lab::new("alloc");
+    for name in ["src/f", "dst/f"] {
+        File::create(lab.0.join(name)).unwrap().set_len(1 << 28).unwrap();
+    }
+    let (status, said) = lab.rsync(&["-aI", "--no-W", "-B1024", "--max-alloc=1M", "src/", "dst/"]);
+    assert_eq!(status, 22, "{said}");
+}
+
+#[cfg(target_os = "linux")]
+mod linux {
+    use super::*;
+
+    /// Reading this file fails. It is no end of the data, also without a checksum.
+    #[test]
+    fn a_read_error_is_no_end_of_a_file() {
+        for sum in ["--cc=none", "--cc=md5"] {
+            let lab = Lab::new("read");
+            let (status, said) = lab.rsync(&[sum, "/sys/class/net/lo/speed", "dst/"]);
+            assert_eq!((status, lab.exists("dst/speed")), (23, false), "{sum}: {said}");
+        }
+    }
+
+    /// The sender gives such a value once, and the second file gets it from the first, in another folder.
+    #[test]
+    fn a_long_attribute_of_two_files_reaches_both() {
+        let lab = Lab::new("long");
+        let value = [b'v'; 100];
+        for name in ["src/f", "src/a/f", "src/a/b/f"] {
+            lab.write(name, b"data", 0);
+            let set = bu_sys::xattr::path::set(&lab.0.join(name), true, b"user.long", &value);
+            if set.is_err() {
+                return; // This file system has none.
+            }
+        }
+        let (status, said) = lab.rsync(&["-aX", "src", "dst/"]);
+        assert_eq!(status, 0, "{said}");
+        for name in ["dst/src/f", "dst/src/a/f", "dst/src/a/b/f"] {
+            let mut buf = [0; 200];
+            let size = bu_sys::xattr::path::get(&lab.0.join(name), true, b"user.long", &mut buf).unwrap();
+            assert_eq!(buf[..size], value, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_temporary_folder_is_on_another_file_system() {
+        let lab = Lab::new("other");
+        let shared = std::path::PathBuf::from(format!("/dev/shm/rsync-other-{}", std::process::id()));
+        fs::create_dir(&shared).unwrap();
+        lab.write("src/f", b"data", 0);
+        let (status, said) = lab.rsync(&["-a", &format!("-T{}", shared.display()), "src/", "dst/"]);
+        fs::remove_dir(&shared).unwrap();
+        assert_eq!((status, &*lab.read("dst/f")), (0, "data"), "{said}");
+    }
+
+    /// The room that is taken ahead is no data of the next run.
+    #[test]
+    fn a_part_has_no_empty_end() {
+        let lab = Lab::new("room");
+        lab.write("src/f", &vec![b'n'; 3_000_000], 0);
+        lab.write("dst/f", &vec![b'n'; 1000], 3);
+        let args = ["-a", "--append-verify", "--preallocate", "src/", "dst/"];
+        let mut child = lab.start(&[&["--bwlimit=500"][..], &args].concat());
+        sleep(Duration::from_millis(1500));
+        child.kill().unwrap();
+        child.wait().unwrap();
+        let part = lab.read("dst/f");
+        assert!(part.len() < 3_000_000 && !part.contains('\0'), "{}", part.len());
+        lab.rsync(&args);
+        assert!(lab.read("dst/f") == lab.read("src/f"));
+    }
+}

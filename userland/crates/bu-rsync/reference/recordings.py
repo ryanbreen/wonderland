@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Make the recordings in tests/recordings: recordings.py FOLDER
+"""Make the recordings in tests/recordings: recordings.py FOLDER [NAME...]
 
 Runs as root in a container with rsync, setfacl, and setfattr. NAME.rec is what the two programs said.
 contents.txt has a part for each recording: its name, how rsync was run, how it ended, and what was in the
-source folder, a line "MODE SIZE SECONDS NAME" for each thing.
+source folder, a line "MODE SIZE SECONDS NAME" for each thing. With names, only those are made, and take the place
+of the ones in the folder.
 """
 import hashlib
 import os
@@ -46,6 +47,10 @@ OWNED = {
 }
 LINKED = {"a": f("linked\n"), "b": h("a"), "c": f("alone\n"), "d": d(), "d/e": h("a"), "d/f": f("pair\n"), "d/g": h("d/f")}
 NODES = {"block": node("b", 7, 1), "char": node("c", 1, 300), "far": node("c", 300, 70000), "pipe": node("p"), "socket": node("s")}
+NODES_LINKED = {
+    "disk": node("b", 7, 1), "file": f("linked\n"), "tape": node("c", 9, 1), "file2": h("file"), "tape2": node("c", 9, 3),
+    "disk2": h("disk"), "disk3": node("b", 7, 2), "zero": node("c", 0, 5),
+}
 DEEP = {"/".join(["d%d" % i for i in range(n)]): d() for n in range(1, 7)}
 DEEP.update({"d0/x": f("x"), "d0/d1/y": f("y"), "d0/d1/d2/d3/z": f("z"), "e": d(), "e/a": f("a"), "e-": f("e"), "m": f("m")})
 XATTRS = {
@@ -70,6 +75,8 @@ def plan():
         yield f"devices-{p}", f"-rD --protocol={p}", NODES, {}, "pull"
         yield f"sums-in-list-{p}", f"-rc --protocol={p}" + (" --checksum-choice=md5" if p > 29 else ""), MIXED, CHANGED, "push"
         yield f"rules-{p}", ["-r", "--delete", "--exclude=on*", "--include=two", "-f- /other/", f"--protocol={p}"], MIXED, CHANGED, "pull"
+    for p in (30, 32):
+        yield f"linked-devices-{p}", f"-rDH --protocol={p}", NODES_LINKED, {}, [f"src/{name}" for name in NODES_LINKED] + ["lab:dst/"]
     yield "numeric", "-rog --numeric-ids", OWNED, {}, "pull"
     yield "deep", "-rt", DEEP, {}, "push"
     yield "not-in-parts", "-rt --no-inc-recursive", DEEP, {"d0": d(), "d0/x": f("x")}, "pull"
@@ -94,6 +101,11 @@ def plan():
     yield "names-from-us-30", "-t --files-from=names --protocol=30", MIXED, {}, "pull"
     yield "names-from-them-28", "-t --files-from=:names --protocol=28", MIXED, {}, "push"
     yield "relative", "-rR", MIXED, {}, ["src/./folder/deeper", "lab:dst/"]
+    for p in (29, 32):
+        yield f"relative-dot-{p}", f"-rR --protocol={p}", MIXED, {}, ["./folder/deeper", "other", "lab:../dst/"]
+    yield "relative-bare", "-rR --no-implied-dirs", MIXED, {}, ["src/./folder/deeper", "lab:dst/"]
+    yield "accessed-28", "-rtU --protocol=28", TIMES, {}, "push"
+    yield "warned", "-rt --stderr=client --delete-before --max-delete=1", MIXED, CHANGED, "push"
     yield "secluded", "-rst", MIXED, {}, "pull"
     yield "converted", "-rt --iconv=utf8,latin1", {"\u00e9": f("e"), "\u00fc": d(), "\u00fc/o": f("o"), "p": f("p")}, {}, "push"
     yield "waiting", "-rc --timeout=2 --checksum-choice=sha1", {"a": f(4 * 10**9), "b": f("b")}, {"a": f(4 * 10**9, t=5)}, "push"
@@ -124,13 +136,20 @@ def run(name, options, way, env=None):
     env = {"RELAY_CONFIG": "daemon.conf", **(env or {})}
     if name not in ("first-32", "changed-32", "daemon-32"):  # MD5, which our decoder can make
         env["RSYNC_CHECKSUM_LIST"] = "md5 md4 sha1 xxh64 none"
-    return rsync(name + ".rec", options, way, paths, env=env)
+    folder = "src" if name.startswith("relative-dot") else "."
+    return rsync(f"{LAB}/{name}.rec", options, way, paths, env=env, cwd=folder)
 
 
 def main():
     target = os.path.abspath(sys.argv[1])
-    shutil.rmtree(target, ignore_errors=True)
-    os.makedirs(target)
+    chosen = sys.argv[2:]
+    old = []
+    if chosen:
+        with open(f"{target}/contents.txt", encoding="utf-8") as text:
+            old = text.read().rstrip("\n").split("\n\n")
+    else:
+        shutil.rmtree(target, ignore_errors=True)
+        os.makedirs(target)
     shutil.rmtree(LAB, ignore_errors=True)
     os.makedirs(LAB)
     os.chdir(LAB)
@@ -147,6 +166,9 @@ def main():
                            {"a": f(NEAR, t=5)}, "push"))
     notes = []
     for name, options, src, dst, way in everything:
+        if chosen and name not in chosen:
+            notes += [part + "\n" for part in old if part.split("\n")[0] == name]
+            continue
         options = (options.split() if isinstance(options, str) else options) + ["--checksum-seed=1234567"]
         if name.startswith("daemon"):
             options.append("--no-motd")

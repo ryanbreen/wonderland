@@ -1,0 +1,162 @@
+Usage: rsync [OPTION]... SOURCE... [DESTINATION]
+       rsync [OPTION]... [USER@]HOST:SOURCE... [DESTINATION]
+       rsync [OPTION]... SOURCE... [USER@]HOST:DESTINATION
+Make the files of the destination the same as those of the source, on this
+computer or by way of ssh, and send only what differs. A source that ends with
+a slash stands for what is in the folder, and not for the folder. Without a
+destination, the files are listed.
+
+What is copied:
+  -a, --archive            -rlptgoD: folders with nearly everything about them
+  -r, --recursive          go into folders
+  -R, --relative           keep the whole path of each source
+      --no-implied-dirs    -R does not copy the attributes of the folders of a path
+  -d, --dirs               copy folders without what is in them
+      --old-dirs           -r without going below the first level
+  -m, --prune-empty-dirs   leave out folders that would be empty
+  -x, --one-file-system    stay in the file system of each source
+      --files-from=FILE    copy what FILE names
+  -0, --from0              names in files end with a zero byte
+      --max-size=SIZE      leave out files that are larger
+      --min-size=SIZE      leave out files that are smaller
+      --ignore-missing-args  a source that is missing is no error
+      --delete-missing-args  delete at the destination what is missing here
+      --remove-source-files  delete files here when they have arrived
+      --list-only          list the files, and copy none
+
+Which files are left out:
+  -f, --filter=RULE        a rule: + include, - exclude, . or : a file of rules
+  -F                       read rules from .rsync-filter in each folder; twice:
+                           do not copy those files
+      --exclude=PATTERN    leave out what the pattern matches
+      --exclude-from=FILE  the same with the patterns of a file
+      --include=PATTERN    do not leave out what the pattern matches
+      --include-from=FILE  the same with the patterns of a file
+  -C, --cvs-exclude        leave out what version control and compilers make
+
+Which files count as the same:
+  -c, --checksum           compare contents, not size and time
+  -I, --ignore-times       copy also files with the same size and time
+      --size-only          the same size is enough
+  -@, --modify-window=NUM  times may differ by NUM seconds
+  -u, --update             leave files that are newer at the destination
+      --existing           change only files that are there
+      --ignore-existing    leave files that are there
+      --compare-dest=DIR   leave out files that are the same in DIR
+      --copy-dest=DIR      take files that are the same from DIR
+      --link-dest=DIR      make links to files that are the same in DIR
+  -y, --fuzzy              look for a similar file if there is none
+
+Attributes and special files:
+  -l, --links              copy symbolic links as links
+  -L, --copy-links         copy what symbolic links lead to
+      --copy-unsafe-links  -L for links that lead out of the source
+      --safe-links         leave out links that lead out of the source
+      --munge-links        make links that lead nowhere until they are back
+  -k, --copy-dirlinks      copy the folder that a link leads to
+  -K, --keep-dirlinks      use a link to a folder at the destination as a folder
+  -H, --hard-links         keep hard links
+  -p, --perms              keep modes
+  -E, --executability      keep whether a file can be run
+      --chmod=CHANGES      change the modes
+  -A, --acls               keep access control lists (with -p)
+  -X, --xattrs             keep extended attributes
+  -o, --owner              keep the owner (root only)
+  -g, --group              keep the group
+      --numeric-ids        use numbers of users and groups, not names
+      --usermap=MAP        change owners, as FROM:TO,...
+      --groupmap=MAP       change groups, as FROM:TO,...
+      --chown=USER:GROUP   give all files to USER and GROUP
+      --devices            keep device files (root only)
+      --copy-devices       copy the contents of devices
+      --write-devices      write into devices as if they were files
+      --specials           keep sockets and pipes
+  -D                       --devices --specials
+      --drop-D             make no devices, sockets, or pipes, whatever was asked
+  -t, --times              keep the times of the last change
+  -U, --atimes             keep the times of the last use
+      --open-noatime       do not change the times of the last use here
+  -O, --omit-dir-times     -t is not for folders
+  -J, --omit-link-times    -t is not for symbolic links
+      --super              act as root also as another user
+      --fake-super         keep what needs root in extended attributes
+
+Deleting:
+      --delete             delete at the destination what is not at the source
+      --delete-before      before the copying
+      --del, --delete-during  while it goes on
+      --delete-delay       find it while copying, delete afterwards
+      --delete-after       after the copying
+      --delete-excluded    delete also what the rules leave out
+      --max-delete=NUM     delete no more than NUM files
+      --force              delete a folder with contents for a file
+      --ignore-errors      delete also if a folder could not be read
+
+How files are written:
+  -W, --whole-file         send whole files and not the differences
+  -B, --block-size=SIZE    the size of the parts that are compared
+      --inplace            write into the file that is there
+      --append             add what is missing at the end of shorter files
+      --append-verify      the same, and check the whole file
+  -S, --sparse             write holes for zeros
+      --preallocate        ask for the space of a file ahead of writing it
+      --partial            keep a file that an interruption left unfinished
+      --partial-dir=DIR    keep it in DIR
+      --delay-updates      put all new files in their places at the end
+  -T, --temp-dir=DIR       write new files in DIR first
+  -b, --backup             keep what is replaced or deleted, with a suffix
+      --backup-dir=DIR     keep it in DIR
+      --suffix=SUFFIX      the suffix (~ without --backup-dir)
+      --mkpath             make the folders above the destination
+      --fsync              have each file on the disk before it is done
+
+What is shown:
+  -v, --verbose            say more
+  -q, --quiet              say only errors
+  -i, --itemize-changes    show what changes about each file
+      --out-format=FORMAT  show each file in this form
+      --progress           show how far each file is
+  -P                       --partial --progress
+      --stats              show numbers at the end
+      --info=FLAGS         choose what is said; --info=help lists it
+      --debug=FLAGS        only flags with 0; --debug=help lists them
+      --stderr=e|a|c       which messages go to standard error
+      --log-file=FILE      write into FILE what is done
+      --log-file-format=FORMAT  in this form
+  -h, --human-readable     numbers with K, M, and G
+  -8, --8-bit-output       show bytes that are no text as they are
+      --outbuf=N|L|B       hold the output back: not, by line, or by block
+  -n, --dry-run            show what would be done, and do nothing
+
+The connection:
+  -e, --rsh=COMMAND        the command that connects, instead of ssh
+      --rsync-path=PROGRAM  the rsync of the other computer
+  -M, --remote-option=OPTION  an option for the other computer only
+  -s, --secluded-args      send the names inside the connection
+      --old-args           let the shell of the other computer split names; twice:
+                           quote nothing
+      --trust-sender       do not check the list of files that comes
+      --insecure-links     follow links of any owner in the folders of options
+  -z, --compress           compress what is sent
+      --compress-choice=NAME, --zc  with zstd, lz4, zlibx, zlib, or none
+      --compress-level=NUM, --zl  how hard
+      --compress-threads=NUM, --zt  taken, but one thread does it
+      --skip-compress=LIST  taken, but all files are compressed
+      --checksum-choice=NAME, --cc  xxh128, xxh3, xxh64, md5, md4, sha1, or none
+      --checksum-seed=NUM  a number that goes into the sums
+      --bwlimit=RATE       send no more than so much in a second (KiB, or 1.5m)
+      --timeout=SECONDS    give up when nothing comes for so long
+      --stop-after=MINUTES  stop after so long
+      --stop-at=TIME       stop then, as in 2026-12-31T23:59 or 23:59
+      --iconv=HERE,THERE   change the character set of names
+      --protocol=NUM       speak an older protocol (27 to 32)
+      --no-inc-recursive   list all files ahead of the copying
+      --max-alloc=SIZE     the most memory for one thing, or all lists (1G)
+  -4, --ipv4               tell ssh to use IPv4
+  -6, --ipv6               tell ssh to use IPv6
+
+  -h, --help               print this help (-h only if it is alone)
+  -V, --version            print the version, and what it can do
+
+Most options can be turned off with --no- ahead of the name or the letter, as
+in -a --no-o.

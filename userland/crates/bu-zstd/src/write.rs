@@ -249,15 +249,15 @@ struct Choice {
     mode: u8,
     header: Vec<u8>,
     /// None keeps the table of the block before.
-    coding: Option<Coding>,
+    coding: Option<Box<Coding>>,
 }
 
 /// Choose the cheapest table for one kind of code. `total` is not zero.
 fn choose(kind: usize, counts: &[u32; 64], total: u32, old: Option<&Coding>) -> Choice {
-    static STANDARD: LazyLock<[Coding; 3]> = LazyLock::new(|| {
+    static STANDARD: LazyLock<[Box<Coding>; 3]> = LazyLock::new(|| {
         std::array::from_fn(|kind| {
             let (counts, log) = Table::standard(kind);
-            Coding::new(counts, log)
+            Box::new(Coding::new(counts, log))
         })
     });
     let standard = &STANDARD[kind];
@@ -269,7 +269,7 @@ fn choose(kind: usize, counts: &[u32; 64], total: u32, old: Option<&Coding>) -> 
         return Choice {
             mode: 1,
             header: vec![used as u8 - 1],
-            coding: Some(Coding::single(used - 1)),
+            coding: Some(Box::new(Coding::single(used - 1))),
         };
     }
     let mut price = known.unwrap_or(u64::MAX);
@@ -288,15 +288,20 @@ fn choose(kind: usize, counts: &[u32; 64], total: u32, old: Option<&Coding>) -> 
         let least = (distinct.next_power_of_two().ilog2() as usize).max(5);
         let log = (total.ilog2() as usize).clamp(least, most.max(least));
         let fitted = normalize(counts, log);
-        let header = describe(&fitted, log);
-        let coding = Coding::new(&fitted, log);
-        let cost = coding.cost(counts).unwrap_or(u64::MAX / 2);
-        if cost + 256 * 8 * (header.len() as u64) < price {
-            return Choice {
-                mode: 2,
-                header,
-                coding: Some(coding),
-            };
+        // What the table will cost follows from the counts, and most small blocks need no new one.
+        let each = |(&n, &share): (&u32, &i32)| {
+            u64::from(n) * u64::from((256 * log) as u16 - LOG2[share as usize])
+        };
+        let cost: u64 = std::iter::zip(counts, &fitted).filter(|(&n, _)| n != 0).map(each).sum();
+        if cost < price {
+            let header = describe(&fitted, log);
+            if cost + 256 * 8 * (header.len() as u64) < price {
+                return Choice {
+                    mode: 2,
+                    header,
+                    coding: Some(Box::new(Coding::new(&fitted, log))),
+                };
+            }
         }
     }
     if choice.mode == 0 {
@@ -676,14 +681,14 @@ struct Piece {
 /// What a dictionary leaves to the first block.
 pub(super) struct Known {
     tree: Codes,
-    tables: [Coding; 3],
+    tables: [Box<Coding>; 3],
 }
 impl Known {
     /// `tables` are those of literal lengths, offsets, and match lengths.
     pub fn new(tree: &Tree, tables: [&Table; 3]) -> Result<Self> {
         Ok(Self {
             tree: tree.codes()?,
-            tables: tables.map(Coding::of),
+            tables: tables.map(|table| Box::new(Coding::of(table))),
         })
     }
 }
@@ -696,7 +701,7 @@ pub(super) struct Packer {
     /// The pieces of the last block, for their memory.
     pieces: Vec<Piece>,
     tree: Option<Codes>,
-    tables: [Option<Coding>; 3],
+    tables: [Option<Box<Coding>>; 3],
     /// Store literals as they are.
     pub plain: bool,
 }
@@ -803,7 +808,7 @@ impl Packer {
         first: usize,
         counts: &[[u32; 64]; 3],
         out: &mut Vec<u8>,
-    ) -> [Option<Coding>; 3] {
+    ) -> [Option<Box<Coding>>; 3] {
         let n = list.len();
         match n {
             0..=127 => out.push(n as u8),
@@ -817,7 +822,7 @@ impl Packer {
             return [None, None, None];
         };
         let choices: [_; 3] =
-            std::array::from_fn(|i| choose(i, &counts[i], n as u32, self.tables[i].as_ref()));
+            std::array::from_fn(|i| choose(i, &counts[i], n as u32, self.tables[i].as_deref()));
         out.push(choices[0].mode << 6 | choices[1].mode << 4 | choices[2].mode << 2);
         for choice in &choices {
             out.extend_from_slice(&choice.header);

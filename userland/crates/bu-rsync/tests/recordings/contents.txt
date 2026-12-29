@@ -446,6 +446,32 @@ exit 0
 40755 4096 1000000000 folder
 40755 4096 1000000000 other
 
+linked-devices-30
+rsync -rDH --protocol=30 --checksum-seed=1234567 src/disk src/file src/tape src/file2 src/tape2 src/disk2 src/disk3 src/zero lab:dst/
+exit 0
+100644 7 1000000000 file
+100644 7 1000000000 file2
+20644 0 1000000000 tape
+20644 0 1000000000 tape2
+20644 0 1000000000 zero
+40755 4096 1000000000 .
+60644 0 1000000000 disk
+60644 0 1000000000 disk2
+60644 0 1000000000 disk3
+
+linked-devices-32
+rsync -rDH --protocol=32 --checksum-seed=1234567 src/disk src/file src/tape src/file2 src/tape2 src/disk2 src/disk3 src/zero lab:dst/
+exit 0
+100644 7 1000000000 file
+100644 7 1000000000 file2
+20644 0 1000000000 tape
+20644 0 1000000000 tape2
+20644 0 1000000000 zero
+40755 4096 1000000000 .
+60644 0 1000000000 disk
+60644 0 1000000000 disk2
+60644 0 1000000000 disk3
+
 numeric
 rsync -rog --numeric-ids --checksum-seed=1234567 lab:src/ dst/
 exit 0
@@ -795,6 +821,80 @@ exit 0
 relative
 rsync -rR --checksum-seed=1234567 src/./folder/deeper lab:dst/
 exit 0
+100600 5 1000000000 folder/deeper/four
+100644 0 1000000000 empty
+100644 2890 1000000000 one
+100644 3000 1000000000 folder/three
+100644 4 1111111111 two
+100644 5 1000000000 other/five
+100755 5 1000000000 Z
+120777 6 1000000000 folder/link
+40700 4096 1000000000 folder/deeper
+40755 4096 1000000000 .
+40755 4096 1000000000 folder
+40755 4096 1000000000 other
+
+relative-dot-29
+rsync -rR --protocol=29 --checksum-seed=1234567 ./folder/deeper other lab:../dst/
+exit 0
+100600 5 1000000000 folder/deeper/four
+100644 0 1000000000 empty
+100644 2890 1000000000 one
+100644 3000 1000000000 folder/three
+100644 4 1111111111 two
+100644 5 1000000000 other/five
+100755 5 1000000000 Z
+120777 6 1000000000 folder/link
+40700 4096 1000000000 folder/deeper
+40755 4096 1000000000 .
+40755 4096 1000000000 folder
+40755 4096 1000000000 other
+
+relative-dot-32
+rsync -rR --protocol=32 --checksum-seed=1234567 ./folder/deeper other lab:../dst/
+exit 0
+100600 5 1000000000 folder/deeper/four
+100644 0 1000000000 empty
+100644 2890 1000000000 one
+100644 3000 1000000000 folder/three
+100644 4 1111111111 two
+100644 5 1000000000 other/five
+100755 5 1000000000 Z
+120777 6 1000000000 folder/link
+40700 4096 1000000000 folder/deeper
+40755 4096 1000000000 .
+40755 4096 1000000000 folder
+40755 4096 1000000000 other
+
+relative-bare
+rsync -rR --no-implied-dirs --checksum-seed=1234567 src/./folder/deeper lab:dst/
+exit 0
+100600 5 1000000000 folder/deeper/four
+100644 0 1000000000 empty
+100644 2890 1000000000 one
+100644 3000 1000000000 folder/three
+100644 4 1111111111 two
+100644 5 1000000000 other/five
+100755 5 1000000000 Z
+120777 6 1000000000 folder/link
+40700 4096 1000000000 folder/deeper
+40755 4096 1000000000 .
+40755 4096 1000000000 folder
+40755 4096 1000000000 other
+
+accessed-28
+rsync -rtU --protocol=28 --checksum-seed=1234567 src/ lab:dst/
+exit 0
+100644 1 -5 old
+100644 1 0 zero
+100644 1 1000000000 nanos
+100644 1 4294967303 far
+40755 4096 1000000000 .
+40755 4096 1000000000 d
+
+warned
+rsync -rt --stderr=client --delete-before --max-delete=1 --checksum-seed=1234567 src/ lab:dst/
+exit 25
 100600 5 1000000000 folder/deeper/four
 100644 0 1000000000 empty
 100644 2890 1000000000 one

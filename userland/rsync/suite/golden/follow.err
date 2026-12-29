@@ -1,0 +1,2 @@
+symlink has no referent: "/work/in/nowhere"
+rsync error: some files/attrs were not transferred (see previous errors) (code 23) at main.c(1394) [sender=3.5.0]

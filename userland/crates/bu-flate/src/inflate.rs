@@ -839,7 +839,7 @@ impl Unpacker {
         Ok(out)
     }
     /// The same for an output, which also gets what comes before an error.
-    pub(super) fn unpack_to(
+    pub fn unpack_to(
         &mut self,
         part: &[u8],
         out: &mut dyn Write,

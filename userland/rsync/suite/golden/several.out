@@ -1,0 +1,12 @@
+created directory new
+cd+++++++++ ./
+>f+++++++++ README
+>f+++++++++ a b.txt
+>f+++++++++ guide.txt
+cd+++++++++ docs/
+>f+++++++++ docs/a b.txt
+>f+++++++++ docs/guide.txt
+cd+++++++++ docs/old/
+>f+++++++++ docs/old/notes
+cd+++++++++ old/
+>f+++++++++ old/notes

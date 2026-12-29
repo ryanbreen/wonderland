@@ -1,0 +1,2 @@
+{prog}: [Receiver] mkdir "/work/a/b/c" failed: No such file or directory (2)
+rsync error: error in file IO (code 11) at main.c(808) [Receiver=3.5.0]

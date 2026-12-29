@@ -5,6 +5,9 @@ pub mod block;
 mod checksum;
 mod chain;
 mod fast;
+mod small;
+
+pub use small::Blocks;
 
 use checksum::Hash;
 use std::{
