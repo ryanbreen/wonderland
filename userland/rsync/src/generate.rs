@@ -1644,7 +1644,14 @@ impl Generator<'_> {
             Some(old) if waited && old.kind() != file.kind() => item::NEW,
             Some(old) => self.place.differs(&here, file, extra, old) & !item::XATTR | if self.o.times { 0 } else { item::TIME },
             _ => match found {
-                Some(found) if self.o.other == Some(Other::Link) && !found.is_exact() => item::NEW,
+                Some(found) if self.o.other == Some(Other::Link) => {
+                    // In a dry run the first one is still in the other folder only.
+                    let first = there.or_else(|| self.place.look(&self.place.elsewhere(found.n, &to)).ok().flatten());
+                    match found.is_exact() && first.is_some_and(|first| found.look.is_same(&first)) {
+                        true => found.flags | if self.o.times { 0 } else { item::TIME },
+                        false => item::NEW,
+                    }
+                }
                 Some(found) => found.flags | if self.o.times { 0 } else { item::TIME },
                 None => item::NEW,
             },

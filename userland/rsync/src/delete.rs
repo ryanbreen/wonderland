@@ -199,7 +199,7 @@ impl Generator<'_> {
         }
         if !empty {
             self.skipped += u64::from(!first && self.is_enough());
-            if !first {
+            if !first && !self.is_enough() {
                 // The original says it twice of such a folder.
                 self.is_full(name);
             }
