@@ -346,11 +346,13 @@ the size of the file.
 .B \-\-inplace
 Write into the file that is there, for a large file on a full disk, or for a
 file system with snapshots. If it is interrupted, the file is partly old and
-partly new.
+partly new. All hard links to the file change with it, so do not use this if
+some of them are to become different files.
 .TP
 .B \-\-append
 A file that is shorter at the destination gets the rest at its end. What is
-there is not looked at. Files that are as long or longer are left alone.
+there is not looked at, so \-\-remove\-source\-files does not go well with it.
+Files that are as long or longer are left alone.
 .TP
 .B \-\-append\-verify
 The same, but the sum of the whole file is compared, and the file is sent again
@@ -835,7 +837,8 @@ folder. Symbolic links below that folder are not followed.
 .IP \(bu 2
 These keep a file that the original loses: \-u with \-H leaves each name alone
 that is newer, \-b also keeps the old file when \-\-link\-dest,
-\-\-copy\-dest, or \-\-compare\-dest has the new one, \-\-delete\-delay deletes
+\-\-copy\-dest, or \-\-compare\-dest has the new one, \-\-append with \-H leaves
+each name alone that is as long already, \-\-delete\-delay deletes
 nothing after an error of reading, and \-\-remove\-source\-files leaves a file
 whose attributes could not be set, or that only the folder of \-\-compare\-dest
 has. A backup does not take the place of a folder that is not empty.

@@ -176,15 +176,23 @@ def lost(before, after, opts, src):
             older = backs and any(there + suffix == name or f"{folder}/{there}{suffix}" == name for there in
                                   (path[4:] for path in before if path.startswith("dst/")))
             # So does one that is where a folder for backups has to be.
-            in_way = backs and folder and any(path.startswith(f"dst/{name[len(folder) + 1:]}/") for path in before if name.startswith(folder + "/"))
+            ways = [way[len(folder) + 1:] for way in (here, name) if folder and way.startswith(folder + "/")]
+            in_way = backs and any(path.startswith(f"dst/{way}/") for path in before for way in ways)
             if older or in_way or name.split("/")[-2:-1] == [".part"] or here == name:
                 continue
             kind = src.get(name, ("",))[0]
-            replaced = kind == "f" and (partly or after.get("dst/" + name) == before.get("src/" + name))
+            now, wanted = after.get("dst/" + name), before.get("src/" + name)
+            # What the folder of --compare-dest has needs no place here.
+            elsewhere = has(opts, "--compare-dest") and now is None and before.get("other0/" + name) == wanted
+            replaced = kind == "f" and (partly or now == wanted or elsewhere)
             parts = name.split("/")
             gives_way = any(src.get("/".join(parts[:i]), "d")[0] != "d" for i in range(1, len(parts)))
             if not backs and (replaced or kind not in ("f", "") or gives_way or deletes and not kind or partly and twice[data] > 1):
                 continue
+        elif "--append" in opts or "--inplace" in opts and any(n > 1 for n in twice.values()):
+            # It is not looked at whether the old file is the beginning of the new one, or has a further name whose
+            # new content is another.
+            continue
         out.append(path)
     return out
 

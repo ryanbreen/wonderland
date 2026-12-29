@@ -95,6 +95,17 @@ fn an_aborted_run_is_no_success_and_its_words_are_plain() {
     assert!(status > 0 && !said.contains('\x1b') && said.contains("[2J"), "{status}: {said:?}");
 }
 
+/// Two names of one link take the target from one entry.
+#[test]
+fn the_target_of_a_link_is_changed_once() {
+    let lab = Lab::new("munged");
+    let script = ["entry name=b mode=0120777 target=x link=-1", "entry name=a mode=0120777 target=x link=0", "end"];
+    let (_, said) = pull(&lab, &script, &["-aH", "--no-i-r", "--munge-links"]);
+    for name in ["dst/a", "dst/b"] {
+        assert_eq!(fs::read_link(lab.0.join(name)).ok().as_deref(), Some(Path::new("/rsyncd-munged/x")), "{said}");
+    }
+}
+
 #[test]
 fn a_host_is_no_option_of_ssh() {
     let lab = Lab::new("host");

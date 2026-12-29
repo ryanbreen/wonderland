@@ -300,10 +300,10 @@ An option that can be turned off has a second form with `--no-` ahead of its nam
   The size of the parts that are compared, up to 128K. Without it, it depends on the size of the file.
 
 - **`--inplace`**\
-  Write into the file that is there, for a large file on a full disk, or for a file system with snapshots. If it is interrupted, the file is partly old and partly new.
+  Write into the file that is there, for a large file on a full disk, or for a file system with snapshots. If it is interrupted, the file is partly old and partly new. All hard links to the file change with it, so do not use this if some of them are to become different files.
 
 - **`--append`**\
-  A file that is shorter at the destination gets the rest at its end. What is there is not looked at. Files that are as long or longer are left alone.
+  A file that is shorter at the destination gets the rest at its end. What is there is not looked at, so `--remove-source-files` does not go well with it. Files that are as long or longer are left alone.
 
 - **`--append-verify`**\
   The same, but the sum of the whole file is compared, and the file is sent again if it is wrong.
@@ -581,7 +581,7 @@ If ssh fails, its status is that of rsync: 255 when there is no connection, and 
 - `-A` and `-X` need protocol 30, and so does `-y` with `--protocol=28` or less, in a copy on this computer. The original takes them.
 - `-S` with `--append`, and `-y` with `--append`, write the right contents. With the original the file is wrong.
 - `--link-dest` without `-p` does not change the mode of the file in the other folder. Symbolic links below that folder are not followed.
-- These keep a file that the original loses: `-u` with `-H` leaves each name alone that is newer, `-b` also keeps the old file when `--link-dest`, `--copy-dest`, or `--compare-dest` has the new one, `--delete-delay` deletes nothing after an error of reading, and `--remove-source-files` leaves a file whose attributes could not be set, or that only the folder of `--compare-dest` has. A backup does not take the place of a folder that is not empty.
+- These keep a file that the original loses: `-u` with `-H` leaves each name alone that is newer, `-b` also keeps the old file when `--link-dest`, `--copy-dest`, or `--compare-dest` has the new one, `--append` with `-H` leaves each name alone that is as long already, `--delete-delay` deletes nothing after an error of reading, and `--remove-source-files` leaves a file whose attributes could not be set, or that only the folder of `--compare-dest` has. A backup does not take the place of a folder that is not empty.
 - The folder of an option such as `--backup-dir` can be inside the destination. What the source has there under its name, and is no folder, is left out, with the status 23.
 - `--copy-devices` reads as much as the size that the device tells, and nothing of one that tells none.
 - `-H` with `--compare-dest` leaves out only the names that are in the other folder. The original can leave out the others of a group too.

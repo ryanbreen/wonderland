@@ -352,9 +352,15 @@ impl<'a> Receiver<'a> {
             if entry.gid != 0 || entry.group.is_some() {
                 self.learn(false, entry.gid, entry.group.as_deref());
             }
-            let lost = !self.convert(&mut entry);
+            // What a further link to a file took from the first one was changed for this side already.
+            let taken = a.protocol >= 30 && entry.flags & (flag::LINKED | flag::FIRST_LINK) == flag::LINKED
+                && entry.link.is_some_and(|(_, first)| first >= i64::from(start));
+            if taken && self.o.munge_links {
+                entry.target = entry.target.strip_prefix(MUNGED).unwrap_or(&entry.target).into();
+            }
+            let lost = !self.convert(&mut entry, taken);
             let takes = self.takes(&entry, files.own.as_ref().map(|(name, _)| &name[..]))?;
-            if !self.o.server && !self.o.chmod.is_empty() {
+            if !self.o.server && !self.o.chmod.is_empty() && !taken {
                 entry.mode = self.o.chmod.of(entry.mode);
             }
             if self.o.munge_links && entry.kind() == list::LINK {
@@ -402,8 +408,9 @@ impl<'a> Receiver<'a> {
         self.lists.push_back(files.clone());
         Ok(files)
     }
-    /// Bring the names of an entry in the character set of this side. One that cannot be is left out.
-    fn convert(&self, entry: &mut Entry) -> bool {
+    /// Bring the names of an entry in the character set of this side. One that cannot be is left out. Its target
+    /// can be TAKEN from an entry that has it so already.
+    fn convert(&self, entry: &mut Entry, taken: bool) -> bool {
         let Some(convert) = self.o.convert else { return true };
         let failed = |what: &str, why: &str| {
             self.say.io_error.fetch_or(IO_ANY, Relaxed);
@@ -417,7 +424,7 @@ impl<'a> Receiver<'a> {
                 return false;
             }
         }
-        if entry.kind() == list::LINK && self.a.protocol >= 30 {
+        if entry.kind() == list::LINK && self.a.protocol >= 30 && !taken {
             match convert.here(&entry.target) {
                 Ok(target) => entry.target = target.into(),
                 Err(why) => {
