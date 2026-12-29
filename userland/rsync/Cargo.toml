@@ -9,6 +9,7 @@ publish.workspace = true
 bu-acl = { path = "../crates/bu-acl" }
 bu-bytes = { path = "../crates/bu-bytes" }
 bu-flate = { path = "../crates/bu-flate" }
+bu-locale = { path = "../crates/bu-locale" }
 bu-lz4 = { path = "../crates/bu-lz4" }
 bu-rsync = { path = "../crates/bu-rsync" }
 bu-sys = { path = "../crates/bu-sys" }

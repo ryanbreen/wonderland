@@ -2,6 +2,7 @@
 //! links, and asks the sender for files. It alone sends to the sender.
 use crate::{
     attrs::Look,
+    convert,
     files::{mark, Extra, File, Files},
     info,
     link::{lock, In, Out, Stop},
@@ -206,6 +207,21 @@ fn generate<'a>(
     let (tree, single, made) = place::find(o, say, dest, &first, one)?;
     let mut place = Place::new(o, say, tree, ROLE, single);
     place.made = made || place.single.is_some() && first.items[0].is_folder();
+    if let Some(temp) = &o.temp_dir {
+        let known = match temp.starts_with(b"/") {
+            true => std::fs::metadata(crate::tree::path(temp)).map(|there| there.is_dir()),
+            false => place.tree.folder(temp).map(|_| true),
+        };
+        let wrong = match known {
+            Ok(true) => None,
+            Err(e) if e.kind() == io::ErrorKind::NotFound && !(place.tree.empty && !temp.starts_with(b"/")) => Some(("does not exist", "main.c(1056)")),
+            Err(e) if e.kind() != io::ErrorKind::NotADirectory => None,
+            _ => Some(("is not a directory", "main.c(1052)")),
+        };
+        if let Some((what, at)) = wrong {
+            return Err(Quit::usage(format!("The temp-dir {what}: {}", Shown(temp)), at).of("Receiver"));
+        }
+    }
     let other = place.again("receiver").map_err(|e| Quit::saying(11, "main.c(855)", bu_sys::errno::reason(&e)))?;
     let _ = places.send(other);
     let mut it = Generator {
@@ -503,11 +519,10 @@ impl Generator<'_> {
         if let (true, Some((name, file))) = (self.parts, files.own.as_ref().filter(|(name, _)| self.blocked.contains(name))) {
             self.delete_in(&files, name, file)?;
         }
-        let mut number = files.folders;
+        let mut numbers = files.numbers(files.folders).into_iter().peekable();
         for (at, file) in files.items.iter().enumerate() {
-            let index = files.start + at as i32;
-            let folder = number;
-            number += usize::from(file.is_folder());
+            let index = files.index(at);
+            let folder = numbers.next_if(|(place, _)| *place == at).map_or(0, |(_, number)| number);
             if file.has(mark::DOUBLE) {
                 continue;
             }
@@ -646,7 +661,7 @@ impl Generator<'_> {
             sent.write(w, index);
             w.short(flags);
             if let Some(name) = linked {
-                w.string(name);
+                w.string(&convert::out(o.convert, name.to_vec()));
             }
             if wants {
                 numbers(w, &wanted);
@@ -789,11 +804,11 @@ impl Generator<'_> {
                 self.delete_in(files, name, file)?;
             }
             self.tell(index, name, file, extra, flags, None)?;
-        } else if top && index == files.start {
+        } else if top && files.place(index) == Some(0) {
             if there {
                 self.delete_in(files, name, file)?;
             }
-            self.tell(index - 1, name, file, extra, flags, None)?;
+            self.tell(files.start - 1, name, file, extra, flags, None)?;
         }
         Ok(())
     }
@@ -1216,6 +1231,9 @@ impl Generator<'_> {
         let (o, a) = (self.o, self.a);
         let here = self.place.here(name);
         let mut own = look.filter(|look| look.is_file());
+        if o.append > 0 && !again && own.is_some_and(|own| own.size >= file.size) {
+            return Ok(());
+        }
         if o.backup && o.inplace && own.is_some() && !o.dry && !again {
             self.place.copy_backup(&here);
         }
@@ -1249,9 +1267,6 @@ impl Generator<'_> {
                 }
             }
             None => flags |= item::NEW,
-        }
-        if o.append > 0 && !again && own.is_some_and(|own| own.size >= file.size) {
-            return Ok(());
         }
         if !o.dry && o.is_relative() && own.is_none() && self.place.tree.folder(Tree::split(&here).0).is_err() {
             let _ = self.make_above(&here);
@@ -1408,7 +1423,7 @@ impl Generator<'_> {
             return Ok(());
         };
         let files = files.clone();
-        let file = &files.items[(index - files.start) as usize];
+        let Some(file) = files.place(index).map(|at| &files.items[at]) else { return Ok(()) };
         let extra = files.extra(file).cloned().unwrap_or_default();
         let name = files.name(file);
         let here = self.place.here(&name);
@@ -1501,7 +1516,7 @@ impl Generator<'_> {
     }
     fn find(&self, index: i32) -> Option<(Arc<Files>, usize)> {
         let files = self.lists.iter().map(|work| &work.files).find(|files| (files.start..files.end()).contains(&index))?;
-        Some((files.clone(), (index - files.start) as usize))
+        Some((files.clone(), files.place(index)?))
     }
     /// Another name of the group has to bring the data.
     fn next_of_group(&mut self, index: i32) -> Result<(), Quit> {
@@ -1619,7 +1634,7 @@ impl Generator<'_> {
     fn put_in_place(&mut self) -> Result<(), Quit> {
         let Some(files) = self.whole.clone() else { return Ok(()) };
         for index in std::mem::take(&mut self.later) {
-            let name = files.name(&files.items[(index - files.start) as usize]);
+            let Some(name) = files.place(index).map(|at| files.name(&files.items[at])) else { continue };
             let here = self.place.here(&name);
             let Some(kept) = self.place.partial(&here) else { continue };
             if self.place.arrive(&kept, &here) {

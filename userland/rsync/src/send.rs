@@ -1,6 +1,7 @@
 //! The sender: it lists what there is, and answers the receiver's questions with data.
 use crate::{
     attrs,
+    convert,
     delta::{self, Hits, Part, Sums, PIECE},
     files::{mark, Files},
     info,
@@ -47,7 +48,7 @@ pub fn run(
     let told = told && (o.takes_folders() || o.files_from.is_some());
     say.log(b"building file list");
     if told && parts {
-        say.line("sending incremental file list");
+        say.show(b"sending incremental file list\n");
     } else if told {
         say.list("building file list ... ", o.info[info::FLIST] > 1 || o.progress);
     }
@@ -290,7 +291,7 @@ impl Sender<'_, '_> {
             let at = index - files.start;
             match at {
                 -1 => Some(None),
-                0.. if index < files.end() => Some(Some(at as usize)),
+                0.. => Some(Some(files.place(index)?)),
                 _ => None,
             }
         };
@@ -402,13 +403,14 @@ impl Sender<'_, '_> {
         if file.is_folder() {
             line_name.push(b'/');
         }
+        let linked = convert::here(o.convert, asked.name.clone());
         let mut line = Line {
             file: Some(&file),
             flags: asked.flags,
             name: &line_name,
             source: shown.as_deref().unwrap_or_default(),
             target: &extra.target,
-            linked: (asked.flags & item::LOCAL != 0 && asked.flags & item::NAMED != 0).then_some(&asked.name[..]),
+            linked: (asked.flags & item::LOCAL != 0 && asked.flags & item::NAMED != 0).then_some(&linked[..]),
             sum: b"",
             crossed: 0,
             sums: 0,

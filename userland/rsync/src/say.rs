@@ -134,8 +134,10 @@ pub struct Say {
     out: Mutex<Vec<u8>>,
     /// The other side, once there are frames.
     wire: OnceLock<Out>,
-    log: Option<Mutex<File>>,
+    log: OnceLock<Mutex<File>>,
     pub io_error: AtomicU32,
+    /// The receiver has left out names that it could not convert.
+    pub lost_names: AtomicBool,
     /// The last line that was shown has no end yet.
     open: AtomicBool,
     /// Something was not copied.
@@ -156,18 +158,28 @@ impl Say {
             lines: tty && o.outbuf.is_none() || o.outbuf == Some(b'L'),
             out: Mutex::default(),
             wire: OnceLock::new(),
-            log: None,
+            log: OnceLock::new(),
             io_error: AtomicU32::new(0),
+            lost_names: AtomicBool::new(false),
             open: AtomicBool::new(false),
             failed: AtomicU32::new(0),
             counts: AtomicU32::new(0),
         }
     }
-    pub fn log_to(&mut self, file: File) {
-        self.log = Some(Mutex::new(file));
+    /// Open the log file of the user, or say why it cannot be.
+    pub fn log_to(&self, name: &[u8]) {
+        match crate::trust::open(name, crate::trust::Want::Log) {
+            Ok(file) => drop(self.log.set(Mutex::new(file))),
+            Err(e) => {
+                let reason = bu_sys::errno::reason(&e);
+                let role = if self.server { "server" } else { "client" };
+                self.error(format!("rsync: [{role}] failed to open log-file {}: {reason} ({})\n", Shown(name), e.raw_os_error().unwrap_or(0)).as_bytes());
+                self.error(b"Ignoring \"log file\" setting.\n");
+            }
+        }
     }
     pub fn has_log(&self) -> bool {
-        self.log.is_some()
+        self.log.get().is_some()
     }
     pub fn connect(&self, wire: Out) {
         let _ = self.wire.set(wire);
@@ -281,7 +293,7 @@ impl Say {
     }
     /// A line of the log file, with the time and the number of the process.
     pub fn log(&self, bytes: &[u8]) {
-        let Some(log) = &self.log else { return };
+        let Some(log) = self.log.get() else { return };
         let mut line = crate::time::log_stamp().into_bytes();
         line.extend_from_slice(bytes.strip_suffix(b"\n").unwrap_or(bytes));
         line.push(b'\n');

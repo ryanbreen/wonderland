@@ -45,8 +45,23 @@ pub fn signal() -> Option<i32> {
 }
 /// What all threads of a side share to end together.
 #[derive(Clone, Default)]
-pub struct Stop(Arc<AtomicBool>);
+pub struct Stop(Arc<AtomicBool>, Option<i64>);
 impl Stop {
+    /// It ends by itself at the time UNTIL, for --stop-after and --stop-at.
+    pub fn at(until: Option<i64>) -> Self {
+        Self(Arc::default(), until)
+    }
+    /// The same for a thread that does not look at the time.
+    pub fn other(&self) -> Self {
+        Self(self.0.clone(), None)
+    }
+    /// Whether that time has come. It is told once.
+    fn late(&self) -> Result<(), Quit> {
+        if self.1.is_some_and(|until| crate::time::now() >= until) && !self.0.swap(true, Relaxed) {
+            return Err(Quit::saying(30, "io.c(927)", "stopping at requested limit"));
+        }
+        Ok(())
+    }
     pub fn set(&self) {
         self.0.store(true, Relaxed);
     }
@@ -54,6 +69,7 @@ impl Stop {
         if signal().is_some() {
             return Err(Quit::new(20, "rsync.c(730)"));
         }
+        self.late()?;
         if self.0.load(Relaxed) {
             // Another thread has said why.
             return Err(Quit { code: 12, told: true, ..Quit::default() });
@@ -217,6 +233,7 @@ impl Out {
             };
             std::mem::replace(&mut waiting.bytes, spare)
         };
+        self.0.stop.late()?;
         self.0.wrote.fetch_add(bytes.len() as u64, Relaxed);
         self.slow_down(bytes.len());
         let lost = |error: &io::Error| {

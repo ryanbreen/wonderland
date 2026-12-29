@@ -247,7 +247,9 @@ pub fn arguments(o: &Options, pull: bool, paths: &[Vec<u8>], quote: impl Fn(&[u8
     flag(&mut rest, list && !o.is_relative(), "--no-relative");
     if let Some(iconv) = &o.iconv {
         let theirs = iconv.splitn(2, |b| *b == b',').nth(1).unwrap_or(iconv);
-        value(&mut rest, "--iconv", Some(theirs.to_vec()));
+        // What converts the arguments cannot be one of them.
+        let list = if o.secluded == Some(true) { &mut first } else { &mut rest };
+        value(list, "--iconv", Some(theirs.to_vec()));
     }
     rest.extend(o.extra.iter().map(|option| quote(option, false)));
     rest.push(b".".to_vec());

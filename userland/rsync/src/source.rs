@@ -1,6 +1,7 @@
 //! What the sender has: the files that were named and those below them, and the lists that tell of them.
 use crate::{
     attrs::{self, Look},
+    convert,
     files::{mark, Files},
     ids,
     info,
@@ -310,7 +311,13 @@ impl<'a> Source<'a> {
         // The folders on the way are listed only if the end of it is.
         let with_way = !self.o.no_implied || self.a.protocol >= 30;
         let there = |found: Option<io::Result<Look>>| found.is_some_and(|found| found.is_ok());
-        if with_way && parts.len() > 1 && (self.o.delete_missing || there(self.look(root, &name, true))) {
+        let is_there = self.o.delete_missing || there(self.look(root, &name, true));
+        if !is_there {
+            // The folder that it would be in may have no list, so what is wrong is told with the first one.
+            wanted.push(Wanted { root, name, implied: false, contents: false });
+            return Ok(());
+        }
+        if with_way && parts.len() > 1 {
             let folder = matches!(self.look(root, &name, true), Some(Ok(look)) if look.is_folder());
             if self.takes(root, None, &name, folder) {
                 for end in 1..parts.len() {
@@ -553,6 +560,20 @@ impl<'a> Source<'a> {
                 }
             }
         }
+        if let Some(convert) = o.convert {
+            let full = || convert::shown(&absolute(&self.roots[usize::from(root)].tree.full(name)), o.server);
+            let what = match (convert.out(name), convert.out(&e.target)) {
+                (Err(why), _) => Some((format!("filename: {}", convert::shown(name, o.server)), why)),
+                (_, Err(why)) if e.kind() == list::LINK && a.protocol >= 30 => Some((format!("symlink data for: \"{}\"", full()), why)),
+                _ => None,
+            };
+            if let Some((what, why)) = what {
+                self.failed(IO_ANY);
+                self.say.error(format!("[sender] cannot convert {what} ({why})\n").as_bytes());
+                return Ok(None);
+            }
+        }
+        let tree = &mut self.roots[usize::from(root)].tree;
         if o.checksum && e.kind() == list::FILE {
             let sum = open(tree, name, o).and_then(|file| content_sum(a.list_sum, file));
             e.sum = sum.unwrap_or_default();
@@ -637,7 +658,17 @@ impl<'a> Source<'a> {
     fn write(&mut self, e: &Entry, root: u16, files: &mut Files) {
         let (a, start) = (self.a, files.start);
         let writer = &mut self.writer;
-        self.out.put(|w| writer.write(w, a, start, e));
+        match self.o.convert {
+            None => self.out.put(|w| writer.write(w, a, start, e)),
+            Some(convert) => {
+                let mut e = e.clone();
+                e.name = convert::out(Some(convert), e.name);
+                if a.protocol >= 30 {
+                    e.target = convert::out(Some(convert), e.target);
+                }
+                self.out.put(|w| writer.write(w, a, start, &e));
+            }
+        }
         self.say.count(files.items.len());
         let file = files.add(e);
         file.root = root;
@@ -652,19 +683,20 @@ impl<'a> Source<'a> {
         if !self.out.put(|w| Lists::end(w, a, told)) {
             self.out.message(kind::IO_ERROR, &error.to_le_bytes());
         }
-        files.sort(a.protocol);
+        files.sort(a.protocol, self.o.convert.is_some());
         self.last_end = files.end();
         files.ahead = self.count;
         self.count += files.items.len();
         self.waiting += files.items.len();
         let mut pending: Vec<Pending> = Vec::new();
+        let mut numbers = files.numbers(self.folders).into_iter();
         for (i, file) in files.items.iter().enumerate() {
             (self.listed)(file);
             self.size += if file.is_file() || file.is_link() { file.size.max(0) as u64 } else { 0 };
             if !file.is_folder() {
                 continue;
             }
-            let number = self.folders;
+            let number = numbers.next().map_or(0, |(_, number)| number);
             self.folders += 1;
             let top = files.base(file) == b"." && files.dir(file).is_empty();
             if !self.parts || top {

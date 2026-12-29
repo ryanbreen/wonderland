@@ -7,7 +7,7 @@ use crate::{
     say::Say,
     time,
 };
-use bu_rsync::list;
+use bu_rsync::{list, plan::Agreed};
 use std::time::Instant;
 
 /// The bits of an item's flags.
@@ -125,6 +125,14 @@ impl Report {
             copied: 0,
         }
     }
+    /// What a server puts in its own log file. It shows nothing itself.
+    pub fn of_server(o: &Options, a: &Agreed, sends: bool) -> Self {
+        let mut it = Self::new(o, sends, true, !o.dry);
+        (it.format, it.names, it.deletions, it.progress, it.late) = (None, 0, 0, 0, false);
+        it.agreed(a.protocol);
+        it.sum_size = a.sum.size();
+        it
+    }
     /// What there is to tell of depends on the PROTOCOL.
     pub fn agreed(&mut self, protocol: i32) {
         self.old = protocol < 29;
@@ -139,13 +147,13 @@ impl Report {
         self.close(say);
         match &self.format {
             Some(format) if has(Some(format), b'i') || has(Some(format), b'o') => {
-                say.show(&self.text(format, &line, say));
+                say.show(&self.text(format, &line, &|name| say.name(name).into_owned()));
             }
             None if self.deletions == 0 => {}
             _ => say.show(&[b"deleting ", &shown[..], b"\n"].concat()),
         }
         if let Some(format) = &self.log {
-            say.log(&self.text(format, &line, say));
+            self.log(format, &line, say);
         }
     }
     /// Whether an item with FLAGS is worth a line for the user.
@@ -173,7 +181,7 @@ impl Report {
             self.close(say);
         }
         match &self.format {
-            Some(format) if !self.late => say.show(&self.text(format, line, say)),
+            Some(format) if !self.late => say.show(&self.text(format, line, &|name| say.name(name).into_owned())),
             Some(_) if self.progress == 1 && line.flags & item::DATA != 0 => {
                 say.show(&[&say.name(line.name)[..], b"\n"].concat());
             }
@@ -186,12 +194,18 @@ impl Report {
         if self.late && self.tells(file, line) {
             self.close(say);
             if let Some(format) = &self.format {
-                say.show(&self.text(format, line, say));
+                say.show(&self.text(format, line, &|name| say.name(name).into_owned()));
             }
         }
-        if let Some(format) = self.log.as_ref().filter(|_| self.tells(file, line)) {
-            say.log(&self.text(format, line, say));
+        if let Some(format) = self.log.as_ref().filter(|format| {
+            line.flags & item::DATA != 0 || has(Some(format), b'i') && self.tells(file, line)
+        }) {
+            self.log(format, line, say);
         }
+    }
+    /// In the log file bytes that are no text stay as they are.
+    fn log(&self, format: &[u8], line: &Line<'_>, say: &Say) {
+        say.log(&self.text(format, line, &|name| crate::say::shown(name, true).into_owned()));
     }
     fn count(&mut self, file: &File, flags: u16) {
         let stats = &mut self.stats;
@@ -241,7 +255,7 @@ impl Report {
         }
         out
     }
-    fn text(&self, format: &[u8], line: &Line<'_>, say: &Say) -> Vec<u8> {
+    fn text(&self, format: &[u8], line: &Line<'_>, shown: &dyn Fn(&[u8]) -> Vec<u8>) -> Vec<u8> {
         let mut out = Vec::new();
         let mut at = 0;
         while at < format.len() {
@@ -263,7 +277,7 @@ impl Report {
                 width = (width * 10 + usize::from(digit - b'0')).min(1000);
                 at += 1;
             }
-            let value = format.get(at).and_then(|letter| self.escape(*letter, line, say, level));
+            let value = format.get(at).and_then(|letter| self.escape(*letter, line, shown, level));
             let Some(value) = value else {
                 // It stands there as it was written.
                 out.extend_from_slice(&format[start..at]);
@@ -282,7 +296,7 @@ impl Report {
         out.push(b'\n');
         out
     }
-    fn escape(&self, letter: u8, line: &Line<'_>, say: &Say, level: u8) -> Option<Vec<u8>> {
+    fn escape(&self, letter: u8, line: &Line<'_>, shown: &dyn Fn(&[u8]) -> Vec<u8>, level: u8) -> Option<Vec<u8>> {
         let number = |n: i64| human(n, level).into_bytes();
         let file = line.file;
         Some(match letter {
@@ -290,12 +304,12 @@ impl Report {
                 Some(file) => self.changes(file, line.flags).to_vec(),
                 None => b"*deleting  ".to_vec(),
             },
-            b'n' => say.name(line.name).into_owned(),
-            b'f' => say.name(line.source).into_owned(),
+            b'n' => shown(line.name),
+            b'f' => shown(line.source),
             b'L' => match (line.linked.filter(|name| !name.is_empty()), file) {
-                (Some(name), _) => [b" => ", &say.name(name)[..]].concat(),
+                (Some(name), _) => [b" => ", &shown(name)[..]].concat(),
                 (None, Some(file)) if file.is_link() && !line.target.is_empty() => {
-                    [b" -> ", &say.name(line.target)[..]].concat()
+                    [b" -> ", &shown(line.target)[..]].concat()
                 }
                 _ => Vec::new(),
             },
@@ -442,10 +456,14 @@ impl Report {
             let speedup = human_part(s.size as f64 / all.max(1) as f64, self.level);
             let dry = if o.dry { " (DRY RUN)" } else { "" };
             say.line(format!("total size is {}  speedup is {speedup}{dry}", number(s.size)));
-        } else if say.has_log() {
-            let (sent, read) = (s.written, s.read);
-            say.log(format!("sent {sent} bytes  received {read} bytes  total size {}", s.size).as_bytes());
+        } else {
+            self.log_end(say);
         }
+    }
+    /// The last line of a log file.
+    pub fn log_end(&self, say: &Say) {
+        let s = &self.stats;
+        say.log(format!("sent {} bytes  received {} bytes  total size {}", s.written, s.read, s.size).as_bytes());
     }
 }
 

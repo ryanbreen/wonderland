@@ -776,8 +776,25 @@ pub fn find(
         if o.mkpath {
             crate::trust::way(cut).map_err(|e| failed(3, "main.c(826)", "change_dir#2", &full, &e))?;
             let parent = if many || slash { cut } else { Tree::split(cut).0 };
-            if !o.dry && !parent.is_empty() {
+            let ends = parent.iter().enumerate().filter(|(at, b)| **b == b'/' && *at > 0 && parent[at - 1] != b'/').map(|(at, _)| at);
+            let missing = |end: &usize| fs::metadata(path(&parent[..*end])).is_err();
+            let count = ends.chain([parent.len()]).filter(|end| *end > 0 && missing(end)).count();
+            if !o.dry && count > 0 {
                 fs::create_dir_all(path(parent)).map_err(|e| failed(11, "main.c(808)", "mkdir", &absolute(parent), &e))?;
+            }
+            if count > 0 && (o.info[info::NAME] > 0 || o.itemize > 0) {
+                let what = if count == 1 { "directory" } else { "directories" };
+                say.line(format_args!("created {count} {what} for {}", Shown(parent)));
+            }
+            if o.dry && !(many || slash) && count > 0 {
+                // Nothing is there, and the only file gets its name.
+                let mut tree = open(b"/", b"/".to_vec()).map_err(|e| failed(3, "main.c(855)", "change_dir#3", b"/", &e))?;
+                tree.empty = true;
+                return Ok((tree, Some(Tree::split(cut).1.to_vec()), false));
+            }
+            if !o.dry && (many || slash) {
+                let tree = open(cut, full.clone()).map_err(|e| failed(3, "main.c(826)", "change_dir#2", &full, &e))?;
+                return Ok((tree, None, false));
             }
         }
         if many || slash {

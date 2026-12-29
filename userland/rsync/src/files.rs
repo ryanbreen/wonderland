@@ -97,6 +97,10 @@ pub struct Files {
     sum: usize,
     /// The entries by folder and name.
     order: std::sync::OnceLock<Vec<u32>>,
+    /// With --iconv the index of an entry is its place as it was sent: the numbers of the entries in their
+    /// order, and their places in it by number. Both are empty if the two are the same.
+    sent: Vec<u32>,
+    places: Vec<u32>,
 }
 impl Files {
     pub fn new(start: i32, folder: usize, sum: usize) -> Self {
@@ -104,6 +108,25 @@ impl Files {
     }
     pub fn end(&self) -> i32 {
         self.start + self.items.len() as i32
+    }
+    /// The index of the entry at the place AT.
+    pub fn index(&self, at: usize) -> i32 {
+        self.start + self.sent.get(at).map_or(at as i32, |n| *n as i32)
+    }
+    /// The place of the entry with INDEX.
+    pub fn place(&self, index: i32) -> Option<usize> {
+        let n = usize::try_from(i64::from(index) - i64::from(self.start)).ok().filter(|n| *n < self.items.len())?;
+        Some(self.places.get(n).map_or(n, |at| *at as usize))
+    }
+    /// The numbers that the folders of the list have, by their places. The first one has the number FIRST.
+    pub fn numbers(&self, first: usize) -> Vec<(usize, usize)> {
+        let folders = (0..self.items.len()).map(|n| self.places.get(n).map_or(n, |at| *at as usize));
+        let folders = folders.filter(|at| self.items[*at].is_folder());
+        let mut numbers: Vec<_> = folders.enumerate().map(|(n, at)| (at, first + n)).collect();
+        if !self.places.is_empty() {
+            numbers.sort_unstable();
+        }
+        numbers
     }
     /// Add what ENTRY says, and give its record.
     pub fn add(&mut self, e: &Entry) -> &mut File {
@@ -291,10 +314,22 @@ impl Files {
             }
         }
     }
-    /// Bring the files in the order that both sides count them in, and mark those that came twice.
-    pub fn sort(&mut self, protocol: i32) {
+    /// Bring the files in the order that both sides count them in, and mark those that came twice. If names were
+    /// CONVERTED, they are counted as they were sent.
+    pub fn sort(&mut self, protocol: i32, converted: bool) {
         let mut items = std::mem::take(&mut self.items);
-        items.sort_by(|a, b| self.compare(protocol, a, b));
+        if converted {
+            let mut sent: Vec<u32> = (0..items.len() as u32).collect();
+            sent.sort_by(|a, b| self.compare(protocol, &items[*a as usize], &items[*b as usize]));
+            self.places = vec![0; items.len()];
+            for (at, n) in sent.iter().enumerate() {
+                self.places[*n as usize] = at as u32;
+            }
+            items = sent.iter().map(|n| items[*n as usize].clone()).collect();
+            self.sent = sent;
+        } else {
+            items.sort_by(|a, b| self.compare(protocol, a, b));
+        }
         for i in 1..items.len() {
             let (before, after) = items.split_at_mut(i);
             let (last, file) = (&before[i - 1], &mut after[0]);

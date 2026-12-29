@@ -5017,6 +5017,7 @@ dependencies = [
  "bu-acl",
  "bu-bytes",
  "bu-flate",
+ "bu-locale",
  "bu-lz4",
  "bu-rsync",
  "bu-sys",

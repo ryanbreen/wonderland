@@ -1,6 +1,7 @@
 //! The part of the receiver that reads: lists, what the sender says of each file, and the data of files.
 //! It never writes to the sender, so that this one can always go on.
 use crate::{
+    convert,
     attrs::Look,
     files::{mark, Extra, File, Files},
     ids::Map,
@@ -11,7 +12,7 @@ use crate::{
     place::Place,
     report::{item, Line, Report},
     rules::{Ask, Side},
-    say::{Quit, Say, Shown},
+    say::{IO_ANY, Quit, Say, Shown},
     source::{is_unsafe, MUNGED},
     tree::Tree,
 };
@@ -171,7 +172,7 @@ impl<'a> Receiver<'a> {
         let told = o.info[info::FLIST] > 0 && !o.server && (o.takes_folders() || o.files_from.is_some());
         self.say.log(b"receiving file list");
         if told && self.parts {
-            self.say.line("receiving incremental file list");
+            self.say.show(b"receiving incremental file list\n");
         } else if told {
             self.say.list("receiving file list ... ", o.info[info::FLIST] > 1 || o.progress);
         }
@@ -291,6 +292,7 @@ impl<'a> Receiver<'a> {
             if entry.gid != 0 || entry.group.is_some() {
                 self.learn(false, entry.gid, entry.group.as_deref());
             }
+            let lost = !self.convert(&mut entry);
             let takes = self.takes(&entry, files.own.as_ref().map(|(name, _)| &name[..]))?;
             if !self.o.server && !self.o.chmod.is_empty() {
                 entry.mode = self.o.chmod.of(entry.mode);
@@ -302,6 +304,10 @@ impl<'a> Receiver<'a> {
             if !takes {
                 file.marks |= mark::LEFT;
             }
+            if lost {
+                // It keeps its place in the count.
+                file.marks |= mark::DOUBLE;
+            }
             self.say.count(files.items.len());
         };
         self.say.io_error.fetch_or(error as u32, Relaxed);
@@ -309,15 +315,21 @@ impl<'a> Receiver<'a> {
             self.ids(from)?;
         }
         files.map_ids(self.o, &mut self.users, &mut self.groups);
-        files.sort(a.protocol);
+        files.sort(a.protocol, self.o.convert.is_some());
         if self.o.prune {
             let ask = Ask { side: Side::Receiver, root: b"", scope: None, dying: false, excluded: self.o.delete_excluded };
             files.prune(|name| self.o.rules.say(&ask, name, true) == Some(false));
         }
         (files.ahead, files.folders) = (self.count, self.folders.len());
         self.count += files.items.len();
-        for file in files.items.iter().filter(|file| file.is_folder() && self.parts) {
-            self.folders.push(Some((files.name(file), file.clone(), files.extra(file).cloned())));
+        if self.parts {
+            let first = self.folders.len();
+            let numbers = files.numbers(first);
+            self.folders.resize_with(first + numbers.len(), || None);
+            for (at, number) in numbers {
+                let file = &files.items[at];
+                self.folders[number] = Some((files.name(file), file.clone(), files.extra(file).cloned()));
+            }
         }
         if let Some(report) = &mut *lock(self.report) {
             report.stats.list_size += from.came() - before;
@@ -326,6 +338,32 @@ impl<'a> Receiver<'a> {
         let files = Arc::new(files);
         self.lists.push_back(files.clone());
         Ok(files)
+    }
+    /// Bring the names of an entry in the character set of this side. One that cannot be is left out.
+    fn convert(&self, entry: &mut Entry) -> bool {
+        let Some(convert) = self.o.convert else { return true };
+        let failed = |what: &str, why: &str| {
+            self.say.io_error.fetch_or(IO_ANY, Relaxed);
+            self.say.lost_names.store(true, Relaxed);
+            self.say.error(format!("[Receiver] cannot convert {what} ({why})\n").as_bytes());
+        };
+        match convert.here(&entry.name) {
+            Ok(name) => entry.name = name,
+            Err(why) => {
+                failed(&format!("filename: {}", convert::shown(&entry.name, self.o.server)), why);
+                return false;
+            }
+        }
+        if entry.kind() == list::LINK && self.a.protocol >= 30 {
+            match convert.here(&entry.target) {
+                Ok(target) => entry.target = target,
+                Err(why) => {
+                    failed(&format!("symlink data for: \"{}\"", Shown(&crate::source::absolute(&entry.name))), why);
+                    return false;
+                }
+            }
+        }
+        true
     }
     fn learn(&mut self, users: bool, id: u32, name: Option<&[u8]>) {
         let map = if users { &mut self.users } else { &mut self.groups };
@@ -420,7 +458,7 @@ impl<'a> Receiver<'a> {
             let at = index - files.start;
             match at {
                 -1 => Some((files.clone(), None)),
-                0.. if index < files.end() => Some((files.clone(), Some(at as usize))),
+                0.. => Some((files.clone(), Some(files.place(index)?))),
                 _ => None,
             }
         })
@@ -452,6 +490,11 @@ impl<'a> Receiver<'a> {
                 }
                 Ok(item)
             })?;
+            item.name = convert::here(o.convert, item.name);
+            // What is like a file is in the same folder.
+            if item.flags & item::BASE != 0 && item.base >= FUZZY && (item.name.contains(&b'/') || item.name == b"..") {
+                return Err(Quit::saying(2, "rsync.c(406)", format!("rsync: the sender names a file in another folder: {}", Shown(&item.name))));
+            }
         }
         let Some((files, at)) = self.find(index) else {
             return Err(Quit::saying(2, "rsync.c(406)", format!("rsync: the sender speaks of file {index}, which is not there")));

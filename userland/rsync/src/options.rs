@@ -1,5 +1,6 @@
 //! The options of the command line, as the user, or a client, gives them.
 use crate::{
+    time,
     ids, info,
     info::Info,
     modes::Modes,
@@ -171,8 +172,8 @@ pub struct Options {
     pub protocol: Option<i32>,
     pub bwlimit: Option<u64>,
     pub timeout: u64,
-    pub stop_after: Option<u64>,
-    pub stop_at: Option<Vec<u8>>,
+    /// When to stop, in seconds since 1970.
+    pub until: Option<i64>,
     pub max_alloc: Option<Vec<u8>>,
     pub max_alloc_given: bool,
 
@@ -186,6 +187,7 @@ pub struct Options {
     /// What a client asked for behind the `.` of -e, and --log-format.
     pub letters: Option<String>,
     pub iconv: Option<Vec<u8>>,
+    pub convert: Option<crate::convert::Convert>,
     /// No shell has looked at the paths, so this side finds what wildcards stand for.
     pub wild: bool,
     /// What a server was started with, if more comes with --secluded-args.
@@ -262,6 +264,9 @@ impl Options {
         let mut o = Self::default();
         let args: Vec<Vec<u8>> = args.collect();
         let first = args.clone();
+        if args.first().is_none_or(|arg| arg != b"--server") {
+            o.iconv = std::env::var_os("RSYNC_ICONV").map(std::os::unix::ffi::OsStringExt::into_vec).filter(|name| name != b"-" && !name.is_empty());
+        }
         o.take(args.into_iter())?;
         o.settle()?;
         if o.server && o.secluded == Some(true) {
@@ -659,12 +664,25 @@ impl Options {
                 self.bwlimit = Some((n as u64).div_ceil(1024)).filter(|n| *n > 0);
             }
             "stop-after" | "time-limit" => {
-                self.stop_after = std::str::from_utf8(&value).ok().and_then(|n| n.parse().ok()).filter(|n| *n > 0);
-                if self.stop_after.is_none() {
-                    return Err(usage(format!("rsync: invalid --{name} value: {}", Shown(&value))));
+                // What stands behind the digits does not count.
+                let blank = value.iter().take_while(|b| b.is_ascii_whitespace()).count();
+                let digits: Vec<u8> = value[blank..].iter().copied().take_while(u8::is_ascii_digit).take(11).collect();
+                let minutes = String::from_utf8_lossy(&digits).parse::<i64>().unwrap_or(0);
+                if minutes == 0 {
+                    return Err(usage(format!("rsync: invalid --stop-after value: {}", Shown(&value))));
                 }
+                self.until = Some(time::now() + minutes * 60);
             }
-            "stop-at" => self.stop_at = Some(value),
+            "stop-at" => {
+                let now = time::now();
+                let Some(until) = std::str::from_utf8(&value).ok().and_then(|text| time::next(text, now)) else {
+                    return Err(usage(format!("rsync: invalid --stop-at format: {}", Shown(&value))));
+                };
+                if until <= now {
+                    return Err(usage(format!("rsync: --stop-at time is not in the future: {}", Shown(&value))));
+                }
+                self.until = Some(until);
+            }
             "fsync" => self.fsync = true,
             "write-batch" | "only-write-batch" | "read-batch" => return Err(not_here(&format!("--{name}"))),
             "protocol" => self.protocol = Some(number()? as i32),
@@ -734,16 +752,6 @@ impl Options {
         }
         if self.compress > 1 && self.compress_choice.is_none() {
             self.compress_choice = Some("zlibx".into());
-        }
-        if !self.server {
-            for (given, option, what) in [
-                (self.contimeout, "contimeout", "connecting to"), (self.password_file, "password-file", "accessing"),
-            ] {
-                if given {
-                    let text = format!("The --{option} option may only be used when {what} an rsync daemon.");
-                    return Err(usage(text));
-                }
-            }
         }
         if self.sum_choice.as_ref().is_some_and(|name| name.split(',').next() == Some("none")) {
             self.whole = Some(true);

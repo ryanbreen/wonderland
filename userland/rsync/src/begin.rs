@@ -1,5 +1,6 @@
 //! The start of a conversation: what both sides agree on, and what the client tells ahead of the list.
 use crate::{
+    convert::{self, Convert},
     link::{In, Out},
     options::{Delete, Names, Options, Result},
     rules::{Rules, Side},
@@ -44,6 +45,15 @@ fn wire(o: &Options, pull: bool) -> plan::Options {
         remove_source: o.remove_source,
         ..plan::Options::default()
     }
+}
+
+/// Find the character set of --iconv. Without that option a client goes by the environment.
+pub fn convert(o: &mut Options) -> Result<()> {
+    if let Some(name) = &o.iconv {
+        let ours = name.split(|b| *b == b',').next().unwrap_or_default();
+        o.convert = Some(Convert::new(ours)?);
+    }
+    Ok(())
 }
 
 /// Look at the names that the options have for sums and compressions, ahead of all else.
@@ -246,22 +256,26 @@ pub fn names(file: &[u8], nul: bool, told: bool) -> Result<Vec<Vec<u8>>> {
     let names = bytes.split(ends).map(name).filter(|name| !name.is_empty());
     Ok(names.filter(|name| told || !matches!(name[0], b'#' | b';')).collect())
 }
+/// What converts the names of --files-from on their way: they are as they are without --secluded-args.
+pub fn named(o: &Options) -> Option<Convert> {
+    o.convert.filter(|_| o.secluded == Some(true))
+}
 /// Say the names to the side that has the files.
-pub fn tell_names(a: &Agreed, names: &[Vec<u8>], out: &Out) {
+pub fn tell_names(a: &Agreed, names: &[Vec<u8>], convert: Option<Convert>, out: &Out) {
     let framed = out.framed();
     if a.protocol < 31 {
         out.frames(false);
     }
     out.put(|w| {
         for name in names {
-            w.bytes(name);
+            w.bytes(&convert::out(convert, name.clone()));
             w.byte(0);
         }
         w.byte(0);
     });
     out.frames(framed);
 }
-pub fn hear_names(a: &Agreed, from: &mut In) -> Result<Vec<Vec<u8>>> {
+pub fn hear_names(a: &Agreed, convert: Option<Convert>, from: &mut In) -> Result<Vec<Vec<u8>>> {
     let framed = from.framed();
     if a.protocol < 31 {
         from.frames(false);
@@ -281,7 +295,7 @@ pub fn hear_names(a: &Agreed, from: &mut In) -> Result<Vec<Vec<u8>>> {
         if name.is_empty() {
             break;
         }
-        names.push(name);
+        names.push(convert::here(convert, name));
     }
     from.frames(framed);
     Ok(names)
@@ -309,10 +323,10 @@ pub fn own_rules(o: &mut Options) -> Result<()> {
     Ok(())
 }
 /// With --secluded-args the arguments go ahead of all else, each with a NUL behind it.
-pub fn seclude(out: &Out, args: &[Vec<u8>]) {
+pub fn seclude(out: &Out, args: Vec<Vec<u8>>, convert: Option<Convert>) {
     out.put(|w| {
-        for arg in std::iter::once(&b"rsync"[..]).chain(args.iter().map(|arg| &arg[..])) {
-            w.bytes(arg);
+        for arg in std::iter::once(b"rsync".to_vec()).chain(args.into_iter().map(|arg| convert::out(convert, arg))) {
+            w.bytes(&arg);
             w.byte(0);
         }
         w.byte(0);
@@ -340,7 +354,12 @@ pub fn secluded(from: &mut In, first: &[Vec<u8>]) -> Result<Options> {
     if !args.is_empty() {
         args.remove(0);
     }
-    let mut o = Options::read(first.iter().cloned().chain(args))?;
+    let mut o = Options::read(first.iter().cloned().chain(args.iter().cloned()))?;
+    convert(&mut o)?;
+    if o.convert.is_some() {
+        let args = args.into_iter().map(|arg| convert::here(o.convert, arg));
+        o = Options::read(first.iter().cloned().chain(args))?;
+    }
     o.wild = true;
     Ok(o)
 }

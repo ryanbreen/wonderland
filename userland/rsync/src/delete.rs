@@ -248,7 +248,12 @@ impl Generator<'_> {
     fn say_deleted(&self, name: &[u8], folder: bool) {
         let shown = if folder { [name, b"/"].concat() } else { name.to_vec() };
         if let Some(report) = &mut *lock(self.report) {
-            return report.deleted(self.say, &shown);
+            if !self.o.server || self.a.protocol >= 29 {
+                report.deleted(self.say, &shown);
+            }
+            if !self.o.server {
+                return;
+            }
         }
         if self.a.protocol >= 29 {
             let end: &[u8] = if folder { &[0] } else { &[] };

@@ -2,6 +2,7 @@
 //! rsync: copy files between folders and computers, and send only what differs.
 mod attrs;
 mod begin;
+mod convert;
 mod delete;
 mod delta;
 mod fake;
@@ -64,10 +65,11 @@ pub fn main(args: impl Iterator<Item = OsString>) -> ExitCode {
     let args: Vec<Vec<u8>> = args.skip(1).map(OsString::into_vec).collect();
     let none = Options::default();
     let first = Say::new(&none);
+    let role = if args.first().is_some_and(|arg| arg == b"--server") { "server" } else { "client" };
     let options = match Options::read(args.into_iter()) {
         Ok(options) => options,
         Err(quit) => {
-            first.end("client", &quit);
+            first.end(role, &quit);
             return ExitCode::from(quit.code);
         }
     };
@@ -100,7 +102,8 @@ fn server(o: Options) -> u8 {
         Ok(streams) => streams,
         Err(_) => return 14,
     };
-    serve(o, to, from, Stop::default(), false)
+    let stop = Stop::at(o.until);
+    serve(o, to, from, stop, false)
 }
 /// The end of a run: tell the other side of an error, and end the stream.
 fn close(out: &Out, protocol: i32, code: u8) {
@@ -121,7 +124,13 @@ fn serve(mut o: Options, to: To, from: From, stop: Stop, local: bool) -> u8 {
     let mut protocol = 0;
     let result = talk(o, &out, from, &say, &stop, &mut protocol);
     let code = match result {
-        Ok(()) => say.status(),
+        Ok(()) => {
+            let code = say.status();
+            if say.lost_names.load(std::sync::atomic::Ordering::Relaxed) && protocol >= 30 {
+                say.end("generator", &Quit::new(code, "main.c(1273)"));
+            }
+            code
+        }
         Err(quit) => {
             let quit = link::cause(quit);
             // What a signal ends in a thread, its process says.
@@ -139,7 +148,11 @@ fn talk(mut o: Options, out: &Out, mut from: In, say: &Arc<Say>, stop: &Stop, pr
     if o.secluded == Some(true) {
         o = begin::secluded(&mut from, &o.first)?;
     }
+    begin::convert(&mut o)?;
     begin::check(&o)?;
+    if let Some(name) = &o.log_file {
+        say.log_to(name);
+    }
     let pull = o.sender;
     from.flushes(Some(out.clone()));
     let a = begin::agree(&o, true, pull, out, &mut from)?;
@@ -156,33 +169,34 @@ fn talk(mut o: Options, out: &Out, mut from: In, say: &Arc<Say>, stop: &Stop, pr
     if pull {
         let names = match &o.files_from {
             None => None,
-            Some(_) if begin::names_cross(&o, true, true) => Some(begin::hear_names(&a, &mut from)?),
+            Some(_) if begin::names_cross(&o, true, true) => Some(begin::hear_names(&a, begin::named(&o), &mut from)?),
             Some(Names::Here(name) | Names::There(_, name)) => Some(begin::names(name, o.from0, false)?),
         };
         let paths = begin::expand(&o, paths);
-        return send::run(&o, &a, out, &mut from, say, None, &paths, names);
+        let mut report = say.has_log().then(|| Report::of_server(&o, &a, true));
+        send::run(&o, &a, out, &mut from, say, report.as_mut(), &paths, names)?;
+        report.into_iter().for_each(|report| report.log_end(say));
+        return Ok(());
     }
     if let Some(Names::Here(name)) = &o.files_from {
-        begin::tell_names(&a, &begin::names(name, o.from0, true)?, out);
+        begin::tell_names(&a, &begin::names(name, o.from0, true)?, begin::named(&o), out);
     }
     let dest = begin::expand(&o, paths).into_iter().next().unwrap_or_else(|| b".".to_vec());
-    generate::run(&o, &a, out, from, say, None, &dest, None, stop).1.map(drop)
+    let report = say.has_log().then(|| Report::of_server(&o, &a, false));
+    let (from, report) = generate::run(&o, &a, out, from, say, report, &dest, None, stop);
+    if let Some(mut report) = report? {
+        (report.stats.written, report.stats.read) = (out.wrote(), from.read());
+        report.log_end(say);
+    }
+    Ok(())
 }
 
 /// The side that the user started.
 fn client(mut o: Options) -> u8 {
-    let mut say = Say::new(&o);
+    let say = Arc::new(Say::new(&o));
     if let Some(name) = &o.log_file {
-        match trust::open(name, trust::Want::Log) {
-            Ok(file) => say.log_to(file),
-            Err(e) => {
-                let reason = bu_sys::errno::reason(&e);
-                say.error(format!("rsync: [client] failed to open log-file {}: {reason} ({})\n", Shown(name), e.raw_os_error().unwrap_or(0)).as_bytes());
-                say.error(b"Ignoring \"log file\" setting.\n");
-            }
-        }
+        say.log_to(name);
     }
-    let say = Arc::new(say);
     let mut role = "client";
     let mut code = 0;
     let result = begin(&mut o, &say, &mut role, &mut code);
@@ -227,6 +241,16 @@ fn begin(o: &mut Options, say: &Arc<Say>, role: &mut &'static str, code: &mut u8
         return Err(no_daemon());
     }
     let pull = sources[0].is_some();
+    begin::convert(o).map_err(|quit| quit.of(if pull { "Receiver" } else { "sender" }))?;
+    for (given, option, what, place) in [
+        (o.password_file, "password-file", "accessing", "main.c(1602)"),
+        (o.contimeout, "contimeout", "connecting to", "main.c(1608)"),
+    ] {
+        if given {
+            let text = format!("The --{option} option may only be used when {what} an rsync daemon.");
+            return Err(Quit::usage(text, place).of(if pull { "Receiver" } else { "sender" }));
+        }
+    }
     match (&o.files_from, sources[0].as_ref().or(there.as_ref())) {
         (Some(Names::Here(name)), _) if name != b"-" => begin::can_open(name)?,
         (Some(Names::There(..)), None) => {
@@ -310,7 +334,7 @@ fn pushes(
         o.rules.add_cvs(false)?;
     }
     begin::own_rules(o)?;
-    let stop = Stop::default();
+    let stop = Stop::at(o.until);
     let local = there.is_none();
     let dest = match (&there, dest) {
         (Some(place), _) => place.path.clone(),
@@ -346,7 +370,7 @@ fn pushes(
                 last.clone_from(&dest);
             }
             let ((to, take), (give, from)) = (link::queue(), link::queue());
-            let stop = stop.clone();
+            let stop = stop.other();
             thread = Some(std::thread::spawn(move || serve(other, give, take, stop, true)));
             (to, from)
         }
@@ -364,7 +388,7 @@ fn pushes(
         drop(from);
         *code = thread.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic));
         return result.map_err(|mut quit| {
-            if quit.code == 12 && *code != 0 {
+            if quit.code == 12 && *code != 0 && protocol != 0 {
                 quit.code = *code;
             }
             quit
@@ -379,7 +403,7 @@ fn push(
     protocol: &mut i32,
 ) -> Result<(), Quit> {
     if let Some(args) = secluded {
-        begin::seclude(out, &args);
+        begin::seclude(out, args, o.convert);
     }
     let a = begin::agree(o, false, false, out, from)?;
     *protocol = a.protocol;
@@ -387,7 +411,7 @@ fn push(
     let names = match &o.files_from {
         None => None,
         Some(Names::Here(name)) => Some(begin::names(name, o.from0, false)?),
-        Some(Names::There(..)) => Some(begin::hear_names(&a, from)?),
+        Some(Names::There(..)) => Some(begin::hear_names(&a, begin::named(o), from)?),
     };
     let mut report = Report::new(o, true, !local, say.has_log());
     report.agreed(a.protocol);
@@ -400,7 +424,7 @@ fn pulls(
     o: &mut Options, say: &Arc<Say>, place: &far::Place, names: Vec<Vec<u8>>, dest: &[u8], code: &mut u8, role: &mut &'static str,
 ) -> Result<(), Quit> {
     begin::own_rules(o)?;
-    let stop = Stop::default();
+    let stop = Stop::at(o.until);
     let quote = |text: &[u8], path: bool| if o.old_args || o.secluded == Some(true) { text.to_vec() } else { far::quote(text, path) };
     let args = far::arguments(o, true, &names, quote);
     let (child, to, from) = far::start(o, place, &args, "Receiver", say)?;
@@ -410,7 +434,7 @@ fn pulls(
     let mut protocol = 0;
     let result = (|| {
         if o.secluded == Some(true) {
-            begin::seclude(&out, &args.rest);
+            begin::seclude(&out, args.rest, o.convert);
         }
         let a = begin::agree(o, false, true, &out, &mut from)?;
         protocol = a.protocol;
@@ -420,7 +444,7 @@ fn pulls(
             o.rules.settle(a.protocol);
         }
         if let Some(Names::Here(name)) = &o.files_from {
-            begin::tell_names(&a, &begin::names(name, o.from0, true)?, &out);
+            begin::tell_names(&a, &begin::names(name, o.from0, true)?, begin::named(o), &out);
         }
         let mut report = Report::new(o, false, true, say.has_log());
         report.agreed(a.protocol);

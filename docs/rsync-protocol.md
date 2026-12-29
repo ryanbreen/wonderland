@@ -508,9 +508,10 @@ the files. Where the server receives there is one path. (E5, with rsync 3.5.0 at
 - The program puts a backslash ahead of a character in a value or a path that a shell would take for its own, unless `-s` is
   on. A daemon gets such a value with the backslash too, but the paths without it. (E23)
 
-**`--iconv`.** Names, filter rules, names of `--files-from`, and arguments that `-s` sends are UTF-8 in the conversation.
-Each side converts from and to its own. From 30 on so are the targets of links, if the client's letters have `s`.
-(`converted`, E16)
+**`--iconv`.** The names in the lists and the arguments that `-s` sends are UTF-8 in the conversation, and with `-s` so are
+the names of `--files-from`. Each side converts from and to its own. From 30 on so are the targets of links, if the client's
+letters have `s`. Filter rules are never converted, and the option itself is not one of the arguments that `-s` sends, but
+stands with the letters. (`converted`, E16, E26)
 
 ## A daemon
 
