@@ -171,6 +171,20 @@ fn connect(o: &Options, host: &[u8], port: u16, role: &str, say: &Say) -> Result
     Err(no_socket(said.join("\n")))
 }
 
+/// The paths that a daemon sees in PATH: another one begins at each space with the name of the module and a slash behind.
+pub fn apart<'a>(path: &'a [u8], module: &[u8]) -> Vec<&'a [u8]> {
+    let next = [b" ", module, b"/"].concat();
+    let (mut parts, mut from) = (Vec::new(), 0);
+    for at in 0..path.len() {
+        if path[at..].starts_with(&next) {
+            parts.push(&path[from..at]);
+            from = at + 1;
+        }
+    }
+    parts.push(&path[from..]);
+    parts
+}
+
 /// What RSYNC_CONNECT_PROG says, with the host for `%H`.
 fn command(program: &[u8], host: &[u8]) -> Result<Vec<u8>> {
     if !host.iter().all(|b| b.is_ascii_alphanumeric() || b"-._:%".contains(b)) {
@@ -366,7 +380,12 @@ pub fn greet(
     let raw = o.secluded == Some(true) || o.old_args > 1;
     let mut args = far::arguments(o, pull, &[], |text, _| if raw { text.to_vec() } else { far::quote(text, false) });
     let paths = paths.iter().enumerate().filter(|(n, path)| *n == 0 || !path.is_empty());
-    args.rest.extend(paths.map(|(_, path)| if path.is_empty() || path == module { [&path[..], b"/"].concat() } else { path.clone() }));
+    args.rest.extend(paths.map(|(_, path)| match path {
+        path if path.is_empty() || path == module => [&path[..], b"/"].concat(),
+        path if o.old_args > 0 => path.clone(),
+        // One path stays one with this pattern of a space.
+        path => apart(path, module).join(&b"[ ]"[..]),
+    }));
     let secluded = o.secluded == Some(true);
     if !secluded {
         args.first.append(&mut args.rest);

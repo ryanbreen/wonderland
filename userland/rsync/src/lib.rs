@@ -607,12 +607,13 @@ fn pulls(
         }
         let listed = listing.map(|listing| begin::names(&listing, o.from0, false));
         // A daemon's list begins in the module, whose name is only in the path.
-        let inside = |path: &Vec<u8>| match path.iter().position(|b| *b == b'/') {
-            Some(at) if place.daemon => path[at + 1..].to_vec(),
-            None if place.daemon => Vec::new(),
-            _ => path.clone(),
+        let inside = |path: &[u8]| path.iter().position(|b| *b == b'/').map_or(Vec::new(), |at| path[at + 1..].to_vec());
+        let names: Vec<_> = match place.path.split(|b| *b == b'/').next() {
+            Some(module) if place.daemon && o.old_args > 0 => names.iter().flat_map(|path| daemon::apart(path, module)).map(inside).collect(),
+            _ if place.daemon => names.iter().map(|path| inside(path)).collect(),
+            _ => names,
         };
-        let asked = Asked::new(o, &names.iter().map(inside).collect::<Vec<_>>(), listed.as_deref());
+        let asked = Asked::new(o, &names, listed.as_deref(), !place.daemon);
         record.iter_mut().for_each(|record| batch::start(record, o, &a));
         from.record = record.take();
         take(o, &a, &out, &mut from, say, dest, Some(asked), &stop, role)?;

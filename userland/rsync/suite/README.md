@@ -18,6 +18,7 @@ The reference is rsync 3.5.0 from Debian 13
 | `daemon-modules*`, `daemon-files`, `daemon-pull*`, `daemon-push`, `daemon-early-input` | The list of modules, a listing, and copies in both directions, with what a daemon says ahead of them |
 | `daemon-password*` | Where a password comes from, and who may read its file. The answer that crosses is in the file `asked` |
 | `daemon-reach*` | A daemon that a remote shell starts, and which user goes to whom |
+| `daemon-space` | A space ahead of the name of the module, at which a daemon would begin another path |
 | `daemon-unknown`, `daemon-full`, `daemon-noise`, `daemon-gone`, `daemon-leaves`, `daemon-silent`, `daemon-refused`, `two-daemons`, `contimeout-ssh` | A daemon that refuses, that is none, or that stops, and mistakes |
 | `daemon-socket*`, `daemon-sockopts`, `daemon-proxy*` | TCP, IPv6, the options of the socket, and a web proxy |
 | `batch-write`, `batch-only`, `batch-push`, `batch-dry`, `batch-no-place` | What a run that writes a batch does. A test of the program `rsync` looks at the script, since the path of the program stands in it |

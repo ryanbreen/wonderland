@@ -88,6 +88,7 @@
     {"id": "daemon-noise", "argv": ["-a", "there::box/src/", "copy"], "source": "gnu", "fixture": "project", "env": {"RSYNC_CONNECT_PROG": "sh ./module noise"}},
     {"id": "daemon-gone", "argv": ["-a", "there::box/src/", "copy"], "source": "gnu", "fixture": "project", "env": {"RSYNC_CONNECT_PROG": "sh ./module gone"}, "tree": ["asked"]},
     {"id": "daemon-leaves", "argv": ["-a", "me@there::box/src/", "copy"], "source": "gnu", "fixture": "project", "env": {"RSYNC_CONNECT_PROG": "sh ./module leaves"}},
+    {"id": "daemon-space", "argv": ["-a", "there::box/src/a box/x", "copy"], "source": "gnu", "fixture": "project", "env": {"RSYNC_CONNECT_PROG": "sh ./module space"}, "tree": ["asked"]},
     {"id": "daemon-silent", "argv": ["-a", "--timeout=1", "there::box/src/", "copy"], "source": "gnu", "fixture": "project", "env": {"RSYNC_CONNECT_PROG": "sh ./module silent"}},
     {"id": "daemon-reach", "argv": ["-ai", "-e", "sh ./reach -p 22", "rsync://me@there:9000/box/src/", "copy"], "source": "gnu", "fixture": "project", "env": {"WAY": "pull"}, "tree": ["asked", {"path": "copy", "mtime": true}]},
     {"id": "daemon-reach-user", "argv": ["-a", "-e", "sh ./reach -l you", "me@there::box/src/", "copy"], "source": "gnu", "fixture": "project", "env": {"WAY": "pull"}, "tree": ["asked"]},
