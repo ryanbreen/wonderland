@@ -1,9 +1,11 @@
 #![forbid(unsafe_code)]
 //! rsync: copy files between folders and computers, and send only what differs.
+mod access;
 mod asked;
 mod attrs;
 mod batch;
 mod begin;
+mod conf;
 mod convert;
 mod daemon;
 mod delete;
@@ -12,6 +14,8 @@ mod fake;
 mod far;
 mod files;
 mod generate;
+mod guest;
+mod hooks;
 mod human;
 mod ids;
 mod info;
@@ -25,11 +29,13 @@ mod report;
 mod rules;
 mod say;
 mod send;
+mod serve;
 mod similar;
 mod source;
 mod time;
 mod tree;
 mod trust;
+mod wall;
 
 use asked::Asked;
 use bu_rsync::plan::Agreed;
@@ -74,6 +80,9 @@ pub fn main(args: impl Iterator<Item = OsString>) -> ExitCode {
     let mut args = args.map(OsString::into_vec);
     let program = args.next().unwrap_or_default();
     let args: Vec<Vec<u8>> = args.collect();
+    if serve::is_meant(&args) {
+        return ExitCode::from(serve::main(args));
+    }
     let none = Options::default();
     let first = Say::new(&none);
     let role = if args.first().is_some_and(|arg| arg == b"--server") { "server" } else { "client" };
@@ -154,7 +163,11 @@ fn serve(mut o: Options, to: To, from: From, stop: Stop, local: bool) -> u8 {
     let role = if o.sender { "sender" } else { "Receiver" };
     let mut from = In::new(from, o.timeout, stop.clone(), say.clone(), role);
     let mut protocol = 0;
-    let result = talk(o, &out, &mut from, &say, &stop, &mut protocol);
+    let result = talk(o, None, &out, &mut from, &say, &stop, &mut protocol);
+    end(result, role, &out, &mut from, &say, protocol, local)
+}
+/// The end of a server, with its status.
+fn end(result: Result<(), Quit>, role: &str, out: &Out, from: &mut In, say: &Say, protocol: i32, local: bool) -> u8 {
     let failed = result.as_ref().is_err_and(|quit| quit.place != link::LOST);
     let code = match result {
         Ok(()) => {
@@ -174,27 +187,46 @@ fn serve(mut o: Options, to: To, from: From, stop: Stop, local: bool) -> u8 {
         }
     };
     say.flush();
-    close(&out, Some(&mut from).filter(|_| failed), protocol, code);
+    // The client of a daemon hears of nothing more once all was done.
+    close(out, Some(from).filter(|_| failed), protocol, if failed || guest::get().is_none() { code } else { 0 });
     code
 }
-fn talk(mut o: Options, out: &Out, from: &mut In, say: &Arc<Say>, stop: &Stop, protocol: &mut i32) -> Result<(), Quit> {
-    if o.secluded == Some(true) {
+/// What a daemon and its client know of each other ahead of the conversation.
+struct Known {
+    /// The version of the client.
+    version: i32,
+    /// After how many seconds without a word the daemon ends.
+    patience: u64,
+    /// Why there will be no copy, which the client hears once it understands it.
+    trouble: Option<Quit>,
+}
+fn talk(mut o: Options, known: Option<Known>, out: &Out, from: &mut In, say: &Arc<Say>, stop: &Stop, protocol: &mut i32) -> Result<(), Quit> {
+    if known.is_none() && o.secluded == Some(true) {
         o = begin::secluded(from, &o.first)?;
     }
-    begin::convert(&mut o)?;
+    let ready = begin::convert(&mut o);
     let role = if o.secluded == Some(true) { "server" } else if o.sender { "sender" } else { "Receiver" };
     begin::tell_charset(&o, role, say);
-    begin::check(&o)?;
+    let ready = ready.and_then(|()| begin::check(&o));
+    let (theirs, patience, trouble) = known.map_or((None, 0, None), |known| (Some(known.version), known.patience, known.trouble));
+    let ready = trouble.map_or(ready, Err);
+    if theirs.is_none() {
+        ready.clone()?;
+    }
     if let Some(name) = &o.log_file {
         say.log_to(name);
     }
     let pull = o.sender;
     from.flushes(Some(out.clone()));
-    let a = begin::agree(&o, true, pull, None, out, from)?;
+    let a = begin::agree(&o, true, pull, theirs, out, from)?;
     *protocol = a.protocol;
     // The client has the data, and this side is only asked.
     o.dry |= o.only_batch && !pull;
-    say.connect(out.clone(), o.convert);
+    say.connect(out.clone(), o.convert, a.protocol);
+    ready?;
+    if patience > 0 && a.protocol >= 31 {
+        out.message(bu_rsync::frame::kind::TIMEOUT, &u32::try_from(patience).unwrap_or(u32::MAX).to_le_bytes());
+    }
     begin::rules(&a, &mut o.rules, false, out, from)?;
     if o.from0 {
         o.rules.end_with_nul();
@@ -450,7 +482,7 @@ fn take(
 ) -> Result<(), Quit> {
     let mut report = Report::new(o, false, true, say.has_log());
     report.agreed(a.protocol);
-    report.sum_size = a.sum.size();
+    report.sums_are(a.sum);
     *role = "generator";
     o.trim();
     o.dry |= o.only_batch;
@@ -577,7 +609,7 @@ fn push(
     };
     let mut report = Report::new(o, true, !local, say.has_log());
     report.agreed(a.protocol);
-    report.sum_size = a.sum.size();
+    report.sums_are(a.sum);
     out.record(record);
     send::run(o, &a, out, from, say, Some(&mut report), paths, names)?;
     out.end_record()?;

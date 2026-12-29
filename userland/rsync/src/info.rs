@@ -86,6 +86,18 @@ impl Info {
             self.now[item] = self.now[item].max(level);
         }
     }
+    /// Have no more than -v brings when it is given so many times.
+    pub fn cap(&mut self, verbose: u8) {
+        for (i, item) in ITEMS.iter().enumerate() {
+            let most = match verbose {
+                0 => u8::from(i == NONREG),
+                1 => item.levels[0],
+                _ => item.levels[1],
+            };
+            // What --stats asks for is not for the log.
+            self.now[i] = self.now[i].min(if i == STATS { 3 } else { most });
+        }
+    }
     /// What a server gets to hear of the levels that were given.
     pub fn told(&self, sends: bool) -> Option<String> {
         if let [Some(level), rest @ ..] = &self.given {

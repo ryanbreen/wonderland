@@ -235,6 +235,9 @@ fn generate<'a>(
         }
     }
     let (tree, single, made) = place::find(o, say, dest, &first, one)?;
+    if let (Some(_), Some(report)) = (crate::guest::get(), &mut *lock(report)) {
+        report.under(&tree.path);
+    }
     let mut place = Place::new(o, say, tree, ROLE, single);
     place.made = made || place.single.is_some() && first.items[0].is_folder();
     if let Some(temp) = &o.temp_dir {
@@ -313,7 +316,7 @@ fn generate<'a>(
             _ => "is not a dir",
         };
         let option = o.other.map_or("", Other::name);
-        say.error(format!("{option} arg {what}: {}\n", Shown(&it.place.tree.full(dir))).as_bytes());
+        say.warning(format!("{option} arg {what}: {}\n", Shown(&it.place.tree.full(dir))).as_bytes());
     }
     if let Some(dir) = &o.backup_dir {
         let there = match it.place.tree.look_named(dir) {
@@ -612,6 +615,26 @@ impl Generator<'_> {
                 self.leave(extra)?;
                 continue;
             }
+            let here = self.place.here(&name);
+            let tame;
+            let extra = match self.o.tame_links && file.is_link() {
+                true => {
+                    let target = crate::source::tamed(&extra.target, self.place.tree.depth(&here));
+                    tame = Extra { target: target.into(), ..extra.clone() };
+                    &tame
+                }
+                false => extra,
+            };
+            if self.place.tree.hides(&here, file.is_folder()) {
+                let what = if file.is_folder() { "directory" } else { "file" };
+                self.say.failed.store(1, Relaxed);
+                self.say.error(format!("ERROR: daemon refused to receive {what} \"{}\"\n", Shown(&name)).as_bytes());
+                if file.is_folder() {
+                    self.closed.insert(name.clone());
+                }
+                self.leave(extra)?;
+                continue;
+            }
             if !file.is_folder() && file.mode != 0 && self.place.is_taken(&self.place.here(&name)) {
                 self.say.failed.store(1, Relaxed);
                 self.say.error(format!("an option uses the name of \"{}\" for a folder, so it is left out\n", Shown(&name)).as_bytes());
@@ -691,10 +714,10 @@ impl Generator<'_> {
     /// The mode that a folder has in the end.
     fn old_mode(&mut self, here: &[u8], folder: &Folder, look: &Look) -> u32 {
         match (self.o.perms, folder.made) {
-            (true, _) => folder.file.mode & 0o7777,
+            (true, _) => self.place.mode(here, &folder.file, None),
             // The group of the folder around it came with this bit.
             (false, true) => self.place.mode(here, &folder.file, None) | look.mode & 0o2000,
-            (false, false) => look.mode & 0o7777,
+            (false, false) => self.place.mode(here, &folder.file, Some(look)),
         }
     }
     fn at_the_end(&mut self) -> Result<(), Quit> {
@@ -901,18 +924,21 @@ impl Generator<'_> {
         }
         // Below 29 the sender does not hear of folders, and this side names those whose attributes it has to set.
         let mut named = flags & item::CHANGE & !item::LOCAL != 0 && (o.dry || !made);
-        if let (Some(look), false) = (&look, o.dry) {
+        if let Some(look) = &look {
             let mode = match (o.perms, made) {
                 (true, _) => self.place.mode(&here, file, None),
                 (false, true) => self.place.mode(&here, file, None) | look.mode & 0o2000,
-                _ => look.mode & 0o7777,
+                _ => self.place.mode(&here, file, Some(look)),
             };
-            // This user has to be able to write in it for now.
-            let mode = if self.place.is_root() { mode } else { mode | 0o700 };
-            let values = (flags & item::XATTR != 0 || o.xattrs > 0 && made).then_some(None);
-            let owned = o.owner && self.place.is_root() && look.uid != file.uid || o.group && look.gid != file.gid;
-            named |= made && !exact && (o.times && !o.omit_dir_times || owned || mode != look.mode & 0o7777);
-            self.place.set(&here, file, extra, look, mode, false, values);
+            named |= !made && mode != look.mode & 0o7777;
+            if !o.dry {
+                // This user has to be able to write in it for now.
+                let mode = if self.place.is_root() { mode } else { mode | 0o700 };
+                let values = (flags & item::XATTR != 0 || o.xattrs > 0 && made).then_some(None);
+                let owned = o.owner && self.place.is_root() && look.uid != file.uid || o.group && look.gid != file.gid;
+                named |= made && !exact && (o.times && !o.omit_dir_times || owned || mode != look.mode & 0o7777);
+                self.place.set(&here, file, extra, look, mode, false, values);
+            }
         }
         if o.atimes == 0 && o.omit_dir_times && !made {
             flags &= !item::TIME;
@@ -1097,8 +1123,9 @@ impl Generator<'_> {
             self.tell(index, name, file, extra, flags, None)?;
             // A mode that --fake-super would not give a file itself may not be kept as it should be.
             let odd = self.o.fake_super && crate::fake::own_mode(look.kind() | look.mode) != look.mode & 0o7777;
+            let mode = self.place.mode(&here, file, Some(look));
+            let odd = odd || !file.is_link() && mode != look.mode & 0o7777;
             if !self.o.dry && (flags & item::CHANGE != 0 || time || odd || file.is_link() && self.o.atimes > 0) {
-                let mode = self.place.mode(&here, file, Some(look));
                 let values = (flags & item::XATTR != 0 && self.place.lacks(Some(&here), extra).is_empty()).then_some(None);
                 self.place.set(&here, file, extra, &near, mode, true, values);
             }

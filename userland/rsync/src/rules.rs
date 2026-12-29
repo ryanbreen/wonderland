@@ -349,6 +349,33 @@ impl Rules {
         let mut reading = Reading { nul, ..Self::plain() };
         self.one(text, way, &mut reading)
     }
+    /// All the rules of TEXT, which blanks keep apart, as a daemon's configuration has them. The blank between the name
+    /// of a rule and its pattern does not.
+    pub fn add_all(&mut self, text: &[u8], way: Way) -> Result<(), Quit> {
+        let mut words = text.split(u8::is_ascii_whitespace).filter(|word| !word.is_empty());
+        while let Some(word) = words.next() {
+            let names = [&b"exclude"[..], b"include", b"merge", b"dir-merge", b"hide", b"show", b"protect", b"risk"];
+            let marks = |rest: &[u8]| rest.iter().all(|b| b",/!srpxenw+-".contains(b));
+            let half = match way {
+                Way::Filter => {
+                    let long = names.iter().find_map(|name| word.strip_prefix(*name)).filter(|rest| matches!(rest.first(), None | Some(b',')));
+                    marks(long.unwrap_or(&word[1..])) && (long.is_some() || b"-+.:HSPR".contains(&word[0]))
+                }
+                _ => matches!(word, b"-" | b"+"),
+            };
+            let pattern = if half { words.next() } else { None };
+            let rule = pattern.map_or_else(|| word.to_vec(), |pattern| [word, b" ", pattern].concat());
+            self.add(&rule, way, false)?;
+        }
+        Ok(())
+    }
+    /// Take the rules of OTHER that are files in each folder, and have them ahead of all of these.
+    pub fn take_files(&mut self, other: &mut Self) {
+        let (files, rest) = std::mem::take(&mut other.list).into_iter().partition(|rule| matches!(rule.kind, Kind::PerFolder(_)));
+        other.list = rest;
+        let own = std::mem::replace(&mut self.list, files);
+        self.list.extend(own);
+    }
     /// The rules of --exclude-from and --include-from, or `.` in a rule.
     pub fn file(&mut self, name: &[u8], way: Way, nul: bool) -> Result<(), Quit> {
         let mut reading = Reading { nul, ..Self::plain() };
@@ -357,7 +384,7 @@ impl Rules {
     fn read_file(&mut self, name: &[u8], way: Way, reading: &mut Reading<'_>) -> Result<(), Quit> {
         let mut text = Vec::new();
         let result = match name {
-            b"-" => io::stdin().read_to_end(&mut text),
+            b"-" if !crate::wall::stands() => io::stdin().read_to_end(&mut text),
             name => crate::trust::open(name, crate::trust::Want::File).and_then(|mut file| file.read_to_end(&mut text)),
         };
         if let Err(e) = result {
@@ -549,7 +576,7 @@ impl Rules {
             }
         };
         words(CVS, Marks { perishable: true, own: true, ..own });
-        if let Some(home) = std::env::var_os("HOME").filter(|home| !home.is_empty()) {
+        if let Some(home) = std::env::var_os("HOME").filter(|home| !home.is_empty() && !crate::wall::stands()) {
             words(&std::fs::read(std::path::Path::new(&home).join(".cvsignore")).unwrap_or_default(), marks);
         }
         if let Some(more) = std::env::var_os("CVSIGNORE") {
@@ -663,10 +690,9 @@ impl Rules {
     }
     /// The rules above the folder ROOT of this computer, where the transfer begins.
     pub fn above(&self, root: &[u8]) -> Result<Option<Arc<Scope>>, Quit> {
-        let whole = std::fs::canonicalize(bu_sys::os_str(root)).unwrap_or_default();
-        let whole = whole.as_os_str().as_encoded_bytes();
+        let whole = crate::trust::real(root).unwrap_or_default();
         let merges: Vec<_> = self.merges().cloned().collect();
-        parents(&merges, whole, whole, None)
+        parents(&merges, &whole, &whole, None)
     }
     /// The rules in the folder PATH, which is NAME in the transfer, on top of those above it.
     pub fn enter(&self, up: Option<&Arc<Scope>>, path: &[u8], name: &[u8]) -> Result<Option<Arc<Scope>>, Quit> {
@@ -689,11 +715,10 @@ impl Rules {
             let new: Vec<_> = next.more.iter().filter(|merge| !merges.contains(merge)).cloned().collect();
             merges.extend(new);
             if merges.len() > known && merges[known..].iter().any(|merge| merge.from.is_some()) {
-                let whole = std::fs::canonicalize(bu_sys::os_str(root)).unwrap_or_default();
-                let whole = whole.as_os_str().as_encoded_bytes();
+                let whole = crate::trust::real(root).unwrap_or_default();
                 let over = crate::tree::Tree::split(name).0;
-                let end = if over.is_empty() { whole.to_vec() } else { [whole, b"/", over].concat() };
-                next.up = parents(&merges[known..], whole, &end, next.up.take())?;
+                let end = if over.is_empty() { whole.clone() } else { [&whole[..], b"/", over].concat() };
+                next.up = parents(&merges[known..], &whole, &end, next.up.take())?;
             }
             done = known;
         }
@@ -868,7 +893,7 @@ fn parents(merges: &[Arc<Merge>], whole: &[u8], end: &[u8], up: Option<Arc<Scope
                 return Some(whole.to_vec());
             }
             let start = if from.starts_with(b"/") { from.clone() } else { [whole, b"/", from].concat() };
-            Some(std::fs::canonicalize(bu_sys::os_str(&start)).ok()?.into_os_string().into_encoded_bytes())
+            crate::trust::real(&start).ok()
         })
         .collect();
     let mut scope = up;

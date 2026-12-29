@@ -283,7 +283,7 @@ fn no_names(file: &[u8], e: &std::io::Error) -> Quit {
 pub fn listing(file: &[u8]) -> Result<Vec<u8>> {
     let bytes = match file {
         b"" => Err(std::io::Error::from_raw_os_error(22)),
-        b"-" => {
+        b"-" if !crate::wall::stands() => {
             let mut bytes = Vec::new();
             std::io::Read::read_to_end(&mut std::io::stdin(), &mut bytes).map(|_| bytes)
         }
@@ -327,7 +327,7 @@ pub fn hear_names(a: &Agreed, convert: Option<Convert>, from: &mut In) -> Result
     Ok(names.into_iter().map(|name| convert::here(convert, name)).collect())
 }
 /// Texts with a NUL behind each, up to an empty one. None is longer than LONGEST.
-fn until_empty(from: &mut In, longest: usize, what: &str) -> Result<Vec<Vec<u8>>> {
+pub fn until_empty(from: &mut In, longest: usize, what: &str) -> Result<Vec<Vec<u8>>> {
     let (mut all, mut size) = (Vec::new(), 0);
     loop {
         let text = from.get(|r| {
@@ -416,19 +416,14 @@ pub fn expand(o: &Options, paths: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
                     continue;
                 }
                 let dir = if n == 0 { &b"."[..] } else if base.is_empty() { b"/" } else { &base[..] };
-                let mut names: Vec<Vec<u8>> = std::fs::read_dir(bu_sys::os_str(dir))
-                    .into_iter()
-                    .flatten()
-                    .flatten()
-                    .map(|entry| entry.file_name().into_encoded_bytes())
-                    .filter(|name| crate::rules::matches(part, name))
-                    .collect();
+                let mut names = trust::names(dir);
+                names.retain(|name| crate::rules::matches(part, name));
                 names.sort();
                 next.extend(names.iter().map(|name| join(name)));
             }
             found = next;
         }
-        found.retain(|name| std::fs::symlink_metadata(bu_sys::os_str(name)).is_ok());
+        found.retain(|name| trust::is_there(name));
         if found.is_empty() { out.push(path) } else { out.append(&mut found) }
     }
     out

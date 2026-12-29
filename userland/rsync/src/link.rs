@@ -129,6 +129,9 @@ impl Stop {
             return Err(Quit::new(20, "rsync.c(730)"));
         }
         self.late()?;
+        if crate::ids::is_broken() {
+            return Err(Quit::saying(10, "clientserver.c(1010)", "Connection to name-converter failed."));
+        }
         if self.0.load(Relaxed) || self.2.over.load(Relaxed) {
             return Err(Self::elsewhere());
         }
@@ -175,6 +178,8 @@ struct Waiting {
     /// Messages go ahead of the data that waits with them.
     messages: Vec<u8>,
     bytes: Vec<u8>,
+    /// So much of that data was put before there were frames, and no message can be ahead of it.
+    bare: usize,
     /// Where the frame of data that is still open begins.
     frame: Option<usize>,
     framed: bool,
@@ -271,7 +276,7 @@ impl Out {
             Mutex::new(Pace { limit: limit as f64 * 1024.0, since: Instant::now(), sent: 0.0 })
         });
         Self(Arc::new(Shared {
-            waiting: Mutex::new(Waiting { messages: Vec::new(), bytes: Vec::new(), frame: None, framed: false, put: 0, record: None, only: false }),
+            waiting: Mutex::new(Waiting { messages: Vec::new(), bytes: Vec::new(), bare: 0, frame: None, framed: false, put: 0, record: None, only: false }),
             to: Mutex::new(Some(to)),
             pace,
             wrote: AtomicU64::new(0),
@@ -288,6 +293,9 @@ impl Out {
     pub fn frames(&self, on: bool) {
         let mut waiting = lock(&self.0.waiting);
         waiting.close();
+        if on && !waiting.framed {
+            waiting.bare = waiting.bytes.len();
+        }
         waiting.framed = on;
     }
     pub fn framed(&self) -> bool {
@@ -409,10 +417,10 @@ impl Out {
             if waiting.bytes.is_empty() && waiting.messages.is_empty() {
                 return Ok(());
             }
+            let bare = std::mem::take(&mut waiting.bare).min(waiting.bytes.len());
             if !waiting.messages.is_empty() {
-                let mut all = std::mem::take(&mut waiting.messages);
-                all.append(&mut waiting.bytes);
-                waiting.bytes = all;
+                let messages = std::mem::take(&mut waiting.messages);
+                waiting.bytes.splice(bare..bare, messages);
             }
             let spare = match &*to {
                 Some(To::Thread(_, spare)) => spare.try_recv().unwrap_or_default(),
@@ -653,6 +661,10 @@ impl In {
             *lock(&out.0.heard) = (self.received, self.role);
         }
         self.out = out;
+    }
+    /// What was agreed on ahead of the conversation says how it goes on.
+    pub fn renew(&mut self, timeout: u64, stop: Stop, say: Arc<Say>, role: &'static str) {
+        (self.timeout, self.stop, self.say, self.role) = (Duration::from_secs(timeout), stop, say, role);
     }
     pub fn acts_as(&mut self, role: &'static str) {
         self.role = role;

@@ -8,7 +8,7 @@ use crate::{
     link::Out,
     options::{Names, Options},
     rules::{Ask, Scope, Side},
-    say::{Quit, Say, Shown, IO_ANY, IO_VANISHED},
+    say::{Full, Quit, Say, Shown, IO_ANY, IO_VANISHED},
     tree::{below, path, Tree},
 };
 use bu_rsync::{
@@ -120,11 +120,32 @@ pub fn is_unsafe(target: &[u8], name: &[u8]) -> bool {
     let up = parts.by_ref().take_while(|part| *part == b"..").count();
     up > depth || parts.any(|part| part == b"..")
 }
+/// The TARGET of a link that is DEPTH folders below the one that it must not lead out of, without what would do that.
+pub fn tamed(target: &[u8], mut depth: usize) -> Vec<u8> {
+    let mut parts = Vec::new();
+    for part in target.split(|b| *b == b'/').filter(|part| !matches!(*part, b"" | b".")) {
+        match (part, depth) {
+            (b"..", 0) => continue,
+            (b"..", _) => depth -= 1,
+            _ => depth += 1,
+        }
+        parts.push(part);
+    }
+    let harmless = !target.starts_with(b"/") && !target.is_empty();
+    let all = target.split(|b| *b == b'/').filter(|part| !matches!(*part, b"" | b".")).count();
+    match parts.is_empty() {
+        _ if harmless && all == parts.len() => target.to_vec(),
+        true => b".".to_vec(),
+        false => parts.join(&b'/'),
+    }
+}
 /// PATH from the root folder, for messages and rules.
 pub fn absolute(path: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     if !path.starts_with(b"/") {
-        out = std::env::current_dir().unwrap_or_default().into_os_string().into_encoded_bytes();
+        // A module's folder is where its paths begin.
+        let here = if crate::wall::stands() { Default::default() } else { std::env::current_dir().unwrap_or_default() };
+        out = here.into_os_string().into_encoded_bytes();
     }
     for part in path.split(|b| *b == b'/') {
         match part {
@@ -224,7 +245,7 @@ impl<'a> Source<'a> {
     pub fn lost(&self, what: &str, full: &[u8], e: &io::Error) {
         if e.kind() == io::ErrorKind::NotFound && what != "link_stat" {
             self.failed(IO_VANISHED);
-            return self.say.error(format!("file has vanished: \"{}\"\n", Shown(full)).as_bytes());
+            return self.say.warning(format!("file has vanished: {}\n", Full(full)).as_bytes());
         }
         if e.kind() != io::ErrorKind::NotFound {
             self.failed(IO_ANY);
@@ -247,6 +268,7 @@ impl<'a> Source<'a> {
         };
         let tree = match made.and_then(|tree| tree.enter().map(|()| tree)) {
             Ok(mut tree) => {
+                crate::say::in_folder(&full);
                 tree.path = full;
                 tree
             }
@@ -483,7 +505,7 @@ impl<'a> Source<'a> {
             return Some(Ok(look));
         }
         let full = tree.full(name);
-        match std::fs::metadata(path(&full)).map(Look::from) {
+        match crate::trust::look(&full) {
             Ok(there) if follow || there.is_folder() => Some(Ok(there)),
             Err(e) if follow && e.kind() == io::ErrorKind::NotFound => None,
             Err(e) if follow => Some(Err(e)),
@@ -496,7 +518,7 @@ impl<'a> Source<'a> {
         if self.takes(root, scope, name, false) {
             self.failed(IO_ANY);
             let full = self.roots[usize::from(root)].tree.full(name);
-            self.say.error(format!("symlink has no referent: \"{}\"\n", Shown(&full)).as_bytes());
+            self.say.error(format!("symlink has no referent: {}\n", Full(&full)).as_bytes());
         }
     }
 
@@ -620,6 +642,10 @@ impl<'a> Source<'a> {
                     continue;
                 }
                 Some(Err(e)) => {
+                    let tree = &mut self.roots[usize::from(root)].tree;
+                    if tree.hides(&path, false) || tree.hides(&path, true) {
+                        continue;
+                    }
                     if self.takes(root, scope.as_ref(), &path, false) {
                         let full = self.roots[usize::from(root)].tree.full(&path);
                         self.lost("readlink_stat(", &full, &e);
@@ -629,6 +655,9 @@ impl<'a> Source<'a> {
                 Some(Ok(look)) => look,
             };
             if !self.takes(root, scope.as_ref(), &path, look.is_folder()) {
+                continue;
+            }
+            if self.o.only_readable && !self.can_read(root, &path, &look) {
                 continue;
             }
             // Another file system begins here.
@@ -651,6 +680,16 @@ impl<'a> Source<'a> {
         self.out.bulk()
     }
 
+    /// Whether this user may read NAME, a file or a folder.
+    fn can_read(&mut self, root: u16, name: &[u8], look: &Look) -> bool {
+        let tree = &mut self.roots[usize::from(root)].tree;
+        let refused = |e: io::Error| e.kind() == io::ErrorKind::PermissionDenied;
+        match () {
+            () if look.is_file() => !open(tree, name, self.o).is_err_and(refused),
+            () if look.is_folder() => !tree.at(name, |entry| entry.open_read(false, true)).is_err_and(refused),
+            () => true,
+        }
+    }
     /// Describe a file as it is sent.
     fn entry(&mut self, root: u16, name: &[u8], look: &Look, flags: u32, files: &Files) -> Result<Option<Entry>, Quit> {
         let (o, a) = (self.o, self.a);
@@ -725,10 +764,10 @@ impl<'a> Source<'a> {
         if o.acls && e.kind() != list::LINK || o.xattrs > 0 {
             let (dir, base) = Tree::split(name);
             let full = tree.full(name);
-            match tree.folder(dir).map(|dir| attrs::reach(dir, base, || full.clone())) {
+            match tree.folder(dir).and_then(|dir| attrs::reach(dir, base, || full.clone())) {
                 Ok(at) => {
                     if o.acls && e.kind() != list::LINK {
-                        self.acls(&attrs::through(o, at.clone()), &full, named, &mut e);
+                        self.acls(attrs::through(o, &at, &full).as_ref().unwrap_or(&at), &full, named, &mut e);
                     }
                     if o.xattrs > 0 {
                         self.xattrs(&at, &full, &mut e);
@@ -774,7 +813,7 @@ impl<'a> Source<'a> {
         self.failed(IO_ANY);
         self.say.lost("sender", what, Some(full), e);
     }
-    fn acls(&mut self, at: &std::path::Path, full: &[u8], named: bool, e: &mut Entry) {
+    fn acls(&mut self, at: &attrs::At, full: &[u8], named: bool, e: &mut Entry) {
         let folder = e.is_folder();
         for default in [false, true].into_iter().take(1 + usize::from(folder)) {
             let found = if self.o.fake_super { Ok(crate::fake::acl(at, default)) } else { attrs::acl(at, default) };
@@ -797,7 +836,7 @@ impl<'a> Source<'a> {
             *if default { &mut e.attrs.default } else { &mut e.attrs.access } = Some(Arc::new(acl));
         }
     }
-    fn xattrs(&mut self, at: &std::path::Path, full: &[u8], e: &mut Entry) {
+    fn xattrs(&mut self, at: &attrs::At, full: &[u8], e: &mut Entry) {
         let takes = |name: &[u8]| self.o.rules.attribute(Side::Sender, name) != Some(false);
         let found = attrs::xattrs(at, self.o.xattrs > 1, takes).unwrap_or_else(|error| {
             self.half("rsync_xal_get: llistxattr", full, &error);
@@ -809,7 +848,7 @@ impl<'a> Source<'a> {
             if name.len() > LONGEST_XATTR || size > LARGEST_VALUE {
                 self.whole = false;
                 self.failed(IO_ANY);
-                let text = format!("rsync: [sender] \"{}\" has an extended attribute that is too long to be sent\n", Shown(full));
+                let text = format!("rsync: [sender] {} has an extended attribute that is too long to be sent\n", Full(full));
                 self.say.error(text.as_bytes());
                 continue;
             }
@@ -985,18 +1024,15 @@ pub fn short_sum(value: &[u8]) -> Vec<u8> {
 /// Open a file for its data.
 pub fn open(tree: &mut Tree, name: &[u8], o: &Options) -> io::Result<std::fs::File> {
     let through = o.copy_links || o.copy_unsafe;
+    let full = if through && crate::wall::stands() { Some(tree.full(name)) } else { None };
+    let file = match full {
+        Some(full) => crate::wall::find(&full, true, false)?.entry().open_read_nofollow(),
+        None => tree.at(name, |entry| if through { entry.open_read(true, false) } else { entry.open_read_nofollow() }),
+    }?;
     #[cfg(any(target_os = "linux", target_os = "breenix"))]
     if o.open_noatime || o.atimes > 1 {
-        use bu_sys::OpenFlags;
-        use std::os::unix::fs::OpenOptionsExt;
-        let (dir, base) = Tree::split(name);
-        let full = tree.full(name);
-        let at = attrs::reach(tree.folder(dir)?, base, || full);
-        let flags = OpenFlags::NOATIME | OpenFlags::NONBLOCK | if through { 0 } else { OpenFlags::NOFOLLOW };
-        // Only the owner of a file may ask for that.
-        if let Ok(file) = std::fs::OpenOptions::new().read(true).custom_flags(flags.cast_signed()).open(at) {
-            return Ok(file);
-        }
+        // Only the owner of a file may ask for that. Its time of access changes when it is read, not before.
+        let _ = bu_sys::change_status(std::os::fd::AsFd::as_fd(&file), bu_sys::OpenFlags::NOATIME.cast_signed(), 0);
     }
-    tree.at(name, |entry| if through { entry.open_read(true, false) } else { entry.open_read_nofollow() })
+    Ok(file)
 }

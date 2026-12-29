@@ -8,11 +8,11 @@ use std::{
     fs::{File, Metadata},
     io,
     os::{
-        fd::AsRawFd,
+        fd::{AsFd, AsRawFd},
         unix::{ffi::OsStringExt, fs::MetadataExt},
     },
     path::{Path, PathBuf},
-    sync::LazyLock,
+    sync::{LazyLock, Mutex, PoisonError},
 };
 
 /// The status of a file.
@@ -126,29 +126,57 @@ impl From<Metadata> for Look {
     }
 }
 
-/// A path for the calls that take only a path. It begins at the open folder DIR where the system can say
-/// that, so that nobody can lead it elsewhere, and is FULL otherwise.
-pub fn reach(dir: &File, base: &[u8], full: impl FnOnce() -> Vec<u8>) -> PathBuf {
-    static CAN: LazyLock<bool> = LazyLock::new(|| cfg!(target_os = "linux") && Path::new("/proc/self/fd").exists());
-    if *CAN {
-        let mut held = format!("/proc/self/fd/{}/", dir.as_raw_fd()).into_bytes();
-        held.extend_from_slice(base);
-        return PathBuf::from(std::ffi::OsString::from_vec(held));
+/// A file for the calls that take only a path.
+pub struct At {
+    path: PathBuf,
+    /// The folder that the path begins at, if it has to stay open for that.
+    dir: Option<File>,
+    /// The system has no path for that folder, so the process goes there.
+    goes: bool,
+}
+/// Whether the system has a path for an open folder.
+static NAMES: LazyLock<bool> = LazyLock::new(|| cfg!(target_os = "linux") && Path::new("/proc/self/fd").exists());
+impl At {
+    fn new(dir: &File, base: &[u8]) -> Self {
+        let ahead = if *NAMES { format!("/proc/self/fd/{}/", dir.as_raw_fd()).into_bytes() } else { b"./".to_vec() };
+        Self { path: PathBuf::from(std::ffi::OsString::from_vec([&ahead, base].concat())), dir: None, goes: !*NAMES }
     }
-    PathBuf::from(bu_sys::os_str(&full()))
+    fn with<T>(&self, call: impl FnOnce(&Path) -> io::Result<T>) -> io::Result<T> {
+        // All threads have one current folder.
+        static HERE: Mutex<()> = Mutex::new(());
+        let Some(dir) = self.dir.as_ref().filter(|_| self.goes) else { return call(&self.path) };
+        let _held = HERE.lock().unwrap_or_else(PoisonError::into_inner);
+        bu_sys::change_directory(dir.as_fd())?;
+        call(&self.path)
+    }
+}
+/// BASE in the open folder DIR. Its path begins at that folder where the system can say that, so that nobody can lead
+/// it elsewhere. In a module of a daemon the process goes to the folder otherwise, and for a user it is FULL.
+pub fn reach(dir: &File, base: &[u8], full: impl FnOnce() -> Vec<u8>) -> io::Result<At> {
+    if !*NAMES && !crate::wall::stands() {
+        return Ok(At { path: PathBuf::from(bu_sys::os_str(&full())), dir: None, goes: false });
+    }
+    let at = At::new(dir, base);
+    let dir = if at.goes { Some(dir.try_clone()?) } else { None };
+    Ok(At { dir, ..at })
 }
 
-/// The same path, or where it leads if it is a link that stands for what it leads to.
-pub fn through(o: &crate::options::Options, at: PathBuf) -> PathBuf {
-    match o.copy_links || o.copy_unsafe || o.copy_dirlinks {
-        true => std::fs::canonicalize(&at).unwrap_or(at),
-        false => at,
+/// Where the file AT the path FULL leads if it is a link that stands for what it leads to.
+pub fn through(o: &crate::options::Options, at: &At, full: &[u8]) -> Option<At> {
+    if !(o.copy_links || o.copy_unsafe || o.copy_dirlinks) {
+        return None;
     }
+    if crate::wall::stands() {
+        let (dir, base) = crate::wall::find(full, true, false).and_then(crate::wall::Spot::split).ok()?;
+        let at = At::new(&dir, &base);
+        return Some(At { dir: Some(dir), ..at });
+    }
+    Some(At { path: std::fs::canonicalize(&at.path).ok()?, dir: None, goes: false })
 }
 
 /// The access list of a file, or the one that a folder hands down. What the mode says is left out of the first.
-pub fn acl(path: &Path, default: bool) -> io::Result<Acl> {
-    let bytes = match bu_sys::acl::get(path, default, false) {
+pub fn acl(at: &At, default: bool) -> io::Result<Acl> {
+    let bytes = match at.with(|path| bu_sys::acl::get(path, default, false)) {
         Err(e) if !is_unsupported(&e) => return Err(e),
         found => found.ok().flatten().unwrap_or_default(),
     };
@@ -207,11 +235,11 @@ fn acl_bytes(acl: &Acl, mode: u32, default: bool) -> Option<Vec<u8>> {
     Some(out.encode())
 }
 /// Give a file the list, or take away the one it has.
-pub fn set_acl(path: &Path, acl: &Acl, mode: u32, default: bool) -> io::Result<()> {
-    match acl_bytes(acl, mode, default) {
+pub fn set_acl(at: &At, acl: &Acl, mode: u32, default: bool) -> io::Result<()> {
+    at.with(|path| match acl_bytes(acl, mode, default) {
         Some(bytes) => bu_sys::acl::set(path, default, false, &bytes),
         None => bu_sys::acl::remove(path, default, false).or_else(|e| if is_unsupported(&e) { Ok(()) } else { Err(e) }),
-    }
+    })
 }
 /// Put the numbers of this computer in the place of the sender's.
 pub fn here(acl: &Acl, users: &mut ids::Map, groups: &mut ids::Map) -> Acl {
@@ -258,12 +286,12 @@ fn whole(call: impl Fn(&mut [u8]) -> io::Result<usize>) -> io::Result<Vec<u8>> {
         }
     }
 }
-pub fn xattr(path: &Path, name: &[u8]) -> io::Result<Vec<u8>> {
-    whole(|buf| bu_sys::xattr::path::get(path, true, name, buf))
+pub fn xattr(at: &At, name: &[u8]) -> io::Result<Vec<u8>> {
+    at.with(|path| whole(|buf| bu_sys::xattr::path::get(path, true, name, buf)))
 }
 /// The names and values of a file's attributes, sorted by name. ALL has those that rsync keeps for itself too.
-pub fn xattrs(path: &Path, all: bool, takes: impl Fn(&[u8]) -> bool) -> io::Result<Vec<(Vec<u8>, Vec<u8>)>> {
-    let names = match whole(|buf| bu_sys::xattr::path::list(path, true, buf)) {
+pub fn xattrs(at: &At, all: bool, takes: impl Fn(&[u8]) -> bool) -> io::Result<Vec<(Vec<u8>, Vec<u8>)>> {
+    let names = match at.with(|path| whole(|buf| bu_sys::xattr::path::list(path, true, buf))) {
         Ok(names) => names,
         Err(e) if is_unsupported(&e) => return Ok(Vec::new()),
         Err(e) => return Err(e),
@@ -275,7 +303,7 @@ pub fn xattrs(path: &Path, all: bool, takes: impl Fn(&[u8]) -> bool) -> io::Resu
         if !seen || !is_plain(name, all) || !takes(name) {
             continue;
         }
-        match xattr(path, name) {
+        match xattr(at, name) {
             Ok(value) => out.push((name.to_vec(), value)),
             Err(e) if e.raw_os_error() == Some(MISSING) => {}
             Err(e) => return Err(e),
@@ -284,9 +312,9 @@ pub fn xattrs(path: &Path, all: bool, takes: impl Fn(&[u8]) -> bool) -> io::Resu
     out.sort();
     Ok(out)
 }
-pub fn set_xattr(path: &Path, name: &[u8], value: &[u8]) -> io::Result<()> {
-    bu_sys::xattr::path::set(path, true, name, value)
+pub fn set_xattr(at: &At, name: &[u8], value: &[u8]) -> io::Result<()> {
+    at.with(|path| bu_sys::xattr::path::set(path, true, name, value))
 }
-pub fn remove_xattr(path: &Path, name: &[u8]) -> io::Result<()> {
-    bu_sys::xattr::path::remove(path, true, name)
+pub fn remove_xattr(at: &At, name: &[u8]) -> io::Result<()> {
+    at.with(|path| bu_sys::xattr::path::remove(path, true, name))
 }

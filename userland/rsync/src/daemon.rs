@@ -1,6 +1,7 @@
 //! A daemon as the client sees it: how it is reached, and what both sides say ahead of the ordinary protocol
 //! (docs/rsync-protocol.md). All that it says is as little trusted as what comes later.
 use crate::{
+    access::SUMS,
     begin, far,
     far::Place,
     link::{self, From, In, Out, To},
@@ -27,13 +28,11 @@ use std::{
 
 pub const PORT: u16 = 873;
 /// The longest line that a daemon can say, and the longest one of a proxy.
-const LINE: usize = 5118;
+pub const LINE: usize = 5118;
 const PROXY_LINE: usize = 1022;
 /// The longest password in a file, and the most of --early-input.
-const PASSWORD: usize = 511;
-const EARLY: usize = 5120;
-/// The sums of a password, the best one first.
-const SUMS: &str = "sha512 sha256 sha1 md5 md4";
+pub const PASSWORD: usize = 511;
+pub const EARLY: usize = 5120;
 
 fn refused(text: impl Into<String>) -> Quit {
     Quit::saying(5, "main.c(1954)", text)
@@ -41,11 +40,11 @@ fn refused(text: impl Into<String>) -> Quit {
 fn no_socket(text: impl Into<String>) -> Quit {
     Quit::saying(10, "clientserver.c(165)", text)
 }
-fn reason(e: &io::Error) -> String {
+pub fn reason(e: &io::Error) -> String {
     format!("{} ({})", bu_sys::errno::reason(e), e.raw_os_error().unwrap_or(0))
 }
 /// A variable, also an empty one.
-fn variable(name: &str) -> Option<Vec<u8>> {
+pub fn variable(name: &str) -> Option<Vec<u8>> {
     std::env::var_os(name).map(OsStringExt::into_vec)
 }
 /// The user in front of the last `@`, and the host.
@@ -239,7 +238,7 @@ const KNOWN: &[(&str, Known)] = &[
     ("SO_RCVTIMEO", Known::Plain(20, 0x1006)),
 ];
 /// Set the options of --sockopts. What is wrong with one is said, and is no error.
-fn socket_options(fd: std::os::fd::BorrowedFd<'_>, wanted: &[u8], role: &str, say: &Say) {
+pub fn socket_options(fd: std::os::fd::BorrowedFd<'_>, wanted: &[u8], role: &str, say: &Say) {
     for option in wanted.split(|b| b", \t".contains(b)).filter(|option| !option.is_empty()) {
         let (name, value) = match option.iter().position(|b| *b == b'=') {
             Some(at) => (&option[..at], Some(&option[at + 1..])),
@@ -269,7 +268,7 @@ fn socket_options(fd: std::os::fd::BorrowedFd<'_>, wanted: &[u8], role: &str, sa
 }
 
 /// A line of up to MOST bytes, without its end and without carriage returns. A longer one comes with one byte more. None is the end of the stream.
-fn line(from: &mut In, most: usize) -> Result<Option<Vec<u8>>> {
+pub fn line(from: &mut In, most: usize) -> Result<Option<Vec<u8>>> {
     let line = from.get(|r| {
         let mut line = Vec::new();
         loop {
@@ -315,23 +314,33 @@ fn through(proxy: &[u8], out: &Out, from: &mut In) -> Result<()> {
     }
 }
 
-/// The version in the greeting of the daemon, and the sums that it has for passwords.
-fn greeting(line: &[u8]) -> Result<(i32, Option<&[u8]>)> {
+/// What is wrong with a greeting.
+pub enum Wrong {
+    Nothing,
+    Lacks(&'static str),
+}
+/// The version in the greeting of the other side, and the sums that it has for passwords.
+pub fn hello(line: &[u8]) -> std::result::Result<(i32, Option<&[u8]>), Wrong> {
     let rest = line.strip_prefix(b"@RSYNCD: ").unwrap_or_default();
     let digits = rest.iter().take_while(|b| b.is_ascii_digit()).count();
     if digits == 0 {
-        return Err(refused(format!("rsync: server sent \"{}\" rather than greeting", Shown(line))));
+        return Err(Wrong::Nothing);
     }
     let number = std::str::from_utf8(&rest[..digits]).ok().and_then(|digits| digits.parse().ok()).unwrap_or(i32::MAX);
     let part = rest[digits..].strip_prefix(b".").is_some_and(|part| part.first().is_some_and(u8::is_ascii_digit));
     let sums = rest.iter().position(|b| *b == b' ').map(|at| &rest[at + 1..]);
-    if number >= 30 && !part {
-        return Err(refused(format!("rsync: the server omitted the subprotocol value: {}", Shown(line))));
+    match () {
+        () if number >= 30 && !part => Err(Wrong::Lacks("subprotocol value")),
+        () if number >= 32 && sums.is_none() => Err(Wrong::Lacks("digest name list")),
+        () => Ok((number, sums)),
     }
-    if number >= 32 && sums.is_none() {
-        return Err(refused(format!("rsync: the server omitted the digest name list: {}", Shown(line))));
-    }
-    Ok((number, sums))
+}
+/// The same for a client.
+fn greeting(line: &[u8]) -> Result<(i32, Option<&[u8]>)> {
+    hello(line).map_err(|wrong| refused(match wrong {
+        Wrong::Nothing => format!("rsync: server sent \"{}\" rather than greeting", Shown(line)),
+        Wrong::Lacks(what) => format!("rsync: the server omitted the {what}: {}", Shown(line)),
+    }))
 }
 
 /// Say to the daemon what is wanted of PATHS, and hear what it says ahead of the protocol. Gives its version and the
@@ -455,7 +464,7 @@ fn early(o: &Options, role: &str) -> Result<Option<Vec<u8>>> {
 }
 
 /// No file with the memory of this process is written, and no other process of this user reads it.
-fn guard() {
+pub fn guard() {
     let _ = bu_sys::shell::set_limit(bu_sys::shell::Limit::Core, [Some(0); 2]);
     #[cfg(any(target_os = "linux", target_os = "breenix"))]
     let _ = bu_sys::privilege::set_dumpable(false);
@@ -488,7 +497,7 @@ fn answer(
     Ok([&name[..], b" ", digest(sum, &password.0, challenge).as_bytes(), b"\n"].concat())
 }
 /// The sum of a password and a challenge, by its name, or, without one, as it was before protocol 30.
-fn digest(name: &str, password: &[u8], challenge: &[u8]) -> String {
+pub fn digest(name: &str, password: &[u8], challenge: &[u8]) -> String {
     let old = name.is_empty();
     let sum = |parts: [&[u8]; 3]| -> Vec<u8> {
         // All at once, so that there is no other copy.

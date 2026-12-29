@@ -7,7 +7,7 @@ use crate::{
     say::Say,
     time,
 };
-use bu_rsync::{list, plan::Agreed};
+use bu_rsync::{list, plan::{Agreed, Sum}};
 use std::time::Instant;
 
 /// The bits of an item's flags.
@@ -84,7 +84,9 @@ pub struct Report {
     progress: u8,
     pub stats: Stats,
     /// The bytes of the sum of a file.
-    pub sum_size: usize,
+    sum_size: usize,
+    /// The sum is a number, whose lowest byte comes first.
+    number: bool,
     level: u8,
     began: Instant,
     /// When the current file, or all of them, began, and when a line was last printed.
@@ -99,6 +101,8 @@ pub struct Report {
     asked: u32,
     /// The other side does not say what changes.
     old: bool,
+    /// The folder in a daemon's module that the names of a receiver are in, with a slash behind it.
+    under: Vec<u8>,
 }
 impl Report {
     /// One that knows names alone, for a server in 27 and 28.
@@ -133,6 +137,7 @@ impl Report {
             progress: o.info[info::PROGRESS],
             stats: Stats::default(),
             sum_size: 16,
+            number: false,
             level: o.human.unwrap_or(1),
             began: Instant::now(),
             since: Instant::now(),
@@ -140,17 +145,29 @@ impl Report {
             wide: 0,
             asked: 0,
             old: false,
+            under: Vec::new(),
             left: usize::MAX,
             copied: 0,
         }
     }
-    /// What a server puts in its own log file. It shows nothing itself.
+    /// What a server puts in its own log file. It shows nothing itself, but the names that a receiver tells in 27 and 28.
     pub fn of_server(o: &Options, a: &Agreed, sends: bool) -> Self {
         let mut it = Self::new(o, sends, true, !o.dry);
         (it.format, it.names, it.deletions, it.progress, it.late) = (None, 0, 0, 0, false);
         it.agreed(a.protocol);
-        it.sum_size = a.sum.size();
+        it.sums_are(a.sum);
+        if it.old && !sends {
+            (it.itemize, it.names) = (0, o.info[info::NAME]);
+        }
         it
+    }
+    pub fn sums_are(&mut self, sum: Sum) {
+        (self.sum_size, self.number) = (sum.size(), matches!(sum, Sum::Xxh64 | Sum::Xxh3 | Sum::Xxh128));
+    }
+    /// The names in the log begin at the module, and the destination is the folder PATH in it.
+    pub fn under(&mut self, path: &[u8]) {
+        let way = crate::source::absolute(path);
+        self.under = way.strip_prefix(b"/").filter(|way| !way.is_empty()).map_or_else(Vec::new, |way| [way, b"/"].concat());
     }
     /// What there is to tell of depends on the PROTOCOL.
     pub fn agreed(&mut self, protocol: i32) {
@@ -339,7 +356,7 @@ impl Report {
                 None => b"*deleting  ".to_vec(),
             },
             b'n' => shown(line.name),
-            b'f' => shown(line.source),
+            b'f' => shown(&[&self.under, line.source].concat()),
             b'L' => match (line.linked.filter(|name| !name.is_empty()), file) {
                 (Some(name), _) => [b" => ", &shown(name)[..]].concat(),
                 (None, Some(file)) if file.is_link() && !line.target.is_empty() => {
@@ -351,7 +368,9 @@ impl Report {
             b'b' => number(line.crossed as i64),
             b'c' => number(line.sums as i64),
             b'C' => {
-                let mut text: Vec<u8> = line.sum.iter().flat_map(|b| format!("{b:02x}").into_bytes()).collect();
+                let hex = |b: &u8| format!("{b:02x}").into_bytes();
+                // A sum that is a number begins with its highest digit.
+                let mut text: Vec<u8> = if self.number { line.sum.iter().rev().flat_map(hex).collect() } else { line.sum.iter().flat_map(hex).collect() };
                 text.resize(text.len().max(self.sum_size * 2), b' ');
                 text
             }
@@ -368,6 +387,16 @@ impl Report {
             b'G' if !self.owners.1 => b"DEFAULT".to_vec(),
             b'G' => file.map_or(0, |file| file.gid).to_string().into_bytes(),
             b'%' => b"%".to_vec(),
+            b'a' | b'h' | b'm' | b'P' | b'u' => {
+                let guest = crate::guest::get()?;
+                shown(match letter {
+                    b'a' => &guest.address,
+                    b'h' => &guest.host,
+                    b'm' => &guest.module,
+                    b'P' => &guest.path,
+                    _ => &guest.user,
+                })
+            }
             _ => return None,
         })
     }

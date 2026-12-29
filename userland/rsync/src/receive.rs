@@ -13,7 +13,7 @@ use crate::{
     place::Place,
     report::{item, Line, Report},
     rules::{Ask, Side},
-    say::{IO_ANY, Quit, Say, Shown},
+    say::{Full, IO_ANY, Quit, Say, Shown},
     source::{is_unsafe, MUNGED},
 };
 use bu_rsync::{
@@ -1208,7 +1208,7 @@ fn open_in_place(place: &mut Place<'_>, name: &[u8], look: Option<&Look>) -> io:
 fn write_failed(place: &Place<'_>, name: &[u8], e: &io::Error) -> Quit {
     let (reason, number) = (bu_sys::errno::reason(e), e.raw_os_error().unwrap_or(0));
     let full = place.tree.full(name);
-    let text = format!("rsync: [receiver] write failed on \"{}\": {reason} ({number})", Shown(&full));
+    let text = format!("rsync: [receiver] write failed on {}: {reason} ({number})", Full(&full));
     Quit::saying(11, "receiver.c(384)", text).of("receiver")
 }
 /// Make a hole in a file, if the system can do that.
