@@ -6,7 +6,6 @@
 //! sockets, so opening one there is unsupported.
 use std::io;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
-use std::time::Duration;
 
 /// A link-layer address as `struct sockaddr_ll` gives it: the interface's
 /// index, the protocol (host order), the hardware type, the packet type a
@@ -70,7 +69,8 @@ impl LinkAddress {
 }
 
 /// A packet's length, who sent it, and when it came, since 1970.
-type Received = (usize, LinkAddress, Option<Duration>);
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+type Received = (usize, LinkAddress, Option<std::time::Duration>);
 
 /// An AF_PACKET datagram socket.
 pub struct PacketSocket {
@@ -187,7 +187,7 @@ impl PacketSocket {
         }
         let stamped = header.control_len >= STAMP.0
             && control_header(control.map(u64::to_ne_bytes).as_flattened()) == Some(STAMP);
-        let time = stamped.then(|| Duration::new(control[2], control[3] as u32));
+        let time = stamped.then(|| std::time::Duration::new(control[2], control[3] as u32));
         let mut address = [0; SOCKADDR_LL];
         address.copy_from_slice(raw.map(u32::to_ne_bytes).as_flattened());
         Ok((n as usize, LinkAddress::decode(&address), time))
