@@ -152,7 +152,7 @@ mod tests {
         bu_sys::make_node(&path, bu_sys::S_IFIFO | 0o400, 0).unwrap();
         let done = write(&path, false, b"text".to_vec()).map(|_| ());
         std::fs::remove_file(&path).unwrap();
-        if bu_sys::user_ids().1 == 0 { return eprintln!("not tried as root"); }
+        if bu_sys::user_ids().1 == 0 { return bu_sys::eprintln!("not tried as root"); }
         assert_eq!(done.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
     }
 
