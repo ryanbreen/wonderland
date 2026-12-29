@@ -4,10 +4,12 @@
 //!
 //! The numbers and the places in the records are those of linux/if_packet.h, which the kernel's
 //! document on packet_mmap describes.
-use super::{plain, Counts, Each, Frame, From, Instruction, Wish, ROOM};
-use crate::netcfg::packet::{LinkAddress, PacketSocket};
+use super::{
+    plain,
+    tap::{Tap, SOL_SOCKET},
+    Counts, Each, Frame, From, Instruction, Wish, ROOM,
+};
 use std::{
-    ffi::c_void,
     io,
     os::fd::{AsFd, AsRawFd},
     ptr::NonNull,
@@ -15,18 +17,11 @@ use std::{
     time::Duration,
 };
 
-const SOL_SOCKET: i32 = 1;
 const SO_ERROR: i32 = 4;
-const SO_ATTACH_FILTER: i32 = 26;
-const SOL_PACKET: i32 = 263;
-const PACKET_ADD_MEMBERSHIP: i32 = 1;
 const PACKET_RX_RING: i32 = 5;
-const PACKET_STATISTICS: i32 = 6;
 const PACKET_VERSION: i32 = 10;
 const PACKET_RESERVE: i32 = 12;
 const TPACKET_V3: i32 = 2;
-const PACKET_MR_PROMISC: u16 = 1;
-const ETH_P_ALL: u16 = 3;
 /// Whose a block is.
 const TP_STATUS_KERNEL: u32 = 0;
 const TP_STATUS_USER: u32 = 1;
@@ -46,10 +41,8 @@ const BLOCK_FIRST: usize = 16;
 const PACKET_HEADER: usize = 48;
 const ADDRESS: usize = 20;
 
-// SAFETY: the signatures are those of setsockopt(2), getsockopt(2), mmap(2), and munmap(2).
+// SAFETY: the signatures are those of mmap(2) and munmap(2).
 unsafe extern "C" {
-    fn setsockopt(fd: i32, level: i32, name: i32, value: *const c_void, size: u32) -> i32;
-    fn getsockopt(fd: i32, level: i32, name: i32, value: *mut c_void, size: *mut u32) -> i32;
     fn mmap(place: *mut u8, size: usize, access: i32, kind: i32, fd: i32, at: i64) -> *mut u8;
     fn munmap(place: *mut u8, size: usize) -> i32;
 }
@@ -95,11 +88,9 @@ impl Drop for Map {
 
 struct Ring {
     map: Map,
-    socket: PacketSocket,
-    index: i32,
+    tap: Tap,
     blocks: usize,
     at: usize,
-    counts: [u64; 2],
 }
 
 pub enum Capture {
@@ -111,33 +102,10 @@ pub struct RingCapture(Ring);
 
 impl Ring {
     fn new(wish: &Wish<'_>) -> io::Result<Self> {
-        let socket = PacketSocket::capture(wish.whole, 0)?;
-        let set = |name: i32, value: &[u8]| {
-            // SAFETY: the kernel reads the live value within its length. None of the options
-            // that are set here has an address in it.
-            let done = unsafe {
-                setsockopt(
-                    socket.as_fd().as_raw_fd(),
-                    SOL_PACKET,
-                    name,
-                    value.as_ptr().cast(),
-                    value.len() as u32,
-                )
-            };
-            match done {
-                0 => Ok(()),
-                _ => Err(io::Error::last_os_error()),
-            }
-        };
-        set(PACKET_VERSION, &TPACKET_V3.to_ne_bytes())?;
-        set(PACKET_RESERVE, &(ROOM as u32).to_ne_bytes())?;
-        if wish.promiscuous && wish.index != 0 {
-            // struct packet_mreq: the interface, the kind, and an address that is not used.
-            let mut member = [0; 16];
-            member[..4].copy_from_slice(&wish.index.to_ne_bytes());
-            member[4..6].copy_from_slice(&PACKET_MR_PROMISC.to_ne_bytes());
-            set(PACKET_ADD_MEMBERSHIP, &member)?;
-        }
+        let tap = Tap::open(wish)?;
+        tap.set(PACKET_VERSION, &TPACKET_V3.to_ne_bytes())?;
+        tap.set(PACKET_RESERVE, &(ROOM as u32).to_ne_bytes())?;
+        tap.widen(wish)?;
         let mut blocks = wish.buffer.div_ceil(BLOCK).clamp(2, 1 << 13);
         loop {
             // struct tpacket_req3: the size of a block, how many there are, the size of a slot,
@@ -146,7 +114,7 @@ impl Ring {
             let wait = if wish.immediate { 1 } else { 100 };
             let slots = (BLOCK / SLOT as usize * blocks) as u32;
             let request = [BLOCK as u32, blocks as u32, SLOT, slots, wait, 0, 0];
-            match set(PACKET_RX_RING, request.map(u32::to_ne_bytes).as_flattened()) {
+            match tap.set(PACKET_RX_RING, request.map(u32::to_ne_bytes).as_flattened()) {
                 Ok(()) => break,
                 // There is less memory than that.
                 Err(e) if e.kind() == io::ErrorKind::OutOfMemory && blocks > 2 => blocks /= 2,
@@ -162,7 +130,7 @@ impl Ring {
                 size,
                 PROT_READ_WRITE,
                 MAP_SHARED,
-                socket.as_fd().as_raw_fd(),
+                tap.socket.as_fd().as_raw_fd(),
                 0,
             )
         };
@@ -172,74 +140,21 @@ impl Ring {
         let place = NonNull::new(place).ok_or(io::ErrorKind::OutOfMemory)?;
         Ok(Self {
             map: Map { place, size },
-            socket,
-            index: wish.index,
+            tap,
             blocks,
             at: 0,
-            counts: [0; 2],
         })
-    }
-    fn start(&mut self, program: &[Instruction]) -> io::Result<bool> {
-        let count = u16::try_from(program.len()).map_err(|_| io::ErrorKind::InvalidInput)?;
-        // struct sock_fprog: how many instructions there are, and where.
-        #[repr(C)]
-        struct Program {
-            count: u16,
-            place: *const Instruction,
-        }
-        let value = Program {
-            count,
-            place: program.as_ptr(),
-        };
-        // SAFETY: the kernel reads the live record, and through its address the instructions,
-        // whose number is right. Instruction has the layout of struct sock_filter.
-        let done = unsafe {
-            setsockopt(
-                self.socket.as_fd().as_raw_fd(),
-                SOL_SOCKET,
-                SO_ATTACH_FILTER,
-                (&raw const value).cast(),
-                size_of::<Program>() as u32,
-            )
-        };
-        if done != 0 {
-            return Err(io::Error::last_os_error());
-        }
-        self.socket.bind(&LinkAddress {
-            ifindex: self.index,
-            protocol: ETH_P_ALL,
-            ..LinkAddress::default()
-        })?;
-        Ok(true)
-    }
-    fn option<const N: usize>(&self, level: i32, name: i32) -> io::Result<[u8; N]> {
-        let mut value = [0; N];
-        let mut size = N as u32;
-        // SAFETY: the kernel writes at most `size` bytes to the live value, and the size.
-        let done = unsafe {
-            getsockopt(
-                self.socket.as_fd().as_raw_fd(),
-                level,
-                name,
-                value.as_mut_ptr().cast(),
-                &mut size,
-            )
-        };
-        match done {
-            0 => Ok(value),
-            _ => Err(io::Error::last_os_error()),
-        }
     }
     fn read(&mut self, wait: Duration, each: &mut Each<'_>) -> io::Result<()> {
         if self.map.block(self.at).is_none() {
-            match crate::screen::poll_input(Some(self.socket.as_fd()), wait) {
+            match crate::screen::poll_input(Some(self.tap.socket.as_fd()), wait) {
                 Ok(true) => {}
                 Ok(false) => return Ok(()),
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => return Ok(()),
                 Err(e) => return Err(e),
             }
             // The wait also ends when something is wrong, such as an interface that went down.
-            let error = i32::from_ne_bytes(self.option(SOL_SOCKET, SO_ERROR)?);
+            let error = i32::from_ne_bytes(self.tap.option(SOL_SOCKET, SO_ERROR)?);
             if error != 0 {
                 return Err(io::Error::from_raw_os_error(error));
             }
@@ -254,18 +169,6 @@ impl Ring {
             Some(_) => Ok(()),
             None => Err(io::ErrorKind::InvalidData.into()),
         }
-    }
-    fn counts(&mut self) -> io::Result<Counts> {
-        // struct tpacket_stats_v3: packets, those that were dropped among them, and how often the
-        // ring was full. Asking sets them to zero.
-        let words: [u8; 12] = self.option(SOL_PACKET, PACKET_STATISTICS)?;
-        for (sum, at) in self.counts.iter_mut().zip([0, 4]) {
-            *sum += u64::from(word(&words, at).unwrap_or(0));
-        }
-        Ok(Counts {
-            received: self.counts[0],
-            dropped: Some(self.counts[1]),
-        })
     }
 }
 
@@ -340,7 +243,10 @@ impl Capture {
     }
     pub fn start(&mut self, program: &[Instruction]) -> io::Result<bool> {
         match self {
-            Self::Ring(ring) => ring.0.start(program),
+            Self::Ring(ring) => {
+                ring.0.tap.attach(program)?;
+                ring.0.tap.bind().map(|()| true)
+            }
             Self::Plain(plain) => plain.start(program),
         }
     }
@@ -352,7 +258,7 @@ impl Capture {
     }
     pub fn counts(&mut self) -> io::Result<Counts> {
         match self {
-            Self::Ring(ring) => ring.0.counts(),
+            Self::Ring(ring) => ring.0.tap.counts(),
             Self::Plain(plain) => plain.counts(),
         }
     }

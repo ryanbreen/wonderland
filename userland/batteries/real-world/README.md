@@ -108,6 +108,12 @@ one host, and it stops at 20 MB, at an answer of 401, 403, 429, 451, or 503, and
 that is not a GET, HEAD, or OPTIONS unless `--allow-post` says that this script's POST only
 asks a question.
 
+A script in [`jq/real-world`](../../jq/real-world/) has no recording. Its `fixture/` folder holds answers that we wrote,
+in the shape that the service documents. Each line of `fixture.tsv` has a method, an address, a status, a type, the
+file with the body, and any headers, with tabs between them, and `-` for no type or body. When lines have the same method
+and address, their answers come in that order, and the last one stays. A Breenix gets the same answers: `whole` puts the
+names into its `/etc/hosts`, and makes it trust the throwaway authority and nothing else.
+
 Some servers send back the caller's address. The recorder replaces ours with 192.0.2.1, an address
 [set aside for documentation](https://www.rfc-editor.org/rfc/rfc5737), before it saves an answer
 or hands it to the script. A name that does not resolve in the recording does not resolve in the
@@ -167,6 +173,8 @@ It needs Python 3, Docker, and the Rust toolchain of this repository.
     python3 run.py compare                        # every script
     python3 run.py compare curl/real-world        # one folder, or one script
     python3 run.py compare --pairs 0 SCRIPT       # without the timing
+    python3 run.py whole jq/real-world            # whole machines, shells included
+    python3 run.py --set FOLDER whole FOLDER      # scripts from outside this repository
 
 A diff for each script that differs goes to `~/Library/Caches/breenix-wonderland/real-scripts/diffs`.
 

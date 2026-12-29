@@ -2,7 +2,7 @@
 
 It answers a DNS query for a host that exists with its own address, so every such name leads
 here. With RECORD set it forwards each request and records the exchange. Otherwise it replays
-/recording.flows and never leaves its network. guest.sh brackets a run with requests to
+/recording.flows, or answers from the table /fixture/fixture.tsv, and never leaves its network. guest.sh brackets a run with requests to
 CONTROL: /begin starts the recording from the top, and /end returns the requests made.
 """
 import asyncio
@@ -27,9 +27,26 @@ LIMIT = 20_000_000  # bytes for one script
 REFUSALS = {401, 403, 429, 451, 503}
 
 
+def fixture():
+    """The flows of /fixture/fixture.tsv, whose lines hold a method, an address, a status, a type, the file with the
+    body, and any headers, with a tab between them, and - for no type or body. The answers of lines with the same
+    method and address come in their order, and the last one stays."""
+    for line in open("/fixture/fixture.tsv", encoding="utf-8"):
+        if line.strip() and not line.startswith("#"):
+            method, url, status, kind, body, *headers = line.rstrip("\n").split("\t")
+            flow = http.HTTPFlow(connection.Client(peername=("client", 0), sockname=("proxy", 0)), connection.Server(address=None))
+            flow.request = http.Request.make(method, url)
+            fields = [tuple(header.split(": ", 1)) for header in headers] + ([("content-type", kind)] if kind != "-" else [])
+            content = b"" if body == "-" else open(f"/fixture/{body}", "rb").read()
+            flow.response = http.Response.make(int(status), content, tuple((k.encode(), v.encode()) for k, v in fields))
+            flow.response.http_version = "HTTP/2.0" if url.startswith("https:") else "HTTP/1.1"
+            yield flow
+
+
 class Replay:
     def __init__(self):
         self.log, self.stopped, self.total = [], None, 0
+        self.fixture, self.last_answers = not RECORD and os.path.exists("/fixture"), {}
         self.locks, self.last = defaultdict(asyncio.Lock), {}
         self.asked = None  # the last name looked up: an FTP client does not say which host it wants
         self.playback = ServerPlayback()  # mitmproxy's own matching, without its fallbacks
@@ -37,6 +54,8 @@ class Replay:
         if RECORD:
             self.file = open("/tmp/recording.flows", "wb")
             self.writer = io.FlowWriter(self.file)
+        elif self.fixture:
+            self.flows = list(fixture())
         else:
             with open("/recording.flows", "rb") as f:
                 self.flows = list(io.FlowReader(f).stream())
@@ -168,7 +187,7 @@ class Replay:
         r = flow.request
         if r.pretty_host == CONTROL:
             if r.path == "/begin":
-                self.log = []
+                self.log, self.last_answers = [], {}
                 self.playback.load_flows(self.flows)
             body = json.dumps({"stopped": self.stopped, "requests": self.log})
             flow.response = http.Response.make(200, body, {"Connection": "close"})
@@ -180,7 +199,9 @@ class Replay:
         self.log.append(entry)
         r.host, r.port = r.pretty_host, 443 if r.scheme == "https" else 80
         if not RECORD:
-            found = self.playback.next_flow(flow)
+            found = self.playback.next_flow(flow) or self.last_answers.get((r.method, r.url))
+            if self.fixture:
+                self.last_answers[r.method, r.url] = found
             entry["known"] = found is not None
             flow.response = found.response.copy() if found else http.Response.make(599, b"not in the recording\n")
             # HTTP/2 needs neither header to end a body. A server that speaks HTTP/1.1 sends one of them.

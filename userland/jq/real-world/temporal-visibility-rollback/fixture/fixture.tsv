@@ -1,0 +1,6 @@
+# What the servers answer: method, address, status, type, file, and headers.
+GET	https://es.example.org/temporal-visibility-dev/_stats/docs	200	application/json	1.json
+GET	https://es.example.org/temporal_visibility_v1_dev/_stats/docs	200	application/json	2.json
+GET	https://es.example.org/other/_stats/docs	404	application/json	3.json
+POST	https://es.example.org/_reindex?wait_for_completion=false&slices=auto	200	application/json	4.json
+GET	https://es.example.org/_tasks/oTUltX4IQMOUUVeiohTt8A:12345	200	application/json	5.json

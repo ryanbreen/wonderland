@@ -1,0 +1,16 @@
+{
+  "portBuiltInExtensions": [
+    {
+      "name": "tombi-toml.tombi",
+      "version": "0.6.41",
+      "activationEvents": [
+        "onLanguage:toml",
+        "onCommand:tombi restart"
+      ]
+    },
+    {
+      "name": "christian-kohler.path-intellisense",
+      "version": "2.10.0"
+    }
+  ]
+}
