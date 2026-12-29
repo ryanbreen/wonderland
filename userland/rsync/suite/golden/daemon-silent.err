@@ -1,0 +1,2 @@
+[Receiver] io timeout after 1 seconds -- exiting
+rsync error: timeout in data send/receive (code 30) at io.c(248) [Receiver=3.5.0]

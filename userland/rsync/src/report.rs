@@ -500,7 +500,7 @@ impl Report {
             say.show(b"\n");
             say.line(format!("sent {written} bytes  received {read} bytes  {rate} bytes/sec"));
             let speedup = human_part(s.size as f64 / all.max(1) as f64, self.level);
-            let dry = if o.dry { " (DRY RUN)" } else { "" };
+            let dry = if o.only_batch { " (BATCH ONLY)" } else if o.dry { " (DRY RUN)" } else { "" };
             say.line(format!("total size is {}  speedup is {speedup}{dry}", number(s.size)));
         } else {
             self.log_end(say);

@@ -6,10 +6,10 @@ use crate::{
     ids,
     info,
     link::Out,
-    options::Options,
+    options::{Names, Options},
     rules::{Ask, Scope, Side},
     say::{Quit, Say, Shown, IO_ANY, IO_VANISHED},
-    tree::{path, Tree},
+    tree::{below, path, Tree},
 };
 use bu_rsync::{
     attrs::{Xattr, LARGEST_VALUE, LONGEST_XATTR, SHORT_VALUE},
@@ -25,7 +25,7 @@ use std::{
     sync::{atomic::Ordering::Relaxed, Arc},
 };
 
-/// So many entries can wait before further lists are held back.
+/// So many entries can be in lists behind the one that the receiver is at before further lists are held back.
 const ENOUGH: usize = 1000;
 /// The longest target of a link.
 pub const TARGET: usize = list::LONGEST_TARGET;
@@ -92,13 +92,16 @@ pub struct Source<'a> {
     pub count: usize,
     /// The size of all files.
     pub size: u64,
-    pub waiting: usize,
+    /// How many entries came up to the end of the list that the receiver is at.
+    at: usize,
     last_end: i32,
     told_all: bool,
     pub listed: Box<dyn FnMut(&crate::files::File) + 'a>,
     error: u32,
     /// The folder that the names of --files-from begin at.
     pub base: Vec<u8>,
+    /// This folder, if the names came from the other side. No link leads out of it then.
+    strict: Option<Tree>,
     bytes: Vec<u8>,
     /// All that the last entry tells of its file could be read.
     whole: bool,
@@ -197,13 +200,14 @@ impl<'a> Source<'a> {
             folders: 0,
             count: 0,
             size: 0,
-            waiting: 0,
+            at: 0,
             last_end: 0,
             told_all: false,
             listed,
             bytes: Vec::new(),
             error: 0,
             base: Vec::new(),
+            strict: None,
             whole: true,
             unread: Default::default(),
         }
@@ -237,7 +241,11 @@ impl<'a> Source<'a> {
         let next = self.next_root()?;
         let (o, follow) = (self.o, self.o.copy_links || self.o.copy_dirlinks || self.o.copy_unsafe);
         let named = if dir.is_empty() { b"." } else { dir };
-        let tree = match Tree::new(named.to_vec(), follow).and_then(|tree| tree.enter().map(|()| tree)) {
+        let made = match (&mut self.strict, below(dir, &self.base)) {
+            (Some(strict), Some(rest)) => strict.below(&rest[rest.iter().take_while(|b| **b == b'/').count()..], named.to_vec(), follow),
+            _ => Tree::new(named.to_vec(), follow),
+        };
+        let tree = match made.and_then(|tree| tree.enter().map(|()| tree)) {
             Ok(mut tree) => {
                 tree.path = full;
                 tree
@@ -270,8 +278,18 @@ impl<'a> Source<'a> {
                 if self.root(&base, false)?.is_none() {
                     return Err(Quit::new(3, "flist.c(2791)"));
                 }
+                if matches!(self.o.files_from, Some(Names::There(..))) && !self.o.server {
+                    let named = if base.is_empty() { b"." } else { &base[..] };
+                    self.strict = Tree::new(named.to_vec(), false).ok();
+                }
                 for name in names {
-                    self.name(&base, &inside(&name), &mut wanted, &mut implied)?;
+                    let name = inside(&name);
+                    if self.leads_astray(&name) {
+                        let full = self.roots[0].tree.full(&name);
+                        self.lost("link_stat", &full, &io::Error::from_raw_os_error(bu_sys::errno::ELOOP));
+                        continue;
+                    }
+                    self.name(&base, &name, &mut wanted, &mut implied)?;
                 }
             }
         }
@@ -286,6 +304,20 @@ impl<'a> Source<'a> {
             self.tell_ids();
         }
         self.out.flush()
+    }
+    /// Whether PATH, which the other side has named, passes through a link. The user has named only the folder that it
+    /// begins in, and a link there can lead anywhere.
+    fn leads_astray(&mut self, path: &[u8]) -> bool {
+        let Some(strict) = &mut self.strict else { return false };
+        let way = if path.ends_with(b"/") || path.ends_with(b"/.") { path } else { Tree::split(path).0 };
+        let mut here: Vec<u8> = Vec::new();
+        for part in way.split(|b| *b == b'/').filter(|part| !matches!(*part, b"" | b".")) {
+            here = Tree::join(&here, part);
+            if strict.status(&here).is_ok_and(|status| Look::from(status).is_link()) {
+                return true;
+            }
+        }
+        false
     }
     fn sum_size(&self) -> usize {
         if self.o.checksum { self.a.list_sum.size() } else { 0 }
@@ -837,7 +869,6 @@ impl<'a> Source<'a> {
         self.last_end = files.end();
         files.ahead = self.count;
         self.count += files.items.len();
-        self.waiting += files.items.len();
         let mut pending: Vec<Pending> = Vec::new();
         let mut numbers = files.numbers(self.folders).into_iter();
         for file in &files.items {
@@ -877,9 +908,15 @@ impl<'a> Source<'a> {
     pub fn has_more(&self) -> bool {
         !self.pending.is_empty()
     }
-    /// Send further lists, as long as not too much waits.
+    /// The receiver is at list N, and not before it.
+    pub fn reached(&mut self, n: usize) {
+        self.at = self.lists.get(n).map_or(self.at, |list| self.at.max(list.ahead + list.items.len()));
+    }
+    /// Send further lists, as long as not too much waits. The receiver ends no list before it knows what comes behind it, so
+    /// the next one goes however long this one is, and that there are no more is told at once.
     pub fn more(&mut self) -> Result<(), Quit> {
-        while self.waiting < ENOUGH && !self.told_all {
+        self.reached(0);
+        while !self.told_all && (self.count - self.at < ENOUGH || self.pending.is_empty()) {
             let Some(next) = self.pending.pop() else {
                 self.told_all = true;
                 let sent = &mut self.sent;

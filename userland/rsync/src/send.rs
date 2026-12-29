@@ -148,7 +148,6 @@ impl Sender<'_, '_> {
                 DONE if !self.source.lists.is_empty() => {
                     let list = self.source.lists.pop_front();
                     if let Some(list) = &list {
-                        self.source.waiting -= list.items.len();
                         self.round(list.ahead + list.items.len());
                     }
                     if self.source.lists.is_empty() && !self.source.has_more() {
@@ -175,8 +174,11 @@ impl Sender<'_, '_> {
                     self.done();
                     if left == if p >= 31 { 2 } else { 1 } {
                         numbers = (self.out.wrote(), from.came());
-                        if self.o.server {
+                        if self.o.server || self.o.write_batch.is_some() {
+                            // A client knows them itself, but a batch has them whoever the sender was.
+                            self.out.only_record(!self.o.server);
                             self.tell_stats(numbers, made);
+                            self.out.only_record(false);
                         }
                     }
                 }
@@ -240,7 +242,7 @@ impl Sender<'_, '_> {
         for (kind, bytes) in std::mem::take(&mut from.mail) {
             match kind {
                 kind::INFO => self.say.info(&tame(&bytes)),
-                kind::ERROR | kind::WARNING => self.say.error(&tame(&bytes)),
+                kind::ERROR | kind::REFUSED | kind::WARNING => self.say.error(&tame(&bytes)),
                 _ => {}
             }
             if let (kind::DELETED, Some(report)) = (kind, &mut self.report) {
@@ -371,6 +373,7 @@ impl Sender<'_, '_> {
             let text = format!("rsync: the receiver asks for file {}, which it was not told of", asked.index);
             return Err(Quit::saying(2, "rsync.c(406)", text));
         };
+        list.iter().for_each(|n| self.source.reached(*n));
         let start = (self.out.put_so_far(), from.read());
         let files = match (list, &self.kept) {
             (Some(list), _) => &mut self.source.lists[list],
@@ -494,10 +497,9 @@ impl Sender<'_, '_> {
             report.before(self.say, &line);
         }
         let sent = &mut self.source.sent;
-        self.out.put(|w| {
-            Self::echo(sent, w, a, &asked, values.as_deref());
-            head.write(w);
-        });
+        self.out.put(|w| Self::echo(sent, w, a, &asked, values.as_deref()));
+        self.out.only_record(o.only_batch);
+        self.out.put(|w| head.write(w));
         let size = if look.is_file() { look.size } else { file.size }.unsigned_abs();
         let packed = |e: io::Error| Quit::saying(12, "token.c(677)", format!("rsync: cannot pack data: {e}"));
         self.packer.start().map_err(packed)?;
@@ -526,6 +528,7 @@ impl Sender<'_, '_> {
             packer.end(w);
             w.bytes(&sum);
         });
+        self.out.only_record(false);
         self.source.tell_error();
         if let Some(report) = &mut self.report {
             line.crossed = self.out.put_so_far() - start.0;
@@ -544,8 +547,7 @@ impl Sender<'_, '_> {
     fn whole(&mut self, data: &mut File, size: u64, adds: bool, sum: &mut Running) -> Result<io::Result<u64>, Quit> {
         let mut done = 0;
         if adds && self.sums.head.count > 0 {
-            let head = self.sums.head;
-            let old = (head.block as u64) * (head.count as u64 - 1) + head.length(head.count - 1) as u64;
+            let old = self.sums.head.size();
             if self.a.protocol < 30 || self.o.append > 1 {
                 let mut start = (&*data).take(old);
                 loop {

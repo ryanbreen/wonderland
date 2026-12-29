@@ -1,0 +1,8 @@
+.d..t...... ./
+.f...p..... build.sh
+(Skipping batched update for "data.txt")
+.d..t...... docs/
+(Skipping batched update for "docs/a b.txt")
+(Skipping batched update for "docs/guide.txt")
+cd+++++++++ docs/old/
+(Skipping batched update for "docs/old/notes")

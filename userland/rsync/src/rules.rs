@@ -715,7 +715,7 @@ impl Rules {
                     continue;
                 }
             }
-            let marks = &rule.marks;
+            let (marks, inner) = (&rule.marks, rule.inner());
             let both = !marks.sender && !marks.receiver;
             let counts = match to {
                 Side::Sender => both || marks.sender,
@@ -724,20 +724,11 @@ impl Rules {
             if !counts {
                 continue;
             }
-            let (first, mut inner) = match &rule.kind {
-                Kind::PerFolder(_) => (b':', Vec::new()),
-                _ => (if rule.include { b'+' } else { b'-' }, Vec::new()),
-            };
-            match &rule.kind {
-                Kind::PerFolder(_) if protocol < 29 && marks.own => continue,
-                Kind::PerFolder(_) if protocol < 29 => return Err(modern()),
-                Kind::PerFolder(merge) if !merge.how.cvs => {
-                    let how = &merge.how;
-                    inner.extend([(how.alone, b'n'), (how.words, b'w')].iter().filter(|(yes, _)| *yes).map(|(_, mark)| *mark));
-                    inner.extend(how.only.map(|include| if include { b'+' } else { b'-' }));
+            if let (Kind::PerFolder(_), ..29) = (&rule.kind, protocol) {
+                if marks.own {
+                    continue;
                 }
-                Kind::PerFolder(_) | Kind::Cvs(_) => inner.push(b'C'),
-                Kind::Match { .. } => {}
+                return Err(modern());
             }
             if protocol < 30 && marks.perishable && to == Side::Receiver {
                 return Err(modern());
@@ -755,13 +746,52 @@ impl Rules {
                 });
                 continue;
             }
-            let mut text = vec![first];
-            marks.letters(protocol, &inner, &mut text);
-            text.push(b' ');
-            text.extend_from_slice(&rule.pattern);
-            out.push(text);
+            out.push(rule.text(protocol, &inner));
         }
         Ok(out)
+    }
+    /// All of them as a user can write them, but for those of the option -C.
+    pub fn written(&self) -> Vec<Vec<u8>> {
+        self.list.iter().filter(|rule| !rule.marks.own).map(|rule| rule.text(crate::begin::NEWEST, &rule.inner())).collect()
+    }
+    /// The same in the form from before protocol 29, which knows only `+` and `-`, for a run that has no sender: those for the
+    /// sender are left out, and those for the receiver need not say so. A rule that cannot be said is the error. With
+    /// EXCLUDED, as for --delete-excluded, that is one for the receiver too, for a plain one keeps nothing there then.
+    pub fn written_before_29(&self, excluded: bool) -> Result<Vec<Vec<u8>>, Vec<u8>> {
+        let here = self.list.iter().filter(|rule| !rule.marks.own && (rule.marks.receiver || !rule.marks.sender));
+        here.map(|rule| {
+            let text = rule.text(crate::begin::NEWEST, &rule.inner());
+            let one = rule.marks.receiver && !rule.marks.sender;
+            let sides = text.iter().take_while(|b| **b != b' ').filter(|b| matches!(b, b'r' | b's')).count();
+            let plain = matches!(text[0], b'+' | b'-') && text.get(1 + sides) == Some(&b' ') && !(one && excluded);
+            if plain { Ok([&text[..1], &text[1 + sides..]].concat()) } else { Err(text) }
+        }).collect()
+    }
+}
+impl Rule {
+    /// The letters of what the rule itself is.
+    fn inner(&self) -> Vec<u8> {
+        match &self.kind {
+            Kind::PerFolder(merge) if !merge.how.cvs => {
+                let how = &merge.how;
+                let only = how.only.map(|include| (true, if include { b'+' } else { b'-' }));
+                let marks = [(how.alone, b'n'), (how.words, b'w')].into_iter().chain(only);
+                marks.filter(|(yes, _)| *yes).map(|(_, mark)| mark).collect()
+            }
+            Kind::PerFolder(_) | Kind::Cvs(_) => vec![b'C'],
+            Kind::Match { .. } => Vec::new(),
+        }
+    }
+    fn text(&self, protocol: i32, inner: &[u8]) -> Vec<u8> {
+        let mut text = vec![match self.kind {
+            Kind::PerFolder(_) => b':',
+            _ if self.include => b'+',
+            _ => b'-',
+        }];
+        self.marks.letters(protocol, inner, &mut text);
+        text.push(b' ');
+        text.extend_from_slice(&self.pattern);
+        text
     }
 }
 fn modern() -> Quit {

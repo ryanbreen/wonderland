@@ -1,0 +1,2 @@
+{prog}: [Receiver] Batch file "/work/none" open error: No such file or directory (2)
+rsync error: error in file IO (code 11) at batch.c(271) [Receiver=3.5.0]

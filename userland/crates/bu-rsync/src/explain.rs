@@ -175,6 +175,21 @@ pub fn explain(recording: &Recording) -> Explained {
     it
 }
 
+/// Read a batch file: what a sender would have said, without frames.
+pub fn batch(bytes: &[u8]) -> Explained {
+    let mut it = Explained::default();
+    let mut r = Reader::new(bytes);
+    let result = plan::batch(&mut r).and_then(|agreed| {
+        it.say(false, 0, format!("batch of protocol {}, flags {:03x}, seed {}", agreed.protocol, agreed.can, agreed.seed));
+        it.agreed = Some(agreed.clone());
+        let frames = Frames::read(r.rest(), r.at(), false)?;
+        let mut side = Side { it: &mut it, frames: &frames, client: false, a: &agreed, r: Reader::new(&frames.data) };
+        side.sender().map_err(|fault| Fault { at: frames.place(fault.at), ..fault })
+    });
+    it.fault = result.err().map(|fault| (false, fault));
+    it
+}
+
 /// Frames up to protocol 30, with the names of --files-from outside of them: behind the end of the
 /// filter rules of a client, and ahead of all that a server says.
 fn with_names(bytes: &[u8], from: usize, client: bool) -> Result<Frames> {
@@ -321,6 +336,7 @@ impl Explained {
         let what = match (m.kind, number) {
             (kind::ERROR, _) => format!("error text {:?}", text(&m.bytes)),
             (kind::INFO, _) => format!("text {:?}", text(&m.bytes)),
+            (kind::REFUSED, _) => format!("refused {:?}", text(&m.bytes)),
             (kind::WARNING, _) => format!("warning {:?}", text(&m.bytes)),
             (kind::DELETED, _) => format!("deleted {:?}", text(&m.bytes)),
             (kind::IO_ERROR, Some(n)) => format!("the error number {n}"),
@@ -462,7 +478,7 @@ impl Side<'_, '_> {
             }
         }
         self.say(at, what);
-        Ok(flags & item::TRANSFER != 0 && !a.options.dry)
+        Ok(flags & item::TRANSFER != 0 && !a.options.dry && !(from_sender && a.options.only_batch))
     }
     fn deleted(&mut self, at: usize) -> Result<()> {
         let mut counts = [0; 5];

@@ -1,0 +1,2 @@
+bad response from proxy -- HTTP/1.0 403 Not from here
+rsync error: error in socket IO (code 10) at clientserver.c(165) [Receiver=3.5.0]

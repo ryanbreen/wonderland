@@ -4,12 +4,12 @@
 
 Make files the same in two places, and send only what differs.
 
-Compared with **rsync 3.5.0**, the version in Debian 13, in 62 of its [66 test cases](../../userland/rsync/suite).
+Compared with **rsync 3.5.0**, the version in Debian 13, in 110 of its [113 test cases](../../userland/rsync/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Filter rules](#filter-rules) · [Output](#output) · [Exit status](#exit-status) · [Environment](#environment) · [Limits](#limits) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Filter rules](#filter-rules) · [Daemons](#daemons) · [Batch files](#batch-files-1) · [Output](#output) · [Exit status](#exit-status) · [Environment](#environment) · [Limits](#limits) · [Related](#related)
 
 ## Examples
 
@@ -44,6 +44,13 @@ Copy a project without what can be built again.
 rsync -a --exclude=/target/ --exclude='*.o' project host:src/
 ```
 
+See what a daemon has, and fetch one folder.
+
+```sh
+rsync rsync://host/
+rsync -av rsync://host/module/folder/ folder/
+```
+
 Copy a whole system, as root.
 
 ```sh
@@ -56,6 +63,9 @@ rsync -aHAXx --numeric-ids / /mnt/new/
 rsync [options] source... [destination]
 rsync [options] [user@]host:source... [destination]
 rsync [options] source... [user@]host:destination
+rsync [options] rsync://[user@]host[:port]/module/path [destination]
+rsync [options] source... rsync://[user@]host[:port]/module/path
+rsync [options] --read-batch=file destination
 ```
 
 rsync makes the files of the destination the same as those of the source. It leaves out files whose size and time are the same already, and of the others it sends only the parts that differ. The source, or the destination, can be on another computer. There rsync has to be installed as well, and [ssh(1)](ssh.md) makes the connection.
@@ -65,6 +75,8 @@ A source that ends with a slash stands for what is in the folder. Without the sl
 A path on another computer begins in the user's home folder, unless it begins with a slash. Blanks in it need no more than the quotes of your own shell. The characters \* and ? and a set in \[ ] stand for names there; quote them too, so that your shell leaves them alone. Further sources of the same computer can go without its name, as in `host:a :b`. A path of this computer that has a colon needs ./ ahead of it.
 
 With one source and no destination, rsync lists the files, as `--list-only` does.
+
+Some computers have rsync as a daemon, which needs no login. What it offers are modules, each with a name. `rsync://host/module/path` and host::module/path are the same, as a source or as the destination, and `rsync host::` lists the modules. A module can want a user and a password. See [Daemons](#daemons).
 
 A new file gets a name of its own that begins with a point, and takes the place of the old one when it is complete. An interruption leaves the old file as it was. `--inplace` and `--append` give that up.
 
@@ -344,6 +356,17 @@ An option that can be turned off has a second form with `--no-` ahead of its nam
 - **`--max-alloc=size`**\
   No single thing may take more memory than this, such as the table of the sums of one file, nor may the lists, the access control lists, and the attributes that the other side sends take more together. The default is 1G. 0 is no limit for one thing, and 64G for all that is sent.
 
+### Batch files
+
+- **`--write-batch=file`**\
+  Copy, and also write all that was sent into this file, to do the same to other copies of the old files. See [Batch files](#batch-files-1).
+
+- **`--only-write-batch=file`**\
+  Write the file, and leave the destination as it is.
+
+- **`--read-batch=file`**\
+  Do to the destination what the file says. `-` is standard input. No source is named.
+
 ### What is shown
 
 - **`-v`**, **`--verbose`**\
@@ -433,7 +456,7 @@ An option that can be turned off has a second form with `--no-` ahead of its nam
   Send no more than this in a second, in KiB without a letter, as in 500 or 1.5m.
 
 - **`--timeout=seconds`**\
-  Give up when nothing comes for so long.
+  Give up when no byte has come or gone for so long, also at the end, as long as the remote shell keeps the connection open.
 
 - **`--stop-after=minutes`**, **`--stop-at=time`**\
   Stop after so many minutes, or at a time such as 2026-12-31T23:59, 12/31, or 23:59.
@@ -448,7 +471,32 @@ An option that can be turned off has a second form with `--no-` ahead of its nam
   Make the whole list of files ahead of the copying. Otherwise it comes in parts, folder by folder, except with `-m`, `--delay-updates`, `--delete-before`, and `--delete-after`.
 
 - **`-4`**, **`-6`**, **`--ipv4`**, **`--ipv6`**\
-  Give ssh the option of the same name.
+  Reach a daemon by IPv4 or IPv6 only. ssh gets the option of the same name.
+
+### Daemons only
+
+- **`--port=number`**\
+  The port of the daemon, if the address has none. It is 873 without this.
+
+- **`--password-file=file`**\
+  The first line of this file is the password. Nobody but its owner and group may have access to it, and for root it has to be a file of root. `-` is standard input.
+
+- **`--no-motd`**\
+  Do not print what the daemon says at first, nor the list of modules.
+
+- **`--contimeout=seconds`**\
+  Give up when there is no connection after so long.
+
+- **`--address=address`**\
+  The address of this computer to connect from.
+
+- **`--sockopts=options`**\
+  Options of the socket, with commas between them, such as `SO_SNDBUF=65536`.
+
+- **`--early-input=file`**\
+  Send up to 5 KB of this file to the daemon ahead of the name of the module, for a program that it runs.
+
+### Help
 
 - **`-h`**, **`--help`**\
   Print the list of options. `-h` means this only when it is alone.
@@ -497,6 +545,37 @@ A pattern without a slash is for the last part of a path, wherever it is. A slas
 
 Marks behind the letter, or behind the word and a comma: `/` compares with the whole path on this computer, `!` turns around what matches, `C` adds what `-C` leaves out, `s` and `r` are for the sending or the receiving side only, `p` lets a folder be deleted although the file is in it, and `x` is for the names of extended attributes. merge and dir-merge have also `-` and `+` (the file has only patterns), `e` (leave out the file itself), `n` (not for folders below), and `w` (words, and not lines).
 
+## Daemons
+
+The connection to a daemon is not encrypted, so anybody on the way can read and change what is copied. The password itself is not sent, only a sum of it and of a word that the daemon chose. With `-e ssh`, [ssh(1)](ssh.md) logs in at the host as the user of its own command, and starts a daemon for this one copy, which reads its configuration there:
+
+```sh
+rsync -a -e 'ssh -l backup' host::module/ copy/
+```
+
+The password comes from `--password-file`, or else from `RSYNC_PASSWORD`, or else rsync asks for it. There is no option for the password itself, as others could read it. The user is the one of the address, or else USER, LOGNAME, or nobody.
+
+A path can hold patterns, and further sources of the same daemon can go without its name, as in `host::module/a ::module/b`. All of them are read by one run.
+
+What a daemon says is shown with \\# and a number for each control character. Lines of more than 5 KB end the run.
+
+## Batch files
+
+A batch is for many copies of the same old files. The first run finds out what differs, and writes it down. The others need only that file:
+
+```sh
+rsync -a --write-batch=july new/ /srv/one/
+rsync -a --read-batch=july /srv/two/
+```
+
+Beside the file is a script, here july.sh, with the options of the first run. It takes another destination as its argument, as in `./july.sh /srv/two/`. Where the old files are other ones than in the first run, their new sums do not fit, and they stay as they are, with the status 23. A file takes the place of the old one only when it is whole and its sum is right, with `--inplace` too. A batch that has `--inplace` does not turn it on: give it again, or use the script.
+
+Only you can read the file and the script. They take their names at the end of the run, so that one that is stopped or breaks off leaves an older batch as it was. A run that ends with 23 or 24, since some files were left out, does give its batch, which holds what was copied. A pipe or a device gets the batch at once.
+
+Give the options of the first run again if you do not use the script. The file knows of `-r`, `-d`, `-l`, `-o`, `-g`, `--devices`, `-H`, `-A`, `-X`, `-c`, `-z`, `--inplace`, and `--append`, and not of the others. In 27 to 29 it knows of the first nine only.
+
+A batch is as much a stranger as another computer: read only one that you trust to say what is to be in the destination. Whatever is in it, nothing is written outside of that. Batches go between this rsync and the original in both directions.
+
 ## Output
 
 `-i` prints eleven characters and the name, as in `>f.st...... name`. The first says what is done: `<` sent to the other computer, `>` received, `c` made or changed here, `h` a hard link, `.` only attributes, or nothing, and `*` a message such as `*deleting`. The second is the kind: `f` file, `d` folder, `L` link, `D` device, and `S` other. Then a letter shows for each thing that differs: `c` contents (with `-c`), or what a link leads to,  `s` size, `t` time ( `T` if it becomes the time of the copying), `p` mode, `o` owner, `g` group, `u` time of the last use,  `a` access control list, and `x` extended attributes. A new file has + in all these places, a point means that nothing differs, and ? that the other side is too old to tell.
@@ -519,6 +598,9 @@ In a format, `%n` is the name, `%f` the longer name, `%L` the target of a link, 
 
 - **`4`**\
   The other side cannot do what was asked.
+
+- **`5`**\
+  The daemon refused, or was none.
 
 - **10, 12**\
   The connection was lost, or what came makes no sense.
@@ -547,6 +629,9 @@ In a format, `%n` is the name, `%f` the longer name, `%L` the target of a link, 
 - **`30`**\
   `--timeout`, `--stop-after`, or `--stop-at`.
 
+- **`35`**\
+  `--contimeout`.
+
 If ssh fails, its status is that of rsync: 255 when there is no connection, and 127 when the other computer has no rsync.
 
 ## Environment
@@ -566,6 +651,18 @@ If ssh fails, its status is that of rsync: 255 when there is no connection, and 
 - **`RSYNC_CHECKSUM_LIST`**, **`RSYNC_COMPRESS_LIST`**\
   The names to choose from, in their order, with blanks between them. An & is ahead of the names for a server.
 
+- **`RSYNC_PASSWORD`**\
+  The password for a daemon. No program that rsync starts sees it. Other programs of the same user can read it from the one that set it, so `--password-file` is better.
+
+- **`USER`**, **`LOGNAME`**\
+  The user for a daemon, if the address names none.
+
+- **`RSYNC_PROXY`**\
+  A web proxy to reach a daemon through, as host:port or user:password@host:port.
+
+- **`RSYNC_CONNECT_PROG`**\
+  A command whose standard input and output are the connection to a daemon. %H in it is the host, and %% is a %. `RSYNC_SHELL` is the shell for it.
+
 - **`RSYNC_MAX_ALLOC`**\
   The size of `--max-alloc`.
 
@@ -574,8 +671,12 @@ If ssh fails, its status is that of rsync: 255 when there is no connection, and 
 
 ## Limits
 
-- There is no daemon: `--daemon`, `rsync://host/module`, and `host::module` are refused. So are `--write-batch`, `--only-write-batch`, `--read-batch`, `--copy-as`, `--confine-root`, `--crtimes`, and the flags of `--debug`.
-- `--address`, `--port`, `--sockopts`, `--password-file`, `--contimeout`, and `--early-input` are for a daemon only, and do the same as in the original without one.
+- This rsync talks with daemons, and is none: `--daemon` is refused, with its own options `--config`, `--dparam`, and `--no-detach`. So are `--copy-as`, `--confine-root`, `--crtimes`, and the flags of `--debug`.
+- There is no encryption to a daemon but that of `-e`, and no rsync-ssl.
+- Refused, where the original goes on or tries: an address with a port that is no number, a daemon that asks twice for a password, a line break in the name of a module, a user, or, below protocol 30, a path, and a folder for `--early-input`.
+- The names of a list that the other computer has (`--files-from=host:file`) go through no symbolic link below the source and not above it, except for a last one with `-L`. Such a name is left out, with the status 23.
+- In 27 and 28 a batch is refused with filter rules that its script cannot have: merge files, rules with the modifiers /, !, x, and p, and P and R with `--delete-excluded`.
+- With `RSYNC_CHECKSUM_LIST` or `RSYNC_COMPRESS_LIST` a batch is written as without them. Only `--checksum-choice` and `--compress-choice` change what it has.
 - Protocols older than 27, from before 2004, are not spoken.
 - `--compress-threads` is taken, but one thread compresses. `--skip-compress` does nothing, as in the original.
 - `-A` and `-X` need protocol 30, and so does `-y` with `--protocol=28` or less, in a copy on this computer. The original takes them.

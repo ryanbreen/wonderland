@@ -1,0 +1,2 @@
+The protocol version in the batch file is too new (1701734764 > 32).
+rsync error: protocol incompatibility (code 2) at compat.c(614) [Receiver=3.5.0]
