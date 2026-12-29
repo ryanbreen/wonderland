@@ -418,20 +418,23 @@ is empty until the file sets it, and the mouse is the terminal's own, as it is w
 A click moves the cursor there, also into another window. Dragging selects characters, and with Alt held it selects nothing. Two clicks select
 a word or a text in brackets, three a line, and four a block, and dragging then adds whole words, lines, or columns.
 After an operator such as \fBd\fR, a click is its motion. Ctrl with a click goes to the tag under the pointer.
+While you insert text, a click ends that change, as a cursor key does, and the next text starts where the click was.
 .TP
 .B Right button
 Extend the selection from the end that is nearer to the pointer, or select from the cursor to there. Alt makes it a block, Shift
 searches back for the word under the pointer, and Ctrl goes back from a tag.
 .TP
 .B Middle button
-Put the text of the unnamed register where the pointer is. A count puts it that often.
+Put the text of the unnamed register where the pointer is, as \fBgP\fR does. A count puts it that often. While you insert text,
+it goes in at the cursor.
 .TP
 .B Wheel
 Scroll the window under the pointer by three lines, or by a page with Shift or Ctrl. The other direction of the wheel scrolls
-sideways with \fBnowrap\fR.
+sideways with \fBnowrap\fR. After an operator, Ctrl with the wheel is a motion over a page.
 .TP
 .B Lines around windows
 Dragging a status line or the line between two windows changes their size. The lowest status line changes \fBcmdheight\fR.
+A click there goes to the window above it or on its left.
 .TP
 .B Names of pages
 A click goes to the page, and dragging moves it. A click beside the names goes to the next page. Two clicks open a new page there,
@@ -440,8 +443,8 @@ and \fBX\fR closes this one.
 In a command line, a click moves the cursor. The clicks have names for :map, such as \fB<LeftMouse>\fR, \fB<2\-LeftMouse>\fR,
 \fB<LeftDrag>\fR, \fB<LeftRelease>\fR, \fB<RightMouse>\fR, \fB<MiddleMouse>\fR, and \fB<ScrollWheelUp>\fR.
 .PP
-At the end, after Ctrl-Z, for a command of the shell, and when a signal such as SIGTERM or SIGHUP ends vi, the terminal has its own mouse again.
-After SIGKILL it does not, and the command \fBreset\fR gives it back.
+At the end, after Ctrl-Z, while a command of the shell or a filter runs, and when a signal ends vi, the terminal has its own mouse
+again. After SIGKILL it does not, and the command \fBreset\fR gives it back.
 .SH COMMAND LINE
 A command takes the lines that a range names: \fB5\fR, \fB2,8\fR, \fB%\fR for all lines, \fB.\fR for this one, \fB$\fR for the last,
 \fB\(aqa\fR for a mark, and \fB/PATTERN/\fR for a match, each with \fB+\fR and \fB\-\fR to go further.
@@ -1167,8 +1170,18 @@ spelling, signs, and help with the names of tags.
 A file that you may not read ends vi at the start with a message, and :e and :n then keep the text that is shown. Vim opens
 an empty text with the name of the file.
 .IP \(bu 2
-The mouse opens no menu. Shift with the left button scrolls by a page, as Vim 9.1 does in a terminal, and not as Vim's manual says. After
-an operator, turning the wheel with Shift only stops the operator, where Vim deletes a page. vi knows no reports of the terminals of before xterm.
+The mouse opens no menu. Shift with the left button scrolls by a page, as Vim 9.1 does in a terminal, and not as Vim's manual says.
+vi knows no reports of the terminals of before xterm.
+.IP \(bu 2
+An operator does nothing where a click after it goes to another window or page, or where there is no text. Vim then works on the
+other text, or from where the last motion went. Shift with the wheel only stops the operator, where Vim takes a page.
+.IP \(bu 2
+Where Ctrl-V waits for a key, the mouse only stops the waiting, and Vim types the bytes of its report. A terminal that pauses for longer
+than ttimeoutlen right after Escape or \fBESC [\fR, before the rest of a report, types that rest as commands, as in Vim.
+Later pauses do no harm.
+.IP \(bu 2
+Text that is typed after the middle button put a selection there in insert mode is undone apart from it, and in Vim with it.
+A macro that was recorded with clicks has other bytes for them in its register than Vim's.
 .IP \(bu 2
 The commands with z that fold are refused. So are the keys after Ctrl-W that are not named
 above. Ctrl-Page Up and Ctrl-Page Down do nothing while text is inserted.

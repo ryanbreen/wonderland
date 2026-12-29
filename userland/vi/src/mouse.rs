@@ -134,6 +134,8 @@ enum Grip {
     /// The line below a window, or the one beside it.
     Edge { id: usize, across: bool },
     Page,
+    /// The cursor of the command line.
+    Typed,
     /// The top of the rows for messages: where it was pressed, and how many there were.
     Below { row: usize, rows: usize },
 }
@@ -176,7 +178,11 @@ impl Mouse {
         let mut held = (bits >> 2) & 7;
         let which = bits & 0xc3;
         let n = match which {
-            64..=67 => BUTTONS + which - 64,
+            64..=67 => {
+                // Measured: a click after a turn of the wheel is the first one again.
+                self.pressed = None;
+                BUTTONS + which - 64
+            }
             _ => {
                 let button = match which {
                     3 => self.button?,
@@ -429,7 +435,7 @@ impl Visual {
     pub(crate) fn mouse_event(&mut self, event: Event, out: &mut dyn Write) -> Result<()> {
         if self.asking.is_some() {
             self.keys.pop();
-            self.point_in_prompt(event.act);
+            self.point_in_prompt(event);
             return Ok(());
         }
         if self.editor.question().is_some() || self.editor.picks() {
@@ -1018,7 +1024,7 @@ impl Visual {
             let _ = self.enter_from(id, out);
         }
         match grip {
-            Grip::Nothing => {}
+            Grip::Nothing | Grip::Typed => {}
             Grip::Edge { .. } | Grip::Below { .. } if !moved => {}
             // Measured: these go where a report of a move says. Where there was none, a release
             // takes the cursor along.
@@ -1335,16 +1341,28 @@ impl Visual {
         place.filter(|place| place.id != self.windows.current)
     }
 
-    /// The mouse on the command line: a click puts its cursor there. The middle button is for
-    /// the clipboard of a desktop in Vim's reference manual, c_<MiddleMouse>, and there is none.
-    fn point_in_prompt(&mut self, act: Act) {
-        match act {
-            Act::Press(_) if self.prompt.stops_waiting() => {}
-            Act::Press(Button::Left) => {
-                let (row, col) = self.mouse.cell;
-                self.prompt.point(self.typed_at(row, col));
+    /// The mouse on the command line: a click or a drag puts its cursor there. The middle button
+    /// is for the clipboard of a desktop in Vim's reference manual, c_<MiddleMouse>, and there is
+    /// none.
+    fn point_in_prompt(&mut self, event: Event) {
+        match event.act {
+            Act::Press(button) => {
+                let waited = self.prompt.stops_waiting();
+                let points = match button {
+                    Button::Left => event.held != SHIFT,
+                    other => other == Button::Right,
+                };
+                self.mouse.grip = if points && !waited { Grip::Typed } else { Grip::Nothing };
             }
-            _ => {}
+            Act::Drag(_) | Act::Release(_) => {}
+            _ => return,
+        }
+        if matches!(self.mouse.grip, Grip::Typed) {
+            let (row, col) = self.mouse.cell;
+            self.prompt.point(self.typed_at(row, col));
+        }
+        if matches!(event.act, Act::Release(_)) {
+            self.mouse.grip = Grip::Nothing;
         }
     }
 }

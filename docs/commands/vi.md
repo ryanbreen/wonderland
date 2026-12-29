@@ -4,7 +4,7 @@
 
 Edit text on a terminal screen.
 
-Compared with **Vim 9.1.1230**, the version in Debian 13, in 179 of its [184 test cases](../../userland/vi/suite).
+Compared with **Vim 9.1.1230**, the version in Debian 13, in 179 of its [189 test cases](../../userland/vi/suite).
 
 > [!NOTE]
 > **What's missing:** Folds, plug-ins, and `:help`. [Limits](#limits) has more.
@@ -400,26 +400,26 @@ A tab page holds windows of its own, and all pages share the buffers. While ther
 The terminal tells vi of the mouse where `mouse` has the letter for what vi does: `n` for commands, `v` for a selection, `i` for inserting, `c` for the command line, `r` for messages that wait for a key, and `a` for all of these. A user without a startup file has `a` in an xterm or a terminal like it, and `nvi` elsewhere. With a startup file `mouse` is empty until the file sets it, and the mouse is the terminal's own, as it is with Shift held in most terminals.
 
 - **`Left button`**\
-  A click moves the cursor there, also into another window. Dragging selects characters, and with Alt held it selects nothing. Two clicks select a word or a text in brackets, three a line, and four a block, and dragging then adds whole words, lines, or columns. After an operator such as `d`, a click is its motion. Ctrl with a click goes to the tag under the pointer.
+  A click moves the cursor there, also into another window. Dragging selects characters, and with Alt held it selects nothing. Two clicks select a word or a text in brackets, three a line, and four a block, and dragging then adds whole words, lines, or columns. After an operator such as `d`, a click is its motion. Ctrl with a click goes to the tag under the pointer. While you insert text, a click ends that change, as a cursor key does, and the next text starts where the click was.
 
 - **`Right button`**\
   Extend the selection from the end that is nearer to the pointer, or select from the cursor to there. Alt makes it a block, Shift searches back for the word under the pointer, and Ctrl goes back from a tag.
 
 - **`Middle button`**\
-  Put the text of the unnamed register where the pointer is. A count puts it that often.
+  Put the text of the unnamed register where the pointer is, as `gP` does. A count puts it that often. While you insert text, it goes in at the cursor.
 
 - **`Wheel`**\
-  Scroll the window under the pointer by three lines, or by a page with Shift or Ctrl. The other direction of the wheel scrolls sideways with `nowrap`.
+  Scroll the window under the pointer by three lines, or by a page with Shift or Ctrl. The other direction of the wheel scrolls sideways with `nowrap`. After an operator, Ctrl with the wheel is a motion over a page.
 
 - **`Lines around windows`**\
-  Dragging a status line or the line between two windows changes their size. The lowest status line changes `cmdheight`.
+  Dragging a status line or the line between two windows changes their size. The lowest status line changes `cmdheight`. A click there goes to the window above it or on its left.
 
 - **`Names of pages`**\
   A click goes to the page, and dragging moves it. A click beside the names goes to the next page. Two clicks open a new page there, and `X` closes this one.
 
 In a command line, a click moves the cursor. The clicks have names for `:map`, such as `<LeftMouse>`, `<2-LeftMouse>`, `<LeftDrag>`, `<LeftRelease>`, `<RightMouse>`, `<MiddleMouse>`, and `<ScrollWheelUp>`.
 
-At the end, after `Ctrl-Z`, for a command of the shell, and when a signal such as SIGTERM or SIGHUP ends vi, the terminal has its own mouse again. After SIGKILL it does not, and the command `reset` gives it back.
+At the end, after `Ctrl-Z`, while a command of the shell or a filter runs, and when a signal ends vi, the terminal has its own mouse again. After SIGKILL it does not, and the command `reset` gives it back.
 
 ## Command line
 
@@ -890,7 +890,10 @@ When another vi or ex has a file open, or ended without saving its edits, vi sho
 - Of the options of Vim, `-C`, `-d`, `-g`, `-l`, `-q`, `-T`, `-V`, `-x`, `-y`, `--log`, `--remote`, and `--startuptime` are refused.
 - These parts of Vim are not here: folds, the lists of errors of `:make`, `:grep`, and `:vimgrep`, which `:cdo`, `:ldo`, and `:ltag` use, the preview window of `:ptag`, `:diffthis` and all others that compare texts, `:mksession` and `:mkview`, `:goto`, `:terminal`, encryption, spelling, signs, and help with the names of tags.
 - A file that you may not read ends vi at the start with a message, and `:e` and `:n` then keep the text that is shown. Vim opens an empty text with the name of the file.
-- The mouse opens no menu. Shift with the left button scrolls by a page, as Vim 9.1 does in a terminal, and not as Vim's manual says. After an operator, turning the wheel with Shift only stops the operator, where Vim deletes a page. vi knows no reports of the terminals of before xterm.
+- The mouse opens no menu. Shift with the left button scrolls by a page, as Vim 9.1 does in a terminal, and not as Vim's manual says. vi knows no reports of the terminals of before xterm.
+- An operator does nothing where a click after it goes to another window or page, or where there is no text. Vim then works on the other text, or from where the last motion went. Shift with the wheel only stops the operator, where Vim takes a page.
+- Where `Ctrl-V` waits for a key, the mouse only stops the waiting, and Vim types the bytes of its report. A terminal that pauses for longer than ttimeoutlen right after Escape or `ESC [`, before the rest of a report, types that rest as commands, as in Vim. Later pauses do no harm.
+- Text that is typed after the middle button put a selection there in insert mode is undone apart from it, and in Vim with it. A macro that was recorded with clicks has other bytes for them in its register than Vim's.
 - The commands with z that fold are refused. So are the keys after `Ctrl-W` that are not named above. Ctrl-Page Up and Ctrl-Page Down do nothing while text is inserted.
 - winminheight and winminwidth are 1. In statusline, %h, %w, %q, and %k show nothing, because there are no help files, previews, lists of errors, or keymaps. The line of the pages follows the cursor, where Vim draws it again only now and then.
 - Text can be selected, and is not typed over at once as in Vim's Select mode, which `gh`, `gH`, and `Ctrl-G` in a selection start there. `g@` and its option operatorfunc are missing, and so is `Ctrl-\` `Ctrl-O`.
