@@ -2,7 +2,7 @@
 //! cmdline-editing, cmdline-history, and cmdline-completion.
 use crate::{
     digraph::{Pair, Taken},
-    display::{cut_middle, one_row, with_carets, PLAIN},
+    display::{cut_middle, one_row, with_carets, wrapped, PLAIN},
     edit::{control, word, Visual, EXPRESSION, LEAVE, TEXT},
     insert::{plain_key, Quote},
     motion::{next, prev},
@@ -123,12 +123,13 @@ impl Prompt {
             Some(Wait::Leave) | None => b"",
         }
     }
-    /// Put the cursor at a column of the line, or at its end.
-    pub(crate) fn point(&mut self, col: usize) {
-        let ends = |at: &usize| PLAIN.width(&with_carets(&self.line[..*at])) > col;
-        let mut at = self.line.unit_indices().map(|(at, unit)| at + unit.width());
-        let end = at.find(ends);
-        self.cursor = end.map_or(self.line.len(), |end| prev(&self.line, end));
+    /// The mouse ends what waits for a key. Returns whether it did.
+    pub(crate) fn stops_waiting(&mut self) -> bool {
+        self.wait.take().is_some_and(|wait| !matches!(wait, Wait::Leave))
+    }
+    /// Put the cursor at a place in the line.
+    pub(crate) fn point(&mut self, at: usize) {
+        self.cursor = at.min(self.line.len());
     }
     pub(crate) fn insert(&mut self, text: &[u8]) {
         self.line
@@ -775,8 +776,7 @@ impl Visual {
         let mut above = above.unwrap_or_else(|| self.drawn.clone());
         above.truncate(rows.saturating_sub(1));
         let line = [b":", self.prompt.line()].concat();
-        let wide = PLAIN.width(&line).div_ceil(cols.max(1));
-        above.extend((0..wide).map(|row| one_row(&line, row * cols, cols)));
+        above.extend(wrapped(&line, cols.max(1)));
         above.extend(columns(endings, cols.max(1)));
         let over = (above.len() + 1).saturating_sub(rows);
         above.drain(..over);

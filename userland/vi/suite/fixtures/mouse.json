@@ -5,6 +5,7 @@
     {"kind": "file", "path": "rc", "text": "set laststatus=2 ruler showcmd showmode noswapfile mouse=a report=9999\n"},
     {"kind": "file", "path": "rc-popup", "text": "set laststatus=2 ruler showcmd showmode noswapfile mouse=a report=9999\nset mousemodel=popup_setpos\n"},
     {"kind": "file", "path": "rc-old", "text": "set laststatus=2 ruler showcmd showmode noswapfile mouse=a report=9999\nset ttymouse=xterm\nnoremap <RightMouse> <LeftMouse>x\ninoremap <C-LeftMouse> <LeftMouse>!\nnoremap <ScrollWheelDown> 3j\n"},
+    {"kind": "file", "path": "rc-names", "text": "set laststatus=2 ruler showcmd showmode noswapfile mouse=a report=9999\nset tabline=%!\\\"%3Tthree\\ %1Tone\\ %2Ttwo\\\"\n"},
     {"kind": "file", "path": "rc-rows", "text": "set laststatus=2 ruler showcmd showmode noswapfile mouse=a report=9999\nset cmdheight=2\n"}
   ]
 }

@@ -34,8 +34,14 @@ pub struct Insertion {
     /// The command that Ctrl-O ran was :stopinsert.
     pub(crate) stops: bool,
     pub(crate) start: Pos,
-    /// Where text was typed that a cursor key left, for Ctrl-U and Ctrl-W.
+    /// Where text was typed first, before the cursor went somewhere else, for Ctrl-U and Ctrl-W.
     before: Option<Pos>,
+    /// Text was typed and erased again, or erased by Backspace, which counts for that too.
+    retyped: bool,
+    /// The cursor went somewhere else since the insertion began.
+    goes_on: bool,
+    /// How many keys there were before the last one that asked for another.
+    asked: usize,
     copies: usize,
     /// Each copy goes on a new line.
     open: bool,
@@ -469,6 +475,7 @@ impl Visual {
             self.editor.buffer.settle();
         }
         self.begin_again();
+        self.insertion.goes_on = true;
     }
 
     /// Start another insertion of the same kind.
@@ -484,13 +491,17 @@ impl Visual {
         self.keys = keys.iter().copied().map(Key::Byte).collect();
     }
 
-    /// End the change so far, for a cursor key: what comes after it is another.
-    fn pause(&mut self) {
-        let start = self.insertion.start;
-        let before = self.insertion.before.filter(|before| before.row == start.row);
-        let typed = !self.insertion.typed.is_empty();
-        let before = before.or(typed.then_some(start));
-        self.keys.pop();
+    /// End the change so far, because the cursor goes somewhere else: what is typed there is
+    /// another one. The keys so far, without the one that moves it, are what a dot repeats.
+    pub(crate) fn leave_off(&mut self) {
+        // Measured: Ctrl-U and Ctrl-W stop at the leftmost place where text was typed, in any line.
+        let (start, before) = (self.insertion.start, self.insertion.before);
+        let typed = !self.insertion.typed.is_empty() || self.insertion.retyped;
+        let first = typed && before.is_none_or(|before| start.col <= before.col);
+        let before = if first { Some(start) } else { before };
+        if !self.insertion.typed.is_empty() {
+            self.insertion.last.clone_from(&self.insertion.typed);
+        }
         self.keys.push(Key::Escape);
         self.remember_change();
         if self.splits {
@@ -498,22 +509,47 @@ impl Visual {
             self.editor.buffer.settle();
         }
         self.begin_again();
-        self.insertion.before = before;
+        (self.insertion.before, self.insertion.goes_on) = (before, true);
     }
 
-    /// End the change so far, and go on somewhere else.
-    pub(crate) fn insert_from(&mut self, there: Pos) {
-        self.pause();
+    /// Go on with the insertion at a place, after it was left off. It can be in another text.
+    pub(crate) fn go_on_at(&mut self, there: Pos) {
         self.pos = there;
-        self.insertion.start = there;
+        self.insertion.moved_to(there);
+        // The indent that is here was not put here for this insertion.
+        (self.insertion.indented, self.insertion.closes) = (false, None);
+        self.insertion.long = self.editor.formats(b'l') && self.is_long(there.row);
         self.place();
     }
 
-    /// Put the text of a register in as it is, as Ctrl-R Ctrl-O does.
-    pub(crate) fn insert_register(&mut self, name: u8) -> Result<()> {
-        self.editor.modifiable().or_else(|why| self.refuse(why))?;
-        self.insertion.register = Some(true);
-        self.quoted_key(Key::Byte(name), &[name])
+    /// Take the insertion to another place in the text, as a cursor key and the mouse do.
+    pub(crate) fn go_on_from(&mut self, there: Pos) -> Result<()> {
+        if there.row != self.pos.row {
+            // Measured: a line that got nothing but its indent loses that.
+            self.trim_indent()?;
+        }
+        self.leave_off();
+        self.go_on_at(there);
+        Ok(())
+    }
+
+    /// Stop waiting for the key after Ctrl-V, Ctrl-K, Ctrl-R, or Ctrl-G, as if it was not typed.
+    pub(crate) fn stop_quoting(&mut self) {
+        let insertion = &mut self.insertion;
+        (insertion.quote, insertion.pair, insertion.register) = (None, None, None);
+        (insertion.going, insertion.leaving) = (false, false);
+        self.keys.truncate(insertion.asked);
+    }
+
+    /// Run one command, as after Ctrl-O.
+    pub(crate) fn pause_for_command(&mut self) -> Result<()> {
+        let key = Key::Byte(15);
+        self.keys.push(key.clone());
+        self.input_key(key, &[])?;
+        self.remember_change();
+        self.keys.clear();
+        self.place();
+        Ok(())
     }
 
     /// Take a key of insert or replace mode.
@@ -528,6 +564,7 @@ impl Visual {
         if self.insertion.quoting() {
             return self.quoted_key(key, character);
         }
+        self.insertion.asked = self.keys.len().saturating_sub(1);
         if self.completion_key(&key, character)? {
             self.goal = None;
             return Ok(());
@@ -551,6 +588,8 @@ impl Visual {
             }
             // Ctrl-O
             Key::Byte(15) => {
+                // Measured: a count is forgotten then.
+                self.insertion.copies = 1;
                 self.end_insertion(true)?;
                 let line = self.line(self.pos.row);
                 let past = self.pos.col > 0 && self.pos.col == line.len();
@@ -660,13 +699,12 @@ impl Visual {
                     _ => false,
                 };
                 if edge {
-                    self.pause();
-                    self.pos = match key {
+                    self.keys.pop();
+                    self.leave_off();
+                    self.go_on_at(match key {
                         Key::Left => Pos::new(p.row - 1, self.line(p.row - 1).len()),
                         _ => Pos::new(p.row + 1, 0),
-                    };
-                    self.insertion.start = self.pos;
-                    self.place();
+                    });
                     self.goal = None;
                     return Ok(());
                 }
@@ -676,18 +714,16 @@ impl Visual {
                     Key::Home => 0,
                     _ => line.len(),
                 };
+                self.keys.pop();
                 if col == p.col && matches!(key, Key::Left | Key::Right) {
-                    self.keys.pop();
                     return Ok(());
                 }
                 if joined && matches!(key, Key::Left | Key::Right) {
                     self.pos.col = col;
-                    self.insertion.turns.push((self.insertion.typed.len(), key));
+                    self.insertion.turns.push((self.insertion.typed.len(), key.clone()));
+                    self.keys.push(key);
                 } else {
-                    self.pause();
-                    self.pos.col = col;
-                    self.insertion.start = self.pos;
-                    self.place();
+                    self.go_on_from(Pos::new(p.row, col))?;
                 }
                 self.goal = None;
             }
@@ -703,20 +739,20 @@ impl Visual {
                     Key::PageUp if self.top == 1 => p.row,
                     _ => 0,
                 };
+                self.keys.pop();
                 if p.row == last {
-                    self.keys.pop();
                     return Ok(());
                 }
-                self.pause();
                 let row = match key {
                     Key::Up => p.row.saturating_sub(1).max(1),
                     Key::Down => (p.row + 1).min(self.end()),
                     _ => {
                         let page = if key == Key::PageUp { 2 } else { 6 };
-                        // Where there is no page more, the insertion goes on.
-                        self.pos = self.scroll_screen(page, 1).unwrap_or(p);
-                        self.insertion.start = self.pos;
-                        self.place();
+                        // Where there is no page more, the insertion goes on. Measured: the
+                        // indent stays.
+                        self.leave_off();
+                        let there = self.scroll_screen(page, 1).unwrap_or(p);
+                        self.go_on_at(there);
                         self.goal = None;
                         return Ok(());
                     }
@@ -726,9 +762,7 @@ impl Visual {
                     true => rows.at_column(line, goal),
                     false => line.len(),
                 };
-                self.pos = Pos::new(row, col);
-                self.insertion.start = self.pos;
-                self.place();
+                self.go_on_from(Pos::new(row, col))?;
                 self.goal = Some(goal);
                 return Ok(());
             }
@@ -745,18 +779,14 @@ impl Visual {
                     _ => Ok(p),
                 };
                 let back = matches!(*base, Key::Left | Key::Home);
-                match there
-                    .ok()
-                    .filter(|there| (*there < p) == back && *there != p)
-                {
-                    None => {
-                        self.keys.pop();
-                    }
-                    Some(there) => {
-                        self.pause();
-                        self.pos = there;
-                        self.insertion.start = self.pos;
-                        self.place();
+                self.keys.pop();
+                if let Some(there) = there.ok().filter(|&there| (there < p) == back && there != p) {
+                    if matches!(*base, Key::Left | Key::Right) {
+                        // Measured: the indent stays then.
+                        self.leave_off();
+                        self.go_on_at(there);
+                    } else {
+                        self.go_on_from(there)?;
                     }
                 }
             }
@@ -799,7 +829,7 @@ impl Visual {
     }
 
     /// A key after Ctrl-G. One that means nothing is dropped, and so is Escape.
-    fn go_key(&mut self, key: &Key) {
+    fn go_key(&mut self, key: &Key) -> Result<()> {
         match key {
             // The text before and after is undone apart, and . types all of it.
             Key::Byte(b'u') => {
@@ -808,15 +838,18 @@ impl Visual {
             }
             Key::Byte(b'U') => self.insertion.joined = true,
             Key::Byte(b'j' | 10) | Key::Down if self.pos.row < self.end() => {
-                self.go_row(self.pos.row + 1);
+                return self.go_row(self.pos.row + 1);
             }
-            Key::Byte(b'k' | 11) | Key::Up if self.pos.row > 1 => self.go_row(self.pos.row - 1),
+            Key::Byte(b'k' | 11) | Key::Up if self.pos.row > 1 => {
+                return self.go_row(self.pos.row - 1);
+            }
             _ => {}
         }
+        Ok(())
     }
 
     /// Go on in another line, in the column at which the insertion started.
-    fn go_row(&mut self, row: usize) {
+    fn go_row(&mut self, row: usize) -> Result<()> {
         let rows = self.rows();
         let start = self.insertion.start;
         let goal = rows.place(self.line(start.row), start.col).start;
@@ -825,19 +858,18 @@ impl Visual {
             true => rows.at_column(line, goal),
             false => line.len(),
         };
-        self.keys.pop();
-        self.pause();
-        self.pos = Pos::new(row, col);
-        self.insertion.start = self.pos;
-        self.place();
+        self.keys.truncate(self.keys.len().saturating_sub(2));
+        self.go_on_from(Pos::new(row, col))?;
+        // Measured: Ctrl-U and Ctrl-W stop here then.
+        self.insertion.before = None;
         self.goal = None;
+        Ok(())
     }
 
     /// A key after Ctrl-V, Ctrl-R, Ctrl-G, or Ctrl-K.
     fn quoted_key(&mut self, key: Key, character: &[u8]) -> Result<()> {
         if std::mem::take(&mut self.insertion.going) {
-            self.go_key(&key);
-            return Ok(());
+            return self.go_key(&key);
         }
         if std::mem::take(&mut self.insertion.leaving) {
             self.keys.truncate(self.keys.len().saturating_sub(2));
@@ -885,11 +917,29 @@ impl Visual {
             if shape != RegisterShape::Chars {
                 text.push(b'\n');
             }
-            return if plain {
+            let apart = plain && self.insertion.goes_on && self.insertion.typed.is_empty();
+            let apart = apart && !self.insertion.retyped && !self.insertion.replace;
+            let result = if plain && shape != RegisterShape::Chars {
+                // Vim's reference manual, i_CTRL-R_CTRL-O: as with P.
+                self.register = Some(name);
+                let result = self.put(false, 1, true);
+                self.register = None;
+                let there = self.pos;
+                self.insertion.moved_to(there);
+                self.insertion.indented = false;
+                result
+            } else if plain {
                 self.paste(&text)
             } else {
                 self.type_text(&text)
             };
+            if apart {
+                // Measured: where the cursor went somewhere else and nothing was typed yet, this
+                // is a change of its own, and what follows is another one.
+                self.leave_off();
+                self.go_on_at(self.pos);
+            }
+            return result;
         }
         if let Some(pair) = self.insertion.pair.take() {
             match pair.take(&self.editor, &key, character) {
@@ -1290,6 +1340,7 @@ impl Visual {
     }
 
     fn backspace(&mut self) -> Result<()> {
+        self.insertion.retyped = true;
         let p = self.pos;
         if self.insertion.replace {
             let line = self.line(p.row);
@@ -1369,14 +1420,14 @@ impl Visual {
         if p.col == 0 {
             return self.backspace();
         }
-        let start = self.insertion.start;
+        self.insertion.retyped |= !self.insertion.typed.is_empty();
         let before = self.insertion.before;
-        let before = before.filter(|before| before.row == p.row && before.col < p.col);
-        let start = before.unwrap_or(start);
+        let before = before.filter(|before| before.col < self.insertion.start.col);
+        let start = before.unwrap_or(self.insertion.start);
         let line = self.line(p.row);
         let limit = if start.row == p.row && start.col < p.col {
             start.col
-        } else if !one && (start.row < p.row || self.indents()) {
+        } else if !one && self.indents() {
             // The indent of a new line was not typed.
             let blanks = line.iter().take_while(|b| blank(b)).count();
             if blanks < p.col {
@@ -1563,7 +1614,7 @@ impl Visual {
         self.editor
             .buffer
             .span((start.row, start.col), (self.pos.row, self.pos.col));
-        if !text.is_empty() {
+        if !text.is_empty() || !self.insertion.goes_on {
             self.insertion.last = text;
         }
         self.insertion.replaced.clear();

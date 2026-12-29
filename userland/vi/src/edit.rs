@@ -282,7 +282,7 @@ pub struct Visual {
     pub(crate) changed: Option<Pos>,
     /// The last keys named a register for the command that follows.
     naming: bool,
-    count: usize,
+    pub(crate) count: usize,
     op: Option<(u8, usize)>,
     prefix: Option<u8>,
     /// The first bytes of a character whose others are to come.
@@ -509,7 +509,8 @@ impl Visual {
         (self.line(row) != saved.1.as_ref()).then_some(saved)
     }
 
-    pub(crate) fn raw_key(&mut self, key: Key, out: &mut dyn io::Write) {
+    /// Keep the line that has the cursor for U, before it changes.
+    pub(crate) fn watch_line(&mut self) {
         let lines = self.editor.buffer.len();
         if std::mem::replace(&mut self.watched_lines, lines) != lines && !self.inserting {
             // Only changes within one line can be taken back.
@@ -541,6 +542,10 @@ impl Visual {
                 self.original = last;
             }
         }
+    }
+
+    pub(crate) fn raw_key(&mut self, key: Key, out: &mut dyn io::Write) {
+        self.watch_line();
         self.failed = false;
         if self.command_key(&key, out) {
             return;
@@ -552,6 +557,10 @@ impl Visual {
         // Measured: insert mode goes on where a selection had its cursor.
         let mouse = Event::of(&key).is_some();
         let kept = once && self.anchor.is_some() && (key == Key::Escape || mouse);
+        // Measured: it also goes on past the end of the line where a selection started there.
+        let start = self.anchor.map(|(anchor, _)| anchor.min(self.pos));
+        let ends = |start: &Pos| start.col > 0 && start.col == self.line(start.row).len();
+        let after = start.filter(|start| once && !mouse && ends(start)).map(|start| start.row);
         let from = self.pos;
         if self.keys.is_empty() && self.editor.question().is_none() {
             self.place();
@@ -601,7 +610,12 @@ impl Visual {
             self.size = None;
             self.register = None;
             self.place();
+            // The mouse can start and end what Ctrl-O does at once.
+            let once = once || mouse && self.insertion.once.is_some();
             if once && !std::mem::take(&mut self.insertion.stops) {
+                if let Some(end) = self.insertion.once.as_mut().filter(|_| after.is_some()) {
+                    *end = after;
+                }
                 self.resume_insertion();
             }
         }
@@ -1453,7 +1467,13 @@ impl Visual {
                 2 | 4 | 6 | 21 | b'g' | b'G' | b'H' | b'M' | b'L' | b'%' | b'd' | b'D' | b'x' | b'X' | b'<' | b'>'
             )
             || matches!(k, b'j' | b'k' | b'y' | 10 | 14 | 16 | 5 | 25 | 1 | 24);
-        if !selects && !keeps {
+        // An operator leaves it to its motion.
+        let waits = self.anchor.is_none()
+            && match keys.0 {
+                0 => matches!(k, b'd' | b'c' | b'!' | b'<' | b'>' | b'='),
+                key => key == b'g' && matches!(k, b'u' | b'U' | b'~' | b'?' | b'q' | b'w'),
+            };
+        if !selects && !keeps && !waits {
             self.goal = None
         }
         // Vim's reference manual, tildeop: ~ waits for a motion.

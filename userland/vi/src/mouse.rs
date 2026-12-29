@@ -3,10 +3,11 @@
 //! Tracking.
 use crate::edit::{control, Result, Visual};
 use crate::layout::Place;
-use crate::motion::{next, prev, Pos, Shape};
+use crate::motion::{next, prev, Pos, Shape, BLANK};
 use crate::windows::Leave;
 use bu_lines::{RegisterShape, TabCommand, CLICK, MOUSE};
 use bu_screen::Key;
+use bu_sys::handlers::guard;
 use std::{
     io::{self, Write},
     time::{Duration, Instant},
@@ -90,14 +91,14 @@ impl Event {
 }
 
 /// A report of a terminal: the bits of what happened, the column and the row from 0, and
-/// whether a button was released.
+/// whether a button was released. Measured: a place before the first one is that.
 fn report(bytes: &[u8]) -> Option<(u8, usize, usize, bool)> {
     if let Some([bits, col, row]) = bytes.strip_prefix(b"\x1b[M") {
         // Bytes above 223 columns do not fit, and are no place.
         let bits = bits.checked_sub(32)?;
-        let place = |b: u8| usize::from(b).checked_sub(33);
+        let place = |b: u8| usize::from(b).saturating_sub(33);
         let released = bits & 0xc3 == 3;
-        return Some((bits, place(*col)?, place(*row)?, released));
+        return Some((bits, place(*col), place(*row), released));
     }
     let rest = bytes.strip_prefix(b"\x1b[")?;
     let (rest, own) = match rest.strip_prefix(b"<") {
@@ -106,7 +107,11 @@ fn report(bytes: &[u8]) -> Option<(u8, usize, usize, bool)> {
     };
     let (&last, rest) = rest.split_last()?;
     let mut numbers = std::str::from_utf8(rest).ok()?.split(';');
-    let mut number = || numbers.next()?.parse::<usize>().ok();
+    let mut number = || {
+        let digits = numbers.next().filter(|text| text.bytes().all(|b| b.is_ascii_digit()))?;
+        // One that is too large is only a large one.
+        (!digits.is_empty()).then(|| digits.parse::<usize>().unwrap_or(usize::MAX))
+    };
     let (bits, col, row) = (number()?, number()?, number()?);
     let bits = u8::try_from(bits).ok()?;
     let bits = if own { bits } else { bits.checked_sub(32)? };
@@ -115,7 +120,7 @@ fn report(bytes: &[u8]) -> Option<(u8, usize, usize, bool)> {
         (false, b'M') => bits & 0xc3 == 3,
         _ => return None,
     };
-    Some((bits, col.checked_sub(1)?, row.checked_sub(1)?, released))
+    Some((bits, col.saturating_sub(1), row.saturating_sub(1), released))
 }
 
 /// What a button that is held has taken hold of.
@@ -123,8 +128,9 @@ fn report(bytes: &[u8]) -> Option<(u8, usize, usize, bool)> {
 enum Grip {
     #[default]
     Nothing,
-    /// Text: where it was pressed, and what the clicks before the drag selected.
-    Text { from: Pos, word: Option<(Pos, Pos)> },
+    /// Text: where it was pressed, whether clicks before the drag selected something, and the
+    /// word if that is what they did.
+    Text { from: Pos, selected: bool, word: Option<(Pos, Pos)> },
     /// The line below a window, or the one beside it.
     Edge { id: usize, across: bool },
     Page,
@@ -136,9 +142,12 @@ enum Grip {
 pub(crate) struct Mouse {
     /// The row and the column of the pointer on the screen, from 0.
     pub cell: (usize, usize),
-    /// The button that is held, and where it was pressed last, how often, and when.
+    /// The button that is held, and where it was pressed last, with which keys, how often, and
+    /// when.
     button: Option<u8>,
-    pressed: Option<(Instant, u8, (usize, usize), u8)>,
+    pressed: Option<(Instant, (u8, u8), (usize, usize), u8)>,
+    /// How many rows for messages were asked for before a drag, and how many that made.
+    asked: Option<(usize, usize)>,
     /// The window and its first line at that press: a click after it scrolled is the first.
     seen: (usize, usize),
     grip: Grip,
@@ -146,8 +155,9 @@ pub(crate) struct Mouse {
     pub pulled: bool,
     /// A window that gets the cursor when the button is released, unless its line was dragged.
     enters: Option<usize>,
-    /// Where the grip saw the pointer last.
+    /// Where the grip saw the pointer last, and whether a line was dragged there.
     held: (usize, usize),
+    dragged: bool,
 }
 
 impl Mouse {
@@ -156,11 +166,13 @@ impl Mouse {
     pub fn key(
         &mut self,
         bytes: &[u8],
+        (rows, cols): (usize, usize),
         within: Duration,
-        seen: impl FnOnce((usize, usize)) -> (usize, usize),
+        seen: impl FnOnce((usize, usize), Event) -> (usize, usize),
     ) -> Option<Key> {
         let (bits, col, row, released) = report(bytes)?;
-        self.cell = (row, col);
+        // Measured: a place beyond the screen is at its edge.
+        self.cell = (row.min(rows.saturating_sub(1)), col.min(cols.saturating_sub(1)));
         let mut held = (bits >> 2) & 7;
         let which = bits & 0xc3;
         let n = match which {
@@ -178,17 +190,20 @@ impl Mouse {
                     _ => 0,
                 };
                 if part == 0 {
-                    let (now, seen) = (Instant::now(), seen(self.cell));
+                    let event = Event::of(&Key::Modified(Key::Function(FIRST + button * 3).into(), held));
+                    let (now, seen) = (Instant::now(), seen(self.cell, event?));
                     let again = self.pressed.filter(|&(at, last, cell, _)| {
-                        let same = (last, cell) == (button, self.cell) && self.seen == seen;
+                        let same = (last, cell) == ((button, held), self.cell) && self.seen == seen;
                         same && now.duration_since(at) < within
                     });
                     self.seen = seen;
                     let clicks = again.map_or(1, |(.., clicks)| clicks % 4 + 1);
-                    self.pressed = Some((now, button, self.cell, clicks));
+                    self.pressed = Some((now, (button, held), self.cell, clicks));
                 }
+                // One that was not pressed is not released.
+                let button = if part == 2 { self.button.and(Some(button))? } else { button };
                 self.button = (part < 2).then_some(button);
-                let clicks = self.pressed.filter(|last| last.1 == button);
+                let clicks = self.pressed.filter(|last| last.1 .0 == button);
                 held |= clicks.map_or(0, |(.., clicks)| (clicks - 1) * CLICK);
                 button * 3 + part
             }
@@ -224,6 +239,7 @@ impl Reports {
             write!(stdout, "\x1b[?{mode}l")?;
         }
         self.0 = &[];
+        guard::mouse(!modes.is_empty());
         for mode in modes {
             write!(stdout, "\x1b[?{mode}h")?;
         }
@@ -265,13 +281,18 @@ impl Visual {
     pub(crate) fn mouse_key(&mut self, bytes: &[u8]) -> Option<Key> {
         let within = Duration::from_millis(self.editor.num("mousetime") as u64);
         let mut mouse = std::mem::take(&mut self.mouse);
-        let key = mouse.key(bytes, within, |cell| match self.spot_at(cell) {
-            Spot::Text(place, ..) if place.id == self.windows.current => (place.id, self.top),
-            Spot::Text(place, ..) => {
-                let other = self.windows.others.get(&place.id);
-                (place.id, other.map_or(0, |window| window.place().0))
-            }
-            _ => (0, 0),
+        let key = mouse.key(bytes, self.screen, within, |cell, event| {
+            let here = (self.windows.current, self.top);
+            let Act::Press(button) = event.act else { return here };
+            // A click in the text of another window goes there.
+            let place = match self.spot_at(cell) {
+                _ if event.held & SHIFT != 0 => return here,
+                Spot::Tabs => return (0, 0),
+                Spot::Text(place, ..) if !self.is_extending(button, event.held) => place,
+                _ => return here,
+            };
+            let other = self.windows.others.get(&place.id);
+            other.map_or(here, |window| (place.id, window.place().0))
         });
         self.mouse = mouse;
         key
@@ -316,9 +337,13 @@ impl Visual {
             rest -= self.tall(row);
             row += 1;
         }
+        if rest >= self.tall(row) {
+            // Measured: below the text it is the first row of that line.
+            rest = 0;
+        }
         let across = across.saturating_sub(self.margin());
         let goal = match rows.wrap {
-            true => rest.min(self.tall(row) - 1) * rows.width + across,
+            true => rest * rows.width + across,
             false => self.left + across,
         };
         let line = self.line(row);
@@ -330,6 +355,19 @@ impl Visual {
             false => rows.at_column(line, goal),
         };
         (Pos::new(row, col), goal)
+    }
+
+    /// Whether a row of the window is below the text.
+    fn is_below(&self, down: usize) -> bool {
+        let tall = (self.top..=self.end()).map(|row| self.tall(row));
+        let rows = down + self.skip;
+        tall.scan(0, |sum, tall| {
+            *sum += tall;
+            Some(*sum)
+        })
+        .take_while(|sum| *sum <= rows)
+        .count()
+            > self.end().saturating_sub(self.top)
     }
 
     /// How a click counts for what goes after the character there: one that is past the end
@@ -346,7 +384,17 @@ impl Visual {
         }
         self.enter_from(place.id, out)?;
         let (pos, goal) = self.text_at(down, across);
-        (self.pos, self.goal) = (pos, Some(goal));
+        self.go_there(pos)?;
+        self.goal = Some(goal);
+        Ok(())
+    }
+    /// Take the cursor somewhere in the text of the window, and with it what is being typed.
+    fn go_there(&mut self, there: Pos) -> Result<()> {
+        if !self.inserting {
+            self.pos = there;
+        } else if self.pos != there {
+            self.go_on_from(there)?;
+        }
         Ok(())
     }
     fn enter_from(&mut self, id: usize, out: &mut dyn Write) -> Result<()> {
@@ -362,7 +410,13 @@ impl Visual {
         self.follow(self.pos);
         self.take_aim();
         let seen = self.windows.others.get(&id).map(|window| window.place().0);
+        if self.inserting {
+            self.leave_off();
+        }
         let result = self.enter(id, Leave::Open, out);
+        if self.inserting {
+            self.go_on_at(self.pos);
+        }
         self.fit();
         if let Some(top) = seen.filter(|_| self.windows.current == id) {
             // What was there counts, and then scrolloff.
@@ -390,29 +444,54 @@ impl Visual {
         if goes && matches!(event.act, Act::Press(Button::Left | Button::Right)) {
             event.held |= CONTROL;
             self.reset();
-        } else if cancels || waits {
+        } else if cancels || waits || !self.inserting && self.is_unknown(event) {
             self.reset();
             return Ok(());
         }
+        if self.inserting && self.is_unknown(event) {
+            self.keys.pop();
+            return Ok(());
+        }
         if self.inserting {
+            // What it does with what is typed has keys of its own.
+            self.keys.pop();
             return self.mouse_in_insertion(event, out);
         }
-        let result = self.act(event, out);
+        // A dot repeats an operator with where the pointer is then, and the mouse as its motion.
         if !self.is_operating() {
             self.keys.clear();
         }
+        let result = self.act(event, out);
         self.look_ahead();
         result
     }
+    /// Whether a button extends the selection.
+    fn is_extending(&self, button: Button, held: u8) -> bool {
+        match self.editor.value("mousemodel") {
+            b"extend" => button == Button::Right && held & (SHIFT | CONTROL) == 0,
+            _ => button == Button::Left && held & ALT != 0 && held & CONTROL == 0,
+        }
+    }
+    /// Measured: a second click with Shift, Alt, or Control does nothing, but for a selection.
+    fn is_unknown(&self, event: Event) -> bool {
+        let Act::Press(button) = event.act else { return false };
+        event.clicks > 1 && event.held != 0 && !self.is_extending(button, event.held)
+    }
+
     fn act(&mut self, event: Event, out: &mut dyn Write) -> Result<()> {
         match event.act {
             Act::Wheel { across, on } => {
-                // Measured: after an operator it only takes that back.
-                if !self.is_operating() {
-                    self.reset();
-                    self.turn_wheel(across, on, event.held);
+                if self.is_operating() {
+                    // Measured: only a page is a motion then.
+                    match event.held {
+                        0 => self.reset(),
+                        CONTROL if !across => return self.turn_page(on),
+                        _ => return self.go_nowhere(),
+                    }
+                    return Ok(());
                 }
                 self.reset();
+                self.turn_wheel(across, on, event.held);
                 Ok(())
             }
             Act::Press(button) => match self.press(button, event, out) {
@@ -422,129 +501,141 @@ impl Visual {
             },
             Act::Drag(button) | Act::Release(button) => {
                 let ends = matches!(event.act, Act::Release(_));
-                self.pull(button, ends, out);
-                Ok(())
+                self.pull(button, ends, out)
             }
         }
     }
 
     fn mouse_in_insertion(&mut self, event: Event, out: &mut dyn Write) -> Result<()> {
-        if self.insertion.quoting() || self.completion_key(&Key::Function(FIRST), b"")? {
+        if self.insertion.quoting() {
+            // Measured: a key that asks for another one is forgotten, and the mouse does nothing.
+            if matches!(event.act, Act::Press(_)) {
+                self.stop_quoting();
+            }
+            return Ok(());
+        }
+        if self.completion_key(&Key::Function(FIRST), b"")? {
             return Ok(());
         }
         match event.act {
-            Act::Wheel { across, on } => {
-                self.keys.pop();
-                self.turn_in_insertion(across, on, event.held);
-                Ok(())
-            }
+            Act::Wheel { across, on } => self.turn_in_insertion(across, on, event.held),
             Act::Press(Button::Middle) => self.put_in_insertion(event),
+            Act::Press(Button::Left) if event.held == SHIFT => {
+                self.turn_in_insertion(false, true, SHIFT)
+            }
             Act::Press(button @ (Button::Left | Button::Right)) => {
-                if event.held == SHIFT && button == Button::Left {
-                    self.keys.pop();
-                    self.turn_in_insertion(false, true, SHIFT);
-                    return Ok(());
-                }
+                let spot = self.spot();
                 let extends = button == Button::Right && self.selects();
-                if event.held & (SHIFT | CONTROL) != 0 || extends {
-                    // As after Ctrl-O.
-                    self.input_key(Key::Byte(control(b'O')), &[])?;
-                    return self.press(button, event, out);
+                let commands = match button {
+                    Button::Left => event.held & CONTROL != 0 && matches!(spot, Spot::Text(..)),
+                    _ => event.held & (SHIFT | CONTROL) != 0,
+                };
+                if commands || extends && !matches!(spot, Spot::Tabs) {
+                    let from = self.pos;
+                    self.pause_for_command()?;
+                    if extends {
+                        // A selection can begin past the end of the line.
+                        self.pos = from;
+                    }
                 }
-                self.insert_from(self.pos);
-                let keys = std::mem::take(&mut self.keys);
-                let result = self.press(button, event, out);
-                if self.inserting {
-                    self.keys = keys;
-                    self.insertion.moved_to(self.pos);
-                    self.place();
+                match self.press(button, event, out) {
+                    Err(why) if self.inserting => self.refuse(why),
+                    result => result,
                 }
-                result
             }
             Act::Drag(button) | Act::Release(button) => {
-                self.keys.pop();
-                self.pull(button, matches!(event.act, Act::Release(_)), out);
-                Ok(())
+                self.pull(button, matches!(event.act, Act::Release(_)), out)
             }
-            Act::Press(Button::Other) => {
-                self.keys.pop();
-                Ok(())
-            }
+            Act::Press(Button::Other) => Ok(()),
         }
     }
 
-    /// The register goes in at the cursor, and whole lines and blocks as P puts them.
+    /// Vim's reference manual, i_CTRL-R_CTRL-O: the middle button does the same.
     fn put_in_insertion(&mut self, event: Event) -> Result<()> {
-        self.keys.pop();
-        let register = self.editor.buffer.register(b'"');
-        if register.is_none_or(|(_, shape)| shape == RegisterShape::Chars) {
-            self.keys.push(Key::Function(FIRST + 3));
-            return self.insert_register(b'"');
-        }
         if event.held != 0 {
             return Ok(());
         }
-        self.put(false, 1, true)?;
-        self.insertion.moved_to(self.pos);
+        for b in [control(b'R'), control(b'O'), b'"'] {
+            self.keys.push(Key::Byte(b));
+            self.input_key(Key::Byte(b), &[b])?;
+        }
         Ok(())
     }
 
-    fn turn_in_insertion(&mut self, across: bool, on: bool, held: u8) {
+    fn turn_in_insertion(&mut self, across: bool, on: bool, held: u8) -> Result<()> {
         let before = self.pos;
+        let other = self.above_other().is_some();
         self.turn_wheel(across, on, held);
-        if self.pos != before {
-            // The insertion goes on where the cursor had to go.
-            self.insert_from(self.pos);
+        // The insertion goes on where the cursor had to go.
+        let there = std::mem::replace(&mut self.pos, before);
+        if other {
+            // Measured: turning it over another window ends the insertion here all the same.
+            return self.go_on_from(there);
         }
+        self.go_there(there)
     }
 
     fn press(&mut self, button: Button, event: Event, out: &mut dyn Write) -> Result<()> {
         (self.mouse.grip, self.mouse.enters) = (Grip::Nothing, None);
-        self.mouse.held = self.mouse.cell;
+        (self.mouse.held, self.mouse.dragged) = (self.mouse.cell, false);
         self.mouse.pulled &= button != Button::Left;
-        if button == Button::Right && event.held & CONTROL != 0 {
-            self.reset();
+        if button == Button::Right && event.held & CONTROL != 0 && !self.is_operating() {
+            self.take_back();
             return self.command((0, control(b'T')), out);
+        }
+        if button == Button::Left && event.held == SHIFT {
+            // Measured: a page, and not the search that the manual has.
+            return self.turn_page(true);
         }
         let spot = self.spot();
         let off_text = matches!(spot, Spot::Edge { .. } | Spot::Nothing);
-        if self.is_operating() && event.held == 0 && !matches!(spot, Spot::Tabs) {
-            // Measured: as with a selection up to the pointer, or up to the edge of the window.
-            if button == Button::Right {
-                let (op, _) = self.take_count()?;
-                let before = self.pos;
-                self.anchor = Some((before, Shape::Inclusive));
-                self.pull_text();
-                (self.anchor, self.goal) = (None, None);
-                let to = std::mem::replace(&mut self.pos, before);
-                return self.apply(op, to, Shape::Inclusive, false);
-            }
-            // And here as with a motion that goes nowhere.
-            if button == Button::Left && off_text {
-                let (op, _) = self.take_count()?;
-                return self.apply(op, self.pos, Shape::Exclusive, false);
-            }
+        let labels = button == Button::Left || button == Button::Right && event.held & CONTROL == 0;
+        if self.is_operating() && !(matches!(spot, Spot::Tabs) && labels) {
+            return self.press_as_motion(button, event, spot, out);
         }
-        if off_text && matches!(event.held, 0 | ALT) && !self.is_operating() {
+        if button == Button::Right && event.held & SHIFT != 0 && off_text {
+            // Measured: only what is under the cursor is there to search for.
+            self.take_back();
+            return self.command((0, b'#'), out);
+        }
+        if off_text && matches!(event.held, 0 | ALT) {
             // Measured: these act in the window that has the cursor.
             match button {
                 Button::Middle if event.held == 0 => return self.put_from_mouse(None, out),
-                Button::Right if self.editor.value("mousemodel") == b"extend" => {
-                    return self.extend(event.held == ALT);
-                }
+                _ if self.is_extending(button, event.held) => return self.extend(event.held == ALT, 1),
                 _ => {}
             }
         }
         let (place, down, across) = match spot {
             Spot::Text(place, down, across) => (place, down, across),
             Spot::Tabs => {
-                self.reset();
-                return self.press_tabs(button, event.clicks, out);
+                self.take_back();
+                if self.inserting {
+                    self.leave_off();
+                }
+                if button == Button::Middle && event.held != 0 {
+                    return Ok(());
+                }
+                if button == Button::Middle && self.anchor.is_some() {
+                    self.operate_selection(b'y', out)?;
+                }
+                let result = self.press_tabs(button, event.clicks, out);
+                let alone = match button {
+                    Button::Left => event.held == 0,
+                    _ => event.held != SHIFT,
+                };
+                if !alone {
+                    // Measured: the tab does not follow the pointer then.
+                    self.mouse.grip = Grip::Nothing;
+                }
+                if self.inserting {
+                    self.go_on_at(self.pos);
+                }
+                return result;
             }
             Spot::Edge { id, across } => {
-                let operates = self.is_operating();
-                self.reset();
-                if button == Button::Left && !operates {
+                self.take_back();
+                if button == Button::Left && event.held == 0 {
                     if (across || id != self.windows.current) && !self.inserting {
                         // Measured: this ends a selection, and only the line below its own
                         // window does not.
@@ -555,12 +646,12 @@ impl Visual {
                         false if self.is_lowest(id) => self.below(),
                         _ => Grip::Edge { id, across },
                     };
-                    self.mouse.enters = (!across).then_some(id);
+                    self.mouse.enters = Some(id);
                 }
                 return Ok(());
             }
             Spot::Nothing => {
-                if button == Button::Left && !self.is_operating() {
+                if button == Button::Left && event.held == 0 {
                     self.mouse.grip = self.below();
                     self.mouse.enters = self.window_above().map(|place| place.id);
                     let other = self.mouse.enters.is_some_and(|id| id != self.windows.current);
@@ -569,46 +660,17 @@ impl Visual {
                         self.pos = self.clamp(self.pos, false);
                     }
                 }
-                self.reset();
+                self.take_back();
                 return Ok(());
             }
         };
         let here = place.id == self.windows.current;
-        if self.is_operating() && button != Button::Left {
-            self.reset();
-            return Ok(());
-        }
         match button {
             Button::Left => {
-                if self.is_operating() && event.held == SHIFT {
-                    self.reset();
-                    return Ok(());
+                if self.is_extending(button, event.held) {
+                    return self.extend(true, event.clicks);
                 }
-                if self.is_operating() && here && event.held == 0 {
-                    let (op, _) = self.take_count()?;
-                    self.follow(self.pos);
-                    let (to, goal) = self.text_at(down, across);
-                    // Measured: a click on the cursor takes the character there, or the
-                    // empty line.
-                    let here = to == self.pos;
-                    let shape = match self.is_beyond(to, goal).0 {
-                        _ if here && self.line(to.row).is_empty() => Shape::Lines,
-                        beyond if beyond || here => Shape::Inclusive,
-                        _ => Shape::Exclusive,
-                    };
-                    return self.apply(op, to, shape, false);
-                }
-                if event.held == SHIFT {
-                    // Measured: a page, and not the search that the manual has.
-                    self.reset();
-                    self.turn_wheel(false, true, SHIFT);
-                    return Ok(());
-                }
-                let extends = self.editor.value("mousemodel") == b"extend";
-                if event.held & ALT != 0 && event.held & CONTROL == 0 && !extends {
-                    return self.extend(true);
-                }
-                self.reset();
+                self.take_back();
                 if event.held & (SHIFT | CONTROL) == 0 || !here {
                     self.unselect();
                     if !here {
@@ -621,7 +683,7 @@ impl Visual {
                     held if held & CONTROL != 0 => 29,
                     held if held & SHIFT != 0 => b'*',
                     held => {
-                        self.click(event.clicks);
+                        self.click(event.clicks)?;
                         if held == ALT {
                             // Measured: a drag selects nothing then.
                             self.mouse.grip = Grip::Nothing;
@@ -629,23 +691,27 @@ impl Visual {
                         return Ok(());
                     }
                 };
+                if self.insertion.once.is_some() && self.is_beyond(self.pos, self.goal.unwrap_or(0)).0 {
+                    // The insertion goes on after the end of the line.
+                    self.goal = Some(usize::MAX);
+                }
                 self.pos = self.clamp(self.pos, false);
                 self.command((0, key), out)
             }
             Button::Right if event.held & SHIFT != 0 => {
-                self.reset();
+                self.take_back();
                 if !here {
                     self.unselect();
                 }
                 self.point(&place, down, across, out)?;
-                self.pos = self.clamp(self.pos, false);
+                self.pos = self.clamp(self.pos, self.anchor.is_some());
                 self.command((0, b'#'), out)
             }
             Button::Right => match self.editor.value("mousemodel") {
-                b"extend" => self.extend(event.held & ALT != 0),
+                b"extend" => self.extend(event.held & ALT != 0, event.clicks),
                 // There is no menu, but the cursor goes to where it would be.
                 b"popup_setpos" => {
-                    self.reset();
+                    self.take_back();
                     self.follow(self.pos);
                     let inside = here && self.is_selected(self.text_at(down, across).0);
                     if !inside {
@@ -655,7 +721,7 @@ impl Visual {
                     Ok(())
                 }
                 _ => {
-                    self.reset();
+                    self.take_back();
                     Ok(())
                 }
             },
@@ -663,9 +729,93 @@ impl Visual {
                 self.put_from_mouse(Some((&place, down, across)), out)
             }
             Button::Middle | Button::Other => {
-                self.reset();
+                self.take_back();
                 Ok(())
             }
+        }
+    }
+
+    /// A button after an operator: what the operator is for is up to the pointer.
+    fn press_as_motion(&mut self, button: Button, event: Event, spot: Spot, out: &mut dyn Write) -> Result<()> {
+        let held = event.held;
+        let extends = self.editor.value("mousemodel") == b"extend";
+        let selects = if extends { Button::Right } else { Button::Left };
+        if held & (SHIFT | CONTROL) == 0 && button == selects && (extends || held == ALT) {
+            // Measured: as with a selection up to the pointer, or up to the edge of the window.
+            let (op, register) = (self.take_count()?.0, self.register);
+            self.force = None;
+            let shape = if held == ALT { Shape::Block } else { Shape::Inclusive };
+            self.anchor = Some((self.pos, shape));
+            self.pull_text();
+            self.goal = None;
+            self.register = register;
+            return op.map_or(Ok(()), |op| self.operate_selection(op, out));
+        }
+        if button == Button::Middle && held == 0 {
+            self.reset();
+            return Ok(());
+        }
+        let goes = match button {
+            Button::Left => true,
+            Button::Right => held & (SHIFT | CONTROL) == 0 && self.editor.value("mousemodel") == b"popup_setpos",
+            _ => false,
+        };
+        let Spot::Text(place, down, across) = spot else {
+            return self.go_nowhere();
+        };
+        if !goes {
+            return self.go_nowhere();
+        }
+        if place.id != self.windows.current {
+            self.take_back();
+            self.pos = self.clamp(self.pos, false);
+            return self.point(&place, down, across, out);
+        }
+        let (op, _) = self.take_count()?;
+        self.follow(self.pos);
+        let (to, goal) = self.text_at(down, across);
+        let to = self.clamp(to, false);
+        if let Some(op) = op.filter(|_| button == Button::Left && event.clicks > 1 && self.selects()) {
+            // Measured: what these clicks select is what the operator is for.
+            (self.pos, self.force) = (to, None);
+            self.click(event.clicks)?;
+            return self.operate_selection(op, out);
+        }
+        if button == Button::Right {
+            return self.apply(op, to, Shape::Exclusive, false);
+        }
+        // Measured: the character there counts where the pointer is not on its first cell, so
+        // also past the end of the line.
+        let beyond = goal > self.rows().place(self.line(to.row), to.col).start;
+        if beyond && self.line(to.row).is_empty() {
+            self.goal = Some(usize::MAX);
+        }
+        self.apply(op, to, if beyond { Shape::Inclusive } else { Shape::Exclusive }, false)
+    }
+    /// Run an operator as with a motion that goes nowhere.
+    fn go_nowhere(&mut self) -> Result<()> {
+        let (op, _) = self.take_count()?;
+        self.apply(op, self.pos, Shape::Exclusive, false)
+    }
+
+    /// Go a page on or back, also as the motion of an operator.
+    fn turn_page(&mut self, on: bool) -> Result<()> {
+        if !self.is_operating() {
+            self.take_back();
+            self.turn_wheel(false, on, SHIFT);
+            return Ok(());
+        }
+        let (op, _) = self.take_count()?;
+        let from = self.pos;
+        self.turn_wheel(false, on, SHIFT);
+        let to = std::mem::replace(&mut self.pos, from);
+        self.apply(op, to, Shape::Exclusive, false)
+    }
+
+    /// Take back the command that was typed so far. An insertion goes on.
+    fn take_back(&mut self) {
+        if !self.inserting {
+            self.reset();
         }
     }
 
@@ -675,61 +825,70 @@ impl Visual {
     }
 
     /// The left button was pressed in the text, where the cursor is now.
-    fn click(&mut self, clicks: u8) {
+    fn click(&mut self, clicks: u8) -> Result<()> {
         let from = self.pos;
         let mut word = None;
-        if clicks > 1 && self.selects() {
+        let selected = clicks > 1 && self.selects();
+        if selected {
             // Measured: in insert mode there is something past the end of a line.
             let inserting = self.inserting || self.insertion.once.is_some();
             let here = self.clamp(from, inserting);
             let (start, end, shape) = match clicks {
                 2 => {
-                    let (start, end) = self.clicked_word(here);
-                    word = Some((start, end));
+                    // Measured: a click while inserting finds no other bracket.
+                    let pair = if inserting { None } else { self.pair_at(here) };
+                    let whole = self.word_at(here);
+                    // A drag then starts from the bracket alone.
+                    word = Some(pair.map_or(whole, |_| (here, here)));
+                    let (start, end) = pair.unwrap_or(whole);
                     (start, end, Shape::Inclusive)
                 }
                 3 => (here, here, Shape::Lines),
                 _ => (here, here, Shape::Block),
             };
-            self.select_from(start, shape);
+            self.select_from(start, shape)?;
             self.pos = end;
             if clicks == 2 {
                 self.goal = None;
             }
         }
-        (self.mouse.grip, self.mouse.pulled) = (Grip::Text { from, word }, false);
+        (self.mouse.grip, self.mouse.pulled) = (Grip::Text { from, selected, word }, false);
+        Ok(())
     }
 
     /// Start a selection. In insert mode it is as after Ctrl-O.
-    fn select_from(&mut self, anchor: Pos, shape: Shape) {
-        if self.inserting && self.input_key(Key::Byte(control(b'O')), &[]).is_err() {
-            return;
+    fn select_from(&mut self, anchor: Pos, shape: Shape) -> Result<()> {
+        if self.inserting {
+            self.pause_for_command()?;
         }
         self.anchor = Some((self.clamp(anchor, true), shape));
         self.show_selecting();
+        Ok(())
     }
 
-    /// The word at a place, or the text from a bracket up to the one that matches it.
-    fn clicked_word(&mut self, at: Pos) -> (Pos, Pos) {
-        let line = self.line(at.row);
-        if line.get(at.col).is_some_and(|b| b"()[]{}".contains(b)) {
-            let before = std::mem::replace(&mut self.pos, at);
-            let there = self.motion((0, b'%'), 0, None);
-            self.pos = before;
-            if let Ok((there, _)) = there {
-                return (at, there);
-            }
-        }
-        self.word_at(at)
+    /// A bracket at a place, and the one that matches it.
+    fn pair_at(&mut self, at: Pos) -> Option<(Pos, Pos)> {
+        self.line(at.row).get(at.col).filter(|b| b"()[]{}".contains(b))?;
+        let before = std::mem::replace(&mut self.pos, at);
+        let there = self.motion((0, b'%'), 0, None);
+        self.pos = before;
+        there.ok().map(|(there, _)| (at, there))
     }
+    /// The first and the last character of the word at a place.
     fn word_at(&self, at: Pos) -> (Pos, Pos) {
-        let (line, kind) = (self.line(at.row), self.kind(at, false));
-        let same = |col: usize| self.kind(Pos::new(at.row, col), false) == kind;
+        let line = self.line(at.row);
+        // Measured: the end of a line is a blank.
+        let ends = |col: usize| col >= line.len() && !line.is_empty();
+        let kind = |col: usize| match ends(col) {
+            true => BLANK,
+            false => self.kind(Pos::new(at.row, col), false),
+        };
+        let same = |col: usize| kind(col) == kind(at.col);
         let (mut start, mut end) = (at.col, at.col);
         while start > 0 && same(prev(line, start)) {
             start = prev(line, start);
         }
-        while next(line, end) < line.len() && same(next(line, end)) {
+        while end < line.len() && same(next(line, end)) {
             end = next(line, end);
         }
         (Pos::new(at.row, start), Pos::new(at.row, end))
@@ -752,8 +911,8 @@ impl Visual {
     }
 
     /// Make the selection larger or smaller, at the end that is nearer to the pointer, or
-    /// start one from the cursor.
-    fn extend(&mut self, block: bool) -> Result<()> {
+    /// start one from the cursor. More clicks take whole words, lines, or a block.
+    fn extend(&mut self, block: bool, clicks: u8) -> Result<()> {
         self.reset();
         if self.anchor.is_none() && !self.selects() {
             self.pull_text();
@@ -772,27 +931,39 @@ impl Visual {
         }
         let mut other = before;
         if let Some((anchor, _)) = self.anchor {
-            other = self.far_end(anchor, to, shape);
+            other = self.far_end(anchor, to, goal, shape);
         }
-        self.select_from(other, shape);
+        let mut to = to;
+        let shape = match clicks {
+            2 => {
+                let ((first, last), (start, end)) = (self.word_at(to), self.word_at(other));
+                (other, to) = if to < other { (end, first) } else { (start, last) };
+                if block { Shape::Block } else { Shape::Inclusive }
+            }
+            3 => Shape::Lines,
+            4 => Shape::Block,
+            _ => shape,
+        };
+        self.select_from(other, shape)?;
         (self.pos, self.goal) = (to, goal);
         self.mouse.grip = Grip::Text {
             from: other,
+            selected: true,
             word: None,
         };
         Ok(())
     }
 
     /// The end of the selection that stays when the other one goes to a place.
-    fn far_end(&self, anchor: Pos, at: Pos, shape: Shape) -> Pos {
+    fn far_end(&self, anchor: Pos, at: Pos, goal: Option<usize>, shape: Shape) -> Pos {
         let (from, to) = (anchor.min(self.pos), anchor.max(self.pos));
         if shape == Shape::Block {
             let columns = self.columns();
-            let col = |p: Pos| columns.width(&self.line(p.row)[..p.col]);
+            let at_col = goal.unwrap_or_else(|| columns.width(&self.line(at.row)[..at.col]));
             let block = self.block_between(anchor, self.pos, false);
-            let (mid_row, mid_col) = (block.top + block.bottom, block.left + block.right);
-            let row = if 2 * at.row < mid_row { block.bottom } else { block.top };
-            let col = if 2 * col(at) < mid_col { block.right } else { block.left };
+            let mid = ((block.top + block.bottom) / 2, (block.left + block.right) / 2);
+            let row = if at.row < mid.0 { block.bottom } else { block.top };
+            let col = if at_col < mid.1 { block.right } else { block.left };
             let line = self.line(row);
             let past = col >= columns.width(line);
             return Pos::new(row, if past { line.len() } else { columns.at_column(line, col) });
@@ -819,55 +990,83 @@ impl Visual {
     }
 
     /// The pointer moved with a button held, or the button is released.
-    fn pull(&mut self, button: Button, ends: bool, out: &mut dyn Write) {
+    fn pull(&mut self, button: Button, ends: bool, out: &mut dyn Write) -> Result<()> {
         let grip = match ends {
             true => std::mem::take(&mut self.mouse.grip),
             false => self.mouse.grip,
         };
         let moved = self.mouse.cell != self.mouse.held;
-        let level = self.mouse.cell.0 == self.mouse.held.0;
+        // Whether it is still on the line that it was pressed on.
+        let level = match grip {
+            Grip::Edge { across: true, .. } => self.mouse.cell.1 == self.mouse.held.1,
+            _ => self.mouse.cell.0 == self.mouse.held.0,
+        };
+        let dragged = self.mouse.dragged;
+        self.mouse.dragged |= !level;
         self.mouse.held = self.mouse.cell;
         if !matches!(button, Button::Left | Button::Right) {
-            return;
+            return Ok(());
         }
         self.mouse.enters = self.mouse.enters.filter(|_| level);
         if let Some(id) = self.mouse.enters.filter(|_| ends) {
-            if self.enter_from(id, out).is_ok() && self.inserting {
-                self.insertion.moved_to(self.pos);
-                self.place();
-            }
+            // Measured: the line can be that of another window by then.
+            let id = match self.spot() {
+                Spot::Edge { id, across: false } => id,
+                Spot::Nothing => self.window_above().map_or(id, |place| place.id),
+                _ => id,
+            };
+            let _ = self.enter_from(id, out);
         }
         match grip {
             Grip::Nothing => {}
+            Grip::Edge { .. } | Grip::Below { .. } if !moved => {}
+            // Measured: these go where a report of a move says. Where there was none, a release
+            // takes the cursor along.
+            Grip::Edge { .. } | Grip::Below { .. } if ends => {
+                if let (Spot::Text(place, down, across), false) = (self.spot(), dragged) {
+                    return self.point(&place, down, across, out);
+                }
+            }
             Grip::Edge { id, across } => self.pull_edge(id, across),
-            Grip::Below { .. } if self.mouse.cell.0 >= self.screen.0 => {}
+            // Measured: the labels of the tabs are no place for it.
+            Grip::Below { .. } if self.mouse.cell.0 < self.tab_rows() => {}
             Grip::Below { row, rows } => {
-                let rows = (rows + row).saturating_sub(self.mouse.cell.0).max(1);
+                let rows = (rows + row).saturating_sub(self.mouse.cell.0);
                 let before = self.message_rows();
-                self.editor.set_message_rows(rows);
+                // Measured: not less than what was asked for in another way.
+                let least = self.mouse.asked.filter(|asked| asked.1 == before).map_or(before, |asked| asked.0);
+                self.editor.set_message_rows(rows.max(least));
                 // As far as the windows leave them.
                 self.editor.set_message_rows(self.message_rows());
+                self.mouse.asked = Some((least, self.message_rows()));
                 self.windows.early &= self.message_rows() == before;
                 self.follow(self.pos);
                 self.take_aim();
                 self.fit();
             }
-            Grip::Page if !moved => {}
+            Grip::Page if ends || !moved => {}
             Grip::Page => self.pull_page(out),
-            Grip::Text { from, word } => {
-                if ends && !moved || self.anchor.is_none() && !moved {
-                    return;
+            Grip::Text { from, selected, word } => {
+                let rests = ends || self.anchor.is_none() || word.is_some_and(|word| word.0 == word.1);
+                if rests && !moved {
+                    return Ok(());
                 }
                 if self.anchor.is_none() && !self.selects() {
+                    let before = self.pos;
                     self.pull_text();
-                    if self.inserting {
-                        self.insertion.moved_to(self.pos);
-                        self.place();
-                    }
-                    return;
+                    let there = std::mem::replace(&mut self.pos, before);
+                    return self.go_there(there);
                 }
+                // The text can be another one than when the button was pressed.
+                let word = word.map(|(start, end)| (self.clamp(start, true), self.clamp(end, true)));
                 if self.anchor.is_none() {
-                    self.select_from(from, Shape::Inclusive);
+                    if selected {
+                        // Measured: nothing else is selected once a key has ended that.
+                        return Ok(());
+                    }
+                    // Past the end of the line, or where a key took the cursor since.
+                    let still = self.clamp(from, false) == self.clamp(self.pos, false);
+                    self.select_from(if still { from } else { self.pos }, Shape::Inclusive)?;
                 }
                 self.pull_text();
                 let tabs = self.tab_rows();
@@ -893,6 +1092,7 @@ impl Visual {
                 }
             }
         }
+        Ok(())
     }
 
     /// Take the end of the selection to the pointer. Above or below the window the text
@@ -978,22 +1178,24 @@ impl Visual {
         let count = self.page_count();
         let here = self.windows.page + 1;
         match button {
-            _ if closes => {
-                let page = page.filter(|&page| page <= count).unwrap_or(here);
-                if count > 1 && button == Button::Left {
+            Button::Left | Button::Middle | Button::Right if closes && page != Some(0) => {
+                let page = page.unwrap_or(here);
+                if count > 1 && page <= count {
                     self.on_pages(out, TabCommand::Close { page, force: false })?;
                 }
             }
-            Button::Left | Button::Middle if clicks % 2 == 0 => {
+            Button::Left | Button::Middle | Button::Right if clicks == 2 => {
                 // It goes to the left of the pointer, or after all others.
-                let before = page.map_or(count, |page| page - 1);
+                let before = page.map_or(count, |page| page.saturating_sub(1).min(count));
                 let said = std::mem::take(&mut self.message);
                 self.run_quietly(format!("{before}tabnew").as_bytes(), out)?;
                 self.say_again(said);
             }
-            Button::Left | Button::Middle => {
+            Button::Left | Button::Middle | Button::Right => {
                 let to = page.unwrap_or(here % count + 1);
-                self.on_pages(out, TabCommand::Go(to))?;
+                if (1..=count).contains(&to) {
+                    self.on_pages(out, TabCommand::Go(to))?;
+                }
                 self.mouse.grip = Grip::Page;
             }
             _ => {}
@@ -1021,47 +1223,66 @@ impl Visual {
     }
     /// Drag the page to where the pointer is.
     fn pull_page(&mut self, out: &mut dyn Write) {
-        let (row, col) = self.mouse.cell;
-        if row >= self.tab_rows() {
-            return;
-        }
-        let (page, closes) = self.label_at(col);
+        let (page, closes) = self.label_at(self.mouse.cell.1);
         let count = self.page_count();
-        let to = page.filter(|_| !closes).unwrap_or(count);
         let here = self.windows.page + 1;
+        let to = match page.filter(|_| !closes) {
+            // Measured: below the row of the labels, it goes one less to the right.
+            Some(page) if page > here && self.mouse.cell.0 > 0 => page - 1,
+            page => page.unwrap_or(count),
+        };
         if to != here {
             let after = if to > here { to } else { to - 1 };
-            let _ = self.on_pages(out, TabCommand::Move(after));
+            let _ = self.on_pages(out, TabCommand::Move(after.min(count)));
         }
     }
 
+    /// Put the text of a register where the pointer is, as the command gP or gp does.
     fn put_from_mouse(
         &mut self,
         there: Option<(&Place, usize, usize)>,
         out: &mut dyn Write,
     ) -> Result<()> {
-        let count = self.take_count()?.1.max(1);
+        let count = std::mem::take(&mut self.count);
         let register = self.register;
+        self.follow(self.pos);
+        let seen = (self.top, self.skip);
+        // Insert mode, which goes on after this, has a place past the end of the line.
+        let past = there.is_none() && self.insertion.once.is_some();
         if self.anchor.is_some() {
             self.operate_selection(b'y', out)?;
             self.unsay();
-            self.pos = self.clamp(self.pos, false);
+            self.pos = self.clamp(self.pos, past);
         }
-        let mut after = false;
+        let (mut after, mut below) = (false, false);
         if let Some((place, down, across)) = there {
-            self.point(place, down, across, out)?;
+            if place.id == self.windows.current {
+                // The pointer is on what the screen showed.
+                (self.top, self.skip) = seen;
+                let (pos, goal) = self.text_at(down, across);
+                (self.pos, self.goal) = (pos, Some(goal));
+            } else {
+                self.point(place, down, across, out)?;
+            }
             after = self.is_beyond(self.pos, self.goal.unwrap_or(0)).1;
+            below = self.is_below(down);
         }
-        self.pos = self.clamp(self.pos, false);
+        self.pos = self.clamp(self.pos, past);
         // Undoing it leaves the cursor here.
         self.place();
-        self.register = register;
-        // Whole lines go above.
+        self.watch_line();
+        // Whole lines go above, but below the text after it.
         let lines = self.editor.buffer.register(register.unwrap_or(b'"'));
         let lines = lines.is_some_and(|(_, shape)| shape == RegisterShape::Lines);
-        let result = self.put(after && !lines, count, true);
+        let key = if lines && below || after && !lines { b'p' } else { b'P' };
         self.reset();
-        result
+        (self.count, self.register) = (count, register);
+        let name = register.map_or(Vec::new(), |name| vec![b'"', name]);
+        let number = if count > 0 { count.to_string() } else { String::new() };
+        let keys = [&name, number.as_bytes(), &[b'g', key]].concat();
+        // A dot repeats these.
+        self.keys = keys.into_iter().map(Key::Byte).collect();
+        self.command((b'g', key), out)
     }
 
     /// Scroll the window under the pointer by three lines or six columns, or by a page with
@@ -1090,14 +1311,8 @@ impl Visual {
                 vi.pos = pos;
             }
         };
-        let place = match self.spot() {
-            Spot::Text(place, ..) => Some(place),
-            Spot::Edge { id, .. } => self.places().into_iter().find(|place| place.id == id),
-            Spot::Nothing => self.window_above(),
-            Spot::Tabs => None,
-        };
-        match place {
-            Some(place) if place.id != self.windows.current => {
+        match self.above_other() {
+            Some(place) => {
                 let before = self.windows.others.get(&place.id).map(|window| window.place().0);
                 self.in_window(&place, turn);
                 let after = self.windows.others.get(&place.id).map(|window| window.place().0);
@@ -1105,21 +1320,29 @@ impl Visual {
                     self.unsay();
                 }
             }
-            _ => turn(self),
+            None => turn(self),
         }
     }
 
-    /// The mouse on the command line: a click puts its cursor there, and the middle button
-    /// puts the text of the register in.
+    /// The window that the pointer is on or below, where another one has the cursor.
+    fn above_other(&mut self) -> Option<Place> {
+        let place = match self.spot() {
+            Spot::Text(place, ..) => Some(place),
+            Spot::Edge { id, .. } => self.places().into_iter().find(|place| place.id == id),
+            Spot::Nothing => self.window_above(),
+            Spot::Tabs => None,
+        };
+        place.filter(|place| place.id != self.windows.current)
+    }
+
+    /// The mouse on the command line: a click puts its cursor there. The middle button is for
+    /// the clipboard of a desktop in Vim's reference manual, c_<MiddleMouse>, and there is none.
     fn point_in_prompt(&mut self, act: Act) {
-        let kind = self.asking.unwrap_or(b':');
         match act {
+            Act::Press(_) if self.prompt.stops_waiting() => {}
             Act::Press(Button::Left) => {
-                let cell = self.mouse.cell.1 + self.prompt_column(self.screen.1).1;
-                self.prompt.point(cell.saturating_sub(1));
-            }
-            Act::Press(Button::Middle) => {
-                self.prompt_register(kind, &Key::Byte(b'"'));
+                let (row, col) = self.mouse.cell;
+                self.prompt.point(self.typed_at(row, col));
             }
             _ => {}
         }
@@ -1134,7 +1357,7 @@ mod tests {
     fn all_kinds_of_reports_name_the_same_keys() {
         let mut mouse = Mouse::default();
         let mut key = |bytes: &[u8]| {
-            let key = mouse.key(bytes, Duration::ZERO, |_| (0, 1));
+            let key = mouse.key(bytes, (500, 500), Duration::ZERO, |_, _| (0, 1));
             (key.as_ref().and_then(Event::of).map(|event| (event.act, event.held)), mouse.cell)
         };
         let press = Some((Act::Press(Button::Left), 0));
@@ -1143,13 +1366,29 @@ mod tests {
         }
         // The old reports do not say which button was released.
         assert_eq!(key(b"\x1b[M##$").0, Some((Act::Release(Button::Left), 0)));
-        assert_eq!(key(b"\x1b[<2;300;400m").1, (399, 299));
+        // One that nothing pressed is no release.
+        assert_eq!(key(b"\x1b[<2;300;400m"), (None, (399, 299)));
         assert_eq!(key(b"\x1b[<46;1;1M").0, Some((Act::Drag(Button::Right), SHIFT | ALT)));
         let up = Act::Wheel { across: false, on: false };
         assert_eq!(key(b"\x1b[<80;1;1M").0, Some((up, CONTROL)));
         assert_eq!(key(b"\x1b[Ma##").0, Some((Act::Wheel { across: false, on: true }, 0)));
-        for bytes in [&b"\x1b[<0;0;3M"[..], b"\x1b[M \x20#", b"\x1b[<0;1M", b"\x1b[I", b"\x1b[<0;5;3X"] {
+        for bytes in [&b"\x1b[<0;1M"[..], b"\x1b[I", b"\x1b[<0;5;3X"] {
             assert_eq!(key(bytes).0, None);
+        }
+    }
+
+    #[test]
+    fn a_place_beyond_the_screen_is_at_its_edge() {
+        let mut mouse = Mouse::default();
+        for (bytes, cell) in [
+            (&b"\x1b[<0;81;25M"[..], (23, 79)),
+            (b"\x1b[<0;0;0M", (0, 0)),
+            (b"\x1b[M \x20#", (2, 0)),
+            (b"\x1b[<0;1;18446744073709551616M", (23, 0)),
+            (b"\x1b[32;99999999999999999999999;2M", (1, 79)),
+        ] {
+            assert!(mouse.key(bytes, (24, 80), Duration::ZERO, |_, _| (0, 1)).is_some());
+            assert_eq!(mouse.cell, cell);
         }
     }
 
@@ -1157,7 +1396,7 @@ mod tests {
     fn clicks_in_one_place_count_up_to_four() {
         let mut mouse = Mouse::default();
         let mut clicks = |bytes: &[u8]| {
-            let key = mouse.key(bytes, Duration::from_secs(60), |_| (0, 1)).unwrap();
+            let key = mouse.key(bytes, (24, 80), Duration::from_secs(60), |_, _| (0, 1)).unwrap();
             Event::of(&key).unwrap().clicks
         };
         let own: Vec<_> = (0..5).map(|_| clicks(b"\x1b[<0;5;3M")).collect();

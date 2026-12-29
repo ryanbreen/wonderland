@@ -333,6 +333,51 @@ pub(crate) fn with_carets(text: &[u8]) -> Cow<'_, [u8]> {
     }
 }
 
+/// Text that was typed: an Escape in it is no look, and shows as control characters do too.
+pub(crate) fn typed_text(text: &[u8]) -> Vec<u8> {
+    let parts: Vec<_> = text.split(|&b| b == ESCAPE).map(with_carets).collect();
+    parts.join(&b"^["[..])
+}
+
+/// The cell of a text at which each of its rows starts, on a screen of some width. A character
+/// of two cells that does not fit goes to the next row, and one of a control character can have
+/// its two on two rows. A text that ends with a full row has an empty one for the cursor.
+pub(crate) fn row_starts(text: &[u8], cols: usize) -> Vec<usize> {
+    let (mut starts, mut column, mut start) = (vec![0], 0, 0);
+    for (at, unit) in text.unit_indices() {
+        let cells = PLAIN.cells(unit, column);
+        if text[at] >= 0x80 && cells == 2 && column > start && column + cells > start + cols {
+            start = column;
+            starts.push(start);
+        }
+        column += cells;
+        while column >= start + cols {
+            start += cols;
+            starts.push(start);
+        }
+    }
+    starts
+}
+
+/// A typed text on as many rows as it takes.
+pub(crate) fn wrapped(text: &[u8], cols: usize) -> Vec<Vec<u8>> {
+    let text = &typed_text(text);
+    let wide = PLAIN.width(text).max(1);
+    let starts = row_starts(text, cols).into_iter();
+    let rows = starts.filter(|&start| start < wide);
+    rows.map(|start| one_row(text, start, cols)).collect()
+}
+
+/// The line that is typed at the bottom of the screen.
+struct TypedLine {
+    /// Its text with its sign.
+    text: Vec<u8>,
+    /// The cell of the text at which each row of the screen starts.
+    starts: Vec<usize>,
+    /// The row and the column of the cursor there.
+    cursor: (usize, usize),
+}
+
 /// A drawn row without its looks.
 pub(crate) fn bare(row: &[u8]) -> Vec<u8> {
     let mut parts = row.split(|&b| b == ESCAPE);
@@ -1099,9 +1144,7 @@ impl Visual {
             // The lines that were typed push the text up.
             let mut screen = std::mem::take(&mut self.drawn);
             for line in &self.gathered.1 {
-                let line = &with_carets(line);
-                let wide = PLAIN.width(line).max(1).div_ceil(cols);
-                screen.extend((0..wide).map(|row| one_row(line, row * cols, cols)));
+                screen.extend(wrapped(line, cols));
             }
             let above = (screen.len() + 1).saturating_sub(rows);
             screen.drain(..above);
@@ -1142,16 +1185,11 @@ impl Visual {
         (rows, cols): (usize, usize),
     ) -> Option<(usize, usize)> {
         let (below, first) = (area.len(), rows - area.len() + 1);
-        if let Some((text, column)) = self.typed_line() {
-            let mut parts = folded(&text, cols);
-            let mut row = column / cols;
-            parts.resize(parts.len().max(row + 1), Vec::new());
-            let above = (row + 1).saturating_sub(below);
-            row -= above;
-            for (line, part) in area.iter_mut().zip(parts.into_iter().skip(above)) {
-                *line = part;
+        if let Some(typed) = self.typed_line(below, cols) {
+            for (line, start) in area.iter_mut().zip(typed.starts) {
+                *line = one_row(&typed.text, start, cols);
             }
-            return Some((first + row, column % cols + 1));
+            return Some((first + typed.cursor.0, typed.cursor.1 + 1));
         }
         let message = match self.editor.question().is_some() {
             true => Vec::new(),
@@ -1277,26 +1315,46 @@ impl Visual {
         }
         cursor
     }
-    /// The column of the cursor in the command line with its sign, and the first one that the
-    /// screen shows.
-    pub(crate) fn prompt_column(&self, cols: usize) -> (usize, usize) {
-        let sign = usize::from(self.asking != Some(TEXT));
-        let column = PLAIN.width(&with_carets(self.prompt.before_cursor())) + sign;
-        (column, (column + 1).saturating_sub(cols))
+    /// The place in the command line that a cell of its rows shows.
+    pub(crate) fn typed_at(&self, row: usize, col: usize) -> usize {
+        let (rows, cols) = self.screen;
+        let below = self.message_rows();
+        let line = self.prompt.line();
+        let Some(typed) = self.typed_line(below, cols) else {
+            return line.len();
+        };
+        let row = (row + below).saturating_sub(rows);
+        let Some(start) = typed.starts.get(row) else {
+            return line.len();
+        };
+        let cell = (start + col).saturating_sub(usize::from(self.asking != Some(TEXT)));
+        let mut units = line.unit_indices();
+        let shown = |at: usize| PLAIN.width(&typed_text(&line[..at])) > cell;
+        let at = units.find(|(at, unit)| shown(at + unit.width()));
+        at.map_or(line.len(), |(at, _)| at)
     }
-    /// The command line with its sign as the screen shows it, and the column of its cursor.
-    fn typed_line(&self) -> Option<(Vec<u8>, usize)> {
+    /// The command line with its sign as so many rows of the screen show it. One row shows the
+    /// part with the cursor, and more of them the last rows up to the one with it.
+    fn typed_line(&self, height: usize, cols: usize) -> Option<TypedLine> {
         // The note about a paste takes the place of the line that it goes into.
         let noted = self.message == crate::PASTING.as_bytes();
         let sign = self.asking.filter(|_| !noted)?;
         let mut text = vec![sign; usize::from(sign != TEXT)];
         text.extend_from_slice(self.prompt.before_cursor());
+        let column = PLAIN.width(&typed_text(&text));
         // Ctrl-V and Ctrl-R show that they wait for a key.
         text.extend_from_slice(self.prompt.waiting());
-        let shown = text.len() - usize::from(sign != TEXT);
-        let rest = self.prompt.line().get(shown..);
-        text.extend_from_slice(rest.unwrap_or_default());
-        Some((with_carets(&text).into_owned(), self.prompt_column(usize::MAX).0))
+        text.extend_from_slice(&self.prompt.line()[self.prompt.before_cursor().len()..]);
+        let text = typed_text(&text);
+        let mut starts = match height {
+            1 => vec![(column + 1).saturating_sub(cols)],
+            _ => row_starts(&text, cols),
+        };
+        let row = starts.iter().rposition(|&start| start <= column).unwrap_or(0);
+        starts.drain(..(row + 1).saturating_sub(height));
+        let row = row.min(height - 1);
+        let cursor = (row, column - starts[row]);
+        Some(TypedLine { text, starts, cursor })
     }
     /// The last row with nothing but the ruler.
     fn only_ruler(&self, ruler: &Option<Ruler>, cols: usize) -> Vec<u8> {
@@ -1318,10 +1376,9 @@ impl Visual {
         (rows, cols): (usize, usize),
     ) -> Option<(usize, usize)> {
         let mut pending = self.pending();
-        if let Some((text, _)) = self.typed_line() {
-            let (column, shift) = self.prompt_column(cols);
-            *status = one_row(&text, shift, cols);
-            return Some((rows, column - shift + 1));
+        if let Some(typed) = self.typed_line(1, cols) {
+            *status = one_row(&typed.text, typed.starts[0], cols);
+            return Some((rows, typed.cursor.1 + 1));
         }
         let question = self.editor.question().map(|(.., replacement)| {
             let text = [b"replace with ", replacement, b" (y/n/a/q/l/^E/^Y)?"].concat();

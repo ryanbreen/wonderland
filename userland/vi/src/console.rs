@@ -2,7 +2,7 @@
 //! share: a command that opens a file asks in the middle of its work, and goes on with the
 //! answer.
 use crate::{
-    display::{one_row, with_carets, PLAIN},
+    display::{one_row, typed_text, PLAIN},
     mouse::{Mouse, Reports},
     notice,
     prompt::Prompt,
@@ -360,7 +360,7 @@ impl Console {
     fn taken(&self, parts: &mut Parts, input: Input) -> io::Result<Option<Option<Key>>> {
         match input {
             Input::Key(Key::Unknown(bytes)) => {
-                let key = Mouse::default().key(&bytes, Duration::ZERO, |_| (0, 0));
+                let key = Mouse::default().key(&bytes, (0, 0), Duration::ZERO, |_, _| (0, 0));
                 return Ok(key.map(Some));
             }
             Input::Key(Key::Byte(3)) => {}
@@ -407,10 +407,10 @@ impl Console {
         loop {
             let typed = [question, prompt.line()].concat();
             let lines = typed.split(|&b| b == b'\n');
-            let lines: Vec<_> = lines.map(|line| with_carets(line).into_owned()).collect();
+            let lines: Vec<_> = lines.map(typed_text).collect();
             let before = [question, prompt.before_cursor()].concat();
             let before = before.rsplit(|&b| b == b'\n').next().unwrap_or_default();
-            let col = PLAIN.width(&with_carets(before));
+            let col = PLAIN.width(&typed_text(before));
             let key = self.next_key(&lines, col)?;
             match key {
                 None | Some(Key::Escape | Key::Byte(3)) => return Ok(None),
@@ -612,6 +612,13 @@ impl Asks for Console {
     }
     fn stay(&self) {
         self.stays.set(true);
+    }
+    fn lend(&self) {
+        // The next screen asks for the reports again.
+        let mut parts = self.parts.try_borrow_mut();
+        if let Some(parts) = parts.as_mut().ok().and_then(|parts| parts.as_mut()) {
+            let _ = parts.mouse.set(b"");
+        }
     }
     fn read(&self, prompt: &[u8], text: &[u8]) -> Option<Vec<u8>> {
         bu_lines::rest(|_| self.line(prompt, text)).unwrap_or(None)

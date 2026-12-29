@@ -645,19 +645,19 @@ impl Visual {
         for (text, mark) in own.parts() {
             if let Mark::Label { page, closes } = mark {
                 // Vim's reference manual, setting-tabline: 0 ends a label, and 999 closes the
-                // current page.
+                // current page. What follows the text belongs to the last label.
                 label = match (*page, *closes) {
-                    (0, _) => (None, false),
+                    (0, false) => (None, false),
                     (999, true) => (None, true),
                     (page, closes) => (Some(page), closes),
                 };
             }
             used += PLAIN.width(text);
             if col < used {
-                return label;
+                break;
             }
         }
-        (None, false)
+        label
     }
 }
 

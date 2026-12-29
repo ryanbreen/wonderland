@@ -149,7 +149,7 @@ pub fn blank(byte: &u8) -> bool {
 
 /// The kinds of character that bound a word: a class of characters, or an empty line.
 type Kind = u16;
-const BLANK: Kind = 0;
+pub const BLANK: Kind = 0;
 const EMPTY: Kind = Kind::MAX;
 
 // POSIX vi section/paragraph macros use pairs, with a padded space

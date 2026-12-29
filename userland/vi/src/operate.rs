@@ -123,14 +123,18 @@ impl Visual {
         if op != b'y' {
             self.editor.modifiable()?;
         }
+        let to_end = self.goal == Some(usize::MAX);
         // Without startofline the column is the same after whole lines go or move.
         if matches!(op, b'<' | b'>') || shape == Shape::Lines && op == b'd' {
+            self.goal = self.goal.filter(|_| !self.editor.flag("startofline"));
             self.landing(self.pos.row);
         } else {
             self.goal = None;
         }
         let (from, mut to) = (self.pos.min(dest), self.pos.max(dest));
         match force {
+            // Measured: a motion that goes nowhere makes no block.
+            Some(Shape::Block) if from == to && shape == Shape::Exclusive && op != b'y' => return Ok(()),
             Some(Shape::Block) => {
                 let block = self.block_between(self.pos, dest, false);
                 return self.operate_block(op, block, 1);
@@ -163,6 +167,11 @@ impl Visual {
             if from.col <= first(self.line(from.row)) {
                 shape = Shape::Lines;
             }
+        }
+        if op == b'c' && to_end && shape == Shape::Inclusive && from == to {
+            // Measured: c$ at an empty line empties the register, and other motions there
+            // leave it alone.
+            self.store(vec![Text::default()], RegisterShape::Chars, op, false)?;
         }
         let whole = shape == Shape::Lines || force.is_some();
         if op == b'd' && !whole && to.row > from.row {
@@ -250,7 +259,10 @@ impl Visual {
             RegisterShape::Chars
         };
         let large = rows > 1 || lines || numbered;
-        self.store(text, shape, op, large)?;
+        // Measured: a change of nothing leaves the registers alone too.
+        if op != b'c' || lines || from != to {
+            self.store(text, shape, op, large)?;
+        }
         if op == b'y' {
             self.pos = from;
             self.report_copied(rows, "");

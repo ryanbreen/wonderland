@@ -57,6 +57,8 @@ pub trait Asks {
     fn warn(&self, text: &[u8], keys: &str, letters: &[u8]) -> (Option<u8>, bool);
     /// The command that starts next writes below the text, which stays on the screen.
     fn stay(&self) {}
+    /// Another program gets the terminal, or can. What it does not expect there ends.
+    fn lend(&self) {}
     /// Show a message while the command that said it goes on.
     fn tell(&self, _text: &[u8]) {}
     /// Read a line that starts with a text that is already there: input().
