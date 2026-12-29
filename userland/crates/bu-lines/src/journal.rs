@@ -2,7 +2,7 @@
 //! that has it, and after that each change. So keeping a change takes as long as the change,
 //! and not as long as the text.
 use super::{
-    buffer::{hunks::Hunk, split, Buffer, Line, Lines},
+    buffer::{hunks::Hunk, Buffer, Line, Lines, Text},
     files::Disk,
     format::Form,
 };
@@ -122,8 +122,8 @@ fn next<'a>(data: &mut &'a [u8]) -> Option<(u8, Form, &'a [u8])> {
     Some((kind, Form::from_line(&part[..end])?, &part[end + 1..]))
 }
 
-fn lines(data: &[u8]) -> impl Iterator<Item = Line> + '_ {
-    split(data).map(|text| Line { id: 0, text })
+fn lines(data: &[u8]) -> impl Iterator<Item = Line> {
+    Text::lines(data.to_vec()).map(|text| Line { id: 0, text })
 }
 
 /// The text of the file that a copy is of, and whether that is another file now.

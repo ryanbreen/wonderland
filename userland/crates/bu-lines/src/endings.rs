@@ -3,7 +3,7 @@
 use super::{
     colors::SCHEME_NAMES,
     commands::{self, after_address},
-    kinds, maps, more, settings, Editor,
+    ends, kinds, maps, more, settings, Editor,
 };
 use std::{
     collections::BTreeSet, ffi::OsStr, fs, os::unix::ffi::OsStrExt, os::unix::fs::PermissionsExt,
@@ -135,7 +135,7 @@ impl Editor {
                 return Some((from, found.map(plain).collect()));
             }
             // An own command that has no names of files as arguments has nothing to offer.
-            let name = match self.has_command(name) {
+            let name = match self.has_command(name) > 0 {
                 true if self.own_takes_files(name) => "edit",
                 true => return None,
                 false => command_named(name)?,
@@ -149,7 +149,7 @@ impl Editor {
                 continue;
             }
             if name == "substitute" {
-                rest = after(commands::separator(self, b's', args).ok()??);
+                rest = ends::of_letter(self, b's', args).next?;
                 continue;
             }
             let kind = Kind::of(name);

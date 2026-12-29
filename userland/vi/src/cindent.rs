@@ -78,7 +78,6 @@ impl Rules {
     /// The names on the lines below go under it.
     fn names(&self, text: &[u8]) -> isize {
         let more = self.get(b'+', self.shift);
-        let text = code(text);
         if text.ends_with(b"],") {
             return 0;
         }
@@ -607,7 +606,7 @@ impl Reader {
             () if ends => self.value.unwrap_or(indent + 2 * more),
             () if function => self.rules.get(b'p', self.rules.shift),
             () if text.ends_with(b",") && !was.goes_on && !starts_class => {
-                indent + self.rules.names(text)
+                indent + self.rules.names(code(text))
             }
             () if goes_on && !was.goes_on => indent + more,
             () if text.ends_with(b";") && was.goes_on => 0,
@@ -661,13 +660,22 @@ impl Reader {
         let mut at = from;
         let mut condition_first = false;
         let mut count = 0;
+        let end = from + code(&text[from..]).len();
+        // How far the columns of the line are known.
+        let (mut seen, mut width) = (0, 0);
         while at < text.len() {
             let rest = &text[at..];
             if blank(&rest[0]) {
                 at += 1;
                 continue;
             }
-            let col = first + self.rules.width(&text[..at]);
+            let columns = self.rules.columns.width_from(&text[seen..at], width);
+            if text[at] & 0xc0 != 0x80 {
+                (seen, width) = (at, columns);
+            }
+            let col = first + columns as isize;
+            // The rest of the line without a comment at its end.
+            let code = &text[at..end.max(at)];
             let row = self.row;
             let origin = match self.statements() {
                 // What comes after a brace on its line is where the next line goes.
@@ -752,14 +760,13 @@ impl Reader {
                         condition_first = condition;
                     }
                     if !condition {
-                        self.go_on(origin, rest);
+                        self.go_on(origin, code);
                     }
                     self.frames.push(Frame::Paren(Paren {
                         row: self.row,
                         col,
                         line: if at == 0 { col } else { origin },
-                        after: (after < code(rest).len())
-                            .then(|| col + self.rules.width(&rest[..after])),
+                        after: (after < code.len()).then(|| col + self.rules.width(&rest[..after])),
                         count,
                         inside,
                         last: None,
@@ -768,8 +775,8 @@ impl Reader {
                     }));
                 }
                 b'[' => {
-                    self.go_on(origin, rest);
-                    let last = code(rest).len() == 1;
+                    self.go_on(origin, code);
+                    let last = code.len() == 1;
                     self.frames.push(Frame::Bracket(indent, last));
                 }
                 b')' | b']' => {
@@ -884,7 +891,7 @@ impl Reader {
                     }
                 }
                 _ => {
-                    self.go_on(origin, rest);
+                    self.go_on(origin, code);
                     let simple = match self.frames.last_mut() {
                         Some(Frame::Block(block)) => block.simple.as_mut(),
                         _ => None,
@@ -894,7 +901,7 @@ impl Reader {
                         let sign = at > 0 && b"=!<>".contains(&text[at - 1]);
                         if rest[0] == b'=' && !rest[1..].starts_with(b"=") && !sign {
                             simple.values = next.is_empty() || next.starts_with(b"{");
-                            let list = next.starts_with(b"[") && code(next).ends_with(b",");
+                            let list = next.starts_with(b"[") && code.ends_with(b",");
                             simple.list = list.then_some(col);
                         }
                         simple.values |= name == b"enum";
@@ -942,7 +949,10 @@ impl Reader {
 
     /// The text belongs to a statement without a word such as "if".
     fn go_on(&mut self, origin: isize, text: &[u8]) {
-        let names = self.rules.names(text);
+        let new = self
+            .statements()
+            .is_some_and(|block| block.simple.is_none());
+        let names = if new { self.rules.names(text) } else { 0 };
         let row = self.row;
         if let Some(block) = self.statements() {
             block.comma = false;

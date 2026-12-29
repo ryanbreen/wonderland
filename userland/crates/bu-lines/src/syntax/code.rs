@@ -732,7 +732,7 @@ pub(super) fn rust(scan: &mut Scan) {
             b'=' if scan.peek(1) == b'>' => scan.put(2, b'o'),
             b'&' if scan.peek(1) == b'&' => scan.put(2, b'o'),
             b'|' if scan.peek(1) == b'|' => scan.put(2, b'o'),
-            b'&' if is_word(scan.peek(1)) || scan.peek(1) == b'\'' => scan.put(1, b's'),
+            b'&' | b'*' if !b"\0= \t".contains(&scan.peek(1)) => scan.put(1, b's'),
             b'.' if scan.peek(1) == b'.' => scan.at += 2,
             b'?' => scan.put(1, b'X'),
             b':' if scan.peek(1) == b':' => scan.put(2, b'e'),

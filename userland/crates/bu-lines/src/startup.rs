@@ -3,16 +3,17 @@
 //! the lines after it still run.
 use super::{
     commands::{trimmed, Later},
+    functions::Lines,
     recovery,
     redirect::Written,
-    script::OPEN_IF,
+    script::{ends_there, heredoc, marker_of, Branch, Thrown, SAID, THROWN},
     seen, Editor, Input, Result, REFUSED, WRITE,
 };
 use std::{
     env,
     ffi::OsStr,
     fs,
-    io::{self, Write},
+    io::{self, BufRead, Read, Write},
     os::unix::ffi::{OsStrExt, OsStringExt},
     path::{Path, PathBuf},
     rc::Rc,
@@ -22,31 +23,8 @@ const UNSAFE: &str = "Not read, because another user can write to it or it canno
 /// How deep a startup file can read others.
 const DEPTH: usize = 16;
 
-/// The commands of Vim's script language that take the lines up to another command.
-const BLOCKS: &[(&[&str], &[&str])] = &[
-    (&["for"], &["endfo", "endfor"]),
-    (
-        &["wh", "whi", "whil", "while"],
-        &["endw", "endwh", "endwhi", "endwhil", "endwhile"],
-    ),
-    (&["try"], &["endt", "endtr", "endtry"]),
-    (
-        &[
-            "fu", "fun", "func", "funct", "functi", "functio", "function",
-        ],
-        &[
-            "endf",
-            "endfu",
-            "endfun",
-            "endfunc",
-            "endfunct",
-            "endfuncti",
-            "endfunctio",
-            "endfunction",
-        ],
-    ),
-    (&["def"], &["enddef"]),
-];
+/// How the names of the commands start that have a program of another language.
+const LANGUAGES: [&[u8]; 6] = [b"py", b"lua", b"pe", b"rub", b"tcl", b"mz"];
 
 /// The name of a line's command.
 fn word(line: &[u8]) -> &[u8] {
@@ -64,12 +42,21 @@ fn is(line: &[u8], names: &[&str]) -> bool {
 /// lost when the next has something to say of one.
 struct Output<'a> {
     kept: String,
+    /// Whether something came before that.
+    wrote: bool,
+    /// Whether the screen was drawn again since, so that what comes next takes its place.
+    loose: bool,
     out: &'a mut dyn Write,
     /// :redir has it already.
     written: Rc<Written>,
 }
 
 impl Output<'_> {
+    /// Write what waits, whatever comes next.
+    fn finish(&mut self) -> Result<()> {
+        self.loose = false;
+        self.release()
+    }
     fn release(&mut self) -> Result<()> {
         self.write_all(b"").map_err(|_| WRITE)
     }
@@ -81,7 +68,15 @@ impl Write for Output<'_> {
         Ok(bytes.len())
     }
     fn write_all(&mut self, bytes: &[u8]) -> io::Result<()> {
-        let kept = std::mem::take(&mut self.kept);
+        if bytes == super::REDRAWN {
+            (self.wrote, self.loose) = (false, true);
+            return self.out.write_all(bytes);
+        }
+        let mut kept = std::mem::take(&mut self.kept);
+        if std::mem::take(&mut self.loose) {
+            kept.clear();
+        }
+        self.wrote |= !kept.is_empty() || !bytes.is_empty();
         if !kept.is_empty() {
             self.written.again(|| writeln!(self.out, "{kept}"))?;
         }
@@ -94,46 +89,102 @@ impl Write for Output<'_> {
 }
 
 /// A file's lines from one of them on, each with its number. If `joined` is set, one that
-/// starts with a backslash goes on with the one before it.
-fn logical_lines(text: &[u8], first: usize, joined: bool) -> Vec<(usize, Vec<u8>)> {
-    let mut lines: Vec<(usize, Vec<u8>)> = Vec::new();
+/// starts with a backslash goes on with the one before it, but not in the text of a :let.
+fn logical_lines(text: &[u8], first: usize, joined: bool) -> Lines {
+    let mut lines = Lines::new();
+    let mut marker: Option<(Vec<u8>, bool)> = None;
     let text = text.strip_suffix(b"\n").unwrap_or(text);
     let numbered = (1..).zip(text.split(|&b| b == b'\n'));
     for (number, line) in numbered.skip(first - 1) {
+        if let Some((end, trims)) = &marker {
+            if ends_there(line, end, *trims) {
+                marker = None;
+            }
+            lines.push((number, line.to_vec()));
+            continue;
+        }
         let start = line.trim_ascii_start();
         match lines.last_mut().filter(|_| joined) {
             Some((_, last)) if start.starts_with(b"\\") => last.extend_from_slice(&start[1..]),
             Some(_) if start.starts_with(b"\"\\ ") => {}
             _ => lines.push((number, line.to_vec())),
         }
+        if line.contains(&b'<') && is(line, &["let", "cons", "const"]) {
+            let mark = heredoc(line).and_then(|at| marker_of(&line[at..]).ok());
+            marker = mark.map(|(end, _, trims)| (end, trims));
+        }
     }
     lines
 }
 
-/// How many lines the block that starts here has, or 1 for a line that starts none.
+/// How many lines the program of another language has that starts here, or a function of the
+/// newer script language, and 1 for any other line.
 fn block(lines: &[(usize, Vec<u8>)]) -> usize {
     let first = &lines[0].1;
+    let name = word(first);
+    if is(first, &["def"]) {
+        let ends = |(_, line): &(usize, Vec<u8>)| is(line, &["enddef"]);
+        return lines.iter().position(ends).map_or(lines.len(), |n| n + 1);
+    }
+    if !LANGUAGES.iter().any(|start| name.starts_with(start)) {
+        return 1;
+    }
     // The text after << goes up to a line that has only the word after it.
-    if let Some(at) = first.windows(2).position(|w| w == b"<<") {
-        let end = first[at + 2..]
-            .split(|b| *b == b' ')
-            .rfind(|word| !word.is_empty());
-        let end = end.unwrap_or(b".").trim_ascii();
-        let same = |(_, line): &(usize, Vec<u8>)| line.trim_ascii() == end;
-        return lines[1..].iter().position(same).map_or(1, |n| n + 2);
+    let Some(at) = first.windows(2).position(|w| w == b"<<") else {
+        return 1;
+    };
+    let end = first[at + 2..]
+        .split(|b| *b == b' ')
+        .rfind(|word| !word.is_empty());
+    let end = end.unwrap_or(b".").trim_ascii();
+    let same = |(_, line): &(usize, Vec<u8>)| line.trim_ascii() == end;
+    lines[1..].iter().position(same).map_or(1, |n| n + 2)
+}
+
+/// The lines after one that runs, for a command that reads them.
+struct Following<'a> {
+    lines: &'a Lines,
+    /// The next line, and how much of it was read.
+    at: usize,
+    read: usize,
+}
+
+impl Read for Following<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let count = self.fill_buf()?.read(buf)?;
+        self.consume(count);
+        Ok(count)
     }
-    let mut open: Vec<&[&str]> = Vec::new();
-    for (i, (_, line)) in lines.iter().enumerate() {
-        if open.last().is_some_and(|ends| is(line, ends)) {
-            open.pop();
-        } else if let Some((_, ends)) = BLOCKS.iter().find(|(names, _)| is(line, names)) {
-            open.push(ends);
-        }
-        if open.is_empty() {
-            return i + 1;
+}
+
+impl BufRead for Following<'_> {
+    fn fill_buf(&mut self) -> io::Result<&[u8]> {
+        Ok(match self.lines.get(self.at) {
+            Some((_, line)) if self.read < line.len() => &line[self.read..],
+            Some(_) => b"\n",
+            None => b"",
+        })
+    }
+    fn consume(&mut self, count: usize) {
+        let length = self.lines.get(self.at).map_or(0, |(_, line)| line.len());
+        self.read += count;
+        if count > 0 && self.read > length {
+            (self.at, self.read) = (self.at + 1, 0);
         }
     }
-    lines.len()
+}
+
+/// How the lines of a file or a function came to an end.
+pub(crate) enum End {
+    Done,
+    /// A function that ends at its first error had one.
+    Aborted,
+    /// A command waits for an answer. The line with this number is the next one, if there is
+    /// one.
+    Waits(Option<usize>),
+    /// Whether a backslash goes on with a line is another matter from this line on, or from
+    /// some bytes at its end.
+    Changed(usize, Option<usize>),
 }
 
 impl Editor {
@@ -153,21 +204,20 @@ impl Editor {
             return Ok(());
         }
         let plugins = chosen.is_none_or(|file| file != "NONE") && reads;
-        let mut wrong = Vec::new();
         self.starting = true;
         let mut result = Ok(());
         for command in &before {
-            result = result
-                .and_then(|()| self.run_file(Source::other(BEFORE), command, &mut wrong, out));
+            result = result.and_then(|()| self.run_file(Source::other(BEFORE), command, out));
         }
         if reads && !self.done() {
-            result = result.and_then(|()| self.startup_files(&mut wrong, out));
+            result = result.and_then(|()| self.startup_files(out));
         }
         self.starting = false;
         self.colors.brackets = plugins && self.variable(b"g:loaded_matchparen").is_none();
         self.sources.clear();
         self.buffer.forget_changes();
         self.buffer.keep_form();
+        let wrong = std::mem::take(&mut self.wrong);
         for line in &wrong {
             if visual {
                 self.messages.push(line.clone());
@@ -190,40 +240,40 @@ impl Editor {
         result
     }
 
-    fn startup_files(&mut self, wrong: &mut Vec<Vec<u8>>, out: &mut dyn Write) -> Result<()> {
+    fn startup_files(&mut self, out: &mut dyn Write) -> Result<()> {
         if let Some(file) = self.options.startup.take() {
             if file == "DEFAULTS" {
-                self.defaults(wrong, out)?;
+                self.defaults(out)?;
             } else if file != "NONE" && file != "NORC" {
                 let text = fs::read(&file).map_err(|_| self.blame(file.as_bytes(), NO_FILE))?;
                 let source = Source::file(file.as_bytes(), Path::new(&file));
-                self.run_file(source, &text, wrong, out)?;
+                self.run_file(source, &text, out)?;
             }
             return Ok(());
         }
         // Debian's own files are Vim's scripts. What this editor lacks there is not the
         // user's to change, so that only :messages has it.
         for file in ["/etc/vim/vimrc", "/etc/vim/vimrc.local"] {
-            let mut quiet = Vec::new();
-            self.startup_file(Path::new(file), file, &mut quiet, out)?;
-            self.messages.append(&mut quiet);
+            let before = self.wrong.len();
+            self.startup_file(Path::new(file), file, out)?;
+            self.messages.extend(self.wrong.drain(before..));
         }
         let home = env::var_os("HOME")
             .filter(|s| !s.is_empty())
             .map(PathBuf::from);
-        let run = |editor: &mut Self, name: &str, wrong: &mut Vec<_>, out: &mut dyn Write| {
+        let run = |editor: &mut Self, name: &str, out: &mut dyn Write| {
             let Some(commands) = env::var_os(name) else {
                 return Ok(false);
             };
             let source = Source::other(name.as_bytes());
-            editor.run_file(source, commands.as_bytes(), wrong, out)?;
+            editor.run_file(source, commands.as_bytes(), out)?;
             Ok::<_, &'static str>(true)
         };
         let config = match env::var_os("XDG_CONFIG_HOME").filter(|s| !s.is_empty()) {
             Some(dir) => Some(PathBuf::from(dir)),
             None => home.as_ref().map(|home| home.join(".config")),
         };
-        let mut found = run(self, "VIMINIT", wrong, out)?;
+        let mut found = run(self, "VIMINIT", out)?;
         if let Some(home) = &home {
             let places = [
                 (home.join(".vimrc"), "~/.vimrc"),
@@ -231,15 +281,15 @@ impl Editor {
             ];
             let config = config.map(|dir| (dir.join("vim/vimrc"), "vim/vimrc"));
             for (path, name) in places.into_iter().chain(config) {
-                found = found || self.startup_file(&path, name, wrong, out)?;
+                found = found || self.startup_file(&path, name, out)?;
             }
         }
-        found = found || run(self, "EXINIT", wrong, out)?;
+        found = found || run(self, "EXINIT", out)?;
         if let Some(home) = &home {
-            found = found || self.startup_file(&home.join(".exrc"), "~/.exrc", wrong, out)?;
+            found = found || self.startup_file(&home.join(".exrc"), "~/.exrc", out)?;
         }
         if !found {
-            self.defaults(wrong, out)?;
+            self.defaults(out)?;
         }
         if !self.done() && self.flag("exrc") {
             let here = fs::metadata(".").map_err(|_| "Cannot read the current directory")?;
@@ -247,16 +297,16 @@ impl Editor {
                 .and_then(|dir| fs::metadata(dir).ok())
                 .is_some_and(|dir| recovery::same(&here, &dir));
             if !at_home {
-                self.local_file(Path::new(".exrc"), wrong, out)?;
+                self.local_file(Path::new(".exrc"), out)?;
             }
         }
         Ok(())
     }
 
     /// Vim starts a user who has no file of his own with these.
-    fn defaults(&mut self, wrong: &mut Vec<Vec<u8>>, out: &mut dyn Write) -> Result<()> {
+    fn defaults(&mut self, out: &mut dyn Write) -> Result<()> {
         let text = b"set display=truncate incsearch nrformats=bin,hex scrolloff=5 showcmd wildmenu history=200\nnoremap Q gq\ninoremap <C-U> <C-G>u<C-U>";
-        self.run_file(Source::default(), text, wrong, out)?;
+        self.run_file(Source::default(), text, out)?;
         self.filetype(b"plugin indent on", out)?;
         self.syntax(b"on", out)?;
         self.explains = true;
@@ -264,13 +314,7 @@ impl Editor {
     }
 
     /// Run a startup file of the user or of the system, if there is one. Returns whether.
-    fn startup_file(
-        &mut self,
-        path: &Path,
-        name: &str,
-        wrong: &mut Vec<Vec<u8>>,
-        out: &mut dyn Write,
-    ) -> Result<bool> {
+    fn startup_file(&mut self, path: &Path, name: &str, out: &mut dyn Write) -> Result<bool> {
         if fs::symlink_metadata(path).is_err() {
             return Ok(false);
         }
@@ -279,195 +323,356 @@ impl Editor {
             .canonicalize()
             .and_then(|path| recovery::startup(&path))
         {
-            Ok(text) => self.run_file(Source::file(name.as_bytes(), path), &text, wrong, out)?,
-            Err(_) => wrong.push(format!("{name}: {UNSAFE}").into_bytes()),
+            Ok(text) => self.run_file(Source::file(name.as_bytes(), path), &text, out)?,
+            Err(_) => self.wrong.push(format!("{name}: {UNSAFE}").into_bytes()),
         }
         Ok(true)
     }
 
     /// Run the .exrc of the current directory, which has to be the user's own file.
-    fn local_file(
-        &mut self,
-        path: &Path,
-        wrong: &mut Vec<Vec<u8>>,
-        out: &mut dyn Write,
-    ) -> Result<()> {
+    fn local_file(&mut self, path: &Path, out: &mut dyn Write) -> Result<()> {
         if fs::symlink_metadata(path).is_err() {
             return Ok(());
         }
         match recovery::startup(path) {
-            Ok(text) => self.run_file(Source::file(b".exrc", path), &text, wrong, out),
+            Ok(text) => self.run_file(Source::file(b".exrc", path), &text, out),
             Err(_) => {
-                wrong.push(format!(".exrc: {UNSAFE}").into_bytes());
+                self.wrong.push(format!(".exrc: {UNSAFE}").into_bytes());
                 Ok(())
             }
         }
     }
 
     /// Run the commands of a startup file. Nobody is there yet to answer questions.
-    fn run_file(
-        &mut self,
-        source: Source,
-        text: &[u8],
-        wrong: &mut Vec<Vec<u8>>,
-        out: &mut dyn Write,
-    ) -> Result<()> {
+    fn run_file(&mut self, source: Source, text: &[u8], out: &mut dyn Write) -> Result<()> {
         let mut nobody = io::empty();
         let input = &mut Input::typed(&mut nobody);
-        self.run_lines(source, text, 1, wrong, input, out)
+        match self.run_lines(source, text, 1, input, out) {
+            Err(THROWN) => self.report_thrown(out)?,
+            result => result?,
+        }
+        self.say_pending(out)
     }
 
-    /// Run the commands of a file from a line on, and collect what is wrong with it.
+    /// Run the commands of a file from a line on, and say what is wrong with it, or collect
+    /// that at the start.
     pub(crate) fn run_lines(
         &mut self,
         source: Source,
         text: &[u8],
         first: usize,
-        wrong: &mut Vec<Vec<u8>>,
         input: &mut Input<'_>,
         out: &mut dyn Write,
     ) -> Result<()> {
+        let script = match &source.file {
+            Some(file) => self.number_of_script(file),
+            None => 0,
+        };
+        let script = std::mem::replace(&mut self.script, script);
+        self.readings += 1;
+        let reading = std::mem::replace(&mut self.reading, self.readings);
+        let branches = std::mem::take(&mut self.branches);
+        let frames = std::mem::take(&mut self.frames);
+        self.sources.push(source.clone());
+        let mut joined = !self.compatible;
+        let mut lines = Rc::new(logical_lines(text, first, joined));
+        let mut from = (0, None);
+        let result = loop {
+            match self.run_all(&lines, from, Some(joined), false, input, out) {
+                Ok(End::Changed(at, left)) => {
+                    joined = !joined;
+                    // Those that ran keep their places, because a loop can go back to them.
+                    let mut all = lines[..at].to_vec();
+                    all.extend(logical_lines(text, lines[at].0, joined));
+                    (lines, from) = (Rc::new(all), (at, left));
+                }
+                result => break result,
+            }
+        };
+        // Measured: an :if may stay open where :finish or :q ends the file.
+        let ended = std::mem::take(&mut self.ended) || self.done();
+        let mut said = Ok(());
+        if let Ok(End::Waits(next)) = result {
+            if let Some(next) = next {
+                let sources = self.sources.pop();
+                self.wait(Later::Script(source, text.to_vec(), next));
+                self.sources.extend(sources);
+            }
+        } else if let Some(missing) = self.branches.last().map(Branch::missing) {
+            if !ended && result.is_ok() {
+                said = self.wrong_line(missing, out);
+            }
+        }
+        // However it ended, what comes next is not in this file.
+        self.sources.pop();
+        (self.script, self.reading) = (script, reading);
+        (self.branches, self.frames) = (branches, frames);
+        result?;
+        said
+    }
+    /// Run the lines of a file or a function, or those of a loop that a person typed. Whatever
+    /// is wrong with one is said, and the next ones run, unless `aborts` is set. It starts with
+    /// the line `from`, or with some bytes at the end of it.
+    pub(crate) fn run_all(
+        &mut self,
+        lines: &Rc<Lines>,
+        from: (usize, Option<usize>),
+        joined: Option<bool>,
+        aborts: bool,
+        input: &mut Input<'_>,
+        out: &mut dyn Write,
+    ) -> Result<End> {
         let out = &mut Output {
             kept: String::new(),
+            wrote: false,
+            loose: false,
             out,
             written: self.written.clone(),
         };
-        let name = &source.name.clone()[..];
-        self.sources.push(source.clone());
-        let open = self.branches.len();
-        let result = self.run_from(name, text, first, wrong, input, out);
-        // Measured: an :if may stay open where :finish or :q ends the file.
-        let ended = std::mem::take(&mut self.ended) || self.done();
-        if let Ok(Some(next)) = result {
-            let sources = self.sources.pop();
-            self.wait(Later::Script(source, text.to_vec(), next));
-            self.sources.extend(sources);
-        } else if self.branches.len() > open && !ended && !self.waits() {
-            self.wrong_line(name, OPEN_IF, wrong, out)?;
+        let (here, jump) = (self.here.take(), self.jump.take());
+        let result = self.run_each(lines, from, joined, aborts, input, out);
+        (self.here, self.jump) = (here, jump);
+        let result = result?;
+        if out.loose && self.echoing.is_some() {
+            out.kept.clear();
         }
-        self.branches.truncate(open);
-        // However it ended, what comes next is not in this file.
-        self.sources.pop();
-        result?;
-        out.release()
+        out.finish()?;
+        Ok(result)
     }
-    /// The same inside the file. Returns the line where it goes on after an answer.
-    fn run_from(
+    fn run_each(
         &mut self,
-        name: &[u8],
-        text: &[u8],
-        first: usize,
-        wrong: &mut Vec<Vec<u8>>,
+        lines: &Rc<Lines>,
+        // The next line, and how much of its end is left, where a loop goes back to it.
+        (mut at, mut left): (usize, Option<usize>),
+        joined: Option<bool>,
+        aborts: bool,
         input: &mut Input<'_>,
         out: &mut Output<'_>,
-    ) -> Result<Option<usize>> {
-        let mut joined = !self.compatible;
-        let mut lines = logical_lines(text, first, joined);
-        let mut at = 0;
-        // Whether a command said something. How many lines came or went is only said first.
-        let mut told = false;
+    ) -> Result<End> {
         while at < lines.len() && !self.done() {
-            if joined == self.compatible {
-                // :set nocompatible counts from the next line on.
-                joined = !joined;
-                (lines, at) = (logical_lines(text, lines[at].0, joined), 0);
-            }
             let (number, line) = &lines[at];
-            let mut count = block(&lines[at..]);
+            if joined.is_some_and(|joined| joined == self.compatible) {
+                // :set nocompatible counts from the next line on.
+                return Ok(End::Changed(at, left));
+            }
+            let line = &line[line.len() - left.take().unwrap_or(line.len())..];
             // Text for :append and the like is on the lines that follow.
-            let rest = lines[at + 1..].iter().map(|(_, line)| line.as_slice());
-            let rest: Vec<u8> = rest.flat_map(|line| [line, b"\n"].concat()).collect();
-            let mut after = &rest[..];
+            let mut after = Following {
+                lines,
+                at: at + 1,
+                read: 0,
+            };
             if let Some(source) = self.sources.last_mut() {
                 source.row = *number;
             }
+            self.here = Some((lines.clone(), at));
+            self.gave_up = false;
+            let went = self.went;
             let result = match self.sourced(line).filter(|_| !self.skips()) {
-                Some(path) => self.source_file(&path, wrong, input, out),
+                Some(path) => {
+                    let result = self.source_file(&path, input, out);
+                    result.or_else(|error| self.mind(error, line))
+                }
                 None => self.command_from(line, &mut input.within(&mut after), out),
             };
-            let taken = &rest[..rest.len() - after.len()];
-            count = count.max(1 + taken.iter().filter(|&&b| b == b'\n').count());
+            let place = self.went.filter(|_| self.ask);
+            if let Some((row, col)) = place.filter(|_| !self.loaded || place != went) {
+                // The next line starts where this one has moved the cursor.
+                self.buffer.focus(row);
+                let col = col.unwrap_or_else(|| self.first_text());
+                self.stand_at(row, col);
+                self.went = place.filter(|_| self.loaded);
+            }
+            let next = (after.at + usize::from(after.read > 0)).max(at + block(&lines[at..]));
+            let mut gave_up = std::mem::take(&mut self.gave_up);
             match result {
+                Err(THROWN) => return Err(THROWN),
                 Err(error) => {
                     self.checkpoint()?;
-                    self.wrong_line(name, error, wrong, out)?;
+                    self.wrong_line(error, out)?;
+                    if aborts {
+                        return Ok(End::Aborted);
+                    }
+                    gave_up |= error != SAID;
                 }
                 Ok(()) if !self.starting => {
                     // Measured: what is said of a file takes the place of what the last
                     // command said of one.
+                    let by_keys = std::mem::take(&mut self.noted_by_keys);
                     let note = self.take_note();
                     if self.keeping && !note.is_empty() {
                         // :redir gets each as it comes.
                         self.keep_message(note.as_bytes());
                     }
-                    if self.options.script {
+                    let counts = [" more line", " more lines", " fewer lines", "1 line less"];
+                    let more = [" substitution", " written"];
+                    let least = !out.wrote && more.iter().any(|said| out.kept.contains(said));
+                    if self.options.script || note.is_empty() {
                         // Nobody sees it.
-                    } else if self.ask && (note.starts_with('"') || note.ends_with(" yanked")) {
-                        if note.contains("\" ") && note.contains(" --") {
-                            // What :f says takes the place of nothing.
+                    } else if least && counts.iter().any(|end| note.ends_with(end)) {
+                        // Measured: that says less than what is there already.
+                    } else if self.ask {
+                        self.answered = None;
+                        // Measured: what keys say takes the place of one line, and what is said
+                        // of a file that of another file, but what :f says that of nothing.
+                        let of_file =
+                            |note: &str| note.starts_with('"') || note.ends_with(" yanked");
+                        let name = note.contains("\" ") && note.contains(" --");
+                        if !by_keys && (name || !of_file(&note) || !of_file(&out.kept)) {
                             out.release()?;
                         }
                         out.kept = note;
-                        told = true;
-                    } else if self.ask && note.contains(" substitution") {
-                        // Nothing is said of these, and what was said before stays.
-                        out.release()?;
-                        told = true;
-                    } else if !note.is_empty() && !(self.ask && told) {
+                    } else {
                         let shown = self.written.clone().again(|| writeln!(out, "{note}"));
                         shown.map_err(|_| WRITE)?;
-                        told = true;
                     }
                 }
                 Ok(()) => (),
             }
-            at += count;
+            if gave_up && self.muted.is_none() && self.frames.is_empty() {
+                self.leave_loops(joined.is_none());
+            }
+            at = next;
             if self.ended {
                 break;
             }
             if self.waits() {
-                return Ok(lines.get(at).map(|(next, _)| *next));
+                return Ok(End::Waits(lines.get(at).map(|(next, _)| *next)));
+            }
+            if let Some((back, rest)) = self.jump.take() {
+                (at, left) = (back, Some(rest));
             }
         }
-        Ok(None)
+        Ok(End::Done)
+    }
+    /// Run the lines of a list in the function, or the file, that has it.
+    pub(crate) fn run_items(
+        &mut self,
+        text: &[u8],
+        input: &mut Input<'_>,
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        let lines = Rc::new(logical_lines(text, 1, !self.compatible));
+        self.sources
+            .push(self.sources.last().cloned().unwrap_or_default());
+        let result = self.apart(|editor| {
+            let result = editor.run_all(&lines, (0, None), None, false, input, out);
+            result.map(drop)
+        });
+        self.sources.pop();
+        result
+    }
+    /// Run a loop that a person typed on some lines, or that a script of ex has.
+    pub(crate) fn run_typed(
+        &mut self,
+        lines: Lines,
+        input: &mut dyn BufRead,
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        self.forget_modifiers();
+        let lines = Rc::new(lines);
+        self.grouped(|editor| {
+            let input = &mut Input::typed(input);
+            let result = editor.run_all(&lines, (0, None), None, false, input, out);
+            let said = editor.say_pending(out);
+            editor.branches.clear();
+            editor.trying = 0;
+            result.map(drop).and(said)
+        })
+    }
+
+    /// What :silent! does with an error. Measured: an exception that nothing caught is said, and
+    /// what comes after the command runs.
+    pub(crate) fn pass_over(&mut self, error: &'static str, out: &mut dyn Write) -> Result<()> {
+        let thrown = error == THROWN && self.thrown.is_some();
+        let mut text = self.explain(error);
+        if thrown {
+            self.keep_message(&text);
+            text.push(b'\n');
+            out.write_all(&text).map_err(|_| WRITE)?;
+        }
+        Ok(())
     }
 
     /// Say what is wrong with the line of a file that runs, or keep it for the screen.
-    fn wrong_line(
-        &mut self,
-        name: &[u8],
-        error: &'static str,
-        wrong: &mut Vec<Vec<u8>>,
-        out: &mut dyn Write,
-    ) -> Result<()> {
+    pub(crate) fn wrong_line(&mut self, error: &'static str, out: &mut dyn Write) -> Result<()> {
+        if self.muted.is_some() {
+            return self.pass_over(error, out);
+        }
         if !self.starting {
             return self.report(error, out);
         }
+        self.say_pending(out)?;
         let line = self.sources.last().map_or(0, |source| source.row);
         let place = format!(" line {line}: ");
-        wrong.push([name, place.as_bytes(), &self.explain(error)].concat());
+        let place = [&self.chain()[..], place.as_bytes()].concat();
+        let error = self.explain(error);
+        self.wrong.push([place, error].concat());
         Ok(())
+    }
+    /// Say which exception nothing caught, and where it comes from. One of a command that a
+    /// person types is an error like others.
+    pub(crate) fn report_thrown(&mut self, out: &mut dyn Write) -> Result<()> {
+        self.trying = 0;
+        let Some(Thrown { place, .. }) = self.thrown.clone() else {
+            return Err(THROWN);
+        };
+        let at = place.windows(7).rposition(|part| part == b", line ");
+        let Some(at) = at else {
+            return Err(THROWN);
+        };
+        let row = super::value::number_of(&place[at + 7..]).unsigned_abs() as usize;
+        let place = place[..at].to_vec();
+        if self.starting {
+            let error = self.explain(THROWN);
+            let place = [&place, format!(" line {row}: ").as_bytes()].concat();
+            self.wrong.push([place, error].concat());
+            return Ok(());
+        }
+        if !self.ask {
+            return Err(THROWN);
+        }
+        self.report_at(THROWN, place, row, out)
     }
 
     /// Say what is wrong with a command that others come after, and where it is in a file
     /// whose commands run.
     pub(crate) fn report(&mut self, error: &'static str, out: &mut dyn Write) -> Result<()> {
+        if error == THROWN && self.ask {
+            match self.report_thrown(out) {
+                Err(THROWN) => {}
+                result => return result,
+            }
+        }
+        self.say_pending(out)?;
+        let place = self.chain();
+        let row = self.sources.last().map_or(0, |source| source.row);
+        self.report_at(error, place, row, out)
+    }
+    fn report_at(
+        &mut self,
+        error: &'static str,
+        place: Vec<u8>,
+        row: usize,
+        out: &mut dyn Write,
+    ) -> Result<()> {
         if !self.ask || error == REFUSED {
             if error != REFUSED && self.redirect.is_some() && !self.sources.is_empty() {
-                for line in self.place_of_error() {
+                for line in self.place_of_error(place, row) {
                     self.keep_message(&line);
                 }
             }
             return self.diagnose(error, out);
         }
+        self.say_pending(out)?;
         let error = self.explain(error);
-        if self.sources.is_empty() {
+        if place.is_empty() {
             let mut text = seen(&error).into_owned();
             self.messages.push(error);
             text.push(b'\n');
             return out.write_all(&text).map_err(|_| WRITE);
         }
-        let mut lines = self.place_of_error();
+        let mut lines = self.place_of_error(place, row);
         lines.push(error);
         for line in lines {
             if !self.keeping {
@@ -483,22 +688,15 @@ impl Editor {
 
     /// Where the error is that a command of a file has, in lines above it. Those that the last
     /// error had are not said again.
-    fn place_of_error(&mut self) -> Vec<Vec<u8>> {
-        let line = self.sources.last().map_or(0, |source| source.row);
-        let mut place = Vec::new();
-        for (i, Source { name, row, .. }) in self.sources.iter().enumerate() {
-            place.extend_from_slice(name);
-            if i + 1 < self.sources.len() {
-                place.extend(format!("[{row}]..").bytes());
-            }
-        }
+    fn place_of_error(&mut self, place: Vec<u8>, line: usize) -> Vec<Vec<u8>> {
         let mut lines = Vec::new();
         let known = self.reported.as_ref().filter(|(old, _)| *old == place);
         if known.is_none() {
-            let start = if self.caller.is_some() {
-                "command line..script "
-            } else {
-                ""
+            let first = self.sources.first().is_some_and(|source| !source.function);
+            let start = match self.caller {
+                Some(_) if first => "command line..script ",
+                Some(_) => "command line..",
+                None => "",
             };
             lines.push(
                 [
@@ -533,21 +731,17 @@ impl Editor {
     pub(crate) fn source_file(
         &mut self,
         path: &[u8],
-        wrong: &mut Vec<Vec<u8>>,
         input: &mut Input<'_>,
         out: &mut dyn Write,
     ) -> Result<()> {
-        if self.sources.len() >= DEPTH {
-            return Err("Files read each other too deeply");
-        }
         if path == b"$VIMRUNTIME/defaults.vim" {
             let explains = self.explains;
-            let result = self.defaults(wrong, out);
+            let result = self.defaults(out);
             self.explains = explains;
             return result;
         }
         let text = fs::read(OsStr::from_bytes(path)).map_err(|_| self.blame(path, NO_FILE))?;
-        self.source_text(path, &text, wrong, input, out)
+        self.source_text(path, &text, input, out)
     }
     /// Run a file below ~/.vim, which nobody named. It has to be safe as ~/.vimrc has: root
     /// can have the home folder of another user.
@@ -562,7 +756,7 @@ impl Editor {
             .canonicalize()
             .and_then(|file| recovery::startup(&file))
         {
-            Ok(text) => self.source_text(path, &text, &mut Vec::new(), input, out),
+            Ok(text) => self.source_text(path, &text, input, out),
             Err(_) => {
                 self.sources.push(Source::file(path, file));
                 let result = self.report(UNSAFE, out);
@@ -575,11 +769,11 @@ impl Editor {
         &mut self,
         path: &[u8],
         text: &[u8],
-        wrong: &mut Vec<Vec<u8>>,
         input: &mut Input<'_>,
         out: &mut dyn Write,
     ) -> Result<()> {
-        if self.sources.len() >= DEPTH {
+        let files = self.sources.iter().filter(|source| !source.function);
+        if files.count() >= DEPTH {
             return Err("Files read each other too deeply");
         }
         if self.sources.is_empty() {
@@ -589,7 +783,7 @@ impl Editor {
         if let Some(whole) = source.file.as_ref().filter(|_| !self.starting) {
             source.name.clone_from(whole);
         }
-        self.run_lines(source, text, 1, wrong, input, out)
+        self.run_lines(source, text, 1, input, out)
     }
 }
 
@@ -602,6 +796,8 @@ pub(crate) struct Source {
     pub file: Option<Vec<u8>>,
     /// The line that runs.
     pub row: usize,
+    /// It is a function.
+    pub function: bool,
 }
 
 impl Source {
@@ -635,14 +831,12 @@ mod tests {
             ex: true,
             ..Default::default()
         });
-        let mut wrong = Vec::new();
         editor.starting = true;
         editor
-            .run_file(Source::other(b"rc"), text, &mut wrong, &mut io::sink())
+            .run_file(Source::other(b"rc"), text, &mut io::sink())
             .unwrap();
-        let wrong = wrong
-            .iter()
-            .map(|line| String::from_utf8_lossy(line).into());
+        let wrong = std::mem::take(&mut editor.wrong).into_iter();
+        let wrong = wrong.map(|line| String::from_utf8_lossy(&line).into());
         let wrong = wrong.collect();
         (editor, wrong)
     }
@@ -657,12 +851,12 @@ mod tests {
             ex: true,
             ..Default::default()
         });
-        let (mut wrong, mut out) = (Vec::new(), Vec::new());
+        let mut out = Vec::new();
         editor.starting = true;
-        let done = editor.startup_file(&path, "~/.vimrc", &mut wrong, &mut out);
+        let done = editor.startup_file(&path, "~/.vimrc", &mut out);
         assert_eq!(done, Ok(true));
         // An error has the short name.
-        assert!(wrong[0].starts_with(b"~/.vimrc line 3: "));
+        assert!(editor.wrong[0].starts_with(b"~/.vimrc line 3: "));
         (editor.starting, editor.sources) = (false, Vec::new());
         editor.fire("BufEnter", b"doc", &mut out).unwrap();
         let mut nothing = io::empty();
@@ -687,15 +881,15 @@ mod tests {
     }
 
     #[test]
-    fn a_block_of_the_script_language_is_one_line_that_did_not_run() {
+    fn a_function_a_text_and_a_program_of_another_language_are_no_commands() {
         let text = b"function! F()\n  if 1\n  set ts=7\n endif\nendfunction\n\
-            let x =<< EOF\nset ts=10\nEOF\nset et\nfinish\nset ts=5\n";
+            let x =<< EOF\nset ts=10\n  \\ a\nEOF\npython3 << END\nset ts=11\nEND\nset et\nfinish\nset ts=5\n";
         let (editor, wrong) = run(text);
         let lines: Vec<_> = wrong
             .iter()
             .filter_map(|line| line.split(':').next())
             .collect();
-        assert_eq!(lines, ["rc line 1", "rc line 6"]);
+        assert_eq!(lines, ["rc line 10"]);
         assert_eq!(editor.num("tabstop"), 8);
         assert!(editor.flag("expandtab"));
     }

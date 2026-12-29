@@ -6,6 +6,7 @@ mod address;
 mod arguments;
 mod buffer;
 mod buffers;
+mod builtin;
 pub mod classes;
 pub mod colors;
 mod columns;
@@ -17,17 +18,21 @@ mod digraphs;
 pub mod display;
 mod encoding;
 mod endings;
+mod ends;
 mod events;
+mod expression;
 mod extended;
 mod file;
 mod files;
 mod find;
 mod folders;
 mod format;
+mod functions;
 mod here;
 mod interrupt;
 mod journal;
 mod kinds;
+mod locks;
 mod maps;
 mod messages;
 mod modelines;
@@ -55,37 +60,43 @@ mod tabs;
 mod tags;
 #[cfg(test)]
 mod tests;
+mod texts;
 mod typed;
 mod undofile;
+mod value;
 mod windows;
 
 use bu_bytes::{ByteSlice, Charset, Unit};
 use bu_screen::{InputMode, Terminal};
 use bu_sys::signal::{SIGHUP, SIGINT, SIGTERM};
-pub use buffer::{Buffer, RegisterShape};
+pub use buffer::{Buffer, RegisterShape, Text};
 pub use buffers::{Jump, Trail};
+pub use builtin::Shape;
 pub use columns::Columns;
 pub use commands::{global_command, is_substitution, takes_text};
 pub use endings::Ending;
 pub use folders::Folder;
 pub use interrupt::{begin_work, end_work, interrupted, rest, sleep};
+pub use locks::Lock;
 pub use maps::{
     modified_key, modifiers, shown as shown_keys, Mapping, Side, Size, TabCommand, Typist,
     WindowCommand, SPECIAL,
 };
 pub use messages::{CANNOT_OPEN, UNWRITABLE};
 pub use modifiers::unmodified;
-pub use names::absolute;
+pub use names::{absolute, from_home};
 pub use openers::{Answer, Asks, Opener, REFUSED};
 pub use pattern::Pattern;
 pub use picks::PICK;
+pub use script::SAID;
 pub use session::{Session, Way};
 pub use settings::{is_key, lengths, ListChars, Local};
 use sources::names_in;
 pub use sources::{in_name, Reader};
 use std::{
     borrow::Cow,
-    collections::{BTreeMap, HashSet, VecDeque},
+    cell::RefCell,
+    collections::{BTreeMap, BTreeSet, HashSet, VecDeque},
     io::{self, BufRead, IsTerminal, Write},
     rc::Rc,
 };
@@ -177,6 +188,9 @@ pub struct Options {
     pub charset: Charset,
 }
 
+/// Stands where :redraw came in what commands print for a screen.
+pub const REDRAWN: &[u8] = b"\x1b[2J";
+
 #[derive(Default)]
 pub struct Editor {
     pub buffer: Buffer,
@@ -199,6 +213,10 @@ pub struct Editor {
     /// The number of a text that has a window for a while and is no file. While it is
     /// edited no command goes to a file or another window.
     aside: Option<usize>,
+    /// What scripts cannot do now, because something waits for the value of an expression.
+    lock: Lock,
+    /// The files that functions and events are away from for a while.
+    homes: Vec<usize>,
     /// A command such as :q wants to leave that text.
     pub aside_closes: bool,
     /// The user has no startup file, so that what is seldom meant is explained.
@@ -287,12 +305,95 @@ pub struct Editor {
     recovery: recovery::Recovery,
     maps: maps::Maps,
     events: events::Registry,
-    /// The variables of :let, by their names with the letter of their scope.
-    variables: BTreeMap<Vec<u8>, script::Value>,
-    /// The parts of each :if that is open.
+    /// The variables of :let, by the letter of their scope and the number of the file, the
+    /// window, the page, or the script that has it, and those that cannot change.
+    scopes: RefCell<BTreeMap<(u8, usize), Rc<value::Dict>>>,
+    locked: BTreeSet<(*const value::Dict, Vec<u8>)>,
+    /// Those with v: that have a value now.
+    own_variables: BTreeMap<Vec<u8>, value::Value>,
+    /// The number that the window has as long as it is there.
+    pub window_id: usize,
+    /// The functions of scripts, how many have a number for their name, and how many have none.
+    functions: BTreeMap<Vec<u8>, Rc<functions::Function>>,
+    numbered_functions: usize,
+    lambdas: usize,
+    /// The variables of the functions that run, and the lines that :call runs one for.
+    frames: Vec<Rc<functions::Frame>>,
+    called_for: Option<(usize, usize)>,
+    returned: Option<value::Value>,
+    /// How deep the expressions that run now go.
+    deep: usize,
+    /// How many lines of commands run now, each for one before it.
+    nested: usize,
+    /// Whether they are the text of a script, in which a line break ends a command.
+    executes: bool,
+    /// Whether the line that runs now has said an error that is not its own result: one of
+    /// keys, of a window, or of a function that ended because of it.
+    gave_up: bool,
+    /// The names of the files that had commands, the number of the one that has those that run,
+    /// and the number of this reading of it among all of them.
+    scripts: Vec<Vec<u8>>,
+    script: usize,
+    reading: usize,
+    readings: usize,
+    /// The parts of each block that is open, such as an :if, the lines that these commands are
+    /// among, and where a loop goes back to.
     branches: Vec<script::Branch>,
-    /// Whether :finish ends the file whose commands run.
+    here: Option<(Rc<functions::Lines>, usize)>,
+    jump: Option<(usize, usize)>,
+    /// How many :try are open, the exception that nothing caught yet, and the one that was
+    /// caught last.
+    trying: usize,
+    thrown: Option<script::Thrown>,
+    caught: Option<script::Thrown>,
+    /// Whether errors are nothing, as after :silent!, and how many :try were open when that
+    /// came. One that opened later still catches them.
+    muted: Option<usize>,
+    /// Whether :finish or :return ends what runs.
     ended: bool,
+    /// What is wrong with the startup files.
+    wrong: Vec<Vec<u8>>,
+    /// What :echo says, while :echon can add to it, and the highlight group for it.
+    echoing: Option<Vec<u8>>,
+    /// How much of that the screen has already.
+    told: std::cell::Cell<usize>,
+    /// Whether the command that runs has said what `echoed` has.
+    has_echoed: bool,
+    echo_look: Option<Vec<u8>>,
+    /// Where the parts of that text start, each with the group of its look, and the last text
+    /// that was written with them.
+    echo_marks: Vec<(usize, Vec<u8>)>,
+    /// What was asked for and typed at input(), which stays on its line. What :echo says next
+    /// goes on there.
+    answered: Option<Vec<u8>>,
+    pub echoed: (Vec<u8>, Vec<(usize, Vec<u8>)>),
+    /// The parts of the last match, for submatch().
+    groups: Vec<Vec<u8>>,
+    /// The patterns that expressions used last, and whether case counts not in each.
+    known_patterns: Vec<(Vec<u8>, bool, Rc<Pattern>)>,
+    /// execute() keeps what commands say, also after :silent.
+    capturing: bool,
+    /// Where the windows are, after WindowCommand::Describe.
+    pub shapes: Vec<Shape>,
+    /// The first line and the first column that the window is to show.
+    pub view: Option<(usize, usize)>,
+    /// Keys of feedkeys(), and whether each of them can be mapped.
+    pub keys_to_type: Vec<(Vec<u8>, bool)>,
+    /// The command line that is typed: its kind, its text, and the place in it.
+    pub typing: Option<(u8, Vec<u8>, usize)>,
+    /// Whether a menu of completion is there.
+    pub menu: bool,
+    /// Whether the command line shows what it can be completed with.
+    pub wild: bool,
+    /// The register that keys are recorded into, and the one whose keys run.
+    pub macros: [Option<u8>; 2],
+    /// The kind of the last selection, and where the other end of the one that is there is.
+    pub last_selection: &'static str,
+    /// The count and the register that the keys of a command had, and its operator.
+    pub given: (usize, Option<u8>, Vec<u8>),
+    pub selected_from: Option<(usize, usize)>,
+    /// Whether an error names the whole command already.
+    quoted: bool,
     /// The commands of the user's own.
     own: Vec<own::Own>,
     /// Whether :set gave the option filetype a value.
@@ -350,6 +451,8 @@ pub struct Editor {
     /// What a command says about the form of the file that it reads or writes.
     forced: format::Forced,
     last_pattern: Vec<u8>,
+    /// What the function that runs has put into the register /, which stays when it ends.
+    pattern_given: Option<Vec<u8>>,
     /// Whether case counts in it, for an empty pattern of ed.
     last_icase: Option<bool>,
     /// The last pattern that a command named since the screen looked, for its search history.
@@ -404,6 +507,10 @@ pub struct Editor {
     ahead: String,
     /// What the last command did, when it did it to more lines than the option report says.
     note: String,
+    /// How many messages there were when Insert mode ended last.
+    pub mode_ended: Option<usize>,
+    /// Whether keys said that, which :normal typed.
+    pub noted_by_keys: bool,
     /// Whether the last command does not say how many lines came or went.
     quiet: bool,
     /// Whether the last command printed a line.
@@ -653,12 +760,31 @@ impl Editor {
         input: &mut Input<'_>,
         out: &mut dyn Write,
     ) -> Result<()> {
-        if !self.running {
+        if !self.running && self.lock == Lock::Free {
             self.forget_modifiers();
         }
-        self.grouped(|editor| editor.execute(line, input, out))
+        let first = !self.running && self.sources.is_empty();
+        self.has_echoed &= !first;
+        self.grouped(|editor| {
+            let before = std::mem::take(&mut editor.executes);
+            let result = editor.execute(line, input, out);
+            editor.executes = before;
+            if !first {
+                return result;
+            }
+            if let Some(line) = editor.answered.take() {
+                if editor.note.is_empty() && editor.echoing.is_none() && result.is_ok() {
+                    editor.echoing = Some(line);
+                }
+            }
+            let said = editor.say_pending(out);
+            match result {
+                Err(script::THROWN) => editor.report_thrown(out),
+                result => result.and(said),
+            }
+        })
     }
-    /// The same where nothing can come after the line, so that each :if has to end in it.
+    /// The same where nothing can come after the line, so that each block has to end in it.
     pub fn whole_command(
         &mut self,
         line: &[u8],
@@ -670,8 +796,10 @@ impl Editor {
         if self.waits() || self.branches.len() <= open {
             return result;
         }
+        let missing = self.branches[open].missing();
         self.branches.truncate(open);
-        result.and(Err(script::OPEN_IF))
+        self.trying = 0;
+        result.and(Err(missing))
     }
     /// What :keepjumps and :lockmarks left to do is about the command that they were for.
     pub fn forget_modifiers(&mut self) {
@@ -714,7 +842,15 @@ impl Editor {
         let result = run(self);
         self.running = part;
         self.settle_text();
+        // On the screen all that a typed command leads to is one change, but each has its marks.
+        let joins = part && self.ask && !self.buffer.is_held();
+        if joins {
+            self.buffer.hold(true);
+        }
         self.finish_line();
+        if joins {
+            self.buffer.hold(false);
+        }
         let after = self.buffer.len();
         let changed = before.abs_diff(after);
         let quiet = std::mem::take(&mut self.quiet);
@@ -742,6 +878,11 @@ impl Editor {
     /// Finish the change, unless more answers to a substitution can add to it. Measured:
     /// what the answers change in one line is a change of its own.
     fn finish_line(&mut self) {
+        // What runs while the text is locked is in the middle of a change of the user, or of a
+        // command, and changes nothing that is a change of its own.
+        if self.lock != Lock::Free {
+            return;
+        }
         if self.asking.as_ref().is_some_and(|asking| asking.counted) {
             return;
         }
@@ -797,9 +938,10 @@ impl Editor {
     pub fn take_note(&mut self) -> String {
         std::mem::take(&mut self.note)
     }
-    /// ex -s writes what commands print and what options have, and nothing else.
+    /// ex -s writes what commands print and what options have, and nothing else. A script that
+    /// asks what a command says is told all of it.
     pub(crate) fn silent(&self) -> bool {
-        self.options.ex && self.options.script
+        self.options.ex && self.options.script && !self.capturing
     }
     pub fn numbered(&self) -> bool {
         self.numbered
@@ -821,9 +963,21 @@ impl Editor {
         if interrupted() {
             return Err("Interrupted");
         }
+        if self.echoing.is_some() && interrupt::is_long() {
+            self.tell_pending();
+        }
         match self.aborted {
             true => Err(REFUSED),
             false => Ok(()),
+        }
+    }
+    /// Show what :echo said before a command that takes its time.
+    fn tell_pending(&self) {
+        let text = self.echoing.as_deref().unwrap_or_default();
+        if self.told.replace(text.len()) != text.len() && self.ask && !self.capturing {
+            if let Some(asker) = &self.asker {
+                asker.tell(&seen(text));
+            }
         }
     }
     pub fn run(&mut self, input: &mut dyn BufRead, out: &mut dyn Write) -> Result<()> {
@@ -870,7 +1024,10 @@ impl Editor {
             } else if self.options.ex && blank {
                 self.next_line(out)
             } else {
-                self.command(&line, input, out)
+                match self.whole_block(&line, &mut Input::typed(input)) {
+                    Some(lines) if self.options.ex => self.run_typed(lines, input, out),
+                    _ => self.command(&line, input, out),
+                }
             };
             self.warn_read_only();
             if let Err(err) = result {

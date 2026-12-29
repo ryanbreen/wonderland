@@ -14,6 +14,13 @@ use bu_lines::{
 };
 use bu_screen::Key;
 
+impl Insertion {
+    /// The text is another one now, and the insertion starts at a place in it.
+    pub(crate) fn moved_to(&mut self, start: Pos) {
+        (self.start, self.block) = (start, None);
+        self.replaced.clear();
+    }
+}
 /// What an insertion remembers until Escape.
 #[derive(Default)]
 pub struct Insertion {
@@ -22,6 +29,8 @@ pub struct Insertion {
     /// Ctrl-O runs one command and comes back. If the cursor was past the last character,
     /// it keeps the line.
     pub(crate) once: Option<Option<usize>>,
+    /// Where that was, and the state of the text then.
+    pub(crate) from: (Pos, u64),
     /// The command that Ctrl-O ran was :stopinsert.
     pub(crate) stops: bool,
     pub(crate) start: Pos,
@@ -442,13 +451,20 @@ impl Visual {
             let line = self.line(self.pos.row);
             let last = self.pos.col == prev(line, line.len());
             let same = end == Some(self.pos.row) && !self.moved;
-            if last && (same || self.goal == Some(usize::MAX)) {
+            // Measured: it stays where it was when the command took what came after it.
+            let (from, revision) = self.insertion.from;
+            let cut = revision != self.editor.buffer.revision()
+                && (from.row, from.col) == (self.pos.row, line.len());
+            if last && (same || cut || self.goal == Some(usize::MAX)) {
                 self.pos.col = line.len();
             }
         }
         if self.typed && self.editor.flag("showmode") {
             // The mode takes the place of the command that was typed.
             self.unsay();
+        }
+        if self.splits {
+            self.editor.buffer.settle();
         }
         self.begin_again();
     }
@@ -471,6 +487,10 @@ impl Visual {
         self.keys.pop();
         self.keys.push(Key::Escape);
         self.remember_change();
+        if self.splits {
+            // Measured: a key of a mapping that moves the cursor ends the change too.
+            self.editor.buffer.settle();
+        }
         self.begin_again();
     }
 
@@ -512,6 +532,12 @@ impl Visual {
                 self.end_insertion(true)?;
                 let line = self.line(self.pos.row);
                 let past = self.pos.col > 0 && self.pos.col == line.len();
+                self.insertion.from = (self.pos, self.editor.buffer.revision());
+                if self.splits {
+                    self.remember_change();
+                    self.editor.buffer.settle();
+                }
+                let line = self.line(self.pos.row);
                 if past {
                     self.pos.col = prev(line, self.pos.col);
                 }
@@ -811,6 +837,7 @@ impl Visual {
                 return Ok(());
             }
             if name == EXPRESSION {
+                self.outer = None;
                 self.asking = Some(EXPRESSION);
                 return Ok(());
             }
@@ -880,7 +907,7 @@ impl Visual {
     }
 
     /// Type text as from the keyboard, but without abbreviations.
-    fn type_text(&mut self, text: &[u8]) -> Result<()> {
+    pub(crate) fn type_text(&mut self, text: &[u8]) -> Result<()> {
         for (i, unit) in text.unit_indices() {
             if text[i] == b'\n' {
                 self.new_line()?;
@@ -1422,7 +1449,7 @@ impl Visual {
         if let Some(mapping) = self.editor.abbreviation(false, &name) {
             self.erase(Pos::new(p.row, start), p)?;
             self.insertion.forget(&name);
-            let text: Vec<u8> = mapping.keys;
+            let text = self.keys_of(&mapping, &mut std::io::sink());
             let lines = text.iter().map(|&b| if b == b'\r' { b'\n' } else { b });
             self.type_text(&lines.collect::<Vec<u8>>())?;
         }
@@ -1434,6 +1461,7 @@ impl Visual {
         if abbreviations {
             self.abbreviate()?;
         }
+        self.editor.end_mode();
         let mut text = self.insertion.typed.clone();
         let turns = std::mem::take(&mut self.insertion.turns);
         let copies = std::mem::replace(&mut self.insertion.copies, 1).max(1) - 1;

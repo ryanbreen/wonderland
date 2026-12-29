@@ -20,6 +20,25 @@ enum Range {
     Count(usize),
 }
 
+/// What Tab can complete an argument to: Vim's reference manual, :command-completion. Here it
+/// is a file for each of them, or nothing.
+const COMPLETIONS: [&[u8]; 14] = [
+    b"file",
+    b"dir",
+    b"file_in_path",
+    b"buffer",
+    b"command",
+    b"color",
+    b"event",
+    b"expression",
+    b"filetype",
+    b"function",
+    b"help",
+    b"option",
+    b"shellcmd",
+    b"var",
+];
+
 #[derive(Clone, Debug)]
 pub(crate) struct Own {
     name: Vec<u8>,
@@ -31,9 +50,12 @@ pub(crate) struct Own {
     range: Range,
     /// The one file that it is for.
     file: Option<usize>,
-    /// Whether its arguments are names of files, for Tab.
+    /// What its arguments are, for Tab, and whether that is names of files.
+    completes: Vec<u8>,
     files: bool,
     command: Vec<u8>,
+    /// The number of the script that made it.
+    script: usize,
     /// The file that made it, which can make it again.
     from: Vec<u8>,
 }
@@ -48,8 +70,10 @@ impl Editor {
             bar: false,
             range: Range::None,
             file: None,
+            completes: Vec::new(),
             files: false,
             command: Vec::new(),
+            script: self.script,
             from: self
                 .sources
                 .last()
@@ -75,7 +99,10 @@ impl Editor {
                 (b"range" | b"count", _) if number.is_some() => {
                     own.range = Range::Count(number.unwrap_or(0));
                 }
-                (b"complete", b"file" | b"dir" | b"file_in_path") => own.files = true,
+                (b"complete", value) if COMPLETIONS.contains(&value) => {
+                    own.files = matches!(value, b"file" | b"dir" | b"file_in_path");
+                    own.completes = value.to_vec();
+                }
                 _ => return Err(self.blame(attribute, BAD_ATTRIBUTE)),
             }
         }
@@ -103,12 +130,14 @@ impl Editor {
         self.own.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(())
     }
-    fn list_own(&self, start: &[u8], out: &mut dyn Write) -> Result<()> {
+    fn list_own(&mut self, start: &[u8], out: &mut dyn Write) -> Result<()> {
+        self.table = true;
         let listed = |own: &&Own| {
             own.name.starts_with(start) && own.file.is_none_or(|file| file == self.number)
         };
         let mut listed = self.own.iter().filter(listed).peekable();
         if listed.peek().is_none() {
+            self.table = false;
             return writeln!(out, "No user-defined commands found").map_err(|_| WRITE);
         }
         let mut text = b"    Name              Args Address Complete    Definition\n".to_vec();
@@ -128,7 +157,7 @@ impl Editor {
                 Range::Count(n) => format!("{n}c"),
             };
             let takes = char::from(own.takes);
-            let files = if own.files { "file" } else { "" };
+            let files = String::from_utf8_lossy(&own.completes);
             text.extend(format!("{name:<17} {takes}    {range:<7} {files:<11} ").bytes());
             text.extend([&own.command[..], b"\n"].concat());
         }
@@ -157,8 +186,13 @@ impl Editor {
     pub(crate) fn own_takes_files(&self, name: &[u8]) -> bool {
         matches!(self.own_command(name), Some(Ok(own)) if own.files)
     }
-    pub(crate) fn has_command(&self, name: &[u8]) -> bool {
-        self.own_command(name).is_some()
+    /// How much of an own command's name this is, as exists() tells it.
+    pub(crate) fn has_command(&self, name: &[u8]) -> usize {
+        match self.own_command(name) {
+            None => 0,
+            Some(Ok(own)) => 1 + usize::from(own.name == name),
+            Some(Err(_)) => 3,
+        }
     }
     /// The own command that a name, or its start, stands for.
     fn own_command(&self, name: &[u8]) -> Option<Result<&Own>> {
@@ -180,6 +214,17 @@ impl Editor {
         })
     }
 
+    /// Whether a bar ends the arguments of the own command at the start of a line, and those
+    /// arguments.
+    pub(crate) fn own_bar<'a>(&self, line: &'a [u8]) -> Option<(bool, &'a [u8])> {
+        let end = line.iter().take_while(|b| b.is_ascii_alphanumeric());
+        let (name, rest) = line.split_at(end.count());
+        match self.own_command(name)? {
+            Ok(own) => Some((own.bar, rest)),
+            Err(_) => None,
+        }
+    }
+
     /// Run an own command, if the line has one.
     pub(crate) fn run_own<'a>(
         &mut self,
@@ -199,20 +244,17 @@ impl Editor {
             Err(error) => return Some(Err(error)),
         };
         let bang = rest.starts_with(b"!");
-        let mut args = &rest[usize::from(bang)..];
-        if own.bar {
-            let mut at = 0;
-            while at < args.len() && args[at] != b'|' {
-                at += 1 + usize::from(args[at] == b'\\');
-            }
-            if at < args.len() {
-                *next = Some(&args[at + 1..]);
-                args = &args[..at];
-            }
-        }
-        let args = super::commands::trimmed(args);
+        let end = super::ends::of_own(self, &rest[usize::from(bang)..], own.bar);
+        *next = end.next;
+        let plain = end.plain();
+        let args = super::commands::trimmed(plain.as_deref().unwrap_or(end.args));
         let result = self.own_line(&own, bang, range, args);
-        Some(result.and_then(|line| self.execute(&line, input, out)))
+        Some(result.and_then(|line| {
+            let script = std::mem::replace(&mut self.script, own.script);
+            let result = self.apart(|editor| editor.execute(&line, input, out));
+            self.script = script;
+            result
+        }))
     }
     /// The command line that an own command stands for.
     fn own_line(
@@ -243,7 +285,8 @@ impl Editor {
                 (count, count)
             }
             Range::All => range.unwrap_or((1.min(last), last)),
-            _ => range.unwrap_or((self.buffer.dot, self.buffer.dot)),
+            // A text without lines has no current one.
+            _ => range.unwrap_or((self.buffer.dot.min(last), self.buffer.dot.min(last))),
         };
         if high > last && !matches!(own.range, Range::Count(_)) {
             return Err(ADDRESS);
@@ -272,8 +315,8 @@ impl Editor {
                     b"args" => args.to_vec(),
                     b"q-args" => quoted(args),
                     b"f-args" => {
-                        let words = args.split(u8::is_ascii_whitespace);
-                        let words = words.filter(|word| !word.is_empty()).map(quoted);
+                        let words = words_of(args);
+                        let words = words.iter().map(|word| quoted(word));
                         words.collect::<Vec<_>>().join(&b", "[..])
                     }
                     b"bang" => if bang { &b"!"[..] } else { b"" }.to_vec(),
@@ -284,7 +327,11 @@ impl Editor {
                         let ends = range.map_or(0, |(low, high)| 1 + u8::from(low != high));
                         vec![b'0' + ends]
                     }
-                    b"mods" | b"q-mods" | b"reg" | b"register" => Vec::new(),
+                    b"mods" | b"reg" | b"register" => Vec::new(),
+                    b"q-mods" | b"q-reg" | b"q-register" | b"q-bang" => match &tail[..end] {
+                        b"q-bang" if bang => b"\"!\"".to_vec(),
+                        _ => b"\"\"".to_vec(),
+                    },
                     b"lt" => b"<".to_vec(),
                     _ => return None,
                 })
@@ -302,4 +349,25 @@ impl Editor {
         }
         Ok(line)
     }
+}
+
+/// The words that <f-args> gives. Vim's reference manual, <f-args>: a backslash is in front of a
+/// blank or a backslash that a word holds.
+fn words_of(args: &[u8]) -> Vec<Vec<u8>> {
+    let mut words = Vec::new();
+    let mut word: Option<Vec<u8>> = None;
+    let mut rest = args;
+    while let Some((&b, tail)) = rest.split_first() {
+        rest = tail;
+        match (b, tail.split_first()) {
+            (b'\\', Some((&next, after))) if b"\\ \t".contains(&next) => {
+                word.get_or_insert_default().push(next);
+                rest = after;
+            }
+            (b' ' | b'\t', _) => words.extend(word.take()),
+            _ => word.get_or_insert_default().push(b),
+        }
+    }
+    words.extend(word);
+    words
 }

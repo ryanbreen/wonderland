@@ -1,12 +1,21 @@
 //! Commands that run by themselves: :autocmd and :augroup, and with them :filetype. Vim's
 //! reference manual, autocmd.txt and filetype.txt.
 use super::{
-    kinds, names::matches, seen, settings::Scope, startup::Source, Editor, Input, Result, WRITE,
+    files, kinds,
+    names::in_class,
+    recovery,
+    script::{full_name, THROWN},
+    seen,
+    settings::Scope,
+    startup::Source,
+    Editor, Input, Result, WRITE,
 };
+use bu_bytes::ByteSlice;
 use std::{
+    ffi::OsString,
     fs,
     io::{self, Write},
-    os::unix::ffi::OsStrExt,
+    os::unix::ffi::{OsStrExt, OsStringExt},
     path::PathBuf,
 };
 
@@ -31,12 +40,14 @@ const EVENTS: &[(&str, &str)] = &[
     ("BufNewFile", ""),
     ("BufReadPost", "BufRead"),
     ("BufWinEnter", ""),
+    ("BufWinLeave", ""),
     ("BufWritePost", ""),
     ("BufWritePre", "BufWrite"),
     ("ColorScheme", ""),
     ("FileType", ""),
     ("InsertEnter", ""),
     ("InsertLeave", ""),
+    ("User", ""),
     ("VimEnter", ""),
     ("VimLeave", ""),
     ("VimLeavePre", ""),
@@ -85,6 +96,10 @@ pub(crate) struct Registry {
     /// How many events lead to the command that runs, and whether it is one of a file type.
     depth: usize,
     typing: bool,
+    /// Whether a type gives no colors now.
+    pub(crate) plain: bool,
+    /// The files that got a type while that was so.
+    pub(crate) bare: std::collections::HashSet<usize>,
     /// The file of the event whose commands run, and what their patterns are for: its full
     /// name, or a type.
     pub file: Option<Vec<u8>>,
@@ -105,85 +120,120 @@ fn event(name: &[u8]) -> Option<&'static str> {
     known.map(|(own, _)| *own)
 }
 
-/// The patterns that a pattern with braces stands for: Vim's reference manual, file-pattern.
-fn unfolded(pattern: &[u8]) -> Vec<Vec<u8>> {
-    let mut depth = 0;
-    let (mut open, mut commas) = (None, Vec::new());
-    let mut at = 0;
-    while at < pattern.len() {
-        match pattern[at] {
-            b'\\' => at += 1,
-            b'{' => {
-                depth += 1;
-                open = open.or(Some(at));
-            }
-            b',' if depth == 1 => commas.push(at),
-            b'}' if depth > 0 => {
-                depth -= 1;
-                if let (0, Some(first)) = (depth, open) {
-                    commas.push(at);
-                    let mut from = first + 1;
-                    let mut all = Vec::new();
-                    for end in commas {
-                        let one = [&pattern[..first], &pattern[from..end], &pattern[at + 1..]];
-                        all.extend(unfolded(&one.concat()));
-                        from = end + 1;
-                    }
-                    return all;
-                }
-            }
-            _ => {}
-        }
-        at += 1;
-    }
-    vec![pattern.to_vec()]
-}
-
-/// The parts of a list between commas that are not in braces.
-fn listed(list: &[u8]) -> Vec<Vec<u8>> {
+/// The parts of a list between commas that are not in braces. Fails if a brace has no other one.
+fn listed(list: &[u8]) -> Result<Vec<Vec<u8>>> {
     let mut depth = 0;
     let mut parts = vec![Vec::new()];
-    for &b in list {
-        match b {
-            b'{' => depth += 1,
-            b'}' if depth > 0 => depth -= 1,
-            b',' if depth == 0 => {
+    let mut rest = list;
+    while let Some((&b, tail)) = rest.split_first() {
+        rest = tail;
+        let part = parts.last_mut().expect("there is one");
+        match (b, tail.split_first()) {
+            (b'\\', Some((&next, after))) => {
+                part.extend([b, next]);
+                rest = after;
+                continue;
+            }
+            (b'{', _) => depth += 1,
+            (b'}', _) => depth = usize::checked_sub(depth, 1).ok_or("E219: Missing {.")?,
+            (b',', _) if depth == 0 => {
                 parts.push(Vec::new());
                 continue;
             }
             _ => {}
         }
-        parts.last_mut().expect("there is one").push(b);
+        part.push(b);
+    }
+    if depth > 0 {
+        return Err("E220: Missing }.");
     }
     parts.retain(|part| !part.is_empty());
-    parts
+    Ok(parts)
 }
 
-/// Whether a pattern fits a name. Without a slash it is for the last part of the name, and
-/// with one for all of it, or for the full name.
+/// Whether a pattern fits a name: Vim's reference manual, file-pattern. Without a slash it is for
+/// the last part of the name, and with one for all of it, or for the full name.
 fn fits(pattern: &[u8], name: &[u8], full: &[u8]) -> bool {
-    unfolded(pattern).iter().any(|pattern| {
-        // A backslash takes the meaning from the character after it.
-        let (mut text, mut wild) = (Vec::new(), Vec::new());
-        let mut rest = &pattern[..];
-        while let Some((&b, tail)) = rest.split_first() {
-            rest = tail;
-            if let (b'\\', Some((&next, after))) = (b, tail.split_first()) {
-                text.push(next);
-                rest = after;
-                continue;
+    if pattern.contains(&b'/') {
+        return fits_all(pattern, name) || fits_all(pattern, full);
+    }
+    let start = name.iter().rposition(|&b| b == b'/').map_or(0, |at| at + 1);
+    fits_all(pattern, &name[start..])
+}
+/// Whether a pattern fits all of a name. All the ways to match go on side by side, so that
+/// braces do not multiply the work, however many alternatives they make together.
+fn fits_all(pattern: &[u8], name: &[u8]) -> bool {
+    // Where in the name the pattern can be so far.
+    let mut here = vec![false; name.len() + 1];
+    here[0] = true;
+    // For each brace that is open, where it could start, and where its alternatives could end.
+    let mut open: Vec<[Vec<bool>; 2]> = Vec::new();
+    let widths = |at: usize| name[at..].units().next().map_or(0, |unit| unit.width());
+    let step = |here: &[bool], fits: &dyn Fn(usize, usize) -> bool| {
+        let mut next = vec![false; here.len()];
+        for at in (0..name.len()).filter(|&at| here[at]) {
+            let width = widths(at);
+            if fits(at, width) {
+                next[at + width] = true;
             }
-            if b"*?[".contains(&b) {
-                wild.push(text.len());
+        }
+        next
+    };
+    let byte = |here: &[bool], b: u8| {
+        let mut next = vec![false; here.len()];
+        for at in (0..name.len()).filter(|&at| here[at] && name[at] == b) {
+            next[at + 1] = true;
+        }
+        next
+    };
+    let join = |all: &mut Vec<bool>, more: &[bool]| {
+        all.iter_mut().zip(more).for_each(|(a, b)| *a |= b);
+    };
+    let mut at = 0;
+    while let Some(&b) = pattern.get(at) {
+        at += 1;
+        match b {
+            b'\\' if at < pattern.len() => {
+                here = byte(&here, pattern[at]);
+                at += 1;
             }
-            text.push(b);
+            b'{' => {
+                let none = vec![false; here.len()];
+                open.push([here.clone(), none]);
+            }
+            b',' if !open.is_empty() => {
+                if let Some([start, ends]) = open.last_mut() {
+                    join(ends, &here);
+                    here.clone_from(start);
+                }
+            }
+            b'}' if !open.is_empty() => {
+                if let Some([_, ends]) = open.pop() {
+                    join(&mut here, &ends);
+                }
+            }
+            b'*' => {
+                let mut any = false;
+                for place in &mut here {
+                    any |= *place;
+                    *place = any;
+                }
+            }
+            b'?' => here = step(&here, &|_, _| true),
+            b'[' => match in_class(&pattern[at - 1..], b"") {
+                Some((length, _)) => {
+                    let class = &pattern[at - 1..];
+                    at += length - 1;
+                    here = step(&here, &|at, width| {
+                        in_class(class, &name[at..at + width]).is_some_and(|found| found.1)
+                    });
+                }
+                None => here = byte(&here, b),
+            },
+            _ => here = byte(&here, b),
         }
-        let start = name.iter().rposition(|&b| b == b'/').map_or(0, |at| at + 1);
-        match text.contains(&b'/') {
-            true => matches(&text, &wild, name) || matches(&text, &wild, full),
-            false => matches(&text, &wild, &name[start..]),
-        }
-    })
+    }
+    here[name.len()]
 }
 
 /// The next word of the arguments.
@@ -197,13 +247,24 @@ fn word<'a>(s: &mut &'a [u8]) -> &'a [u8] {
 
 impl Editor {
     pub(crate) fn has_event(&self, name: &[u8]) -> bool {
-        let known = |name: &[u8]| {
-            event(name).is_some_and(|event| self.events.list.iter().any(|auto| auto.event == event))
-        };
-        match name.strip_prefix(b"#") {
-            Some(name) => event(name).is_some(),
-            None => known(name) || self.events.groups.iter().any(|group| group == name),
+        if let Some(name) = name.strip_prefix(b"#") {
+            return event(name).is_some();
         }
+        // Vim's reference manual, exists(): a group, an event, and a pattern as it was typed.
+        let mut parts = name.split(|&b| b == b'#').peekable();
+        let is_group = |name: &&[u8]| self.events.groups.iter().any(|group| group == name);
+        let group = parts.next_if(is_group);
+        let Some(name) = parts.next() else {
+            return group.is_some();
+        };
+        let pattern = parts.next();
+        event(name).is_some_and(|event| {
+            self.events.list.iter().any(|auto| {
+                auto.event == event
+                    && group.is_none_or(|group| auto.group == group)
+                    && pattern.is_none_or(|pattern| auto.pattern == pattern)
+            })
+        })
     }
 
     /// :augroup.
@@ -259,7 +320,7 @@ impl Editor {
         }
         let patterns = word(&mut s);
         let mut own = Vec::new();
-        for pattern in listed(patterns) {
+        for pattern in listed(patterns).map_err(|error| self.blame(patterns, error))? {
             // Vim's reference manual, autocmd-buflocal.
             let number = match pattern.strip_prefix(b"<buffer") {
                 Some(b">") => Some(self.number),
@@ -380,7 +441,7 @@ impl Editor {
     /// Run the commands for an event of a file.
     pub fn fire(&mut self, name: &str, file: &[u8], out: &mut dyn Write) -> Result<()> {
         match self.awaits(name) {
-            true => self.run_event(name, None, file, out),
+            true => self.run_event(name, None, file, out).map(drop),
             false => Ok(()),
         }
     }
@@ -411,9 +472,12 @@ impl Editor {
     /// Run what is to be done at the end.
     pub fn leave(&mut self, out: &mut dyn Write) {
         let quit = std::mem::take(&mut self.quit);
-        for event in ["VimLeavePre", "VimLeave"] {
+        for event in ["BufWinLeave", "VimLeavePre", "VimLeave"] {
             let name = self.name.clone();
-            let _ = self.fire(event, &name, out);
+            if let Err(error) = self.fire(event, &name, out) {
+                // The editor ends all the same.
+                let _ = self.report(error, out);
+            }
         }
         self.quit = quit;
     }
@@ -423,9 +487,9 @@ impl Editor {
         group: Option<&[u8]>,
         file: &[u8],
         out: &mut dyn Write,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let full = match name {
-            "FileType" => file.to_vec(),
+            "FileType" | "User" => file.to_vec(),
             _ => super::absolute(file),
         };
         if self.events.depth >= DEPTH {
@@ -446,7 +510,7 @@ impl Editor {
             .cloned()
             .collect();
         if list.is_empty() {
-            return Ok(());
+            return Ok(false);
         }
         self.events.list.retain(|auto| !(auto.once && wanted(auto)));
         let own = match name {
@@ -460,8 +524,11 @@ impl Editor {
         // Its ++ff and the like, and :finish, are those of the command that led here.
         let forced = std::mem::take(&mut self.forced);
         let ended = std::mem::take(&mut self.ended);
-        let note = self.take_note();
-        let mut result = Ok(());
+        let (here, frames) = (self.here.take(), std::mem::take(&mut self.frames));
+        let (script, trying) = (self.script, self.trying);
+        let (note, quiet, hushed) = (self.take_note(), self.quiet, self.hushed);
+        let mut result = self.say_pending(out);
+        let mut thrown = false;
         for auto in list {
             self.events.depth += 1;
             // Commands of an event lead to no other, if they do not say so.
@@ -480,15 +547,32 @@ impl Editor {
                     let mut nobody = io::empty();
                     let mut typed = Input::typed(&mut nobody);
                     let mut nothing = io::empty();
+                    self.script = match &auto.from {
+                        Some(file) => self.number_of_script(file),
+                        None => 0,
+                    };
                     let done = self.execute(command, &mut typed.within(&mut nothing), out);
+                    let done = done.and(self.say_pending(out));
                     let ended = std::mem::take(&mut self.ended) || self.quit;
-                    let done = done.and_then(|()| match ended || self.branches.is_empty() {
-                        true => Ok(()),
-                        false => Err(super::script::OPEN_IF),
-                    });
+                    let open = self.branches.last().map(super::script::Branch::missing);
+                    let done = done.and(open.filter(|_| !ended).map_or(Ok(()), Err));
                     self.branches.clear();
+                    self.trying = trying;
                     let done = match done {
-                        Err(error) if !self.aborted => self.report(error, out),
+                        Err(error) if self.trying > 0 => {
+                            Err(self.caught_error(error, &full_name(command)))
+                        }
+                        done => done,
+                    };
+                    // Measured: an exception ends the command that led here, before a write
+                    // that is the write itself. An error that nothing tries only says so.
+                    thrown = done == Err(THROWN);
+                    let said = !thrown || self.muted.is_some() && self.trying == 0;
+                    let done = match done {
+                        Err(error) if !self.aborted && said && self.muted.is_some() => {
+                            self.pass_over(error, &mut io::sink())
+                        }
+                        Err(error) if !self.aborted && said => self.report(error, out),
                         done => done,
                     };
                     self.sources.pop();
@@ -498,17 +582,18 @@ impl Editor {
             self.events.off = off;
             self.events.depth -= 1;
             result = result.and(done);
-            if self.quit || self.aborted {
+            if self.quit || self.aborted || thrown {
                 break;
             }
         }
         self.reported = None;
         (self.forced, self.ended) = (forced, ended);
-        self.branches = branches;
+        (self.here, self.frames, self.branches) = (here, frames, branches);
+        (self.script, self.trying) = (script, trying);
         (self.events.file, self.events.about) = (before, about);
         self.events.number = number;
-        self.note = note;
-        result
+        (self.note, self.quiet, self.hushed) = (note, quiet, hushed);
+        result.map(|()| true)
     }
 
     /// :doautocmd, which runs the commands of an event.
@@ -530,7 +615,12 @@ impl Editor {
             (b"", _) => self.name.clone(),
             _ => s.to_vec(),
         };
-        self.run_event(event, group.as_deref(), &file, out)
+        if !self.run_event(event, group.as_deref(), &file, out)? {
+            let what = [event.as_bytes(), b" ", s].concat();
+            let what = String::from_utf8_lossy(what.trim_ascii_end()).into_owned();
+            self.note = format!("No matching autocommands: {what}");
+        }
+        Ok(())
     }
 
     /// :filetype.
@@ -603,15 +693,28 @@ impl Editor {
         Ok(())
     }
 
-    /// The files of the user's own folder that are there for some use.
-    pub(crate) fn own_files(&self, places: &[&str]) -> Vec<PathBuf> {
-        let home = std::env::var_os("HOME").filter(|home| !home.is_empty());
-        let Some(home) = home.filter(|_| !self.options.clean) else {
+    /// The folders of runtimepath.
+    pub(crate) fn runtime_folders(&self) -> Vec<PathBuf> {
+        if self.options.clean {
             return Vec::new();
-        };
-        let folder = PathBuf::from(home).join(".vim");
+        }
+        let folders = recovery::folders(self.value("runtimepath")).into_iter();
+        let whole = folders.map(|name| PathBuf::from(OsString::from_vec(files::expanded(&name))));
+        whole.filter(|folder| folder.is_absolute()).collect()
+    }
+    /// The files in the folders of runtimepath that are there for some use. Those of a place
+    /// that starts with after/ are in the folders with that name.
+    pub(crate) fn own_files(&self, places: &[&str]) -> Vec<PathBuf> {
         let mut found = Vec::new();
-        for place in places {
+        for (place, folder) in places
+            .iter()
+            .flat_map(|place| self.runtime_folders().into_iter().map(move |f| (place, f)))
+        {
+            let place = match (place.strip_prefix("after/"), folder.ends_with("after")) {
+                (Some(place), true) => place,
+                (None, false) => place,
+                _ => continue,
+            };
             match place.strip_suffix("/*.vim") {
                 Some(inner) => {
                     let entries = fs::read_dir(folder.join(inner)).into_iter().flatten();
@@ -633,6 +736,7 @@ impl Editor {
             let name = file.as_os_str().as_bytes();
             let starting = std::mem::replace(&mut self.starting, false);
             let result = self.source_own(name, &mut Input::typed(&mut nobody), out);
+            let result = result.and(self.say_pending(out));
             self.starting = starting;
             result?;
         }
@@ -685,7 +789,10 @@ impl Editor {
         }
         let off = std::mem::replace(&mut self.events.off, false);
         let kind = self.value("filetype").to_vec();
-        if self.colors.on {
+        if self.colors.on && self.events.plain {
+            self.events.bare.insert(self.number);
+        } else if self.colors.on {
+            self.events.bare.remove(&self.number);
             self.set_text("syntax", kind.clone());
         }
         let result = self.fire("FileType", &kind, out);

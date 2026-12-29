@@ -5,10 +5,12 @@ use super::{
     encoding::{encodings, Encoding},
     files::expanded,
     format::{formats, Form, Format, NO_ENCODING},
+    locks::Changes,
     maps,
     more::{COLORS, PLUGINS, SCRIPT},
-    script::Value,
-    seen, Editor, Result, WRITE,
+    seen,
+    value::Value,
+    Editor, Result, WRITE,
 };
 use bu_bytes::ByteSlice;
 use std::{collections::BTreeMap, io::Write, os::unix::ffi::OsStringExt};
@@ -111,6 +113,7 @@ const OPTIONS: &[Entry] = &[
     ("nrformats", "nf", Text(b"bin,octal,hex")),
     ("number", "nu", Flag(false)),
     ("numberwidth", "nuw", Number(4)),
+    ("packpath", "pp", Text(b"~/.vim,~/.vim/after")),
     (
         "paragraphs",
         "para",
@@ -130,6 +133,7 @@ const OPTIONS: &[Entry] = &[
     ("report", "", Number(2)),
     ("ruler", "ru", Flag(true)),
     ("rulerformat", "ruf", Text(b"")),
+    ("runtimepath", "rtp", Text(b"~/.vim,~/.vim/after")),
     ("scroll", "scr", Number(0)),
     ("scrolljump", "sj", Number(1)),
     ("scrolloff", "so", Number(0)),
@@ -296,7 +300,7 @@ const ABSENT: &[(&str, &str)] = &[
     (
         PLUGINS,
         "\
-         loadplugins lpl packpath pp runtimepath rtp",
+         loadplugins lpl",
     ),
     (
         SCRIPT,
@@ -524,7 +528,9 @@ const OF_FILES: &[&str] = &[
     "directory",
     "equalprg",
     "keywordprg",
+    "packpath",
     "path",
+    "runtimepath",
     "shell",
     "tags",
     "undodir",
@@ -589,6 +595,8 @@ pub(crate) struct Settings {
     flags: BTreeMap<&'static str, bool>,
     numbers: BTreeMap<&'static str, usize>,
     strings: BTreeMap<&'static str, Vec<u8>>,
+    /// How often a value was set.
+    version: u64,
     shell: Vec<u8>,
     term: Vec<u8>,
     lines: Option<usize>,
@@ -606,6 +614,7 @@ impl Default for Settings {
             flags: BTreeMap::new(),
             numbers: BTreeMap::new(),
             strings: BTreeMap::new(),
+            version: 0,
             shell: env("SHELL"),
             term: env("TERM"),
             lines: std::env::var("LINES")
@@ -617,6 +626,18 @@ impl Default for Settings {
 }
 
 impl Settings {
+    fn flags_mut(&mut self) -> &mut BTreeMap<&'static str, bool> {
+        self.version += 1;
+        &mut self.flags
+    }
+    fn numbers_mut(&mut self) -> &mut BTreeMap<&'static str, usize> {
+        self.version += 1;
+        &mut self.numbers
+    }
+    fn strings_mut(&mut self) -> &mut BTreeMap<&'static str, Vec<u8>> {
+        self.version += 1;
+        &mut self.strings
+    }
     /// The options of a file that is new.
     pub(crate) fn fresh_form(&self) -> Form {
         let text = |name| self.fresh.strings.get(name);
@@ -706,7 +727,9 @@ impl Editor {
     }
     /// Vim's reference manual, 'scroll': half of the window's rows after they change.
     pub fn window_changed(&mut self, rows: usize) {
-        self.settings.numbers.insert("scroll", (rows / 2).max(1));
+        self.settings
+            .numbers_mut()
+            .insert("scroll", (rows / 2).max(1));
     }
     /// Use the options of another window.
     pub fn set_window_options(&mut self, local: &Local) {
@@ -739,6 +762,7 @@ impl Editor {
         args: &[u8],
         out: &mut dyn Write,
     ) -> Result<()> {
+        self.may(Changes::Options)?;
         let before = (self.local(), self.buffer.form);
         let own = (self.unlisted, self.buffer.before_binary);
         let saved = self.buffer.what_is_saved();
@@ -756,9 +780,9 @@ impl Editor {
             // The window has one of its own, or the one of all windows.
             self.settings.status = match scope {
                 Scope::Local => {
-                    let new = self.settings.strings.remove("statusline");
+                    let new = self.settings.strings_mut().remove("statusline");
                     let old = status.unwrap_or_default();
-                    self.settings.strings.insert("statusline", old);
+                    self.settings.strings_mut().insert("statusline", old);
                     new.unwrap_or_default()
                 }
                 Scope::Both => Vec::new(),
@@ -842,6 +866,11 @@ impl Editor {
         self.stored_number(name)
     }
 
+    /// How often an option was set: what was made from them can stay as long as it is the same.
+    pub fn options_version(&self) -> u64 {
+        self.settings.version
+    }
+
     /// The columns of one step of indent.
     pub fn shift_width(&self) -> usize {
         match self.num("shiftwidth") {
@@ -873,7 +902,7 @@ impl Editor {
     }
 
     fn store_number(&mut self, key: &'static str, n: usize) {
-        self.settings.numbers.insert(key, n);
+        self.settings.numbers_mut().insert(key, n);
         if key == "undolevels" {
             self.buffer.levels = Some(n as isize);
         }
@@ -913,14 +942,14 @@ impl Editor {
             "fileformat" => form.ends = Format::from_name(&value).unwrap_or_default(),
             "fileencoding" => form.encoding = Encoding::from_name(&value).unwrap_or_default(),
             "background" => {
-                self.settings.strings.insert(key, value);
+                self.settings.strings_mut().insert(key, value);
                 self.background_changed();
             }
             "iskeyword" => {
                 super::classes::set_words(&value);
-                self.settings.strings.insert(key, value);
+                self.settings.strings_mut().insert(key, value);
             }
-            _ => drop(self.settings.strings.insert(key, value)),
+            _ => drop(self.settings.strings_mut().insert(key, value)),
         }
     }
 
@@ -1028,7 +1057,7 @@ impl Editor {
             }
             _ => {}
         }
-        self.settings.flags.insert(key, on);
+        self.settings.flags_mut().insert(key, on);
         if key == "autochdir" {
             self.follow_folder();
         }
@@ -1042,6 +1071,7 @@ impl Editor {
     }
     /// Fail if the option modifiable keeps the text as it is.
     pub fn modifiable(&self) -> Result<()> {
+        self.unlocked()?;
         match self.flag("modifiable") {
             true => Ok(()),
             false => Err(UNMODIFIABLE),
@@ -1261,6 +1291,7 @@ impl Editor {
                     b'^' => old.saturating_mul(n),
                     _ => n,
                 };
+                let n = n.clamp(-(MOST as isize), MOST as isize);
                 if key == "scrolljump" && n < -100 {
                     return Err("E49: Invalid scroll size");
                 }
@@ -1295,13 +1326,7 @@ impl Editor {
             return Err(self.blame(name, NO_ENCODING));
         }
         if matches!(key, "statusline" | "rulerformat" | "tabline") {
-            // What an expression lacks is said now, and not each time that the line is drawn.
-            for expression in super::status::expressions(&self.format_of(&value)?) {
-                match self.text_of(expression) {
-                    Ok(_) | Err(super::script::UNDEFINED) => {}
-                    Err(error) => return Err(error),
-                }
-            }
+            Self::check_format(&value)?;
         }
         let letters: &[u8] = match key {
             "shortmess" => b"rmfixlnwaWtToOsAIcCqFSu",
@@ -1353,6 +1378,28 @@ impl Editor {
         Ok(())
     }
 
+    /// The value of an option in a script, with the letter of a scope before its name: for
+    /// `g:` that of all windows and of files that are new.
+    pub(crate) fn option_in(&self, scope: &[u8], name: &[u8]) -> Option<Value> {
+        let Some((name, _, kind)) = lookup(name).filter(|_| scope == b"g:") else {
+            return self.option_for(name);
+        };
+        let (fresh, own) = (&self.settings.fresh, self.local());
+        Some(match kind {
+            Flag(usual) if own.flags.contains_key(name) => {
+                fresh.flags.get(name).copied().unwrap_or(usual).into()
+            }
+            Number(usual) if own.numbers.contains_key(name) => {
+                let n = fresh.numbers.get(name).copied().unwrap_or(usual);
+                Value::Number(n as i64)
+            }
+            Text(usual) if own.strings.contains_key(name) => {
+                let text = fresh.strings.get(name).map_or(usual, Vec::as_slice);
+                Value::Text(text.to_vec())
+            }
+            _ => return self.option_for(name.as_bytes()),
+        })
+    }
     /// The value of an option in a script, or None if there is none of this name.
     pub(crate) fn option_for(&self, name: &[u8]) -> Option<Value> {
         if let Some((name, _, kind)) = lookup(name) {
@@ -1397,6 +1444,7 @@ impl Editor {
     /// Give an option a value of a script, as :let does. The name can have the letter of a
     /// scope.
     pub(crate) fn set_value(&mut self, name: &[u8], value: &Value) -> Result<()> {
+        self.may(Changes::Options)?;
         let (scope, name) = match name {
             [b'g', b':', name @ ..] => (Scope::Global, name),
             [b'l', b':', name @ ..] => (Scope::Local, name),
@@ -1408,10 +1456,13 @@ impl Editor {
             _ => false,
         };
         let line = match value {
-            Value::Number(n) if flag => [if *n == 0 { &b"no"[..] } else { b"" }, name].concat(),
+            value if flag => {
+                let on = value.number()? != 0;
+                [if on { &b""[..] } else { b"no" }, name].concat()
+            }
             value => {
                 let mut line = [name, b"="].concat();
-                for b in value.text() {
+                for b in value.text()? {
                     if matches!(b, b' ' | b'\t' | b'\\') {
                         line.push(b'\\');
                     }
@@ -1424,6 +1475,7 @@ impl Editor {
     }
 
     pub(crate) fn set_number(&mut self, key: &'static str, n: usize) -> Result<()> {
+        let n = n.min(MOST);
         let sizes = ["cmdwinheight", "winheight", "winwidth", "scroll"];
         if n == 0 && (sizes.contains(&key) || matches!(key, "tabstop" | "numberwidth")) {
             return Err("Expected positive number");
@@ -1451,20 +1503,22 @@ impl Editor {
             Number(n) if key == "undolevels" => self.store_number(key, n),
             Number(_) if key == "history" => self.store_number(key, 200),
             Number(_) => {
-                self.settings.numbers.remove(key);
+                self.settings.numbers_mut().remove(key);
             }
             Text(value) if matches!(key, "fileformat" | "fileencoding") => {
                 self.set_text(key, value.to_vec());
             }
             Text(value) => {
                 self.set_text(key, value.to_vec());
-                self.settings.strings.remove(key);
+                self.settings.strings_mut().remove(key);
             }
         }
         Ok(())
     }
 }
 
+/// The largest number of an option, so that two of them can be added wherever they are used.
+const MOST: usize = 1 << 40;
 /// Options whose value is letters, each of them for something.
 const LETTERS: &[&str] = &["formatoptions", "shortmess"];
 /// The letters of formatoptions that do something here.
@@ -1510,7 +1564,9 @@ const LISTS: &[&str] = &[
     "listchars",
     "matchpairs",
     "nrformats",
+    "packpath",
     "path",
+    "runtimepath",
     "suffixes",
     "suffixesadd",
     "tags",
@@ -1844,7 +1900,22 @@ fn fixed(name: &[u8], rest: &[u8]) -> Result<()> {
         None => return Err(INVALID),
     };
     let default = matches!(asked, b"&" | b"&vim");
-    if default || values.iter().any(|value| value.as_bytes() == asked) {
+    // The parts of a value between commas can come in any order.
+    let sorted = |value: &[u8]| {
+        let mut parts: Vec<_> = value
+            .get(1..)
+            .unwrap_or_default()
+            .split(|&b| b == b',')
+            .map(<[u8]>::to_vec)
+            .collect();
+        parts.sort_unstable();
+        (value.first().copied(), parts)
+    };
+    if default
+        || values
+            .iter()
+            .any(|value| sorted(value.as_bytes()) == sorted(asked))
+    {
         return Ok(());
     }
     Err(match absent(bare) {

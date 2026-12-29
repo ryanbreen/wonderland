@@ -2,6 +2,7 @@
 use crate::console::ESCAPE as ESCAPE_WAIT;
 use crate::edit::{word, Cut, Look, Result, Visual, ESCAPE, MAX_COUNT};
 use crate::motion::Pos;
+use crate::scripted::{COMMAND, PLUG, SCRIPT};
 use bu_bytes::ByteSlice;
 use bu_lines::{Editor, Typist, WindowCommand};
 use bu_screen::Key;
@@ -18,6 +19,7 @@ impl Visual {
         }
         if self.expansion > 0 {
             self.feed(key, out);
+            self.fire_mode(out);
             return;
         }
         (self.said, self.typed, self.noted) = (false, false, false);
@@ -25,9 +27,19 @@ impl Visual {
             (self.top, self.skip) = view;
         }
         let before = self.look();
-        let inserting = self.inserting;
+        // Measured: what the commands for the start and the end of insert mode change is a part
+        // of what is typed.
+        let awaited = ["InsertEnter", "InsertLeave"].map(|event| self.editor.awaits(event));
+        let holds = awaited.contains(&true) && !self.editor.buffer.hold(true);
         self.feed(key, out);
-        self.fire_mode(inserting, out);
+        self.type_waiting(out);
+        self.fire_mode(out);
+        if holds {
+            self.editor.buffer.hold(false);
+            if !self.inserting {
+                self.editor.buffer.finish();
+            }
+        }
         if self.typed && self.anchor.is_some() && matches!(self.message.first(), Some(b'/' | b'?'))
         {
             // Measured: the mode takes the place of the pattern.
@@ -195,9 +207,9 @@ impl Visual {
         }
         (self.said, self.typed, self.noted) = (false, false, false);
         let before = self.look();
-        let inserting = self.inserting;
         self.settle(true, out);
-        self.fire_mode(inserting, out);
+        self.type_waiting(out);
+        self.fire_mode(out);
         self.settle_message(before);
     }
 
@@ -208,14 +220,36 @@ impl Visual {
         }
         let name = self.editor.name_of(self.editor.number());
         let name = name.unwrap_or_default().to_vec();
-        if let Err(error) = self.run_unseen(|editor| editor.fire(event, &name, out)) {
+        let result = self.run_unseen(|editor| editor.fire(event, &name, out));
+        // What they threw is for the command that led here.
+        if let Err(error) = result.or_else(|error| self.editor.keep_thrown(error)) {
             self.fail(error);
         }
     }
-    fn fire_mode(&mut self, before: bool, out: &mut dyn io::Write) {
-        if before != self.inserting {
-            let event = if before { "InsertLeave" } else { "InsertEnter" };
-            self.fire(event, out);
+    /// Run the commands for the start or the end of insert mode, also where a mapping or :normal
+    /// typed the keys for it.
+    pub(crate) fn fire_mode(&mut self, out: &mut dyn io::Write) {
+        if std::mem::replace(&mut self.fired, self.inserting) == self.inserting {
+            return;
+        }
+        if !self.inserting {
+            return self.fire("InsertLeave", out);
+        }
+        if !self.editor.awaits("InsertEnter") {
+            return;
+        }
+        // Measured: insert mode starts after the commands. Vim's reference manual, InsertEnter:
+        // the cursor comes back to its place.
+        let (place, version) = (self.pos, self.editor.buffer.revision());
+        let insertion = std::mem::take(&mut self.insertion);
+        self.inserting = false;
+        self.fired = false;
+        self.fire("InsertEnter", out);
+        self.insertion = insertion;
+        (self.inserting, self.fired) = (true, true);
+        self.pos = self.clamp(place, true);
+        if self.editor.buffer.revision() != version {
+            self.insertion.moved_to(self.pos);
         }
     }
 
@@ -254,7 +288,11 @@ impl Visual {
             let skip = mapping.keys.starts_with(&bytes[..taken]);
             let silent = self.silent;
             self.silent |= mapping.silent;
-            self.expand(&mapping.keys, 1, mapping.again, skip, out);
+            let keys = self.keys_of(&mapping, out);
+            // A key that the expression itself typed is mapped where it can be.
+            let skip = skip && !mapping.expression;
+            self.local = mapping.local;
+            self.expand(&keys, 1, mapping.again || mapping.local, skip, out);
             self.silent = silent;
             if !self.failed {
                 self.feed_all(rest.into_iter(), asked, out);
@@ -309,12 +347,14 @@ impl Visual {
             self.fail("Recursive or oversized mapping");
             return;
         }
+        let local = std::mem::take(&mut self.local);
         let literal = std::mem::replace(&mut self.literal, !mapped);
         // Vim's help, undo-blocks: one undo takes back what one typed command did, however
         // many changes the command made.
         let typed = self.expansion == 0 && !self.editor.buffer.is_held();
         if typed {
             self.editor.buffer.hold(true);
+            self.splits = self.inserting;
         }
         self.expansion += 1;
         // Measured: a question about a file ends the keys, whatever its answer is.
@@ -325,16 +365,19 @@ impl Visual {
                 break;
             }
             for (i, key) in decode_all(bytes).into_iter().enumerate() {
-                self.literal = !mapped || skip && i == 0;
+                let other = local && self.waiting.is_empty() && key != SCRIPT;
+                self.literal = !mapped || skip && i == 0 || other;
                 self.key(key, out);
                 if self.editor.done() || self.failed || self.editor.asked != asked {
                     break 'expand;
                 }
             }
         }
+        self.end_command_key();
         self.expansion -= 1;
         self.literal = literal;
         if typed {
+            self.splits = false;
             self.editor.buffer.hold(false);
             if !self.inserting {
                 self.editor.buffer.finish();
@@ -360,11 +403,21 @@ impl Typist for Visual {
         }
         // A command since the last keys can have left a shorter line.
         self.pos = self.clamp(Pos::new(row, col), false);
+        self.keep_anchor();
         let typed = std::mem::take(&mut self.keys);
         let waiting = std::mem::take(&mut self.waiting);
         let normal = std::mem::replace(&mut self.normal, true);
+        let said = std::mem::take(&mut self.said);
+        self.failed = false;
         self.expand(keys, 1, mapped, false, out);
+        let silent = !self.said || self.failed;
         self.end_keys(out);
+        self.fire_mode(out);
+        if !silent && !matches!(self.message.first(), None | Some(b'/' | b'?' | b':' | b'"')) {
+            let note = String::from_utf8_lossy(&self.message).into_owned();
+            self.editor.note_keys(note);
+        }
+        self.said |= said;
         self.normal = normal;
         self.keys = typed;
         self.waiting = waiting;
@@ -394,7 +447,7 @@ impl Visual {
         &mut self,
         run: impl FnOnce(&mut Editor) -> Result<()>,
     ) -> Result<()> {
-        self.number_window();
+        self.inform();
         let mut own = std::mem::take(self);
         let mut editor = std::mem::take(&mut own.editor);
         stay(&mut editor);
@@ -405,7 +458,14 @@ impl Visual {
             *self = *own;
         }
         self.editor = editor;
+        self.keep_anchor();
         result
+    }
+    /// Keep the start of the selection in the text, which a command can have changed.
+    fn keep_anchor(&mut self) {
+        if let Some((anchor, shape)) = self.anchor {
+            self.anchor = Some((self.clamp(anchor, true), shape));
+        }
     }
 
     /// Read command lines without the screen, whose windows wait.
@@ -426,8 +486,34 @@ impl Visual {
         let Some(mapping) = self.editor.abbreviation(true, &name) else {
             return;
         };
-        self.prompt.erase(before.len() - letters);
-        self.prompt.insert(&mapping.keys);
+        let start = before.len() - letters;
+        let keys = self.keys_of(&mapping, &mut io::sink());
+        self.prompt.erase(start);
+        self.prompt.insert(&keys);
+    }
+
+    /// What a mapping or an abbreviation types. With <expr> that is the value of an expression.
+    pub(crate) fn keys_of(
+        &mut self,
+        mapping: &bu_lines::Mapping,
+        out: &mut dyn io::Write,
+    ) -> Vec<u8> {
+        if !mapping.expression {
+            return mapping.keys.clone();
+        }
+        self.note_count();
+        let place = self.pos;
+        let mut keys = Vec::new();
+        let result = self.run_unseen(|editor| {
+            keys = editor.keys_of(mapping, out)?;
+            Ok(())
+        });
+        // Vim's reference manual, :map-expression: the cursor comes back to its place.
+        self.pos = self.clamp(place, self.inserting);
+        if let Err(error) = result.or_else(|error| self.editor.keep_thrown(error)) {
+            self.complain(error);
+        }
+        keys
     }
 
     /// The cursor's place after a command moved to a line.
@@ -474,6 +560,9 @@ const SPECIAL: &[(Key, &[u8; 2])] = &[
     (Key::Function(10), b"k;"),
     (Key::Function(11), b"F1"),
     (Key::Function(12), b"F2"),
+    (PLUG, b"\xfdS"),
+    (SCRIPT, b"\xfdR"),
+    (COMMAND, b"\xfdC"),
 ];
 const PASTE: &[u8] = b"\x80PS";
 const PASTED: &[u8] = b"\x80PE";
