@@ -53,7 +53,7 @@ the manifest. To use an explicit path, set `records` to one of the following.
   from two commits in one directory. Saved records name their commit, and
   the page refuses one from another commit.
 - A tab-separated case table with the columns of the
-  [FreeBSD record](freebsd-15.2/runtime.tsv): command, case, status, reason,
+  [FreeBSD record](freebsd-15.2/suites.tsv): command, case, status, reason,
   and origin.
 - A tab-separated count table with the columns command, passed, failed, and
   unsupported. Use it only when the case results are gone. The page marks the

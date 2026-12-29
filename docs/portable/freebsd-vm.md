@@ -255,9 +255,30 @@ python3 scripts/release_records.py --commit "$(git rev-parse HEAD)" < target/chr
 
 ## Probe record
 
+### All suites
+
+The [case table](freebsd-15.2/suites.tsv) has every case of the suites of 606
+commands on FreeBSD 15.2 ARM64, on 2026-12-29. The origin column names the commit
+of this repository that the runner, the programs, and the suites came from.
+
+Of 16,672 cases, 16,127 passed, 1 failed, and 544 were unsupported. Of the 606
+suites, 514 passed in full. An ordinary account ran everything, and root then ran
+what that account could not, which is 183 of the cases that passed. Their reason
+is `as root`.
+
+* The case that failed is `math` of jq. The last digit of cosh(1) differs, and it
+  comes from the system's own mathematics library.
+* Of the unsupported cases, 482 need something that FreeBSD does not have, 35 a
+  console, 21 its keyboard, and 6 a clock that may be set.
+* The suites ran in four lanes on a busy host. There, 23 of them missed a time that
+  a case sets, used up the runner's two seconds of CPU time, or found a port taken.
+  Those ran again one at a time, bash on a memory disk, and the table has their
+  second result. On a loaded machine, expect other cases with short times to fail
+  in the same way.
+
 ### Core replay
 
-The [case table](freebsd-15.2/runtime.tsv) comes from a single
+The older [case table](freebsd-15.2/runtime.tsv) comes from a single
 breplay run on FreeBSD 15.2 amd64 on 2026-12-18. The origin column names
 the source commit for the runner, commands, and suites. That commit, and those
 named below, are in [Breenix](https://github.com/ryanbreen/breenix), where
