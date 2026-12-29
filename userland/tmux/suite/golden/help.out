@@ -1,8 +1,10 @@
-Usage: tmux [-2DlNuV] [-c SHELL-COMMAND] [-f FILE] [-L NAME] [-S PATH]
+Usage: tmux [-2CDlNuVv] [-c SHELL-COMMAND] [-f FILE] [-L NAME] [-S PATH]
             [-T FEATURES] [COMMAND [FLAGS]]
 Keep programs running in sessions that a terminal can leave and come back to.
 
   -2                treat the terminal as one with 256 colors
+  -C                speak control mode with a program, and twice for -CC, as
+                    a program with windows of its own wants it
   -c SHELL-COMMAND  run a command with the default shell, as a login shell would
   -D                keep the server in the foreground
   -f FILE           read this configuration file, and not the usual ones
@@ -13,6 +15,7 @@ Keep programs running in sessions that a terminal can leave and come back to.
   -T FEATURES       say what the terminal can do, with commas between the names
   -u                treat the terminal as one that shows UTF-8
   -V                print the version of tmux that this one is like
+  -v                keep logs in this folder, and twice also of all output
       --help        print this help
       --version     print the version
 

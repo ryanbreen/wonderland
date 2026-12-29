@@ -1,5 +1,6 @@
 //! What the server knows of a client, and how it speaks to it.
 use crate::{
+    control::Control,
     keys::{Decoder, Key},
     menu::Overlay,
     model::{now, Environment, Server},
@@ -35,14 +36,14 @@ pub struct Client {
     pub width: usize,
     pub height: usize,
     pub has_size: bool,
-    /// It got a frame just before the last one.
-    pub busy: bool,
+    /// How many of its last frames came right after the one before.
+    pub busy: u8,
     /// The size of a character in pixels.
     pub cell: (u32, u32),
     pub features: String,
     pub utf8: bool,
-    pub control: bool,
-    pub quiet: bool,
+    /// It speaks with lines, and has no terminal.
+    pub control: Option<Box<Control>>,
     pub has_terminal: bool,
     pub force_256: bool,
     pub terminal: Terminal,
@@ -63,16 +64,23 @@ pub struct Client {
     pub last_key: Option<Instant>,
     pub fast_keys: bool,
     pub read_only: bool,
+    /// It belongs to another user who may only look, so what it asks for changes nothing but itself.
+    pub is_guest: bool,
     pub ignores_size: bool,
     pub own_pane: bool,
     /// The panes that are active for this client alone.
     pub panes: std::collections::BTreeMap<u32, u32>,
     pub screen: Option<Screen>,
+    /// The memory of the screen before that one. With `seen` it has the same glyphs as `screen`.
+    pub spare: Vec<crate::cell::Glyph>,
+    pub seen: Option<crate::draw::Seen>,
     /// Its terminal got what comes first, and not yet what comes last.
     has_begun: bool,
     /// It has yet to be asked what it can do.
     pub is_new: bool,
     pub dirty: bool,
+    /// A pane that it shows has written something. For that alone, the status line is made anew only once a second.
+    pub has_output: bool,
     pub drawn: Instant,
     pub draw_due: bool,
     /// Its terminal is to ring with the next frame.
@@ -102,20 +110,22 @@ impl Client {
         Self {
             id, peer: Peer::new(stream), uid, greeted: false,
             name: String::new(), term: String::new(), tty: String::new(), cwd: String::new(), pid: 0, user: String::new(),
-            environment: Environment::default(), width: 80, height: 24, has_size: false, busy: false, cell: (0, 0), features: String::new(), utf8: false, control: false,
-            quiet: false, has_terminal: false, force_256: false, terminal: Terminal::default(), session: None, last_session: None,
+            environment: Environment::default(), width: 80, height: 24, has_size: false, busy: 0, cell: (0, 0), features: String::new(), utf8: false, control: None,
+            has_terminal: false, force_256: false, terminal: Terminal::default(), session: None, last_session: None,
             created: now(), activity: now(), used: 0, table: "root".to_owned(), repeats: None, table_number: 0, decoder: Decoder::default(),
-            escape_number: 0, pastes: false, last_key: None, fast_keys: false, read_only: false, ignores_size: false, own_pane: false,
-            panes: std::collections::BTreeMap::new(), screen: None, has_begun: false, is_new: false, dirty: false, drawn: Instant::now(), draw_due: false, rings: false, stopped: false, message: None,
+            escape_number: 0, pastes: false, last_key: None, fast_keys: false, read_only: false, is_guest: false, ignores_size: false, own_pane: false,
+            panes: std::collections::BTreeMap::new(), screen: None, spare: Vec::new(), seen: None, has_begun: false, is_new: false, dirty: false, has_output: false, drawn: Instant::now(), draw_due: false, rings: false, stopped: false, message: None,
             prompt: None, overlay: None, lines: Vec::new(), status_time: 0, pan: None, clicks: crate::mouse::Clicks::default(), status: 0, failed: false,
             ending: false, input: None, locked: false, focused: true,
         }
     }
 
     pub fn flag_names(&self) -> String {
-        let flags = [(self.session.is_some(), "attached"), (self.focused, "focused"), (self.control, "control-mode"),
-            (self.ignores_size, "ignore-size"), (self.read_only, "read-only"), (self.own_pane, "active-pane"), (self.stopped, "suspended"),
-            (self.utf8, "UTF-8")];
+        let control = self.control.as_deref();
+        let pause = control.and_then(|control| control.pause_after).map(|time| format!("pause-after={time}"));
+        let flags = [(self.session.is_some(), "attached"), (self.focused, "focused"), (control.is_some(), "control-mode"),
+            (self.ignores_size, "ignore-size"), (control.is_some_and(|control| control.no_output), "no-output"), (control.is_some_and(|control| control.wait_exit), "wait-exit"),
+            (pause.is_some(), pause.as_deref().unwrap_or_default()), (self.read_only, "read-only"), (self.own_pane, "active-pane"), (self.stopped, "suspended"), (self.utf8, "UTF-8")];
         flags.iter().filter(|(on, _)| *on).map(|(_, name)| *name).collect::<Vec<_>>().join(",")
     }
 
@@ -126,13 +136,20 @@ impl Client {
         self.cell = (pixels.0 / self.width as u32, pixels.1 / self.height as u32);
     }
 
-    pub fn send(&mut self, kind: Kind, body: &[u8]) { self.peer.send(kind, body); }
+    pub fn send(&mut self, kind: Kind, body: &[u8]) {
+        match kind { Kind::Output => crate::log::copy(body), kind => log!("to client {}: {kind:?}, {} bytes", self.id, body.len()) }
+        self.peer.send(kind, body);
+    }
+
+    /// How much waits for it that it has not read, on its way and in control mode before that.
+    pub fn behind(&self) -> usize { self.peer.waiting() + self.control.as_ref().map_or(0, |control| control.behind()) }
 
     /// Text for its standard output.
-    pub fn print(&mut self, text: &[u8]) { self.peer.print(text); }
+    pub fn print(&mut self, text: &[u8]) { match &mut self.control { Some(control) => control.say(text), None => self.peer.print(text) } }
 
     /// Text for its standard error output.
     pub fn complain(&mut self, message: &str) {
+        if let Some(control) = &mut self.control { return control.tell(message); }
         let mut bytes = crate::text::printable_error(message, self.utf8);
         bytes.push(b'\n');
         self.send(Kind::PrintError, &bytes);
@@ -140,14 +157,28 @@ impl Client {
 
     /// Bytes for its terminal that are no part of the screen. One that is far behind misses them.
     pub fn send_raw(&mut self, bytes: &[u8]) {
-        if self.session.is_some() && !self.stopped && !self.locked { self.peer.offer(bytes); }
+        if self.control.is_none() && self.session.is_some() && !self.stopped && !self.locked {
+            crate::log::copy(bytes);
+            self.peer.offer(bytes);
+        }
     }
 
     /// Say that it is to end.
     pub fn end(&mut self, message: &str) {
         if self.ending { return; }
         self.ending = true;
-        self.peer.exit(self.status, message.as_bytes());
+        log!("client {} ends: {message}", self.id);
+        match &mut self.control {
+            Some(control) => {
+                control.give_last(&mut self.peer);
+                let mut body = crate::wire::Fields::default();
+                body.number(self.status);
+                body.put(control.reason.as_bytes());
+                body.number(u32::from(control.wait_exit));
+                self.peer.send(Kind::Exit, &body.0);
+            }
+            None => self.peer.exit(self.status, message.as_bytes()),
+        }
     }
 
     /// Give its terminal back.
@@ -161,6 +192,7 @@ impl Client {
 
     /// Take its terminal.
     pub fn enter_terminal(&mut self) {
+        if self.control.is_some() { return; }
         (self.screen, self.has_begun, self.is_new) = (None, true, true);
         let begin = self.terminal.begin();
         self.send(Kind::Output, &begin);

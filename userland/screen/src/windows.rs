@@ -313,6 +313,7 @@ impl Session {
         let Some(user) = self.displays.get(&id).map(|display| display.user) else { return };
         let zombie = self.settings.zombie;
         let Some(own) = self.window(window) else { return };
+        if !self.may_type(user, window) { return self.tell(id, &format!("write: permission denied (user {})", self.users[user].name)); }
         if own.is_zombie {
             for &key in bytes {
                 match zombie {
@@ -325,7 +326,6 @@ impl Session {
             }
             return;
         }
-        if !self.may_type(user, window) { return self.tell(id, &format!("write: permission denied (user {})", self.users[user].name)); }
         if own.flow != Flow::On { return self.type_through(own_id(window), bytes); }
         // These keys stop and start the display itself.
         for part in bytes.split_inclusive(|key| matches!(key, 17 | 19)) {
@@ -421,10 +421,12 @@ impl Session {
     /// Tell all displays that do not show a window something about it.
     fn announce(&mut self, id: Id, message: &str) {
         if message.is_empty() { return; }
-        let text = self.expand_text(Place::of(Some(id)), &message.replace(['\x07', '~'], ""));
+        let format = message.replace(['\x07', '~'], "");
         let others: Vec<Id> = self.displays.values().filter(|display| !display.ending && !display.layout.shows(id)).map(|display| display.id).collect();
         for display in others {
             if message.contains(['\x07', '~']) { if let Some(display) = self.displays.get_mut(&display) { display.offer(b"\x07"); } }
+            let user = self.displays.get(&display).map_or(0, |display| display.user);
+            let text = self.expand_text(Place { user: Some(user), ..Place::of(Some(id)) }, &format);
             self.tell(display, &text);
         }
     }
@@ -448,7 +450,9 @@ impl Session {
 
     /// Do what a program asked of its terminal.
     fn heed(&mut self, id: Id, notice: Notice) {
-        let shown: Vec<Id> = self.showing(id).map(|display| display.id).collect();
+        let Some(window) = self.windows.get(&id) else { return };
+        // What it says to those who look at it is for those who may see it.
+        let shown: Vec<Id> = self.showing(id).filter(|display| self.may_see(display.user, window)).map(|display| display.id).collect();
         match notice {
             Notice::Bell => self.ring_bell(id, false),
             Notice::Flash => self.ring_bell(id, true),

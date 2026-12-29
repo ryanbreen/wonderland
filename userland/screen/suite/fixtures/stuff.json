@@ -18,7 +18,7 @@
     {
       "path": "run",
       "kind": "file",
-      "text": "screen -X screen -t typed cat\nscreen -p typed -X stuff 'one^Mtab\\011two\\\\ \\^M\\015'\nscreen -X eval 'at typed stuff \"third\\\\015\"' 'select 0'\nsleep 0.3\nscreen -p typed -X hardcopy typed\nsleep 0.2\nn=0; while read -r line && [ $n -lt 8 ]; do echo \"$line\"; n=$((n + 1)); done < typed\nprintf '\\033[23;1H-- end --'\nread -r _\n"
+      "text": "# What is typed next waits until cat has written what came before.\ntwice() {\n  n=0 count=0; : > typed\n  while [ $count -lt 2 ] && [ $n -lt 100 ]; do\n    screen -p typed -X hardcopy typed; sleep 0.1\n    n=$((n + 1)) count=0\n    while read -r line; do case $line in \"$1\"*) count=$((count + 1));; esac; done < typed\n  done\n}\nscreen -X screen -t typed cat\nscreen -p typed -X stuff 'one^M'; twice one\nscreen -p typed -X stuff 'tab\\011two\\\\ \\^M\\015'; twice tab\nscreen -X eval 'at typed stuff \"third\\\\015\"' 'select 0'; twice third\nn=0; while read -r line && [ $n -lt 8 ]; do echo \"$line\"; n=$((n + 1)); done < typed\nprintf '\\033[23;1H-- end --'\nread -r _\n"
     }
   ]
 }

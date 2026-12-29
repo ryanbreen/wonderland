@@ -3,24 +3,27 @@ use crate::{
     text,
     wire::{self, Fields, Kind, Taken},
 };
-use bu_mux::front::{self, leave_terminal, listen, numbers, size, write_out, Front, Lent};
-use bu_sys::{accounts::session::close_from, shell, signal::SignalSet};
+use bu_mux::front::{self, leave_terminal, listen, size, write_out, Front, Lent};
+use bu_sys::{accounts::session::close_from, shell, signal::SignalSet, Termios};
 use std::{
     env,
     ffi::{OsStr, OsString},
     fs,
     io::{self, IsTerminal, Read, Write},
-    os::unix::{
-        ffi::{OsStrExt, OsStringExt},
-        fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
-        net::UnixStream,
-        process::CommandExt,
+    os::{
+        fd::AsFd,
+        unix::{
+            ffi::{OsStrExt, OsStringExt},
+            fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
+            net::UnixStream,
+            process::CommandExt,
+        },
     },
     path::{Path, PathBuf},
     process::{Command, ExitCode},
 };
 
-const USAGE: &str = "usage: tmux [-2DlNuV] [-c shell-command] [-f file] [-L socket-name]\n            [-S socket-path] [-T features] [command [flags]]\n";
+const USAGE: &str = "usage: tmux [-2CDlNuVv] [-c shell-command] [-f file] [-L socket-name]\n            [-S socket-path] [-T features] [command [flags]]\n";
 
 /// What a client is, in the first number that it sends.
 pub const UTF8: u32 = 1;
@@ -32,10 +35,12 @@ pub const SHELL: u32 = 32;
 pub const LOGIN: u32 = 64;
 
 #[derive(Default)]
-struct Options {
+pub struct Options {
     flags: u32,
     stays: bool,
     starts_none: bool,
+    /// How often `-v` was given.
+    logs: u8,
     files: Vec<String>,
     label: Option<String>,
     path: Option<PathBuf>,
@@ -99,7 +104,7 @@ fn options(argv: impl Iterator<Item = OsString>) -> Result<Options, ExitCode> {
                 'L' => own.label = Some(value()?),
                 'S' => own.path = Some(PathBuf::from(value()?)),
                 'T' => own.features = value()?,
-                'v' => return Err(fail("tmux: -v is not supported")),
+                'v' => own.logs = own.logs.saturating_add(1),
                 _ => {
                     bu_sys::eprint!("tmux: unknown option -- {letter}\n{USAGE}");
                     return Err(ExitCode::FAILURE);
@@ -188,12 +193,18 @@ fn start(own: &Options, path: &Path) -> Result<UnixStream, String> {
     if own.stays {
         unlock();
         drop(lock);
+        crate::log::open("server", own.logs);
         std::process::exit(i32::from(crate::server::run(listener, path, files, true).is_err()));
     }
     match shell::fork().map_err(failed)? {
         shell::Fork::Child => {
             drop(lock);
-            let result = leave_terminal(listener).and_then(|listener| crate::server::run(listener, path, files, false));
+            // All that is open here is closed there, so the log of the client is given up before.
+            crate::log::open("server", 0);
+            let result = leave_terminal(listener).and_then(|listener| {
+                crate::log::open("server", own.logs);
+                crate::server::run(listener, path, files, false)
+            });
             std::process::exit(i32::from(result.is_err()));
         }
         shell::Fork::Parent(_) => {}
@@ -203,7 +214,9 @@ fn start(own: &Options, path: &Path) -> Result<UnixStream, String> {
     UnixStream::connect(path).map_err(|error| format!("error connecting to {} ({})", path.display(), bu_diag::file_error(&error)))
 }
 
-fn hello(own: &Options) -> Vec<u8> {
+/// The last two fields are the modes of the terminal now, and those that the client sets itself. An older server does not
+/// look at them.
+fn hello(own: &Options, before: Option<Termios>, quiet: Option<Termios>) -> Vec<u8> {
     let mut fields = Fields::default();
     fields.put(wire::GREETING.as_bytes());
     let stdin = io::stdin();
@@ -231,6 +244,8 @@ fn hello(own: &Options) -> Vec<u8> {
     }
     fields.number(own.words.len() as u32);
     for word in &own.words { fields.put(&text::to_bytes(word)); }
+    fields.modes(before);
+    fields.modes(quiet);
     fields.0
 }
 
@@ -238,6 +253,8 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let mut own = match options(argv) { Ok(own) => own, Err(status) => return status };
     let path = match socket(&own) { Ok(path) => path, Err(message) => return fail(&message) };
     if own.words.is_empty() && own.shell_command.is_none() { own.words.push("new-session".to_owned()); }
+    if !own.stays { crate::log::open("client", own.logs.min(1)); }
+    log!("socket {}, words {:?}", path.display(), own.words);
     if own.stays { return match start(&own, &path) { Ok(_) => fail("server already running"), Err(message) => fail(&message) }; }
     let stream = match UnixStream::connect(&path) {
         Ok(stream) => stream,
@@ -253,19 +270,42 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             }
         }
     };
-    // Debian's tmux has the same socket, and its server ends, with every session in it, when it hears something
-    // that it does not know.
+    // Only a socket that is named by hand can be one of another user.
+    if own.path.is_none() && !front::is_server_of(&stream, bu_sys::user_ids().0) { return fail(&format!("the server on {} is another user's: name it with -S if it is the one you want", path.display())); }
+    // Debian's tmux has the same socket and another protocol. So the server speaks first, and one that does not is left alone.
     let frames = match front::meet(&stream, wire::GREETING) {
-        Ok(Some(frames)) => frames,
+        Ok(Some(frames)) => {
+            log!("the server answers");
+            frames
+        }
         Ok(None) => return fail(&format!("the server on {} is of another tmux: leave it with that one, or start one of your own with -L name", path.display())),
         Err(_) => return fail("server exited unexpectedly"),
     };
     let talk = |mut own: Options| {
-        wire::send(&stream, Kind::Hello, &hello(&own))?;
-        front::lend(&mut own, &stream, frames)
+        let lent = Lent::new(Options::make_raw);
+        let before = lent.before();
+        if own.flags & CONTROL_QUIET != 0 {
+            let Some(before) = before else {
+                let error = bu_sys::terminal_attributes(io::stdin().as_fd()).err().unwrap_or(io::ErrorKind::Other.into());
+                return Ok(fail(&format!("tcgetattr failed: {}", bu_diag::file_error(&error))));
+            };
+            let quiet = crate::front_control::quiet_modes(before);
+            // The server has the terminal only to put it right if this client is ended before it can do that.
+            front::greet(&stream, &hello(&own, Some(before), Some(quiet)))?;
+            return crate::front_control::carry(&mut own, &stream, frames, lent, Some(quiet));
+        }
+        if own.flags & CONTROL != 0 {
+            wire::send(&stream, Kind::Hello, &hello(&own, before, None))?;
+            return crate::front_control::carry(&mut own, &stream, frames, lent, None);
+        }
+        front::greet(&stream, &hello(&own, before, None))?;
+        front::lend(&mut own, &stream, frames, lent)
     };
     match talk(own) {
-        Ok(status) => status,
+        Ok(status) => {
+            log!("the client ends");
+            status
+        }
         Err(_) => fail("server exited unexpectedly"),
     }
 }
@@ -273,8 +313,9 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
 impl Front for Options {
     const LOST: &'static [u8] = b"[server exited unexpectedly]\n";
     const ENDED: &'static [u8] = b"[terminated]\n";
+    const IS_INTERRUPTED: bool = false;
 
-    fn make_raw(modes: &mut bu_sys::Termios) {
+    fn make_raw(modes: &mut Termios) {
         let _ = bu_sys::terminal::cfmakeraw(modes);
         // Breaks are ignored, and nothing is done to the output.
         (modes.c_iflag, modes.c_oflag) = (1, 0);
@@ -283,23 +324,22 @@ impl Front for Options {
 
     fn heed(&mut self, stream: &UnixStream, lent: &mut Lent, kind: Kind, body: &[u8]) -> io::Result<Option<ExitCode>> {
         let tell = |kind: Kind, body: &[u8]| { let _ = wire::send(stream, kind, body); };
+        log!("the server asks for {kind:?}, {} bytes", body.len());
         match kind {
             Kind::Read => { let _ = send_file(stream, OsStr::from_bytes(body)); }
             Kind::Write => if let Some(result) = save(body) {
                 tell(Kind::DataEnd, result.err().map(|error| bu_diag::file_error(&error).to_string()).unwrap_or_default().as_bytes());
             },
             Kind::Lock => {
-                lent.returned();
+                lent.returned(stream);
                 let mut child = Command::new("/bin/sh");
                 child.arg("-c").arg(OsStr::from_bytes(body));
                 bu_sys::launch::ordinary(&mut child, 0, None);
                 let _ = child.status();
-                lent.raw();
-                tell(Kind::Size, &numbers(size()));
-                tell(Kind::Back, b"");
+                lent.go_on(stream);
             }
             Kind::Exec => {
-                lent.returned();
+                lent.returned(stream);
                 let mut fields = Taken(body);
                 let program = fields.text().unwrap_or_default();
                 let command = self.shell_command.clone().or_else(|| fields.text()).unwrap_or_default();

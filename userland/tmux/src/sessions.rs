@@ -49,7 +49,7 @@ impl Server {
         let (w, h) = (size.0.max(1), size.1.max(1));
         self.windows.insert(id, Window {
             id, name: String::new(), panes: Vec::new(), active: 0, last: Vec::new(), layout: layout::Cell::pane(0, w, h), unzoomed: None, old_layout: None,
-            preset: None, options: Default::default(), w, h, manual: None, activity: now(), heard: Instant::now(), naming: false,
+            preset: None, options: Default::default(), w, h, manual: (w, h), activity: now(), heard: Instant::now(), naming: false,
         });
         self.next[1] += 1;
         let names = self.names(id);
@@ -75,13 +75,26 @@ impl Server {
         Ok(id)
     }
 
-    /// The size that a new window of a session has.
-    pub fn size_for(&self, session: u32) -> (usize, usize) {
-        let current = self.sessions.get(&session).and_then(Session::window);
-        let of_client = self.attached(session).filter(|client| !client.ignores_size).max_by_key(|client| client.used);
-        if let Some(client) = of_client { return (client.width, client.height.saturating_sub(self.status_rows_of(client)).max(1)); }
-        if let Some(window) = current.and_then(|id| self.windows.get(&id)) { return (window.w, window.h); }
-        self.default_size(session)
+    /// How large a window is that a client shows.
+    pub fn window_size_of(&self, client: &Client) -> (usize, usize) { (client.width.max(1), client.height.saturating_sub(self.status_rows_of(client)).max(1)) }
+
+    /// The clients whose sizes count. Those that ignore theirs do so for others: without one of these they count themselves.
+    fn deciding(&self) -> impl Iterator<Item = &Client> {
+        let here = |client: &&Client| client.session.is_some() && !client.stopped;
+        let is_other = self.clients.values().filter(here).any(|client| !client.ignores_size);
+        self.clients.values().filter(here).filter(move |client| !(is_other && client.ignores_size) && client.has_size)
+    }
+
+    /// The size that a new window of a session has, or, without a session, the first one of a new session that nobody has yet.
+    /// By `latest`, the clients of all sessions count.
+    pub fn size_for(&self, session: Option<u32>) -> Option<(usize, usize)> {
+        let sizes = |all: &mut dyn Iterator<Item = &Client>, pick: fn(usize, usize) -> usize| all.map(|client| self.window_size_of(client)).reduce(|a, b| (pick(a.0, b.0), pick(a.1, b.1)));
+        match (self.text(Place::default(), "window-size"), session) {
+            ("latest", Some(_)) => self.deciding().max_by_key(|client| client.used).map(|client| self.window_size_of(client)),
+            ("latest", None) => sizes(&mut self.deciding(), usize::min),
+            ("manual", _) | (_, None) => None,
+            (policy, session) => sizes(&mut self.deciding().filter(|client| client.session == session), if policy == "smallest" { usize::min } else { usize::max }),
+        }
     }
 
     pub fn default_size(&self, session: u32) -> (usize, usize) {
@@ -96,7 +109,7 @@ impl Server {
         self.next[1] += 1;
         self.windows.insert(id, Window {
             id, name: crate::text::clean(name), panes: vec![pane], active: pane, last: Vec::new(), layout: layout::Cell::pane(pane, w, h), unzoomed: None,
-            old_layout: None, preset: None, options: Default::default(), w, h, manual: None, activity: now(), heard: Instant::now(), naming: false,
+            old_layout: None, preset: None, options: Default::default(), w, h, manual: (w, h), activity: now(), heard: Instant::now(), naming: false,
         });
         if let Some(pane) = self.panes.get_mut(&pane) { pane.window = id; }
         self.fit(id);
@@ -125,11 +138,24 @@ impl Server {
 
     /// How many of them a client shows: none, unless a pane has room as well.
     pub fn status_rows_of(&self, client: &Client) -> usize {
-        client.session.map(|session| self.status_rows(session)).filter(|&rows| rows < client.height).unwrap_or(0)
+        client.session.filter(|_| client.control.is_none()).map(|session| self.status_rows(session)).filter(|&rows| rows < client.height).unwrap_or(0)
     }
 
     /// Put a window in a session. An error says that the place is taken.
     pub fn link(&mut self, session: u32, window: u32, slot: Slot) -> Result<u32, String> {
+        let index = self.join(session, window, slot)?;
+        self.tell_linked(session, index);
+        Ok(index)
+    }
+
+    pub fn tell_linked(&mut self, session: u32, index: u32) {
+        let Some(window) = self.sessions.get(&session).and_then(|own| own.windows.get(&index)).map(|link| link.window) else { return };
+        let pane = self.windows.get(&window).map(|window| window.active);
+        self.notify("window-linked", Target { session: Some(session), index: Some(index), window: Some(window), pane });
+    }
+
+    /// The same without a word to others.
+    pub fn join(&mut self, session: u32, window: u32, slot: Slot) -> Result<u32, String> {
         let base = self.number(Place { session: Some(session), ..Place::default() }, "base-index") as u32;
         let own = self.sessions.get_mut(&session).ok_or("can't find session")?;
         let index = match slot {
@@ -140,8 +166,6 @@ impl Server {
         own.windows.insert(index, Link { window, ..Link::default() });
         if own.windows.len() == 1 { own.current = index; }
         self.sync_group(session);
-        let pane = self.windows.get(&window).map(|window| window.active);
-        self.notify("window-linked", Target { session: Some(session), index: Some(index), window: Some(window), pane });
         self.redraw_session(session);
         Ok(index)
     }
@@ -303,7 +327,11 @@ impl Server {
             }
         }
         // The other sessions of a group keep the windows.
-        for (_, link) in own.windows { if self.links_of(link.window).is_empty() { self.drop_window(link.window); } }
+        for (index, link) in own.windows {
+            let pane = self.windows.get(&link.window).map(|window| window.active);
+            self.notify("window-unlinked", Target { session: Some(id), index: Some(index), window: Some(link.window), pane });
+            if self.links_of(link.window).is_empty() { self.drop_window(link.window); }
+        }
     }
 
     /// Where the clients of a session go when it ends.
@@ -356,7 +384,7 @@ impl Server {
         if before != Some(session) {
             self.notify_client("client-session-changed", id, session);
             if let Some(before) = before { self.session_left(before); }
-        }
+        } else { self.tell_session(id); }
         self.refocus();
         self.set_status_timer(id);
     }
@@ -376,8 +404,14 @@ impl Server {
 
     /// Give a client its first session.
     pub fn attach(&mut self, id: u32, session: u32) -> Result<(), String> {
+        let Some(client) = self.clients.get_mut(&id) else { return Ok(()) };
+        if client.control.is_some() {
+            client.send(Kind::Attach, b"");
+            self.switch(id, session);
+            self.notify_client("client-attached", id, session);
+            return Ok(());
+        }
         let Some(client) = self.clients.get(&id) else { return Ok(()) };
-        if client.control { return Err("control mode is not supported".to_owned()); }
         if !client.has_terminal { return Err("open terminal failed: not a terminal".to_owned()); }
         let terminal = self.terminal_for(client).map_err(|message| format!("open terminal failed: {message}"))?;
         let known = crate::client::known_keys(self, &terminal);
@@ -398,6 +432,8 @@ impl Server {
 
     /// Take the session from a client and let it end with a message.
     pub fn end_client(&mut self, id: u32, message: &str) {
+        self.end_block(id, false);
+        self.tell_events(id);
         let Some(client) = self.clients.get_mut(&id) else { return };
         client.leave_terminal();
         let session = client.session.take();
@@ -415,7 +451,13 @@ impl Server {
         let Some(client) = self.clients.get(&id) else { return };
         let Some(name) = client.session.and_then(|id| self.sessions.get(&id)).map(|session| session.name.clone()) else { return };
         let message = if hangs_up { format!("[detached and SIGHUP (from session {name})]") } else { format!("[detached (from session {name})]") };
-        if hangs_up { if let Some(client) = self.clients.get_mut(&id) { client.send(Kind::HangUp, b""); } }
+        let has_more = self.queues.get(&id).is_some_and(|queue| !queue.items.is_empty());
+        if let Some(client) = self.clients.get_mut(&id) {
+            client.status = 0;
+            if hangs_up { client.send(Kind::HangUp, b""); }
+            // The answers to the commands after this one still come, also to those of lines that came with this one.
+            if let Some(control) = client.control.as_mut().filter(|control| has_more || !control.lines.is_empty()) { return control.hear_no_more(); }
+        }
         self.end_client(id, &message);
     }
 
@@ -428,29 +470,32 @@ impl Server {
         }
     }
 
-    /// The size for a window, by its own policy or another one.
+    /// The size for a window, by its own policy or another one. No client in control mode whose size counts gets more than
+    /// it wants for this window alone, whatever the policy.
     pub fn wanted_size(&self, id: u32, policy: Option<&str>) -> Option<(usize, usize)> {
         let place = Place { window: Some(id), ..Place::default() };
         let policy = policy.unwrap_or_else(|| self.text(place, "window-size"));
         let only_current = self.flag(place, "aggressive-resize");
-        if policy == "manual" { return self.windows.get(&id)?.manual; }
         let links = self.links_of(id);
-        let counts = |client: &&crate::client::Client| {
-            let Some(session) = client.session else { return false };
-            !client.ignores_size && !client.stopped && links.iter().any(|&(own, index)| {
-                own == session && (!only_current || self.sessions.get(&own).is_some_and(|own| own.current == index))
-            })
+        let own = |client: &Client| client.control.as_ref().and_then(|control| control.sizes.get(&id).copied());
+        let sees = |client: &&Client| client.session.is_some_and(|session| links.iter().any(|&(own, _)| own == session));
+        let counts = |client: &&Client| !only_current || links.iter().any(|&(own, index)| client.session == Some(own) && self.sessions.get(&own).is_some_and(|own| own.current == index));
+        let size = |client: &Client| own(client).unwrap_or_else(|| self.window_size_of(client));
+        let least = |a: (usize, usize), b: (usize, usize)| (a.0.min(b.0), a.1.min(b.1));
+        let all = self.deciding().filter(sees).filter(counts);
+        let single = self.deciding().filter(sees).filter_map(own);
+        let wanted = match policy {
+            "manual" => self.windows.get(&id).map(|window| window.manual),
+            "latest" => all.max_by_key(|client| client.used).map(size),
+            "smallest" => all.map(size).reduce(least),
+            _ => all.map(size).reduce(|a, b| (a.0.max(b.0), a.1.max(b.1))),
         };
-        let size = |client: &Client| (client.width.max(1), client.height.saturating_sub(self.status_rows_of(client)).max(1));
-        let mut all = self.clients.values().filter(counts);
-        if policy == "latest" { return all.max_by_key(|client| client.used).map(size); }
-        let (first, all) = (all.next().map(size)?, all.map(size));
-        Some(all.fold(first, |(w, h), (more_w, more_h)| if policy == "smallest" { (w.min(more_w), h.min(more_h)) } else { (w.max(more_w), h.max(more_h)) }))
+        single.chain(wanted).reduce(least)
     }
 
     /// Begin the time after which the status line of a client is drawn anew.
     pub fn set_status_timer(&mut self, id: u32) {
-        let Some(session) = self.clients.get(&id).and_then(|client| client.session) else { return };
+        let Some(session) = self.clients.get(&id).filter(|client| client.control.is_none()).and_then(|client| client.session) else { return };
         let seconds = self.number(Place { session: Some(session), ..Place::default() }, "status-interval");
         self.timers.retain(|_, timer| !matches!(timer, Timer::Status(own) if *own == id));
         if seconds > 0 { self.after(Duration::from_secs(seconds as u64), Timer::Status(id)); }

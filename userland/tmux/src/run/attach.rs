@@ -18,7 +18,7 @@ impl Server {
     fn check_client(&self, id: u32) -> Result<(), String> {
         let Some(client) = self.clients.get(&id) else { return Ok(()) };
         if client.session.is_some() { return Ok(()); }
-        if client.control { return Err("control mode is not supported".to_owned()); }
+        if client.control.is_some() { return Ok(()); }
         if !client.has_terminal { return Err("open terminal failed: not a terminal".to_owned()); }
         self.terminal_for(client).map(drop).map_err(|message| format!("open terminal failed: {message}"))
     }
@@ -32,7 +32,7 @@ impl Server {
     }
 
     fn update_session(&mut self, id: u32, session: u32) {
-        let Some(client) = self.clients.get(&id) else { return };
+        let Some(client) = self.clients.get(&id).filter(|client| !client.is_guest) else { return };
         let all = self.update_environment(Some(session), &client.environment);
         if let Some(session) = self.sessions.get_mut(&session) { for (name, value) in all { session.environment.set(&name, value.as_deref(), false); } }
     }
@@ -46,19 +46,26 @@ impl Server {
         self.attach(id, session)
     }
 
-    /// The flags of a client, as `-f` lists them. Those that only matter in control mode change nothing.
+    /// The flags of a client, as `-f` lists them. Some matter only in control mode.
     fn set_client_flags(&mut self, id: u32, list: &str) {
         let Some(client) = self.clients.get_mut(&id) else { return };
         for flag in list.split(',') {
             let (name, on) = flag.strip_prefix('!').map_or((flag, true), |name| (name, false));
             match name {
-                "read-only" => client.read_only = on,
+                "read-only" => client.read_only = on || client.is_guest,
                 "ignore-size" => client.ignores_size = on,
                 "active-pane" => client.own_pane = on,
-                _ => {}
+                _ => if let Some(control) = &mut client.control {
+                    match name.split_once('=').unwrap_or((name, "")) {
+                        ("no-output", _) => control.no_output = on,
+                        ("wait-exit", _) => control.wait_exit = on,
+                        ("pause-after", "") => control.pause_after = on.then_some(0),
+                        ("pause-after", time) => if let Ok(time) = time.parse() { control.pause_after = on.then_some(time); },
+                        _ => {}
+                    }
+                }
             }
         }
-        self.sizes_due = true;
     }
 
     /// Detach the other clients of a session.
@@ -78,7 +85,7 @@ impl Server {
         let session = target.session.ok_or("no sessions")?;
         if !self.clients.contains_key(&id) { return Ok(()); }
         self.check_client(id)?;
-        self.go_to(&target, false);
+        if !self.only_looks(state) { self.go_to(&target, false); }
         if let Some(path) = command.value('c') {
             let path = self.told_for(state, target, path);
             if let Some(session) = self.sessions.get_mut(&session) { session.path = path; }
@@ -160,7 +167,7 @@ impl Server {
             self.check_nested(id)?;
             self.check_client(id)?;
         }
-        let client = self.clients.get(&id).filter(|client| client.has_size || client.session.is_some()).map(|client| (client.width, client.height));
+        let client = self.clients.get(&id).filter(|client| client.has_size).map(|client| (client.width, client.height));
         let mut wanted = [None; 2];
         for (at, flag, what) in [(0, 'x', "width"), (1, 'y', "height")] {
             wanted[at] = match command.value(flag) {
@@ -185,8 +192,9 @@ impl Server {
             let size = format!("{}x{}", wanted[0].unwrap_or(w), wanted[1].unwrap_or(h));
             if let Some(session) = self.sessions.get_mut(&session) { session.options.set("default-size", Value::Text(size)); }
         }
-        let rows = self.status_rows(session);
-        let size = match client.filter(|_| !detached) { Some((w, h)) => (w, h.saturating_sub(rows).max(1)), None => self.default_size(session) };
+        let rows = if self.clients.get(&id).is_some_and(|client| client.control.is_some()) { 0 } else { self.status_rows(session) };
+        let attached = self.clients.get(&id).is_some_and(|client| client.session.is_some());
+        let size = match client.filter(|_| !detached || attached && wanted == [None; 2]) { Some((w, h)) => (w, h.saturating_sub(rows).max(1)), None => self.size_for(None).filter(|_| wanted == [None; 2]).unwrap_or_else(|| self.default_size(session)) };
         if let Some(beside) = beside {
             let links = self.sessions.get(&beside).map(|own| (own.windows.clone(), own.current)).unwrap_or_default();
             if let Some(known) = self.sessions.get_mut(&beside) { known.group.clone_from(&group); }
@@ -228,9 +236,10 @@ impl Server {
         Ok(())
     }
 
-    /// Put a shell command in the place of a client.
+    /// Put a shell command in the place of a client. One in control mode stays, as with the original: the program that
+    /// speaks with it expects no other.
     fn replace_client(&mut self, id: u32, command: &str) {
-        let Some(session) = self.clients.get(&id).and_then(|client| client.session) else { return };
+        let Some(session) = self.clients.get(&id).filter(|client| client.control.is_none()).and_then(|client| client.session) else { return };
         let shell = self.shell(Place { session: Some(session), ..Place::default() });
         let mut fields = Fields::default();
         fields.put(&crate::text::to_bytes(&shell));
@@ -261,7 +270,7 @@ impl Server {
                 self.clients.get(&id).and_then(|client| client.last_session).filter(|session| self.sessions.contains_key(session)).ok_or("can't find last session")?
             } else {
                 let target = self.target_to_show(command.value('t'), state)?;
-                self.go_to(&target, command.has('Z'));
+                if !self.only_looks(state) { self.go_to(&target, command.has('Z')); }
                 let session = target.session.ok_or("no current session")?;
                 state.moved.set(Some(self.target_of(session)));
                 session
@@ -273,7 +282,13 @@ impl Server {
 
     pub fn refresh_client(&mut self, command: &Command, state: &State) -> Result<(), String> {
         let id = self.target_client(command.value('t'), state)?;
-        if ['A', 'B', 'C', 'r'].iter().any(|&flag| command.has(flag)) { return Err("not a control client".to_owned()); }
+        if ['A', 'B', 'C', 'r'].iter().any(|&flag| command.has(flag)) {
+            if self.clients.get(&id).is_none_or(|client| client.control.is_none()) { return Err("not a control client".to_owned()); }
+            for valve in command.values('A') { self.set_valve(id, valve); }
+            for report in command.values('B') { self.set_report(id, report); }
+            for answer in command.values('r') { self.set_answer(answer); }
+            for size in command.values('C') { self.set_control_size(id, size)?; }
+        }
         let view = self.view(id);
         if ['c', 'L', 'R', 'U', 'D'].iter().any(|&flag| command.has(flag)) {
             let by = command.arg(0).map_or(Ok(1), |text| super::number(&text, 1, i64::from(i32::MAX), "adjustment"))? as usize;
@@ -288,7 +303,13 @@ impl Server {
             client.pan = Some((x, y));
             return Ok(());
         }
-        if let Some(flags) = command.value('f') { self.set_client_flags(id, flags); return Ok(()); }
+        if let Some(flags) = command.value('f') {
+            // Windows get their sizes by the flags from before, and by the new ones when something else changes them.
+            self.sizes_due = true;
+            self.settle_sizes();
+            self.set_client_flags(id, flags);
+            return Ok(());
+        }
         let Some(client) = self.clients.get_mut(&id) else { return Ok(()) };
         if command.has('l') {
             client.send_raw(b"\x1b]52;;?\x07");
@@ -339,7 +360,7 @@ impl Server {
 
     /// Stop a client, as C-z does a program.
     pub fn suspend(&mut self, id: u32) {
-        let Some(client) = self.clients.get_mut(&id).filter(|client| client.session.is_some() && !client.stopped) else { return };
+        let Some(client) = self.clients.get_mut(&id).filter(|client| client.session.is_some() && client.control.is_none() && !client.stopped) else { return };
         client.leave_terminal();
         client.stopped = true;
         client.send(Kind::Stop, b"");

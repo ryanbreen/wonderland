@@ -33,6 +33,7 @@ pub fn start(mut child: Command, size: &Winsize, utf8: bool, modes: Option<&Term
     bu_sys::launch::new_session(&mut child, false);
     // The server itself waits for its signals.
     bu_sys::launch::ordinary(&mut child, 0, None);
+    bu_sys::launch::usual_signals(&mut child);
     bu_sys::launch::controlling_stdout(&mut child);
     let started = child.spawn()?;
     drop(child);

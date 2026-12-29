@@ -181,23 +181,23 @@ impl Server {
         let Some(prompt) = &mut client.prompt else { return };
         if prompt.flags.key {
             let answer = key.to_string();
-            return self.answered(id, answer);
+            return self.answer_prompt(id, answer);
         }
         if prompt.flags.number {
             if let Some(digit) = key.text().filter(char::is_ascii_digit) { return prompt.insert(&digit.to_string()); }
             // Another key ends the number, and does what it always does.
             let answer = prompt.typed();
-            self.answered(id, answer);
+            self.answer_prompt(id, answer);
             self.run_queues();
             return self.key(id, key, None);
         }
         if let For::Confirm(..) = prompt.purpose {
             let answer = match key.base { Base::Char(c) if key.mods == 0 => c.to_string(), _ => "\x1b".to_owned() };
-            return self.answered(id, answer);
+            return self.answer_prompt(id, answer);
         }
         if prompt.flags.one {
-            if let Some(c) = key.text().or((key.base == Base::Char('\t')).then_some('\t')) { return self.answered(id, c.to_string()); }
-            if key.base == Base::Char('\r') { return self.answered(id, String::new()); }
+            if let Some(c) = key.text().or((key.base == Base::Char('\t')).then_some('\t')) { return self.answer_prompt(id, c.to_string()); }
+            if key.base == Base::Char('\r') { return self.answer_prompt(id, String::new()); }
             if matches!(key, Key { mods: 0, base: Base::Char('\x1b') } | Key { mods: CTRL, base: Base::Char('c' | 'g') }) { return self.close_prompt(id); }
             return;
         }
@@ -219,7 +219,7 @@ impl Server {
             Some(Then::Done(text)) => {
                 let kind = prompt.kind;
                 if !text.is_empty() { self.remember(kind, &text); }
-                self.answered(id, text);
+                self.answer_prompt(id, text);
             }
         }
         self.prompt_special(id, key, vi);
@@ -267,7 +267,7 @@ impl Server {
     }
 
     /// One answer is there. With the last one, the command runs.
-    fn answered(&mut self, id: u32, text: String) {
+    fn answer_prompt(&mut self, id: u32, text: String) {
         let Some(prompt) = self.clients.get_mut(&id).and_then(|client| client.prompt.as_mut()) else { return };
         let answer = prompt.answer(&text);
         prompt.answers.push(answer);
@@ -285,15 +285,15 @@ impl Server {
     pub fn give(&mut self, id: u32, purpose: For, answers: Vec<String>) {
         match purpose {
             For::Template(list, text, state) => match text {
-                Some(text) => self.run_template(&text, &answers, State { queue: id, ..state }),
+                Some(text) => self.run_template(&text, &answers, self.state_for(id, state)),
                 None => {
                     let list = filled(&list, &answers);
-                    self.insert(&list, State { queue: id, ..state });
+                    self.insert(&list, self.state_for(id, state));
                 }
             },
             For::Confirm(list, key, usual, state) => {
                 let answer = answers.first().and_then(|answer| answer.chars().next());
-                if answer == Some(key) || usual && answer == Some('\r') { self.insert(&list, State { queue: id, ..state }); }
+                if answer == Some(key) || usual && answer == Some('\r') { self.insert(&list, self.state_for(id, state)); }
             }
             For::Choose(pane, ask) => self.choose_answered(id, pane, ask, answers.first().map(String::as_str).unwrap_or_default()),
         }
@@ -330,7 +330,7 @@ impl Server {
 
     /// Take the lines of `history-file`: each is the kind of its prompt, a colon, and what was typed.
     pub fn load_history(&mut self) {
-        let Some(bytes) = self.history_file().and_then(|path| std::fs::read(path).ok()) else { return };
+        let Some(bytes) = self.history_file().and_then(|path| bu_mux::files::read_now(&path).ok()) else { return };
         for line in crate::text::from_bytes(&bytes).lines().filter(|line| !line.is_empty()) {
             let named = line.split_once(':').and_then(|(name, text)| Some((KINDS.iter().find(|(known, _)| *known == name)?.1, text)));
             let (kind, text) = named.unwrap_or((Kind::Command, line));
@@ -344,7 +344,8 @@ impl Server {
         let Some(path) = self.history_file().filter(|_| self.read_history) else { return };
         let mut out = String::new();
         for (name, lines) in &self.history { for line in lines { out += &format!("{name}:{line}\n"); } }
-        let file = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(path);
+        // Nobody waits for a reader of a pipe.
+        let file = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).custom_flags(bu_sys::OpenFlags::NONBLOCK as i32).open(path);
         if let Ok(mut file) = file { let _ = std::io::Write::write_all(&mut file, &crate::text::to_bytes(&out)); }
     }
 

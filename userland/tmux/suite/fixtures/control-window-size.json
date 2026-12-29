@@ -1,0 +1,14 @@
+{
+  "entries": [
+    {
+      "path": "conf",
+      "kind": "file",
+      "text": "set -g status-right \"\"\nset -g default-command \"exec cat\"\nset -g assume-paste-time 0\nset -wg automatic-rename off\n"
+    },
+    {
+      "path": "run",
+      "kind": "file",
+      "text": "# Each line goes to tmux when the answer to the one before is there.\nunset TMUX TMUX_PANE\nout=out\nwait_for() { n=0; until \"$@\" || [ $n = 60 ]; do sleep 0.05; n=$((n + 1)); done; sleep 0.1; }\nanswers() { [ \"$(grep -c '^%e[nr][dr]' $out)\" -ge \"$1\" ]; }\nsay() { for line; do had=$(grep -c '^%e[nr][dr]' $out); printf '%s\\n' \"$line\"; wait_for answers $((had + 1)); done; }\ntell() { for line; do printf '%s\\n' \"$line\"; sleep 0.2; done; }\n# Without times, command numbers, and process numbers.\nseen() { sed 's/^\\([^%]*%[a-z]*\\) [0-9][0-9]* [0-9][0-9]* \\([01]\\)/\\1 T N \\2/; s/client-[0-9][0-9]*/client-N/; s/^%extended-output \\(%[0-9]*\\) [0-9]*/%extended-output \\1 T/' \"$@\"; }\ncontrol() { : > out; { wait_for grep -q '^%session-changed' out; \"$1\"; } | tmux -S ${S:-s} -C attach-session -t main > out; status=$?; seen out; echo \"status $status\"; }\n# The option window-size with two clients in control mode.\nshow='list-windows -F \"#{window_name} #{window_width}x#{window_height}\"'\nmkfifo second.in\nfor option in largest smallest latest manual; do\n  echo \"== $option\"\n  tmux -S s set-option -g window-size $option\n  : > second; tmux -S s -C attach-session -t main < second.in > second &\n  exec 3> second.in; wait_for grep -q '^%session-changed' second; echo 'refresh-client -C 60x30' >&3; sleep 0.2\n  lines() {\n    say \"$show\" 'refresh-client -C 100x20' \"$show\" 'refresh-client -C 50x40' \"$show\" 'refresh-client -C @0:70x25' \"$show\" 'refresh-client -C @0:' 'refresh-client -f ignore-size' \"$show\"\n    echo detach-client >&3; sleep 0.3\n    say 'refresh-client -f !ignore-size' \"$show\" detach-client\n  }\n  control lines | sed '/^%layout-change/d; /^%client-/d'\n  exec 3>&-; wait\ndone\n"
+    }
+  ]
+}

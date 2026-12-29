@@ -40,7 +40,11 @@ impl Server {
     /// The buffer that came last, of those that got their names from us.
     pub fn top_buffer(&self) -> Option<&Buffer> { self.buffers.iter().filter(|buffer| buffer.automatic).max_by_key(|buffer| buffer.order) }
 
-    pub fn remove_buffer(&mut self, name: &str) { self.buffers.retain(|buffer| buffer.name != name); }
+    pub fn remove_buffer(&mut self, name: &str) {
+        let before = self.buffers.len();
+        self.buffers.retain(|buffer| buffer.name != name);
+        if self.buffers.len() != before { self.happened("paste-buffer-deleted", Default::default(), name); }
+    }
 
     /// Keep text in a buffer of this name, or in a new one.
     pub fn add_buffer(&mut self, name: Option<&str>, data: Vec<u8>) {
@@ -68,6 +72,7 @@ impl Server {
     fn keep_buffer(&mut self, name: String, automatic: bool, data: Vec<u8>) {
         self.remove_buffer(&name);
         let order = self.counted();
+        self.happened("paste-buffer-changed", Default::default(), &name);
         self.buffers.push(Buffer { name, automatic, data: Rc::new(data), created: now(), order });
     }
 
@@ -76,6 +81,8 @@ impl Server {
         let known = match name { Some(name) => self.buffer(name), None => self.top_buffer() };
         let Some(name) = known.map(|buffer| buffer.name.clone()) else { return self.add_buffer(name, data) };
         if let Some(buffer) = self.buffers.iter_mut().find(|buffer| buffer.name == name) { Rc::make_mut(&mut buffer.data).extend_from_slice(&data); }
+        self.happened("paste-buffer-deleted", Default::default(), &name);
+        self.happened("paste-buffer-changed", Default::default(), &name);
     }
 
     /// What formats know of a buffer.
@@ -111,6 +118,8 @@ impl Server {
             let old = known.name.clone();
             if old != new { self.remove_buffer(new); }
             if let Some(buffer) = self.buffers.iter_mut().find(|buffer| buffer.name == old) { (buffer.name, buffer.automatic) = (new.to_owned(), false); }
+            self.happened("paste-buffer-deleted", Default::default(), &old);
+            self.happened("paste-buffer-changed", Default::default(), new);
             return Ok(());
         }
         let data = text::to_bytes(&command.arg(0).ok_or("no data specified")?);
@@ -138,18 +147,22 @@ impl Server {
         let path = command.arg(0).map(|path| self.told_for(state, state.current, &path));
         match path.as_deref() {
             None => {
+                // In control mode a line ends after it in any case.
+                let end: &[u8] = if self.is_control(state) && !data.is_empty() { b"\n" } else { b"" };
+                self.print_raw(state, &[&data[..], end].concat());
+                Ok(Flow::Next)
+            }
+            Some("-") if !self.is_control(state) => {
                 self.print_raw(state, &data);
                 Ok(Flow::Next)
             }
-            Some("-") => { self.print_raw(state, &data); Ok(Flow::Next) }
             Some(path) => self.write_file(path, command.has('a'), &data, state),
         }
     }
 
-    /// Bytes for the standard output of a client, as they are.
     /// Print something as it is, for a client that only runs commands.
     pub fn print_raw(&mut self, state: &State, bytes: &[u8]) {
-        match self.clients.get_mut(&state.queue).filter(|client| client.session.is_none()) { Some(client) => client.print(bytes), None => self.print_bytes(state, bytes) }
+        match self.clients.get_mut(&state.queue).filter(|client| client.session.is_none() || client.control.is_some()) { Some(client) => client.print(bytes), None => self.print_bytes(state, bytes) }
     }
 
     pub fn load_buffer(&mut self, command: &Command, state: &State) -> Outcome {

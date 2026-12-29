@@ -1,8 +1,8 @@
 # tmux cases
 
 The reference is tmux 3.5a of Debian 13. `tools/bcapture` captured every case
-from it but six. `version`, `help`, `bad-flag`, and `control` hold our own
-words, and in `failed-save` and `menu-value` ours does something else on
+from it but six. `version`, `help`, and `bad-flag` hold our own words, and in
+`control-pipe`, `failed-save`, and `menu-value` ours does something else on
 purpose.
 
 Each case starts its own server on the socket `s` in the folder of the case,
@@ -22,9 +22,18 @@ is 0, because keys that come at once would count as pasted.
 | `config`, `config-errors`, `config-mistakes`, `hooks` | Configuration files with `%if`, braces, and mistakes, and hooks |
 | `first`, `split`, `window-keys`, `smaller`, `wide`, `alternate`, `drawing`, `old-terminal` | The screen, cell by cell with its styles |
 | `list-tree`, `list-buffers`, `prompt`, `confirm`, `menu`, `menu-value`, `popup`, `display-panes`, `messages`, `keys-screen` | What opens over the panes or below them |
-| `copy-emacs`, `copy-vi`, `copy-keys`, `search`, `mouse`, `menu-low`, `mouse-copy`, `paste`, `repeat` | Copying, searching, and the mouse |
+| `copy-emacs`, `copy-vi`, `copy-keys`, `search`, `mouse`, `mouse-buttons`, `mouse-select`, `menu-low`, `mouse-copy`, `paste`, `repeat` | Copying, searching, and the mouse |
 | `styled`, `status-lines`, `bell` | A status line that a user made, and what it says about windows |
-| `ends`, `detach`, `dumb`, `version`, `short-version`, `help`, `control` | How a client ends, and what tmux says about itself |
+| `control`, `control-windows`, `control-output`, `control-sizes`, `control-clients`, `control-reports`, `control-terminal` | Control mode: the answers, what is told without being asked, what panes write, sizes, more than one client, `refresh-client -B`, and `-CC` on a terminal |
+| `control-waits`, `control-pipe`, `control-false`, `control-closes`, `control-window-size`, `control-ignore-size`, `control-detach` | Commands of control mode that wait, a pipe that nobody writes to, text that looks like the protocol, windows that go from one of several places, `window-size` with two clients, and with one that has `ignore-size`, and what still runs after `detach-client` |
+| `formats-told`, `capture-pending`, `access`, `logs`, `customize` | `display-message -v`, what a program began and has not ended, who else may come in, the files of `-v`, and `customize-mode` without its descriptions, which are our own words |
+| `ends`, `detach`, `dumb`, `version`, `short-version`, `help` | How a client ends, and what tmux says about itself |
+
+The tests in [`../tests`](../tests) hold what a case cannot: how a terminal is
+after each end of a client (`ends`), a random client of control mode (`lines`),
+random output whose picture is compared with a full redraw (`drawing`), and the
+editor of a buffer and a second user (`attached`, which needs root for the
+latter), also one who has put a server where the client looks. `STEPS` and `SEED` make the random ones longer or different.
 
 A screen is looked at only after the text that is drawn last is there, because
 the server draws when it can and not once for each key.

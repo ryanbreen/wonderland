@@ -471,7 +471,7 @@ A line begins with the name of a command. Words have blanks between them, and qu
   Let others attach to this session. It is off. [Notes](#notes) says what others need for that.
 
 - **`acladd USERS [HASH]`**, **`acldel USER`**, **`aclchg USERS CHANGE LIST`**, **`aclgrp USER [GROUP]`**, **`aclumask USERS+BITS`**\
-  Say who may see a window (r), type there (w), or run a command (x). # is for all windows, and ? for all commands.
+  Say who may see a window (r), type there (w), or run a command (x). # is for all windows, and ? for all commands. Without r, a display has one line that says so in place of the window, and the lists have the title that a person gave the window. Copy mode, hardcopy, and log need r as well. Without w, the keys of zombie do nothing.
 
 ## Strings
 
@@ -546,15 +546,15 @@ A new window takes the settings of [stty(1)](stty.md), such as the key that eras
 
 ## Notes
 
-`Other users.` screen is not set-user-ID here, as in Debian. So the access lists work only where root runs the other end: root can attach to the session of a user with screen `-x` USER/SESSION, and a session of root cannot be reached by others, who hear that screen must run suid root for that. To share a session, two people can log in to the same account and use screen `-x`. In the session of another user, root lends only the terminal: nothing that the session says runs a program, ends a login, or opens a file as root, and x locks with a key that is typed twice. A server that does not belong to the owner of the folder of its socket is refused.
+`Other users.` screen is not set-user-ID here, as in Debian. So the access lists work only where root runs the other end: root can attach to the session of a user with screen `-x` USER/SESSION, and a session of root cannot be reached by others, who hear that screen must run suid root for that. To share a session, two people can log in to the same account and use screen `-x`. In the session of another user, root lends only the terminal: nothing that the session says runs a program, ends a login, or opens a file as root, and x locks with a key that is typed twice. Before the client says anything, it asks the system whose process has the other end of the socket, and goes on only if that is the owner of the folder or root.
 
-`Drawing.` The server keeps each screen and sends a terminal only what changed since it was drawn last. So a slow terminal skips what has already scrolled away, a program is not held up by it, and there is no output left to come after Ctrl-c. The options `-i` and `-O` are taken and need nothing, and so are `-4` and `-6`, which are about windows for telnet.
+`Drawing.` The client gives its terminal to a server of the same user, which reads and writes it without a detour. Between two users, the client keeps the terminal and passes the text on, and the server never has it. The server keeps each screen and sends a terminal only what changed since it was drawn last. So a slow terminal skips what has already scrolled away, a program is not held up by it, and there is no output left to come after Ctrl-c. The options `-i` and `-O` are taken and need nothing, and so are `-4` and `-6`, which are about windows for telnet.
 
 `Copy mode.` B and E go to the words that vi goes to.
 
 `Flow control.` The server looks for Ctrl-s and Ctrl-q itself, so the terminal of a display has no flow control of its own.
 
-`Safety.` The usual file of writebuf is in a folder that all share, so it is never written or read through a link, or when it belongs to someone else, and only its owner can read it. What a program sends as a title, a message, or its part of the status line is a text: control characters are dropped, and % and `^E` mean nothing in it. A program that prints without an end keeps no other window waiting, and a terminal that is 16 MiB behind misses bells and what ESC P holds, and is drawn again when it has caught up.
+`Safety.` The usual file of writebuf is in a folder that all share, so it is never written or read through a link, or when it belongs to someone else, and only its owner can read it. `$SCREENDIR` is refused if it is a link. What a program sends as a title, a message, or its part of the status line is a text: control characters are dropped, and % and `^E` mean nothing in it. A program that prints without an end keeps no other window waiting, and a terminal that is 16 MiB behind misses bells and what ESC P holds, and is drawn again when it has caught up.
 
 ESC P *STRING* ESC \\ goes to the outer terminal as it is, from each window that is shown, also from one without the focus, and what the outer terminal answers is typed into the window with the focus. That is what the sequence is for, and it means that a file from a stranger is better looked at with [less(1)](less.md) than with [cat(1)](cat.md).
 
@@ -576,7 +576,9 @@ A terminal of the type vt100 gets no colors, as it has none.
 
 A display and a window have at most 10000 columns, and at most 4194304 characters in all.
 
-These differ from screen 4.9.1 of Debian on purpose, so that what a program prints stays a text. That screen expands `^E` and a letter in a title that a program sends for the status line. It answers CSI 21 t with the title, and here the answer is an empty one. In the name of a log it takes the title that a program chose, with any / and .. in it. Its paste file can be read by all, and it takes one that someone else has put there. It also accepts a link as `$SCREENDIR`.
+What a program prints stays a text, and so this differs from screen 4.9.1 of Debian: `^E` and a letter in a title for the status line are not expanded, the answer to CSI 21 t is an empty title, and the name of a log never has a title that a program chose. In a session with more than one user, seeing a window asks for the permission r wherever it is shown, and the keys of zombie ask for w.
+
+When a client is killed with SIGKILL, the server puts its terminal right. A terminal that takes nothing for 5 seconds then keeps what was on it, and so does that of a client of another user, which the server never had.
 
 ## Where it works
 

@@ -4,11 +4,12 @@ use crate::{
     config::{self, Problem, World},
     format::{is_true, Context},
     model::Server,
-    queue::{Flow, Outcome, State, OWN},
+    queue::{Flow, Outcome, State, Timer, OWN},
     text,
     wire::{Fields, Kind},
 };
-use std::{cell::Cell, collections::VecDeque, fs, io::{self, Read, Write}, path::Path, rc::Rc};
+use bu_mux::files::{self, Done, Slow};
+use std::{cell::Cell, collections::VecDeque, fs, io, path::Path, rc::Rc, time::Duration};
 
 /// What is done with a file that a client reads.
 pub enum Reads {
@@ -18,6 +19,8 @@ pub enum Reads {
     Pane(u32),
     /// A client writes, and says how that went.
     Written,
+    /// The configuration, and the files of it that come after this one.
+    Config(VecDeque<String>),
 }
 
 /// The files that one `source-file` still has to read, and what it found.
@@ -37,12 +40,20 @@ pub struct Source {
     state: State,
 }
 
-/// What waits for a client: what for, the name of the file, and what its commands know.
+/// What waits for a client, or for a file that the server itself has: what for, the name of the file, and what its
+/// commands know.
 pub struct Reading {
-    pub reads: Reads,
-    pub path: String,
-    pub state: State,
+    reads: Reads,
+    path: String,
+    state: State,
+    file: Option<Slow>,
 }
+
+/// The most that a client can send for one command. It is kept until the command has all of it.
+const MOST_INPUT: usize = 256 << 20;
+
+/// So long after it a pipe is looked at again of which the system does not tell.
+const AGAIN: Duration = Duration::from_millis(100);
 
 impl World for Server {
     fn variable(&self, name: &str) -> Option<String> { self.environment.get(name).map(str::to_owned) }
@@ -70,12 +81,6 @@ fn within(folder: Option<&str>, path: &str) -> String {
 
 fn os(path: &str) -> std::ffi::OsString { bu_sys::os_string(text::to_bytes(path)) }
 
-fn read(path: &str) -> io::Result<Vec<u8>> {
-    let mut bytes = Vec::new();
-    fs::File::open(os(path))?.read_to_end(&mut bytes)?;
-    Ok(bytes)
-}
-
 fn why(path: &str, error: &io::Error) -> String { format!("{path}: {}", bu_diag::file_error(error)) }
 
 impl Server {
@@ -96,16 +101,27 @@ impl Server {
             files.retain(|path| Path::new(&os(path)).exists());
             self.config_files.clone_from(&files);
         }
-        let state = State { queue: OWN, config: true, follows: true, ..State::default() };
-        for path in files {
-            match read(&path) {
-                Ok(bytes) => match self.read_commands(&path, &bytes, false) {
-                    Ok(list) => self.append(&list, state.clone()),
-                    Err(message) => self.config_errors.push(message),
-                },
-                Err(error) if !named && error.kind() == io::ErrorKind::NotFound => {}
-                Err(error) => self.config_errors.push(why(&path, &error)),
+        self.load_files(files.into());
+    }
+
+    fn load_files(&mut self, mut files: VecDeque<String>) {
+        while let Some(path) = files.pop_front() {
+            match files::read(Path::new(&os(&path))) {
+                Ok(Done::Now(bytes)) => self.config_read(&path, Ok(bytes)),
+                Err(error) => self.config_read(&path, Err(why(&path, &error))),
+                Ok(Done::Later(file)) => {
+                    let token = self.wait_for_file(Reads::Config(files), path, &State { queue: OWN, ..State::default() }, file);
+                    self.queues.entry(OWN).or_default().waiting = Some(token);
+                    return;
+                }
             }
+        }
+    }
+
+    fn config_read(&mut self, path: &str, read: Result<Vec<u8>, String>) {
+        match read.and_then(|bytes| self.read_commands(path, &bytes, false)) {
+            Ok(list) => self.append(&list, State { queue: OWN, config: true, follows: true, ..State::default() }),
+            Err(message) => self.config_errors.push(message),
         }
     }
 
@@ -137,6 +153,7 @@ impl Server {
     pub fn show_config_errors(&mut self, session: u32) {
         let errors = std::mem::take(&mut self.config_errors);
         if errors.is_empty() { return; }
+        // A client in control mode heard of them before its first command.
         if let Some(pane) = self.target_of(session).pane { self.show_text(pane, &(errors.join("\n") + "\n")); }
     }
 
@@ -164,13 +181,15 @@ impl Server {
                 for path in found.into_iter().rev() { source.paths.push_front((path, false)); }
                 continue;
             }
-            if self.reads_itself(&path, &state) {
-                let full = within(folder.as_deref(), &path);
-                let read = read(&full);
-                self.source_read(&mut source, &full, read.map_err(|error| why(&path, &error)));
-                continue;
-            }
-            return Ok(self.ask_client(&path, Reads::Source(source), &state));
+            if self.asks_client(&state) { return Ok(self.ask_client(&path, Reads::Source(source), &state)); }
+            if path == "-" { return Ok(self.answer_later(Reads::Source(source), path, &state, Err(no_input()))); }
+            let full = within(folder.as_deref(), &path);
+            let read = match files::read(Path::new(&os(&full))) {
+                Ok(Done::Now(bytes)) => Ok(bytes),
+                Ok(Done::Later(file)) => return Ok(Flow::Wait(self.wait_for_file(Reads::Source(source), path, &state, file))),
+                Err(error) => Err(why(&path, &error)),
+            };
+            self.source_read(&mut source, &full, read);
         }
         // What the server could not read when it began, and no one has seen yet.
         if self.clients.get(&source.state.queue).is_some_and(|client| client.session.is_none()) {
@@ -191,7 +210,7 @@ impl Server {
 
     /// Say it at once, and go on. Someone who looks at a session gets it as a message, not among what the commands print.
     fn tell_missing(&mut self, state: &State, place: &str, message: &str) {
-        let looks = self.clients.get(&state.queue).is_some_and(|client| client.session.is_some());
+        let looks = self.clients.get(&state.queue).is_some_and(|client| client.session.is_some() && client.control.is_none());
         if looks { self.show_message(state.queue, message, None, false); } else { self.tell_error(state, &format!("{place}{message}")); }
     }
 
@@ -237,20 +256,63 @@ impl Server {
                 client.status = 1;
                 client.complain(message);
             }
-            Some(_) => self.print(state, message),
+            Some(client) => {
+                if client.control.is_some() { client.status = 1; }
+                self.print(state, message);
+            }
             None if state.config => self.config_errors.push(message.to_owned()),
             None => self.log(message),
         }
     }
 
-    /// Whether the server reads a file on its own: for itself, and for a client that has given its terminal away.
-    fn reads_itself(&self, path: &str, state: &State) -> bool {
-        path != "-" && self.clients.get(&state.queue).is_none_or(|client| client.session.is_some())
+    /// Whether a client reads and writes files itself. For others, and for itself, the server does it: a client with a
+    /// session needs its standard input for something else.
+    fn asks_client(&self, state: &State) -> bool { self.clients.get(&state.queue).is_some_and(|client| client.session.is_none() && client.control.is_none()) }
+
+    pub fn is_control(&self, state: &State) -> bool { self.clients.get(&state.queue).is_some_and(|client| client.control.is_some()) }
+
+    fn wait_for_file(&mut self, reads: Reads, path: String, state: &State, file: Slow) -> u64 {
+        let token = self.hold(state.queue);
+        self.readings.insert(token, Reading { reads, path, state: state.clone(), file: Some(file) });
+        self.watch_file(token);
+        token
+    }
+
+    /// The answer comes once the block of the command has ended.
+    fn answer_later(&mut self, reads: Reads, path: String, state: &State, answer: io::Result<Vec<u8>>) -> Flow {
+        let token = self.hold(state.queue);
+        self.readings.insert(token, Reading { reads, path, state: state.clone(), file: None });
+        self.answers.push_back((token, answer));
+        Flow::Wait(token)
+    }
+
+    fn watch_file(&mut self, token: u64) {
+        let Some(file) = self.readings.get_mut(&token).and_then(|reading| reading.file.as_mut()) else { return };
+        if !file.watch(&mut self.poller, crate::server::FILE | token) { self.after(AGAIN, Timer::File(token)); }
+    }
+
+    /// Go on with a file. The system says that it is ready, or else some time has passed.
+    pub fn step_file(&mut self, token: u64, is_ready: bool) {
+        let Some(file) = self.readings.get_mut(&token).and_then(|reading| reading.file.as_mut()) else { return };
+        let answer = match if is_ready { file.step() } else { file.again() } {
+            Ok(None) => return if !is_ready { self.watch_file(token); },
+            Ok(Some(bytes)) => Ok(bytes),
+            Err(error) => Err(error),
+        };
+        self.answers.push_back((token, answer));
+    }
+
+    /// Take what has come of a file. The answer is whether there was something.
+    pub fn take_answer(&mut self) -> bool {
+        let Some((token, answer)) = self.answers.pop_front() else { return false };
+        let Some(path) = self.readings.get(&token).map(|reading| reading.path.clone()) else { return true };
+        self.answered(token, answer.map_err(|error| why(&path, &error)));
+        true
     }
 
     fn ask_client(&mut self, path: &str, reads: Reads, state: &State) -> Flow {
         let token = self.hold(state.queue);
-        self.readings.insert(token, Reading { reads, path: path.to_owned(), state: state.clone() });
+        self.readings.insert(token, Reading { reads, path: path.to_owned(), state: state.clone(), file: None });
         if let Some(client) = self.clients.get_mut(&state.queue) {
             client.input = Some((token, Vec::new()));
             client.send(Kind::Read, &text::to_bytes(if path == "-" { "" } else { path }));
@@ -260,21 +322,39 @@ impl Server {
 
     /// Read a file for a command, and do something with it.
     pub fn read_file(&mut self, path: &str, reads: Reads, state: &State) -> Outcome {
-        if path == "-" && self.clients.get(&state.queue).is_none_or(|client| client.session.is_some()) { return Err("-: Bad file descriptor".to_owned()); }
-        if self.reads_itself(path, state) {
-            let folder = state.current.session.and_then(|id| self.sessions.get(&id)).map(|session| session.path.clone());
-            let bytes = read(&within(folder.as_deref(), path)).map_err(|error| why(path, &error))?;
-            self.have_read(Reading { reads, path: path.to_owned(), state: state.clone() }, bytes);
-            return Ok(Flow::Next);
-        }
-        Ok(self.ask_client(path, reads, state))
+        let path = &self.full_path(path, state);
+        if self.asks_client(state) { return Ok(self.ask_client(path, reads, state)); }
+        let answer = if path == "-" { Err(no_input()) } else { files::read(Path::new(&os(path))) };
+        self.have_file(path, reads, state, answer)
     }
 
-    /// Give the standard input of a client to a pane.
-    pub fn read_into_pane(&mut self, pane: u32, state: &State) -> Flow { self.ask_client("-", Reads::Pane(pane), state) }
+    /// Where a file of a command is, as messages also have it.
+    fn full_path(&self, path: &str, state: &State) -> String {
+        if path == "-" { return path.to_owned(); }
+        let folder = self.folder_of(state).or_else(|| state.current.session.and_then(|id| self.sessions.get(&id)).map(|session| session.path.clone()));
+        within(folder.as_deref(), path)
+    }
 
-    fn have_read(&mut self, reading: Reading, bytes: Vec<u8>) {
-        if let Reads::Buffer { name, gives } = reading.reads {
+    /// The server itself has looked at a file.
+    fn have_file(&mut self, path: &str, reads: Reads, state: &State, answer: io::Result<Done>) -> Outcome {
+        match answer {
+            Ok(Done::Later(file)) => Ok(Flow::Wait(self.wait_for_file(reads, path.to_owned(), state, file))),
+            // A client in control mode hears of it after the block of the command, which has not failed.
+            Ok(Done::Now(bytes)) if self.is_control(state) => Ok(self.answer_later(reads, path.to_owned(), state, Ok(bytes))),
+            Err(error) if self.is_control(state) => Ok(self.answer_later(reads, path.to_owned(), state, Err(error))),
+            Ok(Done::Now(bytes)) => {
+                self.have_read(reads, bytes);
+                Ok(Flow::Next)
+            }
+            Err(error) => Err(why(path, &error)),
+        }
+    }
+
+    /// Give the standard input of a client to a pane. One that has a session has none to give.
+    pub fn read_into_pane(&mut self, pane: u32, state: &State) -> Flow { if self.asks_client(state) { self.ask_client("-", Reads::Pane(pane), state) } else { Flow::Next } }
+
+    fn have_read(&mut self, reads: Reads, bytes: Vec<u8>) {
+        if let Reads::Buffer { name, gives } = reads {
             if let Some(client) = gives.and_then(|id| self.clients.get_mut(&id)) {
                 if client.terminal.can(crate::terminal::CLIPBOARD) { client.send_raw(&super::buffers::clipboard(&bytes, b"")); }
             }
@@ -295,18 +375,41 @@ impl Server {
                 for &byte in bytes { if byte == b'\n' { out.push(b'\r'); } out.push(byte); }
                 return self.feed_pane(pane, &out);
             }
-            all.extend_from_slice(bytes);
-            return;
+            if all.len() + bytes.len() <= MOST_INPUT {
+                all.extend_from_slice(bytes);
+                return;
+            }
+            client.input = None;
+            let Some(path) = self.readings.get(&token).map(|reading| reading.path.clone()) else { return };
+            return self.answered(token, Err(why(&path, &io::ErrorKind::FileTooLarge.into())));
         }
         let all = std::mem::take(all);
         client.input = None;
-        let Some(reading) = self.readings.remove(&token) else { return };
-        let error = (!bytes.is_empty()).then(|| format!("{}: {}", reading.path, text::from_bytes(bytes)));
-        let state = reading.state.clone();
-        match reading.reads {
+        let Some(path) = self.readings.get(&token).map(|reading| reading.path.clone()) else { return };
+        self.answered(token, if bytes.is_empty() { Ok(all) } else { Err(format!("{path}: {}", text::from_bytes(bytes))) });
+    }
+
+    /// All of a file is here, or is written, or it went wrong.
+    fn answered(&mut self, token: u64, answer: Result<Vec<u8>, String>) {
+        let Some(Reading { reads, path, state, file }) = self.readings.remove(&token) else { return };
+        if let Some(file) = file { file.close(&mut self.poller); }
+        let id = state.queue;
+        let is_own = !self.asks_client(&state);
+        match reads {
+            Reads::Config(files) => {
+                self.config_read(&path, answer);
+                self.resume(token);
+                return self.load_files(files);
+            }
             Reads::Source(mut source) => {
-                let full = if reading.path == "-" { reading.path } else { within(self.folder_of(&state).as_deref(), &reading.path) };
-                self.source_read(&mut source, &full, error.map_or(Ok(all), Err));
+                if path == "-" && is_own {
+                    // That is no reason for the commands after it not to run.
+                    source.found = true;
+                    if let Err(message) = answer { self.tell_failed(&state, &message); }
+                } else {
+                    let full = if path == "-" { path } else { self.full_path(&path, &state) };
+                    self.source_read(&mut source, &full, answer);
+                }
                 // It waits for the next file with another number.
                 self.resume(token);
                 match self.source_next(source) {
@@ -319,26 +422,37 @@ impl Server {
                 }
                 return;
             }
-            _ => match error {
-                Some(message) => {
+            _ => match answer {
+                Err(message) if is_own => {
+                    self.tell_failed(&state, &message);
+                    if !self.is_control(&state) { self.end_list(id); }
+                }
+                Err(message) => {
                     self.tell_error(&state, &message);
                     self.end_list(id);
                 }
-                None => self.have_read(reading, all),
+                Ok(bytes) => self.have_read(reads, bytes),
             },
         }
         self.resume(token);
     }
 
+    /// Say that a file that the server itself has went wrong, after its command.
+    fn tell_failed(&mut self, state: &State, message: &str) {
+        if !self.is_control(state) { return self.tell_missing(state, "", message); }
+        self.print(state, message);
+        if let Some(client) = self.clients.get_mut(&state.queue) { client.status = 1; }
+    }
+
     /// Write a file, or let the client do it.
     pub fn write_file(&mut self, path: &str, appends: bool, bytes: &[u8], state: &State) -> Outcome {
-        if self.reads_itself(path, state) {
-            let folder = state.current.session.and_then(|id| self.sessions.get(&id)).map(|session| session.path.clone());
-            let written = write(&within(folder.as_deref(), path), appends, bytes);
-            return written.map(|()| Flow::Next).map_err(|error| why(path, &error));
+        let path = &self.full_path(path, state);
+        if !self.asks_client(state) {
+            let answer = if path == "-" { Err(no_input()) } else { files::write(Path::new(&os(path)), appends, bytes.to_vec()) };
+            return self.have_file(path, Reads::Written, state, answer);
         }
         let token = self.hold(state.queue);
-        self.readings.insert(token, Reading { reads: Reads::Written, path: path.to_owned(), state: state.clone() });
+        self.readings.insert(token, Reading { reads: Reads::Written, path: path.to_owned(), state: state.clone(), file: None });
         if let Some(client) = self.clients.get_mut(&state.queue) {
             client.input = Some((token, Vec::new()));
             let mut parts = bytes.chunks(1 << 20).peekable();
@@ -358,17 +472,30 @@ impl Server {
         Ok(Flow::Wait(token))
     }
 
+    /// A user may not read or write files any more, so what is on its way stops here.
+    pub fn drop_readings(&mut self, uid: u32) {
+        let theirs: Vec<u64> = self.readings.iter().filter(|(_, reading)| reading.state.by == Some(uid)).map(|(&token, _)| token).collect();
+        for token in theirs {
+            let Some(Reading { state, file, .. }) = self.readings.remove(&token) else { continue };
+            if let Some(file) = file { file.close(&mut self.poller); }
+            if let Some(client) = self.clients.get_mut(&state.queue) { client.input = None; }
+            // One who may not even be here is told that alone.
+            if self.rights(uid).is_some() { self.tell_error(&state, super::READ_ONLY); }
+            self.end_list(state.queue);
+            self.resume(token);
+        }
+    }
+
     /// A client is gone, with all that waited for it.
     pub fn forget_waiting(&mut self, id: u32) {
         let gone: Vec<u64> = self.readings.iter().filter(|(_, reading)| reading.state.queue == id).map(|(&token, _)| token).collect();
-        for token in gone { self.readings.remove(&token); }
+        for token in gone { if let Some(file) = self.readings.remove(&token).and_then(|reading| reading.file) { file.close(&mut self.poller); } }
         self.leave_channels(id);
     }
 }
 
-pub fn write(path: &str, appends: bool, bytes: &[u8]) -> io::Result<()> {
-    fs::File::options().create(true).write(true).append(appends).truncate(!appends).open(os(path))?.write_all(bytes)
-}
+/// What a client that speaks with lines, and one that has a session, has as its standard input for a command.
+fn no_input() -> io::Error { io::Error::from_raw_os_error(9) }
 
 /// The files that a pattern names, in the order of their names.
 fn glob(pattern: &str) -> Vec<String> {

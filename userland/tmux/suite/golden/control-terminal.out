@@ -1,0 +1,18 @@
+^[P1000p%begin T N 0^M
+%end T N 0^M
+%session-changed $0 main^M
+%begin T N 1^M
+hi^M
+%end T N 1^M
+%begin T N 1^M
+%end T N 1^M
+%layout-change @0 b25d,80x24,0,0,0 b25d,80x24,0,0,0 *^M
+%begin T N 1^M
+%end T N 1^M
+%output %0 text^M
+%exit^M
+^[\status 0^M
+icrnl^M
+opost^M
+icanon^M
+-echo^M

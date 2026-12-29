@@ -187,8 +187,9 @@ pub struct Display {
     pub w: usize,
     pub h: usize,
     pub shown: Option<Screen>,
-    /// The memory of the one before, for the next one.
+    /// The memory of the one before, for the next one. With `seen` it has the same glyphs as `shown`.
     pub spare: Vec<Glyph>,
+    pub seen: Option<crate::draw::Seen>,
     pub dirty: bool,
     pub drawn: Instant,
     pub busy: bool,
@@ -257,6 +258,8 @@ pub enum Hard { Last, First, Message, Ignore }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Timer {
     Nothing,
+    /// The server listens again.
+    Listen,
     Message(Id, u64),
     Keys(Id, u64),
     Draw(Id),
@@ -377,6 +380,7 @@ pub struct Session {
     pub names: bu_time::Times,
     pub leaving: bool,
     pub leaves_at: Option<Instant>,
+    pub partings: bu_mux::direct::Partings,
     /// The configuration was read, and windows are there.
     pub ready: bool,
     /// The client that started the session, and until when it is waited for.

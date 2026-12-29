@@ -214,14 +214,28 @@ impl Screen {
         let room = end.min(self.w).saturating_sub(x);
         let count = glyphs.len().min(room);
         let at = y * self.w + x;
+        if count == 0 { return; }
         self.cells[at..at + count].copy_from_slice(&glyphs[..count]);
-        // Half of a wide character is a space.
-        if count > 0 && self.cells[at + count - 1].width == 2 { self.cells[at + count - 1] = Glyph::space(glyphs[count - 1].look); }
+        self.part(x, y);
+        self.part(x + count, y);
+    }
+
+    /// Something else came to one side of this column: half of a wide character is a space.
+    fn part(&mut self, x: usize, y: usize) {
+        let at = y * self.w + x;
+        let has_first = x > 0 && self.cells[at - 1].width == 2;
+        let has_second = x < self.w && self.cells[at].width == 0;
+        if has_first && !has_second { self.cells[at - 1] = Glyph::space(self.cells[at - 1].look); }
+        if has_second && !has_first { self.cells[at] = Glyph::space(self.cells[at].look); }
     }
 
     pub fn fill(&mut self, x: usize, y: usize, w: usize, h: usize, glyph: Glyph) {
+        let end = x.saturating_add(w).min(self.w);
+        if x >= end { return; }
         for row in y..y.saturating_add(h).min(self.h) {
-            for column in x..x.saturating_add(w).min(self.w) { self.cells[row * self.w + column] = glyph; }
+            self.cells[row * self.w + x..row * self.w + end].fill(glyph);
+            self.part(x, row);
+            self.part(end, row);
         }
     }
 }
@@ -353,8 +367,8 @@ fn moved(before: &Screen, now: &Screen, changed: &[bool]) -> Option<(usize, usiz
 
 /// The bytes that turn what the terminal shows into something else. Without `before`, or with one of another size, nothing is
 /// known of it, and so all of its modes are set too, whatever was sent before.
-/// It is of no use afterwards, because its rows move with those of the terminal.
-pub fn update(terminal: &Terminal, before: Option<&mut Screen>, now: &Screen) -> Vec<u8> {
+/// It is of no use afterwards, because its rows move with those of the terminal. With `rows` no other ones can have changed.
+pub fn update(terminal: &Terminal, before: Option<&mut Screen>, now: &Screen, rows: Option<&[bool]>) -> Vec<u8> {
     let mut writer = Writer { terminal, out: Vec::new(), look: Look::default(), at: None, links: &now.links, graphics: false };
     let old = before.as_ref().map_or((None, None), |before| (before.title.clone(), before.path.clone()));
     let mut blank;
@@ -375,7 +389,7 @@ pub fn update(terminal: &Terminal, before: Option<&mut Screen>, now: &Screen) ->
         }
     };
     let start = writer.out.len();
-    let mut changed: Vec<bool> = (0..now.h).map(|y| shown.row(y) != now.row(y)).collect();
+    let mut changed: Vec<bool> = (0..now.h).map(|y| rows.is_none_or(|rows| rows[y]) && shown.row(y) != now.row(y)).collect();
     if let Some((top, bottom, by)) = is_known.then(|| moved(shown, now, &changed)).flatten() {
         changed[top..=bottom].fill(true);
         let w = now.w;
@@ -476,6 +490,24 @@ pub fn update(terminal: &Terminal, before: Option<&mut Screen>, now: &Screen) ->
 mod tests {
     use super::*;
 
+    #[test]
+    fn what_covers_half_of_a_wide_character_leaves_a_space() {
+        let look = Look { bg: Colour::Basic(4), ..Look::default() };
+        let wide: Vec<Glyph> = Glyph::of('漢', look).collect();
+        let bar = Glyph::new('|', Look::default());
+        for (at, left) in [(1, 0), (0, 1)] {
+            let mut screens = [Screen::new(2, 1), Screen::new(2, 1)];
+            for screen in &mut screens { screen.put(0, 0, 2, &wide); }
+            screens[0].put(at, 0, 2, &[bar]);
+            screens[1].fill(at, 0, 1, 1, bar);
+            for screen in screens { assert_eq!((screen.cells[at], screen.cells[left]), (bar, Glyph::space(look))); }
+        }
+        let mut screen = Screen::new(3, 1);
+        screen.put(0, 0, 3, &wide[1..]);
+        screen.put(2, 0, 3, &wide);
+        assert!(screen.cells.iter().all(|glyph| glyph.width == 1));
+    }
+
     /// A terminal that is drawn again whole can have any mode set, and so each one comes, wanted or not.
     #[test]
     fn a_terminal_of_which_nothing_is_known_gets_all_modes() {
@@ -484,11 +516,11 @@ mod tests {
         let wants = Screen { mouse: 1002, pastes: true, shape: 5, cursor: Some((0, 0)), ..Screen::new(10, 2) };
         let has = |bytes: &[u8], wanted: &[&str]| { let text = String::from_utf8_lossy(bytes); for mode in wanted { assert!(text.contains(mode), "{mode:?} in {text:?}"); } };
         for before in [None, Some(Screen { w: 5, cells: Vec::new(), ..wants.clone() }), Some(Screen::new(5, 2))] {
-            has(&update(&terminal, before.clone().as_mut(), &plain), &["\x1b[?1h", "\x1b=", "\x1b[?1000l", "\x1b[?1002l", "\x1b[?1003l", "\x1b[?2004l", "\x1b[?1004l", "\x1b[0 q", "\x1b]112", "\x1b[?25l"]);
-            has(&update(&terminal, before.clone().as_mut(), &wants), &["\x1b[?1h", "\x1b=", "\x1b[?1002h", "\x1b[?1006h", "\x1b[?2004h", "\x1b[5 q", "\x1b[?25h"]);
+            has(&update(&terminal, before.clone().as_mut(), &plain, None), &["\x1b[?1h", "\x1b=", "\x1b[?1000l", "\x1b[?1002l", "\x1b[?1003l", "\x1b[?2004l", "\x1b[?1004l", "\x1b[0 q", "\x1b]112", "\x1b[?25l"]);
+            has(&update(&terminal, before.clone().as_mut(), &wants, None), &["\x1b[?1h", "\x1b=", "\x1b[?1002h", "\x1b[?1006h", "\x1b[?2004h", "\x1b[5 q", "\x1b[?25h"]);
         }
         // What is known comes only when it changes.
-        assert_eq!(update(&terminal, Some(&mut plain.clone()), &plain), b"");
-        assert_eq!(update(&terminal, Some(&mut plain.clone()), &Screen { pastes: true, ..plain.clone() }), b"\x1b[?2004h");
+        assert_eq!(update(&terminal, Some(&mut plain.clone()), &plain, None), b"");
+        assert_eq!(update(&terminal, Some(&mut plain.clone()), &Screen { pastes: true, ..plain.clone() }, None), b"\x1b[?2004h");
     }
 }

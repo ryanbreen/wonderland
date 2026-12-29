@@ -52,17 +52,29 @@ pub enum Drag {
 
 #[derive(Default)]
 pub struct Clicks {
-    /// The button that is down, where it went down, and whether the mouse moved since.
-    pub down: Option<(u8, Event)>,
-    pub dragged: bool,
+    /// What the mouse did last, and the button if one went down with that.
+    last: Option<(u8, Event)>,
+    /// The button that is dragged. Nothing is known of it (0) when none went down right before.
+    dragged: Option<u8>,
+    /// Where the mouse was before what it does now, while a button is dragged and nothing follows that.
+    pub from: Option<Event>,
     pub drag: Option<Drag>,
     /// The mouse selects at the first (true) or the last row of a pane, and the timer that moves the text.
     pub edge: Option<(bool, u64)>,
-    /// How many clicks came right after each other, and the last one.
+    /// How many clicks came right after each other, and the button and the time of the last one.
     count: u8,
-    last: Option<(u8, usize, usize, Instant)>,
+    click: Option<(u8, Instant)>,
     number: u64,
     pending: Option<(Key, Event)>,
+}
+
+impl Clicks {
+    /// Whatever comes first after a drag ends it, and is nothing else. This is the button of that.
+    fn end(&mut self) -> Option<u8> {
+        let button = self.dragged.take()?;
+        (self.drag, self.edge) = (None, None);
+        Some(button)
+    }
 }
 
 /// Clicks that come later than this after the last one do not belong to it.
@@ -122,71 +134,72 @@ impl Server {
     }
 
     pub fn mouse(&mut self, id: u32, mouse: Mouse) {
-        if self.clients.get(&id).is_some_and(|client| client.overlay.is_some()) { return self.overlay_mouse(id, mouse); }
+        if let Some(client) = self.clients.get(&id).filter(|client| client.overlay.is_some()) { return if !client.is_guest { self.overlay_mouse(id, mouse); }; }
         let button = match mouse.event & 0xc3 { n @ 0..=2 => n + 1, n if n & 0x80 != 0 => (n & 3) + 6, _ => 0 };
         let mods = [(4, SHIFT), (8, META), (16, CTRL)].iter().fold(0, |mods, &(bit, has)| if mouse.event & bit != 0 { mods | has } else { mods });
         let (moves, wheel) = (mouse.event & 32 != 0, mouse.event & 0xc0 == 0x40);
-        let Some(client) = self.clients.get_mut(&id) else { return };
-        let begun = client.clicks.down;
         let placed = self.place(id, mouse);
+        let Some(client) = self.clients.get_mut(&id) else { return };
+        let clicks = &mut client.clicks;
         let make = |act: Act, button: u8, spot: Spot| Key { mods, base: Base::Mouse(act, button, spot) };
+        // Past the edge of the window it is still about the pane where it was last.
+        let last = clicks.last;
+        let Some(event) = placed.or_else(|| last.map(|(_, last)| Event { x: mouse.x, y: mouse.y, event: mouse.event, released: mouse.released, ..last })) else { return };
         if wheel {
-            let Some(event) = placed else { return };
             let act = match mouse.event & 3 { 0 => Act::WheelUp, 1 => Act::WheelDown, _ => return };
+            clicks.last = Some((0, event));
             return self.key(id, make(act, 0, event.spot), Some(event));
         }
-        let Some(client) = self.clients.get_mut(&id) else { return };
-        if moves {
-            let Some((down, from)) = begun else {
-                if let Some(event) = placed { self.key(id, make(Act::Move, 0, event.spot), Some(event)); }
-                return;
+        if moves && button > 0 {
+            // Within one place of the terminal nothing moves.
+            if clicks.dragged.is_some() && last.is_some_and(|(_, last)| (last.x, last.y) == (mouse.x, mouse.y)) { return; }
+            clicks.last = Some((0, event));
+            if let Some(drag) = clicks.drag { return self.drag(id, drag, &event); }
+            clicks.from = last.map(|(_, last)| last).or(Some(event));
+            // The first one is about the place where the button went down.
+            let (button, event) = if clicks.dragged.is_some() { (button, event) } else {
+                let (button, from) = last.unwrap_or((0, event));
+                (button, Event { target: from.target, spot: from.spot, status: event.status.or(from.status), ..event })
             };
-            client.clicks.count = 0;
-            client.clicks.pending = None;
-            client.clicks.dragged = true;
-            // Past the edge of the window it is still about the pane where it began.
-            let event = placed.unwrap_or(Event { x: mouse.x, y: mouse.y, ..from });
-            match client.clicks.drag {
-                Some(drag) => self.drag(id, drag, &event),
-                None => self.key(id, make(Act::Drag, down, from.spot), Some(Event { target: from.target, spot: from.spot, ..event })),
-            }
+            clicks.dragged = Some(button);
+            if button > 0 { self.key(id, make(Act::Drag, button, event.spot), Some(event)); }
             return;
         }
-        // Some terminals do not say which button it was.
-        let released = mouse.released;
-        if released {
-            let Some((down, from)) = client.clicks.down.take() else { return };
-            (client.clicks.drag, client.clicks.edge) = (None, None);
-            let dragged = std::mem::take(&mut client.clicks.dragged);
-            let event = placed.unwrap_or(Event { x: mouse.x, y: mouse.y, released: true, ..from });
-            let act = if dragged { Act::DragEnd } else { Act::Up };
-            return self.key(id, make(act, down, event.spot), Some(event));
+        let is_press = !moves && !mouse.released;
+        clicks.last = Some((if is_press { button } else { 0 }, event));
+        let mut act = if moves { Act::Move } else if mouse.released { Act::Up } else { Act::Down };
+        let mut waits = false;
+        if is_press {
+            // A click right after another one with the same button belongs to it, wherever it is.
+            let again = clicks.click.is_some_and(|(known, time)| known == button && time.elapsed() < TOGETHER);
+            clicks.count = if again { clicks.count % 3 + 1 } else { 1 };
+            clicks.click = Some((button, Instant::now()));
+            act = [Act::Down, Act::SecondClick, Act::TripleClick][usize::from(clicks.count) - 1];
+            waits = clicks.count == 2;
+            clicks.pending = waits.then(|| (make(Act::DoubleClick, button, event.spot), event));
         }
-        let Some(event) = placed else { return };
-        let clicks = &mut client.clicks;
-        clicks.down = Some((button, event));
-        (clicks.dragged, clicks.drag) = (false, None);
-        let again = clicks.last.is_some_and(|(known, x, y, time)| (known, x, y) == (button, mouse.x, mouse.y) && time.elapsed() < TOGETHER);
-        clicks.count = if again { clicks.count % 3 + 1 } else { 1 };
-        clicks.last = Some((button, mouse.x, mouse.y, Instant::now()));
-        clicks.pending = None;
-        match clicks.count {
-            2 => {
-                clicks.pending = Some((make(Act::DoubleClick, button, event.spot), event));
-                let number = self.counted();
-                if let Some(client) = self.clients.get_mut(&id) { client.clicks.number = number; }
-                self.after(TOGETHER, Timer::Click(id, number));
-                self.key(id, make(Act::SecondClick, button, event.spot), Some(event));
-            }
-            3 => self.key(id, make(Act::TripleClick, button, event.spot), Some(event)),
-            _ => self.key(id, make(Act::Down, button, event.spot), Some(event)),
+        let ended = clicks.end();
+        if waits {
+            let number = self.counted();
+            if let Some(client) = self.clients.get_mut(&id) { client.clicks.number = number; }
+            self.after(TOGETHER, Timer::Click(id, number));
+        }
+        match ended {
+            Some(button) => self.key(id, make(Act::DragEnd, button, event.spot), Some(event)),
+            None => self.key(id, make(act, if moves { 0 } else { button }, event.spot), Some(event)),
         }
     }
 
     /// No third click came.
     pub fn click_over(&mut self, id: u32, number: u64) {
         let Some(client) = self.clients.get_mut(&id).filter(|client| client.clicks.number == number) else { return };
-        if let Some((key, event)) = client.clicks.pending.take() { self.key(id, key, Some(event)); }
+        let Some((mut key, event)) = client.clicks.pending.take() else { return };
+        // Someone who drags after the second click ends that here.
+        if let (Some(ended), Base::Mouse(_, button, spot)) = (client.clicks.end(), key.base) {
+            client.clicks.last = Some((button, event));
+            key.base = Base::Mouse(Act::DragEnd, ended, spot);
+        }
+        self.key(id, key, Some(event));
     }
 
     pub fn drag(&mut self, id: u32, drag: Drag, event: &Event) {
@@ -230,14 +243,16 @@ impl Server {
         let event = context.mouse?;
         let pane = event.target.pane.and_then(|pane| self.panes.get(&pane));
         let place = pane.and_then(|pane| event.in_pane(pane));
+        // A pane of a window that nobody sees can be as high as the terminal, and then the status line is in it.
+        let under = pane.filter(|_| event.status.is_some()).and_then(|pane| Event { status: None, window_x: event.x, window_y: event.y, ..event }.in_pane(pane));
         // The line under the mouse, also in a mode that shows another part of the text.
         let line = || {
             let (pane, (x, y)) = (pane?, place?);
             Some((x, match pane.mode() { Some(mode) => mode.line(pane, y)?, None => pane.line_glyphs(pane.history.lines.len() + y) }))
         };
         Some(match name {
-            "mouse_x" => event.status.map_or_else(|| place.map(|(x, _)| x), |_| Some(event.x))?.to_string(),
-            "mouse_y" => event.status.map_or_else(|| place.map(|(_, y)| y), Some)?.to_string(),
+            "mouse_x" => place.or(under).map(|(x, _)| x).or(event.status.map(|_| event.x))?.to_string(),
+            "mouse_y" => place.or(under).map(|(_, y)| y).or(event.status)?.to_string(),
             "mouse_pane" => format!("%{}", pane?.id),
             "mouse_status_line" => event.status?.to_string(),
             "mouse_status_range" => {

@@ -50,7 +50,7 @@ const ANSI_COLORS: [Color; 8] = [
     Color::rgb(180, 180, 180), // 7: white    7.97:1
 ];
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub struct Cell {
     pub ch: char,
     /// With `RAW` the undecodable byte that is here, and with `MARKED` the place of the marks
@@ -386,6 +386,8 @@ pub struct TermEmu {
     marks: Marks,
     wide_cells: bool,
     parser: Parser,
+    /// Where in the bytes of the last `feed` the sequence began that has not ended, if in them.
+    sequence_at: Option<usize>,
     /// An unfinished UTF-8 character.
     utf8: [u8; 4],
     utf8_len: usize,
@@ -533,6 +535,7 @@ impl TermEmu {
             marks: Marks::default(),
             wide_cells: false,
             parser: Parser::Text,
+            sequence_at: None,
             utf8: [0; 4],
             utf8_len: 0,
             string: Vec::new(),
@@ -723,12 +726,14 @@ impl TermEmu {
     pub fn feed(&mut self, bytes: &[u8]) {
         if !bytes.is_empty() { self.view_offset = 0; }
         let mut rest = bytes;
+        self.sequence_at = None;
         while let Some((&byte, after)) = rest.split_first() {
             let graphics = match self.parser {
                 Parser::Text if self.utf8_len == 0 => rest.iter().take_while(|b| matches!(b, b' '..=b'~')).count(),
                 _ => 0,
             };
             if graphics == 0 {
+                if byte == ESC && matches!(self.parser, Parser::Text) { self.sequence_at = Some(bytes.len() - rest.len()); }
                 self.feed_byte(byte);
                 rest = after;
             } else {
@@ -1220,8 +1225,8 @@ impl TermEmu {
             let after = &parameters[at + 1..];
             at += parts;
             match code {
-                // A link is no part of the look, and stays.
-                0 => self.pen = Pen { rare: Rare { link: before.0.link, ..NOTHING_RARE }, ..Pen::PLAIN },
+                // A link is no part of the look, and stays. The place is that of `before` until the end.
+                0 => self.pen = Pen { rare: Rare { link: before.0.link, ..NOTHING_RARE }, place: self.pen.place, ..Pen::PLAIN },
                 1 => self.pen.bold = true,
                 2 => self.pen.faint = true,
                 3 => self.pen.flags |= ITALIC,
@@ -1257,7 +1262,7 @@ impl TermEmu {
                         }
                         // The rest is the beginning of a color, or one of a kind that is
                         // not known, so nobody can say where it ends.
-                        (1, _) => return,
+                        (1, _) => break,
                         (3, &[5, index, ..]) => u8::try_from(index).ok().map(Ink::Indexed),
                         (5, &[2, r, g, b, ..]) | (6.., &[2, _, r, g, b, ..]) => Self::direct_color(r, g, b),
                         _ => None,
