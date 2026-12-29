@@ -343,14 +343,14 @@ impl Tree {
     pub fn at<T>(&mut self, name: &[u8], act: impl FnOnce(Entry<'_>) -> io::Result<T>) -> io::Result<T> {
         let (dir, base) = Self::split(name);
         let (parent, real) = self.step(dir)?;
-        if wall::stands() && wall::hides(&[real, b"/", base].concat(), false) {
+        if wall::stands() && wall::hides_both(&[real, b"/", base].concat()) {
             return Err(wall::nothing());
         }
         act(Entry { parent: Some(parent), name: path(base) })
     }
     pub fn status(&mut self, name: &[u8]) -> io::Result<bu_sys::Status> {
         let status = self.at(name, |entry| entry.status())?;
-        if wall::stands() && Look::from(status).is_folder() && self.hides(name, true) {
+        if wall::stands() && self.hides(name, Look::from(status).is_folder()) {
             return Err(wall::nothing());
         }
         Ok(status)

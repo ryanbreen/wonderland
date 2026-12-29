@@ -1,0 +1,2 @@
+ERROR: module is write only
+rsync error: syntax or usage error (code 1) at main.c(951) [sender=3.5.0]

@@ -247,7 +247,10 @@ fn talk(mut o: Options, known: Option<Known>, out: &Out, from: &mut In, say: &Ar
         let paths = begin::expand(&o, paths);
         let mut report = say.has_log().then(|| Report::of_server(&o, &a, true));
         send::run(&o, &a, out, from, say, report.as_mut(), &paths, names)?;
-        report.into_iter().for_each(|report| report.log_end(say));
+        if let Some(mut report) = report {
+            (report.stats.written, report.stats.read) = (out.wrote(), from.read());
+            report.log_end(say);
+        }
         return Ok(());
     }
     if let Some(Names::Here(name)) = &o.files_from {

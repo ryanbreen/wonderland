@@ -48,6 +48,10 @@ pub fn hides(way: &[u8], folder: bool) -> bool {
     let ask = |side| Ask { side, root: &wall.path, scope: None, dying: false, excluded: false };
     !name.is_empty() && [Side::Sender, Side::Receiver].into_iter().any(|side| !wall.rules.takes(&ask(side), name, folder))
 }
+/// The same where it is not known whether WAY is a folder.
+pub fn hides_both(way: &[u8]) -> bool {
+    hides(way, false) && hides(way, true)
+}
 /// The same for a folder that somebody names, with all on the way to it.
 pub fn hides_any(name: &[u8]) -> bool {
     let way = absolute(name);
@@ -125,7 +129,7 @@ fn go(name: &[u8], to: To, checked: bool) -> io::Result<Spot> {
             continue;
         }
         let way = [&spot.way()[..], b"/", &part].concat();
-        if hides(&way, false) {
+        if hides_both(&way) {
             return error(NOTHING);
         }
         let entry = Entry { parent: Some(spot.here()), name: crate::tree::path(&part) };
@@ -137,7 +141,7 @@ fn go(name: &[u8], to: To, checked: bool) -> io::Result<Spot> {
             old => old?,
         };
         match Look::from(old).kind() {
-            FOLDER if hides(&way, true) => return error(NOTHING),
+            kind if hides(&way, kind == FOLDER) => return error(NOTHING),
             LINK if !last || to != To::Name => {
                 let target = target(&entry, &old, &mut links, checked)?;
                 if target.starts_with(b"/") {

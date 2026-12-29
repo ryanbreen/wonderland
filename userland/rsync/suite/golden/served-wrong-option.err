@@ -1,0 +1,3 @@
+/work/wrong-option, line 3: refuse options: there is no option colour
+Failed to parse config file: /work/wrong-option
+rsync error: syntax or usage error (code 1) at options.c(1584) [Receiver=3.5.0]

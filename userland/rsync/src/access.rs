@@ -37,22 +37,24 @@ pub struct Peer {
     pub address: String,
     pub name: String,
 }
-pub const UNKNOWN: &str = "UNKNOWN";
+const UNKNOWN: &str = "UNKNOWN";
+/// The name of a client before somebody looks for it.
+pub const UNSOUGHT: &str = "UNDETERMINED";
 impl Peer {
     /// Somebody of whom no address is known.
     pub fn nobody() -> Self {
-        Self { ip: None, scope: 0, address: "0.0.0.0".into(), name: UNKNOWN.into() }
+        Self { ip: None, scope: 0, address: "0.0.0.0".into(), name: UNSOUGHT.into() }
     }
     pub fn new(address: std::net::SocketAddr) -> Self {
         let scope = if let std::net::SocketAddr::V6(six) = address { six.scope_id() } else { 0 };
         let ip = address.ip().to_canonical();
         let shown = if scope == 0 { ip.to_string() } else { format!("{ip}%{scope}") };
-        Self { ip: Some(ip), scope, address: shown, name: "UNDETERMINED".into() }
+        Self { ip: Some(ip), scope, address: shown, name: UNSOUGHT.into() }
     }
     /// Look for its name. That counts only if the name leads back to the address. Gives what is wrong with it.
     pub fn look_up(&mut self) -> Option<String> {
-        let ip = self.ip?;
         self.name = UNKNOWN.into();
+        let ip = self.ip?;
         let Some(name) = bu_dns::name_of(ip, PATIENCE) else {
             return Some(format!("name lookup failed for {}", self.address));
         };

@@ -521,9 +521,7 @@ impl Door<'_> {
         if conf.all.yes("proxy protocol") {
             self.through_proxy(&conf.all)?;
         }
-        if self.peer.ip.is_some() {
-            self.look_up(conf.all.yes("reverse lookup"));
-        }
+        self.look_up(conf.all.yes("reverse lookup"));
         self.log(&format!("connect from {}", self.who()));
         self.hello();
         let line = self.line()?;
@@ -597,7 +595,7 @@ impl Door<'_> {
     /// Let the client into MODULE, if it may, and talk with it there.
     fn enter(&mut self, module: &crate::conf::Module, version: i32, names: Option<Vec<u8>>, early: &[u8]) -> Step<u8> {
         let (name, values) = (Shown(&module.name).to_string(), &module.values);
-        if self.peer.ip.is_some() && self.peer.name == "UNDETERMINED" {
+        if self.peer.name == access::UNSOUGHT {
             self.look_up(values.yes("reverse lookup"));
         }
         let who = self.who();
