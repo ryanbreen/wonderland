@@ -147,7 +147,7 @@ the one that these cases were run from.
 | [htop](https://github.com/htop-dev/htop/releases) | 3.4.1 | same | htop 3.4.1-5 | 66 | `htop` |
 | [jq](https://github.com/jqlang/jq/releases) | 1.7.1 | same | jq 1.7.1-6+deb13u4 | 88 | `jq` |
 | [tcpdump](https://www.tcpdump.org/release/) | 4.99.5 | same | tcpdump 4.99.5-2 | 58 | `tcpdump` |
-| [tmux](https://github.com/tmux/tmux/releases) | 3.5a | same | tmux 3.5a-3 | 84 | `tmux` |
+| [tmux](https://github.com/tmux/tmux/releases) | 3.5a | same | tmux 3.5a-3 | 86 | `tmux` |
 | [xterm](https://invisible-island.net/xterm/xterm.log.html) | 398 | same | xterm 398-1 | 6 | `resize` |
 
 `zip`: Zip gave the expected output. UnZip read back archives that our `zip` made.
