@@ -1,0 +1,14 @@
+{
+  "entries": [
+    {
+      "path": "s",
+      "kind": "directory",
+      "mode": "0700"
+    },
+    {
+      "path": ".screenrc",
+      "kind": "file",
+      "text": "startup_message off\ndefflow off\ncaption always \"%3n %t%? on%?%F%= %-020= middle %=end\" \n"
+    }
+  ]
+}

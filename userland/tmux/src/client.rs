@@ -6,17 +6,10 @@ use crate::{
     prompt::Prompt,
     status::Line,
     terminal::{Screen, Terminal},
-    wire::{self, Fields, Frames, Kind},
+    wire::Kind,
 };
-use bu_sys::events::Interest;
-use std::{
-    io::{self, Write},
-    os::{fd::AsFd, unix::net::UnixStream},
-    time::Instant,
-};
-
-/// With so much waiting for it, a client gets nothing more that is no part of the screen.
-const MOST: usize = 1 << 24;
+use bu_mux::peer::Peer;
+use std::{os::unix::net::UnixStream, time::Instant};
 
 /// A message in the status line.
 pub struct Message {
@@ -29,15 +22,8 @@ pub struct Message {
 
 pub struct Client {
     pub id: u32,
-    pub stream: UnixStream,
-    pub frames: Frames,
+    pub peer: Peer,
     pub greeted: bool,
-    /// What waits for the client to read it.
-    waiting: Vec<u8>,
-    writes: bool,
-    /// So many bytes went to its terminal that it has not shown yet.
-    pub unshown: usize,
-    pub written: u64,
     pub name: String,
     pub term: String,
     pub tty: String,
@@ -114,7 +100,7 @@ pub struct Client {
 impl Client {
     pub fn new(id: u32, stream: UnixStream, uid: u32) -> Self {
         Self {
-            id, stream, uid, frames: Frames::default(), greeted: false, waiting: Vec::new(), writes: false, unshown: 0, written: 0,
+            id, peer: Peer::new(stream), uid, greeted: false,
             name: String::new(), term: String::new(), tty: String::new(), cwd: String::new(), pid: 0, user: String::new(),
             environment: Environment::default(), width: 80, height: 24, has_size: false, busy: false, cell: (0, 0), features: String::new(), utf8: false, control: false,
             quiet: false, has_terminal: false, force_256: false, terminal: Terminal::default(), session: None, last_session: None,
@@ -140,20 +126,10 @@ impl Client {
         self.cell = (pixels.0 / self.width as u32, pixels.1 / self.height as u32);
     }
 
-    pub fn has_waiting(&self) -> bool { !self.waiting.is_empty() }
-
-    pub fn send(&mut self, kind: Kind, body: &[u8]) {
-        self.waiting.extend_from_slice(&wire::frame(kind, body));
-        if kind == Kind::Output {
-            self.unshown += body.len();
-            self.written += body.len() as u64;
-        }
-    }
+    pub fn send(&mut self, kind: Kind, body: &[u8]) { self.peer.send(kind, body); }
 
     /// Text for its standard output.
-    pub fn print(&mut self, text: &[u8]) {
-        for part in text.chunks(1 << 20) { self.send(Kind::Print, part); }
-    }
+    pub fn print(&mut self, text: &[u8]) { self.peer.print(text); }
 
     /// Text for its standard error output.
     pub fn complain(&mut self, message: &str) {
@@ -164,40 +140,14 @@ impl Client {
 
     /// Bytes for its terminal that are no part of the screen. One that is far behind misses them.
     pub fn send_raw(&mut self, bytes: &[u8]) {
-        if self.session.is_some() && !self.stopped && !self.locked && self.waiting.len() <= MOST { self.send(Kind::Output, bytes); }
-    }
-
-    /// Give it what it can take now.
-    pub fn flush(&mut self) -> io::Result<()> {
-        while !self.waiting.is_empty() {
-            match (&self.stream).write(&self.waiting) {
-                Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
-                Ok(count) => { self.waiting.drain(..count); }
-                Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-                Err(error) => return Err(error),
-            }
-        }
-        Ok(())
-    }
-
-    /// Whether it waits for more or less than before.
-    pub fn watch(&mut self, poller: &mut bu_sys::events::Poller, token: u64) {
-        let writes = !self.waiting.is_empty();
-        if writes != self.writes {
-            self.writes = writes;
-            let _ = poller.change(self.stream.as_fd(), token, if writes { Interest::Both } else { Interest::Read });
-        }
+        if self.session.is_some() && !self.stopped && !self.locked { self.peer.offer(bytes); }
     }
 
     /// Say that it is to end.
     pub fn end(&mut self, message: &str) {
         if self.ending { return; }
         self.ending = true;
-        let mut body = Fields::default();
-        body.number(self.status);
-        body.put(message.as_bytes());
-        self.send(Kind::Exit, &body.0);
+        self.peer.exit(self.status, message.as_bytes());
     }
 
     /// Give its terminal back.
@@ -219,7 +169,7 @@ impl Client {
 
 /// The keys of the terminal's own entry, and `user-keys`.
 pub fn known_keys(server: &Server, terminal: &Terminal) -> Vec<(Vec<u8>, Key)> {
-    let mut all = terminal.keys();
+    let mut all = crate::terminal::keys(terminal);
     for (at, text) in server.array(Default::default(), "user-keys") {
         let bytes = crate::text::to_bytes(&text);
         if !bytes.is_empty() { all.push((bytes, Key::new(crate::keys::Base::User(at as u16)))); }

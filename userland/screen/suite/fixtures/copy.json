@@ -1,0 +1,19 @@
+{
+  "entries": [
+    {
+      "path": "s",
+      "kind": "directory",
+      "mode": "0700"
+    },
+    {
+      "path": ".screenrc",
+      "kind": "file",
+      "text": "startup_message off\ndefflow off\nmsgminwait 0\nhardstatus alwayslastline \"%w\"\nscreen /bin/sh run\n"
+    },
+    {
+      "path": "run",
+      "kind": "file",
+      "text": "stty -echo\nseq 60\necho alpha beta gamma\necho delta epsilon zeta\necho eta theta iota\nprintf \"\\033[23;80H\"\nstty echo; exec cat\n"
+    }
+  ]
+}

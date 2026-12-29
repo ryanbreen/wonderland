@@ -1,0 +1,24 @@
+{
+  "entries": [
+    {
+      "path": "s",
+      "kind": "directory",
+      "mode": "0700"
+    },
+    {
+      "path": ".screenrc",
+      "kind": "file",
+      "text": "startup_message off\ndefflow off\nmsgminwait 0\nhardstatus alwayslastline \"%w\"\n"
+    },
+    {
+      "path": "conf",
+      "kind": "file",
+      "text": "startup_message off\ndefflow off\nmsgminwait 0\nhardstatus alwayslastline \"%w\"\nscreen /bin/sh run\n"
+    },
+    {
+      "path": "run",
+      "kind": "file",
+      "text": "printf '\\033kbuild\\033\\\\'\nprintf '\\033]0;outer\\007'\nsleep 0.2\nscreen -Q title; echo\nscreen -X title 'two words'\nscreen -Q title; echo\nscreen -X dynamictitle off\nprintf '\\033kignored\\033\\\\'\nsleep 0.2\nscreen -Q title; echo\nprintf '\\033[23;1H-- end --'\nread -r _\n"
+    }
+  ]
+}

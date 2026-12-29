@@ -1,0 +1,24 @@
+{
+  "entries": [
+    {
+      "path": "s",
+      "kind": "directory",
+      "mode": "0700"
+    },
+    {
+      "path": ".screenrc",
+      "kind": "file",
+      "text": "startup_message off\ndefflow off\nmsgminwait 0\nhardstatus alwayslastline \"%w\"\n"
+    },
+    {
+      "path": "conf",
+      "kind": "file",
+      "text": "startup_message off\ndefflow off\nmsgminwait 0\nhardstatus alwayslastline \"%w\"\nscreen /bin/sh run\n"
+    },
+    {
+      "path": "run",
+      "kind": "file",
+      "text": "printf '\\033[1mbold\\033[0m \\033[4munder\\033[0m \\033[7mreverse\\033[0m \\033[3mstandout\\033[0m \\033[5mblink\\033[0m\\r\\n'\nprintf '\\033[31mred\\033[42mon green\\033[0m \\033[38;5;208morange\\033[48;5;19mon blue\\033[0m \\033[95mbright\\033[0m\\r\\n'\nprintf '\\033(0lqqk\\r\\nx  x\\r\\nmqqj\\033(B\\r\\n'\nprintf 'keep this\\033[5D\\033[K\\r\\n12345\\033[3D\\033[@\\033[P\\033[4hin\\033[4l\\r\\n'\nprintf '\\033[10;14r\\033[10;1Ha\\r\\nb\\r\\nc\\r\\nd\\r\\ne\\r\\nf\\033M\\033[r\\033[16;1Hbelow\\r\\n'\nprintf '\\033[23;1H-- end --'\nread -r _\n"
+    }
+  ]
+}

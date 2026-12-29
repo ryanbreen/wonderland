@@ -87,6 +87,16 @@ pub enum Notice {
     Outside(Vec<u8>),
     /// The history is to go (ED 3).
     ForgetHistory,
+    /// From here on, what only screen's terminal has: a message for the terminals that show the window (PM), or
+    /// for all of them (`ESC !`).
+    Message(Vec<u8>),
+    Global(Vec<u8>),
+    /// A bell to be seen (`ESC g`).
+    Flash,
+    /// A command (OSC 83).
+    Command(Vec<u8>),
+    /// Another size of the window in columns and rows (XTWINOPS 8, DECCOLM).
+    Resize(usize, usize),
 }
 
 /// The main screen, which is also there behind the alternate one.
@@ -113,6 +123,10 @@ pub(super) struct Pane {
     pub keeps_cleared: bool,
     /// How keys with modifiers are told (XTMODKEYS 4): 0, 1, or 2.
     pub key_mode: u8,
+    /// It answers and obeys as screen's terminal does (`screen.rs`), and not as tmux's.
+    pub is_screen: bool,
+    /// Erased places have the usual background, and not that of the pen.
+    pub erases_plain: bool,
 }
 
 /// Rows of a screen, each as far as something is in it.
@@ -145,7 +159,7 @@ impl Pane {
     pub fn new() -> Self {
         Self {
             left: Rows::default(), notices: Vec::new(), rares: vec![Rare::default()], places: BTreeMap::new(), links: Vec::new(), link_places: BTreeMap::new(),
-            colors: [None; 2], outside: [None; 2], alternate_allowed: true, keeps_cleared: true, key_mode: 0,
+            colors: [None; 2], outside: [None; 2], alternate_allowed: true, keeps_cleared: true, key_mode: 0, is_screen: false, erases_plain: false,
         }
     }
 
@@ -482,7 +496,9 @@ impl TermEmu {
         if self.alternate { return; }
         let Some(pane) = self.pane.as_mut().filter(|pane| pane.keeps_cleared) else { return };
         let last = self.cells.chunks_exact(self.cols).rposition(|row| !used(row).is_empty());
-        for row in self.cells.chunks_exact(self.cols).take(last.map_or(0, |last| last + 1)) {
+        // Screen keeps the empty rows at the end too.
+        let count = if pane.is_screen { self.rows } else { last.map_or(0, |last| last + 1) };
+        for row in self.cells.chunks_exact(self.cols).take(count) {
             pane.left.push(used(row));
         }
     }

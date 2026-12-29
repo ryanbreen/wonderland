@@ -963,6 +963,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-mux"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-locale",
+ "bu-sys",
+ "bu-terminfo",
+ "libvt",
+]
+
+[[package]]
 name = "bu-netcfg"
 version = "0.1.0"
 dependencies = [
@@ -5139,6 +5150,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "screen"
+version = "0.1.0"
+dependencies = [
+ "bu-crypt",
+ "bu-diag",
+ "bu-mux",
+ "bu-proc",
+ "bu-sys",
+ "bu-terminfo",
+ "bu-time",
+ "libvt",
+]
+
+[[package]]
 name = "script"
 version = "0.1.5"
 dependencies = [
@@ -6110,6 +6135,7 @@ dependencies = [
  "bu-diag",
  "bu-glob",
  "bu-locale",
+ "bu-mux",
  "bu-proc",
  "bu-regex",
  "bu-sys",

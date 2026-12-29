@@ -14,7 +14,6 @@ mod copy;
 mod draw;
 mod format;
 mod front;
-mod history;
 mod input;
 mod jobs;
 mod keys;
@@ -36,6 +35,7 @@ mod terminal;
 mod text;
 mod wire;
 
+use bu_mux::history;
 use std::{ffi::OsString, process::ExitCode};
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode { front::main(argv) }

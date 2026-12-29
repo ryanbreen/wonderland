@@ -592,7 +592,7 @@ impl Server {
             "client_user" => client.user.clone(),
             "client_utf8" => truth(client.utf8),
             "client_width" if client.session.is_some() => client.width.to_string(),
-            "client_written" => client.written.to_string(),
+            "client_written" => client.peer.written.to_string(),
             _ => return None,
         })
     }
