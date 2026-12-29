@@ -30,7 +30,7 @@ mod trust;
 
 use bu_sys::signal::{self, Sigaction};
 use link::{From, In, Out, Stop, To};
-use options::{Delete, Names, Options};
+use options::{Names, Options};
 use report::Report;
 use say::{Quit, Say, Shown, LIKE};
 use std::{

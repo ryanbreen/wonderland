@@ -221,9 +221,6 @@ impl Out {
     pub fn bulk(&self) -> Result<(), Quit> {
         if lock(&self.0.waiting).bytes.len() >= PART { self.flush() } else { Ok(()) }
     }
-    pub fn has_more_than(&self, n: usize) -> bool {
-        lock(&self.0.waiting).bytes.len() > n
-    }
     pub fn flush(&self) -> Result<(), Quit> {
         let mut to = lock(&self.0.to);
         let bytes = {
@@ -433,23 +430,6 @@ impl In {
     fn fail<T>(&mut self, quit: Quit) -> Read<T> {
         self.failed.get_or_insert(quit);
         Err(Fault { at: self.taken, what: String::new() })
-    }
-    /// Whether bytes are there, without waiting.
-    pub fn ready(&mut self) -> bool {
-        if self.at < self.bytes.len() {
-            return true;
-        }
-        match &self.from {
-            From::Thread(from, _) => match from.try_recv() {
-                Ok(bytes) => {
-                    self.arrived(bytes);
-                    true
-                }
-                Err(std::sync::mpsc::TryRecvError::Empty) => false,
-                Err(_) => true,
-            },
-            From::File(file) => bu_sys::terminal::poll_inputs(&[file.as_fd()], 0).map_or(true, |ready| ready[0]),
-        }
     }
     fn arrived(&mut self, bytes: Vec<u8>) {
         self.received += bytes.len() as u64;

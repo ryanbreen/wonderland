@@ -1,11 +1,8 @@
 //! What --info can turn on and off, and what -v stands for.
 
 pub const BACKUP: usize = 0;
-pub const COPY: usize = 1;
 pub const DEL: usize = 2;
 pub const FLIST: usize = 3;
-pub const MISC: usize = 4;
-pub const MOUNT: usize = 5;
 pub const NAME: usize = 6;
 pub const NONREG: usize = 7;
 pub const PROGRESS: usize = 8;

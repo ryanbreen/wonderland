@@ -1,7 +1,7 @@
 //! The other computer: how it is named, how its rsync is started, and which arguments that one gets.
 use crate::{
     link::{From, To},
-    options::{Delete, Errors, Names, Options, Other},
+    options::{Delete, Errors, Names, Options},
     say::{Quit, Say},
 };
 use bu_rsync::plan::can;

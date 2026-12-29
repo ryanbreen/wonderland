@@ -108,7 +108,7 @@ pub struct Receiver<'a> {
     groups: Map,
     unpacker: Unpacker,
     /// The folders whose own lists are still to come.
-    folders: Vec<Option<(Vec<u8>, File, Option<Extra>)>>,
+    folders: Vec<Option<Announced>>,
     parts: bool,
     count: usize,
     more: bool,
@@ -117,6 +117,8 @@ pub struct Receiver<'a> {
     literal: u64,
     bytes: Vec<u8>,
 }
+/// The name of a folder, and what the list ahead said of it.
+type Announced = (Vec<u8>, File, Option<Extra>);
 /// The file that is being written.
 struct Target {
     file: std::fs::File,
@@ -639,8 +641,8 @@ impl<'a> Receiver<'a> {
 
     /// Take the data of a file, and put it in its place. Gives the sum, and the mode that it has.
     fn data(&mut self, item: &Item, name: &[u8], file: &File, extra: &Extra, from: &mut In) -> Result<(Vec<u8>, u32), Quit> {
-        let (o, a) = (self.o, self.a);
-        let head = from.get(|r| Head::read(r))?;
+        let o = self.o;
+        let head = from.get(Head::read)?;
         let again = self.again.contains(&item.index);
         let in_place = o.inplace;
         let old = if head.count > 0 { self.old(item, name) } else { Err(io::ErrorKind::NotFound.into()) };

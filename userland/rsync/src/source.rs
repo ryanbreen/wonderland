@@ -749,7 +749,7 @@ impl<'a> Source<'a> {
         self.waiting += files.items.len();
         let mut pending: Vec<Pending> = Vec::new();
         let mut numbers = files.numbers(self.folders).into_iter();
-        for (i, file) in files.items.iter().enumerate() {
+        for file in &files.items {
             (self.listed)(file);
             self.size += if file.is_file() || file.is_link() { file.size.max(0) as u64 } else { 0 };
             if !file.is_folder() {

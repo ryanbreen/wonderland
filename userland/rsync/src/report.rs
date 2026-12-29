@@ -3,7 +3,7 @@ use crate::{
     files::File,
     human::{human, human_part},
     info,
-    options::{Delete, Options},
+    options::Options,
     say::Say,
     time,
 };
@@ -354,7 +354,7 @@ impl Report {
             b'M' => time::local(file.map_or(0, |file| file.time), '-').into_bytes(),
             b't' => time::local(time::now(), ' ').into_bytes(),
             b'p' => std::process::id().to_string().into_bytes(),
-            b'B' => permissions(file.map_or(0, |file| file.mode))[1..].as_bytes().to_vec(),
+            b'B' => permissions(file.map_or(0, |file| file.mode)).as_bytes()[1..].to_vec(),
             b'U' => file.filter(|_| self.owners.0).map_or(0, |file| file.uid).to_string().into_bytes(),
             b'G' if !self.owners.1 => b"DEFAULT".to_vec(),
             b'G' => file.map_or(0, |file| file.gid).to_string().into_bytes(),
@@ -550,11 +550,6 @@ impl Stats {
         }
     }
 }
-/// Whether deletions are said at all, which older protocols do in words of the server.
-pub fn deletes(o: &Options) -> bool {
-    o.delete != Delete::No || o.delete_missing
-}
-
 /// The type and the permissions, as ls(1) writes them.
 pub fn permissions(mode: u32) -> String {
     let kind = match mode & list::KIND {

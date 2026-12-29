@@ -469,12 +469,12 @@ impl<'a> Place<'a> {
             let target = if file.is_link() { &extra.target[..] } else { b"" };
             return self.tree_at(name, |entry| {
                 let mut made = entry.create_new(mode)?;
-                io::Write::write_all(&mut made, &target)
+                io::Write::write_all(&mut made, target)
             });
         }
         if file.is_link() {
             let target = &extra.target;
-            return self.tree_at(name, |entry| entry.symlink(bu_sys::os_str(&target)));
+            return self.tree_at(name, |entry| entry.symlink(bu_sys::os_str(target)));
         }
         let device = if file.is_device() { attrs::device_number(extra.device) } else { 0 };
         let mode = file.kind() | self.mode(name, file, None) & 0o777;

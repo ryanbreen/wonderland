@@ -14,8 +14,6 @@ pub mod mark {
     /// The same name came before. This one only takes its place in the count.
     pub const DOUBLE: u16 = 4;
     pub const SUM: u16 = 8;
-    /// The receiver has told that it is there.
-    pub const THERE: u16 = 16;
     /// The first of several hard links.
     pub const FIRST: u16 = 32;
     /// Its data was sent once.

@@ -432,7 +432,7 @@ impl Sender<'_, '_> {
             }
             return Ok(());
         }
-        let head = from.get(|r| Head::read(r))?;
+        let head = from.get(Head::read)?;
         // What is only added to an old file is not compared, but for a second time.
         let adds = o.append > 0 && !file.has(mark::SENT);
         if adds {
@@ -443,7 +443,7 @@ impl Sender<'_, '_> {
         let sums_size = from.read() - start.1;
         let root = &mut self.source.roots[usize::from(file.root)];
         let opened = source::open(&mut root.tree, &name, o).and_then(|file| {
-            let size = file.metadata().map(|m| attrs::Look::from(m));
+            let size = file.metadata().map(attrs::Look::from);
             size.map(|look| (file, look))
         });
         let (mut data, look) = match opened {

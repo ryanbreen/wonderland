@@ -350,9 +350,9 @@ impl Rules {
     /// The rules of --exclude-from and --include-from, or `.` in a rule.
     pub fn file(&mut self, name: &[u8], way: Way, nul: bool) -> Result<(), Quit> {
         let mut reading = Reading { nul, ..Self::plain() };
-        self.from_file(name, way, &mut reading)
+        self.read_file(name, way, &mut reading)
     }
-    fn from_file(&mut self, name: &[u8], way: Way, reading: &mut Reading<'_>) -> Result<(), Quit> {
+    fn read_file(&mut self, name: &[u8], way: Way, reading: &mut Reading<'_>) -> Result<(), Quit> {
         let mut text = Vec::new();
         let result = match name {
             b"-" => io::stdin().read_to_end(&mut text),
@@ -520,7 +520,7 @@ impl Rules {
                 }
                 _ => pattern.to_vec(),
             };
-            self.from_file(&joined, Way::Filter, &mut inner)?;
+            self.read_file(&joined, Way::Filter, &mut inner)?;
             reading.cleared |= inner.cleared;
             return Ok(());
         }

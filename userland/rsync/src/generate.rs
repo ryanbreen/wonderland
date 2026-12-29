@@ -218,7 +218,7 @@ fn generate<'a>(
         };
         let wrong = match known {
             Ok(true) => None,
-            Err(e) if e.kind() == io::ErrorKind::NotFound && !(place.tree.empty && !temp.starts_with(b"/")) => Some(("does not exist", "main.c(1056)")),
+            Err(e) if e.kind() == io::ErrorKind::NotFound && (!place.tree.empty || temp.starts_with(b"/")) => Some(("does not exist", "main.c(1056)")),
             Err(e) if e.kind() != io::ErrorKind::NotADirectory => None,
             _ => Some(("is not a directory", "main.c(1052)")),
         };
@@ -505,9 +505,7 @@ impl Generator<'_> {
                 }
             }
             Event::End(result) => {
-                if let Err(quit) = result {
-                    return Err(quit);
-                }
+                result?;
                 self.ended = Some(Ok(()));
             }
         }
@@ -916,33 +914,33 @@ impl Generator<'_> {
             Err(_) if is_below(&self.refused, name) => None,
             Err(e) => {
                 self.place.failed("recv_generator: failed to stat", &here, &e);
-                return self.leave(index, extra);
+                return self.leave(extra);
             }
         };
         let skips = o.info[info::SKIP];
         if is_below(&self.blocked, name) {
             if file.is_file() {
                 self.place.failed("recv_generator: failed to stat", &here, &io::Error::from_raw_os_error(20));
-                return self.leave(index, extra);
+                return self.leave(extra);
             }
         } else if o.existing && look.is_none() {
             if skips > 0 {
                 self.say.line(format_args!("not creating new file \"{}\"", Shown(name)));
             }
-            return self.leave(index, extra);
+            return self.leave(extra);
         }
         if let (true, Some(look)) = (o.ignore_existing, &look) {
             if skips > 0 {
                 let why = if skips > 1 { self.why(&here, file, extra, look, files) } else { "" };
                 self.say.line(format_args!("{} exists{why}", Shown(name)));
             }
-            return self.leave(index, extra);
+            return self.leave(extra);
         }
         if !takes {
             if o.info[info::NONREG] > 0 {
                 self.say.line(format_args!("skipping non-regular file \"{}\"", Shown(name)));
             }
-            return self.leave(index, extra);
+            return self.leave(extra);
         }
         // Once one name of a file is right, or its data is on the way, this is the way for the others, whatever
         // they are now.
@@ -956,7 +954,7 @@ impl Generator<'_> {
                     if skips > 0 {
                         self.say.line(format_args!("{} is {what}", Shown(name)));
                     }
-                    return self.leave(index, extra);
+                    return self.leave(extra);
                 }
             }
             let newer = |look: &Look| look.is_file() && look.time.saturating_add(o.window) > file.time;
@@ -964,7 +962,7 @@ impl Generator<'_> {
                 if skips > 0 {
                     self.say.line(format_args!("{} is newer", Shown(name)));
                 }
-                return self.leave(index, extra);
+                return self.leave(extra);
             }
         }
         if let Some(old) = look.filter(|look| look.is_folder()) {
@@ -975,7 +973,7 @@ impl Generator<'_> {
                 _ => "special file",
             };
             if !self.make_way(&here, &old, what, name)? {
-                return self.leave(index, extra);
+                return self.leave(extra);
             }
             look = None;
         }
@@ -1501,10 +1499,9 @@ impl Generator<'_> {
         self.ask(index, &name, file, &extra, look.as_ref(), found.as_ref(), true)
     }
     /// Nothing is done for a file. If others wait for it, they have to go on without it.
-    fn leave(&mut self, index: i32, extra: &Extra) -> Result<(), Quit> {
+    fn leave(&mut self, extra: &Extra) -> Result<(), Quit> {
         let Some(group) = extra.link.filter(|_| self.o.hard_links).and_then(|link| self.links.get_mut(&link)) else { return Ok(()) };
         group.left = group.left.saturating_sub(1);
-        let _ = index;
         if group.left == 0 && group.done.is_none() && !group.asked {
             if let Some(next) = group.waiting.pop() {
                 return self.next_of_group(next);
@@ -1606,6 +1603,7 @@ impl Generator<'_> {
         }
     }
     /// Make NAME a hard link to DONE.
+    #[allow(clippy::too_many_arguments)]
     fn link_to(
         &mut self, (first, done): (i32, &[u8]), index: i32, name: &[u8], file: &File, extra: &Extra, look: Option<Look>, found: Option<Found>,
         waited: bool,
