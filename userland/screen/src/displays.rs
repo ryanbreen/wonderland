@@ -42,7 +42,7 @@ impl Hello {
         let _pixels = (fields.number()?, fields.number()?);
         let mut given = || fields.text().map(|word| word.strip_prefix('=').map(str::to_owned));
         let (pick, escape) = (given()?, given()?);
-        let modes = front::modes_from_bytes(fields.bytes()?);
+        let modes = fields.modes();
         let words = (0..fields.number()?).map(|_| fields.text()).collect::<Option<_>>()?;
         Some(Self { task, flags, term, tty, folder, size, pick, escape, modes, words })
     }
@@ -140,10 +140,11 @@ impl Session {
         let now = Instant::now();
         let mut display = Display {
             id, peer: visitor.peer, user, tty: hello.tty.clone(), term: hello.term.clone(), modes: hello.modes, terminal, hard, utf8, w, h,
-            shown: None, spare: Vec::new(), dirty: true, drawn: now, busy: false, draw_due: false, layout, layout_number, other, message: None, later: Default::default(),
+            shown: None, spare: Vec::new(), seen: None, dirty: true, drawn: now, busy: false, draw_due: false, layout, layout_number, other, message: None, later: Default::default(),
             last_message: String::new(), keys: Keys::default(), hard_shown: String::new(), status_due: None, stopped: !self.ready, held: false, blanker: None, mouse: self.settings.mouse,
             mouse_now: 0, ending: false, typed_at: now, pressed: None, scrolled: None, pending: None,
         };
+        display.peer.terminal_was(display.modes, None);
         display.peer.send(Kind::Attach, b"");
         // Nothing is shown before the password is right.
         let password = self.settings.password.clone().filter(|_| self.ready);
@@ -249,7 +250,8 @@ impl Session {
         let was_there = self.displays.get(&id).is_some_and(|display| !display.ending);
         if was_there { self.detach(id, Leave::HungUp); }
         let Some(display) = self.displays.remove(&id) else { return };
-        let _ = self.poller.remove(display.peer.stream.as_fd());
+        display.peer.close(&mut self.poller, &mut self.partings);
+        if !self.partings.is_empty() { self.after(bu_mux::direct::PARTING, Timer::Nothing); }
         self.mark_socket();
         if was_there && !self.settings.autodetach { self.leave(); }
     }
@@ -268,6 +270,7 @@ impl Session {
     pub fn came_back(&mut self, id: Id) {
         if !self.ready { return; }
         let Some(display) = self.displays.get_mut(&id).filter(|display| display.pending.is_none()) else { return };
+        if !display.peer.is_back() { return; }
         display.stopped = false;
         display.enter();
         display.dirty = true;

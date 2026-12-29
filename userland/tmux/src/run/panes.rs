@@ -45,6 +45,7 @@ impl Server {
             self.select_pane(id);
             state.moved.set(Some(Target { pane: Some(id), ..target }));
         }
+        self.layout_changed(window);
         if zooms { self.zoom(if command.has('d') { beside } else { id }); }
         self.redraw_window(window);
         self.print_place(command, state, Target { pane: Some(id), ..target }, PLACE);
@@ -87,13 +88,14 @@ impl Server {
                 state.moved.set(Some(self.target_of(session)));
             }
         }
+        if let Some(window) = to.window { self.layout_changed(window); }
         Ok(())
     }
 
     /// Take a pane out of its window. A window without panes goes.
     fn release(&mut self, id: u32) {
         let Some(window) = self.panes.get(&id).map(|pane| pane.window) else { return };
-        if self.windows.get(&window).is_some_and(|window| window.panes.len() > 1) { return self.take_pane(id); }
+        if self.windows.get(&window).is_some_and(|window| window.panes.len() > 1) { return self.take_pane(id, true); }
         if let Some(window) = self.windows.get_mut(&window) { window.panes.clear(); }
         self.kill_window(window);
     }
@@ -126,14 +128,15 @@ impl Server {
             return Ok(());
         }
         let size = self.windows.get(&old).map(|window| (window.w, window.h)).unwrap_or((80, 24));
-        self.take_pane(id);
+        self.take_pane(id, true);
         let title = self.first_name(id);
         let window = self.window_with(id, size, &title);
+        let index = self.join(session, window, slot)?;
         match name {
             Some(name) => self.keep_name(window, &name),
             None => self.after(std::time::Duration::from_millis(100), crate::queue::Timer::Rename(window)),
         }
-        let index = self.link(session, window, slot)?;
+        self.tell_linked(session, index);
         if !command.has('d') {
             self.select_window(session, index);
             state.moved.set(Some(self.target_of(session)));
@@ -277,7 +280,7 @@ impl Server {
             if let Some(event) = state.mouse {
                 let Some(client) = self.clients.get_mut(&event.client) else { return Ok(()) };
                 // From where the button went down.
-                let Some((_, from)) = client.clicks.down else { return Ok(()) };
+                let Some(from) = client.clicks.from else { return Ok(()) };
                 let drag = Drag::Border(from.window_x, from.window_y);
                 client.clicks.drag = Some(drag);
                 self.drag(event.client, drag, &event);

@@ -250,7 +250,8 @@ fn random(goldens: &mut Goldens, actual: &[u8]) -> Result<(), String> {
 }
 
 /// Expand only explicitly requested numeric fields. Delimiters and
-/// surrounding bytes must still compare exactly.
+/// surrounding bytes must still compare exactly. A field with a point after it in the
+/// golden, as in `{time}.{time}`, takes no fraction itself.
 ///
 /// `{rate}` accepts the speed of a transfer, a number with the spaces that align
 /// it and its unit, and `{spent}` a number of seconds with the spaces after it.
@@ -279,7 +280,11 @@ fn times(expected: &[u8], actual: &[u8]) -> Result<Vec<u8>, String> {
         if len == lead {
             return Err("expected unsigned time".into());
         }
-        if value.get(len) == Some(&b'.') && value.get(len + 1).is_some_and(u8::is_ascii_digit) {
+        let whole = rest[n + key.len()..].starts_with(b".");
+        let fraction = value[len..]
+            .strip_prefix(b".")
+            .is_some_and(|v| digits(v) > 0);
+        if fraction && !whole {
             len += 1 + digits(&value[len + 1..]);
         }
         if key == b"{rate}" {
@@ -362,6 +367,19 @@ mod tests {
         }
         let slow = b"100% --.-K=0s\n";
         assert!(times(golden, slow).is_err());
+    }
+
+    #[test]
+    fn a_fraction_can_have_its_own_field() {
+        let golden = b"{time}:{time}.{time}+00:00\n";
+        assert_eq!(
+            times(golden, b"04:05.633+00:00\n").unwrap(),
+            b"04:05.633+00:00\n"
+        );
+        assert_ne!(
+            times(golden, b"04:05+00:00\n").unwrap_or_default(),
+            b"04:05+00:00\n"
+        );
     }
 
     #[test]

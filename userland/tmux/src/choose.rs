@@ -15,6 +15,9 @@ use crate::{
 };
 use std::collections::BTreeSet;
 
+mod about;
+mod customize;
+
 pub const BUFFER_FORMAT: &str = "#{t/p:buffer_created}: #{buffer_sample}";
 pub const CLIENT_FORMAT: &str = "#{t/p:client_activity}: session #{session_name}";
 pub const TREE_FORMAT: &str = "#{?pane_format,#{?pane_marked,#[reverse],}#{pane_current_command}#{?pane_active,*,}#{?pane_marked,M,}\
@@ -30,6 +33,8 @@ pub enum What {
     Tree,
     Buffers,
     Clients,
+    /// Options and keys, for `customize-mode`.
+    Custom,
 }
 
 impl What {
@@ -38,6 +43,7 @@ impl What {
             Self::Tree => &["index", "name", "time"],
             Self::Buffers => &["time", "name", "size"],
             Self::Clients => &["name", "size", "creation", "activity"],
+            Self::Custom => &["name"],
         }
     }
 }
@@ -49,12 +55,19 @@ enum Thing {
     Pane(u32, u32, u32),
     Buffer(String),
     Client(u32),
+    /// The options of one kind, and one of them, or a part of one that is a list.
+    Group(u8),
+    Setting(u8, String, Option<u32>),
+    /// A key table, and a key in it, or something about the key.
+    Table(String),
+    Key(String, Key, Option<u8>),
 }
 
 struct Node {
     thing: Thing,
     name: String,
-    text: String,
+    /// What stands after the name, if anything does.
+    text: Option<String>,
     inside: Vec<Node>,
 }
 
@@ -66,6 +79,10 @@ pub enum Ask {
     Kill,
     KillTagged,
     Command,
+    /// The value for an option in this kind of place, and whether for all of them, or for a part of a key.
+    Set(u8, bool),
+    /// Whether something goes, or is as at first, and whether all that is tagged.
+    Drop(bool, bool),
 }
 
 pub struct Choose {
@@ -74,15 +91,21 @@ pub struct Choose {
     /// What is shown: each with the lines in front of it.
     lines: Vec<(Thing, String)>,
     selected: Option<Thing>,
+    /// What a prompt is about.
+    asked: Option<Thing>,
     top: usize,
     open: BTreeSet<Thing>,
     tagged: BTreeSet<Thing>,
     sort: usize,
     reversed: bool,
+    /// Options that nothing here sets for itself are left out.
+    hides: bool,
     filter: String,
     /// The filter would leave nothing, so it does not count.
     unfiltered: bool,
     search: String,
+    /// The last search went up, so the next goes there too.
+    backwards: bool,
     preview: bool,
     /// How far the previews are moved.
     moved: isize,
@@ -131,15 +154,15 @@ impl Node {
 }
 
 /// How many of the rows are for the list, with a preview below it or not.
-fn list_rows(count: usize, h: usize, preview: bool) -> usize {
+fn list_rows(what: What, count: usize, h: usize, preview: bool) -> usize {
     if !preview { return h; }
     let rows = h / 3 * 2;
-    let rows = if rows > count { h / 2 } else { rows };
+    let rows = if what == What::Custom { h.saturating_sub(12) } else if rows > count { h / 2 } else { rows };
     if rows < 10 || h - rows < 3 { h } else { rows }
 }
 
 impl Choose {
-    pub fn name(&self) -> &'static str { match self.what { What::Tree => "tree-mode", What::Buffers => "buffer-mode", What::Clients => "client-mode" } }
+    pub fn name(&self) -> &'static str { match self.what { What::Tree => "tree-mode", What::Buffers => "buffer-mode", What::Clients => "client-mode", What::Custom => "options-mode" } }
 
     fn at(&self) -> usize { self.lines.iter().position(|(thing, _)| Some(thing) == self.selected.as_ref()).unwrap_or(0) }
 
@@ -197,7 +220,7 @@ impl Choose {
 
     pub fn picture(&self, server: &Server, context: &Context, (w, h): (usize, usize)) -> Screen {
         let mut screen = Screen::new(w, h);
-        let rows = list_rows(self.lines.len(), h, self.preview);
+        let rows = list_rows(self.what, self.lines.len(), h, self.preview);
         let selected = server.look(context, "mode-style");
         let keys: Vec<String> = (0..self.lines.len()).map(|line| self.key_name(server, context, line)).collect();
         let wide = keys.iter().map(|key| key.len()).max().unwrap_or(0) + 3;
@@ -210,11 +233,11 @@ impl Choose {
             let tagged = self.tagged.contains(thing);
             if tagged { look.attrs |= cell::BOLD; }
             let key = if keys[row].is_empty() { String::new() } else { format!("({})", keys[row]) };
-            let start = format!("{key:<wide$}{prefix}{}{}: ", node.name, if tagged { "*" } else { "" });
+            let start = format!("{key:<wide$}{prefix}{}{}{}", node.name, if tagged { "*" } else { "" }, if node.text.is_some() { ": " } else { "" });
             put_text(&mut screen, 0, y, w, &start, look);
             let from = text::width(&start);
             if from >= w { continue; }
-            let line = status::lay_out(&node.text, &look, w - from);
+            let line = status::lay_out(node.text.as_deref().unwrap_or_default(), &look, w - from);
             for (a, b) in line.used { screen.put(from + a, y, w, &line.glyphs[a..b]); }
         }
         if rows < h && w > 4 { self.draw_preview(server, context, &mut screen, rows); }
@@ -228,12 +251,18 @@ impl Choose {
         for y in top + 1..top + h - 1 { for x in [0, w - 1] { screen.put(x, y, w, &[Glyph::new('│', plain)]); } }
         for (x, y, c) in [(0, top, '┌'), (w - 1, top, '┐'), (0, top + h - 1, '└'), (w - 1, top + h - 1, '┘')] { screen.put(x, y, w, &[Glyph::new(c, plain)]); }
         let Some(node) = self.selected.as_ref().and_then(|thing| self.node(thing)) else { return };
-        let mut title = format!(" {} (sort: {}{})", node.name, self.what.sorts()[self.sort], if self.reversed { ", reversed" } else { "" });
+        let mut title = format!(" {}", node.name);
+        if let Thing::Key(_, key, _) = &node.thing { title = format!(" {key}"); }
+        if self.what != What::Custom { title.push_str(&format!(" (sort: {}{})", self.what.sorts()[self.sort], if self.reversed { ", reversed" } else { "" })); }
         if !self.filter.is_empty() { title.push_str(if self.unfiltered { " (filter: no matches)" } else { " (filter: active)" }); }
         title.push(' ');
         if w >= text::width(&title) + 2 { put_text(screen, 1, top, w, &title, plain); }
         let area = Area { x: 2, y: top + 1, w: w - 4, h: h - 2 };
         match &node.thing {
+            thing @ (Thing::Group(_) | Thing::Setting(..) | Thing::Table(_) | Thing::Key(..)) => {
+                let lines = server.told_about(self, context, thing, area.w);
+                for (row, line) in lines.iter().take(area.h).enumerate() { screen.put(area.x, area.y + row, area.x + area.w, line); }
+            }
             Thing::Session(id) => {
                 let Some(session) = server.sessions.get(id) else { return };
                 let all: Vec<_> = session.windows.iter().filter_map(|(index, link)| server.windows.get(&link.window).map(|window| (*index, window))).collect();
@@ -314,6 +343,10 @@ fn parents(thing: &Thing) -> Vec<Thing> {
     match thing {
         Thing::Pane(session, index, _) => vec![Thing::Window(*session, *index), Thing::Session(*session)],
         Thing::Window(session, _) => vec![Thing::Session(*session)],
+        Thing::Setting(group, name, Some(_)) => vec![Thing::Setting(*group, name.clone(), None), Thing::Group(*group)],
+        Thing::Setting(group, ..) => vec![Thing::Group(*group)],
+        Thing::Key(table, key, Some(_)) => vec![Thing::Key(table.clone(), *key, None), Thing::Table(table.clone())],
+        Thing::Key(table, ..) => vec![Thing::Table(table.clone())],
         _ => Vec::new(),
     }
 }
@@ -368,8 +401,8 @@ impl Server {
         let zoomed = wish.zooms && window.and_then(|window| self.windows.get(&window)).is_some_and(|window| !window.zoomed() && window.panes.len() > 1);
         if zoomed { self.zoom(id); }
         let mut choose = Choose {
-            what: wish.what, nodes: Vec::new(), lines: Vec::new(), selected, top: 0, open, tagged: BTreeSet::new(), sort, reversed: wish.reversed, filter: wish.filter,
-            unfiltered: false, search: String::new(), preview: wish.preview, moved: 0, format: wish.format, keys: wish.keys, all_grouped: wish.all_grouped,
+            what: wish.what, nodes: Vec::new(), lines: Vec::new(), selected, asked: None, top: 0, open, tagged: BTreeSet::new(), sort, reversed: wish.reversed, hides: false, filter: wish.filter,
+            unfiltered: false, search: String::new(), backwards: false, preview: wish.preview, moved: 0, format: wish.format, keys: wish.keys, all_grouped: wish.all_grouped,
             template: wish.template, state: wish.state, home, zoomed,
         };
         self.fill(&mut choose);
@@ -397,7 +430,7 @@ impl Server {
 
     fn show_selected(&self, id: u32, choose: &mut Choose) {
         let Some((_, h)) = self.panes.get(&id).map(Pane::size) else { return };
-        let rows = list_rows(choose.lines.len(), h, choose.preview);
+        let rows = list_rows(choose.what, choose.lines.len(), h, choose.preview);
         let at = choose.at();
         choose.top = choose.top.clamp((at + 1).saturating_sub(rows), at).min(choose.lines.len().saturating_sub(rows));
     }
@@ -426,7 +459,7 @@ impl Server {
                 match sort { "name" => all.sort_by(|a, b| a.name.cmp(&b.name)), "size" => all.sort_by_key(|buffer| buffer.data.len()), _ => all.sort_by_key(|buffer| std::cmp::Reverse(buffer.order)) }
                 all.into_iter().filter_map(|buffer| {
                     let context = self.buffer_context(&base, buffer);
-                    fits(&context).then(|| Node { thing: Thing::Buffer(buffer.name.clone()), name: buffer.name.clone(), text: self.expand(&context, &choose.format), inside: Vec::new() })
+                    fits(&context).then(|| Node { thing: Thing::Buffer(buffer.name.clone()), name: buffer.name.clone(), text: Some(self.expand(&context, &choose.format)), inside: Vec::new() })
                 }).collect()
             }
             What::Clients => {
@@ -439,10 +472,11 @@ impl Server {
                 }
                 all.into_iter().filter_map(|client| {
                     let context = Context { client: Some(client.id), target: client.session.map(|id| self.target_of(id)).unwrap_or_default(), ..base.clone() };
-                    fits(&context).then(|| Node { thing: Thing::Client(client.id), name: client.name.clone(), text: self.expand(&context, &choose.format), inside: Vec::new() })
+                    fits(&context).then(|| Node { thing: Thing::Client(client.id), name: client.name.clone(), text: Some(self.expand(&context, &choose.format)), inside: Vec::new() })
                 }).collect()
             }
             What::Tree => return self.tree(choose, &base, &fits, sort),
+            What::Custom => return self.custom_nodes(choose, &base, filtered),
         };
         if choose.reversed { all.reverse(); }
         all
@@ -469,17 +503,17 @@ impl Server {
                 for pane in panes {
                     let context = Context { target: Target { pane: Some(pane), ..target }, kind: 3, ..base.clone() };
                     if !fits(&context) { continue; }
-                    inner.push(Node { thing: Thing::Pane(session.id, index, pane), name: self.pane_number(pane).to_string(), text: self.expand(&context, &choose.format), inside: Vec::new() });
+                    inner.push(Node { thing: Thing::Pane(session.id, index, pane), name: self.pane_number(pane).to_string(), text: Some(self.expand(&context, &choose.format)), inside: Vec::new() });
                 }
                 if inner.is_empty() { continue; }
                 // A window with one pane is that pane.
                 if window.panes.len() == 1 { inner.clear(); }
                 let context = Context { target, kind: 2, ..base.clone() };
-                inside.push(Node { thing: Thing::Window(session.id, index), name: index.to_string(), text: self.expand(&context, &choose.format), inside: inner });
+                inside.push(Node { thing: Thing::Window(session.id, index), name: index.to_string(), text: Some(self.expand(&context, &choose.format)), inside: inner });
             }
             if inside.is_empty() { continue; }
             let context = Context { target: self.target_of(session.id), kind: 1, ..base.clone() };
-            out.push(Node { thing: Thing::Session(session.id), name: session.name.clone(), text: self.expand(&context, &choose.format), inside });
+            out.push(Node { thing: Thing::Session(session.id), name: session.name.clone(), text: Some(self.expand(&context, &choose.format)), inside });
         }
         out
     }
@@ -494,6 +528,7 @@ impl Server {
             Thing::Pane(id, index, pane) => format!("={}:{index}.%{pane}", session(id)),
             Thing::Buffer(name) => name.clone(),
             Thing::Client(id) => self.clients.get(id).map(|client| client.name.clone()).unwrap_or_default(),
+            Thing::Group(_) | Thing::Setting(..) | Thing::Table(_) | Thing::Key(..) => String::new(),
         })
     }
 
@@ -503,7 +538,7 @@ impl Server {
         let Some(Mode::Choose(choose)) = self.panes.get(&id).and_then(Pane::mode) else { return };
         let context = self.context(&choose.state, choose.home);
         let (_, h) = self.panes[&id].size();
-        let rows = list_rows(choose.lines.len(), h, choose.preview);
+        let rows = list_rows(choose.what, choose.lines.len(), h, choose.preview);
         let what = choose.what;
         if let Some(event) = mouse {
             let Some((_, y)) = self.panes.get(&id).and_then(|pane| event.in_pane(pane)) else { return };
@@ -528,7 +563,11 @@ impl Server {
         }
         let Key { mods, base } = key;
         let tree = what == What::Tree;
+        let nests = tree || what == What::Custom;
         match (mods, base) {
+            (0, Base::Char(way @ ('s' | 'S' | 'w'))) if what == What::Custom => self.change_custom(client, id, way),
+            (0, Base::Char(way @ ('d' | 'D' | 'u' | 'U'))) if what == What::Custom => self.drop_custom(client, id, way.eq_ignore_ascii_case(&'d'), way.is_ascii_uppercase()),
+            (0, Base::Char('O' | 'r')) if what == What::Custom => {}
             (0, Base::Char('q' | '\x1b')) | (CTRL, Base::Char('c' | 'g')) => self.leave_mode(id),
             (0, Base::Char('\r')) => self.chosen(client, id),
             (0, Base::Up | Base::Char('k')) | (CTRL, Base::Char('p')) => self.with_choose(id, |_, choose| choose.go(-1, true)),
@@ -537,7 +576,7 @@ impl Server {
             (0, Base::NPage) | (CTRL, Base::Char('f')) => self.with_choose(id, |_, choose| choose.go(rows as isize, false)),
             (0, Base::Home | Base::Char('g')) => self.with_choose(id, |_, choose| choose.go(-(1 << 30), false)),
             (0, Base::End | Base::Char('G')) => self.with_choose(id, |_, choose| choose.go(1 << 30, false)),
-            (0, Base::Left | Base::Char('h' | '-')) if tree => self.with_choose(id, |_, choose| {
+            (0, Base::Left | Base::Char('h' | '-')) if nests => self.with_choose(id, |_, choose| {
                 let Some(thing) = choose.selected.clone() else { return };
                 if choose.open.contains(&thing) && choose.node(&thing).is_some_and(|node| !node.inside.is_empty()) { choose.open.remove(&thing); }
                 else if let Some(parent) = parents(&thing).into_iter().next() {
@@ -545,15 +584,15 @@ impl Server {
                     choose.selected = Some(parent);
                 }
             }),
-            (0, Base::Right | Base::Char('l' | '+')) if tree => self.with_choose(id, |_, choose| {
+            (0, Base::Right | Base::Char('l' | '+')) if nests => self.with_choose(id, |_, choose| {
                 let Some(thing) = choose.selected.clone() else { return };
                 if choose.node(&thing).is_some_and(|node| !node.inside.is_empty()) && !choose.open.contains(&thing) { choose.open.insert(thing); } else { choose.go(1, false); }
             }),
-            (META, Base::Char('+')) if tree => self.with_choose(id, |_, choose| {
+            (META, Base::Char('+')) if nests => self.with_choose(id, |_, choose| {
                 let all: Vec<Thing> = choose.nodes.iter().map(|node| node.thing.clone()).collect();
                 choose.open.extend(all);
             }),
-            (META, Base::Char('-')) if tree => self.with_choose(id, |_, choose| choose.open.retain(|thing| !matches!(thing, Thing::Session(_)))),
+            (META, Base::Char('-')) if nests => self.with_choose(id, |_, choose| choose.open.retain(|thing| !matches!(thing, Thing::Session(_) | Thing::Group(_) | Thing::Table(_)))),
             (0, Base::Char('H')) if tree => self.with_choose(id, |_, choose| {
                 let Target { session: Some(session), index: Some(index), pane: Some(pane), .. } = choose.home else { return };
                 let several = choose.node(&Thing::Window(session, index)).is_some_and(|node| !node.inside.is_empty());
@@ -561,6 +600,7 @@ impl Server {
                 if several { choose.open.insert(Thing::Window(session, index)); }
                 choose.selected = Some(if several { Thing::Pane(session, index, pane) } else { Thing::Window(session, index) });
             }),
+            (0, Base::Char('H')) if what == What::Custom => self.with_choose(id, |_, choose| choose.hides = !choose.hides),
             (0, Base::Char(way @ ('<' | '>'))) if tree => self.with_choose(id, |server, choose| server.move_previews(id, choose, if way == '>' { 1 } else { -1 })),
             (0, Base::Char('m')) if tree => {
                 let Some(target) = self.selected_target(id) else { return };
@@ -576,15 +616,21 @@ impl Server {
             (CTRL, Base::Char('t')) => self.with_choose(id, |_, choose| {
                 // In a tree the windows, or what has none, and nothing above them.
                 let mut all = Vec::new();
-                for node in &choose.nodes { all.extend(if choose.what == What::Tree { node.inside.iter().map(|node| node.thing.clone()).collect() } else { vec![node.thing.clone()] }); }
+                for node in &choose.nodes { all.extend(if choose.what == What::Custom && !choose.open.contains(&node.thing) { Vec::new() } else if nests { node.inside.iter().map(|node| node.thing.clone()).collect() } else { vec![node.thing.clone()] }); }
                 choose.tagged = all.into_iter().collect();
             }),
             (0, Base::Char('O')) => self.with_choose(id, |_, choose| choose.sort = (choose.sort + 1) % choose.what.sorts().len()),
             (0, Base::Char('r')) => self.with_choose(id, |_, choose| choose.reversed = !choose.reversed),
-            (0, Base::Char('v')) => self.with_choose(id, |_, choose| choose.preview = !choose.preview),
-            (CTRL, Base::Char('s')) | (0, Base::Char('/')) => self.ask_about(client, id, Ask::Search, "(search) ", String::new(), false),
-            (0, Base::Char('n')) => self.search_list(id, true),
-            (0, Base::Char('N')) => self.search_list(id, false),
+            (0, Base::Char('v')) => self.with_choose(id, |_, choose| {
+                choose.preview = !choose.preview;
+                if choose.preview { choose.top = 0; }
+            }),
+            (CTRL, Base::Char('s')) | (0, Base::Char('/' | '?')) => self.ask_about(client, id, Ask::Search, "(search) ", String::new(), false),
+
+            (0, Base::Char(way @ ('n' | 'N'))) => {
+                self.with_choose(id, |_, choose| choose.backwards = way == 'N');
+                self.search_list(id);
+            }
             (0, Base::Char('f')) => {
                 let filter = choose.filter.clone();
                 self.ask_about(client, id, Ask::Filter, "(filter) ", filter, false);
@@ -604,6 +650,7 @@ impl Server {
                 let ask = format!("Kill {} tagged? ", choose.tagged.len());
                 self.ask_about(client, id, Ask::KillTagged, &ask, String::new(), true);
             }
+            (0, Base::Char('e')) if what == What::Buffers => if let Some(Thing::Buffer(name)) = choose.selected.clone() { self.edit_buffer(client, &name); },
             (0, Base::Char(way @ ('p' | 'P'))) if what == What::Buffers => {
                 let all = choose.meant(way == 'P');
                 let (template, state) = (choose.template.clone(), choose.state.clone());
@@ -672,6 +719,7 @@ impl Server {
     fn chosen(&mut self, client: u32, id: u32) {
         let Some(Mode::Choose(choose)) = self.panes.get(&id).and_then(Pane::mode) else { return };
         let Some(thing) = choose.selected.clone() else { return };
+        if choose.what == What::Custom { return self.change_custom(client, id, 's'); }
         let (template, state) = (choose.template.clone(), choose.state.clone());
         let name = self.target_text(&thing);
         self.leave_mode(id);
@@ -688,10 +736,11 @@ impl Server {
         self.redraw_pane(id);
         let Some(Mode::Choose(choose)) = self.panes.get(&id).and_then(Pane::mode) else { return };
         match ask {
+            Ask::Set(..) | Ask::Drop(..) => self.custom_answered(client, id, ask, answer),
             Ask::Search => {
                 let answer = answer.to_owned();
                 self.with_choose(id, |_, choose| choose.search = answer);
-                self.search_list(id, true);
+                self.search_list(id);
             }
             Ask::Filter => {
                 let answer = answer.to_owned();
@@ -701,7 +750,7 @@ impl Server {
                 if answer.is_empty() { return; }
                 let state = choose.state.clone();
                 let all = if choose.tagged.is_empty() { choose.meant(false) } else { choose.meant(true) };
-                for thing in all { let name = self.target_text(&thing); self.run_template(answer, &[name], State { queue: client, ..state.clone() }); }
+                for thing in all { let name = self.target_text(&thing); self.run_template(answer, &[name], self.state_for(client, state.clone())); }
             }
             Ask::Kill | Ask::KillTagged => {
                 if !matches!(answer, "y" | "Y") { return; }
@@ -722,8 +771,9 @@ impl Server {
     }
 
     /// Go to the next or the last thing whose name has the text.
-    fn search_list(&mut self, id: u32, forwards: bool) {
+    fn search_list(&mut self, id: u32) {
         self.with_choose(id, |server, choose| {
+            choose.top = 0;
             if choose.search.is_empty() { return; }
             let mut all = Vec::new();
             for node in &choose.nodes { node.walk(&mut all); }
@@ -738,7 +788,7 @@ impl Server {
                 in_text || name.is_some_and(|name| name.contains(&choose.search))
             };
             let after = all[now + 1..].iter().chain(&all[..=now]);
-            let found = if forwards { after.clone().find(has) } else { all[now..].iter().chain(&all[..now]).rev().find(has) };
+            let found = if !choose.backwards { after.clone().find(has) } else { all[now..].iter().chain(&all[..now]).rev().find(has) };
             let Some(thing) = found.map(|node| node.thing.clone()) else { return };
             choose.open.extend(parents(&thing));
             choose.selected = Some(thing);

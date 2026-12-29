@@ -4,7 +4,7 @@ use crate::{
     front,
     model::{Context, Id, Session, Settings, Timer, User, Visitor},
 };
-use bu_mux::{peer::Peer, text, wire::{Kind, Taken}};
+use bu_mux::{direct::Typed, front::Front, peer::{Peer, TERMINAL}, text, wire::{Kind, Taken}};
 use bu_sys::{
     events::{Event, Interest, Poller},
     handlers,
@@ -107,7 +107,7 @@ impl Session {
             users: vec![User::new(&name, escape)], settings, binds: BTreeMap::from([(String::new(), crate::keys::usual_binds(escape))]), maps: crate::keys::usual_maps(), maps_version: 0,
             registers: BTreeMap::new(), layouts: Vec::new(), layout_last: None, backticks: BTreeMap::new(), digraphs: BTreeMap::new(), environment, folder, timers: BTreeMap::new(), count: 0, nested: 0,
             zone: bu_time::Zone::load(std::env::var("TZ").ok().as_deref()).unwrap_or_else(|_| bu_time::Zone::utc()), names: bu_time::Times::current(),
-            leaving: false, leaves_at: None, ready: false, first: None, first_until: Instant::now() + FIRST, unheard: Vec::new(), closing: Vec::new(), lost: Vec::new(), untold: Vec::new(), buffer: Vec::new(), asleep: None, load: Default::default(), current: None, previous: None, parted: None, typed_lines: Vec::new(),
+            leaving: false, leaves_at: None, partings: Default::default(), ready: false, first: None, first_until: Instant::now() + FIRST, unheard: Vec::new(), closing: Vec::new(), lost: Vec::new(), untold: Vec::new(), buffer: Vec::new(), asleep: None, load: Default::default(), current: None, previous: None, parted: None, typed_lines: Vec::new(),
             tty: String::new(), start,
         }
     }
@@ -150,7 +150,7 @@ impl Session {
 
     /// Whether nothing is left for which the server should be there.
     fn is_over(&mut self) -> bool {
-        if self.leaving { return self.displays.is_empty() && self.visitors.is_empty() || self.leaves_at.is_some_and(|time| time <= Instant::now()); }
+        if self.leaving { return self.displays.is_empty() && self.visitors.is_empty() && self.partings.is_empty() || self.leaves_at.is_some_and(|time| time <= Instant::now()); }
         if self.ready || self.asleep.is_some() { return false; }
         // The client that started it went away before there was a session, or never came.
         self.first.map_or_else(|| self.first_until <= Instant::now(), |first| !self.displays.contains_key(&first) && !self.visitors.contains_key(&first))
@@ -159,15 +159,20 @@ impl Session {
     /// Do all that can be done now, and show it.
     fn settle(&mut self) {
         if self.ready && !self.leaving && self.windows.is_empty() { self.leave(); }
-        self.draw_displays_due();
+        self.partings.flush(&mut self.poller);
         let mut gone = Vec::new();
-        for display in self.displays.values_mut() {
-            if display.peer.flush().is_err() { gone.push(display.id); }
-            display.peer.watch(&mut self.poller, CLIENT | u64::from(display.id));
+        let mut draws = true;
+        while draws {
+            self.draw_displays_due();
+            draws = false;
+            for display in self.displays.values_mut() {
+                match display.peer.flush() { Ok(caught_up) => draws |= caught_up, Err(_) => gone.push(display.id) }
+                display.peer.watch(&mut self.poller, CLIENT | u64::from(display.id), false);
+            }
         }
         for visitor in self.visitors.values_mut() {
             if visitor.peer.flush().is_err() { gone.push(visitor.id); }
-            visitor.peer.watch(&mut self.poller, CLIENT | u64::from(visitor.id));
+            visitor.peer.watch(&mut self.poller, CLIENT | u64::from(visitor.id), false);
         }
         for id in gone { self.lose(id); }
     }
@@ -197,17 +202,31 @@ impl Session {
     fn end(&mut self) {
         let ids: Vec<u32> = self.backticks.keys().copied().collect();
         for id in ids { self.remove_backtick(id); }
+        // Whoever is still here could not put its terminal right, and nobody is left later who can.
+        for (_, display) in std::mem::take(&mut self.displays) { display.peer.close(&mut self.poller, &mut self.partings); }
         let _ = std::fs::remove_file(&self.socket);
+        std::mem::take(&mut self.partings).finish(&mut self.poller);
     }
 
     fn handle(&mut self, event: &Event) {
         let id = (event.token & !KIND) as u32;
         match event.token & KIND {
             CLIENT => {
+                let from_terminal = event.token & TERMINAL != 0;
                 let peer = self.displays.get_mut(&id).map(|display| &mut display.peer).or_else(|| self.visitors.get_mut(&id).map(|visitor| &mut visitor.peer));
                 let Some(peer) = peer else { return };
                 if event.writable && peer.waiting() > 0 && peer.flush().is_err() { return self.lose(id); }
-                if event.readable { self.hear(id); }
+                match event.readable.then_some(from_terminal) {
+                    Some(true) => match peer.typed() {
+                        // There is no window any more for which a key or a command could be.
+                        Typed::Bytes(bytes) => if !self.leaving { self.typed(id, &bytes); },
+                        // Its terminal is gone.
+                        Typed::End => self.lose(id),
+                        Typed::Nothing => {}
+                    },
+                    Some(false) => self.hear(id),
+                    None => {}
+                }
             }
             WINDOW => {
                 if event.readable && !self.read_window(id) { return; }
@@ -224,7 +243,15 @@ impl Session {
     }
 
     fn welcome(&mut self) {
-        while let Ok((stream, _)) = self.listener.accept() {
+        loop {
+            let stream = match bu_mux::front::accept(&self.listener) {
+                Ok(Some(stream)) => stream,
+                Ok(None) => return,
+                Err(wait) => {
+                    let _ = self.poller.remove(self.listener.as_fd());
+                    return self.after(wait, Timer::Listen);
+                }
+            };
             let Ok(uid) = bu_sys::socket::peer_user(stream.as_fd()) else { continue };
             let own = bu_sys::user_ids().0;
             // Others come in only once their users are known.
@@ -240,12 +267,15 @@ impl Session {
 
     /// Take what a client says.
     fn hear(&mut self, id: Id) {
+        let own = bu_sys::user_ids().0;
+        // The first word can have a terminal with it.
+        let takes = self.visitors.get(&id).filter(|visitor| !visitor.greeted && visitor.uid == own).map(|_| <front::Client as Front>::make_raw as fn(&mut _));
         let mut first = true;
         loop {
             let peer = self.displays.get_mut(&id).map(|display| &mut display.peer).or_else(|| self.visitors.get_mut(&id).map(|visitor| &mut visitor.peer));
             let Some(peer) = peer else { return };
             if std::mem::take(&mut first) {
-                match peer.frames.read(&peer.stream) {
+                match peer.read(takes) {
                     Ok(0) => return self.lose(id),
                     Err(error) if matches!(error.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted) => return,
                     Err(_) => return self.lose(id),
@@ -269,6 +299,7 @@ impl Session {
                     if let (Some(w), Some(h)) = (fields.number(), fields.number()) { self.display_resized(id, (w as usize, h as usize)); }
                 }
                 Kind::Shown => if let Some(display) = self.displays.get_mut(&id) { display.peer.shown(&body); },
+                Kind::Returned => if let Some(display) = self.displays.get_mut(&id) { display.peer.returned(&body); },
                 Kind::Back => self.came_back(id),
                 // Its terminal is gone.
                 Kind::DataEnd => return self.lose(id),
@@ -278,7 +309,7 @@ impl Session {
     }
 
     fn lose(&mut self, id: Id) {
-        if let Some(visitor) = self.visitors.remove(&id) { let _ = self.poller.remove(visitor.peer.stream.as_fd()); } else { self.lose_display(id); }
+        if let Some(visitor) = self.visitors.remove(&id) { visitor.peer.close(&mut self.poller, &mut self.partings); } else { self.lose_display(id); }
     }
 
     /// Let a client go with a status and a message.
@@ -376,6 +407,7 @@ impl Session {
     fn timed(&mut self, timer: Timer) {
         match timer {
             Timer::Nothing => {}
+            Timer::Listen => { let _ = self.poller.add(self.listener.as_fd(), LISTENER, Interest::Accept); }
             Timer::Message(id, number) => self.message_over(id, number),
             Timer::Keys(id, number) => self.keys_expired(id, number),
             Timer::Draw(id) => if let Some(display) = self.displays.get_mut(&id) { display.draw_due = false; },

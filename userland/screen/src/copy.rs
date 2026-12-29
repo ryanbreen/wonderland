@@ -388,12 +388,14 @@ impl Session {
         let region = display.region_mut();
         let (w, h, top) = (region.w, region.h, region.top);
         if !region.over.is_empty() { return false; }
-        let Some(window) = region.window.and_then(|window| self.windows.get(&window)) else { return false };
-        if w < 5 || h < 2 { return false; }
+        let Some(window) = region.window else { return false };
+        if w < 5 || h < 2 || self.is_hidden(id, window) { return false; }
+        let Some(window) = self.windows.get(&window) else { return false };
         let copy = Copy::new(window, window.vt.size().0, h.min(window.vt.size().1), top);
         let (own, (x, y), limit) = (window.id, window.vt.cursor(), window.history.limit);
         let (w, h) = window.vt.size();
-        region.over.push(Over::Copy(Box::new(copy)));
+        let Some(display) = self.displays.get_mut(&id) else { return false };
+        display.region_mut().over.push(Over::Copy(Box::new(copy)));
         display.dirty = true;
         self.settle_held(own);
         self.tell(id, &format!("Copy mode - Column {} Line {}(+{limit}) ({w},{h})", x + 1, y + 1));
@@ -405,6 +407,25 @@ impl Session {
         let window = self.windows.get(&region.window?)?;
         let copy = region.over.iter_mut().rev().find_map(|over| match over { Over::Copy(copy) => Some(copy), _ => None })?;
         Some(run(copy, window))
+    }
+
+    /// Whether the user of a display may not see a window, and hears of that.
+    fn is_hidden(&mut self, id: Id, window: Id) -> bool {
+        let Some((user, own)) = self.displays.get(&id).map(|display| display.user).zip(self.windows.get(&window)) else { return true };
+        if self.may_see(user, own) { return false; }
+        let text = format!("window {}: read permission denied (user {})", own.number, self.users[user].name);
+        self.tell(id, &text);
+        true
+    }
+
+    /// End copy mode in all windows that the user of a display may not see any longer.
+    pub fn leave_hidden_copies(&mut self, id: Id) {
+        let Some(display) = self.displays.get(&id) else { return };
+        let hidden: Vec<Id> = display.layout.regions.values().filter(|region| region.copies()).filter_map(|region| region.window)
+            .filter(|window| self.windows.get(window).is_some_and(|window| !self.may_see(display.user, window))).collect();
+        let Some(display) = self.displays.get_mut(&id) else { return };
+        for region in display.layout.regions.values_mut().filter(|region| region.window.is_some_and(|window| hidden.contains(&window))) { region.over.retain(|over| !matches!(over, Over::Copy(_))); }
+        for window in hidden { self.settle_held(window); }
     }
 
     fn leave_copy(&mut self, id: Id) {
@@ -465,7 +486,10 @@ impl Session {
 
     /// Type a command again: the last line before the cursor's that begins like it.
     pub fn recall_command(&mut self, id: Id) -> bool {
-        let Some(window) = self.displays.get(&id).and_then(|display| display.window()).and_then(|id| self.windows.get(&id)) else { return false };
+        let Some(window) = self.displays.get(&id).and_then(|display| display.window()) else { return false };
+        // It hears that already.
+        if self.is_hidden(id, window) { return true; }
+        let Some(window) = self.windows.get(&window) else { return false };
         let (x, y) = window.vt.cursor();
         let own = window.history.lines.len() + y;
         let text = chars(window, own);

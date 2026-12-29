@@ -145,7 +145,7 @@ impl Bench<'_> {
         let driver = dir.path().join("network.pl");
         fs::write(&driver, include_bytes!("network.pl"))?;
         // A container of its own: the case changes its network, or looks at one that a script set up.
-        let mut cmd = docker_run(16);
+        let mut cmd = docker_run(16, false);
         cmd.args(["--tmpfs=/tmp", "--tmpfs=/work:size=64m"]);
         // Both capabilities reach only the container's own network, which
         // has no way out.

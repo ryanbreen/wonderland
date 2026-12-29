@@ -22,6 +22,8 @@ pub struct Context {
     pub timed: bool,
     /// Shell commands in the format do not run.
     pub quiet: bool,
+    /// The format is from a user who may only look, and knows no more than such a user may.
+    pub guest: bool,
     /// The format is the text of commands. What it has itself is read, and its values are only values there.
     pub commands: bool,
 }
@@ -62,9 +64,9 @@ fn end(text: &str, ends: &str) -> Option<usize> {
 /// The parts before and after the first comma.
 fn halves(text: &str) -> Option<(&str, &str)> { end(text, ",").map(|at| (&text[..at], &text[at + 1..])) }
 
-struct Modifier<'a> {
+struct Modifier<'a, T = &'a str> {
     name: &'a str,
-    args: Vec<&'a str>,
+    args: Vec<T>,
 }
 
 /// The modifiers of a variable, and the rest.
@@ -73,7 +75,7 @@ fn modifiers(text: &str) -> (Vec<Modifier<'_>>, &str) {
     let mut rest = text;
     loop {
         let Some(first) = rest.chars().next() else { return (Vec::new(), text) };
-        if first == ':' && !all.is_empty() { return (all, &rest[1..]); }
+        if first == ':' { return (all, &rest[1..]); }
         if first == ';' { rest = &rest[1..]; continue; }
         let two = rest.get(..2).filter(|two| matches!(*two, "||" | "&&" | "!=" | "==" | "<=" | ">="));
         let ends = |at: usize| matches!(rest.as_bytes().get(at), Some(b';' | b':'));
@@ -145,12 +147,15 @@ fn substitute(pattern: &str, by: &str, value: &str, ignore_case: bool) -> String
     let Some(regex) = regex(pattern, ignore_case) else { return value.to_owned() };
     let bytes = value.as_bytes();
     let mut out: Vec<u8> = Vec::new();
-    let mut at = 0;
+    if bytes.is_empty() { return String::new(); }
+    let (mut at, mut last) = (0, 0);
     while at <= bytes.len() {
         let Ok(Some(found)) = regex.captures_at_bytes(bytes, at) else { break };
         let Some(whole) = found.first().cloned().flatten() else { break };
         out.extend_from_slice(&bytes[at..whole.start]);
-        let mut letters = by.bytes();
+        // Nothing right at the start, or right after the match before it, is no match. An anchor is meant to be one.
+        let mut letters = if whole.is_empty() && whole.start == last && !pattern.starts_with('^') { "" } else { by }.bytes();
+        last = whole.end;
         while let Some(byte) = letters.next() {
             match (byte, letters.clone().next()) {
                 (b'\\', Some(digit @ b'0'..=b'9')) => {
@@ -234,9 +239,13 @@ fn compute(operator: &str, a: f64, b: f64, whole: bool) -> Option<Result<f64, bo
 impl Server {
     /// A format with the times of strftime(3) in it.
     pub fn expand_time(&self, context: &Context, text: &str) -> String {
-        let context = Context { timed: true, ..context.clone() };
-        if !text.contains('%') { return self.expand(&context, text); }
-        self.expand(&context, &self.time(now(), text))
+        self.expand(&Context { timed: true, ..context.clone() }, text)
+    }
+
+    /// What `display-message -v` says about how a format becomes a text.
+    fn told(&self, context: &Context, line: impl FnOnce() -> String) {
+        let Ok(mut told) = self.told.try_borrow_mut() else { return };
+        if let Some(told) = &mut *told { told.push(format!("# {}{}", " ".repeat(usize::from(context.depth).saturating_sub(1)), line())); }
     }
 
     pub fn time(&self, seconds: i64, format: &str) -> String {
@@ -245,9 +254,20 @@ impl Server {
     }
 
     pub fn expand(&self, context: &Context, text: &str) -> String {
-        if context.depth > DEEP { return String::new(); }
-        let deeper = Context { depth: context.depth + 1, ..context.clone() };
-        let context = &deeper;
+        let context = Context { depth: context.depth + 1, ..context.clone() };
+        if context.depth > DEEP + 1 || text.is_empty() { return String::new(); }
+        self.told(&context, || format!("expanding format: {text}"));
+        let mut text = std::borrow::Cow::Borrowed(text);
+        if context.timed && text.contains('%') {
+            text = self.time(now(), &text).into();
+            self.told(&context, || format!("after time expanded: {text}"));
+        }
+        let out = self.expand_all(&context, &text);
+        self.told(&context, || format!("result is: {out}"));
+        out
+    }
+
+    fn expand_all(&self, context: &Context, text: &str) -> String {
         let mut out = String::with_capacity(text.len());
         let mut rest = text;
         while let Some(at) = rest.find('#') {
@@ -256,11 +276,15 @@ impl Server {
             let marks = rest.len() - rest.trim_start_matches('#').len();
             let after = &rest[marks..];
             if after.starts_with('[') {
+                self.told(context, || format!("found #*{marks}["));
                 out.push_str(&rest[..=marks]);
                 rest = &after[1..];
                 continue;
             }
-            for _ in 0..marks / 2 { out.push('#'); }
+            for _ in 0..marks / 2 {
+                self.told(context, || "found ##".to_owned());
+                out.push('#');
+            }
             rest = after;
             if marks % 2 == 0 { continue; }
             let Some(c) = rest.chars().next() else { out.push('#'); break };
@@ -268,8 +292,14 @@ impl Server {
             match c {
                 '{' => {
                     let Some(end) = end(rest, "}") else { return out };
-                    let value = if context.commands { self.replace_in_commands(context, &rest[..end]) } else { self.replace(context, &rest[..end]) };
-                    let Some(value) = value else { return out };
+                    let inside = &rest[..end];
+                    self.told(context, || format!("found #{{}}: {inside}"));
+                    let value = if context.commands { self.replace_in_commands(context, inside) } else { self.replace(context, inside) };
+                    let Some(value) = value else {
+                        self.told(context, || format!("failed {inside}"));
+                        return out;
+                    };
+                    self.told(context, || format!("replaced '{inside}' with '{value}'"));
                     out.push_str(&value);
                     rest = &rest[end + 1..];
                 }
@@ -280,14 +310,26 @@ impl Server {
                         depth == 0
                     });
                     let Some(end) = end else { return out };
+                    self.told(context, || format!("found #(): {}", &rest[..end]));
                     let command = self.expand(&Context { commands: false, ..context.clone() }, &rest[..end]);
-                    if !context.quiet { let output = self.shown_output(context, &command); out.push_str(&if context.commands { text::as_value(&output) } else { output }); }
+                    if !context.quiet {
+                        let output = self.shown_output(context, &command);
+                        self.told(context, || format!("#() result: {output}"));
+                        out.push_str(&if context.commands { text::as_value(&output) } else { output });
+                    }
                     rest = &rest[end + 1..];
                 }
-                ',' | '}' => out.push(c),
+                ',' | '}' => {
+                    self.told(context, || format!("found #{c}"));
+                    out.push(c);
+                }
                 _ => match alias(c) {
                     Some(name) => {
-                        let value = self.find(context, name).unwrap_or_default();
+                        self.told(context, || format!("found #{c}: {name}"));
+                        let value = self.find(context, name);
+                        self.tell_found(context, name, value.as_deref());
+                        let value = value.unwrap_or_default();
+                        self.told(context, || format!("replaced '{name}' with '{value}'"));
                         out.push_str(&if context.commands { text::as_value(&value) } else { value });
                     }
                     None => { out.push('#'); out.push(c); }
@@ -324,20 +366,43 @@ impl Server {
         Some(out)
     }
 
+    fn tell_found(&self, context: &Context, name: &str, value: Option<&str>) {
+        self.told(context, || match value { Some(value) => format!("format '{name}' found: {value}"), None => format!("format '{name}' not found") });
+    }
+
     /// What stands between the braces. Without a part that it needs, the text ends there.
     fn replace(&self, context: &Context, inside: &str) -> Option<String> {
         let (all, rest) = modifiers(inside);
+        let expand = |text: &str| self.expand(context, text);
+        let told = |line: &dyn Fn() -> String| self.told(context, line);
+        let all: Vec<Modifier<String>> = all.into_iter().map(|Modifier { name, args }| Modifier { name, args: args.into_iter().map(expand).collect() }).collect();
+        for (at, modifier) in all.iter().enumerate() {
+            told(&|| format!("modifier {at} is {}", modifier.name));
+            for (n, arg) in modifier.args.iter().enumerate() { told(&|| format!("modifier {at} argument {n}: {arg}")); }
+        }
         let has = |name: &str| all.iter().any(|modifier| modifier.name == name);
         let get = |name: &str| all.iter().find(|modifier| modifier.name == name);
-        let flags = |name: &str| get(name).and_then(|modifier| modifier.args.first().copied()).unwrap_or("");
-        let expand = |text: &str| self.expand(context, text);
-        if has("l") { return Some(unescape(rest)); }
+        let flags = |name: &str| get(name).and_then(|modifier| modifier.args.first()).map_or("", |flags| &flags[..]);
+        if has("l") {
+            let text = unescape(rest);
+            told(&|| format!("literal string is '{rest}'"));
+            return Some(text);
+        }
         if has("a") {
             let code = expand(rest).parse().ok().filter(|code| (32..127).contains(code));
             return Some(code.map_or(String::new(), |code: u8| char::from(code).to_string()));
         }
         if has("c") { return Some(Colour::parse(&expand(rest)).and_then(Colour::value).map_or(String::new(), |value| format!("{value:06x}"))); }
-        let both = |text: &str| halves(text).map(|(a, b)| (expand(a), expand(b)));
+        let both = |name: &str, text: &str| {
+            let Some((a, b)) = halves(text) else {
+                told(&|| format!("compare {name} syntax error: {text}"));
+                return None;
+            };
+            let (a, b) = (expand(a), expand(b));
+            for (side, text) in [("left", &a), ("right", &b)] { told(&|| format!("compare {name} {side} is: {text}")); }
+            Some((a, b))
+        };
+        let mut is_there = true;
         let mut value = if let Some(kind) = ["S", "W", "P", "L"].into_iter().find(|&kind| has(kind)) {
             self.each(context, kind, rest)
         } else if has("N") {
@@ -347,9 +412,11 @@ impl Server {
                 session.is_some_and(|session| session.windows.values().any(|link| self.windows.get(&link.window).is_some_and(|window| window.name == name)))
             })
         } else if has("C") {
-            self.search_pane(context, &expand(rest), flags("C")).to_string()
+            let text = expand(rest);
+            if let Some(pane) = context.target.pane { told(&|| format!("search '{text}' pane %{pane}")); }
+            self.search_pane(context, &text, flags("C")).to_string()
         } else if let Some(operator) = ["==", "!=", "<=", ">=", "<", ">", "||", "&&"].into_iter().find(|&name| has(name)) {
-            let (a, b) = both(rest)?;
+            let (a, b) = both(operator, rest)?;
             truth(match operator {
                 "==" => a == b,
                 "!=" => a != b,
@@ -361,78 +428,121 @@ impl Server {
                 _ => is_true(&a) && is_true(&b),
             })
         } else if has("m") {
-            let (pattern, value) = both(rest)?;
+            let (pattern, value) = both("m", rest)?;
             let (ignore, regular) = (flags("m").contains('i'), flags("m").contains('r'));
             truth(if regular { regex(&pattern, ignore).is_some_and(|regex| regex.is_match_bytes(&text::to_bytes(&value)).unwrap_or(false)) } else {
                 glob(&pattern, &value, ignore)
             })
         } else if let Some(modifier) = get("e") {
-            let operator = modifier.args.first().copied().unwrap_or("");
+            let operator = flags("e");
             let whole = !modifier.args.get(1).is_some_and(|flags| flags.contains('f'));
             let digits = modifier.args.get(2).and_then(|n| n.parse().ok()).unwrap_or(if whole { 0 } else { 2 }).min(WIDEST);
-            let Some((a, b)) = both(rest) else { return Some(String::new()) };
-            let (Some(a), Some(b)) = (number(&a, whole), number(&b, whole)) else { return Some(String::new()) };
-            match compute(operator, a, b, whole) {
-                Some(Ok(value)) if value.is_infinite() || value.is_nan() => return Some(format!("{:.digits$}", 9223372036854775808f64)),
-                Some(Ok(value)) => format!("{value:.digits$}"),
-                Some(Err(holds)) if digits == 0 => truth(holds),
-                Some(Err(holds)) => format!("{:.digits$}", f64::from(u8::from(holds))),
-                None => return Some(String::new()),
+            if compute(operator, 1.0, 1.0, whole).is_none() {
+                told(&|| format!("expression has no valid operator: '{operator}'"));
+                return Some(String::new());
             }
+            let Some((a, b)) = halves(rest).map(|(a, b)| (expand(a), expand(b))) else {
+                told(&|| "expression syntax error".to_owned());
+                return Some(String::new());
+            };
+            let mut sides = [0.0; 2];
+            for ((side, text), value) in [("left", &a), ("right", &b)].into_iter().zip(&mut sides) {
+                let Some(number) = number(text, whole) else {
+                    told(&|| format!("expression {side} side is invalid: {text}"));
+                    return Some(String::new());
+                };
+                *value = number;
+            }
+            told(&|| format!("expression left side is: {:.digits$}", sides[0]));
+            told(&|| format!("expression right side is: {:.digits$}", sides[1]));
+            let result = match compute(operator, sides[0], sides[1], whole)? {
+                Ok(value) if value.is_infinite() || value.is_nan() => return Some(format!("{:.digits$}", 9223372036854775808f64)),
+                Ok(value) => format!("{value:.digits$}"),
+                Err(holds) if digits == 0 => truth(holds),
+                Err(holds) => format!("{:.digits$}", f64::from(u8::from(holds))),
+            };
+            told(&|| format!("expression result is {result}"));
+            result
         } else if let Some(question) = rest.strip_prefix('?') {
-            let (condition, choices) = halves(question)?;
-            let (yes, no) = halves(choices)?;
-            if condition.is_empty() { return None; }
+            let Some((condition, choices)) = halves(question) else {
+                told(&|| format!("condition syntax error: {question}"));
+                return None;
+            };
+            told(&|| format!("condition is: {condition}"));
             let holds = match self.find(context, condition) {
-                Some(value) => is_true(&value),
+                Some(value) => {
+                    told(&|| format!("condition '{condition}' found: {value}"));
+                    is_true(&value)
+                }
                 None => {
                     let value = expand(condition);
+                    if value == condition { told(&|| format!("condition '{condition}' not found; assuming false")); }
                     value != condition && is_true(&value)
                 }
             };
+            let Some((yes, no)) = halves(choices) else {
+                told(&|| format!("condition '{condition}' syntax error: {choices}"));
+                return None;
+            };
+            told(&|| format!("condition '{condition}' is {holds}"));
             expand(if holds { yes } else { no })
         } else if rest.contains("#{") {
+            told(&|| format!("expanding inner format '{rest}'"));
             expand(rest)
         } else {
-            let value = self.find(context, rest).unwrap_or_default();
+            let found = self.find(context, rest);
+            is_there = found.is_some();
+            let value = found.unwrap_or_default();
             let value = match get("t") {
-                Some(modifier) => self.told(&value, &modifier.args, context),
+                Some(modifier) => self.time_as(&value, &modifier.args, context),
                 None => value,
             };
             let value = if has("b") { value.trim_end_matches('/').rsplit('/').next().unwrap_or_default().to_owned() } else { value };
             let value = if has("d") {
                 match value.rsplit_once('/') { Some(("", _)) => "/".to_owned(), Some((dir, _)) => dir.to_owned(), None if value.is_empty() => String::new(), None => ".".to_owned() }
             } else { value };
-            match (has("q"), flags("q")) {
+            let value = match (has("q"), flags("q")) {
                 (true, "") => shell_quoted(&value),
                 (true, flags) if flags.contains(['h', 'e']) => value.replace('#', "##"),
                 _ => value,
-            }
+            };
+            self.tell_found(context, rest, is_there.then_some(&value));
+            value
         };
-        if has("T") || has("E") && context.timed { value = self.expand_time(context, &value); } else if has("E") { value = expand(&value); }
+        if !is_there {} else if has("T") || has("E") && context.timed { value = self.expand_time(context, &value); } else if has("E") { value = expand(&value); }
         for modifier in all.iter().filter(|modifier| modifier.name == "s") {
-            let arg = |at: usize| modifier.args.get(at).map(|arg| expand(arg)).unwrap_or_default();
-            if modifier.args.len() >= 2 { value = substitute(&arg(0), &arg(1), &value, arg(2).contains('i')); }
+            let [pattern, by, rest @ ..] = &modifier.args[..] else { continue };
+            let (pattern, by) = (expand(pattern), expand(by));
+            value = substitute(&pattern, &by, &value, rest.first().is_some_and(|flags| flags.contains('i')));
+            told(&|| format!("substitute '{pattern}' to '{by}': {value}"));
         }
         if let Some(modifier) = get("=") {
-            let limit: isize = modifier.args.first().and_then(|n| expand(n).parse().ok()).unwrap_or(0);
-            let mark = modifier.args.get(1).map(|mark| expand(mark)).unwrap_or_default();
+            let limit: isize = modifier.args.first().and_then(|n| n.parse().ok()).unwrap_or(0);
+            let mark = modifier.args.get(1).cloned().unwrap_or_default();
             let most = limit.unsigned_abs();
             let short = match limit { 0 => value.clone(), 1.. => text::styled_start(&value, most), _ => text::styled_end(&value, most) };
             value = if short == value { short } else if limit > 0 { short + &mark } else { mark + &short };
+            if limit != 0 { told(&|| format!("applied length limit {limit}: {value}")); }
         }
         if let Some(modifier) = get("p") {
             let width: isize = modifier.args.first().and_then(|n| n.parse().ok()).unwrap_or(0);
             let spaces = " ".repeat(width.unsigned_abs().min(WIDEST).saturating_sub(text::width(&value)));
             value = if width > 0 { value + &spaces } else { spaces + &value };
+            if width != 0 { told(&|| format!("applied padding width {width}: {value}")); }
         }
-        if has("n") { value = value.len().to_string(); }
-        if has("w") { value = text::styled_width(&value).to_string(); }
+        if has("n") {
+            value = value.len().to_string();
+            told(&|| format!("replacing with length: {value}"));
+        }
+        if has("w") {
+            value = text::styled_width(&value).to_string();
+            told(&|| format!("replacing with width: {value}"));
+        }
         Some(value)
     }
 
     /// A time as text.
-    fn told(&self, value: &str, args: &[&str], context: &Context) -> String {
+    fn time_as(&self, value: &str, args: &[String], context: &Context) -> String {
         let Some(time) = value.parse().ok().filter(|&time: &i64| time != 0) else { return String::new() };
         match args {
             [flag, ..] if flag.contains('p') => self.pretty(time),
@@ -460,12 +570,14 @@ impl Server {
         match kind {
             "S" => {
                 for id in self.sorted_sessions() {
+                    self.told(context, || format!("session loop: ${id}"));
                     out.push_str(&self.expand(&Context { target: self.target_of(id), kind: 1, ..context.clone() }, text));
                 }
             }
             "W" => {
                 let Some(session) = target.session.and_then(|id| self.sessions.get(&id)) else { return out };
                 for (&index, link) in &session.windows {
+                    self.told(context, || format!("window loop: {index} @{}", link.window));
                     let pane = self.windows.get(&link.window).map(|window| window.active);
                     let target = Target { session: Some(session.id), index: Some(index), window: Some(link.window), pane };
                     let text = if index == session.current { current } else { all };
@@ -475,12 +587,14 @@ impl Server {
             "P" => {
                 let Some(window) = target.window.and_then(|id| self.windows.get(&id)) else { return out };
                 for &pane in &window.panes {
+                    self.told(context, || format!("pane loop: %{pane}"));
                     let text = if pane == window.active { current } else { all };
                     out.push_str(&self.expand(&Context { target: Target { pane: Some(pane), ..target }, kind: 3, ..context.clone() }, text));
                 }
             }
             _ => {
-                for &client in self.clients.keys() {
+                for (&client, own) in &self.clients {
+                    self.told(context, || format!("client loop: {}", own.name));
                     out.push_str(&self.expand(&Context { client: Some(client), ..context.clone() }, text));
                 }
             }
@@ -497,7 +611,7 @@ impl Server {
 
     /// The first line of the screen with a text, counted from 1.
     pub fn search_pane(&self, context: &Context, pattern: &str, flags: &str) -> usize {
-        let Some(pane) = context.target.pane.and_then(|id| self.panes.get(&id)) else { return 0 };
+        let Some(pane) = context.target.pane.filter(|_| !context.guest).and_then(|id| self.panes.get(&id)) else { return 0 };
         let ignore = flags.contains('i');
         let regular = flags.contains('r').then(|| regex(pattern, ignore));
         let loose = format!("*{pattern}*");
@@ -512,7 +626,7 @@ impl Server {
 
     /// The value of a variable, an option, or a variable of the environment.
     fn find(&self, context: &Context, name: &str) -> Option<String> {
-        if name.is_empty() { return None; }
+        if name.is_empty() || context.guest && !crate::run::is_open(name) { return None; }
         if name.starts_with('@') || options::find(name).is_some() {
             let (name, _) = options::index(name);
             let kind = options::find(name).map(|spec| spec.kind);
@@ -570,13 +684,14 @@ impl Server {
         let session = |id: Option<u32>| id.and_then(|id| self.sessions.get(&id)).map(|session| session.name.clone()).unwrap_or_default();
         Some(match name {
             "client_activity" => client.activity.to_string(),
+            "client_cell_height" | "client_cell_width" if client.control.is_some() => return None,
             "client_cell_height" => client.cell.1.to_string(),
             "client_cell_width" => client.cell.0.to_string(),
-            "client_control_mode" => truth(client.control),
+            "client_control_mode" => truth(client.control.is_some()),
             "client_created" => client.created.to_string(),
             "client_discarded" => "0".to_owned(),
             "client_flags" => client.flag_names(),
-            "client_height" if client.session.is_some() => client.height.to_string(),
+            "client_height" if client.session.is_some() && client.control.is_none() => client.height.to_string(),
             "client_key_table" => client.table.clone(),
             "client_last_session" => session(client.last_session),
             "client_name" => client.name.clone(),

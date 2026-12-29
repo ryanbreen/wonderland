@@ -1,0 +1,199 @@
+== plain #S
+# expanding format: plain #S
+# found #S: session_name
+# format 'session_name' found: main
+# replaced 'session_name' with 'main'
+# result is: plain main
+plain main
+== #{?window_active,#{session_name},no} #W x#{=3:pane_id}
+# expanding format: #{?window_active,#{session_name},no} #W x#{=3:pane_id}
+# found #{}: ?window_active,#{session_name},no
+# condition is: window_active
+# condition 'window_active' found: 1
+# condition 'window_active' is true
+#  expanding format: #{session_name}
+#  found #{}: session_name
+#  format 'session_name' found: main
+#  replaced 'session_name' with 'main'
+#  result is: main
+# replaced '?window_active,#{session_name},no' with 'main'
+# found #W: window_name
+# format 'window_name' found: one
+# replaced 'window_name' with 'one'
+# found #{}: =3:pane_id
+#  expanding format: 3
+#  result is: 3
+# modifier 0 is =
+# modifier 0 argument 0: 3
+# format 'pane_id' found: %0
+# applied length limit 3: %0
+# replaced '=3:pane_id' with '%0'
+# result is: main one x%0
+main one x%0
+== #{l:x#,y} #{@none} #{==:a,b}
+# expanding format: #{l:x#,y} #{@none} #{==:a,b}
+# found #{}: l:x#,y
+# modifier 0 is l
+# literal string is 'x#,y'
+# replaced 'l:x#,y' with 'x,y'
+# found #{}: @none
+# format '@none' not found
+# replaced '@none' with ''
+# found #{}: ==:a,b
+# modifier 0 is ==
+#  expanding format: a
+#  result is: a
+#  expanding format: b
+#  result is: b
+# compare == left is: a
+# compare == right is: b
+# replaced '==:a,b' with '0'
+# result is: x,y  0
+x,y  0
+== #{e|+|:1,2} #{m:a*,abc} #{s/a/b/:session_name}
+# expanding format: #{e|+|:1,2} #{m:a*,abc} #{s/a/b/:session_name}
+# found #{}: e|+|:1,2
+#  expanding format: +
+#  result is: +
+# modifier 0 is e
+# modifier 0 argument 0: +
+#  expanding format: 1
+#  result is: 1
+#  expanding format: 2
+#  result is: 2
+# expression left side is: 1
+# expression right side is: 2
+# expression result is 3
+# replaced 'e|+|:1,2' with '3'
+# found #{}: m:a*,abc
+# modifier 0 is m
+#  expanding format: a*
+#  result is: a*
+#  expanding format: abc
+#  result is: abc
+# compare m left is: a*
+# compare m right is: abc
+# replaced 'm:a*,abc' with '1'
+# found #{}: s/a/b/:session_name
+#  expanding format: a
+#  result is: a
+#  expanding format: b
+#  result is: b
+# modifier 0 is s
+# modifier 0 argument 0: a
+# modifier 0 argument 1: b
+# format 'session_name' found: main
+#  expanding format: a
+#  result is: a
+#  expanding format: b
+#  result is: b
+# substitute 'a' to 'b': mbin
+# replaced 's/a/b/:session_name' with 'mbin'
+# result is: 3 1 mbin
+3 1 mbin
+== #{W:#I,=#I} #{P:#P }
+# expanding format: #{W:#I,=#I} #{P:#P }
+# found #{}: W:#I,=#I
+# modifier 0 is W
+# window loop: 0 @0
+#  expanding format: =#I
+#  found #I: window_index
+#  format 'window_index' found: 0
+#  replaced 'window_index' with '0'
+#  result is: =0
+# replaced 'W:#I,=#I' with '=0'
+# found #{}: P:#P 
+# modifier 0 is P
+# pane loop: %0
+#  expanding format: #P 
+#  found #P: pane_index
+#  format 'pane_index' found: 0
+#  replaced 'pane_index' with '0'
+#  result is: 0 
+# replaced 'P:#P ' with '0 '
+# result is: =0 0 
+=0 0 
+== #{E:@o}#{@o}
+# expanding format: #{E:@o}#{@o}
+# found #{}: E:@o
+# modifier 0 is E
+# format '@o' found: x#{pane_index}
+#  expanding format: x#{pane_index}
+#  found #{}: pane_index
+#  format 'pane_index' found: 0
+#  replaced 'pane_index' with '0'
+#  result is: x0
+# replaced 'E:@o' with 'x0'
+# found #{}: @o
+# format '@o' found: x#{pane_index}
+# replaced '@o' with 'x#{pane_index}'
+# result is: x0x#{pane_index}
+x0x#{pane_index}
+== #{p6:session_name}|#{=2:session_name}
+# expanding format: #{p6:session_name}|#{=2:session_name}
+# found #{}: p6:session_name
+#  expanding format: 6
+#  result is: 6
+# modifier 0 is p
+# modifier 0 argument 0: 6
+# format 'session_name' found: main
+# applied padding width 6: main  
+# replaced 'p6:session_name' with 'main  '
+# found #{}: =2:session_name
+#  expanding format: 2
+#  result is: 2
+# modifier 0 is =
+# modifier 0 argument 0: 2
+# format 'session_name' found: main
+# applied length limit 2: ma
+# replaced '=2:session_name' with 'ma'
+# result is: main  |ma
+main  |ma
+== #{||:1,0}#{&&:1,0}#{<:a,b}
+# expanding format: #{||:1,0}#{&&:1,0}#{<:a,b}
+# found #{}: ||:1,0
+# modifier 0 is ||
+#  expanding format: 1
+#  result is: 1
+#  expanding format: 0
+#  result is: 0
+# compare || left is: 1
+# compare || right is: 0
+# replaced '||:1,0' with '1'
+# found #{}: &&:1,0
+# modifier 0 is &&
+#  expanding format: 1
+#  result is: 1
+#  expanding format: 0
+#  result is: 0
+# compare && left is: 1
+# compare && right is: 0
+# replaced '&&:1,0' with '0'
+# found #{}: <:a,b
+# modifier 0 is <
+#  expanding format: a
+#  result is: a
+#  expanding format: b
+#  result is: b
+# compare < left is: a
+# compare < right is: b
+# replaced '<:a,b' with '1'
+# result is: 101
+101
+== #{?none,a,b}
+# expanding format: #{?none,a,b}
+# found #{}: ?none,a,b
+# condition is: none
+#  expanding format: none
+#  result is: none
+# condition 'none' not found; assuming false
+# condition 'none' is false
+#  expanding format: b
+#  result is: b
+# replaced '?none,a,b' with 'b'
+# result is: b
+b
+== #{unclosed
+# expanding format: #{unclosed
+# result is: 
+

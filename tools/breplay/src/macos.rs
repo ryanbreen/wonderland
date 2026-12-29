@@ -288,8 +288,8 @@ pub fn command(
         // pwck looks up the group of each user of its operands.
         profile.push_str(r#"(allow file-read-data (literal "/private/etc/group"))"#);
     }
-    if program == "grpck" {
-        // Each member of a group is looked up.
+    if program == "grpck" || program == "tmux" && case.id == "access" {
+        // Each member of a group is looked up, and each user whom server-access names.
         profile.push_str(r#"(allow file-read-data (literal "/private/etc/passwd"))"#);
     }
     if program == "find" && case.id == "owners" {

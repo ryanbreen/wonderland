@@ -68,8 +68,9 @@ impl Server {
         all
     }
 
-    /// Start a shell command. Its output comes together with its errors.
+    /// Start a shell command. What it says on its standard error goes nowhere, as with the original.
     pub fn start_job(&mut self, command: &str, session: Option<u32>, folder: Option<&str>, streams: (bool, bool), purpose: For) -> io::Result<u64> {
+        log!("a job begins: {command}");
         let mut child = Command::new("/bin/sh");
         child.arg0("sh").arg("-c").arg(bu_sys::os_string(crate::text::to_bytes(command)));
         child.env_clear();
@@ -82,14 +83,16 @@ impl Server {
         let mut output = None;
         if gives {
             let (reader, writer) = io::pipe()?;
-            child.stdout(writer.try_clone()?).stderr(writer);
+            child.stdout(writer);
             output = Some(File::from(OwnedFd::from(reader)));
         } else {
-            child.stdout(Stdio::null()).stderr(Stdio::null());
+            child.stdout(Stdio::null());
         }
+        child.stderr(Stdio::null());
         bu_sys::launch::new_session(&mut child, false);
         // The server itself waits for its signals.
         bu_sys::launch::ordinary(&mut child, 0, None);
+        bu_sys::launch::usual_signals(&mut child);
         let mut started = child.spawn()?;
         drop(child);
         let id = self.counted();
@@ -155,11 +158,14 @@ impl Server {
             if !fresh.is_empty() { self.write_pane(pane, &fresh); }
         } else {
             job.bytes.extend_from_slice(&fresh);
-            if job.bytes.len() > MOST { job.bytes.drain(..job.bytes.len() - MOST); }
-            if let For::Format(key) = &job.purpose {
-                let key = key.clone();
-                let bytes = job.bytes.clone();
-                self.show_output(&key, &bytes, false);
+            if job.bytes.len() > 2 * MOST { job.bytes.drain(..job.bytes.len() - MOST); }
+            // A format shows the last whole line, and nothing before it.
+            if let (For::Format(key), Some(end)) = (&job.purpose, fresh.iter().rposition(|&byte| byte == b'\n')) {
+                let end = job.bytes.len() - fresh.len() + end;
+                let start = job.bytes[..end].iter().rposition(|&byte| byte == b'\n').map_or(0, |at| at + 1);
+                let (key, line) = (key.clone(), job.bytes[start..end].to_vec());
+                job.bytes.drain(..end + 1);
+                self.show_output(&key, &line);
             }
         }
         self.finish_job(id);
@@ -179,9 +185,10 @@ impl Server {
         self.close_input(id);
         let Some(job) = self.jobs.remove(&id) else { return };
         let status = match end { End::Status(status) => status, End::Signal(signal) => 128 + signal, End::Unknown => 1 };
+        log!("a job ended with {status}: {}", job.command);
         match job.purpose {
             For::Format(key) => {
-                self.show_output(&key, &job.bytes, true);
+                if !job.bytes.is_empty() { self.show_output(&key, &job.bytes); }
                 if let Some(shown) = self.shown.get_mut(&key) { shown.running = false; }
             }
             For::Run { token, state, pane, command } => {
@@ -214,16 +221,12 @@ impl Server {
         self.finish_job(id);
     }
 
-    /// Take the last whole line for a format.
-    fn show_output(&mut self, key: &str, bytes: &[u8], all: bool) {
-        let text = crate::text::from_bytes(bytes);
-        let mut lines: Vec<&str> = text.split('\n').collect();
-        let rest = lines.pop().unwrap_or_default();
-        let line = if all && !rest.is_empty() { Some(rest) } else { lines.last().copied() };
-        let Some(line) = line else { return };
+    /// Take a line for a format.
+    fn show_output(&mut self, key: &str, line: &[u8]) {
+        let line = crate::text::from_bytes(line);
         let Some(shown) = self.shown.get_mut(key) else { return };
         if shown.text != line {
-            shown.text = line.to_owned();
+            shown.text = line;
             for client in self.clients.values_mut() { client.status_time = 0; }
             self.redraw_all();
         }

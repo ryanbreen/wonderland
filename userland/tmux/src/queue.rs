@@ -29,6 +29,10 @@ pub struct State {
     pub config: bool,
     /// They run for a hook, so no hook runs for them.
     pub hook: bool,
+    /// A client in control mode wrote them.
+    pub typed: bool,
+    /// The user who asked for them. Nobody did when they come from a hook or a configuration file.
+    pub by: Option<u32>,
 }
 
 impl State {
@@ -69,6 +73,8 @@ pub type Outcome = Result<Flow, String>;
 
 #[derive(Clone, Debug)]
 pub enum Timer {
+    /// The server listens again.
+    Listen,
     /// A message goes.
     Message(u32, u64),
     /// The key table of a client is the usual one again.
@@ -90,10 +96,14 @@ pub enum Timer {
     Click(u32, u64),
     /// A selection with the mouse goes on past an edge.
     Scroll(u32, u64),
+    /// The formats that a client in control mode wants to hear about.
+    Reports(u32),
     /// The terminal of a pane has closed, and this program in it should have ended.
     Gone(u32, i32),
     Nothing,
     Shown(String),
+    /// A file is looked at again.
+    File(u64),
 }
 
 impl Server {
@@ -141,22 +151,23 @@ impl Server {
     /// Run all commands that can run now.
     pub fn run_queues(&mut self) {
         loop {
-            let ready = self.queues.iter().find(|(_, queue)| queue.waiting.is_none() && !queue.items.is_empty()).map(|(&id, _)| id);
+            let ready = self.queues.iter().find(|&(&id, queue)| queue.waiting.is_none() && !queue.items.is_empty() && self.reads_answers(id)).map(|(&id, _)| id);
             let Some(id) = ready else {
-                if self.release_held() { continue; }
+                if self.take_answer() || self.release_held() || self.run_line() { continue; }
                 break;
             };
             // Those of one queue run until it has to wait: what an event asks for comes after them.
-            while let Some(item) = self.queues.get_mut(&id).filter(|queue| queue.waiting.is_none()).and_then(|queue| queue.items.pop_front()) {
+            while self.reads_answers(id) {
+                let Some(item) = self.queues.get_mut(&id).filter(|queue| queue.waiting.is_none()).and_then(|queue| queue.items.pop_front()) else { break };
                 self.run_item(id, item);
             }
         }
-        // A client without a session ends when its commands have.
-        let done: Vec<u32> = self.clients.values().filter(|client| client.greeted && client.session.is_none() && !client.ending)
-            .filter(|client| self.queues.get(&client.id).is_none_or(|queue| queue.items.is_empty() && queue.waiting.is_none()))
+        // A client without a session ends when its commands have, and one in control mode after its last line.
+        let done: Vec<u32> = self.clients.values().filter(|client| client.greeted && !client.ending && (client.session.is_none() && self.has_run(client.id) || self.is_through(client)))
             .map(|client| client.id).collect();
         for id in done {
-            if let Some(client) = self.clients.get_mut(&id) { client.end(""); }
+            self.tell_events(id);
+            self.give_up(id);
         }
     }
 
@@ -168,7 +179,13 @@ impl Server {
         let state = if current == state.current { state } else { Rc::new(State { current, ..(*state).clone() }) };
         if !state.config { self.log_command(id, &command, state.key); }
         if let Some(queue) = self.queues.get_mut(&id) { queue.group = group; }
-        match self.run(&command, &state) {
+        log!("queue {id} runs: {}", command.text());
+        self.begin_block(id, &state);
+        let result = match self.refusal(&state, &command) { Some(message) => Err(message.to_owned()), None => self.run(&command, &state) };
+        if let Err(message) = &result { log!("queue {id}: {} fails: {message}", command.name()); }
+        if let Err(message) = &result { self.complain(&command, &state, message); }
+        self.end_block(id, result.is_err());
+        match result {
             Ok(flow) => {
                 if let Flow::Wait(token) = flow {
                     // It may have been resumed already.
@@ -179,8 +196,7 @@ impl Server {
                 if matches!(flow, Flow::Stop) { if let Some(queue) = self.queues.get_mut(&id) { queue.items.clear(); } }
                 if !state.hook { self.run_hook(&format!("after-{}", command.name()), &state, &self.after_target(&command, &state)); }
             }
-            Err(message) => {
-                self.complain(&command, &state, &message);
+            Err(_) => {
                 self.end_list(id);
                 if !state.hook { self.run_hook("command-error", &state, &state.current); }
             }
@@ -222,7 +238,7 @@ impl Server {
         if let Some(client) = self.clients.get(&state.queue) { extra.push(("hook_client".to_owned(), client.name.clone())); }
         for text in all.iter().rev() {
             match self.parse(text) {
-                Ok(list) => self.insert(&list, State { hook: true, extra: Rc::new(extra.clone()), ..state.at(*target) }),
+                Ok(list) => self.insert(&list, State { hook: true, typed: false, by: None, extra: Rc::new(extra.clone()), ..state.at(*target) }),
                 Err(message) => self.log(&message),
             }
         }
@@ -241,7 +257,9 @@ impl Server {
 
     /// Run the hooks of an event. They know only what the event is about.
     pub fn notify_of(&mut self, name: &str, target: Target, client: Option<String>) {
+        log!("event {name}: session {:?}, window {:?}, pane {:?}", target.session, target.window, target.pane);
         self.follow(name, target);
+        self.happened(name, target, client.as_deref().unwrap_or_default());
         let mut extra = vec![("hook".to_owned(), name.to_owned())];
         let mut add = |name: &str, value: String| extra.push((name.to_owned(), value));
         let both = matches!(name, "window-linked" | "window-unlinked") || name.starts_with("alert-");
@@ -284,7 +302,8 @@ impl Server {
     /// What a format in a command is about.
     pub fn context(&self, state: &State, target: Target) -> Context {
         let client = self.client_of(state);
-        Context { target, client, extra: state.extra.clone(), mouse: state.mouse, ..Context::default() }
+        let guest = self.only_looks(state);
+        Context { target, client, extra: state.extra.clone(), mouse: state.mouse, quiet: guest, guest, ..Context::default() }
     }
 
     /// The client that runs these commands, or the best one for them.
@@ -304,7 +323,7 @@ impl Server {
 
     pub fn print_bytes(&mut self, state: &State, bytes: &[u8]) {
         match self.clients.get_mut(&state.queue) {
-            Some(client) if client.session.is_none() => client.print(&crate::text::printable(&crate::text::from_bytes(bytes), client.utf8)),
+            Some(client) if client.session.is_none() || client.control.is_some() => client.print(&crate::text::printable(&crate::text::from_bytes(bytes), client.utf8 || client.control.is_some())),
             Some(client) => {
                 let session = client.session;
                 let pane = session.map(|session| self.target_of(session)).and_then(|target| target.pane);
@@ -322,6 +341,10 @@ impl Server {
         match self.clients.get_mut(&state.queue) {
             Some(client) if client.session.is_none() => {
                 (client.status, client.failed) = (1, true);
+                client.complain(message);
+            }
+            Some(client) if client.control.is_some() => {
+                client.status = 1;
                 client.complain(message);
             }
             Some(_) => {

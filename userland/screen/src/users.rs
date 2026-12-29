@@ -48,6 +48,19 @@ impl Session {
         bits & bit(letter) != 0 || own.group.is_some_and(|leader| leader != user && self.has_right(leader, window, letter))
     }
 
+    /// Whether a user may see what is in a window. All that shows some of it to anybody asks this.
+    pub fn may_see(&self, user: usize, window: &Window) -> bool { self.has_right(user, Some(window), 'r') }
+
+    /// The title of a window for a user. What its program chose is part of what is in it.
+    pub fn title_for<'a>(&self, user: usize, window: &'a Window) -> &'a str { if self.may_see(user, window) { &window.title } else { &window.given_title } }
+
+    /// Rights have changed. What a display may not show any longer goes from it.
+    fn rights_changed(&mut self) {
+        let ids: Vec<Id> = self.displays.keys().copied().collect();
+        for id in ids { self.leave_hidden_copies(id); }
+        self.redraw_all();
+    }
+
     pub fn may_run(&self, user: usize, command: &str) -> bool {
         if user == 0 { return true; }
         let Some(own) = self.users.get(user) else { return false };
@@ -90,6 +103,7 @@ impl Session {
             own.commands.clear();
             if password.is_some() { own.password = password.filter(|password| *password != "none").cloned(); }
         }
+        self.rights_changed();
     }
 
     pub fn acl_change(&mut self, context: &Context, names: &str, change: &str, list: &str) {
@@ -122,6 +136,7 @@ impl Session {
                 } else { self.complain(context, &format!("aclchg: {item}: no such window or command")); }
             }
         }
+        self.rights_changed();
     }
 
     /// Forget a user, whose displays go away.
@@ -144,6 +159,7 @@ impl Session {
                 let mut at = leader;
                 while let Some(next) = at { if next == user { return self.complain(context, "aclgrp: a user cannot lead the own group"); } at = self.users[next].group; }
                 self.users[user].group = leader;
+                self.rights_changed();
             }
             None => {
                 let group = self.users[user].group.map_or("none", |leader| &self.users[leader].name).to_owned();

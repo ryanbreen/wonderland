@@ -1,0 +1,32 @@
+%begin T N 0
+%begin T N 1
+%begin T N 1
+%begin T N 1
+%begin T N 1
+%begin T N 1
+%begin T N 1
+%begin T N 1
+%begin T N 1
+%begin T N 1
+%end T N 0
+%end T N 1
+%end T N 1
+%end T N 1
+%end T N 1
+%end T N 1
+%end T N 1
+%end T N 1
+%end T N 1
+%end T N 1
+%exit
+%session-changed $0 main
+%session-renamed $0 new
+%subscription-changed name $0 - - - : main-0
+%subscription-changed name $0 - - - : new-0
+%subscription-changed panes $0 @0 0 %0 : 0
+%subscription-changed panes $0 @0 0 %1 : 1
+%subscription-changed windows $0 @0 0 - : one
+%subscription-changed windows $0 @0 0 - : two
+%window-renamed @0 three
+%window-renamed @0 two
+status 0

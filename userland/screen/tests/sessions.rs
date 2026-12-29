@@ -2,7 +2,7 @@
 use bu_mux::wire::{self, Fields, Frames, Kind};
 use std::{
     fs,
-    os::{fd::AsFd, unix::{fs::{symlink, PermissionsExt}, net::UnixListener}},
+    os::{fd::AsFd, unix::{fs::{symlink, PermissionsExt}, net::UnixListener, process::CommandExt}},
     path::{Path, PathBuf},
     process::{Command, Output, Stdio},
     time::{Duration, Instant},
@@ -121,6 +121,40 @@ fn the_first_process_waits_for_its_session() {
         if ends { bu_sys::signal::kill(child.id() as i32, bu_sys::signal::SIGTERM).unwrap(); } else { assert!(screen(&folder, &["-S", "job", "-X", "quit"]).status().unwrap().success()); }
         assert_eq!(child.wait().unwrap().code(), Some(0));
         assert!(!there());
+    }
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+/// A socket in the own folder says nothing of who listens there. Only root can become another user, so without that there is
+/// nothing to try.
+#[test]
+fn a_client_speaks_only_with_its_own_server_or_that_of_root() {
+    if bu_sys::user_ids().1 != 0 { return eprintln!("not tried without root"); }
+    let (folder, nobody) = (folder("other"), 65534);
+    let dir = |name: &str, uid| {
+        let path = folder.join(name);
+        fs::create_dir(&path).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+        std::os::unix::fs::chown(&path, Some(uid), Some(uid)).unwrap();
+        path
+    };
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o755)).unwrap();
+    let as_user = |folder: &Path, uid, words: &[&str]| { let mut child = screen(folder, words); child.current_dir("/").uid(uid).gid(uid); child };
+    // The servers of root and of user 1 are put into the folder of a third user.
+    let theirs = dir("theirs", nobody);
+    for (name, uid) in [("root", 0), ("one", 1)] {
+        let own = dir(name, uid);
+        assert!(as_user(&own, uid, &["-d", "-m", "-S", name, "cat"]).status().unwrap().success());
+        let socket = fs::read_dir(&own).unwrap().next().unwrap().unwrap();
+        fs::rename(socket.path(), theirs.join(socket.file_name())).unwrap();
+        std::os::unix::fs::chown(theirs.join(socket.file_name()), Some(nobody), Some(nobody)).unwrap();
+    }
+    let asked = |name: &str| text(&as_user(&theirs, nobody, &["-S", name, "-X", "version"]).output().unwrap());
+    assert!(asked("one").contains("is another user's"), "{}", asked("one"));
+    assert!(!asked("root").contains("is another user's"), "{}", asked("root"));
+    for entry in fs::read_dir(&theirs).unwrap() {
+        let pid = entry.unwrap().file_name().to_str().unwrap().split('.').next().unwrap().parse().unwrap();
+        let _ = bu_sys::signal::kill(pid, bu_sys::signal::SIGTERM);
     }
     fs::remove_dir_all(&folder).unwrap();
 }

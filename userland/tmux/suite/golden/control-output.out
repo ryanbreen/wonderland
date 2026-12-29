@@ -1,0 +1,61 @@
+%begin T N 0
+%end T N 0
+%session-changed $0 main
+%begin T N 1
+%end T N 1
+%output %1 tab\011back\134slash \033[1mbold\033[m ü \377 \001\177
+%begin T N 1
+%end T N 1
+%output %1 typed\015\012
+%begin T N 1
+%end T N 1
+%begin T N 1
+%end T N 1
+%begin T N 1
+%end T N 1
+%begin T N 1
+%end T N 1
+%begin T N 1
+%end T N 1
+%begin T N 1
+%end T N 1
+%output %1 off\015\012
+%begin T N 1
+%end T N 1
+%output %1 on\015\012
+%begin T N 1
+%pause %1
+%end T N 1
+%begin T N 1
+%end T N 1
+%begin T N 1
+%continue %1
+%end T N 1
+%begin T N 1
+%end T N 1
+%output %1 goes on\015\012
+%begin T N 1
+%end T N 1
+%begin T N 1
+%end T N 1
+%extended-output %1 T : with its age\015\012
+%begin T N 1
+%end T N 1
+%begin T N 1
+%end T N 1
+%begin T N 1
+%end T N 1
+%begin T N 1
+attached,focused,control-mode,pause-after=5,UTF-8 1
+%end T N 1
+%begin T N 1
+readytab        back\slash bold ü  typed
+quiet
+off
+on
+paused
+goes on
+with its age
+%end T N 1
+%exit
+status 0

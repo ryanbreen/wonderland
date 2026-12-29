@@ -1,0 +1,14 @@
+{
+  "entries": [
+    {
+      "path": "conf",
+      "kind": "file",
+      "text": "set -g status-right \"\"\nset -g default-command \"exec cat\"\nset -g assume-paste-time 0\nset -wg automatic-rename off\n"
+    },
+    {
+      "path": "run",
+      "kind": "file",
+      "text": "# Each line goes to tmux when the answer to the one before is there.\nunset TMUX TMUX_PANE\nout=out\nwait_for() { n=0; until \"$@\" || [ $n = 60 ]; do sleep 0.05; n=$((n + 1)); done; sleep 0.1; }\nanswers() { [ \"$(grep -c '^%e[nr][dr]' $out)\" -ge \"$1\" ]; }\nsay() { for line; do had=$(grep -c '^%e[nr][dr]' $out); printf '%s\\n' \"$line\"; wait_for answers $((had + 1)); done; }\ntell() { for line; do printf '%s\\n' \"$line\"; sleep 0.2; done; }\n# Without times, command numbers, and process numbers.\nseen() { sed 's/^\\([^%]*%[a-z]*\\) [0-9][0-9]* [0-9][0-9]* \\([01]\\)/\\1 T N \\2/; s/client-[0-9][0-9]*/client-N/; s/^%extended-output \\(%[0-9]*\\) [0-9]*/%extended-output \\1 T/' \"$@\"; }\ncontrol() { : > out; { wait_for grep -q '^%session-changed' out; \"$1\"; } | tmux -S ${S:-s} -C attach-session -t main > out; status=$?; seen out; echo \"status $status\"; }\n# What still happens after detach-client in the same line, and in one that came with it.\nlines() { printf '%s\\n' 'detach-client ; run-shell -d 0.5 ; display-message -p finished ; set-option -g @waited yes' 'set-option -g @behind yes'; sleep 1; }\ncontrol lines\nlines() { printf '%s\\n' 'detach-client ; display-message -p finished ; set-option -g @quick yes' 'set-option -g @next yes'; sleep 0.5; }\ncontrol lines\ntmux -S s show-options -g | grep '^@'\n"
+    }
+  ]
+}

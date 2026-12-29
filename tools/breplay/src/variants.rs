@@ -139,6 +139,9 @@ pub fn load<'a>(dir: &Path, suite: &'a Suite) -> Result<BTreeMap<&'a str, Varian
             }
             // Breenix's own test runner reads these.
             (Some("golden"), Some("breenix"), None) => {}
+            (Some("breenix-unsupported"), Some(word), None)
+                if !word.is_empty()
+                    && word.bytes().all(|b| b.is_ascii_lowercase() || b == b'-') => {}
             // A tunnel's kind exists only with its interface, which the kernel
             // makes in each network namespace.
             (Some("linux-interface"), Some(name), None) if !name.is_empty() => {

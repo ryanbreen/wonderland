@@ -103,7 +103,8 @@ Stop at the first match.
 Show everything mounted below the matches as well.
 .TP
 .B \-C, \-\-nocanonicalize
-Do not resolve links in the paths to look for.
+Do not resolve links in the paths to look for, or in the mount points of a table that is
+not the kernel's.
 .SH WHAT TO DO WITH THEM
 .TP
 .B \-p, \-\-poll[=LIST]
@@ -164,7 +165,7 @@ likewise.
 Show sizes in bytes.
 .TP
 .B \-c, \-\-canonicalize
-Resolve links in the paths shown.
+Resolve links in the sources shown. Mount points stay as the table has them.
 .TP
 .B \-e, \-\-evaluate
 Show the device for a source such as LABEL=home, or nothing if there is none.
@@ -236,6 +237,13 @@ sign is not taken for an unknown tag. Where a device holds nothing that is known
 reason is given as unknown, and not as an error of an earlier call. It cannot be used with
 .BR \-\-filter ,
 which the original ignores there.
+.PP
+.BR \-\-uniq " and " \-\-verify
+take each name in a table of the kernel as it is. Such a table can be a saved one, or
+that of a task in another mount namespace
+.RB ( \-N ),
+where a name leads elsewhere than here. The original looks for links in the names in the
+caller's own folders, and so can leave out a mount.
 .PP
 .B \-\-filter
 compares two columns of inode counts as numbers. The original compares them as text, so

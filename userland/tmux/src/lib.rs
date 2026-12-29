@@ -4,16 +4,20 @@
 //! The first command starts a server, which has the sessions and the programs in them. Each client
 //! gives it a terminal through a socket: `front` is the client's side of that, and `client` the
 //! server's.
+#[macro_use]
+mod log;
 mod cell;
 mod choose;
 mod client;
 mod clock;
 mod command;
 mod config;
+mod control;
 mod copy;
 mod draw;
 mod format;
 mod front;
+mod front_control;
 mod input;
 mod jobs;
 mod keys;

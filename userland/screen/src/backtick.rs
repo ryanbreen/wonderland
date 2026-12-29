@@ -71,6 +71,7 @@ impl Session {
         child.args(tick.words[1..].iter().map(|word| os(word))).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).process_group(0).current_dir(os(&folder)).env_clear();
         for (name, value) in &self.environment { child.env(os(name), os(value)); }
         bu_sys::launch::ordinary(&mut child, 0, None);
+        bu_sys::launch::usual_signals(&mut child);
         // What cannot run says nothing.
         if let Ok(mut child) = child.spawn() {
             tick.pid = child.id() as i32;

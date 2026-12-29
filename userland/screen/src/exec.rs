@@ -75,6 +75,7 @@ impl Session {
         bu_sys::launch::give_terminal(&mut child, slave, files.map(|kind| kind == b'.')).map_err(failed)?;
         bu_sys::launch::new_session(&mut child, files[0] == b'.');
         bu_sys::launch::ordinary(&mut child, 0, None);
+        bu_sys::launch::usual_signals(&mut child);
         if files[0] != b'.' && files[1] == b'.' { bu_sys::launch::controlling_stdout(&mut child); }
         // The program shares the terminal's other end, and expects to wait at it from the start.
         let shares = files.contains(&b'!');

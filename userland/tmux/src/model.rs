@@ -83,8 +83,8 @@ pub struct Window {
     pub options: Options,
     pub w: usize,
     pub h: usize,
-    /// The size that `resize-window` gave.
-    pub manual: Option<(usize, usize)>,
+    /// Its size when no client has a say: the first one, or that of `resize-window`.
+    pub manual: (usize, usize),
     pub activity: i64,
     pub heard: Instant,
     /// Its name will be compared with what runs in it.
@@ -107,6 +107,8 @@ pub struct Pane {
     pub tty: String,
     pub vt: TermEmu,
     pub history: History,
+    /// The bytes of an escape sequence that has not ended.
+    pub unfinished: Vec<u8>,
     pub options: Options,
     pub path: String,
     /// The command, or nothing for a shell.
@@ -134,6 +136,8 @@ pub struct Pane {
     /// A key went to its program, which has not written since.
     pub typed: bool,
     pub focused: bool,
+    /// The colors that a client in control mode named for it.
+    pub answered: [Option<libvt::Color>; 2],
     /// It has no program, and shows what commands give it.
     pub empty: bool,
 }
@@ -190,6 +194,8 @@ pub struct Server {
     /// The numbers of the next session, window, pane, and client.
     pub next: [u32; 4],
     pub tables: BTreeMap<String, BTreeMap<Key, Binding>>,
+    /// The tables as they are at first.
+    pub usual_keys: BTreeMap<String, BTreeMap<Key, Binding>>,
     pub buffers: Vec<Buffer>,
     pub marked: Option<Target>,
     pub messages: VecDeque<(i64, u64, String)>,
@@ -200,6 +206,8 @@ pub struct Server {
     pub shown: BTreeMap<String, crate::jobs::Shown>,
     /// The shell commands that formats asked for, with the session for each.
     pub wanted: std::cell::RefCell<Vec<(String, Option<u32>)>>,
+    /// While `display-message -v` waits for it, what is said about a format.
+    pub told: std::cell::RefCell<Option<Vec<String>>>,
     pub timers: BTreeMap<(Instant, u64), Timer>,
     pub config_files: Vec<String>,
     pub config_errors: Vec<String>,
@@ -213,8 +221,12 @@ pub struct Server {
     pub held: Vec<u64>,
     /// Whether the lines of `history-file` were taken.
     pub read_history: bool,
+    /// The other users who may come in, by their numbers, and whether they may change something.
+    pub access: BTreeMap<u32, (String, bool)>,
     /// What clients read or write for commands.
     pub readings: BTreeMap<u64, crate::run::Reading>,
+    /// What has come of files, for the commands that wait for it.
+    pub answers: VecDeque<(u64, std::io::Result<Vec<u8>>)>,
     /// How many buffers got a name of their own.
     pub buffers_made: u64,
     /// What panes are read into.
@@ -226,6 +238,7 @@ pub struct Server {
     pub names: bu_time::Times,
     pub leaving: bool,
     pub leaves_at: Option<Instant>,
+    pub partings: bu_mux::direct::Partings,
     pub user: (u32, String),
     pub host: String,
 }

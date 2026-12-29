@@ -1,5 +1,6 @@
 //! What each command does.
 mod attach;
+mod access;
 pub mod buffers;
 mod files;
 mod lists;
@@ -10,6 +11,7 @@ mod shell;
 mod typing;
 mod windows;
 
+pub use access::{is_open, READ_ONLY};
 pub use files::Reading;
 pub use shell::{Channel, Later};
 
@@ -34,6 +36,7 @@ impl Server {
             "clock-mode" => self.target_pane(command.value('t'), state).map(|target| { if let Some(pane) = target.pane { self.clock_mode(pane); } }),
             "command-prompt" => return self.command_prompt(command, state),
             "confirm-before" => return self.confirm_before(command, state),
+            "customize-mode" => self.customize(command, state),
             "copy-mode" => self.copy_mode_command(command, state),
             "delete-buffer" => self.delete_buffer(command),
             "detach-client" => self.detach_client(command, state),
@@ -47,7 +50,7 @@ impl Server {
             "join-pane" | "move-pane" => self.join_pane(command, state),
             "kill-pane" => self.kill_pane(command, state),
             "kill-server" => {
-                self.leave();
+                self.leave(state.queue);
                 return Ok(Flow::Stop);
             }
             "kill-session" => self.kill_session_command(command, state),
@@ -80,6 +83,7 @@ impl Server {
             "select-pane" => self.select_pane_command(command, state),
             "select-window" => self.select_window_command(command, state),
             "send-keys" | "send-prefix" => self.send_keys(command, state),
+            "server-access" => self.server_access(command, state),
             "set-buffer" => self.set_buffer(command, state),
             "set-environment" => self.set_environment(command, state),
             "set-hook" | "set-option" | "set-window-option" => self.set_option(command, state),

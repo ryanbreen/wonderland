@@ -1,0 +1,4 @@
+/              size=1m
+/no-such-place noauto
+/usr/../usr    ro,vers=4.2
+/usr/bin       ro

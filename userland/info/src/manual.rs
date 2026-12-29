@@ -1,5 +1,6 @@
 //! The Info format, from "Info Format Specification" in the Texinfo manual:
 //! nodes, their pointers, menus, cross references, indices, and anchors.
+use crate::pages;
 use std::{ops::Range, path::PathBuf};
 
 pub struct Node {
@@ -229,6 +230,20 @@ impl Manual {
         }
     }
 
+    /// Add the pages of man(1) for a name as a node. The menu of manuals is above it.
+    pub fn add_page(&mut self, name: &str, text: &[u8]) {
+        let start = self.text.len();
+        self.text.extend_from_slice(text);
+        self.nodes.push(Node {
+            name: name.into(),
+            next: None,
+            prev: None,
+            up: Some("(dir)Top".into()),
+            lead: 0,
+            text: start..self.text.len(),
+        });
+    }
+
     /// The tag table is needed only for anchors, each listed after its node.
     fn tags(&mut self, table: &[u8]) {
         let mut node = None;
@@ -291,6 +306,16 @@ impl Manual {
     }
 
     pub fn page(&self, node: usize) -> Page {
+        if self.file == pages::PAGES {
+            let text = self.text[self.nodes[node].text.clone()].to_vec();
+            let body = line_end(&text, 0);
+            return Page {
+                references: pages::references(&text, body),
+                body,
+                text,
+                ..Page::default()
+            };
+        }
         let (text, index) = clean(&self.text[self.nodes[node].text.clone()]);
         Page {
             plain: self.plain,

@@ -5,7 +5,7 @@ json	sha256:79a16a19c55dc1a3eb68830dc8bfb47cb05b5844b21fdd5783d465b6b6f05b46 lsn
 list	sha256:79a16a19c55dc1a3eb68830dc8bfb47cb05b5844b21fdd5783d465b6b6f05b46 lsns	util-linux 2.41.5-0+deb13u1
 no-wrap	sha256:79a16a19c55dc1a3eb68830dc8bfb47cb05b5844b21fdd5783d465b6b6f05b46 lsns	util-linux 2.41.5-0+deb13u1
 lower-case	sha256:79a16a19c55dc1a3eb68830dc8bfb47cb05b5844b21fdd5783d465b6b6f05b46 lsns	util-linux 2.41.5-0+deb13u1
-two-types	sha256:79a16a19c55dc1a3eb68830dc8bfb47cb05b5844b21fdd5783d465b6b6f05b46 lsns	util-linux 2.41.5-0+deb13u1
+two-types	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lsns	util-linux 2.41.5-0+deb13u1
 filter	sha256:79a16a19c55dc1a3eb68830dc8bfb47cb05b5844b21fdd5783d465b6b6f05b46 lsns	util-linux 2.41.5-0+deb13u1
 filter-nothing	sha256:79a16a19c55dc1a3eb68830dc8bfb47cb05b5844b21fdd5783d465b6b6f05b46 lsns	util-linux 2.41.5-0+deb13u1
 missing-task	sha256:79a16a19c55dc1a3eb68830dc8bfb47cb05b5844b21fdd5783d465b6b6f05b46 lsns	util-linux 2.41.5-0+deb13u1

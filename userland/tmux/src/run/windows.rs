@@ -26,13 +26,15 @@ impl Server {
         }
         let slot = self.slot_for(command, state, session, index)?;
         let start = self.start_of(command, state, place);
-        let window = self.new_window(session, self.size_for(session), name.as_deref(), &start).map_err(|message| message.replacen("create pane failed", "create window failed", 1))?;
+        let size = self.size_for(Some(session)).unwrap_or_else(|| self.default_size(session));
+        let window = self.new_window(session, size, name.as_deref(), &start).map_err(|message| message.replacen("create pane failed", "create window failed", 1))?;
         self.clear_slot(session, slot);
-        let index = self.link(session, window, slot).map_err(|message| format!("create window failed: {message}"))?;
+        let index = self.join(session, window, slot).map_err(|message| format!("create window failed: {message}"))?;
         if !command.has('d') {
             self.select_window(session, index);
             state.moved.set(Some(self.target_of(session)));
         }
+        self.tell_linked(session, index);
         let target = Target { session: Some(session), index: Some(index), window: Some(window), pane: self.windows.get(&window).map(|window| window.active) };
         self.print_place(command, state, target, "#{session_name}:#{window_index}.#{pane_index}");
         self.redraw_session(session);
@@ -75,12 +77,11 @@ impl Server {
         self.clear_slot(session, slot);
         if !self.windows.contains_key(&window) { return Ok(()); }
         let index = self.link(session, window, slot)?;
+        if !command.has('d') { self.select_window(session, index); }
         if moves {
             self.unlink(from_session, from_index);
-            if from_session != session { self.settle_session(from_session); }
+            self.settle_session(from_session);
         }
-        if !command.has('d') { self.select_window(session, index); }
-        if moves && from_session == session { self.settle_session(session); }
         self.sizes_due = true;
         Ok(())
     }
@@ -192,7 +193,7 @@ impl Server {
         let size = (w.clamp(1, LARGEST as usize), h.clamp(1, LARGEST as usize));
         if let Some(window) = self.windows.get_mut(&id) {
             window.options.set("window-size", Value::Text("manual".to_owned()));
-            window.manual = Some(size);
+            window.manual = size;
         }
         self.resize_window(id, size.0, size.1);
         self.sizes_due = true;

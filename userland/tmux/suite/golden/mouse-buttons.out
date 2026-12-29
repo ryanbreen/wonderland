@@ -1,0 +1,17 @@
+before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 1:0:bf:20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 1:0:bf:20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 1:0:bf:20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 1 1 visible true
+1| down1-Pane%1:9,5 drag1-Pane%1:9,5 drag1-Pane%0:10,5 drag1-Pane%0:12,7     [0/0]
+2| drag1-StatusDefault%1:30,0 drag1-Pane%0:10,5 end1-Pane%0:12,7
+3| down3-Pane%0:10,5 down1-Pane%1:9,5 up1-Pane%1:9,5 drag3-Pane%0:10,5 end3-Pane%0
+4|:12,7
+5| down3-Border%0:, drag3-Border%0:10,5 end3-Pane%1:9,5 up3-Pane%0:10,5 up1-Pane%0
+6|:10,5
+7| down3-Pane%1:9,5 second3-Pane%0:10,5 third3-Pane%0:12,7 up3-Pane%0:12,7
+8| down1-Status%1:9,0 drag1-Status%1:30,0 end1-StatusDefault%1:30,0
+24|[main] 0:one- 1:cat*
+during 24x80 1:0:bf:20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 1:0:bf:20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0

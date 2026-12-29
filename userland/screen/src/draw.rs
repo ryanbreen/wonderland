@@ -13,6 +13,17 @@ use std::time::{Duration, Instant};
 /// While a program writes without end, its displays see a frame each time that this has passed.
 const FRAME: Duration = Duration::from_millis(16);
 
+/// What the last frame of a display came from, if it showed one window and nothing else. Most frames change a row or two, and
+/// only those are made anew then.
+pub struct Seen {
+    from: Basis,
+    rares: usize,
+    cells: Vec<libvt::Cell>,
+}
+
+/// The window, its size, whether it is reversed, and the place of its region with the part that is in it.
+type Basis = (Id, (usize, usize), bool, [usize; 6]);
+
 /// The caption, if no one is asked for.
 pub const CAPTION: &str = "%4n %t";
 
@@ -96,16 +107,40 @@ impl Session {
     /// How the row of the status line looks: beside captions, which stand out, it does not.
     fn status_look(&self, id: Id) -> Look { if self.displays.get(&id).is_some_and(|display| display.layout.captions) { Look::default() } else { self.standout() } }
 
+    /// What a frame of a display comes from, if that is text of one window alone.
+    fn from(&self, id: Id) -> Option<Basis> {
+        let display = self.displays.get(&id)?;
+        let mut regions = display.layout.regions.values();
+        let region = regions.next().filter(|region| region.over.is_empty() && region.has_room())?;
+        let is_simple = regions.next().is_none() && !display.layout.captions && display.message.is_none() && self.status_row(id).is_none() && self.settings.attribute_colors.is_empty();
+        let window = self.window(region.window).filter(|window| is_simple && self.may_see(display.user, window))?;
+        Some((region.window?, window.vt.size(), window.vt.reversed(), [region.x, region.y, region.w, region.h, region.left, region.top]))
+    }
+
     fn draw(&mut self, id: Id) {
         self.follow_cursors(id);
-        let spare = self.displays.get_mut(&id).map(|display| std::mem::take(&mut display.spare)).unwrap_or_default();
+        let from = self.from(id);
+        let Some(display) = self.displays.get_mut(&id) else { return };
+        let (w, h, spare) = (display.w, display.h, std::mem::take(&mut display.spare));
+        let is_known = display.shown.as_ref().is_some_and(|shown| (shown.w, shown.h) == (w, h)) && spare.len() == w * h;
+        let mut seen = display.seen.take().filter(|seen| is_known && Some(seen.from) == from);
+        let window = from.and_then(|from| self.windows.get(&from.0));
+        // Which rows of the window have another text than in the last frame. A list of rare looks that began anew says nothing of that.
+        let rows: Option<Vec<bool>> = seen.as_mut().zip(window).filter(|(seen, window)| seen.rares <= window.vt.rare_count()).map(|(seen, window)| {
+            seen.rares = window.vt.rare_count();
+            let old = seen.cells.chunks_exact_mut(window.vt.size().0.max(1)).enumerate();
+            old.map(|(y, old)| { let new = window.vt.row(y); let changed = old != new; if changed { old.copy_from_slice(new); } changed }).collect()
+        });
+        if rows.is_none() {
+            seen = from.zip(window).map(|(from, window)| Seen { from, rares: window.vt.rare_count(), cells: (0..from.1.1).flat_map(|y| window.vt.row(y)).copied().collect() });
+        }
         let Some(display) = self.displays.get(&id) else { return };
-        let mut screen = Screen::within(spare, display.w, display.h);
+        let mut screen = if rows.is_some() { Screen { w, h, cells: spare, ..Screen::default() } } else { Screen::within(spare, w, h) };
         let mut fresh: Option<Duration> = None;
         let sooner = |fresh: &mut Option<Duration>, more: Option<Duration>| *fresh = [*fresh, more].into_iter().flatten().min();
         for (&number, region) in &display.layout.regions {
             let focus = number == display.layout.focus;
-            let cursor = if region.has_room() { self.draw_region(id, region, &mut screen, focus) } else { None };
+            let cursor = if region.has_room() { self.draw_region(id, region, &mut screen, focus, rows.as_deref()) } else { None };
             if focus { screen.cursor = cursor; }
             if display.layout.captions {
                 let y = if display.layout.captions_top { region.y.wrapping_sub(1) } else { region.y + region.h };
@@ -169,14 +204,24 @@ impl Session {
         }
         screen.pastes = display.region().over.is_empty() && self.window(display.window()).is_some_and(|window| window.vt.bracketed_paste());
         let Some(display) = self.displays.get_mut(&id) else { return };
-        let bytes = terminal::update(&display.terminal, display.shown.as_mut(), &screen);
+        // The same for the rows of the terminal.
+        let rows = rows.zip(from).map(|(rows, (.., [_, y, _, _, _, top]))| (0..h).map(|row| row >= y && rows.get(row - y + top) == Some(&true)).collect::<Vec<bool>>());
+        let bytes = terminal::update(&display.terminal, display.shown.as_mut(), &screen, rows.as_deref());
         display.mouse_now = screen.mouse;
         if let Some(([start, end, _], text)) = title {
             display.send_raw(&[&start[..], text.replace(|c: char| c.is_control(), "").as_bytes(), &end].concat());
             display.hard_shown = text;
         }
         display.send_raw(&bytes);
-        display.spare = display.shown.replace(screen).map(|old| old.cells).unwrap_or_default();
+        display.spare = display.shown.take().map(|old| old.cells).unwrap_or_default();
+        // The next frame begins with the same glyphs. Rows that moved are all between two that changed.
+        match rows {
+            Some(rows) => if let (Some(first), Some(last)) = (rows.iter().position(|row| *row), rows.iter().rposition(|row| *row)) {
+                display.spare[first * w..(last + 1) * w].copy_from_slice(&screen.cells[first * w..(last + 1) * w]);
+            },
+            None => if seen.is_some() { display.spare.clone_from(&screen.cells); },
+        }
+        (display.shown, display.seen) = (Some(screen), seen);
         if let Some(text) = news {
             display.hard_shown.clone_from(&text);
             if !text.is_empty() { self.tell(id, &text); }
@@ -205,10 +250,16 @@ impl Session {
         }
     }
 
-    /// Draw a region without its caption. The answer is where its cursor is.
-    fn draw_region(&self, id: Id, region: &Region, screen: &mut Screen, focus: bool) -> Option<(usize, usize)> {
+    /// Draw a region without its caption, and if some `rows` of its window are given, only those. The answer is where its cursor is.
+    fn draw_region(&self, id: Id, region: &Region, screen: &mut Screen, focus: bool, rows: Option<&[bool]>) -> Option<(usize, usize)> {
         let mut cursor = Some((region.x, region.y));
-        if let Some(window) = self.window(region.window) { cursor = self.draw_window(window, region, screen, focus); }
+        let user = self.displays.get(&id)?.user;
+        if let Some(window) = self.window(region.window) {
+            if self.may_see(user, window) { cursor = self.draw_window(window, region, screen, focus, rows); } else {
+                let text = format!("window {}: read permission denied (user {})", window.number, self.users[user].name);
+                screen.put(region.x, region.y, region.x + region.w, &format::glyphs(&text, Look::default()));
+            }
+        }
         for over in &region.over {
             let mut lines = |rows: Vec<Vec<Glyph>>| {
                 screen.fill(region.x, region.y, region.w, region.h, Glyph::space(Look::default()));
@@ -226,11 +277,11 @@ impl Session {
                     cursor = Some((region.x, region.y + at.unwrap_or(2).min(region.h.saturating_sub(1))));
                 }
                 Over::Displays(list) => {
-                    let (rows, at) = self.draw_displays(list, region.w, region.h);
+                    let (rows, at) = self.draw_displays(user, list, region.w, region.h);
                     lines(rows);
                     cursor = Some((region.x, region.y + at.unwrap_or(2).min(region.h.saturating_sub(1))));
                 }
-                Over::Copy(copy) => if let Some(window) = self.window(region.window) {
+                Over::Copy(copy) => if let Some(window) = self.window(region.window).filter(|window| self.may_see(user, window)) {
                     let (mut rows, at) = copy.draw(window, region.w, region.h);
                     for glyph in rows.iter_mut().flatten() { self.wear(glyph); }
                     lines(rows);
@@ -250,12 +301,13 @@ impl Session {
         cursor
     }
 
-    fn draw_window(&self, window: &Window, region: &Region, screen: &mut Screen, focus: bool) -> Option<(usize, usize)> {
+    fn draw_window(&self, window: &Window, region: &Region, screen: &mut Screen, focus: bool, rows: Option<&[bool]>) -> Option<(usize, usize)> {
         let (w, h) = window.vt.size();
         let mut glyphs = Vec::with_capacity(w);
         for y in 0..region.h {
             let row = y + region.top;
             if row > h { break; }
+            if rows.is_some_and(|rows| rows.get(row) != Some(&true)) { continue; }
             // A bigger region shows where the window ends.
             if row == h { screen.fill(region.x, region.y + y, w.min(region.w), 1, Glyph::new('-', Look::default())); break; }
             glyphs.clear();

@@ -509,7 +509,7 @@ pub mod launch {
         sigaction(SIGHUP, Some(&Sigaction::ignore()), None)
     }
     pub use crate::handover::give_terminal;
-    pub use crate::pager::{ordinary, share_descriptor, spawn_shielded, with_pager_signals};
+    pub use crate::pager::{ordinary, share_descriptor, spawn_shielded, usual_signals, with_pager_signals};
     pub fn group_leader() -> io::Result<bool> {
         Ok(crate::shell::own_group() as u32 == std::process::id())
     }

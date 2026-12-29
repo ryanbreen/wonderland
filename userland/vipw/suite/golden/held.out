@@ -4,4 +4,6 @@ empty
 group
 gshadow
 passwd
+passwd-
 shadow
+shadow-

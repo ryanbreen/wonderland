@@ -3,7 +3,7 @@ use crate::server::Start;
 use bu_mux::{
     front::{self, Front, Lent},
     text,
-    wire::{self, Fields, Kind},
+    wire::{Fields, Kind},
 };
 use bu_sys::{launch, process, shell, signal::{self, Sigaction}, Termios};
 use std::{
@@ -11,7 +11,6 @@ use std::{
     ffi::{OsStr, OsString},
     fs,
     io::{self, IsTerminal},
-    os::fd::AsFd,
     os::unix::{
         ffi::{OsStrExt, OsStringExt},
         fs::{DirBuilderExt, FileTypeExt, MetadataExt, PermissionsExt},
@@ -417,22 +416,10 @@ struct Talk {
     words: Vec<String>,
 }
 
-/// The modes of a terminal for the server, which gives them to its windows.
-fn modes_to_bytes(modes: &Termios) -> Vec<u8> {
-    let numbers = [modes.c_iflag, modes.c_oflag, modes.c_cflag, modes.c_lflag, modes.c_ispeed, modes.c_ospeed];
-    numbers.iter().flat_map(|number| number.to_le_bytes()).chain([modes.c_line]).chain(modes.c_cc).collect()
-}
-
-pub fn modes_from_bytes(bytes: &[u8]) -> Option<Termios> {
-    let (numbers, rest) = bytes.split_first_chunk::<24>()?;
-    let ([c_line], c_cc) = rest.split_first_chunk::<1>()?;
-    let number = |at: usize| u32::from_le_bytes([numbers[at * 4], numbers[at * 4 + 1], numbers[at * 4 + 2], numbers[at * 4 + 3]]);
-    Some(Termios { c_iflag: number(0), c_oflag: number(1), c_cflag: number(2), c_lflag: number(3), c_line: *c_line, c_cc: c_cc.try_into().ok()?, c_ispeed: number(4), c_ospeed: number(5) })
-}
-
 fn terminal_name(number: i32) -> Option<PathBuf> { bu_sys::identity::session::terminal_name(number).map(|name| Path::new("/dev").join(name)) }
 
-fn hello(talk: &Talk) -> Vec<u8> {
+/// The modes of the terminal are also for the windows of the server.
+fn hello(talk: &Talk, before: Option<Termios>) -> Vec<u8> {
     let mut fields = Fields::default();
     fields.put(GREETING.as_bytes());
     fields.number(talk.task);
@@ -443,7 +430,7 @@ fn hello(talk: &Talk) -> Vec<u8> {
     for number in front::size() { fields.number(number); }
     // What is missing is an empty field without the mark of one that is there.
     for word in [&talk.pick, &talk.escape] { fields.put(&word.as_ref().map_or(Vec::new(), |word| text::to_bytes(&format!("={word}")))); }
-    fields.put(&bu_sys::terminal_attributes(io::stdin().as_fd()).map_or(Vec::new(), |modes| modes_to_bytes(&modes)));
+    fields.modes(before);
     fields.number(talk.words.len() as u32);
     for word in &talk.words { fields.put(&text::to_bytes(word)); }
     fields.0
@@ -451,13 +438,14 @@ fn hello(talk: &Talk) -> Vec<u8> {
 
 /// What the client itself has to do for its server. Only what the client's own environment says is ever run, and in the
 /// session of another user nothing is.
-struct Client { lock_program: OsString, own: bool }
+pub struct Client { lock_program: OsString, own: bool }
 
 impl Front for Client {
     fn is_own(&self) -> bool { self.own }
 
     const LOST: &'static [u8] = b"[screen ended unexpectedly]\r\n";
     const ENDED: &'static [u8] = b"[terminated]\r\n";
+    const IS_INTERRUPTED: bool = true;
 
     fn make_raw(modes: &mut Termios) {
         use bu_sys::{screen::{BRKINT, DISABLED}, terminal::{cc, iflag, lflag, oflag}};
@@ -470,24 +458,22 @@ impl Front for Client {
 
     fn heed(&mut self, stream: &UnixStream, lent: &mut Lent, kind: Kind, _: &[u8]) -> io::Result<Option<ExitCode>> {
         if kind == Kind::Lock {
-            lent.returned();
-            if !lock_with(&self.lock_program) {
+            let has_program = !self.lock_program.is_empty() && self.lock_program != "builtin";
+            if has_program { lent.returned(stream); }
+            if !has_program || !lock_with(&self.lock_program) {
                 // Keys are read one by one, and none of them is a signal.
-                lent.raw();
+                lent.read_keys(stream);
                 crate::lock::wait();
             }
-            lent.raw();
-            wire::send(stream, Kind::Size, &front::numbers(front::size()))?;
-            wire::send(stream, Kind::Back, b"")?;
+            lent.go_on(stream);
         }
         Ok(None)
     }
 }
 
-/// Lock the terminal with the program of `LOCKPRG`, if there is one that does. The terminal is open again only when that
-/// ends without an error.
+/// Lock the terminal with the program of `LOCKPRG`, if that does. The terminal is open again only when it ends without an
+/// error.
 fn lock_with(program: &OsStr) -> bool {
-    if program.is_empty() || program == "builtin" { return false; }
     let mut has_held = false;
     loop {
         let begin = Instant::now();
@@ -512,16 +498,16 @@ fn talk(folder: &Folder, path: &Path, talk: &Talk) -> ExitCode {
         Ok(stream) => stream,
         Err(error) => return fail(&format!("{}: connect: {}", path.display(), bu_diag::file_error(&error))),
     };
-    // Before a word is said or believed: whoever can put a socket there is not always whose folder it is.
-    if !bu_sys::socket::peer_user(stream.as_fd()).is_ok_and(|uid| uid == folder.uid) { return fail(&format!("The server on {} is another user's.", path.display())); }
+    if !front::is_server_of(&stream, folder.uid) { return fail(&format!("The server on {} is another user's.", path.display())); }
     let frames = match front::meet(&stream, GREETING) {
         Ok(Some(frames)) => frames,
         Ok(None) => return fail(&format!("The session on {} is of another screen: resume it with that one.", path.display())),
         Err(_) => return gone(),
     };
-    if wire::send(&stream, Kind::Hello, &hello(talk)).is_err() { return gone(); }
+    let lent = front::Lent::new(Client::make_raw);
+    if front::greet(&stream, &hello(talk, lent.before())).is_err() { return gone(); }
     let lock_program = if folder.foreign { OsString::new() } else { env::var_os("LOCKPRG").unwrap_or_default() };
-    front::lend(&mut Client { lock_program, own: !folder.foreign }, &stream, frames).unwrap_or_else(|_| gone())
+    front::lend(&mut Client { lock_program, own: !folder.foreign }, &stream, frames, lent).unwrap_or_else(|_| gone())
 }
 
 fn speaks_utf8() -> bool {

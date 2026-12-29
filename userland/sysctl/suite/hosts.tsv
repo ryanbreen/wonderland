@@ -51,20 +51,26 @@ quiet	unsupported	privileged
 config	unsupported	privileged
 lines	macos-unsupported	host lacks the facility
 lines	freebsd-unsupported	host lacks the facility
+lines	breenix-unsupported	sysctl-keys
 lines-values	macos-unsupported	host lacks the facility
 lines-values	freebsd-unsupported	host lacks the facility
+lines-values	breenix-unsupported	sysctl-keys
 lines-binary	macos-unsupported	host lacks the facility
 lines-binary	freebsd-unsupported	host lacks the facility
+lines-binary	breenix-unsupported	sysctl-keys
 write-only	macos-unsupported	host lacks the facility
 write-only	freebsd-unsupported	host lacks the facility
 write-only-names	macos-unsupported	host lacks the facility
 write-only-names	freebsd-unsupported	host lacks the facility
 old-names	macos-unsupported	host lacks the facility
 old-names	freebsd-unsupported	host lacks the facility
+old-names	breenix-unsupported	sysctl-keys
 old-names-shown	macos-unsupported	host lacks the facility
 old-names-shown	freebsd-unsupported	host lacks the facility
+old-names-shown	breenix-unsupported	sysctl-keys
 old-name-asked	macos-unsupported	host lacks the facility
 old-name-asked	freebsd-unsupported	host lacks the facility
+old-name-asked	breenix-unsupported	sysctl-keys
 dry-run	macos-unsupported	host lacks the facility
 dry-run	freebsd-unsupported	host lacks the facility
 dry-run-unknown	macos-unsupported	host lacks the facility

@@ -4,7 +4,7 @@
 
 Read manuals in the Info format.
 
-Compared with **GNU Texinfo 7.1.1**, the version in Debian 13, in all of its [73 test cases](../../userland/info/suite).
+Compared with **GNU Texinfo 7.1.1**, the version in Debian 13, in all of its [77 test cases](../../userland/info/suite).
 
 > [!NOTE]
 > **What's missing:** More than one window, searching as you type, repeat counts, and settings files.
@@ -55,6 +55,8 @@ The first *word* names a manual: an entry in the menu of manuals, the name of a 
 
 On a terminal, `info` lets you read the manual with the keys below. Otherwise, it prints the node and all of the nodes in its menus.
 
+On a terminal, a first *word* that is no manual shows the manual pages with that name, as [man(1)](man.md) prints them, in the file `*manpages*`. The names of other pages in them, such as [ls(1)](ls.md), are links to those pages.
+
 ## Options
 
 ### Choosing a manual and a node
@@ -72,7 +74,7 @@ On a terminal, `info` lets you read the manual with the keys below. Otherwise, i
   On a terminal, go to the place that the index entry for *text* names, as the key `i` does. The index is that of the manual that the words or `--node` lead to. Otherwise this changes nothing, and the manual is printed.
 
 - **`-a`**, **`--all`**\
-  Use every manual with the name, and not only the first. The words, and the options that choose a node, are followed in each, and the manuals that do not have the node are left out.
+  Use every manual with the name, and not only the first. The words, and the options that choose a node, are followed in each, and the manuals that do not have the node are left out. On a terminal, the manual pages with the name are there too.
 
 - **`-d`**, **`--directory=dir`**\
   Look for manuals in *dir* before the directories in `INFOPATH`.
@@ -86,7 +88,7 @@ On a terminal, `info` lets you read the manual with the keys below. Otherwise, i
   With `-o`, write the nodes in the menus too.
 
 - **`-w`**, **`--where`**, **`--location`**\
-  Print the name of the manual's file. Nothing is printed when there is none.
+  Print the name of the manual's file, or `*manpages*` when there are only manual pages with the name. Nothing is printed when there is neither.
 
 - **`-k`**, **`--apropos=text`**\
   Print the entries that have *text* in the indices of all of the manuals.

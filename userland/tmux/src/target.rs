@@ -305,14 +305,15 @@ impl Server {
     pub fn find_client(&self, name: &str) -> Option<u32> {
         let name = name.strip_suffix(':').unwrap_or(name);
         let short = |path: &str| path.strip_prefix("/dev/").map(str::to_owned);
-        let fits = |own: &str| own == name || short(own).as_deref() == Some(name);
+        let fits = |own: &str| !own.is_empty() && own == name || short(own).as_deref() == Some(name);
         self.clients.values().filter(|client| client.session.is_some()).find(|client| fits(&client.name) || fits(&client.tty)).map(|client| client.id)
     }
 
     pub fn target_client(&self, name: Option<&str>, state: &State) -> Result<u32, String> {
         match name {
             Some(name) => self.find_client(name).ok_or_else(|| missing("client", name.strip_suffix(':').unwrap_or(name))),
-            None => self.client_of(state).ok_or_else(|| "no current client".to_owned()),
+            // Nobody who may only look does something with a client of another.
+            None => self.client_of(state).filter(|&id| id == state.queue || !self.only_looks(state)).ok_or_else(|| "no current client".to_owned()),
         }
     }
 }

@@ -14,7 +14,26 @@ pub mod session {
     use super::Account;
     #[cfg(target_os = "breenix")]
     pub use libbreenix::accounts::session::real_uid;
-    pub use libbreenix::accounts::session::{groups, terminal_name, terminal_owner};
+    pub use libbreenix::accounts::session::{groups, terminal_owner};
+    /// The terminal by its name under /dev: `console`, `ttyN`, or `pts/N`.
+    pub fn terminal_name(fd: i32) -> Option<String> {
+        use std::{
+            fs,
+            os::unix::fs::{FileTypeExt, MetadataExt},
+        };
+        // The library knows the console, the first six virtual terminals, and /dev/pts.
+        let known = libbreenix::accounts::session::terminal_name(fd);
+        known.or_else(|| {
+            let own = fs::metadata(format!("/dev/fd/{fd}")).ok()?;
+            let names = (7..).map(|number| format!("tty{number}"));
+            let mut all = names.map_while(|name| {
+                let device = fs::metadata(format!("/dev/{name}")).ok()?.rdev();
+                Some((name, device))
+            });
+            let (name, _) = all.find(|(_, device)| *device == own.rdev())?;
+            own.file_type().is_char_device().then_some(name)
+        })
+    }
     pub fn account_by_uid(root: &std::path::Path, uid: u32) -> Option<Account> {
         let a = libbreenix::accounts::session::account_by_uid(root, uid)?;
         Some(Account {

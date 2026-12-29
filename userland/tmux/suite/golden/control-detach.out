@@ -1,0 +1,25 @@
+%begin T N 0
+%end T N 0
+%session-changed $0 main
+%begin T N 1
+%end T N 1
+%begin T N 1
+%end T N 1
+%exit
+status 0
+%begin T N 0
+%end T N 0
+%session-changed $0 main
+%begin T N 1
+%end T N 1
+%begin T N 1
+finished
+%end T N 1
+%begin T N 1
+%end T N 1
+%begin T N 1
+%end T N 1
+%exit
+status 0
+@next yes
+@quick yes
