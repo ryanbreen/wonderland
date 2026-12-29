@@ -15,7 +15,7 @@ Each fact names what shows it:
 
       cargo run -p bu-rsync --bin bu-rsync-decode -- crates/bu-rsync/tests/recordings/first-32.rec
 
-- E1 to E47 are experiments whose recordings are too many, or too big, to keep. Where a small one shows the same, it is
+- E1 to E53 are experiments whose recordings are too many, or too big, to keep. Where a small one shows the same, it is
   kept, and named beside the experiment. The section
   [Experiments](#experiments) says how each was made, with `reference/relay.py` and `reference/lab.py` of the crate.
 - rsync(1), rsync-ssl(1), and rsyncd.conf(5) are the manual pages of rsync 3.5.0. rsync(5) and rsyncd(5) are the
@@ -648,8 +648,77 @@ without `=` at the end. Each side takes the first name of its own list that the 
   command is `-l`. It finds the port in `RSYNC_PORT`, or 0. `RSYNC_RSH` alone does not make the client do that.
 
 **Spaces in a path.** A daemon takes an argument for more than one path: another begins at each space that has the name of the module and
-a slash behind it, in every protocol, and also with `-s`. So the client sends `[ ]`, a pattern for one space, for such a space, unless it
-has `--old-args`. (`rsync HOST::"m/a m/b"` is the file `a m/b`, and with `--old-args` it is the files `a` and `b`.) (E45)
+a slash behind it, in every protocol, but not among the arguments that follow after `-s`. The client sends `[ ]`, a pattern for one space,
+for such a space, also with `-s`, and only with `--old-args` the space itself. (`rsync HOST::"m/a m/b"` is the file `a m/b`, and with
+`--old-args` it is the files `a` and `b`.) (E45, E49)
+
+### The daemon's side
+
+All of this is from rsyncd.conf(5), and from rsync 3.5.0 as the daemon. A client's lines were written by hand (E48, E49), or a client sent them (E50, E51).
+
+**Ahead of the module.** The daemon says its greeting at once. It takes any version from 19 to 41 in the client's. (E48)
+
+| The client says | The daemon answers |
+| --- | --- |
+| Something that is no greeting, or nothing | `@ERROR: protocol startup error` |
+| 30 or 31 without a second number | `@ERROR: your client omitted the subprotocol value: LINE` |
+| 32 without names of digests | `@ERROR: your client omitted the digest name list: LINE` |
+| A name that no module has | `@ERROR: Unknown module 'NAME'` |
+| `#` and something else than `list` or `early_input=N` | `@ERROR: Unknown command '#NAME'` |
+| `#early_input=N` with an N that is no number, or too much | `@ERROR: invalid early_input length` |
+
+A `\r` is left out of each line, and a line of 1,200 bytes ends the connection without an answer. The message of the day is the bytes of its file and
+a `\n`. It follows after both greetings, ahead of what the module's name brings.
+
+**The way into a module.** The client's address is looked at first, and then the password. Whatever is wrong ends the connection with one
+line. (E48)
+
+| What | The daemon's line |
+| --- | --- |
+| `hosts allow`, `hosts deny` | `@ERROR: access denied to MODULE from HOST (ADDRESS)` |
+| The user or the password | `@ERROR: auth failed on module MODULE`, for each reason alike |
+| No digest in common | `@ERROR: your client does not support one of our daemon-auth checksums: NAMES`, and the status 4 |
+| `max connections` | `@ERROR: max connections (N) reached -- try again later` |
+| `uid`, `gid` | `@ERROR: invalid uid NAME`, `@ERROR: invalid gid NAME` |
+| `path` | `@ERROR: no path setting.`, `@ERROR: chdir failed` |
+| `early exec` | `@ERROR: early exec failed` |
+
+The challenge is Base64 without `=`: 22 characters for MD5 and MD4, 27 for SHA-1, 43 for SHA-256, and 86 for SHA-512. HOST is `UNDETERMINED`
+if nobody asked for the name, and `UNKNOWN` if the address has none.
+
+**Arguments.** Up to the last `.`, a backslash is taken out of each option and of its value, and what stands behind it is kept. It stays in the paths
+behind the `.`, where it takes the meaning of a pattern's character away. After `-s` nothing is taken out anywhere. `*`, `?`,
+and `[` in a path are patterns for the names in the module, and one that finds nothing stays as it is. Below 30, a client with
+`-s` sends all of its options and paths twice: ahead of the empty line, with the word `(null)` behind the letters, and again behind it. (E49)
+
+**Behind the arguments.** The flags, the names of sums, and the seed come first, as with any server, and right after them the TIMEOUT frame of a
+module with a `timeout`. An error behind them is a frame: (E48)
+
+- An option that the module or the daemon refuses, a module that is `read only` or `write only`, and a `pre-xfer exec` that fails: kind 3 from 30 on,
+  and kind 1 below it. Then the server ends, from 31 on with an EXIT frame. The statuses are 1 for the folder that is only read or only
+  written, and 4 for the others. What the hook printed stands behind the error.
+- A warning, such as a file that vanished, an argument that is missing, and `--max-delete`: kind 4 from 30 on, and kind 2 below it.
+- A file that failed: kind 1. The run goes on, and its end has no EXIT frame, whatever the status is.
+
+A path in such a text is told as `"NAME" (in MODULE)`, with NAME from the module's folder on.
+
+**Paths.** A path begins at the module's folder. A `/` at its beginning stands for that folder, and a `..` that would leave it stays there. That
+goes for the values of options as well, such as `--backup-dir`, `--temp-dir`, `--link-dest`, and `--files-from`. (E49)
+
+**Refusing options.** `refuse options` takes long names, letters, and patterns, and `!` allows again. `delete` refuses every kind of `--delete` and
+`--delete-missing-args`, and the text names `--delete`. (E49)
+
+**`incoming chmod` and `outgoing chmod`** change the modes that the module's side makes of the list. The first works without `--perms` too, and only
+with `--perms` does `-i` show a `p` for it. (E50)
+
+**Programs.** The hooks run in the folder where the daemon was started, with the variables that rsyncd.conf(5) lists. `RSYNC_REQUEST` is `(NONE)`
+for `early exec`. A `name converter` gets lines on its standard input, `uid NUMBER`, `gid NUMBER`, `usr NAME`, or `grp NAME`, and
+answers each with a line, empty if there is none. (E49)
+
+**The log** has a line for each file with the default format `%o %h [%a] %m (%u) %f %l`, and an empty `log format` makes none. A control character is
+written as `\#` and three octal digits. (E48)
+
+What this repository's daemon does otherwise is in its rsyncd.conf(5).
 
 ## A batch file
 
@@ -791,6 +860,12 @@ record. "Both ways" means once with the server as the receiver and once as the s
 | E45 | Paths with spaces and the name of the module in them, with and without `--old-args` and `-s`, to and from a daemon, in 27 to 32 |
 | E46 | Folders with 1 to 5,000 files, new and unchanged, from a server that got what the client said in pieces of 32 bytes, each when nothing more came from it |
 | E47 | Two to eight folders with 1 to 1,500 files, new and unchanged, with `RELAY_DRIP`: the server got one byte at a time, or all that the client had said, each when nothing more came from either side |
+| E48 | Greetings, names, commands, passwords, and arguments, written by hand to a daemon of rsync 3.5.0 over a pipe and at a port, with one parameter of rsyncd.conf(5) after the other, and its log beside them, in 27 to 32 |
+| E49 | Chosen arguments by hand, with and without `-s`: backslashes, patterns, `..`, links, spaces, each option that names a path, and each word of `refuse options`; and hooks and a name converter that wrote down what they were given |
+| E50 | Random folders, options, parameters, and changes with rsync 3.5.0 as the client and with ours, at a daemon of ours, beside a client and a daemon of rsync 3.5.0, both ways, in 27 to 32, 3,680 times |
+| E51 | Each `served-*` case of the suite with rsync 3.5.0 at both ends, and with ours at both ends |
+| E52 | Clients that change, repeat, leave out, and cut what a real client sends, or stop in the middle, at our daemon, 50 at a time beside honest copies, 4,000 times (`reference/hostile_guests.py`) |
+| E53 | Our daemon with one system call after the other failing, or the program ending there (`reference/failed_calls.py`, `SERVED`) |
 
 **How far it was tested.** After the decoder was finished, `reference/random_copies.py` made conversations
 that it had never read: 340 numbers, of which rsync refused 4 before the server was started. It read the 336 others to the

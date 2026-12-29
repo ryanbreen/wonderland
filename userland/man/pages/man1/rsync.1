@@ -31,6 +31,9 @@ rsync \- make files the same in two places, and send only what differs
 [options]
 .BI \-\-read\-batch= file
 .I destination
+.br
+.B rsync \-\-daemon
+[options]
 .SH DESCRIPTION
 rsync makes the files of the destination the same as those of the source. It
 leaves out files whose size and time are the same already, and of the others it
@@ -619,6 +622,33 @@ Options of the socket, with commas between them, such as
 .BI \-\-early\-input= file
 Send up to 5 KB of this file to the daemon ahead of the name of the module, for a
 program that it runs.
+.SS Being a daemon
+.TP
+.B \-\-daemon
+Serve the modules of a file to other computers. It has to be the first option, and with it only these are
+known. \-\-daemon \-\-help lists them.
+.TP
+.BI \-\-config= file
+The file, instead of /etc/rsyncd.conf. See rsyncd.conf(5).
+.TP
+.B \-\-no\-detach
+Stay in the foreground.
+.TP
+.BR \-\-address= \fIaddress\fR ", " \-\-port= \fInumber\fR ", " \-4 ", " \-6
+Where to listen, and with which kind of address.
+.TP
+.BI \-\-sockopts= options
+The options of the connections.
+.TP
+.BI \-\-bwlimit= rate
+The most that each connection sends. A client can ask for less.
+.TP
+.BR \-\-log\-file= \fIfile\fR ", " \-\-log\-file\-format= \fIformat\fR
+The log, and what it says of each file, whatever the file with the modules says. An empty format is no line for
+each file.
+.TP
+.BR \-M " \fIname\fR" = "\fIvalue\fR, " \-\-dparam= \fIname\fR = \fIvalue\fR
+A parameter for the daemon as a whole, or what each module begins with, as if it were a line at the start of the file.
 .SS Help
 .TP
 .BR \-h ", " \-\-help
@@ -727,6 +757,9 @@ All of them are read by one run.
 .PP
 What a daemon says is shown with \e# and a number for each control character. Lines of
 more than 5 KB end the run.
+.PP
+.B rsync \-\-daemon
+makes this computer one. rsyncd.conf(5) says what it serves, and how a client is kept in its folder.
 .SH BATCH FILES
 A batch is for many copies of the same old files. The first run finds out what
 differs, and writes it down. The others need only that file:
@@ -948,9 +981,7 @@ The size of \-\-max\-alloc.
 More patterns for \-C.
 .SH LIMITS
 .IP \(bu 2
-This rsync talks with daemons, and is none: \-\-daemon is refused, with its own
-options \-\-config, \-\-dparam, and \-\-no\-detach. So are \-\-copy\-as,
-\-\-confine\-root, \-\-crtimes, and the flags of \-\-debug.
+\-\-copy\-as, \-\-confine\-root, \-\-crtimes, and the flags of \-\-debug are refused.
 .IP \(bu 2
 There is no encryption to a daemon but that of \-e, and no rsync\-ssl.
 .IP \(bu 2
@@ -1044,4 +1075,4 @@ not copied.
 .IP \(bu 2
 Sockets are made on Linux only.
 .SH SEE ALSO
-cp(1), scp(1), sftp(1), ssh(1), tar(1)
+cp(1), scp(1), sftp(1), ssh(1), tar(1), rsyncd.conf(5)

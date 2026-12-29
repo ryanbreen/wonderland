@@ -4,7 +4,7 @@
 
 Make files the same in two places, and send only what differs.
 
-Compared with **rsync 3.5.0**, the version in Debian 13, in 110 of its [113 test cases](../../userland/rsync/suite).
+Compared with **rsync 3.5.0**, the version in Debian 13, in 163 of its [191 test cases](../../userland/rsync/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -66,6 +66,7 @@ rsync [options] source... [user@]host:destination
 rsync [options] rsync://[user@]host[:port]/module/path [destination]
 rsync [options] source... rsync://[user@]host[:port]/module/path
 rsync [options] --read-batch=file destination
+rsync --daemon [options]
 ```
 
 rsync makes the files of the destination the same as those of the source. It leaves out files whose size and time are the same already, and of the others it sends only the parts that differ. The source, or the destination, can be on another computer. There rsync has to be installed as well, and [ssh(1)](ssh.md) makes the connection.
@@ -496,6 +497,32 @@ An option that can be turned off has a second form with `--no-` ahead of its nam
 - **`--early-input=file`**\
   Send up to 5 KB of this file to the daemon ahead of the name of the module, for a program that it runs.
 
+### Being a daemon
+
+- **`--daemon`**\
+  Serve the modules of a file to other computers. It has to be the first option, and with it only these are known. `--daemon` `--help` lists them.
+
+- **`--config=file`**\
+  The file, instead of `/etc/rsyncd.conf`. See [rsyncd.conf(5)](rsyncd.conf.5.md).
+
+- **`--no-detach`**\
+  Stay in the foreground.
+
+- **`--address=address`**, **`--port=number`**, **`-4`**, **`-6`**\
+  Where to listen, and with which kind of address.
+
+- **`--sockopts=options`**\
+  The options of the connections.
+
+- **`--bwlimit=rate`**\
+  The most that each connection sends. A client can ask for less.
+
+- **`--log-file=file`**, **`--log-file-format=format`**\
+  The log, and what it says of each file, whatever the file with the modules says. An empty format is no line for each file.
+
+- **`-M name=value`**, **`--dparam=name=value`**\
+  A parameter for the daemon as a whole, or what each module begins with, as if it were a line at the start of the file.
+
 ### Help
 
 - **`-h`**, **`--help`**\
@@ -558,6 +585,8 @@ The password comes from `--password-file`, or else from `RSYNC_PASSWORD`, or els
 A path can hold patterns, and further sources of the same daemon can go without its name, as in `host::module/a ::module/b`. All of them are read by one run.
 
 What a daemon says is shown with \\# and a number for each control character. Lines of more than 5 KB end the run.
+
+`rsync --daemon` makes this computer one. [rsyncd.conf(5)](rsyncd.conf.5.md) says what it serves, and how a client is kept in its folder.
 
 ## Batch files
 
@@ -671,7 +700,7 @@ If ssh fails, its status is that of rsync: 255 when there is no connection, and 
 
 ## Limits
 
-- This rsync talks with daemons, and is none: `--daemon` is refused, with its own options `--config`, `--dparam`, and `--no-detach`. So are `--copy-as`, `--confine-root`, `--crtimes`, and the flags of `--debug`.
+- `--copy-as`, `--confine-root`, `--crtimes`, and the flags of `--debug` are refused.
 - There is no encryption to a daemon but that of `-e`, and no rsync-ssl.
 - Refused, where the original goes on or tries: an address with a port that is no number, a daemon that asks twice for a password, a line break in the name of a module, a user, or, below protocol 30, a path, and a folder for `--early-input`.
 - The names of a list that the other computer has (`--files-from=host:file`) go through no symbolic link below the source and not above it, except for a last one with `-L`. Such a name is left out, with the status 23.
@@ -702,6 +731,6 @@ If ssh fails, its status is that of rsync: 255 when there is no connection, and 
 
 ## Related
 
-[cp(1)](cp.md), [scp(1)](scp.md), [sftp(1)](sftp.md), [ssh(1)](ssh.md), [tar(1)](tar.md)
+[cp(1)](cp.md), [scp(1)](scp.md), [sftp(1)](sftp.md), [ssh(1)](ssh.md), [tar(1)](tar.md), [rsyncd.conf(5)](rsyncd.conf.5.md)
 
 [Manual page](../../userland/man/pages/man1/rsync.1) · [All commands](README.md)
