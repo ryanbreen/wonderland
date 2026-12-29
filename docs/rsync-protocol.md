@@ -677,6 +677,8 @@ record. "Both ways" means once with the server as the receiver and once as the s
 | E34 | The numbers of `--stats` beside the bytes in the recording of the same run, both ways, in 27 to 32 |
 | E35 | The order of the lines of `-v` and `-i` and of the frames, with folders of different sizes and with lists in parts and in one piece |
 | E36 | Random folders, options, and changes with the program `rsync` of this repository at one end and rsync 3.5.0 at the other, beside two of rsync 3.5.0 |
+| E37 | Random folders in which files are replaced, backed up, moved, and deleted, with a full disk and with a signal at some moment, and what is lost with rsync 3.5.0 and with ours (`reference/kept_copies.py`) |
+| E38 | Random copies of ours with another end that sends wrong names, lengths, modes, indexes, and links (`reference/hostile_copies.py`) |
 
 **How far it was tested.** After the decoder was finished, `reference/random_copies.py` made conversations
 that it had never read: 340 numbers, of which rsync refused 4 before the server was started. It read the 336 others to the
@@ -684,6 +686,11 @@ last byte, with nothing left over and nothing unexplained. They have 4,229 entri
 in both directions, and 68 of them with a daemon. The sum of the file was counted again for the 492 files that came as
 bytes alone and whose kind of sum `bu-rsync` can count, and each was right. Another 336 were read before that, with the same
 result. A conversation that rsync itself broke off with an error is read as far as it goes.
+
+The program `rsync` ran against `reference/hostile_copies.py` with 2,100 numbers, as the client and the server, and as the
+sender and the receiver: no crash, no hang, nothing outside the destination touched, and at most 16 MB of memory. In
+`reference/kept_copies.py`, 1,200 numbers, a third of them with a full disk and a third with a signal, it lost no file that
+rsync 3.5.0 keeps.
 
 `tests/peer.rs` has a small sender and a small receiver of our own. With a real `rsync --server` they copy a folder in both
 directions, first whole and then changed, in protocols 27, 29, 30, and 32.
