@@ -254,10 +254,13 @@ fn random(goldens: &mut Goldens, actual: &[u8]) -> Result<(), String> {
 ///
 /// `{rate}` accepts the speed of a transfer, a number with the spaces that align
 /// it and its unit, and `{spent}` a number of seconds with the spaces after it.
+///
+/// `{pid}` accepts a process ID in strace's five columns. strace then fills the line up to the
+/// column of the result, so each digit past the fifth takes the place of one of those spaces.
 fn times(expected: &[u8], actual: &[u8]) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
-    let mut rest = expected;
-    let keys = [&b"{time}"[..], b"{rate}", b"{spent}"];
+    let mut rest = expected.to_vec();
+    let keys = [&b"{time}"[..], b"{rate}", b"{spent}", b"{pid}"];
     let find = |rest: &[u8]| {
         let mut found = (0..rest.len()).filter(|&at| rest[at] == b'{');
         found.find_map(|at| {
@@ -265,12 +268,13 @@ fn times(expected: &[u8], actual: &[u8]) -> Result<Vec<u8>, String> {
             Some((at, key?))
         })
     };
-    while let Some((n, key)) = find(rest) {
+    while let Some((n, key)) = find(&rest) {
         out.extend_from_slice(&rest[..n]);
         let value = actual.get(out.len()..).unwrap_or_default();
         let digits = |s: &[u8]| s.iter().take_while(|v| v.is_ascii_digit()).count();
         let blanks = |s: &[u8]| s.iter().take_while(|v| **v == b' ').count();
-        let lead = if key == b"{rate}" { blanks(value) } else { 0 };
+        let aligned = key == b"{rate}" || key == b"{pid}";
+        let lead = if aligned { blanks(value) } else { 0 };
         let mut len = lead + digits(&value[lead..]);
         if len == lead {
             return Err("expected unsigned time".into());
@@ -294,10 +298,27 @@ fn times(expected: &[u8], actual: &[u8]) -> Result<Vec<u8>, String> {
             len += 1 + blanks(&value[len + 1..]);
         }
         out.extend_from_slice(&value[..len]);
-        rest = &rest[n + key.len()..];
+        rest.drain(..n + key.len());
+        if key == b"{pid}" {
+            if len != (len - lead).max(COLUMNS) {
+                return Err("expected a process ID in five columns".into());
+            }
+            give_way(&mut rest, len - COLUMNS);
+        }
     }
-    out.extend_from_slice(rest);
+    out.extend_from_slice(&rest);
     Ok(out)
+}
+
+const COLUMNS: usize = 5;
+
+/// Take `count` of the spaces that fill the first line of `text` up to its result, all but one.
+fn give_way(text: &mut Vec<u8>, count: usize) {
+    let end = text.iter().position(|b| *b == b'\n').unwrap_or(text.len());
+    if let Some(at) = text[..end].windows(4).rposition(|w| w == b"  = ") {
+        let spaces = text[..at].iter().rev().take_while(|b| **b == b' ').count() + 1;
+        text.drain(at + 1 - count.min(spaces)..at + 1);
+    }
 }
 
 #[cfg(test)]
@@ -341,6 +362,27 @@ mod tests {
         }
         let slow = b"100% --.-K=0s\n";
         assert!(times(golden, slow).is_err());
+    }
+
+    #[test]
+    fn a_long_process_id_takes_the_place_of_padding() {
+        let golden = b"[pid {pid}] close(99)     = 0\n[pid {pid}] read(3) = 1\nclose(4)  = 0\n";
+        for actual in [
+            &b"[pid    17] close(99)     = 0\n[pid 12345] read(3) = 1\nclose(4)  = 0\n"[..],
+            b"[pid 113186] close(99)    = 0\n[pid 113186] read(3) = 1\nclose(4)  = 0\n",
+            b"[pid 4194304000] close(99) = 0\n[pid 1131867] read(3) = 1\nclose(4)  = 0\n",
+        ] {
+            assert_eq!(times(golden, actual).unwrap(), actual);
+        }
+        // The result still has its column, and no other line gives way.
+        for wrong in [
+            &b"[pid 113186] close(99)     = 0\n[pid 113186] read(3) = 1\nclose(4)  = 0\n"[..],
+            b"[pid 12345] close(99)    = 0\n[pid 12345] read(3) = 1\nclose(4)  = 0\n",
+            b"[pid 113186] close(99)    = 0\n[pid 113186] read(3) = 1\nclose(4) = 0\n",
+        ] {
+            assert_ne!(times(golden, wrong), Ok(wrong.to_vec()));
+        }
+        assert!(times(golden, b"[pid 17] close(99)     = 0\n").is_err());
     }
 
     #[test]

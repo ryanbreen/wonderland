@@ -218,8 +218,8 @@ pub fn transfer(text: &[u8]) -> Vec<u8> {
     out
 }
 
-/// Replace the IDs of processes and users, and the times, in what strace shows. The number after `[pid` and that of
-/// -r have spaces before them that align it, which the field of a speed accepts.
+/// Replace the IDs of processes and users, and the times, in what strace shows. The number of -r has
+/// spaces before it that align it, which the field of a speed accepts, and that after `[pid` has a field of its own.
 pub fn trace(text: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     for line in text.split_inclusive(|b| *b == b'\n') {
@@ -236,8 +236,8 @@ pub fn trace(text: &[u8]) -> Vec<u8> {
             } else if before.is_empty() && follows(rest, b"00:00:00 ") {
                 out.extend(b"{time}:{time}:{time}");
                 at += 8;
-            } else if digits > 0 && before.ends_with(b"[pid") {
-                out.extend(b"{rate}");
+            } else if digits > 0 && before.ends_with(b"[pid ") {
+                out.extend(b"{pid}");
                 at += blanks + digits;
             } else if digits > 0 && since {
                 // The field takes the space after the number too.
@@ -412,7 +412,7 @@ mod tests {
     #[test]
     fn traces_lose_only_ids_and_times() {
         for (raw, golden) in [
-            ("[pid    17] read(3) = 17 <0.000120>\n", "[pid{rate}] read(3) = 17 <{time}>\n"),
+            ("[pid    17] read(3) = 17 <0.000120>\n", "[pid {pid}] read(3) = 17 <{time}>\n"),
             ("{prog}: Process 17 attached\n", "{prog}: Process {time} attached\n"),
             ("{si_pid=17, si_uid=0, si_status=17}\n", "{si_pid={time}, si_uid={time}, si_status=17}\n"),
             ("     0.000034 read(3) = 0.5\n", "{rate}read(3) = 0.5\n"),
