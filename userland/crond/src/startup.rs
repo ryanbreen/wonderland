@@ -3,15 +3,11 @@
 //! The file only grows, by whole lines, until nothing waits any more. So a daemon that is
 //! started again goes on where the last one ended: a table that could not be read is still
 //! waited for, and a job whose start is noted does not start a second time.
-use bu_sys::process::{flock, LOCK_EX, LOCK_UN};
 use std::{
     ffi::{OsStr, OsString},
     fs::File,
     io::{self, Read, Seek, SeekFrom, Write},
-    os::{
-        fd::AsFd,
-        unix::{ffi::OsStrExt, fs::OpenOptionsExt},
-    },
+    os::unix::{ffi::OsStrExt, fs::OpenOptionsExt},
     path::{Path, PathBuf},
 };
 
@@ -56,9 +52,9 @@ impl Notes {
 
     /// No other process reads or adds until `work` is done.
     fn locked<T>(&self, work: impl FnOnce(&Self) -> io::Result<T>) -> io::Result<T> {
-        flock(self.0.as_fd(), LOCK_EX)?;
+        self.0.lock()?;
         let done = work(self);
-        flock(self.0.as_fd(), LOCK_UN)?;
+        self.0.unlock()?;
         done
     }
 
