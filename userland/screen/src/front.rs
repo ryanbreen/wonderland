@@ -41,6 +41,8 @@ pub const ADAPT: u32 = 8;
 pub const FIRST: u32 = 16;
 /// `-R` found nothing, and so there is a new session.
 pub const FRESH: u32 = 32;
+/// `screen` in a window of the session.
+pub const WITHIN: u32 = 64;
 
 const HELP: &str = "\
 Sessions:
@@ -83,8 +85,8 @@ Windows:
 /// The name of the program, and its version, for a message.
 pub fn version() -> String { bu_diag::version_line("screen", env!("CARGO_PKG_VERSION")) }
 
-fn usage(name: &str) -> String {
-    format!("Usage: {name} [OPTION]... [PROGRAM [ARGUMENT]...]\n   or: {name} -r [[PID.]NAME]\nRun programs in windows that stay when the terminal goes away.\n\n{HELP}")
+fn usage() -> String {
+    format!("Usage: screen [OPTION]... [PROGRAM [ARGUMENT]...]\n   or: screen -r [[PID.]NAME]\nRun programs in windows that stay when the terminal goes away.\n\n{HELP}")
 }
 
 /// The end of a message, as it is on a terminal that is not cooked.
@@ -126,11 +128,11 @@ fn options(argv: impl Iterator<Item = OsString>) -> Result<Options, ExitCode> {
     // A login shell with the name of the program gets a session, whichever there is.
     if program.starts_with('-') { (own.multi, own.resume) = (true, 3); }
     let wrong = |message: &str| {
-        bu_sys::print!("{}\nError: {message}\n", usage(&program));
+        bu_sys::print!("{}\nError: {message}\n", usage());
         ExitCode::FAILURE
     };
     let print = |all: bool| {
-        if all { bu_sys::print!("{}", usage(&program)); } else { bu_sys::println!("{}", version()); }
+        if all { bu_sys::print!("{}", usage()); } else { bu_sys::println!("{}", version()); }
         ExitCode::SUCCESS
     };
     while let Some(word) = argv.next_if(|word| word.starts_with('-') && word.len() > 1 || word == "-") {
@@ -433,6 +435,15 @@ impl Front for Client {
     const LOST: &'static [u8] = b"[screen ended unexpectedly]\r\n";
     const ENDED: &'static [u8] = b"[terminated]\r\n";
 
+    fn make_raw(modes: &mut bu_sys::Termios) {
+        use bu_sys::terminal::{cc, iflag, lflag, oflag};
+        modes.c_iflag &= !(iflag::BRKINT | iflag::ICRNL | iflag::INLCR | iflag::IGNCR | iflag::ISTRIP | iflag::IXON);
+        modes.c_oflag &= !oflag::ONLCR;
+        modes.c_lflag &= !(lflag::ICANON | lflag::ECHO | lflag::ISIG | lflag::IEXTEN);
+        for key in [cc::VINTR, cc::VQUIT, cc::VKILL, cc::VSTART, cc::VSTOP, cc::VSUSP, cc::VREPRINT, cc::VDISCARD, cc::VWERASE, cc::VLNEXT] { modes.c_cc[key] = bu_sys::terminal::DISABLED; }
+        (modes.c_cc[cc::VMIN], modes.c_cc[cc::VTIME]) = (1, 0);
+    }
+
     fn heed(&mut self, stream: &UnixStream, lent: &mut Lent, kind: Kind, body: &[u8]) -> io::Result<Option<ExitCode>> {
         if kind == Kind::Lock {
             lent.returned();
@@ -564,7 +575,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                 if let Some(value) = value { command.extend([letter.to_owned(), value.clone()]); }
             }
             command.append(&mut words);
-            return talk(&path, &Talk { task: COMMAND, flags, pick: None, escape: None, words: command });
+            return talk(&path, &Talk { task: COMMAND, flags: flags | WITHIN, pick: None, escape: None, words: command });
         }
     }
 

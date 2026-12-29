@@ -32,10 +32,11 @@ pub fn take(bytes: &[u8]) -> Taken {
 
 impl Session {
     pub fn mouse(&mut self, id: Id, event: Event) {
-        self.take_message(id);
+        self.pass_message(id);
         let Some(display) = self.displays.get_mut(&id) else { return };
         let clicks = event.button & 0b110_0011 == 0 && !event.released;
-        if display.mouse && clicks {
+        // The button that comes up chooses the region.
+        if display.mouse && event.released {
             let hit = display.layout.regions.iter().find(|(_, region)| {
                 // The caption belongs to its region.
                 event.x >= region.x && event.x < region.x + region.w && event.y + 1 >= region.y && event.y <= region.y + region.h

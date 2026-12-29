@@ -126,13 +126,13 @@ impl Session {
 
     /// Forget a user, whose displays go away.
     pub fn acl_remove(&mut self, context: &Context, name: &str) {
-        let Some(user) = self.users.iter().skip(1).position(|user| user.name == name).map(|at| at + 1) else { return self.say(context, &format!("acldel: {name}: no such user")) };
+        let Some(user) = self.users.iter().skip(1).position(|user| user.name == name).map(|at| at + 1) else { return self.note(context, &format!("acldel: {name}: no such user")) };
         let ids: Vec<Id> = self.displays.values().filter(|display| display.user == user).map(|display| display.id).collect();
         for id in ids { self.detach(id, Leave::Remote); }
         // The others keep their numbers: nobody can come in with an empty name.
         let own = &mut self.users[user];
         *own = User { access: 0, runs: false, ..User::new("", own.escape) };
-        self.say(context, &format!("{name} removed from acl database"));
+        self.note(context, &format!("{name} removed from acl database"));
     }
 
     pub fn acl_group(&mut self, context: &Context, name: &str, leader: Option<&String>) {

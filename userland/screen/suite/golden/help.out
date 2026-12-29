@@ -1,0 +1,39 @@
+Usage: screen [OPTION]... [PROGRAM [ARGUMENT]...]
+   or: screen -r [[PID.]NAME]
+Run programs in windows that stay when the terminal goes away.
+
+Sessions:
+  -S NAME         give the new session a name, or say which one is meant
+  -r [SESSION]    come back to a detached session
+  -R [SESSION]    the same, or start one if there is none
+  -RR [SESSION]   the same, and take the first if there are several
+  -x [SESSION]    use a session beside the terminals that have it now
+  -d [SESSION]    detach it from its terminal. With -r, -R, or -RR it comes here
+  -D [SESSION]    the same, and end the login there
+  -dm, -Dm        start a session without a terminal, in the background or not
+  -m              start a session although this is a window of another one
+  -ls, -list [SESSION]
+                  list the sessions
+  -wipe [SESSION] list them, and remove what dead ones left
+Commands:
+  -X COMMAND      have the session run a command
+  -Q COMMAND      the same, and print its answer
+  -p WINDOW       the window for that, or the one to begin with
+Windows:
+  -c FILE         read FILE, and not ~/.screenrc
+  -e XY           the command character X, and Y to type it
+  -h LINES        keep so many lines of scrollback
+  -s SHELL        run SHELL, and not $SHELL
+  -t TITLE        the title of a shell's window
+  -T TERM         the value of TERM in windows
+  -U              the terminal takes UTF-8
+  -A              fit all windows to this terminal
+  -L              write what the windows show to files
+  -Logfile FILE   write it to FILE
+  -f, -fn, -fa    flow control on, off, or automatic
+  -i              an interrupt drops what waits for the terminal
+  -a, -O          describe the terminal more fully to programs, or draw faster
+  -4, -6          look up only IPv4 or only IPv6 addresses
+  -q              print no messages
+  -v              print the version
+  --help          print this

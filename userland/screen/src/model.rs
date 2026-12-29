@@ -35,6 +35,8 @@ pub struct Context {
     pub depth: u32,
     /// The question that comes before it was answered.
     pub sure: bool,
+    /// A new window is not shown, because the one that asked for it is not.
+    pub unseen: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

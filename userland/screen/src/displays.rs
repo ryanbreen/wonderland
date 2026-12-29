@@ -304,7 +304,14 @@ impl Session {
         if let Some(message) = self.displays.get_mut(&id).and_then(|display| display.message.as_mut()) { message.old = true; }
     }
 
-    /// A key takes the message away.
+    /// A key takes the message away. One that covers only the status line stays for its time, or until there is something else to see.
+    pub fn pass_message(&mut self, id: Id) {
+        if !self.in_status_line(id) { self.take_message(id); }
+    }
+
+    /// Whether messages take the place of the status line, and nothing more.
+    pub fn in_status_line(&self, id: Id) -> bool { self.displays.get(&id).is_some_and(|display| display.hard.is_none()) && self.status_row(id).is_some() }
+
     pub fn take_message(&mut self, id: Id) {
         let Some(display) = self.displays.get_mut(&id).filter(|display| display.message.is_some()) else { return };
         display.message = None;

@@ -44,18 +44,23 @@ impl Pages {
         let room = h.saturating_sub(5).max(1);
         match &self.body {
             Body::Keys { above, commands, others } => {
-                let columns = (w / 25).max(1);
-                let rows = h.saturating_sub(7).max(1);
-                for page in commands.chunks(rows * columns) {
-                    let each = page.len().div_ceil(columns);
-                    let mut lines = vec![centered(w, above), String::new()];
-                    for y in 0..each {
-                        let row: String = page.iter().skip(y).step_by(each).map(|(name, keys)| format!("  {:<11} {:<11}", name, keys)).collect();
-                        lines.push(row.trim_end().to_owned());
-                    }
-                    pages.push(lines);
+                // One table goes over all pages, with the same space between its columns and beside them.
+                let columns = (w / 23).max(1);
+                let space = " ".repeat(w.saturating_sub(23 * columns + 1) / (columns + 1));
+                let each = commands.len().div_ceil(columns);
+                let mut page = vec![centered(w, above), String::new()];
+                for y in 0..each {
+                    if page.len() == room { pages.push(std::mem::take(&mut page)); }
+                    let row: String = commands.iter().skip(y).step_by(each).map(|(name, keys)| format!("{space}{name:<11} {keys:<11}")).collect();
+                    page.push(row.trim_end().to_owned());
                 }
-                pages.extend(others.chunks(room).map(<[String]>::to_vec));
+                // The other keys begin on the same page only when half of it is free.
+                if page.len() + 2 > h / 2 { pages.push(std::mem::take(&mut page)); } else { page.push(String::new()); }
+                for line in others {
+                    if page.len() == room { pages.push(std::mem::take(&mut page)); }
+                    page.push(line.clone());
+                }
+                pages.push(page);
             }
             Body::Lines(_, lines) => pages.extend(lines.chunks(room).map(<[String]>::to_vec)),
             Body::Notice(paragraphs) => {
@@ -83,6 +88,7 @@ impl Pages {
 
 impl Session {
     fn show_pages(&mut self, id: Id, body: Body) {
+        self.take_message(id);
         let Some(display) = self.displays.get_mut(&id) else { return };
         let region = display.region();
         if region.w < 26 || region.h < 9 { return self.tell(id, "Window size too small for help page"); }
@@ -114,12 +120,13 @@ impl Session {
     pub fn show_notice(&mut self, id: Id) {
         let lines = [
             "", &crate::front::version(), "", "A window manager for terminals: one terminal has many windows, and programs in them stay while it is away.", "",
-            "Press ^A ? for the keys, ^A c for a new window, ^A d to detach, and ^A \\ to end all. screen -r comes back to a detached session.", "",
+            "Press ^A ? for the keys, ^A c for a new window, ^A d to detach, and ^A QUIT to end all. screen -r comes back to a detached session.", "",
             "This is free software under the MIT license or the Apache License, version 2.0, at your option. There is NO WARRANTY, to the extent permitted by law.", "",
             "The manual page screen(1) has all commands, and what this screen does not do. startup_message off in ~/.screenrc turns this page off.",
         ];
         let (first, _) = self.users[0].escape;
-        let lines = lines.iter().map(|line| line.replace("^A", &parse::name(first))).collect();
+        let quit = self.binds.get("").into_iter().flatten().find(|(_, action)| action.name == "quit").map_or(":quit".to_owned(), |(&key, _)| parse::name(key));
+        let lines = lines.iter().map(|line| line.replace("^A", &parse::name(first)).replace("QUIT", &quit)).collect();
         self.show_pages(id, Body::Notice(lines));
     }
 

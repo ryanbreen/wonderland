@@ -108,20 +108,24 @@ impl Session {
     /// Read the configuration and make the first windows.
     fn begin(&mut self, display: Option<Id>) {
         let context = display.map(|id| self.context_of(id)).unwrap_or_default();
+        // The first windows ask how much room there is.
+        if let Some(id) = display { self.arrange(id); }
         self.read_config(&context);
         if self.asleep.is_none() { self.begin_windows(display); }
     }
 
     /// After the configuration, even if that slept.
     pub fn begin_windows(&mut self, display: Option<Id>) {
-        self.settings.given(&self.start);
         let words = std::mem::take(&mut self.start.words);
         let display = display.filter(|id| self.displays.contains_key(id));
         let context = display.map(|id| self.context_of(id)).unwrap_or_default();
         let notice = self.start.plain && self.windows.is_empty() && self.settings.startup_message;
         if !words.is_empty() || self.windows.is_empty() {
             let new = crate::windows::New { words, title: self.settings.shell_title.clone(), ..Default::default() };
+            let configured = self.settings.new.clone();
+            self.settings.given(&self.start);
             if let Err(message) = self.new_window(&context, new) { self.say(&context, &message); }
+            self.settings.new = configured;
         }
         self.ready = true;
         if let Some(id) = display {
@@ -307,13 +311,18 @@ impl Session {
                 match self.window_named(name) {
                     Some(window) => Some(window),
                     None => {
-                        if asks { self.answer_visitor(id, "Could not find pre-select window.", 1); }
+                        let message = "Could not find pre-select window.";
+                        if asks { self.answer_visitor(id, message, 1); }
+                        if let Some(display) = display { self.tell(display, message); }
                         return;
                     }
                 }; }
         }
+        // The next one takes the message of the last one away.
+        if let Some(display) = display { self.take_message(display); }
+        let unseen = hello.flags & front::WITHIN != 0 && self.windows.values().find(|window| window.tty == hello.tty).is_some_and(|window| self.showing(window.id).next().is_none());
         let folder = Some(hello.folder.clone()).filter(|folder| !folder.is_empty());
-        let context = Context { display, window, user, from: "-X".to_owned(), asker: asks.then_some(id), folder, ..Context::default() };
+        let context = Context { display, window, user, from: "-X".to_owned(), asker: asks.then_some(id), folder, unseen, ..Context::default() };
         let words: Vec<String> = hello.words.iter().map(|word| crate::parse::word(word, &|name| self.variable(&context, name))).collect();
         self.run_words(&context, &words);
     }

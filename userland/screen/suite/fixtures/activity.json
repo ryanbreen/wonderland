@@ -1,0 +1,29 @@
+{
+  "entries": [
+    {
+      "path": "s",
+      "kind": "directory",
+      "mode": "0700"
+    },
+    {
+      "path": ".screenrc",
+      "kind": "file",
+      "text": "startup_message off\ndefflow off\nmsgminwait 0\nhardstatus alwayslastline \"%w\"\n"
+    },
+    {
+      "path": "conf",
+      "kind": "file",
+      "text": "startup_message off\ndefflow off\nmsgminwait 0\nhardstatus alwayslastline \"%w\"\nactivity \"%n (%t) has news\"\nscreen /bin/sh run\n"
+    },
+    {
+      "path": "run",
+      "kind": "file",
+      "text": "screen -t loud /bin/sh loud\nsleep 0.3\nscreen -X at 1 monitor on\nsleep 1\nprintf '\\033[23;1H-- end --'\nread -r _\n"
+    },
+    {
+      "path": "loud",
+      "kind": "file",
+      "text": "sleep 0.5\necho text\nsleep 5\n"
+    }
+  ]
+}

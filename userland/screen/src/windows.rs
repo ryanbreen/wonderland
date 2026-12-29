@@ -188,7 +188,7 @@ impl Session {
         window.used = self.counted();
         self.windows.insert(id, window);
         if new.log || defaults.log { self.start_log(id); }
-        if let Some(display) = context.display { self.show_window(display, Some(id)); } else if self.parted.is_none_or(|parted| !self.windows.contains_key(&parted)) { self.current = Some(id); }
+        if let Some(display) = context.display { if context.unseen { self.redraw_all(); } else { self.show_window(display, Some(id)); } } else if self.parted.is_none_or(|parted| !self.windows.contains_key(&parted)) { self.current = Some(id); }
         if let Some(message) = failed {
             // Such a window goes by itself, after its reason was there to read.
             self.after(if context.display.is_some() { FAILED } else { Duration::ZERO }, Timer::Gone(id, 0));
@@ -561,9 +561,8 @@ impl Session {
         for other in self.windows.values_mut().filter(|other| other.group == Some(id)) { other.group = window.group; }
         for other in [&mut self.current, &mut self.previous] { if *other == Some(id) { *other = None; } }
         for saved in self.layouts.iter_mut().flatten() { for shown in saved.windows.values_mut().filter(|shown| **shown == Some(id)) { *shown = None; } }
-        let latest = |except: &[Option<Id>]| self.latest(|window| !except.contains(&Some(window.id)));
-        let next = latest(&[]);
-        let after = latest(&[next]);
+        let next = self.latest(|_| true);
+        let after = self.latest(|window| Some(window.id) != next);
         let mut changed = Vec::new();
         for display in self.displays.values_mut() {
             if display.other == Some(id) { display.other = None; }
@@ -572,7 +571,7 @@ impl Session {
                 let focus = region == display.layout.focus;
                 let window = display.other.take().filter(|_| focus).or(if focus { next } else { None });
                 if let Some(region) = display.layout.regions.get_mut(&region) { (region.window, region.left, region.top) = (window, 0, 0); region.over.clear(); }
-                if focus { display.other = after.filter(|after| Some(*after) != window); changed.push((display.id, window)); }
+                if focus { display.other = if window == next { after } else { next }; changed.push((display.id, window)); }
             }
         }
         for (display, window) in changed {

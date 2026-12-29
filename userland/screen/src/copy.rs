@@ -1,7 +1,7 @@
 //! Copy mode: a look back at what a window wrote, with movements, searches, and marks.
 use crate::{
     format,
-    model::{Id, Over, Session, Window},
+    model::{Context, Id, Over, Session, Window},
     prompt::Ask,
 };
 use bu_mux::{cell::{self, Glyph, Look}, history};
@@ -26,7 +26,6 @@ pub struct Copy {
     top: isize,
     mark: Option<Spot>,
     count: Option<usize>,
-    half: Option<usize>,
     appends: bool,
     writes: bool,
     left: Option<usize>,
@@ -73,7 +72,7 @@ impl Copy {
         let (x, y) = window.vt.cursor();
         let kept = window.history.lines.len();
         Self {
-            at: (x, kept + y), top: (kept + top) as isize, mark: None, count: None, half: None, appends: false, writes: false, left: None, right: None, joins: 0, numbers: false, find: None, waits: None,
+            at: (x, kept + y), top: (kept + top) as isize, mark: None, count: None, appends: false, writes: false, left: None, right: None, joins: 0, numbers: false, find: None, waits: None,
             growing: None, grown: String::new(), note: None, w, h,
         }
     }
@@ -244,7 +243,8 @@ impl Copy {
     fn key(&mut self, window: &Window, key: u8, wanted: &str, crlf: bool) -> Then {
         self.note = None;
         let lines = line_count(window);
-        if let Some(kind) = self.waits.take() {
+        // A blank is no character to look for: it does what it usually does.
+        if let Some(kind) = self.waits.take().filter(|_| key > b' ') {
             let c = char::from(key);
             let find = if kind.eq_ignore_ascii_case(&b'f') { Find::To(c) } else { Find::Till(c) };
             self.find = Some((find, kind.is_ascii_uppercase()));
@@ -287,14 +287,11 @@ impl Copy {
             5 => { self.top = (self.top + count as isize).min(lines as isize - h as isize); self.at.1 = self.at.1.max(self.top.max(0) as usize); }
             25 => { self.top = (self.top - count as isize).max(Self::floor(window)); self.at.1 = self.at.1.min((self.top + h as isize - 1) as usize); }
             key @ (21 | 4) => {
-                if given.is_some() { self.half = given; }
-                let by = self.half.unwrap_or((h / 2).max(1)) as isize;
-                let (by, h) = (if key == 21 { -by } else { by }, h as isize);
-                if self.at.1 == 0 && by < 0 { return Then::Stay; }
-                let line = (self.at.1 as isize + by).clamp(0, lines as isize - 1);
-                self.at.1 = line as usize;
-                // Above the oldest line there can be empty rows, and below the last one there are none.
-                self.top = (self.top + by).max(line + 1 - h).min(line).min(lines as isize - h);
+                let by = given.unwrap_or(h.div_ceil(2));
+                let before = self.at.1;
+                self.at.1 = if key == 21 { before.saturating_sub(by) } else { (before + by).min(lines - 1) };
+                // The cursor keeps its row. Below the last line there are no empty ones.
+                self.top = (self.top + self.at.1 as isize - before as isize).min(lines as isize - h as isize);
             }
             2 => self.at.1 = self.at.1.saturating_sub(count * h),
             6 => self.at.1 = (self.at.1 + count * h).min(lines - 1),
@@ -440,8 +437,9 @@ impl Session {
         if more { buffer.extend_from_slice(if crlf { b"\r\n" } else { b"\n" }); } else { buffer.clear(); }
         buffer.extend_from_slice(&bytes);
         self.leave_copy(id);
-        self.tell(id, &if more { format!("Appended {count} characters to buffer") } else { format!("Copied {count} characters into buffer") });
-        if writes { let context = self.context_of(id); self.run(&context, "writebuf", &[]); }
+        self.tell(id, &if appends { format!("Appended {count} characters to buffer") } else { format!("Copied {count} characters into buffer") });
+        // What was copied is told, and not that it was written.
+        if writes { let context = Context { from: "-X".to_owned(), ..self.context_of(id) }; self.run(&context, "writebuf", &[]); }
     }
 
     /// Look for a text in copy mode.

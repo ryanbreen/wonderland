@@ -5,7 +5,7 @@ use bu_sys::{
     events::{Interest, Poller},
     handlers, process,
     signal::{self, Sigaction, Signal, SignalSet},
-    terminal::{cfmakeraw, window_size, TCSANOW},
+    terminal::{window_size, TCSANOW},
     Termios,
 };
 use std::{
@@ -59,8 +59,8 @@ pub fn size() -> [u32; 4] {
 }
 
 /// The terminal while it is the server's.
-#[derive(Default)]
 pub struct Lent {
+    make_raw: fn(&mut Termios),
     /// What it was before.
     before: Option<Termios>,
     /// The server draws on it, and has not put it right again.
@@ -76,10 +76,7 @@ impl Lent {
         let stdin = io::stdin();
         let Ok(before) = bu_sys::terminal_attributes(stdin.as_fd()) else { return };
         let mut raw = before;
-        let _ = cfmakeraw(&mut raw);
-        // Breaks are ignored, and nothing is done to the output.
-        (raw.c_iflag, raw.c_oflag) = (1, 0);
-        raw.c_lflag &= bu_sys::terminal::lflag::ECHOK;
+        (self.make_raw)(&mut raw);
         let _ = bu_sys::set_terminal_attributes(stdin.as_fd(), TCSANOW, &raw);
         self.before = Some(before);
     }
@@ -127,6 +124,8 @@ pub trait Front {
     /// The last words of a client whose server is gone, and of one that a signal ends.
     const LOST: &'static [u8];
     const ENDED: &'static [u8];
+    /// How the server wants the terminal.
+    fn make_raw(modes: &mut Termios);
     /// Do what the server says. The status is that of the client, if it ends with this.
     fn heed(&mut self, stream: &UnixStream, lent: &mut Lent, kind: Kind, body: &[u8]) -> io::Result<Option<ExitCode>>;
 }
@@ -135,7 +134,7 @@ pub trait Front {
 pub fn lend<F: Front>(own: &mut F, stream: &UnixStream, mut frames: Frames) -> io::Result<ExitCode> {
     const INPUT: u64 = 1;
     const SERVER: u64 = 2;
-    let mut lent = Lent::default();
+    let mut lent = Lent { make_raw: F::make_raw, before: None, is_drawn: false, attached: false };
     // When the server is gone, reading finds that out, after what it said last.
     let tell = |kind: Kind, body: &[u8]| { let _ = wire::send(stream, kind, body); };
     let mut poller = Poller::new()?;

@@ -1,0 +1,110 @@
+before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:1:bf:a30:0:0:0:7f:0:4:0:1:0:0:0:0:0:0:0:0:0:0:0:0
+screen 24x80 cursor 1 1 visible true
+style 1 1 blank Color { r: 30, g: 30, b: 40 }
+style 2 1 blank Color { r: 30, g: 30, b: 40 }
+style 3 1 blank Color { r: 30, g: 30, b: 40 }
+style 4 1 blank Color { r: 30, g: 30, b: 40 }
+style 5 1 blank Color { r: 30, g: 30, b: 40 }
+style 6 1 blank Color { r: 30, g: 30, b: 40 }
+style 7 1 blank Color { r: 30, g: 30, b: 40 }
+style 8 1 blank Color { r: 30, g: 30, b: 40 }
+style 9 1 blank Color { r: 30, g: 30, b: 40 }
+style 10 1 blank Color { r: 30, g: 30, b: 40 }
+style 11 1 blank Color { r: 30, g: 30, b: 40 }
+style 12 1 blank Color { r: 30, g: 30, b: 40 }
+style 13 1 blank Color { r: 30, g: 30, b: 40 }
+style 14 1 blank Color { r: 30, g: 30, b: 40 }
+style 15 1 blank Color { r: 30, g: 30, b: 40 }
+style 16 1 blank Color { r: 30, g: 30, b: 40 }
+style 17 1 blank Color { r: 30, g: 30, b: 40 }
+style 18 1 blank Color { r: 30, g: 30, b: 40 }
+style 19 1 blank Color { r: 30, g: 30, b: 40 }
+style 20 1 blank Color { r: 30, g: 30, b: 40 }
+style 21 1 blank Color { r: 30, g: 30, b: 40 }
+style 22 1 blank Color { r: 30, g: 30, b: 40 }
+style 23 1 blank Color { r: 30, g: 30, b: 40 }
+24|[ main ][                             (0*cat)                             ][ 0 ]
+style 24 1 (Color { r: 130, g: 255, b: 130 }, Color { r: 0, g: 0, b: 0 }, false, false, false)
+style 24 8 (Color { r: 70, g: 220, b: 70 }, Color { r: 0, g: 0, b: 0 }, false, false, false)
+style 24 39 (Color { r: 224, g: 91, b: 91 }, Color { r: 0, g: 0, b: 0 }, false, false, false)
+style 24 40 (Color { r: 240, g: 240, b: 240 }, Color { r: 0, g: 0, b: 0 }, false, false, false)
+style 24 45 (Color { r: 224, g: 91, b: 91 }, Color { r: 0, g: 0, b: 0 }, false, false, false)
+style 24 75 (Color { r: 70, g: 220, b: 70 }, Color { r: 0, g: 0, b: 0 }, false, false, false)
+style 24 78 (Color { r: 139, g: 196, b: 255 }, Color { r: 0, g: 0, b: 0 }, false, false, false)
+style 24 80 (Color { r: 70, g: 220, b: 70 }, Color { r: 0, g: 0, b: 0 }, false, false, false)
+during 24x80 0:1:bf:a30:0:0:0:7f:0:4:0:1:0:0:0:0:0:0:0:0:0:0:0:0
+screen 24x80 cursor 1 1 visible true
+style 1 1 blank Color { r: 30, g: 30, b: 40 }
+style 2 1 blank Color { r: 30, g: 30, b: 40 }
+style 3 1 blank Color { r: 30, g: 30, b: 40 }
+style 4 1 blank Color { r: 30, g: 30, b: 40 }
+style 5 1 blank Color { r: 30, g: 30, b: 40 }
+style 6 1 blank Color { r: 30, g: 30, b: 40 }
+style 7 1 blank Color { r: 30, g: 30, b: 40 }
+style 8 1 blank Color { r: 30, g: 30, b: 40 }
+style 9 1 blank Color { r: 30, g: 30, b: 40 }
+style 10 1 blank Color { r: 30, g: 30, b: 40 }
+style 11 1 blank Color { r: 30, g: 30, b: 40 }
+style 12 1 blank Color { r: 30, g: 30, b: 40 }
+style 13 1 blank Color { r: 30, g: 30, b: 40 }
+style 14 1 blank Color { r: 30, g: 30, b: 40 }
+style 15 1 blank Color { r: 30, g: 30, b: 40 }
+style 16 1 blank Color { r: 30, g: 30, b: 40 }
+style 17 1 blank Color { r: 30, g: 30, b: 40 }
+style 18 1 blank Color { r: 30, g: 30, b: 40 }
+style 19 1 blank Color { r: 30, g: 30, b: 40 }
+style 20 1 blank Color { r: 30, g: 30, b: 40 }
+style 21 1 blank Color { r: 30, g: 30, b: 40 }
+style 22 1 blank Color { r: 30, g: 30, b: 40 }
+style 23 1 blank Color { r: 30, g: 30, b: 40 }
+24|[ main ][                        0- cat  (1*logs)                         ][ 1 ]
+style 24 1 (Color { r: 130, g: 255, b: 130 }, Color { r: 0, g: 0, b: 0 }, false, false, false)
+style 24 8 (Color { r: 70, g: 220, b: 70 }, Color { r: 0, g: 0, b: 0 }, false, false, false)
+style 24 34 (Color { r: 180, g: 180, b: 180 }, Color { r: 0, g: 0, b: 0 }, false, false, false)
+style 24 42 (Color { r: 224, g: 91, b: 91 }, Color { r: 0, g: 0, b: 0 }, false, false, false)
+style 24 43 (Color { r: 240, g: 240, b: 240 }, Color { r: 0, g: 0, b: 0 }, false, false, false)
+style 24 49 (Color { r: 224, g: 91, b: 91 }, Color { r: 0, g: 0, b: 0 }, false, false, false)
+style 24 75 (Color { r: 70, g: 220, b: 70 }, Color { r: 0, g: 0, b: 0 }, false, false, false)
+style 24 78 (Color { r: 139, g: 196, b: 255 }, Color { r: 0, g: 0, b: 0 }, false, false, false)
+style 24 80 (Color { r: 70, g: 220, b: 70 }, Color { r: 0, g: 0, b: 0 }, false, false, false)
+during 24x80 0:1:bf:a30:0:0:0:7f:0:4:0:1:0:0:0:0:0:0:0:0:0:0:0:0
+screen 24x80 cursor 12 1 visible true
+style 1 1 blank Color { r: 30, g: 30, b: 40 }
+style 2 1 blank Color { r: 30, g: 30, b: 40 }
+style 3 1 blank Color { r: 30, g: 30, b: 40 }
+style 4 1 blank Color { r: 30, g: 30, b: 40 }
+style 5 1 blank Color { r: 30, g: 30, b: 40 }
+style 6 1 blank Color { r: 30, g: 30, b: 40 }
+style 7 1 blank Color { r: 30, g: 30, b: 40 }
+style 8 1 blank Color { r: 30, g: 30, b: 40 }
+style 9 1 blank Color { r: 30, g: 30, b: 40 }
+style 10 1 blank Color { r: 30, g: 30, b: 40 }
+11|  1 logs                                                                  right
+style 11 1 blank Color { r: 79, g: 136, b: 222 }
+style 11 3 (Color { r: 180, g: 180, b: 180 }, Color { r: 79, g: 136, b: 222 }, false, false, false)
+style 12 1 blank Color { r: 30, g: 30, b: 40 }
+style 13 1 blank Color { r: 30, g: 30, b: 40 }
+style 14 1 blank Color { r: 30, g: 30, b: 40 }
+style 15 1 blank Color { r: 30, g: 30, b: 40 }
+style 16 1 blank Color { r: 30, g: 30, b: 40 }
+style 17 1 blank Color { r: 30, g: 30, b: 40 }
+style 18 1 blank Color { r: 30, g: 30, b: 40 }
+style 19 1 blank Color { r: 30, g: 30, b: 40 }
+style 20 1 blank Color { r: 30, g: 30, b: 40 }
+style 21 1 blank Color { r: 30, g: 30, b: 40 }
+style 22 1 blank Color { r: 30, g: 30, b: 40 }
+23|  0 cat                                                                   right
+style 23 1 blank Color { r: 79, g: 136, b: 222 }
+style 23 3 (Color { r: 180, g: 180, b: 180 }, Color { r: 79, g: 136, b: 222 }, false, false, false)
+24|[ main ][                         (0*cat)  1 logs                         ][ 0 ]
+style 24 1 (Color { r: 130, g: 255, b: 130 }, Color { r: 0, g: 0, b: 0 }, false, false, false)
+style 24 8 (Color { r: 70, g: 220, b: 70 }, Color { r: 0, g: 0, b: 0 }, false, false, false)
+style 24 35 (Color { r: 224, g: 91, b: 91 }, Color { r: 0, g: 0, b: 0 }, false, false, false)
+style 24 36 (Color { r: 240, g: 240, b: 240 }, Color { r: 0, g: 0, b: 0 }, false, false, false)
+style 24 41 (Color { r: 224, g: 91, b: 91 }, Color { r: 0, g: 0, b: 0 }, false, false, false)
+style 24 44 (Color { r: 180, g: 180, b: 180 }, Color { r: 0, g: 0, b: 0 }, false, false, false)
+style 24 75 (Color { r: 70, g: 220, b: 70 }, Color { r: 0, g: 0, b: 0 }, false, false, false)
+style 24 78 (Color { r: 139, g: 196, b: 255 }, Color { r: 0, g: 0, b: 0 }, false, false, false)
+style 24 80 (Color { r: 70, g: 220, b: 70 }, Color { r: 0, g: 0, b: 0 }, false, false, false)
+after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0

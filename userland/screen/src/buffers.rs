@@ -133,7 +133,7 @@ impl Session {
         let bytes = encoding.map_or_else(|| bytes.clone(), |encoding| encoding.to_program(bytes).into_owned());
         let path = self.file_at(context, &name);
         let message = match write_file(&path, false, shared, &bytes) { Ok(()) => format!("Copybuffer written to \"{name}\"."), Err(error) => format!("Cannot open \"{name}\": {}", bu_diag::file_error(&error)) };
-        self.say(context, &message);
+        self.note(context, &message);
     }
 
     pub fn remove_buffer(&mut self, context: &Context) {
@@ -158,7 +158,7 @@ impl Session {
         let appends = self.settings.hardcopy_append && std::fs::metadata(&path).is_ok_and(|file| file.len() > 0);
         if appends { bytes.splice(..0, line.into_bytes()); }
         let message = match write_file(&path, appends, false, &bytes) { Ok(()) => format!("Screen image {} \"{name}\".", if appends { "appended to" } else { "written to" }), Err(_) => format!("Cannot open \"{name}\"") };
-        self.say(context, &message);
+        self.note(context, &message);
     }
 
     /// Characters that are typed by two others.

@@ -27,6 +27,7 @@ impl Session {
 
     /// Give the regions of a display their places, and the windows in them their sizes.
     pub fn arrange(&mut self, id: Id) {
+        if self.in_status_line(id) { self.take_message(id); }
         let status = self.status_row(id);
         let (always, top) = (self.settings.caption_always, self.settings.caption_top);
         let Some(display) = self.displays.get_mut(&id) else { return };
@@ -72,6 +73,9 @@ impl Session {
     /// How messages, captions, and the status line look.
     pub fn standout(&self) -> Look { self.settings.renditions.get("so").and_then(|change| format::restyle(STANDOUT, change)).unwrap_or(STANDOUT) }
 
+    /// How the row of the status line looks: beside captions, which stand out, it does not.
+    fn status_look(&self, id: Id) -> Look { if self.displays.get(&id).is_some_and(|display| display.layout.captions) { Look::default() } else { self.standout() } }
+
     fn draw(&mut self, id: Id) {
         self.follow_cursors(id);
         let spare = self.displays.get_mut(&id).map(|display| std::mem::take(&mut display.spare)).unwrap_or_default();
@@ -94,12 +98,13 @@ impl Session {
             // The line between this one and the next one.
             if region.x + region.w < display.w { screen.fill(region.x + region.w, region.y, 1, region.h, Glyph::space(self.standout())); }
         }
-        let place = Place { display: Some(id), focus: false, width: Some(display.w), base: self.standout(), copies: display.region().copies(), ..Place::of(display.window()) };
+        let base = self.status_look(id);
+        let place = Place { display: Some(id), focus: false, width: Some(display.w), base, copies: display.region().copies(), ..Place::of(display.window()) };
         let string = &self.settings.hard_string;
         if let Some(row) = self.status_row(id) {
             let (glyphs, again) = self.expand(place, string);
             sooner(&mut fresh, again);
-            screen.fill(0, row, display.w, 1, Glyph::space(self.standout()));
+            screen.fill(0, row, display.w, 1, Glyph::space(base));
             screen.put(0, row, display.w, &glyphs);
         }
         // Text for the title or the status line that the terminal has itself.
@@ -124,12 +129,18 @@ impl Session {
             if text != display.hard_shown { title = Some((own.clone(), text)); }
         }
         if let Some(message) = display.message.as_ref().filter(|message| !message.in_title) {
-            let glyphs = format::glyphs(&message.text, self.standout());
-            let y = display.h - 1;
-            let end = glyphs.len().min(display.w);
-            screen.fill(0, y, end + 2, 1, Glyph::space(Look::default()));
-            screen.put(0, y, display.w, &glyphs);
-            screen.cursor = Some((end.min(display.w - 1), y));
+            if let Some(y) = self.status_row(id).filter(|_| self.in_status_line(id)) {
+                // The cursor stays in the window.
+                screen.fill(0, y, display.w, 1, Glyph::space(base));
+                screen.put(0, y, display.w, &format::glyphs(&message.text, base));
+            } else {
+                let glyphs = format::glyphs(&message.text, self.standout());
+                let y = display.h - 1;
+                let end = glyphs.len().min(display.w);
+                screen.fill(0, y, end + 2, 1, Glyph::space(Look::default()));
+                screen.put(0, y, display.w, &glyphs);
+                screen.cursor = Some((end.min(display.w - 1), y));
+            }
         }
         if display.mouse { screen.mouse = screen.mouse.max(1000); }
         let pastes = display.region().over.is_empty() && self.window(display.window()).is_some_and(|window| window.vt.bracketed_paste());

@@ -11,7 +11,7 @@ pub const WINDOW: u8 = 4;
 pub const COMMANDS: &[(&str, &str, u8)] = &[
     ("acladd", "1234", 0), ("aclchg", "23", 0), ("acldel", "1", 0), ("aclgrp", "12", 0), ("aclumask", "1+", 0), ("activity", "1", 0),
     ("addacl", "1234", 0), ("allpartial", "1", 0), ("altscreen", "01", 0), ("at", "2+", 0), ("attrcolor", "12", 0), ("autodetach", "1", 0),
-    ("autonuke", "1", DISPLAY), ("backtick", "1+", 0), ("bce", "01", WINDOW), ("bell_msg", "01", 0), ("bind", "1+", 0), ("bindkey", "0+", 0),
+    ("autonuke", "01", DISPLAY), ("backtick", "1+", 0), ("bce", "01", WINDOW), ("bell_msg", "01", 0), ("bind", "1+", 0), ("bindkey", "0+", 0),
     ("blanker", "0", DISPLAY), ("blankerprg", "0+", 0), ("break", "01", WINDOW), ("breaktype", "01", 0), ("bufferfile", "01", 0),
     ("bumpleft", "0", WINDOW), ("bumpright", "0", WINDOW), ("c1", "01", WINDOW), ("caption", "12", 0), ("chacl", "23", 0), ("charset", "1", WINDOW),
     ("chdir", "01", 0), ("cjkwidth", "01", 0), ("clear", "0", WINDOW), ("collapse", "0", 0), ("colon", "01", DISPLAY), ("command", "02", DISPLAY),

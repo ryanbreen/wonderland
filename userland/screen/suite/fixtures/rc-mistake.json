@@ -1,0 +1,24 @@
+{
+  "entries": [
+    {
+      "path": "s",
+      "kind": "directory",
+      "mode": "0700"
+    },
+    {
+      "path": ".screenrc",
+      "kind": "file",
+      "text": ""
+    },
+    {
+      "path": "conf",
+      "kind": "file",
+      "text": "startup_message off\ndefflow off\n  # a comment\nnonsense here\nshelltitle after\nscreen -t after /bin/sh run\n"
+    },
+    {
+      "path": "run",
+      "kind": "file",
+      "text": "echo ready\nexec cat\n"
+    }
+  ]
+}

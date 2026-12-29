@@ -1,0 +1,24 @@
+{
+  "entries": [
+    {
+      "path": "s",
+      "kind": "directory",
+      "mode": "0700"
+    },
+    {
+      "path": ".screenrc",
+      "kind": "file",
+      "text": "startup_message off\ndefflow off\nmsgminwait 0\nhardstatus alwayslastline \"%w\"\n"
+    },
+    {
+      "path": "conf",
+      "kind": "file",
+      "text": "startup_message off\ndefflow off\nmsgminwait 0\nhardstatus alwayslastline \"%w\"\nscreen /bin/sh run\n"
+    },
+    {
+      "path": "run",
+      "kind": "file",
+      "text": "stty -echo\necho 'typed by a program' > typed\nscreen -X exec .!. cat typed\nread -r line; echo \"got $line\"\nscreen -X exec !.. cat -A\nsleep 0.4\necho 'through\tthe filter'\nsleep 0.4\nprintf '\\033[23;1H-- end --'\nread -r _\n"
+    }
+  ]
+}

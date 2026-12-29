@@ -70,6 +70,11 @@ const APPLICATION_KEYS: &[(&str, &str)] = &[
     ("ku", "\x1bOA"), ("kd", "\x1bOB"), ("kr", "\x1bOC"), ("kl", "\x1bOD"), ("f0", "\x1bOp"), ("f1", "\x1bOq"), ("f2", "\x1bOr"), ("f3", "\x1bOs"), ("f4", "\x1bOt"), ("f5", "\x1bOu"), ("f6", "\x1bOv"),
     ("f7", "\x1bOw"), ("f8", "\x1bOx"), ("f9", "\x1bOy"), ("f+", "\x1bOk"), ("f-", "\x1bOm"), ("f*", "\x1bOj"), ("f/", "\x1bOo"), ("fq", "\x1bOX"), ("f.", "\x1bOn"), ("f,", "\x1bOl"), ("fe", "\x1bOM"),
 ];
+/// What xterm sends for keys where that is not what programs in windows get.
+#[rustfmt::skip]
+const XTERM_KEYS: &[(&str, &str)] = &[
+    ("ku", "\x1bOA"), ("kd", "\x1bOB"), ("kr", "\x1bOC"), ("kl", "\x1bOD"), ("kh", "\x1bOH"), ("@7", "\x1bOF"), ("kB", "\x1b[Z"), ("kF", "\x1b[1;2B"), ("kR", "\x1b[1;2A"), ("%i", "\x1b[1;2C"), ("#4", "\x1b[1;2D"),
+];
 /// In copy mode a key is one of its movements. These bytes are no characters, and so nobody types them.
 #[rustfmt::skip]
 const COPY_KEYS: &[(&str, u8)] = &[
@@ -92,7 +97,7 @@ pub fn usual_binds(escape: (u8, u8)) -> BTreeMap<u8, Action> {
         ("^P", "prev"), ("^Q", "xon"), ("^R", "wrap"), ("^S", "xoff"), ("^T", "time"), ("^V", "digraph"), ("^W", "windows"), ("^X", "lockscreen"), ("^Z", "suspend"), ("^[", "copy"), ("^\\", "quit"),
         ("^]", "paste ."), ("\\040", "next"), ("\"", "windowlist -b"), ("'", "select"), ("*", "displays"), (",", "license"), ("-", "select -"), (".", "dumptermcap"), (":", "colon"), ("<", "readbuf"),
         ("=", "removebuf"), (">", "writebuf"), ("?", "help"), ("A", "title"), ("B", "pow_break"), ("C", "clear"), ("D", "pow_detach"), ("F", "fit"), ("H", "log"), ("M", "monitor"), ("N", "number"),
-        ("Q", "only"), ("S", "split"), ("W", "width"), ("X", "remove"), ("Z", "reset"), ("[", "copy"), ("\\\\", "quit"), ("]", "paste ."), ("_", "silence"), ("a", "meta"), ("b", "break"), ("c", "screen"),
+        ("Q", "only"), ("S", "split"), ("W", "width"), ("X", "remove"), ("Z", "reset"), ("[", "copy"), ("]", "paste ."), ("_", "silence"), ("a", "meta"), ("b", "break"), ("c", "screen"),
         ("d", "detach"), ("f", "flow"), ("h", "hardcopy"), ("i", "info"), ("k", "kill"), ("l", "redisplay"), ("m", "lastmsg"), ("n", "next"), ("p", "prev"), ("q", "xon"), ("r", "wrap"), ("s", "xoff"),
         ("t", "time"), ("v", "version"), ("w", "windows"), ("x", "lockscreen"), ("z", "suspend"), ("{", "history"), ("|", "split -v"), ("}", "history"), ("^?", "prev"),
     ];
@@ -118,7 +123,10 @@ pub fn sent(terminal: &Terminal, name: &str) -> Option<Vec<u8>> {
         if part.strip_suffix('@') == Some(name) { return None; }
     }
     let known = NAMES.iter().find(|(known, _)| *known == name)?.1;
-    terminal.entry.as_ref().and_then(|entry: &Entry| entry.text(known)).map(<[u8]>::to_vec).filter(|text| !text.is_empty())
+    let said = terminal.entry.as_ref().and_then(|entry: &Entry| entry.text(known)).map(<[u8]>::to_vec);
+    // A machine without descriptions of terminals has only short ones of our own, and most terminals do as xterm does.
+    let usual = || [XTERM_KEYS, USUAL_KEYS].concat().iter().find(|(key, _)| *key == name && !known.is_empty()).map(|(_, text)| text.as_bytes().to_vec());
+    said.or_else(usual).filter(|text| !text.is_empty())
 }
 
 enum Found { Nothing, Start(bool), Is(usize, Action) }
@@ -189,7 +197,7 @@ impl Session {
         if display.pending.is_some() { return self.type_password(id, bytes); }
         let mut typed = std::mem::take(&mut display.keys.pending);
         typed.extend_from_slice(bytes);
-        self.take_message(id);
+        self.pass_message(id);
         self.decode(id, typed, false);
         // Those that waited behind the one that was there come now.
         if self.displays.get(&id).is_some_and(|display| display.message.is_none()) {

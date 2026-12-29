@@ -274,6 +274,13 @@ impl Front for Options {
     const LOST: &'static [u8] = b"[server exited unexpectedly]\n";
     const ENDED: &'static [u8] = b"[terminated]\n";
 
+    fn make_raw(modes: &mut bu_sys::Termios) {
+        let _ = bu_sys::terminal::cfmakeraw(modes);
+        // Breaks are ignored, and nothing is done to the output.
+        (modes.c_iflag, modes.c_oflag) = (1, 0);
+        modes.c_lflag &= bu_sys::terminal::lflag::ECHOK;
+    }
+
     fn heed(&mut self, stream: &UnixStream, lent: &mut Lent, kind: Kind, body: &[u8]) -> io::Result<Option<ExitCode>> {
         let tell = |kind: Kind, body: &[u8]| { let _ = wire::send(stream, kind, body); };
         match kind {

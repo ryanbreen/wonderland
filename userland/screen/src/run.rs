@@ -34,7 +34,7 @@ impl Session {
     pub fn say(&mut self, context: &Context, text: &str) { self.say_with(context, text, 0); }
 
     fn say_with(&mut self, context: &Context, text: &str, status: u32) {
-        if let Some(asker) = context.asker { return self.answer_visitor(asker, text, status); }
+        if let Some(asker) = context.asker { self.answer_visitor(asker, text, status); }
         if let Some(id) = context.display { self.tell(id, text); }
     }
 
@@ -44,8 +44,11 @@ impl Session {
     /// The same, and whoever asked for it fails.
     fn refuse(&mut self, context: &Context, text: &str) { self.say_with(context, &format!("{}: {text}", context.from), 1); }
 
-    /// What a setting is now. Files that set many of them do so in silence.
-    fn note(&mut self, context: &Context, text: &str) { if context.depth == 0 { self.say(context, text); } }
+    /// What a setting is now, for the one who typed the command. Files and `-X` set things in silence.
+    pub fn note(&mut self, context: &Context, text: &str) { if context.from != "-X" { self.report(context, text); } }
+
+    /// What became of a window's log or watch, for `-X` too.
+    fn report(&mut self, context: &Context, text: &str) { if context.depth == 0 { self.say(context, text); } }
 
     /// What a variable in a command line stands for, or a capability of the terminal after a colon.
     pub fn variable(&self, context: &Context, name: &str) -> String {
@@ -262,10 +265,10 @@ impl Session {
             "log" => {
                 let wants = match word { None => window!().log.is_none(), Some(word) => match parse::switch(word) { Some(on) => on, None => { let logs = window!().log.is_some(); self.say(context, if logs { "You are already logging." } else { "You are not logging." }); return true } } };
                 if wants {
-                    match self.start_log(id) { Some(Ok(message)) => self.note(context, &message), Some(Err(message)) => self.say(context, &message), None => self.note(context, "You are already logging.") }
+                    match self.start_log(id) { Some(Ok(message)) => self.report(context, &message), Some(Err(message)) => self.say(context, &message), None => self.report(context, "You are already logging.") }
                 } else {
                     let name = window!().log.as_ref().map(|log| log.name.clone());
-                    if self.close_log(id) { self.note(context, &format!("Logfile \"{}\" closed.", name.unwrap_or_default())); self.redraw_all(); } else { self.note(context, "You are not logging."); }
+                    if self.close_log(id) { self.report(context, &format!("Logfile \"{}\" closed.", name.unwrap_or_default())); self.redraw_all(); } else { self.report(context, "You are not logging."); }
                 }
             }
             "meta" => { let key = self.users[context.user].escape.0; if self.may_write(context) { self.write_window(id, &[key]); } }
@@ -275,7 +278,7 @@ impl Session {
                 let window = window!();
                 (window.monitor, window.active) = (now, false);
                 let which = format!("Window {} ({})", window.number, window.title);
-                self.note(context, &if now { format!("{which} is now being monitored for all activity.") } else { format!("{which} is no longer being monitored for activity.") });
+                self.report(context, &if now { format!("{which} is now being monitored for all activity.") } else { format!("{which} is no longer being monitored for activity.") });
             }
             "silence" => {
                 let usual = self.settings.silencewait;
@@ -340,7 +343,7 @@ impl Session {
                     let window = window!();
                     (window.lock, window.writer) = (lock, (lock != Lock::Off).then_some(user));
                 }
-                self.note(context, &format!("writelock {}", match lock { Lock::On => "on", Lock::Off => "off", Lock::Auto => "auto" }));
+                self.report(context, &format!("writelock {}", match lock { Lock::On => "on", Lock::Off => "off", Lock::Auto => "auto" }));
             }
             "copy" => if let Some(display) = context.display { if !self.enter_copy(display) { self.tell(display, "Must be on a window layer"); } },
             "fit" => if let Some(region) = context.display.and_then(|id| self.displays.get(&id)).map(|display| display.region()) { let (w, h) = (region.w, region.h); self.resize_window(id, w, h); },
@@ -659,7 +662,7 @@ impl Session {
             "rendition" | "sorendition" => {
                 let (what, change) = if name == "sorendition" { ("so", words) } else { (words[0].as_str(), &words[1..]) };
                 let Some(what) = ["bell", "monitor", "silence", "so"].into_iter().find(|known| *known == what) else { self.complain(context, "rendition: invalid option"); return true };
-                if change.is_empty() { let text = format!("Standout attributes are '{}'", self.settings.renditions.get("so").map_or("=s", String::as_str)); self.say(context, &text); return true; }
+                if change.is_empty() { let text = format!("Standout attributes are '{}'", self.settings.renditions.get("so").map_or("=s", String::as_str)); self.note(context, &text); return true; }
                 let change = change.join(" ");
                 if crate::format::restyle(Default::default(), &change).is_none() { self.complain(context, &format!("{name}: '{change}' is no rendition")); return true; }
                 self.settings.renditions.insert(what, change);
@@ -775,7 +778,7 @@ impl Session {
                 Some(name) => match self.window_named(name) {
                     Some(window) if context.display.and_then(|id| self.displays.get(&id)).is_some_and(|display| display.window() == Some(window)) => {
                         let text = self.windows.get(&window).map(|window| format!("This IS window {} ({}).", window.number, window.title)).unwrap_or_default();
-                        self.note(context, &text);
+                        self.report(context, &text);
                     }
                     Some(window) => self.pick(context, Some(window)),
                     None if parse::number(name).is_some() => { let text = self.windows_text(context, None); self.say(context, &text); }
@@ -783,7 +786,7 @@ impl Session {
                 },
             },
             "sessionname" => match word {
-                None => { let text = format!("This session is named '{}'", self.full_name()); self.say(context, &text); }
+                None => { let text = format!("This session is named '{}'", self.full_name()); self.note(context, &text); }
                 Some(name) => self.rename(context, name),
             },
             "setenv" => match words {

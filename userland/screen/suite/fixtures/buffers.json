@@ -1,0 +1,24 @@
+{
+  "entries": [
+    {
+      "path": "s",
+      "kind": "directory",
+      "mode": "0700"
+    },
+    {
+      "path": ".screenrc",
+      "kind": "file",
+      "text": "startup_message off\ndefflow off\nmsgminwait 0\nhardstatus alwayslastline \"%w\"\n"
+    },
+    {
+      "path": "conf",
+      "kind": "file",
+      "text": "startup_message off\ndefflow off\nmsgminwait 0\nhardstatus alwayslastline \"%w\"\nscreen /bin/sh run\n"
+    },
+    {
+      "path": "run",
+      "kind": "file",
+      "text": "echo 'from a file' > in\nscreen -X readbuf in\nscreen -X register a 'text of a'\nscreen -X paste a\nscreen -X stuff '\\015'\nread -r line; echo \"got $line\"\nscreen -X paste .\nread -r line; echo \"got $line\"\nscreen -X writebuf out\nsleep 0.2\ncat out\nscreen -X readreg b in\nsleep 0.2\nscreen -X paste b\nread -r line; echo \"got $line\"\nprintf '\\033[23;1H-- end --'\nread -r _\n"
+    }
+  ]
+}
