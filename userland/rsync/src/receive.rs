@@ -12,9 +12,11 @@ use crate::{
     report::{item, Line, Report},
     rules::{Ask, Side},
     say::{Quit, Say, Shown},
-    source::is_unsafe,
+    source::{is_unsafe, MUNGED},
+    tree::Tree,
 };
 use bu_rsync::{
+    attrs::SHORT_VALUE,
     data::Head,
     list::{self, flag, Entry, Lists},
     plan::{can, Agreed, Squeeze},
@@ -84,20 +86,24 @@ struct Target {
     at: u64,
     /// Runs of zeros are left out.
     sparse: bool,
+    /// Up to here the file has blocks already, so zeros have to be made there.
+    had: u64,
 }
 impl Target {
     fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
-        self.at += bytes.len() as u64;
         if !self.sparse {
+            self.at += bytes.len() as u64;
             return self.file.write_all(bytes);
         }
         const HOLE: usize = 1024;
-        for part in bytes.chunks(HOLE) {
-            if part.iter().all(|b| *b == 0) {
-                self.file.seek(SeekFrom::Current(part.len() as i64))?;
+        let is_hole = |part: &[u8]| part.iter().all(|b| *b == 0);
+        for run in bytes.chunks(HOLE) {
+            if is_hole(run) && (self.at >= self.had || punch(&self.file, self.at, run.len() as u64)) {
+                self.file.seek(SeekFrom::Current(run.len() as i64))?;
             } else {
-                self.file.write_all(part)?;
+                self.file.write_all(run)?;
             }
+            self.at += run.len() as u64;
         }
         Ok(())
     }
@@ -289,6 +295,9 @@ impl<'a> Receiver<'a> {
             if !self.o.server && !self.o.chmod.is_empty() {
                 entry.mode = self.o.chmod.of(entry.mode);
             }
+            if self.o.munge_links && entry.kind() == list::LINK {
+                entry.target.splice(..0, MUNGED.iter().copied());
+            }
             let file = files.add(&entry);
             if !takes {
                 file.marks |= mark::LEFT;
@@ -382,7 +391,7 @@ impl<'a> Receiver<'a> {
                 return reject("excluded", "flist.c(1366)");
             }
         }
-        Ok(!(o.safe_links && entry.kind() == list::LINK && is_unsafe(&entry.target, name)))
+        Ok(!(o.safe_links && o.links && entry.kind() == list::LINK && is_unsafe(&entry.target, name)))
     }
     /// Whether NAME is one of those that the user ASKED for, or in one of them.
     fn was_asked(&self, asked: &[Vec<u8>], name: &[u8]) -> bool {
@@ -429,7 +438,7 @@ impl<'a> Receiver<'a> {
                 if item.flags & item::NAMED != 0 {
                     item.name = r.string()?.to_vec();
                 }
-                let bare = item.flags & item::NAMED != 0 && a.has(can::FEWER_XATTRS);
+                let bare = item.flags & item::NAMED != 0 && !a.has(can::LINK_XATTRS);
                 if item.flags & item::XATTR != 0 && o.xattrs > 0 && !o.dry && !bare {
                     let mut last = 0_usize;
                     loop {
@@ -478,14 +487,17 @@ impl<'a> Receiver<'a> {
             report.before(self.say, &line);
         }
         let mut sum = Vec::new();
+        if !item.values.is_empty() {
+            self.place()?.learn(extra, std::mem::take(&mut item.values));
+        }
         if item.flags & item::DATA != 0 && !o.dry {
             sum = self.data(&item, name, file, extra, from)?;
             let place = at.map_or(0, |at| files.ahead + at + 1);
             if let Some(report) = &mut *lock(self.report) {
                 report.copied(self.say, file.size.max(0) as u64, self.count - place, self.count, self.more);
             }
-        } else if !item.values.is_empty() {
-            self.values(name, file, extra, &item)?;
+        } else if !linked && item.flags & item::XATTR != 0 && o.xattrs > 0 && !o.dry && extra.attrs.xattrs.iter().any(|one| one.size > SHORT_VALUE) {
+            self.values(name, file, extra)?;
         }
         line.sum = if a.protocol >= 30 { &sum } else { b"" };
         line.crossed = from.read() - start;
@@ -494,13 +506,13 @@ impl<'a> Receiver<'a> {
         }
         Ok(())
     }
-    /// Long values of extended attributes came for a file that needs no data.
-    fn values(&mut self, name: &[u8], file: &File, extra: &Extra, item: &Item) -> Result<(), Quit> {
+    /// Now all long values of the extended attributes are here for a file that needs no data.
+    fn values(&mut self, name: &[u8], file: &File, extra: &Extra) -> Result<(), Quit> {
         let place = self.place()?;
         let here = place.here(name);
         if let Ok(Some(look)) = place.look(&here) {
             let mode = place.mode(file, Some(&look));
-            place.set(&here, file, extra, &look, mode, !file.is_folder(), Some((&item.values, None)));
+            place.set(&here, file, extra, &look, mode, !file.is_folder(), Some(None));
         }
         Ok(())
     }
@@ -517,14 +529,17 @@ impl<'a> Receiver<'a> {
         let (o, old_protocol) = (self.o, self.a.protocol < 29);
         let place = self.place().map_err(|_| io::ErrorKind::NotFound)?;
         let here = place.here(name);
-        let (dir, _) = crate::tree::Tree::split(&here);
+        let (dir, _) = Tree::split(&here);
         let old = match item.base {
             PARTIAL => place.partial(&here).unwrap_or(here),
             BACKUP => place.backup_name(&here),
-            FUZZY => if dir.is_empty() { item.name.clone() } else { [dir, b"/", &item.name].concat() },
+            FUZZY => Tree::join(dir, &item.name),
             n if item.flags & item::BASE != 0 => {
-                let (n, name) = if n > FUZZY { (usize::from(n - FUZZY - 1), &item.name) } else { (n.into(), &here) };
-                place.elsewhere(n, name)
+                if n > FUZZY {
+                    place.elsewhere((n - FUZZY - 1).into(), &Tree::join(dir, &item.name))
+                } else {
+                    place.elsewhere(n.into(), &here)
+                }
             }
             // Below 29 nothing says which one it is.
             _ if old_protocol => {
@@ -572,8 +587,13 @@ impl<'a> Receiver<'a> {
             })
         };
         // What cannot be written is read all the same, to come to what follows it.
-        let mut target = made.ok().map(|(at, file)| (at, Target { file, at: 0, sparse: o.sparse && !in_place }));
-        if let (Some((_, target)), true) = (&target, o.preallocate) {
+        let had = match look.filter(|_| in_place) {
+            Some(look) => look.size.max(0) as u64,
+            None if o.preallocate => file.size.max(0) as u64,
+            None => 0,
+        };
+        let mut target = made.ok().map(|(at, file)| (at, Target { file, at: 0, sparse: o.sparse, had }));
+        if let (Some((_, target)), true) = (&target, o.preallocate && file.size > 0) {
             reserve(&target.file, file.size.max(0) as u64);
         }
         let result = self.pieces(from, item, &head, old.as_ref(), target.as_mut().map(|(_, target)| target), file, in_place, again);
@@ -596,7 +616,7 @@ impl<'a> Receiver<'a> {
             return Ok(sum);
         };
         let finish = |target: &mut Target| -> io::Result<()> {
-            if target.sparse || in_place {
+            if target.sparse || in_place || o.preallocate {
                 target.file.set_len(target.at)?;
             }
             if o.fsync { target.file.sync_all() } else { Ok(()) }
@@ -626,12 +646,12 @@ impl<'a> Receiver<'a> {
         }
         let now = target.file.metadata().map(Look::from).unwrap_or_default();
         drop(target);
-        place.set(&temp, file, extra, &now, mode, true, Some((&item.values, Some(&here))));
+        place.set(&temp, file, extra, &now, mode, true, Some(Some(&here)));
         let mut arrived = true;
         if !in_place {
-            arrived = place.arrive(&temp, &here, file, look.as_ref());
+            arrived = if o.delay { place.delay(&temp, &here) } else { place.arrive(&temp, &here) };
         }
-        if arrived && item.flags & item::BASE != 0 && item.base == PARTIAL || arrived && o.partial_dir.is_some() && !o.delay {
+        if arrived && !o.delay && (item.flags & item::BASE != 0 && item.base == PARTIAL || o.partial_dir.is_some()) {
             place.forget_partial(&here);
         }
         self.tell(if arrived { Event::Arrived(item.index) } else { Event::Lost(item.index) })?;
@@ -819,12 +839,22 @@ fn write_failed(place: &Place<'_>, name: &[u8], e: &io::Error) -> Quit {
     let text = format!("rsync: [receiver] write failed on \"{}\": {reason} ({number})", Shown(&full));
     Quit::saying(11, "receiver.c(384)", text).of("receiver")
 }
+/// Make a hole in a file, if the system can do that.
+fn punch(file: &std::fs::File, at: u64, size: u64) -> bool {
+    #[cfg(target_os = "linux")]
+    return bu_sys::fallocate(file, 3, at, size).is_ok();
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (file, at, size);
+        false
+    }
+}
 /// Have the room for a file ahead of its data, if the system can do that.
 fn reserve(file: &std::fs::File, size: u64) {
     #[cfg(target_os = "linux")]
-    let _ = bu_sys::fallocate(file, 0, 0, size.max(1));
+    let _ = bu_sys::fallocate(file, 0, 0, size);
     #[cfg(target_os = "freebsd")]
-    let _ = bu_sys::reserve(file, 0, size.max(1));
+    let _ = bu_sys::reserve(file, 0, size);
     #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
     let _ = (file, size);
 }

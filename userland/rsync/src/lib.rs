@@ -21,6 +21,7 @@ mod report;
 mod rules;
 mod say;
 mod send;
+mod similar;
 mod source;
 mod time;
 mod tree;
@@ -335,6 +336,7 @@ fn pushes(
             let args = args.first.into_iter().chain(args.rest);
             let mut other = Options::read(args)?;
             other.fake_super |= o.fake_super && other.super_user.is_none();
+            other.super_user = other.super_user.or(o.super_user.filter(|yes| !yes && !other.fake_super));
             other.whole = Some(o.whole.unwrap_or(true));
             (other.human, other.eight_bit, other.secluded) = (o.human, o.eight_bit, None);
             other.munge_links = false;

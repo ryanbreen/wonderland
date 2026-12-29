@@ -316,7 +316,7 @@ impl Sender<'_, '_> {
             if asked.flags & item::NAMED != 0 {
                 asked.name = r.string()?.to_vec();
             }
-            let bare = asked.flags & item::NAMED != 0 && a.has(can::FEWER_XATTRS);
+            let bare = asked.flags & item::NAMED != 0 && !a.has(can::LINK_XATTRS);
             if asked.flags & item::XATTR != 0 && o.xattrs > 0 && !o.dry && !bare {
                 let mut last = 0_usize;
                 loop {
@@ -377,10 +377,10 @@ impl Sender<'_, '_> {
                 let place = files.ahead + at + 1;
                 (files.name(&before), before.clone(), files.extra(&before).cloned().unwrap_or_default(), place)
             }
-            (None, Some((name, file))) => (name.clone(), file.clone(), Default::default(), files.ahead),
+            (None, Some((name, file))) => (name.clone(), file.clone(), files.own_extra.clone().unwrap_or_default(), files.ahead),
             (None, None) => (files.name(&files.items[0]), files.items[0].clone(), Default::default(), 1),
         };
-        let bare = asked.flags & item::NAMED != 0 && a.has(can::FEWER_XATTRS);
+        let bare = asked.flags & item::NAMED != 0 && !a.has(can::LINK_XATTRS);
         let mut values = None;
         if asked.flags & item::XATTR != 0 && o.xattrs > 0 && !o.dry && !bare && a.protocol >= 29 {
             let root = &mut self.source.roots[usize::from(file.root)];

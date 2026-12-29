@@ -56,6 +56,7 @@ struct Wanted {
 struct Pending {
     number: usize,
     own: (Vec<u8>, crate::files::File),
+    extra: Option<crate::files::Extra>,
     /// Where its content is. The rules of the folders above it come along.
     from: Vec<(u16, Option<Arc<Scope>>)>,
 }
@@ -603,7 +604,8 @@ impl<'a> Source<'a> {
     fn acls(&mut self, at: &std::path::Path, full: &[u8], named: bool, e: &mut Entry) {
         let folder = e.is_folder();
         for default in [false, true].into_iter().take(1 + usize::from(folder)) {
-            let mut acl = match attrs::acl(at, default) {
+            let found = if self.o.fake_super { Ok(crate::fake::acl(at, default)) } else { attrs::acl(at, default) };
+            let mut acl = match found {
                 Ok(acl) => acl,
                 Err(error) => {
                     self.failed(IO_ANY);
@@ -680,7 +682,7 @@ impl<'a> Source<'a> {
                 }
                 _ => {
                     let from = if file.has(mark::EMPTY) { Vec::new() } else { vec![(file.root, scope)] };
-                    pending.push(Pending { number, own: (name, file.clone()), from });
+                    pending.push(Pending { number, own: (name, file.clone()), extra: files.extra(file).cloned(), from });
                 }
             }
         }
@@ -713,7 +715,7 @@ impl<'a> Source<'a> {
                 let scope = self.enter(root, &next.own.0, scope)?;
                 self.contents(root, &next.own.0, scope, &mut files, false)?;
             }
-            files.own = Some(next.own);
+            (files.own, files.own_extra) = (Some(next.own), next.extra);
             self.end_list(files)?;
         }
         self.out.bulk()

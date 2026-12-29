@@ -104,7 +104,7 @@ Without names, 30 and up use MD5, and 27 to 29 use MD4. Compression is then zlib
 | 0x02 | | Always there. Without it a client that prints changes shows a link's time as `T` | E4 |
 | 0x04 | | Always there. No effect was found | E4 |
 | 0x08 | `f` | An error while a list is made is told in the list | E4, E6 |
-| 0x10 | `x` | The item of a hard link has no list of attributes | E4, E7 |
+| 0x10 | `x` | The item of a hard link has a list of attributes too | E4, E7 |
 | 0x20 | `C` | The MD5 of a block takes the seed ahead of the data, also where no names were agreed on | E4, E9 |
 | 0x40 | `I` | No effect was found | E4 |
 | 0x80 | `v` | Names are agreed on, and the flags in the list are varints | E4 |
@@ -352,7 +352,7 @@ says back. This includes files, folders, and links for which nothing is sent, so
 - **Extended attributes** (0x0100, only if `-X` is on and `-n` is not): the receiver lists the long values that it wants. Each is a varint, the
   number of the attribute in its set less the last one, where the first attribute is 1. A varint of 0 ends them. The sender
   repeats each one with a varint for the length and the value behind it. If the item has a name, the list stands there only
-  without the server's flag 0x10. (`xattrs`, E7)
+  with the server's flag 0x10. (`xattrs`, E7)
 - With `-n`, nothing follows, not even the head. (`dry-run`)
 
 **The head** has four ints: the number of blocks, their length, the length of the strong sum, and the length of the

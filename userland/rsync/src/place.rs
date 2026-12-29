@@ -7,15 +7,17 @@ use crate::{
     options::Options,
     report::item,
     say::{Quit, Say, Shown},
-    source::{absolute, MUNGED},
+    source::absolute,
     tree::{path, Tree},
 };
 use bu_rsync::{attrs::SHORT_VALUE, list};
 use bu_sys::Entry;
 use std::{
+    collections::{HashMap, HashSet},
     fs,
     io::{self, ErrorKind},
     path::PathBuf,
+    sync::{Arc, Mutex},
 };
 
 /// The time of access stays as it is.
@@ -46,6 +48,10 @@ pub struct Place<'a> {
     backups: Vec<Vec<u8>>,
     /// The top folder was made by this run.
     pub made: bool,
+    /// The long values of extended attributes that came, by their sums. The other thread has the same.
+    known: Arc<Mutex<HashMap<Vec<u8>, Vec<u8>>>>,
+    /// The sums of those that the sender was asked for. It is asked only once for each.
+    asked: HashSet<Vec<u8>>,
 }
 impl<'a> Place<'a> {
     pub fn new(o: &'a Options, say: &'a Say, mut tree: Tree, role: &'static str, single: Option<Vec<u8>>) -> Self {
@@ -58,7 +64,7 @@ impl<'a> Place<'a> {
         for dir in &o.others {
             tree.also(bare(dir));
         }
-        Self { o, say, tree, role, root, groups: groups(), umask, single, backups: Vec::new(), made: false }
+        Self { o, say, tree, role, root, groups: groups(), umask, single, backups: Vec::new(), made: false, known: Arc::default(), asked: HashSet::new() }
     }
     /// The same for another thread.
     pub fn again(&self, role: &'static str) -> io::Result<Self> {
@@ -73,6 +79,8 @@ impl<'a> Place<'a> {
             single: self.single.clone(),
             backups: Vec::new(),
             made: self.made,
+            known: self.known.clone(),
+            asked: HashSet::new(),
         })
     }
     /// Whether this user may do anything with any file.
@@ -170,12 +178,23 @@ impl<'a> Place<'a> {
         also(!file.is_link() && self.mode(file, Some(look)) != look.mode & 0o7777, item::MODE);
         also(o.owner && (self.root || o.fake_super) && file.uid != look.uid, item::USER);
         also(o.group && self.may_give(file.gid) && file.gid != look.gid, item::GROUP);
-        also(o.atimes > 0 && !file.is_folder() && extra.atime != look.atime, item::ATIME);
-        if (o.acls || o.xattrs > 0) && !o.fake_super | (o.xattrs > 0) {
+        also(o.atimes > 0 && !file.is_folder() && !file.is_link() && extra.atime != look.atime, item::ATIME);
+        if o.acls || o.xattrs > 0 {
             if let Ok(at) = self.reach(name) {
-                if o.acls && !file.is_link() && !o.fake_super {
+                if o.acls && !file.is_link() {
                     let same = |default: bool, wanted: &Option<bu_rsync::attrs::Acl>| {
-                        attrs::acl(&at, default).ok().as_ref() == Some(wanted.as_ref().unwrap_or(&Default::default()))
+                        let whole = |mut acl: bu_rsync::attrs::Acl| {
+                            if !default && acl != Default::default() {
+                                // The mode says it where the list does not.
+                                acl.group.get_or_insert((file.mode >> 3 & 7) as u8);
+                                if !acl.named.is_empty() {
+                                    acl.mask = None;
+                                }
+                            }
+                            acl
+                        };
+                        let own = if o.fake_super { Ok(fake::acl(&at, default)) } else { attrs::acl(&at, default) };
+                        own.is_ok_and(|own| whole(own) == whole(wanted.clone().unwrap_or_default()))
                     };
                     also(!same(false, &extra.attrs.access) || file.is_folder() && !same(true, &extra.attrs.default), item::ACL);
                 }
@@ -197,28 +216,48 @@ impl<'a> Place<'a> {
                 *name == wanted.name && value.len() == wanted.size && is_value(value, wanted)
             })
     }
-    /// The numbers of the long values that the file at NAME does not have.
+    /// The numbers of the long values that the file at NAME does not have, and that were not asked for yet.
     pub fn wanted_values(&mut self, name: Option<&[u8]>, extra: &Extra) -> Vec<usize> {
+        let mut lacks = self.lacks(name, extra);
+        lacks.retain(|n| self.asked.insert(extra.attrs.xattrs[n - 1].value.clone()));
+        lacks
+    }
+    /// Values came from the sender.
+    pub fn learn(&self, extra: &Extra, values: Vec<(usize, Vec<u8>)>) {
+        let mut known = crate::link::lock(&self.known);
+        for (n, value) in values {
+            if let Some(one) = n.checked_sub(1).and_then(|n| extra.attrs.xattrs.get(n)) {
+                known.insert(one.value.clone(), value);
+            }
+        }
+    }
+    /// The numbers of the long values that the file at NAME does not have.
+    pub fn lacks(&mut self, name: Option<&[u8]>, extra: &Extra) -> Vec<usize> {
         let own = name.and_then(|name| self.reach(name).ok()).map(|at| self.own_xattrs(&at)).unwrap_or_default();
         let has = |wanted: &bu_rsync::attrs::Xattr| own.iter().any(|(name, value)| *name == wanted.name && is_value(value, wanted));
         let all = extra.attrs.xattrs.iter().enumerate();
         all.filter(|(_, wanted)| wanted.size > SHORT_VALUE && !has(wanted)).map(|(n, _)| n + 1).collect()
     }
-    /// Give the file AT the attributes of the list. VALUES are the long ones that came, by their number, and
-    /// those that did not come are taken from OLD.
+    /// Give the file AT the attributes of the list. The long values that did not come are taken from OLD.
     fn set_xattrs(
-        &self, at: &std::path::Path, old: Option<&std::path::Path>, extra: &Extra, values: &[(usize, Vec<u8>)],
+        &self, at: &std::path::Path, old: Option<&std::path::Path>, extra: &Extra,
     ) -> io::Result<()> {
         let own = self.own_xattrs(at);
-        for (n, wanted) in extra.attrs.xattrs.iter().enumerate() {
+        for wanted in &extra.attrs.xattrs {
             let mine = own.iter().find(|(name, _)| *name == wanted.name).map(|(_, value)| value);
             if mine.is_some_and(|value| value.len() == wanted.size && is_value(value, wanted)) {
                 continue;
             }
-            let value = match values.iter().find(|(at, _)| *at == n + 1) {
-                Some((_, value)) => value.clone(),
+            let known = crate::link::lock(&self.known).get(&wanted.value).filter(|_| wanted.size > SHORT_VALUE).cloned();
+            let value = match known {
+                Some(value) => value,
                 None if wanted.size <= SHORT_VALUE => wanted.value.clone(),
-                None => attrs::xattr(old.unwrap_or(at), &wanted.name)?,
+                None => match attrs::xattr(old.unwrap_or(at), &wanted.name) {
+                    Ok(value) if is_value(&value, wanted) => value,
+                    // The receiver sets it when it comes.
+                    _ if self.role == crate::generate::ROLE => continue,
+                    result => result?,
+                },
             };
             attrs::set_xattr(at, &wanted.name, &value)?;
         }
@@ -229,16 +268,16 @@ impl<'a> Place<'a> {
     }
 
     /// Give NAME, which has the status LOOK, the attributes of FILE. MODE is the one it gets. The time of a
-    /// folder is set when it is full, so TIMES says whether to do that now.
+    /// folder is set when it is full, so TIMES says whether to do that now. With OLD the extended attributes are set too.
     #[allow(clippy::too_many_arguments)]
     pub fn set(
         &mut self, name: &[u8], file: &File, extra: &Extra, look: &Look, mode: u32, times: bool,
-        values: Option<(&[(usize, Vec<u8>)], Option<&[u8]>)>,
+        old: Option<Option<&[u8]>>,
     ) -> bool {
         let o = self.o;
         let mut look = *look;
         if o.fake_super {
-            return self.set_fake(name, file, mode, times, extra, values);
+            return self.set_fake(name, file, mode, times, extra, old);
         }
         let uid = (o.owner && self.root && file.uid != look.uid).then_some(file.uid);
         let gid = (o.group && self.may_give(file.gid) && file.gid != look.gid).then_some(file.gid);
@@ -251,10 +290,10 @@ impl<'a> Place<'a> {
             // The system takes these bits away from a file that gets another owner.
             look.mode &= !0o6000;
         }
-        if let (Some((values, old)), true) = (values, o.xattrs > 0) {
+        if let (Some(old), true) = (old, o.xattrs > 0) {
             let at = self.reach(name);
             let old = old.and_then(|old| self.reach(old).ok());
-            if let Err(e) = at.and_then(|at| self.set_xattrs(&at, old.as_deref(), extra, values)) {
+            if let Err(e) = at.and_then(|at| self.set_xattrs(&at, old.as_deref(), extra)) {
                 self.lost("rsync_xal_set: lsetxattr", name, &e);
             }
         }
@@ -285,6 +324,9 @@ impl<'a> Place<'a> {
         ok
     }
     pub fn set_time(&mut self, name: &[u8], file: &File, extra: &Extra, look: &Look) -> bool {
+        if file.is_link() && self.o.omit_link_times {
+            return true;
+        }
         let time = self.keeps_time(file) && (file.time, file.nanos) != (look.time, look.nanos);
         let atime = self.o.atimes > 0 && !file.is_folder() && extra.atime != look.atime;
         if !time && !atime {
@@ -304,7 +346,7 @@ impl<'a> Place<'a> {
     }
     fn set_fake(
         &mut self, name: &[u8], file: &File, mode: u32, times: bool, extra: &Extra,
-        values: Option<(&[(usize, Vec<u8>)], Option<&[u8]>)>,
+        old: Option<Option<&[u8]>>,
     ) -> bool {
         let o = self.o;
         let own = fake::own_mode(file.kind() | mode);
@@ -314,9 +356,19 @@ impl<'a> Place<'a> {
                 self.tree_at(name, |entry| bu_sys::Found::named(entry)?.set_mode(own))?;
             }
             let at = self.reach(name)?;
-            if let Some((values, old)) = values.filter(|_| o.xattrs > 0) {
+            if let Some(old) = old.filter(|_| o.xattrs > 0) {
                 let old = old.and_then(|old| self.reach(old).ok());
-                self.set_xattrs(&at, old.as_deref(), extra, values)?;
+                self.set_xattrs(&at, old.as_deref(), extra)?;
+            }
+            if o.acls && !file.is_link() {
+                let mut access = extra.attrs.access.clone();
+                if let Some(acl) = access.as_mut().filter(|acl| !acl.named.is_empty()) {
+                    acl.mask.get_or_insert((mode >> 3 & 7) as u8);
+                }
+                fake::set_acl(&at, access.as_ref(), false)?;
+                if file.is_folder() {
+                    fake::set_acl(&at, extra.attrs.default.as_ref(), true)?;
+                }
             }
             let look = self.tree.status(name).map(Look::from)?;
             let kept = fake::Kept {
@@ -346,25 +398,18 @@ impl<'a> Place<'a> {
         let mode = self.mode(file, None) & 0o777 | 0o700;
         self.tree_at(name, |entry| entry.create_directory(mode))
     }
-    /// The target as it is written here.
-    pub fn target(&self, extra: &Extra) -> Vec<u8> {
-        match self.o.munge_links {
-            true => [MUNGED, &extra.target[..]].concat(),
-            false => extra.target.clone(),
-        }
-    }
     /// Make a link, a device, or the like.
     pub fn make(&mut self, name: &[u8], file: &File, extra: &Extra) -> io::Result<()> {
         if self.o.fake_super {
             let mode = fake::own_mode(file.mode);
-            let target = if file.is_link() { self.target(extra) } else { Vec::new() };
+            let target = if file.is_link() { &extra.target[..] } else { b"" };
             return self.tree_at(name, |entry| {
                 let mut made = entry.create_new(mode)?;
                 io::Write::write_all(&mut made, &target)
             });
         }
         if file.is_link() {
-            let target = self.target(extra);
+            let target = &extra.target;
             return self.tree_at(name, |entry| entry.symlink(bu_sys::os_str(&target)));
         }
         let device = if file.is_device() { attrs::device_number(extra.device) } else { 0 };
@@ -439,6 +484,24 @@ impl<'a> Place<'a> {
             dir => [dir, b"/", partial, b"/", base].concat(),
         })
     }
+    /// Move a whole file to where --delay-updates keeps it until the end.
+    pub fn delay(&mut self, temp: &[u8], name: &[u8]) -> bool {
+        let Some(to) = self.partial(name) else { return false };
+        let _ = self.tree_at(Tree::split(&to).0, |entry| entry.create_directory(0o700));
+        if let Err(e) = self.rename(temp, &to) {
+            let what = format!("rename \"{}\" ->", Shown(&self.tree.full(temp)));
+            self.lost(&what, &to, &e);
+            let _ = self.tree_at(temp, |entry| entry.remove(false));
+            return false;
+        }
+        true
+    }
+    /// The same for a file that is a hard link to KEPT, which waits there.
+    pub fn link_kept(&mut self, kept: &[u8], name: &[u8]) -> io::Result<()> {
+        let Some(to) = self.partial(name) else { return Ok(()) };
+        let _ = self.tree_at(Tree::split(&to).0, |entry| entry.create_directory(0o700));
+        self.replace(&to, |place, new| place.link(kept, new))
+    }
     /// Keep the part of a file that came, for the next run.
     pub fn keep(&mut self, temp: &[u8], name: &[u8], file: &File, extra: &Extra) -> bool {
         let old = self.look(name).ok().flatten().filter(Look::is_file);
@@ -461,17 +524,22 @@ impl<'a> Place<'a> {
     /// What was kept is not needed any more, and its folder goes with the last file.
     pub fn forget_partial(&mut self, name: &[u8]) {
         if let Some(partial) = self.partial(name) {
-            if self.tree_at(&partial, |entry| entry.remove(false)).is_ok() && !partial.starts_with(b"/") {
-                let dir = Tree::split(&partial).0.to_vec();
-                self.tree.forget(&dir);
-                let _ = self.tree_at(&dir, |entry| entry.remove(true));
+            if self.tree_at(&partial, |entry| entry.remove(false)).is_ok() {
+                self.forget_folder(&partial);
             }
         }
     }
+    /// The file KEPT is gone, and so its folder can go if it was the last one.
+    pub fn forget_folder(&mut self, kept: &[u8]) {
+        if !kept.starts_with(b"/") {
+            let dir = Tree::split(kept).0;
+            self.tree.forget(dir);
+            let _ = self.tree_at(dir, |entry| entry.remove(true));
+        }
+    }
     /// A new file is whole, and goes in the place of the old one.
-    pub fn arrive(&mut self, temp: &[u8], name: &[u8], file: &File, old: Option<&Look>) -> bool {
-        let _ = file;
-        if self.o.backup && (old.is_some() || self.look(name).is_ok_and(|look| look.is_some())) && !self.back_up(name, true) {
+    pub fn arrive(&mut self, temp: &[u8], name: &[u8]) -> bool {
+        if self.o.backup && self.look(name).is_ok_and(|look| look.is_some()) && !self.back_up(name, true) {
             let _ = self.tree_at(temp, |entry| entry.remove(false));
             return false;
         }
@@ -507,7 +575,7 @@ impl<'a> Place<'a> {
             io::copy(&mut data, &mut copy)?;
             let look = Look::from(copy.metadata()?);
             drop(copy);
-            self.set(&new, file, extra, &look, self.mode(file, None), true, Some((&[], Some(from))));
+            self.set(&new, file, extra, &look, self.mode(file, None), true, Some(Some(from)));
             self.rename(&new, name)
         })();
         result.inspect_err(|_| drop(self.tree_at(&new, |entry| entry.remove(false))))
@@ -533,7 +601,7 @@ impl<'a> Place<'a> {
     }
     pub fn lost_link(&self, name: &[u8], extra: &Extra, e: &io::Error) {
         let full = self.tree.full(name);
-        self.say.lost(self.role, &format!("symlink \"{}\" ->", Shown(&full)), Some(&self.target(extra)), e);
+        self.say.lost(self.role, &format!("symlink \"{}\" ->", Shown(&full)), Some(&extra.target), e);
     }
     pub fn lost_hard_link(&self, name: &[u8], to: &[u8], e: &io::Error) {
         let full = self.tree.full(name);

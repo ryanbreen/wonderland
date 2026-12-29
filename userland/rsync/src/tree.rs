@@ -192,6 +192,14 @@ impl Tree {
             None => (b"", name),
         }
     }
+    /// NAME in the folder DIR.
+    pub fn join(dir: &[u8], name: &[u8]) -> Vec<u8> {
+        if dir.is_empty() || dir == b"." { name.to_vec() } else { [dir, b"/", name].concat() }
+    }
+    /// NAME in the folder where OTHER is.
+    pub fn beside(other: &[u8], name: &[u8]) -> Vec<u8> {
+        Self::join(Self::split(other).0, name)
+    }
     /// Do something with NAME in its folder.
     pub fn at<T>(&mut self, name: &[u8], act: impl FnOnce(Entry<'_>) -> io::Result<T>) -> io::Result<T> {
         let (dir, base) = Self::split(name);

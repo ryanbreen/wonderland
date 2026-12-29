@@ -136,7 +136,10 @@ pub fn acl(path: &Path, default: bool) -> io::Result<Acl> {
         if acl.named.is_empty() && acl.mask.is_none() {
             return Ok(Acl::default());
         }
-        (acl.user, acl.mask, acl.other) = (None, None, None);
+        (acl.user, acl.other) = (None, None);
+        if !acl.named.is_empty() {
+            acl.mask = None;
+        }
     }
     Ok(acl)
 }

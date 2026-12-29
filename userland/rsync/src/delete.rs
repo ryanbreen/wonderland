@@ -1,12 +1,13 @@
 //! Deleting what the sender does not have.
 use crate::{
+    attrs::Look,
     files::{mark, File, Files},
     generate::Generator,
     link::lock,
     options::Delete,
     rules::{Ask, Scope, Side},
     say::{Quit, Shown, IO_ANY, IO_DELETIONS},
-    tree::path,
+    tree::{path, Tree},
 };
 use bu_rsync::{frame::kind, list};
 use std::{
@@ -92,24 +93,29 @@ impl Generator<'_> {
     }
     /// The names in a folder, each with its kind, in the order in which they go: the last one of a list first.
     fn names(&mut self, name: &[u8]) -> io::Result<Vec<(Vec<u8>, u32)>> {
+        let mut out: Vec<_> = self.entries(name)?.into_iter().map(|(name, look)| (name, look.kind())).collect();
+        let protocol = self.a.protocol;
+        out.sort_by(|a, b| list::order(protocol, (&b.0, b.1 == list::FOLDER), (&a.0, a.1 == list::FOLDER)));
+        Ok(out)
+    }
+    /// All that is in a folder.
+    pub fn entries(&mut self, name: &[u8]) -> io::Result<Vec<(Vec<u8>, Look)>> {
         let dir = self.place.tree.folder(if name == b"." { b"" } else { name })?;
         let dir = bu_sys::Entry { parent: Some(dir), name: path(b".") }.open_read(true, true)?;
         let mut names = Vec::new();
         bu_sys::Directory::new(dir)?.visit(|base, _, _| {
             if base != "." && base != ".." {
                 let base = base.as_encoded_bytes();
-                names.push(if name == b"." { base.to_vec() } else { [name, b"/", base].concat() });
+                names.push(Tree::join(name, base));
             }
             Ok(true)
         })?;
         let mut out = Vec::new();
         for name in names {
             if let Ok(look) = self.place.tree.status(&name) {
-                out.push((name, look.st_mode as u32 & list::KIND));
+                out.push((name, Look::from(look)));
             }
         }
-        let protocol = self.a.protocol;
-        out.sort_by(|a, b| list::order(protocol, (&b.0, b.1 == list::FOLDER), (&a.0, a.1 == list::FOLDER)));
         Ok(out)
     }
     fn clean(&mut self, files: &Files, name: &[u8]) -> Result<(), Quit> {

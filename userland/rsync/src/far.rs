@@ -374,7 +374,7 @@ pub fn answers(o: &Options) -> u32 {
     let letters = o.letters.as_deref().unwrap_or_default();
     let parts = o.recursive && !o.prune && !o.delay && !matches!(o.delete, Delete::Before | Delete::After);
     let known = [
-        ('i', if parts { can::PARTS } else { 0 }), ('f', can::SAFE_LIST), ('x', can::FEWER_XATTRS), ('C', can::SEED_FIRST),
+        ('i', if parts { can::PARTS } else { 0 }), ('f', can::SAFE_LIST), ('x', can::LINK_XATTRS), ('C', can::SEED_FIRST),
         ('I', can::FORTY), ('v', can::NAMES), ('u', can::ID0),
     ];
     let asked = known.iter().filter(|(letter, _)| letters.contains(*letter));

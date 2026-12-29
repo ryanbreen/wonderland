@@ -448,7 +448,7 @@ impl Side<'_, '_> {
         if flags & item::NAME != 0 {
             what += &format!(", named {:?}", text(self.r.string()?));
         }
-        if flags & item::XATTR != 0 && a.options.xattrs && !a.options.dry && (flags & item::NAME == 0 || a.has(can::FEWER_XATTRS)) {
+        if flags & item::XATTR != 0 && a.options.xattrs && !a.options.dry && (flags & item::NAME == 0 || a.has(can::LINK_XATTRS)) {
             let mut number = 0;
             loop {
                 let step = self.r.var_count()?;

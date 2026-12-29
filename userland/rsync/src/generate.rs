@@ -10,6 +10,8 @@ use crate::{
     receive::{Event, Receiver, FUZZY, PARTIAL},
     report::{item, Kinds, Line, Report},
     say::{Quit, Say, Shown, IO_ANY},
+    similar::Names,
+    tree::Tree,
     source::content_sum,
 };
 use bu_rsync::{
@@ -21,7 +23,7 @@ use bu_rsync::{
     wire::{Indexes, DELETED, DONE},
 };
 use std::{
-    collections::{BTreeMap, HashMap, HashSet, VecDeque},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque},
     io::{self, Read},
     sync::{
         atomic::Ordering::Relaxed,
@@ -31,7 +33,7 @@ use std::{
     time::Duration,
 };
 
-const ROLE: &str = "generator";
+pub const ROLE: &str = "generator";
 const STEP: Duration = Duration::from_millis(250);
 
 /// A list whose files are not all there yet.
@@ -120,6 +122,12 @@ pub struct Generator<'a> {
     asked_now: Option<i32>,
     /// The file that was looked at last is not made, because --compare-dest has it.
     absent: bool,
+    /// With --delay-updates: the files that are whole, and not in their places yet.
+    later: BTreeSet<i32>,
+    /// With --fuzzy: what is in a folder, and in the same one of each of the other trees.
+    near: Option<(Vec<u8>, Vec<Names>)>,
+    /// The files of that folder that change in this run, so that nothing can be made from them.
+    changing: (Vec<u8>, HashSet<Vec<u8>>),
     pub deleted: Kinds,
     pub skipped: u64,
     pub delayed: Vec<Vec<u8>>,
@@ -227,6 +235,9 @@ fn generate<'a>(
         strong: Strong::new(a),
         asked_now: None,
         absent: false,
+        later: BTreeSet::new(),
+        near: None,
+        changing: Default::default(),
         deleted: Kinds::default(),
         skipped: 0,
         delayed: Vec::new(),
@@ -628,8 +639,8 @@ impl Generator<'_> {
             self.show(name, file, extra, flags, linked);
             return Ok(());
         }
-        let wants = flags & item::XATTR != 0 && o.xattrs > 0 && !o.dry && !(linked.is_some() && a.has(can::FEWER_XATTRS));
-        let wanted = if wants { self.place.wanted_values(Some(path), extra) } else { Vec::new() };
+        let wants = flags & item::XATTR != 0 && o.xattrs > 0 && !o.dry && (linked.is_none() || a.has(can::LINK_XATTRS));
+        let wanted = if wants && linked.is_none() { self.place.wanted_values(Some(path), extra) } else { Vec::new() };
         let sent = &mut self.sent;
         self.out.put(|w| {
             sent.write(w, index);
@@ -741,7 +752,7 @@ impl Generator<'_> {
                         self.name(&[name, b"/"].concat(), flags);
                     }
                 }
-                None => flags |= item::LOCAL | item::NEW,
+                None => flags |= item::LOCAL | item::NEW | if extra.attrs.xattrs.is_empty() { 0 } else { item::XATTR },
             },
         }
         if look.is_none() {
@@ -766,7 +777,7 @@ impl Generator<'_> {
             };
             // This user has to be able to write in it for now.
             let mode = if self.place.is_root() { mode } else { mode | 0o700 };
-            let values = (flags & item::XATTR != 0 || o.xattrs > 0 && made).then_some((&[][..], None));
+            let values = (flags & item::XATTR != 0 || o.xattrs > 0 && made).then_some(None);
             self.place.set(&here, file, extra, look, mode, false, values);
         }
         if o.atimes == 0 && o.omit_dir_times && !made {
@@ -838,7 +849,7 @@ impl Generator<'_> {
         let takes = match file.kind() {
             list::FILE => true,
             list::LINK => o.links,
-            list::CHAR | list::BLOCK => o.devices && !o.drop_devices && (self.place.is_root() || o.fake_super),
+            list::CHAR | list::BLOCK => o.devices && !o.drop_devices && (self.place.root || o.fake_super),
             _ => o.specials && !o.drop_devices,
         };
         if file.mode == 0 {
@@ -877,6 +888,11 @@ impl Generator<'_> {
                 self.say.line(format_args!("{} exists{why}", Shown(name)));
             }
             return self.leave(index, extra);
+        }
+        // Once one name of a file is right, this is the way for the others, whatever they are now.
+        let group = extra.link.filter(|_| o.hard_links).and_then(|link| Some((link, self.links.get(&link)?)));
+        if let Some((link, _)) = group.filter(|(_, group)| group.done.is_some() && !look.is_some_and(|look| look.is_folder())) {
+            return self.linked(link, index, name, file, extra, look, files);
         }
         if file.is_file() {
             for (over, limit, what) in [(true, o.max_size, "over max-size"), (false, o.min_size, "under min-size")] {
@@ -935,10 +951,9 @@ impl Generator<'_> {
             self.name(name, flags);
             // The sender hears of it ahead of the change, so that the long values can still be compared.
             self.tell(index, name, file, extra, flags, None)?;
-            if !self.o.dry && flags & item::CHANGE != 0 {
+            if !self.o.dry && (flags & item::CHANGE != 0 || file.is_link() && self.o.atimes > 0) {
                 let mode = self.place.mode(file, Some(look));
-                let values = (flags & item::XATTR != 0 && self.place.wanted_values(Some(&here), extra).is_empty())
-                    .then_some((&[][..], Some(&here[..])));
+                let values = (flags & item::XATTR != 0 && self.place.lacks(Some(&here), extra).is_empty()).then_some(None);
                 self.place.set(&here, file, extra, look, mode, true, values);
             }
             if !self.o.remove_sent {
@@ -950,7 +965,7 @@ impl Generator<'_> {
         if let (true, Some(found)) = (file.is_file(), found.as_ref().filter(|found| found.same)) {
             return self.adjusted(index, name, file, extra, found);
         }
-        if waits && found.is_none() {
+        if waits && found.is_none() && !look.is_some_and(|look| look.is_file()) {
             return Ok(false);
         }
         if file.is_file() {
@@ -966,7 +981,7 @@ impl Generator<'_> {
     fn has_content(&mut self, here: &[u8], file: &File, extra: &Extra, look: &Look, files: &Files) -> bool {
         match file.kind() {
             list::FILE => self.is_same(here, file, look, files),
-            list::LINK => self.target(here).is_some_and(|target| target == self.place.target(extra)),
+            list::LINK => self.target(here).is_some_and(|target| target == extra.target),
             list::CHAR | list::BLOCK => look.device == extra.device,
             _ => true,
         }
@@ -1052,7 +1067,7 @@ impl Generator<'_> {
     }
     /// Make HERE a copy of what was found, with the attributes of the list.
     fn copied(&mut self, here: &[u8], file: &File, extra: &Extra, found: &Found) -> io::Result<()> {
-        if self.o.is_relative() && self.place.tree.folder(crate::tree::Tree::split(here).0).is_err() {
+        if self.o.is_relative() && self.place.tree.folder(Tree::split(here).0).is_err() {
             self.make_above(here)?;
         }
         if file.is_file() {
@@ -1061,7 +1076,7 @@ impl Generator<'_> {
         self.place.make(here, file, extra)?;
         if let Some(now) = self.place.look(here)? {
             let mode = self.place.mode(file, None);
-            self.place.set(here, file, extra, &now, mode, true, Some((&[], Some(&found.path))));
+            self.place.set(here, file, extra, &now, mode, true, Some(Some(&found.path)));
         }
         Ok(())
     }
@@ -1094,13 +1109,16 @@ impl Generator<'_> {
         match old.or(found.map(|found| &found.look)) {
             Some(old) => {
                 let path = found.map_or(&here, |found| &found.path);
-                flags |= self.place.differs(path, file, extra, old) & !item::SIZE | item::CONTENT;
+                flags |= self.place.differs(path, file, extra, old) & !(item::SIZE | item::ATIME) | item::CONTENT;
                 // A new link has another time, even if it is not to be set.
                 if !o.times || file.is_link() && o.omit_link_times || !self.place.same_time(file.time, file.nanos, old) {
                     flags |= item::TIME;
                 }
             }
-            None => flags |= item::NEW | if file.is_link() { item::CONTENT } else { 0 },
+            None => {
+                flags |= item::NEW | if file.is_link() { item::CONTENT } else { 0 };
+                flags |= if o.xattrs == 0 || extra.attrs.xattrs.is_empty() { 0 } else { item::XATTR };
+            }
         }
         if o.dry && o.backup && look.is_some() {
             self.place.tell_backup(&here);
@@ -1133,7 +1151,7 @@ impl Generator<'_> {
             }
             if let Ok(Some(now)) = self.place.look(&here) {
                 let mode = self.place.mode(file, old);
-                self.place.set(&here, file, extra, &now, mode, true, Some((&[], None)));
+                self.place.set(&here, file, extra, &now, mode, true, Some(None));
             }
         }
         self.tell(index, name, file, extra, flags, None)?;
@@ -1198,7 +1216,17 @@ impl Generator<'_> {
         let (o, a) = (self.o, self.a);
         let here = self.place.here(name);
         let mut own = look.filter(|look| look.is_file());
+        if o.backup && o.inplace && own.is_some() && !o.dry && !again {
+            self.place.copy_backup(&here);
+        }
         let old = if o.dry { None } else { self.old(&here, file, own, found, again) };
+        if o.fuzzy > 0 && own.is_some() && !o.delay {
+            let (dir, base) = Tree::split(&here);
+            if self.changing.0 != dir {
+                self.changing = (dir.to_vec(), HashSet::new());
+            }
+            self.changing.1.insert(base.to_vec());
+        }
         if own.is_some() && old.is_none() && !o.dry && (o.whole != Some(true) || o.append > 0) {
             if let Err(e) = self.place.tree_at(&here, |entry| entry.open_read_nofollow()) {
                 let (reason, number) = (bu_sys::errno::reason(&e), e.raw_os_error().unwrap_or(0));
@@ -1223,13 +1251,10 @@ impl Generator<'_> {
             None => flags |= item::NEW,
         }
         if o.append > 0 && !again && own.is_some_and(|own| own.size >= file.size) {
-            return self.leave(index, extra);
+            return Ok(());
         }
-        if !o.dry && o.is_relative() && own.is_none() && self.place.tree.folder(crate::tree::Tree::split(&here).0).is_err() {
+        if !o.dry && o.is_relative() && own.is_none() && self.place.tree.folder(Tree::split(&here).0).is_err() {
             let _ = self.make_above(&here);
-        }
-        if o.backup && o.inplace && own.is_some() && !o.dry && !again {
-            self.place.copy_backup(&here);
         }
         let base = old.as_ref().and_then(|old| old.base);
         let similar = old.as_ref().map(|old| &old.name[..]).filter(|name| !name.is_empty());
@@ -1242,7 +1267,7 @@ impl Generator<'_> {
         if o.xattrs > 0 && own.is_none() && !extra.attrs.xattrs.is_empty() {
             flags |= item::XATTR;
         }
-        let bare = similar.is_some() && a.has(can::FEWER_XATTRS);
+        let bare = similar.is_some() && !a.has(can::LINK_XATTRS);
         let wanted = match flags & item::XATTR != 0 && !o.dry && !bare {
             true => Some(self.place.wanted_values(like.map(|(path, _)| &path[..]), extra)),
             false => None,
@@ -1343,11 +1368,40 @@ impl Generator<'_> {
         if let Some(found) = found {
             return open(&mut self.place, &found.path, Some(found.n as u8));
         }
-        self.similar(here, file)
+        if again || o.fuzzy == 0 {
+            return None;
+        }
+        let (n, name) = self.similar(here, file)?;
+        let (path, base) = match n.checked_sub(1) {
+            None => (Tree::beside(here, &name), FUZZY),
+            Some(n) => (Tree::beside(&self.place.elsewhere(n, here), &name), FUZZY + 1 + n as u8),
+        };
+        open(&mut self.place, &path, Some(base)).map(|old| Old { name, ..old })
     }
-    fn similar(&mut self, _here: &[u8], _file: &File) -> Option<Old> {
-        let _ = FUZZY;
-        None
+    /// --fuzzy: a file with a name like this one, and the tree where it is: 0 is the destination.
+    fn similar(&mut self, here: &[u8], file: &File) -> Option<(usize, Vec<u8>)> {
+        let (dir, base) = Tree::split(here);
+        if self.near.as_ref().is_none_or(|(near, _)| near != dir) {
+            let trees = if self.o.fuzzy > 1 { self.o.others.len() } else { 0 };
+            let names = (0..=trees).map(|n| {
+                let there = n.checked_sub(1).map(|n| self.place.elsewhere(n, here));
+                let names = self.entries(there.as_ref().map_or(dir, |there| Tree::split(there).0)).unwrap_or_default();
+                Names::new(names.into_iter().map(|(name, look)| (Tree::split(&name).1.to_vec(), look)))
+            });
+            let names = names.collect();
+            self.near = Some((dir.to_vec(), names));
+        }
+        let (_, all) = self.near.as_ref()?;
+        let mut best: Option<(usize, usize, &[u8])> = None;
+        for (n, names) in all.iter().enumerate() {
+            let takes = |name: &[u8]| n > 0 || self.changing.0 != dir || !self.changing.1.contains(name);
+            if let Some((far, name)) = names.like(base, file.size, file.time, takes) {
+                if best.is_none_or(|(least, ..)| far < least) {
+                    best = Some((far, n, name));
+                }
+            }
+        }
+        best.map(|(_, n, name)| (n, name.to_vec()))
     }
     fn ask_again(&mut self, index: i32) -> Result<(), Quit> {
         let Some(files) = self.lists.iter().map(|work| &work.files).find(|files| (files.start..files.end()).contains(&index)) else {
@@ -1367,7 +1421,7 @@ impl Generator<'_> {
         let Some(group) = extra.link.filter(|_| self.o.hard_links).and_then(|link| self.links.get_mut(&link)) else { return Ok(()) };
         group.left = group.left.saturating_sub(1);
         let _ = index;
-        if group.left == 0 && group.done.is_none() {
+        if group.left == 0 && group.done.is_none() && !group.asked {
             if let Some(next) = group.waiting.pop() {
                 return self.next_of_group(next);
             }
@@ -1385,21 +1439,21 @@ impl Generator<'_> {
         if let Some(done) = group.done.clone() {
             let here = self.place.here(name);
             let found = if look.is_none() { self.search(&here, file, extra, files) } else { None };
-            return self.link_to(&done.1, index, name, file, extra, look, found);
+            return self.link_to((done.0, &done.1), index, name, file, extra, look, found);
         }
         let last = group.left == 0;
         let mut asked = group.asked;
         self.absent = false;
-        if !asked && self.one(index, name, file, extra, look, files, !last)? {
+        self.asked_now = None;
+        if !asked && self.one(index, name, file, extra, look, files, !last && file.is_file())? {
             if !self.absent {
                 return self.group_done(link, index, name);
             }
             // --compare-dest has it, so it is not made here, and the others go on without it.
-            let next = self.links.get_mut(&link).filter(|_| last).and_then(|group| group.waiting.pop());
-            return next.map_or(Ok(()), |next| self.next_of_group(next));
+            return if last { self.go_on(link) } else { Ok(()) };
         }
-        if !asked && !last && self.asked_now == Some(index) {
-            // It was found elsewhere, and its data is on the way. The others wait for it.
+        if !asked && self.asked_now == Some(index) {
+            // Its data is on the way. The others wait for it, and those of further lists too.
             if let Some(group) = self.links.get_mut(&link) {
                 group.asked = true;
             }
@@ -1409,17 +1463,17 @@ impl Generator<'_> {
             return Ok(());
         }
         asked &= !self.o.dry;
-        if !last || asked {
-            if let Some(group) = self.links.get_mut(&link) {
-                group.waiting.push(index);
-            }
-            self.opened(index, 1);
-            return Ok(());
-        }
-        if self.o.dry {
+        if self.o.dry && last {
             // As if it had come.
             return self.group_done(link, index, name);
         }
+        if last && !asked {
+            return self.go_on(link);
+        }
+        if let Some(group) = self.links.get_mut(&link) {
+            group.waiting.push(index);
+        }
+        self.opened(index, 1);
         Ok(())
     }
     fn opened(&mut self, index: i32, by: isize) {
@@ -1427,17 +1481,20 @@ impl Generator<'_> {
             work.open = work.open.saturating_add_signed(by);
         }
     }
-    fn group_done(&mut self, link: (i64, i64), index: i32, name: &[u8]) -> Result<(), Quit> {
+    fn group_done(&mut self, link: (i64, i64), first: i32, name: &[u8]) -> Result<(), Quit> {
         let Some(group) = self.links.get_mut(&link) else { return Ok(()) };
-        group.done = Some((index, name.to_vec()));
-        for index in std::mem::take(&mut group.waiting).into_iter().rev() {
+        group.done = Some((first, name.to_vec()));
+        // Those that came behind it are first, and then come the ones ahead of it, the last one first.
+        let mut waiting = std::mem::take(&mut group.waiting);
+        waiting.sort_by_key(|index| if *index > first { (0, *index) } else { (1, -*index) });
+        for index in waiting {
             let Some((files, at)) = self.find(index) else { continue };
             let file = &files.items[at];
             let extra = files.extra(file).cloned().unwrap_or_default();
             let other = files.name(file);
             let here = self.place.here(&other);
             let look = self.place.look(&here).ok().flatten();
-            self.link_to(name, index, &other, file, &extra, look, None)?;
+            self.link_to((first, name), index, &other, file, &extra, look, None)?;
             self.opened(index, -1);
         }
         Ok(())
@@ -1466,21 +1523,28 @@ impl Generator<'_> {
     }
     /// Make NAME a hard link to DONE.
     fn link_to(
-        &mut self, done: &[u8], index: i32, name: &[u8], file: &File, extra: &Extra, look: Option<Look>, found: Option<Found>,
+        &mut self, (first, done): (i32, &[u8]), index: i32, name: &[u8], file: &File, extra: &Extra, look: Option<Look>, found: Option<Found>,
     ) -> Result<(), Quit> {
-        let (to, here) = (self.place.here(done), self.place.here(name));
+        let (mut to, here) = (self.place.here(done), self.place.here(name));
+        // Where the first one waits, the others wait too.
+        let kept = if self.later.contains(&first) { self.place.partial(&to).zip(self.place.partial(&here)) } else { None };
+        if let Some((kept, _)) = &kept {
+            to.clone_from(kept);
+        }
         let there = self.place.look(&to).ok().flatten();
         if let (Some(old), Some(there)) = (&look, &there) {
             if old.is_same(there) {
                 if self.names {
                     self.say.line(format_args!("{} is uptodate", Shown(name)));
                 }
-                self.tell(index, name, file, extra, item::LOCAL | item::NAMED, Some(b""))?;
+                let flags = self.place.differs(&here, file, extra, old);
+                self.tell(index, name, file, extra, item::LOCAL | item::NAMED | flags, Some(b""))?;
                 self.success(index, name);
                 return Ok(());
             }
         }
         let mut flags = item::LOCAL | item::NAMED;
+        let new = look.is_none();
         let found = found.filter(|found| look.is_none() && file.is_file() && found.same);
         flags |= match &look {
             Some(old) => self.place.differs(&here, file, extra, old) & !item::XATTR,
@@ -1492,6 +1556,10 @@ impl Generator<'_> {
         };
         if !self.o.dry {
             let made = match look {
+                _ if kept.is_some() => {
+                    self.later.insert(index);
+                    self.place.link_kept(&to, &here)
+                }
                 Some(_) => {
                     if self.o.backup && !self.place.back_up(&here, false) {
                         return Ok(());
@@ -1505,10 +1573,12 @@ impl Generator<'_> {
                 return Ok(());
             }
         }
-        if self.all || self.o.other != Some(Other::Link) || flags & item::CHANGE != item::LOCAL {
+        if self.all || !new || self.o.other != Some(Other::Link) || flags & item::CHANGE != item::LOCAL {
             self.tell(index, name, file, extra, flags, Some(done))?;
         }
-        self.success(index, name);
+        if kept.is_none() {
+            self.success(index, name);
+        }
         Ok(())
     }
     /// The data of a file came, or, if it is not RIGHT, will not come.
@@ -1517,13 +1587,19 @@ impl Generator<'_> {
         self.opened(index, -1);
         let Some((files, at)) = self.find(index) else { return Ok(()) };
         let file = &files.items[at];
-        if right {
+        if right && self.o.delay {
+            self.later.insert(index);
+        } else if right {
             self.success(index, &files.name(file));
         }
         let Some(link) = files.extra(file).and_then(|extra| extra.link).filter(|_| self.o.hard_links) else { return Ok(()) };
         if right {
             return self.group_done(link, index, &files.name(file));
         }
+        self.go_on(link)
+    }
+    /// Nothing comes for the name that the others waited for, so another one is asked for.
+    fn go_on(&mut self, link: (i64, i64)) -> Result<(), Quit> {
         let next = self.links.get_mut(&link).and_then(|group| if group.done.is_none() { group.waiting.pop() } else { None });
         next.map_or(Ok(()), |next| self.next_of_group(next))
     }
@@ -1541,6 +1617,16 @@ impl Generator<'_> {
     }
     /// --delay-updates: move the files where they belong.
     fn put_in_place(&mut self) -> Result<(), Quit> {
+        let Some(files) = self.whole.clone() else { return Ok(()) };
+        for index in std::mem::take(&mut self.later) {
+            let name = files.name(&files.items[(index - files.start) as usize]);
+            let here = self.place.here(&name);
+            let Some(kept) = self.place.partial(&here) else { continue };
+            if self.place.arrive(&kept, &here) {
+                self.success(index, &name);
+            }
+            self.place.forget_folder(&kept);
+        }
         Ok(())
     }
     pub fn unread(&self) -> bool {

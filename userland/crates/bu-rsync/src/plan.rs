@@ -12,8 +12,8 @@ pub mod can {
     pub const FOUR: u32 = 0x04;
     /// `f`: an error while a list is built is told in the list.
     pub const SAFE_LIST: u32 = 0x08;
-    /// `x`: extended attributes of hard links are not sent twice.
-    pub const FEWER_XATTRS: u32 = 0x10;
+    /// `x`: the item of a hard link has a list of extended attributes too.
+    pub const LINK_XATTRS: u32 = 0x10;
     /// `C`: the MD5 of a block takes the seed ahead of the data, also if no name of a sum was agreed on.
     pub const SEED_FIRST: u32 = 0x20;
     /// `I`: we know nothing that it changes.

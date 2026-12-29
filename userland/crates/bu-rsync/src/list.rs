@@ -105,7 +105,7 @@ fn unexplained(flags: u32, a: &Agreed, e: &Entry, numbered: bool) -> Option<u32>
     also(if p >= 30 { o.group } else { p >= 28 && numbered }, flag::GROUP_NAME);
     also(p >= 30 && linked, flag::FIRST_LINK);
     also(p >= 31, flag::NANOS);
-    also(p >= 30 && o.atimes, flag::SAME_ATIME);
+    also(p >= 28 && o.atimes, flag::SAME_ATIME);
     let rest = flags & !known;
     (rest != 0).then_some(rest)
 }
