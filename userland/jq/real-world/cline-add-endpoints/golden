@@ -1,0 +1,762 @@
+== status
+0
+== stdout
+Error: broken.json is not valid JSON
+status 1
+Error: Field 'appBaseUrl' must be a valid URL (got: ftp://app.corp.example)
+status 1
+✓ Validated endpoints.json
+Extracting VSIX...
+Adding endpoints.json to extension/...
+Repackaging VSIX...
+✓ Successfully created out.vsix with bundled endpoints.json
+
+The package is ready for enterprise distribution.
+When installed, Cline will automatically use the bundled configuration.
+status 0
+    testing: [Content_Types].xml      OK
+    testing: extension.vsixmanifest   OK
+    testing: extension/               OK
+    testing: extension/assets/        OK
+    testing: extension/assets/icon name.svg   OK
+    testing: extension/dist/          OK
+    testing: extension/dist/extension.js   OK
+    testing: extension/endpoints.json   OK
+    testing: extension/package.json   OK
+    testing: extension/readme.md      OK
+Archive:  out.vsix
+No errors detected in compressed data of out.vsix.
+
+== /work/apps 0755 directory now
+== /work/apps/vscode 0755 directory now
+== /work/apps/vscode/scripts 0755 directory now
+== /work/out.vsix 0644 file now
+{archive}
+== /work/unpacked 0755 directory now
+== /work/unpacked/[Content_Types].xml 0644 file 1793707200
+<?xml version="1.0"?><Types/>
+
+== /work/unpacked/extension 0755 directory now
+== /work/unpacked/extension.vsixmanifest 0644 file 1793707200
+<?xml version="1.0" encoding="utf-8"?>
+<PackageManifest Version="2.0.0"/>
+
+== /work/unpacked/extension/assets 0755 directory now
+== /work/unpacked/extension/assets/icon name.svg 0644 file 1793707200
+<svg/>
+
+== /work/unpacked/extension/dist 0755 directory now
+== /work/unpacked/extension/dist/extension.js 0644 file 1793707200
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+module.exports=1;
+
+== /work/unpacked/extension/endpoints.json 0644 file now
+{
+  "appBaseUrl": "https://app.corp.example",
+  "apiBaseUrl": "https://api.corp.example/v1",
+  "mcpBaseUrl": "https://mcp.corp.example"
+}
+
+== /work/unpacked/extension/package.json 0644 file 1793707200
+{"name":"claude-dev","version":"3.55.0"}
+
+== /work/unpacked/extension/readme.md 0644 file 1793707200
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+# Cline
+

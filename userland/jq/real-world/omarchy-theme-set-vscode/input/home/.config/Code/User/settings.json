@@ -1,0 +1,8 @@
+// My settings
+{
+    // keep this
+    "editor.fontSize": 13,
+    "files.exclude": { "**/.git": true, },
+    "workbench.colorTheme": "Default Dark+",
+    "telemetry.telemetryLevel": "off",
+}

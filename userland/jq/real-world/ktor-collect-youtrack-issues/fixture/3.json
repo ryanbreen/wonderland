@@ -1,0 +1,1 @@
+{"customFields":[{"name":"Type","value":{"name":"Task","$type":"EnumBundleElement"},"$type":"SingleEnumIssueCustomField"},{"name":"State","value":{"name":"Submitted"}},{"name":"Target release","value":[]},{"name":"Assignee","value":null}],"links":[],"id":"2-1","$type":"Issue"}

@@ -235,6 +235,8 @@ The words in ZIPOPT and ZIP are read in front of the command line.
 
 File contents pass through fixed-size buffers. Memory for names and directory records grows with the number of members. Large files, large offsets, and long streams of unknown size use ZIP64. Use a ZIP64 reader for these archives.
 
+With `-r`, zip takes the names in a folder in sorted order. The original takes them in the order in which the file system lists them.
+
 Encryption is the traditional kind of PKWARE's APPNOTE, which every unzip can read. It is weak: whoever knows some of the plain data can find the rest. Use another program for secrets. Names, sizes, and times are not encrypted. Entries that are in the archive already stay as they are. AES is not supported.
 
 Entries whose method or encryption zip cannot make or read move from archive to archive as they are. If the directory is lost, `-FF` takes what a reader needs to know about AES, and the names in Unicode, from the entries themselves. The original writes other bytes there.

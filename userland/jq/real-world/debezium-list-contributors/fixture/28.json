@@ -1,0 +1,1 @@
+{"url":"x","status":"ahead","ahead_by":1,"total_commits":1,"commits":[{"sha":"bb1a8ce68d81e2296eca311392dcae5eefd4ec7e","commit":{"author":{"name":"D. O'Neil","email":"someone@example.org","date":"2026-11-20T10:00:00Z"},"message":"DBZ-1 Fix | it\n\nBody"},"author":{"login":"doneil","html_url":"https://github.com/doneil"}}],"files":[]}

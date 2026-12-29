@@ -1,0 +1,1 @@
+{"url":"x","status":"ahead","ahead_by":1,"total_commits":1,"commits":[{"sha":"aea2acdde0dc348c59746c1f8226838357da0f5d","commit":{"author":{"name":"Zed","email":"someone@example.org","date":"2026-11-20T10:00:00Z"},"message":"DBZ-1 Fix | it\n\nBody"},"author":{"login":"zed","html_url":"https://github.com/zed"}}],"files":[]}
