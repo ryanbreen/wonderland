@@ -34,7 +34,8 @@ Build the commands that you changed, each with `-p`: without a name, `cargo buil
 
 Each command follows the conventions checklist:
 
-- the first line of `--version` is `NAME (Wonderland) VERSION`;
+- the first line of `--version` is `NAME (Wonderland) VERSION`, but for
+  [`jq`](docs/userland-versions.md#the-commands-that-do-not-print-their-own-version);
 - `--help`, and a manual page in `userland/man/pages`;
 - a row in `tools/breplay/options.tsv`, and a line in `userland/core.tsv`, with any second
   name in `userland/names.tsv`;

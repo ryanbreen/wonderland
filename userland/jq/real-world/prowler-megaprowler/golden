@@ -4,7 +4,7 @@
 NEED AN OUTPUT DIRECTORY
 status 2
 aws-cli/2.31.0 Python/3.13 Linux
-{jq version}
+jq-1.7
 Prowler 2.12.1
 Using GNU sem/parallel, with NCPU+4 jobs
 Execution Timestamp: 20261227T193320Z

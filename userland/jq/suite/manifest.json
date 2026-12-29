@@ -907,7 +907,7 @@
       "argv": [
         "--version"
       ],
-      "source": "manual"
+      "source": "gnu"
     },
     {
       "id": "says-option",

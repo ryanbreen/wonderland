@@ -15,9 +15,8 @@ and with that repaired it was 28. No difference was a fault of a command or a sh
 - `cline-add-endpoints` packs a folder with `zip -r`. The original takes the names in the order in which the file
   system lists them, and ours sorts them. `masks.tsv` now leaves the archive's bytes out, and what `unzip -t` finds in it
   is compared, with each file that it holds.
-- `prowler-megaprowler` prints `jq --version`, and ours has a name of its own there. A script that takes the
-  version from it with `sed 's/jq-//'` would not get a number. That line is masked too, so `later run` says
-  `same` for these two because of the masks and not of a repair.
+- `prowler-megaprowler` prints `jq --version`, and ours had a name of its own there. A script that takes the
+  version from it with `sed 's/jq-//'` did not get a number. Now ours prints `jq-1.7` too.
 - Two scripts, which are not kept, show the order of `find` and of `grep -r`. That is the file system's, on any machine.
 
 `results.tsv` has the first run, which stays, and the last one since. In the first run, `ruflo-daemon-manager` did not find nohup
