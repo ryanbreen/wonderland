@@ -10,16 +10,16 @@ use crate::operate::{Replaced, Selection, Size};
 use crate::pager::Pager;
 use crate::places::Where;
 use crate::prompt::Prompt;
-use crate::rows::Measured;
+use crate::rows::{LaidOut, Measured};
 use crate::typing::meaning;
 use crate::windows::{Aim, Windows};
 use bu_bytes::ByteSlice;
 use bu_lines::{Editor, Tags, CANNOT_OPEN, UNWRITABLE};
 use bu_screen::Key;
-use std::{cell::RefCell, io, ops::Range, rc::Rc};
+use std::{cell::RefCell, io, ops::Range};
 
 pub type Result<T> = std::result::Result<T, &'static str>;
-pub type Text = Rc<[u8]>;
+pub use bu_lines::Text;
 
 /// ASCII ESC, and the control characters that commands use.
 pub const ESCAPE: u8 = 27;
@@ -144,7 +144,9 @@ pub struct Visual {
     pub(crate) scrolled: Option<(usize, usize)>,
     /// What the top line was settled for, which a second look does not settle again.
     pub(crate) settled: Option<[usize; 7]>,
-    /// How many rows the long line that was measured last has.
+    /// How the lines are laid out.
+    pub(crate) lines_laid: RefCell<Option<LaidOut>>,
+    /// How many rows the line that was measured last has.
     pub(crate) measured: RefCell<Option<Measured>>,
     /// The first column that shows where lines are not folded.
     pub(crate) left: usize,

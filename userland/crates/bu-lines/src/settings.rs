@@ -594,6 +594,8 @@ pub(crate) struct Settings {
     flags: BTreeMap<&'static str, bool>,
     numbers: BTreeMap<&'static str, usize>,
     strings: BTreeMap<&'static str, Vec<u8>>,
+    /// How often a value was set.
+    version: u64,
     shell: Vec<u8>,
     term: Vec<u8>,
     lines: Option<usize>,
@@ -611,6 +613,7 @@ impl Default for Settings {
             flags: BTreeMap::new(),
             numbers: BTreeMap::new(),
             strings: BTreeMap::new(),
+            version: 0,
             shell: env("SHELL"),
             term: env("TERM"),
             lines: std::env::var("LINES")
@@ -622,6 +625,18 @@ impl Default for Settings {
 }
 
 impl Settings {
+    fn flags_mut(&mut self) -> &mut BTreeMap<&'static str, bool> {
+        self.version += 1;
+        &mut self.flags
+    }
+    fn numbers_mut(&mut self) -> &mut BTreeMap<&'static str, usize> {
+        self.version += 1;
+        &mut self.numbers
+    }
+    fn strings_mut(&mut self) -> &mut BTreeMap<&'static str, Vec<u8>> {
+        self.version += 1;
+        &mut self.strings
+    }
     /// The options of a file that is new.
     pub(crate) fn fresh_form(&self) -> Form {
         let text = |name| self.fresh.strings.get(name);
@@ -711,7 +726,9 @@ impl Editor {
     }
     /// Vim's reference manual, 'scroll': half of the window's rows after they change.
     pub fn window_changed(&mut self, rows: usize) {
-        self.settings.numbers.insert("scroll", (rows / 2).max(1));
+        self.settings
+            .numbers_mut()
+            .insert("scroll", (rows / 2).max(1));
     }
     /// Use the options of another window.
     pub fn set_window_options(&mut self, local: &Local) {
@@ -761,9 +778,9 @@ impl Editor {
             // The window has one of its own, or the one of all windows.
             self.settings.status = match scope {
                 Scope::Local => {
-                    let new = self.settings.strings.remove("statusline");
+                    let new = self.settings.strings_mut().remove("statusline");
                     let old = status.unwrap_or_default();
-                    self.settings.strings.insert("statusline", old);
+                    self.settings.strings_mut().insert("statusline", old);
                     new.unwrap_or_default()
                 }
                 Scope::Both => Vec::new(),
@@ -847,6 +864,11 @@ impl Editor {
         self.stored_number(name)
     }
 
+    /// How often an option was set: what was made from them can stay as long as it is the same.
+    pub fn options_version(&self) -> u64 {
+        self.settings.version
+    }
+
     /// The columns of one step of indent.
     pub fn shift_width(&self) -> usize {
         match self.num("shiftwidth") {
@@ -878,7 +900,7 @@ impl Editor {
     }
 
     fn store_number(&mut self, key: &'static str, n: usize) {
-        self.settings.numbers.insert(key, n);
+        self.settings.numbers_mut().insert(key, n);
         if key == "undolevels" {
             self.buffer.levels = Some(n as isize);
         }
@@ -918,14 +940,14 @@ impl Editor {
             "fileformat" => form.ends = Format::from_name(&value).unwrap_or_default(),
             "fileencoding" => form.encoding = Encoding::from_name(&value).unwrap_or_default(),
             "background" => {
-                self.settings.strings.insert(key, value);
+                self.settings.strings_mut().insert(key, value);
                 self.background_changed();
             }
             "iskeyword" => {
                 super::classes::set_words(&value);
-                self.settings.strings.insert(key, value);
+                self.settings.strings_mut().insert(key, value);
             }
-            _ => drop(self.settings.strings.insert(key, value)),
+            _ => drop(self.settings.strings_mut().insert(key, value)),
         }
     }
 
@@ -1033,7 +1055,7 @@ impl Editor {
             }
             _ => {}
         }
-        self.settings.flags.insert(key, on);
+        self.settings.flags_mut().insert(key, on);
         if key == "autochdir" {
             self.follow_folder();
         }
@@ -1475,14 +1497,14 @@ impl Editor {
             Number(n) if key == "undolevels" => self.store_number(key, n),
             Number(_) if key == "history" => self.store_number(key, 200),
             Number(_) => {
-                self.settings.numbers.remove(key);
+                self.settings.numbers_mut().remove(key);
             }
             Text(value) if matches!(key, "fileformat" | "fileencoding") => {
                 self.set_text(key, value.to_vec());
             }
             Text(value) => {
                 self.set_text(key, value.to_vec());
-                self.settings.strings.remove(key);
+                self.settings.strings_mut().remove(key);
             }
         }
         Ok(())

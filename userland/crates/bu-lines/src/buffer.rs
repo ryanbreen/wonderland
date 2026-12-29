@@ -12,8 +12,10 @@ use std::{
 pub(crate) mod history;
 pub(crate) mod hunks;
 mod lines;
+mod text;
 
-pub(crate) type Text = Rc<[u8]>;
+pub use text::Text;
+
 pub(crate) const OLDEST: &str = "Nothing to undo";
 pub(crate) const NEWEST: &str = "Nothing to redo";
 
@@ -134,7 +136,7 @@ impl Buffer {
         self.lines.get(n.checked_sub(1)?).map(|l| l.text.as_ref())
     }
     /// A line to keep. Its text never changes: a change puts another one in its place.
-    pub fn shared_line(&self, n: usize) -> Option<&Rc<[u8]>> {
+    pub fn shared_line(&self, n: usize) -> Option<&Text> {
         self.lines.get(n.checked_sub(1)?).map(|l| &l.text)
     }
     pub fn line_id(&self, n: usize) -> Option<u64> {
@@ -229,7 +231,7 @@ impl Buffer {
         }
         bytes
     }
-    pub(crate) fn load(&mut self, data: &[u8], partial: bool) {
+    pub(crate) fn load(&mut self, data: impl Into<Vec<u8>>, partial: bool) {
         *self = Self {
             clock: self.clock,
             levels: self.levels,
@@ -239,7 +241,7 @@ impl Buffer {
             ..Self::default()
         };
         let mut id = self.clock;
-        self.lines = split(data)
+        self.lines = Text::lines(data.into())
             .map(|text| {
                 id += 1;
                 Line { id, text }
@@ -512,7 +514,7 @@ impl Buffer {
     /// Consecutive replacements of the line being typed need only its
     /// original version for undo, even for a long insertion. Each line that comes in takes
     /// the place of one that goes away, as far as there are any.
-    pub fn edit(&mut self, at: usize, remove: usize, lines: Vec<Rc<[u8]>>) -> Result<()> {
+    pub fn edit(&mut self, at: usize, remove: usize, lines: Vec<Text>) -> Result<()> {
         if at > self.rows() || remove > self.rows() - at {
             return Err(ADDRESS);
         }
@@ -803,9 +805,4 @@ impl Buffer {
     pub fn is_held(&self) -> bool {
         self.held.is_some()
     }
-}
-pub(crate) fn split(data: &[u8]) -> impl Iterator<Item = Text> + '_ {
-    let lines = data.strip_suffix(b"\n").unwrap_or(data);
-    let lines = lines.split(|&b| b == b'\n').map(Text::from);
-    lines.take(if data.is_empty() { 0 } else { usize::MAX })
 }

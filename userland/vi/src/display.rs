@@ -1311,7 +1311,9 @@ impl Visual {
         let byte = here.col + 1;
         // Measured: a tab counts as wide as it is without list.
         let mut rows = self.rows();
-        rows.columns.list = false;
+        if rows.columns.list {
+            std::rc::Rc::make_mut(&mut rows).columns.list = false;
+        }
         let line = self.line(here.row);
         let column = 1 + match self.inserting {
             true => rows.place(line, here.col).start,

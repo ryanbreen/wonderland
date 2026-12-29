@@ -1,5 +1,5 @@
 use super::{
-    buffer,
+    buffer::Text,
     buffers::Leaving,
     commands::words,
     diagnostic,
@@ -601,7 +601,7 @@ impl Editor {
             self.fruitless = !self.ask;
             return Ok(());
         }
-        self.rework(lo, hi, buffer::split(&data).collect());
+        self.rework(lo, hi, Text::lines(data).collect());
         self.buffer.focus(lo);
         Ok(())
     }
@@ -792,16 +792,15 @@ impl Editor {
         form.encoding = self.forced.encoding.unwrap_or(form.encoding);
         form
     }
-    pub(crate) fn load(&mut self, name: &[u8], data: &[u8], form: Form) {
+    pub(crate) fn load(&mut self, name: &[u8], data: impl Into<Vec<u8>>, form: Form) {
+        let data = data.into();
         self.toggle = false;
         // Measured: after e in the command list of ed's g nothing can be undone.
         (self.side, self.started) = (None, None);
         self.cut = !self.options.ex && self.in_global;
         self.loaded = true;
-        self.buffer.load(
-            data,
-            !self.options.ex && !data.is_empty() && !data.ends_with(b"\n"),
-        );
+        let partial = !self.options.ex && !data.is_empty() && !data.ends_with(b"\n");
+        self.buffer.load(data, partial);
         self.disk = Disk::Unread;
         self.known = Default::default();
         if self.options.ex {
@@ -828,7 +827,7 @@ impl Editor {
         // A change that comes while the file is read counts as one after it.
         let disk = Disk::now(name);
         let reading = self.read(name, true, pipe, out)?;
-        self.load(name, &reading.data, Form::default());
+        self.load(name, reading.data, Form::default());
         self.notice(name, pipe);
         self.disk = disk;
         Ok(())
@@ -836,7 +835,7 @@ impl Editor {
     /// Make what another program gives the text, which has no name and is not saved.
     pub fn open_input(&mut self, mut data: Vec<u8>) {
         let (form, said, size, _) = self.decode(&mut data, true);
-        self.load(b"", &data, form);
+        self.load(b"", data, form);
         self.buffer.focus(1);
         if !self.readonly() {
             self.buffer.unsaved();
@@ -1110,7 +1109,7 @@ impl Editor {
                 self.count(reading.size, out)?;
                 // Measured: x has nothing to put into the next text.
                 self.buffer.registers.clear();
-                self.load(&name, &reading.data, Form::default());
+                self.load(&name, reading.data, Form::default());
                 self.notice(&name, pipe);
                 self.disk = disk;
             }
@@ -1136,7 +1135,7 @@ impl Editor {
                 if self.disk == Disk::Refused && self.name == name {
                     self.disk = Disk::Unread;
                 }
-                let lines: Vec<_> = buffer::split(&reading.data).collect();
+                let lines: Vec<_> = Text::lines(reading.data).collect();
                 if let Some(flags) = reading.flags {
                     self.tell_file(&name, &flags, (lines.len(), reading.size), " read");
                 }

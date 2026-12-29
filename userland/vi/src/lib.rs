@@ -663,6 +663,7 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
     let mut previous = Vec::<Vec<u8>>::new();
     let mut ring = false;
     let mut drawn_at = None;
+    let mut unkept = false;
     vi.line_mode = false;
     vi.editor.keep_copy(0);
     while !vi.editor.done() && !vi.line_mode {
@@ -677,11 +678,18 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
             vi.print(&unseen, parts.tty.size().0);
         }
         // With more keys to come, a few screens a second are enough.
-        let skips = parts.screen.is_some()
-            && drawn_at.is_some_and(|at: Instant| at.elapsed() < SHOWN_FOR)
-            && parts.tty.has_input()
-            && vi.screen == parts.tty.size()
-            && vi.skip_frame();
+        let recent = drawn_at.is_some_and(|at: Instant| at.elapsed() < SHOWN_FOR);
+        let mut early = None;
+        if recent && parts.screen.is_some() && !parts.decoder.in_paste() {
+            let input = console.input(parts, Duration::ZERO, vi.key_patience())?;
+            early = Some(input).filter(|input| *input != Input::Timeout);
+        }
+        let skips = matches!(early, Some(Input::Key(_))) && vi.skip_frame();
+        if !skips && std::mem::take(&mut unkept) {
+            if let Some(e) = vi.editor.keep_copy(0).filter(|_| vi.message.is_empty()) {
+                vi.say(e);
+            }
+        }
         if let Some(active) = parts.screen.as_mut().filter(|_| !skips) {
             drawn_at = Some(Instant::now());
             let (rows, cols) = parts.tty.size();
@@ -724,7 +732,10 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
         }
         let patience = vi.patience();
         let pause = vi.editor.copy_waits().filter(|pause| *pause < patience);
-        let mut input = console.input(parts, pause.unwrap_or(patience), vi.key_patience())?;
+        let mut input = match early {
+            Some(input) => input,
+            None => console.input(parts, pause.unwrap_or(patience), vi.key_patience())?,
+        };
         if let (Input::Timeout, Some(pause)) = (&input, pause) {
             // Nobody types, so this is the time to get the copy on the disk.
             if let Some(e) = vi.editor.settle_copy() {
@@ -776,7 +787,10 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                         continue;
                     }
                 }
-                let (rows, cols) = parts.tty.size();
+                let (rows, cols) = match vi.pager {
+                    Some(_) => parts.tty.size(),
+                    None => vi.screen,
+                };
                 let picks = vi.editor.picks();
                 let answers = |pager: &Pager, key: &Key| {
                     picks && pager.is_at_end() && key != &Key::Byte(b':')
@@ -850,7 +864,15 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                     parts.tty.raw()?;
                 }
                 // What the command said counts more, such as why it did not write the file.
-                if let Some(e) = vi.editor.keep_copy(1).filter(|_| !vi.said) {
+                // With more keys to come, the copy waits for the next screen.
+                unkept = skips && !vi.editor.done();
+                let kept = if unkept {
+                    vi.editor.owe_copy(1);
+                    None
+                } else {
+                    vi.editor.keep_copy(1)
+                };
+                if let Some(e) = kept.filter(|_| !vi.said) {
                     vi.say(e);
                 }
                 if vi.redraw || vi.editor.flag("redraw") {

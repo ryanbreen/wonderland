@@ -660,9 +660,9 @@ impl Editor {
         }
         self.went = None;
         self.open_known(name);
-        let (data, form) = match &reading {
-            Some(reading) => (&reading.data[..], reading.form),
-            None => (&b""[..], self.fresh_form()),
+        let (data, form) = match &mut reading {
+            Some(reading) => (std::mem::take(&mut reading.data), reading.form),
+            None => (Vec::new(), self.fresh_form()),
         };
         self.load(name, data, form);
         if let Some(on) = asked {

@@ -67,7 +67,7 @@ mod windows;
 use bu_bytes::{ByteSlice, Charset, Unit};
 use bu_screen::{InputMode, Terminal};
 use bu_sys::signal::{SIGHUP, SIGINT, SIGTERM};
-pub use buffer::{Buffer, RegisterShape};
+pub use buffer::{Buffer, RegisterShape, Text};
 pub use buffers::{Jump, Trail};
 pub use builtin::Shape;
 pub use columns::Columns;
