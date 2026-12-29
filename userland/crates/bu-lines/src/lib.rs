@@ -825,9 +825,14 @@ impl Editor {
         let result = run(self);
         self.running = part;
         self.settle_text();
-        if !part || !self.ask {
-            // On the screen all that a typed command leads to is one change.
-            self.finish_line();
+        // On the screen all that a typed command leads to is one change, but each has its marks.
+        let joins = part && self.ask && !self.buffer.is_held();
+        if joins {
+            self.buffer.hold(true);
+        }
+        self.finish_line();
+        if joins {
+            self.buffer.hold(false);
         }
         let after = self.buffer.len();
         let changed = before.abs_diff(after);

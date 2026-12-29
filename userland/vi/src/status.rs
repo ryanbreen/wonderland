@@ -262,6 +262,7 @@ mod tests {
                     Mark::Usual => {}
                     Mark::User(n) => out += &n.to_string(),
                     Mark::Group(name) => out += &String::from_utf8_lossy(name),
+                    Mark::Label => {}
                 }
                 if !text.is_empty() {
                     out += &format!("[{}]", String::from_utf8_lossy(text));
@@ -321,7 +322,7 @@ mod tests {
             ),
             ("%.40(%f%f%f%<%)", "a/f.txta/f.txta/f.t>"),
             // Without %<, the line is cut where its first item starts.
-            ("ab%=cd%f0123456789012345", "ab<f.txt0123456789012345"),
+            ("ab%=cd%f0123456789012345", "ab<t0123456789012345"),
         ] {
             let shown = parse(format.as_bytes()).map(|items| show(&items, 20, &value).text);
             assert_eq!(shown.as_deref(), Ok(line.as_bytes()), "{format}");

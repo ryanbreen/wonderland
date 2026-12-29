@@ -121,7 +121,9 @@ fn edit(text: &[u8], keys: &[u8]) -> Visual {
         .edit(
             0,
             0,
-            text.split(|&b| b == b'\n').map(std::rc::Rc::from).collect(),
+            text.split(|&b| b == b'\n')
+                .map(bu_lines::Text::from)
+                .collect(),
         )
         .unwrap();
     ed.buffer.focus(1);
@@ -275,7 +277,7 @@ fn a_block_to_the_line_ends_needs_no_text_for_short_lines() {
     let (rows, shape) = vi.editor.buffer.register(b'"').unwrap();
     let wide = bu_lines::RegisterShape::Block((1 << 20) - 1);
     assert_eq!((rows.len(), shape), (20_001, wide));
-    assert!(std::rc::Rc::ptr_eq(&rows[1], &rows[19_999]));
+    assert!(rows[1].is(&rows[19_999]));
     vi.key(Key::Byte(b'P'), &mut Vec::new());
     assert_eq!(vi.message, b"Too much text");
     assert_eq!(vi.editor.buffer.bytes().len(), text.len() + 1);
