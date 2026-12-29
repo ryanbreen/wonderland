@@ -1,0 +1,5 @@
+openat(AT_FDCWD, "new", O_WRONLY|O_CREAT|O_EXCL, 0640) = 3
+openat(AT_FDCWD, "new", O_WRONLY|O_CREAT|O_EXCL, 0640) = -1 EEXIST (File exists)
+openat(AT_FDCWD, "directory", O_RDONLY|O_CLOEXEC) = 4
+openat(5, "x", O_RDONLY)                = -1 EBADF (Bad file descriptor)
++++ exited with 0 +++

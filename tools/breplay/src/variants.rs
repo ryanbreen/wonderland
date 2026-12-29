@@ -137,6 +137,8 @@ pub fn load<'a>(dir: &Path, suite: &'a Suite) -> Result<BTreeMap<&'a str, Varian
                     variant.golden = Some("x86_64");
                 }
             }
+            // Breenix's own test runner reads these.
+            (Some("golden"), Some("breenix"), None) => {}
             // A tunnel's kind exists only with its interface, which the kernel
             // makes in each network namespace.
             (Some("linux-interface"), Some(name), None) if !name.is_empty() => {

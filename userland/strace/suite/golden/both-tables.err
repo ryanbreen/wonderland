@@ -1,0 +1,2 @@
+{prog}: -c/--summary-only and -C/--summary are mutually exclusive
+Try '{prog} -h' for more information.

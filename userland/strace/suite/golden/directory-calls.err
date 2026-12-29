@@ -1,0 +1,8 @@
+mkdirat(AT_FDCWD, "d", 0700)            = 0
+renameat2(AT_FDCWD, "d", AT_FDCWD, "e", RENAME_NOREPLACE) = 0
+linkat(AT_FDCWD, "poem", AT_FDCWD, "copy", 0) = 0
+symlinkat("poem", AT_FDCWD, "link")     = 0
+readlinkat(AT_FDCWD, "link", "poem", 32) = 4
+unlinkat(AT_FDCWD, "e", AT_REMOVEDIR)   = 0
+faccessat(AT_FDCWD, "poem", R_OK)       = 0
++++ exited with 0 +++

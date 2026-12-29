@@ -1,0 +1,4 @@
+close(99)                               = -1 ENOSYS (Function not implemented) (INJECTED)
+close(98)                               = -1 EBADF (Bad file descriptor)
+close(97)                               = -1 ENOSYS (Function not implemented) (INJECTED)
++++ exited with 0 +++

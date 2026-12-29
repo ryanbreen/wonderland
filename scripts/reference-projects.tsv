@@ -115,6 +115,7 @@ project	fbset	https://tracker.debian.org/pkg/fbset	fbset
 project	beep	https://github.com/spkr-beep/beep/releases	beep
 project	htop	https://github.com/htop-dev/htop/releases	htop
 project	jq	https://github.com/jqlang/jq/releases	jq
+project	strace	https://github.com/strace/strace/releases	strace
 project	tcpdump	https://www.tcpdump.org/release/	tcpdump
 project	tmux	https://github.com/tmux/tmux/releases	tmux
 project	xterm	https://invisible-island.net/xterm/xterm.log.html	xterm
@@ -224,6 +225,7 @@ system	mkfs-ext3	x86_64	e2fsprogs 1.47.2-3+b12	The original on x86-64, where a c
 system	mkfs-ext4	x86_64	e2fsprogs 1.47.2-3+b12	The original on x86-64, where a char has a sign and the superblock says so.
 system	setarch	x86_64	util-linux 2.41.5-0+deb13u1	The original on an x86-64 kernel, with records of its own.
 system	showkey	macos	unknown	The original's output with the system's own error for a file that is not a terminal.
+system	strace	breenix	Breenix 0.1	The original's output, with the calls that a program makes as it starts there, which the case traces.
 system	stty	freebsd	FreeBSD 15.2	Terminal settings measured with the system's own `stty`: see the [observations](portable/freebsd-vm.md#core-replay).
 system	stty	macos	macOS 27.0.1	Terminal settings measured with the system's own `stty`: see the [observations](../userland/stty/suite/hosts/macos/README.md).
 system	tset	freebsd	ncurses-bin 6.5+20250216-2	The original, in a Linux container.

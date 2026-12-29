@@ -1,0 +1,4 @@
+pipe2([3, 4], 0)                        = 0
+pselect6(5, [3], [4], NULL, NULL, NULL) = 1 (out [4])
+pselect6(5, [3], NULL, NULL, {tv_sec=0, tv_nsec=1000}, NULL) = 0 (Timeout)
++++ exited with 0 +++

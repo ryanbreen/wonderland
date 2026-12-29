@@ -4,7 +4,7 @@
 
 Reorder lines after reverse cursor motion.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [8 test cases](../../userland/col/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [10 test cases](../../userland/col/suite).
 
 ## Usage
 

@@ -1,0 +1,2 @@
+write(1, "c\n", 2)                      = 2
++++ exited with 0 +++

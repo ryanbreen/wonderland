@@ -1,0 +1,3 @@
+writev(1, [{iov_base="one ", iov_len=4}, {iov_base="two\n", iov_len=4}], 2) = 8
+preadv(3, [{iov_base="The ", iov_len=4}, {iov_base="owl and the pussy-cat went to se"..., iov_len=40}], 2, 0) = 44
++++ exited with 0 +++

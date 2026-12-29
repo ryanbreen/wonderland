@@ -1,0 +1,2 @@
+nanosleep({tv_sec=0, tv_nsec=80000000}, NULL) = ? ERESTART_RESTARTBLOCK (Interrupted by signal)
++++ exited with 0 +++
