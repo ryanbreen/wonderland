@@ -514,7 +514,7 @@ impl<'a> Receiver<'a> {
 
     /// Where the old file is that the sender counted with.
     fn old(&mut self, item: &Item, name: &[u8]) -> io::Result<std::fs::File> {
-        let o = self.o;
+        let (o, old_protocol) = (self.o, self.a.protocol < 29);
         let place = self.place().map_err(|_| io::ErrorKind::NotFound)?;
         let here = place.here(name);
         let (dir, _) = crate::tree::Tree::split(&here);
@@ -524,8 +524,16 @@ impl<'a> Receiver<'a> {
             FUZZY => if dir.is_empty() { item.name.clone() } else { [dir, b"/", &item.name].concat() },
             n if item.flags & item::BASE != 0 => {
                 let (n, name) = if n > FUZZY { (usize::from(n - FUZZY - 1), &item.name) } else { (n.into(), &here) };
-                let base = o.others.get(n).ok_or(io::ErrorKind::NotFound)?;
-                return std::fs::File::open(place.other(base, name));
+                place.elsewhere(n, name)
+            }
+            // Below 29 nothing says which one it is.
+            _ if old_protocol => {
+                let partial = place.partial(&here).filter(|name| place.look(name).is_ok_and(|look| look.is_some()));
+                match partial {
+                    Some(partial) => partial,
+                    None if o.others.is_empty() || place.look(&here).is_ok_and(|look| look.is_some()) => here,
+                    None => place.elsewhere(0, &here),
+                }
             }
             _ => here,
         };

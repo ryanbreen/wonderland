@@ -1,5 +1,7 @@
 //! A folder and what is below it, reached step by step from the top, so that nobody who can change the tree
 //! can lead a step out of it with a symbolic link.
+use crate::trust::{self, Want};
+use bu_rsync::list::{KIND, LINK};
 use bu_sys::Entry;
 use std::{fs::File, io, path::Path};
 
@@ -12,6 +14,8 @@ pub struct Tree {
     top: File,
     /// Symbolic links to folders are followed.
     follow: bool,
+    /// Those of this user and of root are.
+    own_links: bool,
     /// There is no folder yet, and this run only says what it would do.
     pub empty: bool,
     steps: Vec<(Vec<u8>, Option<File>)>,
@@ -26,11 +30,32 @@ fn below<'a>(name: &'a [u8], top: &[u8]) -> Option<&'a [u8]> {
     let rest = name.strip_prefix(top)?;
     if rest.is_empty() || top.ends_with(b"/") { Some(rest) } else { rest.strip_prefix(b"/") }
 }
+/// An absolute path without `.` and `..`, by its words alone.
+fn plain(name: &[u8]) -> Vec<u8> {
+    let mut parts: Vec<&[u8]> = Vec::new();
+    for part in name.split(|b| *b == b'/') {
+        match part {
+            b"" | b"." => {}
+            b".." => drop(parts.pop()),
+            part => parts.push(part),
+        }
+    }
+    [b"/", &parts.join(&b'/')[..]].concat()
+}
 pub fn path(name: &[u8]) -> &Path {
     Path::new(bu_sys::os_str(name))
 }
 impl Tree {
-    /// PATH is followed as it is, because the user has named it.
+    /// The user gave this path for something to be written to, or to be compared with.
+    pub fn trusted(name: Vec<u8>, follow: bool) -> io::Result<Self> {
+        let top = trust::open(&name, Want::Folder)?;
+        Ok(Self::at_top(name, top, follow))
+    }
+    fn at_top(name: Vec<u8>, top: File, follow: bool) -> Self {
+        let (steps, others) = (Vec::new(), Vec::new());
+        Self { path: name, top, follow, own_links: false, empty: false, steps, others, away: None }
+    }
+    /// The PATH of a source is followed as it is.
     pub fn new(name: Vec<u8>, follow: bool) -> io::Result<Self> {
         let top = Entry { parent: None, name: path(&name) }.open_read(true, true).or_else(|e| {
             // One that cannot be read can still lead further.
@@ -39,7 +64,7 @@ impl Tree {
             }
             Err(e)
         })?;
-        Ok(Self { path: name, top, follow, empty: false, steps: Vec::new(), others: Vec::new(), away: None })
+        Ok(Self::at_top(name, top, follow))
     }
     /// Whether this user may go to it at all.
     pub fn enter(&self) -> io::Result<()> {
@@ -57,6 +82,7 @@ impl Tree {
             path: self.path.clone(),
             top: self.top.try_clone()?,
             follow: self.follow,
+            own_links: self.own_links,
             empty: self.empty,
             steps: Vec::new(),
             others: self.others.iter().map(|(name, _)| (name.clone(), None)).collect(),
@@ -98,15 +124,21 @@ impl Tree {
     }
     /// Open the folder NAME below the top. It stays open for the next one.
     pub fn folder(&mut self, name: &[u8]) -> io::Result<&File> {
-        if self.empty {
+        let other = self.others.iter().position(|(top, _)| below(name, top).is_some());
+        if self.empty && other.is_none() {
             return Err(io::ErrorKind::NotFound.into());
         }
         if name.is_empty() || name == b"." {
             return Ok(&self.top);
         }
-        if let Some(at) = self.others.iter().position(|(top, _)| below(name, top).is_some()) {
+        if let Some(at) = other {
             if self.others[at].1.is_none() {
-                self.others[at].1 = Some(Box::new(Self::new(self.full(&self.others[at].0), self.follow)?));
+                let full = self.full(&self.others[at].0);
+                // No `..` leads out of a folder that is not there.
+                let full = if self.empty { plain(&full) } else { full };
+                let mut tree = Self::trusted(full, self.follow)?;
+                tree.own_links = true;
+                self.others[at].1 = Some(Box::new(tree));
             }
             let (top, tree) = &mut self.others[at];
             let tree = tree.as_mut().ok_or(io::ErrorKind::NotFound)?;
@@ -115,8 +147,7 @@ impl Tree {
         // The way to such a folder is the user's too.
         if name.starts_with(b"/") || self.others.iter().any(|(top, _)| below(top, name).is_some()) {
             if self.away.as_ref().is_none_or(|(away, _)| away != name) {
-                let tree = Self::new(self.full(name), true)?;
-                self.away = Some((name.to_vec(), tree.top));
+                self.away = Some((name.to_vec(), trust::open(&self.full(name), Want::Folder)?));
             }
             return self.away.as_ref().map(|(_, file)| file).ok_or_else(|| io::ErrorKind::NotFound.into());
         }
@@ -141,6 +172,9 @@ impl Tree {
             let file = entry.open_read(self.follow, true).or_else(|e| match e.kind() {
                 io::ErrorKind::PermissionDenied if self.follow => entry.pin_directory(),
                 io::ErrorKind::PermissionDenied => entry.pin_directory_nofollow(),
+                _ if self.own_links && entry.status()?.st_mode as u32 & KIND == LINK => {
+                    trust::walk(Some(parent), part, Want::Folder)
+                }
                 _ => Err(e),
             })?;
             self.steps.push((part.to_vec(), Some(file)));

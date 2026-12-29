@@ -55,6 +55,9 @@ impl<'a> Place<'a> {
         for dir in o.temp_dir.iter().chain(&o.backup_dir).chain(far) {
             tree.also(dir);
         }
+        for dir in &o.others {
+            tree.also(bare(dir));
+        }
         Self { o, say, tree, role, root, groups: groups(), umask, single, backups: Vec::new(), made: false }
     }
     /// The same for another thread.
@@ -488,9 +491,26 @@ impl<'a> Place<'a> {
         }
         true
     }
-    /// The path of NAME in BASE, one of the folders of --compare-dest and the like.
-    pub fn other(&self, base: &[u8], name: &[u8]) -> PathBuf {
-        path(&self.tree.full(&[base, b"/", name].concat())).to_owned()
+    /// The path of NAME in the folder N of --compare-dest and the like.
+    pub fn elsewhere(&self, n: usize, name: &[u8]) -> Vec<u8> {
+        match bare(self.o.others.get(n).map_or(b"", |dir| dir)) {
+            b"/" => [b"/", name].concat(),
+            dir => [dir, b"/", name].concat(),
+        }
+    }
+    /// Make NAME with the content of the file FROM and the attributes of the list.
+    pub fn take(&mut self, from: &[u8], name: &[u8], file: &File, extra: &Extra) -> io::Result<()> {
+        let mut data = self.tree_at(from, |entry| entry.open_read_nofollow())?;
+        let made = self.temporary(name, |at, new| at.tree_at(new, |entry| entry.create_new(0o600)));
+        let (new, mut copy) = made.map_err(|(_, e)| e)?;
+        let result = (|| {
+            io::copy(&mut data, &mut copy)?;
+            let look = Look::from(copy.metadata()?);
+            drop(copy);
+            self.set(&new, file, extra, &look, self.mode(file, None), true, Some((&[], Some(from))));
+            self.rename(&new, name)
+        })();
+        result.inspect_err(|_| drop(self.tree_at(&new, |entry| entry.remove(false))))
     }
     /// The last step for a folder.
     pub fn finish(&mut self, name: &[u8], file: &File, extra: &Extra, look: &Look, mode: u32) {
@@ -628,6 +648,11 @@ impl<'a> Place<'a> {
         result.inspect_err(|_| drop(self.tree_at(&new, |entry| entry.remove(false))))
     }
 }
+/// A folder without the slashes behind it.
+fn bare(dir: &[u8]) -> &[u8] {
+    let end = dir.iter().rposition(|b| *b != b'/').map_or(1, |at| at + 1);
+    &dir[..end.min(dir.len())]
+}
 fn is_value(value: &[u8], wanted: &bu_rsync::attrs::Xattr) -> bool {
     match wanted.size > SHORT_VALUE {
         true => crate::source::short_sum(value) == wanted.value,
@@ -649,7 +674,7 @@ pub fn find(
         Quit::saying(code, place, text).of(ROLE)
     };
     let open = |name: &[u8], full: Vec<u8>| -> io::Result<Tree> {
-        let mut tree = Tree::new(name.to_vec(), o.keep_dirlinks)?;
+        let mut tree = Tree::trusted(name.to_vec(), o.keep_dirlinks)?;
         tree.path = full;
         tree.enter()?;
         Ok(tree)
@@ -681,12 +706,14 @@ pub fn find(
             return top.map(|tree| (tree, None, false)).map_err(|e| failed(3, "main.c(855)", "change_dir#3", &full, &e));
         }
         if o.mkpath {
+            crate::trust::way(cut).map_err(|e| failed(3, "main.c(826)", "change_dir#2", &full, &e))?;
             let parent = if many || slash { cut } else { Tree::split(cut).0 };
             if !o.dry && !parent.is_empty() {
                 fs::create_dir_all(path(parent)).map_err(|e| failed(11, "main.c(808)", "mkdir", &absolute(parent), &e))?;
             }
         }
         if many || slash {
+            crate::trust::way(cut).map_err(|e| failed(3, "main.c(826)", "change_dir#2", &full, &e))?;
             if !o.dry {
                 fs::create_dir(path(cut))
                     .or_else(|e| if e.kind() == ErrorKind::AlreadyExists { Ok(()) } else { Err(e) })
@@ -701,7 +728,7 @@ pub fn find(
                 tree.empty = true;
                 return Ok((tree, None, true));
             }
-            let tree = open(cut, full.clone()).map_err(|e| failed(3, "main.c(785)", "change_dir#2", &full, &e))?;
+            let tree = open(cut, full.clone()).map_err(|e| failed(3, "main.c(826)", "change_dir#2", &full, &e))?;
             return Ok((tree, None, true));
         }
     }

@@ -214,12 +214,7 @@ pub fn arguments(o: &Options, pull: bool, paths: &[Vec<u8>], quote: impl Fn(&[u8
         flag(&mut rest, o.existing, "--existing");
         pair(&mut rest, "--temp-dir", &o.temp_dir);
         flag(&mut rest, o.fsync, "--fsync");
-        let name = match o.other {
-            Some(Other::Copy) => "--copy-dest",
-            Some(Other::Link) => "--link-dest",
-            _ => "--compare-dest",
-        };
-        for dir in &o.others {
+        for (name, dir) in o.other.iter().flat_map(|other| o.others.iter().map(|dir| (other.name(), dir))) {
             pair(&mut rest, name, &Some(dir.clone()));
         }
     }

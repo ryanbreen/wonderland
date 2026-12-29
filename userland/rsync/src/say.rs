@@ -319,6 +319,6 @@ fn write_out(out: &mut Vec<u8>) {
     let _ = io::stdout().write_all(out).and_then(|()| io::stdout().flush());
     out.clear();
 }
-fn direct(bytes: &[u8]) {
+pub fn direct(bytes: &[u8]) {
     let _ = io::stderr().write_all(bytes);
 }

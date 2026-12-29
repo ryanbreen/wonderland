@@ -5,7 +5,7 @@ use crate::{
     files::{mark, Extra, File, Files},
     info,
     link::{lock, In, Out, Stop},
-    options::{Delete, Options},
+    options::{Delete, Options, Other},
     place::{self, Place},
     receive::{Event, Receiver, FUZZY, PARTIAL},
     report::{item, Kinds, Line, Report},
@@ -46,14 +46,33 @@ struct Folder {
     file: File,
     extra: Extra,
     flags: u16,
+    /// It was made by this run.
+    made: bool,
     /// Something is there, or was made.
     there: bool,
+}
+/// What one of the folders of --compare-dest and the like has under a name.
+struct Found {
+    n: usize,
+    path: Vec<u8>,
+    look: Look,
+    /// How its attributes differ.
+    flags: u16,
+    /// The content is right too.
+    same: bool,
+}
+impl Found {
+    fn is_exact(&self) -> bool {
+        self.same && self.flags & item::CHANGE == 0
+    }
 }
 /// The names of one file.
 #[derive(Default)]
 struct Group {
     /// How many names are still to come in the lists that are here.
     left: usize,
+    /// The sender was asked for one of them.
+    asked: bool,
     /// The index and the name of the one that is right.
     done: Option<(i32, Vec<u8>)>,
     waiting: Vec<i32>,
@@ -97,6 +116,10 @@ pub struct Generator<'a> {
     /// Names of folders in whose place something else was left.
     blocked: HashSet<Vec<u8>>,
     strong: Strong,
+    /// The file that the sender was asked for last.
+    asked_now: Option<i32>,
+    /// The file that was looked at last is not made, because --compare-dest has it.
+    absent: bool,
     pub deleted: Kinds,
     pub skipped: u64,
     pub delayed: Vec<Vec<u8>>,
@@ -202,6 +225,8 @@ fn generate<'a>(
         closed: HashSet::new(),
         blocked: HashSet::new(),
         strong: Strong::new(a),
+        asked_now: None,
+        absent: false,
         deleted: Kinds::default(),
         skipped: 0,
         delayed: Vec::new(),
@@ -209,6 +234,16 @@ fn generate<'a>(
         all: o.itemize > 1 || o.info[info::NAME] > 1,
         names: o.info[info::NAME] > 1 && o.itemize == 0,
     };
+    for (n, dir) in o.others.iter().enumerate() {
+        let there = it.place.elsewhere(n, b".");
+        let what = match it.place.look(&there) {
+            Ok(Some(_)) => continue,
+            Ok(None) if it.place.look(dir.strip_suffix(b"/").unwrap_or(dir)).is_ok_and(|look| look.is_none()) => "does not exist",
+            _ => "is not a dir",
+        };
+        let option = o.other.map_or("", Other::name);
+        say.error(format!("{option} arg {what}: {}\n", Shown(&it.place.tree.full(dir))).as_bytes());
+    }
     if let Some(dir) = &o.backup_dir {
         let there = it.place.look(dir).ok().flatten();
         if there.is_some_and(|look| !look.is_folder() && !look.is_link()) {
@@ -550,7 +585,7 @@ impl Generator<'_> {
     }
     /// The mode that a folder has in the end.
     fn old_mode(&self, folder: &Folder, look: &Look) -> u32 {
-        match (self.o.perms, folder.flags & item::NEW != 0) {
+        match (self.o.perms, folder.made) {
             (true, _) => folder.file.mode & 0o7777,
             (false, true) => self.place.mode(&folder.file, None),
             (false, false) => look.mode & 0o7777,
@@ -577,6 +612,14 @@ impl Generator<'_> {
     fn tell(
         &mut self, index: i32, name: &[u8], file: &File, extra: &Extra, flags: u16, linked: Option<&[u8]>,
     ) -> Result<(), Quit> {
+        let here = self.place.here(name);
+        self.tell_from(index, name, file, extra, flags, linked, &here)
+    }
+    /// The same with the PATH of what the extended attributes are compared with.
+    #[allow(clippy::too_many_arguments)]
+    fn tell_from(
+        &mut self, index: i32, name: &[u8], file: &File, extra: &Extra, flags: u16, linked: Option<&[u8]>, path: &[u8],
+    ) -> Result<(), Quit> {
         let (o, a) = (self.o, self.a);
         if flags & item::CHANGE == 0 && !self.all {
             return Ok(());
@@ -585,9 +628,8 @@ impl Generator<'_> {
             self.show(name, file, extra, flags, linked);
             return Ok(());
         }
-        let here = self.place.here(name);
         let wants = flags & item::XATTR != 0 && o.xattrs > 0 && !o.dry && !(linked.is_some() && a.has(can::FEWER_XATTRS));
-        let wanted = if wants { self.place.wanted_values(Some(&here), extra) } else { Vec::new() };
+        let wanted = if wants { self.place.wanted_values(Some(path), extra) } else { Vec::new() };
         let sent = &mut self.sent;
         self.out.put(|w| {
             sent.write(w, index);
@@ -685,11 +727,22 @@ impl Generator<'_> {
         }
         let mut flags = 0;
         let mut there = true;
+        let made = look.is_none() || top && self.place.made;
         match &look {
-            Some(look) if !(top && self.place.made) => {
+            Some(look) if !made => {
                 flags = self.place.differs(&here, file, extra, look);
             }
-            _ => flags |= item::LOCAL | item::NEW,
+            _ => match self.search(&here, file, extra, files) {
+                Some(found) => {
+                    let other = found.flags != 0 || o.times && !self.place.same_time(file.time, file.nanos, &found.look);
+                    let late = (!o.times || o.omit_dir_times) && other;
+                    flags = item::LOCAL | found.flags | if late { item::TIME } else { 0 };
+                    if found.is_exact() {
+                        self.name(&[name, b"/"].concat(), flags);
+                    }
+                }
+                None => flags |= item::LOCAL | item::NEW,
+            },
         }
         if look.is_none() {
             there = !o.dry;
@@ -707,19 +760,19 @@ impl Generator<'_> {
             }
         }
         if let (Some(look), false) = (&look, o.dry) {
-            let mode = match (o.perms, flags & item::NEW != 0) {
+            let mode = match (o.perms, made) {
                 (_, true) | (true, _) => self.place.mode(file, None),
                 _ => look.mode & 0o7777,
             };
             // This user has to be able to write in it for now.
             let mode = if self.place.is_root() { mode } else { mode | 0o700 };
-            let values = (flags & item::XATTR != 0 || o.xattrs > 0 && flags & item::NEW != 0).then_some((&[][..], None));
+            let values = (flags & item::XATTR != 0 || o.xattrs > 0 && made).then_some((&[][..], None));
             self.place.set(&here, file, extra, look, mode, false, values);
         }
-        if o.atimes == 0 && o.omit_dir_times {
+        if o.atimes == 0 && o.omit_dir_times && !made {
             flags &= !item::TIME;
         }
-        self.folders.insert(number, Folder { name: name.to_vec(), file: file.clone(), extra: extra.clone(), flags, there });
+        self.folders.insert(number, Folder { name: name.to_vec(), file: file.clone(), extra: extra.clone(), flags, made, there });
         if !self.parts {
             if there && !file.has(mark::EMPTY) {
                 self.delete_in(files, name, file)?;
@@ -866,14 +919,17 @@ impl Generator<'_> {
     ) -> Result<bool, Quit> {
         let here = self.place.here(name);
         let same = match &look {
-            Some(look) if look.kind() == file.kind() => match file.kind() {
-                list::FILE => self.is_same(&here, file, look, files),
-                list::LINK => self.target(&here).is_some_and(|target| target == self.place.target(extra)),
-                list::CHAR | list::BLOCK => look.device == extra.device,
-                _ => true,
-            },
+            Some(look) if look.kind() == file.kind() => self.has_content(&here, file, extra, look, files),
             _ => false,
         };
+        let found = if look.is_none() || file.is_file() && !matches!(self.o.other, None | Some(Other::Copy)) {
+            self.search(&here, file, extra, files)
+        } else {
+            None
+        };
+        if let Some(found) = found.as_ref().filter(|found| found.is_exact()) {
+            return self.exact(index, name, file, extra, look.as_ref(), found);
+        }
         if let (true, Some(look)) = (same, &look) {
             let flags = self.place.differs(&here, file, extra, look);
             self.name(name, flags);
@@ -890,30 +946,155 @@ impl Generator<'_> {
             }
             return Ok(true);
         }
-        if waits {
-            return Ok(false);
+        let found = found.filter(|_| look.is_none());
+        if let (true, Some(found)) = (file.is_file(), found.as_ref().filter(|found| found.same)) {
+            return self.adjusted(index, name, file, extra, found);
         }
-        if let Some(done) = self.from_elsewhere(index, name, file, extra, look.as_ref(), files)? {
-            return Ok(done);
+        if waits && found.is_none() {
+            return Ok(false);
         }
         if file.is_file() {
             if self.o.backup && !self.o.dry && look.is_some_and(|look| !look.is_file()) {
                 self.place.back_up(&here, false);
             }
-            self.ask(index, name, file, extra, look.as_ref(), files, false)?;
+            self.ask(index, name, file, extra, look.as_ref(), found.as_ref(), false)?;
             return Ok(false);
         }
-        self.make(index, name, file, extra, look.as_ref())
+        self.make(index, name, file, extra, look.as_ref(), found.as_ref())
+    }
+    /// Whether what is at HERE, which is of the same kind, has the right content, target, or number.
+    fn has_content(&mut self, here: &[u8], file: &File, extra: &Extra, look: &Look, files: &Files) -> bool {
+        match file.kind() {
+            list::FILE => self.is_same(here, file, look, files),
+            list::LINK => self.target(here).is_some_and(|target| target == self.place.target(extra)),
+            list::CHAR | list::BLOCK => look.device == extra.device,
+            _ => true,
+        }
+    }
+    /// Look in the folders of --compare-dest, --copy-dest, and --link-dest. The first one that has it as it is
+    /// to be counts, or else the first with the same content, or else the first with something of this kind.
+    fn search(&mut self, here: &[u8], file: &File, extra: &Extra, files: &Files) -> Option<Found> {
+        let mut best: Option<Found> = None;
+        for n in 0..self.o.others.len() {
+            let path = self.place.elsewhere(n, here);
+            let Some(look) = self.place.look(&path).ok().flatten().filter(|look| look.kind() == file.kind()) else { continue };
+            let same = file.is_folder() || self.has_content(&path, file, extra, &look, files);
+            let flags = self.place.differs(&path, file, extra, &look);
+            let found = Found { n, path, look, flags, same };
+            if found.is_exact() {
+                return Some(found);
+            }
+            if best.as_ref().is_none_or(|best| found.same && !best.same) {
+                best = Some(found);
+            }
+        }
+        best
+    }
+    /// One of those folders has just this file.
+    fn exact(
+        &mut self, index: i32, name: &[u8], file: &File, extra: &Extra, look: Option<&Look>, found: &Found,
+    ) -> Result<bool, Quit> {
+        let o = self.o;
+        let here = self.place.here(name);
+        if let (Some(look), Some(Other::Link)) = (look, o.other) {
+            if look.is_same(&found.look) {
+                self.name(name, 0);
+                self.tell(index, name, file, extra, 0, None)?;
+                self.success(index, name);
+                return Ok(true);
+            }
+        }
+        let mut flags = 0;
+        let mut linked = None;
+        self.absent = o.other == Some(Other::Compare);
+        let result = match o.other {
+            Some(Other::Compare) if look.is_none() || o.dry => Ok(()),
+            // There is no need for a second one.
+            Some(Other::Compare) => self.place.tree_at(&here, |entry| entry.remove(look.is_some_and(Look::is_folder))),
+            Some(Other::Link) => {
+                flags = item::LOCAL | item::NAMED;
+                linked = Some(&b""[..]);
+                if o.dry { Ok(()) } else { self.link_found(&here, look.is_some(), found) }
+            }
+            _ => {
+                flags = item::LOCAL | if file.is_file() && !o.times { item::TIME } else { 0 };
+                if o.dry { Ok(()) } else { self.copied(&here, file, extra, found) }
+            }
+        };
+        let result = match result {
+            // What cannot be linked is copied.
+            Err(_) if linked.is_some() => {
+                (flags, linked) = (item::LOCAL, None);
+                self.copied(&here, file, extra, found)
+            }
+            result => result,
+        };
+        if let Err(e) = result {
+            self.place.lost("copy_file", &here, &e);
+            return Ok(false);
+        }
+        self.name(name, flags & !item::NAMED);
+        self.tell(index, name, file, extra, flags, linked)?;
+        self.success(index, name);
+        Ok(true)
+    }
+    fn link_found(&mut self, here: &[u8], there: bool, found: &Found) -> io::Result<()> {
+        if there {
+            return self.place.replace(here, |place, new| place.link(&found.path, new));
+        }
+        self.place.link(&found.path, here).or_else(|e| {
+            if e.kind() != io::ErrorKind::NotFound || !self.o.is_relative() {
+                return Err(e);
+            }
+            self.make_above(here)?;
+            self.place.link(&found.path, here)
+        })
+    }
+    /// Make HERE a copy of what was found, with the attributes of the list.
+    fn copied(&mut self, here: &[u8], file: &File, extra: &Extra, found: &Found) -> io::Result<()> {
+        if self.o.is_relative() && self.place.tree.folder(crate::tree::Tree::split(here).0).is_err() {
+            self.make_above(here)?;
+        }
+        if file.is_file() {
+            return self.place.take(&found.path, here, file, extra);
+        }
+        self.place.make(here, file, extra)?;
+        if let Some(now) = self.place.look(here)? {
+            let mode = self.place.mode(file, None);
+            self.place.set(here, file, extra, &now, mode, true, Some((&[], Some(&found.path))));
+        }
+        Ok(())
+    }
+    /// The content is in one of those folders, and other attributes. So it is copied from there.
+    fn adjusted(&mut self, index: i32, name: &[u8], file: &File, extra: &Extra, found: &Found) -> Result<bool, Quit> {
+        let here = self.place.here(name);
+        let mut flags = item::LOCAL | found.flags;
+        if !self.o.times {
+            flags |= item::TIME;
+        }
+        // The long values that it lacks come with the answer.
+        self.tell_from(index, name, file, extra, flags, None, &found.path)?;
+        if !self.o.dry {
+            if let Err(e) = self.copied(&here, file, extra, found) {
+                self.place.lost("copy_file", &here, &e);
+                return Ok(false);
+            }
+        }
+        self.success(index, name);
+        Ok(true)
     }
     /// Make a link, a device, or the like, in the place of what is there.
-    fn make(&mut self, index: i32, name: &[u8], file: &File, extra: &Extra, look: Option<&Look>) -> Result<bool, Quit> {
+    fn make(
+        &mut self, index: i32, name: &[u8], file: &File, extra: &Extra, look: Option<&Look>, found: Option<&Found>,
+    ) -> Result<bool, Quit> {
         let o = self.o;
         let here = self.place.here(name);
         let old = look.filter(|look| look.kind() == file.kind());
         let mut flags = item::LOCAL;
-        match old {
+        match old.or(found.map(|found| &found.look)) {
             Some(old) => {
-                flags |= self.place.differs(&here, file, extra, old) & !item::SIZE | item::CONTENT;
+                let path = found.map_or(&here, |found| &found.path);
+                flags |= self.place.differs(path, file, extra, old) & !item::SIZE | item::CONTENT;
                 // A new link has another time, even if it is not to be set.
                 if !o.times || file.is_link() && o.omit_link_times || !self.place.same_time(file.time, file.nanos, old) {
                     flags |= item::TIME;
@@ -985,12 +1166,7 @@ impl Generator<'_> {
         if look.kind() != file.kind() {
             return " (type change)";
         }
-        let same = match file.kind() {
-            list::FILE => self.is_same(here, file, look, files),
-            list::LINK => self.target(here).is_some_and(|target| target == self.place.target(extra)),
-            _ => look.device == extra.device,
-        };
-        match same {
+        match self.has_content(here, file, extra, look, files) {
             false if self.o.checksum && file.is_file() => " (sum change)",
             false => " (file change)",
             true if self.place.differs(here, file, extra, look) != 0 => " (attr change)",
@@ -1016,12 +1192,13 @@ impl Generator<'_> {
     /// Ask the sender for the data of a file. AGAIN means that what came was not right.
     #[allow(clippy::too_many_arguments)]
     fn ask(
-        &mut self, index: i32, name: &[u8], file: &File, extra: &Extra, look: Option<&Look>, files: &Files, again: bool,
+        &mut self, index: i32, name: &[u8], file: &File, extra: &Extra, look: Option<&Look>, found: Option<&Found>,
+        again: bool,
     ) -> Result<(), Quit> {
         let (o, a) = (self.o, self.a);
         let here = self.place.here(name);
         let mut own = look.filter(|look| look.is_file());
-        let old = if o.dry { None } else { self.old(&here, file, own, again) };
+        let old = if o.dry { None } else { self.old(&here, file, own, found, again) };
         if own.is_some() && old.is_none() && !o.dry && (o.whole != Some(true) || o.append > 0) {
             if let Err(e) = self.place.tree_at(&here, |entry| entry.open_read_nofollow()) {
                 let (reason, number) = (bu_sys::errno::reason(&e), e.raw_os_error().unwrap_or(0));
@@ -1032,9 +1209,10 @@ impl Generator<'_> {
             }
         }
         let mut flags = item::DATA;
-        match own {
-            Some(own) => {
-                flags |= self.place.differs(&here, file, extra, own);
+        let like = own.map(|own| (&here, own)).or(found.map(|found| (&found.path, &found.look)));
+        match like {
+            Some((path, look)) => {
+                flags |= self.place.differs(path, file, extra, look);
                 if !o.times {
                     flags |= item::TIME;
                 }
@@ -1066,10 +1244,11 @@ impl Generator<'_> {
         }
         let bare = similar.is_some() && a.has(can::FEWER_XATTRS);
         let wanted = match flags & item::XATTR != 0 && !o.dry && !bare {
-            true => Some(self.place.wanted_values(own.map(|_| &here[..]), extra)),
+            true => Some(self.place.wanted_values(like.map(|(path, _)| &path[..]), extra)),
             false => None,
         };
         let sent = &mut self.sent;
+        self.asked_now = Some(index);
         self.out.put(|w| {
             sent.write(w, index);
             if a.protocol < 29 {
@@ -1092,7 +1271,6 @@ impl Generator<'_> {
         if let Some(work) = self.lists.iter_mut().find(|work| (work.files.start..work.files.end()).contains(&index)) {
             work.open += usize::from(!again);
         }
-        let _ = files;
         if a.protocol < 30 {
             self.asked.insert(index);
         }
@@ -1136,7 +1314,7 @@ impl Generator<'_> {
         Ok(())
     }
     /// The file that the sender counts with.
-    fn old(&mut self, here: &[u8], file: &File, own: Option<&Look>, again: bool) -> Option<Old> {
+    fn old(&mut self, here: &[u8], file: &File, own: Option<&Look>, found: Option<&Found>, again: bool) -> Option<Old> {
         let o = self.o;
         if o.whole == Some(true) && o.append == 0 {
             return None;
@@ -1162,6 +1340,9 @@ impl Generator<'_> {
             }
             return open(&mut self.place, here, None);
         }
+        if let Some(found) = found {
+            return open(&mut self.place, &found.path, Some(found.n as u8));
+        }
         self.similar(here, file)
     }
     fn similar(&mut self, _here: &[u8], _file: &File) -> Option<Old> {
@@ -1178,7 +1359,8 @@ impl Generator<'_> {
         let name = files.name(file);
         let here = self.place.here(&name);
         let look = self.place.look(&here).ok().flatten();
-        self.ask(index, &name, file, &extra, look.as_ref(), &files, true)
+        let found = if look.is_none() { self.search(&here, file, &extra, &files) } else { None };
+        self.ask(index, &name, file, &extra, look.as_ref(), found.as_ref(), true)
     }
     /// Nothing is done for a file. If others wait for it, they have to go on without it.
     fn leave(&mut self, index: i32, extra: &Extra) -> Result<(), Quit> {
@@ -1201,13 +1383,33 @@ impl Generator<'_> {
         let group = self.links.entry(link).or_default();
         group.left = group.left.saturating_sub(1);
         if let Some(done) = group.done.clone() {
-            return self.link_to(&done.1, index, name, file, extra, look);
+            let here = self.place.here(name);
+            let found = if look.is_none() { self.search(&here, file, extra, files) } else { None };
+            return self.link_to(&done.1, index, name, file, extra, look, found);
         }
         let last = group.left == 0;
-        if self.one(index, name, file, extra, look, files, !last)? {
-            return self.group_done(link, index, name);
+        let mut asked = group.asked;
+        self.absent = false;
+        if !asked && self.one(index, name, file, extra, look, files, !last)? {
+            if !self.absent {
+                return self.group_done(link, index, name);
+            }
+            // --compare-dest has it, so it is not made here, and the others go on without it.
+            let next = self.links.get_mut(&link).filter(|_| last).and_then(|group| group.waiting.pop());
+            return next.map_or(Ok(()), |next| self.next_of_group(next));
         }
-        if !last {
+        if !asked && !last && self.asked_now == Some(index) {
+            // It was found elsewhere, and its data is on the way. The others wait for it.
+            if let Some(group) = self.links.get_mut(&link) {
+                group.asked = true;
+            }
+            if self.o.dry {
+                return self.group_done(link, index, name);
+            }
+            return Ok(());
+        }
+        asked &= !self.o.dry;
+        if !last || asked {
             if let Some(group) = self.links.get_mut(&link) {
                 group.waiting.push(index);
             }
@@ -1235,7 +1437,7 @@ impl Generator<'_> {
             let other = files.name(file);
             let here = self.place.here(&other);
             let look = self.place.look(&here).ok().flatten();
-            self.link_to(name, index, &other, file, &extra, look)?;
+            self.link_to(name, index, &other, file, &extra, look, None)?;
             self.opened(index, -1);
         }
         Ok(())
@@ -1254,6 +1456,7 @@ impl Generator<'_> {
         let here = self.place.here(&name);
         let look = self.place.look(&here).ok().flatten();
         if let Some(group) = extra.link.and_then(|link| self.links.get_mut(&link)) {
+            group.asked = false;
             group.left = 1;
         }
         match extra.link {
@@ -1263,7 +1466,7 @@ impl Generator<'_> {
     }
     /// Make NAME a hard link to DONE.
     fn link_to(
-        &mut self, done: &[u8], index: i32, name: &[u8], file: &File, extra: &Extra, look: Option<Look>,
+        &mut self, done: &[u8], index: i32, name: &[u8], file: &File, extra: &Extra, look: Option<Look>, found: Option<Found>,
     ) -> Result<(), Quit> {
         let (to, here) = (self.place.here(done), self.place.here(name));
         let there = self.place.look(&to).ok().flatten();
@@ -1278,9 +1481,14 @@ impl Generator<'_> {
             }
         }
         let mut flags = item::LOCAL | item::NAMED;
+        let found = found.filter(|found| look.is_none() && file.is_file() && found.same);
         flags |= match &look {
             Some(old) => self.place.differs(&here, file, extra, old) & !item::XATTR,
-            _ => item::NEW,
+            _ => match found {
+                Some(found) if self.o.other == Some(Other::Link) && !found.is_exact() => item::NEW,
+                Some(found) => found.flags | if self.o.times { 0 } else { item::TIME },
+                None => item::NEW,
+            },
         };
         if !self.o.dry {
             let made = match look {
@@ -1297,7 +1505,9 @@ impl Generator<'_> {
                 return Ok(());
             }
         }
-        self.tell(index, name, file, extra, flags, Some(done))?;
+        if self.all || self.o.other != Some(Other::Link) || flags & item::CHANGE != item::LOCAL {
+            self.tell(index, name, file, extra, flags, Some(done))?;
+        }
         self.success(index, name);
         Ok(())
     }
@@ -1328,12 +1538,6 @@ impl Generator<'_> {
             }
         }
         Ok(())
-    }
-    /// Look in the folders of --compare-dest, --copy-dest, and --link-dest.
-    fn from_elsewhere(
-        &mut self, _index: i32, _name: &[u8], _file: &File, _extra: &Extra, _look: Option<&Look>, _files: &Files,
-    ) -> Result<Option<bool>, Quit> {
-        Ok(None)
     }
     /// --delay-updates: move the files where they belong.
     fn put_in_place(&mut self) -> Result<(), Quit> {

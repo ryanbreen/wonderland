@@ -24,6 +24,7 @@ mod send;
 mod source;
 mod time;
 mod tree;
+mod trust;
 
 use bu_sys::signal::{self, Sigaction};
 use link::{From, In, Out, Stop, To};
@@ -171,7 +172,7 @@ fn talk(mut o: Options, out: &Out, mut from: In, say: &Arc<Say>, stop: &Stop, pr
 fn client(mut o: Options) -> u8 {
     let mut say = Say::new(&o);
     if let Some(name) = &o.log_file {
-        match File::options().append(true).create(true).open(tree::path(name)) {
+        match trust::open(name, trust::Want::Log) {
             Ok(file) => say.log_to(file),
             Err(e) => {
                 let reason = bu_sys::errno::reason(&e);

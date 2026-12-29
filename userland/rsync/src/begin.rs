@@ -4,7 +4,7 @@ use crate::{
     options::{Delete, Names, Options, Result},
     rules::{Rules, Side},
     say::{Quit, Shown},
-    time,
+    time, trust,
 };
 use bu_rsync::{
     plan::{self, can, Agreed, Squeeze, Sum},
@@ -229,7 +229,7 @@ pub fn can_open(file: &[u8]) -> Result<()> {
     if file.is_empty() {
         return Err(no_names(file, &std::io::Error::from_raw_os_error(22)));
     }
-    std::fs::File::open(bu_sys::os_str(file)).map(drop).map_err(|e| no_names(file, &e))
+    trust::open(file, trust::Want::File).map(drop).map_err(|e| no_names(file, &e))
 }
 /// The names of --files-from. If they are only told to the other side, a line that looks like a comment is one of them.
 pub fn names(file: &[u8], nul: bool, told: bool) -> Result<Vec<Vec<u8>>> {
@@ -238,7 +238,7 @@ pub fn names(file: &[u8], nul: bool, told: bool) -> Result<Vec<Vec<u8>>> {
             let mut bytes = Vec::new();
             std::io::Read::read_to_end(&mut std::io::stdin(), &mut bytes).map(|_| bytes)
         }
-        file => std::fs::read(bu_sys::os_str(file)),
+        file => trust::read(file),
     };
     let bytes = bytes.map_err(|e| no_names(file, &e))?;
     let ends = |b: &u8| if nul { *b == 0 } else { matches!(b, b'\n' | b'\r') || *b == 0 && told };

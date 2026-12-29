@@ -352,7 +352,7 @@ impl Rules {
         let mut text = Vec::new();
         let result = match name {
             b"-" => io::stdin().read_to_end(&mut text),
-            name => std::fs::File::open(bu_sys::os_str(name)).and_then(|mut file| file.read_to_end(&mut text)),
+            name => crate::trust::open(name, crate::trust::Want::File).and_then(|mut file| file.read_to_end(&mut text)),
         };
         if let Err(e) = result {
             let (reason, number) = (bu_sys::errno::reason(&e), e.raw_os_error().unwrap_or(0));
@@ -823,7 +823,7 @@ fn parents(merges: &[Arc<Merge>], whole: &[u8], end: &[u8], up: Option<Arc<Scope
 impl Scope {
     fn read(&mut self, merge: &Arc<Merge>, folder: &[u8], root: &[u8], base: Base) -> Result<(), Quit> {
         let path = [folder, b"/", &merge.name].concat();
-        let Ok(text) = std::fs::read(bu_sys::os_str(&path)) else {
+        let Ok(text) = crate::trust::read(&path) else {
             return Ok(());
         };
         let mut rules = Rules::default();

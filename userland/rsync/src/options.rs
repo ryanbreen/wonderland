@@ -27,6 +27,15 @@ pub enum Other {
     Copy,
     Link,
 }
+impl Other {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Compare => "--compare-dest",
+            Self::Copy => "--copy-dest",
+            Self::Link => "--link-dest",
+        }
+    }
+}
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Errors {
     #[default]
@@ -450,7 +459,8 @@ impl Options {
             }
             "msgs2stderr" => self.errors = Errors::All,
             "no-msgs2stderr" => self.errors = Errors::Client,
-            "no-motd" | "blocking-io" | "insecure-links" | "qsort" => {}
+            "insecure-links" => crate::trust::INSECURE.store(true, std::sync::atomic::Ordering::Relaxed),
+            "no-motd" | "blocking-io" | "qsort" => {}
             "confine-root" => return Err(not_here("--confine-root")),
             "checksum" => self.checksum = true,
             "archive" => {
@@ -676,13 +686,8 @@ impl Options {
         Ok(())
     }
     fn other(&mut self, kind: Other, dir: Vec<u8>) -> Result<()> {
-        let name = |kind| match kind {
-            Other::Compare => "--compare-dest",
-            Other::Copy => "--copy-dest",
-            Other::Link => "--link-dest",
-        };
         if let Some(first) = self.other.filter(|first| *first != kind) {
-            let (this, first) = (name(kind), name(first));
+            let (this, first) = (kind.name(), first.name());
             return Err(usage(format!("rsync: ERROR: the {this} option conflicts with the {first} option")));
         }
         self.other = Some(kind);
