@@ -77,27 +77,35 @@ fn said(command: &mut Command) -> String {
 #[test]
 fn an_editor_gives_back_only_what_it_changed() {
     let server = Server::new("editor");
-    // The buffer says what happens: it is changed, it is not, or somebody else has another text for it meanwhile.
-    let script = "text=$(cat \"$1\")\ncase $text in\nadd) printf ' more' >> \"$1\";;\nlose) printf ' lost' >> \"$1\"; \"$TMUX_BIN\" -S \"$HOME/s\" set-buffer -b c newer;;\nesac\necho \"$text $1\" >> \"$HOME/done\"\n";
+    // The buffer says what happens: it is changed, it is not, the editor fails, or somebody else does something to it meanwhile.
+    let script = "text=$(cat \"$1\")\nown() { \"$TMUX_BIN\" -S \"$HOME/s\" \"$@\"; }\ncase $text in keep) ;; *) printf ' more' >> \"$1\";; esac\n\
+        case $text in\nother) own set-buffer -b c newer;;\nname) own set-buffer -b d -n z;;\ngone) own delete-buffer -b e;;\nesac\n\
+        echo \"$text $1\" >> \"$HOME/done\"\ncase $text in fail) exit 1;; cut) sleep 100;; esac\n";
     fs::write(server.0.join("edit"), script).unwrap();
     server.run(&["set-environment", "-g", "TMUX_BIN", env!("CARGO_BIN_EXE_tmux")]);
     server.run(&["set-option", "-s", "editor", &format!("sh {}", server.0.join("edit").display())]);
-    for (name, text) in [("a", "add"), ("b", "keep"), ("c", "lose")] { server.run(&["set-buffer", "-b", name, text]); }
+    let texts = [("a", "add"), ("b", "keep"), ("c", "other"), ("d", "name"), ("e", "gone"), ("f", "fail"), ("g", "cut")];
+    for (name, text) in texts { server.run(&["set-buffer", "-b", name, text]); }
     let (mut client, mut keys) = server.attach();
-    server.run(&["choose-buffer", "-O", "name"]);
     let done = || fs::read_to_string(server.0.join("done")).unwrap_or_default();
-    for count in 1..=3 {
+    for (count, (name, text)) in (1..).zip(texts) {
+        // The list begins anew each time, as its lines change.
+        server.run(&["choose-buffer", "-O", "name", "-f", &format!("#{{==:#{{buffer_name}},{name}}}")]);
         keys.write_all(b"e").unwrap();
         let start = Instant::now();
         while done().lines().count() < count { assert!(start.elapsed() < Duration::from_secs(20), "no editor came"); std::thread::sleep(Duration::from_millis(20)); }
+        if text == "cut" { server.run(&["display-popup", "-C"]); }
         // The file goes when the box closes.
         let file = done().lines().last().and_then(|line| line.split_once(' ')).unwrap().1.to_owned();
         while Path::new(&file).exists() { assert!(start.elapsed() < Duration::from_secs(20), "{file} stays"); std::thread::sleep(Duration::from_millis(20)); }
-        keys.write_all(b"j").unwrap();
+        keys.write_all(b"q").unwrap();
     }
     let mut buffers: Vec<String> = server.run(&["list-buffers", "-F", "#{buffer_name} #{buffer_sample}"]).lines().map(str::to_owned).collect();
     buffers.sort();
-    assert_eq!(buffers, ["a add more", "b keep", "c newer"]);
+    // What cannot go back to where it came from is in a new one, and an editor that fails has changed nothing.
+    assert_eq!(buffers, ["a add more", "b keep", "buffer0 other more", "buffer1 gone more", "buffer2 cut more", "c newer", "f fail", "g cut", "z name more"]);
+    let said = server.run(&["show-messages"]);
+    for text in ["The edited text of c is in buffer0", "The edited text of e is in buffer1", "The edited text of g is in buffer2"] { assert!(said.contains(text), "{said}"); }
     server.run(&["detach-client"]);
     let _ = client.wait();
 }
@@ -146,4 +154,33 @@ fn another_user_does_what_the_rights_of_the_moment_say() {
         control(&[asks], &|| { server.run(&["server-access", rights, "nobody"]); std::thread::sleep(Duration::from_millis(800)); });
         assert_eq!(server.run(&["delete-buffer", "-b", "late"]).is_empty(), comes, "{rights}");
     }
+}
+
+/// Whoever put a server where the client looks by itself gets nothing from it: no word, no environment, and no terminal.
+#[test]
+fn a_client_speaks_with_the_server_of_another_user_only_when_told() {
+    if bu_sys::user_ids().1 != 0 { return eprintln!("not tried without root"); }
+    let folder = std::env::temp_dir().join(format!("attached-other-{}", std::process::id()));
+    fs::create_dir(&folder).unwrap();
+    std::os::unix::fs::chown(&folder, Some(NOBODY), Some(NOBODY)).unwrap();
+    let socket = folder.join("s");
+    let tmux = |words: &[&str]| {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_tmux"));
+        child.args(["-f", "/dev/null"]).args(words).env_remove("TMUX").env("TMUX_TMPDIR", &folder).env("HOME", &folder).env("SHELL", "/bin/sh").env("LC_ALL", "C.UTF-8").current_dir(&folder);
+        child
+    };
+    let path = socket.to_str().unwrap();
+    assert!(tmux(&["-S", path, "new-session", "-d", "-s", "theirs", "cat"]).uid(NOBODY).gid(NOBODY).status().unwrap().success());
+    let refusal = |path: &Path| format!("the server on {} is another user's: name it with -S if it is the one you want\n", path.display());
+    assert_eq!(said(tmux(&["list-sessions"]).env("TMUX", format!("{path},1,0"))), refusal(&socket));
+    assert!(said(&mut tmux(&["-S", path, "list-sessions"])).starts_with("theirs: 1 windows"));
+    // In the folder of root, whose name has its number.
+    let own = folder.join("tmux-0");
+    fs::create_dir(&own).unwrap();
+    fs::set_permissions(&own, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::rename(&socket, own.join("default")).unwrap();
+    let default = fs::canonicalize(own.join("default")).unwrap();
+    for words in [&["list-sessions"][..], &["-L", "default", "new-session", "-d"]] { assert_eq!(said(&mut tmux(words)), refusal(&default)); }
+    said(&mut tmux(&["-S", default.to_str().unwrap(), "kill-server"]));
+    fs::remove_dir_all(&folder).unwrap();
 }

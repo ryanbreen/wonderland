@@ -250,7 +250,8 @@ impl Session {
         let was_there = self.displays.get(&id).is_some_and(|display| !display.ending);
         if was_there { self.detach(id, Leave::HungUp); }
         let Some(display) = self.displays.remove(&id) else { return };
-        display.peer.close(&mut self.poller);
+        display.peer.close(&mut self.poller, &mut self.partings);
+        if !self.partings.is_empty() { self.after(bu_mux::direct::PARTING, Timer::Nothing); }
         self.mark_socket();
         if was_there && !self.settings.autodetach { self.leave(); }
     }
@@ -269,8 +270,8 @@ impl Session {
     pub fn came_back(&mut self, id: Id) {
         if !self.ready { return; }
         let Some(display) = self.displays.get_mut(&id).filter(|display| display.pending.is_none()) else { return };
+        if !display.peer.is_back() { return; }
         display.stopped = false;
-        display.peer.is_back();
         display.enter();
         display.dirty = true;
         self.refit(id);

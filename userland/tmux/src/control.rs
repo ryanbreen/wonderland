@@ -18,7 +18,7 @@ use std::{
 /// So much is on its way to a client at a time. The rest waits here, where it can still be left out.
 const AHEAD: usize = 1 << 16;
 
-/// How much may wait for a client that does not read.
+/// How much may wait for a client that does not read: answers, news, and output, on its way or not.
 const MOST: usize = 1 << 28;
 
 /// How much of what a client writes may wait for its turn.
@@ -37,6 +37,11 @@ pub struct Event {
     target: Target,
     /// The client or the buffer that it is about.
     about: String,
+}
+
+impl Event {
+    /// What it costs to keep it.
+    fn size(&self) -> usize { 128 + self.name.len() + self.about.len() }
 }
 
 enum Held {
@@ -68,7 +73,7 @@ struct Report {
 pub struct Control {
     /// The start of a line, and those that wait until the commands before them have run.
     line: Vec<u8>,
-    lines: VecDeque<String>,
+    pub lines: VecDeque<String>,
     /// What those that wait cost.
     ahead: usize,
     /// No more lines come.
@@ -77,9 +82,11 @@ pub struct Control {
     block: Option<(i64, u64, u32)>,
     events: Vec<Event>,
     held: VecDeque<Held>,
-    size: usize,
     /// The output that came within a block.
     aside: Vec<Held>,
+    /// What the events cost, and what the other two do.
+    news: usize,
+    size: usize,
     /// The first output that waits, once somebody asked.
     oldest: Option<(Instant, u32)>,
     valves: BTreeMap<u32, Valve>,
@@ -116,9 +123,19 @@ fn escape(bytes: &[u8], out: &mut Vec<u8>) {
 
 impl Control {
     fn hold(&mut self, held: Held) {
-        if self.block.is_some() && matches!(held, Held::Output { .. }) { return self.aside.push(held); }
         self.size += held.size();
-        self.held.push_back(held);
+        if self.block.is_some() && matches!(held, Held::Output { .. }) { self.aside.push(held); } else { self.held.push_back(held); }
+    }
+
+    /// Something happened that it hears of later.
+    fn note(&mut self, event: Event) {
+        self.news += event.size();
+        self.events.push(event);
+    }
+
+    fn take_events(&mut self) -> Vec<Event> {
+        self.news = 0;
+        std::mem::take(&mut self.events)
     }
 
     /// Say something as it is.
@@ -141,7 +158,7 @@ impl Control {
     pub fn finish(&mut self, failed: bool) {
         let Some((time, number, flags)) = self.block.take() else { return };
         self.tell(&format!("%{} {time} {number} {flags}", if failed { "error" } else { "end" }));
-        for held in std::mem::take(&mut self.aside) { self.hold(held); }
+        self.held.extend(self.aside.drain(..));
     }
 
     /// Lines from its standard input. The first that is empty is the last. The answer is whether so much may wait.
@@ -166,15 +183,18 @@ impl Control {
         Some(line)
     }
 
-    /// Hear no more, and forget what was not begun.
-    pub fn stop(&mut self) { (self.over, self.line, self.lines, self.ahead) = (true, Vec::new(), VecDeque::new(), 0); }
+    /// Hear no more. The lines that are here already still have their turn, unless the client waits for something by then.
+    pub fn hear_no_more(&mut self) { (self.over, self.line) = (true, Vec::new()); }
 
-    /// How much it has not read yet.
+    /// Hear no more, and forget what was not begun.
+    fn stop(&mut self) { (self.over, self.line, self.lines, self.ahead) = (true, Vec::new(), VecDeque::new(), 0); }
+
+    /// How much waits here until it can be on its way.
     pub fn behind(&self) -> usize { self.size }
 
     fn oldest(&mut self) -> Option<(Instant, u32)> {
         if self.oldest.is_none() {
-            self.oldest = self.held.iter().find_map(|held| match held { Held::Output { pane, at, .. } => Some((*at, *pane)), Held::Line(_) => None });
+            self.oldest = self.held.iter().chain(&self.aside).find_map(|held| match held { Held::Output { pane, at, .. } => Some((*at, *pane)), Held::Line(_) => None });
         }
         self.oldest
     }
@@ -183,23 +203,27 @@ impl Control {
     fn pause(&mut self, pane: u32) {
         let valve = self.valves.entry(pane).or_default();
         if std::mem::replace(&mut valve.paused, true) { return; }
-        self.held.retain(|held| !matches!(held, Held::Output { pane: own, .. } if *own == pane));
-        self.size = self.held.iter().map(Held::size).sum();
+        let stays = |held: &Held| !matches!(held, Held::Output { pane: own, .. } if *own == pane);
+        self.held.retain(stays);
+        self.aside.retain(stays);
+        self.size = self.held.iter().chain(&self.aside).map(Held::size).sum();
         self.oldest = None;
         self.tell(&format!("%pause %{pane}"));
     }
 
-    /// Pause the panes for which it is too far behind. Without a rule for that, it has to go.
-    fn keeps_up(&mut self) -> bool {
+    /// Pause the panes for which it is too far behind, with so much on its way. Without a rule for that, it has to go. This is
+    /// the one place that has the limit.
+    fn keeps_up(&mut self, on_its_way: usize) -> bool {
+        let is_full = |control: &Self| on_its_way + control.size + control.news > MOST;
         while let Some((at, pane)) = self.oldest() {
-            let full = self.size > MOST;
+            let full = is_full(self);
             match self.pause_after {
                 Some(limit) if full || limit > 0 && at.elapsed() >= Duration::from_secs(limit) => self.pause(pane),
                 None if full || at.elapsed() >= LONGEST => return false,
                 _ => break,
             }
         }
-        self.size <= MOST
+        !is_full(self)
     }
 
     fn output(&mut self, pane: u32, bytes: &[u8]) {
@@ -252,7 +276,7 @@ impl Server {
     /// All clients in control mode hear of this, once the commands that run have come to their end.
     pub fn happened(&mut self, name: &str, target: Target, about: &str) {
         for control in self.clients.values_mut().filter(|client| !client.ending).filter_map(|client| client.control.as_mut()) {
-            control.events.push(Event { name: name.to_owned(), target, about: about.to_owned() });
+            control.note(Event { name: name.to_owned(), target, about: about.to_owned() });
         }
     }
 
@@ -262,14 +286,14 @@ impl Server {
         let Some(own) = self.sessions.get(&session) else { return };
         let all: Vec<Target> = own.windows.iter().map(|(&index, link)| Target { session: Some(session), index: Some(index), window: Some(link.window), pane: None }).collect();
         let Some(control) = self.clients.get_mut(&id).and_then(|client| client.control.as_mut()) else { return };
-        control.events.extend(all.into_iter().map(|target| Event { name: "window-layout-changed".to_owned(), target, about: String::new() }));
+        for target in all { control.note(Event { name: "window-layout-changed".to_owned(), target, about: String::new() }); }
     }
 
     /// The session of a client was asked for once more.
     pub fn tell_session(&mut self, id: u32) {
         let Some(target) = self.clients.get(&id).and_then(|client| client.session).map(|session| self.target_of(session)) else { return };
         let Some(client) = self.clients.get_mut(&id) else { return };
-        if let Some(control) = &mut client.control { control.events.push(Event { name: "client-session-changed".to_owned(), target, about: client.name.clone() }); }
+        if let Some(control) = &mut client.control { control.note(Event { name: "client-session-changed".to_owned(), target, about: client.name.clone() }); }
     }
 
     /// What a client is told of an event.
@@ -311,7 +335,7 @@ impl Server {
     }
 
     pub fn tell_events(&mut self, id: u32) {
-        let Some(events) = self.clients.get_mut(&id).and_then(|client| client.control.as_mut()).map(|control| std::mem::take(&mut control.events)) else { return };
+        let Some(events) = self.clients.get_mut(&id).and_then(|client| client.control.as_mut()).map(|control| control.take_events()) else { return };
         let Some(client) = self.clients.get(&id) else { return };
         // What is said once need not be said again, since all of it is as of now. But a window goes from each place on its own.
         let mut said = BTreeSet::new();
@@ -377,7 +401,7 @@ impl Server {
 
     /// Whether a client has read enough of what was printed for it. Until then, no other command of it runs.
     pub fn reads_answers(&self, id: u32) -> bool {
-        self.clients.get(&id).is_none_or(|client| client.ending || client.peer.waiting() + client.control.as_ref().map_or(0, |control| control.behind()) <= MOST_LINES)
+        self.clients.get(&id).is_none_or(|client| client.ending || client.behind() <= MOST_LINES)
     }
 
     /// Begin the block of a command. What was wrong in the configuration comes before the first one.
@@ -405,9 +429,10 @@ impl Server {
     /// A program wrote something. One client that does not read this never holds up the others, or the program.
     pub fn output_for_controls(&mut self, pane: u32, bytes: &[u8]) {
         for id in self.watchers(pane) {
-            let Some(control) = self.clients.get_mut(&id).and_then(|client| client.control.as_mut()) else { continue };
+            let Some(client) = self.clients.get_mut(&id) else { continue };
+            let Some(control) = &mut client.control else { continue };
             control.output(pane, bytes);
-            if !control.keeps_up() { self.too_far_behind(id); }
+            if !control.keeps_up(client.peer.waiting()) { self.too_far_behind(id); }
         }
     }
 
@@ -426,7 +451,7 @@ impl Server {
         for client in self.clients.values_mut() {
             let Some(control) = &mut client.control else { continue };
             if client.ending { continue; }
-            if control.keeps_up() { control.give(&mut client.peer, false); } else { late.push(client.id); }
+            if control.keeps_up(client.peer.waiting()) { control.give(&mut client.peer, false); } else { late.push(client.id); }
         }
         for id in late { self.too_far_behind(id); }
         self.close_valves();
@@ -585,7 +610,7 @@ mod tests {
         let mut control = Control { pause_after: Some(1), ..Control::default() };
         control.hold(Held::Output { pane: 1, at: Instant::now() - Duration::from_secs(2), bytes: b"old".to_vec() });
         control.output(2, b"a\\\n\xff");
-        assert!(control.keeps_up());
+        assert!(control.keeps_up(0));
         control.output(1, b"lost");
         let left: Vec<_> = control.held.iter().map(|held| match held { Held::Line(line) => line.clone(), Held::Output { pane, bytes, .. } => { let mut out = vec![*pane as u8]; escape(bytes, &mut out); out } }).collect();
         assert_eq!(left, [b"\x02a\\134\\012\xff".to_vec(), b"%pause %1\n".to_vec()]);
@@ -593,9 +618,20 @@ mod tests {
 
     #[test]
     fn who_does_not_read_costs_no_more_than_the_limit() {
-        let mut control = Control::default();
         let part = vec![b'x'; 1 << 20];
-        let most = (0..1000).take_while(|_| { control.output(1, &part); control.keeps_up() }).count();
-        assert_eq!(most, 255);
+        let about = "x".repeat(1 << 20);
+        let more: [&dyn Fn(&mut Control); 3] = [&|control| control.output(1, &part), &|control| control.tell(&about), &|control| control.note(Event { name: String::new(), target: Target::default(), about: about.clone() })];
+        for (kind, more) in more.iter().enumerate() {
+            for in_block in [false, true] {
+                let mut control = Control::default();
+                if in_block { control.begin(1, 1); }
+                let most = (0..1000).take_while(|_| { more(&mut control); control.keeps_up(1 << 20) }).count();
+                assert_eq!(most, 254, "{kind} {in_block}");
+                control.finish(false);
+                control.take_events();
+                while let Some(held) = control.held.pop_front() { control.size -= held.size(); }
+                assert_eq!((control.size, control.news), (0, 0));
+            }
+        }
     }
 }

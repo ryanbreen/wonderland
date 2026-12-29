@@ -18,6 +18,9 @@ use std::{
 /// More does not come out of something that is no plain file.
 const MOST: usize = 1 << 26;
 
+/// What the system says of a pipe that nobody reads yet, when it is opened for writing.
+const ENXIO: i32 = 6;
+
 fn options() -> OpenOptions {
     let mut options = File::options();
     options.custom_flags(OpenFlags::NONBLOCK as i32 | O_NOCTTY);
@@ -77,8 +80,8 @@ impl Slow {
                 let appends = matches!(does, Does::Write { appends: true, .. });
                 match options().create(true).write(true).append(appends).truncate(!appends).open(&self.path) {
                     Ok(file) => none.insert(file),
-                    // Nobody reads this pipe yet.
-                    Err(_) if std::fs::metadata(&self.path).is_ok_and(|about| about.file_type().is_fifo()) => return Ok(None),
+                    // Whoever may read this pipe can still come. Nothing else that is wrong goes away by itself.
+                    Err(error) if error.raw_os_error() == Some(ENXIO) && std::fs::metadata(&self.path).is_ok_and(|about| about.file_type().is_fifo()) => return Ok(None),
                     Err(error) => return Err(error),
                 }
             }
@@ -140,6 +143,17 @@ mod tests {
         let mut events = Vec::new();
         poller.wait(&mut events, Some(Duration::from_millis(time)), SignalSet::default()).unwrap();
         !events.is_empty()
+    }
+
+    /// Root may open everything, so another user tries it.
+    #[test]
+    fn a_pipe_that_may_not_be_written_is_no_wait() {
+        let path = std::env::temp_dir().join(format!("files-shut-{}", std::process::id()));
+        bu_sys::make_node(&path, bu_sys::S_IFIFO | 0o400, 0).unwrap();
+        let done = write(&path, false, b"text".to_vec()).map(|_| ());
+        std::fs::remove_file(&path).unwrap();
+        if bu_sys::user_ids().1 == 0 { return eprintln!("not tried as root"); }
+        assert_eq!(done.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
     }
 
     #[test]

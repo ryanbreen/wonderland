@@ -11,7 +11,6 @@ use std::{
     ffi::{OsStr, OsString},
     fs,
     io::{self, IsTerminal},
-    os::fd::AsFd,
     os::unix::{
         ffi::{OsStrExt, OsStringExt},
         fs::{DirBuilderExt, FileTypeExt, MetadataExt, PermissionsExt},
@@ -499,8 +498,7 @@ fn talk(folder: &Folder, path: &Path, talk: &Talk) -> ExitCode {
         Ok(stream) => stream,
         Err(error) => return fail(&format!("{}: connect: {}", path.display(), bu_diag::file_error(&error))),
     };
-    // Before a word is said or believed: whoever can put a socket there is not always whose folder it is.
-    if !bu_sys::socket::peer_user(stream.as_fd()).is_ok_and(|uid| uid == folder.uid) { return fail(&format!("The server on {} is another user's.", path.display())); }
+    if !front::is_server_of(&stream, folder.uid) { return fail(&format!("The server on {} is another user's.", path.display())); }
     let frames = match front::meet(&stream, GREETING) {
         Ok(Some(frames)) => frames,
         Ok(None) => return fail(&format!("The session on {} is of another screen: resume it with that one.", path.display())),

@@ -238,6 +238,7 @@ pub struct Server {
     pub names: bu_time::Times,
     pub leaving: bool,
     pub leaves_at: Option<Instant>,
+    pub partings: bu_mux::direct::Partings,
     pub user: (u32, String),
     pub host: String,
 }

@@ -153,6 +153,10 @@ pub fn write_out(bytes: &[u8]) -> io::Result<()> {
     out.flush()
 }
 
+/// Whether the program at the other end of the socket is one of this user, or of root. The kernel says so, and it is asked
+/// before a word is said or believed: whoever can put a socket there is not always whose folder it is.
+pub fn is_server_of(stream: &UnixStream, uid: u32) -> bool { bu_sys::socket::peer_user(stream.as_fd()).is_ok_and(|user| user == uid || user == 0) }
+
 /// Wait for the server's greeting before a word is said: another program can have the same socket. Without
 /// one, there is no answer.
 pub fn meet(stream: &UnixStream, greeting: &str) -> io::Result<Option<Frames>> {
@@ -316,6 +320,8 @@ pub fn lend<F: Front>(own: &mut F, stream: &UnixStream, mut frames: Frames, mut 
         }
     }
     lent.give_back();
+    // The server has nothing more for a terminal that is right again.
+    if lent.direct { tell(Kind::Returned, b""); }
     let _ = write_out(F::ENDED);
     Ok(ExitCode::FAILURE)
 }

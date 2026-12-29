@@ -113,7 +113,7 @@ impl Session {
         let mut regions = display.layout.regions.values();
         let region = regions.next().filter(|region| region.over.is_empty() && region.has_room())?;
         let is_simple = regions.next().is_none() && !display.layout.captions && display.message.is_none() && self.status_row(id).is_none() && self.settings.attribute_colors.is_empty();
-        let window = self.window(region.window).filter(|_| is_simple)?;
+        let window = self.window(region.window).filter(|window| is_simple && self.may_see(display.user, window))?;
         Some((region.window?, window.vt.size(), window.vt.reversed(), [region.x, region.y, region.w, region.h, region.left, region.top]))
     }
 
@@ -253,7 +253,13 @@ impl Session {
     /// Draw a region without its caption, and if some `rows` of its window are given, only those. The answer is where its cursor is.
     fn draw_region(&self, id: Id, region: &Region, screen: &mut Screen, focus: bool, rows: Option<&[bool]>) -> Option<(usize, usize)> {
         let mut cursor = Some((region.x, region.y));
-        if let Some(window) = self.window(region.window) { cursor = self.draw_window(window, region, screen, focus, rows); }
+        let user = self.displays.get(&id)?.user;
+        if let Some(window) = self.window(region.window) {
+            if self.may_see(user, window) { cursor = self.draw_window(window, region, screen, focus, rows); } else {
+                let text = format!("window {}: read permission denied (user {})", window.number, self.users[user].name);
+                screen.put(region.x, region.y, region.x + region.w, &format::glyphs(&text, Look::default()));
+            }
+        }
         for over in &region.over {
             let mut lines = |rows: Vec<Vec<Glyph>>| {
                 screen.fill(region.x, region.y, region.w, region.h, Glyph::space(Look::default()));
@@ -271,11 +277,11 @@ impl Session {
                     cursor = Some((region.x, region.y + at.unwrap_or(2).min(region.h.saturating_sub(1))));
                 }
                 Over::Displays(list) => {
-                    let (rows, at) = self.draw_displays(list, region.w, region.h);
+                    let (rows, at) = self.draw_displays(user, list, region.w, region.h);
                     lines(rows);
                     cursor = Some((region.x, region.y + at.unwrap_or(2).min(region.h.saturating_sub(1))));
                 }
-                Over::Copy(copy) => if let Some(window) = self.window(region.window) {
+                Over::Copy(copy) => if let Some(window) = self.window(region.window).filter(|window| self.may_see(user, window)) {
                     let (mut rows, at) = copy.draw(window, region.w, region.h);
                     for glyph in rows.iter_mut().flatten() { self.wear(glyph); }
                     lines(rows);

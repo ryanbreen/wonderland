@@ -455,8 +455,8 @@ impl Server {
         if let Some(client) = self.clients.get_mut(&id) {
             client.status = 0;
             if hangs_up { client.send(Kind::HangUp, b""); }
-            // The answers to the commands after this one still come.
-            if let Some(control) = client.control.as_mut().filter(|_| has_more) { return control.stop(); }
+            // The answers to the commands after this one still come, also to those of lines that came with this one.
+            if let Some(control) = client.control.as_mut().filter(|control| has_more || !control.lines.is_empty()) { return control.hear_no_more(); }
         }
         self.end_client(id, &message);
     }
@@ -470,8 +470,8 @@ impl Server {
         }
     }
 
-    /// The size for a window, by its own policy or another one. No client in control mode gets more than it wants for this
-    /// window alone, whatever the policy.
+    /// The size for a window, by its own policy or another one. No client in control mode whose size counts gets more than
+    /// it wants for this window alone, whatever the policy.
     pub fn wanted_size(&self, id: u32, policy: Option<&str>) -> Option<(usize, usize)> {
         let place = Place { window: Some(id), ..Place::default() };
         let policy = policy.unwrap_or_else(|| self.text(place, "window-size"));
@@ -483,13 +483,14 @@ impl Server {
         let size = |client: &Client| own(client).unwrap_or_else(|| self.window_size_of(client));
         let least = |a: (usize, usize), b: (usize, usize)| (a.0.min(b.0), a.1.min(b.1));
         let all = self.deciding().filter(sees).filter(counts);
+        let single = self.deciding().filter(sees).filter_map(own);
         let wanted = match policy {
             "manual" => self.windows.get(&id).map(|window| window.manual),
             "latest" => all.max_by_key(|client| client.used).map(size),
             "smallest" => all.map(size).reduce(least),
             _ => all.map(size).reduce(|a, b| (a.0.max(b.0), a.1.max(b.1))),
         };
-        self.clients.values().filter(sees).filter_map(own).chain(wanted).reduce(least)
+        single.chain(wanted).reduce(least)
     }
 
     /// Begin the time after which the status line of a client is drawn anew.

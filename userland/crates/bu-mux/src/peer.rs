@@ -1,6 +1,6 @@
 //! A client as the server hears it and speaks to it.
 use crate::{
-    direct::{Direct, Typed},
+    direct::{Direct, Partings, Typed},
     wire::{self, Fields, Frames, Kind},
 };
 use bu_sys::{events::{Interest, Poller}, Termios};
@@ -35,6 +35,8 @@ pub struct Peer {
     direct: Option<Direct>,
     /// What the client is to do once its terminal has shown all.
     later: Vec<u8>,
+    /// It was told to end. Nothing comes after that, and its terminal is not taken again.
+    ends: bool,
 }
 
 /// Give a client what it can take now.
@@ -52,7 +54,7 @@ fn push(mut to: &UnixStream, waiting: &mut VecDeque<u8>) -> io::Result<()> {
 }
 
 impl Peer {
-    pub fn new(stream: UnixStream) -> Self { Self { stream, frames: Frames::default(), waiting: VecDeque::new(), writes: false, unshown: 0, written: 0, missed: false, direct: None, later: Vec::new() } }
+    pub fn new(stream: UnixStream) -> Self { Self { stream, frames: Frames::default(), waiting: VecDeque::new(), writes: false, unshown: 0, written: 0, missed: false, direct: None, later: Vec::new(), ends: false } }
 
     /// Read once what it says. Before the greeting, a client of the server's own user can give its terminal with that, and
     /// this says how the server wants it.
@@ -78,8 +80,13 @@ impl Peer {
         }
     }
 
-    /// The client is there again after a stop or a lock.
-    pub fn is_back(&mut self) { if let Some(direct) = &mut self.direct { direct.take(); } }
+    /// The client is there again after a stop or a lock. The answer is whether the server goes on with its terminal: one that
+    /// was told to end meanwhile has yet to hear that.
+    pub fn is_back(&mut self) -> bool {
+        if self.ends { return false; }
+        if let Some(direct) = &mut self.direct { direct.take(); }
+        true
+    }
 
     /// The client says whether the terminal is as it was.
     pub fn returned(&mut self, body: &[u8]) {
@@ -87,15 +94,17 @@ impl Peer {
     }
 
     /// The client is gone.
-    pub fn close(self, poller: &mut Poller) {
+    pub fn close(self, poller: &mut Poller, partings: &mut Partings) {
         let _ = poller.remove(self.stream.as_fd());
-        if let Some(direct) = self.direct { direct.close(poller); }
+        if let Some(direct) = self.direct { direct.close(poller, partings); }
     }
 
     /// How many bytes wait for it.
     pub fn waiting(&self) -> usize { self.waiting.len() + self.later.len() + self.direct.as_ref().map_or(0, Direct::waiting) }
 
     pub fn send(&mut self, kind: Kind, body: &[u8]) {
+        if self.ends { return; }
+        self.ends = matches!(kind, Kind::Exit | Kind::Exec);
         if let Some(direct) = &mut self.direct {
             match kind {
                 Kind::Output => {

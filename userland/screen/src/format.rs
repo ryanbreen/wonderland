@@ -79,6 +79,8 @@ fn outside(mut look: Look) -> Look { if look.attrs & STANDS_OUT != 0 { look.attr
 #[derive(Clone, Copy)]
 pub struct Place {
     pub display: Option<Id>,
+    /// Who reads it, if that is not the user of the display.
+    pub user: Option<usize>,
     pub window: Option<Id>,
     /// The region has the focus, and shows a window in copy mode.
     pub focus: bool,
@@ -93,7 +95,7 @@ pub struct Place {
 }
 
 impl Place {
-    pub fn of(window: Option<Id>) -> Self { Self { display: None, window, focus: false, copies: false, width: None, base: Look::default(), inner: false, file: false } }
+    pub fn of(window: Option<Id>) -> Self { Self { display: None, user: None, window, focus: false, copies: false, width: None, base: Look::default(), inner: false, file: false } }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -173,7 +175,9 @@ pub fn glyphs(text: &str, look: Look) -> Vec<Glyph> {
 impl Line<'_> {
     fn put(&mut self, text: &str) { for c in text.chars() { if self.out.len() < MOST { cell::push(&mut self.out, bu_mux::text::seen(c), self.look); } } }
 
-    fn title<'a>(&self, window: &'a Window) -> &'a str { if self.place.file { &window.given_title } else { &window.title } }
+    fn user(&self) -> usize { self.place.user.or_else(|| Some(self.session.displays.get(&self.place.display?)?.user)).unwrap_or(0) }
+
+    fn title<'a>(&self, window: &'a Window) -> &'a str { if self.place.file { &window.given_title } else { self.session.title_for(self.user(), window) } }
 
     fn number(&mut self, number: i64, width: usize, zero: bool) { self.put(&if zero { format!("{number:0width$}") } else { format!("{number:width$}") }); }
 
@@ -276,7 +280,7 @@ impl Line<'_> {
                 Some('n') => match window { Some(window) => self.number(window.number.into(), width, false), None => self.put(&if width == 0 { "-".to_owned() } else { format!("{:>width$}", "--") }) },
                 Some('t') => if let Some(window) = window { self.put(self.title(window)); },
                 Some('f') => if let Some(window) = window { let flags = session.flags(window, &self.place); self.put(&flags); },
-                Some('h') => if let Some(window) = window.filter(|window| !window.hstatus.is_empty() && !self.place.inner && !self.place.file && self.out.len() < MOST) {
+                Some('h') => if let Some(window) = window.filter(|window| !window.hstatus.is_empty() && !self.place.inner && !self.place.file && self.out.len() < MOST && session.may_see(self.user(), window)) {
                     // It is there once: a status within itself would have no end.
                     let (inner, fresh) = session.expand(Place { inner: true, base: outside(self.look), width: None, ..self.place }, &window.hstatus);
                     self.out.extend(inner);

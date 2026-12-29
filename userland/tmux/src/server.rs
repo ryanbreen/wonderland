@@ -79,7 +79,8 @@ pub fn run(listener: UnixListener, path: &Path, files: Vec<String>, stays: bool)
     }
     server.save_history();
     // Whoever is still here could not put its terminal right, and nobody is left later who can.
-    for (_, client) in std::mem::take(&mut server.clients) { client.peer.close(&mut server.poller); }
+    for (_, client) in std::mem::take(&mut server.clients) { client.peer.close(&mut server.poller, &mut server.partings); }
+    std::mem::take(&mut server.partings).finish(&mut server.poller);
     log!("the server ends");
     Ok(())
 }
@@ -120,14 +121,14 @@ impl Server {
             channels: BTreeMap::new(), jobs: BTreeMap::new(), shown: BTreeMap::new(), wanted: Default::default(), told: Default::default(), timers: BTreeMap::new(), config_files: files,
             config_errors: Vec::new(), ready: false, read_config: false, history: BTreeMap::new(), count: 0,
             zone: bu_time::Zone::load(std::env::var("TZ").ok().as_deref()).unwrap_or_else(|_| bu_time::Zone::utc()),
-            names: bu_time::Times::current(), leaving: false, leaves_at: None, user: (uid, name), host, sizes_due: false, buffer: Vec::new(), served: false, held: Vec::new(), read_history: false, access: BTreeMap::new(), readings: BTreeMap::new(), answers: VecDeque::new(), buffers_made: 0,
+            names: bu_time::Times::current(), leaving: false, leaves_at: None, partings: Default::default(), user: (uid, name), host, sizes_due: false, buffer: Vec::new(), served: false, held: Vec::new(), read_history: false, access: BTreeMap::new(), readings: BTreeMap::new(), answers: VecDeque::new(), buffers_made: 0,
         }
     }
 
     /// Whether nothing is left for which the server should be there.
     fn is_over(&mut self) -> bool {
-        // What a pane wrote last goes to its pipe first.
-        let gives = self.jobs.values().any(|job| job.closes && !job.waiting.is_empty());
+        // What a pane wrote last goes to its pipe first, and what puts a terminal right to that.
+        let gives = !self.partings.is_empty() || self.jobs.values().any(|job| job.closes && !job.waiting.is_empty());
         if self.leaving { return self.clients.is_empty() && !gives || self.leaves_at.is_some_and(|time| time <= Instant::now()); }
         if !self.ready || !self.clients.is_empty() && !self.clients.values().all(|client| client.ending) { return false; }
         if self.queues.values().any(|queue| !queue.items.is_empty() || queue.waiting.is_some()) { return false; }
@@ -154,6 +155,7 @@ impl Server {
             self.leave(OWN);
         }
         self.tell_sizes();
+        self.partings.flush(&mut self.poller);
         let mut gone = Vec::new();
         let mut draws = true;
         while draws {
@@ -289,9 +291,8 @@ impl Server {
                 Kind::DataEnd => {
                     if client.input.is_some() { self.input_data(id, &body, true); } else if client.session.is_some() { self.end_client(id, "[lost tty]"); }
                 }
-                Kind::Back => {
+                Kind::Back => if client.peer.is_back() {
                     (client.stopped, client.locked, client.dirty) = (false, false, true);
-                    client.peer.is_back();
                     client.enter_terminal();
                     self.sizes_due = true;
                 }
@@ -389,7 +390,8 @@ impl Server {
         let Some(mut client) = self.clients.remove(&id) else { return };
         log!("client {id} is gone");
         client.leave_terminal();
-        client.peer.close(&mut self.poller);
+        client.peer.close(&mut self.poller, &mut self.partings);
+        if !self.partings.is_empty() { self.after(bu_mux::direct::PARTING, Timer::Nothing); }
         self.queues.remove(&id);
         self.waiters.retain(|_, waiter| waiter.queue != id);
         self.forget_waiting(id);

@@ -107,7 +107,7 @@ impl Session {
             users: vec![User::new(&name, escape)], settings, binds: BTreeMap::from([(String::new(), crate::keys::usual_binds(escape))]), maps: crate::keys::usual_maps(), maps_version: 0,
             registers: BTreeMap::new(), layouts: Vec::new(), layout_last: None, backticks: BTreeMap::new(), digraphs: BTreeMap::new(), environment, folder, timers: BTreeMap::new(), count: 0, nested: 0,
             zone: bu_time::Zone::load(std::env::var("TZ").ok().as_deref()).unwrap_or_else(|_| bu_time::Zone::utc()), names: bu_time::Times::current(),
-            leaving: false, leaves_at: None, ready: false, first: None, first_until: Instant::now() + FIRST, unheard: Vec::new(), closing: Vec::new(), lost: Vec::new(), untold: Vec::new(), buffer: Vec::new(), asleep: None, load: Default::default(), current: None, previous: None, parted: None, typed_lines: Vec::new(),
+            leaving: false, leaves_at: None, partings: Default::default(), ready: false, first: None, first_until: Instant::now() + FIRST, unheard: Vec::new(), closing: Vec::new(), lost: Vec::new(), untold: Vec::new(), buffer: Vec::new(), asleep: None, load: Default::default(), current: None, previous: None, parted: None, typed_lines: Vec::new(),
             tty: String::new(), start,
         }
     }
@@ -150,7 +150,7 @@ impl Session {
 
     /// Whether nothing is left for which the server should be there.
     fn is_over(&mut self) -> bool {
-        if self.leaving { return self.displays.is_empty() && self.visitors.is_empty() || self.leaves_at.is_some_and(|time| time <= Instant::now()); }
+        if self.leaving { return self.displays.is_empty() && self.visitors.is_empty() && self.partings.is_empty() || self.leaves_at.is_some_and(|time| time <= Instant::now()); }
         if self.ready || self.asleep.is_some() { return false; }
         // The client that started it went away before there was a session, or never came.
         self.first.map_or_else(|| self.first_until <= Instant::now(), |first| !self.displays.contains_key(&first) && !self.visitors.contains_key(&first))
@@ -159,6 +159,7 @@ impl Session {
     /// Do all that can be done now, and show it.
     fn settle(&mut self) {
         if self.ready && !self.leaving && self.windows.is_empty() { self.leave(); }
+        self.partings.flush(&mut self.poller);
         let mut gone = Vec::new();
         let mut draws = true;
         while draws {
@@ -202,8 +203,9 @@ impl Session {
         let ids: Vec<u32> = self.backticks.keys().copied().collect();
         for id in ids { self.remove_backtick(id); }
         // Whoever is still here could not put its terminal right, and nobody is left later who can.
-        for (_, display) in std::mem::take(&mut self.displays) { display.peer.close(&mut self.poller); }
+        for (_, display) in std::mem::take(&mut self.displays) { display.peer.close(&mut self.poller, &mut self.partings); }
         let _ = std::fs::remove_file(&self.socket);
+        std::mem::take(&mut self.partings).finish(&mut self.poller);
     }
 
     fn handle(&mut self, event: &Event) {
@@ -307,7 +309,7 @@ impl Session {
     }
 
     fn lose(&mut self, id: Id) {
-        if let Some(visitor) = self.visitors.remove(&id) { visitor.peer.close(&mut self.poller); } else { self.lose_display(id); }
+        if let Some(visitor) = self.visitors.remove(&id) { visitor.peer.close(&mut self.poller, &mut self.partings); } else { self.lose_display(id); }
     }
 
     /// Let a client go with a status and a message.

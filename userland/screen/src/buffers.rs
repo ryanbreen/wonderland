@@ -165,6 +165,7 @@ impl Session {
     pub fn hard_copy(&mut self, context: &Context, words: &[String]) {
         let (all, words) = match words { [first, rest @ ..] if first == "-h" => (true, rest), words => (false, words) };
         if words.len() > 1 { return self.complain(context, "hardcopy: -h or a file expected"); }
+        if context.window.is_some_and(|window| self.is_hidden_from(context, window)) { return; }
         let Some(window) = self.window(context.window) else { return };
         let mut bytes = text::to_bytes(&self.window_text(window, all));
         let line = format!(">{}<\n", "=".repeat(window.vt.size().0.saturating_sub(2)));

@@ -50,6 +50,9 @@ fn a_terminal_is_as_before_at_every_end_of_a_client() {
         scene("stopped, then killed", &[Client(signal::SIGSTOP), Client(signal::SIGKILL)]),
         scene("stopped, detached by another, then killed", &[Client(signal::SIGSTOP), Other(&["-d", "a"]), Wait(200), Client(signal::SIGKILL)]),
         scene("suspended, then killed", &[Keys(b"\x01z"), Before(true), Client(signal::SIGKILL)]),
+        scene("suspended, detached by another, then resumed", &[Keys(b"\x01z"), Before(true), Last, Other(&["-d", "a"]), Wait(100), Client(signal::SIGCONT), Wait(200)]),
+        // What puts the terminal right waits until it is taken.
+        scene("full, then killed", &[Full, Client(signal::SIGKILL), Wait(300)]),
         scene("suspended, resumed, then killed", &[Keys(b"\x01z"), Before(true), Client(signal::SIGCONT), Before(false), Client(signal::SIGKILL)]),
         scene("suspended, resumed, and the server killed", &[Keys(b"\x01z"), Before(true), Client(signal::SIGCONT), Before(false), Server(signal::SIGKILL)]),
         // The program of `LOCKPRG` is not there, so screen has a key made up, and reads that with the modes of its own.

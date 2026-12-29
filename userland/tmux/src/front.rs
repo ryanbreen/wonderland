@@ -270,8 +270,9 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             }
         }
     };
-    // Debian's tmux has the same socket, and its server ends, with every session in it, when it hears something
-    // that it does not know.
+    // Only a socket that is named by hand can be one of another user.
+    if own.path.is_none() && !front::is_server_of(&stream, bu_sys::user_ids().0) { return fail(&format!("the server on {} is another user's: name it with -S if it is the one you want", path.display())); }
+    // Debian's tmux has the same socket and another protocol. So the server speaks first, and one that does not is left alone.
     let frames = match front::meet(&stream, wire::GREETING) {
         Ok(Some(frames)) => {
             log!("the server answers");

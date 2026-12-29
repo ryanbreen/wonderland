@@ -11,7 +11,7 @@ use std::{
     process::{Command, Stdio},
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc,
+        Arc, Mutex,
     },
     time::{Duration, Instant},
 };
@@ -28,6 +28,10 @@ pub enum Step {
     Before(bool),
     /// Time for something that cannot be seen from outside.
     Wait(u64),
+    /// From now on the terminal takes no output, until the last step is done.
+    Full,
+    /// Nobody takes the terminal after this.
+    Last,
 }
 use Step::*;
 
@@ -71,6 +75,33 @@ pub fn wait_for(what: impl Fn() -> bool) -> bool {
     false
 }
 
+/// What a terminal got, and whether it takes more.
+#[derive(Default)]
+struct Output { bytes: Mutex<Vec<u8>>, waits: AtomicBool, last: Mutex<Option<usize>> }
+
+impl Output {
+    /// Each switch of a mode, as `?1049h` says it.
+    fn switches(&self) -> Vec<(String, bool)> {
+        let bytes = self.bytes.lock().unwrap();
+        let text = String::from_utf8_lossy(&bytes);
+        let mut all = Vec::new();
+        for part in text.split("\x1b[?").skip(1) {
+            let end = part.find(|c: char| !c.is_ascii_digit() && c != ';').unwrap_or(part.len());
+            if !part[end..].starts_with(['h', 'l']) { continue; }
+            all.extend(part[..end].split(';').map(|mode| (mode.to_owned(), part[end..].starts_with('h'))));
+        }
+        all
+    }
+
+    fn times_taken(&self) -> usize { self.switches().iter().filter(|(mode, on)| *on && mode == "1049").count() }
+
+    /// The modes that a shell would find on: the other screen, the mouse, the focus, and pastes in brackets.
+    fn left_on(&self) -> Vec<&'static str> {
+        let all = self.switches();
+        ["1049", "1000", "1002", "1003", "1004", "1005", "1006", "2004"].into_iter().filter(|mode| all.iter().rfind(|(own, _)| own == mode).is_some_and(|(_, on)| *on)).collect()
+    }
+}
+
 fn modes(terminal: &File) -> Termios { bu_sys::terminal_attributes(terminal.as_fd()).unwrap() }
 
 /// Write until nothing more fits.
@@ -100,12 +131,13 @@ pub fn play(program: &Program, scene: &Scene) -> Result<(), String> {
     let (mut master, slave) = (File::from(master), File::from(slave));
     bu_sys::terminal::set_window_size(master.as_fd(), &Winsize { ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0 }).unwrap();
     let before = modes(&slave);
-    let is_slow = Arc::new(AtomicBool::new(scene.slow));
-    let (mut from, waits) = (master.try_clone().unwrap(), is_slow.clone());
+    let output = Arc::new(Output { waits: AtomicBool::new(scene.slow), ..Output::default() });
+    let (mut from, own) = (master.try_clone().unwrap(), output.clone());
     std::thread::spawn(move || {
         let mut buffer = [0; 4096];
         loop {
-            if waits.load(Ordering::SeqCst) { std::thread::sleep(Duration::from_millis(5)); } else if !matches!(from.read(&mut buffer), Ok(1..)) { return; }
+            if own.waits.load(Ordering::SeqCst) { std::thread::sleep(Duration::from_millis(5)); continue; }
+            match from.read(&mut buffer) { Ok(count @ 1..) => own.bytes.lock().unwrap().extend(&buffer[..count]), _ => return }
         }
     });
     if scene.slow { fill(&slave); }
@@ -117,14 +149,17 @@ pub fn play(program: &Program, scene: &Scene) -> Result<(), String> {
     child.current_dir(&folder).stdin(slave.try_clone().unwrap()).stdout(slave.try_clone().unwrap()).stderr(slave.try_clone().unwrap());
     bu_sys::launch::new_session(&mut child, true);
     let mut child = child.spawn().unwrap();
-    let result = through(program, scene, &folder, &mut master, &slave, before);
-    is_slow.store(false, Ordering::SeqCst);
+    let result = through(program, scene, &folder, &mut master, (&slave, before), &output);
+    output.waits.store(false, Ordering::SeqCst);
     let result = result.and_then(|()| {
         if !wait_for(|| folder.join("end").exists()) { return Err("the client is still there".to_owned()); }
         let is_back = wait_for(|| modes(&slave) == before);
         // Whoever comes later must not change it again.
         std::thread::sleep(Duration::from_millis(50));
-        if is_back && modes(&slave) == before { Ok(()) } else { Err("the terminal is not as it was".to_owned()) }
+        if !is_back || modes(&slave) != before { return Err("the terminal is not as it was".to_owned()); }
+        if !wait_for(|| output.left_on().is_empty()) { return Err(format!("the terminal still has {:?}", output.left_on())); }
+        if output.last.lock().unwrap().is_some_and(|count| count != output.times_taken()) { return Err("the terminal was taken again".to_owned()); }
+        Ok(())
     });
     let left = client_of(&folder).filter(|_| !folder.join("end").exists());
     if let Some(client) = left { let _ = signal::kill(client, signal::SIGKILL); }
@@ -139,7 +174,7 @@ pub fn play(program: &Program, scene: &Scene) -> Result<(), String> {
 
 fn client_of(folder: &Path) -> Option<i32> { fs::read_to_string(folder.join("pid")).ok()?.trim().parse().ok() }
 
-fn through(program: &Program, scene: &Scene, folder: &Path, master: &mut File, slave: &File, before: Termios) -> Result<(), String> {
+fn through(program: &Program, scene: &Scene, folder: &Path, master: &mut File, (slave, before): (&File, Termios), output: &Output) -> Result<(), String> {
     if !wait_for(|| modes(slave) != before) { return Err("the terminal was never taken".to_owned()); }
     // The keys have to be bound, and the signals to be waited for.
     std::thread::sleep(Duration::from_millis(if scene.slow { 20 } else { 200 }));
@@ -154,6 +189,11 @@ fn through(program: &Program, scene: &Scene, folder: &Path, master: &mut File, s
             Other(words) => run(program, folder, words),
             Before(is_before) => if !wait_for(|| (modes(slave) == before) == is_before) { return Err(format!("nothing happened at step {at}")); },
             Wait(time) => std::thread::sleep(Duration::from_millis(time)),
+            Full => {
+                output.waits.store(true, Ordering::SeqCst);
+                fill(slave);
+            }
+            Last => *output.last.lock().unwrap() = Some(output.times_taken()),
         }
     }
     Ok(())

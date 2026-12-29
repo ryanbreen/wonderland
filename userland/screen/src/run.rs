@@ -143,6 +143,14 @@ impl Session {
         false
     }
 
+    /// Whether someone may not see a window, and hears of that.
+    pub fn is_hidden_from(&mut self, context: &Context, id: Id) -> bool {
+        let Some(window) = self.windows.get(&id).filter(|window| !self.may_see(context.user, window)) else { return false };
+        let text = format!("window {}: read permission denied (user {})", window.number, self.users[context.user].name);
+        self.refuse(context, &text);
+        true
+    }
+
     /// Run a command, after a look at whether it can be run now.
     pub fn run(&mut self, context: &Context, name: &str, words: &[String]) {
         let Some(&(name, counts, needs)) = table::find(name) else { return };
@@ -265,6 +273,7 @@ impl Session {
             "log" => {
                 let wants = match word { None => window!().log.is_none(), Some(word) => match parse::switch(word) { Some(on) => on, None => { let logs = window!().log.is_some(); self.say(context, if logs { "You are already logging." } else { "You are not logging." }); return true } } };
                 if wants {
+                    if self.is_hidden_from(context, id) { return true; }
                     match self.start_log(id) { Some(Ok(message)) => self.report(context, &message), Some(Err(message)) => self.say(context, &message), None => self.report(context, "You are already logging.") }
                 } else {
                     let name = window!().log.as_ref().map(|log| log.name.clone());
@@ -277,7 +286,8 @@ impl Session {
                 let now = switch!(window!().monitor);
                 let window = window!();
                 (window.monitor, window.active) = (now, false);
-                let which = format!("Window {} ({})", window.number, window.title);
+                let number = window.number;
+                let which = format!("Window {number} ({})", self.title_of(context, id));
                 self.report(context, &if now { format!("{which} is now being monitored for all activity.") } else { format!("{which} is no longer being monitored for activity.") });
             }
             "silence" => {
@@ -330,8 +340,8 @@ impl Session {
                 }
             }
             "title" => match word {
-                None if context.asker.is_some() => { let title = window!().title.clone(); self.say(context, &title); }
-                None => { let title = window!().title.clone(); if let Some(display) = context.display { self.ask(display, "Set window's title to: ", Ask::Word(Action { name: "title", words: Vec::new() }), &title); } }
+                None if context.asker.is_some() => { let title = self.title_of(context, id).to_owned(); self.say(context, &title); }
+                None => { let title = self.title_of(context, id).to_owned(); if let Some(display) = context.display { self.ask(display, "Set window's title to: ", Ask::Word(Action { name: "title", words: Vec::new() }), &title); } }
                 Some(title) => { let window = window!(); window.title = crate::windows::without_controls(title); window.given_title.clone_from(&window.title); self.redraw_all(); }
             },
             "wrap" => { let now = switch!(window!().vt.autowrap()); window!().vt.set_autowrap(now); self.note(context, &on(now, "wrap")); }
@@ -355,7 +365,7 @@ impl Session {
     fn group_text(&self, id: Id) -> String { self.windows.get(&id).and_then(|window| self.window(window.group)).map_or("window belongs to no group".to_owned(), |group| format!("window group is {} ({})", group.number, group.title)) }
 
     fn set_number(&mut self, context: &Context, id: Id, word: Option<&String>) {
-        let Some((own, title)) = self.windows.get(&id).map(|window| (window.number, window.title.clone())) else { return };
+        let Some((own, title)) = self.windows.get(&id).map(|window| (window.number, self.title_of(context, id).to_owned())) else { return };
         let Some(word) = word else {
             // A script that asks for the number wants nothing but that.
             return self.say(context, &format!("{}{own} ({title}){}", if context.asker.is_some() { "" } else { "This is window " }, if context.asker.is_some() { "" } else { "." }));
@@ -394,8 +404,7 @@ impl Session {
         }
         let encoding = window.encoding.name();
         if !encoding.is_empty() { out.push(' '); out.push_str(encoding); }
-        let _ = context;
-        format!("{out} {}({})", window.number, window.title)
+        format!("{out} {}({})", window.number, self.title_of(context, id))
     }
 
     fn kill(&mut self, context: &Context, id: Id) {
@@ -405,7 +414,7 @@ impl Session {
         }
         if self.windows.get(&id).is_some_and(|window| window.exec.is_some()) { self.close_exec(id); return self.say(context, "Filter removed."); }
         if !self.may_write(context) { return; }
-        let killed = self.windows.get(&id).map(|window| format!("Window {} ({}) killed.", window.number, window.title));
+        let killed = self.windows.get(&id).map(|window| format!("Window {} ({}) killed.", window.number, self.title_of(context, id)));
         self.close_window(id);
         if let Some((display, killed)) = context.display.zip(killed) { self.tell(display, &killed); }
     }
@@ -784,7 +793,7 @@ impl Session {
                 Some(".") => {}
                 Some(name) => match self.window_named(name) {
                     Some(window) if context.display.and_then(|id| self.displays.get(&id)).is_some_and(|display| display.window() == Some(window)) => {
-                        let text = self.windows.get(&window).map(|window| format!("This IS window {} ({}).", window.number, window.title)).unwrap_or_default();
+                        let text = self.windows.get(&window).map(|window| format!("This IS window {} ({}).", window.number, self.title_of(context, window.id))).unwrap_or_default();
                         self.report(context, &text);
                     }
                     Some(window) => self.pick(context, Some(window)),
@@ -834,7 +843,14 @@ impl Session {
     /// A complaint of the system, without the command.
     fn complain_plainly(&mut self, context: &Context, text: &str) { self.say_with(context, text, 1); }
 
-    fn place(&self, context: &Context) -> Place { Place { display: context.display, focus: true, ..Place::of(context.window) } }
+    /// Who reads what a command says.
+    fn reader(&self, context: &Context) -> usize {
+        context.display.filter(|_| context.asker.is_none()).and_then(|id| self.displays.get(&id)).map_or(context.user, |display| display.user)
+    }
+
+    fn title_of(&self, context: &Context, id: Id) -> &str { self.windows.get(&id).map_or("", |window| self.title_for(self.reader(context), window)) }
+
+    fn place(&self, context: &Context) -> Place { Place { display: context.display, user: Some(self.reader(context)), focus: true, ..Place::of(context.window) } }
 
     fn windows_text(&self, context: &Context, string: Option<&str>) -> String {
         let string = string.unwrap_or("%Lw");

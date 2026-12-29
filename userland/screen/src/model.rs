@@ -380,6 +380,7 @@ pub struct Session {
     pub names: bu_time::Times,
     pub leaving: bool,
     pub leaves_at: Option<Instant>,
+    pub partings: bu_mux::direct::Partings,
     /// The configuration was read, and windows are there.
     pub ready: bool,
     /// The client that started the session, and until when it is waited for.

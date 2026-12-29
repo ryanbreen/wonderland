@@ -141,6 +141,9 @@ impl Client {
         self.peer.send(kind, body);
     }
 
+    /// How much waits for it that it has not read, on its way and in control mode before that.
+    pub fn behind(&self) -> usize { self.peer.waiting() + self.control.as_ref().map_or(0, |control| control.behind()) }
+
     /// Text for its standard output.
     pub fn print(&mut self, text: &[u8]) { match &mut self.control { Some(control) => control.say(text), None => self.peer.print(text) } }
 

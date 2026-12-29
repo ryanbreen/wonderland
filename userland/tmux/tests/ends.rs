@@ -38,6 +38,9 @@ fn a_terminal_is_as_before_at_every_end_of_a_client() {
         scene("stopped, detached by another, then killed", &[Client(signal::SIGSTOP), Other(&["detach-client", "-s", "a"]), Wait(200), Client(signal::SIGKILL)]),
         scene("stopped, and the server ends", &[Client(signal::SIGSTOP), Other(&["set-option", "-g", "exit-empty", "off"]), Server(signal::SIGTERM), Before(true), Client(signal::SIGCONT)]),
         scene("suspended, then killed", &[Keys(b"\x02\x1a"), Before(true), Client(signal::SIGKILL)]),
+        scene("suspended, detached by another, then resumed", &[Keys(b"\x02\x1a"), Before(true), Last, Other(&["detach-client", "-s", "a"]), Wait(100), Client(signal::SIGCONT), Wait(200)]),
+        // What puts the terminal right waits until it is taken.
+        scene("full, then killed", &[Full, Client(signal::SIGKILL), Wait(300)]),
         scene("suspended, resumed, then killed", &[Keys(b"\x02\x1a"), Before(true), Client(signal::SIGCONT), Before(false), Client(signal::SIGKILL)]),
         scene("suspended, resumed, and the server killed", &[Keys(b"\x02\x1a"), Before(true), Client(signal::SIGCONT), Before(false), Server(signal::SIGKILL)]),
         scene("locked, then the server killed", &[Other(&["set-option", "-g", "lock-command", "sleep 0.5"]), Other(&["lock-server"]), Before(true), Server(signal::SIGKILL)]),
