@@ -386,10 +386,12 @@ impl<'a> Place<'a> {
         ok
     }
     pub fn set_time(&mut self, name: &[u8], file: &File, extra: &Extra, look: &Look) -> bool {
-        if file.is_link() && self.o.omit_link_times {
+        // With --fake-super the original does not count links for --omit-link-times here.
+        let late = file.is_link() && self.o.omit_link_times;
+        if late && !(self.o.fake_super && self.o.times) {
             return true;
         }
-        let time = self.keeps_time(file) && (file.time, file.nanos) != (look.time, look.nanos);
+        let time = (late || self.keeps_time(file)) && (file.time, file.nanos) != (look.time, look.nanos);
         let atime = self.o.atimes > 0 && !file.is_folder() && extra.atime != look.atime;
         if !time && !atime {
             return true;

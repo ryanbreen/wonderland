@@ -1129,8 +1129,8 @@ impl Generator<'_> {
             self.place.set(&here, file, extra, &found.look, mode, true, None);
         }
         self.tell(index, name, file, extra, flags, linked)?;
-        // A link that is there already is no reason to remove its source.
-        if !file.is_link() || !matches!(o.other, Some(Other::Compare | Other::Link)) {
+        // The original removes only the source of a plain file that is in the other folder already.
+        if file.is_file() || !matches!(o.other, Some(Other::Compare | Other::Link)) {
             self.success(index, name);
         }
         Ok(true)

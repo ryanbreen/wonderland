@@ -344,9 +344,14 @@ impl Files {
             if !file.has(mark::DOUBLE) {
                 first = i;
             } else if file.is_folder() && self.items[first].is_folder() && self.name(file) == self.name(&self.items[first]) {
+                const WAY: u16 = mark::TOP | mark::EMPTY;
                 let marks = file.marks;
                 let first = &mut self.items[first].marks;
-                *first = (*first | marks & mark::TOP) & (marks | !mark::EMPTY);
+                *first = match (*first & WAY == WAY, marks & WAY == WAY) {
+                    (true, false) => *first & !WAY | marks & WAY,
+                    (false, true) => *first,
+                    _ => (*first | marks & mark::TOP) & (marks | !mark::EMPTY),
+                };
             }
         }
     }
