@@ -3,9 +3,9 @@
 # scripts/debian-stable.tsv. Runs while the image is built.
 set -eu
 
-# Two packages of the table cannot be installed beside another one of it. install.py unpacks them
-# without installing them, for the names in brackets: cronie beside cron (crond and cronnext), and
-# iputils-ping beside inetutils-ping (ping6). sudo-ldap is sudo once more, and publicsuffix is data.
+# cronie cannot be installed beside cron. install.py unpacks it without installing it, for crond and
+# cronnext. inetutils-ping and inetutils-traceroute have another ping and traceroute than the ones
+# that ours follow, sudo-ldap is sudo once more, and publicsuffix is data.
 awk -F '\t' '
-    $1 == "package" && $3 !~ /^(cronie|iputils-ping|sudo-ldap|publicsuffix)$/ { print $3 }
+    $1 == "package" && $3 !~ /^(cronie|inetutils-ping|inetutils-traceroute|sudo-ldap|publicsuffix)$/ { print $3 }
 ' "$1"

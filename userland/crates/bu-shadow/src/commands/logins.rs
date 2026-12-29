@@ -124,7 +124,8 @@ impl Log {
         format!("{name}: {}", ioerr(why)).into()
     }
 }
-fn logfile(root: &Path, option: Option<&[u8]>, default: &str) -> Result<Option<Log>> {
+/// Where a log is below the root, and the name to use for it in a message.
+fn place(root: &Path, option: Option<&[u8]>, default: &str) -> Result<(PathBuf, String)> {
     let value = option.map(path).unwrap_or_else(|| Path::new(default));
     if value
         .components()
@@ -137,7 +138,29 @@ fn logfile(root: &Path, option: Option<&[u8]>, default: &str) -> Result<Option<L
     } else {
         value.to_path_buf()
     };
-    let name = shown(value.as_os_str().as_bytes()).to_string();
+    Ok((file, shown(value.as_os_str().as_bytes()).to_string()))
+}
+/// The last logins of the database that lastlog2 keeps, by the name of the account.
+fn last_logins(root: &Path, option: Option<&[u8]>) -> Result<HashMap<Vec<u8>, ut::LastLogin>> {
+    let (file, name) = place(root, option, "/var/lib/lastlog/lastlog2.db")?;
+    let mut found = HashMap::new();
+    let read = bu_sqlite::Database::open(&file).and_then(|base| {
+        base.rows("Lastlog2", &["Name", "Time", "TTY", "RemoteHost"], |mut row| {
+            let host = row.remove(3).into_text();
+            let line = row.remove(2).into_text();
+            let seconds = row[1].integer().unwrap_or(0);
+            found.insert(row.remove(0).into_text(), ut::LastLogin { seconds, line, host });
+            Ok(())
+        })
+    });
+    match read {
+        Ok(_) => Ok(found),
+        Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::PermissionDenied) => Ok(found),
+        Err(e) => Err(Log::wrong(&name, e)),
+    }
+}
+fn logfile(root: &Path, option: Option<&[u8]>, default: &str) -> Result<Option<Log>> {
+    let (file, name) = place(root, option, default)?;
     match ut::log(file, &mut ut::Terminals::new()).map(|log| log.file) {
         Ok(file) if file.metadata().is_ok_and(|m| m.is_dir()) => {
             Err(Log::wrong(&name, io::ErrorKind::IsADirectory.into()))
@@ -516,6 +539,7 @@ pub(super) fn run(root: &Path, a: &Args) -> Result<()> {
         },
         true,
     )?;
+    let recorded = if last { last_logins(root, a.get("lastlog2-file"))? } else { HashMap::new() };
     let mut indexed = if last {
         logfile(root, a.get("lastlog-file"), ut::LASTLOG)?
     } else {
@@ -600,7 +624,9 @@ pub(super) fn run(root: &Path, a: &Args) -> Result<()> {
         let hist = success.get(login);
         let fail = failed.get(login);
         refused |= fail.is_some();
-        let entry = if let Some(Log { file, name }) = &mut indexed {
+        let entry = if let Some(login) = recorded.get(login) {
+            login.clone()
+        } else if let Some(Log { file, name }) = &mut indexed {
             ut::LastLogin::load(file, uid).map_err(|e| Log::wrong(name, e))?
         } else {
             Default::default()

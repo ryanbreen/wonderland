@@ -1,1 +1,1 @@
-{prog}: option value too big: 70000
+{prog}: invalid -s value: '65508': out of range: 0 <= value <= 65507

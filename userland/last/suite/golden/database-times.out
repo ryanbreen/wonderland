@@ -1,0 +1,4 @@
+averylon pts/1        a.very.long.host  -  
+beta     pts/0        host.example      -  (1+03:46)
+alpha    tty1                           -   (00:59)
+reboot   system boot  6.12.57+deb13-ar  -  (1+00:00)

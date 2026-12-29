@@ -1,0 +1,6 @@
+PING 127.0.0.1 (127.0.0.1) 7(35) bytes of data.
+15 bytes from 127.0.0.1: icmp_seq=1 ttl=64
+
+--- 127.0.0.1 ping statistics ---
+1 packets transmitted, 1 received, 0% packet loss, time {time}ms
+

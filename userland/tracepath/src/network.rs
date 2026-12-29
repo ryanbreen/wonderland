@@ -201,8 +201,8 @@ mod reports {
     impl Reports {
         pub fn new(six: bool) -> io::Result<Self> {
             if six {
-                let socket = Socket::open(false)
-                    .or_else(|_| Socket::open(true))
+                let socket = Socket::open(true, false)
+                    .or_else(|_| Socket::open(true, true))
                     .map_err(|(error, _)| error)?;
                 socket.request_details();
                 return Ok(Self::V6(socket));
@@ -231,7 +231,7 @@ mod reports {
                     Self::V6(socket) => socket.receive(&mut data).map(|message| {
                         (
                             message.size,
-                            message.from.map(|from| IpAddr::from(*from.ip())),
+                            message.from.map(|from| from.ip()),
                             message.hops,
                         )
                     }),
