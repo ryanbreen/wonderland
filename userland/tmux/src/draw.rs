@@ -13,7 +13,7 @@ use crate::{
 use std::collections::BTreeMap;
 
 /// The part of a window that a client shows.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct View {
     pub bigger: bool,
     pub x: usize,
@@ -22,6 +22,34 @@ pub struct View {
     pub h: usize,
     /// The first row for the window on the terminal.
     pub top: usize,
+}
+
+/// What the last frame of a client came from. Most frames change a row or two, and only those are made anew then.
+pub struct Seen {
+    view: View,
+    panes: Vec<SeenPane>,
+}
+
+struct SeenPane {
+    id: u32,
+    x: usize,
+    y: usize,
+    size: (usize, usize),
+    /// What a cell without a look of its own has.
+    base: Look,
+    colours: BTreeMap<u8, Colour>,
+    own: [Option<libvt::Color>; 2],
+    reversed: bool,
+    rares: usize,
+    cells: Vec<libvt::Cell>,
+}
+
+impl SeenPane {
+    /// All of a pane but its text is as it was. That holds for a list of rare looks that did not begin anew.
+    fn is_of(&self, pane: &Pane) -> bool {
+        let is_simple = pane.modes.is_empty() && !pane.vt.has_changed_colors();
+        is_simple && (self.x, self.y, self.size) == (pane.x, pane.y, pane.size()) && self.own == pane.vt.own_colors() && self.reversed == pane.vt.reversed() && self.rares <= pane.vt.rare_count()
+    }
 }
 
 pub const UP: usize = 1;
@@ -79,17 +107,91 @@ impl Server {
 
     /// Bring the terminal of a client up to date.
     pub fn draw(&mut self, id: u32) {
-        if self.clients.get(&id).is_some_and(|client| client.dirty || client.status_time != now()) { self.status_lines(id); }
-        if let Some(client) = self.clients.get_mut(&id) { (client.dirty, client.has_output) = (false, false); }
+        let Some(client) = self.clients.get_mut(&id) else { return };
+        // All that is not text of a pane is looked at again once a second at least.
+        let is_new = std::mem::take(&mut client.dirty) || client.status_time != now();
+        client.has_output = false;
+        let seen = client.seen.take();
+        if !is_new && seen.is_some_and(|seen| self.draw_changes(id, seen).is_some()) { return; }
+        if is_new { self.status_lines(id); }
+        if let Some(client) = self.clients.get_mut(&id) { client.dirty = false; }
         if let Some(window) = self.current_of(id).window { self.refresh_choosers(window); }
         let spare = self.clients.get_mut(&id).map(|client| std::mem::take(&mut client.spare)).unwrap_or_default();
         let Some(screen) = self.picture(id, spare) else { return };
+        let seen = self.seen(id, &screen);
         let Some(client) = self.clients.get_mut(&id) else { return };
-        let mut bytes = terminal::update(&client.terminal, client.screen.as_mut(), &screen);
+        let mut bytes = terminal::update(&client.terminal, client.screen.as_mut(), &screen, None);
         if std::mem::take(&mut client.is_new) { bytes.extend_from_slice(client.terminal.questions()); }
-        if let Some(before) = client.screen.replace(screen) { client.spare = before.cells; }
+        client.spare = client.screen.take().map(|before| before.cells).unwrap_or_default();
+        if seen.is_some() { client.spare.clone_from(&screen.cells); }
+        (client.screen, client.seen) = (Some(screen), seen);
         if std::mem::take(&mut client.rings) { bytes.push(b'\x07'); }
         if !bytes.is_empty() { client.send(crate::wire::Kind::Output, &bytes); }
+    }
+
+    /// Keep what a frame came from, if the next one can be made of it: nothing but text of panes is on it.
+    fn seen(&self, id: u32, screen: &Screen) -> Option<Seen> {
+        let client = self.clients.get(&id)?;
+        let target = self.current_of(id);
+        let window = self.windows.get(&target.window?)?;
+        if client.overlay.is_some() || client.prompt.is_some() || client.message.is_some() || !screen.links.is_empty() || screen.cells.is_empty() { return None; }
+        let mut shown = Vec::new();
+        cells(&window.layout, &mut |pane, _| shown.push(pane));
+        let panes = shown.into_iter().map(|pane_id| {
+            let pane = self.panes.get(&pane_id).filter(|pane| pane.modes.is_empty() && !pane.vt.has_changed_colors())?;
+            let (w, h) = pane.size();
+            let mut cells = Vec::with_capacity(w * h);
+            for y in 0..h { cells.extend_from_slice(pane.row(y)); }
+            let base = self.base_of(pane, &Context { client: Some(id), ..Context::of(Target { pane: Some(pane_id), ..target }) });
+            Some(SeenPane { id: pane_id, x: pane.x, y: pane.y, size: (w, h), base, colours: self.colours_of(pane), own: pane.vt.own_colors(), reversed: pane.vt.reversed(), rares: pane.vt.rare_count(), cells })
+        });
+        Some(Seen { view: self.view(id)?, panes: panes.collect::<Option<_>>()? })
+    }
+
+    /// Draw the rows of panes that have another text than in the last frame, if nothing else can have changed.
+    /// Without an answer nothing was drawn. Then, and only then, what was seen is of no use any more.
+    fn draw_changes(&mut self, id: u32, mut seen: Seen) -> Option<()> {
+        let client = self.clients.get_mut(&id)?;
+        if client.overlay.is_some() || client.prompt.is_some() || client.message.is_some() { return None; }
+        let (w, h) = (client.width, client.height);
+        let before = client.screen.as_ref().filter(|screen| (screen.w, screen.h) == (w, h) && client.spare.len() == screen.cells.len())?;
+        let (title, path) = (before.title.clone(), before.path.clone());
+        let mut screen = Screen { w, h, cells: std::mem::take(&mut client.spare), pastes: true, title, path, ..Screen::default() };
+        let view = self.view(id).filter(|view| *view == seen.view)?;
+        let mut rows = vec![false; h];
+        for seen in &mut seen.panes {
+            let pane = self.panes.get(&seen.id).filter(|pane| seen.is_of(pane))?;
+            let (w, h) = seen.size;
+            seen.rares = pane.vt.rare_count();
+            for y in 0..h {
+                let (row, old) = (pane.row(y), &mut seen.cells[y * w..(y + 1) * w]);
+                if row == old { continue; }
+                old.copy_from_slice(row);
+                let Some(on_screen) = (pane.y + y).checked_sub(view.y).filter(|&row| row < view.h) else { continue };
+                let mut glyphs = history::glyphs(&pane.vt, row);
+                if glyphs.iter().any(|glyph| glyph.look.link != 0) { return None; }
+                for glyph in &mut glyphs {
+                    recolour(&mut glyph.look, pane, &seen.colours);
+                    if seen.reversed { glyph.look.attrs ^= cell::REVERSE; }
+                    glyph.look = cell::over(glyph.look, &seen.base);
+                }
+                put_row(&mut screen, &view, pane.x, w, on_screen, &glyphs);
+                rows[on_screen + view.top] = true;
+            }
+        }
+        let target = self.current_of(id);
+        self.put_cursor(&mut screen, &view, target);
+        screen.mouse = self.mouse_wish(id, target);
+        let client = self.clients.get_mut(&id)?;
+        let mut before = client.screen.take()?;
+        let bytes = terminal::update(&client.terminal, Some(&mut before), &screen, Some(&rows));
+        // Both are the same again. Rows that moved are all between two that changed.
+        if let (Some(first), Some(last)) = (rows.iter().position(|row| *row), rows.iter().rposition(|row| *row)) {
+            before.cells[first * w..(last + 1) * w].copy_from_slice(&screen.cells[first * w..(last + 1) * w]);
+        }
+        (client.spare, client.screen, client.seen) = (before.cells, Some(screen), Some(seen));
+        if !bytes.is_empty() { client.send(crate::wire::Kind::Output, &bytes); }
+        Some(())
     }
 
     fn picture(&self, id: u32, spare: Vec<Glyph>) -> Option<Screen> {
@@ -106,29 +208,7 @@ impl Server {
         let rows = self.status_rows_of(client);
         let at = if view.top > 0 { 0 } else { client.height - rows };
         for (row, line) in client.lines.iter().take(rows).enumerate() { screen.put(0, at + row, client.width, &line.glyphs); }
-        if let Some(pane) = target.pane.and_then(|pane| self.panes.get(&pane)) {
-            let (w, _) = pane.size();
-            let cursor = match pane.mode() {
-                Some(mode) => mode.cursor(self, pane),
-                None if pane.vt.cursor_visible() && !pane.is_dead() || pane.empty && pane.vt.cursor_visible() => {
-                    let (x, y) = pane.vt.cursor();
-                    Some((x.min(w - 1) + usize::from(pane.vt.row_is_full()), y))
-                }
-                None => None,
-            };
-            let on_screen = |(x, y): (usize, usize)| {
-                let (x, y) = ((pane.x + x).checked_sub(view.x)?, (pane.y + y).checked_sub(view.y)?);
-                let x = if x == view.w && x == pane.x + w - view.x { x - 1 } else { x };
-                (x < view.w && y < view.h).then_some((x, y + view.top))
-            };
-            screen.cursor = cursor.and_then(on_screen);
-            if pane.modes.is_empty() {
-                let own = pane.vt.cursor_shape();
-                screen.shape = if own != 0 { own } else { shape(self.text(place, "cursor-style")) };
-                let option = Colour::parse(self.text(place, "cursor-colour")).and_then(Colour::value);
-                screen.cursor_colour = pane.vt.cursor_color().map(|color| Colour::Rgb(color.r, color.g, color.b)).and_then(Colour::value).or(option);
-            }
-        }
+        self.put_cursor(&mut screen, &view, target);
         let line = (self.text(place, "message-line").parse().unwrap_or(0)).min(rows.saturating_sub(1));
         let line = if rows == 0 { client.height - 1 } else { at + line };
         if let Some(prompt) = &client.prompt {
@@ -146,6 +226,32 @@ impl Server {
         }
         screen.mouse = self.mouse_wish(id, target);
         Some(screen)
+    }
+
+    /// The cursor of the active pane: where it is, and how it looks.
+    fn put_cursor(&self, screen: &mut Screen, view: &View, target: Target) {
+        let Some(pane) = target.pane.and_then(|pane| self.panes.get(&pane)) else { return };
+        let (w, _) = pane.size();
+        let cursor = match pane.mode() {
+            Some(mode) => mode.cursor(self, pane),
+            None if pane.vt.cursor_visible() && !pane.is_dead() || pane.empty && pane.vt.cursor_visible() => {
+                let (x, y) = pane.vt.cursor();
+                Some((x.min(w - 1) + usize::from(pane.vt.row_is_full()), y))
+            }
+            None => None,
+        };
+        let on_screen = |(x, y): (usize, usize)| {
+            let (x, y) = ((pane.x + x).checked_sub(view.x)?, (pane.y + y).checked_sub(view.y)?);
+            let x = if x == view.w && x == pane.x + w - view.x { x - 1 } else { x };
+            (x < view.w && y < view.h).then_some((x, y + view.top))
+        };
+        screen.cursor = cursor.and_then(on_screen);
+        if pane.modes.is_empty() {
+            let own = pane.vt.cursor_shape();
+            screen.shape = if own != 0 { own } else { shape(self.text(target.into(), "cursor-style")) };
+            let option = Colour::parse(self.text(target.into(), "cursor-colour")).and_then(Colour::value);
+            screen.cursor_colour = pane.vt.cursor_color().map(|color| Colour::Rgb(color.r, color.g, color.b)).and_then(Colour::value).or(option);
+        }
     }
 
     /// What the terminal is to tell of its mouse.
@@ -289,14 +395,19 @@ impl Server {
         all.iter().filter_map(|(index, name)| Some((u8::try_from(*index).ok()?, Colour::parse(name)?))).collect()
     }
 
+    /// How text without a look of its own is in a pane.
+    fn base_of(&self, pane: &Pane, context: &Context) -> Look {
+        let own = pane.vt.own_colors().map(|color| color.map(|color| Colour::Rgb(color.r, color.g, color.b)));
+        let mut base = self.look(context, "window-style");
+        if self.windows.get(&pane.window).is_some_and(|window| window.active == pane.id) { base = cell::over(self.look(context, "window-active-style"), &base); }
+        Look { fg: own[0].unwrap_or(base.fg), bg: own[1].unwrap_or(base.bg), ..Look::default() }
+    }
+
     fn draw_pane(&self, screen: &mut Screen, view: &View, id: u32, context: &Context) {
         let Some(pane) = self.panes.get(&id) else { return };
         let (w, h) = pane.size();
         let context = Context { target: Target { pane: Some(id), ..context.target }, ..context.clone() };
-        let own = pane.vt.own_colors().map(|color| color.map(|color| Colour::Rgb(color.r, color.g, color.b)));
-        let mut base = self.look(&context, "window-style");
-        if self.windows.get(&pane.window).is_some_and(|window| window.active == id) { base = cell::over(self.look(&context, "window-active-style"), &base); }
-        base = Look { fg: own[0].unwrap_or(base.fg), bg: own[1].unwrap_or(base.bg), ..Look::default() };
+        let base = self.base_of(pane, &context);
         let colours = self.colours_of(pane);
         // The place in the history has the colors of the terminal.
         let label = match pane.mode() { Some(Mode::Copy(copy)) => w.saturating_sub(copy.position(self).chars().count()), _ => w };
@@ -322,11 +433,15 @@ impl Server {
                 }
                 glyph.look = cell::over(glyph.look, &base);
             }
-            let skip = view.x.saturating_sub(pane.x);
-            if skip >= w { continue; }
-            screen.put(pane.x + skip - view.x, row + view.top, view.w, &glyphs[skip..]);
+            put_row(screen, view, pane.x, w, row, &glyphs);
         }
     }
+}
+
+/// Put a row of a pane where the client shows it.
+fn put_row(screen: &mut Screen, view: &View, x: usize, w: usize, row: usize, glyphs: &[Glyph]) {
+    let skip = view.x.saturating_sub(x);
+    if skip < w { screen.put(x + skip - view.x, row + view.top, view.w, &glyphs[skip..]); }
 }
 
 /// The colors that a program, or else the user, put for those with a number. Bold text has the bright ones.

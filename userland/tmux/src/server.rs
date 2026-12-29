@@ -36,6 +36,9 @@ const KIND: u64 = 7 << 60;
 /// While a pane writes without end, its clients see a frame each time that this has passed.
 const FRAME: Duration = Duration::from_millis(16);
 
+/// How many frames can come without that wait.
+const AT_ONCE: u8 = 3;
+
 pub fn end_of(status: ExitStatus) -> End {
     match (status.code(), status.signal()) { (Some(code), _) => End::Status(code), (_, Some(signal)) => End::Signal(signal), _ => End::Unknown }
 }
@@ -476,13 +479,13 @@ impl Server {
         for id in due {
             let Some(client) = self.clients.get_mut(&id) else { continue };
             let since = client.drawn.elapsed();
-            if since < FRAME && client.busy {
+            if since < FRAME && client.busy >= AT_ONCE {
                 client.draw_due = true;
                 self.after(FRAME - since, Timer::Draw(id));
                 continue;
             }
-            // Two frames right after each other are a program that draws, and not a key and its echo.
-            client.busy = since < FRAME;
+            // So many frames right after each other are a program that draws, and not a key and its echo, or a new window and its prompt.
+            client.busy = if since < FRAME { client.busy + 1 } else if since < 4 * FRAME { client.busy.saturating_sub(1) } else { 0 };
             client.drawn = Instant::now();
             self.draw(id);
         }

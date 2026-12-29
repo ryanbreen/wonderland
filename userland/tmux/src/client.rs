@@ -36,8 +36,8 @@ pub struct Client {
     pub width: usize,
     pub height: usize,
     pub has_size: bool,
-    /// It got a frame just before the last one.
-    pub busy: bool,
+    /// How many of its last frames came right after the one before.
+    pub busy: u8,
     /// The size of a character in pixels.
     pub cell: (u32, u32),
     pub features: String,
@@ -71,8 +71,9 @@ pub struct Client {
     /// The panes that are active for this client alone.
     pub panes: std::collections::BTreeMap<u32, u32>,
     pub screen: Option<Screen>,
-    /// The memory of the screen before that one.
+    /// The memory of the screen before that one. With `seen` it has the same glyphs as `screen`.
     pub spare: Vec<crate::cell::Glyph>,
+    pub seen: Option<crate::draw::Seen>,
     /// Its terminal got what comes first, and not yet what comes last.
     has_begun: bool,
     /// It has yet to be asked what it can do.
@@ -109,11 +110,11 @@ impl Client {
         Self {
             id, peer: Peer::new(stream), uid, greeted: false,
             name: String::new(), term: String::new(), tty: String::new(), cwd: String::new(), pid: 0, user: String::new(),
-            environment: Environment::default(), width: 80, height: 24, has_size: false, busy: false, cell: (0, 0), features: String::new(), utf8: false, control: None,
+            environment: Environment::default(), width: 80, height: 24, has_size: false, busy: 0, cell: (0, 0), features: String::new(), utf8: false, control: None,
             has_terminal: false, force_256: false, terminal: Terminal::default(), session: None, last_session: None,
             created: now(), activity: now(), used: 0, table: "root".to_owned(), repeats: None, table_number: 0, decoder: Decoder::default(),
             escape_number: 0, pastes: false, last_key: None, fast_keys: false, read_only: false, is_guest: false, ignores_size: false, own_pane: false,
-            panes: std::collections::BTreeMap::new(), screen: None, spare: Vec::new(), has_begun: false, is_new: false, dirty: false, has_output: false, drawn: Instant::now(), draw_due: false, rings: false, stopped: false, message: None,
+            panes: std::collections::BTreeMap::new(), screen: None, spare: Vec::new(), seen: None, has_begun: false, is_new: false, dirty: false, has_output: false, drawn: Instant::now(), draw_due: false, rings: false, stopped: false, message: None,
             prompt: None, overlay: None, lines: Vec::new(), status_time: 0, pan: None, clicks: crate::mouse::Clicks::default(), status: 0, failed: false,
             ending: false, input: None, locked: false, focused: true,
         }

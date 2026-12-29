@@ -233,7 +233,7 @@ impl Server {
                 if client.session.and_then(|id| self.sessions.get(&id)).and_then(|session| session.window()) != Some(window) { continue; }
                 (client.has_output, seen) = (true, true);
                 // The echo of a key is not held back by what another pane writes.
-                if typed { (client.busy, client.draw_due) = (false, false); }
+                if typed { (client.busy, client.draw_due) = (0, false); }
             }
         }
         if let Some(pane) = self.panes.get_mut(&id) { pane.unseen = !seen || !pane.modes.is_empty(); }

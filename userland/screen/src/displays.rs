@@ -140,7 +140,7 @@ impl Session {
         let now = Instant::now();
         let mut display = Display {
             id, peer: visitor.peer, user, tty: hello.tty.clone(), term: hello.term.clone(), modes: hello.modes, terminal, hard, utf8, w, h,
-            shown: None, spare: Vec::new(), dirty: true, drawn: now, busy: false, draw_due: false, layout, layout_number, other, message: None, later: Default::default(),
+            shown: None, spare: Vec::new(), seen: None, dirty: true, drawn: now, busy: false, draw_due: false, layout, layout_number, other, message: None, later: Default::default(),
             last_message: String::new(), keys: Keys::default(), hard_shown: String::new(), status_due: None, stopped: !self.ready, held: false, blanker: None, mouse: self.settings.mouse,
             mouse_now: 0, ending: false, typed_at: now, pressed: None, scrolled: None, pending: None,
         };

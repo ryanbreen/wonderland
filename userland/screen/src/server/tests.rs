@@ -96,6 +96,23 @@ fn a_title_does_not_end_the_server() {
     assert!(own.session.expand(place, "%h").0.len() <= 1 << 16);
 }
 
+/// A display whose frames are made of the rows that changed has what one has that is drawn whole each time.
+#[test]
+fn some_rows_make_a_whole_frame() {
+    let mut own = Tried::ready("rows");
+    own.session.settings.hard = crate::model::Hard::Ignore;
+    let (quick, whole) = (own.attach((80, 24)), own.attach((80, 24)));
+    let window = own.window();
+    for text in ["one\r\n", "two\x1b[31m red\r\n\n\n", "\x1b[5;9r\x1b[9H\n\n", "\x1b[r\x1b[24H\n\n\n", "\x1b[HA\x1b[24HZ", "\x1b[4:3m\u{8a9e}e\u{301}", "\x1b[?5hx", "\x1b[?5l\x1b[3L", "\x1b[H\x1bM\x1bM\x1b[2;3H", "\x1b[2J", "end"] {
+        own.session.feed_window(window, text.as_bytes());
+        own.display(whole).seen = None;
+        own.draw();
+        assert!(own.display(quick).seen.is_some());
+        assert!(own.session.displays[&quick].shown == own.session.displays[&whole].shown, "{text:?}");
+        assert!(own.session.displays[&quick].shown.as_ref().is_some_and(|shown| shown.cells == own.session.displays[&quick].spare), "{text:?}");
+    }
+}
+
 #[test]
 fn a_program_only_writes_text() {
     let mut own = Tried::ready("text");

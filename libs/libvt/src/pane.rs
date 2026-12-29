@@ -294,6 +294,10 @@ impl TermEmu {
         self.palette.as_ref().map(|palette| palette[usize::from(index)]).filter(|&color| color != Self::indexed_color(index))
     }
 
+    pub fn has_changed_colors(&self) -> bool { self.palette.is_some() }
+    /// How many rare looks there were. While that grows, equal cells look the same as before.
+    pub fn rare_count(&self) -> usize { self.pane.as_ref().map_or(0, |pane| pane.rares.len()) }
+
     /// A row of the screen.
     pub fn row(&self, y: usize) -> &[Cell] { &self.cells[y * self.cols..(y + 1) * self.cols] }
 

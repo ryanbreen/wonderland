@@ -187,8 +187,9 @@ pub struct Display {
     pub w: usize,
     pub h: usize,
     pub shown: Option<Screen>,
-    /// The memory of the one before, for the next one.
+    /// The memory of the one before, for the next one. With `seen` it has the same glyphs as `shown`.
     pub spare: Vec<Glyph>,
+    pub seen: Option<crate::draw::Seen>,
     pub dirty: bool,
     pub drawn: Instant,
     pub busy: bool,

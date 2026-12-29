@@ -353,8 +353,8 @@ fn moved(before: &Screen, now: &Screen, changed: &[bool]) -> Option<(usize, usiz
 
 /// The bytes that turn what the terminal shows into something else. Without `before`, or with one of another size, nothing is
 /// known of it, and so all of its modes are set too, whatever was sent before.
-/// It is of no use afterwards, because its rows move with those of the terminal.
-pub fn update(terminal: &Terminal, before: Option<&mut Screen>, now: &Screen) -> Vec<u8> {
+/// It is of no use afterwards, because its rows move with those of the terminal. With `rows` no other ones can have changed.
+pub fn update(terminal: &Terminal, before: Option<&mut Screen>, now: &Screen, rows: Option<&[bool]>) -> Vec<u8> {
     let mut writer = Writer { terminal, out: Vec::new(), look: Look::default(), at: None, links: &now.links, graphics: false };
     let old = before.as_ref().map_or((None, None), |before| (before.title.clone(), before.path.clone()));
     let mut blank;
@@ -375,7 +375,7 @@ pub fn update(terminal: &Terminal, before: Option<&mut Screen>, now: &Screen) ->
         }
     };
     let start = writer.out.len();
-    let mut changed: Vec<bool> = (0..now.h).map(|y| shown.row(y) != now.row(y)).collect();
+    let mut changed: Vec<bool> = (0..now.h).map(|y| rows.is_none_or(|rows| rows[y]) && shown.row(y) != now.row(y)).collect();
     if let Some((top, bottom, by)) = is_known.then(|| moved(shown, now, &changed)).flatten() {
         changed[top..=bottom].fill(true);
         let w = now.w;
@@ -484,11 +484,11 @@ mod tests {
         let wants = Screen { mouse: 1002, pastes: true, shape: 5, cursor: Some((0, 0)), ..Screen::new(10, 2) };
         let has = |bytes: &[u8], wanted: &[&str]| { let text = String::from_utf8_lossy(bytes); for mode in wanted { assert!(text.contains(mode), "{mode:?} in {text:?}"); } };
         for before in [None, Some(Screen { w: 5, cells: Vec::new(), ..wants.clone() }), Some(Screen::new(5, 2))] {
-            has(&update(&terminal, before.clone().as_mut(), &plain), &["\x1b[?1h", "\x1b=", "\x1b[?1000l", "\x1b[?1002l", "\x1b[?1003l", "\x1b[?2004l", "\x1b[?1004l", "\x1b[0 q", "\x1b]112", "\x1b[?25l"]);
-            has(&update(&terminal, before.clone().as_mut(), &wants), &["\x1b[?1h", "\x1b=", "\x1b[?1002h", "\x1b[?1006h", "\x1b[?2004h", "\x1b[5 q", "\x1b[?25h"]);
+            has(&update(&terminal, before.clone().as_mut(), &plain, None), &["\x1b[?1h", "\x1b=", "\x1b[?1000l", "\x1b[?1002l", "\x1b[?1003l", "\x1b[?2004l", "\x1b[?1004l", "\x1b[0 q", "\x1b]112", "\x1b[?25l"]);
+            has(&update(&terminal, before.clone().as_mut(), &wants, None), &["\x1b[?1h", "\x1b=", "\x1b[?1002h", "\x1b[?1006h", "\x1b[?2004h", "\x1b[5 q", "\x1b[?25h"]);
         }
         // What is known comes only when it changes.
-        assert_eq!(update(&terminal, Some(&mut plain.clone()), &plain), b"");
-        assert_eq!(update(&terminal, Some(&mut plain.clone()), &Screen { pastes: true, ..plain.clone() }), b"\x1b[?2004h");
+        assert_eq!(update(&terminal, Some(&mut plain.clone()), &plain, None), b"");
+        assert_eq!(update(&terminal, Some(&mut plain.clone()), &Screen { pastes: true, ..plain.clone() }, None), b"\x1b[?2004h");
     }
 }

@@ -50,7 +50,7 @@ const ANSI_COLORS: [Color; 8] = [
     Color::rgb(180, 180, 180), // 7: white    7.97:1
 ];
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub struct Cell {
     pub ch: char,
     /// With `RAW` the undecodable byte that is here, and with `MARKED` the place of the marks
