@@ -1,6 +1,6 @@
 close(99)                               = -1 EBADF (Bad file descriptor)
 openat(AT_FDCWD, "poem", O_RDONLY)      = 3
 {prog}: Process {time} attached
-[pid{rate}] openat(AT_FDCWD, "nosuch", O_RDONLY) = -1 ENOENT (No such file or directory)
-[pid{rate}] +++ exited with 0 +++
+[pid {pid}] openat(AT_FDCWD, "nosuch", O_RDONLY) = -1 ENOENT (No such file or directory)
+[pid {pid}] +++ exited with 0 +++
 +++ exited with 0 +++
