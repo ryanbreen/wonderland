@@ -1249,7 +1249,7 @@ impl Visual {
         there: Option<(&Place, usize, usize)>,
         out: &mut dyn Write,
     ) -> Result<()> {
-        let count = std::mem::take(&mut self.count);
+        let mut count = std::mem::take(&mut self.count);
         let register = self.register;
         self.follow(self.pos);
         let seen = (self.top, self.skip);
@@ -1258,6 +1258,8 @@ impl Visual {
         if self.anchor.is_some() {
             self.operate_selection(b'y', out)?;
             self.unsay();
+            // Measured: the count was for the selection.
+            count = 0;
             self.pos = self.clamp(self.pos, past);
         }
         let (mut after, mut below) = (false, false);

@@ -935,8 +935,11 @@ impl Visual {
             };
             if apart {
                 // Measured: where the cursor went somewhere else and nothing was typed yet, this
-                // is a change of its own, and what follows is another one.
+                // is a change of its own, and what follows is another one. Ctrl-U and Ctrl-W do not
+                // stop where it began.
+                let before = self.insertion.before;
                 self.leave_off();
+                self.insertion.before = before;
                 self.go_on_at(self.pos);
             }
             return result;
