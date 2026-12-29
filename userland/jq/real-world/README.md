@@ -14,7 +14,7 @@ and with that repaired it was 28. No difference was a fault of a command or a sh
 
 - `cline-add-endpoints` packs a folder with `zip -r`. The original takes the names in the order in which the file
   system lists them, and ours sorts them. `masks.tsv` now leaves the archive's bytes out, and what `unzip -t` finds in it
-  is compared.
+  is compared, with each file that it holds.
 - `prowler-megaprowler` prints `jq --version`, and ours has a name of its own there. A script that takes the
   version from it with `sed 's/jq-//'` would not get a number. That line is masked too, so `later run` says
   `same` for these two because of the masks and not of a repair.
@@ -27,6 +27,7 @@ that had ended, and nohup had been killed.
 The servers' answers are ours, not recordings: `fixture/` holds them, in the shape that each service documents, and
 [`proxy.py`](../../batteries/real-world/proxy.py) sends them. A program that no Debian has, such as a cloud's client, is
 a short stand-in in `input/`. `golden` is all that Debian's programs did: output, files, and requests, after the masks.
+When they do something else, the run is not a reference: the script is not compared, and `run.py` fails.
 [The shared README](../../batteries/real-world/README.md) says the rest.
 
 <!-- scripts: written by run.py readme -->

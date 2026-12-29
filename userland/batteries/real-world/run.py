@@ -547,7 +547,7 @@ def build_whole():
                     str(context)], check=True)
 
 
-def golden(kept):
+def golden(name, kept):
     """What Debian's programs did, from the aspects KEPT of a run, as one text without the files that it was given."""
     text = [f"== status\n{kept['status'].decode().strip()}"]
     text += [f"== {part}\n" + "\n".join(shown(kept[part])) for part in ("stdout", "stderr", "requests") if kept[part]]
@@ -555,7 +555,7 @@ def golden(kept):
         kind, _, data = data.partition(b"\n")
         if not kind.endswith(str(GIVEN).encode()):
             text += [f"== {path.decode(errors='replace')} {kind.decode()}", *(shown(data) if data else [])]
-    return "\n".join(text) + "\n"
+    return masked("golden", name, ("\n".join(text) + "\n").encode()).decode()
 
 
 def whole(chosen, pairs, breenix):
@@ -564,6 +564,7 @@ def whole(chosen, pairs, breenix):
                     text=True).strip()[:12]
     kept = CACHE / "first"
     kept.mkdir(exist_ok=True)
+    strayed = []
     with Box(whole=True) as box, Breenix(breenix) if breenix else contextlib.nullcontext() as other:
         machines = {"debian": box, "ours": box} | ({"breenix": other} if breenix else {})
         for name, row in chosen.items():
@@ -576,11 +577,15 @@ def whole(chosen, pairs, breenix):
                            for side, machine in machines.items()}
                 reference = aspects(name, results["debian"])
                 if row["dir"].parent != FRESH:
-                    text, place = golden(reference), row["dir"] / "golden"
-                    if place.exists() and place.read_text(encoding="utf-8") != text:
-                        print(f"{name}: Debian's programs did not do what {place} says", flush=True)
-                    elif not place.exists():
+                    text, place = golden(name, reference), row["dir"] / "golden"
+                    if not place.exists():
                         place.write_text(text, encoding="utf-8")
+                    elif place.read_text(encoding="utf-8") != text:
+                        now = kept / f"{row['name']}.golden"
+                        now.write_text(text, encoding="utf-8")
+                        print(f"{name}: not compared: Debian's programs did not do what {place} says, but {now}", flush=True)
+                        strayed.append(name)
+                        continue
                 for side, result in results.items():
                     differ, text = differences(reference, aspects(name, result), side)
                     (kept / f"{row['name']}.{side}.diff").write_text(text, encoding="utf-8")
@@ -596,6 +601,8 @@ def whole(chosen, pairs, breenix):
                 write_whole(path, rows)
                 time_whole(machines, row, pairs, results, rows)
             write_whole(path, rows)
+    if strayed:
+        sys.exit(f"not compared: {' '.join(strayed)}")
 
 
 def time_whole(machines, row, pairs, results, rows):
@@ -826,6 +833,8 @@ def main():
     CACHE.mkdir(parents=True, exist_ok=True)
     with open(CACHE / "lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)  # one run at a time: they share the network and the timings
+        if subprocess.run(["docker", "network", "inspect", NETWORK], capture_output=True).returncode:
+            docker("network", "create", "--internal", "--subnet", "198.18.77.0/24", NETWORK)
         if args.action in ("whole", "trace"):
             for name, row in chosen.items():
                 if args.action == "whole" and not committed(row):
@@ -834,8 +843,6 @@ def main():
             if args.action == "trace":
                 return trace(chosen, 10 if args.pairs is None else args.pairs, args.breenix)
             return whole(chosen, 5 if args.pairs is None else args.pairs, args.breenix)
-        if subprocess.run(["docker", "network", "inspect", NETWORK], capture_output=True).returncode:
-            docker("network", "create", "--internal", "--subnet", "198.18.77.0/24", NETWORK)
         if args.action == "record":
             for name, row in chosen.items():
                 record(name, row, args.allow_post)

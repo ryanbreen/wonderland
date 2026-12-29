@@ -1,7 +1,8 @@
 # What two runs cannot share, applied to both sides before they are compared. A pattern is a
 # Python regular expression over bytes, in which ^ and $ match at each line. The scripts are *,
 # or names from `run.py list` with commas between them. It is applied where the second column says:
-# to stdout, stderr, requests, files (the path and bytes of each file made), or one file by its path.
+# to stdout, stderr, requests, files (the path and bytes of each file made), or one file by its path. Those for golden are
+# not for the two sides: they are for the text that a script's golden file holds.
 name	where	scripts	pattern	replacement	reason
 version	requests	*	^((?i:user-agent): )(curl|Wget)/[0-9][0-9.]*( \(Wonderland\))?	\1\2/{version}	The program's version in User-Agent, and the name that ours has behind it. The rest of the header is compared.
 boundary	requests	*	-{24}[A-Za-z0-9]{22}	{boundary}	curl draws a multipart boundary at random. Its form and its place are compared.
@@ -32,5 +33,6 @@ daemon-pids	stdout,files	jq/real-world/ruflo-daemon-manager	\(PID: [0-9]+\)	(PID
 prowler-temporary	stdout,stderr,files	jq/real-world/prowler-megaprowler	\bprowler\.(masters|targets)-(?!X{6})[A-Za-z0-9]{6}\b	prowler.\1-{temporary}	mktemp draws the name at random. Its template is compared.
 backfill-temporary	stdout,stderr,files	jq/real-world/gvisor-backfill-releases	\.fscheckpoint_backfill\.(?!X{6})[A-Za-z0-9]{6}\b	.fscheckpoint_backfill.{temporary}	mktemp draws the name at random. Its template is compared.
 backfill-trace	stderr	jq/real-world/gvisor-backfill-releases	^\+ (?:curl|tar) .*\n		The script traces itself with bash's xtrace, and the two sides of a pipeline start in any order. What they write is compared.
-vsix	/work/out.vsix	jq/real-world/cline-add-endpoints	(?s)\A.+\Z	{archive}	The original zip packs a folder in the order in which the file system lists it, which is another one on each file system, and zip records when each file was made. The script's line prints what unzip finds in the archive, and that is compared.
+backfill-machine	golden	jq/real-world/gvisor-backfill-releases	\b(?:aarch64|x86_64)\b	{machine}	The script downloads what is for the machine that it runs on. The two sides run on one machine, and there the name is compared.
+vsix	/work/out.vsix	jq/real-world/cline-add-endpoints	(?s)\A.+\Z	{archive}	The original zip packs a folder in the order in which the file system lists it, which is another one on each file system, and zip records when each file was made. The script's line unpacks the archive again, and each file's bytes, mode, and time are compared.
 jq-version	stdout	jq/real-world/prowler-megaprowler	^(?:jq-1\.7|jq \(Wonderland\) [0-9.]+\nIt has the language of jq-1\.7\.)$	{jq version}	The program's name and version, as with User-Agent above.
