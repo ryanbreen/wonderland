@@ -296,6 +296,10 @@ impl Visual {
     /// Work out the lines that options have formats for, with the values of the expressions in
     /// them. What is wrong with one empties its option, as in Vim.
     pub(crate) fn work_out(&mut self, options: &[usize]) {
+        if bu_lines::interrupted() {
+            // Ctrl-C ended a command, and no expression here. The next screen has new ones.
+            return;
+        }
         for &which in options {
             let option = FORMATS[which];
             let format = self.editor.value(option);
