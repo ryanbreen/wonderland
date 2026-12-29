@@ -149,7 +149,7 @@ the one that these cases were run from.
 | [GNU screen](https://ftp.gnu.org/gnu/screen/) | 4.9.1 | same | screen 4.9.1-3 | 51 | `screen` |
 | [strace](https://github.com/strace/strace/releases) | 6.13 | same | strace 6.13+ds-1 | 88 | `strace` |
 | [tcpdump](https://www.tcpdump.org/release/) | 4.99.5 | same | tcpdump 4.99.5-2 | 58 | `tcpdump` |
-| [tmux](https://github.com/tmux/tmux/releases) | 3.5a | same | tmux 3.5a-3 | 86 | `tmux` |
+| [tmux](https://github.com/tmux/tmux/releases) | 3.5a | same | tmux 3.5a-3 | 98 | `tmux` |
 | [xterm](https://invisible-island.net/xterm/xterm.log.html) | 398 | same | xterm 398-1 | 6 | `resize` |
 
 `zip`: Zip gave the expected output. UnZip read back archives that our `zip` made.
