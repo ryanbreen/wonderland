@@ -545,8 +545,9 @@ impl Visual {
                 let operates = self.is_operating();
                 self.reset();
                 if button == Button::Left && !operates {
-                    if across && !self.inserting {
-                        // Measured: this ends a selection, and the line below a window does not.
+                    if (across || id != self.windows.current) && !self.inserting {
+                        // Measured: this ends a selection, and only the line below its own
+                        // window does not.
                         self.unselect();
                         self.pos = self.clamp(self.pos, false);
                     }
@@ -562,6 +563,11 @@ impl Visual {
                 if button == Button::Left && !self.is_operating() {
                     self.mouse.grip = self.below();
                     self.mouse.enters = self.window_above().map(|place| place.id);
+                    let other = self.mouse.enters.is_some_and(|id| id != self.windows.current);
+                    if other && !self.inserting {
+                        self.unselect();
+                        self.pos = self.clamp(self.pos, false);
+                    }
                 }
                 self.reset();
                 return Ok(());
