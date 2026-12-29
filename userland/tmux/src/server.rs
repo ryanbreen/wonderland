@@ -62,7 +62,7 @@ pub fn run(listener: UnixListener, path: &Path, files: Vec<String>, stays: bool)
         if server.is_over() { break; }
         let limit = server.timers.first_key_value().map(|((time, _), _)| time.saturating_duration_since(Instant::now()));
         server.poller.wait(&mut events, limit, welcome)?;
-        if handlers::caught(signal::SIGTERM) + handlers::caught(signal::SIGINT) > 0 && !server.leaving { server.leave(); }
+        if handlers::caught(signal::SIGTERM) + handlers::caught(signal::SIGINT) > 0 && !server.leaving { server.leave(OWN); }
         let asked = handlers::caught(signal::SIGUSR2);
         if (asked - std::mem::replace(&mut toggles, asked)) % 2 == 1 { crate::log::toggle(); }
         let ended = handlers::caught(signal::SIGCHLD);
@@ -145,7 +145,7 @@ impl Server {
         }
         if self.flag(Default::default(), "exit-unattached") && self.read_config && self.served && !self.leaving
             && !self.sessions.is_empty() && self.clients.values().all(|client| client.session.is_none() && client.ending) {
-            self.leave();
+            self.leave(OWN);
         }
         self.tell_sizes();
         let mut gone = Vec::new();
@@ -167,9 +167,14 @@ impl Server {
         self.settle();
     }
 
-    /// End all, for `kill-server` or a signal.
-    pub fn leave(&mut self) {
+    /// End all, for `kill-server` in this queue, or for a signal.
+    pub fn leave(&mut self, queue: u32) {
         log!("everything ends");
+        // Whoever comes now finds no server, and not one that has no sessions.
+        if let Some(listener) = self.listener.take() { let _ = self.poller.remove(listener.as_fd()); }
+        let early = |client: &&Client| !client.greeted || client.id != queue && client.session.is_none() && self.queues.get(&client.id).is_some_and(|queue| !queue.items.is_empty());
+        let early: Vec<u32> = self.clients.values().filter(early).map(|client| client.id).collect();
+        for id in early { self.lose_client(id); }
         self.leaving = true;
         self.leaves_at = Some(Instant::now() + Duration::from_secs(2));
         self.after(Duration::from_secs(2), Timer::Nothing);

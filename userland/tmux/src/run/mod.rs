@@ -50,7 +50,7 @@ impl Server {
             "join-pane" | "move-pane" => self.join_pane(command, state),
             "kill-pane" => self.kill_pane(command, state),
             "kill-server" => {
-                self.leave();
+                self.leave(state.queue);
                 return Ok(Flow::Stop);
             }
             "kill-session" => self.kill_session_command(command, state),
