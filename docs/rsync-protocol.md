@@ -15,7 +15,7 @@ Each fact names what shows it:
 
       cargo run -p bu-rsync --bin bu-rsync-decode -- crates/bu-rsync/tests/recordings/first-32.rec
 
-- E1 to E39 are experiments whose recordings are too many, or too big, to keep. The section
+- E1 to E44 are experiments whose recordings are too many, or too big, to keep. The section
   [Experiments](#experiments) says how each was made, with `reference/relay.py` and `reference/lab.py` of the crate.
 - rsync(1), rsync-ssl(1), and rsyncd.conf(5) are the manual pages of rsync 3.5.0. rsync(5) and rsyncd(5) are the
   manual pages of openrsync, which describe protocol 27 in prose. "The report" is "The rsync algorithm" by Andrew
@@ -132,6 +132,7 @@ kind. Frames can begin and end anywhere in the data. The longest one that was se
 | 0 | Any | Data. An empty frame keeps the connection alive | `first-32`, `waiting` |
 | 1 | Text | An error, for standard error | E6 |
 | 2 | Text | Something else to print | `moved` |
+| 3 | Text | A daemon's error, for standard error, such as that it refuses `--iconv` | E44 |
 | 4 | Text | A warning, for standard error, such as that `--max-delete` was reached | `warned` |
 | 22 | int | The error number of the sender (see [Errors](#errors-and-keep-alives)) | `vanished` |
 | 33 | int | The daemon's timeout in seconds, 31 and up | E11 |
@@ -580,15 +581,17 @@ Lines of text come ahead of the conversation. They end in `\n`. (`daemon-32`, `d
 
 1. Both sides send a greeting: `@RSYNCD: 32.0 sha512 sha256 sha1 md5 md4`. The number is the version, and a second number behind
    a point. The names are the digests for passwords, in the order in which they are liked. A client with `--protocol=27` says `27.0`.
+   Neither side waits for the other one's. (E40)
 2. The server sends its message of the day and an empty line, if it has one.
 3. The client sends the name of the module.
-4. The server sends one of these:
+4. The server sends any lines, which the client prints, and then one of these:
    - `@RSYNCD: OK`
-   - `@ERROR: ` and a text, and ends
+   - `@RSYNCD: EXIT`, and ends. The client ends with status 0, also if it wanted to copy something (E40)
+   - `@ERROR` and a text, and ends. The client prints the line, and ends with status 5. (`daemon-unknown`, E40)
    - `@RSYNCD: AUTHREQD ` and a challenge. The client answers with a line, and gets one of the first two.
 5. The client sends the arguments that a server gets, from `--server` on. In 27 to 29 each ends in `\n`, and an empty line ends them.
    From 30 on each ends in NUL, and an empty one ends them. The paths begin with the name of the module. With `-s` only
-   `--server`, `--sender`, and the letters are sent so. The rest follows as with any server.
+   `--server`, `--sender`, and the letters are sent so. The rest follows as with any server. (`daemon-32`, `daemon-password-29`)
 6. The conversation goes on as from the [start](#the-start), but without the two versions. The next thing is the server's
    flags, or the seed below 30.
 
@@ -596,18 +599,97 @@ Lines of text come ahead of the conversation. They end in `\n`. (`daemon-32`, `d
 up to 15 characters, a tab, and the comment. Then `@RSYNCD: EXIT`, and it ends. (`daemon-list`, E23)
 
 **Passwords.** The answer is `USER DIGEST`. The digest is that of the password with the text of the challenge behind it, in Base64
-without `=` at the end. Its kind is the first one in the server's list that the client's greeting has too. (`daemon-password`,
-`daemon-refused`, E24)
+without `=` at the end. Each side takes the first name of its own list that the other's greeting has too, as with the
+[names](#the-start) of sums. The lists of rsync 3.5.0 are the same, so both take the same one. (`daemon-password`, `daemon-refused`, E24, E40)
 
 - With a greeting of 30 or 31 without names of digests, it is MD5.
-- With a greeting below 30, it is the MD4 of four zero bytes, the password, and the challenge.
+- With a greeting of either side below 30, it is the MD4 of four zero bytes, the password, and the challenge. A greeting below 30 with names
+  counts by its names. (E24, `daemon-password-29`)
+- The challenge is all that stands behind the one space after `AUTHREQD`, spaces among it, without a `\r` at its end. (E40)
+- If no name is common, the client ends with status 4 and both lists. (E40)
 
 **Other lines.** (E23)
 
-- `#early_input=N` and N bytes stand ahead of the module for `--early-input`, up to 5K (rsync(1)).
+- `#early_input=N` and N bytes stand ahead of the module for `--early-input`, up to 5K (rsync(1)). Nothing is sent for an empty
+  file. It is sent in every protocol, and also ahead of the empty name that asks for the list. (`daemon-early`, E40)
 - The server refuses a greeting of 32 without digests, with `@ERROR: your client omitted the digest name list`, and one of 30 or 31
   without a point and a second number.
 - If the module refuses an option (`refuse options` in rsyncd.conf(5)), the server sends its flags, and then only its error.
+
+**What the client makes of them.** (E40, each against a daemon of our own that said chosen lines)
+
+- A greeting that does not begin with `@RSYNCD: ` and a number ends the run, and so does one of 30 or up without a point and a
+  second number, and one of 32 or up without a name behind a space. The status is 5.
+- A line can have 5,118 bytes. A longer one, or one with a NUL, is as if the server had gone. The greeting can be longer.
+- A line that begins with `@RSYNCD: ` and is none of those above is a text like any other. `AUTHREQD` without a space is one too.
+- `--no-motd` and `-q` hide all texts, the list of modules among them, and never an error.
+- Control characters, and bytes that are no text in the user's character set, are shown as `\#` and three octal digits. A `\r` at the end of
+  a line is left out.
+
+**The way there.** (E41)
+
+- `RSYNC_PROXY=HOST:PORT` makes the client connect there, and say `CONNECT HOST:PORT HTTP/1.0`, a line
+  `Proxy-Authorization: Basic ` with NAME:PASSWORD in Base64 if the variable has them ahead of an `@`, and an empty line. The answer is a line
+  that begins with `HTTP/`, a version, and a number from 200 to 299, and then lines up to an empty one. A line can have
+  1,023 bytes with its end. Then all goes on as without a proxy.
+- `RSYNC_CONNECT_PROG` is a command for a shell, `RSYNC_SHELL` or the usual one, whose standard input and output take the place of the
+  connection. `%H` is the host in quotes, and `%%` is a `%`.
+- With `-e` the shell gets the host, `rsync --server --daemon .`, and `-l USER` ahead of the host if the user is named and no word of the
+  command is `-l`. It finds the port in `RSYNC_PORT`, or 0. `RSYNC_RSH` alone does not make the client do that.
+
+## A batch file
+
+`--write-batch` writes a file that `--read-batch` reads in the place of a sender. (`batch-27` to `batch-32`, `batch-pulled`, E42)
+
+1. An int with a bit for each option that both runs need alike.
+2. The protocol, as an int.
+3. From 30 on, the server's flags, as a varint.
+4. The seed, as an int.
+5. All that the sender said as data, from the first list on, without frames and messages.
+
+If the client is the sender, its statistics stand in the file as well, at the place where a server that sends has them: ahead of its
+last "done" in 31 and up, and at the end below that. So a file is the same whichever side was the client. In them, what
+was read and what was written are those of the sender. (`batch-32`, `batch-pulled`, E42)
+
+| Bit | Option | Bit | Option | Bit | Option |
+| --- | --- | --- | --- | --- | --- |
+| 0x01 | `-r` | 0x20 | `-H` | 0x400 | `-A` |
+| 0x02 | `-o` | 0x40 | `-c` | 0x800 | `-X` |
+| 0x04 | `-g` | 0x80 | `-d`, and with `-r` too | 0x1000 | `--inplace`, and with `--append` too |
+| 0x08 | `-l` | 0x100 | `-z`, or another option that packs | 0x2000 | `--append` |
+| 0x10 | `--devices` | 0x200 | `--iconv` | 0x4000 | `--append-verify` |
+
+No other option has a bit: `--specials`, `-U`, `--numeric-ids`, and `--checksum-choice` change what is in the file too, and it does not say
+so. (E42: 65 sets of options in 5 protocols)
+
+- **The names.** Nothing is agreed on by names. The client offers only `md5` and `zlib`, and what the file has is
+  MD5, or MD4 below 30, and zlib. With `--checksum-choice` or `--compress-choice` it is what was chosen, and the reader has
+  to be told the same. (`batch-packed`, E42)
+- **What does not come.** A file that could not be read has no item in the batch, and nothing says why. (E42)
+- **`--only-write-batch`.** A server that receives is told `--only-write-batch=X`. It asks for files and gives the sums of its old ones
+  as ever, and changes nothing. The sender says each item back, without a head or data, as with `-n`. The file has all of it. A
+  server that sends is told nothing. (`batch-only`)
+- With `-n` no file is written. (E42)
+
+**Reading one.** The reader compares the lists with what it has, as any receiver. An item with data that it does not need it skips,
+and one that it wants and that does not come is an error, with status 23. It does not matter whether it asks for the same
+things as the first receiver did. The length of the blocks, and which file the blocks are of, have to be the same: if the old
+file is another one, the sum of the new one is wrong. (E43)
+
+- An option with a bit is set to what the bit says, and only `--iconv` has to be given. (E43)
+- If the server's flags have 0x01, the reader has to be one that would have asked for lists in parts. (E43)
+- A protocol above the reader's own is refused with status 2. The program does not look at bits that it does not know. (E43)
+
+**The script.** `NAME.sh` stands beside the file, and is one command for a shell. (E42)
+
+    'rsync' '-rlpt' '--delete' --read-batch='NAME' ${1:-'dst/'}
+
+- Each argument is as the user gave it, in single quotes, or `--name='value'`. Those that name sources are left out, and so are `--files-from`
+  and the options with filter rules and their values. The name of the batch takes `--read-batch`. The destination is that of the
+  first run, without its host, unless the script is given another one.
+- If there were such rules, the first argument is `--filter='._-'`, and the rules follow the command as lines behind `<<'#E#'`, up to
+  a line `#E#`. A rule with a line break is refused.
+- The batch has the mode 0600, and the script 0700.
 
 ## 27 to 32 side by side
 
@@ -630,10 +712,9 @@ without `=` at the end. Its kind is the first one in the server's list that the 
 - What a receiver does with a longer frame, a longer piece of data, or a longer name than rsync itself sends.
 - Whether the length of a block has a limit in 27 to 29. For an old file of 2^36 bytes it was 262,144, and a server
   of rsync 3.5.0 refuses more than 131,072 with `--block-size` (E19).
-- The format of the files of `--write-batch`.
+- What a daemon and a client make of a second number in the greeting other than 0. The client takes any (E40).
 - What programs older than 3.5.0 do differently with the same protocol number, and everything below protocol 27.
   All recordings are of 3.5.0 at both ends, with `--protocol` for the older ones.
-- What stands in the greeting's second number other than 0.
 - rsync-ssl was not recorded. What is said of it is from its page.
 
 ## Experiments
@@ -682,6 +763,11 @@ record. "Both ways" means once with the server as the receiver and once as the s
 | E37 | Random folders in which files are replaced, backed up, moved, and deleted, with a full disk and with a signal at some moment, and what is lost with rsync 3.5.0 and with ours (`reference/kept_copies.py`) |
 | E38 | Random copies of ours with another end that sends wrong names, lengths, modes, indexes, links, and compressed data, and too much of each (`reference/hostile_copies.py`) |
 | E39 | Copies of ours in which one system call fails, or the program ends there: each call of a run in turn, with 53 sets of options (`reference/failed_calls.py`) |
+| E40 | A client of rsync 3.5.0 against a daemon of our own that said chosen lines: greetings, texts, errors, challenges, and ends at each place, with `--password-file`, `RSYNC_PASSWORD`, `--early-input`, `--no-motd`, and `--timeout` |
+| E41 | The same client with `RSYNC_PROXY`, `RSYNC_CONNECT_PROG`, and `-e`, and with a program or a proxy of our own that wrote down what it was given |
+| E42 | Batches beside the recording of the same run, with 65 sets of options, in 27, 28, 29, 30, and 32, to and from a server and on one computer; and the script for 25 command lines |
+| E43 | Batches read with other options, with other folders, cut at 20 places, and with other numbers at the start |
+| E44 | Batches and copies through a daemon with the program `rsync` of this repository at one end and rsync 3.5.0 at the other |
 
 **How far it was tested.** After the decoder was finished, `reference/random_copies.py` made conversations
 that it had never read: 340 numbers, of which rsync refused 4 before the server was started. It read the 336 others to the

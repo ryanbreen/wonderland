@@ -22,6 +22,8 @@ pub enum Want {
     File,
     /// A file to write behind its end. It is made if there is none.
     Log,
+    /// A file to write from its start. If there is none, it is made with this mode.
+    New(u32),
 }
 
 fn refused() -> io::Error {
@@ -39,6 +41,10 @@ fn plain(name: &[u8], want: Want) -> io::Result<File> {
         Want::Folder => folder(&Entry { parent: None, name: path(name) }, true),
         Want::File => File::open(path(name)),
         Want::Log => File::options().append(true).create(true).open(path(name)),
+        Want::New(mode) => {
+            let mut options = File::options();
+            std::os::unix::fs::OpenOptionsExt::mode(&mut options, mode).write(true).create(true).truncate(true).open(path(name))
+        }
     }
 }
 /// One that cannot be read can still lead further.
@@ -176,8 +182,9 @@ pub fn walk(start: Option<&File>, name: &[u8], want: Want) -> io::Result<File> {
         let entry = Entry { parent: Some(&here), name: path(&part) };
         let last = left.is_empty();
         let old = match entry.status() {
-            Err(e) if e.kind() == ErrorKind::NotFound && last && want == Want::Log => {
-                entry.create_new(0o666 & !crate::modes::umask())?;
+            Err(e) if e.kind() == ErrorKind::NotFound && last && matches!(want, Want::Log | Want::New(_)) => {
+                let mode = if let Want::New(mode) = want { mode } else { 0o666 & !crate::modes::umask() };
+                entry.create_new(mode)?;
                 entry.status()?
             }
             status => status?,
@@ -201,6 +208,12 @@ pub fn walk(start: Option<&File>, name: &[u8], want: Want) -> io::Result<File> {
                 Ok(file)
             }
             // A pipe is waited for.
+            Want::New(_) if kind(&old) == PIPE => File::options().write(true).open(path(name)),
+            Want::New(_) => {
+                let file = entry.open_write_nofollow()?;
+                file.set_len(0)?;
+                Ok(file)
+            }
             _ if kind(&old) == PIPE => File::open(path(name)),
             _ => entry.open_read_nofollow(),
         };

@@ -8,6 +8,8 @@ pub mod kind {
     /// Text for the user, on standard error and on standard output.
     pub const ERROR: u8 = 1;
     pub const INFO: u8 = 2;
+    /// Text of a daemon for standard error: why it refuses what it was asked for.
+    pub const REFUSED: u8 = 3;
     /// Text for standard error too, such as that --max-delete was reached.
     pub const WARNING: u8 = 4;
     /// An error number of the sender, as at the end of a list.

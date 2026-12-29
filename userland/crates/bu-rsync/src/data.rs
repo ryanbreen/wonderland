@@ -30,6 +30,10 @@ impl Head {
             w.int(number(n));
         }
     }
+    /// The length of the old file.
+    pub fn size(&self) -> u64 {
+        if self.count == 0 { 0 } else { self.block as u64 * (self.count as u64 - 1) + self.length(self.count - 1) as u64 }
+    }
     /// The length of block N.
     pub fn length(&self, n: usize) -> usize {
         if n + 1 == self.count && self.rest != 0 { self.rest } else { self.block }

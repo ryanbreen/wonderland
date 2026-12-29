@@ -76,8 +76,8 @@ pub struct Place<'a> {
     pub made: bool,
     /// The long values of extended attributes that came, by their sums. The other thread has the same.
     known: Arc<Mutex<HashMap<Vec<u8>, Known>>>,
-    /// The sums of those that the sender was asked for. It is asked only once for each.
-    asked: HashSet<Vec<u8>>,
+    /// The sets and the numbers of those that the sender was asked for. It is asked only once for each.
+    asked: HashSet<(usize, usize)>,
     /// The new file that `set` works on, if it is open. That is quicker than by its name.
     pub open: Option<fs::File>,
     /// Something that was asked for could not be given to a file since this was reset. Its source stays then.
@@ -316,7 +316,16 @@ impl<'a> Place<'a> {
                     also(!same(false, &extra.attrs.access) || file.is_folder() && !same(true, &extra.attrs.default), item::ACL);
                 }
                 if o.xattrs > 0 {
-                    also(!self.same_xattrs(&at, extra), item::XATTR);
+                    let same = self.same_xattrs(&at, extra);
+                    also(!same, item::XATTR);
+                    if same && extra.attrs.xattrs.iter().any(|one| one.size > SHORT_VALUE) {
+                        // rsync does not ask for these values with a later file then, and does not expect them there in a batch.
+                        self.wanted_values((1..=extra.attrs.xattrs.len()).collect(), extra);
+                        let mut known = crate::link::lock(&self.known);
+                        for one in extra.attrs.xattrs.iter().filter(|one| one.size > SHORT_VALUE) {
+                            known.entry(one.value.clone()).or_insert_with(|| Known::At(name.to_vec(), one.name.clone()));
+                        }
+                    }
                 }
             }
         }
@@ -333,9 +342,10 @@ impl<'a> Place<'a> {
                 *name == wanted.name && value.len() == wanted.size && is_value(value, wanted)
             })
     }
-    /// Those of the long values with the numbers LACKS that were not asked for yet.
+    /// Those of the long values with the numbers LACKS that were not asked for yet with the same set of attributes.
     pub fn wanted_values(&mut self, mut lacks: Vec<usize>, extra: &Extra) -> Vec<usize> {
-        lacks.retain(|n| self.asked.insert(extra.attrs.xattrs[n - 1].value.clone()));
+        let set = extra.attrs.xattrs.as_ptr().addr();
+        lacks.retain(|n| self.asked.insert((set, *n)));
         lacks
     }
     /// The file at PATH in another folder has long values that the sender will not send.

@@ -11,7 +11,7 @@ use bu_rsync::{
 use std::{
     fs::File,
     io::{self, Read as _, Write},
-    os::fd::AsFd,
+    os::fd::{AsFd, OwnedFd},
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
         mpsc::{sync_channel, Receiver, RecvTimeoutError, Sender, SyncSender},
@@ -99,10 +99,16 @@ impl Stop {
 
 /// The place of the error that the other end is gone.
 pub const LOST: &str = "io.c(285)";
+/// The place of the error that it has thrown the connection away.
+pub const RESET: &str = "io.c(340)";
 
 pub enum To {
     Thread(SyncSender<Vec<u8>>, Receiver<Vec<u8>>),
     File(File),
+    /// A connection, which has the same file for both ways.
+    Socket(File),
+    /// What is said is forgotten.
+    Nobody,
 }
 pub enum From {
     Thread(Receiver<Vec<u8>>, Sender<Vec<u8>>),
@@ -125,6 +131,9 @@ struct Waiting {
     framed: bool,
     /// All the bytes that were put, without frames and messages.
     put: u64,
+    record: Option<Record>,
+    /// What is put goes to the record alone.
+    only: bool,
 }
 impl Waiting {
     fn close(&mut self) {
@@ -144,6 +153,35 @@ impl Waiting {
         }
     }
 }
+/// The batch that a run writes: all that the sender says as data, whichever side that is.
+pub struct Record(io::BufWriter<File>, Option<Quit>);
+impl Record {
+    pub fn new(file: File) -> Self {
+        Self(io::BufWriter::with_capacity(BULK, file), None)
+    }
+    fn note(&mut self, n: usize, result: io::Result<()>) {
+        if let (Err(e), None) = (result, &self.1) {
+            let (reason, number) = (bu_sys::errno::reason(&e), e.raw_os_error().unwrap_or(0));
+            let text = format!("rsync: [Receiver] safe_write failed to write {n} bytes to batch file: {reason} ({number})");
+            self.1 = Some(Quit::saying(12, "io.c(387)", text));
+        }
+    }
+    pub fn put(&mut self, bytes: &[u8]) {
+        if self.1.is_none() {
+            let result = self.0.write_all(bytes);
+            self.note(bytes.len(), result);
+        }
+    }
+    fn result(&self) -> Result<(), Quit> {
+        self.1.clone().map_or(Ok(()), Err)
+    }
+    /// All is in the file now.
+    pub fn end(mut self) -> Result<(), Quit> {
+        let result = self.0.flush();
+        self.note(self.0.buffer().len(), result);
+        self.result()
+    }
+}
 struct Pace {
     /// Bytes in a second.
     limit: f64,
@@ -158,6 +196,8 @@ struct Shared {
     /// What was written before the statistics began to count.
     before: AtomicU64,
     timeout: Duration,
+    /// After how many seconds the other side takes this one for lost.
+    patience: AtomicU64,
     last: Mutex<Instant>,
     /// How much came the other way, and who reads it.
     heard: Mutex<(u64, &'static str)>,
@@ -172,12 +212,13 @@ impl Out {
             Mutex::new(Pace { limit: limit as f64 * 1024.0, since: Instant::now(), sent: 0.0 })
         });
         Self(Arc::new(Shared {
-            waiting: Mutex::new(Waiting { messages: Vec::new(), bytes: Vec::new(), frame: None, framed: false, put: 0 }),
+            waiting: Mutex::new(Waiting { messages: Vec::new(), bytes: Vec::new(), frame: None, framed: false, put: 0, record: None, only: false }),
             to: Mutex::new(Some(to)),
             pace,
             wrote: AtomicU64::new(0),
             before: AtomicU64::new(0),
             timeout: Duration::from_secs(timeout),
+            patience: AtomicU64::new(timeout),
             last: Mutex::new(Instant::now()),
             heard: Mutex::new((0, "sender")),
             stop,
@@ -207,10 +248,28 @@ impl Out {
     pub fn count(&self) {
         self.0.before.store(self.all(), Relaxed);
     }
+    /// From here on all data goes to RECORD too.
+    pub fn record(&self, record: Option<Record>) {
+        lock(&self.0.waiting).record = record;
+    }
+    pub fn only_record(&self, on: bool) {
+        lock(&self.0.waiting).only = on;
+    }
+    pub fn end_record(&self) -> Result<(), Quit> {
+        let record = lock(&self.0.waiting).record.take();
+        record.map_or(Ok(()), Record::end)
+    }
     /// Put data in line. It has to be sent off with `flush`.
     pub fn put<T>(&self, fill: impl FnOnce(&mut Writer) -> T) -> T {
         let mut waiting = lock(&self.0.waiting);
         let waiting = &mut *waiting;
+        if waiting.only {
+            let mut w = Writer(Vec::new());
+            let result = fill(&mut w);
+            waiting.put += w.0.len() as u64;
+            waiting.record.iter_mut().for_each(|record| record.put(&w.0));
+            return result;
+        }
         if waiting.framed && waiting.frame.is_none() {
             waiting.frame = Some(waiting.bytes.len());
             waiting.bytes.extend_from_slice(&[0; 4]);
@@ -220,6 +279,7 @@ impl Out {
         let result = fill(&mut w);
         waiting.bytes = w.0;
         waiting.put += (waiting.bytes.len() - before) as u64;
+        waiting.record.iter_mut().for_each(|record| record.put(&waiting.bytes[before..]));
         if waiting.frame.is_some_and(|at| waiting.bytes.len() - at >= FULL) {
             waiting.close();
         }
@@ -242,7 +302,16 @@ impl Out {
     /// Send off what waits if it is much.
     pub fn bulk(&self) -> Result<(), Quit> {
         self.0.stop.check()?;
-        if lock(&self.0.waiting).bytes.len() >= PART { self.send() } else { Ok(()) }
+        let (size, only) = {
+            let waiting = lock(&self.0.waiting);
+            waiting.record.as_ref().map_or(Ok(()), Record::result)?;
+            (waiting.bytes.len(), waiting.only)
+        };
+        match only {
+            true => self.alive(),
+            false if size >= PART => self.send(),
+            false => Ok(()),
+        }
     }
     pub fn flush(&self) -> Result<(), Quit> {
         self.0.stop.check()?;
@@ -254,6 +323,10 @@ impl Out {
         let bytes = {
             let mut waiting = lock(&self.0.waiting);
             waiting.close();
+            if matches!(*to, None | Some(To::Nobody)) {
+                waiting.bytes.clear();
+                waiting.messages.clear();
+            }
             if waiting.bytes.is_empty() && waiting.messages.is_empty() {
                 return Ok(());
             }
@@ -279,9 +352,9 @@ impl Out {
             Quit::saying(10, "io.c(848)", format!("rsync: [sender] write error: {reason} ({number})"))
         };
         match to.as_mut() {
-            None => {}
+            None | Some(To::Nobody) => {}
             Some(To::Thread(to, _)) => to.send(bytes).map_err(|_| self.gone())?,
-            Some(To::File(file)) => {
+            Some(To::File(file) | To::Socket(file)) => {
                 let result = self.write(file, &bytes);
                 let mut waiting = lock(&self.0.waiting);
                 if waiting.bytes.capacity() == 0 {
@@ -346,7 +419,7 @@ impl Out {
     }
     /// Tell the other side that this one is still there, if it was silent for long.
     pub fn alive(&self) -> Result<(), Quit> {
-        let half = self.0.timeout / 2;
+        let half = Duration::from_secs(self.0.patience.load(Relaxed)) / 2;
         if half.is_zero() || lock(&self.0.last).elapsed() < half {
             return Ok(());
         }
@@ -357,7 +430,9 @@ impl Out {
     }
     /// End the stream, so that the other side sees it.
     pub fn end(&self) {
-        *lock(&self.0.to) = None;
+        if let Some(To::Socket(file)) = lock(&self.0.to).take() {
+            let _ = std::net::TcpStream::from(OwnedFd::from(file)).shutdown(std::net::Shutdown::Write);
+        }
     }
 }
 fn gone(received: u64, role: &str) -> Quit {
@@ -393,6 +468,8 @@ pub struct In {
     mailed: usize,
     /// Who hears at once that a file could not be sent. No data may come behind that message.
     pub lost: Option<Post>,
+    /// Where all data goes too.
+    pub record: Option<Record>,
 }
 impl In {
     pub fn new(from: From, timeout: u64, stop: Stop, say: Arc<Say>, role: &'static str) -> Self {
@@ -415,6 +492,7 @@ impl In {
             mail: Vec::new(),
             mailed: 0,
             lost: None,
+            record: None,
         }
     }
     pub fn frames(&mut self, on: bool) {
@@ -435,6 +513,10 @@ impl In {
     /// The bytes that came, those that wait to be used among them.
     pub fn came(&self) -> u64 {
         self.received - self.before
+    }
+    /// What came so far was only the way to the conversation.
+    pub fn restart(&mut self) {
+        self.received = (self.bytes.len() - self.at) as u64;
     }
     /// The statistics count from here on.
     pub fn mark(&mut self) {
@@ -517,6 +599,12 @@ impl In {
                                 self.bytes.truncate(old);
                                 continue;
                             }
+                            Err(e) if e.kind() == io::ErrorKind::ConnectionReset => {
+                                self.bytes.truncate(old);
+                                let number = e.raw_os_error().unwrap_or(0);
+                                let text = format!("rsync: [{}] read error: {} ({number})", self.role, bu_sys::errno::reason(&e));
+                                return Err(Quit::saying(12, RESET, text));
+                            }
                             Err(_) => 0,
                         };
                         self.bytes.truncate(old + n);
@@ -566,10 +654,14 @@ impl In {
                 self.left = size;
                 continue;
             }
-            let bytes = self.raw(size)?.to_vec();
+            const KNOWN: [u8; 10] = [
+                kind::ERROR, kind::INFO, kind::REFUSED, kind::WARNING, kind::IO_ERROR, kind::TIMEOUT, kind::EXIT, kind::SUCCESS, kind::DELETED,
+                kind::NOT_SENT,
+            ];
+            let bytes = if KNOWN.contains(&kind) { self.raw(size)?.to_vec() } else { Vec::new() };
             match kind {
                 kind::INFO if self.mail.is_empty() => self.say.info(&tame(&bytes)),
-                kind::ERROR | kind::WARNING if self.mail.is_empty() => self.say.error(&tame(&bytes)),
+                kind::ERROR | kind::REFUSED | kind::WARNING if self.mail.is_empty() => self.say.error(&tame(&bytes)),
                 kind::EXIT => {
                     let code = <[u8; 4]>::try_from(&*bytes).map_or(12, i32::from_le_bytes);
                     if code != 0 {
@@ -578,7 +670,13 @@ impl In {
                         return self.fail(Quit { code, told: true, ..Quit::default() });
                     }
                 }
-                kind::TIMEOUT => {}
+                kind::TIMEOUT => {
+                    // A daemon ends the connection when it hears nothing for so long.
+                    let seconds = <[u8; 4]>::try_from(&*bytes).map_or(0, u32::from_le_bytes).into();
+                    if let Some(out) = self.out.as_ref().filter(|_| seconds > 0) {
+                        let _ = out.0.patience.fetch_update(Relaxed, Relaxed, |own| Some(if own == 0 { seconds } else { own.min(seconds) }));
+                    }
+                }
                 kind::IO_ERROR => {
                     let error = <[u8; 4]>::try_from(&*bytes).map_or(0, u32::from_le_bytes);
                     self.say.io_error.fetch_or(error, Relaxed);
@@ -588,7 +686,7 @@ impl In {
                         let _ = tell.tell(Event::Lost(i32::from_le_bytes(index)));
                     }
                 }
-                kind::ERROR | kind::INFO | kind::WARNING | kind::SUCCESS | kind::DELETED => {
+                kind::ERROR | kind::INFO | kind::REFUSED | kind::WARNING | kind::SUCCESS | kind::DELETED => {
                     self.mailed = if self.mail.is_empty() { 0 } else { self.mailed } + bytes.len() + 64;
                     if self.mailed > MOST_MAIL {
                         let text = format!("more messages than can wait [{}]", self.role);
@@ -615,6 +713,16 @@ impl In {
         self.left -= n;
         self.taken += n;
         self.at += n;
+        self.recorded(n)
+    }
+    /// The last N bytes were data.
+    fn recorded(&mut self, n: usize) -> Read<&[u8]> {
+        if let Some(record) = &mut self.record {
+            record.put(&self.bytes[self.at - n..self.at]);
+            if let Err(quit) = record.result() {
+                return self.fail(quit);
+            }
+        }
         Ok(&self.bytes[self.at - n..self.at])
     }
     /// Read all that still comes, and forget it, until DONE says that nobody waits any more for this side to do
@@ -668,7 +776,8 @@ impl Source for In {
         if self.left >= n {
             self.left -= n;
             self.taken += n;
-            return self.raw(n);
+            self.raw(n)?;
+            return self.recorded(n);
         }
         let mut joined = std::mem::take(&mut self.joined);
         joined.clear();

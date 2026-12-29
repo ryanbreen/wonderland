@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Make the recordings in tests/recordings: recordings.py FOLDER [NAME...]
 
-Runs as root in a container with rsync, setfacl, and setfattr. NAME.rec is what the two programs said.
+Runs as root in a container with rsync, setfacl, and setfattr. NAME.rec is what the two programs said, and
+NAME.batch is a batch file that rsync wrote.
 contents.txt has a part for each recording: its name, how rsync was run, how it ended, and what was in the
 source folder, a line "MODE SIZE SECONDS NAME" for each thing. With names, only those are made, and take the place
 of the ones in the folder.
@@ -114,6 +115,15 @@ def plan():
     yield "daemon-27", "-rt --protocol=27", MIXED, {}, ["lab::open/src/", "dst/"]
     yield "daemon-32", "-rt", MIXED, CHANGED, ["src/", "lab::open/dst/"]
     yield "daemon-password", "-rt --password-file=pw", MIXED, {}, ["second@lab::locked/src/", "dst/"]
+    yield "daemon-password-29", "-rt --password-file=pw --protocol=29", MIXED, {}, ["second@lab::locked/src/", "dst/"]
+    yield "daemon-early", "-rt --early-input=names", MIXED, {}, ["src/", "lab::open/dst/"]
+    yield "daemon-unknown", "-rt", {}, {}, ["lab::none/src/", "dst/"]
+    for p in (27, 29, 30, 32):
+        yield f"batch-{p}", f"-rlpt --delete --write-batch=batch --protocol={p}", MIXED, CHANGED, "push"
+    yield "batch-pulled", "-rlpt --delete --write-batch=batch", MIXED, CHANGED, "pull"
+    yield "batch-packed", "-rltz --write-batch=batch", MIXED, CHANGED, "push"
+    yield "batch-owned", "-rlptgoDHAX --write-batch=batch", {**OWNED, **LINKED, **ACLS, **XATTRS}, {}, "push"
+    yield "batch-only", "-rlt --only-write-batch=batch", MIXED, CHANGED, "push"
     yield "daemon-refused", "-rt --password-file=wrong", {}, {}, ["second@lab::locked/src/", "dst/"]
 
 
@@ -182,7 +192,10 @@ def main():
             spoiled = "%d:%02x" % find_sum(name + ".rec")
             build("dst", dst)
             done = run(name, options, way, {"RELAY_REPLACE": ">:" + spoiled})
-        shutil.copy(name + ".rec", target)
+        if name.startswith("batch-"):
+            shutil.copy("batch", f"{target}/{name}.batch")
+        if name == "batch-only" or not name.startswith("batch-"):
+            shutil.copy(name + ".rec", target)
         paths = way if isinstance(way, list) else ["src/", "lab:dst/"] if way == "push" else ["lab:src/", "dst/"]
         notes.append(f"{name}\nrsync {' '.join([*options, *paths])}\nexit {done.returncode}\n{listed}")
         print(name, done.returncode, os.path.getsize(name + ".rec"), done.stdout.decode(errors="replace").replace("\n", "|")[:100])

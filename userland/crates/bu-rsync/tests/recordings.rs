@@ -1,5 +1,5 @@
 //! The decoder reads each recording to its last byte, and finds the files that were there.
-use bu_rsync::explain::{explain, Explained};
+use bu_rsync::explain::{batch, explain, Explained};
 use bu_rsync::record::Recording;
 use std::path::Path;
 
@@ -24,6 +24,9 @@ fn notes(text: &str) -> Vec<Note<'_>> {
 }
 
 fn read(folder: &Path, name: &str) -> Explained {
+    if let Ok(bytes) = std::fs::read(folder.join(name).with_extension("batch")) {
+        return batch(&bytes);
+    }
     let bytes = std::fs::read(folder.join(name).with_extension("rec")).expect("a recording");
     explain(&Recording::read(&bytes).unwrap_or_else(|fault| panic!("{name}: {fault:?}")))
 }
@@ -47,13 +50,18 @@ fn every_recording_is_read_to_its_end() {
             let time = if old { i64::from(*time as u32) } else { *time };
             assert_eq!((e.mode, e.size, e.time), (*mode, *size, time), "{name}: {}", String::from_utf8_lossy(&e.name));
         }
-        let some = ["rules-", "names-from", "relative", "daemon-list", "daemon-refused", "linked-devices"];
+        if *name == "batch-only" {
+            let bytes = std::fs::read(folder.join("batch-only.rec")).expect("a recording");
+            let said = explain(&Recording::read(&bytes).expect("a recording"));
+            assert!(said.fault.is_none() && said.sent.is_empty(), "{:?}", said.fault);
+        }
+        let some = ["rules-", "names-from", "relative", "daemon-list", "daemon-refused", "daemon-unknown", "linked-devices"];
         if !some.iter().any(|start| name.starts_with(start)) {
             assert_eq!(entries.len(), things.len(), "{name}");
         }
         let wrong = it.sent.iter().filter(|sent| sent.proven == Some(false)).count();
         assert_eq!(wrong, 0, "{name}: wrong sums");
-        assert_eq!(*status, match *name { "vanished" => 24, "warned" => 25, "daemon-refused" => 5, _ => 0 }, "{name}");
+        assert_eq!(*status, match *name { "vanished" => 24, "warned" => 25, "daemon-refused" | "daemon-unknown" => 5, _ => 0 }, "{name}");
         sent += it.sent.len();
         proven += it.sent.iter().filter(|sent| sent.proven == Some(true)).count();
     }
@@ -80,8 +88,9 @@ fn a_link_to_a_file_does_not_change_the_last_device() {
 #[test]
 fn spoiled_recordings_are_no_danger() {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/recordings");
-    for name in ["changed-27", "changed-32", "xattrs", "acls", "hard-links-28", "packed-zlib", "packed-lz4", "packed-zstd", "daemon-password"] {
-        let bytes = std::fs::read(folder.join(name).with_extension("rec")).expect("a recording");
+    for name in ["changed-27", "changed-32", "xattrs", "acls", "hard-links-28", "packed-zlib", "packed-lz4", "packed-zstd", "daemon-password", "batch-27", "batch-owned"] {
+        let end = if name.starts_with("batch") { "batch" } else { "rec" };
+        let bytes = std::fs::read(folder.join(name).with_extension(end)).expect("a recording");
         let mut n = 12345_u32;
         for _ in 0..400 {
             n = n.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
@@ -92,7 +101,9 @@ fn spoiled_recordings_are_no_danger() {
                 1 => drop(spoiled.remove(at)),
                 _ => spoiled[at] ^= (n >> 8) as u8,
             }
-            if let Ok(recording) = Recording::read(&spoiled) {
+            if name.starts_with("batch") {
+                let _ = batch(&spoiled);
+            } else if let Ok(recording) = Recording::read(&spoiled) {
                 let _ = explain(&recording);
             }
         }

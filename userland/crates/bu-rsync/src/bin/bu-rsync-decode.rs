@@ -1,5 +1,6 @@
-//! Says what is in recordings of `reference/relay.py`: `bu-rsync-decode [-q] FILE...`
-use bu_rsync::explain::explain;
+//! Says what is in recordings of `reference/relay.py`, and in batch files, whose names end in `.batch`:
+//! `bu-rsync-decode [-q] FILE...`
+use bu_rsync::explain::{batch, explain};
 use bu_rsync::record::Recording;
 
 fn main() {
@@ -19,15 +20,17 @@ fn main() {
                 continue;
             }
         };
+        let is_batch = std::path::Path::new(&name).extension().is_some_and(|end| end == "batch");
         let recording = match Recording::read(&bytes) {
             Ok(recording) => recording,
+            Err(_) if is_batch => Recording { args: Vec::new(), pieces: vec![(false, 0, bytes.clone())] },
             Err(e) => {
                 bu_sys::eprintln!("bu-rsync-decode: {shown}: {e}");
                 bad = true;
                 continue;
             }
         };
-        let it = explain(&recording);
+        let it = if is_batch { batch(&bytes) } else { explain(&recording) };
         let args: Vec<_> = recording.args.iter().map(|arg| String::from_utf8_lossy(arg)).collect();
         let proven = it.sent.iter().filter(|sent| sent.proven == Some(true)).count();
         let wrong = it.sent.iter().filter(|sent| sent.proven == Some(false)).count();

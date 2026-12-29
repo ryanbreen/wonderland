@@ -209,13 +209,27 @@ pub struct Options {
     pub help: bool,
     pub version: u8,
     pub paths: Vec<Vec<u8>>,
-    /// The options that work only with a daemon.
-    pub contimeout: bool,
-    pub password_file: bool,
+    /// What only a connection to a daemon uses. The port is 0 for the usual one.
+    pub port: u16,
+    pub address: Option<Vec<u8>>,
+    pub sockopts: Option<Vec<u8>>,
+    pub contimeout: u64,
+    pub password_file: Option<Vec<u8>>,
+    pub early_input: Option<Vec<u8>>,
+    pub no_motd: bool,
+
+    pub write_batch: Option<Vec<u8>>,
+    /// The data go to the batch alone. A server hears of it too, but not of the file.
+    pub only_batch: bool,
+    pub read_batch: Option<Vec<u8>>,
+    /// The words of the options, for the script beside a batch, with the long name of the first of each.
+    pub words: Vec<(&'static str, Vec<Vec<u8>>)>,
 }
 
 /// So many folders of --link-dest and the like can be given.
 const OTHERS: usize = 20;
+/// The most bytes in the name of a batch.
+const LONGEST: usize = 256;
 /// Where --delay-updates keeps files if there is no --partial-dir.
 pub const DELAYED: &[u8] = b".~tmp~";
 
@@ -300,6 +314,7 @@ impl Options {
             }
             if arg == b"--" {
                 plain = true;
+                self.words.push(("--", vec![arg]));
                 continue;
             }
             let unknown = || usage(format!("rsync: {}: unknown option", Shown(&arg)));
@@ -325,20 +340,30 @@ impl Options {
                 }
                 if find(name).is_none() {
                     self.off(known);
+                    self.words.push(("", vec![arg]));
                     continue;
                 }
+                let mut words = vec![arg.clone()];
                 let value = match (value, takes) {
-                    (None, true) => Some(args.next().ok_or_else(|| missing(&arg))?),
+                    (None, true) => {
+                        words.extend(args.next());
+                        Some(words.get(1).ok_or_else(|| missing(&arg))?.clone())
+                    }
                     (value, _) => value,
                 };
+                self.words.push((known, words));
                 self.on(known, value, &arg)?;
                 continue;
             }
+            let first = self.words.len();
             let letters = &arg[1..];
             for (i, letter) in letters.iter().enumerate() {
                 let Some((_, name)) = SHORT.iter().find(|(short, _)| short == letter) else {
                     return Err(unknown());
                 };
+                if i == 0 {
+                    self.words.push((name.trim_end_matches('='), vec![arg.clone()]));
+                }
                 let Some(known) = name.strip_suffix('=') else {
                     self.on(name, None, &arg)?;
                     continue;
@@ -347,8 +372,11 @@ impl Options {
                 let rest = rest.strip_prefix(b"=").unwrap_or(rest).to_vec();
                 let value = match rest.is_empty() && i + 1 == letters.len() {
                     true => args.next().ok_or_else(|| missing(&arg))?,
-                    false => rest,
+                    false => rest.clone(),
                 };
+                if rest.is_empty() {
+                    self.words[first].1.push(value.clone());
+                }
                 self.on(known, Some(value), &arg)?;
                 break;
             }
@@ -372,7 +400,7 @@ impl Options {
             "bwlimit" => self.bwlimit = None,
             "checksum" => self.checksum = false,
             "compress" => (self.compress, self.compress_choice) = (0, None),
-            "contimeout" => self.contimeout = false,
+            "contimeout" => self.contimeout = 0,
             "delay-updates" => self.delay = false,
             "devices" => self.devices = false,
             "specials" => self.specials = false,
@@ -483,7 +511,8 @@ impl Options {
             "msgs2stderr" => self.errors = Errors::All,
             "no-msgs2stderr" => self.errors = Errors::Client,
             "insecure-links" => crate::trust::INSECURE.store(true, std::sync::atomic::Ordering::Relaxed),
-            "no-motd" | "blocking-io" | "qsort" => {}
+            "no-motd" => self.no_motd = true,
+            "blocking-io" | "qsort" => {}
             "confine-root" => return Err(not_here("--confine-root")),
             "checksum" => self.checksum = true,
             "archive" => {
@@ -608,7 +637,7 @@ impl Options {
                 }
             }
             "timeout" => self.timeout = number()?.max(0).unsigned_abs().into(),
-            "contimeout" => self.contimeout = number()? > 0,
+            "contimeout" => self.contimeout = number()?.max(0).unsigned_abs().into(),
             "ignore-times" => self.ignore_times = true,
             "size-only" => self.size_only = true,
             "modify-window" => self.window = number()?.into(),
@@ -661,8 +690,15 @@ impl Options {
             "secluded-args" | "protect-args" => self.secluded = Some(true),
             "trust-sender" => self.trust = true,
             "copy-as" => return Err(not_here("--copy-as")),
-            "address" | "port" | "sockopts" | "early-input" => {}
-            "password-file" => self.password_file = true,
+            "address" => self.address = Some(value).filter(|value| !value.is_empty()),
+            "port" if value.is_empty() => self.port = 0,
+            "port" => {
+                let n = u16::try_from(number()?);
+                self.port = n.map_err(|_| usage(format!("rsync: {}: number too large or too small", named())))?;
+            }
+            "sockopts" => self.sockopts = Some(value),
+            "early-input" => self.early_input = Some(value),
+            "password-file" => self.password_file = Some(value),
             "outbuf" => {
                 self.outbuf = match value.first().map(u8::to_ascii_uppercase) {
                     Some(mode @ (b'N' | b'L' | b'B')) => Some(mode),
@@ -707,7 +743,11 @@ impl Options {
                 self.until = Some(until);
             }
             "fsync" => self.fsync = true,
-            "write-batch" | "only-write-batch" | "read-batch" => return Err(not_here(&format!("--{name}"))),
+            // A server writes none, whatever it is told.
+            "write-batch" | "only-write-batch" if self.server => self.only_batch = name != "write-batch",
+            "write-batch" | "only-write-batch" => (self.write_batch, self.only_batch) = (Some(value), name != "write-batch"),
+            "read-batch" if self.server => return Err(not_here("--read-batch at a server")),
+            "read-batch" => self.read_batch = Some(value),
             "protocol" => self.protocol = Some(number()?),
             "iconv" => self.iconv = Some(value).filter(|name| name != b"-"),
             "checksum-seed" => self.seed = Some(number()?),
@@ -778,6 +818,20 @@ impl Options {
             if self.old_args > 0 && self.secluded == Some(true) {
                 return Err(Quit::usage("rsync: --secluded-args conflicts with --old-args.", "main.c(1886)"));
             }
+        }
+        match (&self.write_batch, &self.read_batch) {
+            (Some(_), Some(_)) => return Err(usage("rsync: --write-batch and --read-batch can not be used together")),
+            (_, Some(_)) if self.files_from.is_some() => return Err(usage("rsync: --read-batch cannot be used with --files-from")),
+            (_, Some(_)) if self.remove_source => {
+                return Err(usage("rsync: --read-batch cannot be used with --remove-source-files"));
+            }
+            (Some(name), _) | (_, Some(name)) if name.len() > LONGEST => {
+                return Err(usage(format!("rsync: the batch-file name must be {LONGEST} characters or less.")));
+            }
+            _ => {}
+        }
+        if self.dry {
+            (self.write_batch, self.only_batch) = (None, false);
         }
         if self.from0 {
             self.rules.end_with_nul();
@@ -904,6 +958,11 @@ impl Options {
     pub fn takes_folders(&self) -> bool {
         self.recursive || self.dirs == Some(true)
     }
+    /// Whether the sides say all that they say without -n. With --only-write-batch the receiver changes nothing either,
+    /// but that is known to it alone.
+    pub fn says_all(&self) -> bool {
+        !self.dry || self.only_batch
+    }
     pub fn suffix(&self) -> &[u8] {
         match &self.suffix {
             Some(suffix) => suffix,
@@ -920,13 +979,12 @@ fn missing(arg: &[u8]) -> Quit {
     usage(format!("rsync: {}: missing argument", Shown(arg)))
 }
 
-/// Names that another one in the help stands for, and what is refused or has no effect without a daemon.
+/// Names that another one in the help stands for, and what is refused or has no effect.
 #[cfg(test)]
 const NOT_IN_HELP: &[&str] = &[
-    "D", "F", "P", "crtimes", "msgs2stderr", "no-msgs2stderr", "no-motd", "inc-recursive", "i-r", "implied-dirs", "i-d", "old-d",
+    "D", "F", "P", "crtimes", "msgs2stderr", "no-msgs2stderr", "inc-recursive", "i-r", "implied-dirs", "i-d", "old-d",
     "ignore-non-existing", "remove-sent-files", "new-compress", "old-compress", "protect-args", "log-format", "time-limit", "confine-root",
-    "copy-as", "address", "port", "sockopts", "blocking-io", "password-file", "early-input", "contimeout", "write-batch",
-    "only-write-batch", "read-batch", "server", "sender", "daemon", "config", "dparam", "detach", "no-detach", "qsort",
+    "copy-as", "blocking-io", "server", "sender", "daemon", "config", "dparam", "detach", "no-detach", "qsort",
 ];
 
 #[test]

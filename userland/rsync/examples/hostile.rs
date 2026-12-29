@@ -520,7 +520,7 @@ impl Sender {
         let indexes = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 100, i32::MAX, -5, LIST_OF, LIST_OF - 1, LIST_OF - 3, DELETED];
         match chance.below(8) {
             0 => {
-                let kind = chance.one(&[kind::ERROR, kind::INFO, kind::WARNING, kind::DELETED, kind::SUCCESS, kind::NOT_SENT, kind::IO_ERROR, kind::EXIT, kind::TIMEOUT, 77]);
+                let kind = chance.one(&[kind::ERROR, kind::INFO, kind::REFUSED, kind::WARNING, kind::DELETED, kind::SUCCESS, kind::NOT_SENT, kind::IO_ERROR, kind::EXIT, kind::TIMEOUT, 77]);
                 let text = chance.one(&[&b"\x1b[2J\x07text\n"[..], b"", &[0; 4], &[0, 1, 0, 0], &[3, 0, 0, 0], &[255; 4], &[7; 9]]);
                 self.peer.message(kind, text);
             }
