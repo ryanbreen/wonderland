@@ -162,6 +162,7 @@
     {"id": "script-settings", "argv": ["-s", "-N", "-u", "NONE", "-i", "NONE", "-n", "-S", "settings.vim", "doc"], "source": "gnu", "fixture": "scripts", "tree": ["out", "doc"]},
     {"id": "script-heredoc", "argv": ["-s", "-N", "-u", "NONE", "-i", "NONE", "-n", "-S", "heredoc.vim", "doc"], "source": "gnu", "fixture": "scripts", "tree": ["out", "doc"]},
     {"id": "script-events", "argv": ["-s", "-N", "-u", "NONE", "-i", "NONE", "-n", "-S", "events.vim", "doc"], "source": "gnu", "fixture": "scripts", "tree": ["out", "doc"]},
-    {"id": "script-deep", "argv": ["-s", "-N", "-u", "NONE", "-i", "NONE", "-n", "-S", "deep.vim", "doc"], "source": "gnu", "fixture": "scripts", "tree": ["out", "doc"]}
+    {"id": "script-deep", "argv": ["-s", "-N", "-u", "NONE", "-i", "NONE", "-n", "-S", "deep.vim", "doc"], "source": "gnu", "fixture": "scripts", "tree": ["out", "doc"]},
+    {"id": "script-wrong", "argv": ["-s", "-N", "-u", "NONE", "-i", "NONE", "-n", "-S", "wrong.vim", "doc"], "source": "gnu", "fixture": "scripts", "tree": ["out", "doc"]}
   ]
 }

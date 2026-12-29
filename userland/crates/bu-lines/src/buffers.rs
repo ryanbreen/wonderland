@@ -1632,6 +1632,7 @@ impl Editor {
                     first.clear();
                 }
                 self.report(error, out)?;
+                self.gave_up = true;
             }
             if each.list.is_some() {
                 let note = self.take_note();

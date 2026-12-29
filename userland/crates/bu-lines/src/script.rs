@@ -456,7 +456,12 @@ impl Editor {
             }
             Word::ElseIf | Word::Else => return self.other_branch(word, args, next, out),
             Word::EndIf => {
-                *next = self.after(args)?;
+                let rest = self.after(args);
+                if let (Err(_), Some(branch)) = (&rest, self.branches.last_mut()) {
+                    // Measured: the block stays open and nothing more of it runs.
+                    branch.runs = false;
+                }
+                *next = rest?;
                 match self.branches.last() {
                     Some(Branch { kind: Kind::If, .. }) => drop(self.branches.pop()),
                     Some(branch) if !self.branches.iter().any(|b| matches!(b.kind, Kind::If)) => {
@@ -707,6 +712,21 @@ impl Editor {
             self.thrown = Some(thrown);
         }
         false
+    }
+    /// Leave the loops that are open because of an error that nothing caught. Measured: the
+    /// blocks around them end with them, and in a function without "abort" none do. Loops that
+    /// a person typed go on to their end, and do not start again.
+    pub(crate) fn leave_loops(&mut self, typed: bool) {
+        let mut any = false;
+        for branch in self.branches.iter_mut().filter(|branch| branch.live) {
+            if let Kind::While { again, .. } | Kind::For { again, .. } = &mut branch.kind {
+                *again &= !typed;
+                any = true;
+            }
+        }
+        if any && !typed {
+            self.leave_blocks(Leave::End);
+        }
     }
     /// What an error of a command does to the blocks that are open. Returns an error if none of
     /// them minds.

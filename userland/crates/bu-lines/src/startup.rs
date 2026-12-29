@@ -6,7 +6,7 @@ use super::{
     functions::Lines,
     recovery,
     redirect::Written,
-    script::{ends_there, heredoc, marker_of, Branch, Thrown, THROWN},
+    script::{ends_there, heredoc, marker_of, Branch, Thrown, SAID, THROWN},
     seen, Editor, Input, Result, REFUSED, WRITE,
 };
 use std::{
@@ -461,6 +461,7 @@ impl Editor {
                 source.row = *number;
             }
             self.here = Some((lines.clone(), at));
+            self.gave_up = false;
             let result = match self.sourced(line).filter(|_| !self.skips()) {
                 Some(path) => {
                     let result = self.source_file(&path, input, out);
@@ -469,6 +470,7 @@ impl Editor {
                 None => self.command_from(line, &mut input.within(&mut after), out),
             };
             let next = (after.at + usize::from(after.read > 0)).max(at + block(&lines[at..]));
+            let mut gave_up = std::mem::take(&mut self.gave_up);
             match result {
                 Err(THROWN) => return Err(THROWN),
                 Err(error) => {
@@ -477,6 +479,7 @@ impl Editor {
                     if aborts {
                         return Ok(End::Aborted);
                     }
+                    gave_up |= error != SAID;
                 }
                 Ok(()) if !self.starting => {
                     // Measured: what is said of a file takes the place of what the last
@@ -511,6 +514,9 @@ impl Editor {
                     }
                 }
                 Ok(()) => (),
+            }
+            if gave_up && !self.muted && self.frames.is_empty() {
+                self.leave_loops(joined.is_none());
             }
             at = next;
             if self.ended {

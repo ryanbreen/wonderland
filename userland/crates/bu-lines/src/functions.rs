@@ -669,7 +669,10 @@ impl Editor {
         self.sources.pop();
         Ok(match (result?, value) {
             // Measured: a function that ends because of an error has -1.
-            (End::Aborted, _) => Number(-1),
+            (End::Aborted, _) => {
+                self.gave_up = true;
+                Number(-1)
+            }
             (_, value) => value.unwrap_or(Number(0)),
         })
     }

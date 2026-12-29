@@ -318,6 +318,9 @@ pub struct Editor {
     deep: usize,
     /// How many lines of commands run now, each for one before it.
     nested: usize,
+    /// Whether the line that runs now has said an error that is not its own result: one of
+    /// keys, of a window, or of a function that ended because of it.
+    gave_up: bool,
     /// The names of the files that had commands, the number of the one that has those that run,
     /// and the number of this reading of it among all of them.
     scripts: Vec<Vec<u8>>,

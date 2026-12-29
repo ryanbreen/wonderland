@@ -1577,7 +1577,11 @@ impl Editor {
     }
     /// A command that keys typed has failed. Says whether some commands try them.
     pub fn throw(&mut self, error: &'static str) -> bool {
-        self.trying > 0 && self.caught_error(error, b"normal") == super::script::THROWN
+        if self.trying > 0 {
+            return self.caught_error(error, b"normal") == super::script::THROWN;
+        }
+        (self.gave_up, self.failed) = (true, true);
+        false
     }
     /// What keys threw, for the command that typed them.
     fn thrown_by_keys(&mut self) -> Result<()> {
