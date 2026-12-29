@@ -1,0 +1,24 @@
+{
+  "entries": [
+    {
+      "path": "s",
+      "kind": "directory",
+      "mode": "0700"
+    },
+    {
+      "path": ".screenrc",
+      "kind": "file",
+      "text": "startup_message off\ndefflow off\nmsgwait 0\nmsgminwait 0\nhardstatus alwayslastline \"%w\"\n"
+    },
+    {
+      "path": "conf",
+      "kind": "file",
+      "text": "startup_message off\ndefflow off\nmsgwait 0\nmsgminwait 0\nhardstatus alwayslastline \"%w\"\nscreen /bin/sh run\n"
+    },
+    {
+      "path": "run",
+      "kind": "file",
+      "text": "stty -echo\ngot() { screen -X stuff '\\015'; read -r line; printf ' [%s]' \"$line\"; }\nshow() {\n  printf '%s:' \"$1\"\n  screen -X paste .; got\n  screen -X writebuf out; sleep 0.2; printf ' [%s]' \"$(cat out)\"\n  screen -X readreg b; sleep 0.2; screen -X paste b; got\n  screen -X process .; got\n  echo\n}\nprintf 'from a file' > in\nscreen -X register . 'by register'; show register\nscreen -X readbuf in; sleep 0.2; show readbuf\nscreen -X register a 'by paste'\nscreen -X paste a .; show paste\nscreen -X register . 'by readreg'\nscreen -X readreg .; sleep 0.2; show readreg\nscreen -X readreg . in; sleep 0.2; show 'readreg FILE'\necho 'by copy'; echo '-- now --'\nread -r line; show copy\nprintf '\\033[23;1H-- end --'\nread -r _\n"
+    }
+  ]
+}

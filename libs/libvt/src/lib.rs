@@ -6,6 +6,7 @@ use alloc::{boxed::Box, collections::{BTreeMap, VecDeque}, format, string::Strin
 mod composed;
 mod grid;
 mod pane;
+mod screen;
 mod rewrap;
 
 use grid::Grid;
@@ -184,14 +185,14 @@ impl Marks {
 /// G1 has them from the start: the entry `bterm` of terminfo turns to them with SO alone.
 #[derive(Clone, Copy)]
 struct Charsets {
-    graphics: [bool; 2],
-    shifted: bool,
+    graphics: [bool; 4],
+    shifted: u8,
 }
 
 impl Charsets {
-    const START: Self = Self { graphics: [false, true], shifted: false };
+    const START: Self = Self { graphics: [false, true, false, false], shifted: 0 };
     /// Both sets have letters, until a program turns to the graphics.
-    const PLAIN: Self = Self { graphics: [false, false], shifted: false };
+    const PLAIN: Self = Self { graphics: [false; 4], shifted: 0 };
 
     fn draws(&self) -> bool { self.graphics[usize::from(self.shifted)] }
 }
@@ -787,6 +788,7 @@ impl TermEmu {
         match first {
             b'(' => self.charsets.graphics[0] = set == b'0',
             b')' => self.charsets.graphics[1] = set == b'0',
+            b'*' | b'+' if self.is_screen() => self.charsets.graphics[usize::from(first - b'(')] = set == b'0',
             b'#' if set == b'8' => {
                 self.screen_generation = self.screen_generation.wrapping_add(1);
                 self.cells.fill(Cell { ch: 'E', ..Cell::blank() });
@@ -827,7 +829,7 @@ impl TermEmu {
                 let stop = (self.cursor_x + 1..self.cols).find(|&x| self.tab_stops[x]);
                 self.move_to(stop.unwrap_or(self.cols).min(self.end_column() - 1), self.cursor_y);
             }
-            SO | SI => self.charsets.shifted = byte == SO,
+            SO | SI => self.charsets.shifted = u8::from(byte == SO),
             ESC => self.parser = Parser::Escape,
             BEL => self.notify(Notice::Bell),
             0..=0x1f | DEL => {}
@@ -843,6 +845,7 @@ impl TermEmu {
     /// The byte after ESC.
     fn escape(&mut self, byte: u8) {
         self.parser = Parser::Text;
+        if self.is_screen() && self.escape_screen(byte) { return; }
         match byte {
             b'[' => self.parser = Parser::Control(ControlSequence::EMPTY),
             // DCS, SOS, OSC, PM, and APC.
@@ -882,6 +885,7 @@ impl TermEmu {
     fn control(&mut self, last: u8, sequence: &ControlSequence) {
         let first = sequence.parameters[0];
         match (sequence.private, sequence.intermediate, last) {
+            _ if self.is_screen() && self.control_screen(last, sequence) => return,
             (0, 0, b'm') => return self.select_rendition(sequence),
             _ if self.pane.is_some() && self.control_pane(last, sequence) => return,
             // Only SGR has parameters in parts.
@@ -1200,7 +1204,7 @@ impl TermEmu {
 
     /// What an erased place shows: the background of the pen, and nothing else of its look.
     fn erased(&self) -> Cell {
-        if self.pane.is_some() { return pane::erased(self.pen.bg); }
+        if let Some(pane) = &self.pane { return pane::erased(if pane.erases_plain { Ink::Default } else { self.pen.bg }); }
         Cell { bg: self.shown(self.pen.bg, BG_COLOR), ..Cell::blank() }
     }
 
@@ -1593,6 +1597,7 @@ impl TermEmu {
         self.parser = Parser::Text;
         if self.string_too_long { return; }
         let string = core::mem::take(&mut self.string);
+        if self.is_screen() { return self.end_screen_string(first, &string, end); }
         if self.pane.is_some() && self.end_pane_string(first, &string, end) { return; }
         match (first, string.as_slice()) {
             (b']', [b'0' | b'2', b';', title @ ..]) => self.title = String::from_utf8_lossy(title).into_owned(),

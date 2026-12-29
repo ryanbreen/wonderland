@@ -1,0 +1,24 @@
+{
+  "entries": [
+    {
+      "path": "s",
+      "kind": "directory",
+      "mode": "0700"
+    },
+    {
+      "path": ".screenrc",
+      "kind": "file",
+      "text": "startup_message off\ndefflow off\nmsgminwait 0\nhardstatus alwayslastline \"%w\"\n"
+    },
+    {
+      "path": "conf",
+      "kind": "file",
+      "text": "startup_message off\ndefflow off\nmsgminwait 0\nhardstatus alwayslastline \"%w\"\naltscreen on\nscreen /bin/sh run\n"
+    },
+    {
+      "path": "run",
+      "kind": "file",
+      "text": "echo before\nprintf '\\033[?1049h\\033[Hinside'\nsleep 0.2\nprintf '\\033[?1049l'\necho after\nprintf '\\033[23;1H-- end --'\nread -r _\n"
+    }
+  ]
+}

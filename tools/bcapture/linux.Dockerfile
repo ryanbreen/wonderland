@@ -167,6 +167,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends tcpdump \
     && dpkg-query -W -f='${Package}\t${Version}\n' tcpdump libpcap0.8t64 >> /usr/share/bcapture-versions \
     && rm -rf /var/lib/apt/lists/*
 
+# screen. Each case starts sessions of its own.
+RUN apt-get update && apt-get install -y --no-install-recommends screen \
+    && dpkg-query -W -f='${Package}\t${Version}\n' screen >> /usr/share/bcapture-versions \
+    && rm -rf /var/lib/apt/lists/*
+
 # tmux. Each case starts a server of its own.
 RUN apt-get update && apt-get install -y --no-install-recommends tmux \
     && dpkg-query -W -f='${Package}\t${Version}\n' tmux >> /usr/share/bcapture-versions \

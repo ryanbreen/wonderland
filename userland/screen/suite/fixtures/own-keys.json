@@ -1,0 +1,14 @@
+{
+  "entries": [
+    {
+      "path": "s",
+      "kind": "directory",
+      "mode": "0700"
+    },
+    {
+      "path": ".screenrc",
+      "kind": "file",
+      "text": "startup_message off\ndefflow off\nmsgminwait 0\nhardstatus alwayslastline \"%w\"\nescape ^Bb\nbind x echo \"two words\"\nbindkey -k k1 select 0\nbind k\n"
+    }
+  ]
+}

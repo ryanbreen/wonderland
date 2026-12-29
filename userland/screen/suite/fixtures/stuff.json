@@ -1,0 +1,24 @@
+{
+  "entries": [
+    {
+      "path": "s",
+      "kind": "directory",
+      "mode": "0700"
+    },
+    {
+      "path": ".screenrc",
+      "kind": "file",
+      "text": "startup_message off\ndefflow off\nmsgminwait 0\nhardstatus alwayslastline \"%w\"\n"
+    },
+    {
+      "path": "conf",
+      "kind": "file",
+      "text": "startup_message off\ndefflow off\nmsgminwait 0\nhardstatus alwayslastline \"%w\"\nscreen /bin/sh run\n"
+    },
+    {
+      "path": "run",
+      "kind": "file",
+      "text": "screen -X screen -t typed cat\nscreen -p typed -X stuff 'one^Mtab\\011two\\\\ \\^M\\015'\nscreen -X eval 'at typed stuff \"third\\\\015\"' 'select 0'\nsleep 0.3\nscreen -p typed -X hardcopy typed\nsleep 0.2\nn=0; while read -r line && [ $n -lt 8 ]; do echo \"$line\"; n=$((n + 1)); done < typed\nprintf '\\033[23;1H-- end --'\nread -r _\n"
+    }
+  ]
+}

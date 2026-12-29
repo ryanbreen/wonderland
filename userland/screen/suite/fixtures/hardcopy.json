@@ -1,0 +1,24 @@
+{
+  "entries": [
+    {
+      "path": "s",
+      "kind": "directory",
+      "mode": "0700"
+    },
+    {
+      "path": ".screenrc",
+      "kind": "file",
+      "text": "startup_message off\ndefflow off\nmsgminwait 0\nhardstatus alwayslastline \"%w\"\n"
+    },
+    {
+      "path": "conf",
+      "kind": "file",
+      "text": "startup_message off\ndefflow off\nmsgminwait 0\nhardstatus alwayslastline \"%w\"\nscreen /bin/sh run\n"
+    },
+    {
+      "path": "run",
+      "kind": "file",
+      "text": "seq 30\nprintf 'last \\033[1mbold\\033[0m  \\n'\nsleep 0.2\nscreen -X hardcopy\nscreen -X hardcopy -h all\nscreen -X hardcopy_append on\nscreen -X hardcopy -h all\nsleep 0.3\nclear() { printf '\\033[H\\033[2J'; }\nclear\nn=0; while read -r line; do n=$((n + 1)); done < hardcopy.0; echo \"$n lines, last: $line\"\nn=0; while read -r line; do n=$((n + 1)); case $line in 1 | 2 | last*) echo \"$n $line\";; esac; done < all\nprintf '\\033[23;1H-- end --'\nread -r _\n"
+    }
+  ]
+}

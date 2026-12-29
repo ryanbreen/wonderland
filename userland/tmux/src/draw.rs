@@ -83,7 +83,7 @@ impl Server {
         if let Some(window) = self.current_of(id).window { self.refresh_choosers(window); }
         let Some(screen) = self.picture(id) else { return };
         let Some(client) = self.clients.get_mut(&id) else { return };
-        let mut bytes = terminal::update(&client.terminal, client.screen.as_ref(), &screen);
+        let mut bytes = terminal::update(&client.terminal, client.screen.as_mut(), &screen);
         if std::mem::take(&mut client.is_new) { bytes.extend_from_slice(client.terminal.questions()); }
         client.screen = Some(screen);
         if std::mem::take(&mut client.rings) { bytes.push(b'\x07'); }
@@ -96,7 +96,8 @@ impl Server {
         let target = self.current_of(id);
         let place: Place = target.into();
         let context = Context { client: Some(id), ..Context::of(target) };
-        let mut screen = Screen::new(client.width, client.height);
+        // The decoder of keys takes pastes apart, and so they always come in brackets.
+        let mut screen = Screen { pastes: true, ..Screen::new(client.width, client.height) };
         if client.width == 0 || client.height == 0 { return Some(screen); }
         let view = self.view(id)?;
         self.draw_window(&mut screen, &view, &context);

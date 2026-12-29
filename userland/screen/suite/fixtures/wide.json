@@ -1,0 +1,24 @@
+{
+  "entries": [
+    {
+      "path": "s",
+      "kind": "directory",
+      "mode": "0700"
+    },
+    {
+      "path": ".screenrc",
+      "kind": "file",
+      "text": "startup_message off\ndefflow off\nmsgminwait 0\nhardstatus alwayslastline \"%w\"\n"
+    },
+    {
+      "path": "conf",
+      "kind": "file",
+      "text": "startup_message off\ndefflow off\nmsgminwait 0\nhardstatus alwayslastline \"%w\"\nscreen /bin/sh run\n"
+    },
+    {
+      "path": "run",
+      "kind": "file",
+      "text": "printf 'na\\303\\257ve gr\\303\\266\\303\\237e e\\314\\201 \\346\\227\\245\\346\\234\\254 |\\r\\n'\nprintf '%078d\\346\\227\\245\\346\\234\\254\\r\\n' 1\nprintf '\\346\\227\\245\\346\\234\\254\\033[2Dx|\\r\\n'\nprintf '\\033[23;1H-- end --'\nread -r _\n"
+    }
+  ]
+}

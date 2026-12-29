@@ -1,0 +1,24 @@
+{
+  "entries": [
+    {
+      "path": "s",
+      "kind": "directory",
+      "mode": "0700"
+    },
+    {
+      "path": ".screenrc",
+      "kind": "file",
+      "text": "startup_message off\ndefflow off\nmsgminwait 0\nhardstatus alwayslastline \"%w\"\n"
+    },
+    {
+      "path": "conf",
+      "kind": "file",
+      "text": "startup_message off\ndefflow off\nmsgminwait 0\nhardstatus alwayslastline \"%w\"\nscreen /bin/sh run\n"
+    },
+    {
+      "path": "run",
+      "kind": "file",
+      "text": "echo 'in the log'\nscreen -X log off\nsleep 0.2\necho 'not in it'\nscreen -X logfile second\nscreen -X log on\necho more\nsleep 0.2\nscreen -X log off\nprintf '\\033[H\\033[2J'\necho first:; cat -v first\necho second:; cat -v second\nprintf '\\033[23;1H-- end --'\nread -r _\n"
+    }
+  ]
+}
