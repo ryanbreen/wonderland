@@ -482,7 +482,7 @@ sshd	OpenSSH	10.0p1	openssh-server 1:10.0p1-7+deb13u4	43	https://www.openssh.org
 start-stop-daemon	dpkg	1.22.22	dpkg 1.22.22	50	https://tracker.debian.org/pkg/dpkg	unknown	0	none	1.22.22	dpkg 1.22.22	same
 stat	GNU Coreutils	9.7	coreutils 9.7-3	21	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 stdbuf	GNU Coreutils	9.7	coreutils 9.7-3	4	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
-strace	strace	6.13	strace 6.13+ds-1	88	https://github.com/strace/strace/releases	unknown	0	none	6.13	strace 6.13+ds-1	same
+strace	strace	6.13	strace 6.13+ds-1	88	https://github.com/strace/strace/releases	unknown	0	breenix 2 (Breenix 0.1)	6.13	strace 6.13+ds-1	same
 strings	GNU Binutils	2.44	binutils 2.44-3	25	https://ftp.gnu.org/gnu/binutils/	unknown	0	none	2.44	binutils 2.44-3	same
 strip	GNU Binutils	2.44	binutils 2.44-3	25	https://ftp.gnu.org/gnu/binutils/	unknown	0	none	2.44	binutils 2.44-3	same
 stty	GNU Coreutils	9.7	coreutils 9.7-3	72	https://ftp.gnu.org/gnu/coreutils/	unknown	0	freebsd 30 (FreeBSD 15.2); macos 25 (macOS 27.0.1)	9.7	coreutils 9.7-3	same

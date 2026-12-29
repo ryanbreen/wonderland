@@ -47,7 +47,7 @@ echo ==
 /usr/lib/apt/apt-helper cat-file *Contents* | grep -E '^(usr/)?s?bin/'
 """
 HOMEBREW = "unknown (Homebrew)"
-SYSTEMS = {"freebsd": "FreeBSD", "linux": "Linux", "macos": "macOS", "x86_64": "x86-64"}
+SYSTEMS = {"breenix": "Breenix", "freebsd": "FreeBSD", "linux": "Linux", "macos": "macOS", "x86_64": "x86-64"}
 MANUAL = re.compile(r"manpages\.debian\.org/\w+/([^/\s]+)/([^/\s]+?)\.\d\w*\.")
 
 
@@ -401,7 +401,7 @@ def document(names, tallies, own, systems, options, goals, standings, release, s
         (f"`{name}`", versions(directory), cell(sorted(row[2] for row in tallies[directory])),
          kept["absent"].get(name, "")) for name, directory in absent])
     out += ["", "## Cases that differ by system", ""]
-    out += para("""These cases have expected output of their own on macOS, FreeBSD, Linux, or x86-64, in
+    out += para("""These cases have expected output of their own on macOS, FreeBSD, Breenix, Linux, or x86-64, in
         `userland/COMMAND/suite/hosts/`. A new version of that system can change it, whatever the
         original does. Some cases of `dnsdomainname`, `groups`, `hostname`, `logname`, and
         `whoami` are compared with what the system's own tools print when the case runs.""")

@@ -200,10 +200,11 @@ the named version from another source.
 
 ## Cases that differ by system
 
-These cases have expected output of their own on macOS, FreeBSD, Linux, or x86-64, in
-`userland/COMMAND/suite/hosts/`. A new version of that system can change it, whatever the
-original does. Some cases of `dnsdomainname`, `groups`, `hostname`, `logname`, and
-`whoami` are compared with what the system's own tools print when the case runs.
+These cases have expected output of their own on macOS, FreeBSD, Breenix, Linux, or
+x86-64, in `userland/COMMAND/suite/hosts/`. A new version of that system can change it,
+whatever the original does. Some cases of `dnsdomainname`, `groups`, `hostname`,
+`logname`, and `whoami` are compared with what the system's own tools print when the case
+runs.
 
 | Program | System | Cases | Version | Where the output came from |
 |---|---|---|---|---|
@@ -247,6 +248,7 @@ original does. Some cases of `dnsdomainname`, `groups`, `hostname`, `logname`, a
 | `skill` | macOS | 2 | unknown | No record says. |
 | `snice` | FreeBSD | 2 | unknown | No record says. |
 | `snice` | macOS | 2 | unknown | No record says. |
+| `strace` | Breenix | 2 | Breenix 0.1 | The original's output, with the calls that a program makes as it starts there, which the case traces. |
 | `stty` | FreeBSD | 30 | FreeBSD 15.2 | Terminal settings measured with the system's own `stty`: see the [observations](portable/freebsd-vm.md#core-replay). |
 | `stty` | macOS | 25 | macOS 27.0.1 | Terminal settings measured with the system's own `stty`: see the [observations](../userland/stty/suite/hosts/macos/README.md). |
 | `su` | macOS | 1 | unknown | No record says. |
