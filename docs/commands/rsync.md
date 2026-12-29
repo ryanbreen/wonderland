@@ -4,7 +4,7 @@
 
 Make files the same in two places, and send only what differs.
 
-Compared with **rsync 3.5.0**, the version in Debian 13, in 62 of its [113 test cases](../../userland/rsync/suite).
+Compared with **rsync 3.5.0**, the version in Debian 13, in 110 of its [113 test cases](../../userland/rsync/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

@@ -387,6 +387,20 @@
       "env": {
         "BTEST_ROOT": "1"
       }
+    },
+    {
+      "id": "installed",
+      "argv": [
+        "-n",
+        "true"
+      ],
+      "source": "gnu",
+      "env": {
+        "BTEST_ROOT": "1",
+        "BTEST_UNPRIVILEGED": "1",
+        "BTEST_INSTALLED": "1"
+      },
+      "timeout_ms": 15000
     }
   ],
   "provenance": "sudo(8) and sudoers(5). The suite runs as root. The gnu cases come from the reference through bcapture. The manual cases are usage errors and the options this sudo refuses; the users suite and sudo/tests/policy.py cover the rest."

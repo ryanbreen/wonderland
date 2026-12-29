@@ -48,6 +48,13 @@ pub fn save(screen: &impl Screen, path: &OsStr, report: &mut Report<'_>) -> Resu
     })?;
     note_size(&pairs, report);
     report.save(path, text(&pairs).as_bytes(), DATA)?;
+    if pairs.is_empty() {
+        // The reference is silent, and its file looks like a map that was saved.
+        let shown = path.to_string_lossy();
+        report.say(format_args!(
+            "the console has no Unicode map of its own, so {shown} is empty"
+        ));
+    }
     report.note(format_args!(
         "Saved unicode map on `{}'",
         path.to_string_lossy()

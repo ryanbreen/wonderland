@@ -32,3 +32,4 @@ stdin-password	unsupported	privileged
 background	unsupported	privileged
 no-set-id	run	unprivileged
 no-set-id	stderr	macos
+installed	unsupported	privileged

@@ -2,7 +2,7 @@
 # command, which holds none of the capabilities that this took. The directory is the case's own, below /mnt.
 set -eu
 trap 'exit 125' EXIT
-# bcapture wrote the values: ids, caps, home, host, and the words of the command.
+# bcapture wrote the values: ids, caps, home, host, bits, loop, and the words of the command.
 . ./case
 
 umount -l /sys /proc
@@ -13,6 +13,7 @@ cp -ax /dev/null /dev/zero /dev/full /dev/random /dev/urandom /dev/tty /dev/core
     /dev/pts /dev/shm /dev/mqueue /work
 umount -l /dev
 mount -n --move /work /dev
+[ -z "$loop" ] || mknod -m 660 /dev/$loop b 7 0
 if [ -n "$host" ]; then
     echo "$host" > /proc/sys/kernel/hostname
     echo "$host" > hostname
@@ -36,6 +37,8 @@ umount -l /mnt
 # The commands above took process IDs. Count on from where a new container usually does: runc takes a few.
 echo 6 >&3
 exec 3>&-
-exec setsid setpriv $ids --inh-caps=-all --bounding-set="$caps" $FILTER \
+# Loading the filter sets no-new-privileges too.
+[ -n "$bits" ] || FILTER=
+exec setsid setpriv $ids --inh-caps=-all --bounding-set="$caps" $bits $FILTER \
     env -i --chdir=/work HOME="$home" HOSTNAME="$name" \
     PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin "$@"

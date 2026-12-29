@@ -159,8 +159,8 @@ impl Loops<'_> {
         Device { lost: node.is_none() && sys.is_some(), path, sys, node: id, status }
     }
 
-    /// The devices in use, in order of their numbers.
-    pub fn used(&mut self) -> Vec<Device> {
+    /// The devices that the kernel or /dev has, in order of their numbers.
+    fn all(&mut self) -> Vec<(u32, Device)> {
         let mut numbers: Vec<u32> = ["sys/block", "dev"]
             .iter()
             .filter_map(|dir| fs::read_dir(self.root.join(dir)).ok())
@@ -169,25 +169,29 @@ impl Loops<'_> {
             .collect();
         numbers.sort_unstable();
         numbers.dedup();
-        let mut found = Vec::new();
-        for n in numbers {
-            let device = self.device(format!("/dev/loop{n}").into());
-            if device.file().is_some() {
-                found.push(device);
-            }
-        }
-        found
+        let device = |n| (n, self.device(format!("/dev/loop{n}").into()));
+        numbers.into_iter().map(device).collect()
+    }
+
+    /// The devices in use, in order of their numbers.
+    pub fn used(&mut self) -> Vec<Device> {
+        self.all().into_iter().map(|(_, device)| device).filter(|device| device.file().is_some()).collect()
     }
 
     /// The first device not in use.
     pub fn free(&mut self) -> io::Result<PathBuf> {
         let number = match self.kernel.free_device() {
-            // Without a control device, look for a gap in the devices in use.
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                let used = self.used();
-                (0..)
-                    .find(|n| !used.iter().any(|device| number(&device.path).is_some_and(|(_, m)| m == *n)))
-                    .unwrap_or(0)
+            // Without a control device that this user may open, take the first one there is
+            // that is not in use. This cannot make another.
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::NotFound | io::ErrorKind::PermissionDenied
+                ) =>
+            {
+                let free = |(_, device): &(u32, Device)| device.exists() && device.file().is_none();
+                let found = self.all().into_iter().find(free);
+                found.map(|(n, _)| n).ok_or(io::ErrorKind::NotFound)?
             }
             found => found?,
         };
@@ -391,6 +395,11 @@ impl Device {
 
     pub fn flag(&self, name: &str, flag: u32) -> bool {
         self.number(name, |status| (status.flags & flag).into()).is_some_and(|value| value != 0)
+    }
+
+    /// Whether the kernel or /dev has it.
+    fn exists(&self) -> bool {
+        self.sys.is_some() || self.node.is_some()
     }
 
     pub fn name(&self) -> Vec<u8> {

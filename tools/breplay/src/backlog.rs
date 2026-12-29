@@ -226,7 +226,7 @@ fn privileged_suites_mark_every_case() {
     // btest refuses a suite in which BTEST_ROOT=1 covers only some cases,
     // so a host case added to a privileged suite must carry it too. It also
     // refuses BTEST_UNPRIVILEGED and BTEST_ACCOUNTS outside a privileged
-    // suite.
+    // suite, where BTEST_INSTALLED needs BTEST_UNPRIVILEGED.
     let mut mixed = Vec::new();
     for entry in fs::read_dir("../../userland").unwrap() {
         let name = entry.unwrap().file_name().into_string().unwrap();
@@ -249,6 +249,15 @@ fn privileged_suites_mark_every_case() {
                     .map(|c| format!("{name} {}", c.id)),
             );
         }
+        mixed.extend(
+            suite
+                .cases
+                .iter()
+                .filter(|c| {
+                    root(c) && c.env.contains_key("BTEST_INSTALLED") && !c.env.contains_key("BTEST_UNPRIVILEGED")
+                })
+                .map(|c| format!("{name} {} (needs an ordinary account)", c.id)),
+        );
         if count == 0 {
             mixed.extend(
                 suite

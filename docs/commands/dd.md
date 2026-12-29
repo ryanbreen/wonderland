@@ -180,7 +180,7 @@ On macOS `conv=fsync`, `conv=fdatasync`, `oflag=sync`, and `oflag=dsync` also fl
 
 ## Limits
 
-`direct` is only on Linux and FreeBSD, and `noatime` only on Linux and Breenix. Elsewhere dd refuses these flags. The reference's flags for other systems, such as cio, binary, and text, are refused everywhere.
+`direct` is on Linux, FreeBSD, and Breenix, and `noatime` on Linux and Breenix. Elsewhere dd refuses these flags. The reference's flags for other systems, such as cio, binary, and text, are refused everywhere.
 
 These differ from the reference on purpose:
 
