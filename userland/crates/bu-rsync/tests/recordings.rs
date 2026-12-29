@@ -43,8 +43,8 @@ fn every_recording_is_read_to_its_end() {
         for e in &entries {
             let found = things.iter().find(|thing| thing.3.as_bytes() == e.name);
             let (mode, size, time, _) = found.unwrap_or_else(|| panic!("{name}: {:?} was not there", String::from_utf8_lossy(&e.name)));
-            // Up to protocol 29 a time has 32 bits.
-            let time = if old { i64::from(*time as i32) } else { *time };
+            // Up to protocol 29 a time has 32 bits and no sign.
+            let time = if old { i64::from(*time as u32) } else { *time };
             assert_eq!((e.mode, e.size, e.time), (*mode, *size, time), "{name}: {}", String::from_utf8_lossy(&e.name));
         }
         let some = ["rules-", "names-from", "relative", "daemon-list", "daemon-refused"];
@@ -53,7 +53,7 @@ fn every_recording_is_read_to_its_end() {
         }
         let wrong = it.sent.iter().filter(|sent| sent.proven == Some(false)).count();
         assert_eq!(wrong, 0, "{name}: wrong sums");
-        assert_eq!(*status, match *name { "vanished" => 24, "daemon-refused" => 5, _ => 0 }, "{name}");
+        assert_eq!(*status, match *name { "vanished" => 24, "warned" => 25, "daemon-refused" => 5, _ => 0 }, "{name}");
         sent += it.sent.len();
         proven += it.sent.iter().filter(|sent| sent.proven == Some(true)).count();
     }

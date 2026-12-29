@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Make the recordings in tests/recordings: recordings.py FOLDER
+"""Make the recordings in tests/recordings: recordings.py FOLDER [NAME...]
 
 Runs as root in a container with rsync, setfacl, and setfattr. NAME.rec is what the two programs said.
 contents.txt has a part for each recording: its name, how rsync was run, how it ended, and what was in the
-source folder, a line "MODE SIZE SECONDS NAME" for each thing.
+source folder, a line "MODE SIZE SECONDS NAME" for each thing. With names, only those are made, and take the place
+of the ones in the folder.
 """
 import hashlib
 import os
@@ -94,6 +95,11 @@ def plan():
     yield "names-from-us-30", "-t --files-from=names --protocol=30", MIXED, {}, "pull"
     yield "names-from-them-28", "-t --files-from=:names --protocol=28", MIXED, {}, "push"
     yield "relative", "-rR", MIXED, {}, ["src/./folder/deeper", "lab:dst/"]
+    for p in (29, 32):
+        yield f"relative-dot-{p}", f"-rR --protocol={p}", MIXED, {}, ["./folder/deeper", "other", "lab:../dst/"]
+    yield "relative-bare", "-rR --no-implied-dirs", MIXED, {}, ["src/./folder/deeper", "lab:dst/"]
+    yield "accessed-28", "-rtU --protocol=28", TIMES, {}, "push"
+    yield "warned", "-rt --stderr=client --delete-before --max-delete=1", MIXED, CHANGED, "push"
     yield "secluded", "-rst", MIXED, {}, "pull"
     yield "converted", "-rt --iconv=utf8,latin1", {"\u00e9": f("e"), "\u00fc": d(), "\u00fc/o": f("o"), "p": f("p")}, {}, "push"
     yield "waiting", "-rc --timeout=2 --checksum-choice=sha1", {"a": f(4 * 10**9), "b": f("b")}, {"a": f(4 * 10**9, t=5)}, "push"
@@ -124,13 +130,20 @@ def run(name, options, way, env=None):
     env = {"RELAY_CONFIG": "daemon.conf", **(env or {})}
     if name not in ("first-32", "changed-32", "daemon-32"):  # MD5, which our decoder can make
         env["RSYNC_CHECKSUM_LIST"] = "md5 md4 sha1 xxh64 none"
-    return rsync(name + ".rec", options, way, paths, env=env)
+    folder = "src" if name.startswith("relative-dot") else "."
+    return rsync(f"{LAB}/{name}.rec", options, way, paths, env=env, cwd=folder)
 
 
 def main():
     target = os.path.abspath(sys.argv[1])
-    shutil.rmtree(target, ignore_errors=True)
-    os.makedirs(target)
+    chosen = sys.argv[2:]
+    old = []
+    if chosen:
+        with open(f"{target}/contents.txt", encoding="utf-8") as text:
+            old = text.read().rstrip("\n").split("\n\n")
+    else:
+        shutil.rmtree(target, ignore_errors=True)
+        os.makedirs(target)
     shutil.rmtree(LAB, ignore_errors=True)
     os.makedirs(LAB)
     os.chdir(LAB)
@@ -147,6 +160,9 @@ def main():
                            {"a": f(NEAR, t=5)}, "push"))
     notes = []
     for name, options, src, dst, way in everything:
+        if chosen and name not in chosen:
+            notes += [part + "\n" for part in old if part.split("\n")[0] == name]
+            continue
         options = (options.split() if isinstance(options, str) else options) + ["--checksum-seed=1234567"]
         if name.startswith("daemon"):
             options.append("--no-motd")
