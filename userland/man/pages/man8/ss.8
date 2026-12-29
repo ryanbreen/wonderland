@@ -203,11 +203,13 @@ exclude syn\-recv, exclude bucket, and state big leave out every connection in t
 state SYN\-RECV, so \-K spares it. The original lists it all the same.
 .SH HOSTS
 On Linux ss asks the kernel over sock_diag(7). Packet and netlink sockets come
-from proc(5) there too. Breenix has no sock_diag, so there ss reads the tables of
-proc(5) for every kind. They don't hold the details that \-m, \-i, \-\-tos,
-\-\-cgroup, and \-\-inet\-sockopt show, the queue of a listening socket, or
-the other end of a Unix socket, and ss leaves those out or shows 0. They have no
-SCTP, MPTCP, DCCP, or vsock sockets, and \-K, \-E, \-D, and autobound are errors.
+from proc(5) there too. The sock_diag of Breenix lists TCP sockets alone, so there
+ss reads the tables of proc(5) for every other kind. Neither holds the details that
+\-m, \-i, \-\-tos, \-\-cgroup, and \-\-inet\-sockopt show, or the other end of a
+Unix socket, and ss leaves those out or shows 0. There are no SCTP, MPTCP, DCCP, or
+vsock sockets, and \-K, \-E, and autobound are errors. An older Breenix has the
+tables alone: there the queue of a listening socket shows as 0, and \-D is an error
+too.
 .PP
 On FreeBSD ss reads the TCP, UDP, and Unix sockets with sysctl(3), and leaves
 out raw and packet sockets and the details that Breenix lacks. The number after

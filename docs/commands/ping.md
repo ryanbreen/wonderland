@@ -165,7 +165,7 @@ With `-v`, the reference also shows its sockets and what the name lookup gave. W
 
 If `/etc/hosts` has only addresses of the other kind for a host, the reference fails with `-4` or `-6`. This ping asks the name servers then.
 
-macOS and FreeBSD have no setting for `-M` and `-m`. Breenix has none for `-L`, `-m`, `-Q`, `-r`, `-R`, and `-T`, and sends to a broadcast address without `-b` too.
+macOS and FreeBSD have no setting for `-M` and `-m`. Breenix takes the mark of `-m`, but no route goes by it.
 
 ## Access
 

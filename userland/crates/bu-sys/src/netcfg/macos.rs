@@ -6,7 +6,7 @@ pub fn ioctl(_: super::Family, _: u32, _: &mut [u8]) -> Result<()> {
     Err(ErrorKind::Unsupported.into())
 }
 
-pub fn answers() -> bool {
+pub fn answers(_: i32) -> bool {
     false
 }
 

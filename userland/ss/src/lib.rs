@@ -1,5 +1,5 @@
-//! Sockets, as ss(8) lists them: from sock_diag(7), or from the
-//! proc_pid_net(5) tables of a kernel without it, as Breenix's is.
+//! Sockets, as ss(8) lists them: from sock_diag(7), and from the
+//! proc_pid_net(5) tables where a kernel leaves something out there, as Breenix does.
 #![forbid(unsafe_code)]
 mod detail;
 mod filter;
@@ -372,8 +372,9 @@ fn run(net: &mut Net, argv: Args, w: &mut dyn Write) -> Result<()> {
     if events && (has("kill") || wanted.automatic) {
         return Err(misuse(&[b"-E takes neither -K nor autobound"]));
     }
-    if !net.answers(Netlink::SockDiag) {
-        // Without sock_diag(7), nothing below can be done or known.
+    let lists_only = cfg!(target_os = "breenix") && !net.fixture();
+    if lists_only || !net.answers(Netlink::SockDiag) {
+        // Without sock_diag(7), or with Breenix's, nothing below can be done or known.
         let why = [
             (events, "tell of sockets that close"),
             (has("kill"), "close sockets"),

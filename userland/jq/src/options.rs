@@ -306,11 +306,12 @@ fn set(named: &mut Object, name: String, value: Value) {
 }
 
 fn help() -> Result<Options, u8> {
-    bu_sys::print!("{HELP}");
+    let version = env!("CARGO_PKG_VERSION");
+    bu_sys::print!("{HELP}\njq (Wonderland) {version}\n");
     Err(0)
 }
 fn version() -> Result<Options, u8> {
-    let version = env!("CARGO_PKG_VERSION");
-    bu_sys::println!("jq (Wonderland) {version}\nIt has the language of jq-1.7.");
+    // Scripts take the number out of this line. Our name and version are at the end of the help.
+    bu_sys::println!("jq-1.7");
     Err(0)
 }
