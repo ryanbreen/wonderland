@@ -64,6 +64,8 @@ pub struct Client {
     pub last_key: Option<Instant>,
     pub fast_keys: bool,
     pub read_only: bool,
+    /// It belongs to another user who may only look, so what it asks for changes nothing but itself.
+    pub is_guest: bool,
     pub ignores_size: bool,
     pub own_pane: bool,
     /// The panes that are active for this client alone.
@@ -110,7 +112,7 @@ impl Client {
             environment: Environment::default(), width: 80, height: 24, has_size: false, busy: false, cell: (0, 0), features: String::new(), utf8: false, control: None,
             has_terminal: false, force_256: false, terminal: Terminal::default(), session: None, last_session: None,
             created: now(), activity: now(), used: 0, table: "root".to_owned(), repeats: None, table_number: 0, decoder: Decoder::default(),
-            escape_number: 0, pastes: false, last_key: None, fast_keys: false, read_only: false, ignores_size: false, own_pane: false,
+            escape_number: 0, pastes: false, last_key: None, fast_keys: false, read_only: false, is_guest: false, ignores_size: false, own_pane: false,
             panes: std::collections::BTreeMap::new(), screen: None, spare: Vec::new(), has_begun: false, is_new: false, dirty: false, has_output: false, drawn: Instant::now(), draw_due: false, rings: false, stopped: false, message: None,
             prompt: None, overlay: None, lines: Vec::new(), status_time: 0, pan: None, clicks: crate::mouse::Clicks::default(), status: 0, failed: false,
             ending: false, input: None, locked: false, focused: true,
@@ -133,7 +135,10 @@ impl Client {
         self.cell = (pixels.0 / self.width as u32, pixels.1 / self.height as u32);
     }
 
-    pub fn send(&mut self, kind: Kind, body: &[u8]) { self.peer.send(kind, body); }
+    pub fn send(&mut self, kind: Kind, body: &[u8]) {
+        match kind { Kind::Output => crate::log::copy(body), kind => log!("to client {}: {kind:?}, {} bytes", self.id, body.len()) }
+        self.peer.send(kind, body);
+    }
 
     /// Text for its standard output.
     pub fn print(&mut self, text: &[u8]) { match &mut self.control { Some(control) => control.say(text), None => self.peer.print(text) } }
@@ -148,13 +153,17 @@ impl Client {
 
     /// Bytes for its terminal that are no part of the screen. One that is far behind misses them.
     pub fn send_raw(&mut self, bytes: &[u8]) {
-        if self.control.is_none() && self.session.is_some() && !self.stopped && !self.locked { self.peer.offer(bytes); }
+        if self.control.is_none() && self.session.is_some() && !self.stopped && !self.locked {
+            crate::log::copy(bytes);
+            self.peer.offer(bytes);
+        }
     }
 
     /// Say that it is to end.
     pub fn end(&mut self, message: &str) {
         if self.ending { return; }
         self.ending = true;
+        log!("client {} ends: {message}", self.id);
         match &mut self.control {
             Some(control) => {
                 control.give_last(&mut self.peer);

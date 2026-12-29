@@ -9,7 +9,7 @@ use crate::{
 use std::time::{Duration, Instant};
 
 const PASTE_BEGINS: &[u8] = b"\x1b[200~";
-const PASTE_ENDS: &[u8] = b"\x1b[201~";
+pub const PASTE_ENDS: &[u8] = b"\x1b[201~";
 
 impl Server {
     /// The table that a client has when nothing else was asked for.
@@ -36,6 +36,7 @@ impl Server {
 
     /// Bytes from the terminal of a client.
     pub fn typed(&mut self, id: u32, bytes: &[u8]) {
+        log!("typed at client {id}, {}", crate::log::Start(bytes));
         let count = self.counted();
         let time = now();
         let Some(client) = self.clients.get_mut(&id) else { return };
@@ -170,7 +171,7 @@ impl Server {
                 let panes: Vec<u32> = self.windows.get(&window).map(|window| window.panes.clone()).unwrap_or_default();
                 for pane in panes { self.settle_colors(pane); }
             }
-            (b']', [b'5', b'2', b';', rest @ ..]) => {
+            (b']', [b'5', b'2', b';', rest @ ..]) if !client.is_guest => {
                 let data = rest.iter().position(|&byte| byte == b';').map_or(&[][..], |at| &rest[at + 1..]);
                 if let Some(data) = crate::run::buffers::decode(data) { self.add_buffer(None, data); }
             }
@@ -186,6 +187,7 @@ impl Server {
 
     /// The same, when it is known whether it came at once after the one before it.
     pub fn key_down(&mut self, id: u32, key: Key, mouse: Option<Event>, fast: bool) {
+        log!("client {id} key {key}");
         if mouse.is_none() {
             let Some(client) = self.clients.get_mut(&id) else { return };
             if let Some(message) = &client.message {
@@ -193,6 +195,7 @@ impl Server {
                 client.message = None;
                 client.dirty = true;
             }
+            if client.is_guest && (client.overlay.is_some() || client.prompt.is_some()) { return; }
             if client.overlay.is_some() { return self.overlay_key(id, key); }
             if client.prompt.is_some() { return self.prompt_key(id, key); }
         }
@@ -234,8 +237,7 @@ impl Server {
             let time = self.number(place, "repeat-time") as u64;
             if binding.repeats && time > 0 { self.set_table(id, &first, Some(Duration::from_millis(time))); } else { self.reset_table(id); }
         }
-        let read_only = self.clients.get(&id).is_some_and(|client| client.read_only);
-        if read_only && !binding.list.0.iter().flatten().all(|command| matches!(command.name(), "detach-client" | "switch-client")) { return; }
+        if !self.may(id, &binding.list) { return; }
         self.append(&binding.list, State { queue: id, current: target, key: Some(key), mouse, ..State::default() });
     }
 
@@ -317,6 +319,7 @@ impl Server {
     pub fn load_bindings(&mut self) {
         let list = match self.parse(include_str!("bindings.conf")) { Ok(list) => list, Err(message) => return self.log(&message) };
         for command in list.0.iter().flatten() { let _ = self.bind(command); }
+        self.usual_keys.clone_from(&self.tables);
     }
 
     /// Carry out `bind-key`.

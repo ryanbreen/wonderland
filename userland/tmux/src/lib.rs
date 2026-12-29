@@ -4,6 +4,8 @@
 //! The first command starts a server, which has the sessions and the programs in them. Each client
 //! gives it a terminal through a socket: `front` is the client's side of that, and `client` the
 //! server's.
+#[macro_use]
+mod log;
 mod cell;
 mod choose;
 mod client;

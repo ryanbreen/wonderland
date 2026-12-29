@@ -1,0 +1,14 @@
+{
+  "entries": [
+    {
+      "path": "conf",
+      "kind": "file",
+      "text": "set -g status-right \"\"\nset -g default-command \"exec cat\"\nset -g assume-paste-time 0\nset -wg automatic-rename off\n"
+    },
+    {
+      "path": "run",
+      "kind": "file",
+      "text": "# Which files there are. What is in them is not alike.\nunset TMUX TMUX_PANE\nnames() { ls | grep log | sed 's/[0-9][0-9]*/N/' | sort; }\nmkdir logs; cd logs\ntmux -v -S ../s list-sessions -F '#S'; names; rm -f *\ntmux -vv -S ../t -f ../conf new-session -d; names\nkept() { cat tmux-server-*.log | wc -c; }\npid=$(tmux -S ../t display-message -p '#{pid}')\nkill -USR2 \"$pid\"; sleep 0.3; one=$(kept); tmux -S ../t new-window -d; sleep 0.1; [ \"$one\" = \"$(kept)\" ] && echo stopped\nkill -USR2 \"$pid\"; sleep 0.3; tmux -S ../t new-window -d; sleep 0.1; [ \"$one\" -lt \"$(kept)\" ] && echo goes on\ntmux -S ../t kill-server\n"
+    }
+  ]
+}

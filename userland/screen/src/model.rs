@@ -257,6 +257,8 @@ pub enum Hard { Last, First, Message, Ignore }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Timer {
     Nothing,
+    /// The server listens again.
+    Listen,
     Message(Id, u64),
     Keys(Id, u64),
     Draw(Id),

@@ -224,7 +224,7 @@ impl Server {
     }
 
     pub fn display_message(&mut self, command: &Command, state: &State) -> Outcome {
-        if command.has('v') { return Err("display-message -v is not supported".to_owned()); }
+
         let target = match self.target(command.value('t'), state, crate::target::Want::Pane) { Ok(target) => target, Err((_, some)) => some };
         if command.has('I') {
             let Some(pane) = target.pane else { return Ok(Flow::Next) };
@@ -245,7 +245,10 @@ impl Server {
             return Ok(Flow::Next);
         }
         let text = command.arg(0).or_else(|| command.value('F').map(str::to_owned)).unwrap_or_else(|| MESSAGE.to_owned());
+        *self.told.borrow_mut() = command.has('v').then(Vec::new);
         let text = if command.has('l') { text } else { self.expand_time(&context, &text) };
+        let told = self.told.take().unwrap_or_default();
+        if !told.is_empty() { self.print_text(state, &(told.join("\n") + "\n")); }
         if command.has('p') { self.print(state, &text); } else if let Some(client) = client {
             self.show_message(client, &text, delay.map(|delay| delay as u64), command.has('N'));
         }

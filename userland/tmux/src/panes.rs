@@ -30,6 +30,9 @@ pub struct Start {
     pub environment: Vec<(String, String)>,
 }
 
+/// How much is kept of an escape sequence that does not end.
+const UNFINISHED: usize = 1 << 20;
+
 pub const HOST_CELL: (usize, usize) = (16, 32);
 
 impl Server {
@@ -51,7 +54,7 @@ impl Server {
         let empty = command.len() == 1 && command[0].is_empty();
         let path = start.path.clone().unwrap_or(own_path);
         let mut pane = Pane {
-            id, window, pid: 0, terminal: None, tty: String::new(), vt: TermEmu::new_pane(size.0, size.1), history: History { limit, ..History::default() },
+            id, window, pid: 0, terminal: None, tty: String::new(), vt: TermEmu::new_pane(size.0, size.1), history: History { limit, ..History::default() }, unfinished: Vec::new(),
             options: Default::default(), path, command: if start.command.is_empty() { Vec::new() } else { command.clone() }, shell, title: self.host.clone(),
             reported_path: String::new(), modes: Vec::new(), search: None, ended: None, dead_since: 0, input_off: false, pipe: None,
             typed_ahead: Typed::default(), x: 0, y: 0, unseen: false, used: 0, resize_due: false, typed: false, focused: false, answered: [None; 2], empty,
@@ -94,6 +97,7 @@ impl Server {
         let (master, pid, tty) = bu_mux::program::start(child, &winsize(w, h), true, None).map_err(failed)?;
         pane.typed_ahead.join(&master, &mut self.poller, PANE | u64::from(pane.id)).map_err(failed)?;
         (pane.pid, pane.tty) = (pid, tty);
+        log!("pane {} runs {command:?} with {}: process {pid} at {}, {w} by {h}, folder {folder}", pane.id, pane.shell, pane.tty);
         pane.terminal = Some(master);
         Ok(())
     }
@@ -188,6 +192,7 @@ impl Server {
 
     /// Show text in a pane, as if its program wrote it.
     pub fn feed_pane(&mut self, id: u32, bytes: &[u8]) {
+        log!("pane {id} writes {}", crate::log::Start(bytes));
         let Some(pane) = self.panes.get_mut(&id) else { return };
         let window = pane.window;
         self.output_for_controls(id, bytes);
@@ -196,6 +201,9 @@ impl Server {
         for part in bytes.chunks(512) {
             pane.vt.feed(part);
             pane.history.drain(&mut pane.vt);
+            let start = pane.vt.sequence_start();
+            if start.is_some() || !pane.vt.is_in_sequence() { pane.unfinished.clear(); }
+            if pane.vt.is_in_sequence() && pane.unfinished.len() < UNFINISHED { pane.unfinished.extend_from_slice(&part[start.unwrap_or(0)..]); }
         }
         let replies: Vec<u8> = pane.vt.replies.drain(..).collect();
         let mut notices = pane.vt.notices();
@@ -303,6 +311,7 @@ impl Server {
         let place = self.place_of_pane(id);
         let Some(pane) = self.panes.get(&id).filter(|pane| pane.terminal.is_some()) else { return };
         let end = pane.ended.unwrap_or(End::Unknown);
+        log!("the program of pane {id} ended: {end:?}");
         let keeps = match self.text(place, "remain-on-exit") { "on" => true, "failed" => end != End::Status(0), _ => false };
         let target = self.target_with(id).unwrap_or_default();
         let Some(mut pane) = self.panes.remove(&id) else { return };

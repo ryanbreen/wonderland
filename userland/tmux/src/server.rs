@@ -5,6 +5,7 @@ use crate::{
     model::{now, End, Environment, Server},
     options::{self, Options},
     queue::{State, Timer, OWN},
+    run::READ_ONLY,
     terminal::Terminal,
     wire::{Kind, Taken, GREETING},
 };
@@ -43,7 +44,7 @@ pub fn end_of(status: ExitStatus) -> End {
 pub fn run(listener: UnixListener, path: &Path, files: Vec<String>, stays: bool) -> io::Result<()> {
     listener.set_nonblocking(true)?;
     let mut welcome = SignalSet::default();
-    for signal in [Signal::CHLD, Signal::TERM, Signal::HUP, Signal::INT] {
+    for signal in [Signal::CHLD, Signal::TERM, Signal::HUP, Signal::INT, Signal::USR2] {
         welcome.insert(signal);
         signal::sigaction(signal.number(), Some(&Sigaction::counted()), None)?;
     }
@@ -53,7 +54,8 @@ pub fn run(listener: UnixListener, path: &Path, files: Vec<String>, stays: bool)
     let mut server = Server::new(poller, listener, path, files);
     if stays { server.options.set("exit-empty", options::Value::Number(0)); }
     server.load_bindings();
-    let mut children = 0;
+    let (mut children, mut toggles) = (0, 0);
+    log!("socket {}", path.display());
     let mut events = Vec::new();
     while !server.is_over() {
         server.settle();
@@ -61,6 +63,8 @@ pub fn run(listener: UnixListener, path: &Path, files: Vec<String>, stays: bool)
         let limit = server.timers.first_key_value().map(|((time, _), _)| time.saturating_duration_since(Instant::now()));
         server.poller.wait(&mut events, limit, welcome)?;
         if handlers::caught(signal::SIGTERM) + handlers::caught(signal::SIGINT) > 0 && !server.leaving { server.leave(); }
+        let asked = handlers::caught(signal::SIGUSR2);
+        if (asked - std::mem::replace(&mut toggles, asked)) % 2 == 1 { crate::log::toggle(); }
         let ended = handlers::caught(signal::SIGCHLD);
         for event in &events { server.handle(event); }
         if ended != children {
@@ -70,6 +74,7 @@ pub fn run(listener: UnixListener, path: &Path, files: Vec<String>, stays: bool)
         server.ring();
     }
     server.save_history();
+    log!("the server ends");
     Ok(())
 }
 
@@ -105,11 +110,11 @@ impl Server {
         Self {
             poller, listener: Some(listener), socket: path.to_owned(), start: now(), options: server_options, session_options, window_options,
             environment, sessions: BTreeMap::new(), windows: BTreeMap::new(), panes: BTreeMap::new(), clients: BTreeMap::new(), next: [0, 0, 0, 1],
-            tables: BTreeMap::new(), buffers: Vec::new(), marked: None, messages: VecDeque::new(), queues: BTreeMap::new(), waiters: BTreeMap::new(),
-            channels: BTreeMap::new(), jobs: BTreeMap::new(), shown: BTreeMap::new(), wanted: Default::default(), timers: BTreeMap::new(), config_files: files,
+            tables: BTreeMap::new(), usual_keys: BTreeMap::new(), buffers: Vec::new(), marked: None, messages: VecDeque::new(), queues: BTreeMap::new(), waiters: BTreeMap::new(),
+            channels: BTreeMap::new(), jobs: BTreeMap::new(), shown: BTreeMap::new(), wanted: Default::default(), told: Default::default(), timers: BTreeMap::new(), config_files: files,
             config_errors: Vec::new(), ready: false, read_config: false, history: BTreeMap::new(), count: 0,
             zone: bu_time::Zone::load(std::env::var("TZ").ok().as_deref()).unwrap_or_else(|_| bu_time::Zone::utc()),
-            names: bu_time::Times::current(), leaving: false, leaves_at: None, user: (uid, name), host, sizes_due: false, buffer: Vec::new(), served: false, held: Vec::new(), read_history: false, readings: BTreeMap::new(), buffers_made: 0,
+            names: bu_time::Times::current(), leaving: false, leaves_at: None, user: (uid, name), host, sizes_due: false, buffer: Vec::new(), served: false, held: Vec::new(), read_history: false, access: BTreeMap::new(), readings: BTreeMap::new(), buffers_made: 0,
         }
     }
 
@@ -164,6 +169,7 @@ impl Server {
 
     /// End all, for `kill-server` or a signal.
     pub fn leave(&mut self) {
+        log!("everything ends");
         self.leaving = true;
         self.leaves_at = Some(Instant::now() + Duration::from_secs(2));
         self.after(Duration::from_secs(2), Timer::Nothing);
@@ -215,14 +221,21 @@ impl Server {
     }
 
     fn welcome(&mut self) {
-        while let Some(Ok((stream, _))) = self.listener.as_ref().map(UnixListener::accept) {
-            // Only the user and root may come in, whoever can open the socket.
+        while let Some(listener) = &self.listener {
+            let stream = match bu_mux::front::accept(listener) {
+                Ok(Some(stream)) => stream,
+                Ok(None) => return,
+                Err(wait) => {
+                    let _ = self.poller.remove(listener.as_fd());
+                    return self.after(wait, Timer::Listen);
+                }
+            };
             let Ok(uid) = bu_sys::socket::peer_user(stream.as_fd()) else { continue };
-            if uid != self.user.0 && uid != 0 { continue; }
             if stream.set_nonblocking(true).is_err() { continue; }
             let id = self.next[3];
             self.next[3] += 1;
             if self.poller.add(stream.as_fd(), CLIENT | u64::from(id), Interest::Read).is_err() { continue; }
+            log!("client {id} comes, of user {uid}");
             let mut client = Client::new(id, stream, uid);
             client.send(Kind::Welcome, GREETING.as_bytes());
             self.clients.insert(id, client);
@@ -247,6 +260,7 @@ impl Server {
                 if kind != Kind::Hello || self.greet(id, &body).is_none() { return self.lose_client(id); }
                 continue;
             }
+            log!("from client {id}: {kind:?}, {}", crate::log::Start(&body));
             match kind {
                 Kind::Input if client.control.is_some() => self.heard_lines(id, Some(&body)),
                 Kind::DataEnd if client.control.is_some() => self.heard_lines(id, None),
@@ -288,9 +302,19 @@ impl Server {
         let words: Option<Vec<_>> = (0..fields.number()?).map(|_| fields.text().map(crate::command::Arg::Text)).collect();
         let words = words?;
         let count = self.counted();
+        // Only the user, root, and those whom `server-access` added may come in, whoever can open the socket.
+        let uid = self.clients.get(&id)?.uid;
+        log!("client {id} is process {pid} at \"{tty}\", TERM {term}, features \"{features}\", flags {flags}, size {size:?}, folder {cwd}, {} words", words.len());
+        let writes = if uid == self.user.0 || uid == 0 { Some(true) } else { self.access.get(&uid).map(|(_, writes)| *writes) };
         let has = |flag: u32| flags & flag != 0;
         let client = self.clients.get_mut(&id)?;
         client.greeted = true;
+        if writes.is_none() {
+            if flags & front::CONTROL != 0 { client.control = Some(Box::default()); }
+            self.turn_away(id);
+            return Some(());
+        }
+        (client.read_only, client.is_guest) = (writes == Some(false), writes == Some(false));
         client.name = if tty.is_empty() { format!("client-{pid}") } else { tty.clone() };
         (client.term, client.features, client.tty, client.cwd, client.pid, client.environment) = (term, features, tty, cwd, pid, environment);
         client.user = bu_sys::accounts::user_by_id(client.uid).map(|user| crate::text::from_bytes(&user.name)).unwrap_or_default();
@@ -315,7 +339,7 @@ impl Server {
         // The commands of others run at once: they may come from a program that the configuration waits for.
         let hold = if first { self.config_hold() } else { None };
         let state = State { queue: id, follows: true, ..State::default() };
-        match self.parse_words(&words) {
+        match self.parse_words(&words).and_then(|list| if self.may(id, &list) { Ok(list) } else { Err(READ_ONLY.to_owned()) }) {
             Ok(list) => self.append(&list, state),
             Err(message) => {
                 let client = self.clients.get_mut(&id)?;
@@ -335,6 +359,7 @@ impl Server {
         let Some(client) = self.clients.get_mut(&id) else { return };
         let before = (client.width, client.height);
         client.set_size(size, pixels);
+        log!("client {id} has {} columns and {} rows", client.width, client.height);
         client.dirty = true;
         if before == (client.width, client.height) && client.screen.is_some() { return; }
         client.overlay_resized();
@@ -347,6 +372,7 @@ impl Server {
         self.close_overlay(id);
         self.close_prompt(id);
         let Some(mut client) = self.clients.remove(&id) else { return };
+        log!("client {id} is gone");
         client.leave_terminal();
         client.peer.close(&mut self.poller);
         self.queues.remove(&id);
@@ -397,6 +423,7 @@ impl Server {
     fn timed(&mut self, timer: Timer) {
         match timer {
             Timer::Nothing => {}
+            Timer::Listen => if let Some(listener) = &self.listener { let _ = self.poller.add(listener.as_fd(), LISTENER, Interest::Accept); },
             Timer::Message(id, number) => {
                 if let Some(client) = self.clients.get_mut(&id).filter(|client| client.message.as_ref().is_some_and(|message| message.number == number)) {
                     client.message = None;

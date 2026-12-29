@@ -20,7 +20,7 @@ use std::{
     process::{Command, ExitCode},
 };
 
-const USAGE: &str = "usage: tmux [-2DlNuV] [-c shell-command] [-f file] [-L socket-name]\n            [-S socket-path] [-T features] [command [flags]]\n";
+const USAGE: &str = "usage: tmux [-2CDlNuVv] [-c shell-command] [-f file] [-L socket-name]\n            [-S socket-path] [-T features] [command [flags]]\n";
 
 /// What a client is, in the first number that it sends.
 pub const UTF8: u32 = 1;
@@ -36,6 +36,8 @@ pub struct Options {
     flags: u32,
     stays: bool,
     starts_none: bool,
+    /// How often `-v` was given.
+    logs: u8,
     files: Vec<String>,
     label: Option<String>,
     path: Option<PathBuf>,
@@ -99,7 +101,7 @@ fn options(argv: impl Iterator<Item = OsString>) -> Result<Options, ExitCode> {
                 'L' => own.label = Some(value()?),
                 'S' => own.path = Some(PathBuf::from(value()?)),
                 'T' => own.features = value()?,
-                'v' => return Err(fail("tmux: -v is not supported")),
+                'v' => own.logs = own.logs.saturating_add(1),
                 _ => {
                     bu_sys::eprint!("tmux: unknown option -- {letter}\n{USAGE}");
                     return Err(ExitCode::FAILURE);
@@ -188,12 +190,18 @@ fn start(own: &Options, path: &Path) -> Result<UnixStream, String> {
     if own.stays {
         unlock();
         drop(lock);
+        crate::log::open("server", own.logs);
         std::process::exit(i32::from(crate::server::run(listener, path, files, true).is_err()));
     }
     match shell::fork().map_err(failed)? {
         shell::Fork::Child => {
             drop(lock);
-            let result = leave_terminal(listener).and_then(|listener| crate::server::run(listener, path, files, false));
+            // All that is open here is closed there, so the log of the client is given up before.
+            crate::log::open("server", 0);
+            let result = leave_terminal(listener).and_then(|listener| {
+                crate::log::open("server", own.logs);
+                crate::server::run(listener, path, files, false)
+            });
             std::process::exit(i32::from(result.is_err()));
         }
         shell::Fork::Parent(_) => {}
@@ -238,6 +246,8 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let mut own = match options(argv) { Ok(own) => own, Err(status) => return status };
     let path = match socket(&own) { Ok(path) => path, Err(message) => return fail(&message) };
     if own.words.is_empty() && own.shell_command.is_none() { own.words.push("new-session".to_owned()); }
+    if !own.stays { crate::log::open("client", own.logs.min(1)); }
+    log!("socket {}, words {:?}", path.display(), own.words);
     if own.stays { return match start(&own, &path) { Ok(_) => fail("server already running"), Err(message) => fail(&message) }; }
     let stream = match UnixStream::connect(&path) {
         Ok(stream) => stream,
@@ -256,7 +266,10 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     // Debian's tmux has the same socket, and its server ends, with every session in it, when it hears something
     // that it does not know.
     let frames = match front::meet(&stream, wire::GREETING) {
-        Ok(Some(frames)) => frames,
+        Ok(Some(frames)) => {
+            log!("the server answers");
+            frames
+        }
         Ok(None) => return fail(&format!("the server on {} is of another tmux: leave it with that one, or start one of your own with -L name", path.display())),
         Err(_) => return fail("server exited unexpectedly"),
     };
@@ -270,7 +283,10 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         front::lend(&mut own, &stream, frames, lent)
     };
     match talk(own) {
-        Ok(status) => status,
+        Ok(status) => {
+            log!("the client ends");
+            status
+        }
         Err(_) => fail("server exited unexpectedly"),
     }
 }
@@ -288,6 +304,7 @@ impl Front for Options {
 
     fn heed(&mut self, stream: &UnixStream, lent: &mut Lent, kind: Kind, body: &[u8]) -> io::Result<Option<ExitCode>> {
         let tell = |kind: Kind, body: &[u8]| { let _ = wire::send(stream, kind, body); };
+        log!("the server asks for {kind:?}, {} bytes", body.len());
         match kind {
             Kind::Read => { let _ = send_file(stream, OsStr::from_bytes(body)); }
             Kind::Write => if let Some(result) = save(body) {

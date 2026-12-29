@@ -386,6 +386,8 @@ pub struct TermEmu {
     marks: Marks,
     wide_cells: bool,
     parser: Parser,
+    /// Where in the bytes of the last `feed` the sequence began that has not ended, if in them.
+    sequence_at: Option<usize>,
     /// An unfinished UTF-8 character.
     utf8: [u8; 4],
     utf8_len: usize,
@@ -533,6 +535,7 @@ impl TermEmu {
             marks: Marks::default(),
             wide_cells: false,
             parser: Parser::Text,
+            sequence_at: None,
             utf8: [0; 4],
             utf8_len: 0,
             string: Vec::new(),
@@ -723,12 +726,14 @@ impl TermEmu {
     pub fn feed(&mut self, bytes: &[u8]) {
         if !bytes.is_empty() { self.view_offset = 0; }
         let mut rest = bytes;
+        self.sequence_at = None;
         while let Some((&byte, after)) = rest.split_first() {
             let graphics = match self.parser {
                 Parser::Text if self.utf8_len == 0 => rest.iter().take_while(|b| matches!(b, b' '..=b'~')).count(),
                 _ => 0,
             };
             if graphics == 0 {
+                if byte == ESC && matches!(self.parser, Parser::Text) { self.sequence_at = Some(bytes.len() - rest.len()); }
                 self.feed_byte(byte);
                 rest = after;
             } else {

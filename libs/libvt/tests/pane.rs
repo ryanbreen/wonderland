@@ -45,3 +45,23 @@ fn a_program_is_heard() {
     assert!(matches!(&notices[..], [Notice::Title(title), Notice::Clipboard(..), Notice::Bell] if title == b"name"));
     assert!(vt.notices().is_empty());
 }
+
+#[test]
+fn a_pane_forgets_its_oldest_links() {
+    let mut vt = TermEmu::new_pane(20, 2);
+    let mut link = |text: &str| {
+        vt.feed(format!("\r\x1b]8;{text}\x1b\\x").as_bytes());
+        let number = vt.rare(&vt.row(0)[0]).link;
+        (number, [1, number].map(|number| vt.link(number).map(|(_, address)| address.len())))
+    };
+    assert_eq!(link("id=a;http://a"), (1, [Some(8); 2]));
+    assert_eq!(link("id=a;http://a").0, 1);
+    // Without a name, each one is another link.
+    assert_eq!((link(";http://a").0, link(";http://a").0), (2, 3));
+    for n in 0..20_000 { link(&format!(";http://{n}")); }
+    assert_eq!(link("id=a;http://a"), (20_004, [None, Some(8)]));
+    // Long ones go sooner.
+    let long = "x".repeat(1 << 19);
+    for _ in 0..64 { link(&format!(";{long}")); }
+    assert_eq!(link("id=a;http://a").0, 20_069);
+}

@@ -1,0 +1,317 @@
+before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 1:0:bf:20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 1:0:bf:20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 1:0:bf:20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 1:0:bf:20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor hidden
+1|(0) + Server Options
+style 1 1 (Color { r: 0, g: 0, b: 0 }, Color { r: 255, g: 200, b: 60 }, false, false, false)
+2|(1) + Session Options
+style 2 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+3|(2) + Window & Pane Options
+style 3 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+4|(3) + Key Table - copy-mode
+style 4 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+5|(4) + Key Table - copy-mode-vi
+style 5 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+6|(5) + Key Table - prefix
+style 6 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+7|(6) + Key Table - root
+style 7 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 8 1 blank Color { r: 30, g: 30, b: 40 }
+style 9 1 blank Color { r: 30, g: 30, b: 40 }
+style 10 1 blank Color { r: 30, g: 30, b: 40 }
+style 11 1 blank Color { r: 30, g: 30, b: 40 }
+style 12 1 blank Color { r: 30, g: 30, b: 40 }
+style 13 1 blank Color { r: 30, g: 30, b: 40 }
+style 14 1 blank Color { r: 30, g: 30, b: 40 }
+style 15 1 blank Color { r: 30, g: 30, b: 40 }
+style 16 1 blank Color { r: 30, g: 30, b: 40 }
+style 17 1 blank Color { r: 30, g: 30, b: 40 }
+style 18 1 blank Color { r: 30, g: 30, b: 40 }
+style 19 1 blank Color { r: 30, g: 30, b: 40 }
+style 20 1 blank Color { r: 30, g: 30, b: 40 }
+style 21 1 blank Color { r: 30, g: 30, b: 40 }
+style 22 1 blank Color { r: 30, g: 30, b: 40 }
+style 23 1 blank Color { r: 30, g: 30, b: 40 }
+24|[main] 0:one*
+style 24 1 (Color { r: 0, g: 0, b: 0 }, Color { r: 70, g: 220, b: 70 }, false, false, false)
+during 24x80 1:0:bf:20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 1:0:bf:20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 1:0:bf:20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 1:0:bf:20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 1:0:bf:20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 1:0:bf:20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor hidden
+1|(0)   + Server Options
+style 1 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+2|(1)   - Session Options
+style 2 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+3|(2)   ├─>   activity-action: other
+style 3 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+4|(3)   ├─>   assume-paste-time: 0 milliseconds
+style 4 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+5|(4)   ├─>   base-index: 0
+style 5 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+6|(5)   ├─>   bell-action: any
+style 6 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+7|(6)   ├─>   default-command: cat
+style 7 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+8|(7)   ├─>   default-shell: /bin/sh
+style 8 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+9|(8)   ├─>   default-size: 80x24
+style 9 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+10|(9)   ├─>   destroy-unattached: off
+style 10 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+11|(M-a) ├─>   detach-on-destroy: on
+style 11 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+12|(M-b) ├─>   display-panes-active-colour: red
+style 12 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+13|(M-c) ├─>   display-panes-colour: blue
+style 13 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+14|(M-d) ├─>   display-panes-time: 1000 milliseconds
+style 14 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+15|(M-e) ├─>   display-time: 750 milliseconds
+style 15 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+16|(M-f) ├─>   history-limit: 2000 lines
+style 16 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+17|(M-g) ├─>   key-table: root
+style 17 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+18|(M-h) ├─>   lock-after-time: 0 seconds
+style 18 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+19|(M-i) ├─>   lock-command: lock -np
+style 19 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+20|(M-j) ├─>   message-command-style: bg=black,fg=yellow
+style 20 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+21|(M-k) ├─>   message-line: 0
+style 21 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+22|(M-l) ├─>   message-style: bg=yellow,fg=black
+style 22 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+23|(M-m) ├─>   mouse: (session main) on
+style 23 1 (Color { r: 0, g: 0, b: 0 }, Color { r: 255, g: 200, b: 60 }, false, false, false)
+style 23 20 (Color { r: 0, g: 0, b: 0 }, Color { r: 255, g: 200, b: 60 }, false, false, true)
+style 23 34 blank Color { r: 255, g: 200, b: 60 }
+style 23 35 (Color { r: 0, g: 0, b: 0 }, Color { r: 255, g: 200, b: 60 }, false, false, false)
+24|[main] 0:one*
+style 24 1 (Color { r: 0, g: 0, b: 0 }, Color { r: 70, g: 220, b: 70 }, false, false, false)
+during 24x80 1:0:bf:20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 1:0:bf:20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 1:0:bf:20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 1:0:bf:20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 1:0:bf:20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 1:0:bf:20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 1:0:bf:20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 1:0:bf:20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 1:0:bf:20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor hidden
+1|      ├─> clock-mode-style: 24
+style 1 1 blank Color { r: 30, g: 30, b: 40 }
+style 1 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+2|      ├─> copy-mode-current-match-style: bg=magenta,fg=black
+style 2 1 blank Color { r: 30, g: 30, b: 40 }
+style 2 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+3|      ├─> copy-mode-mark-style: bg=red,fg=black
+style 3 1 blank Color { r: 30, g: 30, b: 40 }
+style 3 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+4|      ├─> copy-mode-match-style: bg=cyan,fg=black
+style 4 1 blank Color { r: 30, g: 30, b: 40 }
+style 4 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+5|      ├─> cursor-colour: none
+style 5 1 blank Color { r: 30, g: 30, b: 40 }
+style 5 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+6|      ├─> cursor-style: default
+style 6 1 blank Color { r: 30, g: 30, b: 40 }
+style 6 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+7|      ├─> fill-character:
+style 7 1 blank Color { r: 30, g: 30, b: 40 }
+style 7 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+8|      ├─> main-pane-height: 24
+style 8 1 blank Color { r: 30, g: 30, b: 40 }
+style 8 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+9|      ├─> main-pane-width: 80
+style 9 1 blank Color { r: 30, g: 30, b: 40 }
+style 9 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+10|      ├─> menu-border-lines: single
+style 10 1 blank Color { r: 30, g: 30, b: 40 }
+style 10 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+11|      ├─> menu-border-style: default
+style 11 1 blank Color { r: 30, g: 30, b: 40 }
+style 11 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+12|      ├─> menu-selected-style: bg=yellow,fg=black
+style 12 1 blank Color { r: 30, g: 30, b: 40 }
+style 12 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+13|      ├─> menu-style: default
+style 13 1 blank Color { r: 30, g: 30, b: 40 }
+style 13 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+14|      ├─> mode-keys: emacs
+style 14 1 blank Color { r: 30, g: 30, b: 40 }
+style 14 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+15|      ├─> mode-style: bg=yellow,fg=black
+style 15 1 blank Color { r: 30, g: 30, b: 40 }
+style 15 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+16|      ├─> monitor-activity: off
+style 16 1 blank Color { r: 30, g: 30, b: 40 }
+style 16 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+17|      ├─> monitor-bell: on
+style 17 1 blank Color { r: 30, g: 30, b: 40 }
+style 17 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+18|      ├─> monitor-silence: 0
+style 18 1 blank Color { r: 30, g: 30, b: 40 }
+style 18 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+19|      ├─> other-pane-height: 0
+style 19 1 blank Color { r: 30, g: 30, b: 40 }
+style 19 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+20|      ├─> other-pane-width: 0
+style 20 1 blank Color { r: 30, g: 30, b: 40 }
+style 20 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+21|      ├─> pane-active-border-style: #{?pane_in_mode,fg=yellow,#{?synchronize-pan
+style 21 1 blank Color { r: 30, g: 30, b: 40 }
+style 21 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+22|      ├─> pane-base-index*: 0
+style 22 1 blank Color { r: 30, g: 30, b: 40 }
+style 22 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+23|      ├─> pane-border-format: #{?pane_active,#[reverse],}#{pane_index}#[default]
+style 23 1 blank Color { r: 255, g: 200, b: 60 }
+style 23 7 (Color { r: 0, g: 0, b: 0 }, Color { r: 255, g: 200, b: 60 }, false, false, false)
+24|[main] 0:one*
+style 24 1 (Color { r: 0, g: 0, b: 0 }, Color { r: 70, g: 220, b: 70 }, false, false, false)
+during 24x80 1:0:bf:20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor hidden
+1|      ├─> clock-mode-style: 24
+style 1 1 blank Color { r: 30, g: 30, b: 40 }
+style 1 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+2|      ├─> copy-mode-current-match-style: bg=magenta,fg=black
+style 2 1 blank Color { r: 30, g: 30, b: 40 }
+style 2 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+3|      ├─> copy-mode-mark-style: bg=red,fg=black
+style 3 1 blank Color { r: 30, g: 30, b: 40 }
+style 3 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+4|      ├─> copy-mode-match-style: bg=cyan,fg=black
+style 4 1 blank Color { r: 30, g: 30, b: 40 }
+style 4 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+5|      ├─> cursor-colour: none
+style 5 1 blank Color { r: 30, g: 30, b: 40 }
+style 5 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+6|      ├─> cursor-style: default
+style 6 1 blank Color { r: 30, g: 30, b: 40 }
+style 6 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+7|      ├─> fill-character:
+style 7 1 blank Color { r: 30, g: 30, b: 40 }
+style 7 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+8|      ├─> main-pane-height: 24
+style 8 1 blank Color { r: 30, g: 30, b: 40 }
+style 8 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+9|      ├─> main-pane-width: 80
+style 9 1 blank Color { r: 30, g: 30, b: 40 }
+style 9 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+10|      ├─> menu-border-lines: single
+style 10 1 blank Color { r: 30, g: 30, b: 40 }
+style 10 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+11|      ├─> menu-border-style: default
+style 11 1 blank Color { r: 30, g: 30, b: 40 }
+style 11 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+12|      ├─> menu-selected-style: bg=yellow,fg=black
+style 12 1 blank Color { r: 30, g: 30, b: 40 }
+style 12 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+13|      ├─> menu-style: default
+style 13 1 blank Color { r: 30, g: 30, b: 40 }
+style 13 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+14|      ├─> mode-keys: emacs
+style 14 1 blank Color { r: 30, g: 30, b: 40 }
+style 14 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+15|      ├─> mode-style: bg=yellow,fg=black
+style 15 1 blank Color { r: 30, g: 30, b: 40 }
+style 15 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+16|      ├─> monitor-activity: off
+style 16 1 blank Color { r: 30, g: 30, b: 40 }
+style 16 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+17|      ├─> monitor-bell: on
+style 17 1 blank Color { r: 30, g: 30, b: 40 }
+style 17 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+18|      ├─> monitor-silence: 0
+style 18 1 blank Color { r: 30, g: 30, b: 40 }
+style 18 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+19|      ├─> other-pane-height: 0
+style 19 1 blank Color { r: 30, g: 30, b: 40 }
+style 19 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+20|      ├─> other-pane-width: 0
+style 20 1 blank Color { r: 30, g: 30, b: 40 }
+style 20 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+21|      ├─> pane-active-border-style: #{?pane_in_mode,fg=yellow,#{?synchronize-pan
+style 21 1 blank Color { r: 30, g: 30, b: 40 }
+style 21 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+22|      ├─> pane-base-index*: 0
+style 22 1 blank Color { r: 30, g: 30, b: 40 }
+style 22 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+23|      ├─> pane-border-format: #{?pane_active,#[reverse],}#{pane_index}#[default]
+style 23 1 blank Color { r: 255, g: 200, b: 60 }
+style 23 7 (Color { r: 0, g: 0, b: 0 }, Color { r: 255, g: 200, b: 60 }, false, false, false)
+24|[main] 0:one*
+style 24 1 (Color { r: 0, g: 0, b: 0 }, Color { r: 70, g: 220, b: 70 }, false, false, false)
+during 24x80 1:0:bf:20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 1:0:bf:20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 1:0:bf:20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 1:0:bf:20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor hidden
+1|      ├─> + M-R
+style 1 1 blank Color { r: 30, g: 30, b: 40 }
+style 1 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+2|      ├─> + M-b
+style 2 1 blank Color { r: 30, g: 30, b: 40 }
+style 2 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+3|      ├─> + M-f
+style 3 1 blank Color { r: 30, g: 30, b: 40 }
+style 3 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+4|      ├─> + M-m
+style 4 1 blank Color { r: 30, g: 30, b: 40 }
+style 4 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+5|      ├─> + M-r
+style 5 1 blank Color { r: 30, g: 30, b: 40 }
+style 5 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+6|      ├─> + M-v
+style 6 1 blank Color { r: 30, g: 30, b: 40 }
+style 6 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+7|      ├─> + M-w
+style 7 1 blank Color { r: 30, g: 30, b: 40 }
+style 7 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+8|      ├─> + M-x
+style 8 1 blank Color { r: 30, g: 30, b: 40 }
+style 8 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+9|      ├─> + M-{
+style 9 1 blank Color { r: 30, g: 30, b: 40 }
+style 9 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+10|      ├─> + M-}
+style 10 1 blank Color { r: 30, g: 30, b: 40 }
+style 10 7 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+11|      ├─> + M-Up
+style 11 1 blank Color { r: 255, g: 200, b: 60 }
+style 11 7 (Color { r: 0, g: 0, b: 0 }, Color { r: 255, g: 200, b: 60 }, false, false, false)
+12|┌ M-Up ────────────────────────────────────────────────────────────────────────┐
+style 12 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+13|│ There is no note for this key.                                               │
+style 13 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+14|│                                                                              │
+style 14 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+15|│ This key is in the copy-mode table.                                          │
+style 15 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+16|│ This key does not repeat.                                                    │
+style 16 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+17|│                                                                              │
+style 17 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+18|│ Command: send-keys -X halfpage-up                                            │
+style 18 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+19|│                                                                              │
+style 19 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+20|│                                                                              │
+style 20 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+21|│                                                                              │
+style 21 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+22|│                                                                              │
+style 22 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+23|└──────────────────────────────────────────────────────────────────────────────┘
+style 23 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+24|[main] 0:one*
+style 24 1 (Color { r: 0, g: 0, b: 0 }, Color { r: 70, g: 220, b: 70 }, false, false, false)
+during 24x80 1:0:bf:20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 1:0:bf:20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0

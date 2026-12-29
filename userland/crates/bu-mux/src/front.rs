@@ -37,6 +37,19 @@ pub fn listen(path: &Path) -> Result<UnixListener, String> {
     Ok(listener)
 }
 
+/// The next client. When this one cannot be let in because the server has too many files open, the server is to leave the
+/// socket alone for a time, for it would wake up at once and again.
+pub fn accept(listener: &UnixListener) -> Result<Option<UnixStream>, Duration> {
+    loop {
+        match listener.accept() {
+            Ok((stream, _)) => return Ok(Some(stream)),
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Ok(None),
+            Err(error) if matches!(error.kind(), io::ErrorKind::Interrupted | io::ErrorKind::ConnectionAborted) => {}
+            Err(_) => return Err(Duration::from_millis(200)),
+        }
+    }
+}
+
 /// The server has no terminal, and of what the client has open only the socket.
 pub fn leave_terminal(listener: UnixListener) -> io::Result<UnixListener> {
     process::setsid()?;

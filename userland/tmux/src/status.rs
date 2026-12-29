@@ -74,8 +74,14 @@ pub fn pieces(text: &str) -> Vec<Result<char, &str>> {
             continue;
         }
         let Some(end) = rest.find(']') else { break };
-        out.push(Err(&rest[1..end]));
+        let change = &rest[1..end];
+        out.push(Err(change));
         rest = &rest[end + 1..];
+        // Then nothing more is a style.
+        if change.contains("ignore") && crate::cell::style(change).ignore {
+            out.extend(rest.chars().map(Ok));
+            break;
+        }
     }
     out
 }

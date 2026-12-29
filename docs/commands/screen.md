@@ -4,7 +4,7 @@
 
 Run programs in windows that stay when the terminal goes away.
 
-Compared with **GNU screen 4.9.1**, the version in Debian 13, in 49 of its [54 test cases](../../userland/screen/suite).
+Compared with **GNU screen 4.9.1**, the version in Debian 13, in 51 of its [54 test cases](../../userland/screen/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
@@ -548,7 +548,7 @@ A new window takes the settings of [stty(1)](stty.md), such as the key that eras
 
 `Other users.` screen is not set-user-ID here, as in Debian. So the access lists work only where root runs the other end: root can attach to the session of a user with screen `-x` USER/SESSION, and a session of root cannot be reached by others, who hear that screen must run suid root for that. To share a session, two people can log in to the same account and use screen `-x`. In the session of another user, root lends only the terminal: nothing that the session says runs a program, ends a login, or opens a file as root, and x locks with a key that is typed twice. A server that does not belong to the owner of the folder of its socket is refused.
 
-`Drawing.` The server keeps each screen and sends a terminal only what changed since it was drawn last. So a slow terminal skips what has already scrolled away, a program is not held up by it, and there is no output left to come after Ctrl-c. The options `-i` and `-O` are taken and need nothing, and so are `-4` and `-6`, which are about windows for telnet.
+`Drawing.` The client gives its terminal to a server of the same user, which reads and writes it without a detour. Between two users, the client keeps the terminal and passes the text on, and the server never has it. The server keeps each screen and sends a terminal only what changed since it was drawn last. So a slow terminal skips what has already scrolled away, a program is not held up by it, and there is no output left to come after Ctrl-c. The options `-i` and `-O` are taken and need nothing, and so are `-4` and `-6`, which are about windows for telnet.
 
 `Copy mode.` B and E go to the words that vi goes to.
 

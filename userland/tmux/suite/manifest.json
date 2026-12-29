@@ -6474,6 +6474,380 @@
           "terminal_only": true
         }
       ]
+    },
+    {
+      "id": "formats-told",
+      "argv": [
+        "-S",
+        "s",
+        "-f",
+        "conf",
+        "new-session",
+        "-d",
+        "-s",
+        "main",
+        "-n",
+        "one",
+        "-x",
+        "80",
+        "-y",
+        "24",
+        ";",
+        "run-shell",
+        ". ./run",
+        ";",
+        "kill-server"
+      ],
+      "source": "gnu",
+      "fixture": "formats-told",
+      "env": {
+        "SHELL": "/bin/sh"
+      },
+      "timeout_ms": 20000
+    },
+    {
+      "id": "capture-pending",
+      "argv": [
+        "-S",
+        "s",
+        "-f",
+        "conf",
+        "new-session",
+        "-d",
+        "-s",
+        "main",
+        "-n",
+        "one",
+        "-x",
+        "80",
+        "-y",
+        "24",
+        ";",
+        "run-shell",
+        ". ./run",
+        ";",
+        "kill-server"
+      ],
+      "source": "gnu",
+      "fixture": "capture-pending",
+      "env": {
+        "SHELL": "/bin/sh"
+      },
+      "timeout_ms": 20000
+    },
+    {
+      "id": "access",
+      "argv": [
+        "-S",
+        "s",
+        "-f",
+        "conf",
+        "new-session",
+        "-d",
+        "-s",
+        "main",
+        "-n",
+        "one",
+        "-x",
+        "80",
+        "-y",
+        "24",
+        ";",
+        "run-shell",
+        ". ./run",
+        ";",
+        "kill-server"
+      ],
+      "source": "gnu",
+      "fixture": "access",
+      "env": {
+        "SHELL": "/bin/sh"
+      },
+      "timeout_ms": 20000
+    },
+    {
+      "id": "logs",
+      "argv": [
+        "-S",
+        "s",
+        "-f",
+        "conf",
+        "new-session",
+        "-d",
+        "-s",
+        "main",
+        "-n",
+        "one",
+        "-x",
+        "80",
+        "-y",
+        "24",
+        ";",
+        "run-shell",
+        ". ./run",
+        ";",
+        "kill-server"
+      ],
+      "source": "gnu",
+      "fixture": "logs",
+      "env": {
+        "SHELL": "/bin/sh"
+      },
+      "timeout_ms": 20000
+    },
+    {
+      "id": "customize",
+      "argv": [
+        "-S",
+        "s",
+        "-f",
+        "conf",
+        "new-session",
+        "-s",
+        "main",
+        "-n",
+        "one"
+      ],
+      "source": "gnu",
+      "fixture": "plain",
+      "env": {
+        "SHELL": "/bin/sh",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "[main] 0:one*",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "\u0002:"
+        },
+        {
+          "wait": ":",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "customize-mode -N"
+        },
+        {
+          "wait": ":customize-mode -N",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "wait": "(0) + Server Options",
+          "row": 1,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b[B\u001b[C"
+        },
+        {
+          "wait": "- Session Options",
+          "row": 2,
+          "any_col": true
+        },
+        {
+          "wait": "activity-action",
+          "row": 3,
+          "any_col": true
+        },
+        {
+          "send": "\u0013"
+        },
+        {
+          "wait": "(search)",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "mouse"
+        },
+        {
+          "wait": "(search) mouse",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "wait": "[main] 0:one*",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "wait": "mouse: (session main) on",
+          "row": 23,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "/"
+        },
+        {
+          "wait": "(search)",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "base-index"
+        },
+        {
+          "wait": "(search) base-index",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "wait": "[main] 0:one*",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "wait": "pane-base-index: 0",
+          "row": 23,
+          "any_col": true
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "wait": "(pane-base-index, for window 0) 0",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "\u00157"
+        },
+        {
+          "wait": "(pane-base-index, for window 0) 7",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "wait": "pane-base-index: (window 0) 7",
+          "row": 23,
+          "any_col": true
+        },
+        {
+          "send": "tU"
+        },
+        {
+          "wait": "Unset 1 tagged?",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "y"
+        },
+        {
+          "wait": "pane-base-index*: 0",
+          "row": 22,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "H"
+        },
+        {
+          "wait": "[main] 0:one*",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "g"
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "?"
+        },
+        {
+          "wait": "(search)",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "M-Up"
+        },
+        {
+          "wait": "(search) M-Up",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "wait": "[main] 0:one*",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "v"
+        },
+        {
+          "wait": "└",
+          "row": 23,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "send": "\u0002:"
+        },
+        {
+          "wait": ":",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "kill-server"
+        },
+        {
+          "wait": ":kill-server",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
     }
   ]
 }

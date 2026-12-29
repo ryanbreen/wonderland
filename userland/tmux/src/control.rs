@@ -5,6 +5,7 @@ use crate::{
     format::Context,
     model::{now, Server, Target},
     queue::{State, Timer},
+    run::READ_ONLY,
     text,
 };
 use bu_mux::peer::Peer;
@@ -316,13 +317,15 @@ impl Server {
         let Some(line) = self.clients.get_mut(&id).and_then(|client| client.control.as_mut()).and_then(|control| control.lines.pop_front()) else { return false };
         // A line that has something in it gets an answer.
         let list = if line.trim_start().starts_with(';') { Err("syntax error".to_owned()) } else { self.parse(&line) };
+        let refused = list.as_ref().is_ok_and(|list| !self.may(id, list));
         match list {
-            Ok(list) => self.append(&list, State { queue: id, follows: true, typed: true, ..State::default() }),
-            Err(message) => {
+            Ok(list) if !refused => self.append(&list, State { queue: id, follows: true, typed: true, ..State::default() }),
+            result => {
+                let message = result.err().map_or(READ_ONLY.to_owned(), |message| format!("parse error: {message}"));
                 let number = self.counted();
                 if let Some(control) = self.clients.get_mut(&id).and_then(|client| client.control.as_mut()) {
                     control.begin(number, 1);
-                    control.tell(&format!("parse error: {message}"));
+                    control.tell(&message);
                     control.finish(true);
                 }
             }

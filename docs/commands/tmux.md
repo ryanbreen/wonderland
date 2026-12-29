@@ -4,14 +4,14 @@
 
 Keep programs running in sessions that a terminal can leave and come back to.
 
-Compared with **tmux 3.5a**, the version in Debian 13, in all of its [86 test cases](../../userland/tmux/suite).
+Compared with **tmux 3.5a**, the version in Debian 13, in 86 of its [98 test cases](../../userland/tmux/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Keys](#keys) · [Copy mode](#copy-mode) · [Mouse](#mouse) · [Commands](#commands) · [Options of sessions, windows, and panes](#options-of-sessions-windows-and-panes) · [Formats](#formats) · [Styles](#styles) · [Configuration file](#configuration-file) · [Hooks](#hooks) · [Panes as terminals](#panes-as-terminals) · [Files](#files) · [Environment](#environment) · [Exit status](#exit-status) · [Notes](#notes) · [Limits](#limits) · [Where it works](#where-it-works) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Keys](#keys) · [Copy mode](#copy-mode) · [Mouse](#mouse) · [Commands](#commands) · [Control mode](#control-mode) · [Options of sessions, windows, and panes](#options-of-sessions-windows-and-panes) · [Formats](#formats) · [Styles](#styles) · [Configuration file](#configuration-file) · [Hooks](#hooks) · [Panes as terminals](#panes-as-terminals) · [Files](#files) · [Environment](#environment) · [Exit status](#exit-status) · [Notes](#notes) · [Where it works](#where-it-works) · [Related](#related)
 
 ## Examples
 
@@ -74,7 +74,7 @@ set -g status-right "%a %H:%M"
 ## Usage
 
 ```
-tmux [-2DlNuV] [-c SHELL-COMMAND] [-f FILE] [-L NAME] [-S PATH] [-T FEATURES]
+tmux [-2CDlNuVv] [-c SHELL-COMMAND] [-f FILE] [-L NAME] [-S PATH] [-T FEATURES]
      [COMMAND [FLAGS]]
 ```
 
@@ -90,6 +90,9 @@ Without a command, tmux starts a session. The server ends with its last session.
 
 - **`-2`**\
   Treat the terminal as one with 256 colors.
+
+- **`-C`**\
+  Speak with a program and not with a person: see [Control mode](#control-mode). `-CC` is for a program that is a terminal itself.
 
 - **`-c SHELL-COMMAND`**\
   Run a command with the shell of the option default-shell, as sh `-c` does. A server is not needed.
@@ -121,8 +124,17 @@ Without a command, tmux starts a session. The server ends with its last session.
 - **`-V`**\
   Print the version of tmux that this one is like.
 
+- **`-v`**\
+  Write what the client and, if it starts, the server do to tmux-client-PID.log and tmux-server-PID.log in this folder. With a second `-v`, all that the server writes to terminals goes to tmux-out-PID.log. The signal SIGUSR2 turns the log of a server on and off. What is typed stands in it, so only its user can read it.
+
 - **`--help`**, **`--version`**\
   Print a summary, or the version of this program.
+
+## Limits
+
+The border of a popup has no menu. Pictures as sixels are not shown.
+
+A character can have up to 6 marks on it. A program that does not read its input gets no more once 64 MiB wait for it, and neither does a command of pipe-pane. A client whose terminal is more than 16 MiB behind misses what programs put on the clipboard or pass through to it. Titles, names, and folders that a program sets are cut at 65,536 bytes. A width or a precision in a format is at most 10,000.
 
 ## Keys
 
@@ -260,7 +272,7 @@ Without `-t`, a command is about the pane that it was typed or run in.
   Start a session. `-d` does not show it, and `-x` and `-y` give its size then. `-A` shows it if it is there already, and `-D` and `-X` are those of attach-session for that. `-t` shares the windows of another session, so that each shows its own at a time. `-P` prints about it by a format. `-E` leaves out update-environment.
 
 - **`attach-session (attach) [-dErx] [-c FOLDER] [-f FLAGS] [-t SESSION]`**\
-  Show a session. `-d` sends its other clients away, and `-x` ends their shells too. `-r` only looks. `-f` sets flags with commas: read-only, ignore-size, and active-pane, or with ! before one to take it away.
+  Show a session. `-d` sends its other clients away, and `-x` ends their shells too. `-r` only looks. `-f` sets flags with commas: read-only, ignore-size, active-pane, and those of [Control mode](#control-mode), or with ! before one to take it away.
 
 - **`detach-client (detach) [-aP] [-E COMMAND] [-s SESSION] [-t CLIENT]`**\
   Send a client away, all but that one with `-a`, or all of a session. `-P` ends its shell too, and `-E` runs a command in its place.
@@ -280,14 +292,17 @@ Without `-t`, a command is about the pane that it was typed or run in.
 - **`list-sessions (ls) [-F FORMAT] [-f FILTER]`**, **`list-clients (lsc) [-F FORMAT] [-f FILTER] [-t SESSION]`**\
   Print a line for each. `-F` says what of it, and `-f` which.
 
-- **`refresh-client (refresh) [-cDlLRSU] [-f FLAGS] [-t CLIENT] [ADJUSTMENT]`**\
-  Draw again, with `-S` the status line alone. `-L`, `-R`, `-U`, and `-D` move the shown part of a large window, and `-c` lets it follow the cursor. `-l` asks the terminal for its clipboard.
+- **`refresh-client (refresh) [-cDlLRSU] [-A PANE:STATE] [-B NAME:WHAT:FORMAT] [-C SIZE] [-f FLAGS] [-r PANE:REPORT] [-t CLIENT] [ADJUSTMENT]`**\
+  Draw again, with `-S` the status line alone. `-L`, `-R`, `-U`, and `-D` move the shown part of a large window, and `-c` lets it follow the cursor. `-l` asks the terminal for its clipboard, and `-f` sets flags as attach-session does. `-A`, `-B`, `-C`, and `-r` are for [Control mode](#control-mode).
 
 - **`suspend-client (suspendc) [-t CLIENT]`**\
   Stop a client as Ctrl-z stops a program.
 
 - **`lock-client (lockc)`**, **`lock-session (locks)`**, **`lock-server (lock)`**\
   Run the command of the option lock-command in one terminal, those of a session, or all.
+
+- **`server-access [-adlrw] [USER]`**\
+  Let another user of this machine in with `-a`, and out with `-d`. With `-r` such a user can only look, with `-w` do all that you can, and `-l` lists them. The socket has to be open to them too, as chmod makes it. Who may write can run programs as you.
 
 - **`start-server (start)`**, **`kill-server`**\
   Start the server, or end it with all sessions.
@@ -382,11 +397,11 @@ Without `-t`, a command is about the pane that it was typed or run in.
 - **`send-prefix [-2] [-t PANE]`**\
   Type the prefix, or the second one.
 
-- **`capture-pane (capturep) [-aCeJNpqT] [-b BUFFER] [-E LINE] [-S LINE] [-t PANE]`**\
-  Copy what a pane shows, to a buffer, or to standard output with `-p`. `-S` and `-E` are the first and the last line: 0 is the first one shown, negative ones are in the history, and `-` is its start or the end of the screen. `-e` keeps colors as escape sequences, `-C` writes those as octal, `-J` joins lines that wrapped, `-N` keeps spaces at the end of lines, `-T` leaves out cells that were never written, and `-a` takes the screen that a full-screen program covers.
+- **`capture-pane (capturep) [-aCeJNpPqT] [-b BUFFER] [-E LINE] [-S LINE] [-t PANE]`**\
+  Copy what a pane shows, to a buffer, or to standard output with `-p`. `-S` and `-E` are the first and the last line: 0 is the first one shown, negative ones are in the history, and `-` is its start or the end of the screen. `-e` keeps colors as escape sequences, `-C` writes those as octal, `-J` joins lines that wrapped, `-N` keeps spaces at the end of lines, `-T` leaves out cells that were never written, and `-a` takes the screen that a full-screen program covers. `-P` takes only what the program began and has not ended, such as half of an escape sequence.
 
-- **`display-message (display) [-aIlNp] [-c CLIENT] [-d TIME] [-F FORMAT] [-t PANE] [MESSAGE]`**\
-  Show a line, or print it with `-p`. Formats in it are replaced, unless `-l` is there. `-a` lists all variables, and `-I` gives standard input to an empty pane.
+- **`display-message (display) [-aIlNpv] [-c CLIENT] [-d TIME] [-F FORMAT] [-t PANE] [MESSAGE]`**\
+  Show a line, or print it with `-p`. Formats in it are replaced, unless `-l` is there. `-a` lists all variables, `-v` tells step by step how the format was worked out, and `-I` gives standard input to an empty pane.
 
 - **`run-shell (run) [-bC] [-c FOLDER] [-d SECONDS] [-t PANE] [COMMAND]`**\
   Run a shell command and show what it prints. `-b` does not wait for it, `-d` waits first, and `-C` runs a command of tmux.
@@ -438,7 +453,10 @@ Without `-t`, a command is about the pane that it was typed or run in.
   Run a program in a box over the panes. `-E` closes it with the program, `-EE` only if that succeeded, `-B` leaves out the border, and `-C` closes one that is open.
 
 - **`choose-tree [-GNrswZ]`**, **`choose-client`**, **`choose-buffer [-NrZ] [-F FORMAT] [-f FILTER] [-K FORMAT] [-O ORDER] [-t PANE] [COMMAND]`**\
-  Pick from a list in the pane. Enter takes the line, x ends or deletes it, t tags it, X does that to all tagged, f filters, O changes the order, r turns it round, v shows the preview or not, C-s searches, and : types a command for the tagged ones. `-s` and `-w` start with sessions or windows folded, and `-N` without the preview.
+  Pick from a list in the pane. Enter takes the line, x ends or deletes it, t tags it, X does that to all tagged, f filters, O changes the order, r turns it round, v shows the preview or not, C-s searches, and : types a command for the tagged ones. `-s` and `-w` start with sessions or windows folded, and `-N` without the preview. In choose-buffer, e opens the buffer in the editor of the option editor, and what is saved there takes its place when the editor ends with status 0.
+
+- **`customize-mode [-NZ] [-F FORMAT] [-f FILTER] [-t PANE]`**\
+  Look through all options and keys in the pane, and change them. Right opens a part and Left closes it. Enter or s sets an option for the pane, window, or session, w for the window, and S for all. u takes a value or a key away, and d brings back the first one. t tags, U and D do that to all that is tagged, / searches, f filters, H leaves out what is not set here, and v shows the description or not, as `-N` does. `-Z` makes the pane large. A format has the variables `option_name`, `option_value`, `option_unit`, `option_scope`, `option_is_global`, `option_is_array`, `is_option`, `is_key`, `key_table`, `key_string`, `key_command`, `key_note`, and `key_repeat`.
 
 - **`show-prompt-history (showphist)`**, **`clear-prompt-history (clearphist) [-T TYPE]`**\
   Print what was typed at prompts, or forget it.
@@ -464,6 +482,43 @@ Without `-t`, a command is about the pane that it was typed or run in.
 
 - **`show-options (show) [-AgHpqsvw] [-t PANE] [OPTION]`**, **`show-window-options (showw) [-gv] [-t WINDOW] [OPTION]`**\
   Print options, their values alone with `-v`, and those from above with `-A`.
+
+## Control mode
+
+With `-C`, tmux does not draw. A program writes commands to its standard input, one in a line, and reads lines from its standard output, so that it can show each pane in a window of its own. An empty line detaches it. With `-CC`, the terminal gets no echo, and all is between ESC P1000p and ESC \\, by which a terminal program knows what follows.
+
+Each command has an answer: what it prints, between %begin and %end, or %error if it failed. These three lines have the time, the number of the command, and flags, where 1 stands for a command from this client. Between two answers, lines that start with % tell what happened. \$, @, and % begin the IDs of sessions, windows, and panes.
+
+- **`%output PANE TEXT`**, **`%extended-output PANE AGE ... : TEXT`**\
+  A program wrote this. Characters below the space and \\ are \\ and three octal digits. The second one comes with pause-after, and has the milliseconds that the text waited.
+
+- **`%pause PANE`**, **`%continue PANE`**\
+  The client gets no more of this pane, because it was too slow, or gets it again.
+
+- **`%layout-change WINDOW LAYOUT VISIBLE-LAYOUT FLAGS`**\
+  The panes of a window have other places or sizes.
+
+- **`%window-add WINDOW`**, **`%window-close WINDOW`**, **`%window-renamed WINDOW NAME`**, **`%window-pane-changed WINDOW PANE`**\
+  A window of the session came, went, or has another name or pane. %unlinked-window-add, %unlinked-window-close, and %unlinked-window-renamed are for those of other sessions.
+
+- **`%session-changed SESSION NAME`**, **`%client-session-changed CLIENT SESSION NAME`**, **`%client-detached CLIENT`**\
+  This client shows another session, or another client does, or is gone.
+
+- **`%session-renamed SESSION NAME`**, **`%sessions-changed`**, **`%session-window-changed SESSION WINDOW`**\
+  A session has another name, one came or went, or one shows another window.
+
+- **`%pane-mode-changed PANE`**, **`%paste-buffer-changed NAME`**, **`%paste-buffer-deleted NAME`**\
+  A pane began or left copy mode or another mode, or a buffer came, changed, or went.
+
+- **`%subscription-changed NAME SESSION WINDOW INDEX PANE ... : VALUE`**\
+  A format of refresh-client `-B` has another value. `-` stands for what it is not about.
+
+- **`%message TEXT`**, **`%config-error TEXT`**, **`%exit [REASON]`**\
+  display-message to this client, a mistake in a configuration file, and the end.
+
+refresh-client has flags for such a client. `-C` 90x30 says how large its windows are, and `-C` `@1:90x30` how large one is. `-A` '%0:off' stops the output of a pane for this client, on starts it, pause stops it until continue. `-B` NAME:WHAT:FORMAT asks once a second for the value of a format, where WHAT is a pane, a window, %\* or @\* for all of the session, or nothing for the session, and `-B` NAME ends that. `-r` gives a pane the answer of the terminal about its colors. `-f` sets no-output, `pause-after=SECONDS`, which pauses a pane whose output waits longer, and wait-exit, which keeps the client after %exit until its input ends or has an empty line.
+
+The program can read as slowly as it likes. Nobody else waits for it. When output has waited for 5 minutes, or 256 MiB wait, the client is sent away with the reason that it is too far behind, unless pause-after pauses the pane first.
 
 ## Options of sessions, windows, and panes
 
@@ -769,19 +824,17 @@ tmux does a few things in another way than the original, on purpose.
 
 A file at the path of the socket that is no socket stays, as does a link, and tmux says so and ends with status 1. The server and the programs in its panes get none of the files that were open in the program that started the server. When the server is killed, each client still puts its terminal back in order.
 
+The client gives its terminal to the server, which then reads and writes it without a detour. It does so only when both are processes of the same user. Between two users, such as root at the session of someone else, the client keeps the terminal and passes the text on, and the server never has it. A user with `-r` at server-access sees the session and can leave it, switch to another one, and list clients. Nothing that such a user sends runs a program or changes the session, where the original leaves a few commands that act on others. No log follows a link, and nobody but its user can read it.
+
+`Control mode.` A notification that would say the same twice at once is said once. Errors of a file that source-file reads stand within the answer to it. Prompts, menus, and popups do nothing in such a client. The end of a line in %message is \\012, and control characters in the name of a buffer are written so too.
+
 `Screens.` Lines drawn with the VT100 set are captured as line characters, and not as letters between shifts. The history stays in reach while a full-screen program covers it. A wide character that a narrower screen cuts off goes away whole. After a picture character whose width terminals disagree about, the cursor is set again, so that the rest of the line is in its place. In a tree, a mark shows at once. The place in the history stays in the corner after a new size.
 
 `Keys.` Several keys that arrive at once in a prompt all count. Clicks on different places or panes are no double click. C-BSpace is a key. list-keys writes Shift-Tab as BTab, control characters in small letters, as in C-a, and `--` before a text that begins with a dash.
 
-`Commands.` A new window has the name of its program from the start. kill-window `-a` spares a window also where it is linked a second time. After a mistake, the exit status is 1 also when a later command ends the server. The variables of buffers are not among those that display-message `-a` prints, and `#{copy_cursor_line}` does not have the place in the corner in it. When save-buffer or load-buffer cannot use its file, the commands after it do not run, so that a buffer that was not saved is not deleted. A command of pipe-pane gets everything that the pane wrote, also when the pipe is turned off right after. When a window in a group of sessions gets another number, the other sessions stay with the window that they show, and not with its number.
+`Commands.` A new window has the name of its program from the start. kill-window `-a` spares a window also where it is linked a second time. After a mistake, the exit status is 1 also when a later command ends the server. The variables of buffers are not among those that display-message `-a` prints, and `#{copy_cursor_line}` does not have the place in the corner in it. When save-buffer or load-buffer cannot use its file, the commands after it do not run, so that a buffer that was not saved is not deleted. In customize-mode, an option of your own shows once and with the place that it is set at, and the selection stays where it was when something goes away. A command of pipe-pane gets everything that the pane wrote, also when the pipe is turned off right after. When a window in a group of sessions gets another number, the other sessions stay with the window that they show, and not with its number.
 
 `Unchanged.` The option xterm-keys and the flag `-q` are taken and do nothing, as in the original. The features margins and rectfill say what this tmux has no use for.
-
-## Limits
-
-Control mode, in which a program such as iTerm2 draws the windows itself, is not there: `-C` is refused, and so are `-A`, `-B`, `-C`, and `-r` of refresh-client, which belong to it. customize-mode, a list to change options in, and server-access, which lets other users in, say that they are not supported. So do the flag `-v`, with which the original writes a log, display-message `-v`, and capture-pane `-P`. The key e of choose-buffer, which edits a buffer, does nothing, and the border of a popup has no menu. Pictures as sixels are not shown.
-
-A character can have up to 6 marks on it. A program that does not read its input gets no more once 64 MiB wait for it, and neither does a command of pipe-pane. A client whose terminal is more than 16 MiB behind misses what programs put on the clipboard or pass through to it. Titles, names, and folders that a program sets are cut at 65,536 bytes. A width or a precision in a format is at most 10,000.
 
 ## Where it works
 

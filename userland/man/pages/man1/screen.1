@@ -523,6 +523,8 @@ ends a login, or opens a file as root, and x locks with a key that is typed twic
 owner of the folder of its socket is refused.
 .PP
 .I Drawing.
+The client gives its terminal to a server of the same user, which reads and writes it without a detour. Between two users,
+the client keeps the terminal and passes the text on, and the server never has it.
 The server keeps each screen and sends a terminal only what changed since it was drawn last. So a slow terminal skips
 what has already scrolled away, a program is not held up by it, and there is no output left to come after Ctrl\-c. The
 options \-i and \-O are taken and need nothing, and so are \-4 and \-6, which are about windows for telnet.

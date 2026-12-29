@@ -301,6 +301,7 @@ impl Server {
         // The place in the history has the colors of the terminal.
         let label = match pane.mode() { Some(Mode::Copy(copy)) => w.saturating_sub(copy.position(self).chars().count()), _ => w };
         let picture = pane.mode().map(|mode| mode.picture(self, pane, &context));
+        let mut link = (0, 0);
         for y in 0..h {
             let Some(row) = (pane.y + y).checked_sub(view.y).filter(|&row| row < view.h) else { continue };
             let mut glyphs = match &picture { Some(picture) => picture.row(y).to_vec(), None => history::glyphs(&pane.vt, pane.row(y)) };
@@ -309,9 +310,14 @@ impl Server {
                 if picture.is_none() {
                     if pane.vt.reversed() { glyph.look.attrs ^= cell::REVERSE; }
                     if glyph.look.link != 0 {
-                        let link = id << 16 | glyph.look.link;
-                        if let Some((_, address)) = pane.vt.link(glyph.look.link) { screen.links.entry(link).or_insert_with(|| crate::text::address(address)); }
-                        glyph.look.link = link;
+                        if link.0 != glyph.look.link {
+                            // Two panes can have the same number, and so each has its own ones on the terminal.
+                            let outside = (id << 16 ^ id >> 16 ^ glyph.look.link).max(1);
+                            let address = pane.vt.link(glyph.look.link).map(|(_, address)| crate::text::address(address));
+                            let is_known = address.is_some_and(|address| screen.links.entry(outside).or_insert_with(|| address.clone()) == &address);
+                            link = (glyph.look.link, if is_known { outside } else { 0 });
+                        }
+                        glyph.look.link = link.1;
                     }
                 }
                 glyph.look = cell::over(glyph.look, &base);

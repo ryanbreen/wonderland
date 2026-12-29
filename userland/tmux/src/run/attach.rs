@@ -32,7 +32,7 @@ impl Server {
     }
 
     fn update_session(&mut self, id: u32, session: u32) {
-        let Some(client) = self.clients.get(&id) else { return };
+        let Some(client) = self.clients.get(&id).filter(|client| !client.is_guest) else { return };
         let all = self.update_environment(Some(session), &client.environment);
         if let Some(session) = self.sessions.get_mut(&session) { for (name, value) in all { session.environment.set(&name, value.as_deref(), false); } }
     }
@@ -52,7 +52,7 @@ impl Server {
         for flag in list.split(',') {
             let (name, on) = flag.strip_prefix('!').map_or((flag, true), |name| (name, false));
             match name {
-                "read-only" => client.read_only = on,
+                "read-only" => client.read_only = on || client.is_guest,
                 "ignore-size" => client.ignores_size = on,
                 "active-pane" => client.own_pane = on,
                 _ => if let Some(control) = &mut client.control {

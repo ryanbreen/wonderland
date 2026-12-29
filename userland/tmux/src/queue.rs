@@ -71,6 +71,8 @@ pub type Outcome = Result<Flow, String>;
 
 #[derive(Clone, Debug)]
 pub enum Timer {
+    /// The server listens again.
+    Listen,
     /// A message goes.
     Message(u32, u64),
     /// The key table of a client is the usual one again.
@@ -172,8 +174,10 @@ impl Server {
         let state = if current == state.current { state } else { Rc::new(State { current, ..(*state).clone() }) };
         if !state.config { self.log_command(id, &command, state.key); }
         if let Some(queue) = self.queues.get_mut(&id) { queue.group = group; }
+        log!("queue {id} runs: {}", command.text());
         self.begin_block(id, &state);
         let result = self.run(&command, &state);
+        if let Err(message) = &result { log!("queue {id}: {} fails: {message}", command.name()); }
         if let Err(message) = &result { self.complain(&command, &state, message); }
         self.end_block(id, result.is_err());
         match result {
@@ -248,6 +252,7 @@ impl Server {
 
     /// Run the hooks of an event. They know only what the event is about.
     pub fn notify_of(&mut self, name: &str, target: Target, client: Option<String>) {
+        log!("event {name}: session {:?}, window {:?}, pane {:?}", target.session, target.window, target.pane);
         self.follow(name, target);
         self.happened(name, target, client.as_deref().unwrap_or_default());
         let mut extra = vec![("hook".to_owned(), name.to_owned())];
@@ -292,7 +297,8 @@ impl Server {
     /// What a format in a command is about.
     pub fn context(&self, state: &State, target: Target) -> Context {
         let client = self.client_of(state);
-        Context { target, client, extra: state.extra.clone(), mouse: state.mouse, ..Context::default() }
+        let quiet = self.clients.get(&state.queue).is_some_and(|client| client.is_guest) && !state.hook;
+        Context { target, client, extra: state.extra.clone(), mouse: state.mouse, quiet, ..Context::default() }
     }
 
     /// The client that runs these commands, or the best one for them.

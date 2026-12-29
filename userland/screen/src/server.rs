@@ -239,7 +239,15 @@ impl Session {
     }
 
     fn welcome(&mut self) {
-        while let Ok((stream, _)) = self.listener.accept() {
+        loop {
+            let stream = match bu_mux::front::accept(&self.listener) {
+                Ok(Some(stream)) => stream,
+                Ok(None) => return,
+                Err(wait) => {
+                    let _ = self.poller.remove(self.listener.as_fd());
+                    return self.after(wait, Timer::Listen);
+                }
+            };
             let Ok(uid) = bu_sys::socket::peer_user(stream.as_fd()) else { continue };
             let own = bu_sys::user_ids().0;
             // Others come in only once their users are known.
@@ -394,6 +402,7 @@ impl Session {
     fn timed(&mut self, timer: Timer) {
         match timer {
             Timer::Nothing => {}
+            Timer::Listen => { let _ = self.poller.add(self.listener.as_fd(), LISTENER, Interest::Accept); }
             Timer::Message(id, number) => self.message_over(id, number),
             Timer::Keys(id, number) => self.keys_expired(id, number),
             Timer::Draw(id) => if let Some(display) = self.displays.get_mut(&id) { display.draw_due = false; },
