@@ -116,6 +116,15 @@ impl<'a> Place<'a> {
         Ok(attrs::reach(self.tree.folder(dir)?, base, || full))
     }
 
+    /// The same for a name that is a folder at the sender. With --keep-dirlinks a link to a folder is as good.
+    pub fn look_through(&mut self, name: &[u8]) -> io::Result<Option<Look>> {
+        let look = self.look(name)?;
+        if !self.o.keep_dirlinks || !look.is_some_and(|look| look.is_link()) {
+            return Ok(look);
+        }
+        let there = fs::metadata(path(&self.tree.full(name))).map(Look::from);
+        Ok(there.ok().filter(Look::is_folder).or(look))
+    }
     /// What NAME is now. Nothing if there is none.
     pub fn look(&mut self, name: &[u8]) -> io::Result<Option<Look>> {
         let status = match name {
@@ -127,10 +136,6 @@ impl<'a> Place<'a> {
             Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => return Ok(None),
             Err(e) => return Err(e),
         };
-        if look.is_link() && self.o.keep_dirlinks {
-            let there = fs::metadata(path(&self.tree.full(name))).map(Look::from);
-            look = there.ok().filter(Look::is_folder).unwrap_or(look);
-        }
         if self.o.fake_super {
             if let Ok(at) = self.reach(name) {
                 fake::look(&at, &mut look);
@@ -478,8 +483,10 @@ impl<'a> Place<'a> {
         while base.last().is_some_and(|b| *b >= 0x80) && base.len() == LONGEST - RANDOM - 2 {
             base = &base[..base.len() - 1];
         }
+        // In a folder for these files alone, they need not be hidden.
+        let dot = if self.o.temp_dir.is_some() { &b""[..] } else { b"." };
         let shape = |random: &[u8]| {
-            let file = [b".", base, b".", random].concat();
+            let file = [dot, base, b".", random].concat();
             if dir.is_empty() { file } else { [&dir[..], b"/", &file].concat() }
         };
         for _ in 0..100 {
@@ -678,7 +685,7 @@ impl<'a> Place<'a> {
                 Ok(()) if step.len() > dir.len() => {
                     // It is like the one that the file was in.
                     let like = step[dir.len() + 1..].to_vec();
-                    if let (Ok(Some(old)), Ok(Some(new))) = (self.look(&like), self.look(step)) {
+                    if let (Ok(Some(old)), Ok(Some(new))) = (self.look_through(&like), self.look(step)) {
                         let uid = if self.o.owner { old.uid } else { new.uid };
                         let gid = if self.o.group { old.gid } else { new.gid };
                         if self.root && (uid, gid) != (new.uid, new.gid) {
@@ -687,6 +694,11 @@ impl<'a> Place<'a> {
                         // The group of the folder around it came with this bit.
                         let kept = if self.o.perms { 0 } else { new.mode & 0o2000 };
                         let _ = self.tree_at(step, |entry| bu_sys::Found::named(entry)?.set_mode(old.mode & 0o7777 | kept));
+                        if let (true, Ok(from), Ok(to)) = (self.o.acls, self.reach(&like), self.reach(step)) {
+                            for default in [false, true] {
+                                let _ = attrs::acl(&from, default).and_then(|acl| attrs::set_acl(&to, &acl, old.mode, default));
+                            }
+                        }
                     }
                 }
                 Err(e) if e.kind() != ErrorKind::AlreadyExists => return Err(e),

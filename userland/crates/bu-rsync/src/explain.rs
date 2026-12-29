@@ -321,6 +321,7 @@ impl Explained {
         let what = match (m.kind, number) {
             (kind::ERROR, _) => format!("error text {:?}", text(&m.bytes)),
             (kind::INFO, _) => format!("text {:?}", text(&m.bytes)),
+            (kind::WARNING, _) => format!("warning {:?}", text(&m.bytes)),
             (kind::DELETED, _) => format!("deleted {:?}", text(&m.bytes)),
             (kind::IO_ERROR, Some(n)) => format!("the error number {n}"),
             (kind::TIMEOUT, Some(n)) => format!("the timeout is {n} seconds"),

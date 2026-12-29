@@ -1,6 +1,7 @@
 //! Deleting what the sender does not have.
 use crate::{
     attrs::Look,
+    convert,
     files::{mark, File, Files},
     generate::Generator,
     link::lock,
@@ -60,7 +61,7 @@ impl Generator<'_> {
         Ok(())
     }
     fn is_there(&mut self, name: &[u8]) -> bool {
-        matches!(self.place.look(name), Ok(Some(look)) if look.is_folder())
+        matches!(self.place.look_through(name), Ok(Some(look)) if look.is_folder())
     }
     pub fn delete_delayed(&mut self) -> Result<(), Quit> {
         for name in std::mem::take(&mut self.delayed) {
@@ -198,6 +199,10 @@ impl Generator<'_> {
         }
         if !empty {
             self.skipped += u64::from(!first && self.is_enough());
+            if !first {
+                // The original says it twice of such a folder.
+                self.is_full(name);
+            }
             return Ok(self.is_full(name));
         }
         if way {
@@ -251,7 +256,9 @@ impl Generator<'_> {
         Ok(true)
     }
     fn say_deleted(&self, name: &[u8], folder: bool) {
-        let shown = if folder { [name, b"/"].concat() } else { name.to_vec() };
+        // The user hears names as the other side has them.
+        let name = &convert::out(self.o.convert.filter(|_| self.o.server), name.to_vec());
+        let shown = if folder { [name, &b"/"[..]].concat() } else { name.to_vec() };
         if let Some(report) = &mut *lock(self.report) {
             if !self.o.server || self.a.protocol >= 29 {
                 report.deleted(self.say, &shown);

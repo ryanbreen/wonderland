@@ -271,7 +271,7 @@ impl Files {
             }
             (file.uid, file.gid) = (user.map_or(file.uid, |(_, to)| to), group.map_or(file.gid, |(_, to)| to));
         }
-        if o.acls {
+        if o.acls && !o.numeric {
             for extra in &mut self.extras {
                 for acl in [&mut extra.attrs.access, &mut extra.attrs.default].into_iter().flatten() {
                     *acl = crate::attrs::here(acl, users, groups);

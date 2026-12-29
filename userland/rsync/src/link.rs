@@ -551,7 +551,7 @@ impl In {
             let bytes = self.raw(size)?.to_vec();
             match kind {
                 kind::INFO if self.mail.is_empty() => self.say.info(&bytes),
-                kind::ERROR if self.mail.is_empty() => self.say.error(&bytes),
+                kind::ERROR | kind::WARNING if self.mail.is_empty() => self.say.error(&bytes),
                 kind::EXIT => {
                     let code = <[u8; 4]>::try_from(&*bytes).map_or(12, i32::from_le_bytes);
                     if code != 0 {
@@ -568,7 +568,11 @@ impl In {
                         let _ = tell.send(Event::Lost(i32::from_le_bytes(index)));
                     }
                 }
-                _ => self.mail.push((kind, bytes)),
+                kind::ERROR | kind::INFO | kind::WARNING | kind::SUCCESS | kind::DELETED => self.mail.push((kind, bytes)),
+                _ => {
+                    let text = format!("unexpected tag {kind} [{}]", self.role);
+                    return self.fail(Quit::saying(12, "io.c(1896)", text));
+                }
             }
         }
         Ok(())

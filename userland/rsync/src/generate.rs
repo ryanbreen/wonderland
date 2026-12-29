@@ -116,6 +116,8 @@ pub struct Generator<'a> {
     asked: HashSet<i32>,
     /// Folders that could not be made.
     closed: HashSet<Vec<u8>>,
+    /// Folders in whose place a link leads away, in a run that only says what it would do.
+    refused: HashSet<Vec<u8>>,
     /// Names of folders in whose place something else was left.
     blocked: HashSet<Vec<u8>>,
     strong: Strong,
@@ -248,6 +250,7 @@ fn generate<'a>(
         again: Vec::new(),
         asked: HashSet::new(),
         closed: HashSet::new(),
+        refused: HashSet::new(),
         blocked: HashSet::new(),
         strong: Strong::new(a),
         asked_now: None,
@@ -260,12 +263,13 @@ fn generate<'a>(
         delayed: Vec::new(),
         warned: false,
         all: o.itemize > 1 || o.info[info::NAME] > 1,
-        names: o.info[info::NAME] > 1 && o.itemize == 0,
+        names: o.info[info::NAME] > 1 && (o.itemize == 0 || o.server && a.protocol < 29),
     };
     for (n, dir) in o.others.iter().enumerate() {
         let there = it.place.elsewhere(n, b".");
         let what = match it.place.look(&there) {
             Ok(Some(_)) => continue,
+            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => continue,
             Ok(None) if it.place.look(dir.strip_suffix(b"/").unwrap_or(dir)).is_ok_and(|look| look.is_none()) => "does not exist",
             _ => "is not a dir",
         };
@@ -273,12 +277,18 @@ fn generate<'a>(
         say.error(format!("{option} arg {what}: {}\n", Shown(&it.place.tree.full(dir))).as_bytes());
     }
     if let Some(dir) = &o.backup_dir {
-        let there = it.place.look(dir).ok().flatten();
+        let there = match it.place.look(dir) {
+            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+                let text = format!("Failed to stat {}: {}", Shown(dir), bu_sys::errno::reason(&e));
+                return Err(Quit::saying(11, "main.c(1036)", text).of("Receiver"));
+            }
+            there => there.ok().flatten(),
+        };
         if there.is_some_and(|look| !look.is_folder() && !look.is_link()) {
             let text = format!("The backup-dir is not a directory: {}", Shown(dir));
             return Err(Quit::saying(1, "main.c(1032)", text).of("Receiver"));
         }
-        if o.info[info::BACKUP] > 1 {
+        if o.info[info::BACKUP] > 0 {
             say.line(format_args!("{}backup_dir is {}", if there.is_some() { "" } else { "(new) " }, Shown(dir)));
         }
     }
@@ -607,7 +617,7 @@ impl Generator<'_> {
             return;
         }
         let here = self.place.here(&folder.name);
-        if let Ok(Some(look)) = self.place.look(&here) {
+        if let Ok(Some(look)) = self.place.look_through(&here) {
             if look.is_folder() {
                 let old = self.old_mode(&here, folder, &look);
                 self.place.finish(&here, &folder.file, &folder.extra, &look, old);
@@ -723,12 +733,12 @@ impl Generator<'_> {
         }
         let here = self.place.here(name);
         let top = name == b".";
-        let mut look = match self.place.look(&here) {
+        let mut look = match self.place.look_through(&here) {
             Ok(look) => look,
             // To make it fails in the same way, and says so.
             Err(e) if e.raw_os_error() == Some(bu_sys::errno::ELOOP) => {
                 if o.dry {
-                    self.closed.insert(name.to_vec());
+                    self.refused.insert(name.to_vec());
                 }
                 None
             }
@@ -896,6 +906,7 @@ impl Generator<'_> {
         let here = self.place.here(name);
         let mut look = match self.place.look(&here) {
             Ok(look) => look,
+            Err(_) if is_below(&self.refused, name) => None,
             Err(e) => {
                 self.place.failed("recv_generator: failed to stat", &here, &e);
                 return self.leave(index, extra);
@@ -926,9 +937,10 @@ impl Generator<'_> {
             }
             return self.leave(index, extra);
         }
-        // Once one name of a file is right, this is the way for the others, whatever they are now.
+        // Once one name of a file is right, or its data is on the way, this is the way for the others, whatever
+        // they are now.
         let group = extra.link.filter(|_| o.hard_links).and_then(|link| Some((link, self.links.get(&link)?)));
-        if let Some((link, _)) = group.filter(|(_, group)| group.done.is_some() && !look.is_some_and(|look| look.is_folder())) {
+        if let Some((link, _)) = group.filter(|(_, group)| (group.done.is_some() || group.asked) && !look.is_some_and(|look| look.is_folder())) {
             return self.linked(link, index, name, file, extra, look, files);
         }
         if file.is_file() {
@@ -940,7 +952,7 @@ impl Generator<'_> {
                     return self.leave(index, extra);
                 }
             }
-            let newer = |look: &Look| look.is_file() && !self.place.same_time(file.time, file.nanos, look) && look.time > file.time;
+            let newer = |look: &Look| look.is_file() && look.time.saturating_add(o.window) > file.time;
             if o.update && look.as_ref().is_some_and(newer) {
                 if skips > 0 {
                     self.say.line(format_args!("{} is newer", Shown(name)));
@@ -984,12 +996,16 @@ impl Generator<'_> {
             return self.exact(index, name, file, extra, look.as_ref(), found);
         }
         if let (true, Some(look)) = (same, &look) {
-            let flags = self.place.differs(&here, file, extra, look);
-            self.name(name, flags);
-            // The sender hears of it ahead of the change, so that the long values can still be compared.
-            self.tell(index, name, file, extra, flags, None)?;
+            let mut flags = self.place.differs(&here, file, extra, look);
+            // The list says it all. Folders are told of both.
+            if file.is_file() && !self.o.dry && flags & item::ACL != 0 {
+                flags &= !item::MODE;
+            }
             let near = self.place.near(file, look);
             let time = self.o.checksum && self.o.times && (file.time, file.nanos) != (near.time, near.nanos);
+            self.name(name, flags | if time { item::TIME } else { 0 });
+            // The sender hears of it ahead of the change, so that the long values can still be compared.
+            self.tell(index, name, file, extra, flags, None)?;
             // A mode that --fake-super would not give a file itself may not be kept as it should be.
             let odd = self.o.fake_super && crate::fake::own_mode(look.kind() | look.mode) != look.mode & 0o7777;
             if !self.o.dry && (flags & item::CHANGE != 0 || time || odd || file.is_link() && self.o.atimes > 0) {
@@ -1340,7 +1356,7 @@ impl Generator<'_> {
                 w.byte(base);
             }
             if let Some(name) = similar {
-                w.string(name);
+                w.string(&convert::out(o.convert, name.to_vec()));
             }
             if let Some(wanted) = &wanted {
                 numbers(w, wanted);
@@ -1420,6 +1436,10 @@ impl Generator<'_> {
                 }
             }
             return open(&mut self.place, here, None);
+        }
+        // Nothing says that another file is the beginning of this one, so --append starts from nothing.
+        if o.append > 0 {
+            return None;
         }
         if let Some(found) = found {
             return open(&mut self.place, &found.path, Some(found.n as u8));

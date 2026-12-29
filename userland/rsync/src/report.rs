@@ -106,8 +106,10 @@ impl Report {
         };
         let log = log.then(|| o.log_format.clone().unwrap_or_else(|| b"%i %n%L".to_vec()));
         let itemize = if has(format.as_deref(), b'i') { o.itemize.max(1) } else { 0 };
-        // What is known when a file was copied. A receiver may not give it the mode that it came with.
-        let late = [b'b', b'c', b'C'].iter().chain((!sends).then_some(&b'B')).any(|letter| has(format.as_deref(), *letter));
+        // What is known when a file was copied. A receiver may not give it the mode that it came with, but with
+        // the progress of a file there is something to say ahead of it.
+        let by_mode = !sends && o.info[info::PROGRESS] == 0;
+        let late = [b'b', b'c', b'C'].iter().chain(by_mode.then_some(&b'B')).any(|letter| has(format.as_deref(), *letter));
         Self {
             push: sends && remote,
             sends,

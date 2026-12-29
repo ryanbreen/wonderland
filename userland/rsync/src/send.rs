@@ -225,7 +225,7 @@ impl Sender<'_, '_> {
         for (kind, bytes) in std::mem::take(&mut from.mail) {
             match kind {
                 kind::INFO => self.say.info(&bytes),
-                kind::ERROR => self.say.error(&bytes),
+                kind::ERROR | kind::WARNING => self.say.error(&bytes),
                 _ => {}
             }
             if let (kind::DELETED, Some(report)) = (kind, &mut self.report) {

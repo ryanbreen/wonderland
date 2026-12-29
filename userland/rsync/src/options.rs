@@ -847,7 +847,7 @@ impl Options {
         if self.progress {
             self.info.at_least(info::PROGRESS, 1);
             if !self.server {
-                self.info.at_least(info::NAME, 1);
+                self.info.at_least(info::NAME, u8::from(self.out_format.is_none()));
                 self.info.at_least(info::FLIST, 1);
             }
         }

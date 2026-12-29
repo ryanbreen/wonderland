@@ -679,6 +679,10 @@ impl<'a> Source<'a> {
                     continue;
                 }
             };
+            // The rights of the group are told where the mode does not say the same.
+            if !default && acl.group == Some((e.mode >> 3 & 7) as u8) && acl != Default::default() {
+                acl.group = None;
+            }
             for one in acl.named.iter_mut().filter(|_| !self.o.numeric) {
                 let names = if one.is_user { &mut self.users } else { &mut self.groups };
                 let (name, new) = names.of(one.is_user, one.id);
