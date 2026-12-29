@@ -52,6 +52,10 @@ pub fn run(
     } else if told {
         say.list("building file list ... ", o.info[info::FLIST] > 1 || o.progress);
     }
+    // Without a sum nobody could tell a changed file.
+    if o.checksum && a.list_sum == bu_rsync::plan::Sum::None {
+        return Err(Quit::saying(4, "checksum.c(551)", "Invalid checksum-choice for --checksum: none (0)").of("sender"));
+    }
     let counted = std::cell::RefCell::new(&mut stats);
     let mut source = Source::new(o, a, out, say, Box::new(|file| counted.borrow_mut().listed(file)));
     source.first(paths, names)?;

@@ -536,8 +536,10 @@ impl<'a> Source<'a> {
                     continue;
                 }
                 Some(Err(e)) => {
-                    let full = self.roots[usize::from(root)].tree.full(&path);
-                    self.lost("readlink_stat(", &full, &e);
+                    if self.takes(root, scope.as_ref(), &path, false) {
+                        let full = self.roots[usize::from(root)].tree.full(&path);
+                        self.lost("readlink_stat(", &full, &e);
+                    }
                     continue;
                 }
                 Some(Ok(look)) => look,
