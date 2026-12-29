@@ -130,7 +130,7 @@ fn open(s: &Settings, device: Device) -> Run<Open> {
         expect(unused_assignments, reason = "bpf(4) tells")
     )]
     let (mut link, whole) = *kind.as_ref().unwrap_or(&(0, true));
-    let capture = Capture::open(&Wish {
+    let opened = Capture::open(&Wish {
         name: &device.name,
         index: *index.as_ref().unwrap_or(&0),
         whole,
@@ -139,7 +139,7 @@ fn open(s: &Settings, device: Device) -> Run<Open> {
         buffer: s.buffer.unwrap_or(BUFFER),
         snap: MAX_LENGTH,
     });
-    let capture = match capture {
+    let mut capture = match opened {
         Ok(capture) => capture,
         Err(e) if e.kind() == io::ErrorKind::PermissionDenied && host::HAS_ANY => {
             return Err(format!(
@@ -166,9 +166,15 @@ fn open(s: &Settings, device: Device) -> Run<Open> {
              (Promiscuous mode not supported on the \"any\" device)"
         ));
     }
-    if cfg!(target_os = "breenix") && device.is_loopback() {
+    // The Breenix that began to show them began to count too.
+    if cfg!(target_os = "breenix")
+        && device.is_loopback()
+        && capture
+            .counts()
+            .is_ok_and(|counts| counts.dropped.is_none())
+    {
         tell(format_args!(
-            "{NAME}: WARNING: {name}: Breenix does not show the packets of the loopback interface"
+            "{NAME}: WARNING: {name}: this Breenix does not show the packets of the loopback interface"
         ));
     }
     #[cfg(any(target_os = "macos", target_os = "freebsd"))]

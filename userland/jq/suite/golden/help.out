@@ -38,3 +38,5 @@ Other:
   -h, --help                show this help and end
   -V, --version             show the version and end
   --                        all that follows are no options
+
+jq (Wonderland) {version:jq}

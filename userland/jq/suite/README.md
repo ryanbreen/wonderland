@@ -1,7 +1,7 @@
 # jq cases
 
 The reference is jq 1.7.1 of Debian 13. bcapture recorded every case from it but `help`,
-`version`, `says-option`, and `says-flag`, whose words are ours.
+`says-option`, and `says-flag`, whose words are ours.
 
 The fixture `shop` holds the files that the cases read: orders, a list of servers, a log, two
 settings files, and a table. `language` holds a program for each part of the language, and

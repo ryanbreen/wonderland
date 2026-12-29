@@ -9,7 +9,8 @@ fixtured, each as a PROGRAM.
 
 `NAME --version` starts with the line `NAME (Wonderland) VERSION`, with the version of the
 command's own Cargo.toml, and so does the short option where the original's manual gives it the
-same meaning.
+same meaning. jq has the line at the end of --help: scripts take the number out of `jq --version`, which is
+jq-1.7 as in the original.
 """
 
 from pathlib import Path
@@ -53,9 +54,14 @@ def main(folder, *others):
         manifest = tomllib.loads((USERLAND / package / "Cargo.toml").read_text(encoding="utf-8"))
         # Bash has one name in this line, also as rbash.
         want = f"{'bash' if name == 'rbash' else name} (Wonderland) {manifest['package']['version']}"
-        for option in ["--version", *(option for option, names in SHORT.items() if name in names.split())]:
+        if name == "jq":
+            wanted = {"--version": "jq-1.7", "-V": "jq-1.7", "--help": want}
+        else:
+            wanted = dict.fromkeys(["--version", *(option for option, names in SHORT.items() if name in names.split())], want)
+        for option, want in wanted.items():
             try:
-                line = said(given.get(name, folder / name), option)[name in ON_STDERR].partition("\n")[0]
+                lines = said(given.get(name, folder / name), option)[name in ON_STDERR].splitlines() or [""]
+                line = lines[-1 if option == "--help" else 0]
             except OSError as error:
                 wrong.append(f"{name}: {error.strerror}")
                 break

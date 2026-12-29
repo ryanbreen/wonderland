@@ -2,7 +2,7 @@
 //!
 //! Linux writes them into a ring of blocks that this process and the kernel have in common, so
 //! that a packet costs no call: packet(7), and the kernel's document on packet_mmap. Where a
-//! kernel has no ring, and on Breenix, each packet is one call to recvfrom(2). macOS and FreeBSD
+//! kernel has no ring, and on Breenix, each packet is one call to recvmsg(2). macOS and FreeBSD
 //! have the devices of bpf(4), which fill a buffer with many packets for one read(2).
 //!
 //! A program for classic BPF picks the packets before they are copied, where the kernel runs
@@ -13,6 +13,8 @@ mod bpf;
 mod plain;
 #[cfg(target_os = "linux")]
 mod ring;
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+mod tap;
 
 #[cfg(any(target_os = "macos", target_os = "freebsd"))]
 use bpf as backend;
@@ -109,8 +111,8 @@ impl Capture {
     pub fn only(&self, sent: bool) -> io::Result<()> {
         self.0.only(sent)
     }
-    /// Take the packets that the program lets through. `false` means that this kernel runs no
-    /// program, and gives all packets.
+    /// Take the packets that the program lets through. `false` means that this kernel does not
+    /// run it, and gives all packets.
     pub fn start(&mut self, program: &[Instruction]) -> io::Result<bool> {
         self.0.start(program)
     }

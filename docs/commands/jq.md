@@ -4,7 +4,7 @@
 
 Filter, change, and format JSON.
 
-Compared with **jq 1.7.1**, the version in Debian 13, in 87 of its [92 test cases](../../userland/jq/suite).
+Compared with **jq 1.7.1**, the version in Debian 13, in 89 of its [92 test cases](../../userland/jq/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -142,10 +142,10 @@ Letters can be joined, as in `-rc`. A long option is written in full.
   Let the last result choose the exit status. See [Exit status](#exit-status).
 
 - **`-h`**, **`--help`**\
-  Print a summary of the options.
+  Print a summary of the options, and at its end the version of this jq.
 
 - **`-V`**, **`--version`**\
-  Print the version.
+  Print jq-1.7, as Debian's jq does: the version of the language, whose number many scripts take out of this line. This jq is Wonderland's, and its own version is at the end of `--help`.
 
 - **`--`**\
   End the options.

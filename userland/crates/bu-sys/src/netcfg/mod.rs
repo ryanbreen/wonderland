@@ -173,14 +173,16 @@ pub enum Netlink {
     Generic = 16,
 }
 
-/// Whether this kernel has a protocol of netlink(7). Breenix has the first alone, and older ones
-/// have none.
+/// Whether this kernel has a protocol of netlink(7). Breenix has the first two, and older ones
+/// only the first or none.
 pub fn answers(protocol: Netlink) -> bool {
     match protocol {
         _ if cfg!(target_os = "linux") => true,
-        Netlink::Route => {
-            static ANSWERS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-            *ANSWERS.get_or_init(backend::answers)
+        Netlink::Route | Netlink::SockDiag => {
+            static ANSWERS: [std::sync::OnceLock<bool>; 2] =
+                [const { std::sync::OnceLock::new() }; 2];
+            let known = &ANSWERS[usize::from(protocol == Netlink::SockDiag)];
+            *known.get_or_init(|| backend::answers(protocol as i32))
         }
         _ => false,
     }
