@@ -129,6 +129,9 @@ impl Stop {
             return Err(Quit::new(20, "rsync.c(730)"));
         }
         self.late()?;
+        if crate::ids::is_broken() {
+            return Err(Quit::saying(10, "clientserver.c(1010)", "Connection to name-converter failed."));
+        }
         if self.0.load(Relaxed) || self.2.over.load(Relaxed) {
             return Err(Self::elsewhere());
         }
@@ -175,9 +178,13 @@ struct Waiting {
     /// Messages go ahead of the data that waits with them.
     messages: Vec<u8>,
     bytes: Vec<u8>,
+    /// So much of that data was put before there were frames, and no message can be ahead of it.
+    bare: usize,
     /// Where the frame of data that is still open begins.
     frame: Option<usize>,
     framed: bool,
+    /// The next data that the other side reads are names without frames.
+    names: bool,
     /// All the bytes that were put, without frames and messages.
     put: u64,
     record: Option<Record>,
@@ -185,6 +192,10 @@ struct Waiting {
     only: bool,
 }
 impl Waiting {
+    /// Whether the other side takes a frame behind all that was sent so far. This alone knows it.
+    fn takes_frame(&self) -> bool {
+        self.framed && self.bare == 0 && !self.names
+    }
     fn close(&mut self) {
         if let Some(at) = self.frame.take() {
             let size = self.bytes.len() - at - 4;
@@ -254,7 +265,7 @@ struct Shared {
     before: AtomicU64,
     timeout: Duration,
     /// After how many seconds the other side takes this one for lost.
-    patience: AtomicU64,
+    patience: Arc<AtomicU64>,
     last: Mutex<Instant>,
     /// Only a part of a frame was written. All that comes behind it would be taken for the rest.
     cut: AtomicBool,
@@ -271,13 +282,13 @@ impl Out {
             Mutex::new(Pace { limit: limit as f64 * 1024.0, since: Instant::now(), sent: 0.0 })
         });
         Self(Arc::new(Shared {
-            waiting: Mutex::new(Waiting { messages: Vec::new(), bytes: Vec::new(), frame: None, framed: false, put: 0, record: None, only: false }),
+            waiting: Mutex::new(Waiting { messages: Vec::new(), bytes: Vec::new(), bare: 0, frame: None, framed: false, names: false, put: 0, record: None, only: false }),
             to: Mutex::new(Some(to)),
             pace,
             wrote: AtomicU64::new(0),
             before: AtomicU64::new(0),
             timeout: Duration::from_secs(timeout),
-            patience: AtomicU64::new(timeout),
+            patience: Arc::new(AtomicU64::new(timeout)),
             last: Mutex::new(Instant::now()),
             cut: AtomicBool::new(false),
             heard: Mutex::new((0, "sender")),
@@ -288,7 +299,16 @@ impl Out {
     pub fn frames(&self, on: bool) {
         let mut waiting = lock(&self.0.waiting);
         waiting.close();
+        if on && !waiting.framed {
+            waiting.bare = waiting.bytes.len();
+        }
         waiting.framed = on;
+        // What is without frames are those names.
+        waiting.names &= on;
+    }
+    /// Names without frames follow, whenever that is.
+    pub fn names_follow(&self) {
+        lock(&self.0.waiting).names = true;
     }
     pub fn framed(&self) -> bool {
         lock(&self.0.waiting).framed
@@ -368,9 +388,8 @@ impl Out {
             (waiting.bytes.len(), waiting.only)
         };
         match only {
-            true => self.alive(),
             false if size >= PART => self.send(),
-            false => Ok(()),
+            _ => Ok(()),
         }
     }
     pub fn flush(&self) -> Result<(), Quit> {
@@ -409,10 +428,10 @@ impl Out {
             if waiting.bytes.is_empty() && waiting.messages.is_empty() {
                 return Ok(());
             }
+            let bare = std::mem::take(&mut waiting.bare).min(waiting.bytes.len());
             if !waiting.messages.is_empty() {
-                let mut all = std::mem::take(&mut waiting.messages);
-                all.append(&mut waiting.bytes);
-                waiting.bytes = all;
+                let messages = std::mem::take(&mut waiting.messages);
+                waiting.bytes.splice(bare..bare, messages);
             }
             let spare = match &*to {
                 Some(To::Thread(_, spare)) => spare.try_recv().unwrap_or_default(),
@@ -534,17 +553,47 @@ impl Out {
             }
         }
     }
-    /// Tell the other side that this one is still there, if it was silent for long.
-    pub fn alive(&self) -> Result<(), Quit> {
+    /// From here on the other side hears that this one is still there, whatever this one does: it may read a big file for
+    /// longer than the other one waits. A DAEMON may have a limit of which this side has not heard yet, or never does.
+    pub fn live(&self, daemon: bool) {
+        if daemon {
+            self.0.patience.store(1, Relaxed);
+        }
+        if self.0.patience.load(Relaxed) == 0 || !self.framed() {
+            return;
+        }
+        let out = Arc::downgrade(&self.0);
+        // Without the thread only a long wait can fail.
+        let _ = std::thread::Builder::new().spawn(move || loop {
+            std::thread::sleep(STEP / 2);
+            match out.upgrade() {
+                Some(out) if !out.stop.is_set() => Self(out).alive(),
+                _ => return,
+            }
+        });
+    }
+    /// Tell the other side that this one is still there, if it was silent for long. Where that would have to wait, the other
+    /// side has enough to read, or this one is writing.
+    fn alive(&self) {
         let half = Duration::from_secs(self.0.patience.load(Relaxed)) / 2;
-        if half.is_zero() || lock(&self.0.last).elapsed() < half {
-            return Ok(());
+        let Ok(mut to) = self.0.to.try_lock() else { return };
+        if half.is_zero() || lock(&self.0.last).elapsed() < half || self.0.cut.load(Relaxed) || !lock(&self.0.waiting).takes_frame() {
+            return;
         }
-        if self.framed() && lock(&self.0.waiting).bytes.is_empty() {
-            lock(&self.0.waiting).bytes.extend_from_slice(&(u32::from(kind::DATA + 7) << 24).to_le_bytes());
+        let empty = (u32::from(kind::DATA + 7) << 24).to_le_bytes();
+        let sent = match to.as_mut() {
+            Some(To::Thread(to, _)) => to.try_send(empty.to_vec()).map_or(0, |()| empty.len()),
+            Some(To::File(file) | To::Pipe(file) | To::Socket(file)) => match bu_sys::terminal::poll_output(file.as_fd(), 0) {
+                Ok(true) => file.write(&empty).unwrap_or(0),
+                _ => 0,
+            },
+            _ => 0,
+        };
+        self.0.cut.fetch_or(sent > 0 && sent < empty.len(), Relaxed);
+        self.0.wrote.fetch_add(sent as u64, Relaxed);
+        if sent > 0 {
+            *lock(&self.0.last) = Instant::now();
         }
-        self.0.stop.check()?;
-        self.send_off(false)
     }
     /// End the stream, so that the other side sees it.
     pub fn end(&self) {
@@ -588,6 +637,9 @@ pub struct In {
     pub lost: Option<Post>,
     /// Where all data goes too.
     pub record: Option<Record>,
+    /// How long the other side waits, and whether its first frame tells that.
+    patience: Arc<AtomicU64>,
+    pub tells: bool,
     /// The other side is a daemon, whose status nobody sees: a text of the first kind says that something was not copied.
     pub daemon: bool,
 }
@@ -617,6 +669,8 @@ impl In {
             mailed: 0,
             lost: None,
             record: None,
+            patience: Arc::default(),
+            tells: false,
             daemon: false,
         }
     }
@@ -651,8 +705,13 @@ impl In {
     pub fn flushes(&mut self, out: Option<Out>) {
         if let Some(out) = &out {
             *lock(&out.0.heard) = (self.received, self.role);
+            self.patience = out.0.patience.clone();
         }
         self.out = out;
+    }
+    /// What was agreed on ahead of the conversation says how it goes on.
+    pub fn renew(&mut self, timeout: u64, stop: Stop, say: Arc<Say>, role: &'static str) {
+        (self.timeout, self.stop, self.say, self.role) = (Duration::from_secs(timeout), stop, say, role);
     }
     pub fn acts_as(&mut self, role: &'static str) {
         self.role = role;
@@ -748,9 +807,6 @@ impl In {
                     }
                 }
             }
-            if let Some(out) = &self.out {
-                out.alive()?;
-            }
             self.stop.in_time(since, self.timeout, self.role)?;
         }
     }
@@ -783,6 +839,9 @@ impl In {
                 let text = format!("unexpected tag {} [{}]", i32::from(head[3]) - 7, self.role);
                 return self.fail(Quit::saying(12, "io.c(1896)", text));
             };
+            if std::mem::take(&mut self.tells) {
+                self.patience.store(self.timeout.as_secs(), Relaxed);
+            }
             if kind == kind::DATA {
                 self.left = size;
                 continue;
@@ -809,8 +868,8 @@ impl In {
                 kind::TIMEOUT => {
                     // A daemon ends the connection when it hears nothing for so long.
                     let seconds = <[u8; 4]>::try_from(&*bytes).map_or(0, u32::from_le_bytes).into();
-                    if let Some(out) = self.out.as_ref().filter(|_| seconds > 0) {
-                        let _ = out.0.patience.fetch_update(Relaxed, Relaxed, |own| Some(if own == 0 { seconds } else { own.min(seconds) }));
+                    if seconds > 0 {
+                        let _ = self.patience.fetch_update(Relaxed, Relaxed, |own| Some(if own == 0 { seconds } else { own.min(seconds) }));
                     }
                 }
                 kind::IO_ERROR => {

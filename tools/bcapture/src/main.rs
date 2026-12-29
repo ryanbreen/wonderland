@@ -406,6 +406,15 @@ impl Oracle {
         {
             cell.capabilities(&["SYS_ADMIN"]);
         }
+        // A daemon of rsync that root starts gives up its groups, for
+        // which setgroups(2) wants CAP_SETGID.
+        if self.name() == "rsync"
+            && case
+                .and_then(|c| c.env.get("RSYNC_CONNECT_PROG")?.to_str())
+                .is_some_and(|v| v.starts_with("sh ./serve "))
+        {
+            cell.capabilities(&["SETGID"]);
+        }
         // unshare and nsenter need CAP_SYS_ADMIN for namespaces and
         // mounts, CAP_SETFCAP to map user 0 (user_namespaces(7)), and
         // CAP_SYS_CHROOT for a root directory. setpriv needs

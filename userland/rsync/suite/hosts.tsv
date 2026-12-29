@@ -4,3 +4,9 @@ iconv	create	tree-bytes
 iconv	refused-name	macos
 daemon-refused	stderr	macos
 daemon-refused	stderr	freebsd
+served-munge-pull	macos-unsupported	host lacks the facility
+served-munge-push	macos-unsupported	host lacks the facility
+served-munge-off	macos-unsupported	host lacks the facility
+served-munge-off-pull	macos-unsupported	host lacks the facility
+served-links-out	macos-unsupported	host lacks the facility
+served-links-followed	macos-unsupported	host lacks the facility

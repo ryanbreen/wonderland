@@ -1,11 +1,11 @@
 //! The options of the command line, as the user, or a client, gives them.
 use crate::{
-    time,
-    ids, info,
+    guest, ids, info,
     info::Info,
     modes::Modes,
     rules,
-    say::{Quit, Shown},
+    say::{Quit, Shown, REFUSED},
+    time,
 };
 
 /// How a run ends before it begins: with a text and a status.
@@ -110,6 +110,14 @@ pub struct Options {
     pub times: bool,
     pub atimes: u8,
     pub open_noatime: bool,
+    /// Whether the times of access stay as they are while the files are read.
+    pub reads_unseen: bool,
+    /// Leave out what cannot be read, and say nothing. Only a daemon's module asks for that.
+    pub only_readable: bool,
+    /// What such a module does to the modes of what comes, and whether the targets of links that come may not lead
+    /// out of it.
+    pub incoming: Modes,
+    pub tame_links: bool,
     pub omit_dir_times: bool,
     pub omit_link_times: bool,
     pub super_user: Option<bool>,
@@ -230,6 +238,10 @@ pub struct Options {
     pub batched: bool,
     /// The sender is a daemon.
     pub by_daemon: bool,
+    /// These are the arguments of a daemon, which reads them itself.
+    pub daemon: bool,
+    /// What was wrong first with the options of a daemon's client.
+    wrong: Option<Quit>,
     /// The words of the options, for the script beside a batch, with the long name of the first of each.
     pub words: Vec<(&'static str, Vec<Vec<u8>>)>,
 }
@@ -296,6 +308,19 @@ fn find(name: &str) -> Option<(&'static str, bool)> {
     found.find(|(one, _)| *one == name)
 }
 
+/// The long name of the option that WORD names: by its letter, or as it is written behind `--`.
+pub fn named(word: &str) -> Option<String> {
+    let short = match word.as_bytes() {
+        [letter] => SHORT.iter().find(|(short, _)| short == letter).map(|(_, name)| name.trim_end_matches('=')),
+        _ => None,
+    };
+    let negated = || word.strip_prefix("no-").filter(|name| NEGATED.contains(name)).map(|_| word);
+    short.or_else(|| find(word).map(|(name, _)| name)).or_else(negated).map(str::to_owned)
+}
+pub fn letter(name: &str) -> Option<u8> {
+    SHORT.iter().find(|(_, long)| long.trim_end_matches('=') == name).map(|(letter, _)| *letter)
+}
+
 impl Options {
     /// Read ARGS, which come behind the program's name.
     pub fn read(args: impl Iterator<Item = Vec<u8>>) -> Result<Self> {
@@ -306,14 +331,58 @@ impl Options {
             o.iconv = std::env::var_os("RSYNC_ICONV").map(std::os::unix::ffi::OsStringExt::into_vec).filter(|name| name != b"-" && !name.is_empty());
         }
         o.take(args.into_iter())?;
+        if o.daemon {
+            return Ok(o);
+        }
         o.settle()?;
         if o.server && o.secluded == Some(true) {
             o.first = first;
         }
         Ok(o)
     }
+    /// Read what a daemon's client has sent. The options that it may send are known up to the first one that it may not.
+    pub fn read_guest(args: Vec<Vec<u8>>) -> (Self, Result<()>) {
+        let mut o = Self { most: 1 << 30, wild: true, ..Self::default() };
+        let known = args.first().is_some_and(|arg| arg == b"--server");
+        let first = args.clone();
+        let result = o.take(args.into_iter()).and_then(|()| o.settle());
+        o.server = true;
+        if o.secluded == Some(true) {
+            o.first = first;
+        }
+        let result = o.wrong.take().map_or(result, Err).and(if known { Ok(()) } else { Err(usage("rsync: --server: missing option")) });
+        let result = result.map_err(|quit| match quit.said.strip_prefix("rsync: ").filter(|_| quit.code == 1) {
+            Some(said) => Quit::saying(4, REFUSED, format!("rsync: on remote machine: {said}")),
+            None => quit,
+        });
+        (o, result)
+    }
+    /// The end of a run, but for a daemon's client: it has to agree with this side on how to speak ahead of all errors,
+    /// and that is in the options behind the wrong one.
+    fn later(&mut self, result: Result<()>) -> Result<()> {
+        match result {
+            Err(quit) if guest::get().is_some() => drop(self.wrong.get_or_insert(quit)),
+            result => return result,
+        }
+        Ok(())
+    }
+    /// Whether to take in the option NAME. One that a client may not send is an error, and only counts if both sides have
+    /// to know it to go on.
+    fn admits(&mut self, name: &str, sends: bool) -> Result<bool> {
+        const AGREED: &[&str] = &[
+            "server", "sender", "rsh", "compress", "compress-choice", "zc", "compress-level", "zl", "new-compress", "old-compress",
+            "checksum-choice", "cc", "secluded-args",
+        ];
+        let admitted = guest::admit(name, sends);
+        let takes = admitted.is_ok() || AGREED.contains(&name);
+        self.later(admitted)?;
+        Ok(takes)
+    }
     fn take(&mut self, args: impl Iterator<Item = Vec<u8>>) -> Result<()> {
-        let mut args = args.peekable();
+        let args: Vec<_> = args.collect();
+        // What it is for a side can stand behind the option.
+        let sends = args.iter().any(|arg| arg == b"--sender");
+        let mut args = args.into_iter();
         let mut plain = false;
         while let Some(arg) = args.next() {
             if plain || !arg.starts_with(b"-") || arg == b"-" {
@@ -325,72 +394,85 @@ impl Options {
                 self.words.push(("--", vec![arg]));
                 continue;
             }
-            let unknown = || usage(format!("rsync: {}: unknown option", Shown(&arg)));
-            if let Some(word) = arg.strip_prefix(b"--") {
-                let (name, value) = match word.iter().position(|b| *b == b'=') {
-                    Some(at) => (&word[..at], Some(word[at + 1..].to_vec())),
-                    None => (word, None),
-                };
-                let name = std::str::from_utf8(name).map_err(|_| unknown())?;
-                let negated = name.strip_prefix("no-").and_then(|name| match name.as_bytes() {
-                    [letter] if NEGATED_LETTERS.contains(letter) => {
-                        SHORT.iter().find(|(short, _)| short == letter).map(|(_, name)| *name)
-                    }
-                    _ => NEGATED.iter().find(|one| **one == name).copied(),
-                });
-                let (known, takes) = match (find(name), negated) {
-                    (Some(found), _) => found,
-                    (None, Some(name)) => (name, false),
-                    (None, None) => return Err(unknown()),
-                };
-                if value.is_some() && !takes {
-                    return Err(usage(format!("rsync: {}: option does not take an argument", Shown(&arg))));
-                }
-                if find(name).is_none() {
-                    self.off(known);
-                    self.words.push(("", vec![arg]));
-                    continue;
-                }
-                let mut words = vec![arg.clone()];
-                let value = match (value, takes) {
-                    (None, true) => {
-                        words.extend(args.next());
-                        Some(words.get(1).ok_or_else(|| missing(&arg))?.clone())
-                    }
-                    (value, _) => value,
-                };
-                self.words.push((known, words));
-                self.on(known, value, &arg)?;
-                continue;
-            }
-            let first = self.words.len();
-            let letters = &arg[1..];
-            for (i, letter) in letters.iter().enumerate() {
-                let Some((_, name)) = SHORT.iter().find(|(short, _)| short == letter) else {
-                    return Err(unknown());
-                };
-                if i == 0 {
-                    self.words.push((name.trim_end_matches('='), vec![arg.clone()]));
-                }
-                let Some(known) = name.strip_suffix('=') else {
-                    self.on(name, None, &arg)?;
-                    continue;
-                };
-                let rest = &letters[i + 1..];
-                let rest = rest.strip_prefix(b"=").unwrap_or(rest).to_vec();
-                let value = match rest.is_empty() && i + 1 == letters.len() {
-                    true => args.next().ok_or_else(|| missing(&arg))?,
-                    false => rest.clone(),
-                };
-                if rest.is_empty() {
-                    self.words[first].1.push(value.clone());
-                }
-                self.on(known, Some(value), &arg)?;
-                break;
+            let result = self.option(arg, &mut args, sends);
+            self.later(result)?;
+            if self.daemon {
+                return Ok(());
             }
         }
         // Alone, -h is --help.
         self.help |= self.human.is_some_and(|n| n == 2) && self.paths.is_empty() && !self.server && !self.any();
+        Ok(())
+    }
+    /// Read the option ARG. Its value can be the next one of ARGS.
+    fn option(&mut self, arg: Vec<u8>, args: &mut impl Iterator<Item = Vec<u8>>, sends: bool) -> Result<()> {
+        let unknown = || usage(format!("rsync: {}: unknown option", Shown(&arg)));
+        if let Some(word) = arg.strip_prefix(b"--") {
+            let (name, value) = match word.iter().position(|b| *b == b'=') {
+                Some(at) => (&word[..at], Some(word[at + 1..].to_vec())),
+                None => (word, None),
+            };
+            let name = std::str::from_utf8(name).map_err(|_| unknown())?;
+            let negated = name.strip_prefix("no-").and_then(|name| match name.as_bytes() {
+                [letter] if NEGATED_LETTERS.contains(letter) => {
+                    SHORT.iter().find(|(short, _)| short == letter).map(|(_, name)| *name)
+                }
+                _ => NEGATED.iter().find(|one| **one == name).copied(),
+            });
+            let (known, takes) = match (find(name), negated) {
+                (Some(found), _) => found,
+                (None, Some(name)) => (name, false),
+                (None, None) => return Err(unknown()),
+            };
+            if value.is_some() && !takes {
+                return Err(usage(format!("rsync: {}: option does not take an argument", Shown(&arg))));
+            }
+            if find(name).is_none() {
+                if self.admits(&format!("no-{known}"), sends)? {
+                    self.off(known);
+                }
+                self.words.push(("", vec![arg]));
+                return Ok(());
+            }
+            let mut words = vec![arg.clone()];
+            let value = match (value, takes) {
+                (None, true) => {
+                    words.extend(args.next());
+                    Some(words.get(1).ok_or_else(|| missing(&arg))?.clone())
+                }
+                (value, _) => value,
+            };
+            self.words.push((known, words));
+            return if self.admits(known, sends)? { self.on(known, value, &arg) } else { Ok(()) };
+        }
+        let first = self.words.len();
+        let letters = &arg[1..];
+        for (i, letter) in letters.iter().enumerate() {
+            let Some((_, name)) = SHORT.iter().find(|(short, _)| short == letter) else {
+                return Err(unknown());
+            };
+            let takes = self.admits(name.trim_end_matches('='), sends)?;
+            if i == 0 {
+                self.words.push((name.trim_end_matches('='), vec![arg.clone()]));
+            }
+            let Some(known) = name.strip_suffix('=') else {
+                if takes {
+                    let result = self.on(name, None, &arg);
+                    self.later(result)?;
+                }
+                continue;
+            };
+            let rest = &letters[i + 1..];
+            let rest = rest.strip_prefix(b"=").unwrap_or(rest).to_vec();
+            let value = match rest.is_empty() && i + 1 == letters.len() {
+                true => args.next().ok_or_else(|| missing(&arg))?,
+                false => rest.clone(),
+            };
+            if rest.is_empty() {
+                self.words[first].1.push(value.clone());
+            }
+            return if takes { self.on(known, Some(value), &arg) } else { Ok(()) };
+        }
         Ok(())
     }
     /// Whether -h came with another option. Only those are looked at that a person gives with it.
@@ -483,7 +565,7 @@ impl Options {
             "version" => self.version = self.version.saturating_add(1),
             "server" => self.server = true,
             "sender" => self.sender = true,
-            "daemon" | "config" | "dparam" | "detach" | "no-detach" => return Err(not_here("a daemon (--daemon)")),
+            "daemon" | "config" | "dparam" | "detach" | "no-detach" => self.daemon = true,
             "verbose" => self.verbose = self.verbose.saturating_add(1),
             "quiet" => self.quiet = true,
             "info" => {
@@ -492,7 +574,7 @@ impl Options {
                     return Err(Quit::text(info::HELP));
                 }
                 self.info.read(&wanted).map_err(|item| {
-                    Quit::usage(format!("Unknown --info item: \"{item}\""), "options.c(487)")
+                    Quit::usage(format!("Unknown --info item: \"{}\"", Shown(item.as_bytes())), "options.c(487)")
                 })?;
             }
             "debug" => {
@@ -511,7 +593,7 @@ impl Options {
                     () if is("all") => Errors::All,
                     () if is("client") => Errors::Client,
                     () => {
-                        let said = format!("rsync: --stderr mode \"{mode}\" is not one of errors, all, or client");
+                        let said = format!("rsync: --stderr mode \"{}\" is not one of errors, all, or client", Shown(&value));
                         return Err(usage(said));
                     }
                 };
@@ -844,6 +926,11 @@ impl Options {
         if self.from0 {
             self.rules.end_with_nul();
         }
+        if self.delete == Delete::Some && self.server {
+            // Without another word it is done while the files come.
+            let admitted = guest::admit("delete-during", self.sender);
+            self.later(admitted)?;
+        }
         let from = self.files_from.is_some();
         self.recursive |= self.archive && !from;
         if self.old_dirs && !self.recursive {
@@ -872,6 +959,7 @@ impl Options {
         if self.sum_choice.as_ref().is_some_and(|name| name.split(',').next() == Some("none")) {
             self.whole = Some(true);
         }
+        self.reads_unseen = self.open_noatime || self.atimes > 1;
         if self.append > 0 {
             if self.whole == Some(true) {
                 return Err(usage("rsync: --append cannot be used with --whole-file"));

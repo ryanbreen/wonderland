@@ -1,9 +1,11 @@
 //! The other end of a copy, which does what a script says: it speaks the protocol of docs/rsync-protocol.md, and sends
-//! wrong names, lengths, modes, indexes, and sums. tests/hostile.rs and reference/hostile_copies.py start it.
+//! wrong names, lengths, modes, indexes, and sums. tests/hostile.rs, and hostile_copies.py and hostile_guests.py in the
+//! folder reference of bu-rsync, start it.
 //!
 //!     rsync -e 'hostile SCRIPT' ... h:from/ to/       it is the server that rsync starts
 //!     hostile SCRIPT --client rsync --server ...      it is the client, and starts the server
 //!     RSYNC_CONNECT_PROG='hostile seed:NUMBER --daemon' rsync ... h::m/from/ to/      it is a daemon
+//!     hostile seed:NUMBER --guest PORT MODULE --server ...      it is the client of a daemon at a port of this computer
 //!
 //! SCRIPT is a file with one step in each line, or `seed:NUMBER` for steps by chance. A word is `name=value`, and in a
 //! value `%XX` is a byte, and `%{N}X` is the byte X so many times.
@@ -190,6 +192,59 @@ impl Peer {
             args.push(arg);
         }
         self.a.options = Options::parse(args.iter().map(|arg| &arg[..]));
+        other
+    }
+    /// What a client says to a daemon until the module is open, with what it should not say among it. Gives the
+    /// daemon's version.
+    fn visit(&mut self, chance: &mut Chance, own: i32, module: &str, args: &[String]) -> i32 {
+        if chance.is(5) {
+            self.raw(&noise(chance));
+        }
+        let sums = if own < 30 { "" } else { chance.one(&[" sha512 sha256 sha1 md5 md4", " sha512 sha256 sha1 md5 md4", " md5", " fish"]) };
+        self.raw(format!("@RSYNCD: {own}.0{sums}\n").as_bytes());
+        if chance.is(5) {
+            let size = chance.one(&["3", "-1", "5120", "5121", "99999999999999999999", "x"]);
+            self.raw(format!("#early_input={size}\nabc").as_bytes());
+        }
+        match chance.below(20) {
+            0 => self.raw(&noise(chance)),
+            1 => self.raw(chance.one(&[&b"../m\n"[..], b"/\n", b"\n", b"#list\n", b"\0\n", b"m/\n", b"global\n", b"%n\x1b[2J\n"])),
+            _ => self.raw(format!("{module}\n").as_bytes()),
+        }
+        let mut other = own;
+        loop {
+            let line = String::from_utf8_lossy(&self.line(b'\n')).into_owned();
+            match line.strip_prefix("@RSYNCD: ") {
+                Some("OK") => break,
+                Some("EXIT") => gone(),
+                Some(asks) if asks.starts_with("AUTHREQD") => {
+                    let answer = chance.one(&[&b"me \n"[..], b"\n", b"me AAAA\n", b"\0 \0\n", b"me\tx x x\n"]);
+                    self.raw(answer);
+                }
+                Some(version) => other = version.split('.').next().and_then(|n| n.parse().ok()).unwrap_or(own),
+                None if line.starts_with("@ERROR") => gone(),
+                None => {}
+            }
+        }
+        let end = if own.min(other) < 30 { b'\n' } else { 0 };
+        let mut args: Vec<Vec<u8>> = args.iter().map(|arg| arg.clone().into_bytes()).collect();
+        if chance.is(10) {
+            let extra = match chance.below(5) {
+                0 => vec![b"-r".to_vec(); 100_000],
+                1 => vec![vec![b'a'; 5_000_000]],
+                2 => vec![noise(chance)],
+                3 => vec![b"--server".to_vec(), b"--daemon".to_vec(), b"--config=/etc/passwd".to_vec()],
+                _ => vec![b"--no-such".to_vec(), b"--rsh=x".to_vec()],
+            };
+            let at = chance.below(args.len() as u64) as usize;
+            args.splice(at..at, extra);
+        }
+        let mut all: Vec<u8> = args.iter().flat_map(|arg| [&arg[..], &[end]].concat()).collect();
+        if chance.is(97) {
+            all.push(end);
+        }
+        self.raw(&all);
+        self.a.options = Options::parse(args.iter().skip(1).map(|arg| &arg[..]));
         other
     }
     /// What the two sides say ahead of the list. TOLD is the client's version if a daemon knows it.
@@ -940,11 +995,17 @@ fn receives(mut peer: Peer, client: bool, script: Result<Vec<Step>, Chance>) {
 fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let script = args.remove(0);
-    let client = args.first().is_some_and(|arg| arg == "--client");
+    let guest = args.first().is_some_and(|arg| arg == "--guest");
+    let client = guest || args.first().is_some_and(|arg| arg == "--client");
     let daemon = args.first().is_some_and(|arg| arg == "--daemon");
     let at = args.iter().position(|arg| arg == "--server").unwrap_or(0);
     let options = Options::parse(args[at + 1..].iter().map(String::as_bytes));
     let (mut from, out): (Box<dyn std::io::Read + Send>, Box<dyn Write>) = match client {
+        true if guest => {
+            let port = args[1].parse::<u16>().expect("a port");
+            let line = std::net::TcpStream::connect(("127.0.0.1", port)).expect("a daemon");
+            (Box::new(line.try_clone().expect("a line")), Box::new(line))
+        }
         true => {
             let mut child = Command::new(&args[1]).args(&args[2..]).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().expect("a server");
             let ends = (child.stdout.take().expect("a pipe"), child.stdin.take().expect("a pipe"));
@@ -987,7 +1048,11 @@ fn main() {
     }
     let a = Agreed { protocol, can: 0, seed: 0, sum: Sum::OldMd4, list_sum: Sum::OldMd4, seed_last: false, squeeze: Squeeze::None, options };
     let mut peer = Peer { out: Some(out), input, raw: Vec::new(), data: Vec::new(), framed: (false, false), a, said: Indexes::new(protocol), heard: Indexes::new(protocol) };
-    let told = chance.as_mut().filter(|_| daemon).map(|chance| peer.greet(chance, protocol));
+    let told = match &mut chance {
+        Some(chance) if daemon => Some(peer.greet(chance, protocol)),
+        Some(chance) if guest => Some(peer.visit(chance, protocol, &args[2], &args[at..])),
+        _ => None,
+    };
     peer.agree(client, protocol, told);
     let script = chance.map_or(Ok(steps), Err);
     if client != peer.a.options.server_sends {
@@ -995,7 +1060,7 @@ fn main() {
     } else {
         receives(peer, client, script);
     }
-    if client {
+    if client && !guest {
         // The thread that waits for the server ends the run.
         std::thread::sleep(Duration::from_secs(30));
         std::process::exit(99);

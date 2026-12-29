@@ -1,0 +1,2 @@
+{prog}: the rules of a folder in this module cannot be read
+rsync error: some files/attrs were not transferred (see previous errors) (code 23) at main.c(1956) [generator=3.5.0]
