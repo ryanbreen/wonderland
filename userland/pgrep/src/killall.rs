@@ -327,8 +327,8 @@ pub fn run(
         if !still_selected(proc, row.pid, &row) {
             continue;
         }
-        // It can have started another program since, under the same name.
-        if let Some(target @ Target::File(..)) = matched.map(|i| &targets[i]) {
+        // It can have started another program since, under the same name or the same 15 bytes.
+        if let Some(target) = matched.map(|i| &targets[i]) {
             if target.accepts(proc, &row, icase)? != Some(true) {
                 continue;
             }
@@ -496,6 +496,34 @@ fn long_script_and_executable_match_literals_and_patterns() {
             let meant = target.accepts(&proc, &row, false).unwrap();
             assert_eq!(meant, Some(true), "{case}");
         }
+        fs::remove_dir_all(proc.procfs().parent().unwrap()).unwrap();
+    }
+}
+
+/// While killall asks, the process becomes another program, whose name has the same 15 bytes.
+#[test]
+fn a_program_that_changed_during_the_answer_is_spared() {
+    struct Changes(std::path::PathBuf, &'static str, &'static [u8]);
+    impl io::Read for Changes {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            fs::write(&self.0, self.1)?;
+            self.2.read(buffer)
+        }
+    }
+    for (then, expected) in [("very-long-worker-b\0", 0), ("very-long-worker-a\0", 1)] {
+        let (proc, _) = fixture("changes", "very-long-worke");
+        let arguments = proc.process(42).join("cmdline");
+        fs::write(&arguments, "very-long-worker-a\0").unwrap();
+        let words = ["-ie", "very-long-worker-a"].map(OsString::from);
+        let (parsed, sig) = parse_args("killall", &words).unwrap();
+        let mut input = io::BufReader::new(Changes(arguments, then, b"y\n"));
+        let mut sent = 0;
+        run(&proc, parsed, sig, &mut input, |_, _| {
+            sent += 1;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(sent, expected, "{then}");
         fs::remove_dir_all(proc.procfs().parent().unwrap()).unwrap();
     }
 }

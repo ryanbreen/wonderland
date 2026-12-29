@@ -237,8 +237,9 @@ mod tests {
             assert_eq!(sched_getaffinity(id, &mut all).unwrap(), 128);
             let first = all.iter().position(|&b| b != 0).unwrap();
             let lowest = all[first] & all[first].wrapping_neg();
-            // Processors that do not exist are left out.
-            let absent = all.map(|b| !b);
+            // Processors that do not exist are left out. Others may exist, and be kept from this
+            // test.
+            let absent = affinity(ROOT, id).unwrap().map(|b| !b);
             let mut wanted = absent;
             wanted[first] |= lowest;
             sched_setaffinity(id, &wanted).unwrap();

@@ -35,7 +35,7 @@ pub struct Net {
     pub root: PathBuf,
     pub(crate) replay: Option<Replay>,
     /// Whether FreeBSD's own tables are in the place of Linux's.
-    host_tables: bool,
+    pub(crate) host_tables: bool,
 }
 pub(crate) struct Replay {
     links: Vec<u8>,
