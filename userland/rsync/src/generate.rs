@@ -66,7 +66,7 @@ struct Found {
 }
 impl Found {
     fn is_exact(&self) -> bool {
-        self.same && self.flags & item::CHANGE == 0
+        self.same && self.flags & item::CHANGE & !item::ATIME == 0
     }
 }
 /// The names of one file.
@@ -350,7 +350,7 @@ fn only_list(
 fn tell_deltas(o: &Options, say: &Say) {
     if o.verbose > 1 {
         say.line(match o.whole {
-            Some(true) => "delta-transmission disabled for local transfer or --whole-file",
+            Some(true) if o.append == 0 => "delta-transmission disabled for local transfer or --whole-file",
             _ => "delta-transmission enabled",
         });
     }
@@ -725,6 +725,13 @@ impl Generator<'_> {
         let top = name == b".";
         let mut look = match self.place.look(&here) {
             Ok(look) => look,
+            // To make it fails in the same way, and says so.
+            Err(e) if e.raw_os_error() == Some(bu_sys::errno::ELOOP) => {
+                if o.dry {
+                    self.closed.insert(name.to_vec());
+                }
+                None
+            }
             Err(e) => {
                 self.place.failed("recv_generator: failed to stat", &here, &e);
                 None
@@ -754,7 +761,7 @@ impl Generator<'_> {
             look = None;
         }
         let mut flags = 0;
-        let mut there = true;
+        let (mut there, mut exact) = (true, false);
         let made = look.is_none() || top && self.place.made;
         match &look {
             Some(look) if !made => {
@@ -770,6 +777,7 @@ impl Generator<'_> {
                     flags = item::LOCAL | found.flags | if late { item::TIME } else { 0 };
                     if found.is_exact() {
                         self.name(&[name, b"/"].concat(), flags);
+                        exact = true;
                     }
                 }
                 None => flags |= item::LOCAL | item::NEW | if extra.attrs.xattrs.is_empty() { 0 } else { item::XATTR },
@@ -802,7 +810,7 @@ impl Generator<'_> {
             let mode = if self.place.is_root() { mode } else { mode | 0o700 };
             let values = (flags & item::XATTR != 0 || o.xattrs > 0 && made).then_some(None);
             let owned = o.owner && self.place.is_root() && look.uid != file.uid || o.group && look.gid != file.gid;
-            named |= made && (o.times && !o.omit_dir_times || owned || mode != look.mode & 0o7777);
+            named |= made && !exact && (o.times && !o.omit_dir_times || owned || mode != look.mode & 0o7777);
             self.place.set(&here, file, extra, look, mode, false, values);
         }
         if o.atimes == 0 && o.omit_dir_times && !made {
@@ -1082,8 +1090,18 @@ impl Generator<'_> {
             return Ok(false);
         }
         self.name(name, flags & !item::NAMED);
+        if linked.is_none() || self.all {
+            flags |= found.flags & item::ATIME;
+        }
+        if linked.is_some() && !o.dry && found.flags & item::ATIME != 0 {
+            let mode = self.place.mode(&here, file, Some(&found.look));
+            self.place.set(&here, file, extra, &found.look, mode, true, None);
+        }
         self.tell(index, name, file, extra, flags, linked)?;
-        self.success(index, name);
+        // A link that is there already is no reason to remove its source.
+        if !file.is_link() || !matches!(o.other, Some(Other::Compare | Other::Link)) {
+            self.success(index, name);
+        }
         Ok(true)
     }
     fn link_found(&mut self, here: &[u8], there: bool, found: &Found) -> io::Result<()> {
@@ -1477,7 +1495,7 @@ impl Generator<'_> {
         if let Some(done) = group.done.clone() {
             let here = self.place.here(name);
             let found = if look.is_none() { self.search(&here, file, extra, files) } else { None };
-            return self.link_to((done.0, &done.1), index, name, file, extra, look, found);
+            return self.link_to((done.0, &done.1), index, name, file, extra, look, found, false);
         }
         let last = group.left == 0;
         let mut asked = group.asked;
@@ -1532,7 +1550,7 @@ impl Generator<'_> {
             let other = files.name(file);
             let here = self.place.here(&other);
             let look = self.place.look(&here).ok().flatten();
-            self.link_to((first, name), index, &other, file, &extra, look, None)?;
+            self.link_to((first, name), index, &other, file, &extra, look, None, true)?;
             self.opened(index, -1);
         }
         Ok(())
@@ -1562,6 +1580,7 @@ impl Generator<'_> {
     /// Make NAME a hard link to DONE.
     fn link_to(
         &mut self, (first, done): (i32, &[u8]), index: i32, name: &[u8], file: &File, extra: &Extra, look: Option<Look>, found: Option<Found>,
+        waited: bool,
     ) -> Result<(), Quit> {
         let (mut to, here) = (self.place.here(done), self.place.here(name));
         // Where the first one waits, the others wait too.
@@ -1585,6 +1604,8 @@ impl Generator<'_> {
         let new = look.is_none();
         let found = found.filter(|found| look.is_none() && file.is_file() && found.same);
         flags |= match &look {
+            // What is no file has given way to the one that was to come.
+            Some(old) if waited && old.kind() != file.kind() => item::NEW,
             Some(old) => self.place.differs(&here, file, extra, old) & !item::XATTR | if self.o.times { 0 } else { item::TIME },
             _ => match found {
                 Some(found) if self.o.other == Some(Other::Link) && !found.is_exact() => item::NEW,

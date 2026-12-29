@@ -134,6 +134,7 @@ pub struct Say {
     out: Mutex<Vec<u8>>,
     /// The other side, once there are frames.
     wire: OnceLock<Out>,
+    convert: OnceLock<crate::convert::Convert>,
     log: OnceLock<Mutex<File>>,
     pub io_error: AtomicU32,
     /// The receiver has left out names that it could not convert.
@@ -158,6 +159,7 @@ impl Say {
             lines: tty && o.outbuf.is_none() || o.outbuf == Some(b'L'),
             out: Mutex::default(),
             wire: OnceLock::new(),
+            convert: OnceLock::new(),
             log: OnceLock::new(),
             io_error: AtomicU32::new(0),
             lost_names: AtomicBool::new(false),
@@ -181,8 +183,25 @@ impl Say {
     pub fn has_log(&self) -> bool {
         self.log.get().is_some()
     }
-    pub fn connect(&self, wire: Out) {
+    pub fn connect(&self, wire: Out, convert: Option<crate::convert::Convert>) {
         let _ = self.wire.set(wire);
+        convert.map(|convert| self.convert.set(convert));
+    }
+    /// The other side gets a text in UTF-8, so names of this side are changed to it.
+    fn send(&self, wire: &Out, kind: u8, bytes: &[u8]) {
+        let Some(convert) = self.convert.get() else { return wire.message(kind, bytes) };
+        let mut own = Vec::new();
+        let mut rest = bytes;
+        while let Some(b) = rest.first() {
+            let code = rest.strip_prefix(b"\\#").and_then(|code| code.get(..3)).and_then(|code| std::str::from_utf8(code).ok());
+            let (b, size) = match code.and_then(|code| u8::from_str_radix(code, 8).ok()).filter(|b| *b >= 0x80) {
+                Some(b) => (b, 5),
+                None => (*b, 1),
+            };
+            own.push(b);
+            rest = &rest[size..];
+        }
+        wire.message(kind, &convert.out(&own).unwrap_or_else(|_| bytes.to_vec()));
     }
     pub fn name<'a>(&self, name: &'a [u8]) -> std::borrow::Cow<'a, [u8]> {
         shown(name, self.eight_bit)
@@ -209,7 +228,7 @@ impl Say {
         }
         if self.server {
             if let Some(wire) = self.wire.get() {
-                return wire.message(kind::INFO, bytes);
+                return self.send(wire, kind::INFO, bytes);
             }
             return direct(bytes);
         }
@@ -267,7 +286,7 @@ impl Say {
     pub fn error(&self, bytes: &[u8]) {
         self.log(bytes);
         if let (Errors::Client, true, Some(wire)) = (self.errors, self.server, self.wire.get()) {
-            return wire.message(kind::ERROR, bytes);
+            return self.send(wire, kind::ERROR, bytes);
         }
         if !self.server {
             self.close();

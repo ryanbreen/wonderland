@@ -792,7 +792,7 @@ pub fn find(
         Quit::saying(code, place, text).of(ROLE)
     };
     let open = |name: &[u8], full: Vec<u8>| -> io::Result<Tree> {
-        let mut tree = Tree::trusted(name.to_vec(), o.keep_dirlinks)?;
+        let mut tree = Tree::trusted(name.to_vec(), o.keep_dirlinks || o.no_implied && o.is_relative())?;
         tree.path = full;
         tree.enter()?;
         Ok(tree)

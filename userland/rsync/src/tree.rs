@@ -8,12 +8,19 @@ use std::{fs::File, io, path::Path};
 /// So many folders stay open on the way to the one that is used.
 const KEPT: usize = 32;
 
+/// Which symbolic links to folders are followed.
+#[derive(Clone, Copy, PartialEq)]
+enum Follow {
+    None,
+    /// Those that lead to a folder of the same tree.
+    Within,
+    All,
+}
 pub struct Tree {
     /// The path of the top, for messages.
     pub path: Vec<u8>,
     top: File,
-    /// Symbolic links to folders are followed.
-    follow: bool,
+    follow: Follow,
     /// Those of this user and of root are.
     own_links: bool,
     /// There is no folder yet, and this run only says what it would do.
@@ -49,9 +56,9 @@ impl Tree {
     /// The user gave this path for something to be written to, or to be compared with.
     pub fn trusted(name: Vec<u8>, follow: bool) -> io::Result<Self> {
         let top = trust::open(&name, Want::Folder)?;
-        Ok(Self::at_top(name, top, follow))
+        Ok(Self::at_top(name, top, if follow { Follow::Within } else { Follow::None }))
     }
-    fn at_top(name: Vec<u8>, top: File, follow: bool) -> Self {
+    fn at_top(name: Vec<u8>, top: File, follow: Follow) -> Self {
         let (steps, others) = (Vec::new(), Vec::new());
         Self { path: name, top, follow, own_links: false, empty: false, steps, others, away: None }
     }
@@ -64,7 +71,7 @@ impl Tree {
             }
             Err(e)
         })?;
-        Ok(Self::at_top(name, top, follow))
+        Ok(Self::at_top(name, top, if follow { Follow::All } else { Follow::None }))
     }
     /// Whether this user may go to it at all.
     pub fn enter(&self) -> io::Result<()> {
@@ -136,7 +143,7 @@ impl Tree {
                 let full = self.full(&self.others[at].0);
                 // No `..` leads out of a folder that is not there.
                 let full = if self.empty { plain(&full) } else { full };
-                let mut tree = Self::trusted(full, self.follow)?;
+                let mut tree = Self::trusted(full, self.follow != Follow::None)?;
                 tree.own_links = true;
                 self.others[at].1 = Some(Box::new(tree));
             }
@@ -162,18 +169,22 @@ impl Tree {
         while self.steps.last().is_some_and(|(_, file)| file.is_none()) {
             self.steps.pop();
         }
-        for part in name.split(|b| *b == b'/').skip(self.steps.len()) {
-            if part.is_empty() || part == b"." || part == b".." && !self.follow {
+        let through = self.follow == Follow::All;
+        for (at, part) in name.split(|b| *b == b'/').enumerate().skip(self.steps.len()) {
+            if part.is_empty() || part == b"." || part == b".." && !through {
                 self.steps.clear();
                 return Err(io::Error::from_raw_os_error(22));
             }
             let parent = self.steps.last().and_then(|(_, file)| file.as_ref()).unwrap_or(&self.top);
             let entry = Entry { parent: Some(parent), name: path(part) };
-            let file = entry.open_read(self.follow, true).or_else(|e| match e.kind() {
-                io::ErrorKind::PermissionDenied if self.follow => entry.pin_directory(),
+            let file = entry.open_read(through, true).or_else(|e| match e.kind() {
+                io::ErrorKind::PermissionDenied if through => entry.pin_directory(),
                 io::ErrorKind::PermissionDenied => entry.pin_directory_nofollow(),
                 _ if self.own_links && entry.status()?.st_mode as u32 & KIND == LINK => {
                     trust::walk(Some(parent), part, Want::Folder)
+                }
+                _ if self.follow == Follow::Within && entry.status()?.st_mode as u32 & KIND == LINK => {
+                    self.within(&name.split(|b| *b == b'/').take(at + 1).collect::<Vec<_>>())
                 }
                 _ => Err(e),
             })?;
@@ -183,6 +194,41 @@ impl Tree {
             }
         }
         Ok(self.steps.last().and_then(|(_, file)| file.as_ref()).unwrap_or(&self.top))
+    }
+    /// Open the folder at the end of WAY through links that do not leave this tree.
+    fn within(&self, way: &[&[u8]]) -> io::Result<File> {
+        let away = || io::Error::from_raw_os_error(bu_sys::errno::ELOOP);
+        let mut links = 0;
+        let mut held: Vec<File> = Vec::new();
+        let mut ahead: Vec<Vec<u8>> = way.iter().rev().map(|part| part.to_vec()).collect();
+        while let Some(part) = ahead.pop() {
+            match &part[..] {
+                b"" | b"." => continue,
+                b".." => {
+                    held.pop().ok_or_else(away)?;
+                    continue;
+                }
+                _ => {}
+            }
+            let entry = Entry { parent: Some(held.last().unwrap_or(&self.top)), name: path(&part) };
+            let next = entry.open_read(false, true).or_else(|e| match e.kind() {
+                io::ErrorKind::PermissionDenied => entry.pin_directory_nofollow(),
+                _ => Err(e),
+            });
+            match next {
+                Ok(next) => held.push(next),
+                Err(e) if entry.status()?.st_mode as u32 & KIND != LINK => return Err(e),
+                Err(_) => {
+                    let target = entry.read_link(crate::source::TARGET)?;
+                    links += 1;
+                    if target.starts_with(b"/") || links > 40 {
+                        return Err(away());
+                    }
+                    ahead.extend(target.split(|b| *b == b'/').rev().map(<[u8]>::to_vec));
+                }
+            }
+        }
+        held.pop().map_or_else(|| self.top.try_clone(), Ok)
     }
     /// The folder of NAME, and its last part.
     pub fn split(name: &[u8]) -> (&[u8], &[u8]) {

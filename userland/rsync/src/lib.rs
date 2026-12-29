@@ -159,7 +159,7 @@ fn talk(mut o: Options, out: &Out, mut from: In, say: &Arc<Say>, stop: &Stop, pr
     from.flushes(Some(out.clone()));
     let a = begin::agree(&o, true, pull, out, &mut from)?;
     *protocol = a.protocol;
-    say.connect(out.clone());
+    say.connect(out.clone(), o.convert);
     begin::rules(&a, &mut o.rules, false, out, &mut from)?;
     if o.cvs && pull {
         o.rules.add_cvs(false)?;

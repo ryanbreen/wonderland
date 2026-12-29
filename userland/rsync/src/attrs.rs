@@ -115,6 +115,14 @@ pub fn reach(dir: &File, base: &[u8], full: impl FnOnce() -> Vec<u8>) -> PathBuf
     PathBuf::from(bu_sys::os_str(&full()))
 }
 
+/// The same path, or where it leads if it is a link that stands for what it leads to.
+pub fn through(o: &crate::options::Options, at: PathBuf) -> PathBuf {
+    match o.copy_links || o.copy_unsafe || o.copy_dirlinks {
+        true => std::fs::canonicalize(&at).unwrap_or(at),
+        false => at,
+    }
+}
+
 /// The access list of a file, or the one that a folder hands down. What the mode says is left out of the first.
 pub fn acl(path: &Path, default: bool) -> io::Result<Acl> {
     let bytes = match bu_sys::acl::get(path, default, false) {

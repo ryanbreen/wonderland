@@ -20,7 +20,7 @@ use bu_rsync::{
     wire::{Indexes, Writer, LIST_OF, NO_MORE_LISTS},
 };
 use std::{
-    collections::{HashMap, HashSet, VecDeque},
+    collections::{HashMap, VecDeque},
     io::{self, Read},
     sync::{atomic::Ordering::Relaxed, Arc},
 };
@@ -28,7 +28,7 @@ use std::{
 /// So many entries can wait before further lists are held back.
 const ENOUGH: usize = 1000;
 /// The longest target of a link.
-const TARGET: usize = 1 << 16;
+pub const TARGET: usize = 1 << 16;
 /// What --munge-links puts ahead of a target.
 pub const MUNGED: &[u8] = b"/rsyncd-munged/";
 
@@ -52,6 +52,15 @@ struct Wanted {
     /// It is only on the way to another one.
     implied: bool,
     contents: bool,
+}
+/// The folders of --relative that were told because something in them was named.
+#[derive(Default)]
+struct Implied {
+    /// The folder that a path beginning with `./` begins in.
+    top: bool,
+    /// The way to the last name that had one, and where that begins.
+    last: Vec<u8>,
+    root: u16,
 }
 /// A folder whose own list is still to send.
 struct Pending {
@@ -210,7 +219,7 @@ impl<'a> Source<'a> {
     /// Take what the user has named: the paths of the command, or NAMES below the only one of them.
     pub fn first(&mut self, paths: &[Vec<u8>], names: Option<Vec<Vec<u8>>>) -> Result<(), Quit> {
         let mut wanted = Vec::new();
-        let mut implied = HashSet::new();
+        let mut implied = Implied::default();
         match names {
             None => {
                 for path in paths {
@@ -258,7 +267,7 @@ impl<'a> Source<'a> {
     }
     /// Find what PATH names below BASE.
     fn name(
-        &mut self, base: &[u8], path: &[u8], wanted: &mut Vec<Wanted>, implied: &mut HashSet<Vec<u8>>,
+        &mut self, base: &[u8], path: &[u8], wanted: &mut Vec<Wanted>, implied: &mut Implied,
     ) -> Result<(), Quit> {
         let join = |dir: &[u8]| match (base, dir) {
             (b"", dir) => dir.to_vec(),
@@ -326,21 +335,31 @@ impl<'a> Source<'a> {
         if here || with_way && parts.len() > 1 {
             let folder = matches!(self.look(root, &name, true), Some(Ok(look)) if look.is_folder());
             if self.takes(root, None, &name, folder) {
-                if here && implied.insert(b".".to_vec()) {
+                if here && !std::mem::replace(&mut implied.top, true) {
                     wanted.push(Wanted { root, name: b".".to_vec(), implied: true, contents: false });
                 }
-                for end in 1..if with_way { parts.len() } else { 1 } {
-                    let on_the_way = parts[..end].join(&b'/');
-                    if implied.insert(on_the_way.clone()) {
-                        let here = Wanted { root, name: on_the_way, implied: true, contents: false };
-                        self.put(here, wanted);
-                    }
+                for end in if with_way { self.new_on_the_way(root, &parts, implied) } else { 0..0 } {
+                    let here = Wanted { root, name: parts[..=end].join(&b'/'), implied: true, contents: false };
+                    self.put(here, wanted);
                 }
             }
         }
-        implied.insert(name.clone());
         self.put(Wanted { root, name, implied: false, contents: contents || self.o.recursive }, wanted);
         Ok(())
+    }
+    /// Which folders on the way to PARTS were not told with the name before. 
+    fn new_on_the_way(&self, root: u16, parts: &[&[u8]], implied: &mut Implied) -> std::ops::Range<usize> {
+        let way = &parts[..parts.len() - 1];
+        let told: Vec<&[u8]> = implied.last.split(|b| *b == b'/').collect();
+        let other = self.parts && implied.root != root;
+        let same = if other { 0 } else { std::iter::zip(way, &told).take_while(|(a, b)| a == b).count() };
+        if same == way.len() {
+            return 0..0;
+        }
+        // In one list, the last folder of the way before is told again when the new way goes on below it.
+        let again = usize::from(same == told.len() && !self.parts);
+        (implied.last, implied.root) = (way.join(&b'/'), root);
+        same - again..way.len()
     }
     /// Keep a name for the list of its folder.
     fn put(&mut self, it: Wanted, first: &mut Vec<Wanted>) {
@@ -404,15 +423,18 @@ impl<'a> Source<'a> {
         let full = tree.full(name);
         match std::fs::metadata(path(&full)).map(Look::from) {
             Ok(there) if follow || there.is_folder() => Some(Ok(there)),
-            Err(e) if follow && e.kind() == io::ErrorKind::NotFound => {
-                if !quiet {
-                    self.failed(IO_ANY);
-                    self.say.error(format!("symlink has no referent: \"{}\"\n", Shown(&full)).as_bytes());
-                }
-                None
-            }
+            Err(e) if follow && e.kind() == io::ErrorKind::NotFound => None,
             Err(e) if follow => Some(Err(e)),
             _ => Some(Ok(look)),
+        }
+    }
+
+    /// Say that the link NAME leads nowhere, unless a rule leaves it out.
+    fn no_referent(&self, root: u16, scope: Option<&Arc<Scope>>, name: &[u8]) {
+        if self.takes(root, scope, name, false) {
+            self.failed(IO_ANY);
+            let full = self.roots[usize::from(root)].tree.full(name);
+            self.say.error(format!("symlink has no referent: \"{}\"\n", Shown(&full)).as_bytes());
         }
     }
 
@@ -423,7 +445,10 @@ impl<'a> Source<'a> {
         // With -L a name stands for what it leads to.
         let through = self.o.copy_links;
         let look = match self.look(root, &name, through).or_else(|| through.then(|| Err(io::Error::from_raw_os_error(2)))) {
-            None => return Ok(()),
+            None => {
+                self.no_referent(root, scope.as_ref(), &name);
+                return Ok(());
+            }
             Some(Err(e)) if !implied && e.kind() == io::ErrorKind::NotFound && (self.o.ignore_missing || self.o.delete_missing) => {
                 if self.o.delete_missing {
                     let gone = Entry { name, ..Entry::default() };
@@ -506,7 +531,10 @@ impl<'a> Source<'a> {
             }
             path.extend_from_slice(&base);
             let look = match self.look(root, &path, false) {
-                None => continue,
+                None => {
+                    self.no_referent(root, scope.as_ref(), &path);
+                    continue;
+                }
                 Some(Err(e)) => {
                     let full = self.roots[usize::from(root)].tree.full(&path);
                     self.lost("readlink_stat(", &full, &e);
@@ -602,7 +630,7 @@ impl<'a> Source<'a> {
             if let Ok(dir) = tree.folder(dir) {
                 let at = attrs::reach(dir, base, || full.clone());
                 if o.acls && e.kind() != list::LINK {
-                    self.acls(&at, &full, named, &mut e);
+                    self.acls(&attrs::through(o, at.clone()), &full, named, &mut e);
                 }
                 if o.xattrs > 0 {
                     self.xattrs(&at, &full, &mut e);

@@ -531,12 +531,13 @@ impl<'a> Receiver<'a> {
             report.before(self.say, &line);
         }
         let mut sum = Vec::new();
+        let mut arrived = file.clone();
         let start = from.data();
         if !item.values.is_empty() {
             self.place()?.learn(extra, std::mem::take(&mut item.values));
         }
         if item.flags & item::DATA != 0 && !o.dry {
-            sum = self.data(&item, name, file, extra, from)?;
+            (sum, arrived.mode) = self.data(&item, name, file, extra, from)?;
             let place = at.map_or(0, |at| files.ahead + at + 1);
             if let Some(report) = &mut *lock(self.report) {
                 report.copied(self.say, file.size.max(0) as u64, self.count - place, self.count, self.more);
@@ -545,6 +546,7 @@ impl<'a> Receiver<'a> {
             self.values(name, file, extra)?;
         }
         line.sum = if a.protocol >= 30 { &sum } else { b"" };
+        line.file = Some(&arrived);
         line.crossed = from.data() - start;
         if let Some(report) = &mut *lock(self.report) {
             report.after(self.say, &line);
@@ -600,8 +602,8 @@ impl<'a> Receiver<'a> {
         place.tree_at(&old, |entry| entry.open_read_nofollow())
     }
 
-    /// Take the data of a file, and put it in its place. Gives the sum.
-    fn data(&mut self, item: &Item, name: &[u8], file: &File, extra: &Extra, from: &mut In) -> Result<Vec<u8>, Quit> {
+    /// Take the data of a file, and put it in its place. Gives the sum, and the mode that it has.
+    fn data(&mut self, item: &Item, name: &[u8], file: &File, extra: &Extra, from: &mut In) -> Result<(Vec<u8>, u32), Quit> {
         let (o, a) = (self.o, self.a);
         let head = from.get(|r| Head::read(r))?;
         let again = self.again.contains(&item.index);
@@ -625,7 +627,7 @@ impl<'a> Receiver<'a> {
         let mode = place.mode(&here, file, like.as_ref());
         let made = if in_place {
             open_in_place(place, &here, look.as_ref()).map(|file| (here.clone(), file)).inspect_err(|e| {
-                place.failed("open", &here, e);
+                place.lost("open", &here, e);
             })
         } else {
             place.temporary(&here, |place, new| place.tree_at(new, |entry| entry.create_new(0o600))).map_err(|(new, e)| {
@@ -660,7 +662,7 @@ impl<'a> Receiver<'a> {
         let place = self.place()?;
         let Some((temp, mut target)) = target else {
             self.tell(Event::Lost(item.index))?;
-            return Ok(sum);
+            return Ok((sum, file.mode));
         };
         let finish = |target: &mut Target| -> io::Result<()> {
             if target.sparse || in_place || o.preallocate {
@@ -685,11 +687,13 @@ impl<'a> Receiver<'a> {
                 self.say.error(format!("ERROR: {name} failed verification -- update {what}.\n").as_bytes());
                 self.tell(Event::Lost(item.index))?;
             } else {
-                self.say.error(format!("WARNING: {name} failed verification -- update {what} (will try again).\n").as_bytes());
+                if o.info[info::NAME] > 0 || o.itemize > 0 || o.out_format.is_some() {
+                    self.say.error(format!("WARNING: {name} failed verification -- update {what} (will try again).\n").as_bytes());
+                }
                 self.again.insert(item.index);
                 self.tell(Event::Again(item.index))?;
             }
-            return Ok(sum);
+            return Ok((sum, file.kind() | mode));
         }
         let now = target.file.metadata().map(Look::from).unwrap_or_default();
         drop(target);
@@ -702,7 +706,7 @@ impl<'a> Receiver<'a> {
             place.forget_partial(&here);
         }
         self.tell(if arrived { Event::Arrived(item.index) } else { Event::Lost(item.index) })?;
-        Ok(sum)
+        Ok((sum, file.kind() | mode))
     }
     /// Read the pieces of a file and its sum. Gives this sum, and whether it is right.
     #[allow(clippy::too_many_arguments)]

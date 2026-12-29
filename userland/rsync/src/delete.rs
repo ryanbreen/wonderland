@@ -15,6 +15,10 @@ use std::{
     sync::{atomic::Ordering::Relaxed, Arc},
 };
 
+/// A link leads out of the destination, and nobody looks into it.
+fn leads_away(e: &io::Error) -> bool {
+    e.raw_os_error() == Some(bu_sys::errno::ELOOP)
+}
 impl Generator<'_> {
     /// Whether --delete looks into this folder of the list.
     fn is_cleaned(&self, files: &Files, name: &[u8], file: &File) -> bool {
@@ -132,7 +136,7 @@ impl Generator<'_> {
         let names = match self.names(name) {
             Ok(names) => names,
             Err(e) => {
-                if e.kind() != io::ErrorKind::NotFound {
+                if e.kind() != io::ErrorKind::NotFound && !leads_away(&e) {
                     self.place.lost("opendir", name, &e);
                     self.say.io_error.fetch_or(IO_ANY, Relaxed);
                 }
@@ -235,7 +239,7 @@ impl Generator<'_> {
                 if folder && e.kind() == io::ErrorKind::DirectoryNotEmpty {
                     return Ok(self.is_full(name));
                 }
-                if e.kind() != io::ErrorKind::NotFound {
+                if e.kind() != io::ErrorKind::NotFound && !leads_away(&e) {
                     self.place.lost(if folder { "delete_file: rmdir" } else { "delete_file: unlink" }, name, &e);
                 }
                 return Ok(false);
