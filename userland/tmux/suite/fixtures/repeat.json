@@ -1,0 +1,5 @@
+{
+  "entries": [
+    {"path": "conf", "kind": "file", "text": "set -g status-right \"\"\nset -g default-command cat\nset -g assume-paste-time 0\nset -wg automatic-rename off\nset -g repeat-time 3000\n"}
+  ]
+}

@@ -1,0 +1,34 @@
+# tmux cases
+
+The reference is tmux 3.5a of Debian 13. `tools/bcapture` captured every case
+from it but six. `version`, `help`, `bad-flag`, and `control` hold our own
+words, and in `failed-save` and `menu-value` ours does something else on
+purpose.
+
+Each case starts its own server on the socket `s` in the folder of the case,
+with the configuration file `conf` of its fixture, and ends that server too.
+Windows run `cat`, so that they hold what the case types and no prompt of a
+shell, and the status line shows no clock and no host name. `assume-paste-time`
+is 0, because keys that come at once would count as pasted.
+
+| Cases | What they hold |
+| --- | --- |
+| `sessions`, `session-exists`, `grouped`, `windows`, `panes`, `zoomed-split`, `layouts`, `layout-text`, `layout-given`, `resizing`, `grouped-windows` | Sessions, windows, and panes that a script makes, moves, joins, and sizes, and what a group of sessions refuses |
+| `targets`, `offsets`, `exact`, `unknown-target`, `no-target`, `no-server`, `mistakes`, `refusals`, `unknown`, `bad-flag`, `failed-save` | How a target is found, and each message and exit status when it is not |
+| `capture`, `history`, `narrower`, `modes` | What a program wrote, read back with its colors, from the history, and after a new width |
+| `send-keys`, `synchronize`, `respawn`, `pipe-pane`, `wait-for`, `shell`, `environment` | Scripts that type, wait, and look at how a program ended |
+| `buffers`, `show-buffer`, `formats`, `filters` | Paste buffers, and formats with their conditions, sums, and cuts |
+| `options-global`, `options-window`, `options`, `keys`, `keys-notes`, `keys-bound`, `commands` | Every option with its first value, every key, and every command |
+| `config`, `config-errors`, `config-mistakes`, `hooks` | Configuration files with `%if`, braces, and mistakes, and hooks |
+| `first`, `split`, `window-keys`, `smaller`, `wide`, `alternate`, `drawing`, `old-terminal` | The screen, cell by cell with its styles |
+| `list-tree`, `list-buffers`, `prompt`, `confirm`, `menu`, `menu-value`, `popup`, `display-panes`, `messages`, `keys-screen` | What opens over the panes or below them |
+| `copy-emacs`, `copy-vi`, `copy-keys`, `search`, `mouse`, `mouse-copy`, `paste`, `repeat` | Copying, searching, and the mouse |
+| `styled`, `status-lines`, `bell` | A status line that a user made, and what it says about windows |
+| `ends`, `detach`, `dumb`, `version`, `short-version`, `help`, `control` | How a client ends, and what tmux says about itself |
+
+A screen is looked at only after the text that is drawn last is there, because
+the server draws when it can and not once for each key.
+
+tmux does some things in another way than the reference, on purpose. They are
+under NOTES and LIMITS in [tmux(1)](../../../docs/commands/tmux.md). No golden
+from the reference holds one of them.

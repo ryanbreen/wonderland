@@ -1,6 +1,6 @@
 //! The main screen and its history in another size: a line that was wrapped is wrapped again, as wide
 //! as the screen is now.
-use super::{Cell, SavedCursor, SPACER, WRAPS};
+use super::{grid::Grid, Cell, SavedCursor, SPACER, WRAPS};
 use alloc::{collections::VecDeque, vec::Vec};
 
 /// A row and a column. `full` says that the graphic there filled the row, and the next one begins another.
@@ -16,7 +16,7 @@ pub(super) struct Screen<'a> {
     pub history: &'a mut VecDeque<Vec<Cell>>,
     /// Rows of the history that only a change of the size put there, at its end.
     pub lifted: &'a mut usize,
-    pub cells: &'a mut Vec<Cell>,
+    pub cells: &'a mut Grid,
     /// Rows for which the screen has no place, below its last one.
     pub below: &'a mut Vec<Vec<Cell>>,
     pub cursor: &'a mut SavedCursor,
@@ -73,9 +73,10 @@ impl Screen<'_> {
         let first = new_top.row + up - down;
 
         *self.below = text.split_off(text.len().min(first + rows)).into();
-        self.cells.clear();
-        for row in text.drain(first..) { self.cells.extend(row); }
-        self.cells.resize(cols * rows, Cell::blank());
+        let mut cells: Vec<Cell> = Vec::with_capacity(cols * rows);
+        for row in text.drain(first..) { cells.extend(row); }
+        cells.resize(cols * rows, Cell::blank());
+        *self.cells = cells.into();
         *self.history = text;
         *self.lifted = first.saturating_sub(lifted.row);
         // Someone who looks at the history goes on looking at the same rows.

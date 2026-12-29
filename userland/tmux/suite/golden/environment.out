@@ -1,0 +1,6 @@
+SHAPE=round
+COLOR=blue
+SECRET=x
+SHAPE="round"; export SHAPE;
+-GONE
+[blue][round][][two words]tmux-256color
