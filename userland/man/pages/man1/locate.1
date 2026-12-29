@@ -89,6 +89,7 @@ When one of several databases cannot be opened, the rest are still searched, and
 the exit status is 1. GNU locate stops there and reports success.
 .SH HOSTS
 FreeBSD's own locate(1) has another database, /var/db/locate.database. Run updatedb(1) here once before the first search.
+If root does, the database has the files that the user nobody can see.
 .SH EXAMPLE
 Find files by a part of their name, in small or capital letters.
 .EX

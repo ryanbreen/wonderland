@@ -91,6 +91,9 @@ KbdInteractiveAuthentication no in the configuration leave only the keys.
   -u COLUMNS     record names of clients up to this length, and addresses
                  instead of longer ones; 0 records addresses only
   -V             show the version and exit
+      --only-port=PORT
+                 listen on PORT alone, also at an address that the
+                 configuration has with another port
       --help     show this help and exit
       --version  show the version and exit
 

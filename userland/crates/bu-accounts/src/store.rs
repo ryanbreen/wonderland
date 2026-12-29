@@ -429,7 +429,7 @@ pub fn replace(
 ) -> Result<()> {
     let scratch = stage(root, name, bytes, mode, checkpoint)?;
     checkpoint()?;
-    put(&scratch.0, &root.join("etc"), name)?;
+    put(root, &scratch.0, name)?;
     checkpoint()?; // after rename
     checkpoint()?; // before directory sync
     sync_dir(scratch.0.parent().ok_or("file has no parent")?)?;
@@ -437,10 +437,11 @@ pub fn replace(
 }
 
 /// Give a staged file its name.
-fn put(staged: &Path, etc: &Path, name: &str) -> Result<()> {
+fn put(root: &Path, staged: &Path, name: &str) -> Result<()> {
     match name {
-        master::NAME => master::install(etc, staged),
-        _ => io(fs::rename(staged, etc.join(name))),
+        master::NAME => master::install(root, staged),
+        "group" if master::used(root) => master::put_locked(root, staged, name),
+        _ => io(fs::rename(staged, root.join("etc").join(name))),
     }
 }
 
@@ -470,7 +471,6 @@ pub fn replace_set(
     writes: &[(&str, u32, Vec<u8>, Vec<u8>)],
     checkpoint: &mut dyn FnMut() -> Result<()>,
 ) -> Result<()> {
-    let etc = root.join("etc");
     let mut staged = Vec::new();
     for (name, mode, bytes, original) in writes {
         let scratch = stage(root, name, bytes, *mode, checkpoint)?;
@@ -482,7 +482,8 @@ pub fn replace_set(
             checkpoint()?;
             // Of this one, a failure can leave some of what is made of it.
             count += usize::from(writes[i].0 == master::NAME);
-            put(&scratch.0, &etc, writes[i].0)?;
+            put(root, &scratch.0, writes[i].0)?;
+            crate::journal::finished(root, writes[i].0, true);
             count = i + 1;
             checkpoint()?;
             sync_dir(scratch.0.parent().ok_or("file has no parent")?)?;
@@ -492,8 +493,9 @@ pub fn replace_set(
             let mut failures = vec![error];
             for j in (0..count).rev() {
                 let (name, mode, ..) = writes[j];
-                if let Err(e) = replace(root, name, staged[j].1, mode, &mut || Ok(())) {
-                    failures.push(format!("failed to restore {name}: {e}"));
+                match replace(root, name, staged[j].1, mode, &mut || Ok(())) {
+                    Ok(()) => crate::journal::finished(root, name, false),
+                    Err(e) => failures.push(format!("failed to restore {name}: {e}")),
                 }
             }
             return Err(failures.join(", "));

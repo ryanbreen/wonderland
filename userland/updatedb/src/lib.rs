@@ -176,11 +176,11 @@ fn encode(mut out: impl Write, names: &[&[u8]], format: Format) -> io::Result<()
 
 /// Put the names in `dest` at once, so that a reader finds the old ones or the
 /// new ones.
-fn store(dest: &Path, names: &[&[u8]], format: Format) -> io::Result<()> {
+fn store(dest: &Path, names: &[&[u8]], format: Format, mode: u32) -> io::Result<()> {
     let temp = dest.with_file_name(format!(".locatedb.{}", std::process::id()));
     let (guard, file) = bu_sys::ScratchFile::create(temp)?;
     encode(BufWriter::new(&file), names, format)?;
-    file.set_permissions(fs::Permissions::from_mode(0o644))?;
+    file.set_permissions(fs::Permissions::from_mode(mode))?;
     file.sync_all()?;
     fs::rename(guard.path(), dest)
 }
@@ -283,14 +283,25 @@ fn run(p: Parsed) -> Result<(), Failure> {
         args.extend([")", "-prune", "-o", "-print0"].map(Into::into));
         args
     };
+    // FreeBSD's own database has what the user nobody can see. So a search for root is one as
+    // nobody there, and only root can read what another user found.
+    let careful = cfg!(target_os = "freebsd") && bu_sys::user_ids().1 == 0;
+    let [local_default, net_default] = if careful { ["nobody"; 2] } else { ["", "daemon"] };
+    let mut mode = 0o644;
     let mut found = Vec::new();
     if words(&local).next().is_some() {
-        let user = scan::local_user(&setting("localuser", "LOCALUSER", ""))?;
-        scan::scan(&expression(&local, &types), user, &mut found)?;
+        let name = setting("localuser", "LOCALUSER", local_default);
+        if careful && name != "nobody" {
+            mode = 0o600;
+        }
+        scan::scan(&expression(&local, &types), scan::local_user(&name)?, &mut found)?;
     }
     if words(&net).next().is_some() {
-        let user = scan::net_user(&setting("netuser", "NETUSER", "daemon"))?;
-        scan::scan(&expression(&net, OsStr::new("")), user, &mut found)?;
+        let name = setting("netuser", "NETUSER", net_default);
+        if careful && name != "nobody" {
+            mode = 0o600;
+        }
+        scan::scan(&expression(&net, OsStr::new("")), scan::net_user(&name)?, &mut found)?;
     }
     let mut names: Vec<&[u8]> = found
         .split(|&b| b == 0)
@@ -304,7 +315,7 @@ fn run(p: Parsed) -> Result<(), Failure> {
             fs::set_permissions(folder, fs::Permissions::from_mode(0o755)).map_err(failed)?;
         }
     }
-    store(&dest, &names, format).map_err(|e| {
+    store(&dest, &names, format, mode).map_err(|e| {
         Failure::Said(
             format!("{}: {}", dest.display(), bu_diag::file_error(&e)),
             2,

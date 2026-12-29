@@ -20,6 +20,8 @@ passwd and shadow are one edit, under the locks of both. After a change to the f
 
 Removing or renaming a user leaves the old name in the group files. vipw names each such group, and vigr changes it. Only a process without elevated IDs may select an offline tree.
 
+vipw does not throw away what was edited. When the new contents do not become the database, because they are refused, the disk is full, or vipw is stopped, the edited copy goes to `/etc/passwd.edited`, or to `/etc/shadow.edited`, and a message says so. If there is such a file already, the name ends in `-2`, `-3`, and so on. Only root can read it. After a kill it is the next command that changes accounts that does this.
+
 ## Options
 
 - **`-s`**, **`--shadow`**\
@@ -44,6 +46,6 @@ Removing or renaming a user leaves the old name in the group files. vipw names e
 
 On macOS the accounts are not in `/etc/passwd`, so vipw refuses there with status 1, unless `-R` names another tree. Apple's tools for accounts are dscl(1) and sysadminctl(8).
 
-On FreeBSD vipw edits `/etc/master.passwd`, with all ten fields, and pwd\_mkdb(8) makes the databases of it. It takes no file with a line that is no record, two lines of one name, or no user ID 0. [passwd(1)](passwd.md) says more under [Where it works](#where-it-works).
+On FreeBSD vipw edits `/etc/master.passwd`, with all ten fields, and pwd\_mkdb(8) makes the databases of it. It takes no file with a line that is no record, two lines of one name, or no user ID 0. An edited copy that is kept is `/etc/master.passwd.edited`. [passwd(1)](passwd.md) says more under [Where it works](#where-it-works).
 
 [Manual page](../../userland/man/pages/man8/vipw.8) · [All commands](README.md)

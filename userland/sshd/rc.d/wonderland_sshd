@@ -14,7 +14,8 @@
 #
 #   wonderland_sshd_enable    YES to start it with the system. The default is NO.
 #   wonderland_sshd_program   The program. The default is /usr/local/wonderland/bin/sshd.
-#   wonderland_sshd_port      The port. The default is 2222.
+#   wonderland_sshd_port      The port. The default is 2222. The ports in the configuration
+#                             do not count, and those of ListenAddress do not either.
 #   wonderland_sshd_config    The configuration. The default is /etc/ssh/sshd_config, so that
 #                             the same users can log in as at the system's sshd.
 #   wonderland_sshd_flags     More options of sshd(8).
@@ -35,7 +36,7 @@ load_rc_config $name
 command="${wonderland_sshd_program}"
 pidfile="/var/run/${name}.pid"
 required_files="${wonderland_sshd_config}"
-command_args="-f ${wonderland_sshd_config} -p ${wonderland_sshd_port} -o PidFile=${pidfile}"
+command_args="-f ${wonderland_sshd_config} --only-port=${wonderland_sshd_port} -o PidFile=${pidfile}"
 extra_commands="configtest reload"
 configtest_cmd="wonderland_sshd_check"
 start_precmd="wonderland_sshd_prepare"

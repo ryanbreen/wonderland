@@ -64,7 +64,7 @@ Extra operands, a bad `--ahz` or `-v` value, and conflicting reports are reporte
 
 On macOS a file that Apple's accton(8) made is read too. Such a record has no count of page faults, and its times are in units of 1/64 second.
 
-On FreeBSD the kernel writes to `/var/account/acct`, and a file that it wrote is read. Its records have times to the microsecond and no process ID, exit status, or count of page faults. The summaries are `/var/account/savacct.wonderland` and `/var/account/usracct.wonderland`, because the system's own savacct and usracct are of another form. sa does not touch those.
+On FreeBSD the kernel writes to `/var/account/acct`, and a file that it wrote is read. Its records have times to the microsecond and no process ID, exit status, or count of page faults. The summaries are `/var/account/savacct.wonderland` and `/var/account/usracct.wonderland`, because the system's own savacct and usracct are of another form. sa does not touch those. Its records count I/O in operations and memory in kilobytes, and those are the numbers here.
 
 ## Related
 

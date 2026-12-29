@@ -100,6 +100,11 @@ FreeBSD has its accounts in /etc/master.passwd, which has the hash too, and no /
 accounts here write that file: a new one beside it, under the lock that pw(8) and vipw(8) take, and pwd_mkdb(8) makes the databases
 and /etc/passwd of it. The old file stays until the new one is whole. If pwd_mkdb does not take the new one, nothing changes.
 .PP
+The lock is on master.passwd and on group at once, and it stays until a change is complete in both. So pw waits, and the system's vipw and chsh say that the
+file is busy. When a command here is killed halfway, its lock is gone, and the system's programs can go on at once.
+The next command here puts the rest in order: it takes the lost change back, or completes it if another program has already changed what
+it wrote. It never takes back what the other program changed.
+.PP
 A new password is hashed as passwd_format of the class default in login.conf(5) says. For md5 and des, which are
 too weak, and for yescrypt, which crypt(3) there does not know, it is SHA512. A password of more than 127 bytes is refused.
 passwordtime of the class says when a new password has to be changed.

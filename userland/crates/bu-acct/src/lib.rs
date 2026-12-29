@@ -92,7 +92,12 @@ pub struct Record {
     pub utime: u64,
     pub stime: u64,
     pub mem: u64,
+    /// How much of `mem` a kilobyte is. The reference takes 4 in version 3, and in a record of macOS.
+    pub mem_unit: f64,
     pub io: u64,
+    /// How much of `io` one operation is. In version 3 the reference takes AHZ. macOS and FreeBSD
+    /// count operations.
+    pub io_unit: f64,
     pub rw: u64,
     pub minflt: u64,
     pub majflt: u64,
@@ -162,7 +167,9 @@ impl Record {
             utime: comp_t(u16_at(32)),
             stime: comp_t(u16_at(34)),
             mem: comp_t(u16_at(36)),
+            mem_unit: 4.0,
             io: comp_t(u16_at(38)),
+            io_unit: AHZ,
             rw: comp_t(u16_at(40)),
             minflt: comp_t(u16_at(42)),
             majflt: comp_t(u16_at(44)),
@@ -205,7 +212,7 @@ impl Record {
         // The numbers that version 3 has less room for are kept whole. The times
         // keep their own ticks: rounding each one would add up in a sum.
         let (utime, stime, etime) = (time(10), time(12), time(14) as f32);
-        Self { tty, hz: HZ, utime, stime, etime, mem: u16_at(28).into(), io: comp_t(u16_at(30)), ..record }
+        Self { tty, hz: HZ, utime, stime, etime, mem: u16_at(28).into(), io: comp_t(u16_at(30)), io_unit: 1.0, ..record }
     }
 
     /// Decode a record of FreeBSD, with the version 3 record that says the same in `raw`. Its times
@@ -243,7 +250,8 @@ impl Record {
         }
         raw[48..64].copy_from_slice(&a[4..20]);
         let record = Self::parse(&raw);
-        Self { tty, hz: HZ, utime: whole(20), stime: whole(24), etime: float(28), mem: whole(48), io: whole(52), ..record }
+        let (utime, stime, etime, mem, io) = (whole(20), whole(24), float(28), whole(48), whole(52));
+        Self { tty, hz: HZ, utime, stime, etime, mem, mem_unit: 1.0, io, io_unit: 1.0, ..record }
     }
 
     /// The five flag columns, `SFCDX`, a space for each flag not set.

@@ -20,6 +20,8 @@ group and gshadow are one edit, under the locks of both. After a change to the f
 
 An edit of one group file carries its member lists over to the other. When both are edited, the lists must agree. A new member needs an account. Only a process without elevated IDs may select an offline tree.
 
+vigr does not throw away what was edited. When the new contents do not become the database, because they are refused, the disk is full, or vigr is stopped, the edited copy goes to `/etc/group.edited`, or to `/etc/gshadow.edited`, and a message says so. If there is such a file already, the name ends in `-2`, `-3`, and so on. Only root can read it. After a kill it is the next command that changes accounts that does this.
+
 ## Options
 
 - **`-s`**, **`--shadow`**\

@@ -275,7 +275,7 @@ HostbasedAcceptedAlgorithms and PubkeyAuthOptions restrict what sshd never does,
 ## Lines that get a warning
 
 - **`UsePAM yes`**, **`PAMServiceName`**\
-  There is no PAM. sshd makes its own checks of an account and its password, as [login(1)](login.md) does, and so has what `pam_unix`, `pam_limits`, `pam_env`, and `pam_nologin` do. All that UsePAM yes changes is that keyboard-interactive asks for the password, and `-T` prints usepam yes then.
+  There is no PAM. sshd makes its own checks of an account and its password, as [login(1)](login.md) does, and so has what `pam_unix`, `pam_limits`, `pam_env`, and `pam_nologin` do. All that UsePAM yes changes is that keyboard-interactive asks for the password, and `-T` prints usepam yes then. On FreeBSD UsePAM yes stops the start.
 
 - **`PermitTunnel yes`**\
   sshd makes no tunnels.
@@ -302,6 +302,9 @@ sshd also warns about the keywords that OpenSSH calls deprecated or unsupported,
 
 ## Lines that stop the start
 
+- **`UsePAM yes`**, **`on FreeBSD`**\
+  sshd does not ask PAM, so the rules in `/etc/pam.d/sshd` would not be applied. Write UsePAM no, and PasswordAuthentication yes if users log in with passwords.
+
 - **`HostKeyAlgorithms`**\
   A list without any algorithm that sshd has. The message names those.
 
@@ -317,7 +320,7 @@ An unknown keyword, a value that is not one, and a Match block with a keyword th
 
 ## Where it works
 
-On FreeBSD some defaults are other ones, as the sshd of that system has them: UsePAM yes, PasswordAuthentication no, PermitRootLogin no, PidFile `/var/run/sshd.pid`, and XAuthLocation `/usr/local/bin/xauth`. [sshd(8)](sshd.md) says more under [Where it works](#where-it-works).
+On FreeBSD some defaults are other ones, as the sshd of that system has them: PasswordAuthentication no, PermitRootLogin no, PidFile `/var/run/sshd.pid`, and XAuthLocation `/usr/local/bin/xauth`. Without a UsePAM line, keyboard-interactive asks for the password, `-T` prints usepam yes, and sshd says at the start that the rules in `/etc/pam.d/sshd` are not applied. [sshd(8)](sshd.md) says more under [Where it works](#where-it-works).
 
 ## Files
 

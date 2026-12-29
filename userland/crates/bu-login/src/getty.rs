@@ -913,7 +913,9 @@ fn login_arguments(parsed: &Parsed, name: Option<&[u8]>) -> Vec<OsString> {
         if let Some(host) = value(parsed, "host") {
             args.extend(["-h".into(), host.to_owned()]);
         }
-        if has(parsed, "nohostname") {
+        // FreeBSD's own login has no -H, and its prompt never names the host.
+        let own = cfg!(target_os = "freebsd") && !has(parsed, "login-program");
+        if has(parsed, "nohostname") && !own {
             args.push("-H".into());
         }
     }
@@ -968,7 +970,9 @@ mod tests {
             login(&["-o", "-p -- x\\u", "-E", "-H", "h"], Some(b"ua")),
             words(&["-h", "h", "-p", "--", "xua"])
         );
-        assert_eq!(login(&["-E", "--nohostname"], None), words(&["-H"]));
+        assert_eq!(login(&["-E", "--nohostname", "-l", "/bin/login"], None), words(&["-H"]));
+        let own: &[&str] = if cfg!(target_os = "freebsd") { &[] } else { &["-H"] };
+        assert_eq!(login(&["-E", "--nohostname"], None), words(own));
     }
 
     #[test]

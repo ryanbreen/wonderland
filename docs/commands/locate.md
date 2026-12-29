@@ -93,6 +93,6 @@ Read LOCATE02 files from `LOCATE_PATH` or `/var/cache/locate/locatedb`. Ordinary
 
 ## Where it works
 
-FreeBSD's own locate(1) has another database, `/var/db/locate.database`. Run [updatedb(1)](updatedb.md) here once before the first search.
+FreeBSD's own locate(1) has another database, `/var/db/locate.database`. Run [updatedb(1)](updatedb.md) here once before the first search. If root does, the database has the files that the user nobody can see.
 
 [Manual page](../../userland/man/pages/man1/locate.1) · [All commands](README.md)

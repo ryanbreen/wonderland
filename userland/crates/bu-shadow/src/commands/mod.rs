@@ -390,12 +390,17 @@ fn publish_at(root: &Path, old: &Db, db: &Db, hook: ac::journal::Hook) -> Result
             hook("publish").map_err(ioerr)
         })?;
     }
-    replace(root, &db.writes(root, &old)?, hook)
+    replace(root, &db.writes(root, &old)?, &db.renamed, hook)
 }
 
 /// Under the locks, replace a set of databases with a journal.
-pub(super) fn replace(root: &Path, writes: &[Change], hook: ac::journal::Hook) -> Result<()> {
-    let writes = &ac::master::changes(root, writes)?[..];
+pub(super) fn replace(
+    root: &Path,
+    writes: &[Change],
+    renamed: &[ac::master::Rename],
+    hook: ac::journal::Hook,
+) -> Result<()> {
+    let writes = &ac::master::changes(root, writes, renamed)?[..];
     ac::journal::begin(root, writes, hook)?;
     ac::replace_set(root, writes, &mut || hook("publish").map_err(ioerr))?;
     ac::journal::commit(root, hook)?;

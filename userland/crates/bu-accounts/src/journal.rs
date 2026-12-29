@@ -26,6 +26,14 @@
 //! | `publishing` | The writer may have replaced a database. The file lists the saved files. | Put the originals back, verify them, and rename the file to `settled`. |
 //! | `settled` | A commit, a restore, or that check was verified. | Delete the copies, and this file last. |
 //!
+//! # On FreeBSD
+//!
+//! The system's own programs know nothing of this journal, only the flock(2) of the files,
+//! which ends with its holder. So after the loss of a writer they go on, and change files
+//! that a set has replaced in part. Such a change stays. `finished-NAME` says that the set
+//! had replaced that file: then the change came after the set, whose other files follow.
+//! Without it the change came before, and the set is undone in the others.
+//!
 //! A home that moves is renamed before the first database changes. The file `moved`
 //! says so from before that rename, and every recovery but that of `settled` gives
 //! the home its old place again.
@@ -35,6 +43,7 @@
 //! that lacks any other file that its state implies, is a refusal.
 use crate::store::{flush, keep_old};
 use crate::{master, replace_set, Result};
+use std::collections::HashSet;
 use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
@@ -65,6 +74,10 @@ const PARTIAL: &str = "saving";
 /// A lock file that is being replaced, before its name.
 const STALE: &str = "stale-";
 const PID: &str = "pid";
+/// Before the name of a database that the set has replaced, on FreeBSD.
+const FINISHED: &str = "finished-";
+/// What an editor got to change, before its name. The copy that it changes has the name alone.
+const SHOWN: &str = "shown-";
 /// The old and the new place of a home, and which directory it is.
 const MOVED: &str = "moved";
 const EDITING: &str = "editing";
@@ -103,6 +116,19 @@ fn own(root: &Path) -> PathBuf {
 /// The copy of a database from before the set.
 fn original(dir: &Path, name: &str) -> PathBuf {
     dir.join(format!("{ORIGINAL}{name}"))
+}
+
+/// On FreeBSD, note that the set has replaced a file, or that the original is back. This is
+/// a link, so that a full disk does not stop it. Without it, a lost set counts as undone.
+pub(crate) fn finished(root: &Path, name: &str, done: bool) {
+    let dir = own(root);
+    let note = dir.join(format!("{FINISHED}{name}"));
+    if master::used(root) {
+        let _ = match done {
+            true => fs::hard_link(dir.join(PID), note),
+            false => fs::remove_file(note),
+        };
+    }
 }
 
 /// The new contents of a database that the set replaces.
@@ -166,6 +192,24 @@ struct Table {
     now: Option<Vec<u8>>,
     original: Option<Vec<u8>>,
     replacement: Option<Vec<u8>>,
+}
+impl Table {
+    /// Whether the file is neither as the set found it nor as the set wrote it.
+    fn changed(&self) -> bool {
+        self.now.is_some() && self.now != self.original && (self.replacement.is_none() || self.now != self.replacement)
+    }
+    /// Whether the set had replaced the file. A writer can be lost before it notes that, and then
+    /// the lines that the set added to the file are still there.
+    fn finished(&self, dir: &Path) -> bool {
+        let lines = |text: &Option<Vec<u8>>| -> HashSet<Vec<u8>> {
+            text.iter().flat_map(|text| text.split(|b| *b == b'\n').map(<[u8]>::to_vec)).collect()
+        };
+        let old = lines(&self.original);
+        let added: Vec<_> = lines(&self.replacement).into_iter().filter(|line| !old.contains(line)).collect();
+        let now = lines(&self.now);
+        dir.join(format!("{FINISHED}{}", self.name)).exists()
+            || !added.is_empty() && added.iter().all(|line| now.contains(line))
+    }
 }
 
 /// Read the databases and both copies of each.
@@ -487,6 +531,10 @@ fn save_set(
 pub fn commit(root: &Path, hook: Hook) -> Result<()> {
     let dir = own(root);
     for t in pending(root, &dir, hook)? {
+        // Somebody without a lock may have changed a file since, and that stays.
+        if t.changed() && t.finished(&dir) {
+            continue;
+        }
         if t.now != t.replacement.or(t.original) {
             return Err(format!("{} is not as it was written", t.name));
         }
@@ -609,7 +657,15 @@ const UNLOCKED: &str = "a lock file of a lost edit is missing";
 /// not account for is a refusal, before the first change.
 fn restore(root: &Path, dir: &Path, hook: Hook) -> Result<()> {
     let mut writes = Vec::new();
-    for t in pending(root, dir, hook)? {
+    let tables = pending(root, dir, hook)?;
+    let shared = master::used(root);
+    if shared && tables.iter().any(|t| t.changed() && t.finished(dir)) {
+        return complete(root, dir, tables, hook);
+    }
+    for t in tables {
+        if shared && t.changed() {
+            continue;
+        }
         // The lost writer may not have come to what is made of the file.
         if t.now == t.original && (t.name != master::NAME || t.replacement.is_none()) {
             continue;
@@ -630,7 +686,7 @@ fn restore(root: &Path, dir: &Path, hook: Hook) -> Result<()> {
     scratch(root, dir, hook)?;
     replace_set(root, &writes, &mut || hook("publish").map_err(failure))?;
     for t in pending(root, dir, hook)? {
-        if t.now != t.original {
+        if t.now != t.original && !(shared && t.changed()) {
             return Err(format!("{} is not as it was restored", t.name));
         }
         if t.now.is_some() {
@@ -640,6 +696,22 @@ fn restore(root: &Path, dir: &Path, hook: Hook) -> Result<()> {
     }
     sync(&root.join("etc"), hook)?;
     give_home_back(root, dir, hook)?;
+    settle(dir, PENDING, hook)
+}
+
+/// Another program has built on the set of a lost writer, so what is left of the set is done.
+fn complete(root: &Path, dir: &Path, tables: Vec<Table>, hook: Hook) -> Result<()> {
+    if !holds_locks(root, dir, hook)? {
+        return Err(UNLOCKED.into());
+    }
+    scratch(root, dir, hook)?;
+    let left = |t: Table| match (t.now, t.original, t.replacement) {
+        (Some(now), Some(original), Some(new)) if now == original => Some((t.name, t.mode, new, now)),
+        _ => None,
+    };
+    let writes: Vec<_> = tables.into_iter().filter_map(left).collect();
+    replace_set(root, &writes, &mut || hook("publish").map_err(failure))?;
+    sync(&root.join("etc"), hook)?;
     settle(dir, PENDING, hook)
 }
 
@@ -661,7 +733,8 @@ fn unused(root: &Path, dir: &Path, names: &[OsString], hook: Hook) -> Result<()>
         names.any(|name| name.starts_with(kind.as_bytes()))
     };
     let list = copy(&dir.join(EDITING), hook)?.ok_or(STATELESS)?;
-    if any(ORIGINAL) || any(REPLACEMENT) || !list.is_empty() {
+    // On FreeBSD another program may have changed a file since, and that stays.
+    if (any(ORIGINAL) || any(REPLACEMENT) || !list.is_empty()) && !master::used(root) {
         let tables = survey(root, dir, hook)?;
         if !list.is_empty() && list != listing(&tables) {
             return Err(INCOMPLETE.into());
@@ -701,6 +774,7 @@ fn discard(root: &Path, dir: &Path, hook: Hook) -> Result<()> {
         }
         sync(&etc, hook)?;
     }
+    keep_edited(root, dir, hook)?;
     for name in list(dir, hook)? {
         let path = dir.join(&name);
         if name == SETTLED {
@@ -718,6 +792,53 @@ fn discard(root: &Path, dir: &Path, hook: Hook) -> Result<()> {
     sync(dir, hook)?;
     unlink(&dir.join(SETTLED), hook)?;
     remove_empty(dir, hook)
+}
+
+/// Before an editor gets a copy, note what it holds. Until `accepted`, a copy that somebody
+/// has changed is not lost with the journal, whatever happens.
+pub fn shown(dir: &Path, name: &str, bytes: &[u8]) -> Result<()> {
+    create(&dir.join(format!("{SHOWN}{name}")), bytes, &mut no_hook)
+}
+/// What was edited is in the databases, or it changes nothing.
+pub fn accepted(dir: &Path, names: &[&str]) -> Result<()> {
+    names.iter().try_for_each(|name| unlink(&dir.join(format!("{SHOWN}{name}")), &mut no_hook))
+}
+
+/// Give each edited copy that did not become a database a place beside it, and say where.
+/// It is renamed, which also works on a disk that is full.
+fn keep_edited(root: &Path, dir: &Path, hook: Hook) -> Result<()> {
+    let etc = root.join("etc");
+    let mut files = list(dir, hook)?;
+    files.sort_unstable();
+    for file in files {
+        let Some(name) = file.to_str().and_then(|file| file.strip_prefix(SHOWN)) else {
+            continue;
+        };
+        let edited = dir.join(name);
+        let is_file = lookup(&edited, hook)?.is_some_and(|m| m.is_file());
+        if is_file && copy(&edited, hook)? != copy(&dir.join(&file), hook)? {
+            let mut kept = format!("{name}.edited");
+            for number in 2.. {
+                if lookup(&etc.join(&kept), hook)?.is_none() {
+                    break;
+                }
+                kept = format!("{name}.edited-{number}");
+            }
+            let private = std::os::unix::fs::PermissionsExt::from_mode(0o600);
+            fs::set_permissions(&edited, private).map_err(failure)?;
+            rename(&edited, &etc.join(&kept), hook)?;
+            sync(&etc, hook)?;
+            let tool = std::env::args_os().next().unwrap_or_default();
+            let tool = Path::new(&tool).file_name().unwrap_or_default();
+            let place = etc.join(&kept);
+            // Another root can be named from here, and so can the file then.
+            let here = std::env::current_dir().ok().filter(|here| here.parent().is_some());
+            let place = here.and_then(|here| place.strip_prefix(here).ok()).unwrap_or(&place);
+            bu_sys::eprintln!("{}: the edited copy is kept in {}", tool.display(), place.display());
+        }
+        unlink(&dir.join(&file), hook)?;
+    }
+    Ok(())
 }
 
 fn remove_empty(dir: &Path, hook: Hook) -> Result<()> {
@@ -808,7 +929,10 @@ fn scratch(root: &Path, dir: &Path, hook: Hook) -> Result<()> {
         }
         unlink(&etc.join(format!("{name}+")), hook)?
     }
-    Ok(())
+    match master::used(root) {
+        true => master::clear(&etc.join(master::BUILD)),
+        false => Ok(()),
+    }
 }
 
 /// The bytes of a file under etc, if it exists with this mode and a safe owner. Where the

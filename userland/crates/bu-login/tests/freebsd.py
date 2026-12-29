@@ -4,7 +4,7 @@
 
 The directory has FreeBSD builds of su, sudo, login, passwd, chsh, chfn, chage, vipw, useradd,
 usermod, userdel, groupadd, gpasswd, and chpasswd, of which su, sudo, passwd, chsh, chfn, and
-gpasswd are root's and set-user-ID. The test makes accounts of its own and changes /etc/sudoers,
+gpasswd are root's and set-user-ID, and of agetty, updatedb, locate, sa, and dmesg. The test makes accounts of its own and changes /etc/sudoers,
 /etc/login.conf, and /var/run/nologin, so it is only for a machine that is thrown away afterward.
 
 What our programs write is read back with the system's own: pw, id, su, chsh, and pwd_mkdb.
@@ -27,7 +27,7 @@ if len(sys.argv) != 3 or sys.argv[2] != "--throwaway" or os.uname().sysname != "
 BINS = Path(sys.argv[1]).resolve()
 MASTER = Path("/etc/master.passwd")
 DAY = 86400
-PEOPLE = ("una", "ben", "shut", "gone", "due", "star", "wheel1", "short")
+PEOPLE = ("una", "ben", "shut", "gone", "due", "star", "wheel1", "wheel2", "short")
 CLOSED = "Your account has expired; please contact your system administrator."
 SCENES = []
 
@@ -75,6 +75,10 @@ def agree():
 def reset():
     """The accounts as they are at the start of a scene, made with the system's own programs."""
     Path("/var/run/nologin").unlink(missing_ok=True)
+    for left in Path("/etc").glob("master.passwd.edited*"):
+        left.unlink()
+    for user in ("uma", "bea"):
+        sh("pw", "userdel", user, check=False)
     for user in PEOPLE:
         if sh("pw", "usershow", user, check=False).returncode:
             sh("pw", "useradd", user, "-m", "-s", "/bin/sh")
@@ -88,6 +92,7 @@ def reset():
     sh("pw", "usermod", "due", "-p", yesterday)
     sh("pw", "usermod", "star", "-w", "no")
     sh("pw", "groupmod", "wheel", "-m", "wheel1")
+    sh("pw", "usermod", "wheel2", "-g", "wheel")
     sudoers = Path("/etc/sudoers")
     sudoers.write_text("root ALL=(ALL:ALL) ALL\n%wheel ALL=(ALL:ALL) ALL\n"
                        "shut ALL=(ALL) NOPASSWD: ALL\ngone ALL=(ALL) NOPASSWD: ALL\ndue ALL=(ALL) ALL\n")
@@ -169,9 +174,25 @@ def su_asks_for_the_password_of_the_target():
     refused(su("star", "*").end(1))
     refused(su("nobody", "").end(1))
     refused(su("not-there", "x").end(1))
-    # A system hash of root's, for its other name.
-    assert "it is root" in su("toor", "toor-pw").end(0)
-    refused(su("toor", "ben-pw").end(1))
+
+
+@scene
+def only_wheel_becomes_root():
+    # In wheel by group(5), and with it as the primary group. This is a system hash of root's other name.
+    for user in ("wheel1", "wheel2"):
+        assert "it is root" in su("toor", "toor-pw", user=user).end(0)
+        refused(su("toor", "ben-pw", user=user).end(1))
+    # Anybody else is not asked for a password, whether the account has one or not.
+    said = set()
+    for target in ("toor", "root"):
+        program = Terminal(BINS / "su", target, "-c", "echo it is $(id -un)", user="ben")
+        said.add(refused(program.end(1)))
+    assert len(said) == 1 and "assword" not in said.pop(), said
+    # What counts is the entry, as for the system's su, and not the groups that a process has.
+    sh("pw", "groupmod", "wheel", "-d", "wheel1")
+    assert "assword" not in refused(Terminal(BINS / "su", "toor", "-c", "echo it is $(id -un)", user="wheel1").end(1))
+    # Root needs no group.
+    assert "it is root" in Terminal(BINS / "su", "toor", "-c", "echo it is $(id -un)").end(0)
 
 
 @scene
@@ -354,6 +375,14 @@ def root_changes_the_rest():
     ours("usermod", "-l", "uma", "-c", "Uma", "una")
     assert row("uma")[4] == "staff" and row("uma")[1] == hashed
     ours("usermod", "-l", "una", "uma")
+    # So does a record that is not the last one, which moves.
+    sh("pw", "usermod", "ben", "-L", "staff", "-p", "2000000000", "-e", "2100000000")
+    before = row("ben")
+    ours("usermod", "-l", "bea", "ben")
+    assert row("bea") == ["bea", *before[1:]], (row("bea"), before)
+    agree()
+    ours("usermod", "-l", "ben", "bea")
+    assert row("ben") == before
     ours("groupadd", "ours")
     ours("useradd", "-m", "-G", "ours", "newbie")
     assert row("newbie")[1:2] + row("newbie")[4:7] == ["*", "", "0", "0"] and row("newbie")[9] == "/bin/sh"
@@ -406,6 +435,47 @@ def vipw_edits_the_one_file():
 
 
 @scene
+def vipw_keeps_what_was_edited():
+    editor = Path("/tmp/editor")
+    editor.write_text('#!/bin/sh\nsed -i "" -e "s/^una:.*/una:x:1/" "$1"\n[ -z "$STOP" ] || kill -"$STOP" $PPID\n')
+    editor.chmod(0o755)
+    before = MASTER.read_bytes()
+    kept = [Path("/etc", name) for name in ("master.passwd.edited", "master.passwd.edited-2")]
+    try:
+        for place, stop in zip(kept, ("", "KILL")):
+            env = {"EDITOR": str(editor), "STOP": stop, "PATH": os.environ["PATH"]}
+            done = ours("vipw", check=False, env=env, input="n\n")
+            assert MASTER.read_bytes() == before
+            # A killed one leaves it to what waits for its end, or to the next program.
+            said = done.stderr + (ours("usermod", "-c", "after", "ben").stderr if stop else "")
+            assert str(place) in said and b"\nuna:x:1\n" in place.read_bytes(), said
+            assert place.stat().st_mode & 0o7777 == 0o600 and row("una")[7] == "una"
+        agree()
+    finally:
+        for place in kept:
+            place.unlink(missing_ok=True)
+    # Without a change there is nothing to keep.
+    ours("vipw", env={"EDITOR": "/usr/bin/true", "PATH": os.environ["PATH"]})
+    assert not kept[0].exists()
+
+
+@scene
+def another_root_can_be_named_from_here():
+    tree = Path("/tmp/tree")
+    sh("mkdir", "-p", tree / "etc")
+    for name in ("master.passwd", "group"):
+        sh("cp", "-p", Path("/etc", name), tree / "etc" / name)
+    sh("pwd_mkdb", "-p", "-d", tree / "etc", tree / "etc/master.passwd")
+    before = MASTER.read_bytes()
+    ours("usermod", "-P", "tree", "-c", "Elsewhere", "una", cwd="/tmp")
+    ours("usermod", "-P", "./tree/", "-s", "/bin/csh", "una", cwd="/tmp")
+    fields = [line.split(":") for line in (tree / "etc/master.passwd").read_text().splitlines()]
+    assert [f[7:] for f in fields if f[0] == "una"] == [["Elsewhere", "/home/una", "/bin/csh"]]
+    assert "Elsewhere" in sh("pw", "-V", tree / "etc", "usershow", "una").stdout
+    assert MASTER.read_bytes() == before
+
+
+@scene
 def locks_are_shared_with_the_system():
     holder = "import fcntl, sys, time; f = open(sys.argv[1]); fcntl.flock(f, 2); print('held', flush=True); time.sleep(60)"
     for name in ("master.passwd", "group"):
@@ -446,6 +516,111 @@ def a_lost_writer_leaves_whole_accounts():
         ours("usermod", "-c", "whole", "ben")
         agree()
         ours("usermod", "-c", "again", "ben")
+
+
+@scene
+def a_lost_writer_does_not_stop_the_system():
+    """The same, but the system's program comes first, and what it changes stays."""
+    for step in range(60):
+        ours("usermod", "-c", "before", "-G", "", "una")
+        writer = subprocess.Popen([BINS / "usermod", "-c", "after", "-G", "operator", "una"], start_new_session=True)
+        time.sleep(step / 1000)
+        try:
+            os.killpg(writer.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        writer.wait()
+        sh("pw", "usermod", "ben", "-c", f"theirs {step}")
+        ours("usermod", "-c", "whole", "star")
+        assert row("ben")[7] == f"theirs {step}"
+        # All of the change, or none of it. A member of a group whose record was not replaced yet is none.
+        member = "operator" in sh("id", "-Gn", "una").stdout.split()
+        assert (row("una")[7], member) in (("before", False), ("after", True)), (step, row("una")[7], member)
+        agree()
+
+
+@scene
+def writers_of_both_kinds_at_once():
+    for step in range(40):
+        ours_now = subprocess.Popen([BINS / "usermod", "-c", f"ours {step}", "una"], stderr=subprocess.PIPE, text=True)
+        time.sleep(step / 2000)
+        sh("pw", "usermod", "ben", "-c", f"theirs {step}")
+        said = ours_now.communicate()[1]
+        assert ours_now.returncode == 0, said
+        assert (row("una")[7], row("ben")[7]) == (f"ours {step}", f"theirs {step}")
+        agree()
+
+
+@scene
+def agetty_starts_the_login_of_the_system():
+    for more in ([], ["-E", "--nohostname", "-H", "192.0.2.7"]):
+        program = Terminal(BINS / "agetty", *more, "-a", "una", "-").expect("$ ")
+        os.write(program.fd, b"echo it is $(id -un); who; exit\n")
+        seen = program.end()
+        assert "it is una" in seen and "illegal" not in seen and ("192.0.2.7" in seen) == bool(more), seen
+
+
+@scene
+def no_names_that_nobody_cannot_see():
+    top = Path("/tmp/names")
+    sh("rm", "-rf", top)
+    (top / "open").mkdir(parents=True)
+    (top / "closed").mkdir(mode=0o700)
+    for folder in ("open", "closed"):
+        (top / folder / f"in-{folder}").touch()
+    store = Path("/tmp/names.db")
+
+    def names(*options, reader="una", **env):
+        ours("updatedb", f"--output={store}", "--prunepaths=/nowhere", *options, env={**os.environ, **env})
+        mode = store.stat().st_mode & 0o7777
+        ids = {"user": reader, "group": reader, "extra_groups": []} if reader else {}
+        done = ours("locate", "-d", store, "in-", check=False, **ids)
+        return mode, [Path(line).name for line in done.stdout.splitlines()]
+
+    for way in ("--localpaths", "--netpaths"):
+        other = "--netpaths=" if way == "--localpaths" else "--localpaths="
+        user = "--localuser" if way == "--localpaths" else "--netuser"
+        assert names(f"{way}={top}", other) == (0o644, ["in-open"])
+        # Who asks for root's view gets it alone.
+        assert names(f"{way}={top}", other, f"{user}=root") == (0o600, [])
+        assert names(f"{way}={top}", other, reader=None, **{user[2:].upper(): "root"}) == (0o600, ["in-closed", "in-open"])
+    sh("rm", "-rf", top, store)
+
+
+@scene
+def the_units_of_sa():
+    records = Path("/tmp/records")
+    records.write_bytes(b"")
+    records.chmod(0o600)
+    sh("accton", records)
+    try:
+        sh("dd", "if=/dev/zero", "of=/tmp/records.big", "bs=64k", "count=100", "oflag=sync")
+        sh("sort", "-o", "/dev/null", "/usr/share/dict/words")
+    finally:
+        sh("accton")
+        Path("/tmp/records.big").unlink()
+
+    def read(text):
+        rows = re.findall(r"([\d.]+)k mem\s+([\d.]+) io (\S+)", text)
+        return [(int(memory), int(io), name) for memory, io, name in rows]
+    theirs, own = read(sh("sa", "-iu", records).stdout), read(ours("sa", "-iu", records).stdout)
+    assert theirs == own and any(io > 50 for _, io, _ in own) and any(memory > 50 for memory, _, _ in own), (theirs, own)
+
+
+@scene
+def the_kernel_log_is_cleared():
+    ours("dmesg", "-C")
+    Path("/dev/console").write_text("one of ours\n")
+    assert "one of ours" in ours("dmesg").stdout
+    assert "one of ours" in ours("dmesg", "-c").stdout
+    assert "one of ours" not in ours("dmesg").stdout
+    # What does not fit is not thrown away.
+    line = "x" * 60
+    with open("/dev/console", "w") as console:
+        for number in range(1000):
+            console.write(f"{number:04} {line}\n")
+    seen = re.findall(rf"(\d{{4}}) {line}", ours("dmesg", "-c").stdout)
+    assert seen == [f"{number:04}" for number in range(1000)], (len(seen), seen[:1])
 
 
 def main():

@@ -129,6 +129,8 @@ pub struct Settings {
     command_keys: Vec<PathBuf>,
     /// -p ports, which replace the Port lines.
     command_ports: Vec<u16>,
+    /// --only-port: the port at every address, whatever else says so.
+    only_port: Option<u16>,
     /// -o lines, which count before those of the file, and the lines that -g
     /// and -4 or -6 stand for before them.
     options: Vec<Vec<u8>>,
@@ -141,6 +143,9 @@ pub struct Settings {
 
 impl Settings {
     pub fn ports(&self) -> Vec<u16> {
+        if let Some(port) = self.only_port {
+            return vec![port];
+        }
         if !self.command_ports.is_empty() {
             return self.command_ports.clone();
         }
@@ -160,10 +165,13 @@ impl Settings {
         let mut found = Vec::new();
         for address in &addresses {
             let own = [address.port()];
-            for port in if own == [0] { &ports[..] } else { &own } {
+            for port in if own == [0] || self.only_port.is_some() { &ports[..] } else { &own } {
                 let mut address = *address;
                 address.set_port(*port);
-                found.push(address);
+                // Two lines may have differed in the port alone.
+                if self.only_port.is_none() || !found.contains(&address) {
+                    found.push(address);
+                }
             }
         }
         if addresses.is_empty() {
@@ -271,6 +279,7 @@ pub fn command_line(args: impl Iterator<Item = OsString>) -> Result<Request, Exi
         file: None,
         command_keys: Vec::new(),
         command_ports: Vec::new(),
+        only_port: None,
         options: Vec::new(),
         connection: None,
         config: Config::default(),
@@ -320,6 +329,11 @@ pub fn command_line(args: impl Iterator<Item = OsString>) -> Result<Request, Exi
                 ));
             }
             break;
+        }
+        if let Some(value) = word.strip_prefix(b"--only-port=") {
+            let port = port_number(value).ok_or_else(|| report(&[b"Bad port number."], 1))?;
+            settings.only_port = Some(port);
+            continue;
         }
         if word.len() < 2 || word[0] != b'-' || word.starts_with(b"--") {
             if word.starts_with(b"--") {
@@ -634,8 +648,24 @@ pub mod tests {
                 assert!(last.starts_with(&format!("c line {line}: ")), "{last}");
             }
         }
-        let quiet = settings(&["-oX11Forwarding=no"], "UsePAM yes\nX11Forwarding yes\n");
+        let quiet = settings(&["-oX11Forwarding=no"], "PermitTunnel yes\nX11Forwarding yes\n");
         assert_eq!(quiet.config.said.len(), 1);
+    }
+
+    /// Only on FreeBSD, and only a line that counts.
+    #[test]
+    fn a_line_that_asks_for_pam() {
+        let status = |args: &[&str]| {
+            let mut settings = parsed(args);
+            for option in settings.options.clone() {
+                settings.config.option(&option).unwrap();
+            }
+            let done = settings.config.file(b"c", b"UsePAM yes\nUsePAM no\n");
+            done.and_then(|()| settings.config.finish()).err()
+        };
+        let stops = cfg!(target_os = "freebsd");
+        assert_eq!(status(&[]), stops.then_some(255));
+        assert_eq!(status(&["-oUsePAM=no"]), None);
     }
 
     #[test]
@@ -669,8 +699,10 @@ pub mod tests {
             );
         assert_eq!(shown(text), expected);
         // The first line counts, as for the questions of keyboard-interactive.
-        let pam = shown("UsePAM yes\nUsePAM no\n");
-        assert_eq!(pam, shown("").replace("usepam no", "usepam yes"));
+        if !cfg!(target_os = "freebsd") {
+            let pam = shown("UsePAM yes\nUsePAM no\n");
+            assert_eq!(pam, shown("").replace("usepam no", "usepam yes"));
+        }
         let none = shown("PubkeyAcceptedAlgorithms sk-*");
         assert!(none.contains("pubkeyacceptedalgorithms none\n"));
     }
@@ -720,6 +752,15 @@ pub mod tests {
             word.config.word("pubkeyacceptedalgorithms", Some(&bob)),
             b"none"
         );
+    }
+
+    #[test]
+    fn one_port_in_place_of_all_others() {
+        let text = "Port 22\nPort 23\nListenAddress 10.0.0.1:24\nListenAddress 10.0.0.1\nListenAddress [::1]:22\n";
+        let settings = settings(&["-p", "25", "--only-port=2222"], text);
+        let at = |text: &str| text.parse::<SocketAddr>().unwrap();
+        assert_eq!(settings.listen(), [at("10.0.0.1:2222"), at("[::1]:2222")]);
+        assert_eq!(settings.ports(), [2222]);
     }
 
     #[test]

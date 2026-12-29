@@ -10,7 +10,9 @@ goes on beside it.
 """
 import os
 from pathlib import Path
+import pty
 import re
+import select
 import shutil
 import socket
 import subprocess
@@ -224,6 +226,116 @@ def terminals_and_records():
         until(lambda: not lives())
 
 
+class Client:
+    """The system's ssh on a terminal of its own, whose modes stty(1) sets first."""
+
+    def __init__(self, *modes):
+        self.pid, self.fd = pty.fork()
+        if self.pid == 0:
+            subprocess.run(["stty", *modes], check=True)
+            print(subprocess.run(["stty", "-a"], capture_output=True, text=True).stdout + "=ssh=", flush=True)
+            os.execvp("ssh", ["ssh", *OPTIONS, *KEY, "-tt", "-p", str(PORT), "una@127.0.0.1",
+                               # A shell that edits lines sets the keys itself, and this one does not.
+                               "PS1='<@> ' exec sh +E +V -i"])
+        self.seen, self.at = "", 0
+        self.here = self.until("=ssh=")
+        self.until("<@> ")
+
+    def keys(self, text):
+        os.write(self.fd, text.encode())
+        return self
+
+    def pump(self, seconds):
+        if select.select([self.fd], [], [], seconds)[0]:
+            try:
+                self.seen += os.read(self.fd, 4096).decode().replace("\r", "")
+            except OSError:
+                time.sleep(seconds)
+
+    def until(self, text, seconds=10):
+        end = time.monotonic() + seconds
+        while text not in self.seen[self.at:]:
+            assert time.monotonic() < end, (text, self.seen)
+            self.pump(0.2)
+        start, self.at = self.at, self.seen.index(text, self.at) + len(text)
+        return self.seen[start:self.at - len(text)]
+
+    def quiet(self, seconds):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            self.pump(0.1)
+        return self.seen[self.at:]
+
+    def end(self):
+        self.keys("exit\n").until("closed.")
+        # The end of ssh waits until somebody has read all of it.
+        while (done := os.waitpid(self.pid, os.WNOHANG)) == (0, 0):
+            self.quiet(0.1)
+        assert done[1] == 0, self.seen
+        os.close(self.fd)
+
+
+def modes(text):
+    """What stty -a says, without the speed and the size, which are no modes."""
+    return sorted(re.split(r"[\s;]+(?!=|[^\s;]+;)", text[text.index("lflags"):].replace(" = ", "=")))
+
+
+@scene
+def the_keys_of_the_terminal():
+    with Server():
+        # The usual keys, as people press them.
+        client = Client("sane")
+        client.keys("cat\n").until("cat\n")
+        client.keys("abc\x7fd\n").until("\nabd\n")
+        client.keys("\x04").until("<@> ")
+        client.keys("sleep 987\n").until("987\n")
+        time.sleep(0.3)
+        client.keys("\x03").until("<@> ")
+        client.keys("echo $?\n").until("\n130\n")
+        client.until("<@> ")
+        client.keys("sleep 986\n").until("986\n")
+        time.sleep(0.3)
+        client.keys("\x1a").until("<@> ")
+        client.keys("jobs\n").until("uspended")
+        client.until("<@> ")
+        client.keys("kill -KILL %1; wait\n").until("<@> ")
+        client.keys("sleep 0.5; echo on$((1 + 1))\n").until("))\n")
+        client.keys("\x13")
+        assert "on2" not in client.quiet(1.5)
+        client.keys("\x11").until("on2")
+        client.end()
+        # Each mode of the client's terminal is that of the session, changed ones too.
+        for changed in (["sane"],
+                        ["sane", "intr", "^X", "quit", "undef", "erase", "^H", "status", "undef", "dsusp", "^P"],
+                        ["sane", "noflsh", "tostop", "-ixon", "ixoff", "-echoctl", "-echoke"],
+                        ["sane", "-iexten", "-echoe", "-echok", "-ixany", "-imaxbel", "eol", "^A", "min", "1"]):
+            client = Client(*changed)
+            there = client.keys("stty -a; echo =end=\n").until("\n=end=")
+            assert modes(client.here) == modes(there), (changed, client.here, there)
+            client.end()
+
+
+@scene
+def no_rules_of_pam():
+    def starts():
+        return [line for line in LOG.read_text().splitlines() if "/etc/pam.d/sshd" in line]
+
+    with Server():
+        inside(ssh("una", WHO), "una")
+        inside(ssh("ben", WHO), "ben")
+        assert len(starts()) == 1, LOG.read_text()
+    with Server("UsePAM no"):
+        inside(ssh("una", WHO), "una")
+        assert not starts()
+    # Who asks for PAM hears that there is none, and what to write.
+    (HOME / "config").write_text(f"Port {PORT}\nHostKey {HOME}/host\nUsePAM yes\n")
+    for option in ("-t", "-D"):
+        done = subprocess.run([BINS / "sshd", option, "-e", "-f", HOME / "config"], capture_output=True, text=True,
+                              timeout=5)
+        assert done.returncode and "UsePAM no" in done.stderr and "/etc/pam.d/sshd" in done.stderr, done
+    sh(BINS / "sshd", "-t", "-f", HOME / "config", "-o", "UsePAM=no")
+
+
 def processes():
     return sh("ps", "-axww", "-o", "user=", "-o", "pid=", "-o", "ppid=", "-o", "command=").stdout
 
@@ -371,7 +483,7 @@ def the_service():
     script.chmod(0o755)
     before = Path("/var/run/sshd.pid").read_text()
     config = HOME / "service"
-    config.write_text(f"Port 22\nPidFile /var/run/sshd.pid\nHostKey {HOME}/host\nPerSourcePenalties no\n")
+    config.write_text(f"Port 22\nListenAddress 127.0.0.1:22\nPidFile /var/run/sshd.pid\nHostKey {HOME}/host\nPerSourcePenalties no\n")
     # It does not start by itself.
     assert sh("service", "wonderland_sshd", "start", check=False).stdout.startswith("Cannot 'start'")
     sh("sysrc", "wonderland_sshd_enable=YES", f"wonderland_sshd_program={BINS}/sshd", f"wonderland_sshd_config={config}")

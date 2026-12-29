@@ -144,7 +144,7 @@ The text is `/etc/issue` with the files in `/etc/issue.d`, or the same below `/r
 
 ## Where it works
 
-On FreeBSD agetty starts `/usr/bin/login` if `-l` names no other program. The sessions are in utmpx(5), and no file has the refused attempts.
+On FreeBSD agetty starts `/usr/bin/login` if `-l` names no other program. That login never shows the host name in its prompt and has no option for it, so `-E` passes it only `--host`. The sessions are in utmpx(5), and no file has the refused attempts.
 
 ## Files
 

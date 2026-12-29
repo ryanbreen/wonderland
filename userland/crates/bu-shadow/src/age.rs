@@ -163,7 +163,8 @@ pub fn expiry(args: &Args) -> Result<()> {
     if !args.0.operands.is_empty() {
         return Err(Kind::Combination.with("unexpected operand"));
     }
-    let root = args.get("root").map(path);
+    let root = args.get("root").map(|root| store::absolute(path(root))).transpose()?;
+    let root = root.as_deref();
     let Some(row) = own_entry(root, None, Kind::Status(10))? else {
         return Ok(());
     };

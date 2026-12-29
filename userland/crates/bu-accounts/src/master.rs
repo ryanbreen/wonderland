@@ -16,9 +16,9 @@
 //! edit sees it as `!`, and a login as an account that has expired.
 use crate::{parse, Result};
 use std::collections::{HashMap, HashSet};
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::os::fd::AsFd;
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::{Mutex, OnceLock};
@@ -163,12 +163,16 @@ fn no_place(what: &str, name: &[u8]) -> String {
     format!("{NAME} has no place for {what}, and '{name}' stays as it was")
 }
 
-/// The new file, made of the new passwd(5) and shadow(5). `lifetime` is how long a new
-/// password of a login class lasts, if that is limited.
+/// The old name of an account, and its new one.
+pub type Rename = (Vec<u8>, Vec<u8>);
+
+/// The new file, made of the new passwd(5) and shadow(5). A line is that of the account
+/// with its name, wherever the line is now, or with the name that `renames` says it had.
+/// `lifetime` is how long a new password of a login class lasts, if that is limited.
 fn merge(
     master: &[u8],
-    public: &[u8],
-    secret: &[u8],
+    [public, secret]: [&[u8]; 2],
+    renames: &[Rename],
     now: u64,
     lifetime: &dyn Fn(&[u8]) -> Option<u64>,
 ) -> Result<Vec<u8>> {
@@ -184,9 +188,8 @@ fn merge(
     for row in rows.into_iter().rev() {
         secrets.entry(row[0]).or_default().push(row);
     }
-    let names: HashSet<_> = lines(public).map(name_of).collect();
     let mut out = Vec::new();
-    for (at, line) in lines(public).enumerate() {
+    for line in lines(public) {
         let fields: Vec<_> = line.split(|b| *b == b':').collect();
         let [name, field, uid, gid, comment, home, shell] = fields[..] else {
             // It was no record before, and an edit adds none.
@@ -201,12 +204,8 @@ fn merge(
             // As in passwd(5), a password there counts before the other.
             row[1] = field;
         }
-        // An account with a new name is where the old one was, and that has gone.
-        let renamed = || {
-            let entry = old.get(at)?.1.as_ref()?;
-            (!names.contains(entry.fields[0])).then_some(at)
-        };
-        let before = own.get_mut(name).and_then(Vec::pop).or_else(renamed);
+        let known_as = renames.iter().find(|(_, new)| new == name).map_or(name, |(old, _)| old);
+        let before = own.get_mut(known_as).and_then(Vec::pop);
         let before = before.and_then(|at| old[at].1.as_ref());
         let known = before.map(|entry| entry.secret(now));
         let same = |n: usize| known.as_ref().is_some_and(|known| known[n] == row[n]);
@@ -323,7 +322,7 @@ pub(crate) fn part(root: &Path, name: &str) -> Result<Option<Vec<u8>>> {
 pub type Change = (&'static str, u32, Vec<u8>, Vec<u8>);
 /// What to write for a set of changes. On FreeBSD, those of passwd(5) and shadow(5) are
 /// one of master.passwd.
-pub fn changes(root: &Path, writes: &[Change]) -> Result<Vec<Change>> {
+pub fn changes(root: &Path, writes: &[Change], renames: &[Rename]) -> Result<Vec<Change>> {
     if !used(root) {
         return Ok(writes.to_vec());
     }
@@ -342,7 +341,7 @@ pub fn changes(root: &Path, writes: &[Change]) -> Result<Vec<Change>> {
         }
         let [public, secret] = parts.map(|(write, now)| write.map_or(now, |write| &write.2));
         let lifetime = |class: &[u8]| bu_sys::accounts::class::seconds(class, "passwordtime");
-        let merged = merge(&master, public, secret, edited(), &lifetime)?;
+        let merged = merge(&master, [public, secret], renames, edited(), &lifetime)?;
         all.push((NAME, MODE, merged, master));
     }
     for (name, mode, new, old) in writes {
@@ -355,12 +354,49 @@ pub fn changes(root: &Path, writes: &[Change]) -> Result<Vec<Change>> {
     Ok(all)
 }
 
-/// Put a staged master.passwd in its place, and make the databases of it from which the
-/// system's own programs read the accounts, and passwd(5). pwd_mkdb(8) does it all, and
+/// The folder under etc in which the databases are made.
+pub(crate) const BUILD: &str = ".account-build";
+
+/// Put a staged master.passwd in its place, and before it the databases from which the
+/// system's own programs read the accounts, and passwd(5). pwd_mkdb(8) makes them, and
 /// takes no file that it finds wrong.
-pub(crate) fn install(etc: &Path, staged: &Path) -> Result<()> {
+///
+/// It leaves no lock on what it installs. So it does that in a folder of ours, and the
+/// new file has our lock before it has its name: another program never finds it free.
+pub(crate) fn install(root: &Path, staged: &Path) -> Result<()> {
+    let build = root.join("etc").join(BUILD);
+    clear(&build)?;
+    DirBuilder::new().mode(0o700).create(&build).map_err(|e| bu_sys::errno::reason(&e))?;
+    let put = make(&build, staged).and_then(|()| {
+        for name in ["spwd.db", "pwd.db", "passwd"] {
+            crate::store::io(crate::store::flush(&crate::store::io(File::open(build.join(name)))?))?;
+            crate::store::io(fs::rename(build.join(name), root.join("etc").join(name)))?;
+        }
+        put_locked(root, &build.join(NAME), NAME)
+    });
+    put.and(clear(&build))
+}
+/// Remove that folder, if a writer that was lost left it.
+pub(crate) fn clear(build: &Path) -> Result<()> {
+    match fs::remove_dir_all(build) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(bu_sys::errno::reason(&e)),
+        _ => Ok(()),
+    }
+}
+/// Give a new file, which nobody else knows yet, our lock and then its name under etc.
+pub(crate) fn put_locked(root: &Path, new: &Path, name: &str) -> Result<()> {
+    use crate::store::io;
+    let file = io(File::open(new))?;
+    io(bu_sys::process::flock(file.as_fd(), EXCLUSIVE_NOW))?;
+    io(crate::store::flush(&file))?;
+    io(fs::rename(new, root.join("etc").join(name)))?;
+    LOCKS.lock().map_err(|_| "account locks poisoned")?.push(file);
+    // This lets go of the old file, and makes sure that the locks are those of the names.
+    lock(root)
+}
+fn make(build: &Path, staged: &Path) -> Result<()> {
     let mut command = Command::new("/usr/sbin/pwd_mkdb");
-    command.arg("-p").arg("-d").arg(etc).arg(staged);
+    command.arg("-p").arg("-d").arg(build).arg(staged);
     command.env_clear().env("PATH", "/usr/sbin:/usr/bin:/sbin:/bin").current_dir("/");
     // A key that ends this program must not end that one halfway.
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
@@ -375,10 +411,12 @@ pub(crate) fn install(etc: &Path, staged: &Path) -> Result<()> {
 }
 
 /// The locks of the system's own programs, flock(2) of master.passwd and group. They are
-/// those of the files by these names now, so a new file needs a new one.
+/// those of the files by these names now, and a new file has its own before its name.
 static LOCKS: Mutex<Vec<File>> = Mutex::new(Vec::new());
 /// How long to wait for another program. vipw(8) has the lock for as long as its editor.
 const PATIENCE: Duration = Duration::from_secs(5);
+/// LOCK_EX and LOCK_NB.
+const EXCLUSIVE_NOW: i32 = 2 | 4;
 
 /// Take both. One that this process already has stays, unless its file has gone.
 pub(crate) fn lock(root: &Path) -> Result<()> {
@@ -408,7 +446,6 @@ pub(crate) fn unlock() {
     }
 }
 fn lock_file(path: &Path) -> Result<File> {
-    const EXCLUSIVE_NOW: i32 = 2 | 4;
     let failed = |e: std::io::Error| format!("{}: {}", path.display(), bu_sys::errno::reason(&e));
     let mut waited = Duration::ZERO;
     loop {
@@ -447,11 +484,16 @@ cid:$6$salt$cid:1003:1003:dialer:1728100000:1:Cid:/home/cid:/bin/sh\n";
     }
     /// What a change of the two views makes of the file.
     fn edit(change: impl Fn(&mut String, &mut String)) -> Result<String> {
+        edit_named(&[], change)
+    }
+    fn edit_named(renames: &[(&str, &str)], change: impl Fn(&mut String, &mut String)) -> Result<String> {
         let [public, secret] = view(MASTER, NOW).map(|bytes| text(&bytes).to_owned());
         let (mut new, mut hidden) = (public, secret);
         change(&mut new, &mut hidden);
         let lifetime = |class: &[u8]| (class == b"staff").then_some(90 * DAY);
-        merge(MASTER, new.as_bytes(), hidden.as_bytes(), NOW, &lifetime).map(|bytes| text(&bytes).to_owned())
+        let renames: Vec<_> = renames.iter().map(|(old, new)| (old.as_bytes().into(), new.as_bytes().into())).collect();
+        let merged = merge(MASTER, [new.as_bytes(), hidden.as_bytes()], &renames, NOW, &lifetime);
+        merged.map(|bytes| text(&bytes).to_owned())
     }
     fn line<'a>(all: &'a str, name: &str) -> &'a str {
         all.lines().find(|line| line.starts_with(&format!("{name}:"))).unwrap()
@@ -517,11 +559,23 @@ cid:$6$salt$cid:1003:1003:dialer:1728100000:1:Cid:/home/cid:/bin/sh\n";
     }
     #[test]
     fn new_names_and_new_accounts() {
-        let renamed = edit(|public, secret| {
-            set(public, "ann", "eva:x:1001:1001:Ann:/home/ann:/bin/sh");
-            set(secret, "ann", "eva:$6$salt$ann:::::::");
+        // usermod puts the account with the new name at the end.
+        let moved = |all: &mut String, name: &str, new: &str| {
+            let old = format!("{}\n", line(all, name));
+            *all = all.replace(&old, "") + new + "\n";
+        };
+        let renamed = edit_named(&[("ann", "eva")], |public, secret| {
+            moved(public, "ann", "eva:x:1001:1001:Ann:/home/ann:/bin/sh");
+            moved(secret, "ann", "eva:$6$salt$ann:::::::");
         });
         assert_eq!(line(&renamed.unwrap(), "eva"), "eva:$6$salt$ann:1001:1001:staff:0:0:Ann:/home/ann:/bin/sh");
+        let renamed = edit_named(&[("cid", "eva")], |public, secret| {
+            let row = line(secret, "cid").replacen("cid:", "eva:", 1);
+            moved(public, "cid", "eva:x:1003:1003:Cid:/home/cid:/bin/sh");
+            moved(secret, "cid", &row);
+        });
+        let same = "eva:$6$salt$cid:1003:1003:dialer:1728100000:1:Cid:/home/cid:/bin/sh";
+        assert_eq!(line(&renamed.unwrap(), "eva"), same);
         let added = edit(|public, secret| {
             public.push_str("dan:x:1004:1004::/home/dan:/bin/sh\n");
             secret.push_str("dan:!:20000:0:99999:7:::\n");

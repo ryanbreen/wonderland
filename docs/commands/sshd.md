@@ -193,6 +193,9 @@ no-touch-required, verify-required, and tunnel change nothing, because sshd has 
 - **`-u COLUMNS`**\
   With UseDNS yes, record the name of a client in utmp(5) only when it is no longer than this, and its address otherwise. The default, 65, is also the most: with a larger number, as with 0, there are only addresses, and only a pattern makes sshd look up a name.
 
+- **`--only-port=PORT`**\
+  Listen on this port alone. It takes the place of `-p`, of the Port lines, and of the port in a ListenAddress line, whose address stays. So a second server can use the configuration of the first one.
+
 - **`-V`**, **`--version`**\
   Display the program version.
 
@@ -228,11 +231,11 @@ Breenix's sshd takes two more options, which its own tests use. Other systems re
 
 On FreeBSD sshd takes keys and passwords, and it checks accounts and passwords in `/etc/master.passwd`, as [login(1)](login.md) says under [Where it works](#where-it-works). An account that pw(8) has locked, or whose time is over, is refused, with a key too. The class of the user in login.conf(5) sets the limits, the priority, the umask, and the environment, and says when and from where a user can log in. Sessions are recorded in utmpx(5).
 
-There is no PAM there either. The system's own sshd follows `/etc/pam.d/sshd`, and nothing in `/etc/pam.d` or `/etc/login.access` counts here. A second factor that is set there does not hold for this server.
+`The rules in /etc/pam.d/sshd are not applied.` This sshd does not ask PAM, there or elsewhere. FreeBSD's own sshd does, so a second factor or another rule that is set in `/etc/pam.d`, or in `/etc/login.access`, does not hold for this server. sshd says so once at each start. A configuration with UsePAM yes stops the start, because whoever wrote that counts on those rules. Write UsePAM no in its place, and then PasswordAuthentication yes if users log in with passwords. With UsePAM no the message at the start does not come either.
 
 The defaults are those of the system's sshd: PasswordAuthentication is no and KbdInteractiveAuthentication yes, so ssh asks for a password by the second way, PermitRootLogin is no, XAuthLocation is `/usr/local/bin/xauth`, and PidFile is `/var/run/sshd.pid`. sshd reads the same `/etc/ssh/sshd_config`.
 
-The file sshd/rc.d/wonderland\_sshd of Wonderland's sources starts it with rc(8), beside the system's own sshd, on the port 2222. Put it into `/usr/local/etc/rc.d` and set `wonderland_sshd_enable` to YES with sysrc(8). The lines at its top say which other settings there are.
+The file sshd/rc.d/wonderland\_sshd of Wonderland's sources starts it with rc(8), beside the system's own sshd, on the port 2222, also if a ListenAddress line in the configuration has a port. Put it into `/usr/local/etc/rc.d` and set `wonderland_sshd_enable` to YES with sysrc(8). The lines at its top say which other settings there are.
 
 ## Limits
 

@@ -139,6 +139,12 @@ pub fn load<'a>(dir: &Path, suite: &'a Suite) -> Result<BTreeMap<&'a str, Varian
                     variant.golden = Some("x86_64");
                 }
             }
+            // A case that has another end there.
+            (Some("golden"), Some("freebsd"), None) => {
+                if env::consts::OS == "freebsd" {
+                    variant.golden = Some("freebsd");
+                }
+            }
             // Breenix's own test runner reads these.
             (Some("golden"), Some("breenix"), None) => {}
             (Some("breenix-unsupported"), Some(word), None)

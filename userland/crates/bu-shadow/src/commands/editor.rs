@@ -51,13 +51,13 @@ pub(super) fn edit(root: &Path, tool: &str, a: &Args, old: &Db, dir: &Path) -> R
             if !edit.quiet {
                 bu_sys::eprintln!("{tool}: /etc/{} is unchanged", files[0])
             }
-            return Ok(());
+            return Ok(ac::journal::accepted(dir, &files)?);
         };
         match result {
             Ok(db) => {
                 publish(root, old, &db)?;
                 edit.memberships(&db);
-                return Ok(());
+                return Ok(ac::journal::accepted(dir, &files)?);
             }
             Err(why) => {
                 if !edit.ask(&format!("{why}\nEdit again?"))? {
@@ -84,13 +84,14 @@ pub(super) fn edit_master(root: &Path, tool: &str, a: &Args, dir: &Path) -> Resu
             if !edit.quiet {
                 bu_sys::eprintln!("{tool}: /etc/{NAME} is unchanged");
             }
-            return Ok(());
+            return Ok(ac::journal::accepted(dir, &[NAME])?);
         }
         let wrong = match ac::master::looks_wrong(&before, &after) {
             Some(why) => Failure::from(why),
-            None => match replace(root, &[(NAME, MODE, after, before.clone())], &mut ac::journal::no_hook) {
-                Ok(()) => return Ok(()),
-                // The journal is at its end, so there is no second attempt.
+            None => match replace(root, &[(NAME, MODE, after, before.clone())], &[], &mut ac::journal::no_hook) {
+                Ok(()) => return Ok(ac::journal::accepted(dir, &[NAME])?),
+                // The journal is at its end, so there is no second attempt. It keeps what
+                // was edited.
                 Err(why) => return Err(why),
             },
         };
@@ -311,10 +312,10 @@ impl Edit<'_> {
             .mode(0o600)
             .open(self.dir.join(file))
         {
-            Ok(mut f) => f
-                .write_all(bytes)
-                .and_then(|_| f.sync_all())
-                .map_err(ioerr)?,
+            Ok(mut f) => {
+                f.write_all(bytes).and_then(|_| f.sync_all()).map_err(ioerr)?;
+                ac::journal::shown(self.dir, file, bytes)?
+            }
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
             Err(e) => return Err(ioerr(e).into()),
         }

@@ -107,10 +107,8 @@ impl Sums {
             user: r.utime as f64 / r.hz,
             sys: r.stime as f64 / r.hz,
             real: f64::from(r.etime) / r.hz,
-            // Kilobytes in four-kilobyte units, and I/O in ticks, as the
-            // reference keeps them.
-            mem: r.mem as f64 / 4.0,
-            io: r.io as f64 / bu_acct::AHZ,
+            mem: r.mem as f64 / r.mem_unit,
+            io: r.io as f64 / r.io_unit,
             minflt: r.minflt as f64,
             majflt: r.majflt as f64,
             swaps: r.swaps as f64,

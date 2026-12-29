@@ -210,10 +210,7 @@ pub const TABLE: &[Keyword] = &[
         "usepam",
         FLAG,
         there("yes", "no"),
-        Only(
-            &["no"],
-            "there is no PAM, and sshd makes its own account checks",
-        ),
+        Judge(pam),
     ),
     matched(
         "pamservicename",
@@ -723,6 +720,22 @@ impl Keyword {
                 }
             }
         }
+    }
+}
+
+/// Debian's configuration has the line, where it changes little. On FreeBSD, whose own sshd asks
+/// PAM without it, whoever writes it counts on the rules there.
+fn pam(values: &[Vec<u8>]) -> Verdict {
+    if values[0] == b"no" {
+        Verdict::Done
+    } else if cfg!(target_os = "freebsd") {
+        Verdict::Stop(
+            "there is no PAM, and nothing in /etc/pam.d/sshd would count. Write UsePAM no in its place, \
+             and PasswordAuthentication yes if people log in with passwords"
+                .into(),
+        )
+    } else {
+        Verdict::Lacking("there is no PAM, and sshd makes its own account checks")
     }
 }
 

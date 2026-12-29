@@ -281,6 +281,7 @@ tab-separated fields. Case IDs refer to the shared manifest.
 | `x-refused` | `macos-unsupported` | `host lacks the facility` | Only macOS lacks it. `linux-unsupported` and `freebsd-unsupported` work the same way. |
 | `add-gre` | `linux-interface` | `gre0` | The case asks the Linux kernel for a tunnel of this kind, which it has only with this interface in `/proc/net/dev`. Without it the host lacks the facility. |
 | `linux32` | `golden` | `x86_64` | On x86-64, require the capture under `SUITE/hosts/x86_64/golden/` in place of the shared one, with its exit status and its output tree. |
+| `debian-file` | `golden` | `freebsd` | The same on FreeBSD, where the command ends in another way. |
 | `limits` | `golden` | `breenix` | Only Breenix's test runner reads it, which then takes `SUITE/hosts/breenix/golden/`: there a program's start makes calls of its own. |
 | `max` | `breenix-unsupported` | `deadline-scheduling` | Only Breenix's test runner reads it: Breenix lacks this on purpose. The runner counts the case apart, and it refuses a word that it does not know. |
 | `native` | `refused-name` | `macos` | The file system on macOS refuses a name this case needs. |

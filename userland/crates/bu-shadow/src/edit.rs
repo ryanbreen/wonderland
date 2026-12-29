@@ -1158,6 +1158,9 @@ pub(super) fn user(
     change_ranges(db, a, root, user)?;
     membership(db, a, a.get("groups"), user, Some(new))?;
     db.users[i][0] = new.to_vec();
+    if new != user {
+        db.renamed.push((user.to_vec(), new.to_vec()));
+    }
     if let Some(j) = j {
         db.passwords[j][0] = new.to_vec();
     }

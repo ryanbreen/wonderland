@@ -154,6 +154,9 @@ with tempfile.TemporaryDirectory(dir=".") as temp:
     editor.chmod(0o700)
     run("vipw", "-s", editor=editor, success=False)
     assert shadow.read_bytes() == before
+    # What was edited stays.
+    assert (etc / "shadow.edited").read_bytes() == b"bad\n"
+    (etc / "shadow.edited").unlink()
     # The shell reads the value, as the original's does, and its status counts.
     editor.write_text('#!/bin/sh\nprintf "<%s>" "$@" >&2\nexit "$1"\n')
     run("vipw", "-s", editor=f"{editor} 7 'a b'", success=False,

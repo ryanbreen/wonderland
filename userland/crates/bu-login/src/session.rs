@@ -279,6 +279,22 @@ pub fn account_by_uid(root: &Path, uid: u32) -> Option<Account> {
         .and_then(|p| db.account(std::str::from_utf8(p.fields[0]).ok()?))
 }
 
+/// Whether su lets somebody ask to be `target`, before the password. On FreeBSD only
+/// members of wheel, the group 0, may become root, and each account with the number 0 is
+/// root. As with FreeBSD's su, the accounts say who is a member, not the process.
+pub fn may_become(root: &Path, caller: u32, target: &str) -> bool {
+    if !master::used(root) {
+        return true;
+    }
+    let Ok(db) = Database::read_public(root) else {
+        return false;
+    };
+    let entries = |name: &str| db.passwd.lines().filter_map(|l| parse::Passwd::parse(l.as_bytes()))
+        .any(|p| p.uid == 0 && p.fields[0] == name.as_bytes());
+    caller == 0 || !entries(target)
+        || account_by_uid(root, caller).is_some_and(|a| a.gid == 0 || a.groups.contains(&0))
+}
+
 /// The real user's name for a log record, or the number when no account names it.
 pub fn caller_name(root: &Path) -> String {
     let uid = real_uid();
