@@ -396,7 +396,10 @@ impl Say {
             self.close();
             self.flush();
         }
-        direct(bytes);
+        // The client of a daemon does not understand it yet, and the log has it.
+        if crate::guest::get().is_none() {
+            direct(bytes);
+        }
     }
     /// An error that leaves something out: `rsync: [sender] WHAT "NAME" failed: REASON (N)`.
     pub fn lost(&self, role: &str, what: &str, name: Option<&[u8]>, error: &io::Error) {
@@ -426,7 +429,13 @@ impl Say {
     /// A line of the log file, with the time and the number of the process.
     pub fn log(&self, bytes: &[u8]) {
         let Some(log) = self.log.get() else { return };
-        log.lock().unwrap_or_else(std::sync::PoisonError::into_inner).line(bytes);
+        // On a server, every name may be a stranger's.
+        let wild = |b: &u8| self.server && b.is_ascii_control() && *b != b'\n';
+        let mut text = std::borrow::Cow::from(bytes);
+        if bytes.iter().any(wild) {
+            text = bytes.iter().flat_map(|b| if wild(b) { format!("\\#{b:03o}").into_bytes() } else { vec![*b] }).collect::<Vec<_>>().into();
+        }
+        log.lock().unwrap_or_else(std::sync::PoisonError::into_inner).line(&text);
     }
     /// The status when all else went well.
     pub fn status(&self) -> u8 {
