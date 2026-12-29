@@ -114,7 +114,10 @@ pub(super) struct Pane {
     /// The first one is the rare thing that most cells have: nothing.
     rares: Vec<Rare>,
     places: BTreeMap<Rare, u16>,
-    links: Vec<(Vec<u8>, Vec<u8>)>,
+    /// The names and the addresses of links, of which the oldest go, and how many went already.
+    links: VecDeque<(Vec<u8>, Vec<u8>)>,
+    links_gone: u32,
+    link_bytes: usize,
     link_places: BTreeMap<(Vec<u8>, Vec<u8>), u32>,
     /// The colors of text and background that the program set (OSC 10 and 11), and those outside.
     pub colors: [Option<Color>; 2],
@@ -152,13 +155,15 @@ impl Rows {
     }
 }
 
-/// Links that a pane keeps apart. Past that, text has none.
+/// So many links a pane knows, and so many bytes of them. Text with an older one has none.
 const LINKS: usize = 20_000;
+const LINK_BYTES: usize = 1 << 24;
 
 impl Pane {
     pub fn new() -> Self {
         Self {
-            left: Rows::default(), notices: Vec::new(), rares: vec![Rare::default()], places: BTreeMap::new(), links: Vec::new(), link_places: BTreeMap::new(),
+            left: Rows::default(), notices: Vec::new(), rares: vec![Rare::default()], places: BTreeMap::new(), links: VecDeque::new(), links_gone: 0,
+            link_bytes: 0, link_places: BTreeMap::new(),
             colors: [None; 2], outside: [None; 2], alternate_allowed: true, keeps_cleared: true, key_mode: 0, is_screen: false, erases_plain: false,
         }
     }
@@ -177,6 +182,21 @@ impl Pane {
     pub fn rare(&self, cell: &Cell) -> Rare {
         let rare = self.rares.get(usize::from(cell.more)).copied().unwrap_or_default();
         if cell.flags & MARKED != 0 { rare } else { Rare { marks: ['\0'; MARKS], ..rare } }
+    }
+
+    fn new_link(&mut self, link: (Vec<u8>, Vec<u8>)) -> u32 {
+        let Some(place) = self.links_gone.checked_add(self.links.len() as u32 + 1) else { return 0 };
+        self.link_bytes += link.0.len() + link.1.len();
+        // Text without a name for its link has one of its own, and so nobody looks for that.
+        if !link.0.is_empty() { self.link_places.insert(link.clone(), place); }
+        self.links.push_back(link);
+        while self.links.len() > LINKS || self.link_bytes > LINK_BYTES {
+            let Some(oldest) = self.links.pop_front() else { break };
+            self.link_bytes -= oldest.0.len() + oldest.1.len();
+            self.links_gone += 1;
+            if !oldest.0.is_empty() { self.link_places.remove(&oldest); }
+        }
+        place
     }
 
     pub fn place(&mut self, rare: Rare) -> u16 {
@@ -262,7 +282,8 @@ impl TermEmu {
     pub fn rare(&self, cell: &Cell) -> Rare { self.pane.as_ref().map_or(Rare::default(), |pane| pane.rare(cell)) }
     /// The name and the address of a link.
     pub fn link(&self, number: u32) -> Option<(&[u8], &[u8])> {
-        let (name, address) = self.pane.as_ref()?.links.get((number as usize).checked_sub(1)?)?;
+        let pane = self.pane.as_ref()?;
+        let (name, address) = pane.links.get(number.checked_sub(pane.links_gone)?.checked_sub(1)? as usize)?;
         Some((name, address))
     }
 
@@ -272,6 +293,10 @@ impl TermEmu {
     pub fn changed_color(&self, index: u8) -> Option<Color> {
         self.palette.as_ref().map(|palette| palette[usize::from(index)]).filter(|&color| color != Self::indexed_color(index))
     }
+
+    pub fn has_changed_colors(&self) -> bool { self.palette.is_some() }
+    /// How many rare looks there were. While that grows, equal cells look the same as before.
+    pub fn rare_count(&self) -> usize { self.pane.as_ref().map_or(0, |pane| pane.rares.len()) }
 
     /// A row of the screen.
     pub fn row(&self, y: usize) -> &[Cell] { &self.cells[y * self.cols..(y + 1) * self.cols] }
@@ -289,7 +314,11 @@ impl TermEmu {
     pub fn scroll_rows(&self) -> (usize, usize) { (self.scroll_top, self.scroll_bottom) }
     pub fn tab_stops(&self) -> impl Iterator<Item = usize> + '_ { (0..self.cols).filter(|&x| self.tab_stops[x]) }
     /// Whether a sequence or a character has begun and not ended.
-    pub fn is_midway(&self) -> bool { self.utf8_len != 0 || !matches!(self.parser, Parser::Text) }
+    pub fn is_midway(&self) -> bool { self.utf8_len != 0 || self.is_in_sequence() }
+    pub fn is_in_sequence(&self) -> bool { !matches!(self.parser, Parser::Text) }
+    /// Where in the last bytes the sequence began that `is_in_sequence` is about. Nothing says that it
+    /// began before them.
+    pub fn sequence_start(&self) -> Option<usize> { self.sequence_at.filter(|_| self.is_in_sequence()) }
 
     pub fn main(&self) -> Main<'_> {
         match &self.main_screen {
@@ -380,7 +409,9 @@ impl TermEmu {
     /// Take the links from all text on the screens, and forget where they lead.
     pub fn forget_links(&mut self) {
         let Some(pane) = &mut self.pane else { return };
-        (pane.links, pane.link_places) = (Vec::new(), BTreeMap::new());
+        // What the owner keeps can have the old numbers.
+        pane.links_gone = pane.links_gone.saturating_add(pane.links.len() as u32);
+        (pane.links, pane.link_bytes, pane.link_places) = (VecDeque::new(), 0, BTreeMap::new());
         for rare in &mut pane.rares { rare.link = 0; }
         // Two that differed in their link alone keep their places.
         pane.places = pane.rares.iter().enumerate().rev().map(|(place, &rare)| (rare, place as u16)).collect();
@@ -397,15 +428,8 @@ impl TermEmu {
         self.pen.rare.link = if address.is_empty() { 0 } else {
             let key = (name.to_vec(), address.to_vec());
             match pane.link_places.get(&key) {
-                // Text without a name for its link has one of its own.
-                Some(&place) if !name.is_empty() => place,
-                _ if pane.links.len() == LINKS => 0,
-                _ => {
-                    pane.links.push(key.clone());
-                    let place = pane.links.len() as u32;
-                    pane.link_places.insert(key, place);
-                    place
-                }
+                Some(&place) => place,
+                None => pane.new_link(key),
             }
         };
         self.settle_pen();

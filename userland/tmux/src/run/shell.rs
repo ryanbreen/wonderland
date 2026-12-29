@@ -41,6 +41,7 @@ impl Server {
         };
         let behind = command.has('b');
         let mut state = if command.has('C') && command.has('t') { state.at(target) } else { state.clone() };
+        state.typed &= !behind;
         let text = command.arg(0).map(|text| if matches!(command.args[0], Arg::List(_)) { text } else if command.has('C') { self.told_as_commands(&state, target, &text) } else { self.told_for(&state, target, &text) });
         if text.is_none() && delay.is_none() { return Ok(Flow::Next); }
         let shown = if given || behind { target.pane } else { None };
@@ -60,6 +61,10 @@ impl Server {
         let Later { command, own, pane, folder, token, state } = later;
         let finished = |server: &mut Self| if let Some(token) = *token { server.resume(token); };
         let Some(command) = command else { return finished(self) };
+        if let Some(message) = self.demoted(state) {
+            self.tell_error(state, message);
+            return finished(self);
+        }
         if *own {
             match self.parse(command) {
                 Ok(list) => if token.is_some() { self.insert(&list, state.clone()); } else { self.append(&list, state.clone()); },
@@ -126,7 +131,7 @@ impl Server {
                 Ok(list) if token.is_some() => self.insert(&list, state),
                 Ok(list) => {
                     let queue = if self.clients.contains_key(&state.queue) { state.queue } else { OWN };
-                    self.append(&list, State { queue, ..state });
+                    self.append(&list, State { queue, typed: false, ..state });
                 }
                 Err(message) => self.tell_error(&state, &message),
             }

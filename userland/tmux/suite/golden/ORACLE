@@ -21,6 +21,21 @@ narrower	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8
 modes	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
 send-keys	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
 respawn	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
+control	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
+control-windows	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
+control-output	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
+control-sizes	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
+control-clients	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
+control-reports	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
+control-terminal	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
+control-waits	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
+control-pipe	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3; manual: the original's server waits until somebody writes to the pipe, and the case never ends
+control-false	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
+control-closes	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
+control-window-size	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
+control-ignore-size	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
+control-detach	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
+mouse-select	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
 pipe-pane	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
 wait-for	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
 environment	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
@@ -48,7 +63,6 @@ unknown	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 
 version	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux --version	tmux 3.5a-3; manual: the version is our own
 short-version	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
 help	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux --help	tmux 3.5a-3; manual: help text is written fresh, never copied, and bcapture refuses help cases
-control	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux -S s -C new-session	tmux 3.5a-3; manual: ours has no control mode
 first	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
 split	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
 window-keys	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
@@ -64,6 +78,7 @@ menu	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmu
 popup	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
 display-panes	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
 mouse	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
+mouse-buttons	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
 menu-low	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
 mouse-copy	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
 styled	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
@@ -84,3 +99,8 @@ detach	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 t
 failed-save	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3; manual: the original deletes the buffer that was not saved
 zoomed-split	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
 menu-value	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3; manual: the original takes the text for a flag and copies nothing
+formats-told	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
+capture-pending	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
+access	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
+logs	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
+customize	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3

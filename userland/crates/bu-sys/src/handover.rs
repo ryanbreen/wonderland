@@ -28,65 +28,27 @@ pub fn give_terminal(command: &mut Command, terminal: File, streams: [bool; 3]) 
     }
 }
 
-/// unix(4) and recv(2): a message can hold open files, SCM_RIGHTS.
 #[cfg(any(target_os = "macos", target_os = "freebsd"))]
 mod socket {
-    use crate::icmp6::{recvmsg, Header, Vector};
+    use crate::passing::{receive_file, send_file};
     use std::{
         fs::File,
         io,
-        os::{fd::AsRawFd, unix::net::UnixStream, unix::process::CommandExt},
+        os::{
+            fd::{AsFd, IntoRawFd},
+            unix::{net::UnixStream, process::CommandExt},
+        },
         process::{Command, Stdio},
-        ptr::null_mut,
     };
 
-    // SAFETY: the signatures follow send(2) and dup(2).
+    // SAFETY: the signature follows dup(2).
     unsafe extern "C" {
-        fn sendmsg(fd: i32, message: *const Header, flags: i32) -> isize;
         fn dup2(from: i32, to: i32) -> i32;
-    }
-
-    /// A cmsghdr of SOL_SOCKET and SCM_RIGHTS with one descriptor, in the words that keep
-    /// it aligned: 12 bytes, 4 of padding on FreeBSD, and the number.
-    type Control = [u64; 3];
-    const NUMBER: usize = if cfg!(target_os = "macos") { 12 } else { 16 };
-    const LENGTH: usize = NUMBER + 4;
-
-    fn control(fd: i32) -> Control {
-        let mut bytes = [0; 24];
-        for (at, word) in [(0, LENGTH as u32), (4, 0xffff), (8, 1), (NUMBER, fd as u32)] {
-            bytes[at..at + 4].copy_from_slice(&word.to_ne_bytes());
-        }
-        let word = |i: usize| u64::from_ne_bytes(std::array::from_fn(|b| bytes[i * 8 + b]));
-        [word(0), word(1), word(2)]
-    }
-
-    /// Call sendmsg(2) or recvmsg(2) with one byte of data and this control data.
-    fn message(control: &mut Control, call: impl FnOnce(*mut Header) -> isize) -> io::Result<()> {
-        let mut byte = [0u8; 1];
-        let mut vector = Vector { base: byte.as_mut_ptr(), len: 1 };
-        let mut header = Header {
-            name: null_mut(),
-            name_len: 0,
-            vectors: &mut vector,
-            vectors_len: 1,
-            control: control.as_mut_ptr(),
-            control_len: LENGTH.next_multiple_of(NUMBER - 8) as u32,
-            flags: 0,
-        };
-        match call(&mut header) {
-            1 => Ok(()),
-            0 => Err(io::ErrorKind::UnexpectedEof.into()),
-            _ => Err(io::Error::last_os_error()),
-        }
     }
 
     pub fn give(command: &mut Command, terminal: File, streams: [bool; 3]) -> io::Result<()> {
         let (sender, receiver) = UnixStream::pair()?;
-        // SAFETY: the header and all that it points at live through the call.
-        message(&mut control(terminal.as_raw_fd()), |header| unsafe {
-            sendmsg(sender.as_raw_fd(), header, 0)
-        })?;
+        send_file(&sender, 0, terminal.as_fd())?;
         // Each stream has a file until the terminal takes its place.
         for (used, set) in streams.into_iter().zip([Command::stdin, Command::stdout, Command::stderr]) {
             if used {
@@ -94,14 +56,11 @@ mod socket {
             }
         }
         let take = move || {
-            let mut held: Control = [0; 3];
-            // SAFETY: as above. The kernel writes at most the length that the header gives.
-            message(&mut held, |header| unsafe { recvmsg(receiver.as_raw_fd(), header, 0) })?;
-            // Both systems keep the low byte first, and 12 is the upper half of a word.
-            let fd = (held[NUMBER / 8] >> (NUMBER % 8 * 8)) as u32 as i32;
-            if held[..2] != control(fd)[..2] {
+            let (_, Some(terminal)) = receive_file(&receiver, &mut [0])? else {
                 return Err(io::ErrorKind::InvalidData.into());
-            }
+            };
+            // It stays open until the child runs its program.
+            let fd = terminal.into_raw_fd();
             for (to, used) in (0..).zip(streams) {
                 // SAFETY: std has opened each standard stream of the child, and nothing in it
                 // owns their numbers.
@@ -109,7 +68,7 @@ mod socket {
                     return Err(io::Error::last_os_error());
                 }
             }
-            crate::launch::inherit(fd, true)
+            Ok(())
         };
         // SAFETY: the callback owns a socket and plain values, and makes only the system calls
         // recvmsg, dup2, and fcntl, which are async-signal-safe. It takes no lock and no memory.

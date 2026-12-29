@@ -3,7 +3,7 @@ use crate::{
     cell::{colour_codes, Colour, Glyph, Look},
     command::Command,
     history,
-    input::keys_of,
+    input::{keys_of, PASTE_ENDS},
     keys::Key,
     model::{Place, Server, Target},
     queue::State,
@@ -111,13 +111,16 @@ impl Server {
                 let separator = match command.value('s') { Some(text) => text::to_bytes(text), None if command.has('r') => b"\n".to_vec(), None => b"\r".to_vec() };
                 let mut out = Vec::with_capacity(data.len() + 12);
                 if marks { out.extend_from_slice(b"\x1b[200~"); }
+                let mut add = |bytes: &[u8]| for &byte in bytes {
+                    out.push(byte);
+                    // The text itself cannot end the paste.
+                    if marks && byte == b'~' && out.ends_with(PASTE_ENDS) { out.truncate(out.len() - PASTE_ENDS.len()); }
+                };
                 for (at, line) in data.split(|&byte| byte == b'\n').enumerate() {
-                    if at > 0 { out.extend_from_slice(&separator); }
-                    out.extend_from_slice(line);
+                    if at > 0 { add(&separator); }
+                    add(line);
                 }
-                // The text itself cannot end the paste.
-                while let Some(at) = marks.then(|| out.windows(6).position(|part| part == b"\x1b[201~")).flatten() { out.drain(at..at + 6); }
-                if marks { out.extend_from_slice(b"\x1b[201~"); }
+                if marks { out.extend_from_slice(PASTE_ENDS); }
                 self.write_pane(id, &out);
             }
         }
@@ -128,9 +131,13 @@ impl Server {
     pub fn capture_pane(&mut self, command: &Command, state: &State) -> Result<(), String> {
         let target = self.target_pane(command.value('t'), state)?;
         let Some(id) = target.pane else { return Err("no current target".to_owned()) };
-        if command.has('P') { return Err("capture-pane -P is not supported".to_owned()); }
         let Some(pane) = self.panes.get(&id) else { return Ok(()) };
         let mut out = String::new();
+        if command.has('P') {
+            let bytes = if command.has('C') { pane.unfinished.iter().map(|&byte| if (b' '..0x7f).contains(&byte) && byte != b'\\' { char::from(byte).to_string() } else { format!("\\{byte:03o}") }).collect::<String>().into_bytes() } else { pane.unfinished.clone() };
+            if command.has('p') { self.print_raw(state, &[&bytes[..], b"\n"].concat()); } else if !bytes.is_empty() { self.add_buffer(command.value('b'), bytes); }
+            return Ok(());
+        }
         if command.has('a') && !pane.vt.alternate_screen() {
             if !command.has('q') { return Err("no alternate screen".to_owned()); }
             out.push('\n');

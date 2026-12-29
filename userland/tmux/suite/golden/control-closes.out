@@ -1,0 +1,87 @@
+%begin T N 0
+%end T N 0
+%session-changed $0 main
+%begin T N 1
+%end T N 1
+%unlinked-window-add @1
+%sessions-changed
+%begin T N 1
+%end T N 1
+%window-add @2
+%begin T N 1
+%end T N 1
+%unlinked-window-close @2
+%begin T N 1
+%end T N 1
+%unlinked-window-close @1
+%sessions-changed
+%begin T N 1
+%end T N 1
+%begin T N 1
+%end T N 1
+%unlinked-window-add @3
+%sessions-changed
+%window-add @4
+%begin T N 1
+%end T N 1
+%window-add @4
+%session-window-changed $2 @4
+%begin T N 1
+%end T N 1
+%session-window-changed $2 @3
+%window-close @4
+%begin T N 1
+%end T N 1
+%window-add @4
+%session-window-changed $2 @4
+%begin T N 1
+%end T N 1
+%unlinked-window-close @4
+%begin T N 1
+%end T N 1
+%session-window-changed $2 @3
+%unlinked-window-close @4
+%begin T N 1
+%end T N 1
+%window-add @5
+%begin T N 1
+%end T N 1
+%window-add @5
+%session-window-changed $2 @5
+%begin T N 1
+%end T N 1
+%unlinked-window-close @5
+%session-window-changed $2 @3
+%unlinked-window-close @5
+%begin T N 1
+%end T N 1
+%window-add @6
+%begin T N 1
+%end T N 1
+%window-add @6
+%session-window-changed $2 @6
+%begin T N 1
+%end T N 1
+%sessions-changed
+%unlinked-window-close @3
+%window-close @6
+%begin T N 1
+%end T N 1
+%unlinked-window-add @7
+%sessions-changed
+%begin T N 1
+%end T N 1
+%unlinked-window-add @6
+%session-window-changed $3 @6
+%unlinked-window-close @6
+%begin T N 1
+%end T N 1
+%unlinked-window-renamed @6 theirs
+%begin T N 1
+%end T N 1
+%window-add @6
+%session-window-changed $0 @6
+%session-window-changed $3 @7
+%window-close @6
+%exit
+status 0

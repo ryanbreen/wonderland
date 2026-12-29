@@ -1,0 +1,12 @@
+%begin T N 0
+%end T N 0
+%session-changed $0 main
+%begin T N 1
+%end T N 1
+%paste-buffer-changed given
+%begin T N 1
+from the pipe
+%end T N 1
+%exit
+status 0
+the server lives

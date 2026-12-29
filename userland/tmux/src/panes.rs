@@ -30,6 +30,9 @@ pub struct Start {
     pub environment: Vec<(String, String)>,
 }
 
+/// How much is kept of an escape sequence that does not end.
+const UNFINISHED: usize = 1 << 20;
+
 pub const HOST_CELL: (usize, usize) = (16, 32);
 
 impl Server {
@@ -51,18 +54,18 @@ impl Server {
         let empty = command.len() == 1 && command[0].is_empty();
         let path = start.path.clone().unwrap_or(own_path);
         let mut pane = Pane {
-            id, window, pid: 0, terminal: None, tty: String::new(), vt: TermEmu::new_pane(size.0, size.1), history: History { limit, ..History::default() },
+            id, window, pid: 0, terminal: None, tty: String::new(), vt: TermEmu::new_pane(size.0, size.1), history: History { limit, ..History::default() }, unfinished: Vec::new(),
             options: Default::default(), path, command: if start.command.is_empty() { Vec::new() } else { command.clone() }, shell, title: self.host.clone(),
             reported_path: String::new(), modes: Vec::new(), search: None, ended: None, dead_since: 0, input_off: false, pipe: None,
-            typed_ahead: Typed::default(), x: 0, y: 0, unseen: false, used: 0, resize_due: false, typed: false, focused: false, empty,
+            typed_ahead: Typed::default(), x: 0, y: 0, unseen: false, used: 0, resize_due: false, typed: false, focused: false, answered: [None; 2], empty,
         };
         if !empty {
             self.launch(&mut pane, session, &command, &start.environment).map_err(|error| format!("create pane failed: {error}"))?;
         }
-        pane.vt.set_outside_colors(self.outside_colors(window));
         if !popup { self.next[2] += 1; }
         self.panes.insert(id, pane);
         self.settle_pane(id);
+        self.settle_colors(id);
         Ok(id)
     }
 
@@ -94,6 +97,7 @@ impl Server {
         let (master, pid, tty) = bu_mux::program::start(child, &winsize(w, h), true, None).map_err(failed)?;
         pane.typed_ahead.join(&master, &mut self.poller, PANE | u64::from(pane.id)).map_err(failed)?;
         (pane.pid, pane.tty) = (pid, tty);
+        log!("pane {} runs {command:?} with {}: process {pid} at {}, {w} by {h}, folder {folder}", pane.id, pane.shell, pane.tty);
         pane.terminal = Some(master);
         Ok(())
     }
@@ -121,6 +125,7 @@ impl Server {
         let window = pane.window;
         self.panes.insert(id, pane);
         self.settle_pane(id);
+        self.settle_colors(id);
         self.redraw_window(window);
         result.map_err(|error| format!("respawn pane failed: {error}"))
     }
@@ -143,10 +148,17 @@ impl Server {
     }
 
     /// The colors of the terminals that show a window, for programs that ask.
-    pub fn outside_colors(&self, window: u32) -> [Option<libvt::Color>; 2] {
+    fn outside_colors(&self, window: u32) -> [Option<libvt::Color>; 2] {
         let sessions = self.links_of(window);
         let shows = |client: &&crate::client::Client| client.session.is_some_and(|id| sessions.iter().any(|&(own, _)| own == id));
         self.clients.values().filter(shows).map(|client| client.terminal.outside).find(|colors| colors[0].is_some()).unwrap_or_default()
+    }
+
+    /// Tell a pane which colors its program hears of.
+    pub fn settle_colors(&mut self, id: u32) {
+        let Some(window) = self.panes.get(&id).map(|pane| pane.window) else { return };
+        let outside = self.outside_colors(window);
+        if let Some(pane) = self.panes.get_mut(&id) { pane.vt.set_outside_colors([pane.answered[0].or(outside[0]), pane.answered[1].or(outside[1])]); }
     }
 
     /// Text for the program in a pane.
@@ -180,12 +192,18 @@ impl Server {
 
     /// Show text in a pane, as if its program wrote it.
     pub fn feed_pane(&mut self, id: u32, bytes: &[u8]) {
+        log!("pane {id} writes {}", crate::log::Start(bytes));
         let Some(pane) = self.panes.get_mut(&id) else { return };
         let window = pane.window;
+        self.output_for_controls(id, bytes);
+        let Some(pane) = self.panes.get_mut(&id) else { return };
         // A few bytes clear a whole screen, which goes to the history. So the history takes them often.
         for part in bytes.chunks(512) {
             pane.vt.feed(part);
             pane.history.drain(&mut pane.vt);
+            let start = pane.vt.sequence_start();
+            if start.is_some() || !pane.vt.is_in_sequence() { pane.unfinished.clear(); }
+            if pane.vt.is_in_sequence() && pane.unfinished.len() < UNFINISHED { pane.unfinished.extend_from_slice(&part[start.unwrap_or(0)..]); }
         }
         let replies: Vec<u8> = pane.vt.replies.drain(..).collect();
         let mut notices = pane.vt.notices();
@@ -213,9 +231,9 @@ impl Server {
         if shown {
             for client in self.clients.values_mut() {
                 if client.session.and_then(|id| self.sessions.get(&id)).and_then(|session| session.window()) != Some(window) { continue; }
-                (client.dirty, seen) = (true, true);
+                (client.has_output, seen) = (true, true);
                 // The echo of a key is not held back by what another pane writes.
-                if typed { (client.busy, client.draw_due) = (false, false); }
+                if typed { (client.busy, client.draw_due) = (0, false); }
             }
         }
         if let Some(pane) = self.panes.get_mut(&id) { pane.unseen = !seen || !pane.modes.is_empty(); }
@@ -293,6 +311,7 @@ impl Server {
         let place = self.place_of_pane(id);
         let Some(pane) = self.panes.get(&id).filter(|pane| pane.terminal.is_some()) else { return };
         let end = pane.ended.unwrap_or(End::Unknown);
+        log!("the program of pane {id} ended: {end:?}");
         let keeps = match self.text(place, "remain-on-exit") { "on" => true, "failed" => end != End::Status(0), _ => false };
         let target = self.target_with(id).unwrap_or_default();
         let Some(mut pane) = self.panes.remove(&id) else { return };
@@ -324,7 +343,7 @@ impl Server {
         let Some(window) = self.panes.get(&id).map(|pane| pane.window) else { return };
         let is_last = self.windows.get(&window).is_none_or(|window| window.panes.len() <= 1);
         if is_last { return self.kill_window(window); }
-        self.take_pane(id);
+        self.take_pane(id, false);
         self.drop_pane(id);
     }
 
@@ -336,8 +355,8 @@ impl Server {
         if self.marked.is_some_and(|marked| marked.pane == Some(id)) { self.marked = None; }
     }
 
-    /// Take a pane out of its window, which has others.
-    pub fn take_pane(&mut self, id: u32) {
+    /// Take a pane out of its window, which has others. Whether it `moves` or ends decides which of the two hooks is first.
+    pub fn take_pane(&mut self, id: u32, moves: bool) {
         let Some(window) = self.panes.get(&id).map(|pane| pane.window) else { return };
         self.unzoom(window);
         let Some(own) = self.windows.get_mut(&window) else { return };
@@ -345,15 +364,18 @@ impl Server {
         own.panes.retain(|&pane| pane != id);
         own.last.retain(|&pane| pane != id);
         own.layout.remove(id);
-        if own.active == id {
+        let was_active = own.active == id;
+        if was_active {
             let next = own.last.pop().unwrap_or_else(|| own.panes[at.saturating_sub(1).min(own.panes.len() - 1)]);
             own.active = next;
             self.used_pane(next);
             self.focus_changed(window);
-            if let Some((session, _)) = self.home_of(window) { let target = self.target_of(session); self.notify("window-pane-changed", target); }
         }
         self.fit(window);
+        let active = self.windows.get(&window).map(|own| own.active).filter(|_| was_active).and_then(|pane| self.target_with(pane));
+        if let Some(target) = active.filter(|_| moves) { self.notify("window-pane-changed", target); }
         self.layout_changed(window);
+        if let Some(target) = active.filter(|_| !moves) { self.notify("window-pane-changed", target); }
     }
 
     pub fn used_pane(&mut self, id: u32) {
@@ -493,7 +515,6 @@ impl Server {
         own.panes.insert(at, id);
         if let Some(pane) = self.panes.get_mut(&id) { pane.window = window; }
         self.fit(window);
-        self.layout_changed(window);
     }
 
     /// The group in front of a pane's terminal.
@@ -577,7 +598,7 @@ impl Server {
             let pane = self.windows.get(&window).map(|window| window.active);
             self.notify(hook, Target { session: Some(id), index: Some(index), window: Some(window), pane });
             if !does { continue; }
-            let clients: Vec<u32> = self.attached(id).filter(|client| !client.control).map(|client| client.id).collect();
+            let clients: Vec<u32> = self.attached(id).filter(|client| client.control.is_none()).map(|client| client.id).collect();
             for client in clients {
                 if visual != "on" { if let Some(client) = self.clients.get_mut(&client) { (client.rings, client.dirty) = (true, true); } }
                 if visual != "off" {

@@ -135,6 +135,7 @@ impl Session {
     pub fn windows_key(&mut self, id: Id, typed: &[u8]) -> usize {
         self.dirty(id);
         let Some(display) = self.displays.get_mut(&id) else { return 1 };
+        let user = display.user;
         let region = display.region_mut();
         let height = region.h;
         let Some(Over::Windows(mut list)) = region.over.pop() else { return 1 };
@@ -149,7 +150,7 @@ impl Session {
         if list.typing {
             let part = text::from_bytes(&typed[..match typed[0] { 0xc2..=0xdf => 2, 0xe0..=0xef => 3, 0xf0..=0xf4 => 4, _ => 1 }.min(typed.len())]);
             match typed[0] {
-                b'\r' | b'\n' => { list.typing = false; at = self.found(&all, &list.wanted, (at + all.len()).saturating_sub(1), true).unwrap_or(at); }
+                b'\r' | b'\n' => { list.typing = false; at = self.found(user, &all, &list.wanted, (at + all.len()).saturating_sub(1), true).unwrap_or(at); }
                 27 | 7 => list.typing = false,
                 8 | 127 => { list.wanted.pop(); }
                 0..32 => {}
@@ -184,7 +185,7 @@ impl Session {
                         at = of(&list.digits).unwrap_or_else(|| { list.digits = char::from(key).to_string(); of(&list.digits).unwrap_or(at) });
                     }
                     b'/' => { list.typing = true; list.wanted.clear(); }
-                    b'n' | b'N' => at = self.found(&all, &list.wanted, at, key == b'n').unwrap_or(at),
+                    b'n' | b'N' => at = self.found(user, &all, &list.wanted, at, key == b'n').unwrap_or(at),
                     b'm' => list.latest = !list.latest,
                     b'g' => list.nested = !list.nested,
                     b'a' => { (list.nested, list.group) = (true, None); }
@@ -210,16 +211,16 @@ impl Session {
         if stays { if let Some(display) = self.displays.get_mut(&id) { display.region_mut().over.push(Over::Windows(list)); } }
         if let Some(window) = enters { self.show_window(id, window); }
         if let Some(action) = then {
-            let what = self.window(chosen).map_or(String::new(), |window| format!("Really kill window {} ({}) [y/n]", window.number, window.title));
+            let what = self.window(chosen).map_or(String::new(), |window| format!("Really kill window {} ({}) [y/n]", window.number, self.title_for(user, window)));
             self.ask(id, &what, Ask::Sure(action, chosen), "");
         }
         length
     }
 
-    fn found(&self, all: &[(Choice, usize)], wanted: &str, from: usize, forward: bool) -> Option<usize> {
+    fn found(&self, user: usize, all: &[(Choice, usize)], wanted: &str, from: usize, forward: bool) -> Option<usize> {
         let count = all.len();
         (1..=count).map(|by| if forward { (from + by) % count } else { (from + count - by % count) % count })
-            .find(|&at| self.window(all[at].0).is_some_and(|window| window.title.to_lowercase().contains(&wanted.to_lowercase())))
+            .find(|&at| self.window(all[at].0).is_some_and(|window| self.title_for(user, window).to_lowercase().contains(&wanted.to_lowercase())))
     }
 
     pub fn show_displays(&mut self, id: Id) {
@@ -231,7 +232,7 @@ impl Session {
         display.dirty = true;
     }
 
-    pub fn draw_displays(&self, list: &Displays, w: usize, h: usize) -> (Vec<Vec<Glyph>>, Option<usize>) {
+    pub fn draw_displays(&self, user: usize, list: &Displays, w: usize, h: usize) -> (Vec<Vec<Glyph>>, Option<usize>) {
         let room = h.saturating_sub(4).max(1);
         let at = list.at.min(self.displays.len().saturating_sub(1));
         let top = scrolled(list.top, at, room);
@@ -240,7 +241,7 @@ impl Session {
         ].iter().map(|line| format::glyphs(line, Default::default())).collect();
         for (number, display) in self.displays.values().rev().enumerate().skip(top).take(room) {
             let window = self.window(display.window());
-            let name = window.map_or(" -".to_owned(), |window| format!("{:>2}({})", window.number, text::first_columns(&window.title, 10)));
+            let name = window.map_or(" -".to_owned(), |window| format!("{:>2}({})", window.number, text::first_columns(self.title_for(user, window), 10)));
             let line = format!(" {:<10} {:>3}x{:<3} {:>10}@{:<16}{} {name:<14} {}", text::first_columns(&display.term, 10), display.w, display.h, self.users[display.user].name, text::first_columns(&display.tty, 16),
                 "nb", self.permissions(display.user, display.window()));
             rows.push(format::glyphs(&line, if number == at { format::STANDOUT } else { Default::default() }));

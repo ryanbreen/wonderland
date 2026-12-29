@@ -1,0 +1,14 @@
+{
+  "entries": [
+    {
+      "path": "conf",
+      "kind": "file",
+      "text": "set -g status-right \"\"\nset -g default-command \"exec cat\"\nset -g assume-paste-time 0\nset -wg automatic-rename off\n"
+    },
+    {
+      "path": "run",
+      "kind": "file",
+      "text": "# Who else may come in.\nunset TMUX TMUX_PANE\nt() { echo \"\\$ $*\"; tmux -S s \"$@\" 2>&1; echo \"status $?\"; }\nt server-access\nt server-access -a nobody\nt server-access -a nobody\nt server-access -r nobody\ntmux -S s server-access -l | grep nobody\nt server-access -w nobody\ntmux -S s server-access -l | grep nobody\nt server-access -d nobody\ntmux -S s server-access -l | grep nobody\nt server-access -d nobody\nt server-access -r nobody\nt server-access -a root\nt server-access -d root\nt server-access -a no-such-user\nt server-access -ad nobody\nt server-access -rw nobody\n"
+    }
+  ]
+}

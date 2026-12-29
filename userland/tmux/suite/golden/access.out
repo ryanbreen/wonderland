@@ -1,0 +1,36 @@
+$ server-access
+missing user argument
+status 1
+$ server-access -a nobody
+status 0
+$ server-access -a nobody
+user nobody is already added
+status 1
+$ server-access -r nobody
+status 0
+nobody (R)
+$ server-access -w nobody
+status 0
+nobody (W)
+$ server-access -d nobody
+status 0
+$ server-access -d nobody
+user nobody not found
+status 1
+$ server-access -r nobody
+status 0
+$ server-access -a root
+root owns the server, can't change access
+status 1
+$ server-access -d root
+root owns the server, can't change access
+status 1
+$ server-access -a no-such-user
+unknown user: no-such-user
+status 1
+$ server-access -ad nobody
+-a and -d cannot be used together
+status 1
+$ server-access -rw nobody
+-r and -w cannot be used together
+status 1

@@ -1,0 +1,14 @@
+{
+  "entries": [
+    {
+      "path": "conf",
+      "kind": "file",
+      "text": "set -g status-right \"\"\nset -g default-command \"exec cat\"\nset -g assume-paste-time 0\nset -wg automatic-rename off\n"
+    },
+    {
+      "path": "run",
+      "kind": "file",
+      "text": "# Each format, with how it was worked out.\nunset TMUX TMUX_PANE\ntmux -S s set-option -g @o 'x#{pane_index}'\ntold() { for f; do echo \"== $f\"; tmux -S s display-message -t main:one -v -p \"$f\"; done; }\ntold 'plain #S' '#{?window_active,#{session_name},no} #W x#{=3:pane_id}' '#{l:x#,y} #{@none} #{==:a,b}' '#{e|+|:1,2} #{m:a*,abc} #{s/a/b/:session_name}' \\\n  '#{W:#I,=#I} #{P:#P }' '#{E:@o}#{@o}' '#{p6:session_name}|#{=2:session_name}' '#{||:1,0}#{&&:1,0}#{<:a,b}' '#{?none,a,b}' '#{unclosed'\n"
+    }
+  ]
+}

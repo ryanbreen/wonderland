@@ -96,6 +96,23 @@ fn a_title_does_not_end_the_server() {
     assert!(own.session.expand(place, "%h").0.len() <= 1 << 16);
 }
 
+/// A display whose frames are made of the rows that changed has what one has that is drawn whole each time.
+#[test]
+fn some_rows_make_a_whole_frame() {
+    let mut own = Tried::ready("rows");
+    own.session.settings.hard = crate::model::Hard::Ignore;
+    let (quick, whole) = (own.attach((80, 24)), own.attach((80, 24)));
+    let window = own.window();
+    for text in ["one\r\n", "two\x1b[31m red\r\n\n\n", "\x1b[5;9r\x1b[9H\n\n", "\x1b[r\x1b[24H\n\n\n", "\x1b[HA\x1b[24HZ", "\x1b[4:3m\u{8a9e}e\u{301}", "\x1b[?5hx", "\x1b[?5l\x1b[3L", "\x1b[H\x1bM\x1bM\x1b[2;3H", "\x1b[2J", "end"] {
+        own.session.feed_window(window, text.as_bytes());
+        own.display(whole).seen = None;
+        own.draw();
+        assert!(own.display(quick).seen.is_some());
+        assert!(own.session.displays[&quick].shown == own.session.displays[&whole].shown, "{text:?}");
+        assert!(own.session.displays[&quick].shown.as_ref().is_some_and(|shown| shown.cells == own.session.displays[&quick].spare), "{text:?}");
+    }
+}
+
 #[test]
 fn a_program_only_writes_text() {
     let mut own = Tried::ready("text");
@@ -533,4 +550,84 @@ fn a_log_goes_on_in_its_order() {
     let mut bytes = [0; 7];
     pipe.read_exact(&mut bytes).unwrap();
     assert_eq!(&bytes, b"one two");
+}
+
+/// A session with a window that has a text, a title of its program, and a second user at a display.
+fn shared(name: &str) -> (Tried, Id, Id, Id) {
+    let mut own = Tried::ready(name);
+    let (owner, guest) = (own.attach((80, 24)), own.attach((80, 24)));
+    own.command(owner, "acladd guest");
+    own.display(guest).user = 1;
+    let window = own.window();
+    own.command(owner, "title given");
+    own.session.feed_window(window, b"\x1bksecret-title\x1b\\secret-text\x1b[?1000h");
+    (own, owner, guest, window)
+}
+
+fn picture(own: &mut Tried, id: Id) -> String {
+    own.draw();
+    crate::format::plain(&own.session.displays[&id].shown.as_ref().unwrap().cells)
+}
+
+#[test]
+fn who_may_not_read_sees_nothing_of_a_window() {
+    let (mut own, owner, guest, window) = shared("read");
+    let saved = own.folder.join("saved");
+    own.session.settings.hard_string = "%t %w %h".to_owned();
+    own.command(owner, "hstatus secret-status");
+    assert!(picture(&mut own, guest).contains("secret-text"));
+    // The right goes while the user looks back in copy mode, too.
+    own.command(guest, "copy");
+    assert!(own.session.displays[&guest].region().copies());
+    own.command(owner, "aclchg guest -r 0");
+    assert!(!own.session.displays[&guest].region().copies());
+    let look = |own: &mut Tried, what: &str| {
+        let text = picture(own, guest);
+        assert!(!text.contains("secret"), "{what}: {text}");
+        text
+    };
+    assert!(look(&mut own, "a window").contains("window 0: read permission denied (user guest)"));
+    assert_eq!(own.session.displays[&guest].mouse_now, 0);
+    for command in ["copy", "history", &format!("hardcopy {}", saved.display()), &format!("logfile {}", saved.display()), "log on", "title", "number", "info", "select 0", "windowlist", "displays"] {
+        own.command(guest, command);
+        look(&mut own, command);
+        own.command(guest, "echo -");
+        own.display(guest).region_mut().over.clear();
+    }
+    assert!(!saved.exists());
+    // What the program says to those who look at it, at another window that is made later, and in a list.
+    own.session.feed_window(window, b"\x1b^secret-message\x1b\\ secret-more");
+    look(&mut own, "a message");
+    own.command(guest, "screen cat");
+    own.command(guest, "select 0");
+    assert!(look(&mut own, "a switch").contains("select: permission denied (user guest)"));
+    // However it comes to that window, as a new display does.
+    own.session.show_window(guest, Some(window));
+    assert!(look(&mut own, "a new display").contains("window 0: read permission denied (user guest)"));
+    // The owner sees all, and so does the other one with the right.
+    assert!(picture(&mut own, owner).contains("secret-more"));
+    own.command(owner, "aclchg guest +r 0");
+    assert!(picture(&mut own, guest).contains("secret-more"));
+    // The right can be that of a group, which it leaves.
+    own.command(owner, "acladd leader");
+    own.command(owner, "aclchg guest -r 0");
+    own.command(owner, "aclgrp guest leader");
+    assert!(picture(&mut own, guest).contains("secret-more"));
+    own.command(owner, "aclgrp guest none");
+    look(&mut own, "a group");
+}
+
+#[test]
+fn an_ended_window_takes_keys_only_from_who_may_type() {
+    let (mut own, owner, guest, window) = shared("ended-guest");
+    own.command(owner, "zombie kr");
+    own.session.windows.get_mut(&window).unwrap().ended = None;
+    own.session.program_ended(window);
+    own.command(owner, "aclchg guest -w 0");
+    for key in [b"r", b"k"] {
+        own.session.type_to_window(guest, Some(window), key);
+        assert!(own.session.windows.get(&window).is_some_and(|window| window.is_zombie), "{key:?}");
+    }
+    own.session.type_to_window(owner, Some(window), b"r");
+    assert!(own.session.windows.get(&window).is_some_and(|window| !window.is_zombie));
 }

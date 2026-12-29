@@ -13,7 +13,15 @@ use crate::{
     terminal::Screen,
     text,
 };
-use std::time::Duration;
+use std::{
+    fs,
+    hash::{BuildHasher, RandomState},
+    io::{self, Write},
+    os::unix::fs::OpenOptionsExt,
+    path::{Path, PathBuf},
+    rc::Rc,
+    time::Duration,
+};
 
 /// The window number of the program in a popup, which is in no window.
 pub const NOWHERE: u32 = u32::MAX;
@@ -64,6 +72,9 @@ pub struct Menu {
     pub token: Option<u64>,
 }
 
+/// The file that an editor has, and the buffer that the text comes from: its name then, and that text.
+pub struct Edits { path: PathBuf, name: String, before: Rc<Vec<u8>> }
+
 pub struct Popup {
     pub frame: Frame,
     pub pane: u32,
@@ -72,6 +83,8 @@ pub struct Popup {
     /// How many times `-E` was given.
     pub closes: usize,
     pub token: Option<u64>,
+    /// For an editor.
+    pub edits: Option<Edits>,
     /// A drag of its border or its corner, and where it began.
     drag: Option<(bool, usize, usize)>,
 }
@@ -335,7 +348,16 @@ impl Server {
         let Some(client) = self.clients.get_mut(&id) else { return };
         let Some(overlay) = client.overlay.take() else { return };
         (client.dirty, client.clicks) = (true, Default::default());
-        if let Overlay::Popup(popup) = &overlay { self.drop_pane(popup.pane); }
+        let may_write = self.clients.get(&id).is_some_and(|client| self.rights(client.uid) == Some(true));
+        if let Overlay::Popup(popup) = &overlay {
+            let end = self.panes.get(&popup.pane).and_then(|pane| pane.ended);
+            self.drop_pane(popup.pane);
+            if let Some(edits) = &popup.edits {
+                // One that ended itself has said by its status what is to become of the text.
+                if may_write && !matches!(end, Some(crate::model::End::Status(_))) { self.edited(id, edits, false); }
+                let _ = fs::remove_file(&edits.path);
+            }
+        }
         if let Some(token) = overlay.token() { self.resume(token); }
     }
 
@@ -356,8 +378,53 @@ impl Server {
         if frame.w <= edge || frame.h <= edge { return Err("popup is too small".to_owned()); }
         let size = (frame.w - edge, frame.h - edge);
         let pane = self.new_pane(session, NOWHERE, size, start)?;
-        self.show_overlay(id, Overlay::Popup(Popup { given: [frame.x, frame.y, frame.w, frame.h], frame, pane, closes, token, drag: None }));
+        self.show_overlay(id, Overlay::Popup(Popup { given: [frame.x, frame.y, frame.w, frame.h], frame, pane, closes, token, edits: None, drag: None }));
         Ok(())
+    }
+
+    /// Change the text of a buffer with an editor in a box, which has it in a file of its own.
+    pub fn edit_buffer(&mut self, id: u32, name: &str) {
+        let Some(client) = self.clients.get(&id).filter(|client| client.overlay.is_none() && client.control.is_none()) else { return };
+        let (Some(session), Some(data)) = (client.session, self.buffer(name).map(|buffer| buffer.data.clone())) else { return };
+        let (all_w, all_h) = (client.width, client.height);
+        let (w, h) = (all_w * 9 / 10, all_h * 9 / 10);
+        let open = || loop {
+            let path = Path::new("/tmp").join(format!("tmux.{:08X}", RandomState::new().hash_one(id) as u32));
+            match fs::File::options().write(true).create_new(true).mode(0o600).open(&path) {
+                Ok(file) => return Some((path, file)),
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(_) => return None,
+            }
+        };
+        let Some((path, mut file)) = open() else { return };
+        let target = self.target_of(session);
+        let context = Context { client: Some(id), ..Context::of(target) };
+        let frame = Frame {
+            x: all_w / 2 - w / 2, y: all_h / 2 - h / 2, w, h, title: String::new(), lines: self.text(target.into(), "popup-border-lines").to_owned(),
+            look: self.look(&context, "popup-style"), border: self.look(&context, "popup-border-style"),
+        };
+        let start = Start { command: vec![format!("{} {}", self.text(Place::default(), "editor"), path.display())], path: Some("/tmp".to_owned()), ..Start::default() };
+        let is_shown = file.write_all(&data).is_ok() && self.show_popup(id, frame, &start, session, 1, None).is_ok();
+        let popup = self.clients.get_mut(&id).and_then(|client| client.overlay.as_mut());
+        match popup { Some(Overlay::Popup(popup)) if is_shown => popup.edits = Some(Edits { path, name: name.to_owned(), before: data }), _ => { let _ = fs::remove_file(path); } }
+    }
+
+    /// The buffer gets what the editor left in the file, whatever its name is by now. When it is gone or has another text, or
+    /// when the editor was cut off, a new buffer gets that.
+    fn edited(&mut self, id: u32, Edits { path, name, before }: &Edits, is_done: bool) {
+        let Ok(mut data) = bu_mux::files::read_now(path) else { return };
+        // Editors end the last line, and a text without that end stays without.
+        if data.ends_with(b"\n") && !before.ends_with(b"\n") { data.pop(); }
+        if data.is_empty() || data == **before { return; }
+        let own = |buffer: &&mut crate::model::Buffer| Rc::ptr_eq(&buffer.data, before) || buffer.name == *name && buffer.data == *before;
+        if let Some(buffer) = self.buffers.iter_mut().filter(|_| is_done).find(own) {
+            buffer.data = Rc::new(data);
+            let name = buffer.name.clone();
+            return self.happened("paste-buffer-changed", Default::default(), &name);
+        }
+        self.add_buffer_named(None, data);
+        let new = self.top_buffer().map(|buffer| buffer.name.clone()).unwrap_or_default();
+        self.show_message(id, &format!("The edited text of {name} is in {new}"), None, false);
     }
 
     /// The client that has the program of a pane in a popup.
@@ -375,6 +442,11 @@ impl Server {
         let token = self.clients.get(&id).and_then(|client| client.overlay.as_ref()).and_then(Overlay::token);
         let asked = token.and_then(|token| self.waiters.get(&token)).and_then(|waiter| self.clients.get_mut(&waiter.queue)).filter(|client| client.session.is_none());
         if let (Some(client), Some(crate::model::End::Status(status))) = (asked, end) { client.status = status as u32; }
+        let edits = match self.clients.get_mut(&id).and_then(|client| client.overlay.as_mut()) { Some(Overlay::Popup(popup)) if good => popup.edits.take(), _ => None };
+        if let Some(edits) = edits {
+            self.edited(id, &edits, true);
+            let _ = fs::remove_file(&edits.path);
+        }
         if closes == 1 || closes > 1 && good { self.close_overlay(id); }
         if let Some(client) = self.clients.get_mut(&id) { client.dirty = true; }
     }
@@ -423,7 +495,7 @@ impl Server {
                 let Key { mods: 0, base: Base::Char(c @ ('0'..='9' | 'a'..='z')) } = key else { return self.key_down(id, key, None, false) };
                 let window = self.current_of(id).window;
                 let found = window.and_then(|window| self.windows.get(&window)).and_then(|window| window.panes.iter().copied().find(|&pane| self.pane_key_of(pane) == Some(c)));
-                if let Some(pane) = found { self.run_template(&template, &[format!("%{pane}")], state); }
+                if let Some(pane) = found { self.run_template(&template, &[format!("%{pane}")], State { by: self.user_of(id), ..state }); }
             }
             None => {}
         }
@@ -437,7 +509,7 @@ impl Server {
         self.close_overlay(id);
         match item.map(|item| item.does) {
             Some(Does::Run(command)) => match self.list_of(&command, &None) {
-                Ok(list) => self.insert(&list, State { queue: id, ..state }),
+                Ok(list) => self.insert(&list, self.state_for(id, state)),
                 Err(message) => self.show_message(id, &message, None, false),
             },
             Some(Does::Complete(text)) => self.prompt_completed(id, &text),

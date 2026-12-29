@@ -1,0 +1,83 @@
+%begin T N 0
+%end T N 0
+%session-changed $0 main
+%begin T N 1
+%end T N 1
+%window-add @1
+%begin T N 1
+one 80x24
+two 80x24
+%end T N 1
+%begin T N 1
+%end T N 1
+%layout-change @0 a87d,100x30,0,0,0 a87d,100x30,0,0,0 *
+%layout-change @1 a87e,100x30,0,0,1 a87e,100x30,0,0,1 
+%begin T N 1
+one 100x30
+two 100x30
+%end T N 1
+%begin T N 1
+%end T N 1
+%layout-change @0 a29d,90x20,0,0,0 a29d,90x20,0,0,0 *
+%layout-change @1 a29e,90x20,0,0,1 a29e,90x20,0,0,1 
+%begin T N 1
+one 90x20
+two 90x20
+%end T N 1
+%begin T N 1
+%end T N 1
+%layout-change @0 a29d,90x20,0,0,0 a29d,90x20,0,0,0 *
+%layout-change @1 a01e,70x10,0,0,1 a01e,70x10,0,0,1 
+%begin T N 1
+one 90x20
+two 70x10
+%end T N 1
+%begin T N 1
+%end T N 1
+%layout-change @0 a29d,90x20,0,0,0 a29d,90x20,0,0,0 *
+%layout-change @1 a29e,90x20,0,0,1 a29e,90x20,0,0,1 
+%begin T N 1
+one 90x20
+two 90x20
+%end T N 1
+%begin T N 1
+size too small or too big
+%error T N 1
+%begin T N 1
+bad size argument
+%error T N 1
+%begin T N 1
+%end T N 1
+%layout-change @0 a29d,90x20,0,0,0 a29d,90x20,0,0,0 *
+%layout-change @1 a29e,90x20,0,0,1 a29e,90x20,0,0,1 
+%begin T N 1
+%end T N 1
+%window-pane-changed @1 %2
+%layout-change @1 42a7,90x20,0,0[90x10,0,0,1,90x9,0,11,2] 42a7,90x20,0,0[90x10,0,0,1,90x9,0,11,2] 
+%begin T N 1
+%end T N 1
+%layout-change @1 a11b,60x15,0,0[60x7,0,0,1,60x7,0,8,2] a11b,60x15,0,0[60x7,0,0,1,60x7,0,8,2] 
+%begin T N 1
+one 90x20
+two 60x15
+%end T N 1
+%begin T N 1
+%end T N 1
+%layout-change @1 42a7,90x20,0,0[90x10,0,0,1,90x9,0,11,2] 42a7,90x20,0,0[90x10,0,0,1,90x9,0,11,2] 
+%begin T N 1
+one 90x20
+two 90x20
+%end T N 1
+%begin T N 1
+%end T N 1
+%layout-change @0 b25d,80x24,0,0,0 b25d,80x24,0,0,0 *
+%begin T N 1
+%end T N 1
+%layout-change @0 b25d,80x24,0,0,0 b25d,80x24,0,0,0 *
+%layout-change @1 42a7,90x20,0,0[90x10,0,0,1,90x9,0,11,2] 42a7,90x20,0,0[90x10,0,0,1,90x9,0,11,2] 
+%begin T N 1
+one 80x24
+two 90x20
+%end T N 1
+%exit
+status 1

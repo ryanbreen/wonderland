@@ -1,0 +1,152 @@
+== largest
+%begin T N 0
+%end T N 0
+%session-changed $0 main
+%begin T N 1
+one 60x30
+%end T N 1
+%begin T N 1
+%end T N 1
+%begin T N 1
+one 100x30
+%end T N 1
+%begin T N 1
+%end T N 1
+%begin T N 1
+one 60x40
+%end T N 1
+%begin T N 1
+%end T N 1
+%begin T N 1
+one 70x25
+%end T N 1
+%begin T N 1
+%end T N 1
+%begin T N 1
+%end T N 1
+%begin T N 1
+one 60x40
+%end T N 1
+%begin T N 1
+%end T N 1
+%begin T N 1
+one 50x40
+%end T N 1
+%begin T N 1
+%end T N 1
+%exit
+status 0
+== smallest
+%begin T N 0
+%end T N 0
+%session-changed $0 main
+%begin T N 1
+one 60x30
+%end T N 1
+%begin T N 1
+%end T N 1
+%begin T N 1
+one 60x20
+%end T N 1
+%begin T N 1
+%end T N 1
+%begin T N 1
+one 50x30
+%end T N 1
+%begin T N 1
+%end T N 1
+%begin T N 1
+one 60x25
+%end T N 1
+%begin T N 1
+%end T N 1
+%begin T N 1
+%end T N 1
+%begin T N 1
+one 50x30
+%end T N 1
+%begin T N 1
+%end T N 1
+%begin T N 1
+one 50x40
+%end T N 1
+%begin T N 1
+%end T N 1
+%exit
+status 0
+== latest
+%begin T N 0
+%end T N 0
+%session-changed $0 main
+%begin T N 1
+one 60x30
+%end T N 1
+%begin T N 1
+%end T N 1
+%begin T N 1
+one 100x20
+%end T N 1
+%begin T N 1
+%end T N 1
+%begin T N 1
+one 50x40
+%end T N 1
+%begin T N 1
+%end T N 1
+%begin T N 1
+one 70x25
+%end T N 1
+%begin T N 1
+%end T N 1
+%begin T N 1
+%end T N 1
+%begin T N 1
+one 50x40
+%end T N 1
+%begin T N 1
+%end T N 1
+%begin T N 1
+one 50x40
+%end T N 1
+%begin T N 1
+%end T N 1
+%exit
+status 0
+== manual
+%begin T N 0
+%end T N 0
+%session-changed $0 main
+%begin T N 1
+one 80x24
+%end T N 1
+%begin T N 1
+%end T N 1
+%begin T N 1
+one 80x24
+%end T N 1
+%begin T N 1
+%end T N 1
+%begin T N 1
+one 80x24
+%end T N 1
+%begin T N 1
+%end T N 1
+%begin T N 1
+one 70x24
+%end T N 1
+%begin T N 1
+%end T N 1
+%begin T N 1
+%end T N 1
+%begin T N 1
+one 80x24
+%end T N 1
+%begin T N 1
+%end T N 1
+%begin T N 1
+one 80x24
+%end T N 1
+%begin T N 1
+%end T N 1
+%exit
+status 0

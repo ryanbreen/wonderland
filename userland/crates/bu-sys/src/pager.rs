@@ -1,7 +1,10 @@
 //! Keep a parent alive across the keyboard signals meant for its child.
 use crate::{
     set_disposition,
-    signal::{sigaction, sigprocmask, SIGINT, SIGQUIT, SIG_IGN, SIG_SETMASK},
+    signal::{
+        sigaction, sigprocmask, Sigaction, SIGCONT, SIGHUP, SIGINT, SIGPIPE, SIGQUIT, SIGTERM, SIGTSTP, SIGTTIN, SIGTTOU, SIGUSR1, SIGWINCH, SIG_DFL,
+        SIG_IGN, SIG_SETMASK,
+    },
     Handler,
 };
 use std::{
@@ -55,6 +58,14 @@ pub fn share_descriptor(command: &mut Command, fd: BorrowedFd<'_>) {
     // SAFETY: the callback owns one integer and calls only fcntl(2), which is
     // async-signal-safe and fails on a number that is no longer open.
     unsafe { command.pre_exec(move || crate::launch::inherit(fd, false)) };
+}
+
+/// Start the command with the usual answers to the signals that a shell or `nohup` has a program ignore. It starts anew on
+/// a terminal of its own, and so what was ignored before is not for it.
+pub fn usual_signals(command: &mut Command) {
+    const ALL: [i32; 11] = [SIGHUP, SIGINT, SIGQUIT, SIGPIPE, SIGTERM, SIGTSTP, SIGCONT, SIGTTIN, SIGTTOU, SIGUSR1, SIGWINCH];
+    // SAFETY: the callback calls only sigaction(2), which is async-signal-safe, and SIG_DFL runs none of our code.
+    unsafe { command.pre_exec(|| ALL.iter().try_for_each(|&number| sigaction(number, Some(&Sigaction { handler: SIG_DFL, ..Default::default() }), None))) };
 }
 
 /// Start the command as an ordinary program, whatever the daemon that starts it has set for

@@ -26,7 +26,8 @@ impl Server {
 
     pub fn command_prompt(&mut self, command: &Command, state: &State) -> Outcome {
         let id = self.target_client(command.value('t'), state)?;
-        if self.clients.get(&id).is_some_and(|client| client.prompt.is_some()) { return Ok(Flow::Next); }
+        // Who has no screen for it is not asked.
+        if self.clients.get(&id).is_some_and(|client| client.prompt.is_some() || client.control.is_some()) { return Ok(Flow::Next); }
         let kind = match command.value('T') {
             Some(name) => KINDS.iter().find(|(known, _)| *known == name).ok_or_else(|| format!("unknown type: {name}"))?.1,
             None => Kind::Command,
@@ -61,6 +62,7 @@ impl Server {
 
     pub fn confirm_before(&mut self, command: &Command, state: &State) -> Outcome {
         let id = self.target_client(command.value('t'), state)?;
+        if self.clients.get(&id).is_some_and(|client| client.control.is_some()) { return Ok(Flow::Next); }
         let target = self.target_of_client(id, state);
         let list = self.list_of(&command.args[0], &command.place)?;
         let key = match command.value('c') {
@@ -123,7 +125,7 @@ impl Server {
     pub fn display_menu(&mut self, command: &Command, state: &State) -> Outcome {
         let id = self.target_client(command.value('c'), state)?;
         let target = match command.value('t') { Some(name) => self.target_pane(Some(name), state)?, None => self.target_of_client(id, state) };
-        if self.clients.get(&id).is_none_or(|client| client.overlay.is_some()) { return Ok(Flow::Next); }
+        if self.clients.get(&id).is_none_or(|client| client.overlay.is_some() || client.control.is_some()) { return Ok(Flow::Next); }
         let mut context = self.context(state, target);
         context.client = Some(id);
         let commands = Context { commands: true, ..context.clone() };
@@ -182,7 +184,7 @@ impl Server {
             return Ok(Flow::Next);
         }
         let target = match command.value('t') { Some(name) => self.target_pane(Some(name), state)?, None => self.target_of_client(id, state) };
-        let Some(client) = self.clients.get(&id).filter(|client| client.overlay.is_none()) else { return Ok(Flow::Next) };
+        let Some(client) = self.clients.get(&id).filter(|client| client.overlay.is_none() && client.control.is_none()) else { return Ok(Flow::Next) };
         let (all_w, all_h) = (client.width, client.height);
         let mut context = self.context(state, target);
         context.client = Some(id);
@@ -208,7 +210,7 @@ impl Server {
 
     pub fn display_panes(&mut self, command: &Command, state: &State) -> Outcome {
         let id = self.target_client(command.value('t'), state)?;
-        if self.clients.get(&id).is_none_or(|client| client.overlay.is_some()) { return Ok(Flow::Next); }
+        if self.clients.get(&id).is_none_or(|client| client.overlay.is_some() || client.control.is_some()) { return Ok(Flow::Next); }
         let session = self.clients.get(&id).and_then(|client| client.session);
         let time = match command.value('d') {
             Some(text) => super::number(text, 0, i64::from(u32::MAX), "delay")?,
