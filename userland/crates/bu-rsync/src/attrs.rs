@@ -73,6 +73,9 @@ pub struct Tables {
     access: Vec<Arc<Acl>>,
     default: Vec<Arc<Acl>>,
     xattrs: Vec<Shared<Xattr>>,
+    /// The memory that the sets take, and how much it may be. 0 stands for no limit.
+    pub size: u64,
+    pub most: u64,
     /// Those that were written, with their numbers.
     said: Said,
 }
@@ -94,6 +97,14 @@ fn say<T: Clone + Eq + Hash>(w: &mut Writer, said: &mut HashMap<T, usize>, set: 
     true
 }
 
+/// Room for N bytes more.
+fn count(r: &impl Source, size: &mut u64, most: u64, n: usize) -> Result<()> {
+    *size += n as u64 + 64;
+    if most > 0 && *size > most {
+        return r.fault(format!("attributes that take more than {most} bytes"));
+    }
+    Ok(())
+}
 fn numbered<S: Source, T: Clone>(r: &mut S, sets: &mut Vec<T>, new: impl FnOnce(&mut S) -> Result<T>) -> Result<T> {
     let n = r.var_count()?;
     if n > 0 {
@@ -109,22 +120,25 @@ fn numbered<S: Source, T: Clone>(r: &mut S, sets: &mut Vec<T>, new: impl FnOnce(
 
 impl Tables {
     pub fn read_acl(&mut self, r: &mut impl Source, attrs: &mut Attrs, folder: bool) -> Result<()> {
-        let acl = |r: &mut _| acl(r).map(Arc::new);
-        attrs.access = Some(numbered(r, &mut self.access, acl)?);
+        let (size, most) = (&mut self.size, self.most);
+        let mut acl = |r: &mut _| acl(r, |r, n| count(r, size, most, n)).map(Arc::new);
+        attrs.access = Some(numbered(r, &mut self.access, &mut acl)?);
         if folder {
-            attrs.default = Some(numbered(r, &mut self.default, acl)?);
+            attrs.default = Some(numbered(r, &mut self.default, &mut acl)?);
         }
         Ok(())
     }
     pub fn read_xattrs(&mut self, r: &mut impl Source, attrs: &mut Attrs) -> Result<()> {
         attrs.xattrs = numbered(r, &mut self.xattrs, |r| {
-            let count = r.var_count()?;
-            r.at_most(count, MOST_XATTRS, "extended attributes")?;
+            let all = r.var_count()?;
+            r.at_most(all, MOST_XATTRS, "extended attributes")?;
+            count(r, &mut self.size, self.most, 0)?;
             let mut set = Vec::new();
-            for _ in 0..count {
+            for _ in 0..all {
                 let (name, size) = (r.var_count()?, r.var_count()?);
                 r.at_most(name, LONGEST_XATTR, "bytes in the name of an attribute")?;
                 r.at_most(size, LARGEST_VALUE, "bytes in an attribute")?;
+                count(r, &mut self.size, self.most, name + size.min(SHORT_VALUE))?;
                 let name = match r.take(name)? {
                     [name @ .., 0] if !name.is_empty() && !name.contains(&0) => name.to_vec(),
                     _ => return r.fault("an attribute without a name that a NUL ends"),
@@ -185,7 +199,8 @@ impl Acl {
     }
 }
 
-fn acl(r: &mut impl Source) -> Result<Acl> {
+fn acl<S: Source>(r: &mut S, mut count: impl FnMut(&S, usize) -> Result<()>) -> Result<Acl> {
+    count(r, 0)?;
     let has = r.byte()?;
     if has & !0x1f != 0 {
         return r.fault(format!("an access list that begins with {has:02x}"));
@@ -202,8 +217,9 @@ fn acl(r: &mut impl Source) -> Result<Acl> {
     let (user, group, mask, other) = (entry(1)?, entry(2)?, entry(4)?, entry(8)?);
     let mut named = Vec::new();
     if has & 0x10 != 0 {
-        let count = r.var_count()?;
-        for _ in 0..r.at_most(count, MOST_NAMED, "names in an access list")? {
+        let all = r.var_count()?;
+        for _ in 0..r.at_most(all, MOST_NAMED, "names in an access list")? {
+            count(r, 0)?;
             let id = r.varint()?.cast_unsigned();
             let access = match u8::try_from(r.varint()?) {
                 Ok(access @ 0..=0x1f) => access,

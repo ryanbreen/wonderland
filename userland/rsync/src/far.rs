@@ -236,10 +236,12 @@ pub fn arguments(o: &Options, pull: bool, paths: &[Vec<u8>], quote: impl Fn(&[u8
         Some(Names::Here(_)) if pull => rest.push(b"--files-from=-".to_vec()),
         _ => {}
     }
-    // Names that the client sends have a NUL behind each. The rules in files of the other side can have that, too.
+    // Names that the client sends have a NUL behind each. A server takes them so in any case, and the option would
+    // change how it reads files with rules. So these get it only from the user.
     let crosses = pull && matches!(o.files_from, Some(Names::Here(_)));
-    let reads = matches!(o.files_from, Some(Names::There(..))) || o.rules.has_files();
-    flag(&mut rest, crosses || o.from0 && reads, "--from0");
+    let rules = o.rules.has_files() || o.cvs;
+    let reads = matches!(o.files_from, Some(Names::There(..))) || rules;
+    flag(&mut rest, if o.from0 { crosses || reads } else { crosses && !rules }, "--from0");
     flag(&mut rest, o.no_implied && o.is_relative(), "--no-implied-dirs");
     flag(&mut rest, o.remove_source, if o.remove_sent { "--remove-sent-files" } else { "--remove-source-files" });
     flag(&mut rest, push && o.preallocate, "--preallocate");

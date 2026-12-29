@@ -87,7 +87,7 @@ pub struct Scope {
     more: Vec<Arc<Merge>>,
     lists: Vec<(Arc<Merge>, Vec<Rule>, bool)>,
     /// The files that are there and could not be read, each with the number of the error.
-    pub unread: Vec<(Vec<u8>, i32)>,
+    unread: Vec<(Vec<u8>, i32)>,
 }
 
 const CVS: &[u8] = b"RCS SCCS CVS CVS.adm RCSLOG cvslog.* tags TAGS .make.state .nse_depinfo *~ #* .#* ,* _$* *$ \
@@ -656,6 +656,11 @@ impl Rules {
             _ => None,
         })
     }
+    /// Whether a file with the name BASE, in a folder with SCOPE, has rules.
+    pub fn is_file(&self, scope: Option<&Scope>, base: &[u8]) -> bool {
+        let named = std::iter::successors(scope, |scope| scope.up.as_deref()).flat_map(|scope| &scope.more);
+        self.merges().chain(named).any(|merge| merge.name == base)
+    }
     /// The rules above the folder ROOT of this computer, where the transfer begins.
     pub fn above(&self, root: &[u8]) -> Result<Option<Arc<Scope>>, Quit> {
         let whole = std::fs::canonicalize(bu_sys::os_str(root)).unwrap_or_default();
@@ -862,6 +867,10 @@ fn parents(merges: &[Arc<Merge>], whole: &[u8], end: &[u8], up: Option<Arc<Scope
     Ok(scope)
 }
 impl Scope {
+    /// The files that are there and could not be read, here and in the folders above.
+    pub fn unread(&self) -> impl Iterator<Item = &(Vec<u8>, i32)> {
+        std::iter::successors(Some(self), |scope| scope.up.as_deref()).flat_map(|scope| &scope.unread)
+    }
     fn read(&mut self, merge: &Arc<Merge>, folder: &[u8], root: &[u8], base: Base) -> Result<(), Quit> {
         let path = [folder, b"/", &merge.name].concat();
         let text = match crate::trust::read(&path) {

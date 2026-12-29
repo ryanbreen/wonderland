@@ -4,7 +4,7 @@ use bu_rsync::{
     plan::{Agreed, Squeeze},
     wire::{number, Writer},
 };
-use std::io;
+use std::io::{self, Write};
 
 /// The most packed bytes in one piece, and the most plain ones that LZ4 surely gets into it.
 const PIECE: usize = 16_383;
@@ -158,19 +158,21 @@ enum Un {
 pub struct Unpacker {
     kind: Un,
     work: bu_flate::Work,
-    out: Vec<u8>,
     /// Packed bytes came, and no block or end behind them yet.
     open: bool,
 }
 impl Unpacker {
-    pub fn new(a: &Agreed) -> Self {
+    /// MOST is the size of --max-alloc, or 0.
+    pub fn new(a: &Agreed, most: u64) -> Self {
+        // Each reader of this format has to take a window of 8 MiB. The original makes none of more than 128.
+        let window = if most == 0 { 128 << 20 } else { most.clamp(8 << 20, 128 << 20) };
         let kind = match a.squeeze {
             Squeeze::None => Un::None,
             Squeeze::Zlib | Squeeze::Zlibx => Un::Zlib(Box::default(), a.squeeze == Squeeze::Zlib),
             Squeeze::Lz4 => Un::Lz4(bu_lz4::block::Window::new(1 << 18, false)),
-            Squeeze::Zstd => Un::Zstd(Box::default()),
+            Squeeze::Zstd => Un::Zstd(Box::new(bu_zstd::Unpacker::limited(window))),
         };
-        Self { kind, work: bu_flate::Work::limited(u64::MAX), out: Vec::new(), open: false }
+        Self { kind, work: bu_flate::Work::limited(u64::MAX), open: false }
     }
     pub fn start(&mut self) -> Result<(), Quit> {
         if let Un::Zlib(zlib, _) = &mut self.kind {
@@ -181,29 +183,26 @@ impl Unpacker {
         self.open = false;
         Ok(())
     }
-    /// The plain bytes of one piece.
-    pub fn bytes(&mut self, packed: &[u8]) -> Result<&[u8], Quit> {
+    /// Write the plain bytes of one piece to OUT. A few packed bytes can stand for very many, and so they go there in
+    /// blocks as they come, and are never all here.
+    pub fn bytes(&mut self, packed: &[u8], out: &mut dyn Write) -> Result<(), Quit> {
         self.open = true;
-        self.out.clear();
         match &mut self.kind {
-            Un::None => self.out.extend_from_slice(packed),
-            Un::Zlib(zlib, _) => self.out = zlib.unpack(packed, &mut self.work).map_err(broken)?,
+            Un::None => out.write_all(packed).map_err(broken),
+            Un::Zlib(zlib, _) => zlib.unpack_to(packed, out, &mut self.work).map_err(broken),
             Un::Lz4(window) => {
                 let plain = window.expand(packed).map_err(|e| broken(format!("{e:?}")))?;
-                self.out.extend_from_slice(plain);
+                out.write_all(plain).map_err(broken)
             }
-            Un::Zstd(zstd) => zstd.unpack(packed, &mut self.out).map_err(broken)?,
+            Un::Zstd(zstd) => zstd.unpack(packed, out).map_err(broken),
         }
-        Ok(&self.out)
     }
-    /// A block or the end follows. This gives the plain bytes that were still held back.
-    pub fn pause(&mut self) -> Result<&[u8], Quit> {
-        self.out.clear();
-        if let (Un::Zlib(zlib, _), true) = (&mut self.kind, self.open) {
-            self.out = zlib.unpack(&FLUSHED, &mut self.work).map_err(broken)?;
+    /// A block or the end follows. This writes the plain bytes that were still held back.
+    pub fn pause(&mut self, out: &mut dyn Write) -> Result<(), Quit> {
+        match &mut self.kind {
+            Un::Zlib(zlib, _) if std::mem::take(&mut self.open) => zlib.unpack_to(&FLUSHED, out, &mut self.work).map_err(broken),
+            _ => Ok(()),
         }
-        self.open = false;
-        Ok(&self.out)
     }
     /// Bytes that came from the old file.
     pub fn learn(&mut self, data: &[u8]) -> Result<(), Quit> {
@@ -238,7 +237,7 @@ mod tests {
                 protocol: 32, can: 0, seed: 1, sum: Sum::Md5, list_sum: Sum::Md5, seed_last: false, squeeze,
                 options: Options::default(),
             };
-            let (mut packer, mut unpacker) = (Packer::new(&a, None), Unpacker::new(&a));
+            let (mut packer, mut unpacker) = (Packer::new(&a, None), Unpacker::new(&a, 0));
             for _ in 0..2 {
                 let (mut w, mut wanted) = (Writer(Vec::new()), Vec::new());
                 packer.start().unwrap();
@@ -262,16 +261,16 @@ mod tests {
                 unpacker.start().unwrap();
                 for piece in pieces {
                     match piece {
-                        Piece::Bytes(bytes) => out.extend_from_slice(unpacker.bytes(&bytes).unwrap()),
+                        Piece::Bytes(bytes) => unpacker.bytes(&bytes, &mut out).unwrap(),
                         Piece::Blocks(first, count) => {
-                            out.extend_from_slice(unpacker.pause().unwrap());
+                            unpacker.pause(&mut out).unwrap();
                             let bytes = &old[first * 1000..][..count * 1000];
                             unpacker.learn(bytes).unwrap();
                             out.extend_from_slice(bytes);
                         }
                     }
                 }
-                out.extend_from_slice(unpacker.pause().unwrap());
+                unpacker.pause(&mut out).unwrap();
                 assert!(out == wanted, "{squeeze:?}");
             }
         }

@@ -100,6 +100,10 @@ pub struct Source<'a> {
     /// The folder that the names of --files-from begin at.
     pub base: Vec<u8>,
     bytes: Vec<u8>,
+    /// All that the last entry tells of its file could be read.
+    whole: bool,
+    /// The files with rules that could not be read, as far as they were told.
+    unread: std::collections::HashSet<Vec<u8>>,
 }
 
 /// Whether the target of a link at NAME leads out of what is copied. `..` is fine only at the beginning, and
@@ -200,6 +204,8 @@ impl<'a> Source<'a> {
             bytes: Vec::new(),
             error: 0,
             base: Vec::new(),
+            whole: true,
+            unread: Default::default(),
         }
     }
     fn failed(&self, bit: u32) {
@@ -342,8 +348,13 @@ impl<'a> Source<'a> {
         }
         // The folders on the way are listed only if the end of it is.
         let with_way = !self.o.no_implied || self.a.protocol >= 30;
-        let there = |found: Option<io::Result<Look>>| found.is_some_and(|found| found.is_ok());
-        let is_there = self.o.delete_missing || there(self.look(root, &name, true));
+        let look = self.look(root, &name, true);
+        if let Some(Err(e)) = look.as_ref().filter(|look| look.as_ref().is_err_and(|e| e.kind() != io::ErrorKind::NotFound)) {
+            let full = self.roots[usize::from(root)].tree.full(&name);
+            self.lost("link_stat", &full, e);
+            return Ok(());
+        }
+        let is_there = self.o.delete_missing || matches!(look, Some(Ok(_)));
         if !is_there {
             // The folder that it would be in may have no list, so what is wrong is told with the first one.
             wanted.push(Wanted { root, name, implied: false, contents: false });
@@ -352,7 +363,7 @@ impl<'a> Source<'a> {
         // A path that begins with `./` has the folder it begins in on its way.
         let here = dir.is_empty() && !rooted && path.starts_with(b"./");
         if here || with_way && parts.len() > 1 {
-            let folder = matches!(self.look(root, &name, true), Some(Ok(look)) if look.is_folder());
+            let folder = matches!(look, Some(Ok(look)) if look.is_folder());
             if self.takes(root, None, &name, folder) {
                 if here && !std::mem::replace(&mut implied.top, true) {
                     wanted.push(Wanted { root, name: b".".to_vec(), implied: true, contents: false });
@@ -460,6 +471,9 @@ impl<'a> Source<'a> {
     /// List something that was named, and in a list of one piece all that it holds.
     fn take(&mut self, it: Wanted, scope: Option<Arc<Scope>>, files: &mut Files) -> Result<(), Quit> {
         let Wanted { mut root, name, implied, contents } = it;
+        if self.is_blind(scope.as_ref()) {
+            return Ok(());
+        }
         let full = self.roots[usize::from(root)].tree.full(&name);
         // With -L a name stands for what it leads to.
         let through = self.o.copy_links;
@@ -524,10 +538,26 @@ impl<'a> Source<'a> {
         let path = self.roots[usize::from(root)].tree.full(name);
         self.o.rules.enter(scope.as_ref(), &path, name)
     }
+    /// Whether a file with rules that count here could not be read. It may keep something to itself, so nothing of
+    /// what it counts for is sent.
+    fn is_blind(&mut self, scope: Option<&Arc<Scope>>) -> bool {
+        let mut blind = false;
+        for (path, number) in scope.into_iter().flat_map(|scope| scope.unread()) {
+            blind = true;
+            if self.unread.insert(path.clone()) {
+                self.failed(IO_ANY);
+                self.say.lost("sender", "open filter file", Some(path), &io::Error::from_raw_os_error(*number));
+            }
+        }
+        blind
+    }
     /// List what is in the folder NAME, and if it is DEEP also what is in the folders there.
     fn contents(
         &mut self, root: u16, name: &[u8], scope: Option<Arc<Scope>>, files: &mut Files, deep: bool,
     ) -> Result<(), Quit> {
+        if self.is_blind(scope.as_ref()) {
+            return Ok(());
+        }
         let tree = &mut self.roots[usize::from(root)].tree;
         let mut names: Vec<Vec<u8>> = Vec::new();
         let read = tree.folder(name).and_then(|dir| {
@@ -577,7 +607,7 @@ impl<'a> Source<'a> {
             let flags = if other || look.is_folder() && !self.o.recursive { flag::SAME_MAJOR } else { 0 };
             let Some(entry) = self.entry(root, &path, &look, flags, files)? else { continue };
             self.write(&entry, root, files)?;
-        self.stamp(&look, files);
+            self.stamp(&look, files);
             if deep && look.is_folder() && !other {
                 below.push(path.clone());
             }
@@ -592,6 +622,7 @@ impl<'a> Source<'a> {
     /// Describe a file as it is sent.
     fn entry(&mut self, root: u16, name: &[u8], look: &Look, flags: u32, files: &Files) -> Result<Option<Entry>, Quit> {
         let (o, a) = (self.o, self.a);
+        self.whole = true;
         let tree = &mut self.roots[usize::from(root)].tree;
         let (mut mode, mut size) = (look.mode, look.size);
         if o.copy_devices && look.is_device() {
@@ -655,20 +686,23 @@ impl<'a> Source<'a> {
         let tree = &mut self.roots[usize::from(root)].tree;
         if o.checksum && e.kind() == list::FILE {
             let sum = open(tree, name, o).and_then(|file| content_sum(a.list_sum, file, e.size.unsigned_abs(), &mut self.bytes));
+            self.whole &= sum.is_ok();
             e.sum = sum.unwrap_or_default();
         }
         let named = self.parts && !o.numeric;
         if o.acls && e.kind() != list::LINK || o.xattrs > 0 {
             let (dir, base) = Tree::split(name);
             let full = tree.full(name);
-            if let Ok(dir) = tree.folder(dir) {
-                let at = attrs::reach(dir, base, || full.clone());
-                if o.acls && e.kind() != list::LINK {
-                    self.acls(&attrs::through(o, at.clone()), &full, named, &mut e);
+            match tree.folder(dir).map(|dir| attrs::reach(dir, base, || full.clone())) {
+                Ok(at) => {
+                    if o.acls && e.kind() != list::LINK {
+                        self.acls(&attrs::through(o, at.clone()), &full, named, &mut e);
+                    }
+                    if o.xattrs > 0 {
+                        self.xattrs(&at, &full, &mut e);
+                    }
                 }
-                if o.xattrs > 0 {
-                    self.xattrs(&at, &full, &mut e);
-                }
+                Err(error) => self.half("get_acl: sys_acl_get_file", &full, &error),
             }
         }
         if o.owner && !o.numeric {
@@ -702,6 +736,12 @@ impl<'a> Source<'a> {
         }
         Ok(Some(e))
     }
+    /// Something of a file besides its data could not be read.
+    fn half(&mut self, what: &str, full: &[u8], e: &io::Error) {
+        self.whole = false;
+        self.failed(IO_ANY);
+        self.say.lost("sender", what, Some(full), e);
+    }
     fn acls(&mut self, at: &std::path::Path, full: &[u8], named: bool, e: &mut Entry) {
         let folder = e.is_folder();
         for default in [false, true].into_iter().take(1 + usize::from(folder)) {
@@ -709,8 +749,7 @@ impl<'a> Source<'a> {
             let mut acl = match found {
                 Ok(acl) => acl,
                 Err(error) => {
-                    self.failed(IO_ANY);
-                    self.say.lost("sender", "get_acl: sys_acl_get_file", Some(full), &error);
+                    self.half("get_acl: sys_acl_get_file", full, &error);
                     continue;
                 }
             };
@@ -729,14 +768,14 @@ impl<'a> Source<'a> {
     fn xattrs(&mut self, at: &std::path::Path, full: &[u8], e: &mut Entry) {
         let takes = |name: &[u8]| self.o.rules.attribute(Side::Sender, name) != Some(false);
         let found = attrs::xattrs(at, self.o.xattrs > 1, takes).unwrap_or_else(|error| {
-            self.failed(IO_ANY);
-            self.say.lost("sender", "rsync_xal_get: llistxattr", Some(full), &error);
+            self.half("rsync_xal_get: llistxattr", full, &error);
             Vec::new()
         });
         let mut all = Vec::new();
         for (name, value) in found {
             let size = value.len();
             if name.len() > LONGEST_XATTR || size > LARGEST_VALUE {
+                self.whole = false;
                 self.failed(IO_ANY);
                 let text = format!("rsync: [sender] \"{}\" has an extended attribute that is too long to be sent\n", Shown(full));
                 self.say.error(text.as_bytes());
@@ -778,9 +817,9 @@ impl<'a> Source<'a> {
         files.add(e).ok_or_else(|| Quit::saying(22, "flist.c(2905)", text))?.root = root;
         Ok(())
     }
-    /// Keep what the last file was, if it goes when it has arrived.
+    /// Keep what the last file was, if it goes when it has arrived. One that was not read as a whole never goes.
     fn stamp(&self, look: &Look, files: &mut Files) {
-        if self.o.remove_source && !look.is_folder() {
+        if self.o.remove_source && !look.is_folder() && self.whole {
             files.stamp(*look);
         }
     }

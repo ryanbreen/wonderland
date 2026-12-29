@@ -151,7 +151,7 @@ The connection:
       --iconv=HERE,THERE   change the character set of names
       --protocol=NUM       speak an older protocol (27 to 32)
       --no-inc-recursive   list all files ahead of the copying
-      --max-alloc=SIZE     the most memory for one thing (1G)
+      --max-alloc=SIZE     the most memory for one thing, or all lists (1G)
   -4, --ipv4               tell ssh to use IPv4
   -6, --ipv6               tell ssh to use IPv6
 

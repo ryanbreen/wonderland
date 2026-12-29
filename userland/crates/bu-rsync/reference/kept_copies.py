@@ -130,6 +130,11 @@ def options(r, kind):
     some(.1, "-I", "-c", "--size-only")
     some(.1, "--existing", "--ignore-existing", "--force", "--max-delete=1", "--fuzzy", "--ignore-errors")
     some(.2, "--no-W", "-W", "--no-W -B700", "--no-inc-recursive", "--protocol=29", "-S", "--preallocate", "-z")
+    # Two options for one folder, one folder for all, a folder that is none, and what is written in its place.
+    some(.3, "--partial-dir=old --backup-dir=old --delay-updates", "--partial-dir=HERE/parts --delay-updates", "--partial-dir=. --delay-updates",
+         "RSYNC_PARTIAL_DIR=. --partial", "RSYNC_PARTIAL_DIR=.part --partial --delay-updates", "--append-verify --preallocate",
+         "--append --preallocate --partial", "--inplace --preallocate", "--force --delete", "--force --partial", "-x --delete-after",
+         "--delete-missing-args", "-H --partial-dir=HERE/parts", "--partial --remove-source-files")
     if kind == "ended":
         out.append("--bwlimit=%d" % r.choice([300, 1000, 3000]))
     return out
@@ -216,8 +221,9 @@ def run(r, kind, program, folders, opts, way, end):
     here = os.getcwd()
     paths = {"local": ["src/", "dst/"], "push": ["src/", f"h:{here}/dst/"], "pull": [f"h:{here}/src/", "dst/"]}[way]
     before = found(*ROOTS)
-    opts = [opt.replace("HERE", here) for opt in opts]
-    child = subprocess.Popen([program, "-e", here + "/rsh", *opts, *paths], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+    env = {**os.environ, **dict(opt.split("=", 1) for opt in opts if opt.startswith("RSYNC"))}
+    opts = [opt.replace("HERE", here) for opt in opts if not opt.startswith("RSYNC")]
+    child = subprocess.Popen([program, "-e", here + "/rsh", *opts, *paths], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                              stderr=subprocess.STDOUT, start_new_session=True)
     if kind == "ended":
         time.sleep(end[1])

@@ -62,6 +62,7 @@
     {"id": "protocol-29", "argv": ["-ai", "-e", "sh ./over", "--protocol=29", "--delete", "src/", "host:copy"], "source": "gnu", "fixture": "project", "tree": [{"path": "copy", "mtime": true}]},
     {"id": "missing", "argv": ["-ai", "src/README", "src/none", "new"], "source": "gnu", "fixture": "project", "tree": [{"path": "new", "mtime": true}]},
     {"id": "missing-is-fine", "argv": ["-ai", "--ignore-missing-args", "src/README", "src/none", "new"], "source": "gnu", "fixture": "project", "tree": ["new"]},
+    {"id": "missing-is-deleted", "argv": ["-ai", "--delete-missing-args", "src/README", "src/gone.txt", "src/gone", "src/none", "copy"], "source": "gnu", "fixture": "project", "tree": ["copy"]},
     {"id": "no-folder", "argv": ["-ai", "home/", "a/b/c"], "source": "gnu", "fixture": "backup"},
     {"id": "delete-without-r", "argv": ["--delete", "src/README", "src/docs/guide.txt", "new"], "source": "gnu", "fixture": "project"},
     {"id": "unknown", "argv": ["-a", "--no-such-option", "src/", "new"], "source": "gnu", "fixture": "project"},

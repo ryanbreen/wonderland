@@ -4,6 +4,9 @@
 HOSTILE is the example of userland/rsync with that name. By turns PROGRAM is the client that gets files, the server
 that gets files, the client that sends some, and the server that sends some. It may give up in any way, but it must not
 crash, hang, take much memory, or touch a file outside of the destination.
+
+Ahead of them come copies in which little says that much is to be held: many long attributes, and a packed piece that
+gets long. There the program stays below a limit of its own.
 """
 import collections
 import hashlib
@@ -53,11 +56,65 @@ def seen(*roots):
     return out
 
 
+FLOODS = {
+    "64 values of 4 MiB": ("-aX", "entry name=a data=x xattrs=64 each=4194304\nend\nwhole\n"),
+    "a piece of 16 kB for 500 MiB": ("-a --zc=zstd", "entry name=a data=blow%20up%204000 size=100\nend\nwhole\n"),
+}
+
+
+def floods(program, hostile):
+    """How much memory the program takes when it may have 1 or 8 MiB for one thing, in both roles in which it gets files."""
+    wrong = 0
+    for what, (opts, script) in FLOODS.items():
+        for way, most in (("pull", "1m"), ("pull", "8m"), ("receives", "1m")):
+            for name in os.listdir("."):
+                shutil.rmtree(name) if os.path.isdir(name) else os.unlink(name)
+            os.mkdir("to")
+            with open("script", "w", encoding="utf-8") as out:
+                out.write(script)
+            with open("rsh", "w", encoding="utf-8") as out:
+                out.write(f"#!/bin/sh\nshift\nexec {hostile} script \"$@\"\n" if way == "pull"
+                          else '#!/bin/sh\nshift\nshift\nfor a; do printf "%s\\0" "$a"; done > args\nexit 1\n')
+            os.chmod("rsh", 0o755)
+            command = [program, "-e", os.getcwd() + "/rsh", *opts.split(), "--no-i-r", f"--max-alloc={most}"]
+            if way == "pull":
+                command += ["h:from/", "to/"]
+            else:
+                subprocess.run([*command, "./", "h:to/"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+                with open("args", encoding="utf-8") as text:
+                    command = [hostile, "script", "--client", program, *text.read().split("\0")[:-1]]
+            # The other end takes memory too, so that of the program alone is asked of the system.
+            child = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
+            peak = 0
+            while child.poll() is None:
+                peak = max(peak, memory(program))
+            said, status = child.communicate()[0].decode(errors="replace"), child.returncode
+            bad = peak > 40 or status == 0 and way == "pull" or not peak
+            wrong += bad
+            print(f"{'== ' if bad else ''}{what}, {way}, --max-alloc={most}: at most {peak} MB, status {status}")
+            if bad or os.environ.get("SHOW"):
+                print(said[-600:])
+    return wrong
+
+
+def memory(program):
+    """The most that any run of PROGRAM took until now, in MB."""
+    most = 0
+    for number in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            if os.readlink(f"/proc/{number}/exe") == os.path.realpath(program):
+                with open(f"/proc/{number}/status", encoding="utf-8") as text:
+                    most = max([most, *(int(line.split()[1]) // 1024 for line in text if line.startswith("VmHWM"))])
+        except OSError:
+            pass
+    return most
+
+
 def main():
     first, count, program, hostile = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3], sys.argv[4]
     work = tempfile.mkdtemp(prefix="hostile.")
     os.chdir(work)
-    statuses, wrong, most = collections.Counter(), 0, 0
+    statuses, wrong, most = collections.Counter(), floods(program, hostile), 0
     for number in range(first, first + count):
         r = random.Random(number)
         for name in os.listdir("."):

@@ -30,6 +30,14 @@ const OMIT: (i64, i64) = (0, 0x3fff_fffe);
 const RANDOM: usize = 6;
 const LONGEST: usize = 255;
 
+/// A long value that another file can have too. The sender gives it only once.
+#[derive(Clone)]
+enum Known {
+    Value(Vec<u8>),
+    /// The file that has it now, and the name of the attribute.
+    At(Vec<u8>, Vec<u8>),
+}
+type Cleared = HashMap<Vec<u8>, HashSet<Vec<u8>>>;
 /// The groups that this user is in, or `None` if it does not matter.
 fn groups() -> Vec<u32> {
     let mut all = bu_sys::privilege::groups().unwrap_or_default();
@@ -55,7 +63,7 @@ pub struct Place<'a> {
     /// The top folder was made by this run.
     pub made: bool,
     /// The long values of extended attributes that came, by their sums. The other thread has the same.
-    known: Arc<Mutex<HashMap<Vec<u8>, Vec<u8>>>>,
+    known: Arc<Mutex<HashMap<Vec<u8>, Known>>>,
     /// The sums of those that the sender was asked for. It is asked only once for each.
     asked: HashSet<Vec<u8>>,
     /// The new file that `set` works on, if it is open. That is quicker than by its name.
@@ -64,6 +72,9 @@ pub struct Place<'a> {
     pub lacking: bool,
     /// Where files wait until the end, by their names here. The other thread has the same.
     waiting: Arc<Mutex<HashMap<Vec<u8>, Vec<u8>>>>,
+    /// What may go once something new is there for it, by its name, each with all that is in it. The other
+    /// thread has the same.
+    cleared: Arc<Mutex<Cleared>>,
     /// For the names of temporary files.
     random: Vec<u8>,
 }
@@ -95,6 +106,7 @@ impl<'a> Place<'a> {
             open: None,
             lacking: false,
             waiting: Arc::default(),
+            cleared: Arc::default(),
             random: Vec::new(),
         }
     }
@@ -106,6 +118,16 @@ impl<'a> Place<'a> {
             ends.into_iter().any(|end| name.strip_suffix(&dir[..end]).is_some_and(|above| above.is_empty() || above.ends_with(b"/")))
         });
         partial || self.tree.leads_to_named(name)
+    }
+    /// Whether the backup of one file could have the name under which another one waits, or a part of it is kept.
+    pub fn is_shared(&self) -> bool {
+        let folders = self.o.partial_dir.as_deref().filter(|dir| !dir.starts_with(b"/")).zip(self.o.backup_dir.as_deref());
+        let Some((partial, Some(way))) = folders.map(|(partial, dir)| (partial, self.tree.way_to(dir))) else { return false };
+        // The first one can be in every folder.
+        let ends = way.iter().enumerate().filter(|(_, b)| **b == b'/').map(|(at, _)| at + 1);
+        ends.chain([0]).map(|at| &way[at..]).filter(|way| !way.is_empty()).any(|way| {
+            std::iter::zip(way.split(|b| *b == b'/'), partial.split(|b| *b == b'/')).all(|(a, b)| a == b)
+        })
     }
     /// The same for another thread.
     pub fn again(&self, role: &'static str) -> io::Result<Self> {
@@ -126,6 +148,7 @@ impl<'a> Place<'a> {
             open: None,
             lacking: false,
             waiting: self.waiting.clone(),
+            cleared: self.cleared.clone(),
             random: Vec::new(),
         })
     }
@@ -308,8 +331,8 @@ impl<'a> Place<'a> {
         let own = self.own_xattrs(&at);
         let mut known = crate::link::lock(&self.known);
         for wanted in extra.attrs.xattrs.iter().filter(|wanted| wanted.size > SHORT_VALUE) {
-            if let Some((_, value)) = own.iter().find(|(name, value)| *name == wanted.name && is_value(value, wanted)) {
-                known.insert(wanted.value.clone(), value.clone());
+            if own.iter().any(|(name, value)| *name == wanted.name && is_value(value, wanted)) {
+                known.insert(wanted.value.clone(), Known::At(path.to_vec(), wanted.name.clone()));
             }
         }
     }
@@ -326,7 +349,32 @@ impl<'a> Place<'a> {
         for (n, value) in values {
             let one = n.checked_sub(1).and_then(|n| extra.attrs.xattrs.get(n));
             if let Some(one) = one.filter(|one| one.size > SHORT_VALUE && value.len() == one.size && is_value(&value, one)) {
-                known.insert(one.value.clone(), value);
+                known.insert(one.value.clone(), Known::Value(value));
+            }
+        }
+    }
+    /// NAME has got its attributes, so that its values are in the file and need no memory. Gives how much they had.
+    pub fn unload(&mut self, name: &[u8], extra: &Extra) -> u64 {
+        let here = self.here(name);
+        let mut gone = 0;
+        for one in extra.attrs.xattrs.iter().filter(|one| one.size > SHORT_VALUE) {
+            let at = Known::At(here.clone(), one.name.clone());
+            let has = self.value(&at).is_some_and(|value| is_value(&value, one));
+            let mut known = crate::link::lock(&self.known);
+            if let Some(Known::Value(value)) = known.get(&one.value).filter(|_| has) {
+                gone += value.len() as u64;
+                known.insert(one.value.clone(), at);
+            }
+        }
+        gone
+    }
+    /// The value itself. A file that waits has it in the place where it does so.
+    fn value(&mut self, known: &Known) -> Option<Vec<u8>> {
+        match known {
+            Known::Value(value) => Some(value.clone()),
+            Known::At(name, attribute) => {
+                let name = self.waiting(name).unwrap_or_else(|| name.clone());
+                self.reach(&name).and_then(|at| attrs::xattr(&at, attribute)).ok()
             }
         }
     }
@@ -339,7 +387,7 @@ impl<'a> Place<'a> {
     }
     /// Give the file AT the attributes of the list. The long values that did not come are taken from OLD.
     fn set_xattrs(
-        &self, at: &std::path::Path, old: Option<&std::path::Path>, extra: &Extra,
+        &mut self, at: &std::path::Path, old: Option<&std::path::Path>, extra: &Extra,
     ) -> io::Result<()> {
         let own = self.own_xattrs(at);
         for wanted in extra.attrs.xattrs.iter() {
@@ -352,7 +400,7 @@ impl<'a> Place<'a> {
                 continue;
             }
             let known = crate::link::lock(&self.known).get(&wanted.value).filter(|_| wanted.size > SHORT_VALUE).cloned();
-            let value = match known {
+            let value = match known.and_then(|known| self.value(&known)).filter(|value| is_value(value, wanted)) {
                 Some(value) => value,
                 None if wanted.size <= SHORT_VALUE => wanted.value.clone(),
                 None => match attrs::xattr(old.unwrap_or(at), &wanted.name) {
@@ -605,19 +653,108 @@ impl<'a> Place<'a> {
         let from = Entry { parent: Some(&first), name: path(base) };
         self.tree.at(to, |to| from.link_to(&to))
     }
-    /// Take away a new file that does not come to its place.
+    /// Take away something new that does not come to its place.
     pub fn discard(&mut self, temp: &[u8]) {
-        let _ = self.tree_at(temp, |entry| entry.remove(false));
+        let _ = self.tree_at(temp, |entry| entry.remove(false).or_else(|_| entry.remove(true)));
     }
     /// Move a new file, or bring a copy of it to another file system. In both cases one step puts it there.
     fn bring(&mut self, from: &[u8], to: &[u8]) -> io::Result<()> {
-        match self.rename(from, to) {
+        match self.step(from, to) {
             Err(e) if e.kind() == ErrorKind::CrossesDevices => {
                 self.copy(from, to)?;
                 self.discard(from);
                 Ok(())
             }
             result => result,
+        }
+    }
+    /// What is at NAME, with ALL that is in it, may go once something new is there for it.
+    pub fn clear(&self, name: &[u8], all: HashSet<Vec<u8>>) {
+        crate::link::lock(&self.cleared).insert(name.to_vec(), all);
+    }
+    pub fn is_cleared(&self, name: &[u8]) -> bool {
+        crate::link::lock(&self.cleared).contains_key(name)
+    }
+    /// What is at NAME for something new that is to come there. A folder that may go for it counts as nothing.
+    pub fn look_past(&mut self, name: &[u8]) -> Option<Look> {
+        self.look(name).ok().flatten().filter(|look| !look.is_folder() || !self.is_cleared(name))
+    }
+    /// The one step that brings something new, which is whole, to NAME. A folder cannot be replaced by a rename,
+    /// nor can something else by a folder. So the old one is moved aside for it, moved back if the step fails,
+    /// and taken away only after it.
+    fn step(&mut self, new: &[u8], name: &[u8]) -> io::Result<()> {
+        let cleared = crate::link::lock(&self.cleared).get(name).cloned();
+        let Some(all) = cleared else { return self.rename(new, name) };
+        let Some(old) = self.look(name)? else { return self.rename(new, name) };
+        let mut gone = Vec::new();
+        if old.is_folder() {
+            self.inside(name, &mut gone)?;
+            if gone.iter().any(|(one, _)| !all.contains(one)) {
+                // Something came into it since it was looked at.
+                return Err(ErrorKind::DirectoryNotEmpty.into());
+            }
+        }
+        gone.push((name.to_vec(), old.is_folder()));
+        self.tree.forget(name);
+        let aside = self.unused(Tree::split(name).0, name, true, |place, aside| match place.look(aside)? {
+            None => place.rename(name, aside),
+            Some(_) => Err(ErrorKind::AlreadyExists.into()),
+        });
+        let (aside, ()) = aside.map_err(|(_, e)| e)?;
+        if let Err(e) = self.rename(new, name) {
+            if let Err(e) = self.rename(&aside, name) {
+                self.lost("rename back", &aside, &e);
+            }
+            return Err(e);
+        }
+        crate::link::lock(&self.cleared).remove(name);
+        for (one, folder) in gone {
+            let one = [&aside, &one[name.len()..]].concat();
+            let gone = self.tree_at(&one, |entry| entry.remove(folder)).or_else(|e| {
+                if e.kind() != ErrorKind::PermissionDenied {
+                    return Err(e);
+                }
+                self.open_up(Tree::split(&one).0);
+                self.tree_at(&one, |entry| entry.remove(folder))
+            });
+            if let Err(e) = gone {
+                self.stays(if folder { "rmdir" } else { "unlink" }, &one, &e);
+                break;
+            }
+        }
+        self.tree.forget(&aside);
+        Ok(())
+    }
+    /// The names of all that is in the folder NAME.
+    pub fn names_in(&mut self, name: &[u8]) -> io::Result<Vec<Vec<u8>>> {
+        let dir = self.tree.folder(if name == b"." { b"" } else { name })?;
+        let dir = Entry { parent: Some(dir), name: path(b".") }.open_read(true, true)?;
+        let mut names = Vec::new();
+        bu_sys::Directory::new(dir)?.visit(|base, _, _| {
+            if base != "." && base != ".." {
+                names.push(Tree::join(name, base.as_encoded_bytes()));
+            }
+            Ok(true)
+        })?;
+        Ok(names)
+    }
+    /// All that is below the folder NAME, each folder behind what it holds, and whether it is one.
+    fn inside(&mut self, name: &[u8], all: &mut Vec<(Vec<u8>, bool)>) -> io::Result<()> {
+        for one in self.names_in(name)? {
+            let folder = Look::from(self.tree.status(&one)?).is_folder();
+            if folder {
+                self.inside(&one, all)?;
+            }
+            all.push((one, folder));
+        }
+        Ok(())
+    }
+    /// The owner of a folder that goes can empty it whatever its mode says.
+    pub fn open_up(&mut self, name: &[u8]) {
+        let Ok(Some(look)) = self.look(name) else { return };
+        if !self.o.dry && look.is_folder() && look.mode & 0o200 == 0 && look.uid == bu_sys::user_ids().1 {
+            let mode = look.mode & 0o7777 | 0o200;
+            let _ = self.tree_at(name, |entry| bu_sys::Found::named(entry)?.set_mode(mode));
         }
     }
 
@@ -628,6 +765,10 @@ impl<'a> Place<'a> {
     pub fn put(&mut self, name: &[u8], make: impl FnMut(&mut Self, &[u8]) -> io::Result<()>) -> io::Result<bool> {
         let new = self.beside(name, make)?;
         self.settle(&new, name)
+    }
+    /// Make something new at NAME. If nothing is THERE, it needs no other name.
+    pub fn put_new(&mut self, name: &[u8], there: bool, mut make: impl FnMut(&mut Self, &[u8]) -> io::Result<()>) -> io::Result<bool> {
+        if there || self.is_cleared(name) { self.put(name, make) } else { make(self, name).map(|()| true) }
     }
     /// The same if the new file TEMP is there already.
     fn settle(&mut self, temp: &[u8], name: &[u8]) -> io::Result<bool> {
@@ -660,14 +801,10 @@ impl<'a> Place<'a> {
         }
         self.tree_at(name, |entry| entry.remove(false)).map(|()| true)
     }
-    /// The folder NAME takes the place of something that is none. It is made before that goes.
+    /// The folder NAME takes the place of something that is none.
     pub fn put_folder(&mut self, name: &[u8], file: &File) -> io::Result<bool> {
-        let new = self.beside(name, |place, new| place.make_folder(new, file))?;
-        let result = self.take_away(name).and_then(|gone| if gone { self.rename(&new, name).map(|()| true) } else { Ok(false) });
-        if !matches!(result, Ok(true)) {
-            let _ = self.tree_at(&new, |entry| entry.remove(true));
-        }
-        result
+        self.clear(name, HashSet::new());
+        self.put(name, |place, new| place.make_folder(new, file))
     }
 
     /// Whether two paths are the same place, by whatever way.
@@ -684,8 +821,15 @@ impl<'a> Place<'a> {
             return Some(Tree::join(&Tree::join(dir, partial), base));
         }
         // The folder of the file itself keeps nothing beside it.
-        let partial = Tree::join(partial, base);
-        (!self.is_one_place(name, &partial)).then_some(partial)
+        let shared = Tree::join(partial, base);
+        if self.is_one_place(name, &shared) {
+            return None;
+        }
+        // Files of all folders are there, so the name says which one it is.
+        let sum = crate::source::short_sum(&self.tree.full(name));
+        let sum: String = sum.iter().map(|b| format!("{b:02x}")).collect();
+        let base = &base[..base.len().min(LONGEST - sum.len() - 1)];
+        Some(Tree::join(partial, &[base, b".", sum.as_bytes()].concat()))
     }
     /// Have the folder of a file that is kept there.
     fn have_folder(&mut self, kept: &[u8]) {
@@ -696,60 +840,52 @@ impl<'a> Place<'a> {
             false => self.tree_at(dir, |entry| entry.create_directory(0o700)),
         };
     }
-    /// Where NAME waits until the end. In a folder for all files, another one can have its place.
-    fn waits_at(&mut self, name: &[u8]) -> Option<Vec<u8>> {
-        let first = self.partial(name)?;
-        let mut waiting = crate::link::lock(&self.waiting);
-        let mut to = first.clone();
-        let mut n = 0;
-        while waiting.iter().any(|(other, there)| other != name && *there == to) {
-            n += 1;
-            let (dir, base) = Tree::split(&first);
-            let end = format!(".{n}");
-            to = Tree::join(dir, &[&base[..base.len().min(LONGEST - end.len())], end.as_bytes()].concat());
-        }
-        waiting.insert(name.to_vec(), to.clone());
-        Some(to)
-    }
     /// The file that waits to become NAME.
     pub fn waiting(&self, name: &[u8]) -> Option<Vec<u8>> {
         crate::link::lock(&self.waiting).get(name).cloned()
     }
     /// Move a whole file to where --delay-updates keeps it until the end.
     pub fn delay(&mut self, temp: &[u8], name: &[u8]) -> bool {
-        let Some(to) = self.waits_at(name) else {
-            // It waits where it is.
-            crate::link::lock(&self.waiting).insert(name.to_vec(), temp.to_vec());
-            return true;
-        };
-        self.have_folder(&to);
-        if let Err(e) = self.bring(temp, &to) {
-            let what = format!("rename \"{}\" ->", Shown(&self.tree.full(temp)));
-            self.lost(&what, &to, &e);
-            self.discard(temp);
-            crate::link::lock(&self.waiting).remove(name);
-            return false;
+        let mut kept = temp.to_vec();
+        // Without such a folder it waits where it is.
+        if let Some(to) = self.partial(name) {
+            self.have_folder(&to);
+            if let Err(e) = self.bring(temp, &to) {
+                let what = format!("rename \"{}\" ->", Shown(&self.tree.full(temp)));
+                self.lost(&what, &to, &e);
+                self.discard(temp);
+                return false;
+            }
+            kept = to;
         }
+        crate::link::lock(&self.waiting).insert(name.to_vec(), kept);
         true
     }
     /// The same for a file that is a hard link to KEPT, which waits there.
     pub fn link_kept(&mut self, kept: &[u8], name: &[u8]) -> io::Result<()> {
-        let to = self.waits_at(name).unwrap_or_else(|| name.to_vec());
-        self.have_folder(&to);
-        let new = self.beside(&to, |place, new| place.link(kept, new))?;
-        if to == name {
-            crate::link::lock(&self.waiting).insert(name.to_vec(), new);
-            return Ok(());
+        let to = self.partial(name);
+        if let Some(to) = &to {
+            self.have_folder(to);
         }
-        self.rename(&new, &to).inspect_err(|_| self.discard(&new))
+        let mut new = self.beside(to.as_deref().unwrap_or(name), |place, new| place.link(kept, new))?;
+        if let Some(to) = to {
+            self.rename(&new, &to).inspect_err(|_| self.discard(&new))?;
+            new = to;
+        }
+        crate::link::lock(&self.waiting).insert(name.to_vec(), new);
+        Ok(())
     }
-    /// Keep the part of a file that came, for the next run.
+    /// Keep the part of a file that came, for the next run. It takes the place of a shorter file, and of nothing else.
     pub fn keep(&mut self, temp: &[u8], name: &[u8], file: &File, extra: &Extra) -> bool {
-        let old = self.look(name).ok().flatten().filter(Look::is_file);
-        let Ok(Some(now)) = self.look(temp) else { return false };
-        let mode = self.mode(name, file, old.as_ref());
+        let kept = self.partial(name);
+        let (Ok(Some(now)), Ok(old)) = (self.look(temp), self.look(name)) else { return false };
+        let Ok(there) = kept.as_ref().map_or(Ok(old), |kept| self.look(kept)) else { return false };
+        if there.is_some_and(|there| !there.is_file() || there.size > now.size) {
+            return false;
+        }
+        let mode = self.mode(name, file, old.filter(Look::is_file).as_ref());
         self.set(temp, file, extra, &now, mode, false, None);
-        if let Some(to) = self.partial(name) {
+        if let Some(to) = kept {
             self.have_folder(&to);
             return self.bring(temp, &to).inspect_err(|_| self.discard(temp)).is_ok();
         }
@@ -759,9 +895,15 @@ impl<'a> Place<'a> {
     }
     /// What was kept is not needed any more, and its folder goes with the last file.
     pub fn forget_partial(&mut self, name: &[u8]) {
-        if let Some(partial) = self.partial(name) {
-            if self.tree_at(&partial, |entry| entry.remove(false)).is_ok() {
-                self.forget_folder(&partial);
+        let Some(partial) = self.partial(name) else { return };
+        match self.tree_at(&partial, |entry| entry.remove(false)) {
+            Ok(()) => self.forget_folder(&partial),
+            Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {}
+            // It can be a folder of the user.
+            Err(e) => {
+                if self.look(&partial).is_ok_and(|look| look.is_some_and(|look| look.is_file())) {
+                    self.stays("unlink", &partial, &e);
+                }
             }
         }
     }
@@ -770,7 +912,10 @@ impl<'a> Place<'a> {
         let dir = Tree::split(kept).0;
         if !kept.starts_with(b"/") && self.o.partial_dir.as_deref().is_some_and(|partial| dir.ends_with(partial)) {
             self.tree.forget(dir);
-            let _ = self.tree_at(dir, |entry| entry.remove(true));
+            match self.tree_at(dir, |entry| entry.remove(true)) {
+                Err(e) if !matches!(e.kind(), ErrorKind::NotFound | ErrorKind::DirectoryNotEmpty) => self.stays("rmdir", dir, &e),
+                _ => {}
+            }
         }
     }
     /// A new file is whole and closed, and goes in the place of the old one.
@@ -916,6 +1061,7 @@ impl<'a> Place<'a> {
             let (old, there) = (self.look(name)?, self.look(&to)?);
             if let Some(there) = there {
                 if there.is_folder() {
+                    // One with backups in it stays, and so does the file.
                     self.tree_at(&to, |entry| entry.remove(true))?;
                 } else if old.is_some_and(|old| old.is_same(&there)) {
                     // It is another name of the same file already.

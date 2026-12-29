@@ -20,6 +20,8 @@ harness = false
 [features]
 # The allocator of bu-damage, which only tests use.
 measure = []
+# System calls that fail on purpose, for the tests of rsync on Linux.
+faults = []
 
 [dependencies]
 bu-bytes = { path = "../bu-bytes" }

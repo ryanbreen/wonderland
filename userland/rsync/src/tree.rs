@@ -92,6 +92,10 @@ impl Tree {
     pub fn is_named(&self, name: &[u8]) -> bool {
         self.others.iter().any(|other| other.name == name)
     }
+    /// The way in this tree to the folder NAME that the user named, if it is in it.
+    pub fn way_to(&self, name: &[u8]) -> Option<&[u8]> {
+        self.others.iter().find(|other| other.name == name && other.inside).map(|other| &other.way[..])
+    }
     /// Whether NAME is a folder that the user named, or on the way to one.
     pub fn leads_to_named(&self, name: &[u8]) -> bool {
         self.others.iter().any(|other| other.inside && below(&other.way, name).is_some())

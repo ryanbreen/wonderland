@@ -48,6 +48,8 @@ pub mod handlers;
 pub mod heap;
 pub mod helper;
 pub mod hoard;
+#[cfg(all(feature = "faults", target_os = "linux"))]
+mod faults;
 #[cfg(feature = "measure")]
 pub mod measure;
 pub mod icmp;

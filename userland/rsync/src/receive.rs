@@ -140,7 +140,13 @@ pub struct Receiver<'a> {
     matched: u64,
     literal: u64,
     bytes: Vec<u8>,
+    /// The memory for what the sender has told of and is still needed: lists, names of folders, and values. With
+    /// that of the attributes in the lists it is at most MOST.
+    held: u64,
+    most: u64,
 }
+/// What --max-alloc=0 leaves.
+const NO_LIMIT: u64 = 1 << 36;
 /// The name of a folder, and what the list ahead said of it.
 type Announced = (Vec<u8>, File, Option<Extra>);
 /// The file that is being written.
@@ -157,8 +163,7 @@ struct Target {
 impl Target {
     fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
         if !self.sparse {
-            self.at += bytes.len() as u64;
-            return self.file.write_all(bytes);
+            return self.put(bytes);
         }
         const HOLE: usize = 1024;
         let is_hole = |part: &[u8]| part.iter().all(|b| *b == 0);
@@ -166,15 +171,29 @@ impl Target {
             if self.plain && is_hole(run) && (self.at >= self.had || punch(&self.file, self.at, run.len() as u64)) {
                 self.skip(run.len())?;
             } else {
-                self.file.write_all(run)?;
-                self.at += run.len() as u64;
+                self.put(run)?;
+            }
+        }
+        Ok(())
+    }
+    /// Only what the system has taken counts.
+    fn put(&mut self, mut bytes: &[u8]) -> io::Result<()> {
+        while !bytes.is_empty() {
+            match self.file.write(bytes) {
+                Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+                Ok(n) => {
+                    self.at += n as u64;
+                    bytes = &bytes[n..];
+                }
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(e) => return Err(e),
             }
         }
         Ok(())
     }
     fn skip(&mut self, n: usize) -> io::Result<()> {
-        self.at += n as u64;
-        self.file.seek(SeekFrom::Start(self.at)).map(drop)
+        self.at = self.file.seek(SeekFrom::Start(self.at + n as u64))?;
+        Ok(())
     }
 }
 
@@ -197,11 +216,11 @@ impl<'a> Receiver<'a> {
             place: None,
             lists: VecDeque::new(),
             kept: None,
-            reader: Lists::new(),
+            reader: Lists::limited(if o.most > 0 { o.most } else { NO_LIMIT }),
             got: Indexes::new(a.protocol),
             users: Map::new(o, true, say)?,
             groups: Map::new(o, false, say)?,
-            unpacker: Unpacker::new(a),
+            unpacker: Unpacker::new(a, o.most),
             folders: Vec::new(),
             parts: a.has(can::PARTS) && a.options.recursive,
             count: 0,
@@ -210,7 +229,17 @@ impl<'a> Receiver<'a> {
             matched: 0,
             literal: 0,
             bytes: vec![0; 1 << 17],
+            held: 0,
+            most: if o.most > 0 { o.most } else { NO_LIMIT },
         })
+    }
+    /// Whether N bytes more can be held.
+    fn has_room(&self, n: u64) -> Result<(), Quit> {
+        if self.held.saturating_add(self.reader.size()).saturating_add(n) <= self.most {
+            return Ok(());
+        }
+        let text = format!("[Receiver] exceeded --max-alloc={} setting (lists, attributes, and values together)", self.most);
+        Err(Quit::saying(22, "util2.c(80)", text))
     }
     fn tell(&self, event: Event) -> Result<(), Quit> {
         self.tell.tell(event)
@@ -266,7 +295,9 @@ impl<'a> Receiver<'a> {
                 DONE => {
                     if let Some(list) = self.lists.pop_front() {
                         self.round(list.ahead + list.items.len());
-                        self.kept = Some(list);
+                        if let Some(old) = self.kept.replace(list) {
+                            self.held -= old.size();
+                        }
                         self.tell(Event::Done)?;
                         continue;
                     }
@@ -332,6 +363,7 @@ impl<'a> Receiver<'a> {
             let Some((name, file, extra)) = self.folders.get_mut(number).and_then(Option::take) else {
                 return Err(Quit::saying(2, "flist.c(2905)", format!("rsync: a list came of folder {number}, which is not there")));
             };
+            self.held -= size_of::<Announced>() as u64 + name.len() as u64;
             (files.own, files.own_extra) = (Some((name, file)), extra);
         }
         let mut entry = Entry::default();
@@ -377,6 +409,7 @@ impl<'a> Receiver<'a> {
                 file.marks |= mark::DOUBLE;
             }
             self.say.count(files.items.len());
+            self.has_room(files.size())?;
         };
         self.say.io_error.fetch_or(error.cast_unsigned(), Relaxed);
         if of.is_none() && !self.parts {
@@ -397,13 +430,16 @@ impl<'a> Receiver<'a> {
             self.folders.resize_with(first + numbers.len(), || None);
             for (at, number) in numbers {
                 let file = &files.items[at];
-                self.folders[number] = Some((files.name(file), file.clone(), files.extra(file).cloned()));
+                let name = files.name(file);
+                self.held += size_of::<Announced>() as u64 + name.len() as u64;
+                self.folders[number] = Some((name, file.clone(), files.extra(file).cloned()));
             }
         }
         if let Some(report) = &mut *lock(self.report) {
             report.stats.list_size += from.came() - before;
             files.items.iter().for_each(|file| report.stats.listed(file));
         }
+        self.held += files.size();
         let files = Arc::new(files);
         self.lists.push_back(files.clone());
         Ok(files)
@@ -512,9 +548,17 @@ impl<'a> Receiver<'a> {
     }
     /// What this side has said of the file with INDEX. What it said ahead of that is not answered any more.
     fn wish(&mut self, index: i32) -> Option<Wish> {
-        let mut wishes = lock(&self.wishes);
-        let at = wishes.iter().position(|wish| wish.index == index)?;
-        let wish = wishes.drain(..=at).next_back();
+        let mut passed: Vec<Wish> = {
+            let mut wishes = lock(&self.wishes);
+            let at = wishes.iter().position(|wish| wish.index == index)?;
+            wishes.drain(..=at).collect()
+        };
+        let wish = passed.pop();
+        if self.a.protocol >= 30 {
+            for wish in passed.iter().filter(|wish| wish.flags & item::DATA != 0) {
+                let _ = self.tell(Event::Lost(wish.index));
+            }
+        }
         wish
     }
     fn item(&mut self, index: i32, from: &mut In) -> Result<(), Quit> {
@@ -572,7 +616,9 @@ impl<'a> Receiver<'a> {
         let mut sum = Vec::new();
         let mut arrived = file.clone();
         let start = from.data();
-        if !values.is_empty() {
+        let came = !values.is_empty();
+        if came {
+            self.held += values.iter().map(|(_, value)| value.len() as u64).sum::<u64>();
             self.place()?.learn(extra, values);
         }
         if flags & item::DATA != 0 && !o.dry {
@@ -585,6 +631,11 @@ impl<'a> Receiver<'a> {
             let whole = self.set_values(name, file, extra)?;
             self.tell(Event::Set(index, whole))?;
         }
+        if came {
+            // The file itself has them now.
+            let gone = self.place()?.unload(name, extra);
+            self.held = self.held.saturating_sub(gone);
+        }
         line.sum = if a.protocol >= 30 { &sum } else { b"" };
         line.file = Some(&arrived);
         line.crossed = from.data() - start;
@@ -593,19 +644,21 @@ impl<'a> Receiver<'a> {
         }
         Ok(())
     }
-    /// The long values that were asked for of a file.
+    /// The long values that were asked for of a file. All of them together have to fit.
     fn values_of(&self, wish: &Wish, from: &mut In) -> Result<Vec<(usize, Vec<u8>)>, Quit> {
-        let mut last = 0;
+        let (mut last, mut all) = (0, 0);
         let mut values = Vec::new();
         while let Some(n) = from.get(|r| r.step(last, MOST_XATTRS))? {
             if !wish.values.contains(&n) {
                 return Err(Quit::saying(2, "xattrs.c(797)", format!("rsync: the sender gives value {n} of file {}, which nobody asked for", wish.index)));
             }
-            values.push((n, from.get(|r| {
+            let size = from.get(|r| {
                 let size = r.var_count()?;
-                r.at_most(size, LARGEST_VALUE, "bytes of a value")?;
-                r.take(size).map(<[u8]>::to_vec)
-            })?));
+                r.at_most(size, LARGEST_VALUE, "bytes of a value")
+            })?;
+            all += size as u64;
+            self.has_room(all)?;
+            values.push((n, from.get(|r| r.take(size).map(<[u8]>::to_vec))?));
             last = n;
         }
         Ok(values)
@@ -672,7 +725,9 @@ impl<'a> Receiver<'a> {
         let had = if in_place && look.is_some() { before } else if o.preallocate { size } else { 0 };
         let plain = !(in_place && look.is_some_and(|look| !look.is_file()));
         let mut target = made.ok().map(|(at, file)| (at, Target { file, at: 0, sparse: o.sparse, had, plain }));
-        if let (Some((_, target)), true) = (&target, plain && o.preallocate && size > 0) {
+        // Where a file grows by it, a run that ends early would leave an old one longer than it is.
+        let grows = cfg!(target_os = "freebsd") && in_place;
+        if let (Some((_, target)), true) = (&target, plain && o.preallocate && size > 0 && !grows) {
             reserve(&target.file, size);
         }
         let result = self.pieces(from, wish, old.as_ref(), target.as_mut().map(|(_, target)| target), file, in_place, again);
@@ -681,14 +736,12 @@ impl<'a> Receiver<'a> {
             Err(quit) => {
                 let Some((temp, target)) = target else { return Err(quit) };
                 let at = target.at;
-                if in_place && o.preallocate && plain {
-                    // The room that was reserved is no part of the file.
-                    let _ = target.file.set_len(at.max(before));
-                }
+                // Nothing but what was written is a part of the file.
+                let cut = !plain || target.file.set_len(if in_place { at.max(before) } else { at }).is_ok();
                 drop(target);
                 let place = self.place()?;
-                // With nothing in it, it would not even be a part of the file.
-                if !in_place && !(o.partial && at > 0 && place.keep(&temp, &here, file, extra)) {
+                // With nothing in it, it would not even be that.
+                if !in_place && !(o.partial && cut && at > 0 && place.keep(&temp, &here, file, extra)) {
                     place.discard(&temp);
                 }
                 return Err(quit);
@@ -701,7 +754,7 @@ impl<'a> Receiver<'a> {
         };
         let finish = || -> io::Result<()> {
             if plain && (target.sparse || in_place || o.preallocate) {
-                target.file.set_len(target.at)?;
+                target.file.set_len(if right { target.at } else { target.at.max(before) })?;
             }
             if o.fsync { target.file.sync_all() } else { Ok(()) }
         };
@@ -713,13 +766,11 @@ impl<'a> Receiver<'a> {
         }
         if !right {
             let name = Shown(name);
-            if !in_place {
-                let kept = again && o.partial && place.keep(&temp, &here, file, extra);
-                if !kept {
-                    place.discard(&temp);
-                }
+            let kept = in_place || again && o.partial && place.keep(&temp, &here, file, extra);
+            if !kept {
+                place.discard(&temp);
             }
-            let what = if in_place || again && o.partial { "retained" } else { "discarded" };
+            let what = if kept { "retained" } else { "discarded" };
             if again {
                 self.say.failed.store(1, Relaxed);
                 self.say.error(format!("ERROR: {name} failed verification -- update {what}.\n").as_bytes());
@@ -787,9 +838,11 @@ impl<'a> Receiver<'a> {
                 }
             }
             if let Some(target) = &mut target {
-                let to = target.file.seek(SeekFrom::Start(had));
+                if let Err(e) = target.file.seek(SeekFrom::Start(had)) {
+                    let name = name(self);
+                    return Err(write_failed(self.place()?, &name, &e));
+                }
                 target.at = had;
-                bad |= to.is_err();
             }
             done = had;
         }
@@ -803,38 +856,27 @@ impl<'a> Receiver<'a> {
             if packed {
                 let first = from.get(|r| r.byte())?;
                 let low = usize::from(first & 0x3f);
-                if !(0x40..=0x7f).contains(&first) {
-                    let held = self.unpacker.pause()?;
-                    if !held.is_empty() {
-                        sum.add(held);
-                        done += held.len() as u64;
-                        self.literal += held.len() as u64;
-                        if let Some(target) = &mut target {
-                            if let Err(e) = target.write(held) {
-                                let name = name(self);
-                                return Err(write_failed(self.place()?, &name, &e));
-                            }
-                        }
-                    }
+                let mut plain = Plain { sum: &mut sum, target: target.as_deref_mut(), size: 0, failed: None };
+                let result = if (0x40..=0x7f).contains(&first) {
+                    let bytes = from.get(|r| {
+                        let n = low << 8 | usize::from(r.byte()?);
+                        r.take(n).map(<[u8]>::to_vec)
+                    })?;
+                    self.unpacker.bytes(&bytes, &mut plain)
+                } else {
+                    self.unpacker.pause(&mut plain)
+                };
+                let Plain { size, failed, .. } = plain;
+                if let Some(e) = failed {
+                    let name = name(self);
+                    return Err(write_failed(self.place()?, &name, &e));
                 }
+                result?;
+                done += size;
+                self.literal += size;
                 match first {
                     0 => break,
-                    0x40..=0x7f => {
-                        let bytes = from.get(|r| {
-                            let n = low << 8 | usize::from(r.byte()?);
-                            r.take(n).map(<[u8]>::to_vec)
-                        })?;
-                        let bytes = self.unpacker.bytes(&bytes)?;
-                        sum.add(bytes);
-                        done += bytes.len() as u64;
-                        self.literal += bytes.len() as u64;
-                        if let Some(target) = &mut target {
-                            if let Err(e) = target.write(bytes) {
-                                let name = name(self);
-                                return Err(write_failed(self.place()?, &name, &e));
-                            }
-                        }
-                    }
+                    0x40..=0x7f => {}
                     0x80.. | 0x20 | 0x21 => {
                         let block = if first < 0x80 { from.get(|r| r.count())? } else { last + low };
                         let more = if first >= 0xc0 || first == 0x21 { usize::from(from.get(|r| r.short())?) } else { 0 };
@@ -913,6 +955,28 @@ impl<'a> Receiver<'a> {
         // Without a checksum this is still the word of the sender that it has read the whole file.
         let right = mine == theirs && !bad;
         Ok((theirs, right))
+    }
+}
+/// Takes the plain bytes of what was packed.
+struct Plain<'t> {
+    sum: &'t mut Running,
+    target: Option<&'t mut Target>,
+    size: u64,
+    /// The error of the file, and not of the packed data.
+    failed: Option<io::Error>,
+}
+impl Write for Plain<'_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.sum.add(bytes);
+        self.size += bytes.len() as u64;
+        if let Some(e) = self.target.as_mut().and_then(|target| target.write(bytes).err()) {
+            self.failed = Some(e);
+            return Err(io::ErrorKind::WriteZero.into());
+        }
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
     }
 }
 fn open_in_place(place: &mut Place<'_>, name: &[u8], look: Option<&Look>) -> io::Result<std::fs::File> {

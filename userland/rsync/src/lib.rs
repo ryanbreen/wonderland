@@ -229,12 +229,7 @@ fn client(mut o: Options) -> u8 {
     let quit = match result {
         Err(quit) => link::cause(quit),
         Ok(()) => {
-            code = match (say.status(), code) {
-                (0, code) => code,
-                (own, 0) => own,
-                (_, 25) => 25,
-                (own, other) => own.min(other),
-            };
+            code = worse(say.status(), code);
             Quit::new(code, if role == "sender" { "main.c(1394)" } else { "main.c(1956)" })
         }
     };
@@ -329,13 +324,23 @@ fn begin(o: &mut Options, say: &Arc<Say>, role: &mut &'static str, code: &mut u8
     pushes(o, say, there, paths, dest, code)
 }
 
-/// What a client does once both sides can hear each other.
-fn close_client(result: Result<(), Quit>, out: &Out, from: &mut In, protocol: i32) -> Result<(), Quit> {
+/// The status of the original for a shell that a signal has ended.
+const SIGNALED: u8 = 16;
+/// The status that says more of this side's OWN one and of the OTHER one.
+fn worse(own: u8, other: u8) -> u8 {
+    match (own, other) {
+        (0, code) | (code, 0) => code,
+        (_, 25) => 25,
+        (own, other) => own.min(other),
+    }
+}
+/// What a client does once both sides can hear each other. All that the other one says is read, up to its CODE.
+fn close_client(result: Result<(), Quit>, out: &Out, from: &mut In, protocol: i32, code: &mut u8) -> Result<(), Quit> {
     let status = result.as_ref().err().map_or(0, |quit| if quit.told { 0 } else { quit.code });
     let failed = result.as_ref().is_err_and(|quit| quit.place != link::LOST);
     close(out, Some(&mut *from).filter(|_| failed), protocol, status);
     match result {
-        Ok(()) => drop(from.drain()),
+        Ok(()) => *code = from.drain().map_or(0, |quit| quit.code),
         // What the other side said before it went away is still on its way.
         Err(quit) if quit.place == link::LOST => {
             from.flushes(None);
@@ -352,7 +357,8 @@ fn wait(mut child: std::process::Child, result: Result<(), Quit>, code: &mut u8)
         Err(quit) if quit.code != 12 => child.try_wait().ok().flatten().or_else(|| child.wait().ok()),
         _ => child.wait().ok(),
     };
-    let other = status.and_then(|status| status.code()).and_then(|code| u8::try_from(code).ok()).unwrap_or(0);
+    // One that a signal has ended has no status of its own.
+    let other = status.and_then(|status| status.code()).map_or(SIGNALED, |code| u8::try_from(code).unwrap_or(SIGNALED));
     match result {
         Err(mut quit) if quit.code == 12 && !quit.told && other > 12 => {
             quit.code = other;
@@ -360,7 +366,7 @@ fn wait(mut child: std::process::Child, result: Result<(), Quit>, code: &mut u8)
         }
         Err(quit) => Err(quit),
         Ok(()) => {
-            *code = other;
+            *code = worse(*code, other);
             Ok(())
         }
     }
@@ -423,13 +429,13 @@ fn pushes(
     from.flushes(Some(out.clone()));
     let mut protocol = 0;
     let result = push(o, say, &out, &mut from, secluded, &paths, local, &mut protocol);
-    let result = close_client(result, &out, &mut from, protocol);
+    let result = close_client(result, &out, &mut from, protocol, code);
     if let Some(thread) = thread {
         if result.is_err() {
             stop.set();
         }
         drop(from);
-        *code = thread.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+        *code = worse(*code, thread.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)));
         return result.map_err(|mut quit| {
             if quit.code == 12 && *code != 0 && protocol != 0 {
                 quit.code = *code;
@@ -507,7 +513,7 @@ fn pulls(
         }
         Ok(())
     })();
-    let result = close_client(result, &out, &mut from, protocol);
+    let result = close_client(result, &out, &mut from, protocol, code);
     drop(from);
     wait(child, result, code)
 }

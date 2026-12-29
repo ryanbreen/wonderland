@@ -123,6 +123,16 @@ impl Lists {
     pub fn new() -> Self {
         Self { first: true, ..Self::default() }
     }
+    /// The same, with at most MOST bytes for the attributes. 0 stands for no limit.
+    pub fn limited(most: u64) -> Self {
+        let mut new = Self::new();
+        new.sets.most = most;
+        new
+    }
+    /// The memory that the attributes take.
+    pub fn size(&self) -> u64 {
+        self.sets.size
+    }
     /// Read the flags of an entry, and tell whether the list goes on.
     fn flags(&self, r: &mut impl Source, a: &Agreed) -> Result<Option<u32>> {
         if a.has(can::NAMES) {

@@ -4,7 +4,7 @@
 
 Make files the same in two places, and send only what differs.
 
-Compared with **rsync 3.5.0**, the version in Debian 13, in 62 of its [65 test cases](../../userland/rsync/suite).
+Compared with **rsync 3.5.0**, the version in Debian 13, in 62 of its [66 test cases](../../userland/rsync/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -315,10 +315,10 @@ An option that can be turned off has a second form with `--no-` ahead of its nam
   Ask for the space of a file before writing it.
 
 - **`--partial`**\
-  When it is interrupted, keep the part of a file that has come, so that the next run needs only the rest. It takes the place of the file, which is lost unless `-b` keeps it. `--partial-dir` leaves it alone.
+  When it is interrupted, keep the part of a file that has come, so that the next run needs only the rest. It takes the place of a file that is not longer, which is lost unless `-b` keeps it. `--partial-dir` leaves it alone.
 
 - **`--partial-dir=folder`**\
-  Keep that part in this folder, which is made next to the file and goes away again. The next run looks for it there.
+  Keep that part in this folder, which is made next to the file and goes away again. The next run looks for it there. With "." or nothing as the folder, this is `--partial`.
 
 - **`--delay-updates`**\
   Keep all new files in .\~tmp\~, or the folder of `--partial-dir`, and put them in their places at the end.
@@ -342,7 +342,7 @@ An option that can be turned off has a second form with `--no-` ahead of its nam
   Have each file on the disk before its name is given to it.
 
 - **`--max-alloc=size`**\
-  No single thing may take more memory than this, such as the table of the sums of one file. The default is 1G, and 0 is no limit.
+  No single thing may take more memory than this, such as the table of the sums of one file, nor may the lists, the access control lists, and the attributes that the other side sends take more together. The default is 1G. 0 is no limit for one thing, and 64G for all that is sent.
 
 ### What is shown
 
@@ -581,7 +581,13 @@ If ssh fails, its status is that of rsync: 255 when there is no connection, and 
 - `-A` and `-X` need protocol 30, and so does `-y` with `--protocol=28` or less, in a copy on this computer. The original takes them.
 - `-S` with `--append`, and `-y` with `--append`, write the right contents. With the original the file is wrong.
 - `--link-dest` without `-p` does not change the mode of the file in the other folder. Symbolic links below that folder are not followed.
-- These keep a file that the original loses: `-u` with `-H` leaves each name alone that is newer, `-b` also keeps the old file when `--link-dest`, `--copy-dest`, or `--compare-dest` has the new one, `--append` with `-H` leaves each name alone that is as long already, `--delete-delay` deletes nothing after an error of reading, and `--remove-source-files` leaves a file whose attributes could not be set, or that only the folder of `--compare-dest` has. A backup does not take the place of a folder that is not empty.
+- These keep a file that the original loses: `-u` with `-H` leaves each name alone that is newer, `-b` also keeps the old file when `--link-dest`, `--copy-dest`, or `--compare-dest` has the new one, `--append` with `-H` leaves each name alone that is as long already, `--delete-delay` deletes nothing after an error of reading, and `--remove-source-files` leaves a file whose attributes could not be set, or that only the folder of `--compare-dest` has. A backup does not take the place of a folder that is not empty. What `--partial` keeps does not take the place of a longer file.
+- `--remove-source-files` also leaves a file of which something could not be read, and `--delete` deletes nothing where a file with rules could not be read, or did not come. Nothing of such a folder is sent. The original goes on without the rules.
+- `--backup-dir` and `--partial-dir` are refused together if a backup could get the name of a file that waits, and so is a `--partial-dir` with "..". The original takes them, and can lose files.
+- In a `--partial-dir` with a whole path, the names end in a sum of the path of the file, so that files with one name do not share a part. The original does not find these parts, and ours does not find those of the original.
+- The backup of one file can have the name of another one, as f\~ when the source has both f and f\~. The last of them stays. This is so in the original as well, and `--backup-dir` avoids it.
+- With `--size-only`, `--remove-source-files` deletes a file when the one at the destination is as long, whatever is in it. This is so in the original as well.
+- A file whose data is right gets its new mode, owner, and times in its place. If it has another name by a hard link, even outside of the destination, they change there too. This is so in the original as well.
 - The folder of an option such as `--backup-dir` can be inside the destination. What the source has there under its name, and is no folder, is left out, with the status 23.
 - `--copy-devices` reads as much as the size that the device tells, and nothing of one that tells none.
 - `-H` with `--compare-dest` leaves out only the names that are in the other folder. The original can leave out the others of a group too.

@@ -826,22 +826,22 @@ impl Options {
             return Err(usage(format!("rsync: {mode} cannot be used with {word}")));
         }
         self.partial |= self.inplace;
-        // The folder of the file itself keeps nothing apart from it.
+        if self.partial && !self.inplace && self.partial_dir.is_none() && !self.server {
+            self.partial_dir = std::env::var_os("RSYNC_PARTIAL_DIR").map(std::os::unix::ffi::OsStringExt::into_vec);
+        }
+        // The folder of the file itself keeps nothing apart from it, and neither does one without a name.
         if self.partial_dir.as_deref().is_some_and(is_here) {
             (self.partial, self.partial_dir) = (true, None);
         }
         if let Some(dir) = self.partial_dir.as_mut().filter(|dir| !dir.starts_with(b"/")) {
             *dir = dir.split(|b| *b == b'/').filter(|part| !matches!(*part, b"" | b".")).collect::<Vec<_>>().join(&b'/');
+            if dir.split(|b| *b == b'/').any(|part| part == b"..") {
+                let text = format!("rsync: --partial-dir cannot have \"..\" in it: {}", Shown(dir));
+                return Err(usage(text));
+            }
         }
-        if !self.inplace && self.partial_dir.is_none() {
-            if self.partial && !self.server {
-                self.partial_dir = std::env::var_os("RSYNC_PARTIAL_DIR")
-                    .map(std::os::unix::ffi::OsStringExt::into_vec)
-                    .filter(|dir: &Vec<u8>| !dir.is_empty());
-            }
-            if self.delay && self.partial_dir.is_none() {
-                self.partial_dir = Some(DELAYED.to_vec());
-            }
+        if self.delay && self.partial_dir.is_none() {
+            self.partial_dir = Some(DELAYED.to_vec());
         }
         if let Some(dir) = &mut self.partial_dir {
             while dir.len() > 1 && dir.ends_with(b"/") {

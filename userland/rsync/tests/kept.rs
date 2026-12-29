@@ -40,6 +40,37 @@ fn files_of_one_name_share_no_part() {
     assert_ne!(lab.read("dst/a/report"), "two2");
 }
 
+/// A backup and a file that waits would have one name.
+#[test]
+fn folders_that_two_options_share_are_refused() {
+    let lab = Lab::new("two");
+    lab.write("src/f", b"new", 0);
+    lab.write("dst/f", b"old", 5);
+    for (partial, backup) in [(".old", ".old"), ("./.old/", ".old"), (".old/x", ".old"), (".old", "sub/.old")] {
+        let (partial, backup) = (format!("--partial-dir={partial}"), format!("--backup-dir={backup}"));
+        let (status, said) = lab.rsync(&["-ab", "--delay-updates", &partial, &backup, "--remove-source-files", "src/", "dst/"]);
+        assert_eq!((status, &*lab.read("src/f"), &*lab.read("dst/f")), (1, "new", "old"), "{partial} {backup}: {said}");
+    }
+    let (status, _) = lab.rsync(&["-a", "--partial-dir=x/..", "src/", "dst/"]);
+    assert_eq!((status, &*lab.read("dst/f")), (1, "old"));
+}
+
+/// The folder that has to make way stays until the file is there.
+#[test]
+fn a_folder_goes_only_for_a_whole_file() {
+    let lab = Lab::new("whole");
+    lab.write("src/f", &vec![b'n'; 8_000_000], 0);
+    lab.write("dst/f/x", b"unique", 7);
+    let far = far(&lab);
+    let child = lab.start(&["-a", "--force", "--bwlimit=500", &far[0], &far[1], &far[2], "src/", &far[3]]);
+    sleep(Duration::from_millis(1500));
+    assert!(Command::new("kill").arg(child.id().to_string()).status().unwrap().success());
+    lab.end(child, 5);
+    assert_eq!(lab.read("dst/f/x"), "unique", "{}", lab.read("said"));
+    let (status, said) = lab.rsync(&["-a", "--force", "src/", "dst/"]);
+    assert_eq!((status, fs::metadata(lab.0.join("dst/f")).unwrap().len()), (0, 8_000_000), "{said}");
+}
+
 #[test]
 fn update_keeps_the_newer_name_of_a_linked_file() {
     let lab = Lab::new("newer");

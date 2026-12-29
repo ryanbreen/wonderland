@@ -146,8 +146,17 @@ pub struct Generator<'a> {
     pub skipped: u64,
     pub delayed: Vec<Vec<u8>>,
     pub warned: bool,
-    /// The rules for what is in a folder here, as they were before this run changed anything in it.
+    /// The rules for what is in a folder here, if this run has deleted a file with some of them.
     pub scopes: HashMap<Vec<u8>, Option<Arc<crate::rules::Scope>>>,
+    /// The files with rules that could not be read, as far as they were told.
+    pub unread: HashSet<Vec<u8>>,
+    /// Something is to come in the place of a folder. Until it is there, nothing of that is deleted, and what may
+    /// go is only noted here.
+    pub clearing: Option<HashSet<Vec<u8>>>,
+    /// The folder in which the last backup was made meanwhile, so that it cannot go.
+    pub filled: Option<Vec<u8>>,
+    /// The file system of the destination, beyond which -x deletes nothing.
+    pub own_system: Option<u64>,
     /// Changes without data are told for things that did not change too.
     all: bool,
     names: bool,
@@ -237,6 +246,11 @@ fn generate<'a>(
     }
     let other = place.again("receiver").map_err(|e| Quit::saying(11, "main.c(855)", bu_sys::errno::reason(&e)))?;
     let _ = places.send(other);
+    if place.is_shared() {
+        let (backup, partial) = (o.backup_dir.as_deref().unwrap_or_default(), o.partial_dir.as_deref().unwrap_or_default());
+        let text = format!("rsync: --backup-dir={} and --partial-dir={} could give two files one name", Shown(backup), Shown(partial));
+        return Err(Quit::usage(text, "main.c(1032)").of("Receiver"));
+    }
     let mut it = Generator {
         o,
         a,
@@ -278,6 +292,10 @@ fn generate<'a>(
         delayed: Vec::new(),
         warned: false,
         scopes: HashMap::new(),
+        unread: HashSet::new(),
+        clearing: None,
+        filled: None,
+        own_system: None,
         all: o.itemize > 1 || o.info[info::NAME] > 1,
         names: o.info[info::NAME] > 1 && (o.itemize == 0 || o.server && a.protocol < 29),
     };
@@ -649,11 +667,13 @@ impl Generator<'_> {
             return;
         }
         let here = self.place.here(&folder.name);
-        if let Ok(Some(look)) = self.place.look_through(&here) {
-            if look.is_folder() {
+        match self.place.look_through(&here) {
+            Ok(Some(look)) if look.is_folder() => {
                 let old = self.old_mode(&here, folder, &look);
                 self.place.finish(&here, &folder.file, &folder.extra, &look, old);
             }
+            Ok(_) => {}
+            Err(e) => self.place.lost("stat", &here, &e),
         }
     }
     /// The mode that a folder has in the end.
@@ -923,9 +943,15 @@ impl Generator<'_> {
         }
         Ok(())
     }
-    /// Take away the folder that stands in the place of WHAT, if it is empty or can be deleted.
+    /// The folder that stands in the place of WHAT may go when that is there, if it is empty or can be deleted.
     fn make_way(&mut self, here: &[u8], what: &str, name: &[u8]) -> Result<bool, Quit> {
-        if self.delete_tree(here, self.o.force || self.o.delete != Delete::No, true)? {
+        self.clearing = Some(HashSet::new());
+        let goes = self.delete_tree(here, self.o.force || self.o.delete != Delete::No);
+        let all = self.clearing.take().unwrap_or_default();
+        if goes? {
+            if !self.o.dry {
+                self.place.clear(here, all);
+            }
             return Ok(true);
         }
         self.say.failed.store(1, Relaxed);
@@ -952,6 +978,7 @@ impl Generator<'_> {
             Err(_) if is_below(&self.refused, name) => None,
             Err(e) => {
                 self.place.failed("recv_generator: failed to stat", &here, &e);
+                self.doubt(&here)?;
                 return self.leave(extra);
             }
         };
@@ -1174,17 +1201,14 @@ impl Generator<'_> {
         Ok(true)
     }
     fn link_found(&mut self, here: &[u8], there: bool, found: &Found) -> io::Result<bool> {
-        if there {
-            return self.place.put(here, |place, new| place.link(&found.path, new));
-        }
-        self.place.link(&found.path, here).or_else(|e| {
-            if e.kind() != io::ErrorKind::NotFound || !self.o.is_relative() {
+        let made = |place: &mut Place<'_>, new: &[u8]| place.link(&found.path, new);
+        self.place.put_new(here, there, made).or_else(|e| {
+            if there || e.kind() != io::ErrorKind::NotFound || !self.o.is_relative() {
                 return Err(e);
             }
             self.make_above(here)?;
-            self.place.link(&found.path, here)
-        })?;
-        Ok(true)
+            self.place.put_new(here, there, made)
+        })
     }
     /// Make HERE a copy of what was found, with the attributes of the list. THERE says that something is there.
     fn copied(&mut self, here: &[u8], there: bool, file: &File, extra: &Extra, found: &Found) -> io::Result<bool> {
@@ -1208,17 +1232,13 @@ impl Generator<'_> {
             }
             Ok(())
         };
-        if there {
-            return self.place.put(here, made);
-        }
-        made(&mut self.place, here).or_else(|e| {
-            if e.kind() != io::ErrorKind::NotFound || !self.o.is_relative() {
+        self.place.put_new(here, there, made).or_else(|e| {
+            if there || e.kind() != io::ErrorKind::NotFound || !self.o.is_relative() {
                 return Err(e);
             }
             self.make_above(here)?;
-            made(&mut self.place, here)
-        })?;
-        Ok(true)
+            self.place.put_new(here, there, made)
+        })
     }
     /// The content is in one of those folders, and other attributes. So it is copied from there.
     fn adjusted(&mut self, index: i32, name: &[u8], file: &File, extra: &Extra, found: &Found) -> Result<bool, Quit> {
@@ -1343,9 +1363,11 @@ impl Generator<'_> {
         if self.o.local {
             // Here the sender can see that it is one and the same file.
             let here = self.place.here(name);
-            if let Ok(Some(look)) = self.place.look(&here) {
-                told.extend(look.dev.to_le_bytes());
-                told.extend(look.inode.to_le_bytes());
+            match self.place.look(&here) {
+                Ok(Some(look)) => told.extend([look.dev.to_le_bytes(), look.inode.to_le_bytes()].concat()),
+                // Its source stays then.
+                Ok(None) => return self.place.lost("stat", &here, &io::ErrorKind::NotFound.into()),
+                Err(e) => return self.place.lost("stat", &here, &e),
             }
         }
         self.out.message(kind::SUCCESS, &told);
@@ -1552,8 +1574,11 @@ impl Generator<'_> {
             let trees = if self.o.fuzzy > 1 { self.o.others.len() } else { 0 };
             let names = (0..=trees).map(|n| {
                 let there = n.checked_sub(1).map(|n| self.place.elsewhere(n, here));
-                let names = self.entries(there.as_ref().map_or(dir, |there| Tree::split(there).0), |look| look).unwrap_or_default();
-                Names::new(names.into_iter().map(|(name, look)| (Tree::split(&name).1.to_vec(), look)))
+                let names = self.place.names_in(there.as_ref().map_or(dir, |there| Tree::split(there).0)).unwrap_or_default();
+                Names::new(names.into_iter().filter_map(|name| {
+                    let look = self.place.tree.status(&name).ok()?;
+                    Some((Tree::split(&name).1.to_vec(), look.into()))
+                }))
             });
             let names = names.collect();
             self.near = Some((dir.to_vec(), names));
@@ -1579,7 +1604,7 @@ impl Generator<'_> {
         let extra = files.extra(file).cloned().unwrap_or_default();
         let name = files.name(file);
         let here = self.place.here(&name);
-        let look = self.place.look(&here).ok().flatten();
+        let look = self.place.look_past(&here);
         let found = if look.is_none() { self.search(&here, file, &extra, &files) } else { None };
         self.ask(index, &name, file, &extra, look.as_ref(), found.as_ref(), true)
     }
@@ -1659,7 +1684,7 @@ impl Generator<'_> {
             let extra = files.extra(file).cloned().unwrap_or_default();
             let other = files.name(file);
             let here = self.place.here(&other);
-            let look = self.place.look(&here).ok().flatten();
+            let look = self.place.look_past(&here);
             self.link_to((first, name), index, &other, file, &extra, look, None, true)?;
             self.opened(index, -1);
         }
@@ -1677,7 +1702,7 @@ impl Generator<'_> {
         let extra = files.extra(file).cloned().unwrap_or_default();
         let name = files.name(file);
         let here = self.place.here(&name);
-        let look = self.place.look(&here).ok().flatten();
+        let look = self.place.look_past(&here);
         if let Some(group) = extra.link.and_then(|link| self.links.get_mut(&link)) {
             group.asked = false;
             group.left = 1;
@@ -1737,8 +1762,7 @@ impl Generator<'_> {
                     self.later.insert(index, first);
                     true
                 }),
-                Some(_) => self.place.put(&here, |place, new| place.link(&to, new)),
-                None => self.place.link(&to, &here).map(|()| true),
+                look => self.place.put_new(&here, look.is_some(), |place, new| place.link(&to, new)),
             };
             match made {
                 Ok(true) => {}
@@ -1771,6 +1795,9 @@ impl Generator<'_> {
         } else if right {
             self.success(index, index, &files.name(file));
         }
+        if !right {
+            self.doubt(&self.place.here(&files.name(file)))?;
+        }
         let Some(link) = files.extra(file).and_then(|extra| extra.link).filter(|_| self.o.hard_links) else { return Ok(()) };
         if right {
             return self.group_done(link, index, &files.name(file));
@@ -1779,18 +1806,25 @@ impl Generator<'_> {
     }
     /// Nothing comes for the name that the others waited for, so another one is asked for.
     fn go_on(&mut self, link: (i64, i64)) -> Result<(), Quit> {
-        let next = self.links.get_mut(&link).and_then(|group| if group.done.is_none() { group.waiting.pop() } else { None });
-        next.map_or(Ok(()), |next| self.next_of_group(next))
+        let Some(group) = self.links.get_mut(&link).filter(|group| group.done.is_none()) else { return Ok(()) };
+        match group.waiting.pop() {
+            Some(next) => self.next_of_group(next),
+            None => {
+                // Another name can still come in a later list, and asks for itself.
+                group.asked = false;
+                Ok(())
+            }
+        }
     }
     /// --delete-missing-args: what was named and is not there goes here too.
     fn missing(&mut self, name: &[u8]) -> Result<(), Quit> {
         let here = self.place.here(name);
-        if let Ok(Some(look)) = self.place.look(&here) {
-            if look.is_folder() {
-                self.delete_tree(&here, self.o.force || self.o.delete != Delete::No, false)?;
-            } else {
-                self.delete_one(&here, look.kind())?;
-            }
+        match self.kind_of(&here) {
+            Ok(0) => {}
+            Ok(list::FOLDER) => drop(self.delete_tree(&here, self.o.force || self.o.delete != Delete::No)?),
+            Ok(kind) => drop(self.delete_one(&here, kind)?),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => self.place.lost("stat", &here, &e),
         }
         Ok(())
     }
@@ -1804,6 +1838,8 @@ impl Generator<'_> {
             let Some(kept) = self.place.waiting(&here) else { continue };
             if self.place.arrive(&kept, &here) {
                 self.success(index, first, &name);
+            } else {
+                self.doubt(&here)?;
             }
             self.place.forget_folder(&kept);
         }

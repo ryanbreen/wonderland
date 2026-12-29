@@ -22,6 +22,7 @@ use bu_rsync::{
     wire::{number, Indexes, Source as _, Writer, DELETED, DONE},
 };
 use std::{
+    collections::HashSet,
     fs::File,
     io::{self, Read, Seek, SeekFrom},
     sync::atomic::Ordering::Relaxed,
@@ -87,6 +88,7 @@ pub fn run(
         bytes: vec![0; PIECE],
         report: report.as_deref_mut(),
         kept: None,
+        stays: HashSet::new(),
     };
     let (written, read) = it.serve(from, made)?;
     if !o.server {
@@ -122,6 +124,8 @@ struct Sender<'a, 'b> {
     report: Option<&'b mut Report>,
     /// The list that a second round can ask for again.
     kept: Option<Files>,
+    /// The files of which something could not be read. They are never removed.
+    stays: HashSet<i32>,
 }
 impl Sender<'_, '_> {
     /// Answer until the receiver has all. Gives the bytes that were written and read, for the statistics.
@@ -270,27 +274,24 @@ impl Sender<'_, '_> {
         }
         let listed = files.extra(file).and_then(|extra| extra.source.as_deref());
         let tree = &mut roots[usize::from(file.root)].tree;
-        // What has changed since it was listed stays.
         let own = tree.status(&name).map(attrs::Look::from).map(|look| match look.is_link() && !file.is_link() {
             true => std::fs::metadata(path(&tree.full(&name))).map_or(look, attrs::Look::from),
             false => look,
         });
-        match own {
-            Ok(look) if listed.is_none_or(|listed| !look.is_unchanged(listed)) => {
-                let text = format!("ERROR: Skipping sender remove for changed file: {}\n", Shown(&name));
-                self.say.failed.store(1, Relaxed);
-                self.say.error(text.as_bytes());
-                return;
-            }
-            Ok(look) if *there == [look.dev.to_le_bytes(), look.inode.to_le_bytes()].concat() => {
-                let text = format!("ERROR: Skipping sender remove of destination file: {}\n", Shown(&name));
-                self.say.failed.store(1, Relaxed);
-                self.say.error(text.as_bytes());
-                return;
-            }
-            _ => {}
+        let is_there = |look: &attrs::Look| *there == [look.dev.to_le_bytes(), look.inode.to_le_bytes()].concat();
+        // It goes only if all of it was read, and if it is still what it was in the list.
+        let why = match (&own, listed) {
+            (_, None) => Some("a file that could not be read as a whole"),
+            _ if self.stays.contains(&index) => Some("a file that could not be read as a whole"),
+            (Ok(look), Some(listed)) if !look.is_unchanged(listed) => Some("changed file"),
+            (Ok(look), _) if is_there(look) => Some("destination file"),
+            _ => None,
+        };
+        if let Some(why) = why {
+            self.say.failed.store(1, Relaxed);
+            return self.say.error(format!("ERROR: Skipping sender remove for {why}: {}\n", Shown(&name)).as_bytes());
         }
-        if let Err(e) = tree.at(&name, |entry| entry.remove(false)) {
+        if let Err(e) = own.and_then(|_| tree.at(&name, |entry| entry.remove(false))) {
             let (reason, number) = (bu_sys::errno::reason(&e), e.raw_os_error().unwrap_or(0));
             self.say.failed.store(1, Relaxed);
             let text = format!("rsync: [sender] sender failed to remove {}: {reason} ({number})\n", Shown(&name));
@@ -408,7 +409,11 @@ impl Sender<'_, '_> {
                 let set = extra.attrs.xattrs.get(n.wrapping_sub(1))?;
                 attrs::xattr(path.as_ref()?, &set.name).ok().filter(|value| value.len() == set.size)
             };
-            values = Some(asked.values.iter().map(|n| value(n).unwrap_or_default()).collect::<Vec<_>>());
+            let all: Vec<Option<Vec<u8>>> = asked.values.iter().map(value).collect();
+            if all.contains(&None) {
+                self.stays.insert(asked.index);
+            }
+            values = Some(all.into_iter().map(Option::unwrap_or_default).collect::<Vec<_>>());
         }
         let shown = self.report.is_some().then(|| {
             // With --files-from the folder of the source is left out.
@@ -508,6 +513,7 @@ impl Sender<'_, '_> {
         if let Err(e) = result {
             // The receiver must not take this for the file.
             sum.iter_mut().for_each(|b| *b = !*b);
+            self.stays.insert(asked.index);
             let full = self.source.roots[usize::from(file.root)].tree.full(&name);
             self.say.io_error.fetch_or(IO_ANY, Relaxed);
             self.say.failed.store(1, Relaxed);

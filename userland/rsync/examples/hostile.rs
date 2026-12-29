@@ -237,11 +237,21 @@ impl Step {
             e.flags |= flag::LINKED | if first < 0 { flag::FIRST_LINK } else { 0 };
             e.link = Some((0, first));
         }
+        // Many long values, each another one.
+        let many = self.number("xattrs").unwrap_or(0);
+        if many > 0 {
+            e.attrs.xattrs = long_values(many as usize, self.number("each").unwrap_or(0) as usize).into();
+        }
         if self.1.contains_key("xattr") {
             e.attrs.xattrs = vec![Xattr { name: self.text("xattr"), size: self.text("value").len(), value: self.text("value") }].into();
         }
         (e, data)
     }
+}
+
+/// Attributes whose values do not fit into the list. What it has instead is a sum of each.
+fn long_values(count: usize, each: usize) -> Vec<Xattr> {
+    (0..count).map(|n| Xattr { name: format!("user.{n}").into(), size: each, value: [(n as u64).to_le_bytes(); 2].concat() }).collect()
 }
 
 /// What this side has, by the index.
@@ -258,6 +268,8 @@ struct Item {
     base: u8,
     name: Vec<u8>,
     values: Vec<(i32, Vec<u8>)>,
+    /// Each value is as long as this, whatever `values` has.
+    long: usize,
 }
 impl Item {
     /// Read a question.
@@ -300,14 +312,26 @@ impl Item {
                 w.string(&self.name);
             }
             if self.flags & XATTR != 0 && a.options.xattrs && !a.options.dry && (self.flags & NAMED == 0 || a.has(can::LINK_XATTRS)) {
-                for (n, value) in &self.values {
+                for (n, value) in self.values.iter().filter(|_| self.long == 0) {
                     w.varint(*n);
                     w.varint(value.len() as i32);
                     w.bytes(value);
                 }
-                w.varint(0);
+                if self.long == 0 {
+                    w.varint(0);
+                }
             }
         });
+        if self.long > 0 {
+            for (n, _) in &self.values {
+                peer.send(|w| {
+                    w.varint(*n);
+                    w.varint(self.long as i32);
+                    w.bytes(&vec![*n as u8; self.long]);
+                });
+            }
+            peer.send(|w| w.varint(0));
+        }
     }
 }
 fn literal(w: &mut Writer, a: &Agreed, data: &[u8]) {
@@ -327,6 +351,15 @@ fn literal(w: &mut Writer, a: &Agreed, data: &[u8]) {
         w.bytes(&packed);
     }
     w.byte(0);
+}
+
+/// A stream of zstd in one piece, in which each block of four bytes stands for 128 KiB of the same one.
+fn blown_up(w: &mut Writer, blocks: usize) {
+    let mut packed = vec![0x28, 0xb5, 0x2f, 0xfd, 0, 0x38];
+    (0..blocks.min(4000)).for_each(|_| packed.extend([2, 0, 0x10, b'z']));
+    w.byte(0x40 | (packed.len() >> 8) as u8);
+    w.byte(packed.len() as u8);
+    w.bytes(&packed);
 }
 
 struct Sender {
@@ -406,8 +439,10 @@ impl Sender {
                         item.write(&mut self.peer);
                         continue;
                     }
+                    item.long = known(&self.lists, index).map_or(0, |(e, _)| e.attrs.xattrs.iter().map(|one| one.size).find(|size| *size > 1000).unwrap_or(0));
                     let mut head = self.head();
                     let data = known(&self.lists, index).map(|(_, data)| data.clone()).unwrap_or_default();
+                    let blown = data.strip_prefix(b"blow up ").and_then(|n| std::str::from_utf8(n).ok()?.parse().ok());
                     let mut sum = sums::whole(&a, &data);
                     if let Some(chance) = chance {
                         if chance.is(20) {
@@ -429,7 +464,13 @@ impl Sender {
                     item.write(&mut self.peer);
                     self.peer.send(|w| {
                         write_head(w, head);
-                        literal(w, &a, &data);
+                        match blown {
+                            Some(blocks) => {
+                                blown_up(w, blocks);
+                                w.byte(0);
+                            }
+                            None => literal(w, &a, &data),
+                        }
                         w.bytes(&sum);
                     });
                 }
@@ -450,6 +491,9 @@ impl Sender {
     fn garbage(&mut self, chance: &mut Chance) {
         let a = self.peer.a.clone();
         self.peer.send(|w| {
+            if a.squeeze == Squeeze::Zstd && chance.is(50) {
+                blown_up(w, chance.one(&[1, 100, 400]));
+            }
             for _ in 0..chance.below(6) {
                 match chance.below(6) {
                     0 => w.int(chance.one(&[-1, -2, -100, i32::MIN, i32::MAX, 1 << 20])),
@@ -481,7 +525,7 @@ impl Sender {
                 self.peer.message(kind, text);
             }
             1..=4 => {
-                let mut item = Item { index: chance.one(&indexes), flags: chance.next() as u16, base: chance.next() as u8, name: chance.one(&["a", "../a", "..", "", "/etc/passwd"]).into(), values: Vec::new() };
+                let mut item = Item { index: chance.one(&indexes), flags: chance.next() as u16, base: chance.next() as u8, name: chance.one(&["a", "../a", "..", "", "/etc/passwd"]).into(), ..Item::default() };
                 if chance.is(70) {
                     item.flags |= DATA;
                 }
@@ -570,6 +614,9 @@ fn wild_list(chance: &mut Chance) -> Vec<(Entry, Vec<u8>)> {
             let value = if xattrs.size > 32 { vec![7; 16] } else { vec![7; xattrs.size] };
             e.attrs.xattrs = vec![Xattr { name: xattrs.name.clone(), size: xattrs.size, value }].into();
         }
+        if chance.is(2) {
+            e.attrs.xattrs = long_values(chance.one(&[1, 3, 9]), chance.one(&[40_000, 2_000_000])).into();
+        }
         out.push((e, data));
     }
     out
@@ -655,7 +702,7 @@ fn sends(mut it: Sender, script: Result<Vec<Step>, Chance>) {
                     flags: step.number("flags").map_or(DATA, |n| n as u16),
                     base: step.number("base").unwrap_or(0) as u8,
                     name: step.text("name"),
-                    values: Vec::new(),
+                    ..Item::default()
                 };
                 item.write(&mut it.peer);
                 if item.flags & DATA != 0 {
@@ -747,7 +794,7 @@ fn receives(mut peer: Peer, client: bool, script: Result<Vec<Step>, Chance>) {
             }
             1 => peer.send(|w| (0..chance.below(20)).for_each(|_| w.byte(chance.next() as u8))),
             _ => {
-                let mut item = Item { index: chance.one(&indexes), flags: chance.one(&[DATA, DATA | NEW, DATA | BASE, DATA | NAMED, NAMED, XATTR]), base: chance.next() as u8, name: b"../x".to_vec(), values: Vec::new() };
+                let mut item = Item { index: chance.one(&indexes), flags: chance.one(&[DATA, DATA | NEW, DATA | BASE, DATA | NAMED, NAMED, XATTR]), base: chance.next() as u8, name: b"../x".to_vec(), ..Item::default() };
                 if chance.is(10) {
                     twist(&mut item, chance);
                 }

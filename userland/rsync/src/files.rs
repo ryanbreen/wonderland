@@ -97,6 +97,8 @@ pub struct Files {
     /// How many folders came in the lists ahead of it.
     pub folders: usize,
     sum: usize,
+    /// The bytes of all targets.
+    targets: usize,
     /// The entries by folder and name.
     order: std::sync::OnceLock<Vec<u32>>,
     /// With --iconv the index of an entry is its place as it was sent: the numbers of the entries in their
@@ -107,6 +109,11 @@ pub struct Files {
 impl Files {
     pub fn new(start: i32, folder: usize, sum: usize) -> Self {
         Self { start, folder, sum, ..Self::default() }
+    }
+    /// The memory that the list takes, without the attributes.
+    pub fn size(&self) -> u64 {
+        let records = self.items.len() * (size_of::<File>() + 4) + self.extras.len() * size_of::<Extra>() + self.dirs.len() * 8;
+        (size_of::<Self>() + self.names.len() + self.targets + records) as u64
     }
     pub fn end(&self) -> i32 {
         self.start + number(self.items.len())
@@ -162,6 +169,7 @@ impl Files {
         let mut extra = NONE;
         if special || e.link.is_some() || e.atime != 0 || e.attrs != Attrs::default() {
             extra = place(self.extras.len())?;
+            self.targets += e.target.len();
             self.extras.push(Extra {
                 device: e.device,
                 target: e.target.clone(),

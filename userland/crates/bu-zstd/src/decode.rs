@@ -973,8 +973,14 @@ pub struct Unpacker {
     frame: Option<Frame>,
     /// What does not make a whole header or block yet.
     held: Vec<u8>,
+    /// The largest window, if it is not the usual one.
+    window: Option<u64>,
 }
 impl Unpacker {
+    /// One that refuses a frame with a window of more than WINDOW bytes.
+    pub fn limited(window: u64) -> Self {
+        Self { window: Some(window), ..Self::default() }
+    }
     /// Take the next PART of the frame, and write what is whole to OUT.
     pub fn unpack(&mut self, part: &[u8], out: &mut dyn Write) -> Result<()> {
         let mut held = std::mem::take(&mut self.held);
@@ -1004,7 +1010,9 @@ impl Unpacker {
             let size = 5 + usize::from(!single) + [0, 1, 2, 4][h & 3] + [usize::from(single), 2, 4, 8][h >> 6];
             let Some(header) = data.get(4..size) else { return Ok(0) };
             (input.data, input.end) = (header.to_vec(), header.len());
-            self.frame = Some(start(&mut input, Box::default(), &Limits::default())?);
+            let usual = Limits::default();
+            let limits = Limits { window: self.window.unwrap_or(usual.window), ..usual };
+            self.frame = Some(start(&mut input, Box::default(), &limits)?);
             return Ok(size);
         };
         let Some([a, b, c]) = data.first_chunk() else { return Ok(0) };

@@ -45,6 +45,7 @@ fn wire(o: &Options, pull: bool) -> plan::Options {
         append: o.append > 0,
         verify: o.append > 1,
         remove_source: o.remove_source,
+        missing: o.delete_missing,
         ..plan::Options::default()
     }
 }
