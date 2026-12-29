@@ -63,6 +63,9 @@ impl Show {
     }
 
     pub(super) fn ethernet(&mut self, whole: Part<'_>) -> Done<usize> {
+        self.deeper(|show| show.ethernet_frame(whole))
+    }
+    fn ethernet_frame(&mut self, whole: Part<'_>) -> Done<usize> {
         self.proto = "ether";
         if whole.len < 14 || whole.d.len() < 14 {
             return Err(Cut);
@@ -332,9 +335,8 @@ impl Show {
         match (oui, pid) {
             (0 | 0xf8, _) => self.ethertype(pid, inner),
             (0xc, 0x010b | 0x010c) | (0x80c2, 0xe) => self.stp(inner).map(|()| true),
-            (0x80c2, 1 | 7) => self
-                .ethernet(if pid == 7 { inner.skip(2) } else { inner })
-                .map(|_| true),
+            // Two bytes fill the header up in front of the frame (RFC 2427).
+            (0x80c2, 1 | 7) => self.ethernet(inner.skip(2)).map(|_| true),
             _ => Ok(false),
         }
     }

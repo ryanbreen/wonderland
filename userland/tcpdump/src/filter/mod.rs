@@ -66,3 +66,58 @@ pub fn compile(text: &str, setting: &Setting, take: u32, optimize: bool) -> Resu
     let here = made.whole || program.len() > 4096 || program.iter().any(hard);
     Ok(Filter { program, here })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn takes(link: u16, filter: &str, packet: &[u8]) -> bool {
+        let setting = Setting {
+            link,
+            swapped: false,
+            netmask: None,
+            live: false,
+            kernel: false,
+        };
+        let found = [true, false].map(|optimize| {
+            compile(filter, &setting, 1, optimize)
+                .is_ok_and(|filter| filter.takes(packet, packet.len()))
+        });
+        assert_eq!(found[0], found[1], "{filter}");
+        found[0]
+    }
+    const TCP: [u8; 40] = {
+        let mut p = [0; 40];
+        (p[0], p[9], p[23]) = (0x45, 6, 80);
+        p
+    };
+
+    /// The original finds only the longest form of PPP, and no wireless frame with four addresses.
+    #[test]
+    fn headers_of_every_length_are_passed() {
+        for start in [
+            &[0xff, 3, 0, 0x21][..],
+            &[0xff, 3, 0x21],
+            &[0, 0x21],
+            &[0x21],
+        ] {
+            let packet = [start, &TCP].concat();
+            assert!(takes(links::PPP, "tcp dst port 80", &packet), "{start:x?}");
+            assert!(!takes(links::PPP, "ip6", &packet), "{start:x?}");
+        }
+        for (first, second, length) in [(8, 0, 24), (0x88, 1, 26), (8, 3, 30), (0x88, 3, 32)] {
+            let mut frame = vec![0; length];
+            (frame[0], frame[1]) = (first, second);
+            let rest = [&[0xaa, 0xaa, 3, 0, 0, 0, 8, 0][..], &TCP].concat();
+            let whole = [&frame[..], &rest].concat();
+            assert!(takes(links::WIFI, "tcp dst port 80", &whole), "{length}");
+            // The flags of radiotap say that zeros fill the header up.
+            frame.resize(length.next_multiple_of(4), 0);
+            let radio = [&[0, 0, 9, 0, 2, 0, 0, 0, 0x20][..], &frame, &rest].concat();
+            assert!(
+                takes(links::RADIOTAP, "tcp dst port 80", &radio),
+                "{length}"
+            );
+        }
+    }
+}

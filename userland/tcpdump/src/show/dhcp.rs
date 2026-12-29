@@ -634,11 +634,15 @@ impl Show {
     }
     /// Options that end too early end with the mark for it, and what holds them goes on.
     fn options6(&mut self, p: Part<'_>) {
-        let mut at = 0;
-        while at < p.len {
-            if self.option6(p, &mut at).is_err() {
-                return self.cut();
+        let all = self.deeper(|show| {
+            let mut at = 0;
+            while at < p.len {
+                show.option6(p, &mut at)?;
             }
+            Ok(())
+        });
+        if all.is_err() {
+            self.cut();
         }
     }
     fn option6(&mut self, all: Part<'_>, at: &mut usize) -> Done {
@@ -762,7 +766,10 @@ impl Show {
             9 => {
                 self.o.s(" (");
                 // The parenthesis that this option closes is the one of the message.
-                self.dhcp6(p)?;
+                if self.dhcp6(p).is_err() {
+                    self.cut();
+                    return Ok(());
+                }
                 self.o.0.pop_if(|last| *last == b')');
                 self.o.c(b')');
             }

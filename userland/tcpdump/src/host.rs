@@ -77,13 +77,14 @@ pub fn devices() -> io::Result<Vec<Device>> {
     Ok(found)
 }
 
-/// The network mask of an interface's first IPv4 address.
-pub fn netmask(name: &[u8]) -> Option<u32> {
+/// An interface's first IPv4 address, and its network mask.
+pub fn network(name: &[u8]) -> Option<[u32; 2]> {
+    use std::net::IpAddr::V4;
     let all = bu_sys::network_interfaces().ok()?;
     all.iter()
         .filter(|entry| entry.name.as_encoded_bytes() == name)
-        .find_map(|entry| match entry.mask {
-            std::net::IpAddr::V4(mask) => Some(mask.into()),
+        .find_map(|entry| match (entry.address, entry.mask) {
+            (V4(address), V4(mask)) => Some([address.into(), mask.into()]),
             _ => None,
         })
 }

@@ -113,6 +113,8 @@ pub struct Options {
     pub number: bool,
     pub nano: bool,
     pub kind: Option<Kind>,
+    /// `-f`: the network and its mask, outside of which IPv4 addresses show as numbers.
+    pub near: Option<[u32; 2]>,
 }
 
 /// `-T`: what the payload of UDP is, whatever the ports say.
@@ -163,7 +165,13 @@ pub struct Show {
     header: Option<usize>,
     /// The packet ended where not even its first fields can be read.
     broken: bool,
+    /// How many headers there are around the present one.
+    depth: u16,
 }
+
+/// The most headers in each other that are followed. A packet could have thousands, and each
+/// takes some of the stack.
+const DEEPEST: u16 = 256;
 
 impl Show {
     pub fn new(opt: Options, stamp: Stamp, lookup: Lookup) -> Self {
@@ -178,6 +186,7 @@ impl Show {
             count: 0,
             header: None,
             broken: false,
+            depth: 0,
         }
     }
 
@@ -262,6 +271,18 @@ impl Show {
                 }
             }
         }
+    }
+
+    /// Go into a header that can hold others like itself.
+    fn deeper<T>(&mut self, go: impl FnOnce(&mut Self) -> Done<T>) -> Done<T> {
+        if self.depth == DEEPEST {
+            self.o.s(" [too many headers in each other]");
+            return Err(Cut);
+        }
+        self.depth += 1;
+        let done = go(self);
+        self.depth -= 1;
+        done
     }
 
     fn cut(&mut self) {

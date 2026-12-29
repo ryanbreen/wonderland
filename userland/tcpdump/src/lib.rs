@@ -158,24 +158,34 @@ struct Sink {
     each: bool,
 }
 impl Sink {
-    fn new(s: &Settings, header: Header) -> Run<Self> {
-        // Files that follow each other all belong to the same user.
-        let early = s.file_size.is_none();
-        let open = |name: &OsString| rotate::Files::open(name, header, s);
-        let mut file = if early {
-            s.write.as_ref().map(open).transpose()?
-        } else {
-            None
-        };
-        give_up_root(s, file.as_ref())?;
-        if !early {
-            file = s.write.as_ref().map(open).transpose()?;
+    /// `inputs` are the files with the packets.
+    fn new(
+        s: &Settings,
+        look: show::Options,
+        mut inputs: Vec<rotate::Identity>,
+        header: Header,
+    ) -> Run<Self> {
+        // These two were read already, but nobody means to write over them.
+        for name in [&s.list, &s.from_file].into_iter().flatten() {
+            let there = std::fs::metadata(name);
+            inputs.extend(there.as_ref().ok().and_then(rotate::identity));
         }
-        let shown = !s.only_count && (file.is_none() || s.print);
+        let shown = match s.write {
+            Some(_) => s.print,
+            None => !s.only_count,
+        };
+        // A live capture prints its count on standard error alone.
+        let talks = shown || s.only_count && (s.read.is_some() || s.list.is_some());
+        let mut file = s
+            .write
+            .as_ref()
+            .map(|name| rotate::Files::new(name, header, s, inputs, talks));
+        give_up_root(s, file.as_mut())?;
+        if let Some(file) = &mut file {
+            file.open()?;
+        }
         let show = shown.then(|| {
             let zone = bu_time::Zone::load(std::env::var("TZ").ok().as_deref()).ok();
-            let mut look = s.look.clone();
-            look.nano = s.look.nano;
             let stamp = Stamp::new(look.times, look.nano, zone);
             let lookup = if look.numeric > 0 {
                 Lookup::default()
@@ -252,7 +262,7 @@ impl Sink {
 
 /// Give up root's rights, once all is open that needs them. The original's packages make a user
 /// for it. Where there is none, it is nobody.
-fn give_up_root(s: &Settings, file: Option<&rotate::Files>) -> Run {
+fn give_up_root(s: &Settings, file: Option<&mut rotate::Files>) -> Run {
     use bu_sys::accounts;
     if bu_sys::user_ids().1 != 0 {
         return Ok(());
@@ -274,7 +284,7 @@ fn give_up_root(s: &Settings, file: Option<&rotate::Files>) -> Run {
         return Ok(());
     }
     if let Some(file) = file {
-        file.give(user.uid, user.gid);
+        file.open_as_root(user.uid, user.gid)?;
     }
     let name = String::from_utf8_lossy(&user.name).into_owned();
     accounts::session::take_identity(&name, user.uid, user.gid, &user.group_ids()).map_err(|e| {
@@ -292,6 +302,43 @@ fn open(name: &OsStr) -> Run<Box<dyn Read>> {
     let file =
         File::open(name).map_err(|e| format!("{}: {}", bu_diag::option_value(name), reason(&e)))?;
     Ok(Box::new(file))
+}
+
+/// The files with these names, for what is written from them: which they are, and the greatest
+/// of their snapshot lengths. A longer packet than the header says would be cut off by who reads
+/// the new file.
+fn survey(s: &Settings, names: &[OsString]) -> (Vec<rotate::Identity>, usize) {
+    let mut inputs = Vec::new();
+    let mut snap = 0;
+    for name in names {
+        let regular = if name == "-" {
+            // It can be read only once.
+            snap = snap.max(MAX_LENGTH);
+            inputs.extend(
+                rotate::status(io::stdin())
+                    .as_ref()
+                    .ok()
+                    .and_then(rotate::identity),
+            );
+            continue;
+        } else {
+            std::fs::metadata(name)
+                .as_ref()
+                .ok()
+                .and_then(rotate::identity)
+        };
+        let Some(regular) = regular else {
+            snap = snap.max(MAX_LENGTH);
+            continue;
+        };
+        inputs.push(regular);
+        // What is wrong with a file is said when it is its turn.
+        let reader = File::open(name)
+            .ok()
+            .and_then(|file| Reader::new(Box::new(file), s.look.nano).ok());
+        snap = snap.max(reader.map_or(0, |reader| reader.snap()));
+    }
+    (inputs, snap)
 }
 
 fn read_files(s: &Settings, expression: &str) -> Run {
@@ -320,17 +367,17 @@ fn read_files(s: &Settings, expression: &str) -> Run {
     names.extend(s.read.clone());
     let mut sink: Option<Sink> = None;
     let mut first = None;
-    for name in names {
+    for name in &names {
         if let Some(Sink { show: Some(_), .. }) = &mut sink {
             sink.as_mut().map_or(Ok(()), Sink::flush)?;
         }
-        let mut reader = Reader::new(open(&name)?, s.look.nano)?;
+        let mut reader = Reader::new(open(name)?, s.look.nano)?;
         let link = reader.link();
         // One file holds packets of a single kind.
         if *first.get_or_insert(link) != link && s.write.is_some() {
             return Err(format!(
                 "{}: new dlt does not match original",
-                bu_diag::option_value(&name)
+                bu_diag::option_value(name)
             )
             .into());
         }
@@ -340,7 +387,7 @@ fn read_files(s: &Settings, expression: &str) -> Run {
         };
         tell(format_args!(
             "reading from file {}, link-type {text}, snapshot length {}",
-            bu_diag::option_value(&name),
+            bu_diag::option_value(name),
             reader.snap()
         ));
         if link == links::COOKED2 {
@@ -366,12 +413,20 @@ fn read_files(s: &Settings, expression: &str) -> Run {
         let sink = match &mut sink {
             Some(sink) => sink,
             None => {
+                let (inputs, snap) = match s.write {
+                    Some(_) => survey(s, &names),
+                    None => Default::default(),
+                };
                 let header = Header {
                     link: u32::from(link) | reader.link_bits(),
-                    snap: reader.snap(),
+                    snap: if names.len() == 1 {
+                        reader.snap()
+                    } else {
+                        snap
+                    },
                     nano: s.look.nano,
                 };
-                sink.insert(Sink::new(s, header)?)
+                sink.insert(Sink::new(s, s.look.clone(), inputs, header)?)
             }
         };
         loop {

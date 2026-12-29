@@ -95,7 +95,11 @@ enum Link {
     Six,
     Cooked,
     Cooked2,
+    /// From the number of the protocol on, as PPP over Ethernet has it.
     Ppp,
+    /// The same on a serial line, where two bytes can come before the number, and the number
+    /// can be a single one.
+    Serial,
     Wifi,
     Labels,
     Other,
@@ -115,6 +119,7 @@ pub struct Maker {
     labelled: bool,
     wifi: bool,
     radiotap: bool,
+    serial: bool,
     netmask: Option<u32>,
     /// Packets come from the kernel, and not from a file.
     live: bool,
@@ -135,6 +140,9 @@ pub struct Maker {
 /// Where the length of a radiotap header is kept, and where what a frame carries starts.
 const RADIO: u8 = 15;
 const FRAME: u8 = 14;
+/// Where the number of the protocol starts on a serial line, and what follows it.
+const NUMBER: u8 = 15;
+const INSIDE: u8 = 14;
 
 const IP: u32 = 0x800;
 const IP6: u32 = 0x86dd;
@@ -190,7 +198,7 @@ impl Maker {
             links::RAW => (Link::Raw, 0, 0, 0, 0),
             links::IPV4 => (Link::Four, 0, 0, 0, 0),
             links::IPV6 => (Link::Six, 0, 0, 0, 0),
-            links::PPP => (Link::Ppp, 2, 4, 0, 0),
+            links::PPP => (Link::Serial, 0, 0, 0, 0),
             links::PPP_ETHER => (Link::Ppp, 6, 8, 0, 0),
             links::COOKED if setting.kernel => (Link::Cooked, SYSTEM, 0, 0, 0),
             links::COOKED => (Link::Cooked, 14, 16, 0, 0),
@@ -200,6 +208,7 @@ impl Maker {
             _ => (Link::Other, 0, 0, 0, 0),
         };
         let wifi = link == Link::Wifi;
+        let serial = link == Link::Serial;
         let radiotap = setting.link == links::RADIOTAP;
         let name = links::name(setting.link)
             .map_or(setting.link.to_string(), |(_, words)| words.to_string());
@@ -211,11 +220,15 @@ impl Maker {
                 k: 0,
             },
             kind: Spot {
-                place: wifi.then_some(FRAME),
+                place: match link {
+                    Link::Wifi => Some(FRAME),
+                    Link::Serial => Some(NUMBER),
+                    _ => None,
+                },
                 k: if wifi { 6 } else { kind },
             },
             body: Spot {
-                place: wifi.then_some(FRAME),
+                place: (wifi || serial).then_some(if wifi { FRAME } else { INSIDE }),
                 k: body,
             },
             net,
@@ -223,13 +236,14 @@ impl Maker {
             labelled: false,
             wifi,
             radiotap,
+            serial,
             netmask: setting.netmask,
             live: setting.live,
             headless: setting.kernel && matches!(link, Link::Cooked | Link::Cooked2),
             taken: None,
             tagged: false,
             maybe: None,
-            places: if wifi { FRAME } else { RADIO + 1 },
+            places: if wifi || serial { FRAME } else { RADIO + 1 },
             whole: false,
         }
     }
@@ -248,6 +262,9 @@ impl Maker {
     pub fn with_start(&self, tree: Tree) -> Tree {
         let uses = |place: u8| uses(&tree, place);
         let (radio, frame) = (uses(RADIO), uses(FRAME));
+        if self.serial && (radio || frame) {
+            return serial_start(frame).and(tree);
+        }
         if !self.wifi || !(radio || frame) {
             return tree;
         }
@@ -273,17 +290,25 @@ impl Maker {
                 Some(place) => ops.push(Op::A(Source::Place(place))),
                 None => ops.push(Op::A(Source::Number(0))),
             }
-            let keep = |k: u32| vec![Op::Sum(ADD, With::Number(k)), Op::Keep(FRAME)];
-            ops.extend(keep(24));
+            ops.extend([Op::Sum(ADD, With::Number(24)), Op::Keep(FRAME)]);
             start.push(Tree::Do(ops));
-            // Data with quality of service has two bytes more, and radiotap may say that zeros
-            // fill the header up to a multiple of four.
-            let mut more = vec![Op::A(Source::Place(FRAME))];
-            more.extend(keep(2));
-            let quality = self
-                .wifi_data()
-                .and(test(radio, Size::Byte, 0, Is::Shares, 0x80));
-            let mut both = quality.clone().and(Tree::Do(more.clone()));
+            let more = |k| {
+                Tree::Do(vec![
+                    Op::A(Source::Place(FRAME)),
+                    Op::Sum(ADD, With::Number(k)),
+                    Op::Keep(FRAME),
+                ])
+            };
+            let data = self.wifi_data();
+            // Between two access points there is a fourth address, quality of service has two
+            // bytes, and radiotap may say that zeros fill the header up to a multiple of four.
+            let four = masked(radio, Size::Byte, 1, 3, 3).and(more(6));
+            let quality = test(radio, Size::Byte, 0, Is::Shares, 0x80).and(more(2));
+            let mut longer = Tree::All(vec![
+                data,
+                four.or(Tree::Always(true)),
+                quality.or(Tree::Always(true)),
+            ]);
             if self.radiotap {
                 let flag =
                     |byte: u32, bit: u32| test(Spot::at(0), Size::Byte, byte, Is::Shares, bit);
@@ -292,9 +317,17 @@ impl Maker {
                         .and(flag(16, 0x20))
                         .or(flag(4, 1).not().and(flag(8, 0x20))),
                 );
-                both = both.and(filled).and(Tree::Do(more));
+                let odd = vec![
+                    Op::X(Source::Place(RADIO)),
+                    Op::A(Source::Place(FRAME)),
+                    Op::Sum(SUB, With::X),
+                ];
+                longer = longer
+                    .and(Tree::Test(odd, Is::Shares, With::Number(2)))
+                    .and(filled)
+                    .and(more(2));
             }
-            start.push(both.or(Tree::Always(true)));
+            start.push(longer.or(Tree::Always(true)));
         }
         start.push(tree);
         Tree::All(start)
@@ -364,18 +397,15 @@ impl Maker {
                 _ => kind(proto),
             },
             Link::Cooked2 => kind(proto),
-            Link::Ppp => kind(match proto {
-                IP => 0x21,
-                IP6 => 0x57,
-                0x6003 => 0x27,
-                ATALK => 0x29,
-                0x600 => 0x25,
-                SAP_ISO => 0x23,
-                SAP_STP => 0x31,
-                SAP_IPX => 0x2b,
-                0x8847 => 0x281,
-                other => other,
-            }),
+            Link::Ppp => kind(in_ppp(proto)),
+            Link::Serial => {
+                let k = in_ppp(proto);
+                let one = test(self.kind, Size::Byte, 0, Is::Equal, k);
+                match k {
+                    ..=255 if k & 1 == 1 => kind(k).or(one),
+                    _ => kind(k),
+                }
+            }
             Link::Family { swapped } => {
                 let family = |k: u32| {
                     let k = if swapped { k.swap_bytes() } else { k };
@@ -1074,7 +1104,7 @@ impl Maker {
             return Err(format!("MPLS label {label} greater than maximum 1048575"));
         }
         let mut tree = match self.link {
-            Link::Ethernet | Link::Ppp => self.carries(0x8847)?,
+            Link::Ethernet | Link::Ppp | Link::Serial => self.carries(0x8847)?,
             // There is one more if the last one before is not marked.
             Link::Labels => test(self.body, Size::Byte, 2u32.wrapping_neg(), Is::Shares, 1).not(),
             _ => return Err(format!("no MPLS support for {}", self.name)),
@@ -1581,6 +1611,49 @@ fn load(base: Base, size: Size, more: u32) -> Vec<Op> {
     }
     ops
 }
+/// The number that PPP has for a protocol.
+fn in_ppp(proto: u32) -> u32 {
+    match proto {
+        IP => 0x21,
+        IP6 => 0x57,
+        0x6003 => 0x27,
+        ATALK => 0x29,
+        0x600 => 0x25,
+        SAP_ISO => 0x23,
+        SAP_STP => 0x31,
+        SAP_IPX => 0x2b,
+        0x8847 => 0x281,
+        other => other,
+    }
+}
+/// Find where the protocol of PPP starts and ends: the two ends may have settled to leave out the
+/// address and the control field, and the first byte of the protocol (RFC 1661, 6.5 and 6.6).
+fn serial_start(inside: bool) -> Tree {
+    let put = |k, place| Tree::Do(vec![Op::A(Source::Number(k)), Op::Keep(place)]);
+    let after = |more| {
+        Tree::Do(vec![
+            Op::A(Source::Place(NUMBER)),
+            Op::Sum(ADD, With::Number(more)),
+            Op::Keep(INSIDE),
+        ])
+    };
+    let number = Spot {
+        place: Some(NUMBER),
+        k: 0,
+    };
+    let long = test(Spot::at(0), Size::Half, 0, Is::Equal, 0xff03);
+    let single = test(number, Size::Byte, 0, Is::Shares, 1);
+    let mut start = vec![
+        put(0, NUMBER),
+        long.and(put(2, NUMBER)).or(Tree::Always(true)),
+    ];
+    if inside {
+        start.push(after(2));
+        start.push(single.and(after(1)).or(Tree::Always(true)));
+    }
+    Tree::All(start)
+}
+
 fn test_from(base: Base, size: Size, more: u32, is: Is, k: u32) -> Tree {
     Tree::Test(load(base, size, more), is, With::Number(k))
 }

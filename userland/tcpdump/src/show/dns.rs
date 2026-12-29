@@ -173,16 +173,23 @@ impl Show {
     /// Show the name at `at` of the message `p`, and say where what follows it starts.
     pub(super) fn dns_name(&mut self, p: Part<'_>, at: usize) -> Done<usize> {
         let end = after_name(p, at)?;
-        let (mut here, mut limit) = (at, usize::MAX);
+        let (mut here, mut limit) = (at, at);
         let mut empty = true;
+        // The length of the labels so far. Pointers let a small message have a name of any
+        // length, so what goes on after 255 bytes (RFC 1035, 2.3.4) is left out.
+        let mut total = 0;
         loop {
             let size = usize::from(p.u8(here)?);
+            if size < 192 && total > 255 || (1..64).contains(&size) && total + 1 + size > 256 {
+                self.o.s("<DOMAIN NAME TOO LONG>");
+                return Ok(end);
+            }
             match size {
                 0 => break,
                 192.. => {
                     // Each pointer goes further back, so that a chain of them ends.
                     let to = (size & 63) << 8 | usize::from(p.u8(here + 1)?);
-                    if to >= limit.min(here) {
+                    if to >= limit {
                         self.o.s("<BAD PTR>");
                         return Err(Cut);
                     }
@@ -201,6 +208,7 @@ impl Show {
                     }
                     say!(self, "/{count}].");
                     here += 2 + label.len();
+                    total += 2 + label.len();
                 }
                 64.. => return Err(Cut),
                 _ => {
@@ -208,6 +216,7 @@ impl Show {
                     self.o.text(label);
                     self.o.c(b'.');
                     here += 1 + size;
+                    total += 1 + size;
                 }
             }
             empty = false;

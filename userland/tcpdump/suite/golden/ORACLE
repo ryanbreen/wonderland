@@ -54,3 +54,5 @@ bad-count	sha256:39b792db0daaf6fabccdbb5c28433dcefb2163d4f624d4f2875f52eda96ce55
 bad-snap	sha256:39b792db0daaf6fabccdbb5c28433dcefb2163d4f624d4f2875f52eda96ce55f tcpdump	tcpdump 4.99.5-2
 bad-link	sha256:39b792db0daaf6fabccdbb5c28433dcefb2163d4f624d4f2875f52eda96ce55f tcpdump	tcpdump 4.99.5-2
 no-user	sha256:39b792db0daaf6fabccdbb5c28433dcefb2163d4f624d4f2875f52eda96ce55f tcpdump	tcpdump 4.99.5-2
+odd-packets	sha256:39b792db0daaf6fabccdbb5c28433dcefb2163d4f624d4f2875f52eda96ce55f tcpdump	tcpdump 4.99.5-2
+write-count	sha256:39b792db0daaf6fabccdbb5c28433dcefb2163d4f624d4f2875f52eda96ce55f tcpdump	tcpdump 4.99.5-2

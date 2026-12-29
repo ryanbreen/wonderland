@@ -25,6 +25,7 @@ impl Stamp {
     pub fn show(&mut self, o: &mut Out, seconds: i64, fraction: u32) {
         match self.form {
             1 => {}
+            0 | 2 | 4 if seconds < 0 => o.s("[timestamp < 1970-01-01 00:00:00 UTC] "),
             2 => {
                 o.dec(seconds as u64);
                 self.fraction(o, fraction);
@@ -44,7 +45,11 @@ impl Stamp {
                     } else {
                         b"%H:%M:%S"
                     };
-                    self.known = Some((seconds, self.local(seconds, format).unwrap_or_default()));
+                    self.known = Some((
+                        seconds,
+                        self.local(seconds, format)
+                            .unwrap_or_else(|| b"[no date]".to_vec()),
+                    ));
                 }
                 if let Some((_, text)) = &self.known {
                     o.b(text);
@@ -74,7 +79,8 @@ impl Stamp {
             (now, before)
         };
         o.c(if now < before { b'-' } else { b' ' });
-        let mut seconds = late.0 - early.0;
+        // pcapng files can have times at both ends of what the numbers hold.
+        let mut seconds = late.0.abs_diff(early.0);
         let mut fraction = i64::from(late.1) - i64::from(early.1);
         if fraction < 0 {
             seconds -= 1;
@@ -87,7 +93,7 @@ impl Stamp {
             if i > 0 {
                 o.c(b':');
             }
-            o.padded(part as u64, 2);
+            o.padded(part, 2);
         }
         self.fraction(o, fraction as u32);
     }

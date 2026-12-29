@@ -102,7 +102,8 @@ impl Show {
         }
     }
     pub(super) fn ip4(&mut self, address: [u8; 4]) {
-        if self.opt.numeric > 0 {
+        let foreign = |[near, mask]: [u32; 2]| u32::from_be_bytes(address) & mask != near & mask;
+        if self.opt.numeric > 0 || self.opt.near.is_some_and(foreign) {
             return self.o.ip4(address);
         }
         self.address(Ipv4Addr::from(address).into());

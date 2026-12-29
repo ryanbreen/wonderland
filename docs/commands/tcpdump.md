@@ -4,7 +4,7 @@
 
 Show the packets of a network interface or of a file.
 
-Compared with **tcpdump 4.99.5**, the version in Debian 13, in all of its [56 test cases](../../userland/tcpdump/suite).
+Compared with **tcpdump 4.99.5**, the version in Debian 13, in 56 of its [61 test cases](../../userland/tcpdump/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
@@ -50,7 +50,7 @@ Take the packets that pass a network interface, or read them from a file, and pr
 
 It goes on until it is interrupted (SIGINT, SIGTERM, or SIGHUP), or until `-c` packets have come. Then it says on standard error how many packets it took, how many passed the filter, and how many the kernel dropped because there was no room for them. SIGUSR1 prints these counts at once, and so does SIGINFO (usually `Ctrl-T`) on macOS and FreeBSD. Under [nohup(1)](nohup.md), SIGHUP is ignored.
 
-Taking packets needs the rights of root, or `CAP_NET_RAW` on Linux. Reading a file needs none. When root starts tcpdump, it becomes the user `tcpdump` after it has opened the interface and the first file, or `nobody` where there is no such user. `-Z` names another one.
+Taking packets needs the rights of root, or `CAP_NET_RAW` on Linux. Reading a file needs none. When root starts tcpdump, it becomes the user `tcpdump` after it has opened the interface, or `nobody` where there is no such user. `-Z` names another one. A new file of `-w` belongs to that user. One that is there already keeps its owner, and root's rights open it only by its own name: through a symbolic link, or when it has more than one name, it has to be a file that this user can write.
 
 ## Options
 
@@ -72,7 +72,7 @@ Taking packets needs the rights of root, or `CAP_NET_RAW` on Linux. Reading a fi
   Stop after so many packets.
 
 - **`--count`**\
-  Print only how many packets there are.
+  Print only how many packets of a file there are. For packets from an interface the count is in the last lines on standard error.
 
 - **`-F file`**\
   Read the expression from a file. What follows a # is a comment.
@@ -116,10 +116,10 @@ Taking packets needs the rights of root, or `CAP_NET_RAW` on Linux. Reading a fi
 ### Writing
 
 - **`-w file`**\
-  Write the packets into a file in the format of pcap, and show nothing. With `-` they go to standard output. A name can have the conversions of strftime(3) with `-G`.
+  Write the packets into a file in the format of pcap, and show nothing. With `-` they go to standard output. A name can have the conversions of strftime(3) with `-G`. A file that tcpdump reads is refused. Packets from several files of `-V` get the greatest snapshot length of them all.
 
 - **`--print`**\
-  Show the packets too.
+  Show the packets too. When the packets go to standard output, this and `--count` are refused, because the text would damage them.
 
 - **`-U`**, **`--packet-buffered`**\
   Write each packet at once.
@@ -128,7 +128,7 @@ Taking packets needs the rights of root, or `CAP_NET_RAW` on Linux. Reading a fi
   Start a new file when this one has more than so many million bytes. The files after the first have a number at their names.
 
 - **`-G seconds`**\
-  Start a new file after so many seconds.
+  Start a new file after so many seconds. With this and with `-C`, the user that root becomes has to be able to make files in that directory, which tcpdump finds out at the start.
 
 - **`-W count`**\
   With `-C`, keep so many files, and write over the oldest one. With `-G` alone, stop after so many files.
@@ -148,7 +148,7 @@ Taking packets needs the rights of root, or `CAP_NET_RAW` on Linux. Reading a fi
   Print only the first part of a host's name.
 
 - **`-f`**\
-  Print addresses that are not of this host's network as numbers.
+  Print IPv4 addresses that are not of the interface's network as numbers. With `-i any`, and for an interface without an IPv4 address, all of them get names, and so do IPv6 addresses.
 
 - **`-v`**, **`-vv`**, **`-vvv`**\
   Print more: the fields of the IP header, checks of the checksums, and what the protocols say in detail.
@@ -221,6 +221,9 @@ A word such as `host`, `net`, `port`, or `portrange` says what a name or a numbe
 - Only network interfaces are on the list of `-D`. The original also has devices of Linux for Bluetooth, netfilter, D-Bus, and USB.
 - An expression that can match no packet, such as `ip and arp`, is an error. The original finds fewer of them.
 - `len`, `less`, and `greater` count the header that shows with `-i any`, as they do when the packets come from a file. The original leaves it out while it takes them.
+- A filter also finds packets of PPP without the address and control fields or with a protocol of one byte, and wireless frames with four addresses. The original misses them.
+- A packet with more than 256 headers in each other shows only so many of them.
+- The sequence numbers of 262144 TCP connections are remembered. When there are more, the count of each one starts again with its next packet.
 
 ## Where it works
 

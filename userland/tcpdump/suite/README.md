@@ -15,7 +15,9 @@ different ones. The table lists what holds which part.
 | `syn-fin`, `http-get`, `ports`, `nets`, `vlan`, `ether`, `not-tcp`, `filter-*` | Filters |
 | `program*`, `reject` | The programs of filters, and one that nothing can match |
 | `pcapng`, `nanoseconds`, `radio`, `stdin`, `list`, `cut-off` | Kinds of files, and one that ends too early |
+| `odd-packets` | A bad pointer in an option, a name that pointers make too long, a length that is too great, and a header in another of its kind |
 | `write*` | The files that tcpdump writes, byte by byte |
+| `write-turned`, `write-same`, `write-text` | Written by hand, where the reference damages the packets: a file from a machine of the other byte order, a file that is read and written, and text between packets |
 | `no-*`, `bad-*` | Mistakes |
 
 The packets are our own. `day.pcap` and `any.pcap` are traffic of a container with itself, and

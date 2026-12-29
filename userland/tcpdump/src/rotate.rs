@@ -7,9 +7,15 @@ use crate::{
 };
 use std::{
     ffi::{OsStr, OsString},
-    fs::File,
+    fs::{File, Metadata, OpenOptions},
     io::{self, BufWriter, Write},
-    os::unix::ffi::{OsStrExt, OsStringExt},
+    os::{
+        fd::AsFd,
+        unix::{
+            ffi::{OsStrExt, OsStringExt},
+            fs::MetadataExt,
+        },
+    },
     process::{Child, Command},
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
@@ -36,6 +42,17 @@ impl Write for To {
     }
 }
 
+/// What tells one file from all others.
+pub type Identity = (u64, u64);
+/// The identity of a regular file.
+pub fn identity(file: &Metadata) -> Option<Identity> {
+    file.is_file().then(|| (file.dev(), file.ino()))
+}
+/// What is known of an open file, such as standard output.
+pub fn status(file: impl AsFd) -> io::Result<Metadata> {
+    File::from(file.as_fd().try_clone_to_owned()?).metadata()
+}
+
 pub struct Files {
     pattern: OsString,
     name: OsString,
@@ -54,11 +71,23 @@ pub struct Files {
     each: bool,
     command: Option<OsString>,
     running: Vec<Child>,
+    /// The files that are read.
+    inputs: Vec<Identity>,
+    /// Text goes to standard output.
+    talks: bool,
 }
 
 impl Files {
-    pub fn open(pattern: &OsStr, header: Header, s: &Settings) -> Run<Self> {
-        let mut files = Files {
+    /// Nothing is opened yet. `inputs` are the files that the packets come from, and with
+    /// `talks` text goes to standard output meanwhile.
+    pub fn new(
+        pattern: &OsStr,
+        header: Header,
+        s: &Settings,
+        inputs: Vec<Identity>,
+        talks: bool,
+    ) -> Self {
+        Files {
             pattern: pattern.into(),
             name: pattern.into(),
             to: None,
@@ -73,9 +102,67 @@ impl Files {
             each: s.packet_by_packet,
             command: s.command.clone(),
             running: Vec::new(),
+            inputs,
+            talks,
+        }
+    }
+    /// Open the file before root's rights are given up for those of this user, where that is
+    /// safe. What cannot be opened here is left for [`Files::open`].
+    pub fn open_as_root(&mut self, uid: u32, gid: u32) -> Run {
+        // Files that follow each other all have to be opened with the same rights.
+        if self.pattern == "-" || self.most.is_some() || self.seconds.is_some() {
+            return Ok(());
+        }
+        let mut options = OpenOptions::new();
+        options.write(true);
+        // These are descriptors that this program was started with.
+        let name = self.name.as_bytes();
+        let own = [&b"/dev/fd/"[..], b"/proc/self/fd/"]
+            .iter()
+            .any(|start| name.starts_with(start))
+            || matches!(name, b"/dev/stdout" | b"/dev/stderr");
+        let file = if own {
+            options.open(&self.name)
+        } else {
+            match options.clone().create_new(true).open(&self.name) {
+                Ok(file) => {
+                    // The file is open already, so that all goes on without this.
+                    let _ = std::os::unix::fs::fchown(&file, Some(uid), Some(gid));
+                    Ok(file)
+                }
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                    match self.open_there(&options, uid) {
+                        Some(file) => Ok(file),
+                        None => return Ok(()),
+                    }
+                }
+                Err(e) => Err(e),
+            }
         };
-        files.start()?;
-        Ok(files)
+        let file = file.map_err(|e| self.wrong(&e))?;
+        self.begin(file)
+    }
+    /// Open something that is there already. Somebody could have made a link, so that root
+    /// writes over a file of the system: a name that leads elsewhere is only good for a file of
+    /// the user that this program becomes. Its owner stays the same.
+    fn open_there(&self, options: &OpenOptions, uid: u32) -> Option<File> {
+        let link = std::fs::symlink_metadata(&self.name).ok()?;
+        let there = std::fs::metadata(&self.name).ok()?;
+        let direct = !link.file_type().is_symlink() && there.nlink() == 1;
+        if there.is_dir() || !(direct || there.uid() == uid) {
+            return None;
+        }
+        let file = options.open(&self.name).ok()?;
+        let now = file.metadata().ok()?;
+        let same = (now.dev(), now.ino(), now.uid()) == (there.dev(), there.ino(), there.uid());
+        same.then_some(file)
+    }
+    /// Open the first file, if that is not done.
+    pub fn open(&mut self) -> Run {
+        match self.to {
+            Some(_) => Ok(()),
+            None => self.start(),
+        }
     }
     fn wrong(&self, error: &io::Error) -> Stop {
         Stop::Say(format!(
@@ -116,12 +203,51 @@ impl Files {
     }
     fn start(&mut self) -> Run {
         if self.pattern == "-" {
-            self.to = Some(To::Output(BufWriter::with_capacity(BUFFER, bu_sys::Stdout)));
-        } else {
-            self.name = self.next_name();
-            let file = File::create(&self.name).map_err(|e| self.wrong(&e))?;
-            self.to = Some(To::File(BufWriter::with_capacity(BUFFER, file)));
+            if let Ok(output) = status(io::stdout()) {
+                self.check(&output)?;
+            }
+            return self.head(To::Output(BufWriter::with_capacity(BUFFER, bu_sys::Stdout)));
         }
+        self.name = self.next_name();
+        let file = OpenOptions::new()
+            .write(true)
+            .create(true)
+            // Not before it is known that it is no input.
+            .truncate(false)
+            .open(&self.name)
+            .map_err(|e| self.wrong(&e))?;
+        self.begin(file)
+    }
+    /// The packets must not go where they come from, nor in between text.
+    fn check(&self, file: &Metadata) -> Run {
+        let name = bu_diag::option_value(&self.name);
+        if identity(file).is_some_and(|file| self.inputs.contains(&file)) {
+            return Err(format!("{name}: input file is output file").into());
+        }
+        use std::os::unix::fs::FileTypeExt;
+        let kind = file.file_type();
+        if self.talks && (kind.is_file() || kind.is_fifo()) {
+            let output = status(io::stdout()).ok();
+            if output.is_some_and(|o| (o.dev(), o.ino()) == (file.dev(), file.ino())) {
+                return Err(format!(
+                    "{name}: this is standard output, which --print and --count write to"
+                )
+                .into());
+            }
+        }
+        Ok(())
+    }
+    /// Empty a file that was just opened, and start it.
+    fn begin(&mut self, file: File) -> Run {
+        let there = file.metadata().map_err(|e| self.wrong(&e))?;
+        self.check(&there)?;
+        if there.is_file() && there.len() > 0 {
+            file.set_len(0).map_err(|e| self.wrong(&e))?;
+        }
+        self.head(To::File(BufWriter::with_capacity(BUFFER, file)))
+    }
+    fn head(&mut self, to: To) -> Run {
+        self.to = Some(to);
         self.size = Header::LENGTH;
         if let Some(to) = &mut self.to {
             let written =
@@ -132,14 +258,6 @@ impl Files {
         }
         Ok(())
     }
-    /// Give the file to the user that this program becomes.
-    pub fn give(&self, uid: u32, gid: u32) {
-        if let Some(To::File(file)) = &self.to {
-            // The file is open already, so that all goes on without this.
-            let _ = std::os::unix::fs::fchown(file.get_ref(), Some(uid), Some(gid));
-        }
-    }
-
     /// Put a packet at the end. `false` when the last file that was asked for is done.
     pub fn write(&mut self, record: &Record<'_>) -> Run<bool> {
         if self.pattern != "-" && !self.rotated()? {

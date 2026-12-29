@@ -23,9 +23,12 @@ no room for them. SIGUSR1 prints these counts at once, and so does SIGINFO
 Taking packets needs the rights of root, or CAP_NET_RAW on Linux. Reading a
 file needs none. When root starts tcpdump, it becomes the user
 .B tcpdump
-after it has opened the interface and the first file, or
+after it has opened the interface, or
 .B nobody
-where there is no such user. \-Z names another one.
+where there is no such user. \-Z names another one. A new file of \-w belongs
+to that user. One that is there already keeps its owner, and root's rights
+open it only by its own name: through a symbolic link, or when it has more
+than one name, it has to be a file that this user can write.
 .SH OPTIONS
 .SS Which packets
 .TP
@@ -51,7 +54,8 @@ Read the files whose names this file has, one on each line.
 Stop after so many packets.
 .TP
 .B \-\-count
-Print only how many packets there are.
+Print only how many packets of a file there are. For packets from an interface
+the count is in the last lines on standard error.
 .TP
 .BI \-F " file"
 Read the expression from a file. What follows a # is a comment.
@@ -110,10 +114,12 @@ as numbers.
 Write the packets into a file in the format of pcap, and show nothing. With
 .B \-
 they go to standard output. A name can have the conversions of strftime(3)
-with \-G.
+with \-G. A file that tcpdump reads is refused. Packets from several files of \-V
+get the greatest snapshot length of them all.
 .TP
 .B \-\-print
-Show the packets too.
+Show the packets too. When the packets go to standard output, this and
+\-\-count are refused, because the text would damage them.
 .TP
 .BR \-U ", " \-\-packet\-buffered
 Write each packet at once.
@@ -123,7 +129,9 @@ Start a new file when this one has more than so many million bytes. The files
 after the first have a number at their names.
 .TP
 .BI \-G " seconds"
-Start a new file after so many seconds.
+Start a new file after so many seconds. With this and with \-C, the user that
+root becomes has to be able to make files in that directory, which tcpdump
+finds out at the start.
 .TP
 .BI \-W " count"
 With \-C, keep so many files, and write over the oldest one. With \-G alone,
@@ -146,7 +154,10 @@ Print addresses and ports as numbers, and ask no name server.
 Print only the first part of a host's name.
 .TP
 .B \-f
-Print addresses that are not of this host's network as numbers.
+Print IPv4 addresses that are not of the interface's network as numbers. With
+.BR "\-i any" ,
+and for an interface without an IPv4 address, all of them get names, and so
+do IPv6 addresses.
 .TP
 .BR \-v ", " \-vv ", " \-vvv
 Print more: the fields of the IP header, checks of the checksums, and what
@@ -298,6 +309,15 @@ count the header that shows with
 .BR "\-i any" ,
 as they do when the packets come from a file. The original leaves it out while
 it takes them.
+.IP \(bu 2
+A filter also finds packets of PPP without the address and control fields or
+with a protocol of one byte, and wireless frames with four addresses. The
+original misses them.
+.IP \(bu 2
+A packet with more than 256 headers in each other shows only so many of them.
+.IP \(bu 2
+The sequence numbers of 262144 TCP connections are remembered. When there are
+more, the count of each one starts again with its next packet.
 .SH HOSTS
 .TP
 .B Linux

@@ -65,7 +65,7 @@ Showing:
   -T TYPE                     what the data are: domain, radius, snmp, tftp, or vxlan
   -v                          print more; -vv and -vvv print still more
   -#, --number                number the packets
-      --count                 print only how many packets there are
+      --count                 print only how many packets of a file there are
       --micro, --nano         print micro- or nanoseconds
       --time-stamp-precision=WHAT  micro or nano
   -h, --help                  print this help
@@ -329,6 +329,14 @@ pub fn read(args: &[OsString]) -> Result<Asked, Wrong> {
     }
     if s.read.is_some() && s.list.is_some() {
         return wrong("-V and -r are mutually exclusive.".into());
+    }
+    // A live capture prints its count on standard error alone.
+    let counts = s.only_count && (s.read.is_some() || s.list.is_some());
+    if s.write.as_ref().is_some_and(|name| name == "-") && (s.print || counts) {
+        let option = if s.print { "--print" } else { "--count" };
+        return wrong(format!(
+            "{option} can not be used with '-w -': both write to standard output"
+        ));
     }
     for (i, word) in parsed.operands.iter().enumerate() {
         if i > 0 {

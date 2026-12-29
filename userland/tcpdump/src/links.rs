@@ -10,6 +10,10 @@ pub const COOKED: u16 = 113;
 pub const RADIOTAP: u16 = 127;
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
 pub const DOCSIS: u16 = 143;
+/// Those of Linux for USB, the second one for what is read from a mapped buffer.
+pub const USB: u16 = 189;
+pub const USB_MAPPED: u16 = 220;
+pub const NFLOG: u16 = 239;
 pub const IPV4: u16 = 228;
 pub const IPV6: u16 = 229;
 pub const COOKED2: u16 = 276;

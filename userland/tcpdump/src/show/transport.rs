@@ -9,6 +9,8 @@ const SYN: u8 = 2;
 const RST: u8 = 4;
 const ACK: u8 = 16;
 const URG: u8 = 32;
+/// The most connections whose first numbers are remembered.
+const TALKS: usize = 1 << 18;
 
 /// How the options of a segment came to their end.
 enum Ending {
@@ -111,6 +113,10 @@ impl Show {
                     ack = ack.wrapping_sub(base.1);
                 }
                 _ => {
+                    // A program that captures for days must not remember all of them.
+                    if self.talks.len() >= TALKS {
+                        self.talks.clear();
+                    }
                     self.talks.insert(talk, turned((seq, ack.wrapping_sub(1))));
                 }
             }
@@ -576,7 +582,8 @@ impl Show {
             if there == 0 && !h.is_six() {
                 self.o.s("[no cksum] ");
             } else {
-                let left = h.sum(17, p.limit(stated), stated);
+                // A length that the packet does not have is no part of the sum.
+                let left = h.sum(17, p.limit(stated), stated.min(p.len));
                 if left == 0 {
                     self.o.s("[udp sum ok] ");
                 } else {

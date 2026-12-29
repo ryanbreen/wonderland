@@ -88,6 +88,9 @@ impl Show {
     }
 
     pub(super) fn ipv4(&mut self, p: Part<'_>) -> Done {
+        self.deeper(|show| show.ipv4_packet(p))
+    }
+    fn ipv4_packet(&mut self, p: Part<'_>) -> Done {
         self.proto = "ip";
         if !self.opt.ether {
             self.o.s("IP ");
@@ -261,7 +264,8 @@ impl Show {
         }
         let pointer = p.size(1)? & 0xff;
         let next = pointer.wrapping_sub(1);
-        if next < 3 || (next + 1) & 3 != 0 {
+        // The first address is at byte 4, and each has four.
+        if !(4..128).contains(&pointer) || pointer & 3 != 0 {
             say!(self, " [bad ptr {pointer}]");
         }
         let mut at = 3;
@@ -330,6 +334,9 @@ impl Show {
     }
 
     pub(super) fn ipv6(&mut self, p: Part<'_>) -> Done {
+        self.deeper(|show| show.ipv6_packet(p))
+    }
+    fn ipv6_packet(&mut self, p: Part<'_>) -> Done {
         self.proto = "ip6";
         if !self.opt.ether {
             self.o.s("IP6 ");
@@ -636,7 +643,7 @@ impl Show {
         say!(self, "spi=0x{:08x},seq=0x{:x},icv=0x", p.u32(4)?, p.u32(8)?);
         self.o.hexes(p.get(12, size.saturating_sub(12))?);
         self.o.s("): ");
-        self.inside(p.u8(0)?, p.skip(size), h, true, hops)
+        self.deeper(|show| show.inside(p.u8(0)?, p.skip(size), h, true, hops))
     }
 
     /// Group membership (RFC 1112, RFC 2236, and RFC 3376).

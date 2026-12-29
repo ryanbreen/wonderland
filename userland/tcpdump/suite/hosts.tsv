@@ -54,3 +54,8 @@ bad-count	run	unprivileged
 bad-snap	run	unprivileged
 bad-link	run	unprivileged
 no-user	run	unprivileged
+odd-packets	run	unprivileged
+write-count	run	unprivileged
+write-turned	run	unprivileged
+write-same	run	unprivileged
+write-text	run	unprivileged

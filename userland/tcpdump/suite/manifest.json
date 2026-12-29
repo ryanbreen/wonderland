@@ -59,6 +59,11 @@
     {"id": "bad-count", "argv": ["-c", "x", "-r", "day.pcap"], "source": "gnu", "fixture": "net", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}},
     {"id": "bad-snap", "argv": ["-s", "-1", "-r", "day.pcap"], "source": "gnu", "fixture": "net", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}},
     {"id": "bad-link", "argv": ["-y", "NOSUCH", "-d", "ip"], "source": "gnu", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}},
-    {"id": "no-user", "argv": ["-Z", "nosuch", "-nr", "day.pcap"], "source": "gnu", "fixture": "net", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}}
+    {"id": "no-user", "argv": ["-Z", "nosuch", "-nr", "day.pcap"], "source": "gnu", "fixture": "net", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}},
+    {"id": "odd-packets", "argv": ["-nvvr", "odd.pcap"], "source": "gnu", "fixture": "odd", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}},
+    {"id": "write-count", "argv": ["--count", "--print", "-tnr", "odd.pcap", "-w", "both.pcap"], "source": "gnu", "fixture": "odd", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}, "tree": ["both.pcap"]},
+    {"id": "write-turned", "argv": ["-r", "null-big.pcap", "-w", "own.pcap"], "source": "manual", "fixture": "odd", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}, "tree": ["own.pcap"]},
+    {"id": "write-same", "argv": ["-r", "odd.pcap", "-w", "./odd.pcap"], "source": "manual", "fixture": "odd", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}, "tree": ["odd.pcap"]},
+    {"id": "write-text", "argv": ["-nr", "odd.pcap", "--print", "-w", "-"], "source": "manual", "fixture": "odd", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}}
   ]
 }

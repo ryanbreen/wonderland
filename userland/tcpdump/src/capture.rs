@@ -251,7 +251,7 @@ fn filters(s: &Settings, it: &Open, expression: &str) -> Run<Filters> {
     let take = crate::take(s);
     let mask = match it.cooked {
         true => Some(0),
-        false => host::netmask(&it.device.name).or(Some(0)),
+        false => Some(host::network(&it.device.name).map_or(0, |[_, mask]| mask)),
     };
     let setting = |kernel: bool| Setting {
         link: it.link,
@@ -306,7 +306,9 @@ fn header(link: u16) -> usize {
 fn complete<'a>(frame: &'a mut Frame<'_>, link: u16, cooked: bool) -> &'a [u8] {
     let from = &frame.from;
     if cooked {
-        let start = frame.start - header(link);
+        // The newer header has no place for a VLAN tag. In the older one it follows as in Ethernet.
+        let tag = frame.tag.filter(|_| link == links::COOKED);
+        let start = frame.start - header(link) - if tag.is_some() { 4 } else { 0 };
         let (protocol, hardware) = (from.protocol.to_be_bytes(), from.hardware.to_be_bytes());
         let index = from.interface.to_be_bytes();
         let head = &mut frame.bytes[start..frame.start];
@@ -323,7 +325,13 @@ fn complete<'a>(frame: &'a mut Frame<'_>, link: u16, cooked: bool) -> &'a [u8] {
             head[2..4].copy_from_slice(&hardware);
             head[4..6].copy_from_slice(&[0, from.length]);
             head[6..14].copy_from_slice(&from.address);
-            head[14..].copy_from_slice(&protocol);
+            if let Some([kind, tag]) = tag {
+                head[14..16].copy_from_slice(&kind.to_be_bytes());
+                head[16..18].copy_from_slice(&tag.to_be_bytes());
+                head[18..].copy_from_slice(&protocol);
+            } else {
+                head[14..].copy_from_slice(&protocol);
+            }
         }
         return &frame.bytes[start..];
     }
@@ -378,8 +386,20 @@ pub fn run(s: &Settings, expression: &str) -> Run {
         .map(|&Insn { code, jt, jf, k }| Instruction { code, jt, jf, k })
         .collect();
     let snap = crate::take(s) as usize;
+    let mut look = s.look.clone();
+    if s.foreign && it.device.name != ANY {
+        look.near = host::network(&it.device.name);
+        if look.near.is_none() {
+            tell(format_args!(
+                "{NAME}: WARNING: foreign (-f) flag used but: {}: no IPv4 address assigned",
+                it.name
+            ));
+        }
+    }
     let mut sink = Sink::new(
         s,
+        look,
+        Vec::new(),
         Header {
             link: link.into(),
             snap,
@@ -473,6 +493,7 @@ pub fn run(s: &Settings, expression: &str) -> Run {
                 fraction: if nano { nanos } else { nanos / 1000 },
                 length,
                 data: &data[..data.len().min(snap)],
+                turned: false,
             };
             match sink.take(link, &record) {
                 Ok(go_on) => more = go_on,
