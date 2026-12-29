@@ -182,7 +182,7 @@ With `-v`, the reference also shows its sockets and what the name lookup gave. W
 
 If `/etc/hosts` has only addresses of the other kind for a host, the reference fails with `-4` or `-6`. This ping asks the name servers then.
 
-macOS has no setting for `-M` and `-m`, and FreeBSD none for `-m`. Breenix takes the mark of `-m`, but no route goes by it. On FreeBSD `-M` do and `-M` probe forbid fragments, and `-M` want and `-M` dont allow them. FreeBSD does not say which size a path allows.
+macOS has no setting for `-M` and `-m`, and FreeBSD none for `-m`. Breenix takes the mark of `-m`, but no route goes by it. On FreeBSD `-M` do and `-M` probe forbid fragments, and `-M` want and `-M` dont allow them. FreeBSD does not say which size a path allows. FreeBSD lets root send to a broadcast address without being asked, so there ping does so without `-b` too.
 
 ## Related
 

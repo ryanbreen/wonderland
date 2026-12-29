@@ -293,6 +293,8 @@ pub(super) fn serve(stream: TcpStream, listener: &TcpListener, id: &str) -> io::
 }
 /// Whether the client said nothing.
 fn serve_one(stream: TcpStream, id: &str, log: &Mutex<Vec<String>>) -> io::Result<bool> {
+    // Answers go out in small pieces, and none waits for the client's receipt of the last.
+    stream.set_nodelay(true)?;
     stream.set_read_timeout(Some(TIME))?;
     stream.set_write_timeout(Some(TIME))?;
     let mut link = Link {

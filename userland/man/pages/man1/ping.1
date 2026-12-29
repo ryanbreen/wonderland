@@ -232,6 +232,7 @@ fails with \-4 or \-6. This ping asks the name servers then.
 macOS has no setting for \-M and \-m, and FreeBSD none for \-m. Breenix takes
 the mark of \-m, but no route goes by it. On FreeBSD \-M do and \-M probe forbid
 fragments, and \-M want and \-M dont allow them. FreeBSD does not say which size a path allows.
+FreeBSD lets root send to a broadcast address without being asked, so there ping does so without \-b too.
 .SH EXAMPLE
 Ask a host four times for an answer.
 .EX

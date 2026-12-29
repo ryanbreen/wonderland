@@ -17,7 +17,7 @@ adaptive	freebsd-unsupported	privileged
 route	run	unprivileged
 route	freebsd-unsupported	privileged
 broadcast	run	unprivileged
-broadcast	freebsd-unsupported	privileged
+broadcast	freebsd-unsupported	host lacks the facility
 discovery	run	unprivileged
 discovery	freebsd-unsupported	host lacks the facility
 ttl-zero	run	unprivileged
