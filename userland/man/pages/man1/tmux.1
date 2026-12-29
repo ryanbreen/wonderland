@@ -420,7 +420,9 @@ border, and \-C closes one that is open.
 Pick from a list in the pane. Enter takes the line, x ends or deletes it, t tags it, X does that to all tagged, f
 filters, O changes the order, r turns it round, v shows the preview or not, C\-s searches, and : types a command for the
 tagged ones. \-s and \-w start with sessions or windows folded, and \-N without the preview. In choose\-buffer, e opens the
-buffer in the editor of the option editor, and what is saved there takes its place when the editor ends with status 0.
+buffer in the editor of the option editor, and what is saved there takes its place when the editor ends with status 0. With
+another status the buffer stays as it was. If the buffer has another text by then or is gone, or if the editor was cut off, the
+text is in a new buffer, and a message names that.
 .TP
 .B customize\-mode [\-NZ] [\-F FORMAT] [\-f FILTER] [\-t PANE]
 Look through all options and keys in the pane, and change them. Right opens a part and Left closes it. Enter or s sets an
@@ -826,8 +828,7 @@ of sessions, windows, and buffers are shown as octal numbers, and those from 128
 dropped, so they do nothing to the terminal. The private characters U+10FF80 to U+10FFFF, with which tmux itself keeps
 bytes that are no text, show as U+FFFD when a program prints them. Links lose their control characters, and #{q:} puts
 the end of a line in quotes, so that a name cannot start a command of its own. What a format puts in a command of a
-menu, a prompt, a hook, or run\-shell \-C is only text there: Copy Line copies a line such as \-nwork, which the
-original takes for a flag. A program that prints more than it lets a client show is slowed down, and so is no other
+menu, a prompt, a hook, or run\-shell \-C is only text there: Copy Line also copies a line such as \-nwork. A program that prints more than it lets a client show is slowed down, and so is no other
 pane. Many bells at once ring once for each time that the screen is drawn.
 .PP
 A file at the path of the socket that is no socket stays, as does a link, and tmux says so and ends with status 1. The
@@ -838,8 +839,12 @@ The client gives its terminal to the server, which then reads and writes it with
 are processes of the same user. Between two users, such as root at the session of someone else, the client keeps the terminal
 and passes the text on, and the server never has it. No log follows a link, and nobody but its user can read it.
 .PP
-A user with \-r at server\-access sees the session and can leave it, switch to another one, and list clients. LIMITS has what
-the original allows such a user besides. What a user asks for is judged when it runs, and not when it was sent.
+Before the client says anything, it asks the system whose process has the other end of the socket. It goes on when that is the
+user or root. With the server of anybody else it speaks only when \-S names the socket, and not when $TMUX, \-L, or the usual
+path leads there.
+.PP
+A user with \-r at server\-access sees the session and can leave it, switch to another one, and list clients, as LIMITS says.
+What a user asks for is judged when it runs, and not when it was sent.
 .PP
 .I Control mode.
 A notification that would say the same twice at once is said once, but for a window that goes from two places. Errors of a
@@ -878,8 +883,11 @@ The border of a popup has no menu. Pictures as sixels are not shown.
 A user with \-r at server\-access can do less than in the original. The commands are attach\-session, detach\-client,
 switch\-client, and list\-clients, for the client of that user alone, in control mode too. They cannot move the current window
 or pane of the owner, have no use for the mouse in menus and popups, and get no variables of the environment, options, buffers, or
-output of programs from a format, but only the names, numbers, and sizes of clients, sessions, windows, and panes. The original
-lets such a user read the environment of the server and change the current window.
+output of programs from a format, but only the names, numbers, and sizes of clients, sessions, windows, and panes.
+.PP
+When a client is killed with SIGKILL, the server puts its terminal right. A terminal that takes nothing for 5 seconds then keeps
+what was on it, and so does the terminal of a client of another user, and that of tmux \-CC with its output in a pipe or a file, as
+the server never had those.
 .PP
 A character can have up to 6 marks on it. A program that does not read its input gets no more once 64 MiB wait for it,
 and neither does a command of pipe\-pane. A client whose terminal is more than 16 MiB behind misses what programs put on
