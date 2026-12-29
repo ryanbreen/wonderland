@@ -54,15 +54,26 @@ fn an_open_transaction_is_not_read() {
 #[test]
 fn a_page_that_was_taken_back_is_not_read() {
     let look = || Ok(Look { start: b"SQL".into(), beside: beside(b"", b""), written: None });
-    let mut reads = [&b"SQL open"[..], b"SQL done", b"SQL done", b"SQL done"].into_iter();
-    let (bytes, _) = settled(look, || Ok(reads.next().unwrap().into())).unwrap();
+    let mut reads = [&b"SQL open"[..], b"SQL done"].into_iter();
+    let (bytes, _) = settled(look, || Ok(reads.next().unwrap().into()), |bytes| same(&b"SQL done"[..], bytes)).unwrap();
     assert_eq!(bytes, b"SQL done");
     // Both reads see it, and the look between them its journal.
     let mut journals = [&b""[..], b"pages", b"", b"", b"", b""].into_iter();
     let look = || Ok(Look { start: b"SQL".into(), beside: beside(journals.next().unwrap(), b""), written: None });
-    let mut reads = [&b"SQL open"[..], b"SQL done", b"SQL done"].into_iter();
-    let (bytes, _) = settled(look, || Ok(reads.next().unwrap().into())).unwrap();
+    let mut reads = [&b"SQL open"[..], b"SQL done"].into_iter();
+    let (bytes, _) = settled(look, || Ok(reads.next().unwrap().into()), |_| Ok(true)).unwrap();
     assert_eq!(bytes, b"SQL done");
+}
+
+#[test]
+fn a_second_reading_is_compared_to_its_end() {
+    let bytes = vec![7; (1 << 17) + 5];
+    let mut other = bytes.clone();
+    other[1 << 17] = 8;
+    assert!(same(&bytes[..], &bytes).unwrap());
+    for file in [&other[..], &bytes[1..], &[&bytes[..], b"x"].concat()] {
+        assert!(!same(file, &bytes).unwrap());
+    }
 }
 
 #[test]

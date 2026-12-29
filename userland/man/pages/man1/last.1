@@ -58,7 +58,7 @@ Show the name that /etc/hosts or a name server gives for the address. Without an
 Show the service that began each session, such as sshd or login. Only a database has it.
 .TP
 .B \-j, \-\-json
-Print the sessions of a database as JSON: a list named entries, whose members have user, tty, hostname, login, logout, and length, and the start of the database. Several databases give one list, in the order of their \-f, and the start of the earliest. \-S adds service, and \-R leaves hostname out.
+Print the sessions of a database as JSON: a list named entries, whose members have user, tty, hostname, login, logout, and length, and the start of the database. Several databases give one list, in the order of their \-f, and the earliest of their starts. \-n counts in each of them, and when it leaves logins out, that database starts at the last one shown, as with wtmpdb. \-S adds service, and \-R leaves hostname out.
 .SH TIMES
 TIME is one of these. A part of a day that is left out is 0.
 .PP

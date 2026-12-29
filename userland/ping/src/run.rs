@@ -146,10 +146,14 @@ pub fn resolve(host: &OsStr, family: Family) -> Result<Target, Stop> {
     let address = match addresses.into_iter().find(|address| family.has(address)) {
         Some(address) => address,
         // The hosts file has the other kind only, and the name servers can have this one.
-        None => bu_inet::endpoints_of(bytes, 0, family)
-            .ok()
-            .and_then(|found| found.into_iter().next())
-            .ok_or_else(wrong_family)?,
+        None => match bu_inet::endpoints_of(bytes, 0, family) {
+            Ok(found) => found.first().copied().ok_or_else(wrong_family)?,
+            // They did not answer, so they can still have it.
+            Err(error) if bu_inet::lookup_reason(&error) == bu_inet::NO_ANSWER => {
+                return Err(fail(bu_inet::NO_ANSWER));
+            }
+            Err(_) => return Err(wrong_family()),
+        },
     };
     // The canonical name belongs to the first address, and only IPv4 shows it.
     let name = if first == Some(address) && address.is_ipv4() {

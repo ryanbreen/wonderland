@@ -4,7 +4,7 @@
 
 List past sessions.
 
-Compared with **util-linux 2.38.1** in 22 and with **wtmpdb 0.73.0** in 6 of its [30 test cases](../../userland/last/suite).
+Compared with **util-linux 2.38.1** in 22 and with **wtmpdb 0.73.0** in 8 of its [30 test cases](../../userland/last/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
@@ -76,7 +76,7 @@ A record of `/var/log/wtmp` that is cut off at the end of the file is passed ove
   Show the service that began each session, such as sshd or login. Only a database has it.
 
 - **`-j`**, **`--json`**\
-  Print the sessions of a database as JSON: a list named entries, whose members have user, tty, hostname, login, logout, and length, and the start of the database. Several databases give one list, in the order of their `-f`, and the start of the earliest. `-S` adds service, and `-R` leaves hostname out.
+  Print the sessions of a database as JSON: a list named entries, whose members have user, tty, hostname, login, logout, and length, and the start of the database. Several databases give one list, in the order of their `-f`, and the earliest of their starts. `-n` counts in each of them, and when it leaves logins out, that database starts at the last one shown, as with wtmpdb. `-S` adds service, and `-R` leaves hostname out.
 
 ## Limits
 

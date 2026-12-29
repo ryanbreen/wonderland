@@ -1,8 +1,8 @@
 //! A reader of the tables of an SQLite 3 database, written from the description of the
 //! file at sqlite.org/fileformat2.html. It never writes, and takes no lock.
 //!
-//! The files are read whole, and the database twice, and again when another program wrote to
-//! them meanwhile.
+//! The files are read whole. The database is read a second time in pieces, to compare, and
+//! all of it again when another program wrote meanwhile.
 //! A rollback journal has the pages as they were before a transaction that is going on or
 //! that a crash cut short, so its pages go before those of the database. The pages of a
 //! write-ahead log do so up to the last transaction that is complete in it.
@@ -124,12 +124,31 @@ fn whole(path: &Path) -> io::Result<Vec<u8>> {
     }
     let mut bytes = Vec::new();
     if data.len() <= LARGEST {
+        // Growing step by step could hold a second copy for a while.
+        bytes.try_reserve_exact(data.len() as usize)?;
         File::open(path)?.take(LARGEST + 1).read_to_end(&mut bytes)?;
     }
     if data.len().max(bytes.len() as u64) > LARGEST {
         return Err(error("the database is larger than 1 GiB"));
     }
     Ok(bytes)
+}
+/// Whether a file holds these bytes and no others. It is never in memory as a whole.
+fn same(mut file: impl Read, bytes: &[u8]) -> io::Result<bool> {
+    let mut piece = vec![0; 1 << 16];
+    let mut rest = bytes;
+    loop {
+        let size = match file.read(&mut piece) {
+            Ok(0) => return Ok(rest.is_empty()),
+            Ok(size) => size,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        match rest.strip_prefix(&piece[..size]) {
+            Some(after) => rest = after,
+            None => return Ok(false),
+        }
+    }
 }
 impl Beside {
     fn read(path: &Path) -> io::Result<Self> {
@@ -150,6 +169,7 @@ impl Beside {
 fn settled(
     mut look: impl FnMut() -> io::Result<Look>,
     mut read: impl FnMut() -> io::Result<Vec<u8>>,
+    mut same: impl FnMut(&[u8]) -> io::Result<bool>,
 ) -> io::Result<(Vec<u8>, Beside)> {
     for turn in 0..100 {
         if turn > 0 {
@@ -163,7 +183,7 @@ fn settled(
         // journal of a transaction that both would see.
         let before = look()?;
         let bytes = read()?;
-        if bytes.starts_with(&before.start) && look()? == before && read()? == bytes && look()? == before {
+        if bytes.starts_with(&before.start) && look()? == before && same(&bytes)? && look()? == before {
             return Ok((bytes, before.beside));
         }
     }
@@ -181,7 +201,7 @@ impl Database {
             file.take(HEADER as u64).read_to_end(&mut start)?;
             Ok(Look { start, beside: Beside::read(path)?, written })
         };
-        let (bytes, beside) = settled(look, || whole(path))?;
+        let (bytes, beside) = settled(look, || whole(path), |bytes| same(File::open(path)?, bytes))?;
         Self::new(bytes, &beside)
     }
 
