@@ -11,6 +11,7 @@ use super::{
     picks::Picking,
     read_line,
     redirect::{Tee, UNKEPT},
+    script::Leave,
     seen,
     settings::{ListChars, Scope},
     substitute::{repeats, replacement_field},
@@ -440,6 +441,8 @@ pub(crate) struct Waiting {
     caller: Option<usize>,
     /// The parts of each :if that it is in.
     branches: Vec<super::script::Branch>,
+    /// The script that it is in, and which reading of it.
+    script: (usize, usize),
 }
 
 impl Waiting {
@@ -497,6 +500,7 @@ impl Editor {
             sources,
             caller,
             branches,
+            ..
         }) = self.later.back_mut()
         {
             let same = *sources == self.sources && *branches == self.branches;
@@ -519,6 +523,7 @@ impl Editor {
             sources: self.sources.clone(),
             caller: self.caller,
             branches: self.branches.clone(),
+            script: (self.script, self.reading),
         }
     }
     /// Run some of what a substitution kept waiting, as if at its place. Returns whether that
@@ -528,13 +533,18 @@ impl Editor {
         let sources = std::mem::replace(&mut self.sources, waiting.sources);
         let caller = std::mem::replace(&mut self.caller, waiting.caller);
         let branches = std::mem::replace(&mut self.branches, waiting.branches);
-        let result = match self.step(waiting.step, out) {
+        let script = (self.script, self.reading);
+        (self.script, self.reading) = waiting.script;
+        let result = self.step(waiting.step, out);
+        let said = self.say_pending(out);
+        let result = match result.and(said) {
             Err(error) if self.caller.is_some() || !self.sources.is_empty() => {
                 self.report_there(error, out).map(|()| false)
             }
             result => result.map(|()| true),
         };
         (self.sources, self.caller) = (sources, caller);
+        (self.script, self.reading) = script;
         self.branches = branches;
         result
     }
@@ -563,7 +573,7 @@ impl Editor {
             Later::First(command) => self.run_first(Some(command), &mut input, out),
             Later::Normal(keys, mapped, rows) => self.type_in_lines(&keys, mapped, rows, out),
             Later::Script(source, text, line) => {
-                let result = self.run_lines(source, &text, line, &mut Vec::new(), &mut input, out);
+                let result = self.run_lines(source, &text, line, &mut input, out);
                 self.quiet = true;
                 result
             }
@@ -1055,7 +1065,7 @@ impl Editor {
         let held = self.buffer.hold(true);
         let result = match own {
             true => self.source_own(path, input, out),
-            false => self.source_file(path, &mut Vec::new(), input, out),
+            false => self.source_file(path, input, out),
         };
         self.buffer.hold(held);
         // Each command has said what it did.
@@ -1087,7 +1097,17 @@ impl Editor {
             let said = self.ask && !self.in_global;
             let chain = said && (chained || part.contains(&b'|'));
             let (lines, earlier) = (self.buffer.len(), chain.then(|| self.take_note()));
-            let result = self.single(part, &mut next, input, out);
+            let mut result = self.single(part, &mut next, input, out);
+            if let Err(error) = result {
+                result = self.mind(error, part);
+                if result.is_ok() && next.is_none() {
+                    // A block that is open takes it, and goes on to its :catch or :finally.
+                    next = self.rest_of(part);
+                }
+            }
+            if self.waits() && self.cannot_wait() {
+                result = Err(Self::NO_ANSWERS);
+            }
             if self.ask && self.buffer.revision() == before.1 {
                 // The whole line is one change there, and this one has no part in it.
                 self.buffer.unnoted |= quiet.0;
@@ -1118,6 +1138,20 @@ impl Editor {
             result?;
             if self.quit {
                 break;
+            }
+            if self.ended {
+                // A :finally has something to do before that.
+                if !self.leave_blocks(Leave::End) {
+                    break;
+                }
+                self.ended = false;
+            }
+            if let Some((row, left)) = self.jump {
+                if self.here.as_ref().map_or(0, |(_, at)| *at) != row {
+                    break;
+                }
+                self.jump = None;
+                next = Some(&line[line.len() - left..]);
             }
             if self.waits() {
                 // A newline inside a command had a backslash.
@@ -1183,6 +1217,7 @@ impl Editor {
         out: &mut dyn Write,
     ) -> Result<()> {
         self.detail.clear();
+        self.quoted = false;
         let result = match self.redirect.is_some() && !self.keeping {
             true => {
                 let mut tee = Tee(out, self.written.clone());
@@ -1203,6 +1238,13 @@ impl Editor {
             Ok(()) if !self.keeping && std::mem::take(&mut self.unkept) => Err(UNKEPT),
             result => result,
         };
+        if result == Err(UNKNOWN) && !std::mem::replace(&mut self.quoted, true) {
+            // Measured: it names all of what was typed, with what is in front of the command.
+            let whole = line.trim_ascii_end();
+            if whole.ends_with(&self.detail) {
+                self.detail = whole.to_vec();
+            }
+        }
         if let Err(ADDRESS | BACKWARDS | more::NO_RANGE | "Argument required") = result {
             // Measured: these errors name the command, unless it is all that was typed. One of
             // :g has its own name.
@@ -1234,6 +1276,7 @@ impl Editor {
             if let Some(result) = self.scripted(s, next, input, out) {
                 return result;
             }
+            self.say_pending(out)?;
         }
         // The numbers before some commands are not those of lines.
         let start = s;
@@ -1276,6 +1319,13 @@ impl Editor {
             }
             let n = range.map_or(self.after_dot(), |r| r.1);
             return self.print(n, n, b'p', out);
+        }
+        if ex && range.is_some() {
+            if let Some(args) = super::script::called(s) {
+                let rest = self.call_over(range, args, out)?;
+                *next = self.after(rest)?;
+                return Ok(());
+            }
         }
         if ex && s.first().is_some_and(u8::is_ascii_uppercase) {
             if let Some(result) = self.run_own(s, range, next, input, out) {
@@ -1567,8 +1617,10 @@ impl Editor {
                 }
             }
             b'x' => {
-                if s.starts_with(b"=") {
-                    return Err(more::SCRIPT);
+                let mut made = None;
+                if let Some(expression) = s.strip_prefix(b"=") {
+                    made = Some(self.lines_made(expression, out)?);
+                    s = b"";
                 }
                 print = self.print_suffix(s)?;
                 if hi > len {
@@ -1580,7 +1632,10 @@ impl Editor {
                     hi = hi.saturating_sub(1);
                 }
                 self.start_over();
-                let data = self.lines_of(reg.unwrap_or(b'"'));
+                let data = match made {
+                    Some(lines) => Ok(lines),
+                    None => self.lines_of(reg.unwrap_or(b'"')),
+                };
                 if ex && data.is_err() && hi > 0 {
                     self.buffer.focus(hi);
                 }

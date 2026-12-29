@@ -4,6 +4,7 @@ use super::{
     maps::Side,
     more,
     redirect::{Tee, Written},
+    script::THROWN,
     Editor, Input, Result, WRITE,
 };
 use std::{io::Write, rc::Rc};
@@ -132,15 +133,31 @@ impl Editor {
                 self.events.none = before;
                 result
             }
+            Modifier::Silent if self.capturing => {
+                let muted = self.muted;
+                self.muted |= bang;
+                let result = self.single_with(rest, next, input, out);
+                self.muted = muted;
+                match bang && result != Err(THROWN) {
+                    true => Ok(()),
+                    false => result,
+                }
+            }
             Modifier::Silent => {
+                self.say_pending(out)?;
                 let earlier = std::mem::take(&mut self.note);
+                let muted = self.muted;
+                self.muted |= bang;
                 let before = std::mem::replace(&mut self.hushing, true);
                 let loud = std::mem::take(&mut self.loud);
                 self.hushing = before;
                 self.keep_written(false);
                 self.hushing = true;
                 let written = self.redirect.is_some().then(|| self.written.clone());
-                let result = self.single_with(rest, next, input, &mut Hushed(out, written));
+                let mut hushed = Hushed(out, written);
+                let result = self.single_with(rest, next, input, &mut hushed);
+                let _ = self.say_pending(&mut hushed);
+                self.muted = muted;
                 self.keep_written(false);
                 if !self.note.is_empty() {
                     self.keep_message(&self.note.clone().into_bytes());
@@ -155,7 +172,7 @@ impl Editor {
                 let written = self.written.clone();
                 let shown = written.again(|| out.write_all(&loud));
                 shown.map_err(|_| WRITE)?;
-                match bang && !self.waits() {
+                match bang && !self.waits() && result != Err(THROWN) {
                     true => Ok(()),
                     false => result,
                 }
@@ -166,6 +183,7 @@ impl Editor {
                 self.hushing = false;
                 let mut tee = Tee(&mut said, self.written.clone());
                 let result = self.single_with(rest, next, input, &mut tee);
+                let _ = self.say_pending(&mut tee);
                 self.keep_written(false);
                 self.hushing = true;
                 let note = self.take_note();

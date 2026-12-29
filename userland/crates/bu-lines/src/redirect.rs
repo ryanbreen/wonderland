@@ -1,6 +1,6 @@
 //! :redir, which keeps what commands say in a file or a register too: Vim's reference manual,
 //! various.txt.
-use super::{Editor, RegisterShape, Result, WRITE};
+use super::{value::Value, Editor, RegisterShape, Result, WRITE};
 use std::{
     cell::{Cell, RefCell},
     ffi::OsStr,
@@ -17,6 +17,8 @@ pub(crate) enum Redirect {
     File(File),
     /// A register, with what it has so far.
     Register(u8, Vec<u8>),
+    /// A variable, which gets it all at the end.
+    Variable(Vec<u8>, Vec<u8>),
 }
 
 /// What a command wrote since something was kept last. A message comes after it.
@@ -59,7 +61,18 @@ impl Editor {
     pub(crate) fn redirect_to(&mut self, args: &[u8], force: bool) -> Result<()> {
         let to = match args {
             [b'E' | b'e', b'N' | b'n', b'D' | b'd'] => None,
-            [b'=', b'>', ..] => return Err(super::more::SCRIPT),
+            [b'=', b'>', rest @ ..] => {
+                let more = rest.starts_with(b">");
+                let name = rest[usize::from(more)..].trim_ascii();
+                let is_part = |b: &u8| super::expression::is_name(b) || matches!(b, b':' | b'#');
+                if name.is_empty() || !name.iter().all(is_part) {
+                    return Err(self.blame(name, "E121: Undefined variable:"));
+                }
+                let known = self.variable(name).filter(|_| more);
+                let text = known.map_or(Ok(Vec::new()), |value| value.text())?;
+                self.set_variable(name, Value::Text(text.clone()))?;
+                Some(Redirect::Variable(name.to_vec(), text))
+            }
             [b'>', b'>', name @ ..] => Some(self.redirect_file(name, true, true)?),
             [b'>', name @ ..] => Some(self.redirect_file(name, false, force)?),
             [b'@', name, rest @ ..] if name.is_ascii_alphabetic() || *name == b'"' => {
@@ -83,7 +96,10 @@ impl Editor {
         };
         // What was written so far belongs to where it went until now.
         self.keep_written(false);
-        (self.redirect, self.below) = (to, false);
+        self.below = false;
+        if let Some(Redirect::Variable(name, text)) = std::mem::replace(&mut self.redirect, to) {
+            self.set_variable(&name, Value::Text(text))?;
+        }
         self.redirected(b"")
     }
 
@@ -107,6 +123,10 @@ impl Editor {
         match &mut self.redirect {
             None => Ok(()),
             Some(Redirect::File(file)) => file.write_all(text).map_err(|_| WRITE),
+            Some(Redirect::Variable(_, known)) => {
+                known.extend(text);
+                Ok(())
+            }
             Some(Redirect::Register(name, known)) => {
                 known.extend(text);
                 let (lines, shape) = match known.strip_suffix(b"\n") {

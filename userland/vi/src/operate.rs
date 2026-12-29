@@ -21,7 +21,7 @@ pub(crate) const MOST_TEXT: usize = 1 << 30;
 pub struct Selection {
     anchor: Pos,
     pos: Pos,
-    shape: Shape,
+    pub(crate) shape: Shape,
     goal: Option<usize>,
 }
 

@@ -7,8 +7,9 @@ use super::{
     format::{formats, Form, Format, NO_ENCODING},
     maps,
     more::{COLORS, PLUGINS, SCRIPT},
-    script::Value,
-    seen, Editor, Result, WRITE,
+    seen,
+    value::Value,
+    Editor, Result, WRITE,
 };
 use bu_bytes::ByteSlice;
 use std::{collections::BTreeMap, io::Write, os::unix::ffi::OsStringExt};
@@ -111,6 +112,7 @@ const OPTIONS: &[Entry] = &[
     ("nrformats", "nf", Text(b"bin,octal,hex")),
     ("number", "nu", Flag(false)),
     ("numberwidth", "nuw", Number(4)),
+    ("packpath", "pp", Text(b"~/.vim,~/.vim/after")),
     (
         "paragraphs",
         "para",
@@ -130,6 +132,7 @@ const OPTIONS: &[Entry] = &[
     ("report", "", Number(2)),
     ("ruler", "ru", Flag(true)),
     ("rulerformat", "ruf", Text(b"")),
+    ("runtimepath", "rtp", Text(b"~/.vim,~/.vim/after")),
     ("scroll", "scr", Number(0)),
     ("scrolljump", "sj", Number(1)),
     ("scrolloff", "so", Number(0)),
@@ -296,7 +299,7 @@ const ABSENT: &[(&str, &str)] = &[
     (
         PLUGINS,
         "\
-         loadplugins lpl packpath pp runtimepath rtp",
+         loadplugins lpl",
     ),
     (
         SCRIPT,
@@ -524,7 +527,9 @@ const OF_FILES: &[&str] = &[
     "directory",
     "equalprg",
     "keywordprg",
+    "packpath",
     "path",
+    "runtimepath",
     "shell",
     "tags",
     "undodir",
@@ -1295,13 +1300,7 @@ impl Editor {
             return Err(self.blame(name, NO_ENCODING));
         }
         if matches!(key, "statusline" | "rulerformat" | "tabline") {
-            // What an expression lacks is said now, and not each time that the line is drawn.
-            for expression in super::status::expressions(&self.format_of(&value)?) {
-                match self.text_of(expression) {
-                    Ok(_) | Err(super::script::UNDEFINED) => {}
-                    Err(error) => return Err(error),
-                }
-            }
+            self.format_of(&value)?;
         }
         let letters: &[u8] = match key {
             "shortmess" => b"rmfixlnwaWtToOsAIcCqFSu",
@@ -1353,6 +1352,28 @@ impl Editor {
         Ok(())
     }
 
+    /// The value of an option in a script, with the letter of a scope before its name: for
+    /// `g:` that of all windows and of files that are new.
+    pub(crate) fn option_in(&self, scope: &[u8], name: &[u8]) -> Option<Value> {
+        let Some((name, _, kind)) = lookup(name).filter(|_| scope == b"g:") else {
+            return self.option_for(name);
+        };
+        let (fresh, own) = (&self.settings.fresh, self.local());
+        Some(match kind {
+            Flag(usual) if own.flags.contains_key(name) => {
+                fresh.flags.get(name).copied().unwrap_or(usual).into()
+            }
+            Number(usual) if own.numbers.contains_key(name) => {
+                let n = fresh.numbers.get(name).copied().unwrap_or(usual);
+                Value::Number(n as i64)
+            }
+            Text(usual) if own.strings.contains_key(name) => {
+                let text = fresh.strings.get(name).map_or(usual, Vec::as_slice);
+                Value::Text(text.to_vec())
+            }
+            _ => return self.option_for(name.as_bytes()),
+        })
+    }
     /// The value of an option in a script, or None if there is none of this name.
     pub(crate) fn option_for(&self, name: &[u8]) -> Option<Value> {
         if let Some((name, _, kind)) = lookup(name) {
@@ -1408,10 +1429,13 @@ impl Editor {
             _ => false,
         };
         let line = match value {
-            Value::Number(n) if flag => [if *n == 0 { &b"no"[..] } else { b"" }, name].concat(),
+            value if flag => {
+                let on = value.number()? != 0;
+                [if on { &b""[..] } else { b"no" }, name].concat()
+            }
             value => {
                 let mut line = [name, b"="].concat();
-                for b in value.text() {
+                for b in value.text()? {
                     if matches!(b, b' ' | b'\t' | b'\\') {
                         line.push(b'\\');
                     }
@@ -1510,7 +1534,9 @@ const LISTS: &[&str] = &[
     "listchars",
     "matchpairs",
     "nrformats",
+    "packpath",
     "path",
+    "runtimepath",
     "suffixes",
     "suffixesadd",
     "tags",
@@ -1844,7 +1870,22 @@ fn fixed(name: &[u8], rest: &[u8]) -> Result<()> {
         None => return Err(INVALID),
     };
     let default = matches!(asked, b"&" | b"&vim");
-    if default || values.iter().any(|value| value.as_bytes() == asked) {
+    // The parts of a value between commas can come in any order.
+    let sorted = |value: &[u8]| {
+        let mut parts: Vec<_> = value
+            .get(1..)
+            .unwrap_or_default()
+            .split(|&b| b == b',')
+            .map(<[u8]>::to_vec)
+            .collect();
+        parts.sort_unstable();
+        (value.first().copied(), parts)
+    };
+    if default
+        || values
+            .iter()
+            .any(|value| sorted(value.as_bytes()) == sorted(asked))
+    {
         return Ok(());
     }
     Err(match absent(bare) {

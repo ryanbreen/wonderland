@@ -1,7 +1,11 @@
 //! The terminal, which the screen and the question about a file that another editor has open
 //! share: a command that opens a file asks in the middle of its work, and goes on with the
 //! answer.
-use crate::{display::one_row, notice};
+use crate::{
+    display::{one_row, with_carets, PLAIN},
+    notice,
+    prompt::Prompt,
+};
 use bu_lines::{Answer, Asks, Opener};
 use bu_screen::{Decoder, Event, Input, InputMode, Key, Screen, Terminal, BACKGROUND, PASTE_END};
 use bu_sys::signal::{SIGINT, SIGQUIT};
@@ -301,6 +305,65 @@ impl Console {
         }
     }
 
+    /// The next key, with some lines at the bottom of the screen and the cursor in a column of
+    /// the last one. None is for the end of the program or of what is typed.
+    fn next_key(&self, lines: &[Vec<u8>], col: usize) -> io::Result<Option<Key>> {
+        let mut parts = self.parts()?;
+        parts.tty.raw()?;
+        loop {
+            parts.resume()?;
+            let (rows, cols) = parts.tty.size();
+            let mut screen = parts.drawn.clone();
+            screen.resize(rows, Vec::new());
+            if !lines.is_empty() {
+                screen.pop();
+                screen.extend(lines.iter().map(|line| one_row(line, 0, cols)));
+                screen.drain(..screen.len() - rows);
+            }
+            if let Some(display) = &mut parts.screen {
+                display.draw_at(rows, cols, &screen, rows, (col + 1).min(cols))?;
+            }
+            match self.input(&mut parts, Duration::MAX, ESCAPE)? {
+                Input::Key(Key::Unknown(_)) => {}
+                Input::Key(key) => return Ok(Some(key)),
+                Input::Signal(SIGINT | SIGQUIT) => {
+                    parts.tty.raw()?;
+                    return Ok(Some(Key::Byte(3)));
+                }
+                Input::Signal(signal) => {
+                    parts.signal = Some(signal);
+                    return Ok(None);
+                }
+                Input::Suspend => parts.suspend()?,
+                Input::Eof => return Ok(None),
+                Input::Resize | Input::Timeout => {}
+            }
+        }
+    }
+
+    /// Read a line at the bottom of the screen: Vim's reference manual, input().
+    fn line(&self, question: &[u8], text: &[u8]) -> io::Result<Option<Vec<u8>>> {
+        let mut prompt = Prompt::default();
+        prompt.insert(text);
+        loop {
+            let typed = [question, prompt.line()].concat();
+            let lines = typed.split(|&b| b == b'\n');
+            let lines: Vec<_> = lines.map(|line| with_carets(line).into_owned()).collect();
+            let before = [question, prompt.before_cursor()].concat();
+            let before = before.rsplit(|&b| b == b'\n').next().unwrap_or_default();
+            let col = PLAIN.width(&with_carets(before));
+            let key = self.next_key(&lines, col)?;
+            match key {
+                None | Some(Key::Escape | Key::Byte(3)) => return Ok(None),
+                Some(Key::Enter | Key::Byte(10)) => return Ok(Some(prompt.drop_line())),
+                Some(key) if prompt.edit(&key) => {}
+                Some(Key::Paste(text)) => prompt.insert(&text),
+                Some(Key::Byte(b)) => prompt.insert(&[b]),
+                Some(_) => {}
+            }
+        }
+    }
+
     /// Ask something below the output of a shell command, while that is on the terminal.
     fn alarm(&self, text: &[u8], keys: &str, letters: &[u8]) -> io::Result<Option<u8>> {
         let mut parts = self.parts()?;
@@ -467,6 +530,17 @@ impl Asks for Console {
     }
     fn stay(&self) {
         self.stays.set(true);
+    }
+    fn read(&self, prompt: &[u8], text: &[u8]) -> Option<Vec<u8>> {
+        bu_lines::rest(|_| self.line(prompt, text)).unwrap_or(None)
+    }
+    fn key(&self) -> Vec<u8> {
+        let key = bu_lines::rest(|_| self.next_key(&[], 0)).unwrap_or(None);
+        let mut bytes = Vec::new();
+        if let Some(key) = key {
+            crate::typing::encode(&key, &mut bytes);
+        }
+        bytes
     }
 }
 

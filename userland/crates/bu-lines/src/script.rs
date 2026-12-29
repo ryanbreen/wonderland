@@ -1,27 +1,20 @@
-//! The part of Vim's script language that startup files use most: :if, :let, :execute, and
-//! :echo, with the expressions of these. Vim's reference manual, eval.txt. What is not here is
-//! refused by its name.
+//! The commands of Vim's script language: Vim's reference manual, eval.txt,
+//! expression-commands. The values are in value.rs, the expressions in expression.rs, and the
+//! functions in functions.rs and builtin.rs.
 use super::{
     commands::{command_line_end, trimmed},
-    files::expanded,
-    maps, more,
-    more::SCRIPT,
-    seen, Editor, Input, Result, WRITE,
+    expression::{is_name, Target},
+    functions::{defines, word_of, Lines},
+    more, read_line, seen,
+    startup::Source,
+    value::{List, Value},
+    Editor, Input, Result, WRITE,
 };
-use std::{
-    cmp::Ordering,
-    ffi::OsStr,
-    fs,
-    io::Write,
-    os::unix::{
-        ffi::OsStrExt,
-        fs::{DirBuilderExt, MetadataExt},
-    },
-    path::Path,
-};
+use bu_bytes::{ByteSlice, Unit};
+use std::{io::Write, rc::Rc};
+use Value::{Number, Text};
 
 pub(crate) const UNDEFINED: &str = "Undefined variable";
-pub(crate) const NO_FUNCTION: &str = "This function of Vim's script language is not here";
 pub(crate) const BAD_EXPRESSION: &str = "Invalid expression";
 pub(crate) const NO_IF: &str = ":endif without :if";
 pub(crate) const NO_FILE: &str = ":finish outside of a file";
@@ -31,159 +24,97 @@ pub(crate) const NO_VARIABLE: &str = "No such variable";
 pub(crate) const NO_OPTION: &str = "Unknown option in an expression";
 pub(crate) const OPEN_IF: &str = "Missing :endif";
 pub(crate) const LOCKED: &str = "Cannot change read-only variable";
-pub(crate) const NO_FOLDER: &str = "Cannot create directory";
-pub(crate) const ARGUMENTS: &str = "Wrong number of arguments for function";
-pub(crate) const NO_MATCH: &str = "ID not found";
-pub(crate) const FLOAT_NUMBER: &str = "A floating-point number stands for no condition";
-pub(crate) const FLOAT_REST: &str = "No remainder of a floating-point number";
-pub(crate) const TEXT_FLOAT: &str = "A text beside a floating-point number";
-/// How deep parentheses and conditions go in each other.
-const DEPTH: usize = 100;
+pub(crate) const OPEN_WHILE: &str = "E170: Missing :endwhile";
+pub(crate) const OPEN_FOR: &str = "E170: Missing :endfor";
+pub(crate) const OPEN_TRY: &str = "E600: Missing :endtry";
+const NO_WHILE: &str = "E588: :endwhile without :while";
+const NO_FOR: &str = "E588: :endfor without :for";
+const WHILE_FOR: &str = "E732: Using :endfor with :while";
+const FOR_WHILE: &str = "E733: Using :endwhile with :for";
+const NO_LOOP_BREAK: &str = "E587: :break without :while or :for";
+const NO_LOOP_CONTINUE: &str = "E586: :continue without :while or :for";
+const NO_TRY_CATCH: &str = "E603: :catch without :try";
+const NO_TRY_FINALLY: &str = "E606: :finally without :try";
+const NO_TRY: &str = "E602: :endtry without :try";
+const LATE_CATCH: &str = "E604: :catch after :finally";
+const MORE_FINALLY: &str = "E607: Multiple :finally";
+const NO_FUNCTION: &str = "E193: :endfunction not inside a function";
+const NO_RETURN: &str = "E133: :return not inside a function";
+const NO_IN: &str = "E690: Missing \"in\" after :for";
+const NO_ITEMS: &str = "E1098: String, List or Blob required";
+const LIST_WANTED: &str = "E714: List required";
+const MORE_NAMES: &str = "E688: More targets than List items";
+const FEWER_NAMES: &str = "E687: Less targets than List items";
+const WRONG_SIGN: &str = "E734: Wrong variable type for";
+const VARIABLE_THERE: &str = "E995: Cannot modify existing variable";
+const NO_CONSTANT: &str = "E996: Cannot lock an option or register";
+const NO_MARKER: &str = "E172: Missing marker";
+const SMALL_MARKER: &str = "E221: Marker cannot start with lower case letter";
+const NO_ANSWERS: &str = "A command that asks for each change is not here in a function or a loop";
+/// The error is an exception that nothing has caught yet, which `thrown` has.
+pub(crate) const THROWN: &str = "Exception not caught";
+/// The text of the error is all in the detail.
+pub const SAID: &str = "An error of :echoerr";
 /// The version of Vim that has what scripts can ask for here, and its last patch.
 pub(crate) const VERSION: i64 = 901;
-const PATCH: i64 = 1230;
+pub(crate) const PATCH: i64 = 1230;
 
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) enum Value {
-    Number(i64),
-    Float(f64),
-    Text(Vec<u8>),
-}
-use Value::{Float, Number, Text};
-
-impl From<bool> for Value {
-    fn from(on: bool) -> Self {
-        Number(on.into())
-    }
+/// An exception: Vim's reference manual, exception-handling.
+#[derive(Clone, Debug)]
+pub(crate) struct Thrown {
+    pub text: Vec<u8>,
+    /// Where it comes from, as v:throwpoint says it.
+    pub place: Vec<u8>,
+    /// The error of a command that it was made from.
+    pub error: Option<&'static str>,
 }
 
-impl Value {
-    /// The number that a text starts with, or 0.
-    fn number(&self) -> i64 {
-        let text = match self {
-            Number(n) => return *n,
-            // Past the ends it is the largest number, with its sign.
-            Float(x) => return (*x as i64).max(-i64::MAX),
-            Text(text) => &text[..],
-        };
-        let (sign, digits) = match text.strip_prefix(b"-") {
-            Some(digits) => (-1, digits),
-            None => (1, text),
-        };
-        sign * constant(&mut &digits[..]).unwrap_or(0)
-    }
-    pub(crate) fn text(&self) -> Vec<u8> {
-        match self {
-            Number(n) => n.to_string().into_bytes(),
-            Float(x) => shown(*x).into_bytes(),
-            Text(text) => text.clone(),
-        }
-    }
-    fn float(&self) -> f64 {
-        match self {
-            Float(x) => *x,
-            other => other.number() as f64,
-        }
-    }
-    fn is_true(&self) -> Result<bool> {
-        match self {
-            Float(_) => Err(FLOAT_NUMBER),
-            other => Ok(other.number() != 0),
-        }
-    }
-    /// The sum, the difference, the product, the quotient, or the remainder of two values: a
-    /// floating-point number if one of them is.
-    fn with(&self, sign: u8, other: &Value) -> Result<Value> {
-        if let (Float(_), _) | (_, Float(_)) = (self, other) {
-            let (a, b) = (self.float(), other.float());
-            return Ok(Float(match sign {
-                b'+' => a + b,
-                b'-' => a - b,
-                b'*' => a * b,
-                b'/' => a / b,
-                _ => return Err(FLOAT_REST),
-            }));
-        }
-        let (a, b) = (self.number(), other.number());
-        // Vim's reference manual, expr-/: a division by 0 has the largest number.
-        Ok(Number(match (sign, b) {
-            (b'+', _) => a.wrapping_add(b),
-            (b'-', _) => a.wrapping_sub(b),
-            (b'*', _) => a.wrapping_mul(b),
-            (b'/', 0) if a == 0 => i64::MIN,
-            (b'/', 0) if a < 0 => -i64::MAX,
-            (b'/', 0) => i64::MAX,
-            (b'/', _) => a.wrapping_div(b),
-            (_, 0) => 0,
-            _ => a.wrapping_rem(b),
-        }))
-    }
+/// Why commands do not go on with the next one.
+#[derive(Clone, Debug)]
+pub(crate) enum Leave {
+    Throw(Thrown),
+    /// :return and :finish.
+    End,
+    Break,
+    Continue,
 }
 
-/// A floating-point number with six digits after the point, but no zeros at the end past the
-/// first. Vim's reference manual, floating-point-precision, and measured.
-fn shown(x: f64) -> String {
-    if !x.is_finite() {
-        return x.to_string().to_lowercase();
-    }
-    let short = |text: &str| {
-        let text = text.trim_end_matches('0');
-        let last = if text.ends_with('.') { "0" } else { "" };
-        format!("{text}{last}")
-    };
-    if x == 0.0 || (0.001..1e7).contains(&x.abs()) {
-        return short(&format!("{x:.6}"));
-    }
-    let text = format!("{x:.6e}");
-    let (digits, power) = text.split_once('e').unwrap_or((&text, "0"));
-    format!("{}e{power}", short(digits))
+/// Where a loop goes back to: a line by its place among those that run, and how much of its end
+/// is left there.
+type Start = (usize, usize);
+
+/// What the parts of a block do that is open.
+#[derive(Clone, Debug)]
+enum Kind {
+    If,
+    While {
+        start: Start,
+        again: bool,
+    },
+    For {
+        body: Start,
+        again: bool,
+        names: Rc<Names>,
+        items: Rc<List>,
+        at: usize,
+    },
+    Try {
+        stage: Stage,
+        /// What waits for the commands after :finally.
+        waits: Option<Leave>,
+        /// The exception that an outer :catch has.
+        before: Option<Thrown>,
+    },
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Stage {
+    Body,
+    Catch,
+    Finally,
 }
 
-/// How long the floating-point number is that a text starts with, or None if it is none:
-/// digits, a point, digits, and perhaps an exponent. Vim's reference manual,
-/// floating-point-format, and measured: with a letter or another point after it, it is none.
-fn float_length(s: &[u8]) -> Option<usize> {
-    let digits = |from: usize| s[from..].iter().take_while(|b| b.is_ascii_digit()).count();
-    let point = digits(0);
-    if point == 0 || s.get(point) != Some(&b'.') || digits(point + 1) == 0 {
-        return None;
-    }
-    let mut end = point + 1 + digits(point + 1);
-    if let Some(b'e' | b'E') = s.get(end) {
-        let sign = usize::from(matches!(s.get(end + 1), Some(b'+' | b'-')));
-        let power = s.get(end + 1 + sign).map_or(0, |_| digits(end + 1 + sign));
-        end += usize::from(power > 0) * (1 + sign + power);
-    }
-    let after = s.get(end);
-    after
-        .is_none_or(|b| !b.is_ascii_alphabetic() && *b != b'.')
-        .then_some(end)
-}
-fn parsed(s: &[u8]) -> f64 {
-    let text = std::str::from_utf8(s).unwrap_or_default();
-    text.parse().unwrap_or(0.0)
-}
-
-/// A number of a script: decimal, or hexadecimal, octal, and binary with their prefixes.
-fn constant(s: &mut &[u8]) -> Option<i64> {
-    let (radix, start) = match s {
-        [b'0', b'x' | b'X', d, ..] if d.is_ascii_hexdigit() => (16, 2),
-        [b'0', b'b' | b'B', b'0' | b'1', ..] => (2, 2),
-        [b'0', b'0'..=b'7', ..] => (8, 1),
-        _ => (10, 0),
-    };
-    let digit = |b: &u8| char::from(*b).to_digit(radix);
-    let digits: Vec<_> = s[start..].iter().map_while(digit).collect();
-    if digits.is_empty() {
-        return None;
-    }
-    *s = &s[start + digits.len()..];
-    let add = |n: i64, d: &u32| n.saturating_mul(radix.into()).saturating_add(i64::from(*d));
-    Some(digits.iter().fold(0, add))
-}
-
-/// Which part of an :if runs.
-#[derive(Clone, Debug, PartialEq)]
+/// A block that is open: which part of it runs.
+#[derive(Clone, Debug)]
 pub(crate) struct Branch {
     /// Whether the lines that come now run.
     runs: bool,
@@ -191,716 +122,168 @@ pub(crate) struct Branch {
     done: bool,
     /// Whether the :else was there.
     last: bool,
+    /// Whether the block itself is where commands run.
+    live: bool,
+    kind: Kind,
 }
-
-fn holds(sign: &[u8], order: Ordering) -> bool {
-    match sign {
-        b"==" => order.is_eq(),
-        b"!=" => order.is_ne(),
-        b">=" => order.is_ge(),
-        b"<=" => order.is_le(),
-        b">" => order.is_gt(),
-        _ => order.is_lt(),
+impl PartialEq for Branch {
+    fn eq(&self, other: &Self) -> bool {
+        (self.runs, self.done, self.last) == (other.runs, other.done, other.last)
     }
 }
-
-fn is_name(b: &u8) -> bool {
-    b.is_ascii_alphanumeric() || *b == b'_'
-}
-/// The name of a variable or a function, with the letter of its scope.
-fn name<'a>(s: &mut &'a [u8]) -> &'a [u8] {
-    let scope = match s {
-        [b'a' | b'b' | b'g' | b'l' | b's' | b't' | b'v' | b'w', b':', ..] => 2,
-        _ => 0,
-    };
-    let count = s[scope..]
-        .iter()
-        .take_while(|b| is_name(b) || **b == b'#')
-        .count();
-    let (name, rest) = s.split_at(scope + count);
-    *s = rest;
-    name
-}
-fn blanks(s: &mut &[u8]) {
-    *s = s.trim_ascii_start();
-}
-
-/// Reads an expression and has its value. The parts that a script does not get to are only
-/// read, so that nothing is wrong with what they name.
-struct Reader<'a, 'e> {
-    s: &'a [u8],
-    editor: Access<'e>,
-    idle: bool,
-    depth: usize,
-    /// Whether a point comes before the next part, which is no floating-point number then.
-    joined: bool,
-    /// What an error is about.
-    about: Vec<u8>,
-}
-
-impl Reader<'_, '_> {
-    fn next_is(&mut self, sign: &[u8]) -> bool {
-        blanks(&mut self.s);
-        let rest = self.s.strip_prefix(sign);
-        self.s = rest.unwrap_or(self.s);
-        rest.is_some()
-    }
-    fn unless<T>(&mut self, idle: bool, run: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
-        let before = self.idle;
-        self.idle |= idle;
-        let result = run(self);
-        self.idle = before;
-        result
-    }
-    fn whole(&mut self) -> Result<Value> {
-        self.depth += 1;
-        if self.depth > DEPTH {
-            return Err(BAD_EXPRESSION);
-        }
-        let value = self.either()?;
-        let value = if self.next_is(b"?") {
-            let yes = value.is_true()?;
-            let first = self.unless(!yes, Self::whole)?;
-            if !self.next_is(b":") {
-                return Err(BAD_EXPRESSION);
-            }
-            let second = self.unless(yes, Self::whole)?;
-            if yes {
-                first
-            } else {
-                second
-            }
-        } else {
-            value
-        };
-        self.depth -= 1;
-        Ok(value)
-    }
-    fn either(&mut self) -> Result<Value> {
-        let mut value = self.both()?;
-        while self.next_is(b"||") {
-            let yes = value.is_true()?;
-            let other = self.unless(yes, Self::both)?;
-            value = (yes || other.is_true()?).into();
-        }
-        Ok(value)
-    }
-    fn both(&mut self) -> Result<Value> {
-        let mut value = self.compared()?;
-        while self.next_is(b"&&") {
-            let yes = value.is_true()?;
-            let other = self.unless(!yes, Self::compared)?;
-            value = (yes && other.is_true()?).into();
-        }
-        Ok(value)
-    }
-    fn compared(&mut self) -> Result<Value> {
-        let left = self.sum()?;
-        blanks(&mut self.s);
-        let signs: [&[u8]; 8] = [b"==", b"!=", b"=~", b"!~", b">=", b"<=", b">", b"<"];
-        let Some(sign) = signs.into_iter().find(|sign| self.s.starts_with(sign)) else {
-            return Ok(left);
-        };
-        self.s = &self.s[sign.len()..];
-        // The option ignorecase says what case means where the command does not.
-        let any_case = match self.s.first() {
-            Some(b'#') => Some(false),
-            Some(b'?') => Some(true),
-            _ => None,
-        };
-        self.s = &self.s[usize::from(any_case.is_some())..];
-        let any_case = any_case.unwrap_or_else(|| self.editor.flag("ignorecase"));
-        let right = self.sum()?;
-        if self.idle {
-            return Ok(Number(0));
-        }
-        if let b"=~" | b"!~" = sign {
-            let pattern = self.editor.compile(&right.text(), Some(any_case))?;
-            let found = pattern.find_in(&left.text(), 1)?.is_some();
-            return Ok((found == (sign == b"=~")).into());
-        }
-        let order = match (&left, &right) {
-            (Text(a), Text(b)) if any_case => a.to_ascii_lowercase().cmp(&b.to_ascii_lowercase()),
-            (Text(a), Text(b)) => a.cmp(b),
-            (Float(_), Text(_)) | (Text(_), Float(_)) => return Err(TEXT_FLOAT),
-            (Float(_), _) | (_, Float(_)) => {
-                let order = left.float().partial_cmp(&right.float());
-                // What is not a number is only different.
-                return Ok(order
-                    .map_or(sign == b"!=", |order| holds(sign, order))
-                    .into());
-            }
-            _ => left.number().cmp(&right.number()),
-        };
-        Ok(holds(sign, order).into())
-    }
-    fn sum(&mut self) -> Result<Value> {
-        let mut value = self.product()?;
-        loop {
-            if self.next_is(b"..") || self.next_is(b".") {
-                self.joined = true;
-                value = Text([value.text(), self.product()?.text()].concat());
-            } else if self.next_is(b"+") {
-                value = value.with(b'+', &self.product()?)?;
-            } else if self.next_is(b"-") {
-                value = value.with(b'-', &self.product()?)?;
-            } else {
-                return Ok(value);
-            }
+impl Branch {
+    fn new(runs: bool, kind: Kind) -> Self {
+        Self {
+            runs,
+            done: true,
+            last: false,
+            live: runs,
+            kind,
         }
     }
-    fn product(&mut self) -> Result<Value> {
-        let mut value = self.single()?;
-        loop {
-            blanks(&mut self.s);
-            let Some(sign @ (b'*' | b'/' | b'%')) = self.s.first() else {
-                return Ok(value);
-            };
-            self.s = &self.s[1..];
-            value = value.with(*sign, &self.single()?)?;
+    /// The error of a block without its end.
+    pub fn missing(&self) -> &'static str {
+        match self.kind {
+            Kind::If => OPEN_IF,
+            Kind::While { .. } => OPEN_WHILE,
+            Kind::For { .. } => OPEN_FOR,
+            Kind::Try { .. } => OPEN_TRY,
         }
     }
-    fn single(&mut self) -> Result<Value> {
-        blanks(&mut self.s);
-        let joined = std::mem::take(&mut self.joined);
-        self.depth += 1;
-        if self.depth > DEPTH {
-            return Err(BAD_EXPRESSION);
-        }
-        let value = match self.s {
-            [b'!', rest @ ..] => {
-                self.s = rest;
-                match self.single()? {
-                    Float(x) => Float(f64::from(u8::from(x == 0.0))),
-                    other => (!other.is_true()?).into(),
-                }
-            }
-            [b'-', rest @ ..] => {
-                self.s = rest;
-                match self.single()? {
-                    Float(x) => Float(-x),
-                    other => Number(other.number().wrapping_neg()),
-                }
-            }
-            [b'+', rest @ ..] => {
-                self.s = rest;
-                match self.single()? {
-                    Float(x) => Float(x),
-                    other => Number(other.number()),
-                }
-            }
-            [b'(', rest @ ..] => {
-                self.s = rest;
-                let value = self.whole()?;
-                if !self.next_is(b")") {
-                    return Err(BAD_EXPRESSION);
-                }
-                value
-            }
-            [b'"' | b'\'', ..] => Text(self.quoted()?),
-            [b'0'..=b'9', ..] => match float_length(self.s).filter(|_| !joined) {
-                Some(length) => {
-                    let (digits, rest) = self.s.split_at(length);
-                    self.s = rest;
-                    Float(parsed(digits))
-                }
-                None => {
-                    let number = constant(&mut self.s).ok_or(BAD_EXPRESSION)?;
-                    // Measured: 1e5 and 1.5e are no numbers of either kind.
-                    match self.s.first() {
-                        Some(b'e' | b'E') => return Err(BAD_EXPRESSION),
-                        _ => Number(number),
-                    }
-                }
-            },
-            [b'$', rest @ ..] => {
-                let count = rest.iter().take_while(|b| is_name(b)).count();
-                self.s = &rest[count..];
-                let value = std::env::var_os(OsStr::from_bytes(&rest[..count]));
-                Text(value.map_or(Vec::new(), |value| value.as_bytes().to_vec()))
-            }
-            [b'&', rest @ ..] => {
-                let rest = rest.strip_prefix(b"g:").unwrap_or(rest);
-                let rest = rest.strip_prefix(b"l:").unwrap_or(rest);
-                let count = rest.iter().take_while(|b| is_name(b)).count();
-                self.s = &rest[count..];
-                match self.idle {
-                    true => Number(0),
-                    false => {
-                        let value = self.editor.option_for(&rest[..count]);
-                        value.ok_or_else(|| self.blame(&rest[..count], NO_OPTION))?
-                    }
-                }
-            }
-            [b'@', register, rest @ ..] => {
-                self.s = rest;
-                Text(self.editor.register_text(*register))
-            }
-            [b, ..] if b.is_ascii_alphabetic() || *b == b'_' => {
-                let name = name(&mut self.s);
-                if self.s.starts_with(b"(") {
-                    self.call(name)?
-                } else if self.idle {
-                    Number(0)
-                } else {
-                    let known = self.editor.variable(name);
-                    known.ok_or_else(|| self.blame(name, UNDEFINED))?
-                }
-            }
-            // Lists, dictionaries, and functions without names.
-            [b'[' | b'{', ..] => return Err(SCRIPT),
-            _ => return Err(BAD_EXPRESSION),
-        };
-        self.depth -= 1;
-        Ok(value)
-    }
-    /// A text between quotation marks: Vim's reference manual, expr-quote.
-    fn quoted(&mut self) -> Result<Vec<u8>> {
-        let (quote, mut rest) = self.s.split_first().ok_or(BAD_EXPRESSION)?;
-        let mut text = Vec::new();
-        loop {
-            let (b, tail) = rest.split_first().ok_or(BAD_EXPRESSION)?;
-            rest = tail;
-            if b == quote {
-                if *quote == b'"' || !tail.starts_with(b"'") {
-                    break;
-                }
-                text.push(b'\'');
-                rest = &tail[1..];
-            } else if *b == b'\\' && *quote == b'"' {
-                let (b, tail) = rest.split_first().ok_or(BAD_EXPRESSION)?;
-                rest = tail;
-                let code = |radix, most| {
-                    let digits = tail.iter().take(most);
-                    let digits = digits.map_while(|b| char::from(*b).to_digit(radix));
-                    digits.fold((0, 0), |(n, count), d| (n * radix + d, count + 1))
-                };
-                match b {
-                    b'n' => text.push(b'\n'),
-                    b't' => text.push(b'\t'),
-                    b'r' => text.push(b'\r'),
-                    b'e' => text.push(27),
-                    b'b' => text.push(8),
-                    b'f' => text.push(12),
-                    b'0'..=b'7' => {
-                        let (n, count) = code(8, 2);
-                        let first = u32::from(b - b'0');
-                        text.push((first * 8u32.pow(count) + n) as u8);
-                        rest = &tail[count as usize..];
-                    }
-                    b'x' | b'X' if code(16, 2).1 > 0 => {
-                        let (n, count) = code(16, 2);
-                        text.push(n as u8);
-                        rest = &tail[count as usize..];
-                    }
-                    b'u' | b'U' if code(16, 8).1 > 0 => {
-                        let (n, count) = code(16, if *b == b'u' { 4 } else { 8 });
-                        let c = char::from_u32(n).ok_or(BAD_EXPRESSION)?;
-                        text.extend(c.to_string().bytes());
-                        rest = &tail[count as usize..];
-                    }
-                    b'<' => {
-                        let end = tail.iter().take(16).position(|&b| b == b'>');
-                        let key = end
-                            .and_then(|end| maps::named(std::str::from_utf8(&tail[..end]).ok()?));
-                        match (key, end) {
-                            (Some(key), Some(end)) => {
-                                text.extend(key);
-                                rest = &tail[end + 1..];
-                            }
-                            _ => text.push(b'<'),
-                        }
-                    }
-                    b => text.push(*b),
-                }
-            } else {
-                text.push(*b);
-            }
-        }
-        self.s = rest;
-        Ok(text)
-    }
-    fn call(&mut self, name: &[u8]) -> Result<Value> {
-        self.s = &self.s[1..];
-        let mut given = Vec::new();
-        while !self.next_is(b")") {
-            if !given.is_empty() && !self.next_is(b",") {
-                return Err(BAD_EXPRESSION);
-            }
-            if !given.is_empty() && self.next_is(b")") {
-                break;
-            }
-            given.push(self.whole()?);
-        }
-        match self.idle {
-            true => Ok(Number(0)),
-            false if !FUNCTIONS.contains(&name) => Err(self.blame(name, NO_FUNCTION)),
-            false if name == b"mkdir" => self.make_folder(&given),
-            false if matches!(name, b"matchadd" | b"matchdelete" | b"clearmatches") => {
-                let Access::Change(editor) = &mut self.editor else {
-                    return Err(self.blame(name, NO_FUNCTION));
-                };
-                editor.change_matches(name, &given).map(Number)
-            }
-            false if name == b"expand" && given.len() == 1 => {
-                self.editor.made_name(&given[0].text()).map(Text)
-            }
-            false => {
-                let value = self.editor.call_function(name, &given);
-                value.ok_or_else(|| self.blame(name, ARGUMENTS))
-            }
-        }
-    }
-    /// mkdir(): a folder, and with "p" those above it that are not there, which is no error
-    /// if it is there already.
-    fn make_folder(&mut self, given: &[Value]) -> Result<Value> {
-        let (Some(path), true) = (given.first(), given.len() < 4) else {
-            return Err(self.blame(b"mkdir", ARGUMENTS));
-        };
-        self.editor.unrestricted()?;
-        let path = path.text();
-        let above = given.get(1).is_some_and(|how| how.text().contains(&b'p'));
-        let mode = given
-            .get(2)
-            .map_or(0o755, |mode| mode.number() as u32 & 0o7777);
-        let mut builder = fs::DirBuilder::new();
-        builder.recursive(above).mode(mode);
-        match builder.create(OsStr::from_bytes(&path)) {
-            Ok(()) => Ok(Number(1)),
-            Err(_) => Err(self.blame(&path, NO_FOLDER)),
-        }
-    }
-    fn blame(&mut self, about: &[u8], error: &'static str) -> &'static str {
-        self.about = about.to_vec();
-        error
+    fn is_loop(&self) -> bool {
+        matches!(self.kind, Kind::While { .. } | Kind::For { .. })
     }
 }
 
-/// Whether the editor has a feature: Vim's reference manual, feature-list. Only what is here
-/// counts.
-fn has(feature: &[u8]) -> bool {
-    let feature = feature.to_ascii_lowercase();
-    if let Some(patch) = feature.strip_prefix(b"patch") {
-        let parts = |text: &[u8]| -> Vec<i64> {
-            let parts = text.split(|b| matches!(b, b'.' | b'-'));
-            parts.map(|part| Text(part.to_vec()).number()).collect()
-        };
-        return match parts(patch.strip_prefix(b"-").unwrap_or(patch))[..] {
-            [major, minor, patch] => (major * 100 + minor, patch) <= (VERSION, PATCH),
-            _ => false,
-        };
-    }
-    const KNOWN: &str = "autocmd autochdir cindent cmdline_compl cmdline_hist cmdline_info \
-        comments digraphs eval ex_extra extra_search file_in_path float insert_expand jumplist \
-        linebreak listcmds modify_fname multi_byte multi_byte_encoding path_extra persistent_undo smartindent \
-        statusline syntax termguicolors textobjects title unix vertsplit virtualedit visual visualextra vreplace \
-        wildignore wildmenu windows writebackup";
-    if feature == b"linux" {
-        return cfg!(target_os = "linux");
-    }
-    if matches!(&feature[..], b"mac" | b"macunix" | b"osx" | b"osxdarwin") {
-        return cfg!(target_os = "macos");
-    }
-    let mut known = KNOWN.split_ascii_whitespace();
-    known.any(|name| name.as_bytes() == feature)
+/// What :let and :for give values to.
+#[derive(Debug)]
+struct Names {
+    all: Vec<Place>,
+    /// Whether they take the items of a list, one each.
+    many: bool,
+    /// Whether the last one takes all that is left.
+    rest: bool,
+}
+#[derive(Debug)]
+enum Place {
+    Variable(Target),
+    /// The letter of its scope with a colon, or nothing, and its name.
+    Option(Vec<u8>, Vec<u8>),
+    Register(u8),
+    Environment(Vec<u8>),
 }
 
-/// The editor that an expression is read in. That of a status line changes nothing.
-enum Access<'e> {
-    Read(&'e Editor),
-    Change(&'e mut Editor),
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Word {
+    If,
+    ElseIf,
+    Else,
+    EndIf,
+    While,
+    EndWhile,
+    For,
+    EndFor,
+    Break,
+    Continue,
+    Try,
+    Catch,
+    Finally,
+    EndTry,
+    Throw,
+    Finish,
+    Return,
+    Function,
+    EndFunction,
+    DeleteFunction,
+    Let,
+    Constant,
+    Unlet,
+    Lock,
+    Unlock,
+    Echo,
+    EchoOn,
+    EchoMessage,
+    EchoError,
+    EchoLook,
+    Execute,
+    Evaluate,
+    Call,
 }
-impl std::ops::Deref for Access<'_> {
-    type Target = Editor;
-    fn deref(&self) -> &Editor {
-        match self {
-            Self::Read(editor) => editor,
-            Self::Change(editor) => editor,
-        }
+
+/// The commands, with how short their names can be. The shortest names that two of them share
+/// are those of the first.
+const WORDS: &[(&[u8], usize, Word)] = &[
+    (b"if", 2, Word::If),
+    (b"elseif", 5, Word::ElseIf),
+    (b"else", 2, Word::Else),
+    (b"endif", 2, Word::EndIf),
+    (b"while", 2, Word::While),
+    (b"endwhile", 4, Word::EndWhile),
+    (b"for", 3, Word::For),
+    (b"endfor", 5, Word::EndFor),
+    (b"break", 4, Word::Break),
+    (b"continue", 3, Word::Continue),
+    (b"try", 3, Word::Try),
+    (b"catch", 3, Word::Catch),
+    (b"finally", 4, Word::Finally),
+    (b"endtry", 4, Word::EndTry),
+    (b"throw", 2, Word::Throw),
+    (b"finish", 4, Word::Finish),
+    (b"return", 4, Word::Return),
+    (b"function", 2, Word::Function),
+    (b"endfunction", 4, Word::EndFunction),
+    (b"delfunction", 4, Word::DeleteFunction),
+    (b"let", 3, Word::Let),
+    (b"const", 4, Word::Constant),
+    (b"unlet", 3, Word::Unlet),
+    (b"lockvar", 5, Word::Lock),
+    (b"unlockvar", 4, Word::Unlock),
+    (b"echo", 2, Word::Echo),
+    (b"echon", 5, Word::EchoOn),
+    (b"echomsg", 5, Word::EchoMessage),
+    (b"echoerr", 5, Word::EchoError),
+    (b"echohl", 5, Word::EchoLook),
+    (b"execute", 3, Word::Execute),
+    (b"eval", 2, Word::Evaluate),
+    (b"call", 3, Word::Call),
+];
+impl Word {
+    fn of(word: &[u8]) -> Option<Self> {
+        let first = word.first()?;
+        let fits = |(name, least, _): &&(&[u8], usize, Word)| {
+            name[0] == *first && word.len() >= *least && name.starts_with(word)
+        };
+        WORDS.iter().find(fits).map(|(.., word)| *word)
     }
+}
+/// The whole name of a command, for an exception.
+fn full_name(line: &[u8]) -> Vec<u8> {
+    let line = super::unmodified(line);
+    let line = super::commands::after_address(line).unwrap_or(line);
+    let (word, _) = word_of(line);
+    if let Some(known) = Word::of(word) {
+        let found = WORDS.iter().find(|(.., word)| *word == known);
+        return found.map_or(Vec::new(), |(name, ..)| name.to_vec());
+    }
+    let more = more::name_of(word).or_else(|| super::commands::name_of(word));
+    more.map_or(Vec::new(), |name| name.as_bytes().to_vec())
 }
 
 impl Editor {
-    /// The value of an expression, and what comes after it.
-    pub(crate) fn evaluate<'a>(&mut self, s: &'a [u8], idle: bool) -> Result<(Value, &'a [u8])> {
-        self.detail.clear();
-        let mut reader = Reader {
-            s,
-            editor: Access::Change(self),
-            idle,
-            depth: 0,
-            joined: false,
-            about: Vec::new(),
-        };
-        let value = reader.whole();
-        let (rest, about) = (reader.s, reader.about);
-        match value {
-            Ok(value) => {
-                self.detail.clear();
-                Ok((value, rest))
-            }
-            Err(BAD_EXPRESSION) => Err(self.blame(s, BAD_EXPRESSION)),
-            Err(error) if about.is_empty() => Err(error),
-            Err(error) => Err(self.blame(&about, error)),
-        }
-    }
-    /// The text of an expression in the value of an option, or what is wrong with it.
-    pub fn text_of(&self, expression: &[u8]) -> Result<Vec<u8>> {
-        let mut reader = Reader {
-            s: expression,
-            editor: Access::Read(self),
-            idle: false,
-            depth: 0,
-            joined: false,
-            about: Vec::new(),
-        };
-        let value = reader.whole()?;
-        match reader.s.trim_ascii().is_empty() {
-            true => Ok(value.text()),
-            false => Err(BAD_EXPRESSION),
-        }
-    }
-    /// The same for a command whose last argument it is, up to the bar in front of another.
-    fn last_value<'a>(&mut self, s: &'a [u8], next: &mut Option<&'a [u8]>) -> Result<Value> {
-        let (value, rest) = self.evaluate(s, false)?;
-        *next = self.after(rest)?;
-        Ok(value)
-    }
-    /// What comes after a bar where an expression ends, which is all that can be there.
-    fn after<'a>(&mut self, rest: &'a [u8]) -> Result<Option<&'a [u8]>> {
-        match rest.trim_ascii_start() {
-            [] | [b'"', ..] => Ok(None),
-            [b'|', rest @ ..] => Ok(Some(rest)),
-            rest => Err(self.blame(rest, "Trailing characters")),
-        }
-    }
-    fn register_text(&self, name: u8) -> Vec<u8> {
-        match name {
-            b'/' => return self.last_pattern.clone(),
-            b':' => return self.last_command.clone(),
-            b'%' => return self.name.clone(),
-            b'.' => return self.last_insertion.clone(),
-            _ => {}
-        }
-        let name = if name == b'@' { b'"' } else { name };
-        let Some((lines, shape)) = self.buffer.register(name) else {
-            return Vec::new();
-        };
-        let mut text = lines.join(&b'\n');
-        if shape == super::buffer::RegisterShape::Lines {
-            text.push(b'\n');
-        }
-        text
-    }
-    /// A variable's whole name: one without the letter of a scope is one for all scripts, and
-    /// each script has those of its own.
-    fn variable_name(&self, name: &[u8]) -> Vec<u8> {
-        match name.get(..2) {
-            Some(b"s:") => {
-                let script = self.sources.last().map_or(&b""[..], |source| &source.name);
-                [name, b" ", script].concat()
-            }
-            Some(b"b:") => [name, format!(" {}", self.number).as_bytes()].concat(),
-            Some([_, b':']) => name.to_vec(),
-            _ => [b"g:", name].concat(),
-        }
-    }
-    pub(crate) fn variable(&self, name: &[u8]) -> Option<Value> {
-        let known = match name {
-            b"v:version" => Number(VERSION),
-            b"v:versionlong" => Number(VERSION * 10_000 + PATCH),
-            b"v:true" => Number(1),
-            b"v:false" => Number(0),
-            b"v:progname" | b"v:progpath" => {
-                let own = std::env::args_os().next().unwrap_or_default();
-                let start = own.as_bytes().iter().rposition(|&b| b == b'/');
-                Text(match name {
-                    b"v:progname" => own.as_bytes()[start.map_or(0, |at| at + 1)..].to_vec(),
-                    _ => own.as_bytes().to_vec(),
-                })
-            }
-            _ => return self.variables.get(&self.variable_name(name)).cloned(),
-        };
-        Some(known)
-    }
-    pub(crate) fn has_variable(&self, name: &[u8]) -> bool {
-        self.variable(name).is_some()
-    }
-    pub(crate) fn forget_variable(&mut self, name: &[u8]) {
-        self.variables.remove(&self.variable_name(name));
-    }
-    fn exists(&self, what: &[u8]) -> bool {
-        match what {
-            [b'&' | b'+', name @ ..] => self.option_for(name).is_some(),
-            [b'$', name @ ..] => std::env::var_os(OsStr::from_bytes(name)).is_some(),
-            [b'*', name @ ..] => FUNCTIONS.contains(&name),
-            [b':', name @ ..] => {
-                let known = more::command(&mut &name[..]);
-                let ours =
-                    matches!(known, Some((what, _)) if !matches!(what, more::More::Refused(_)));
-                if ours || known.is_none() && super::commands::name_of(name).is_some() {
-                    return true;
-                }
-                self.has_command(name)
-            }
-            [b'#', event @ ..] => self.has_event(event),
-            name => self.variable(name).is_some(),
-        }
-    }
-    /// A name that a script makes from %, <cword> and the like, ~, and a variable of the
-    /// environment. Vim's reference manual, expand(): a name that stands for nothing now is an
-    /// empty text, without a message.
-    fn made_name(&self, text: &[u8]) -> Result<Vec<u8>> {
-        let (sign, mut rest) = match text {
-            // The functions of one script are not here.
-            _ if text.starts_with(b"<SID>") => return Err(SCRIPT),
-            [sign @ (b'%' | b'#' | b'<'), rest @ ..] => (*sign, rest),
-            _ => return Ok(expanded(text)),
-        };
-        Ok(match self.changed_name(sign, &mut rest) {
-            Ok((name, _)) if sign == b'<' => name,
-            Ok((name, _)) => [name, rest.to_vec()].concat(),
-            Err(_) => Vec::new(),
-        })
-    }
-    /// matchadd(), matchdelete(), and clearmatches().
-    fn change_matches(&mut self, name: &[u8], given: &[Value]) -> Result<i64> {
-        match (name, given) {
-            (b"clearmatches", []) => self.matches.clear(),
-            (b"matchdelete", [id]) => {
-                let (id, before) = (id.number(), self.matches.len());
-                self.matches.retain(|own| own.id != id);
-                if self.matches.len() == before {
-                    return Err(self.blame(id.to_string().as_bytes(), NO_MATCH));
-                }
-            }
-            (b"matchadd", [group, pattern, more @ ..]) if more.len() < 3 => {
-                let number = |at: usize| more.get(at).map(Value::number);
-                let (priority, id) = (number(0).unwrap_or(10), number(1).filter(|&id| id != -1));
-                return self.add_match(&group.text(), &pattern.text(), priority, id);
-            }
-            _ => return Err(self.blame(name, ARGUMENTS)),
-        }
-        Ok(0)
-    }
-    /// What a function makes of what it is given, or None if that is not one value.
-    fn call_function(&self, name: &[u8], given: &[Value]) -> Option<Value> {
-        let first = given.first().map(Value::text).unwrap_or_default();
-        let path = || Path::new(OsStr::from_bytes(&first)).to_path_buf();
-        if name == b"mode" && given.is_empty() {
-            return Some(Text(self.mode.into()));
-        }
-        if name == b"getcwd" && given.is_empty() {
-            let here = std::env::current_dir().unwrap_or_default();
-            return Some(Text(here.as_os_str().as_bytes().to_vec()));
-        }
-        if given.len() != 1 {
-            return None;
-        }
-        Some(match name {
-            b"mode" => Text(self.mode.into()),
-            b"getcwd" => return None,
-            b"has" => has(&first).into(),
-            b"exists" => self.exists(&first).into(),
-            b"abs" | b"ceil" | b"floor" | b"round" | b"sqrt" | b"trunc" => {
-                if let (b"abs", Number(_) | Text(_)) = (name, &given[0]) {
-                    return Some(Number(given[0].number().wrapping_abs()));
-                }
-                let x = given[0].float();
-                Float(match name {
-                    b"abs" => x.abs(),
-                    b"ceil" => x.ceil(),
-                    b"floor" => x.floor(),
-                    b"round" => x.round(),
-                    b"sqrt" => x.sqrt(),
-                    _ => x.trunc(),
-                })
-            }
-            b"float2nr" => Number(given[0].number()),
-            b"str2float" => {
-                let text = first.trim_ascii_start();
-                let (sign, digits) = match text {
-                    [b'-', digits @ ..] => (-1.0, digits),
-                    [b'+', digits @ ..] => (1.0, digits),
-                    digits => (1.0, digits),
-                };
-                // The most that is a number, with or without a point.
-                let mut end = digits
-                    .iter()
-                    .take_while(|b| b.is_ascii_digit() || b".eE+-".contains(b))
-                    .count();
-                let is_number = |end: &usize| {
-                    let text = std::str::from_utf8(&digits[..*end]).unwrap_or_default();
-                    text.parse::<f64>().is_ok()
-                };
-                end = (1..=end).rev().find(is_number).unwrap_or(0);
-                Float(sign * parsed(&digits[..end]))
-            }
-            b"empty" => match &given[0] {
-                Number(n) => (*n == 0).into(),
-                Float(x) => (*x == 0.0).into(),
-                Text(text) => text.is_empty().into(),
-            },
-            b"filereadable" => {
-                let opens = fs::File::open(path()).and_then(|file| file.metadata());
-                opens.is_ok_and(|meta| meta.is_file()).into()
-            }
-            b"isdirectory" => path().is_dir().into(),
-            b"executable" => {
-                let runs = |path: &Path| {
-                    let meta = fs::metadata(path);
-                    meta.is_ok_and(|meta| meta.is_file() && meta.mode() & 0o111 != 0)
-                };
-                let found = match first.contains(&b'/') {
-                    true => runs(&path()),
-                    false => std::env::var_os("PATH").is_some_and(|all| {
-                        std::env::split_paths(&all).any(|folder| runs(&folder.join(path())))
-                    }),
-                };
-                (found && !first.is_empty()).into()
-            }
-            b"len" | b"strlen" => Number(first.len() as i64),
-            b"tolower" => Text(String::from_utf8_lossy(&first).to_lowercase().into()),
-            b"toupper" => Text(String::from_utf8_lossy(&first).to_uppercase().into()),
-            b"glob" => {
-                let pattern = self.pattern_of(&first).unwrap_or_default();
-                Text(pattern.files(&self.file_rules()).join(&b'\n'))
-            }
-            b"strftime" => Text(super::messages::clock(&first)),
-            b"getline" => {
-                let row = self.place_named(&first).map_or(0, |(row, _)| row);
-                Text(self.buffer.line(row).unwrap_or_default().to_vec())
-            }
-            b"line" => Number(self.place_named(&first).map_or(0, |(row, _)| row as i64)),
-            _ => Number(
-                self.place_named(&first)
-                    .map_or(0, |(_, col)| col as i64 + 1),
-            ),
-        })
-    }
-    /// The place that line() and col() name, or None if there is no such place.
-    fn place_named(&self, text: &[u8]) -> Option<(usize, usize)> {
-        let rows = self.buffer.len().max(1);
-        let here = (self.buffer.dot.max(1), self.cursor);
-        match text {
-            b"." => Some(here),
-            b"$" => {
-                let line = self.buffer.line(here.0).unwrap_or_default();
-                Some((rows, line.len()))
-            }
-            [b'\'', mark] => self.buffer.marked(*mark).ok(),
-            _ => {
-                let row = usize::try_from(Text(text.to_vec()).number()).ok()?;
-                (1..=rows).contains(&row).then_some((row, 0))
-            }
-        }
-    }
-
-    /// Whether the lines that come now are in a part of an :if that does not run.
+    /// Whether the lines that come now are in a part of a block that does not run.
     pub(crate) fn skips(&self) -> bool {
         self.branches.last().is_some_and(|branch| !branch.runs)
     }
-    /// Run a command that has expressions, or read over any command in a part of an :if that
+    fn begin(&mut self, runs: bool, kind: Kind) {
+        self.branches.push(Branch::new(runs, kind));
+    }
+    /// Where the rest of a line is, for a loop that comes back to it.
+    fn start(&self, rest: &[u8]) -> Start {
+        let line = self.here.as_ref().map_or(0, |(_, line)| *line);
+        (line, rest.len())
+    }
+
+    /// Run a command of the script language, or read over any command in a part of a block that
     /// does not run. None if the command is another one.
     pub(crate) fn scripted<'a>(
         &mut self,
@@ -911,100 +294,532 @@ impl Editor {
     ) -> Option<Result<()>> {
         let is_blank = |b: &&u8| matches!(b, b':' | b' ' | b'\t');
         let line = &line[line.iter().take_while(is_blank).count()..];
-        let skips = self.skips();
-        let known = line.first().is_some_and(|b| b"cefilu".contains(b));
-        if !skips && !known {
-            return None;
-        }
-        let count = line.iter().take_while(|b| b.is_ascii_alphabetic()).count();
-        let (word, args) = line.split_at(count);
-        let is = |full: &[u8], least: usize| word.len() >= least && full.starts_with(word);
-        if word == b"if" {
-            return Some(self.begin_if(args, next));
-        }
-        if is(b"elseif", 5) || is(b"else", 2) {
-            return Some(self.other_branch(word.len() > 4, args, next));
-        }
-        if is(b"endif", 2) {
-            return Some(match self.branches.pop() {
-                Some(_) => self.after(args).map(|rest| *next = rest),
-                None => Err(NO_IF),
-            });
-        }
-        if skips {
-            let end = match is(b"finish", 4) {
-                true => line.iter().position(|&b| b == b'|'),
-                false => command_line_end(self, line),
-            };
-            *next = end.map(|at| &line[at + 1..]);
-            return Some(Ok(()));
-        }
-        if is(b"finish", 4) {
-            if self.sources.is_empty() {
-                return Some(Err(NO_FILE));
-            }
-            self.ended = true;
-            return Some(Ok(()));
-        }
-        if is(b"let", 3) && !args.trim_ascii_start().is_empty() {
-            return Some(self.assign(args, next));
-        }
-        if is(b"unlet", 3) {
-            return Some(self.forget_variables(args));
-        }
-        if word == b"echo" || word == b"ec" || is(b"echomsg", 5) {
-            return Some(self.echo(args, is(b"echomsg", 5), next, out));
-        }
-        if is(b"execute", 3) {
-            let result = self.values(args, next);
-            return Some(result.and_then(|line| self.execute(&line, input, out)));
-        }
-        if is(b"call", 3) {
-            return Some(self.last_value(args, next).map(drop));
-        }
-        None
-    }
-    fn begin_if<'a>(&mut self, args: &'a [u8], next: &mut Option<&'a [u8]>) -> Result<()> {
-        let mut branch = Branch {
-            runs: false,
-            done: true,
-            last: false,
-        };
+        let (name, args) = word_of(line);
+        let word = Word::of(name);
         if self.skips() {
-            *next = self.unread_condition(args);
-            self.branches.push(branch);
-            return Ok(());
+            return Some(self.skip(word, line, args, next, input, out));
         }
-        // Whatever is wrong with the condition, no part of this one runs.
-        self.branches.push(branch.clone());
-        let yes = self.last_value(args, next)?.is_true()?;
-        (branch.runs, branch.done) = (yes, yes);
-        self.branches.pop();
-        self.branches.push(branch);
-        Ok(())
+        Some(self.run_word(word?, line, args, next, input, out))
     }
-    fn other_branch<'a>(
+    /// Read over a command. Blocks open and end all the same.
+    fn skip<'a>(
         &mut self,
-        asks: bool,
+        word: Option<Word>,
+        line: &'a [u8],
         args: &'a [u8],
         next: &mut Option<&'a [u8]>,
+        input: &mut Input<'_>,
+        out: &mut dyn Write,
     ) -> Result<()> {
-        let branch = self.branches.last().cloned().ok_or(NO_IF_ELSE)?;
-        if branch.last {
-            return Err(MORE_ELSE);
-        }
-        let turn = !branch.done;
-        let mut new = Branch {
-            runs: false,
-            done: true,
-            last: !asks,
+        let kind = match word {
+            Some(Word::If) => Kind::If,
+            Some(Word::While) => Kind::While {
+                start: (0, 0),
+                again: false,
+            },
+            Some(Word::For) => Kind::For {
+                body: (0, 0),
+                again: false,
+                names: Rc::new(Names {
+                    all: Vec::new(),
+                    many: false,
+                    rest: false,
+                }),
+                items: Rc::default(),
+                at: 0,
+            },
+            Some(Word::Try) => Kind::Try {
+                stage: Stage::Body,
+                waits: None,
+                before: None,
+            },
+            Some(
+                word @ (Word::ElseIf
+                | Word::Else
+                | Word::EndIf
+                | Word::EndWhile
+                | Word::EndFor
+                | Word::Catch
+                | Word::Finally
+                | Word::EndTry),
+            ) => return self.run_word(word, line, args, next, input, out),
+            Some(Word::Function) if defines(args) => {
+                let mut lines = self.following(input);
+                let mut depth = 1;
+                while depth > 0 {
+                    let Some((_, line)) = lines() else { break };
+                    let (word, tail) = word_of(&line);
+                    match Word::of(word) {
+                        Some(Word::EndFunction) => depth -= 1,
+                        Some(Word::Function) if defines(tail) => depth += 1,
+                        _ => {}
+                    }
+                }
+                return Ok(());
+            }
+            Some(Word::Let | Word::Constant) if args.contains(&b'<') => {
+                if let Some(at) = heredoc(args) {
+                    let (marker, _, trims) = marker_of(&args[at..])?;
+                    let mut lines = self.following(input);
+                    while lines().is_some_and(|(_, line)| !ends_there(&line, &marker, trims)) {}
+                    return Ok(());
+                }
+                *next = self.next_after(line, args, word);
+                return Ok(());
+            }
+            _ => {
+                *next = self.next_after(line, args, word);
+                return Ok(());
+            }
         };
-        self.branches.pop();
-        self.branches.push(new.clone());
+        *next = self.next_after(line, args, word);
+        self.begin(false, kind);
+        Ok(())
+    }
+    /// What comes after a command that does not run.
+    fn next_after<'a>(
+        &mut self,
+        line: &'a [u8],
+        args: &'a [u8],
+        word: Option<Word>,
+    ) -> Option<&'a [u8]> {
+        let end = match word {
+            Some(Word::Finish | Word::Try | Word::Break | Word::Continue | Word::EchoLook) => args
+                .iter()
+                .position(|&b| b == b'|')
+                .map(|at| line.len() - args.len() + at),
+            Some(
+                Word::Function | Word::Unlet | Word::Lock | Word::Unlock | Word::DeleteFunction,
+            )
+            | None => command_line_end(self, line),
+            // The others have expressions, in which a bar can be a part of a text.
+            Some(word) => {
+                let mut rest = args.trim_ascii_start();
+                if let Word::Let | Word::Constant | Word::For = word {
+                    let sign = match word {
+                        Word::For => rest.windows(4).position(|w| w == b" in ").map(|at| at + 4),
+                        _ => rest.iter().position(|&b| b == b'=').map(|at| at + 1),
+                    };
+                    rest = sign.map_or(rest, |at| &rest[at..]);
+                }
+                loop {
+                    rest = rest.trim_ascii_start();
+                    match rest {
+                        [] | [b'|', ..] => break,
+                        _ => match self.evaluate(rest, true, &mut std::io::sink()) {
+                            Ok((_, tail)) if tail.len() < rest.len() => rest = tail,
+                            _ => return command_line_end(self, line).map(|at| &line[at + 1..]),
+                        },
+                    }
+                }
+                (!rest.is_empty()).then(|| line.len() - rest.len())
+            }
+        };
+        end.map(|at| &line[at + 1..])
+    }
+    /// The lines after the one that runs, each with its number from there.
+    fn following<'x, 'i>(
+        &self,
+        input: &'x mut Input<'i>,
+    ) -> impl FnMut() -> Option<(usize, Vec<u8>)> + use<'x, 'i> {
+        let here = self.here.clone();
+        let mut count = 0;
+        move || {
+            let line = read_line(input.text()).ok().flatten()?;
+            count += 1;
+            let row = here.as_ref().and_then(|(lines, at)| {
+                Some(lines.get(at + count)?.0.saturating_sub(lines.get(*at)?.0))
+            });
+            Some((row.unwrap_or(count), line))
+        }
+    }
+
+    fn run_word<'a>(
+        &mut self,
+        word: Word,
+        line: &'a [u8],
+        args: &'a [u8],
+        next: &mut Option<&'a [u8]>,
+        input: &mut Input<'_>,
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        match word {
+            Word::If => {
+                // Whatever is wrong with the condition, no part of this one runs.
+                self.begin(false, Kind::If);
+                let yes = self.last_value(args, next, out)?.is_true()?;
+                if let Some(branch) = self.branches.last_mut() {
+                    (branch.runs, branch.done, branch.live) = (yes, yes, true);
+                }
+            }
+            Word::ElseIf | Word::Else => return self.other_branch(word, args, next, out),
+            Word::EndIf => {
+                *next = self.after(args)?;
+                match self.branches.last() {
+                    Some(Branch { kind: Kind::If, .. }) => drop(self.branches.pop()),
+                    Some(branch) if !self.branches.iter().any(|b| matches!(b.kind, Kind::If)) => {
+                        let _ = branch;
+                        return Err(NO_IF);
+                    }
+                    Some(branch) => return Err(branch.missing()),
+                    None => return Err(NO_IF),
+                }
+            }
+            Word::While => {
+                let start = self.start(line);
+                self.begin(
+                    false,
+                    Kind::While {
+                        start,
+                        again: false,
+                    },
+                );
+                let yes = self.last_value(args, next, out)?.is_true()?;
+                if let Some(branch) = self.branches.last_mut() {
+                    (branch.runs, branch.live) = (yes, true);
+                    branch.kind = Kind::While { start, again: yes };
+                }
+            }
+            Word::For => return self.begin_for(args, next, out),
+            Word::EndWhile | Word::EndFor => return self.end_loop(word, args, next, out),
+            Word::Break | Word::Continue => {
+                let inside = self
+                    .branches
+                    .iter()
+                    .any(|branch| branch.live && branch.is_loop());
+                *next = self.after(args)?;
+                let how = match word {
+                    Word::Break if !inside => return Err(NO_LOOP_BREAK),
+                    Word::Continue if !inside => return Err(NO_LOOP_CONTINUE),
+                    Word::Break => Leave::Break,
+                    _ => Leave::Continue,
+                };
+                self.leave_blocks(how);
+            }
+            Word::Try => {
+                *next = self.after(args)?;
+                self.trying += 1;
+                let before = self.caught.clone();
+                self.begin(
+                    true,
+                    Kind::Try {
+                        stage: Stage::Body,
+                        waits: None,
+                        before,
+                    },
+                );
+            }
+            Word::Catch => return self.catch(args, next),
+            Word::Finally => {
+                *next = self.after(args)?;
+                let Some(branch) = self.branches.last_mut() else {
+                    return Err(NO_TRY_FINALLY);
+                };
+                let live = branch.live;
+                let Kind::Try { stage, .. } = &mut branch.kind else {
+                    return Err(branch.missing());
+                };
+                if *stage == Stage::Finally {
+                    return Err(MORE_FINALLY);
+                }
+                *stage = Stage::Finally;
+                branch.runs = live;
+            }
+            Word::EndTry => {
+                *next = self.after(args)?;
+                let Some(Branch {
+                    kind: Kind::Try { .. },
+                    ..
+                }) = self.branches.last()
+                else {
+                    let open = self.branches.last().map(Branch::missing);
+                    return Err(open.unwrap_or(NO_TRY));
+                };
+                let branch = self.branches.pop();
+                if let Some(Branch {
+                    live: true,
+                    kind: Kind::Try { waits, before, .. },
+                    ..
+                }) = branch
+                {
+                    self.trying = self.trying.saturating_sub(1);
+                    self.caught = before;
+                    match waits {
+                        None => {}
+                        Some(Leave::Throw(thrown)) => {
+                            self.thrown = Some(thrown);
+                            return Err(THROWN);
+                        }
+                        Some(Leave::End) => self.ended = true,
+                        Some(how) => drop(self.leave_blocks(how)),
+                    }
+                }
+            }
+            Word::Throw => {
+                let text = self.last_value(args, next, out)?.text()?;
+                if text.starts_with(b"Vim") {
+                    return Err("E608: Cannot :throw exceptions with 'Vim' prefix");
+                }
+                let place = self.throw_place();
+                self.thrown = Some(Thrown {
+                    text,
+                    place,
+                    error: None,
+                });
+                return Err(THROWN);
+            }
+            Word::Finish => {
+                if self.sources.last().is_none_or(|source| source.function) {
+                    return Err(NO_FILE);
+                }
+                *next = self.after(args)?;
+                self.ended = true;
+            }
+            Word::Return => {
+                if self.frames.is_empty() {
+                    return Err(NO_RETURN);
+                }
+                let value = match args.trim_ascii_start() {
+                    [] => Number(0),
+                    [b'|', rest @ ..] => {
+                        *next = Some(rest);
+                        Number(0)
+                    }
+                    args => self.last_value(args, next, out)?,
+                };
+                self.returned = Some(value);
+                self.ended = true;
+            }
+            Word::Function => {
+                if !defines(args) {
+                    return self.list_functions(args, out);
+                }
+                let lines = self.following(input);
+                let rest = self.define_function(args, lines, out)?;
+                if !rest.is_empty() {
+                    return self.execute(&rest, input, out);
+                }
+            }
+            Word::EndFunction => return Err(NO_FUNCTION),
+            Word::DeleteFunction => {
+                let end = args.iter().position(|&b| b == b'|');
+                *next = end.map(|at| &args[at + 1..]);
+                return self.delete_function(&args[..end.unwrap_or(args.len())], out);
+            }
+            Word::Let | Word::Constant => {
+                return self.assign(word == Word::Constant, args, next, input, out)
+            }
+            Word::Unlet => return self.forget_variables(args, next, out),
+            Word::Lock | Word::Unlock => {
+                return self.lock_variables(word == Word::Lock, args, next)
+            }
+            Word::Echo | Word::EchoOn => {
+                let mut values = Vec::new();
+                let result = self.values_in(args, &mut values, next, out);
+                let mut text = Vec::new();
+                for (i, value) in values.iter().enumerate() {
+                    text.extend(if i > 0 && word == Word::Echo {
+                        &b" "[..]
+                    } else {
+                        b""
+                    });
+                    text.extend(value.echoed()?);
+                }
+                if result.is_ok() || !values.is_empty() {
+                    // Measured: what comes before an error shows.
+                    self.echo(&text, word == Word::EchoOn, out)?;
+                }
+                return result;
+            }
+            Word::EchoMessage => {
+                let text = self.texts_joined(args, next, out)?;
+                self.messages.push(text.clone());
+                return self.echo(&text, false, out);
+            }
+            Word::EchoError => {
+                let text = self.texts_joined(args, next, out)?;
+                return Err(self.blame(&text, SAID));
+            }
+            Word::EchoLook => {
+                let end = args.iter().position(|&b| b == b'|');
+                *next = end.map(|at| &args[at + 1..]);
+                let name = args[..end.unwrap_or(args.len())].trim_ascii();
+                let none = name.is_empty() || name.eq_ignore_ascii_case(b"none");
+                self.echo_look = (!none).then(|| name.to_vec());
+            }
+            Word::Execute => {
+                let text = self.texts_joined(args, next, out)?;
+                if let Some((first, rest)) = split_function(&text) {
+                    let mut rest = rest;
+                    return self
+                        .apart(|editor| editor.execute(first, &mut input.within(&mut rest), out));
+                }
+                return self.apart(|editor| editor.execute(&text, input, out));
+            }
+            Word::Evaluate => return self.last_value(args, next, out).map(drop),
+            Word::Call => {
+                let rest = self.call_over(None, args, out)?;
+                *next = self.after(rest)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Run commands whose blocks have nothing to do with those that are open here.
+    pub(crate) fn apart(&mut self, run: impl FnOnce(&mut Self) -> Result<()>) -> Result<()> {
+        let branches = std::mem::take(&mut self.branches);
+        let (here, trying) = (self.here.take(), self.trying);
+        let result = run(self);
+        let ends = self.ended || self.quit || self.waits();
+        let open = self.branches.last().filter(|_| !ends).map(Branch::missing);
+        self.branches = branches;
+        (self.here, self.trying) = (here, trying);
+        result.and(open.map_or(Ok(()), Err))
+    }
+
+    /// Leave the blocks that are open for some reason. Returns whether one of them has
+    /// something to do before that, or ends it.
+    pub(crate) fn leave_blocks(&mut self, how: Leave) -> bool {
+        for branch in self.branches.iter_mut().rev().filter(|branch| branch.live) {
+            branch.runs = false;
+            match &mut branch.kind {
+                Kind::While { again, .. } | Kind::For { again, .. }
+                    if matches!(how, Leave::Break | Leave::Continue) =>
+                {
+                    *again = matches!(how, Leave::Continue);
+                    return true;
+                }
+                Kind::Try { stage, waits, .. } if *stage != Stage::Finally => {
+                    *waits = Some(how);
+                    return true;
+                }
+                Kind::Try { .. } => {
+                    // What waited for the end of it is forgotten.
+                    self.trying = self.trying.saturating_sub(1);
+                }
+                _ => {}
+            }
+            (branch.live, branch.done) = (false, true);
+        }
+        if let Leave::Throw(thrown) = how {
+            self.thrown = Some(thrown);
+        }
+        false
+    }
+    /// What an error of a command does to the blocks that are open. Returns an error if none of
+    /// them minds.
+    pub(crate) fn mind(&mut self, error: &'static str, part: &[u8]) -> Result<()> {
+        let error = match error {
+            THROWN => THROWN,
+            error if self.trying == 0 => return Err(error),
+            error => self.caught_error(error, &full_name(part)),
+        };
+        if error != THROWN {
+            return Err(error);
+        }
+        let thrown = self.thrown.take();
+        match thrown.is_some_and(|thrown| self.leave_blocks(Leave::Throw(thrown))) {
+            true => Ok(()),
+            false => Err(THROWN),
+        }
+    }
+    /// Refuse what waits for answers where a loop or a function cannot wait for it.
+    pub(crate) fn cannot_wait(&mut self) -> bool {
+        let inside = !self.frames.is_empty()
+            || self
+                .branches
+                .iter()
+                .any(|branch| !matches!(branch.kind, Kind::If));
+        if inside && self.waits() {
+            self.give_up_answers();
+            return true;
+        }
+        false
+    }
+    pub(crate) const NO_ANSWERS: &'static str = NO_ANSWERS;
+
+    fn catch<'a>(&mut self, args: &'a [u8], next: &mut Option<&'a [u8]>) -> Result<()> {
+        let args = args.trim_ascii_start();
+        let mut pattern = &b""[..];
+        match args {
+            [] | [b'"', ..] => {}
+            [b'|', rest @ ..] => *next = Some(rest),
+            [delim, rest @ ..] => {
+                let end = super::pattern::end(rest, *delim, true);
+                pattern = &rest[..end.min(rest.len())];
+                *next = self.after(rest.get(end + 1..).unwrap_or_default())?;
+            }
+        }
+        let Some(branch) = self.branches.last() else {
+            return Err(NO_TRY_CATCH);
+        };
+        let live = branch.live;
+        let Kind::Try { stage, waits, .. } = &branch.kind else {
+            return Err(branch.missing());
+        };
+        if *stage == Stage::Finally {
+            return Err(LATE_CATCH);
+        }
+        let caught = match (stage, waits) {
+            (Stage::Body, Some(Leave::Throw(thrown))) if live => Some(thrown.clone()),
+            _ => None,
+        };
+        let caught = match caught {
+            Some(thrown) if pattern.is_empty() || self.matches(&thrown.text, pattern, false)? => {
+                Some(thrown)
+            }
+            _ => None,
+        };
+        if let Some(branch) = self.branches.last_mut() {
+            branch.runs = caught.is_some();
+            if let (Kind::Try { stage, waits, .. }, true) = (&mut branch.kind, caught.is_some()) {
+                (*stage, *waits) = (Stage::Catch, None);
+            }
+        }
+        if caught.is_some() {
+            self.caught = caught;
+        }
+        Ok(())
+    }
+
+    fn other_branch<'a>(
+        &mut self,
+        word: Word,
+        args: &'a [u8],
+        next: &mut Option<&'a [u8]>,
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        let (branch, asks) = (self.branches.last(), word == Word::ElseIf);
+        let Some(Branch {
+            done,
+            last,
+            live,
+            kind: Kind::If,
+            ..
+        }) = branch
+        else {
+            return Err(if asks {
+                "E582: :elseif without :if"
+            } else {
+                NO_IF_ELSE
+            });
+        };
+        if *last {
+            return Err(if asks {
+                "E584: :elseif after :else"
+            } else {
+                MORE_ELSE
+            });
+        }
+        let turn = !done && *live;
+        if let Some(branch) = self.branches.last_mut() {
+            (branch.runs, branch.done, branch.last) = (false, true, !asks);
+        }
         let yes = match (asks, turn) {
-            (true, true) => self.last_value(args, next)?.is_true()?,
+            (true, true) => self.last_value(args, next, out)?.is_true()?,
             (true, false) => {
-                *next = self.unread_condition(args);
+                let rest = self.evaluate(args, true, out).map(|(_, rest)| rest);
+                *next = rest.and_then(|rest| self.after(rest)).unwrap_or(None);
                 false
             }
             (false, turn) => {
@@ -1012,175 +827,706 @@ impl Editor {
                 turn
             }
         };
-        (new.runs, new.done) = (yes, yes || !turn);
-        self.branches.pop();
-        self.branches.push(new);
+        if let Some(branch) = self.branches.last_mut() {
+            (branch.runs, branch.done) = (yes, yes || !turn);
+        }
         Ok(())
     }
-    /// What comes after a condition that nobody asks about.
-    fn unread_condition<'a>(&mut self, args: &'a [u8]) -> Option<&'a [u8]> {
-        let rest = self.evaluate(args, true).map(|(_, rest)| rest);
-        rest.and_then(|rest| self.after(rest)).unwrap_or(None)
-    }
-    /// The texts of some expressions, with a blank between them.
-    fn values<'a>(&mut self, args: &'a [u8], next: &mut Option<&'a [u8]>) -> Result<Vec<u8>> {
-        let mut parts = Vec::new();
-        let mut rest = args.trim_ascii_start();
-        while !matches!(rest, [] | [b'|', ..]) && !(rest[0] == b'"' && !rest[1..].contains(&b'"')) {
-            let (value, tail) = self.evaluate(rest, false)?;
-            parts.push(value.text());
-            rest = tail.trim_ascii_start();
-        }
-        *next = self.after(rest)?;
-        Ok(parts.join(&b' '))
-    }
-    fn echo<'a>(
+
+    fn begin_for<'a>(
         &mut self,
         args: &'a [u8],
-        keeps: bool,
         next: &mut Option<&'a [u8]>,
         out: &mut dyn Write,
     ) -> Result<()> {
-        let text = self.values(args, next)?;
-        if keeps {
-            self.messages.push(text.clone());
-        }
-        let mut shown = seen(&text).into_owned();
-        shown.push(b'\n');
-        out.write_all(&shown).map_err(|_| WRITE)
-    }
-    /// :let: Vim's reference manual, :let-=.
-    fn assign<'a>(&mut self, args: &'a [u8], next: &mut Option<&'a [u8]>) -> Result<()> {
+        let none = Names {
+            all: Vec::new(),
+            many: false,
+            rest: false,
+        };
+        let kind = |body, again, names, items| Kind::For {
+            body,
+            again,
+            names,
+            items,
+            at: 0,
+        };
+        self.begin(false, kind((0, 0), false, Rc::new(none), Rc::default()));
         let mut s = args.trim_ascii_start();
-        let kind = s[0];
-        let target = match kind {
-            b'&' | b'@' | b'$' => {
-                s = &s[1..];
-                match kind {
-                    b'@' => {
-                        let (target, rest) = s.split_at(s.len().min(1));
-                        s = rest;
-                        target
-                    }
-                    _ => {
-                        let scope = usize::from(matches!(s, [b'g' | b'l', b':', ..])) * 2;
-                        let count = s[scope..].iter().take_while(|b| is_name(b)).count();
-                        let (target, rest) = s.split_at(scope + count);
-                        s = rest;
-                        target
-                    }
-                }
-            }
-            _ => name(&mut s),
-        };
+        let names = self.names(&mut s, out)?;
         s = s.trim_ascii_start();
-        let signs: [&[u8]; 5] = [b"..=", b".=", b"+=", b"-=", b"="];
-        let sign = signs.into_iter().find(|sign| s.starts_with(sign));
-        let Some(sign) = sign.filter(|_| !target.is_empty() && !s.starts_with(b"=<<")) else {
-            // Lists, and one that shows variables.
-            return Err(SCRIPT);
+        let s = s
+            .strip_prefix(b"in")
+            .filter(|s| !s.first().is_some_and(is_name));
+        let value = self.last_value(s.ok_or(NO_IN)?, next, out)?;
+        let items = match value {
+            Value::List(list) => list,
+            Text(text) => {
+                let part = |(at, unit): (usize, Unit)| Text(text[at..at + unit.width()].to_vec());
+                List::new(text.unit_indices().map(part).collect())
+            }
+            _ => return Err(NO_ITEMS),
         };
-        let value = self.last_value(&s[sign.len()..], next)?;
-        let before = |old: Option<Value>| {
-            Ok(match sign {
-                b"=" => value.clone(),
-                b"+=" | b"-=" => old.unwrap_or(Number(0)).with(sign[0], &value)?,
-                _ => Text([old.map_or(Vec::new(), |old| old.text()), value.text()].concat()),
-            })
+        let body = self.start(next.unwrap_or_default());
+        if let Some(branch) = self.branches.last_mut() {
+            branch.live = true;
+            branch.kind = kind(body, true, Rc::new(names), items);
+        }
+        self.next_item(out)
+    }
+    /// Give the names of the innermost :for the next item, if there is one.
+    fn next_item(&mut self, out: &mut dyn Write) -> Result<()> {
+        let Some(branch) = self.branches.last_mut() else {
+            return Ok(());
         };
-        match kind {
-            b'&' => {
-                let old = match target {
-                    [b'g' | b'l', b':', name @ ..] => self.option_for(name),
-                    name => self.option_for(name),
+        let Kind::For {
+            names,
+            items,
+            at,
+            again,
+            ..
+        } = &mut branch.kind
+        else {
+            return Ok(());
+        };
+        let item = items.items.borrow().get(*at).cloned();
+        *at += 1;
+        *again = item.is_some();
+        branch.runs = item.is_some();
+        let names = names.clone();
+        match item {
+            Some(item) => self.give(&names, b"=", item, out),
+            None => Ok(()),
+        }
+    }
+    fn end_loop<'a>(
+        &mut self,
+        word: Word,
+        args: &'a [u8],
+        next: &mut Option<&'a [u8]>,
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        *next = self.after(args)?;
+        let Some(branch) = self.branches.last_mut() else {
+            return Err(if word == Word::EndFor {
+                NO_FOR
+            } else {
+                NO_WHILE
+            });
+        };
+        let start = match (&branch.kind, word) {
+            (Kind::While { .. }, Word::EndFor) => return Err(WHILE_FOR),
+            (Kind::For { .. }, Word::EndWhile) => return Err(FOR_WHILE),
+            (Kind::While { start, again: true }, _) if branch.live => *start,
+            (
+                Kind::For {
+                    body, again: true, ..
+                },
+                _,
+            ) if branch.live => *body,
+            (Kind::While { .. } | Kind::For { .. }, _) => {
+                self.branches.pop();
+                return Ok(());
+            }
+            _ => return Err(branch.missing()),
+        };
+        self.checkpoint()?;
+        if word == Word::EndWhile {
+            self.branches.pop();
+        } else {
+            self.next_item(out)?;
+            if self.skips() {
+                self.branches.pop();
+                return Ok(());
+            }
+        }
+        // What comes after the loop is not next now.
+        *next = None;
+        self.jump = Some(start);
+        Ok(())
+    }
+
+    /// Say something in a line of its own, or go on with the last one. It waits for :echon,
+    /// until another command says something or nothing runs any more.
+    pub(crate) fn echo(&mut self, text: &[u8], goes_on: bool, out: &mut dyn Write) -> Result<()> {
+        if !goes_on {
+            self.say_pending(out)?;
+        }
+        let look = self.echo_look.clone().unwrap_or_default();
+        let whole = self.echoing.get_or_insert_default();
+        self.echo_marks.push((whole.len(), look));
+        whole.extend(text);
+        Ok(())
+    }
+    /// Write what :echo said last.
+    pub(crate) fn say_pending(&mut self, out: &mut dyn Write) -> Result<()> {
+        let Some(mut text) = self.echoing.take() else {
+            return Ok(());
+        };
+        self.echoed = (seen(&text).into(), std::mem::take(&mut self.echo_marks));
+        text.push(b'\n');
+        let written = self.written.clone();
+        if self.redirect.is_none() {
+            return out.write_all(&seen(&text)).map_err(|_| WRITE);
+        }
+        self.keep_message(&text[..text.len() - 1]);
+        written
+            .again(|| out.write_all(&seen(&text)))
+            .map_err(|_| WRITE)
+    }
+    /// What comes after a command that failed.
+    pub(crate) fn rest_of<'a>(&mut self, line: &'a [u8]) -> Option<&'a [u8]> {
+        let blanks = line.iter().take_while(|b| matches!(b, b':' | b' ' | b'\t'));
+        let line = &line[blanks.count()..];
+        let (name, args) = word_of(line);
+        self.next_after(line, args, Word::of(name))
+    }
+    /// The lines that :put puts for an expression.
+    pub(crate) fn lines_made(
+        &mut self,
+        expression: &[u8],
+        out: &mut dyn Write,
+    ) -> Result<Vec<super::buffer::Text>> {
+        // Vim's reference manual, :put: a bar and a quotation mark have a backslash there.
+        let mut text = Vec::new();
+        let mut rest = expression;
+        while let Some((&b, tail)) = rest.split_first() {
+            rest = tail;
+            if b != b'\\' || !matches!(tail.first(), Some(b'|' | b'"')) {
+                text.push(b);
+            }
+        }
+        let value = self.whole_value(&text, out)?;
+        let all = match value {
+            Value::List(list) => {
+                let texts: Result<Vec<_>> = list.items.borrow().iter().map(Value::text).collect();
+                texts?
+            }
+            value => {
+                let text = value.text()?;
+                let text = text.strip_suffix(b"\n").unwrap_or(&text);
+                text.split(|&b| b == b'\n').map(<[u8]>::to_vec).collect()
+            }
+        };
+        Ok(all.into_iter().map(Into::into).collect())
+    }
+    /// Forget a question that a command asked.
+    fn give_up_answers(&mut self) {
+        (self.asking, self.picking) = (None, None);
+    }
+    /// The values of some expressions.
+    fn values<'a>(
+        &mut self,
+        args: &'a [u8],
+        next: &mut Option<&'a [u8]>,
+        out: &mut dyn Write,
+    ) -> Result<Vec<Value>> {
+        let mut values = Vec::new();
+        self.values_in(args, &mut values, next, out)
+            .map(|()| values)
+    }
+    fn values_in<'a>(
+        &mut self,
+        args: &'a [u8],
+        values: &mut Vec<Value>,
+        next: &mut Option<&'a [u8]>,
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        let mut rest = args.trim_ascii_start();
+        // A quotation mark is no comment here.
+        while !matches!(rest, [] | [b'|', ..]) {
+            let (value, tail) = self.evaluate(rest, false, out)?;
+            values.push(value);
+            rest = tail.trim_ascii_start();
+        }
+        *next = self.after(rest)?;
+        Ok(())
+    }
+    /// The texts of some expressions, with a blank between them.
+    fn texts_joined<'a>(
+        &mut self,
+        args: &'a [u8],
+        next: &mut Option<&'a [u8]>,
+        out: &mut dyn Write,
+    ) -> Result<Vec<u8>> {
+        let mut text = Vec::new();
+        for (i, value) in self.values(args, next, out)?.iter().enumerate() {
+            text.extend(if i > 0 { &b" "[..] } else { b"" });
+            text.extend(value.echoed()?);
+        }
+        Ok(text)
+    }
+    /// The value of an expression that a command ends with, up to the bar in front of another.
+    pub(crate) fn last_value<'a>(
+        &mut self,
+        s: &'a [u8],
+        next: &mut Option<&'a [u8]>,
+        out: &mut dyn Write,
+    ) -> Result<Value> {
+        let (value, rest) = self.evaluate(s, false, out)?;
+        *next = self.after(rest)?;
+        Ok(value)
+    }
+    /// What comes after a bar where an expression ends, which is all that can be there.
+    pub(crate) fn after<'a>(&mut self, rest: &'a [u8]) -> Result<Option<&'a [u8]>> {
+        match rest.trim_ascii_start() {
+            [] | [b'"', ..] => Ok(None),
+            [b'|', rest @ ..] => Ok(Some(rest)),
+            rest => Err(self.blame(rest, "Trailing characters")),
+        }
+    }
+
+    /// The names in front of the sign of :let, or in front of "in".
+    fn names(&mut self, s: &mut &[u8], out: &mut dyn Write) -> Result<Names> {
+        let Some(mut rest) = s.strip_prefix(b"[") else {
+            return Ok(Names {
+                all: vec![self.name_at(s, out)?],
+                many: false,
+                rest: false,
+            });
+        };
+        let (mut all, mut takes_rest) = (Vec::new(), false);
+        loop {
+            rest = rest.trim_ascii_start();
+            all.push(self.name_at(&mut rest, out)?);
+            rest = rest.trim_ascii_start();
+            match rest {
+                [b',', tail @ ..] if !takes_rest => rest = tail,
+                [b';', tail @ ..] if !takes_rest => (rest, takes_rest) = (tail, true),
+                [b']', tail @ ..] => {
+                    *s = tail;
+                    return Ok(Names {
+                        all,
+                        many: true,
+                        rest: takes_rest,
+                    });
+                }
+                _ => return Err(self.blame(rest, super::settings::INVALID)),
+            }
+        }
+    }
+    fn name_at(&mut self, s: &mut &[u8], out: &mut dyn Write) -> Result<Place> {
+        Ok(match s {
+            [b'&', rest @ ..] => {
+                let scope = usize::from(matches!(rest, [b'g' | b'l', b':', ..])) * 2;
+                let count = rest[scope..].iter().take_while(|b| is_name(b)).count();
+                *s = &rest[scope + count..];
+                if count == 0 {
+                    return Err("E112: Option name missing");
+                }
+                Place::Option(rest[..scope].to_vec(), rest[scope..scope + count].to_vec())
+            }
+            [b'@', register, rest @ ..] => {
+                *s = rest;
+                Place::Register(*register)
+            }
+            [b'$', rest @ ..] => {
+                let count = rest.iter().take_while(|b| is_name(b)).count();
+                *s = &rest[count..];
+                Place::Environment(rest[..count].to_vec())
+            }
+            _ => Place::Variable(self.target(s, out)?),
+        })
+    }
+    /// Give a value to one name, or its items to many.
+    fn give(
+        &mut self,
+        names: &Names,
+        sign: &[u8],
+        value: Value,
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        if !names.many {
+            return self.give_one(&names.all[0], sign, value);
+        }
+        let Value::List(list) = &value else {
+            return Err(LIST_WANTED);
+        };
+        let items = list.items.borrow().clone();
+        let least = names.all.len() - usize::from(names.rest);
+        if items.len() < least {
+            return Err(MORE_NAMES);
+        }
+        if items.len() > least && !names.rest {
+            return Err(FEWER_NAMES);
+        }
+        let _ = out;
+        for (place, item) in names.all.iter().zip(&items[..least]) {
+            self.give_one(place, sign, item.clone())?;
+        }
+        match names.all.last().filter(|_| names.rest) {
+            Some(last) => self.give_one(last, sign, items[least..].to_vec().into()),
+            None => Ok(()),
+        }
+    }
+    fn give_one(&mut self, place: &Place, sign: &[u8], value: Value) -> Result<()> {
+        let old = match place {
+            _ if sign == b"=" => None,
+            Place::Variable(target) => {
+                let old = self.held(target)?;
+                Some(old.ok_or_else(|| self.blame(&target.name, UNDEFINED))?)
+            }
+            Place::Option(scope, name) => self.option_in(scope, name),
+            Place::Register(name) => Some(Text(self.register_text(*name))),
+            Place::Environment(name) => Some(Text(environment(name))),
+        };
+        let value = match (old, sign) {
+            (None, _) => value,
+            (Some(Value::List(list)), b"+=") => {
+                let Value::List(new) = &value else {
+                    return Err(self.blame(sign, WRONG_SIGN));
                 };
-                let value = before(old)?;
-                self.set_value(target, &value)
+                list.open().map_err(|error| match place {
+                    Place::Variable(target) => self.blame(&target.name, error),
+                    _ => error,
+                })?;
+                let new = new.items.borrow().clone();
+                list.items.borrow_mut().extend(new);
+                return Ok(());
             }
-            b'@' => {
-                let register = target.first().copied().unwrap_or(b'"');
-                let value = before(Some(Text(self.register_text(register))))?.text();
-                self.fill_register(register, &value)
+            (Some(old), b"+=" | b"-=" | b"*=" | b"/=" | b"%=") => {
+                let shared = |value: &Value| matches!(value.kind(), 2..=4);
+                if shared(&old) || shared(&value) {
+                    return Err(self.blame(sign, WRONG_SIGN));
+                }
+                old.with(sign[0], &value)?
             }
-            b'$' => Err("Variables of the environment cannot be set here"),
-            _ => {
-                if target.starts_with(b"v:") {
-                    return Err(self.blame(target, LOCKED));
+            (Some(old), _) => {
+                if matches!(old.kind(), 2..=4) {
+                    return Err(self.blame(sign, WRONG_SIGN));
                 }
-                let value = before(self.variable(target))?;
-                let name = self.variable_name(target);
-                if let b"g:mapleader" | b"g:maplocalleader" = &name[..] {
-                    let which = usize::from(name.ends_with(b"localleader"));
-                    self.maps.set_leader(which, Some(value.text()));
+                Text([old.text()?, value.text()?].concat())
+            }
+        };
+        match place {
+            Place::Variable(target) => self.put(target, value),
+            Place::Option(scope, name) => self.set_value(&[&scope[..], name].concat(), &value),
+            Place::Register(name) => self.fill_register(*name, &value.text()?),
+            Place::Environment(name) => {
+                use std::os::unix::ffi::OsStrExt;
+                let text = value.text()?;
+                if name.is_empty() || text.contains(&0) {
+                    return Err(self.blame(name, super::settings::INVALID));
                 }
-                self.variables.insert(name, value);
+                let (name, text) = (
+                    std::ffi::OsStr::from_bytes(name),
+                    std::ffi::OsStr::from_bytes(&text),
+                );
+                std::env::set_var(name, text);
                 Ok(())
             }
         }
     }
-    fn fill_register(&mut self, register: u8, text: &[u8]) -> Result<()> {
-        if register == b'/' {
-            self.last_pattern = text.to_vec();
-            return Ok(());
+    /// :let and :const: Vim's reference manual, :let-=.
+    fn assign<'a>(
+        &mut self,
+        constant: bool,
+        args: &'a [u8],
+        next: &mut Option<&'a [u8]>,
+        input: &mut Input<'_>,
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        let mut s = args.trim_ascii_start();
+        if matches!(s, [] | [b'|' | b'"', ..]) {
+            *next = self.after(s)?;
+            return self.list_variables(b"g:", out);
         }
-        if !register.is_ascii_alphanumeric() && !b"\"@-".contains(&register) {
-            return Err(self.blame(&[register], "Invalid register"));
-        }
-        let register = if register == b'@' { b'"' } else { register };
-        let (lines, shape) = match text.strip_suffix(b"\n") {
-            Some(text) => (text, super::buffer::RegisterShape::Lines),
-            None => (text, super::buffer::RegisterShape::Chars),
+        let start = s;
+        let names = self.names(&mut s, out)?;
+        s = s.trim_ascii_start();
+        let signs: [&[u8]; 8] = [b"..=", b".=", b"+=", b"-=", b"*=", b"/=", b"%=", b"="];
+        let Some(sign) = signs.into_iter().find(|sign| s.starts_with(sign)) else {
+            if constant || names.many {
+                return Err(self.blame(s, super::settings::INVALID));
+            }
+            return self.show_variables(start, next, out);
         };
-        let lines = lines.split(|&b| b == b'\n').map(Into::into).collect();
-        self.buffer.set_register(register, lines, shape);
+        if constant {
+            for place in &names.all {
+                match place {
+                    Place::Variable(target) if self.held(target)?.is_some() => {
+                        return Err(VARIABLE_THERE)
+                    }
+                    Place::Variable(_) => {}
+                    _ => return Err(NO_CONSTANT),
+                }
+            }
+        }
+        let value = match s.strip_prefix(b"=<<") {
+            Some(rest) => {
+                let (marker, evaluates, trims) = marker_of(rest)?;
+                if evaluates {
+                    return Err("=<< eval is not here");
+                }
+                let mut following = self.following(input);
+                let mut lines = Vec::new();
+                loop {
+                    let (_, line) = following().ok_or(NO_MARKER)?;
+                    if ends_there(&line, &marker, trims) {
+                        break;
+                    }
+                    lines.push(line);
+                }
+                let blank = |b: &&u8| matches!(b, b' ' | b'\t');
+                let first = lines.iter().find(|line| !line.trim_ascii().is_empty());
+                let first = first.filter(|_| trims).map_or(Vec::new(), |line| {
+                    line[..line.iter().take_while(blank).count()].to_vec()
+                });
+                let line = |line: &Vec<u8>| {
+                    let same = line.iter().zip(&first).take_while(|(a, b)| a == b).count();
+                    Text(line[same..].to_vec())
+                };
+                lines.iter().map(line).collect::<Vec<_>>().into()
+            }
+            None => self.last_value(&s[sign.len()..], next, out)?,
+        };
+        self.give(&names, sign, value, out)?;
+        if constant {
+            for place in &names.all {
+                if let Place::Variable(target) = place {
+                    self.lock_variable(&target.name, true, 2)?;
+                }
+            }
+        }
         Ok(())
     }
-    fn forget_variables(&mut self, args: &[u8]) -> Result<()> {
-        let force = args.starts_with(b"!");
-        for name in trimmed(&args[usize::from(force)..]).split(|&b| b == b' ') {
-            let whole = self.variable_name(name);
-            if self.variables.remove(&whole).is_none() && !force {
-                return Err(self.blame(name, NO_VARIABLE));
+    /// :let with names alone, which shows what they hold.
+    fn show_variables<'a>(
+        &mut self,
+        args: &'a [u8],
+        next: &mut Option<&'a [u8]>,
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        let mut s = args;
+        loop {
+            s = s.trim_ascii_start();
+            if matches!(s, [] | [b'|' | b'"', ..]) {
+                *next = self.after(s)?;
+                return Ok(());
             }
-            if let b"g:mapleader" | b"g:maplocalleader" = &whole[..] {
-                let which = usize::from(whole.ends_with(b"localleader"));
-                self.maps.set_leader(which, None);
+            if let [scope, b':', b' ', ..] | [scope, b':'] = s {
+                self.list_variables(&[*scope, b':'], out)?;
+                s = &s[2..];
+                continue;
+            }
+            let start = s;
+            let value = match s {
+                [b'&' | b'@' | b'$', ..] => {
+                    let (value, rest) = self.evaluate(s, false, out)?;
+                    s = rest;
+                    value
+                }
+                _ => {
+                    let target = self.target(&mut s, out)?;
+                    let name = target.name.clone();
+                    self.held(&target)?
+                        .ok_or_else(|| self.blame(&name, UNDEFINED))?
+                }
+            };
+            self.show_variable(&start[..start.len() - s.len()], &value, out)?;
+        }
+    }
+    fn show_variable(&mut self, name: &[u8], value: &Value, out: &mut dyn Write) -> Result<()> {
+        let mark = match value {
+            Number(_) => b'#',
+            Value::Function(_) => b'*',
+            _ => b' ',
+        };
+        let mut line = name.to_vec();
+        line.resize(line.len().max(21), b' ');
+        line.extend([b' ', mark]);
+        if let Value::List(_) | Value::Dict(_) = value {
+            line.pop();
+        }
+        line.extend(value.echoed()?);
+        if let Value::Function(_) = value {
+            line.extend(b"()");
+        }
+        self.echo(&line, false, out)
+    }
+    fn list_variables(&mut self, scope: &[u8], out: &mut dyn Write) -> Result<()> {
+        let Some(Value::Dict(dict)) = self.variable(scope) else {
+            return Err(self.blame(scope, super::settings::INVALID));
+        };
+        let items = dict.items.borrow().clone();
+        for (name, value) in items {
+            let name = match scope {
+                b"g:" => name,
+                scope => [scope, &name].concat(),
+            };
+            self.show_variable(&name, &value, out)?;
+        }
+        Ok(())
+    }
+    fn forget_variables<'a>(
+        &mut self,
+        args: &'a [u8],
+        next: &mut Option<&'a [u8]>,
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        let force = args.starts_with(b"!");
+        let mut s = trimmed(&args[usize::from(force)..]);
+        if s.is_empty() {
+            return Err("Argument required");
+        }
+        loop {
+            s = s.trim_ascii_start();
+            match s {
+                [] | [b'|' | b'"', ..] => {
+                    *next = self.after(s)?;
+                    return Ok(());
+                }
+                [b'$', rest @ ..] => {
+                    use std::os::unix::ffi::OsStrExt;
+                    let count = rest.iter().take_while(|b| is_name(b)).count();
+                    if count > 0 {
+                        std::env::remove_var(std::ffi::OsStr::from_bytes(&rest[..count]));
+                    }
+                    s = &rest[count..];
+                }
+                _ => {
+                    let target = self.target(&mut s, out)?;
+                    self.take_away(&target, force)?;
+                }
+            }
+        }
+    }
+    fn lock_variables<'a>(
+        &mut self,
+        on: bool,
+        args: &'a [u8],
+        next: &mut Option<&'a [u8]>,
+    ) -> Result<()> {
+        let mut depth = if args.starts_with(b"!") { 100 } else { 2 };
+        let end = args.iter().position(|&b| b == b'|');
+        *next = end.map(|at| &args[at + 1..]);
+        let args = &args[usize::from(args.starts_with(b"!"))..end.unwrap_or(args.len())];
+        for name in args
+            .split(u8::is_ascii_whitespace)
+            .filter(|name| !name.is_empty())
+        {
+            if name.iter().all(u8::is_ascii_digit) {
+                depth = super::value::number_of(name).clamp(0, 100) as usize;
+            } else if !name.iter().all(|b| is_name(b) || matches!(b, b':' | b'#')) {
+                return Err("Only whole variables can be locked here");
+            } else {
+                self.lock_variable(name, on, depth)?;
             }
         }
         Ok(())
+    }
+
+    /// Where a command is, as v:throwpoint says it.
+    pub(crate) fn throw_place(&self) -> Vec<u8> {
+        let mut place = self.chain();
+        let line = self.sources.last().map_or(0, |source| source.row);
+        if line > 0 {
+            place.extend(format!(", line {line}").bytes());
+        }
+        place
+    }
+    /// The files and the functions whose commands run.
+    pub(crate) fn chain(&self) -> Vec<u8> {
+        let mut place = Vec::new();
+        let mut before = None;
+        for (
+            i,
+            Source {
+                name,
+                row,
+                function,
+                ..
+            },
+        ) in self.sources.iter().enumerate()
+        {
+            if *function && before != Some(true) {
+                place.extend(b"function ");
+            }
+            before = Some(*function);
+            place.extend_from_slice(name);
+            if i + 1 < self.sources.len() {
+                place.extend(format!("[{row}]..").bytes());
+            }
+        }
+        place
+    }
+    /// The commands of a loop or a function that a person types, or a script of ex -s has, up to
+    /// its end: all its lines, or None if the line has all of it.
+    pub(crate) fn whole_block(&mut self, line: &[u8], input: &mut Input<'_>) -> Option<Lines> {
+        let opens = |line: &[u8]| {
+            let mut depth = 0i32;
+            for part in line.split(|&b| b == b'|') {
+                match Word::of(word_of(part).0) {
+                    Some(Word::For | Word::While | Word::Try) => depth += 1,
+                    Some(Word::EndFor | Word::EndWhile | Word::EndTry) => depth -= 1,
+                    _ => {}
+                }
+            }
+            depth
+        };
+        if !self.options.ex || self.skips() {
+            return None;
+        }
+        let mut depth = opens(line);
+        if depth <= 0 {
+            return None;
+        }
+        let mut lines = vec![(1, line.to_vec())];
+        while depth > 0 {
+            let line = read_line(input.text()).ok().flatten()?;
+            depth += opens(&line);
+            lines.push((lines.len() + 1, line));
+        }
+        Some(lines)
     }
 }
 
-/// The functions that are here, each with one argument but mkdir.
-const FUNCTIONS: &[&[u8]] = &[
-    b"abs",
-    b"ceil",
-    b"clearmatches",
-    b"col",
-    b"empty",
-    b"executable",
-    b"exists",
-    b"expand",
-    b"filereadable",
-    b"float2nr",
-    b"floor",
-    b"getcwd",
-    b"getline",
-    b"glob",
-    b"has",
-    b"isdirectory",
-    b"len",
-    b"line",
-    b"matchadd",
-    b"matchdelete",
-    b"mkdir",
-    b"mode",
-    b"round",
-    b"sqrt",
-    b"str2float",
-    b"strftime",
-    b"strlen",
-    b"tolower",
-    b"toupper",
-    b"trunc",
-];
+pub(crate) fn environment(name: &[u8]) -> Vec<u8> {
+    use std::os::unix::ffi::OsStrExt;
+    let value = std::env::var_os(std::ffi::OsStr::from_bytes(name));
+    value.map_or(Vec::new(), |value| value.as_bytes().to_vec())
+}
+
+/// Where the marker of a text starts that the lines after a :let have.
+pub(crate) fn heredoc(args: &[u8]) -> Option<usize> {
+    let at = args.windows(3).position(|part| part == b"=<<")?;
+    // It is no part of a text in quotation marks.
+    let name = args[..at]
+        .iter()
+        .all(|b| is_name(b) || b":# \t[].&$'\"".contains(b));
+    name.then_some(at + 3)
+}
+/// The marker, and whether "eval" and "trim" are in front of it.
+pub(crate) fn marker_of(s: &[u8]) -> Result<(Vec<u8>, bool, bool)> {
+    let (mut evaluates, mut trims) = (false, false);
+    for word in s
+        .split(u8::is_ascii_whitespace)
+        .filter(|word| !word.is_empty())
+    {
+        match word {
+            b"trim" => trims = true,
+            b"eval" => evaluates = true,
+            word if word[0].is_ascii_lowercase() => return Err(SMALL_MARKER),
+            word if word.starts_with(b"\"") => break,
+            word => return Ok((word.to_vec(), evaluates, trims)),
+        }
+    }
+    Err(NO_MARKER)
+}
+pub(crate) fn ends_there(line: &[u8], marker: &[u8], trims: bool) -> bool {
+    let line = if trims { line.trim_ascii_start() } else { line };
+    line == marker
+}
+/// The first line of a function that :execute makes, and the others.
+fn split_function(text: &[u8]) -> Option<(&[u8], &[u8])> {
+    let at = text.iter().position(|&b| b == b'\n')?;
+    let (word, args) = word_of(&text[..at]);
+    let makes = Word::of(word) == Some(Word::Function) && defines(args);
+    makes.then(|| (&text[..at], &text[at + 1..]))
+}
+
+/// The arguments of a :call.
+pub(crate) fn called(line: &[u8]) -> Option<&[u8]> {
+    let (word, args) = word_of(line);
+    (Word::of(word) == Some(Word::Call)).then_some(args)
+}

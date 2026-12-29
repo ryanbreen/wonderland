@@ -82,6 +82,8 @@ struct Line {
     spreads: Vec<(usize, usize)>,
     marks: Vec<(usize, Mark)>,
     cut: Option<usize>,
+    /// Where the first item that is no text of the format starts.
+    first: Option<usize>,
 }
 
 impl Line {
@@ -89,6 +91,9 @@ impl Line {
     fn put(&mut self, items: &[Item], value: &dyn Fn(&Key<'_>) -> Value) -> bool {
         let mut shows = false;
         for item in items {
+            if !matches!(item, Item::Text(_)) {
+                self.first.get_or_insert(self.text.len());
+            }
             match item {
                 Item::Text(text) => {
                     self.text.extend(text);
@@ -121,6 +126,8 @@ impl Line {
                         self.text.extend(sized(text, *size));
                     }
                 }
+                // Its value has taken its place.
+                Item::Format(_) => {}
                 Item::Group(items, size) => {
                     let start = (self.text.len(), self.spreads.len());
                     let marks = self.marks.len();
@@ -164,7 +171,7 @@ impl Line {
     /// Shorten a line that has too many cells.
     fn cut(&mut self, columns: usize, cells: usize) {
         // Measured: a cut in a group that does not show keeps its column.
-        let at = self.cut.unwrap_or(0).min(self.text.len());
+        let at = self.cut.or(self.first).unwrap_or(0).min(self.text.len());
         let from = PLAIN.width(&self.text[..at]);
         let text = std::mem::take(&mut self.text);
         if from >= columns {
@@ -313,6 +320,8 @@ mod tests {
                 "ab<jklmnopqrstuvwxyz",
             ),
             ("%.40(%f%f%f%<%)", "a/f.txta/f.txta/f.t>"),
+            // Without %<, the line is cut where its first item starts.
+            ("ab%=cd%f0123456789012345", "ab<f.txt0123456789012345"),
         ] {
             let shown = parse(format.as_bytes()).map(|items| show(&items, 20, &value).text);
             assert_eq!(shown.as_deref(), Ok(line.as_bytes()), "{format}");
@@ -322,7 +331,7 @@ mod tests {
             ("a%", "Illegal character"),
             ("%(a", "Unbalanced groups"),
             ("%)", "Unbalanced groups"),
-            ("%{%x%}", "Vim's script language is not here"),
+            ("%{%x", "Unclosed expression sequence"),
         ] {
             let found = parse(format.as_bytes()).err();
             assert_eq!(found, Some(error), "{format}");

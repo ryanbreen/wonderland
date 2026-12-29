@@ -547,7 +547,7 @@ impl Editor {
     /// Text as the input of a command, on an unlinked descriptor: feeding a large text to a
     /// pipe could block the output drain, and a command that does not read all of it would
     /// end the editor with SIGPIPE. POSIX open(O_EXCL), unlink and lseek.
-    fn staged(text: &[u8]) -> Result<fs::File> {
+    pub(super) fn staged(text: &[u8]) -> Result<fs::File> {
         // Two editors can filter at once in one process.
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let number = NEXT.fetch_add(1, Ordering::Relaxed);

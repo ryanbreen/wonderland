@@ -71,6 +71,29 @@ impl Visual {
         self.editor.last_tab = last.map_or(0, |at| at + 1);
     }
 
+    /// The windows of the other pages, for functions.
+    pub(crate) fn page_windows(&self) -> Vec<bu_lines::Shape> {
+        let mut all = Vec::new();
+        for (n, page) in self.windows.pages.iter().enumerate() {
+            let ids = page.layout.as_ref().map_or(Vec::new(), Layout::ids);
+            let ids = if ids.is_empty() {
+                vec![page.current]
+            } else {
+                ids
+            };
+            for (at, id) in ids.into_iter().enumerate() {
+                if let Some(window) = page.windows.get(&id) {
+                    all.push(bu_lines::Shape {
+                        waits: id == page.current,
+                        last: id == page.before,
+                        ..Self::far_shape(id, n + 1, at + 1, window)
+                    });
+                }
+            }
+        }
+        all
+    }
+
     /// Leave the current page as it is, with the window that was current, if that stays.
     fn park_page(&mut self, own: Option<(usize, Window)>) {
         let lowered = self.lowered.take();

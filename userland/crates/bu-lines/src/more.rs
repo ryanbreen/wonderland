@@ -5,7 +5,6 @@ use super::{
     buffer::Text,
     buffers::{Deletion, Each, Leaving, List, Step},
     events::Events,
-    files,
     folders::Reach,
     maps::{self, MapCommand, Side as Place, Size, WindowCommand},
     modifiers::Modifier,
@@ -19,7 +18,7 @@ use super::{
     Editor, Input, RegisterShape, Result, Spot, ADDRESS, WRITE,
 };
 use bu_bytes::ByteSlice;
-use std::{cmp::Ordering, ffi::OsStr, io::Write, os::unix::ffi::OsStrExt, path::Path, rc::Rc};
+use std::{cmp::Ordering, ffi::OsStr, io::Write, os::unix::ffi::OsStrExt, rc::Rc};
 
 /// Text at a side of a line's width.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -143,7 +142,9 @@ pub(crate) enum Colors {
     Brackets(bool),
 }
 
-pub(crate) const SCRIPT: &str = "Vim's script language is not here";
+pub(crate) const SCRIPT: &str = "This command of Vim's script language is not here";
+/// Measured: what Vim says without the language.
+const LANGUAGE: &str = "E319: Sorry, the command is not available in this version";
 pub(crate) const COLORS: &str = "This part of the colors is not here";
 pub(crate) const OWN_SYNTAX: &str = "Rules of your own for the colors are not here";
 pub(crate) const PLUGINS: &str = "Packages and runtime files of Vim are not here";
@@ -287,26 +288,38 @@ const COMMANDS: &[(&str, usize, More)] = &[
     ("echo", 2, More::Scripted),
     ("echomsg", 5, More::Scripted),
     ("call", 3, More::Scripted),
-    ("const", 4, More::Refused(SCRIPT)),
+    ("echon", 5, More::Scripted),
+    ("echoerr", 5, More::Scripted),
+    ("echohl", 5, More::Scripted),
+    ("const", 4, More::Scripted),
     ("unlet", 3, More::Scripted),
-    ("function", 2, More::Refused(SCRIPT)),
-    ("endfunction", 4, More::Refused(SCRIPT)),
+    ("lockvar", 5, More::Scripted),
+    ("unlockvar", 4, More::Scripted),
+    ("eval", 2, More::Scripted),
+    ("function", 2, More::Scripted),
+    ("endfunction", 4, More::Scripted),
+    ("delfunction", 4, More::Scripted),
+    ("return", 4, More::Scripted),
+    ("break", 4, More::Scripted),
+    ("continue", 3, More::Scripted),
+    ("throw", 2, More::Scripted),
+    ("finish", 4, More::Scripted),
     ("if", 2, More::Scripted),
     ("elseif", 5, More::Scripted),
     ("else", 2, More::Scripted),
     ("endif", 2, More::Scripted),
-    ("for", 3, More::Refused(SCRIPT)),
-    ("endfor", 5, More::Refused(SCRIPT)),
-    ("while", 2, More::Refused(SCRIPT)),
-    ("endwhile", 4, More::Refused(SCRIPT)),
-    ("try", 3, More::Refused(SCRIPT)),
-    ("catch", 3, More::Refused(SCRIPT)),
-    ("finally", 4, More::Refused(SCRIPT)),
-    ("endtry", 4, More::Refused(SCRIPT)),
+    ("for", 3, More::Scripted),
+    ("endfor", 5, More::Scripted),
+    ("while", 2, More::Scripted),
+    ("endwhile", 4, More::Scripted),
+    ("try", 3, More::Scripted),
+    ("catch", 3, More::Scripted),
+    ("finally", 4, More::Scripted),
+    ("endtry", 4, More::Scripted),
     ("scriptencoding", 7, More::Encoding),
-    ("python3", 3, More::Refused(SCRIPT)),
-    ("perl", 2, More::Refused(SCRIPT)),
-    ("lua", 3, More::Refused(SCRIPT)),
+    ("python3", 3, More::Refused(LANGUAGE)),
+    ("perl", 2, More::Refused(LANGUAGE)),
+    ("lua", 3, More::Refused(LANGUAGE)),
     ("help", 1, More::Refused(HELP)),
     ("helptags", 5, More::Refused(HELP)),
     ("exusage", 3, More::Refused(HELP)),
@@ -775,7 +788,7 @@ impl More {
         matches!(
             self,
             More::Normal
-                | More::Refused(SCRIPT)
+                | More::Refused(SCRIPT | LANGUAGE)
                 | More::Events(Events::Command | Events::Do | Events::Own)
                 | More::Each(_)
                 | More::EachWindow
@@ -1451,15 +1464,23 @@ impl Editor {
                     .split(|b| b" \t".contains(b))
                     .filter(|name| !name.is_empty())
                 {
-                    let path = files::expanded(&[b"~/.vim/", name].concat());
-                    let there = Path::new(OsStr::from_bytes(&path)).is_file();
-                    if there && !self.options.clean && (bang || !found) {
-                        found = true;
-                        self.source(&path, true, input, out)?;
+                    for folder in self.runtime_folders() {
+                        let path = folder.join(OsStr::from_bytes(name));
+                        if path.is_file() && (bang || !found) {
+                            found = true;
+                            self.source(path.as_os_str().as_bytes(), true, input, out)?;
+                        }
                     }
                 }
-                // Those that come with Vim are not here.
-                if !found {
+                if args == b"defaults.vim" && !found {
+                    return self.source(b"$VIMRUNTIME/defaults.vim", true, input, out);
+                }
+                // Vim says nothing of a file that is not there, and these come with it.
+                let with_vim = |name: &[u8]| {
+                    let ends = [&b"macros/matchit.vim"[..], b"ftplugin/man.vim"];
+                    ends.iter().any(|end| name.ends_with(end))
+                };
+                if !found && args.split(|b| b" \t".contains(b)).any(with_vim) {
                     return Err(PLUGINS);
                 }
             }

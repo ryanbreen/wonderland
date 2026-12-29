@@ -24,6 +24,7 @@ mod places;
 mod prompt;
 mod reindent;
 mod rows;
+mod scripted;
 mod status;
 mod styles;
 #[cfg(test)]
@@ -561,6 +562,7 @@ pub fn run_with_args(
     }
     let mut said = Vec::new();
     vi.fire("VimEnter", &mut said);
+    vi.type_waiting(&mut said);
     match visual {
         true => vi.unseen.append(&mut said),
         false => drop(io::stdout().write_all(&said)),

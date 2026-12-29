@@ -811,6 +811,7 @@ impl Visual {
                 return Ok(());
             }
             if name == EXPRESSION {
+                self.outer = None;
                 self.asking = Some(EXPRESSION);
                 return Ok(());
             }
@@ -880,7 +881,7 @@ impl Visual {
     }
 
     /// Type text as from the keyboard, but without abbreviations.
-    fn type_text(&mut self, text: &[u8]) -> Result<()> {
+    pub(crate) fn type_text(&mut self, text: &[u8]) -> Result<()> {
         for (i, unit) in text.unit_indices() {
             if text[i] == b'\n' {
                 self.new_line()?;
@@ -1422,7 +1423,7 @@ impl Visual {
         if let Some(mapping) = self.editor.abbreviation(false, &name) {
             self.erase(Pos::new(p.row, start), p)?;
             self.insertion.forget(&name);
-            let text: Vec<u8> = mapping.keys;
+            let text = self.keys_of(&mapping, &mut std::io::sink());
             let lines = text.iter().map(|&b| if b == b'\r' { b'\n' } else { b });
             self.type_text(&lines.collect::<Vec<u8>>())?;
         }

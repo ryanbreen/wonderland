@@ -6,6 +6,7 @@ mod address;
 mod arguments;
 mod buffer;
 mod buffers;
+mod builtin;
 pub mod classes;
 pub mod colors;
 mod columns;
@@ -18,12 +19,14 @@ pub mod display;
 mod encoding;
 mod endings;
 mod events;
+mod expression;
 mod extended;
 mod file;
 mod files;
 mod find;
 mod folders;
 mod format;
+mod functions;
 mod here;
 mod interrupt;
 mod journal;
@@ -55,8 +58,10 @@ mod tabs;
 mod tags;
 #[cfg(test)]
 mod tests;
+mod texts;
 mod typed;
 mod undofile;
+mod value;
 mod windows;
 
 use bu_bytes::{ByteSlice, Charset, Unit};
@@ -64,6 +69,7 @@ use bu_screen::{InputMode, Terminal};
 use bu_sys::signal::{SIGHUP, SIGINT, SIGTERM};
 pub use buffer::{Buffer, RegisterShape};
 pub use buffers::{Jump, Trail};
+pub use builtin::Shape;
 pub use columns::Columns;
 pub use commands::{global_command, is_substitution, takes_text};
 pub use endings::Ending;
@@ -75,17 +81,19 @@ pub use maps::{
 };
 pub use messages::{CANNOT_OPEN, UNWRITABLE};
 pub use modifiers::unmodified;
-pub use names::absolute;
+pub use names::{absolute, from_home};
 pub use openers::{Answer, Asks, Opener, REFUSED};
 pub use pattern::Pattern;
 pub use picks::PICK;
+pub use script::SAID;
 pub use session::{Session, Way};
 pub use settings::{is_key, lengths, ListChars, Local};
 use sources::names_in;
 pub use sources::{in_name, Reader};
 use std::{
     borrow::Cow,
-    collections::{BTreeMap, HashSet, VecDeque},
+    cell::RefCell,
+    collections::{BTreeMap, BTreeSet, HashSet, VecDeque},
     io::{self, BufRead, IsTerminal, Write},
     rc::Rc,
 };
@@ -287,12 +295,76 @@ pub struct Editor {
     recovery: recovery::Recovery,
     maps: maps::Maps,
     events: events::Registry,
-    /// The variables of :let, by their names with the letter of their scope.
-    variables: BTreeMap<Vec<u8>, script::Value>,
-    /// The parts of each :if that is open.
+    /// The variables of :let, by the letter of their scope and the number of the file, the
+    /// window, the page, or the script that has it, and those that cannot change.
+    scopes: RefCell<BTreeMap<(u8, usize), Rc<value::Dict>>>,
+    locked: BTreeSet<(*const value::Dict, Vec<u8>)>,
+    /// Those with v: that have a value now.
+    own_variables: BTreeMap<Vec<u8>, value::Value>,
+    /// The number that the window has as long as it is there.
+    pub window_id: usize,
+    /// The functions of scripts, how many have a number for their name, and how many have none.
+    functions: BTreeMap<Vec<u8>, Rc<functions::Function>>,
+    numbered_functions: usize,
+    lambdas: usize,
+    /// The variables of the functions that run, and the lines that :call runs one for.
+    frames: Vec<Rc<functions::Frame>>,
+    called_for: Option<(usize, usize)>,
+    returned: Option<value::Value>,
+    /// How deep the expressions that run now go.
+    deep: usize,
+    /// The names of the files that had commands, the number of the one that has those that run,
+    /// and the number of this reading of it among all of them.
+    scripts: Vec<Vec<u8>>,
+    script: usize,
+    reading: usize,
+    readings: usize,
+    /// The parts of each block that is open, such as an :if, the lines that these commands are
+    /// among, and where a loop goes back to.
     branches: Vec<script::Branch>,
-    /// Whether :finish ends the file whose commands run.
+    here: Option<(Rc<functions::Lines>, usize)>,
+    jump: Option<(usize, usize)>,
+    /// How many :try are open, the exception that nothing caught yet, and the one that was
+    /// caught last.
+    trying: usize,
+    thrown: Option<script::Thrown>,
+    caught: Option<script::Thrown>,
+    /// Whether errors are nothing, as after :silent!.
+    muted: bool,
+    /// Whether :finish or :return ends what runs.
     ended: bool,
+    /// What is wrong with the startup files.
+    wrong: Vec<Vec<u8>>,
+    /// What :echo says, while :echon can add to it, and the highlight group for it.
+    echoing: Option<Vec<u8>>,
+    echo_look: Option<Vec<u8>>,
+    /// Where the parts of that text start, each with the group of its look, and the last text
+    /// that was written with them.
+    echo_marks: Vec<(usize, Vec<u8>)>,
+    pub echoed: (Vec<u8>, Vec<(usize, Vec<u8>)>),
+    /// The parts of the last match, for submatch().
+    groups: Vec<Vec<u8>>,
+    /// The patterns that expressions used last, and whether case counts not in each.
+    known_patterns: Vec<(Vec<u8>, bool, Rc<Pattern>)>,
+    /// execute() keeps what commands say, also after :silent.
+    capturing: bool,
+    /// Where the windows are, after WindowCommand::Describe.
+    pub shapes: Vec<Shape>,
+    /// The first line and the first column that the window is to show.
+    pub view: Option<(usize, usize)>,
+    /// Keys of feedkeys(), and whether each of them can be mapped.
+    pub keys_to_type: Vec<(Vec<u8>, bool)>,
+    /// The command line that is typed: its kind, its text, and the place in it.
+    pub typing: Option<(u8, Vec<u8>, usize)>,
+    /// Whether a menu of completion is there.
+    pub menu: bool,
+    /// The kind of the last selection, and where the other end of the one that is there is.
+    pub last_selection: &'static str,
+    /// The count and the register that the keys of a command had, and its operator.
+    pub given: (usize, Option<u8>, Vec<u8>),
+    pub selected_from: Option<(usize, usize)>,
+    /// Whether an error names the whole command already.
+    quoted: bool,
     /// The commands of the user's own.
     own: Vec<own::Own>,
     /// Whether :set gave the option filetype a value.
@@ -656,9 +728,20 @@ impl Editor {
         if !self.running {
             self.forget_modifiers();
         }
-        self.grouped(|editor| editor.execute(line, input, out))
+        let first = !self.running && self.sources.is_empty();
+        self.grouped(|editor| {
+            let result = editor.execute(line, input, out);
+            if !first {
+                return result;
+            }
+            let said = editor.say_pending(out);
+            match result {
+                Err(script::THROWN) => editor.report_thrown(out),
+                result => result.and(said),
+            }
+        })
     }
-    /// The same where nothing can come after the line, so that each :if has to end in it.
+    /// The same where nothing can come after the line, so that each block has to end in it.
     pub fn whole_command(
         &mut self,
         line: &[u8],
@@ -670,8 +753,10 @@ impl Editor {
         if self.waits() || self.branches.len() <= open {
             return result;
         }
+        let missing = self.branches[open].missing();
         self.branches.truncate(open);
-        result.and(Err(script::OPEN_IF))
+        self.trying = 0;
+        result.and(Err(missing))
     }
     /// What :keepjumps and :lockmarks left to do is about the command that they were for.
     pub fn forget_modifiers(&mut self) {
@@ -870,7 +955,10 @@ impl Editor {
             } else if self.options.ex && blank {
                 self.next_line(out)
             } else {
-                self.command(&line, input, out)
+                match self.whole_block(&line, &mut Input::typed(input)) {
+                    Some(lines) if self.options.ex => self.run_typed(lines, input, out),
+                    _ => self.command(&line, input, out),
+                }
             };
             self.warn_read_only();
             if let Err(err) = result {

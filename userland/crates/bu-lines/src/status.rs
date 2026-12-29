@@ -1,5 +1,5 @@
 //! The formats of statusline, rulerformat, and tabline: Vim's reference manual, statusline.
-use crate::{more::SCRIPT, Result};
+use crate::Result;
 
 pub(crate) const ILLEGAL: &str = "Illegal character";
 pub(crate) const UNCLOSED: &str = "Unclosed expression sequence";
@@ -14,6 +14,8 @@ pub enum Item {
     Group(Vec<Item>, Size),
     /// The value of an expression.
     Value(Vec<u8>, Size),
+    /// The value of an expression, which is a format in its turn.
+    Format(Vec<u8>),
     /// What comes after it is at the right end.
     Spread,
     /// A line that is too long is cut here.
@@ -46,13 +48,48 @@ pub fn parse(format: &[u8]) -> Result<Vec<Item>> {
 }
 impl crate::Editor {
     /// The items of an option that has a format, or an expression that makes one after "%!".
-    pub fn format_of(&self, value: &[u8]) -> Result<Vec<Item>> {
+    pub fn format_of(&mut self, value: &[u8]) -> Result<Vec<Item>> {
         match value.strip_prefix(b"%!") {
             Some(expression) => parse(&self.text_of(expression)?),
             None => parse(value),
         }
     }
 }
+impl crate::Editor {
+    /// The items of such an option now, with the values of their expressions in the place of
+    /// these.
+    pub fn format_now(&mut self, option: &str) -> Result<Vec<Item>> {
+        let value = self.value(option).to_vec();
+        let items = self.format_of(&value)?;
+        self.filled(items, 0)
+    }
+    fn filled(&mut self, items: Vec<Item>, depth: usize) -> Result<Vec<Item>> {
+        let mut all = Vec::with_capacity(items.len());
+        for item in items {
+            match item {
+                Item::Value(expression, size) => {
+                    all.push(Item::Value(self.text_of(&expression)?, size));
+                }
+                // The value can have expressions in it too.
+                Item::Format(expression) if depth < DEEPEST => {
+                    let items = parse(&self.text_of(&expression)?)?;
+                    all.extend(self.filled(items, depth + 1)?);
+                }
+                Item::Format(_) => {}
+                Item::Group(items, size) => all.push(Item::Group(self.filled(items, depth)?, size)),
+                other => all.push(other),
+            }
+        }
+        Ok(all)
+    }
+    /// Empty an option whose format is wrong, so that it is not wrong again each time.
+    pub fn drop_format(&mut self, option: &str) {
+        let _ = self.set_value(option.as_bytes(), &super::value::Value::Text(Vec::new()));
+    }
+}
+/// How many formats can come out of each other.
+const DEEPEST: usize = 10;
+
 fn items(rest: &mut &[u8], inside: bool) -> Result<Vec<Item>> {
     let mut found = Vec::new();
     while let Some((&b, tail)) = rest.split_first() {
@@ -89,7 +126,15 @@ fn items(rest: &mut &[u8], inside: bool) -> Result<Vec<Item>> {
             b')' if inside => return Ok(found),
             b')' => return Err(UNBALANCED),
             // One whose value is another format, and one that is a call of a function.
-            b'{' if rest.starts_with(b"%") => return Err(SCRIPT),
+            b'{' if rest.starts_with(b"%") => {
+                let end = rest
+                    .windows(2)
+                    .position(|part| part == b"%}")
+                    .ok_or(UNCLOSED)?;
+                let expression = rest[1..end].to_vec();
+                *rest = &rest[end + 2..];
+                Item::Format(expression)
+            }
             b'{' => {
                 let end = rest.iter().position(|&b| b == b'}').ok_or(UNCLOSED)?;
                 let expression = rest[..end].to_vec();
@@ -121,15 +166,7 @@ fn items(rest: &mut &[u8], inside: bool) -> Result<Vec<Item>> {
         false => Ok(found),
     }
 }
-/// The expressions in a format.
-pub(crate) fn expressions(items: &[Item]) -> Vec<&[u8]> {
-    let of = |item| match item {
-        &Item::Value(ref expression, _) => vec![&expression[..]],
-        Item::Group(items, _) => expressions(items),
-        _ => Vec::new(),
-    };
-    items.iter().flat_map(of).collect()
-}
+
 fn take(rest: &mut &[u8], sign: u8) -> bool {
     let tail = rest.strip_prefix(&[sign][..]);
     *rest = tail.unwrap_or(rest);

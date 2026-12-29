@@ -5,6 +5,7 @@ use super::{
     buffer::{Buffer, NEWEST},
     colors,
     files::Disk,
+    script::Thrown,
     without_controls, Editor, Result, Spot, ADDRESS, MODIFIED, NO_MATCH, UNKNOWN, WRITE,
 };
 use bu_time::{Timestamp, Zone};
@@ -25,34 +26,11 @@ const MESSAGES: &[(&str, &str, bool)] = &[
     ),
     (super::settings::INVALID, "E474: Invalid argument", true),
     (super::script::UNDEFINED, "E121: Undefined variable", true),
-    (super::script::NO_FUNCTION, super::script::NO_FUNCTION, true),
     (
         super::script::BAD_EXPRESSION,
         "E15: Invalid expression",
-        true,
-    ),
-    (
-        super::script::NO_FOLDER,
-        "E739: Cannot create directory",
-        true,
-    ),
-    (
-        super::script::FLOAT_NUMBER,
-        "E805: Using a Float as a Number",
         false,
     ),
-    (
-        super::script::FLOAT_REST,
-        "E804: Cannot use '%' with Float",
-        false,
-    ),
-    (
-        super::script::TEXT_FLOAT,
-        "E892: Using a String as a Float",
-        false,
-    ),
-    (super::script::ARGUMENTS, super::script::ARGUMENTS, true),
-    (super::script::NO_MATCH, "E803: ID not found", true),
     (
         super::script::LOCKED,
         "E46: Cannot change read-only variable",
@@ -519,10 +497,10 @@ fn when(time: u64) -> String {
     }
 }
 
-/// The time now in the form that strftime() has.
-pub(crate) fn clock(format: &[u8]) -> Vec<u8> {
+/// A time, or that of now, in the form that strftime() has.
+pub(crate) fn clock(format: &[u8], time: Option<i64>) -> Vec<u8> {
     let zone = Zone::load(std::env::var("TZ").ok().as_deref());
-    let time = i64::try_from(now()).ok();
+    let time = time.or(i64::try_from(now()).ok());
     let time = time.and_then(|time| Timestamp::new(time, 0).ok());
     let format = String::from_utf8_lossy(format);
     match (time, zone) {
@@ -570,6 +548,31 @@ impl Editor {
             text.extend([b' ', b'<', letter, b'>']);
         }
         text = match error {
+            super::functions::EXISTS => [
+                b"E122: Function ",
+                detail,
+                b" already exists, add ! to replace it",
+            ]
+            .concat(),
+            super::script::SAID => detail.to_vec(),
+            super::script::BAD_EXPRESSION if !detail.is_empty() => {
+                [&text[..], b": \"", detail, b"\""].concat()
+            }
+            super::script::THROWN => match self.thrown.take() {
+                // One that was made from an error is that error again.
+                Some(Thrown {
+                    text,
+                    error: Some(_),
+                    ..
+                }) => {
+                    let start = text.iter().position(|&b| b == b':').map_or(0, |at| at + 1);
+                    text[start..].to_vec()
+                }
+                Some(thrown) => [b"E605: Exception not caught: ", &thrown.text[..]].concat(),
+                None => text,
+            },
+            // What a script lacks is named after the message of that.
+            _ if !named && error.ends_with(':') => [&text[..], b" ", detail].concat(),
             "Invalid register" => [b"E354: Invalid register name: '", detail, b"'"].concat(),
             "It exists" => [b"E189: \"", detail, b"\" exists (add ! to override)"].concat(),
             "Cannot open for writing" => {
@@ -616,6 +619,7 @@ impl Editor {
                     | "No matching buffer"
                     | colors::NO_LOOK
                     | colors::NO_SCHEME
+                    | super::script::LOCKED
             );
             text.extend_from_slice(if quiet { b" " } else { b": " });
             text.extend(detail);

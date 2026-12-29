@@ -78,6 +78,8 @@ pub enum WindowCommand {
         top: bool,
     },
     Tab(TabCommand),
+    /// Say where the windows are, in Editor::shapes.
+    Describe,
     /// Print the lines that were typed, from one number to another.
     History {
         searches: bool,
@@ -180,13 +182,17 @@ pub struct Mapping {
     pub again: bool,
     /// Whether the message line shows no command that they type.
     pub silent: bool,
+    /// Whether the keys are an expression, whose value is what is typed.
+    pub expression: bool,
+    /// The number of the script that made it.
+    pub script: usize,
     /// When this was made: the higher the later.
     made: usize,
 }
 
 impl Mapping {
     /// The keys as a listing shows them, where a space has a name only at an end.
-    fn shown(&self) -> Vec<u8> {
+    pub(crate) fn shown(&self) -> Vec<u8> {
         let (start, end) = match &self.keys[..] {
             [] | [b' '] => return shown(&self.keys),
             keys => (keys.starts_with(b" "), keys.ends_with(b" ")),
@@ -289,6 +295,11 @@ pub const SPECIAL: &[(&str, &[u8; 2])] = &[
     ("f12", b"F2"),
 ];
 
+/// What <Plug>, <SNR>, and <Cmd> are among the keys. No key of a terminal sends one of them.
+pub const PLUG: &[u8; 3] = b"\x80\xfdS";
+pub const SCRIPT_KEY: &[u8; 3] = b"\x80\xfdR";
+pub const COMMAND_KEY: &[u8; 3] = b"\x80\xfdC";
+
 /// The modifiers of a special key in the registers of Vim, with the letters of their names. A
 /// terminal counts Shift as 1, Alt as 2, and Control as 4.
 const MODIFIERS: [(char, u8, u8); 3] = [('S', 2, 1), ('C', 4, 4), ('M', 8, 2)];
@@ -335,6 +346,9 @@ pub(crate) fn named(name: &str) -> Option<Vec<u8>> {
         "bslash" => b'\\',
         "lt" => b'<',
         "nop" => return Some(Vec::new()),
+        "plug" => return Some(PLUG.to_vec()),
+        "snr" => return Some(SCRIPT_KEY.to_vec()),
+        "cmd" => return Some(COMMAND_KEY.to_vec()),
         "c-space" => 0,
         _ => match lower.strip_prefix("c-").map(str::as_bytes) {
             Some([b'h']) => return Some(b"\x80kb".to_vec()),
@@ -352,8 +366,8 @@ pub(crate) fn named(name: &str) -> Option<Vec<u8>> {
 }
 
 impl Maps {
-    /// The keys that a text of a :map command stands for.
-    fn keys(&self, text: &[u8]) -> Vec<u8> {
+    /// The keys that a text of a :map command stands for, in a script with a number.
+    fn keys(&self, text: &[u8], script: usize) -> Vec<u8> {
         let mut out = Vec::new();
         let mut rest = text;
         while let Some((&b, tail)) = rest.split_first() {
@@ -372,6 +386,9 @@ impl Maps {
                 };
                 let keys = match leader {
                     Some(leader) => Some(leader.clone().unwrap_or_else(|| b"\\".to_vec())),
+                    None if name.eq_ignore_ascii_case("sid") => {
+                        Some([&SCRIPT_KEY[..], format!("{script}_").as_bytes()].concat())
+                    }
                     None => named(name),
                 };
                 if let Some(keys) = keys {
@@ -402,6 +419,17 @@ pub fn shown(keys: &[u8]) -> Vec<u8> {
             let held = MODIFIERS.iter().rev().filter(|m| mask & m.1 != 0);
             before = held.flat_map(|m| [m.0, '-']).collect();
             key = name;
+        }
+        let names = [
+            (PLUG, "<Plug>"),
+            (SCRIPT_KEY, "<SNR>"),
+            (COMMAND_KEY, "<Cmd>"),
+        ];
+        let own = |(sign, _): &&(&[u8; 3], &str)| b == 0x80 && tail.starts_with(&sign[1..]);
+        if let Some((_, name)) = names.iter().find(own) {
+            out.extend(name.bytes());
+            rest = &tail[2..];
+            continue;
         }
         if let ([a, c, after @ ..], 0x80) = (key, b) {
             if let Some((name, _)) = SPECIAL.iter().find(|(_, key)| **key == [*a, *c]) {
@@ -588,7 +616,70 @@ impl Editor {
     /// Whether a key is the one of pastetoggle.
     pub fn is_paste_key(&self, key: &[u8]) -> bool {
         let value = self.value("pastetoggle");
-        !value.is_empty() && self.maps.keys(value) == key
+        !value.is_empty() && self.maps.keys(value, 0) == key
+    }
+    /// The keys that a text stands for.
+    pub(crate) fn mapped_keys(&self, text: &[u8]) -> Vec<u8> {
+        self.maps.keys(text, self.script)
+    }
+    /// The keys and the mapping of a mode that starts with some keys, or that is for them alone.
+    pub(crate) fn map_of(&self, mode: u8, keys: &[u8], exact: bool) -> Option<(Vec<u8>, &Mapping)> {
+        let table = MODES.iter().position(|&m| m == mode)?;
+        let own = self.maps.own.get(&self.number);
+        let mut tables = own.into_iter().chain([&self.maps.all]);
+        tables.find_map(|tables| {
+            let table = &tables.maps[table];
+            if exact {
+                return Some((keys.to_vec(), table.get(keys)?));
+            }
+            // Vim's reference manual, mapcheck(): one that the keys start with counts too.
+            let fits =
+                |(from, _): &(&Vec<u8>, &Mapping)| from.starts_with(keys) || keys.starts_with(from);
+            table.iter().find(fits).map(|(from, to)| (from.clone(), to))
+        })
+    }
+    /// Whether a mapping of a mode types some keys.
+    pub(crate) fn maps_to(&self, mode: u8, text: &[u8]) -> bool {
+        let Some(table) = MODES.iter().position(|&m| m == mode) else {
+            return false;
+        };
+        let keys = self.mapped_keys(text);
+        let own = self.maps.own.get(&self.number);
+        let mut tables = own.into_iter().chain([&self.maps.all]);
+        tables.any(|tables| {
+            let mut all = tables.maps[table].values();
+            all.any(|to| to.keys.windows(keys.len().max(1)).any(|part| part == keys))
+        })
+    }
+    /// What a mapping with <expr> types now. It changes no text.
+    pub fn keys_of(&mut self, mapping: &Mapping, out: &mut dyn Write) -> Result<Vec<u8>> {
+        // The name of a function of the script is a text here, and no key.
+        let mut expression = Vec::new();
+        let mut rest = &mapping.keys[..];
+        while let Some((&b, tail)) = rest.split_first() {
+            match rest.strip_prefix(SCRIPT_KEY) {
+                Some(after) => {
+                    expression.extend(b"<SNR>");
+                    rest = after;
+                }
+                None => {
+                    expression.push(b);
+                    rest = tail;
+                }
+            }
+        }
+        let script = std::mem::replace(&mut self.script, mapping.script);
+        let place = (self.buffer.dot, self.cursor, self.typed, self.went);
+        let result = self
+            .whole_value(&expression, out)
+            .and_then(|value| value.text());
+        (self.buffer.dot, self.cursor, self.typed, self.went) = place;
+        self.script = script;
+        let said = self.say_pending(out);
+        match result {
+            Err(super::script::THROWN) => self.report_thrown(out).map(|()| Vec::new()),
+            result => said.and(result),
+        }
     }
 
     /// What a word is short for: in insert mode, or on the command line.
@@ -607,20 +698,20 @@ impl Editor {
         const TABLE: &str = "No such mode";
         let mut s = args.trim_ascii_start();
         let (mut silent, mut own, mut unique) = (false, false, false);
+        let mut expression = false;
         while s.starts_with(b"<") {
             let end = s.iter().position(|&b| b == b'>').map_or(0, |at| at + 1);
             let argument = s[..end].to_ascii_lowercase();
             silent |= argument == b"<silent>";
             own |= argument == b"<buffer>";
             unique |= argument == b"<unique>";
+            expression |= argument == b"<expr>";
             match &argument[..] {
-                b"<silent>" | b"<nowait>" | b"<special>" | b"<buffer>" | b"<unique>" => {
+                b"<silent>" | b"<nowait>" | b"<special>" | b"<buffer>" | b"<unique>"
+                | b"<expr>" => {
                     s = s[end..].trim_ascii_start();
                 }
-                b"<expr>" => return Err("<expr> needs Vim's script language, which is not here"),
-                b"<script>" => {
-                    return Err("<script> needs Vim's script language, which is not here")
-                }
+                b"<script>" => return Err("A mapping with <script> is not here"),
                 _ => break,
             }
         }
@@ -635,16 +726,19 @@ impl Editor {
         let end = s.iter().position(|b| matches!(b, b' ' | b'\t'));
         let (from, to) = s.split_at(end.unwrap_or(s.len()));
         let typed = from;
-        let (from, to) = (self.maps.keys(from), to.trim_ascii_start());
+        let script = self.script;
+        let (from, to) = (self.maps.keys(from, script), to.trim_ascii_start());
         let keys = Mapping {
-            keys: self.maps.keys(to),
+            keys: self.maps.keys(to, script),
             again: how.again,
             silent,
+            expression,
+            script,
             made: self.maps.made,
         };
         self.maps.made += 1;
         let number = self.number;
-        let whole = self.maps.keys(s.trim_ascii_end());
+        let whole = self.maps.keys(s.trim_ascii_end(), script);
         let tables = match own {
             true => self.maps.own.entry(number).or_default(),
             false => &mut self.maps.all,

@@ -3,7 +3,7 @@
 use crate::{
     digraph::{Pair, Taken},
     display::{cut_middle, one_row, with_carets, PLAIN},
-    edit::{control, word, Visual, LEAVE, TEXT},
+    edit::{control, word, Visual, EXPRESSION, LEAVE, TEXT},
     insert::{plain_key, Quote},
     motion::{next, prev},
     paint::dressed,
@@ -290,7 +290,7 @@ impl Prompt {
         }
     }
     /// Keys that move the cursor or erase text. Returns whether this was one.
-    fn edit(&mut self, key: &Key) -> bool {
+    pub(crate) fn edit(&mut self, key: &Key) -> bool {
         let line = &self.line;
         match key {
             Key::Left => self.cursor = prev(line, self.cursor),
@@ -529,6 +529,7 @@ impl Visual {
             Key::Byte(LEAVE) => self.prompt.wait = Some(Wait::Leave),
             // Ctrl-] and Ctrl-^
             Key::Byte(29 | 30) => {}
+            key if key == crate::scripted::SCRIPT => self.prompt.insert(b"<SNR>"),
             Key::Byte(_) => self.prompt.insert(character),
             Key::Paste(data) => {
                 // A carriage return stands for the end of a line in the text.
@@ -580,6 +581,12 @@ impl Visual {
             // Ctrl-R and Ctrl-O come before the name of a register.
             15 | 18 => {
                 self.prompt.wait = Some(Wait::Register);
+                return;
+            }
+            EXPRESSION if kind != EXPRESSION => {
+                let col = self.prompt.before_cursor().len();
+                self.outer = Some((kind, self.prompt.drop_line(), col));
+                self.asking = Some(EXPRESSION);
                 return;
             }
             // The file that gf goes to.

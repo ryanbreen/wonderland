@@ -982,15 +982,7 @@ impl Visual {
     /// Give the windows their sizes, and tell the editor which mode this is.
     pub(crate) fn arrange(&mut self) {
         self.fit();
-        self.editor.mode = match (self.asking, self.inserting, self.anchor) {
-            (Some(_), ..) => "c",
-            (_, true, _) if self.insertion.replacing() => "R",
-            (_, true, _) => "i",
-            (_, _, Some((_, Shape::Lines))) => "V",
-            (_, _, Some((_, Shape::Block))) => "\x16",
-            (_, _, Some(_)) => "v",
-            _ => "n",
-        };
+        self.editor.mode = self.mode_name();
     }
 
     fn compose(&mut self, rows: usize, cols: usize) -> (Vec<Vec<u8>>, usize, usize) {
@@ -1160,6 +1152,16 @@ impl Visual {
     ) -> Option<(usize, usize)> {
         let mut said = 0;
         let cursor = self.fill_last_row(status, &mut said, ruler, size);
+        if let Some(looks) = self.echoed_looks().filter(|_| said >= self.message.len()) {
+            let rest = status.split_off(said);
+            let mut line = Vec::new();
+            for (n, &(at, look)) in looks.iter().enumerate() {
+                let end = looks.get(n + 1).map_or(said, |next| next.0.min(said));
+                line.extend(dressed(look, &status[at.min(end)..end]));
+            }
+            *status = [line, rest].concat();
+            return cursor;
+        }
         let part = match () {
             () if self.editor.question().is_some() => Some(Part::Question),
             () if self.message.is_empty() => Some(Part::ModeMsg),

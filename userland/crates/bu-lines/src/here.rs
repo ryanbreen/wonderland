@@ -140,6 +140,18 @@ impl Editor {
                 match (name, &source.file, source.row) {
                     // Measured: the command of an event has no line, and its file is the one
                     // that has the command.
+                    (b"stack>" | b"sfile>", ..) if self.sources.iter().any(|s| s.function) => {
+                        let mut place = self.chain();
+                        if name == b"stack>" {
+                            place.extend(format!("[{}]", source.row).bytes());
+                        }
+                        place
+                    }
+                    (b"script>", ..) if source.function => {
+                        let file = self.script.checked_sub(1);
+                        let file = file.and_then(|at| self.scripts.get(at));
+                        file.ok_or(NO_SCRIPT)?.clone()
+                    }
                     (b"stack>", _, 0) => source.name.clone(),
                     (b"stack>", file, row) => {
                         let file = file.as_ref().unwrap_or(&source.name);

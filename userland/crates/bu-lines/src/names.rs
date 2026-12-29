@@ -305,11 +305,16 @@ impl Editor {
             return Err("No name for #");
         }
         self.checked(name)?;
-        let mut name = name.to_vec();
+        let name = name.to_vec();
         if let Some(after) = rest.strip_prefix(b"<") {
             *rest = after;
             return Ok((without_ending(&name).to_vec(), false));
         }
+        self.changed(name, rest)
+    }
+
+    /// A name with the changes that follow it, which start with colons.
+    pub(crate) fn changed(&self, mut name: Vec<u8>, rest: &mut &[u8]) -> Result<(Vec<u8>, bool)> {
         let mut whole = name.clone();
         let mut endings = 0;
         while let [b':', kind, ..] = rest {
@@ -348,7 +353,7 @@ impl Editor {
                         break;
                     };
                     let pattern = self.compile_with(pattern, None, true)?;
-                    name = Made::for_name(replacement)?.replace_in(&pattern, &name, global)?;
+                    name = Made::for_text(replacement).replace_in(&pattern, &name, global)?;
                     *rest = after;
                     continue;
                 }
@@ -414,6 +419,17 @@ fn ending(name: &[u8], count: usize) -> &[u8] {
     &name[start.unwrap_or(name.len())..]
 }
 
+/// A whole name with ~ for the home folder that it is in.
+pub fn from_home(name: Vec<u8>) -> Vec<u8> {
+    let home = std::env::var_os("HOME").unwrap_or_default();
+    let home = home.as_bytes();
+    match name.strip_prefix(home) {
+        Some(rest) if home.len() > 1 && (rest.is_empty() || rest[0] == b'/') => {
+            [b"~", rest].concat()
+        }
+        _ => name,
+    }
+}
 pub fn absolute(name: &[u8]) -> Vec<u8> {
     let path = std::path::absolute(OsStr::from_bytes(name));
     let path = path.map(|path| path.into_os_string().as_bytes().to_vec());

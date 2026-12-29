@@ -20,6 +20,25 @@ enum Range {
     Count(usize),
 }
 
+/// What Tab can complete an argument to: Vim's reference manual, :command-completion. Here it
+/// is a file for each of them, or nothing.
+const COMPLETIONS: [&[u8]; 14] = [
+    b"file",
+    b"dir",
+    b"file_in_path",
+    b"buffer",
+    b"command",
+    b"color",
+    b"event",
+    b"expression",
+    b"filetype",
+    b"function",
+    b"help",
+    b"option",
+    b"shellcmd",
+    b"var",
+];
+
 #[derive(Clone, Debug)]
 pub(crate) struct Own {
     name: Vec<u8>,
@@ -31,9 +50,12 @@ pub(crate) struct Own {
     range: Range,
     /// The one file that it is for.
     file: Option<usize>,
-    /// Whether its arguments are names of files, for Tab.
+    /// What its arguments are, for Tab, and whether that is names of files.
+    completes: Vec<u8>,
     files: bool,
     command: Vec<u8>,
+    /// The number of the script that made it.
+    script: usize,
     /// The file that made it, which can make it again.
     from: Vec<u8>,
 }
@@ -48,8 +70,10 @@ impl Editor {
             bar: false,
             range: Range::None,
             file: None,
+            completes: Vec::new(),
             files: false,
             command: Vec::new(),
+            script: self.script,
             from: self
                 .sources
                 .last()
@@ -75,7 +99,10 @@ impl Editor {
                 (b"range" | b"count", _) if number.is_some() => {
                     own.range = Range::Count(number.unwrap_or(0));
                 }
-                (b"complete", b"file" | b"dir" | b"file_in_path") => own.files = true,
+                (b"complete", value) if COMPLETIONS.contains(&value) => {
+                    own.files = matches!(value, b"file" | b"dir" | b"file_in_path");
+                    own.completes = value.to_vec();
+                }
                 _ => return Err(self.blame(attribute, BAD_ATTRIBUTE)),
             }
         }
@@ -128,7 +155,7 @@ impl Editor {
                 Range::Count(n) => format!("{n}c"),
             };
             let takes = char::from(own.takes);
-            let files = if own.files { "file" } else { "" };
+            let files = String::from_utf8_lossy(&own.completes);
             text.extend(format!("{name:<17} {takes}    {range:<7} {files:<11} ").bytes());
             text.extend([&own.command[..], b"\n"].concat());
         }
@@ -212,7 +239,12 @@ impl Editor {
         }
         let args = super::commands::trimmed(args);
         let result = self.own_line(&own, bang, range, args);
-        Some(result.and_then(|line| self.execute(&line, input, out)))
+        Some(result.and_then(|line| {
+            let script = std::mem::replace(&mut self.script, own.script);
+            let result = self.apart(|editor| editor.execute(&line, input, out));
+            self.script = script;
+            result
+        }))
     }
     /// The command line that an own command stands for.
     fn own_line(
@@ -284,7 +316,11 @@ impl Editor {
                         let ends = range.map_or(0, |(low, high)| 1 + u8::from(low != high));
                         vec![b'0' + ends]
                     }
-                    b"mods" | b"q-mods" | b"reg" | b"register" => Vec::new(),
+                    b"mods" | b"reg" | b"register" => Vec::new(),
+                    b"q-mods" | b"q-reg" | b"q-register" | b"q-bang" => match &tail[..end] {
+                        b"q-bang" if bang => b"\"!\"".to_vec(),
+                        _ => b"\"\"".to_vec(),
+                    },
                     b"lt" => b"<".to_vec(),
                     _ => return None,
                 })

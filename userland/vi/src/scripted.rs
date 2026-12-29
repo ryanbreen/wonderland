@@ -1,0 +1,344 @@
+//! What scripts want of the screen: where its windows are, the keys and the command of a
+//! mapping, the lines that expressions make, and what the user says to them.
+use crate::{
+    edit::{Result, Visual, EXPRESSION},
+    layout::Place,
+    motion::{Pos, Shape},
+    windows::Window,
+};
+use bu_lines::{colors::Look, status::Item, Editor, RegisterShape, Shape as Described};
+use bu_screen::Key;
+use std::io;
+
+/// The key that <Plug> is, the one in front of the number of a script, and <Cmd>. No terminal
+/// sends them.
+pub(crate) const PLUG: Key = Key::Function(200);
+pub(crate) const SCRIPT: Key = Key::Function(201);
+pub(crate) const COMMAND: Key = Key::Function(202);
+
+const NO_END: &str = "E1255: <Cmd> mapping must end with <CR>";
+/// The identity of the first window, as scripts see it.
+const FIRST_WINDOW: usize = 1000;
+/// The options whose values are formats.
+const FORMATS: [&str; 3] = ["statusline", "rulerformat", "tabline"];
+
+impl Visual {
+    /// The mode as mode() names it.
+    pub(crate) fn mode_name(&self) -> &'static str {
+        match (self.asking, self.inserting, self.anchor) {
+            (Some(kind), ..) if kind != EXPRESSION => "c",
+            (_, true, _) if self.insertion.replacing() => "R",
+            (_, true, _) => "i",
+            (_, _, Some((_, Shape::Lines))) => "V",
+            (_, _, Some((_, Shape::Block))) => "\x16",
+            (_, _, Some(_)) => "v",
+            _ if self.is_operating() => "no",
+            _ => "n",
+        }
+    }
+
+    /// Tell the editor what functions can ask about.
+    pub(crate) fn inform(&mut self) {
+        self.number_window();
+        self.editor.mode = self.drawing.unwrap_or_else(|| self.mode_name());
+        self.editor.selected_from = self.anchor.map(|(from, _)| (from.row, from.col));
+        let last = self.selected.as_ref().map(|last| last.shape);
+        let shape = self.anchor.map(|(_, shape)| shape).or(last);
+        self.editor.last_selection = match shape {
+            None => "",
+            Some(Shape::Lines) => "V",
+            Some(Shape::Block) => "\x16",
+            Some(_) => "v",
+        };
+        self.editor.menu = self.insertion.completion.is_some();
+        self.editor.typing = self.asking.map(|kind| {
+            let at = self.prompt.before_cursor().len();
+            (kind, self.prompt.line().to_vec(), at)
+        });
+    }
+
+    /// The number of the current window that stays its own: win_getid().
+    pub(crate) fn window_id(&self) -> usize {
+        FIRST_WINDOW + self.windows.current
+    }
+
+    /// Do what a function wanted of the window, once the cursor is in its place.
+    pub(crate) fn restore_view(&mut self) {
+        if let Some((top, left)) = self.editor.view.take() {
+            self.top = top.clamp(1, self.end());
+            (self.skip, self.left) = (0, left);
+            self.scrolled = Some((self.top, self.pos.row));
+        }
+    }
+
+    /// Type the keys of feedkeys(), when the keys that called it are done.
+    pub(crate) fn type_waiting(&mut self, out: &mut dyn io::Write) {
+        // Those that they call for in their turn come after them.
+        let mut left = 1000;
+        while self.expansion == 0 && !self.editor.keys_to_type.is_empty() && left > 0 {
+            left -= 1;
+            let (keys, mapped) = self.editor.keys_to_type.remove(0);
+            self.expand(&keys, 1, mapped, false, out);
+        }
+        self.editor.keys_to_type.clear();
+    }
+
+    /// Take a key of the command of a mapping with <Cmd>. Returns whether it was one.
+    pub(crate) fn command_key(&mut self, key: &Key, out: &mut dyn io::Write) -> bool {
+        let Some(mut line) = self.commanding.take() else {
+            if *key == COMMAND {
+                self.commanding = Some(Vec::new());
+            }
+            return *key == COMMAND;
+        };
+        match key {
+            Key::Enter => {
+                self.run_inside(&line, out);
+                return true;
+            }
+            key if *key == SCRIPT => line.extend_from_slice(b"<SNR>"),
+            key => crate::typing::encode(key, &mut line),
+        }
+        self.commanding = Some(line);
+        true
+    }
+    /// Whether the keys of a mapping ended within its command, which is an error.
+    pub(crate) fn end_command_key(&mut self) {
+        if self.commanding.take().is_some() {
+            self.fail(NO_END);
+        }
+    }
+
+    /// Run a command without leaving the mode: Vim's reference manual, <Cmd>.
+    fn run_inside(&mut self, line: &[u8], out: &mut dyn io::Write) {
+        let (start, file) = (self.pos, self.editor.number());
+        let selecting = self.anchor.is_some();
+        let run = |editor: &mut Editor| editor.whole_command(line, &mut io::empty(), out);
+        if let Err(error) = self.run_unseen(run) {
+            // Insert mode goes on.
+            self.complain(error);
+            self.failed = true;
+            return;
+        }
+        let selected = self.anchor.is_some() && !selecting;
+        let moved = selected || self.pos != start;
+        if self.is_operating() && moved && self.editor.number() == file {
+            let to = self.pos;
+            if !selected {
+                self.pos = self.clamp(start, false);
+            }
+            if let Err(error) = self.operate_to(to, out) {
+                self.fail(error);
+            }
+        }
+    }
+
+    /// An expression was typed after Ctrl-R or a quotation mark, and =.
+    pub(crate) fn take_expression(&mut self, line: Vec<u8>, out: &mut dyn io::Write) -> Result<()> {
+        if !line.is_empty() {
+            self.expression = line;
+        }
+        self.leave_expression();
+        let line = std::mem::take(&mut self.expression);
+        let mut text = Vec::new();
+        let result = self.run_unseen(|editor| {
+            text = editor.text_made(&line, out)?;
+            Ok(())
+        });
+        self.expression = line;
+        if let Err(error) = result {
+            if self.asking.is_none() && !self.inserting {
+                return Err(error);
+            }
+            // What was typed so far stays.
+            self.complain(error);
+            return Ok(());
+        }
+        if self.asking.is_some() {
+            let mark = |b| if b == b'\n' { b'\r' } else { b };
+            self.prompt
+                .insert(&text.into_iter().map(mark).collect::<Vec<_>>());
+            return Ok(());
+        }
+        if self.inserting {
+            return self.type_text(&text);
+        }
+        let shape = match text.strip_suffix(b"\n") {
+            Some(whole) => {
+                text = whole.to_vec();
+                RegisterShape::Lines
+            }
+            None => RegisterShape::Chars,
+        };
+        let lines = text.split(|&b| b == b'\n').map(Into::into).collect();
+        self.editor.buffer.set_register(EXPRESSION, lines, shape);
+        self.name_register(EXPRESSION);
+        Ok(())
+    }
+    /// Go back to the command line that an expression was typed for, if there was one.
+    pub(crate) fn leave_expression(&mut self) {
+        self.asking = None;
+        if let Some((kind, line, col)) = self.outer.take() {
+            self.asking = Some(kind);
+            self.prompt.start(line, col);
+        }
+    }
+
+    /// Do something as if another window were the current one, which it is not when that is
+    /// done.
+    pub(crate) fn in_window<T>(
+        &mut self,
+        place: &Place,
+        act: impl FnOnce(&mut Self) -> T,
+    ) -> Option<T> {
+        let window = self.windows.others.remove(&place.id)?;
+        let current = self.windows.current;
+        let inserting = std::mem::take(&mut self.inserting);
+        let own = self.parked();
+        let home = self.editor.swap_text(window.file());
+        self.windows.others.insert(current, own);
+        self.windows.current = place.id;
+        self.take_place(&window);
+        self.resized(place.height, place.width);
+        let result = act(self);
+        let parked = self.parked();
+        self.windows.current = current;
+        self.windows.others.insert(place.id, parked);
+        self.editor.swap_text(home);
+        self.inserting = inserting;
+        let own = self.windows.others.remove(&current).unwrap_or_default();
+        self.take_place(&own);
+        Some(result)
+    }
+
+    /// Where all windows are, for functions.
+    pub(crate) fn describe(&mut self) -> Vec<Described> {
+        let ids = self.layout().ids();
+        let places = self.places();
+        let mut all = Vec::new();
+        for (n, id) in ids.into_iter().enumerate() {
+            let Some(place) = places.iter().find(|place| place.id == id) else {
+                continue;
+            };
+            let shape = if id == self.windows.current {
+                let before = (self.top, self.skip, self.left, self.aim);
+                self.follow(self.pos);
+                let shape = self.shape(place);
+                (self.top, self.skip, self.left, self.aim) = before;
+                Some(Described {
+                    current: true,
+                    waits: true,
+                    ..shape
+                })
+            } else {
+                self.in_window(place, |vi| vi.shape(place))
+            };
+            all.extend(shape.map(|shape| Described {
+                number: n + 1,
+                last: id == self.windows.before,
+                ..shape
+            }));
+        }
+        all.extend(self.page_windows());
+        all
+    }
+    fn shape(&self, place: &Place) -> Described {
+        Described {
+            id: self.window_id(),
+            page: self.windows.page + 1,
+            file: self.editor.number(),
+            height: place.height,
+            width: place.width,
+            top: self.top,
+            bottom: self.bottom().min(self.end()),
+            left: self.left,
+            lines: self.end(),
+            place: (self.pos.row, self.pos.col),
+            cell: self.cursor_cell(),
+            ..Default::default()
+        }
+    }
+    /// A window of another page.
+    pub(crate) fn far_shape(id: usize, page: usize, number: usize, window: &Window) -> Described {
+        let (top, row, col) = window.place();
+        let (height, width) = window.size();
+        Described {
+            id: FIRST_WINDOW + id,
+            page,
+            number,
+            file: window.file(),
+            height,
+            width,
+            top,
+            bottom: top + height.max(1) - 1,
+            place: (row, col),
+            ..Default::default()
+        }
+    }
+
+    /// Work out the lines that options have formats for, with the values of the expressions in
+    /// them. What is wrong with one empties its option, as in Vim.
+    pub(crate) fn work_out(&mut self, options: &[usize]) {
+        for &which in options {
+            let option = FORMATS[which];
+            let format = self.editor.value(option);
+            if format.is_empty() {
+                self.formats[which].clear();
+                continue;
+            }
+            let plain = !format.starts_with(b"%!") && !format.contains(&b'{');
+            let mut items = Vec::new();
+            let mut result = Ok(());
+            let mut make = |editor: &mut Editor| {
+                items = editor.format_now(option)?;
+                Ok(())
+            };
+            if plain {
+                result = make(&mut self.editor);
+            } else {
+                self.locate();
+                result = result.and_then(|()| self.run_command(make));
+                crate::typing::stay(&mut self.editor);
+            }
+            if let Err(error) = result {
+                self.complain(error);
+                self.editor.drop_format(option);
+            }
+            self.formats[which] = items;
+        }
+    }
+    /// The items of such a line.
+    pub(crate) fn line_format(&self, option: &str) -> &[Item] {
+        let at = FORMATS.iter().position(|name| *name == option);
+        at.map_or(&[], |at| &self.formats[at])
+    }
+
+    /// The looks that :echohl gave to the parts of the message, each with where it starts.
+    pub(crate) fn echoed_looks(&self) -> Option<Vec<(usize, Look)>> {
+        let (text, marks) = &self.editor.echoed;
+        if *text != self.message || marks.iter().all(|(_, name)| name.is_empty()) {
+            return None;
+        }
+        let look = |name: &Vec<u8>| match &name[..] {
+            b"" => Look::NONE,
+            name => self.editor.colors.named(name),
+        };
+        Some(marks.iter().map(|(at, name)| (*at, look(name))).collect())
+    }
+}
+
+/// The place of a cursor that a command of a motion went to.
+impl Visual {
+    /// Do what the operator that waits does, up to a place or with a new selection.
+    pub(crate) fn operate_to(&mut self, to: Pos, out: &mut dyn io::Write) -> Result<()> {
+        if self.anchor.is_some() {
+            let (op, _) = self.take_count()?;
+            let Some(op) = op else {
+                return Ok(());
+            };
+            return self.operate_selection(op, out);
+        }
+        let (op, _) = self.take_count()?;
+        self.operate_after_search(op, to, Shape::Exclusive)
+    }
+}

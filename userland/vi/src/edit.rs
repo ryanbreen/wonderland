@@ -250,6 +250,16 @@ pub struct Visual {
     /// The keys are those of a mapping with <silent>, so that the message line shows none of
     /// their command lines and patterns.
     pub(crate) silent: bool,
+    /// The command of a mapping with <Cmd>, as far as its keys have come.
+    pub(crate) commanding: Option<Vec<u8>>,
+    /// The last expression that was typed for a register, and the command line that it was
+    /// typed for: its kind, its text, and the place in it.
+    pub(crate) expression: Vec<u8>,
+    pub(crate) outer: Option<(u8, Vec<u8>, usize)>,
+    /// What the options with formats make for the window that is drawn now.
+    pub(crate) formats: [Vec<bu_lines::status::Item>; 3],
+    /// The mode while the windows are drawn, whichever of them is current then.
+    pub(crate) drawing: Option<&'static str>,
     /// How a v, a V, or a Ctrl-V after an operator changes what it takes.
     pub(crate) force: Option<Shape>,
     /// Whether the selection goes up to the ends of its lines, as $ leaves it.
@@ -402,7 +412,9 @@ impl Visual {
         self.alert =
             (quiet || self.editor.flag("errorbells")) && self.editor.value("belloff").is_empty();
         let mut explained = self.editor.explain(error);
-        self.editor.keep_message(&explained);
+        if !quiet {
+            self.editor.keep_message(&explained);
+        }
         if error == NOT_HERE {
             let mut keys = Vec::new();
             for key in &self.keys {
@@ -425,6 +437,9 @@ impl Visual {
             self.cut = Cut::Never;
             self.noted = true;
             let line = self.message.clone();
+            if error == bu_lines::SAID {
+                self.editor.echoed = (line.clone(), vec![(0, b"ErrorMsg".to_vec())]);
+            }
             if let (UNWRITABLE, Some(name)) = (error, line.strip_suffix(CANNOT_OPEN)) {
                 // Measured: the name of the file is there first, as for a file that is saved.
                 self.message = [name, b"\n", &line].concat();
@@ -497,6 +512,9 @@ impl Visual {
             }
         }
         self.failed = false;
+        if self.command_key(&key, out) {
+            return;
+        }
         self.moved = false;
         self.naming = false;
         self.beyond = false;
@@ -620,6 +638,28 @@ impl Visual {
             || !self.partial.is_empty()
             || self.insertion.quoting()
             || self.prompt.quoting()
+            || self.commanding.is_some()
+    }
+
+    /// The next command takes this register.
+    pub(crate) fn name_register(&mut self, name: u8) {
+        self.register = Some(name);
+        self.naming = true;
+    }
+
+    /// Tell the editor the count, the register, and the operator that were typed so far.
+    pub(crate) fn note_count(&mut self) {
+        let operator = self.op.map_or(Vec::new(), |(op, _)| match op {
+            b'u' | b'U' | b'~' | b'?' | b'q' | b'w' | b'@' => vec![b'g', op],
+            op => vec![op],
+        });
+        self.editor.given = (self.count, self.register, operator);
+    }
+
+    /// Give the operator that waits a new selection.
+    pub(crate) fn operate_selection(&mut self, op: u8, out: &mut dyn io::Write) -> Result<()> {
+        let prefix = if b"?qw@".contains(&op) { b'g' } else { 0 };
+        self.command((prefix, op), out)
     }
 
     /// Whether the last command is complete, though its selection stays.
@@ -842,6 +882,7 @@ impl Visual {
 
     /// Start a command line, with the lines of the selection or of the count on it.
     fn ask_command(&mut self) {
+        self.note_count();
         let count = std::mem::take(&mut self.count);
         let range = if self.anchor.is_some() {
             self.leave_selection();
@@ -1121,6 +1162,7 @@ impl Visual {
         let kind = self.asking.unwrap_or(b':');
         if self.prompt.leaves(&key) {
             self.prompt.finish(kind);
+            self.outer = None;
             self.reset();
             return Ok(());
         }
@@ -1147,6 +1189,14 @@ impl Visual {
             if kind == TEXT && erases {
                 return Ok(());
             }
+            if (leaves || erases) && kind == EXPRESSION {
+                self.prompt.drop_line();
+                self.leave_expression();
+                if self.asking.is_none() && !self.inserting {
+                    self.reset();
+                }
+                return Ok(());
+            }
             if leaves || erases {
                 self.prompt.finish(kind);
                 self.reset();
@@ -1170,10 +1220,10 @@ impl Visual {
             self.gathered.1.push(line);
             return Ok(());
         }
-        self.asking = None;
         if kind == EXPRESSION {
-            return Err("An expression needs Vim's script language, which is not here");
+            return self.take_expression(line, out);
         }
+        self.asking = None;
         if kind == b':' && !self.filtering && self.op.is_some() {
             return self.operate_to_command(&line, out);
         }
@@ -1234,9 +1284,13 @@ impl Visual {
         if self.editor.number() != file {
             return Ok(());
         }
+        (self.force, self.keys) = (force, keys);
+        if self.anchor.is_some() {
+            // Vim's reference manual, omap-info: a command can select what it means.
+            return op.map_or(Ok(()), |op| self.operate_selection(op, out));
+        }
         let to = self.pos;
         self.pos = self.clamp(start, false);
-        (self.force, self.keys) = (force, keys);
         self.operate_after_search(op, to, Shape::Exclusive)
     }
 
@@ -1831,7 +1885,6 @@ impl Visual {
         self.locate();
         self.editor.table = false;
         (self.editor.hushed, self.editor.redrawn) = (false, false);
-        self.editor.mode = "n";
         self.editor.refitted = false;
         // In screen mode these commands traverse the same history as
         // u and Ctrl-R. Scripted ex retains its compatibility toggle.
@@ -2057,6 +2110,7 @@ impl Visual {
         }
         self.editor.take_visual();
         self.go_to_question();
+        self.restore_view();
     }
 
     /// Forget what belongs to the text that was here, because there is another now.
@@ -2104,7 +2158,12 @@ impl Visual {
 
     /// Do an operator up to a match. Measured: one after which the lines below move up takes the
     /// pattern off the message line too, but what is there about the end of the text stays.
-    fn operate_after_search(&mut self, op: Option<u8>, to: Pos, shape: Shape) -> Result<()> {
+    pub(crate) fn operate_after_search(
+        &mut self,
+        op: Option<u8>,
+        to: Pos,
+        shape: Shape,
+    ) -> Result<()> {
         let said = self.message.clone();
         let row = self.pos.row.min(to.row);
         let rows = (self.end(), self.tall(row));

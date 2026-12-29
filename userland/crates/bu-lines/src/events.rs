@@ -1,12 +1,14 @@
 //! Commands that run by themselves: :autocmd and :augroup, and with them :filetype. Vim's
 //! reference manual, autocmd.txt and filetype.txt.
 use super::{
-    kinds, names::matches, seen, settings::Scope, startup::Source, Editor, Input, Result, WRITE,
+    files, kinds, names::matches, recovery, seen, settings::Scope, startup::Source, Editor, Input,
+    Result, WRITE,
 };
 use std::{
+    ffi::OsString,
     fs,
     io::{self, Write},
-    os::unix::ffi::OsStrExt,
+    os::unix::ffi::{OsStrExt, OsStringExt},
     path::PathBuf,
 };
 
@@ -460,8 +462,10 @@ impl Editor {
         // Its ++ff and the like, and :finish, are those of the command that led here.
         let forced = std::mem::take(&mut self.forced);
         let ended = std::mem::take(&mut self.ended);
-        let note = self.take_note();
-        let mut result = Ok(());
+        let (here, frames) = (self.here.take(), std::mem::take(&mut self.frames));
+        let (script, trying) = (self.script, std::mem::take(&mut self.trying));
+        let (note, quiet, hushed) = (self.take_note(), self.quiet, self.hushed);
+        let mut result = self.say_pending(out);
         for auto in list {
             self.events.depth += 1;
             // Commands of an event lead to no other, if they do not say so.
@@ -480,13 +484,17 @@ impl Editor {
                     let mut nobody = io::empty();
                     let mut typed = Input::typed(&mut nobody);
                     let mut nothing = io::empty();
+                    self.script = match &auto.from {
+                        Some(file) => self.number_of_script(file),
+                        None => 0,
+                    };
                     let done = self.execute(command, &mut typed.within(&mut nothing), out);
+                    let done = done.and(self.say_pending(out));
                     let ended = std::mem::take(&mut self.ended) || self.quit;
-                    let done = done.and_then(|()| match ended || self.branches.is_empty() {
-                        true => Ok(()),
-                        false => Err(super::script::OPEN_IF),
-                    });
+                    let open = self.branches.last().map(super::script::Branch::missing);
+                    let done = done.and(open.filter(|_| !ended).map_or(Ok(()), Err));
                     self.branches.clear();
+                    self.trying = 0;
                     let done = match done {
                         Err(error) if !self.aborted => self.report(error, out),
                         done => done,
@@ -504,10 +512,11 @@ impl Editor {
         }
         self.reported = None;
         (self.forced, self.ended) = (forced, ended);
-        self.branches = branches;
+        (self.here, self.frames, self.branches) = (here, frames, branches);
+        (self.script, self.trying) = (script, trying);
         (self.events.file, self.events.about) = (before, about);
         self.events.number = number;
-        self.note = note;
+        (self.note, self.quiet, self.hushed) = (note, quiet, hushed);
         result
     }
 
@@ -603,15 +612,28 @@ impl Editor {
         Ok(())
     }
 
-    /// The files of the user's own folder that are there for some use.
-    pub(crate) fn own_files(&self, places: &[&str]) -> Vec<PathBuf> {
-        let home = std::env::var_os("HOME").filter(|home| !home.is_empty());
-        let Some(home) = home.filter(|_| !self.options.clean) else {
+    /// The folders of runtimepath.
+    pub(crate) fn runtime_folders(&self) -> Vec<PathBuf> {
+        if self.options.clean {
             return Vec::new();
-        };
-        let folder = PathBuf::from(home).join(".vim");
+        }
+        let folders = recovery::folders(self.value("runtimepath")).into_iter();
+        let whole = folders.map(|name| PathBuf::from(OsString::from_vec(files::expanded(&name))));
+        whole.filter(|folder| folder.is_absolute()).collect()
+    }
+    /// The files in the folders of runtimepath that are there for some use. Those of a place
+    /// that starts with after/ are in the folders with that name.
+    pub(crate) fn own_files(&self, places: &[&str]) -> Vec<PathBuf> {
         let mut found = Vec::new();
-        for place in places {
+        for (place, folder) in places
+            .iter()
+            .flat_map(|place| self.runtime_folders().into_iter().map(move |f| (place, f)))
+        {
+            let place = match (place.strip_prefix("after/"), folder.ends_with("after")) {
+                (Some(place), true) => place,
+                (None, false) => place,
+                _ => continue,
+            };
             match place.strip_suffix("/*.vim") {
                 Some(inner) => {
                     let entries = fs::read_dir(folder.join(inner)).into_iter().flatten();
@@ -633,6 +655,7 @@ impl Editor {
             let name = file.as_os_str().as_bytes();
             let starting = std::mem::replace(&mut self.starting, false);
             let result = self.source_own(name, &mut Input::typed(&mut nobody), out);
+            let result = result.and(self.say_pending(out));
             self.starting = starting;
             result?;
         }

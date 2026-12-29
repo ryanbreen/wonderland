@@ -2,6 +2,7 @@
 use crate::console::ESCAPE as ESCAPE_WAIT;
 use crate::edit::{word, Cut, Look, Result, Visual, ESCAPE, MAX_COUNT};
 use crate::motion::Pos;
+use crate::scripted::{COMMAND, PLUG, SCRIPT};
 use bu_bytes::ByteSlice;
 use bu_lines::{Editor, Typist, WindowCommand};
 use bu_screen::Key;
@@ -27,6 +28,7 @@ impl Visual {
         let before = self.look();
         let inserting = self.inserting;
         self.feed(key, out);
+        self.type_waiting(out);
         self.fire_mode(inserting, out);
         if self.typed && self.anchor.is_some() && matches!(self.message.first(), Some(b'/' | b'?'))
         {
@@ -197,6 +199,7 @@ impl Visual {
         let before = self.look();
         let inserting = self.inserting;
         self.settle(true, out);
+        self.type_waiting(out);
         self.fire_mode(inserting, out);
         self.settle_message(before);
     }
@@ -254,7 +257,10 @@ impl Visual {
             let skip = mapping.keys.starts_with(&bytes[..taken]);
             let silent = self.silent;
             self.silent |= mapping.silent;
-            self.expand(&mapping.keys, 1, mapping.again, skip, out);
+            let keys = self.keys_of(&mapping, out);
+            // A key that the expression itself typed is mapped where it can be.
+            let skip = skip && !mapping.expression;
+            self.expand(&keys, 1, mapping.again, skip, out);
             self.silent = silent;
             if !self.failed {
                 self.feed_all(rest.into_iter(), asked, out);
@@ -332,6 +338,7 @@ impl Visual {
                 }
             }
         }
+        self.end_command_key();
         self.expansion -= 1;
         self.literal = literal;
         if typed {
@@ -394,7 +401,7 @@ impl Visual {
         &mut self,
         run: impl FnOnce(&mut Editor) -> Result<()>,
     ) -> Result<()> {
-        self.number_window();
+        self.inform();
         let mut own = std::mem::take(self);
         let mut editor = std::mem::take(&mut own.editor);
         stay(&mut editor);
@@ -426,8 +433,31 @@ impl Visual {
         let Some(mapping) = self.editor.abbreviation(true, &name) else {
             return;
         };
-        self.prompt.erase(before.len() - letters);
-        self.prompt.insert(&mapping.keys);
+        let start = before.len() - letters;
+        let keys = self.keys_of(&mapping, &mut io::sink());
+        self.prompt.erase(start);
+        self.prompt.insert(&keys);
+    }
+
+    /// What a mapping or an abbreviation types. With <expr> that is the value of an expression.
+    pub(crate) fn keys_of(
+        &mut self,
+        mapping: &bu_lines::Mapping,
+        out: &mut dyn io::Write,
+    ) -> Vec<u8> {
+        if !mapping.expression {
+            return mapping.keys.clone();
+        }
+        self.note_count();
+        let mut keys = Vec::new();
+        let result = self.run_unseen(|editor| {
+            keys = editor.keys_of(mapping, out)?;
+            Ok(())
+        });
+        if let Err(error) = result {
+            self.complain(error);
+        }
+        keys
     }
 
     /// The cursor's place after a command moved to a line.
@@ -474,6 +504,9 @@ const SPECIAL: &[(Key, &[u8; 2])] = &[
     (Key::Function(10), b"k;"),
     (Key::Function(11), b"F1"),
     (Key::Function(12), b"F2"),
+    (PLUG, b"\xfdS"),
+    (SCRIPT, b"\xfdR"),
+    (COMMAND, b"\xfdC"),
 ];
 const PASTE: &[u8] = b"\x80PS";
 const PASTED: &[u8] = b"\x80PE";
