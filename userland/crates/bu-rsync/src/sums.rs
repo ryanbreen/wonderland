@@ -8,20 +8,31 @@ use bu_ntlm::Md4;
 /// ones as they grow. A byte counts as a number from -128 to 127.
 pub fn rolling(block: &[u8]) -> u32 {
     const MANY: usize = 64;
+    const WEIGHTS: [i16; MANY] = {
+        let mut weights = [0; MANY];
+        let mut i = 0;
+        while i < MANY {
+            weights[i] = (MANY - i) as i16;
+            i += 1;
+        }
+        weights
+    };
     let (mut low, mut high) = (0_u32, 0_u32);
-    // Of many bytes at once, the first one is in all of the sums that the high half adds.
-    let mut parts = block.chunks_exact(MANY);
-    for part in &mut parts {
-        let (mut sum, mut weighed) = (0_i32, 0_i32);
-        for (i, byte) in part.iter().enumerate() {
-            let n = i32::from(*byte as i8);
-            sum += n;
-            weighed += n * (MANY - i) as i32;
+    // Of many bytes at once, the first one is in all of the sums that the high half adds. No sum here can
+    // leave its type, and the compiler makes vectors only of those that wrap.
+    let (parts, rest) = block.as_chunks::<MANY>();
+    for part in parts {
+        let mut sum = 0_i16;
+        let mut weighed = 0_i32;
+        for (byte, weight) in std::iter::zip(part, &WEIGHTS) {
+            let n = i16::from(*byte as i8);
+            sum = sum.wrapping_add(n);
+            weighed = weighed.wrapping_add(i32::from(n.wrapping_mul(*weight)));
         }
         high = high.wrapping_add(low.wrapping_mul(MANY as u32)).wrapping_add(weighed as u32);
-        low = low.wrapping_add(sum as u32);
+        low = low.wrapping_add(i32::from(sum) as u32);
     }
-    for byte in parts.remainder() {
+    for byte in rest {
         low = low.wrapping_add(*byte as i8 as u32);
         high = high.wrapping_add(low);
     }

@@ -1029,6 +1029,7 @@ fn a_frame_in_parts() {
     for part in parts {
         let (mut packed, mut out) = (Vec::new(), Vec::new());
         stream.pack(part, &mut packed).unwrap();
+        stream.flush(&mut packed);
         whole.unpack(&packed, &mut out).unwrap();
         assert!(out == part);
         out.clear();

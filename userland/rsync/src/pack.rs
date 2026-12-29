@@ -93,6 +93,7 @@ impl Packer {
     /// Block N of the old file, whose bytes are DATA.
     pub fn block(&mut self, w: &mut Writer, n: usize, data: &[u8]) -> io::Result<()> {
         self.held = false;
+        self.flush(w);
         if self.is_plain() {
             w.int(!(n as i32));
             return Ok(());
@@ -108,6 +109,14 @@ impl Packer {
             }
         }
         Ok(())
+    }
+    /// The other side needs all bytes that are ahead of a block, or of the end.
+    fn flush(&mut self, w: &mut Writer) {
+        if let Kind::Zstd(stream) = &mut self.kind {
+            self.ready.clear();
+            stream.flush(&mut self.ready);
+            pieces(w, &self.ready);
+        }
     }
     fn end_run(&mut self, w: &mut Writer) {
         let Some((first, more)) = self.run.take() else { return };
@@ -125,6 +134,7 @@ impl Packer {
     }
     /// The end of the file.
     pub fn end(&mut self, w: &mut Writer) {
+        self.flush(w);
         self.end_run(w);
         if self.is_plain() { w.int(0) } else { w.byte(0) }
     }

@@ -239,16 +239,23 @@ impl Files {
     }
     fn compare(&self, protocol: i32, a: &File, b: &File) -> Ordering {
         let (above, below) = (a.has(mark::ROOTED), b.has(mark::ROOTED));
-        if a.dir == b.dir && above == below && protocol >= 29 {
-            let (one, two) = (self.base(a), self.base(b));
-            let (first, second) = (a.is_folder(), b.is_folder());
-            if self.dir(a).is_empty() && (one == b"." || two == b".") {
-                return (two == b".").cmp(&(one == b"."));
+        if above == below && protocol >= 29 {
+            let is_top = |file: &File| file.length == 1 && self.base(file) == b"." && self.dir(file).is_empty();
+            let tops = (is_top(a), is_top(b));
+            if tops.0 || tops.1 {
+                return tops.1.cmp(&tops.0);
             }
-            return first.cmp(&second).then_with(|| {
-                let shared = std::iter::zip(one, two).take_while(|(a, b)| a == b).count();
+            // The first parts of the two paths that differ, whether these are folders, and whether more follows.
+            let (one, two) = if a.dir == b.dir {
+                ((self.base(a), a.is_folder(), false), (self.base(b), b.is_folder(), false))
+            } else {
+                parted((self.dir(a), self.base(a), a.is_folder()), (self.dir(b), self.base(b), b.is_folder()))
+            };
+            return one.1.cmp(&two.1).then_with(|| {
+                let shared = std::iter::zip(one.0, two.0).take_while(|(a, b)| a == b).count();
+                // A folder compares as if a slash ended its name.
                 let end = |folder: bool| if folder { Some(&b'/') } else { None };
-                one.get(shared).or(end(first)).cmp(&two.get(shared).or(end(second)))
+                one.0.get(shared).or(end(one.1)).cmp(&two.0.get(shared).or(end(two.1))).then(one.2.cmp(&two.2))
             });
         }
         let (mut one, mut two) = (self.name(a), self.name(b));
@@ -383,6 +390,29 @@ impl Files {
     }
 }
 
+type Part<'a> = (&'a [u8], bool, bool);
+/// The first parts where two paths differ. Each path is a folder, the last part, and whether that is a folder.
+fn parted<'a>(a: (&'a [u8], &'a [u8], bool), b: (&'a [u8], &'a [u8], bool)) -> (Part<'a>, Part<'a>) {
+    let shared = std::iter::zip(a.0, b.0).take_while(|(a, b)| a == b).count();
+    let ends = |dir: &[u8]| dir.get(shared).is_none_or(|b| *b == b'/');
+    // They part behind all that is shared, or in the middle of a name.
+    let from = if shared == 0 {
+        0
+    } else if ends(a.0) && ends(b.0) {
+        shared + 1
+    } else {
+        a.0[..shared].iter().rposition(|b| *b == b'/').map_or(0, |n| n + 1)
+    };
+    let part = |(dir, base, folder): (&'a [u8], &'a [u8], bool)| match dir.get(from..) {
+        Some(rest) if !rest.is_empty() => {
+            let end = rest.iter().position(|b| *b == b'/').unwrap_or(rest.len());
+            (&rest[..end], true, true)
+        }
+        _ => (base, folder, false),
+    };
+    (part(a), part(b))
+}
+
 #[cfg(test)]
 mod tests {
     use super::{mark, Files};
@@ -397,12 +427,36 @@ mod tests {
         ] {
             files.add(&Entry { name: name.into(), mode, ..Entry::default() });
         }
-        files.sort(32);
+        files.sort(32, false);
         let names: Vec<String> = files
             .items
             .iter()
             .map(|file| String::from_utf8(files.name(file)).unwrap() + if file.has(mark::DOUBLE) { "=" } else { "" })
             .collect();
         assert_eq!(names.join(" "), ". e- m m= d.x d d/x d/b d/b/c e e/a");
+    }
+
+    /// The order of names that are kept in two parts is that of whole names.
+    #[test]
+    fn names_in_parts_have_the_same_order() {
+        let mut files = Files::new(1, 0, 0);
+        let mut seed = 7_usize;
+        let mut next = |n: usize| {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345) % (1 << 31);
+            (seed >> 12) % n
+        };
+        files.add(&Entry { name: b".".to_vec(), mode: 0o40755, ..Entry::default() });
+        for _ in 0..300 {
+            let parts: Vec<&str> = (0..=next(3)).map(|_| ["a", "a-", "ab", "a0", "b", ".", "b.c"][next(6)]).collect();
+            let mode = if next(2) == 0 { 0o40755 } else { 0o100644 };
+            files.add(&Entry { name: parts.join("/").into(), mode, ..Entry::default() });
+        }
+        for a in &files.items {
+            for b in &files.items {
+                let (one, two) = (files.name(a), files.name(b));
+                let whole = bu_rsync::list::order(32, (&one, a.is_folder()), (&two, b.is_folder()));
+                assert_eq!(files.compare(32, a, b), whole, "{} {}", one.escape_ascii(), two.escape_ascii());
+            }
+        }
     }
 }

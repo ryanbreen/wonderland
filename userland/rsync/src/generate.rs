@@ -138,6 +138,7 @@ pub struct Generator<'a> {
     /// Changes without data are told for things that did not change too.
     all: bool,
     names: bool,
+    bytes: Vec<u8>,
 }
 
 /// Receive all that the sender has into DEST. ASKED are the names that a client asked for.
@@ -255,6 +256,7 @@ fn generate<'a>(
         strong: Strong::new(a),
         asked_now: None,
         absent: false,
+        bytes: Vec::new(),
         later: BTreeSet::new(),
         near: None,
         changing: Default::default(),
@@ -497,6 +499,11 @@ impl Generator<'_> {
             Event::Again(index) if self.a.protocol < 30 => self.again.push(index),
             Event::Again(index) => self.ask_again(index)?,
             Event::Done => self.dones += 1,
+            Event::Many(events) => {
+                for event in events {
+                    self.event(event)?;
+                }
+            }
             Event::End(result) => {
                 if let Err(quit) = result {
                     return Err(quit);
@@ -1242,7 +1249,8 @@ impl Generator<'_> {
             return false;
         }
         if o.checksum {
-            let sum = self.place.tree_at(here, |entry| entry.open_read_nofollow()).and_then(|data| content_sum(self.a.list_sum, data));
+            let data = self.place.tree_at(here, |entry| entry.open_read_nofollow());
+            let sum = data.and_then(|data| content_sum(self.a.list_sum, data, file.size.max(0) as u64, &mut self.bytes));
             return sum.is_ok_and(|sum| Some(&sum[..]) == files.sum(file));
         }
         o.size_only || !o.ignore_times && self.place.same_time(file.time, file.nanos, look)

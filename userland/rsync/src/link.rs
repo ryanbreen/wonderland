@@ -1,7 +1,7 @@
 //! The two streams between the sides: a pipe or the like to another process, or a queue to a thread of
 //! this one. What goes out is put in frames, and what comes in is taken out of them.
 use crate::{
-    receive::Event,
+    receive::{Event, Post},
     say::{Quit, Say},
 };
 use bu_rsync::{
@@ -24,8 +24,10 @@ use std::{
 const STEP: Duration = Duration::from_millis(250);
 /// A frame ends when it has so many bytes, and one more piece can come on top of them.
 const FULL: usize = 28_000;
-/// So many bytes are written at once.
+/// So many bytes are read at once. A pipe holds as many.
 const BULK: usize = 1 << 16;
+/// So many bytes are written at once: less than a pipe holds, so that the two sides need not take turns.
+const PART: usize = 1 << 15;
 
 pub fn lock<T>(it: &Mutex<T>) -> MutexGuard<'_, T> {
     it.lock().unwrap_or_else(PoisonError::into_inner)
@@ -217,7 +219,7 @@ impl Out {
     }
     /// Send off what waits if it is much.
     pub fn bulk(&self) -> Result<(), Quit> {
-        if lock(&self.0.waiting).bytes.len() >= BULK { self.flush() } else { Ok(()) }
+        if lock(&self.0.waiting).bytes.len() >= PART { self.flush() } else { Ok(()) }
     }
     pub fn has_more_than(&self, n: usize) -> bool {
         lock(&self.0.waiting).bytes.len() > n
@@ -361,7 +363,7 @@ pub struct In {
     /// The messages that are not only a text, and what was said behind them.
     pub mail: Vec<(u8, Vec<u8>)>,
     /// Who hears at once that a file could not be sent. No data may come behind that message.
-    pub lost: Option<Sender<Event>>,
+    pub lost: Option<Post>,
 }
 impl In {
     pub fn new(from: From, timeout: u64, stop: Stop, say: Arc<Say>, role: &'static str) -> Self {
@@ -471,6 +473,9 @@ impl In {
             lock(&out.0.heard).0 = self.received;
             out.flush()?;
         }
+        if let Some(lost) = &self.lost {
+            let _ = lost.send();
+        }
         if !self.role.is_empty() {
             self.say.flush();
         }
@@ -565,7 +570,7 @@ impl In {
                 }
                 kind::NOT_SENT => {
                     if let (Some(tell), Ok(index)) = (&self.lost, <[u8; 4]>::try_from(&*bytes)) {
-                        let _ = tell.send(Event::Lost(i32::from_le_bytes(index)));
+                        let _ = tell.tell(Event::Lost(i32::from_le_bytes(index)));
                     }
                 }
                 kind::ERROR | kind::INFO | kind::WARNING | kind::SUCCESS | kind::DELETED => self.mail.push((kind, bytes)),

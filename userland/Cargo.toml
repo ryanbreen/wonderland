@@ -101,6 +101,9 @@ strip = "symbols"
 [profile.release.package.bu-prompt]
 opt-level = 3
 
+[profile.release.package.bu-rsync]
+opt-level = 3
+
 [profile.release.package.bu-shell]
 opt-level = 3
 
@@ -270,6 +273,10 @@ opt-level = 3
 strip = "symbols"
 
 [profile.release.package.gawk]
+opt-level = 3
+strip = "symbols"
+
+[profile.release.package.rsync]
 opt-level = 3
 strip = "symbols"
 

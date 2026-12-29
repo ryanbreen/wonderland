@@ -99,6 +99,7 @@ pub struct Source<'a> {
     error: u32,
     /// The folder that the names of --files-from begin at.
     pub base: Vec<u8>,
+    bytes: Vec<u8>,
 }
 
 /// Whether the target of a link at NAME leads out of what is copied. `..` is fine only at the beginning, and
@@ -132,18 +133,24 @@ pub fn absolute(path: &[u8]) -> Vec<u8> {
     }
     if out.is_empty() { b"/".to_vec() } else { out }
 }
-/// The sum of the content of a file for --checksum.
-pub fn content_sum(kind: Sum, mut file: impl Read) -> io::Result<Vec<u8>> {
+/// The sum of the content of a file for --checksum. BYTES is room for the parts of it, for all files.
+pub fn content_sum(kind: Sum, mut file: impl Read, size: u64, bytes: &mut Vec<u8>) -> io::Result<Vec<u8>> {
+    bytes.resize(1 << 17, 0);
+    let mut done = 0;
     let mut sum = Running::new(kind);
-    let mut bytes = vec![0; 1 << 16];
-    loop {
-        match file.read(&mut bytes) {
-            Ok(0) => return Ok(sum.finish()),
-            Ok(n) => sum.add(&bytes[..n]),
+    // Most files end where they should, which saves a call for each.
+    while done < size {
+        match file.read(bytes) {
+            Ok(0) => break,
+            Ok(n) => {
+                sum.add(&bytes[..n]);
+                done += n as u64;
+            }
             Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
             Err(e) => return Err(e),
         }
     }
+    Ok(sum.finish())
 }
 
 impl<'a> Source<'a> {
@@ -172,6 +179,7 @@ impl<'a> Source<'a> {
             last_end: 0,
             told_all: false,
             listed,
+            bytes: Vec::new(),
             error: 0,
             base: Vec::new(),
         }
@@ -622,7 +630,7 @@ impl<'a> Source<'a> {
         }
         let tree = &mut self.roots[usize::from(root)].tree;
         if o.checksum && e.kind() == list::FILE {
-            let sum = open(tree, name, o).and_then(|file| content_sum(a.list_sum, file));
+            let sum = open(tree, name, o).and_then(|file| content_sum(a.list_sum, file, e.size.max(0) as u64, &mut self.bytes));
             e.sum = sum.unwrap_or_default();
         }
         let named = self.parts && !o.numeric;

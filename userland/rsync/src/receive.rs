@@ -50,6 +50,42 @@ pub enum Event {
     Again(i32),
     Done,
     End(Result<(), Quit>),
+    Many(Vec<Event>),
+}
+/// The way to the generator. What only says that a file is there or not waits for the next ones, because each
+/// call would wake it up: until there are many, something else is told, or this side waits itself.
+#[derive(Clone)]
+pub struct Post {
+    to: Sender<Event>,
+    held: Arc<Mutex<Vec<Event>>>,
+}
+impl Post {
+    pub fn new(to: Sender<Event>) -> Self {
+        Self { to, held: Arc::default() }
+    }
+    pub fn send(&self) -> Result<(), Quit> {
+        let held = std::mem::take(&mut *lock(&self.held));
+        if held.is_empty() {
+            return Ok(());
+        }
+        self.now(Event::Many(held))
+    }
+    fn now(&self, event: Event) -> Result<(), Quit> {
+        // If nobody hears it, the generator has ended with an error of its own.
+        self.to.send(event).map_err(|_| Quit { code: 12, told: true, ..Quit::default() })
+    }
+    pub fn tell(&self, event: Event) -> Result<(), Quit> {
+        if !matches!(event, Event::Arrived(_) | Event::Lost(_)) {
+            self.send()?;
+            return self.now(event);
+        }
+        let many = {
+            let mut held = lock(&self.held);
+            held.push(event);
+            held.len() >= 64
+        };
+        if many { self.send() } else { Ok(()) }
+    }
 }
 
 pub struct Receiver<'a> {
@@ -58,7 +94,7 @@ pub struct Receiver<'a> {
     pub out: &'a Out,
     pub say: &'a Say,
     pub report: &'a Mutex<Option<Report>>,
-    pub tell: Sender<Event>,
+    pub tell: Post,
     /// Where the files go, once the generator has found that out.
     pub places: Queue<Place<'a>>,
     /// The names that the user asked for, if this side is the client.
@@ -134,7 +170,7 @@ impl<'a> Receiver<'a> {
             out,
             say,
             report,
-            tell,
+            tell: Post::new(tell),
             places,
             asked,
             place: None,
@@ -156,8 +192,7 @@ impl<'a> Receiver<'a> {
         })
     }
     fn tell(&self, event: Event) -> Result<(), Quit> {
-        // If nobody hears it, the generator has ended with an error of its own.
-        self.tell.send(event).map_err(|_| Quit { code: 12, told: true, ..Quit::default() })
+        self.tell.tell(event)
     }
     pub fn run(mut self, mut from: In) -> In {
         from.lost = Some(self.tell.clone());
@@ -696,8 +731,9 @@ impl<'a> Receiver<'a> {
             return Ok((sum, file.kind() | mode));
         }
         let now = target.file.metadata().map(Look::from).unwrap_or_default();
-        drop(target);
+        place.open = Some(target.file);
         place.set(&temp, file, extra, &now, mode, true, Some(Some(&here)));
+        place.open = None;
         let mut arrived = true;
         if !in_place {
             arrived = if o.delay { place.delay(&temp, &here) } else { place.arrive(&temp, &here) };

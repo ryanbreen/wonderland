@@ -254,7 +254,7 @@ const START: Lanes = [P32_3, P1, P2, P3, P4, P32_2, P5, P32_1];
 
 /// XXH3 and XXH128 of data that comes in parts, with the seed 0.
 pub struct Xxh3 {
-    key: Key,
+    key: &'static Key,
     acc: Lanes,
     n: u64,
     /// The 64 bytes ahead of the block that waits, and its HELD bytes.
@@ -263,7 +263,8 @@ pub struct Xxh3 {
 }
 impl Default for Xxh3 {
     fn default() -> Self {
-        Self { key: Key::new(0), acc: START, n: 0, held: Box::new([0; 64 + BLOCK]), waiting: 0 }
+        static PLAIN: std::sync::LazyLock<Key> = std::sync::LazyLock::new(|| Key::new(0));
+        Self { key: &PLAIN, acc: START, n: 0, held: Box::new([0; 64 + BLOCK]), waiting: 0 }
     }
 }
 impl Xxh3 {

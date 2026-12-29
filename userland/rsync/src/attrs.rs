@@ -7,8 +7,12 @@ use bu_rsync::{
 use std::{
     fs::{File, Metadata},
     io,
-    os::{fd::AsRawFd, unix::fs::MetadataExt},
+    os::{
+        fd::AsRawFd,
+        unix::{ffi::OsStringExt, fs::MetadataExt},
+    },
     path::{Path, PathBuf},
+    sync::LazyLock,
 };
 
 /// The status of a file.
@@ -108,9 +112,11 @@ impl From<Metadata> for Look {
 /// A path for the calls that take only a path. It begins at the open folder DIR where the system can say
 /// that, so that nobody can lead it elsewhere, and is FULL otherwise.
 pub fn reach(dir: &File, base: &[u8], full: impl FnOnce() -> Vec<u8>) -> PathBuf {
-    let held = PathBuf::from(format!("/proc/self/fd/{}", dir.as_raw_fd()));
-    if cfg!(target_os = "linux") && held.exists() {
-        return held.join(bu_sys::os_str(base));
+    static CAN: LazyLock<bool> = LazyLock::new(|| cfg!(target_os = "linux") && Path::new("/proc/self/fd").exists());
+    if *CAN {
+        let mut held = format!("/proc/self/fd/{}/", dir.as_raw_fd()).into_bytes();
+        held.extend_from_slice(base);
+        return PathBuf::from(std::ffi::OsString::from_vec(held));
     }
     PathBuf::from(bu_sys::os_str(&full()))
 }

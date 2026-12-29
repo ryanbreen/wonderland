@@ -16,6 +16,7 @@ use std::{
     collections::{HashMap, HashSet},
     fs,
     io::{self, ErrorKind},
+    os::{fd::AsRawFd, unix::fs::PermissionsExt},
     path::PathBuf,
     sync::{Arc, Mutex},
 };
@@ -54,6 +55,10 @@ pub struct Place<'a> {
     known: Arc<Mutex<HashMap<Vec<u8>, Vec<u8>>>>,
     /// The sums of those that the sender was asked for. It is asked only once for each.
     asked: HashSet<Vec<u8>>,
+    /// The new file that `set` works on, if it is open. That is quicker than by its name.
+    pub open: Option<fs::File>,
+    /// For the names of temporary files.
+    random: Vec<u8>,
 }
 impl<'a> Place<'a> {
     pub fn new(o: &'a Options, say: &'a Say, mut tree: Tree, role: &'static str, single: Option<Vec<u8>>) -> Self {
@@ -66,7 +71,7 @@ impl<'a> Place<'a> {
         for dir in &o.others {
             tree.also(bare(dir));
         }
-        Self { o, say, tree, role, root, groups: groups(), umask, denied: (None, 0), single, backups: Vec::new(), made: false, known: Arc::default(), asked: HashSet::new() }
+        Self { o, say, tree, role, root, groups: groups(), umask, denied: (None, 0), single, backups: Vec::new(), made: false, known: Arc::default(), asked: HashSet::new(), open: None, random: Vec::new() }
     }
     /// The same for another thread.
     pub fn again(&self, role: &'static str) -> io::Result<Self> {
@@ -84,6 +89,8 @@ impl<'a> Place<'a> {
             made: self.made,
             known: self.known.clone(),
             asked: HashSet::new(),
+            open: None,
+            random: Vec::new(),
         })
     }
     /// Whether this user may do anything with any file.
@@ -364,7 +371,11 @@ impl<'a> Place<'a> {
         // The mask of an ACL can have changed the mode.
         let masked = o.acls && extra.attrs.access.is_some();
         if !file.is_link() && (masked || mode != look.mode & 0o7777) {
-            if let Err(e) = self.tree_at(name, |entry| bu_sys::Found::named(entry)?.set_mode(mode)) {
+            let result = match &self.open {
+                Some(file) => file.set_permissions(PermissionsExt::from_mode(mode)),
+                None => self.tree_at(name, |entry| bu_sys::Found::named(entry)?.set_mode(mode)),
+            };
+            if let Err(e) = result {
                 self.failed("failed to set permissions on", name, &e);
                 return false;
             }
@@ -385,7 +396,11 @@ impl<'a> Place<'a> {
         }
         let atime = if self.o.atimes > 0 && !file.is_folder() { (extra.atime, 0) } else { OMIT };
         let time = if self.keeps_time(file) { (file.time, i64::from(file.nanos)) } else { OMIT };
-        match self.tree_at(name, |entry| entry.set_times(atime, time)) {
+        let result = match &self.open {
+            Some(file) => bu_sys::datetime::set_fd_times(file.as_raw_fd(), atime, time),
+            None => self.tree_at(name, |entry| entry.set_times(atime, time)),
+        };
+        match result {
             Ok(()) => true,
             // Some file systems cannot do that for a link.
             Err(e) if file.is_link() && matches!(e.kind(), ErrorKind::Unsupported) => true,
@@ -490,8 +505,11 @@ impl<'a> Place<'a> {
             if dir.is_empty() { file } else { [&dir[..], b"/", &file].concat() }
         };
         for _ in 0..100 {
-            let mut random = [0; RANDOM];
-            let _ = bu_sys::random_bytes(&mut random);
+            if self.random.len() < RANDOM {
+                self.random.resize(RANDOM * 32, 0);
+                let _ = bu_sys::random_bytes(&mut self.random);
+            }
+            let mut random = self.random.split_off(self.random.len() - RANDOM);
             random.iter_mut().for_each(|b| *b = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"[usize::from(*b) % 62]);
             let new = shape(&random);
             match make(self, &new) {
@@ -504,7 +522,10 @@ impl<'a> Place<'a> {
     }
     pub fn rename(&mut self, from: &[u8], to: &[u8]) -> io::Result<()> {
         let (dir, base) = Tree::split(from);
-        // The two folders can be the same one, so the first is held apart.
+        if dir == Tree::split(to).0 {
+            let parent = Some(self.tree.folder(dir)?);
+            return Entry { parent, name: path(base) }.rename(&Entry { parent, name: path(Tree::split(to).1) });
+        }
         let first = if dir.is_empty() { self.tree.top().try_clone()? } else { self.tree.folder(dir)?.try_clone()? };
         let from = Entry { parent: Some(&first), name: path(base) };
         self.tree.at(to, |to| from.rename(&to))
