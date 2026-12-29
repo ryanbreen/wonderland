@@ -4,7 +4,7 @@
 
 Show the system calls and the signals of a program.
 
-Compared with **strace 6.13**, the version in Debian 13, in all of its [80 test cases](../../userland/strace/suite).
+Compared with **strace 6.13**, the version in Debian 13, in all of its [86 test cases](../../userland/strace/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
@@ -251,7 +251,7 @@ With `-yy`, the addresses of a socket are those of the network where strace itse
 
 A list in a call ends with ... after 1048576 elements, and in a line of more than 64 MB, also with `-v`. Netlink errors inside of errors are shown to a depth of 32, and then in hexadecimal.
 
-Some things are not as in the original on purpose. `-e` read and `-e` write show no more than the call had room for, where the original goes on into the memory behind it, and an empty part of a vector does not end what they show. A UDP socket is shown with the peer that it has now, and not with its first one. `-c` counts calls whose numbers have no names, as `syscall_0x1f4`. After 4096 different ones the others are counted together, as `syscall_0xffffffff`. With `--seccomp-bpf`, the signals of `-e` inject reach the program at the end of the call.
+Some things are not as in the original on purpose. `-e` read and `-e` write show no more than the call had room for, where the original goes on into the memory behind it, and an empty part of a vector does not end what they show. A UDP socket is shown with the peer that it has now, and not with its first one. `-c` counts calls whose numbers have no names, as `syscall_0x1f4`. After 4096 different ones the others are counted together, as `syscall_0xffffffff`. With `--seccomp-bpf`, the signals of `-e` inject reach the program at the end of the call. With `-D`, a command that `-o` names is a child of strace and not of the program, which would wait for it.
 
 strace says once that the trace cannot be written, and then lets the program run on. Its status is 1. The original says it for each write, and its status is that of the program.
 

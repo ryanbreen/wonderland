@@ -243,7 +243,8 @@ Some things are not as in the original on purpose. \-e read and \-e write show n
 where the original goes on into the memory behind it, and an empty part of a vector does not end what they show. A UDP
 socket is shown with the peer that it has now, and not with its first one. \-c counts calls whose numbers have no
 names, as syscall_0x1f4. After 4096 different ones the others are counted together, as syscall_0xffffffff.
-With \-\-seccomp\-bpf, the signals of \-e inject reach the program at the end of the call.
+With \-\-seccomp\-bpf, the signals of \-e inject reach the program at the end of the call. With \-D, a command that
+\-o names is a child of strace and not of the program, which would wait for it.
 .PP
 strace says once that the trace cannot be written, and then lets the program run on. Its status is 1.
 The original says it for each write, and its status is that of the program.
