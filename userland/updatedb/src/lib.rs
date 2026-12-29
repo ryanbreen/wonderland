@@ -297,6 +297,13 @@ fn run(p: Parsed) -> Result<(), Failure> {
         .filter(|name| !name.is_empty())
         .collect();
     names.sort_unstable();
+    // Debian's package makes the folder. FreeBSD has none until somebody does.
+    if cfg!(target_os = "freebsd") && output.is_none() {
+        if let Some(folder) = dest.parent().filter(|folder| !folder.exists()) {
+            fs::create_dir(folder).map_err(failed)?;
+            fs::set_permissions(folder, fs::Permissions::from_mode(0o755)).map_err(failed)?;
+        }
+    }
     store(&dest, &names, format).map_err(|e| {
         Failure::Said(
             format!("{}: {}", dest.display(), bu_diag::file_error(&e)),

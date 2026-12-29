@@ -109,7 +109,7 @@ fn allowed(uid: u32, name: &OsStr) -> io::Result<()> {
             "You ({who}) are not allowed to use this program (crontab)\nSee crontab(1) for more information"
         ))
     };
-    for (path, permit) in [("/etc/cron.allow", true), ("/etc/cron.deny", false)] {
+    for (path, permit) in [(spool::ALLOW, true), (spool::DENY, false)] {
         match fs::read(path) {
             Ok(bytes) => {
                 return if bytes

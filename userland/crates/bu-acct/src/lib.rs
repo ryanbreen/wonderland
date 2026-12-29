@@ -15,7 +15,17 @@ pub const RECORD: usize = 64;
 /// Ticks per second in version 3 records.
 pub const AHZ: f64 = 100.0;
 /// Where the readers look when no file is named.
-pub const DEFAULT_FILE: &str = "/var/log/account/pacct";
+pub const DEFAULT_FILE: &str =
+    if cfg!(target_os = "freebsd") { "/var/account/acct" } else { "/var/log/account/pacct" };
+
+/// A help text, with FreeBSD's names of the files there.
+pub fn help(text: &str) -> String {
+    if cfg!(target_os = "freebsd") {
+        text.replace("/var/log/account/pacct", DEFAULT_FILE)
+    } else {
+        text.into()
+    }
+}
 
 pub const AFORK: u8 = 0x01;
 pub const ASU: u8 = 0x02;
@@ -42,6 +52,25 @@ pub const APPLE_RECORD: usize = 40;
 pub fn is_apple(record: &[u8]) -> bool {
     let version_3 = |r: &[u8]| r[1] & !BYTEORDER == 3 && r[0] & 0xc0 == 0;
     cfg!(target_os = "macos") && record.len() > 1 && !version_3(record)
+}
+
+/// The size of a record that FreeBSD writes, from a file of its kernel: the fields of struct
+/// acctv3 in acct(5) there, with 4 bytes of padding after the terminal and 7 at the end.
+pub const FREEBSD_RECORD: usize = 80;
+
+/// Whether a record is one of FreeBSD's. It says its own length twice, at places where version 3
+/// has a terminal and the command's name, and begins with a zero. Only FreeBSD reads them.
+pub fn is_freebsd(record: &[u8]) -> bool {
+    let length = (FREEBSD_RECORD as u16).to_ne_bytes();
+    begins_freebsd(record) && record.get(68..70) == Some(&length[..])
+}
+
+/// Whether the first bytes are those of one: a reader that takes no more than a record at a time
+/// learns from them that it is longer than version 3. As a terminal of version 3, whose major
+/// number would be 0, no host has them.
+pub fn begins_freebsd(record: &[u8]) -> bool {
+    let length = (FREEBSD_RECORD as u16).to_ne_bytes();
+    cfg!(target_os = "freebsd") && record.starts_with(&[0, 3, length[0], length[1]])
 }
 
 /// One record, its comp_t fields expanded.
@@ -179,6 +208,44 @@ impl Record {
         Self { tty, hz: HZ, utime, stime, etime, mem: u16_at(28).into(), io: comp_t(u16_at(30)), ..record }
     }
 
+    /// Decode a record of FreeBSD, with the version 3 record that says the same in `raw`. Its times
+    /// are microseconds, and it has no process IDs, exit status, or faults.
+    pub fn from_freebsd(a: &[u8; FREEBSD_RECORD]) -> Record {
+        let u32_at = |at: usize| u32::from_ne_bytes([a[at], a[at + 1], a[at + 2], a[at + 3]]);
+        let float = |at: usize| f32::from_bits(u32_at(at)).max(0.0);
+        let whole = |at: usize| float(at).round() as u64;
+        const HZ: f64 = 1e6;
+        let ticks = |at: usize| (f64::from(float(at)) * AHZ / HZ).round() as u64;
+        // dev_t is -1 for a process without a terminal.
+        let tty = match u64::from_ne_bytes(std::array::from_fn(|i| a[56 + i])) {
+            u64::MAX => (0, 0),
+            device => {
+                let (major, minor) = split(device);
+                (major as u32, minor as u32)
+            }
+        };
+        // The bits that version 3 has too. FreeBSD sets one more in each record.
+        let flag = a[72] & 0x1f;
+        let mut raw = [0; RECORD];
+        raw[0] = flag;
+        raw[1] = 3 | if cfg!(target_endian = "big") { BYTEORDER } else { 0 };
+        if tty.0 < 0x100 && tty.1 < 0x100 {
+            raw[2..4].copy_from_slice(&((tty.0 << 8 | tty.1) as u16).to_ne_bytes());
+        }
+        raw[8..12].copy_from_slice(&a[40..44]);
+        raw[12..16].copy_from_slice(&a[44..48]);
+        // The low half of a time_t, which holds until 2106.
+        let start = i64::from_ne_bytes(std::array::from_fn(|i| a[32 + i]));
+        raw[24..28].copy_from_slice(&u32::try_from(start).unwrap_or(0).to_ne_bytes());
+        raw[28..32].copy_from_slice(&(ticks(28) as f32).to_ne_bytes());
+        for (at, value) in [(32, ticks(20)), (34, ticks(24)), (36, whole(48)), (38, whole(52))] {
+            raw[at..at + 2].copy_from_slice(&packed(value).to_ne_bytes());
+        }
+        raw[48..64].copy_from_slice(&a[4..20]);
+        let record = Self::parse(&raw);
+        Self { tty, hz: HZ, utime: whole(20), stime: whole(24), etime: float(28), mem: whole(48), io: whole(52), ..record }
+    }
+
     /// The five flag columns, `SFCDX`, a space for each flag not set.
     pub fn flags(&self) -> String {
         LETTERS
@@ -240,6 +307,10 @@ pub fn records(data: &[u8]) -> (Vec<Record>, bool) {
     if is_apple(data) {
         let (chunks, rest) = data.as_chunks();
         return (chunks.iter().map(Record::from_apple).collect(), !rest.is_empty());
+    }
+    if is_freebsd(data) {
+        let (chunks, rest) = data.as_chunks();
+        return (chunks.iter().map(Record::from_freebsd).collect(), !rest.is_empty());
     }
     let chunks = data.chunks_exact(RECORD);
     let partial = !chunks.remainder().is_empty();
@@ -313,7 +384,15 @@ impl Terminals {
         if (136..144).contains(&major) {
             return format!("pts/{}", (major - 136) * 256 + minor).into_bytes();
         }
-        let devices = self.devices.get_or_insert_with(|| scan(Path::new("/dev")));
+        let devices = self.devices.get_or_insert_with(|| {
+            let mut found = scan(Path::new("/dev"));
+            // FreeBSD's pseudo-terminals have no major number of their own.
+            if cfg!(target_os = "freebsd") {
+                let pts = scan(Path::new("/dev/pts")).into_iter();
+                found.extend(pts.map(|(major, minor, name)| (major, minor, [b"pts/", &name[..]].concat())));
+            }
+            found
+        });
         match devices.iter().find(|(a, b, _)| (*a, *b) == (major, minor)) {
             Some((_, _, name)) => name.clone(),
             None => format!("[{major},{minor}]").into_bytes(),

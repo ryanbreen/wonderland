@@ -62,6 +62,21 @@ pub(crate) fn named(name: &CStr) -> io::Result<Vec<u8>> {
     read(&mib(name)?)
 }
 
+/// The routes of one family, as the messages of route(4). The kernel gives them to any user.
+pub fn route_table(six: bool) -> io::Result<Vec<u8>> {
+    const CTL_NET: i32 = 4;
+    const PF_ROUTE: i32 = 17;
+    const NET_RT_DUMP: i32 = 1;
+    let family = if six { 28 } else { 2 };
+    read(&[CTL_NET, PF_ROUTE, 0, family, NET_RT_DUMP, 0])
+}
+
+/// The counters of a protocol of the network, whole.
+pub fn network_counters(name: &str) -> io::Result<Vec<u8>> {
+    let name = std::ffi::CString::new(name)?;
+    named(&name)
+}
+
 /// An unsigned integer variable of 4 or 8 bytes.
 pub(crate) fn number(name: &CStr) -> io::Result<u64> {
     let value = named(name)?;

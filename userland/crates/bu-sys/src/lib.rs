@@ -73,6 +73,8 @@ mod signal_text;
 pub mod swap;
 #[cfg(target_os = "freebsd")]
 mod sysctl;
+#[cfg(target_os = "freebsd")]
+pub use sysctl::{network_counters, route_table};
 pub mod sysinfo;
 pub mod trace;
 pub mod tracer;
