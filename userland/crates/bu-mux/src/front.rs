@@ -73,44 +73,75 @@ pub fn size() -> [u32; 4] {
 
 /// The terminal while it is the server's.
 pub struct Lent {
-    /// The server reads and writes it itself, and sets its modes first. These are the ones before that.
-    direct: bool,
-    first: Option<Termios>,
     make_raw: fn(&mut Termios),
-    /// What it was before.
+    /// How the terminal was when the client began. That is read once, before anything changes it, and never again.
     before: Option<Termios>,
-    /// The server draws on it, and has not put it right again.
-    is_drawn: bool,
+    /// The server has said that it reads and writes the terminal itself, and sets its modes.
+    direct: bool,
+    /// The terminal is not as it was.
+    is_taken: bool,
     /// The client has a session, and waits for some signals.
     pub attached: bool,
 }
 
+fn set_modes(modes: &Termios) { let _ = bu_sys::set_terminal_attributes(io::stdin().as_fd(), TCSANOW, modes); }
+
 impl Lent {
-    pub fn new(make_raw: fn(&mut Termios)) -> Self { Self { direct: false, first: None, make_raw, before: None, is_drawn: false, attached: false } }
-
-    pub fn raw(&mut self) {
-        self.is_drawn = true;
-        if self.first.is_some() { self.before = self.first.take(); }
-        if self.before.is_some() { return; }
-        let stdin = io::stdin();
-        let Ok(before) = bu_sys::terminal_attributes(stdin.as_fd()) else { return };
-        let mut raw = before;
-        (self.make_raw)(&mut raw);
-        let _ = bu_sys::set_terminal_attributes(stdin.as_fd(), TCSANOW, &raw);
-        self.before = Some(before);
+    pub fn new(make_raw: fn(&mut Termios)) -> Self {
+        Self { make_raw, before: bu_sys::terminal_attributes(io::stdin().as_fd()).ok(), direct: false, is_taken: false, attached: false }
     }
 
-    /// The server has put the terminal right, and gives it back.
-    pub fn returned(&mut self) {
-        self.is_drawn = false;
-        self.give_back();
+    /// How the terminal was before.
+    pub fn before(&self) -> Option<Termios> { self.before }
+
+    /// The server says that it has the terminal.
+    pub fn is_direct(&mut self) { self.direct = true; }
+
+    fn set_raw(&mut self) {
+        let Some(mut modes) = self.before else { return };
+        self.is_taken = true;
+        (self.make_raw)(&mut modes);
+        set_modes(&modes);
     }
 
+    /// The terminal is the server's now. One that has it itself sets the modes too.
+    fn take(&mut self) { if self.direct { self.is_taken = true; } else { self.set_raw(); } }
+
+    /// The server gives the terminal back, and has put right what is on it.
+    pub fn returned(&mut self, stream: &UnixStream) {
+        let Some(before) = self.before.filter(|_| std::mem::take(&mut self.is_taken)) else { return };
+        set_modes(&before);
+        if self.direct { let _ = wire::send(stream, Kind::Returned, b""); }
+    }
+
+    /// The client reads single keys itself for a time.
+    pub fn read_keys(&mut self, stream: &UnixStream) {
+        if self.is_taken { return; }
+        if self.direct { let _ = wire::send(stream, Kind::Returned, b"-"); }
+        self.set_raw();
+    }
+
+    /// The client is back, and the server can go on.
+    pub fn go_on(&mut self, stream: &UnixStream) {
+        self.take();
+        // When the server is gone, reading finds that out.
+        let _ = wire::send(stream, Kind::Size, &numbers(size()));
+        let _ = wire::send(stream, Kind::Back, b"");
+    }
+
+    /// Put the terminal right when the server cannot.
     pub fn give_back(&mut self) {
-        if std::mem::take(&mut self.is_drawn) { let _ = write_out(RESET); }
-        if let Some(before) = self.before.take() { let _ = bu_sys::set_terminal_attributes(io::stdin().as_fd(), TCSANOW, &before); }
+        let Some(before) = self.before.filter(|_| std::mem::take(&mut self.is_taken)) else { return };
+        set_modes(&before);
+        // A terminal can take its time, and from now on a signal ends this at once.
+        for signal in SIGNALS { let _ = signal::sigaction(signal.number(), Some(&Sigaction::default_action()), None); }
+        let _ = SignalSet::default().restore();
+        let _ = write_out(RESET);
     }
 }
+
+/// While a client has a session, none of these ends it before the terminal is right again.
+const SIGNALS: [Signal; 6] = [Signal::WINCH, Signal::TERM, Signal::HUP, Signal::INT, Signal::QUIT, Signal::TSTP];
 
 impl Drop for Lent {
     fn drop(&mut self) { self.give_back(); }
@@ -138,35 +169,26 @@ pub fn meet(stream: &UnixStream, greeting: &str) -> io::Result<Option<Frames>> {
     }
 }
 
-
-/// The terminal, opened once more so that others who have it do not notice how the server reads it, and how it is now.
-/// There is none if input and output are not the same terminal, or if this user may not open it.
-fn own_terminal() -> Option<(fs::File, Termios)> {
+/// The terminal, opened once more so that others who have it do not notice how the server reads it. There is none if input
+/// and output are not the same terminal, or if this user may not open it.
+fn own_terminal() -> Option<fs::File> {
     let about = |fd: BorrowedFd| Some(fs::File::from(fd.try_clone_to_owned().ok()?).metadata().ok()?.rdev());
     let (input, output) = (io::stdin(), io::stdout());
     if !input.is_terminal() || !output.is_terminal() { return None; }
     let device = about(input.as_fd())?;
     let path = Path::new("/dev").join(bu_sys::identity::session::terminal_name(0)?);
     let file = fs::File::options().read(true).write(true).custom_flags(bu_sys::terminal::O_NOCTTY | bu_sys::OpenFlags::NONBLOCK as i32).open(path).ok()?;
-    if about(output.as_fd())? != device || file.metadata().ok()?.rdev() != device { return None; }
-    Some((file, bu_sys::terminal_attributes(input.as_fd()).ok()?))
+    (about(output.as_fd())? == device && file.metadata().ok()?.rdev() == device).then_some(file)
 }
 
 /// Say what is wanted, and give the terminal to a server of the same user. Between two users the client stays in the
-/// middle: whoever has a terminal can read it later too, and can type on it.
-pub fn greet(stream: &UnixStream, hello: &[u8], make_raw: fn(&mut Termios)) -> io::Result<Lent> {
-    let mut lent = Lent::new(make_raw);
+/// middle: whoever has a terminal can read it later too, and can type on it. Whether the server takes it, only the server says.
+pub fn greet(stream: &UnixStream, hello: &[u8]) -> io::Result<()> {
     let own = bu_sys::user_ids();
     let is_own = own.0 == own.1 && bu_sys::socket::peer_user(stream.as_fd()).is_ok_and(|user| user == own.0);
-    let mut bytes = &wire::frame(Kind::Hello, hello)[..];
-    if let Some((file, before)) = is_own.then(own_terminal).flatten() {
-        if bu_sys::passing::send_file(stream, bytes[0], file.as_fd()).is_ok() {
-            bytes = &bytes[1..];
-            (lent.direct, lent.first) = (true, Some(before));
-        }
-    }
-    (&*stream).write_all(bytes)?;
-    Ok(lent)
+    let bytes = wire::frame(Kind::Hello, hello);
+    let given = is_own.then(own_terminal).flatten().is_some_and(|file| bu_sys::passing::send_file(stream, bytes[0], file.as_fd()).is_ok());
+    (&*stream).write_all(&bytes[usize::from(given)..])
 }
 
 /// What a program does with its server's words that are its own.
@@ -174,6 +196,8 @@ pub trait Front {
     /// The last words of a client whose server is gone, and of one that a signal ends.
     const LOST: &'static [u8];
     const ENDED: &'static [u8];
+    /// Whether an interrupt that another process sends ends the client. A key never is one.
+    const IS_INTERRUPTED: bool;
     /// How the server wants the terminal.
     fn make_raw(modes: &mut Termios);
     /// Whether the server is the user's own. The parent of the client hears nothing from another one.
@@ -193,10 +217,9 @@ pub fn lend<F: Front>(own: &mut F, stream: &UnixStream, mut frames: Frames, mut 
     let mut events = Vec::new();
     let mut welcome = SignalSet::default();
     let mut resized = 0;
-    let mut watches = false;
-    let mut stopped_by = [0; 2];
+    let mut stopped_by = 0;
     let mut shown = 0;
-    const ENDS: [i32; 2] = [signal::SIGTERM, signal::SIGHUP];
+    let ends = || handlers::caught(signal::SIGTERM) + handlers::caught(signal::SIGHUP) + if F::IS_INTERRUPTED { handlers::caught(signal::SIGINT) } else { 0 };
     // A signal ends this client, and the server was asked to leave the terminal by then.
     let mut ends_at = None::<Instant>;
     'talk: loop {
@@ -209,33 +232,35 @@ pub fn lend<F: Front>(own: &mut F, stream: &UnixStream, mut frames: Frames, mut 
                     shown += body.len() as u32;
                     if shown as usize >= crate::peer::AHEAD { tell(Kind::Shown, &std::mem::take(&mut shown).to_le_bytes()); }
                 }
+                Kind::Direct => {
+                    lent.is_direct();
+                    lent.take();
+                }
                 Kind::Attach => {
-                    lent.attached = true;
-                    if io::stdin().is_terminal() { lent.raw(); }
-                    for signal in [Signal::WINCH, Signal::TERM, Signal::HUP] {
-                        welcome.insert(signal);
-                        signal::sigaction(signal.number(), Some(&Sigaction::counted()), None)?;
+                    // The signals come first, so that whatever ends the client finds the terminal as it was.
+                    if !std::mem::replace(&mut lent.attached, true) {
+                        for signal in SIGNALS {
+                            welcome.insert(signal);
+                            signal::sigaction(signal.number(), Some(&Sigaction::counted()), None)?;
+                        }
+                        welcome.block()?;
+                        (resized, stopped_by) = (handlers::caught(signal::SIGWINCH), ends());
+                        if !lent.direct { poller.add(io::stdin().as_fd(), INPUT, Interest::Read)?; }
                     }
-                    welcome.block()?;
-                    resized = handlers::caught(signal::SIGWINCH);
-                    stopped_by = ENDS.map(handlers::caught);
-                    if !watches && !lent.direct { poller.add(io::stdin().as_fd(), INPUT, Interest::Read)?; }
-                    watches = true;
+                    lent.take();
                     tell(Kind::Size, &numbers(size()));
                 }
                 Kind::Stop => {
-                    lent.returned();
+                    lent.returned(stream);
                     signal::kill(std::process::id() as i32, signal::SIGSTOP)?;
-                    lent.raw();
-                    tell(Kind::Size, &numbers(size()));
-                    tell(Kind::Back, b"");
+                    lent.go_on(stream);
                 }
                 Kind::HangUp => if own.is_own() {
                     let parent = bu_sys::shell::parent_id();
                     if parent > 1 { signal::kill(parent as i32, signal::SIGHUP)?; }
                 }
                 Kind::Exit => {
-                    lent.returned();
+                    lent.returned(stream);
                     if ends_at.is_some() { break 'talk; }
                     let mut fields = Taken(&body);
                     let status = fields.number().unwrap_or(1);
@@ -254,7 +279,7 @@ pub fn lend<F: Front>(own: &mut F, stream: &UnixStream, mut frames: Frames, mut 
                 resized = now;
                 tell(Kind::Size, &numbers(size()));
             }
-            if ends_at.is_none() && ENDS.map(handlers::caught) != stopped_by {
+            if ends_at.is_none() && ends() != stopped_by {
                 ends_at = Some(Instant::now());
                 if lent.direct {
                     tell(Kind::DataEnd, b"");

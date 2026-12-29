@@ -77,6 +77,8 @@ pub fn run(listener: UnixListener, path: &Path, files: Vec<String>, stays: bool)
         server.ring();
     }
     server.save_history();
+    // Whoever is still here could not put its terminal right, and nobody is left later who can.
+    for (_, client) in std::mem::take(&mut server.clients) { client.peer.close(&mut server.poller); }
     log!("the server ends");
     Ok(())
 }
@@ -280,6 +282,7 @@ impl Server {
                     if let [w, h, xpixel, ypixel] = size[..] { self.client_resized(id, (w, h), (xpixel, ypixel)); }
                 }
                 Kind::Shown => client.peer.shown(&body),
+                Kind::Returned => client.peer.returned(&body),
                 Kind::Data => self.input_data(id, &body, false),
                 Kind::DataEnd => {
                     if client.input.is_some() { self.input_data(id, &body, true); } else if client.session.is_some() { self.end_client(id, "[lost tty]"); }
@@ -309,6 +312,7 @@ impl Server {
         }
         let words: Option<Vec<_>> = (0..fields.number()?).map(|_| fields.text().map(crate::command::Arg::Text)).collect();
         let words = words?;
+        let (before, quiet) = (fields.modes(), fields.modes());
         let count = self.counted();
         // Only the user, root, and those whom `server-access` added may come in, whoever can open the socket.
         let uid = self.clients.get(&id)?.uid;
@@ -317,6 +321,7 @@ impl Server {
         let has = |flag: u32| flags & flag != 0;
         let client = self.clients.get_mut(&id)?;
         client.greeted = true;
+        client.peer.terminal_was(before, quiet.map(|quiet| (quiet, crate::front_control::STRING_END)));
         if writes.is_none() {
             if flags & front::CONTROL != 0 { client.control = Some(Box::default()); }
             self.turn_away(id);

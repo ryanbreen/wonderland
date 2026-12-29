@@ -15,8 +15,12 @@ use std::{
 pub struct Direct {
     file: File,
     make_raw: fn(&mut Termios),
-    /// What the server set, and what was there before.
-    modes: Option<(Termios, Termios)>,
+    /// Its modes before the client began, as the client says. Nobody reads them again.
+    before: Option<Termios>,
+    /// Its modes while it is not as it was.
+    ours: Option<Termios>,
+    /// What ends the client's own last words, if it cannot say that itself.
+    last: &'static [u8],
     /// What the terminal has not taken yet.
     waiting: VecDeque<u8>,
     /// What is typed is for the server.
@@ -35,25 +39,37 @@ pub enum Typed {
 impl Direct {
     /// Whatever a client sends, only a terminal is one.
     pub fn new(file: File, make_raw: fn(&mut Termios)) -> Option<Self> {
-        file.is_terminal().then_some(Self { file, make_raw, modes: None, waiting: VecDeque::new(), reads: false, watched: None })
+        file.is_terminal().then_some(Self { file, make_raw, before: None, ours: None, last: b"", waiting: VecDeque::new(), reads: false, watched: None })
     }
+
+    /// How it was before the client began.
+    pub fn was(&mut self, before: Termios) { self.before = Some(before); }
+
+    /// The client changes the modes itself, and the server only puts them right after it.
+    pub fn keep(&mut self, theirs: Termios, last: &'static [u8]) { (self.ours, self.last) = (Some(theirs), last); }
 
     /// From now on it is the server's.
     pub fn take(&mut self) {
         self.reads = true;
-        let Ok(now) = bu_sys::terminal_attributes(self.file.as_fd()) else { return };
-        let mut raw = now;
-        (self.make_raw)(&mut raw);
-        let before = self.modes.map_or(now, |(_, before)| before);
-        if raw != now && bu_sys::set_terminal_attributes(self.file.as_fd(), TCSANOW, &raw).is_err() { return; }
-        self.modes = Some((bu_sys::terminal_attributes(self.file.as_fd()).unwrap_or(raw), before));
+        self.changed();
+        if let Some(raw) = self.ours {
+            let _ = bu_sys::set_terminal_attributes(self.file.as_fd(), TCSANOW, &raw);
+            // This can differ in what the terminal does not have.
+            self.ours = Some(bu_sys::terminal_attributes(self.file.as_fd()).unwrap_or(raw));
+        }
     }
+
+    /// It is not as it was, whoever does that.
+    pub fn changed(&mut self) {
+        self.ours = self.before;
+        if let Some(modes) = &mut self.ours { (self.make_raw)(modes); }
+    }
+
+    /// The client has put it right.
+    pub fn returned(&mut self) { self.ours = None; }
 
     /// What is typed is for others again.
     pub fn leave(&mut self) { self.reads = false; }
-
-    /// The client hears now what to do. If it is to have its terminal back, it puts the modes right.
-    pub fn settle(&mut self) { if !self.reads { self.modes = None; } }
 
     pub fn waiting(&self) -> usize { self.waiting.len() }
 
@@ -102,9 +118,12 @@ impl Direct {
     /// The client is gone. If it could not put the terminal right, that is done here.
     pub fn close(mut self, poller: &mut Poller) {
         if self.watched.is_some() { let _ = poller.remove(self.file.as_fd()); }
-        let Some((ours, before)) = self.modes else { return };
-        self.flush();
+        let (Some(ours), Some(before)) = (self.ours, self.before) else { return };
         // Someone else may have the terminal by now.
-        if bu_sys::terminal_attributes(self.file.as_fd()).is_ok_and(|now| now == ours) { let _ = bu_sys::set_terminal_attributes(self.file.as_fd(), TCSANOW, &before); }
+        if bu_sys::terminal_attributes(self.file.as_fd()).is_ok_and(|now| now == ours) {
+            self.write(self.last);
+            self.flush();
+            let _ = bu_sys::set_terminal_attributes(self.file.as_fd(), TCSANOW, &before);
+        }
     }
 }

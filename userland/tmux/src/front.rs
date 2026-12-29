@@ -3,18 +3,21 @@ use crate::{
     text,
     wire::{self, Fields, Kind, Taken},
 };
-use bu_mux::front::{self, leave_terminal, listen, numbers, size, write_out, Front, Lent};
-use bu_sys::{accounts::session::close_from, shell, signal::SignalSet};
+use bu_mux::front::{self, leave_terminal, listen, size, write_out, Front, Lent};
+use bu_sys::{accounts::session::close_from, shell, signal::SignalSet, Termios};
 use std::{
     env,
     ffi::{OsStr, OsString},
     fs,
     io::{self, IsTerminal, Read, Write},
-    os::unix::{
-        ffi::{OsStrExt, OsStringExt},
-        fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
-        net::UnixStream,
-        process::CommandExt,
+    os::{
+        fd::AsFd,
+        unix::{
+            ffi::{OsStrExt, OsStringExt},
+            fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
+            net::UnixStream,
+            process::CommandExt,
+        },
     },
     path::{Path, PathBuf},
     process::{Command, ExitCode},
@@ -211,7 +214,9 @@ fn start(own: &Options, path: &Path) -> Result<UnixStream, String> {
     UnixStream::connect(path).map_err(|error| format!("error connecting to {} ({})", path.display(), bu_diag::file_error(&error)))
 }
 
-fn hello(own: &Options) -> Vec<u8> {
+/// The last two fields are the modes of the terminal now, and those that the client sets itself. An older server does not
+/// look at them.
+fn hello(own: &Options, before: Option<Termios>, quiet: Option<Termios>) -> Vec<u8> {
     let mut fields = Fields::default();
     fields.put(wire::GREETING.as_bytes());
     let stdin = io::stdin();
@@ -239,6 +244,8 @@ fn hello(own: &Options) -> Vec<u8> {
     }
     fields.number(own.words.len() as u32);
     for word in &own.words { fields.put(&text::to_bytes(word)); }
+    fields.modes(before);
+    fields.modes(quiet);
     fields.0
 }
 
@@ -274,12 +281,23 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         Err(_) => return fail("server exited unexpectedly"),
     };
     let talk = |mut own: Options| {
-        let flags = own.flags;
-        if flags & CONTROL != 0 {
-            wire::send(&stream, Kind::Hello, &hello(&own))?;
-            return crate::front_control::carry(&mut own, &stream, frames, flags & CONTROL_QUIET != 0);
+        let lent = Lent::new(Options::make_raw);
+        let before = lent.before();
+        if own.flags & CONTROL_QUIET != 0 {
+            let Some(before) = before else {
+                let error = bu_sys::terminal_attributes(io::stdin().as_fd()).err().unwrap_or(io::ErrorKind::Other.into());
+                return Ok(fail(&format!("tcgetattr failed: {}", bu_diag::file_error(&error))));
+            };
+            let quiet = crate::front_control::quiet_modes(before);
+            // The server has the terminal only to put it right if this client is ended before it can do that.
+            front::greet(&stream, &hello(&own, Some(before), Some(quiet)))?;
+            return crate::front_control::carry(&mut own, &stream, frames, lent, Some(quiet));
         }
-        let lent = front::greet(&stream, &hello(&own), Options::make_raw)?;
+        if own.flags & CONTROL != 0 {
+            wire::send(&stream, Kind::Hello, &hello(&own, before, None))?;
+            return crate::front_control::carry(&mut own, &stream, frames, lent, None);
+        }
+        front::greet(&stream, &hello(&own, before, None))?;
         front::lend(&mut own, &stream, frames, lent)
     };
     match talk(own) {
@@ -294,8 +312,9 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
 impl Front for Options {
     const LOST: &'static [u8] = b"[server exited unexpectedly]\n";
     const ENDED: &'static [u8] = b"[terminated]\n";
+    const IS_INTERRUPTED: bool = false;
 
-    fn make_raw(modes: &mut bu_sys::Termios) {
+    fn make_raw(modes: &mut Termios) {
         let _ = bu_sys::terminal::cfmakeraw(modes);
         // Breaks are ignored, and nothing is done to the output.
         (modes.c_iflag, modes.c_oflag) = (1, 0);
@@ -311,17 +330,15 @@ impl Front for Options {
                 tell(Kind::DataEnd, result.err().map(|error| bu_diag::file_error(&error).to_string()).unwrap_or_default().as_bytes());
             },
             Kind::Lock => {
-                lent.returned();
+                lent.returned(stream);
                 let mut child = Command::new("/bin/sh");
                 child.arg("-c").arg(OsStr::from_bytes(body));
                 bu_sys::launch::ordinary(&mut child, 0, None);
                 let _ = child.status();
-                lent.raw();
-                tell(Kind::Size, &numbers(size()));
-                tell(Kind::Back, b"");
+                lent.go_on(stream);
             }
             Kind::Exec => {
-                lent.returned();
+                lent.returned(stream);
                 let mut fields = Taken(body);
                 let program = fields.text().unwrap_or_default();
                 let command = self.shell_command.clone().or_else(|| fields.text()).unwrap_or_default();

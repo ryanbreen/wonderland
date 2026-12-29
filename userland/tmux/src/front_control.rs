@@ -6,13 +6,13 @@ use bu_mux::{
 };
 use bu_sys::{
     events::Poller,
-    handlers,
+    handlers::{self, guard},
     signal::{self, Sigaction, Signal, SignalSet},
     terminal::{iflag, oflag, TCSANOW},
     Termios,
 };
 use std::{
-    io::{self, Write},
+    io::self,
     os::{fd::AsFd, unix::net::UnixStream},
     process::ExitCode,
     sync::{
@@ -26,27 +26,36 @@ use std::{
 
 const ENDS: [Signal; 2] = [Signal::TERM, Signal::HUP];
 
-/// The terminal of `-CC`, where the lines stand within a device control string.
+/// What ends the device control string within which the lines of `-CC` stand.
+pub const STRING_END: &[u8] = b"\x1b\\";
+
+/// The modes of a terminal with `-CC`.
+pub fn quiet_modes(mut modes: Termios) -> Termios {
+    let _ = bu_sys::terminal::cfmakeraw(&mut modes);
+    modes.c_iflag |= iflag::ICRNL;
+    modes.c_oflag |= oflag::OPOST | oflag::ONLCR;
+    modes
+}
+
+/// The terminal of `-CC`, as it was before.
 struct Quiet(Option<Termios>);
 
 impl Quiet {
-    fn new(is_wanted: bool) -> io::Result<Self> {
-        if !is_wanted { return Ok(Self(None)); }
+    /// A signal finds out how it was before anything changes.
+    fn new(before: Termios, quiet: Termios) -> io::Result<Self> {
         let stdin = io::stdin();
-        let before = bu_sys::terminal_attributes(stdin.as_fd())?;
-        let mut modes = before;
-        let _ = bu_sys::terminal::cfmakeraw(&mut modes);
-        modes.c_iflag |= iflag::ICRNL;
-        modes.c_oflag |= oflag::OPOST | oflag::ONLCR;
-        bu_sys::set_terminal_attributes(stdin.as_fd(), TCSANOW, &modes)?;
+        guard::publish(stdin.as_fd(), before);
+        guard::leave_on(&[signal::SIGTERM, signal::SIGHUP, signal::SIGINT, signal::SIGQUIT], STRING_END)?;
+        bu_sys::set_terminal_attributes(stdin.as_fd(), TCSANOW, &quiet)?;
+        let own = Self(Some(before));
         let _ = write_out(b"\x1bP1000p");
-        Ok(Self(Some(before)))
+        Ok(own)
     }
 
     /// The last words, and the terminal as it was.
     fn leave(&mut self) {
         let Some(before) = self.0.take() else { return };
-        let _ = write_out(b"\x1b\\");
+        let _ = write_out(STRING_END);
         restore(&before);
     }
 }
@@ -111,17 +120,10 @@ fn attached(stream: &UnixStream, before: Option<Termios>, leaves: &Arc<AtomicBoo
     Ok(told)
 }
 
-/// Do what the server says until the end. `-CC` is `quiet`.
-pub fn carry<F: Front>(own: &mut F, stream: &UnixStream, mut frames: Frames, quiet: bool) -> io::Result<ExitCode> {
-    let mut quiet = match Quiet::new(quiet) {
-        Ok(quiet) => quiet,
-        Err(error) => {
-            let _ = writeln!(io::stderr(), "tcgetattr failed: {}", bu_diag::file_error(&error));
-            return Ok(ExitCode::FAILURE);
-        }
-    };
+/// Do what the server says until the end. With `-CC` the terminal has modes of its own.
+pub fn carry<F: Front>(own: &mut F, stream: &UnixStream, mut frames: Frames, mut lent: Lent, quiet: Option<Termios>) -> io::Result<ExitCode> {
+    let mut quiet = match lent.before().zip(quiet) { Some((before, quiet)) => Quiet::new(before, quiet)?, None => Quiet(None) };
     let (leaves, ended) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
-    let mut lent = Lent::new(F::make_raw);
     let mut told = None;
     loop {
         while let Some((kind, body)) = frames.next()? {

@@ -425,6 +425,39 @@ pub mod guard {
         }
     }
 
+    static LAST: OnceLock<&[u8]> = OnceLock::new();
+
+    /// Restore, say the last word, and end as the signal says.
+    extern "C" fn leave(sig: i32) {
+        restore();
+        if FD.load(Ordering::Acquire) >= 0 {
+            if let Some(last) = LAST.get() {
+                let _ = crate::shell::write(1, last);
+            }
+        }
+        // The signal is blocked until sigreturn, then takes its default action.
+        let _ = sigaction(sig, Some(&Sigaction::default_action()), None);
+        reraise(sig);
+    }
+
+    /// When one of these signals ends the process, restore the published modes, and write
+    /// these last bytes to standard output. A signal that is ignored stays that way.
+    pub fn leave_on(signals: &[i32], last: &'static [u8]) -> io::Result<()> {
+        let _ = LAST.set(last);
+        for &sig in signals {
+            let mut now = Sigaction::default_action();
+            sigaction(sig, None, Some(&mut now))?;
+            if now.handler == Sigaction::default_action().handler {
+                let action = Sigaction {
+                    handler: Handler::call(leave),
+                    ..Sigaction::default()
+                };
+                sigaction(sig, Some(&action), None)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Restore the published modes, then forget them.
     pub fn release() {
         restore();

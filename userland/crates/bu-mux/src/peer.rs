@@ -37,6 +37,20 @@ pub struct Peer {
     later: Vec<u8>,
 }
 
+/// Give a client what it can take now.
+fn push(mut to: &UnixStream, waiting: &mut VecDeque<u8>) -> io::Result<()> {
+    while !waiting.is_empty() {
+        match to.write(waiting.as_slices().0) {
+            Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+            Ok(count) => { waiting.drain(..count); }
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
+}
+
 impl Peer {
     pub fn new(stream: UnixStream) -> Self { Self { stream, frames: Frames::default(), waiting: VecDeque::new(), writes: false, unshown: 0, written: 0, missed: false, direct: None, later: Vec::new() } }
 
@@ -52,8 +66,25 @@ impl Peer {
     /// What was typed at a terminal that the server has.
     pub fn typed(&mut self) -> Typed { self.direct.as_mut().map_or(Typed::Nothing, Direct::read) }
 
+    /// The client says how its terminal was before. The server puts it back if the client cannot, and without that it does
+    /// not take the terminal. A client that changes the modes itself says to which, and what its last words are is known here.
+    pub fn terminal_was(&mut self, before: Option<Termios>, own: Option<(Termios, &'static [u8])>) {
+        let Some(before) = before else { return self.direct = None };
+        let Some(direct) = &mut self.direct else { return };
+        direct.was(before);
+        if let Some((modes, last)) = own {
+            direct.keep(modes, last);
+            self.waiting.extend(wire::frame(Kind::Direct, b""));
+        }
+    }
+
     /// The client is there again after a stop or a lock.
     pub fn is_back(&mut self) { if let Some(direct) = &mut self.direct { direct.take(); } }
+
+    /// The client says whether the terminal is as it was.
+    pub fn returned(&mut self, body: &[u8]) {
+        if let Some(direct) = &mut self.direct { if body.is_empty() { direct.returned(); } else { direct.changed(); } }
+    }
 
     /// The client is gone.
     pub fn close(self, poller: &mut Poller) {
@@ -62,7 +93,7 @@ impl Peer {
     }
 
     /// How many bytes wait for it.
-    pub fn waiting(&self) -> usize { self.waiting.len() + self.direct.as_ref().map_or(0, Direct::waiting) }
+    pub fn waiting(&self) -> usize { self.waiting.len() + self.later.len() + self.direct.as_ref().map_or(0, Direct::waiting) }
 
     pub fn send(&mut self, kind: Kind, body: &[u8]) {
         if let Some(direct) = &mut self.direct {
@@ -71,7 +102,12 @@ impl Peer {
                     self.written += body.len() as u64;
                     return direct.write(body);
                 }
-                Kind::Attach => direct.take(),
+                Kind::Attach => {
+                    // The client knows of it before anything changes, and so can put it right if the server is gone.
+                    self.waiting.extend(wire::frame(Kind::Direct, b""));
+                    let _ = push(&self.stream, &mut self.waiting);
+                    direct.take();
+                }
                 Kind::Exit | Kind::Stop | Kind::Lock | Kind::Exec => direct.leave(),
                 _ => {}
             }
@@ -121,20 +157,9 @@ impl Peer {
         let was_behind = !self.keeps_up();
         if let Some(direct) = &mut self.direct {
             direct.flush();
-            if direct.waiting() == 0 && !self.later.is_empty() {
-                self.waiting.extend(std::mem::take(&mut self.later));
-                direct.settle();
-            }
+            if direct.waiting() == 0 { self.waiting.extend(std::mem::take(&mut self.later)); }
         }
-        while !self.waiting.is_empty() {
-            match (&self.stream).write(self.waiting.as_slices().0) {
-                Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
-                Ok(count) => { self.waiting.drain(..count); }
-                Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-                Err(error) => return Err(error),
-            }
-        }
+        push(&self.stream, &mut self.waiting)?;
         Ok(was_behind && self.keeps_up())
     }
 

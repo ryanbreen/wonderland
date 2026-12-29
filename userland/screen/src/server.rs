@@ -201,6 +201,8 @@ impl Session {
     fn end(&mut self) {
         let ids: Vec<u32> = self.backticks.keys().copied().collect();
         for id in ids { self.remove_backtick(id); }
+        // Whoever is still here could not put its terminal right, and nobody is left later who can.
+        for (_, display) in std::mem::take(&mut self.displays) { display.peer.close(&mut self.poller); }
         let _ = std::fs::remove_file(&self.socket);
     }
 
@@ -295,6 +297,7 @@ impl Session {
                     if let (Some(w), Some(h)) = (fields.number(), fields.number()) { self.display_resized(id, (w as usize, h as usize)); }
                 }
                 Kind::Shown => if let Some(display) = self.displays.get_mut(&id) { display.peer.shown(&body); },
+                Kind::Returned => if let Some(display) = self.displays.get_mut(&id) { display.peer.returned(&body); },
                 Kind::Back => self.came_back(id),
                 // Its terminal is gone.
                 Kind::DataEnd => return self.lose(id),
