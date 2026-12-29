@@ -99,7 +99,7 @@ Within a session, screen *PROGRAM* opens one more window of it. The session ends
   Read this configuration file, and not `~/.screenrc`.
 
 - **`-D [SESSION]`**\
-  Detach the session from its terminal, and end the login there. With `-r` or `-R` it comes to this terminal, and `-R` starts one if there is none. With `-m`, start a session without a terminal and wait until it ends.
+  Detach the session from its terminal, and end the login there. With `-r` or `-R` it comes to this terminal, and `-R` starts one if there is none. With `-m`, start a session without a terminal and wait until it ends. The end of the terminal or of the login where it was started does not end it, and SIGTERM does.
 
 - **`-d [SESSION]`**\
   Detach the session from its terminal. With `-r` or `-R` it comes to this one. With `-m`, start a session without a terminal, which suits a script.
@@ -123,7 +123,7 @@ Within a session, screen *PROGRAM* opens one more window of it. The session ends
   Start a session although this is a window of another one.
 
 - **`-p WINDOW`**\
-  Begin with this window, or send the command of `-X` or `-Q` to it. It has a number or a title, `-` is for no window, + is for a new one, and = is for the list.
+  Begin with this window, or send the command of `-X` or `-Q` to it. It has a number or a title, `-` is for no window, + is for a new one, and = is for the list. A number is only ever that of a window, and never the beginning of a title.
 
 - **`-Q COMMAND`**\
   Send a command to a session and print its answer. The commands echo, info, lastmsg, number, select, time, title, and windows have one.
@@ -167,7 +167,7 @@ Within a session, screen *PROGRAM* opens one more window of it. The session ends
 - **`--help`**\
   Print a summary.
 
-A SESSION is a number, a name, or the beginning of one of them. PID.NAME names one exactly.
+A SESSION is a number, a name, or the beginning of one of them. PID.NAME names one exactly. The beginning counts for `-X` too: with no session build, screen `-S` build `-X` quit ends build-db, so a script that ends sessions names them by PID.NAME.
 
 ## Keys
 
@@ -311,7 +311,7 @@ A line begins with the name of a command. Words have blanks between them, and qu
   Pick a display from a list, to detach it.
 
 - **`lockscreen`**\
-  Lock the terminal with the program that `$LOCKPRG` names, or with a key that is typed twice.
+  Lock the terminal with the program that `$LOCKPRG` names where the display was attached, or with a key that is typed twice.
 
 - **`password [TEXT|none]`**\
   Ask for this password from everyone who attaches. TEXT is what crypt(3) made of it, and without it screen asks.
@@ -346,7 +346,7 @@ A line begins with the name of a command. Words have blanks between them, and qu
   End the window.
 
 - **`clear`**, **`reset`**, **`wrap`**, **`bce`**, **`crlf`**, **`fit`**, **`width [-w|-d] [COLUMNS [LINES]]`**, **`height [-w|-d] [LINES [COLUMNS]]`**\
-  Change the terminal of the window. bce erases with the background color, and `-w` changes only the window, whose size nothing else then changes until fit.
+  Change the terminal of the window. bce erases with the background color, and `-w` changes only the window. That lasts until the window is shown anew, which gives it the size of its region.
 
 - **`monitor [on|off]`**, **`silence [on|off|SECONDS]`**, **`activity MESSAGE`**, **`silencewait SECONDS`**\
   Tell when there is output in the window while it is not shown, or when there is none for so long.
@@ -475,10 +475,10 @@ A line begins with the name of a command. Words have blanks between them, and qu
 
 ## Strings
 
-Messages, captions, the status line, and the names of files hold these:
+Messages, captions, the status line, and the names of files hold these. No number in one counts for more than 10000, and no text gets longer than 65536 characters.
 
 - **`%n`**, **`%t`**, **`%f`**, **`%h`**, **`%x`**, **`%X`**, **`%e`**\
-  The number, the title, the flags, the own status, the command, the program, and the encoding of the window.
+  The number, the title, the flags, the own status, the command, the program, and the encoding of the window. In the name of a file, %t is the last title that a person gave, and %h is empty.
 
 - **`%w`**, **`%W`**, **`%-w`**, **`%+w`**, **`%Lw`**\
   All windows, all but this one, those before it, those after it, or all with their flags.
@@ -523,7 +523,7 @@ A new window takes the settings of [stty(1)](stty.md), such as the key that eras
 ## Environment
 
 - **`SCREENDIR`**\
-  Another folder for the sockets, with mode 700.
+  Another folder for the sockets, with mode 700. It is not a link.
 
 - **`SCREENRC`**, **`SYSSCREENRC`**\
   Another file than `~/.screenrc`, or than `/etc/screenrc`.
@@ -538,7 +538,7 @@ A new window takes the settings of [stty(1)](stty.md), such as the key that eras
   Whether the terminal shows UTF-8.
 
 - **`LOCKPRG`**\
-  The program that locks the terminal.
+  The program that locks the terminal. It opens it again by ending without an error. One that fails at once is replaced by the key that is typed twice, and one that fails later runs again.
 
 ## Exit status
 
@@ -546,7 +546,7 @@ A new window takes the settings of [stty(1)](stty.md), such as the key that eras
 
 ## Notes
 
-`Other users.` screen is not set-user-ID here, as in Debian. So the access lists work only where root runs the other end: root can attach to the session of a user with screen `-x` USER/SESSION, and a session of root cannot be reached by others, who hear that screen must run suid root for that. To share a session, two people can log in to the same account and use screen `-x`.
+`Other users.` screen is not set-user-ID here, as in Debian. So the access lists work only where root runs the other end: root can attach to the session of a user with screen `-x` USER/SESSION, and a session of root cannot be reached by others, who hear that screen must run suid root for that. To share a session, two people can log in to the same account and use screen `-x`. In the session of another user, root lends only the terminal: nothing that the session says runs a program, ends a login, or opens a file as root, and x locks with a key that is typed twice. A server that does not belong to the owner of the folder of its socket is refused.
 
 `Drawing.` The server keeps each screen and sends a terminal only what changed since it was drawn last. So a slow terminal skips what has already scrolled away, a program is not held up by it, and there is no output left to come after Ctrl-c. The options `-i` and `-O` are taken and need nothing, and so are `-4` and `-6`, which are about windows for telnet.
 
@@ -554,7 +554,11 @@ A new window takes the settings of [stty(1)](stty.md), such as the key that eras
 
 `Flow control.` The server looks for Ctrl-s and Ctrl-q itself, so the terminal of a display has no flow control of its own.
 
-`Safety.` The usual file of writebuf is in a folder that all share, so it is never written through a link that is there already. Control characters in titles, and in what a program sends for the title or the status line, are dropped. A program that prints without an end keeps no other window waiting.
+`Safety.` The usual file of writebuf is in a folder that all share, so it is never written or read through a link, or when it belongs to someone else, and only its owner can read it. What a program sends as a title, a message, or its part of the status line is a text: control characters are dropped, and % and `^E` mean nothing in it. A program that prints without an end keeps no other window waiting, and a terminal that is 16 MiB behind misses bells and what ESC P holds, and is drawn again when it has caught up.
+
+ESC P *STRING* ESC \\ goes to the outer terminal as it is, from each window that is shown, also from one without the focus, and what the outer terminal answers is typed into the window with the focus. That is what the sequence is for, and it means that a file from a stranger is better looked at with [less(1)](less.md) than with [cat(1)](cat.md).
+
+`Logs.` A log that cannot be written, because the disk is full, goes on when it can. Up to 1 MiB for each window waits meanwhile, and where more came, the log says how many bytes are missing. The displays are told once, and without one the next that attaches is.
 
 `Messages.` An option that the command screen in a configuration does not know is told, and not left out in silence. In the list of sessions, those that began in the same second are in the order of their numbers.
 
@@ -569,6 +573,10 @@ The encodings are UTF-8 and ISO8859-1, and no others. No window is entered in th
 Pictures as sixels and links are not passed on. A character can have up to 6 marks on it. A program that does not read its input gets no more once 64 MiB wait for it. The filter of exec shows what is typed to it when its input is the terminal.
 
 A terminal of the type vt100 gets no colors, as it has none.
+
+A display and a window have at most 10000 columns, and at most 4194304 characters in all.
+
+These differ from screen 4.9.1 of Debian on purpose, so that what a program prints stays a text. That screen expands `^E` and a letter in a title that a program sends for the status line. It answers CSI 21 t with the title, and here the answer is an empty one. In the name of a log it takes the title that a program chose, with any / and .. in it. Its paste file can be read by all, and it takes one that someone else has put there. It also accepts a link as `$SCREENDIR`.
 
 ## Where it works
 

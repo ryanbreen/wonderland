@@ -5,7 +5,7 @@ use bu_mux::{
     text,
     wire::{self, Fields, Kind},
 };
-use bu_sys::{launch, shell, Termios};
+use bu_sys::{launch, process, shell, signal::{self, Sigaction}, Termios};
 use std::{
     env,
     ffi::{OsStr, OsString},
@@ -15,10 +15,11 @@ use std::{
     os::unix::{
         ffi::{OsStrExt, OsStringExt},
         fs::{DirBuilderExt, FileTypeExt, MetadataExt, PermissionsExt},
-        net::UnixStream,
+        net::{UnixListener, UnixStream},
     },
     path::{Path, PathBuf},
     process::{Command, ExitCode},
+    time::{Duration, Instant},
 };
 
 /// A server says this first, and a client answers with the same.
@@ -247,7 +248,8 @@ impl Session {
 
 struct Folder {
     path: PathBuf,
-    /// Someone else's.
+    /// Whose it is, and whether that is someone else.
+    uid: u32,
     foreign: bool,
 }
 
@@ -284,11 +286,13 @@ fn folder(owner: Option<&str>) -> Result<Folder, String> {
             path
         }
     };
-    let about = fs::metadata(&path).map_err(|error| format!("Cannot access {}: {}", path.display(), bu_diag::file_error(&error)))?;
+    // The folder itself is looked at. A link could lead elsewhere a moment later, and a slash at the end would follow it.
+    let path: PathBuf = path.components().collect();
+    let about = fs::symlink_metadata(&path).map_err(|error| format!("Cannot access {}: {}", path.display(), bu_diag::file_error(&error)))?;
     if !about.is_dir() { return Err(format!("{} is not a directory.", path.display())); }
     if about.uid() != uid { return Err(format!("You are not the owner of {}.", path.display())); }
     if !foreign && about.mode() & 0o777 != 0o700 { return Err(format!("Directory {} must have mode 700.", path.display())); }
-    Ok(Folder { path, foreign })
+    Ok(Folder { path, uid, foreign })
 }
 
 impl Folder {
@@ -323,6 +327,9 @@ fn fitting(sessions: &[Session], wanted: Option<&str>, fits: impl Fn(&Session) -
     all
 }
 
+/// A name for a terminal. In the folder of another user there can be anything.
+fn shown(name: &str) -> String { name.replace(|c: char| c.is_control() || text::byte(c).is_some(), "?") }
+
 /// Print sessions as `-ls` does. Whether one is dead.
 fn show(sessions: &[Session], wiped: bool) -> bool {
     let zone = bu_time::Zone::load(env::var("TZ").ok().as_deref()).unwrap_or_else(|_| bu_time::Zone::utc());
@@ -338,7 +345,7 @@ fn show(sessions: &[Session], wiped: bool) -> bool {
             State::Dead => { dead = true; "Dead ???" }
         };
         let time = bu_time::Timestamp::new(session.time.0, 0).ok().and_then(|time| zone.strftime(time, b"%m/%d/%y %H:%M:%S", &names).ok()).unwrap_or_default();
-        bu_sys::println!("\t{}\t({})\t({state})", session.name, String::from_utf8_lossy(&time));
+        bu_sys::println!("\t{}\t({})\t({state})", shown(&session.name), String::from_utf8_lossy(&time));
     }
     dead
 }
@@ -349,6 +356,7 @@ fn heading(count: usize) -> &'static str { if count == 1 { "There is a screen on
 fn list(own: &Options, folder: &Folder) -> ExitCode {
     let mut sessions = folder.sessions(own.wanted.as_deref().or(own.name.as_deref()));
     let usable = sessions.iter().filter(|session| session.state != State::Dead).count();
+    if own.wipe && folder.foreign { return fail("Only the user of these sessions can remove them."); }
     if own.quiet { return ExitCode::from(if sessions.is_empty() { 9 } else { (10 + usable).min(255) as u8 }); }
     if sessions.is_empty() {
         bu_sys::print!("No Sockets found in {}.\n{END}", folder.path.display());
@@ -435,17 +443,19 @@ fn hello(talk: &Talk) -> Vec<u8> {
     for number in front::size() { fields.number(number); }
     // What is missing is an empty field without the mark of one that is there.
     for word in [&talk.pick, &talk.escape] { fields.put(&word.as_ref().map_or(Vec::new(), |word| text::to_bytes(&format!("={word}")))); }
-    fields.put(env::var_os("LOCKPRG").unwrap_or_default().as_bytes());
     fields.put(&bu_sys::terminal_attributes(io::stdin().as_fd()).map_or(Vec::new(), |modes| modes_to_bytes(&modes)));
     fields.number(talk.words.len() as u32);
     for word in &talk.words { fields.put(&text::to_bytes(word)); }
     fields.0
 }
 
-/// What the client itself has to do for its server.
-struct Client;
+/// What the client itself has to do for its server. Only what the client's own environment says is ever run, and in the
+/// session of another user nothing is.
+struct Client { lock_program: OsString, own: bool }
 
 impl Front for Client {
+    fn is_own(&self) -> bool { self.own }
+
     const LOST: &'static [u8] = b"[screen ended unexpectedly]\r\n";
     const ENDED: &'static [u8] = b"[terminated]\r\n";
 
@@ -458,10 +468,10 @@ impl Front for Client {
         (modes.c_cc[cc::VMIN], modes.c_cc[cc::VTIME]) = (1, 0);
     }
 
-    fn heed(&mut self, stream: &UnixStream, lent: &mut Lent, kind: Kind, body: &[u8]) -> io::Result<Option<ExitCode>> {
+    fn heed(&mut self, stream: &UnixStream, lent: &mut Lent, kind: Kind, _: &[u8]) -> io::Result<Option<ExitCode>> {
         if kind == Kind::Lock {
             lent.returned();
-            if !lock_with(OsStr::from_bytes(body)) {
+            if !lock_with(&self.lock_program) {
                 // Keys are read one by one, and none of them is a signal.
                 lent.raw();
                 crate::lock::wait();
@@ -474,31 +484,44 @@ impl Front for Client {
     }
 }
 
-/// Lock the terminal with the program of `LOCKPRG`, if there is one that runs.
+/// Lock the terminal with the program of `LOCKPRG`, if there is one that does. The terminal is open again only when that
+/// ends without an error.
 fn lock_with(program: &OsStr) -> bool {
     if program.is_empty() || program == "builtin" { return false; }
-    let mut child = Command::new(program);
-    launch::ordinary(&mut child, 0, None);
-    match child.status() {
-        Ok(_) => true,
-        Err(error) => { bu_sys::print!("{}: {}\r\n", program.display(), bu_diag::file_error(&error)); false }
+    let mut has_held = false;
+    loop {
+        let begin = Instant::now();
+        let mut child = Command::new(program);
+        launch::ordinary(&mut child, 0, None);
+        let why = match child.status() {
+            Ok(status) if status.success() => return true,
+            Ok(status) => status.to_string(),
+            Err(error) => bu_diag::file_error(&error).to_string(),
+        };
+        // One that ended at once locked nothing. One that was ended later did, and whoever is there now makes up no new key.
+        has_held |= begin.elapsed() >= Duration::from_secs(2);
+        if !has_held { bu_sys::print!("{}: {why}\r\n", program.display()); return false; }
+        std::thread::sleep(Duration::from_secs(1));
     }
 }
 
 /// Say what is to be done, and do what the server says.
-fn talk(path: &Path, talk: &Talk) -> ExitCode {
+fn talk(folder: &Folder, path: &Path, talk: &Talk) -> ExitCode {
     let gone = || fail("[screen ended unexpectedly]");
     let stream = match UnixStream::connect(path) {
         Ok(stream) => stream,
         Err(error) => return fail(&format!("{}: connect: {}", path.display(), bu_diag::file_error(&error))),
     };
+    // Before a word is said or believed: whoever can put a socket there is not always whose folder it is.
+    if !bu_sys::socket::peer_user(stream.as_fd()).is_ok_and(|uid| uid == folder.uid) { return fail(&format!("The server on {} is another user's.", path.display())); }
     let frames = match front::meet(&stream, GREETING) {
         Ok(Some(frames)) => frames,
         Ok(None) => return fail(&format!("The session on {} is of another screen: resume it with that one.", path.display())),
         Err(_) => return gone(),
     };
     if wire::send(&stream, Kind::Hello, &hello(talk)).is_err() { return gone(); }
-    front::lend(&mut Client, &stream, frames).unwrap_or_else(|_| gone())
+    let lock_program = if folder.foreign { OsString::new() } else { env::var_os("LOCKPRG").unwrap_or_default() };
+    front::lend(&mut Client { lock_program, own: !folder.foreign }, &stream, frames).unwrap_or_else(|_| gone())
 }
 
 fn speaks_utf8() -> bool {
@@ -531,7 +554,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         let fits = |session: &Session| match (own.detach, own.resume) { (1.., 0) => session.is_attached(), (0, 1..) => session.is_detached(), _ => session.state != State::Dead };
         let sessions = folder.sessions(wanted.as_deref());
         return match fitting(&sessions, wanted.as_deref(), fits)[..] {
-            [at] => talk(&sessions[at].path, &Talk { task, flags, pick: own.pick, escape: None, words }),
+            [at] => talk(&folder, &sessions[at].path, &Talk { task, flags, pick: own.pick, escape: None, words }),
             [] => {
                 if !sessions.is_empty() && !own.quiet {
                     bu_sys::print!("{}{END}", heading(sessions.len()));
@@ -550,9 +573,9 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     if own.detach > 0 && !own.make && own.resume == 0 && !own.multi {
         let session = match choose(&own, &folder, named.as_deref(), "detached", Session::is_attached) { Ok(Some(session)) => session, Ok(None) => return ExitCode::FAILURE, Err(status) => return status };
         let power = if own.detach == 2 { POWER } else { 0 };
-        let status = talk(&session.path, &Talk { task: DETACH, flags: power, pick: None, escape: None, words: Vec::new() });
+        let status = talk(&folder, &session.path, &Talk { task: DETACH, flags: power, pick: None, escape: None, words: Vec::new() });
         if !own.quiet && status == ExitCode::SUCCESS {
-            bu_sys::print!("[{} {}detached.]\n{END}", session.name, if power != 0 { "power " } else { "" });
+            bu_sys::print!("[{} {}detached.]\n{END}", shown(&session.name), if power != 0 { "power " } else { "" });
         }
         return status;
     }
@@ -566,7 +589,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         match choose(&own, &folder, named.as_deref(), if own.multi && own.resume == 0 { "attached" } else { "resumed" }, fits) {
             Ok(Some(session)) => {
                 if inside.as_ref() == Some(&session.name) { return fail("Attaching from inside of screen?"); }
-                return talk(&session.path, &Talk { task: ATTACH, flags: flags | alone, pick: own.pick, escape: own.start.escape, words: Vec::new() });
+                return talk(&folder, &session.path, &Talk { task: ATTACH, flags: flags | alone, pick: own.pick, escape: own.start.escape, words: Vec::new() });
             }
             Ok(None) => {
                 fresh = FRESH;
@@ -589,7 +612,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                 if let Some(value) = value { command.extend([letter.to_owned(), value.clone()]); }
             }
             command.append(&mut words);
-            return talk(&path, &Talk { task: COMMAND, flags: flags | WITHIN, pick: None, escape: None, words: command });
+            return talk(&folder, &path, &Talk { task: COMMAND, flags: flags | WITHIN, pick: None, escape: None, words: command });
         }
     }
 
@@ -624,9 +647,10 @@ fn begin(own: Options, folder: Folder, words: Vec<String>, flags: u32) -> ExitCo
         Ok::<_, String>((listener, path))
     };
     if own.detach == 2 {
-        // This process is the server, and ends with the session.
-        let (listener, path) = match listen(&start, std::process::id()) { Ok(all) => all, Err(message) => return fail(&message) };
-        return match crate::server::run(listener, path, start) { Ok(()) => ExitCode::SUCCESS, Err(_) => ExitCode::FAILURE };
+        // This process is the server, and ends with the session. The end of a terminal must not end it, and so one that cannot
+        // leave the terminal's session has a child for that, and waits for it.
+        if leads_terminal() { return stay_for(|| serve(&listen, start)); }
+        return serve(&listen, start);
     }
     let (mut ours, theirs) = match UnixStream::pair() { Ok(pair) => pair, Err(error) => return failed(error) };
     match shell::fork() {
@@ -649,8 +673,36 @@ fn begin(own: Options, folder: Folder, words: Vec<String>, flags: u32) -> ExitCo
     let Some(path) = told.strip_prefix(b"+").map(|path| PathBuf::from(OsString::from_vec(path.to_vec()))) else {
         return fail(&format!("Cannot make a socket in {}.", folder.path.display()));
     };
-    talk(&path, &Talk { task: if detached { READY } else { ATTACH }, flags: flags | FIRST, pick: own.pick, escape: None, words: Vec::new() })
+    talk(&folder, &path, &Talk { task: if detached { READY } else { ATTACH }, flags: flags | FIRST, pick: own.pick, escape: None, words: Vec::new() })
 }
 
+type Listening = Result<(UnixListener, PathBuf), String>;
 
+/// Be the server until the session ends.
+fn serve(listen: &dyn Fn(&Start, u32) -> Listening, start: Start) -> ExitCode {
+    let _ = process::setsid();
+    let (listener, path) = match listen(&start, std::process::id()) { Ok(all) => all, Err(message) => return fail(&message) };
+    match crate::server::run(listener, path, start) { Ok(()) => ExitCode::SUCCESS, Err(_) => ExitCode::FAILURE }
+}
 
+/// Whether this process leads its group, so that it cannot begin a session, and has a terminal that can hang up.
+fn leads_terminal() -> bool { shell::own_group() == std::process::id() as i32 && fs::File::open("/dev/tty").is_ok() }
+
+/// Have a child do something, and end as it does. A request to end goes on to the child, and nothing else does.
+fn stay_for(run: impl FnOnce() -> ExitCode) -> ExitCode {
+    let failed = |error: io::Error| fail(&format!("fork: {}", bu_diag::file_error(&error)));
+    let child = match shell::fork() {
+        Err(error) => return failed(error),
+        Ok(shell::Fork::Child) => return run(),
+        Ok(shell::Fork::Parent(child)) => child,
+    };
+    let _ = signal::sigaction(signal::SIGTERM, Some(&Sigaction::counted()), None);
+    loop {
+        match shell::wait(child, true, false) {
+            Ok(Some((_, status))) => return ExitCode::from(status.code().map_or(1, |code| code as u8)),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => { let _ = signal::kill(child, signal::SIGTERM); }
+            Ok(None) => {}
+            Err(error) => return failed(error),
+        }
+    }
+}

@@ -9,7 +9,7 @@ use bu_sys::OpenFlags;
 use std::{
     fs::OpenOptions,
     io::{self, Read, Write},
-    os::unix::fs::OpenOptionsExt,
+    os::unix::fs::{MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
 };
 
@@ -19,19 +19,32 @@ const MOST: u64 = 64 << 20;
 fn wrong_file() -> io::Error { io::Error::new(io::ErrorKind::InvalidInput, "Not a regular file") }
 
 /// What is in a file. A pipe would keep all windows waiting, and so it has to be a regular one.
-fn read_file(path: &Path) -> io::Result<Vec<u8>> {
-    let file = OpenOptions::new().read(true).custom_flags(OpenFlags::NONBLOCK as i32).open(path)?;
-    if !file.metadata()?.is_file() { return Err(wrong_file()); }
+fn read_file(path: &Path, shared: bool) -> io::Result<Vec<u8>> {
+    let flags = OpenFlags::NONBLOCK | if shared { OpenFlags::NOFOLLOW } else { 0 };
+    let file = OpenOptions::new().read(true).custom_flags(flags as i32).open(path)?;
+    check(&file, shared)?;
     let mut out = Vec::new();
     if file.take(MOST + 1).read_to_end(&mut out)? as u64 > MOST { return Err(io::ErrorKind::FileTooLarge.into()); }
     Ok(out)
 }
 
-/// Write a file. One in a folder for all, such as `/tmp`, is not written through a link that someone else could have put there.
+/// A file in a folder for all, such as `/tmp`, has to be the user's own: anyone could have put it there.
+fn check(file: &std::fs::File, shared: bool) -> io::Result<()> {
+    let about = file.metadata()?;
+    if !about.is_file() { return Err(wrong_file()); }
+    if shared && about.uid() != bu_sys::user_ids().0 { return Err(io::ErrorKind::PermissionDenied.into()); }
+    Ok(())
+}
+
+/// Write a file. A `shared` one is in a folder for all: no link there is followed, and nobody else can read it.
 pub fn write_file(path: &Path, appends: bool, shared: bool, bytes: &[u8]) -> io::Result<()> {
     let flags = OpenFlags::NONBLOCK | if shared { OpenFlags::NOFOLLOW } else { 0 };
-    let mut file = OpenOptions::new().write(true).create(true).append(appends).truncate(!appends).custom_flags(flags as i32).open(path)?;
-    if shared && !file.metadata()?.is_file() { return Err(wrong_file()); }
+    let mut options = OpenOptions::new();
+    options.write(true).create(true).append(appends).custom_flags(flags as i32);
+    if shared { options.mode(0o600); } else { options.truncate(!appends); }
+    let mut file = options.open(path)?;
+    // It loses what was in it only once it is known whose it is.
+    if shared { check(&file, true)?; file.set_len(0)?; }
     file.write_all(bytes)
 }
 
@@ -92,7 +105,7 @@ impl Session {
             }
             [key, file] => {
                 let Some(key) = self.register_named(context, "readreg", key) else { return };
-                if let Some(bytes) = self.slurp(context, file, encoding) { self.registers.insert(key, bytes); }
+                if let Some(bytes) = self.slurp(context, file, false, encoding) { self.registers.insert(key, bytes); }
             }
             _ => self.complain(context, "readreg: too many arguments"),
         }
@@ -103,12 +116,13 @@ impl Session {
         let [key, value] = words else { return self.complain(context, "register: two or four arguments required") };
         let Some(key) = self.register_named(context, "register", key) else { return };
         let bytes = text::to_bytes(value);
-        self.registers.insert(key, if encoding == Some(Encoding::Latin1) { encoding::widened(&bytes).into_owned() } else { bytes });
+        let bytes = if encoding == Some(Encoding::Latin1) { encoding::widened(&bytes).into_owned() } else { bytes };
+        if key == b'.' { self.users[context.user].buffer = bytes; } else { self.registers.insert(key, bytes); }
     }
 
-    fn slurp(&mut self, context: &Context, name: &str, encoding: Option<Encoding>) -> Option<Vec<u8>> {
+    fn slurp(&mut self, context: &Context, name: &str, shared: bool, encoding: Option<Encoding>) -> Option<Vec<u8>> {
         let path = self.file_at(context, name);
-        match read_file(&path) {
+        match read_file(&path, shared) {
             Ok(bytes) => {
                 let bytes = if encoding == Some(Encoding::Latin1) { encoding::widened(&bytes).into_owned() } else { bytes };
                 self.say(context, &format!("Slurped {} characters into buffer", bytes.len()));
@@ -121,7 +135,7 @@ impl Session {
     pub fn read_buffer(&mut self, context: &Context, words: &[String]) {
         let (encoding, words) = match encoded(words) { Ok(found) => found, Err(message) => return self.complain(context, &format!("readbuf: {message}")) };
         let name = words.first().cloned().unwrap_or_else(|| self.settings.buffer_file.clone());
-        if let Some(bytes) = self.slurp(context, &name, encoding) { self.users[context.user].buffer = bytes; }
+        if let Some(bytes) = self.slurp(context, &name, words.is_empty(), encoding) { self.users[context.user].buffer = bytes; }
     }
 
     pub fn write_buffer(&mut self, context: &Context, words: &[String]) {

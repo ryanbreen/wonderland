@@ -11,9 +11,6 @@ use crate::{
 use bu_mux::peer::Peer;
 use std::{os::unix::net::UnixStream, time::Instant};
 
-/// With so much waiting for it, a client gets nothing more that is no part of the screen.
-const MOST: usize = 1 << 24;
-
 /// A message in the status line.
 pub struct Message {
     pub text: String,
@@ -143,7 +140,7 @@ impl Client {
 
     /// Bytes for its terminal that are no part of the screen. One that is far behind misses them.
     pub fn send_raw(&mut self, bytes: &[u8]) {
-        if self.session.is_some() && !self.stopped && !self.locked && self.peer.waiting() <= MOST { self.send(Kind::Output, bytes); }
+        if self.session.is_some() && !self.stopped && !self.locked { self.peer.offer(bytes); }
     }
 
     /// Say that it is to end.

@@ -234,7 +234,8 @@ impl History {
             return;
         }
         let time = crate::now();
-        if self.times.back().is_none_or(|&(_, last)| last != time) { self.times.push_back((self.total, time)); }
+        // Without lines there is nothing that has a time.
+        if self.limit == 0 { self.times.clear(); } else if self.times.back().is_none_or(|&(_, last)| last != time) { self.times.push_back((self.total, time)); }
         self.total += rows.len() as u64;
         let skip = rows.len().saturating_sub(self.limit);
         let mut cells = 0;
@@ -459,4 +460,22 @@ fn reflow(rows: Rows, cols: usize, cursor: Option<(usize, usize)>) -> (Rows, (us
         from = end;
     }
     (out, place)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_history_without_lines_takes_no_memory() {
+        let mut history = History::default();
+        let mut vt = TermEmu::new_pane(8, 2);
+        for second in 0..100 {
+            vt.feed(b"a\r\nb\r\nc\r\n");
+            history.drain(&mut vt);
+            // The seconds go by.
+            for (_, time) in &mut history.times { *time = second; }
+        }
+        assert!(history.total > 200 && history.lines.is_empty() && history.times.is_empty());
+    }
 }

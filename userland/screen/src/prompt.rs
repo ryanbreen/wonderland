@@ -51,7 +51,7 @@ impl Prompt {
         let mut skip = 0;
         let mut chars = whole.chars();
         while text::width(&before).saturating_sub(skip) >= width { match chars.next() { Some(c) => skip += text::columns(c), None => break } }
-        (chars.collect(), text::width(&before) - skip)
+        (chars.collect(), text::width(&before).saturating_sub(skip))
     }
 }
 

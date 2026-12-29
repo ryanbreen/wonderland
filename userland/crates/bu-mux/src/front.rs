@@ -126,6 +126,8 @@ pub trait Front {
     const ENDED: &'static [u8];
     /// How the server wants the terminal.
     fn make_raw(modes: &mut Termios);
+    /// Whether the server is the user's own. The parent of the client hears nothing from another one.
+    fn is_own(&self) -> bool { true }
     /// Do what the server says. The status is that of the client, if it ends with this.
     fn heed(&mut self, stream: &UnixStream, lent: &mut Lent, kind: Kind, body: &[u8]) -> io::Result<Option<ExitCode>>;
 }
@@ -177,7 +179,7 @@ pub fn lend<F: Front>(own: &mut F, stream: &UnixStream, mut frames: Frames) -> i
                     tell(Kind::Size, &numbers(size()));
                     tell(Kind::Back, b"");
                 }
-                Kind::HangUp => {
+                Kind::HangUp => if own.is_own() {
                     let parent = bu_sys::shell::parent_id();
                     if parent > 1 { signal::kill(parent as i32, signal::SIGHUP)?; }
                 }

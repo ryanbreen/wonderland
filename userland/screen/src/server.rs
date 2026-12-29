@@ -26,6 +26,9 @@ pub const BACKTICK: u64 = 4 << 60;
 pub const BLANKER: u64 = 5 << 60;
 const KIND: u64 = 7 << 60;
 
+/// So long a new session waits for the client that started it.
+const FIRST: Duration = Duration::from_secs(30);
+
 /// What the first client says about a new session.
 #[derive(Default)]
 pub struct Start {
@@ -55,16 +58,18 @@ pub struct Start {
 pub fn run(listener: UnixListener, path: PathBuf, start: Start) -> io::Result<()> {
     listener.set_nonblocking(true)?;
     let mut welcome = SignalSet::default();
-    for signal in [Signal::CHLD, Signal::TERM, Signal::HUP, Signal::INT] {
+    for signal in [Signal::CHLD, Signal::TERM, Signal::INT] {
         welcome.insert(signal);
         signal::sigaction(signal.number(), Some(&Sigaction::counted()), None)?;
     }
+    // Terminals come and go. Its programs hear of the end of theirs as usual.
+    signal::sigaction(signal::SIGHUP, Some(&Sigaction::ignore()), None)?;
     welcome.block()?;
     let mut poller = Poller::new()?;
     poller.add(listener.as_fd(), LISTENER, Interest::Accept)?;
     let detached = start.detached;
     let mut session = Session::new(poller, listener, path, start);
-    if detached { session.begin(None); }
+    if detached { session.begin(None); } else { session.after(FIRST, Timer::Nothing); }
     let mut children = 0;
     let mut events = Vec::new();
     loop {
@@ -72,7 +77,7 @@ pub fn run(listener: UnixListener, path: PathBuf, start: Start) -> io::Result<()
         if session.is_over() { break; }
         let limit = session.timers.first_key_value().map(|((time, _), _)| time.saturating_duration_since(Instant::now()));
         session.poller.wait(&mut events, limit, welcome)?;
-        if handlers::caught(signal::SIGTERM) + handlers::caught(signal::SIGINT) + handlers::caught(signal::SIGHUP) > 0 && !session.leaving { session.leave(); }
+        if handlers::caught(signal::SIGTERM) + handlers::caught(signal::SIGINT) > 0 && !session.leaving { session.leave(); }
         let ended = handlers::caught(signal::SIGCHLD);
         for event in &events { session.handle(event); }
         if ended != children {
@@ -100,7 +105,7 @@ impl Session {
             users: vec![User::new(&name, escape)], settings, binds: BTreeMap::from([(String::new(), crate::keys::usual_binds(escape))]), maps: crate::keys::usual_maps(), maps_version: 0,
             registers: BTreeMap::new(), layouts: Vec::new(), layout_last: None, backticks: BTreeMap::new(), digraphs: BTreeMap::new(), environment, folder, timers: BTreeMap::new(), count: 0, nested: 0,
             zone: bu_time::Zone::load(std::env::var("TZ").ok().as_deref()).unwrap_or_else(|_| bu_time::Zone::utc()), names: bu_time::Times::current(),
-            leaving: false, leaves_at: None, ready: false, buffer: Vec::new(), asleep: None, load: Default::default(), current: None, previous: None, parted: None, typed_lines: Vec::new(),
+            leaving: false, leaves_at: None, ready: false, first: None, first_until: Instant::now() + FIRST, unheard: None, buffer: Vec::new(), asleep: None, load: Default::default(), current: None, previous: None, parted: None, typed_lines: Vec::new(),
             tty: String::new(), start,
         }
     }
@@ -135,14 +140,18 @@ impl Session {
         }
         let waiting: Vec<Id> = self.visitors.values().filter(|visitor| visitor.waits).map(|visitor| visitor.id).collect();
         for id in waiting { self.dismiss(id, 0, ""); }
+        // Those who came too early.
+        let early: Vec<(Id, Hello)> = self.visitors.values_mut().filter_map(|visitor| Some((visitor.id, visitor.hello.take()?))).collect();
+        for (id, hello) in early { self.greet(id, hello); }
         if self.windows.is_empty() { self.leave(); }
     }
 
     /// Whether nothing is left for which the server should be there.
     fn is_over(&mut self) -> bool {
         if self.leaving { return self.displays.is_empty() && self.visitors.is_empty() || self.leaves_at.is_some_and(|time| time <= Instant::now()); }
-        // The first client went away before there was a session.
-        !self.ready && self.asleep.is_none() && self.displays.is_empty() && self.visitors.is_empty() && self.count > 0
+        if self.ready || self.asleep.is_some() { return false; }
+        // The client that started it went away before there was a session, or never came.
+        self.first.map_or_else(|| self.first_until <= Instant::now(), |first| !self.displays.contains_key(&first) && !self.visitors.contains_key(&first))
     }
 
     /// Do all that can be done now, and show it.
@@ -216,7 +225,7 @@ impl Session {
             if self.poller.add(stream.as_fd(), CLIENT | u64::from(id), Interest::Read).is_err() { continue; }
             let mut peer = Peer::new(stream);
             peer.send(Kind::Welcome, front::GREETING.as_bytes());
-            self.visitors.insert(id, Visitor { id, peer, uid, greeted: false, ending: false, status: 0, waits: false });
+            self.visitors.insert(id, Visitor::new(id, peer, uid));
         }
     }
 
@@ -272,11 +281,18 @@ impl Session {
     /// A client says who it is and what it wants.
     fn greet(&mut self, id: Id, hello: Hello) {
         let Some(uid) = self.visitors.get(&id).map(|visitor| visitor.uid) else { return };
-        let user = self.known_user(uid).unwrap_or(0);
+        // Root is the owner everywhere. Someone else can have been known until a moment ago.
+        let Some(user) = self.known_user(uid).or((uid == 0).then_some(0)) else { return self.lose(id) };
+        let first = !self.ready && self.first.is_none() && hello.flags & front::FIRST != 0;
+        if first { self.first = Some(id); }
+        if !self.ready && !first {
+            // The session is only there once its first client has begun it.
+            if let Some(visitor) = self.visitors.get_mut(&id) { visitor.hello = Some(hello); }
+            return;
+        }
         match hello.task {
             front::ATTACH => {
                 self.tty.clone_from(&hello.tty);
-                let first = !self.ready && self.displays.is_empty();
                 let fresh = hello.flags & front::FRESH != 0;
                 match self.attach(id, &hello, user) {
                     Ok(()) if first => {
@@ -323,7 +339,8 @@ impl Session {
         let unseen = hello.flags & front::WITHIN != 0 && self.windows.values().find(|window| window.tty == hello.tty).is_some_and(|window| self.showing(window.id).next().is_none());
         let folder = Some(hello.folder.clone()).filter(|folder| !folder.is_empty());
         let context = Context { display, window, user, from: "-X".to_owned(), asker: asks.then_some(id), folder, unseen, ..Context::default() };
-        let words: Vec<String> = hello.words.iter().map(|word| crate::parse::word(word, &|name| self.variable(&context, name))).collect();
+        // The words of `screen` in a window are those of a shell, which has expanded them already.
+        let words = if hello.flags & front::WITHIN != 0 { hello.words } else { hello.words.iter().map(|word| crate::parse::word(word, &|name| self.variable(&context, name))).collect() };
         self.run_words(&context, &words);
     }
 
@@ -369,3 +386,6 @@ impl Session {
         if !self.ready && self.asleep.is_none() { let first = self.displays.keys().next().copied(); self.begin_windows(first); }
     }
 }
+
+#[cfg(test)]
+mod tests;

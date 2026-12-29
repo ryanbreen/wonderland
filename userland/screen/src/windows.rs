@@ -72,6 +72,11 @@ pub fn unescaped(value: &str) -> Vec<u8> {
     out
 }
 
+/// What a program wrote, as a text and nothing more: no controls, not even those of eight bits, and no end of memory.
+pub fn cleaned(bytes: &[u8]) -> String { without_controls(&text::from_bytes(&bytes[..bytes.len().min(1024)])) }
+
+pub fn without_controls(text: &str) -> String { text.replace(|c: char| c.is_control() || text::byte(c).is_some_and(|byte| byte < 0xa0), "") }
+
 pub fn winsize((w, h): (usize, usize)) -> Winsize {
     let short = |n: usize| u16::try_from(n).unwrap_or(u16::MAX);
     Winsize { ws_row: short(h), ws_col: short(w), ws_xpixel: 0, ws_ypixel: 0 }
@@ -156,7 +161,7 @@ impl Session {
         let shown = context.display.and_then(|id| self.displays.get(&id));
         let size = match shown {
             Some(display) => (display.region().w.max(1), display.region().h.max(1)),
-            None => { let (w, h) = self.start.size; (if w == 0 { 80 } else { w }, if h == 0 { 24 } else { h }) }
+            None => crate::displays::sane(self.start.size),
         };
         let defaults = self.settings.new.clone();
         let is_group = new.words.first().is_some_and(|word| word.starts_with("//group"));
@@ -177,7 +182,7 @@ impl Session {
         vt.set_autowrap(defaults.wrap);
         let folder = context.folder.clone().unwrap_or_else(|| self.folder.clone());
         let mut window = Window {
-            id, number, title, auto_title: auto, awaits: 0, hstatus: defaults.hstatus.clone(), words: new.words, term: new.term, folder, environment: Vec::new(), program: None, pid: 0, tty: String::new(), ended: None,
+            id, number, given_title: title.clone(), title, auto_title: auto, awaits: 0, hstatus: defaults.hstatus.clone(), words: new.words, term: new.term, folder, environment: Vec::new(), program: None, pid: 0, tty: String::new(), ended: None,
             is_zombie: false, vt, history: History { limit: new.lines.unwrap_or(defaults.lines), is_exact: true, ..History::default() }, typed: Default::default(), paste: Default::default(), paste_due: false, slowpaste: defaults.slowpaste,
             flow: new.flow.unwrap_or(if defaults.flow == Flow::Auto && context.display.is_none() { Flow::On } else { defaults.flow }), monitor: new.monitor || defaults.monitor, silence: defaults.silence.then_some(self.settings.silencewait), quiet: 0, heard: Instant::now(), echoes: true, bell: false, active: false,
             silent: false, log: None, lock: defaults.writelock, writer: None, encoding: defaults.encoding, bce: defaults.bce,
@@ -232,9 +237,9 @@ impl Session {
         if let Some(message) = failed { let shown: Vec<Id> = self.showing(id).map(|display| display.id).collect(); for display in shown { self.tell(display, &message); } }
     }
 
-    /// A window by its number, its title, or how that begins.
+    /// A window by its number, its title, or how that begins. Programs choose titles, and so a number is never one.
     pub fn window_named(&self, name: &str) -> Option<Id> {
-        if let Some(number) = crate::parse::number(name) { if let Some(window) = self.numbered(number) { return Some(window.id); } }
+        if let Some(number) = crate::parse::number(name) { return self.numbered(number).map(|window| window.id); }
         let all = self.in_order();
         all.iter().find(|window| window.title == name).or_else(|| all.iter().find(|window| !name.is_empty() && window.title.starts_with(name))).map(|window| window.id)
     }
@@ -291,7 +296,7 @@ impl Session {
 
     pub fn resize_window(&mut self, id: Id, w: usize, h: usize) {
         let Some(window) = self.windows.get_mut(&id) else { return };
-        let (w, h) = (w.max(1), h.max(1));
+        let (w, h) = crate::displays::limited((w, h));
         if window.vt.size() == (w, h) { return; }
         bu_mux::history::resize_from_bottom(&mut window.vt, &mut window.history, w, h);
         if let Some(program) = &window.program { let _ = bu_sys::terminal::set_window_size(program.as_fd(), &winsize((w, h))); }
@@ -374,8 +379,6 @@ impl Session {
         if window.log.is_some() { self.write_log(id, bytes); }
         if self.windows.get(&id).is_some_and(|window| window.exec.as_ref().is_some_and(|exec| exec.feeds.is_some())) { self.copy_to_exec(id, bytes); }
         let Some(window) = self.windows.get_mut(&id) else { return };
-        // Programs can ask for it.
-        if window.vt.title() != window.title { window.vt.set_title(&window.title); }
         let mut notices = Vec::new();
         let recoded = window.encoding.from_program(bytes);
         let follows = window.auto_title.is_some();
@@ -421,14 +424,14 @@ impl Session {
         let text = self.expand_text(Place::of(Some(id)), &message.replace(['\x07', '~'], ""));
         let others: Vec<Id> = self.displays.values().filter(|display| !display.ending && !display.layout.shows(id)).map(|display| display.id).collect();
         for display in others {
-            if message.contains(['\x07', '~']) { if let Some(display) = self.displays.get_mut(&display) { display.send_raw(b"\x07"); } }
+            if message.contains(['\x07', '~']) { if let Some(display) = self.displays.get_mut(&display) { display.offer(b"\x07"); } }
             self.tell(display, &text);
         }
     }
 
     fn ring_bell(&mut self, id: Id, visible: bool) {
         let shown: Vec<Id> = self.showing(id).map(|display| display.id).collect();
-        for display in &shown { if visible || self.settings.vbell { self.flash(*display); } else if let Some(display) = self.displays.get_mut(display) { display.send_raw(b"\x07"); } }
+        for display in &shown { if visible || self.settings.vbell { self.flash(*display); } else if let Some(display) = self.displays.get_mut(display) { display.offer(b"\x07"); } }
         if visible { return; }
         if let Some(window) = self.windows.get_mut(&id).filter(|_| shown.is_empty()) { window.bell = true; self.redraw_all(); }
         let message = self.settings.bell_msg.clone();
@@ -439,35 +442,33 @@ impl Session {
     pub fn flash(&mut self, id: Id) {
         let Some(display) = self.displays.get_mut(&id) else { return };
         if let Some(flash) = display.terminal.entry.as_ref().and_then(|entry| entry.text("flash")).map(<[u8]>::to_vec) {
-            display.send_raw(&without_delays(&flash));
+            display.offer(&without_delays(&flash));
         } else { let message = self.settings.vbell_msg.clone(); self.tell(id, &message); }
     }
 
     /// Do what a program asked of its terminal.
     fn heed(&mut self, id: Id, notice: Notice) {
         let shown: Vec<Id> = self.showing(id).map(|display| display.id).collect();
-        let short = |bytes: &[u8]| text::from_bytes(&bytes[..bytes.len().min(1024)]);
         match notice {
             Notice::Bell => self.ring_bell(id, false),
             Notice::Flash => self.ring_bell(id, true),
             Notice::Title(title) => {
-                let title = short(&title).replace(|c: char| c.is_control() && c != '\x05', "");
-                if let Some(window) = self.windows.get_mut(&id) { window.hstatus = title; }
+                if let Some(window) = self.windows.get_mut(&id) { window.hstatus = cleaned(&title); }
                 self.redraw_all();
             }
             Notice::Name(name) => {
                 let Some(window) = self.windows.get_mut(&id).filter(|window| window.dynamic_title) else { return };
-                if !name.is_empty() { window.retitle(&short(&name)); } else if let Some((_, shell)) = &window.auto_title { window.title.clone_from(shell); }
+                if !name.is_empty() { window.title = cleaned(&name); } else if let Some((_, shell)) = &window.auto_title { window.title.clone_from(shell); }
                 self.redraw_all();
             }
-            Notice::Message(message) => for display in shown { self.tell(display, &short(&message)); },
-            Notice::Global(message) => self.tell_all(&short(&message)),
-            Notice::Outside(bytes) => for display in shown { if let Some(display) = self.displays.get_mut(&display) { display.send_raw(&bytes); } },
+            Notice::Message(message) => for display in shown { self.tell(display, &cleaned(&message)); },
+            Notice::Global(message) => self.tell_all(&cleaned(&message)),
+            Notice::Outside(bytes) => for display in shown { if let Some(display) = self.displays.get_mut(&display) { display.offer(&bytes); } },
             Notice::Command(line) => {
                 // Text from anywhere could have it, and so it needs the consent of the owner.
                 let Some(user) = self.users.iter().position(|user| user.name == ":window:") else { return };
                 let context = Context { display: shown.first().copied(), window: Some(id), user, ..Context::default() };
-                self.run_line(&context, &short(&line));
+                self.run_line(&context, &text::from_bytes(&line[..line.len().min(1024)]));
             }
             _ => {}
         }
@@ -514,7 +515,7 @@ impl Session {
     /// Programs that ended.
     pub fn reap(&mut self) {
         while let Ok(Some((pid, end))) = bu_sys::shell::wait(-1, false, false) {
-            if self.backtick_ended(pid) || self.exec_ended(pid) { continue; }
+            if self.backtick_ended(pid) || self.exec_ended(pid) || self.blanker_ended(pid) { continue; }
             let Some(window) = self.windows.values_mut().find(|window| window.pid == pid && window.program.is_some()) else { continue };
             window.ended = Some(end);
             let id = window.id;
@@ -590,7 +591,7 @@ impl Session {
     pub fn start_log(&mut self, id: Id) -> Option<Result<String, String>> {
         let window = self.windows.get(&id)?;
         if window.log.is_some() { return None; }
-        let name = self.expand_text(Place::of(Some(id)), &self.settings.log_file);
+        let name = self.expand_text(Place { file: true, ..Place::of(Some(id)) }, &self.settings.log_file);
         let path = std::path::Path::new(&window.folder).join(bu_sys::os_string(text::to_bytes(&name)));
         let opened = Log::open(&name, &path);
         let window = self.windows.get_mut(&id)?;
@@ -619,12 +620,6 @@ impl Window {
         self.history.drain(&mut self.vt);
     }
 
-    pub fn retitle(&mut self, title: &str) {
-        let (title, auto) = split_title(title);
-        if let Some(auto) = auto { self.auto_title = Some(auto); }
-        self.title = title;
-    }
-
     /// A line of the shell is done: its command is the title now.
     fn find_command(&mut self) {
         let Some((prompt, shell)) = &self.auto_title else { self.awaits = 0; return };
@@ -633,7 +628,7 @@ impl Window {
         let found = if self.awaits == 2 { line.split_whitespace().next().map(str::to_owned) } else { command_after(&line, prompt) };
         self.awaits = match &found { None => 0, Some(word) if self.awaits == 1 && word.starts_with(['!', '%', '^']) => 2, Some(_) => 0 };
         if self.awaits == 2 { return; }
-        if let Some(word) = found { self.title = if shell.ends_with(':') { format!("{shell}{word}") } else { word }; }
+        if let Some(word) = found.map(|word| without_controls(&word)) { self.title = if shell.ends_with(':') { format!("{shell}{word}") } else { word }; }
     }
 }
 

@@ -42,7 +42,7 @@ impl Backtick {
             None if end && !self.partial.is_empty() => std::mem::take(&mut self.partial),
             None => return false,
         };
-        self.line = text::from_bytes(&line).replace(|c: char| c.is_control(), "");
+        self.line = crate::windows::without_controls(&text::from_bytes(&line));
         true
     }
 }

@@ -27,7 +27,6 @@ pub struct Hello {
     pub size: (usize, usize),
     pub pick: Option<String>,
     pub escape: Option<String>,
-    pub lock_program: String,
     pub modes: Option<Termios>,
     pub words: Vec<String>,
 }
@@ -41,14 +40,21 @@ impl Hello {
         let _pixels = (fields.number()?, fields.number()?);
         let mut given = || fields.text().map(|word| word.strip_prefix('=').map(str::to_owned));
         let (pick, escape) = (given()?, given()?);
-        let (lock_program, modes) = (fields.text()?, front::modes_from_bytes(fields.bytes()?));
+        let modes = front::modes_from_bytes(fields.bytes()?);
         let words = (0..fields.number()?).map(|_| fields.text()).collect::<Option<_>>()?;
-        Some(Self { task, flags, term, tty, folder, size, pick, escape, lock_program, modes, words })
+        Some(Self { task, flags, term, tty, folder, size, pick, escape, modes, words })
     }
 }
 
-/// No terminal is smaller or bigger than this.
-fn sane((w, h): (usize, usize)) -> (usize, usize) { (if w == 0 { 80 } else { w.clamp(2, 10_000) }, if h == 0 { 24 } else { h.clamp(1, 10_000) }) }
+/// A terminal that says nothing about its size has the usual one, and none has a single column.
+pub fn sane((w, h): (usize, usize)) -> (usize, usize) { limited((if w == 0 { 80 } else { w.max(2) }, if h == 0 { 24 } else { h })) }
+
+/// Every size of a display and of a window goes through here: there is always a place, and never more of them than memory
+/// has room for.
+pub fn limited((w, h): (usize, usize)) -> (usize, usize) {
+    let w = w.clamp(1, 10_000);
+    (w, h.clamp(1, ((1 << 22) / w).min(10_000)))
+}
 
 /// What `termcapinfo` says about a terminal, in parts.
 pub fn capabilities(all: &[(String, String, String)], term: &str, inside: bool) -> Vec<String> {
@@ -130,10 +136,10 @@ impl Session {
         };
         let now = Instant::now();
         let mut display = Display {
-            id, peer: visitor.peer, user, tty: hello.tty.clone(), term: hello.term.clone(), lock_program: hello.lock_program.clone(), modes: hello.modes, terminal, hard, utf8, w, h,
+            id, peer: visitor.peer, user, tty: hello.tty.clone(), term: hello.term.clone(), modes: hello.modes, terminal, hard, utf8, w, h,
             shown: None, spare: Vec::new(), dirty: true, drawn: now, busy: false, draw_due: false, layout, layout_number, other, message: None, later: Default::default(),
             last_message: String::new(), keys: Keys::default(), hard_shown: String::new(), status_due: None, stopped: !self.ready, held: false, blanker: None, mouse: self.settings.mouse,
-            mouse_now: 0, pastes: false, ending: false, typed_at: now, scrolled: None, pending: None,
+            mouse_now: 0, pastes: false, ending: false, typed_at: now, pressed: false, scrolled: None, pending: None,
         };
         display.peer.send(Kind::Attach, b"");
         // Nothing is shown before the password is right.
@@ -193,6 +199,7 @@ impl Session {
             Some(name) => if let Some(window) = self.window_named(name) { self.show_window(id, Some(window)); },
         }
         self.watch_idle(id);
+        if let Some(text) = self.unheard.take() { self.tell(id, &text); }
     }
 
     /// The mode of the socket says whether someone is attached, and whether others may come in.
@@ -244,16 +251,18 @@ impl Session {
 
     /// Stop a client, or let it lock its terminal. The display is still there when it comes back.
     pub fn lend_back(&mut self, id: Id, locks: bool) {
-        let Some(display) = self.displays.get_mut(&id) else { return };
+        // One that is lent already, or that waits for a password, has nothing to give back.
+        let Some(display) = self.displays.get_mut(&id).filter(|display| !display.stopped && !display.ending) else { return };
         let end = display.leave_bytes();
         display.send_raw(&end);
-        let program = text::to_bytes(&display.lock_program);
-        display.peer.send(if locks { Kind::Lock } else { Kind::Stop }, if locks { &program } else { b"" });
+        // With which program it locks the terminal is the client's own affair.
+        display.peer.send(if locks { Kind::Lock } else { Kind::Stop }, b"");
         display.stopped = true;
     }
 
     pub fn came_back(&mut self, id: Id) {
-        let Some(display) = self.displays.get_mut(&id) else { return };
+        if !self.ready { return; }
+        let Some(display) = self.displays.get_mut(&id).filter(|display| display.pending.is_none()) else { return };
         display.stopped = false;
         display.enter();
         display.dirty = true;
@@ -275,7 +284,7 @@ impl Session {
         let ignores = self.settings.hard_always;
         let Some(display) = self.displays.get_mut(&id) else { return };
         display.dirty = true;
-        display.last_message = text.to_owned();
+        display.last_message = crate::windows::without_controls(text);
         // What the configuration says about the terminal is not known yet, but whether messages go to its title is.
         if !self.ready {
             let message = format!("{}{text}", if on && !ignores { "+" } else { "-" });
@@ -361,14 +370,20 @@ impl Session {
         let (used, there) = bu_mux::program::read(master, &mut buffer);
         if !there { let _ = self.poller.remove(master.as_fd()); }
         // A terminal that is slower than the program misses some of it.
-        if used > 0 && display.peer.waiting() < 1 << 18 { display.send_raw(&buffer[..used]); }
+        if used > 0 && display.peer.waiting() < 1 << 18 { display.offer(&buffer[..used]); }
+    }
+
+    /// Its number can be that of another program from now on.
+    pub fn blanker_ended(&mut self, ended: i32) -> bool {
+        let found = self.displays.values_mut().find_map(|display| display.blanker.as_mut()?.as_mut().map(|(_, pid)| pid).filter(|pid| **pid == ended));
+        found.map(|pid| *pid = 0).is_some()
     }
 
     pub fn unblank(&mut self, id: Id) -> bool {
         let Some(blanker) = self.displays.get_mut(&id).and_then(|display| display.blanker.take()) else { return false };
         if let Some((master, pid)) = blanker {
             let _ = self.poller.remove(master.as_fd());
-            let _ = bu_sys::signal::kill(pid, bu_sys::signal::SIGHUP);
+            if pid > 1 { let _ = bu_sys::signal::kill(pid, bu_sys::signal::SIGHUP); }
         }
         if let Some(display) = self.displays.get_mut(&id) { (display.shown, display.dirty) = (None, true); }
         true

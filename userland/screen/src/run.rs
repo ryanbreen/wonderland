@@ -332,7 +332,7 @@ impl Session {
             "title" => match word {
                 None if context.asker.is_some() => { let title = window!().title.clone(); self.say(context, &title); }
                 None => { let title = window!().title.clone(); if let Some(display) = context.display { self.ask(display, "Set window's title to: ", Ask::Word(Action { name: "title", words: Vec::new() }), &title); } }
-                Some(title) => { window!().title = title.replace(|c: char| c.is_control(), ""); self.redraw_all(); }
+                Some(title) => { let window = window!(); window.title = crate::windows::without_controls(title); window.given_title.clone_from(&window.title); self.redraw_all(); }
             },
             "wrap" => { let now = switch!(window!().vt.autowrap()); window!().vt.set_autowrap(now); self.note(context, &on(now, "wrap")); }
             "writelock" => {
@@ -951,8 +951,10 @@ impl Session {
             }
             _ => {
                 let name = name.strip_suffix('#').unwrap_or(name);
-                let one = parse::number(name).and_then(|number| self.numbered(number)).map(|window| vec![window.id]);
-                let ids = one.unwrap_or_else(|| self.in_order().iter().filter(|window| window.title.starts_with(name)).map(|window| window.id).collect());
+                let ids: Vec<Id> = match parse::number(name) {
+                    Some(number) => self.numbered(number).map(|window| window.id).into_iter().collect(),
+                    None => self.in_order().iter().filter(|window| window.title.starts_with(name)).map(|window| window.id).collect(),
+                };
                 ids.into_iter().map(|id| Context { display: self.showing(id).find(|display| !display.ending).map(|display| display.id), window: Some(id), ..context.clone() }).collect()
             }
         };

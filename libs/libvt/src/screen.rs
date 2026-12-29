@@ -20,9 +20,6 @@ impl TermEmu {
 
     pub fn set_autowrap(&mut self, on: bool) { self.autowrap = on; }
 
-    /// Text that the program wrote in no character set but Latin 1, or in UTF-8.
-    pub fn set_title(&mut self, title: &str) { self.title = String::from(title); }
-
     pub(super) fn escape_screen(&mut self, byte: u8) -> bool {
         match byte {
             b'!' => {
@@ -65,10 +62,8 @@ impl TermEmu {
             (0, 0, b't') => match sequence.parameters() {
                 [8, rows, cols] => self.notify(Notice::Resize(usize::from(*cols), usize::from(*rows))),
                 [11] => self.reply("\x1b[1t"),
-                [21] => {
-                    let title = self.title.clone();
-                    self.reply(&format!("\x1b]l{title}\x1b\\"));
-                }
+                // A file that is printed could choose a title and have it typed at a prompt, and so it is never told.
+                [21] => self.reply("\x1b]l\x1b\\"),
                 _ => {}
             },
             // REP is not there.

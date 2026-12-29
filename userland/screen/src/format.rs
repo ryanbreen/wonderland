@@ -3,6 +3,9 @@ use crate::model::{Id, Over, Session, Window};
 use bu_mux::cell::{self, Colour, Glyph, Look};
 use std::time::Duration;
 
+/// No text gets longer, whatever its escapes ask for, and no number in them is bigger.
+const MOST: usize = 1 << 16;
+const BIGGEST: usize = 10_000;
 
 /// The usual look of messages, captions, and the status line.
 pub const STANDOUT: Look = Look { fg: Colour::Default, bg: Colour::Default, line: Colour::Default, attrs: cell::REVERSE, link: 0 };
@@ -85,10 +88,12 @@ pub struct Place {
     pub base: Look,
     /// The escape is `^E`, as in the status of a window.
     pub inner: bool,
+    /// It is the name of a file, in which programs have no say: a title is the last one that a person gave.
+    pub file: bool,
 }
 
 impl Place {
-    pub fn of(window: Option<Id>) -> Self { Self { display: None, window, focus: false, copies: false, width: None, base: Look::default(), inner: false } }
+    pub fn of(window: Option<Id>) -> Self { Self { display: None, window, focus: false, copies: false, width: None, base: Look::default(), inner: false, file: false } }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -110,12 +115,10 @@ struct Line<'a> {
 
 impl Session {
     /// A text with all escapes carried out, and when that changes.
-    pub fn expand(&self, place: Place, text: &str) -> (Vec<Glyph>, Option<Duration>) { self.expand_within(place, text, 0) }
-
-    fn expand_within(&self, place: Place, text: &str, depth: u32) -> (Vec<Glyph>, Option<Duration>) {
+    pub fn expand(&self, place: Place, text: &str) -> (Vec<Glyph>, Option<Duration>) {
         let place = Place { base: inside(place.base), ..place };
         let mut line = Line { session: self, place, out: Vec::new(), look: place.base, looks: Vec::new(), fresh: None, pads: Vec::new(), last: 0, mark: None };
-        line.run(text, depth);
+        line.run(text);
         for glyph in &mut line.out { glyph.look = outside(glyph.look); }
         (line.out, line.fresh.map(Duration::from_secs))
     }
@@ -168,7 +171,9 @@ pub fn glyphs(text: &str, look: Look) -> Vec<Glyph> {
 }
 
 impl Line<'_> {
-    fn put(&mut self, text: &str) { for c in text.chars() { cell::push(&mut self.out, bu_mux::text::seen(c), self.look); } }
+    fn put(&mut self, text: &str) { for c in text.chars() { if self.out.len() < MOST { cell::push(&mut self.out, bu_mux::text::seen(c), self.look); } } }
+
+    fn title<'a>(&self, window: &'a Window) -> &'a str { if self.place.file { &window.given_title } else { &window.title } }
 
     fn number(&mut self, number: i64, width: usize, zero: bool) { self.put(&if zero { format!("{number:0width$}") } else { format!("{number:width$}") }); }
 
@@ -188,18 +193,19 @@ impl Line<'_> {
         let all: Vec<&Window> = session.in_order().into_iter().filter(|window| window.group == group).collect();
         let within: Vec<&&Window> = all.iter().filter(|window| from.is_none_or(|from| window.number > from) && to.is_none_or(|to| window.number < to) && Some(window.number) != without).collect();
         for (at, window) in within.iter().enumerate() {
+            if self.out.len() >= MOST { return; }
             if at > 0 || from.is_some() { self.put("  "); }
             let base = self.look;
             self.look = session.noticed(window, base);
             let current = self.place.display.is_some() && self.place.window == Some(window.id);
-            self.put(&format!("{}{}{} {}", window.number, if current { "*" } else { "" }, if long { session.flags(window, &self.place) } else { String::new() }, window.title));
+            self.put(&format!("{}{}{} {}", window.number, if current { "*" } else { "" }, if long { session.flags(window, &self.place) } else { String::new() }, self.title(window)));
             self.look = base;
         }
         // What comes before the current window ends in the space between the two.
         if to.is_some() && !within.is_empty() { self.put("  "); }
     }
 
-    fn run(&mut self, text: &str, depth: u32) {
+    fn run(&mut self, text: &str) {
         let session = self.session;
         let escape = if self.place.inner { '\x05' } else { '%' };
         let window = session.window(self.place.window);
@@ -222,7 +228,7 @@ impl Line<'_> {
             at += usize::from(zero);
             let digits = at;
             while bytes.get(at).is_some_and(u8::is_ascii_digit) { at += 1; }
-            let count: Option<usize> = rest[digits..at].parse().ok().or(zero.then_some(0));
+            let count = (zero || at > digits).then(|| rest[digits..at].bytes().fold(0, |count, digit| (count * 10 + usize::from(digit - b'0')).min(BIGGEST)));
             let long = bytes.get(at) == Some(&b'L');
             at += usize::from(long);
             let width = count.unwrap_or(0).min(1000);
@@ -268,10 +274,11 @@ impl Line<'_> {
                 Some('=' | '<') => { self.pad(letter == Some('='), sign, zero, count, long); continue; }
                 Some('>') => { self.mark = Some(Mark { at: self.out.len(), percent: width.min(100), dots: long }); continue; }
                 Some('n') => match window { Some(window) => self.number(window.number.into(), width, false), None => self.put(&if width == 0 { "-".to_owned() } else { format!("{:>width$}", "--") }) },
-                Some('t') => if let Some(window) = window { self.put(&window.title.clone()); },
+                Some('t') => if let Some(window) = window { self.put(self.title(window)); },
                 Some('f') => if let Some(window) = window { let flags = session.flags(window, &self.place); self.put(&flags); },
-                Some('h') => if let Some(window) = window.filter(|window| !window.hstatus.is_empty() && depth < 3) {
-                    let (inner, fresh) = session.expand_within(Place { inner: true, base: outside(self.look), width: None, ..self.place }, &window.hstatus, depth + 1);
+                Some('h') => if let Some(window) = window.filter(|window| !window.hstatus.is_empty() && !self.place.inner && !self.place.file && self.out.len() < MOST) {
+                    // It is there once: a status within itself would have no end.
+                    let (inner, fresh) = session.expand(Place { inner: true, base: outside(self.look), width: None, ..self.place }, &window.hstatus);
                     self.out.extend(inner);
                     if let Some(fresh) = fresh { self.sooner(fresh.as_secs()); }
                 },
@@ -326,7 +333,7 @@ impl Line<'_> {
             if !self.pads.is_empty() { self.settle(width, false); }
             self.out.truncate(width);
             // A color goes on to the end of the line.
-            if depth == 0 && self.look != self.place.base { self.out.resize(width, Glyph::space(self.look)); }
+            if !self.place.inner && self.look != self.place.base { self.out.resize(width, Glyph::space(self.look)); }
         }
     }
 
@@ -339,12 +346,12 @@ impl Line<'_> {
             return;
         };
         let target = match (sign, width) {
-            (Some(b'+'), _) if zero => self.last + count,
+            (Some(b'+'), _) if zero => self.last.saturating_add(count),
             (None, _) if zero => count,
             (_, None) => return,
             // A share of all, or of what is left, and columns from the right.
-            (None, Some(width)) => count * width / 100,
-            (Some(b'+'), Some(width)) => self.last + count * width.saturating_sub(self.last) / 100,
+            (None, Some(width)) => count.saturating_mul(width) / 100,
+            (Some(b'+'), Some(width)) => self.last.saturating_add(count.saturating_mul(width.saturating_sub(self.last)) / 100),
             (_, Some(width)) => width.saturating_sub(count),
         };
         if target > 1000 { return; }

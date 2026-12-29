@@ -211,8 +211,8 @@ impl Screen {
     }
 
     pub fn fill(&mut self, x: usize, y: usize, w: usize, h: usize, glyph: Glyph) {
-        for row in y..(y + h).min(self.h) {
-            for column in x..(x + w).min(self.w) { self.cells[row * self.w + column] = glyph; }
+        for row in y..y.saturating_add(h).min(self.h) {
+            for column in x..x.saturating_add(w).min(self.w) { self.cells[row * self.w + column] = glyph; }
         }
     }
 }

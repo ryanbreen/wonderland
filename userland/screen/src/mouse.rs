@@ -30,11 +30,18 @@ pub fn take(bytes: &[u8]) -> Taken {
     }
 }
 
+/// Whether a button goes down, and not the wheel or a move.
+fn clicks_down(event: &Event) -> bool { event.button & 0b110_0000 == 0 && !event.released }
+
 impl Session {
     pub fn mouse(&mut self, id: Id, event: Event) {
         self.pass_message(id);
         let Some(display) = self.displays.get_mut(&id) else { return };
         let clicks = event.button & 0b110_0011 == 0 && !event.released;
+        let was_pressed = event.released && std::mem::take(&mut display.pressed);
+        // A program that knows of a button that went down hears that it came up, wherever that is.
+        if was_pressed { self.release(id, event); }
+        let Some(display) = self.displays.get_mut(&id) else { return };
         // The button that comes up chooses the region.
         if display.mouse && event.released {
             let hit = display.layout.regions.iter().find(|(_, region)| {
@@ -47,21 +54,13 @@ impl Session {
                 return self.focus_changed(id);
             }
         }
+        if was_pressed { return; }
         let watches = display.mouse;
+        display.pressed = clicks_down(&event) && display.region().over.is_empty();
         let region = display.region_mut();
-        let (Some(x), Some(y)) = (event.x.checked_sub(region.x).filter(|x| *x < region.w), event.y.checked_sub(region.y).filter(|y| *y < region.h)) else { return };
-        let (left, top) = (region.left, region.top);
+        let (Some(x), Some(y)) = (event.x.checked_sub(region.x).filter(|x| *x < region.w), event.y.checked_sub(region.y).filter(|y| *y < region.h)) else { display.pressed = false; return };
         match region.over.last_mut() {
-            None => {
-                let window = region.window;
-                let Some(user) = self.displays.get(&id).map(|display| display.user) else { return };
-                if !self.may_type(user, window) { return; }
-                let Some(window) = self.window_mut(window) else { return };
-                window.vt.mouse(event.button, event.released, x + left, y + top);
-                let replies: Vec<u8> = window.vt.replies.drain(..).collect();
-                let window = window.id;
-                self.write_window(window, &replies);
-            }
+            None => self.tell_program(id, event, (x, y)),
             Some(Over::Copy(copy)) if watches && clicks => {
                 copy.point(x, y);
                 self.copy_key(id, b' ');
@@ -76,6 +75,26 @@ impl Session {
             }
             Some(_) => {}
         }
+    }
+
+    /// The end of a click or a drag that began in the region with the focus, at the place in it that is closest.
+    fn release(&mut self, id: Id, event: Event) {
+        let Some(region) = self.displays.get(&id).map(|display| display.region()).filter(|region| region.has_room() && region.over.is_empty()) else { return };
+        let at = (event.x.clamp(region.x, region.x + region.w - 1) - region.x, event.y.clamp(region.y, region.y + region.h - 1) - region.y);
+        self.tell_program(id, event, at);
+    }
+
+    /// Tell the program in the region with the focus, if it wants to know.
+    fn tell_program(&mut self, id: Id, event: Event, (x, y): (usize, usize)) {
+        let Some(display) = self.displays.get(&id) else { return };
+        let (user, region) = (display.user, display.region());
+        let (window, left, top) = (region.window, region.left, region.top);
+        if !self.may_type(user, window) { return; }
+        let Some(window) = self.window_mut(window) else { return };
+        window.vt.mouse(event.button, event.released, x + left, y + top);
+        let replies: Vec<u8> = window.vt.replies.drain(..).collect();
+        let window = window.id;
+        self.write_window(window, &replies);
     }
 
     pub fn dirty(&mut self, id: Id) { if let Some(display) = self.displays.get_mut(&id) { display.dirty = true; } }

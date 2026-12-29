@@ -77,6 +77,14 @@ impl Copy {
         }
     }
 
+    /// The window or its region has another size.
+    pub fn fit(&mut self, window: &Window, h: usize) {
+        let (w, rows) = window.vt.size();
+        (self.w, self.h) = (w.max(1), h.min(rows).max(1));
+        self.at = (self.at.0.min(self.w - 1), self.at.1.min(line_count(window).saturating_sub(1)));
+        self.follow(window, false);
+    }
+
     /// Where the mouse pointed to.
     pub fn point(&mut self, x: usize, y: usize) { self.at = (x, (self.top + y as isize).max(0) as usize); }
 
@@ -122,7 +130,7 @@ impl Copy {
             if last.len() > note.len() { note.extend_from_slice(&last[note.len()..]); }
             *last = note;
         }
-        (rows, (self.at.0.min(w.saturating_sub(1)), self.row().clamp(0, h as isize - 1) as usize))
+        (rows, (self.at.0.min(w.saturating_sub(1)), (self.row().max(0) as usize).min(h.saturating_sub(1))))
     }
 
     /// Go to a word: its beginning or its end, forward or back.
@@ -273,7 +281,7 @@ impl Copy {
             b'|' => self.at.0 = (count - 1).min(self.w - 1),
             b'H' => self.at = (margin, self.top.max(0) as usize),
             b'M' => self.at = (margin, (self.top + (h as isize - 1) / 2).max(0) as usize),
-            b'L' => self.at = (margin, (self.top + h as isize - 1) as usize),
+            b'L' => self.at = (margin, (self.top + h as isize - 1).max(0) as usize),
             b'g' | b'G' => {
                 let line = if key == b'g' { Some(1) } else { given }.map_or(lines as isize - 1, |line| line as isize - 1 + Self::floor(window));
                 self.at = (margin, line.clamp(0, lines as isize - 1) as usize);
@@ -285,7 +293,7 @@ impl Copy {
             b'f' | b'F' | b't' | b'T' => { self.waits = Some(key); self.count = given; }
             key @ (b';' | b',') => if let Some((find, back)) = self.find { self.jump(window, find, back != (key == b','), count); },
             5 => { self.top = (self.top + count as isize).min(lines as isize - h as isize); self.at.1 = self.at.1.max(self.top.max(0) as usize); }
-            25 => { self.top = (self.top - count as isize).max(Self::floor(window)); self.at.1 = self.at.1.min((self.top + h as isize - 1) as usize); }
+            25 => { self.top = (self.top - count as isize).max(Self::floor(window)); self.at.1 = self.at.1.min((self.top + h as isize - 1).max(0) as usize); }
             key @ (21 | 4) => {
                 let by = given.unwrap_or(h.div_ceil(2));
                 let before = self.at.1;

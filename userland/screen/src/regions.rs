@@ -40,6 +40,9 @@ const LEAST: usize = 2;
 
 impl Region {
     pub fn new(window: Option<Id>) -> Self { Self { window, x: 0, y: 0, w: 0, h: 0, left: 0, top: 0, over: Vec::new() } }
+
+    /// Whether there is a place in it at all. A display can be too small for all of its regions, and nothing is drawn in one without room.
+    pub fn has_room(&self) -> bool { self.w > 0 && self.h > 0 }
 }
 
 /// What `resize` asks for.

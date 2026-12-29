@@ -87,6 +87,8 @@ pub struct Window {
     pub id: Id,
     pub number: u32,
     pub title: String,
+    /// The last title that no program chose, for the names of files.
+    pub given_title: String,
     /// The end of the prompt and the name of the shell, for a title that follows the commands.
     pub auto_title: Option<(String, String)>,
     /// Whether the next line that is typed is a command, and whether its name is in the next row.
@@ -174,7 +176,6 @@ pub struct Display {
     pub user: usize,
     pub tty: String,
     pub term: String,
-    pub lock_program: String,
     /// The modes that its terminal had before, which new windows have too.
     pub modes: Option<Termios>,
     pub terminal: Terminal,
@@ -213,6 +214,8 @@ pub struct Display {
     pub pending: Option<Pending>,
     pub ending: bool,
     pub typed_at: Instant,
+    /// A button of the mouse went down in the region with the focus, and its program knows that.
+    pub pressed: bool,
     /// The rows that scrolled away go to the terminal, which keeps them itself: so many of a window did.
     pub scrolled: Option<(Id, u64)>,
 }
@@ -227,6 +230,8 @@ pub struct Visitor {
     pub status: u32,
     /// It goes once the session is ready.
     pub waits: bool,
+    /// What it wants, until the session is ready for it.
+    pub hello: Option<crate::displays::Hello>,
 }
 
 pub struct User {
@@ -373,6 +378,11 @@ pub struct Session {
     pub leaves_at: Option<Instant>,
     /// The configuration was read, and windows are there.
     pub ready: bool,
+    /// The client that started the session, and until when it is waited for.
+    pub first: Option<Id>,
+    pub first_until: Instant,
+    /// What went wrong while nobody was there to be told.
+    pub unheard: Option<String>,
     pub buffer: Vec<u8>,
     /// The commands after a `sleep`, with their context.
     pub asleep: Option<(u64, VecDeque<(Context, String)>)>,
@@ -418,6 +428,10 @@ impl Session {
     pub fn full_name(&self) -> String { format!("{}.{}", self.pid, self.start.name) }
 }
 
+impl Visitor {
+    pub fn new(id: Id, peer: Peer, uid: u32) -> Self { Self { id, peer, uid, greeted: false, ending: false, status: 0, waits: false, hello: None } }
+}
+
 impl Display {
     pub fn region(&self) -> &Region { self.layout.focused() }
     pub fn region_mut(&mut self) -> &mut Region { self.layout.focused_mut() }
@@ -426,6 +440,10 @@ impl Display {
     /// What lies over the window with the focus and takes the keys.
     pub fn over(&mut self) -> Option<&mut Over> { self.region_mut().over.last_mut() }
 
+    /// Bytes that a program sends as often as it likes. A terminal that is lent, or that is far behind, misses them.
+    pub fn offer(&mut self, bytes: &[u8]) { if !self.stopped && !self.ending { self.peer.offer(bytes); } }
+
+    /// What the session itself has for the terminal, which there is little of while that does not keep up.
     pub fn send_raw(&mut self, bytes: &[u8]) {
         for part in bytes.chunks(1 << 16) { self.peer.send(bu_mux::wire::Kind::Output, part); }
     }

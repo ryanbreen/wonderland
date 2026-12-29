@@ -22,7 +22,7 @@ impl Session {
         let display = self.displays.get(&id)?;
         let has_own = display.hard.is_some() && !self.settings.hard_always;
         if display.h < 2 || has_own { return None; }
-        match self.settings.hard { Hard::Last => Some(display.h - 1), Hard::First => Some(0), _ => None }
+        match self.settings.hard { Hard::Last => display.h.checked_sub(1), Hard::First => Some(0), _ => None }
     }
 
     /// Give the regions of a display their places, and the windows in them their sizes.
@@ -33,7 +33,7 @@ impl Session {
         let Some(display) = self.displays.get_mut(&id) else { return };
         let rows = usize::from(status.is_some());
         let layout = &mut display.layout;
-        layout.place = crate::regions::Place { x: 0, y: usize::from(status == Some(0)), w: display.w, h: display.h - rows };
+        layout.place = crate::regions::Place { x: 0, y: usize::from(status == Some(0)), w: display.w, h: display.h.saturating_sub(rows) };
         (layout.captions, layout.captions_top) = ((always || layout.regions.len() > 1) && display.h > rows + 1, top);
         layout.arrange();
         display.dirty = true;
@@ -46,6 +46,12 @@ impl Session {
             if self.showing(window).any(|other| other.id != id) || places().count() > 1 && (fits || focused != Some(window)) { continue; }
             self.resize_window(window, w, h);
         }
+        // Whoever looks back in a window stays within what is there now.
+        let Some(display) = self.displays.get_mut(&id) else { return };
+        for region in display.layout.regions.values_mut() {
+            let Some(window) = region.window.and_then(|window| self.windows.get(&window)) else { continue };
+            for over in &mut region.over { if let Over::Copy(copy) = over { copy.fit(window, region.h); } }
+        }
     }
 
     pub fn arrange_all(&mut self) {
@@ -54,6 +60,8 @@ impl Session {
     }
 
     pub fn draw_displays_due(&mut self) {
+        // What was left out could have changed anything on the terminal.
+        for display in self.displays.values_mut() { if display.peer.has_missed() { (display.shown, display.dirty) = (None, true); } }
         let due: Vec<Id> = self.displays.values()
             .filter(|display| display.dirty && !display.stopped && !display.held && !display.ending && display.peer.keeps_up() && !display.draw_due && display.blanker.is_none()).map(|display| display.id).collect();
         for id in due {
@@ -85,11 +93,11 @@ impl Session {
         let sooner = |fresh: &mut Option<Duration>, more: Option<Duration>| *fresh = [*fresh, more].into_iter().flatten().min();
         for (&number, region) in &display.layout.regions {
             let focus = number == display.layout.focus;
-            let cursor = self.draw_region(id, region, &mut screen, focus);
+            let cursor = if region.has_room() { self.draw_region(id, region, &mut screen, focus) } else { None };
             if focus { screen.cursor = cursor; }
             if display.layout.captions {
                 let y = if display.layout.captions_top { region.y.wrapping_sub(1) } else { region.y + region.h };
-                let place = Place { display: Some(id), window: region.window, focus, copies: region.copies(), width: Some(region.w), base: self.standout(), inner: false };
+                let place = Place { display: Some(id), window: region.window, focus, copies: region.copies(), width: Some(region.w), base: self.standout(), ..Place::of(None) };
                 let (glyphs, again) = self.expand(place, &self.settings.caption);
                 sooner(&mut fresh, again);
                 screen.fill(region.x, y, region.w + 1, 1, Glyph::space(self.standout()));
@@ -135,11 +143,11 @@ impl Session {
                 screen.put(0, y, display.w, &format::glyphs(&message.text, base));
             } else {
                 let glyphs = format::glyphs(&message.text, self.standout());
-                let y = display.h - 1;
+                let y = display.h.saturating_sub(1);
                 let end = glyphs.len().min(display.w);
                 screen.fill(0, y, end + 2, 1, Glyph::space(Look::default()));
                 screen.put(0, y, display.w, &glyphs);
-                screen.cursor = Some((end.min(display.w - 1), y));
+                screen.cursor = Some((end.min(display.w.saturating_sub(1)), y));
             }
         }
         if display.mouse { screen.mouse = screen.mouse.max(1000); }
