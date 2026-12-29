@@ -86,9 +86,9 @@ impl Peer {
         Ok(())
     }
 
-    /// Whether it waits for more or less than before.
-    pub fn watch(&mut self, poller: &mut Poller, token: u64) {
-        let writes = !self.waiting.is_empty();
+    /// Wait until it can take what waits for it here, or `more` that waits elsewhere.
+    pub fn watch(&mut self, poller: &mut Poller, token: u64, more: bool) {
+        let writes = more || !self.waiting.is_empty();
         if writes != self.writes {
             self.writes = writes;
             let _ = poller.change(self.stream.as_fd(), token, if writes { Interest::Both } else { Interest::Read });

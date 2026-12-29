@@ -1,0 +1,97 @@
+%begin T N 0
+%end T N 0
+%session-changed $0 main
+%begin T N 1
+%end T N 1
+%session-window-changed $0 @2
+%window-add @2
+%begin T N 1
+%end T N 1
+%window-pane-changed @2 %3
+%layout-change @2 820e,80x24,0,0{40x24,0,0,2,39x24,41,0,3} 820e,80x24,0,0{40x24,0,0,2,39x24,41,0,3} *
+%begin T N 1
+%end T N 1
+%layout-change @2 93de,80x24,0,0{59x24,0,0,2,20x24,60,0,3} 93de,80x24,0,0{59x24,0,0,2,20x24,60,0,3} *
+%begin T N 1
+%end T N 1
+%window-pane-changed @2 %2
+%begin T N 1
+%end T N 1
+%layout-change @2 93de,80x24,0,0{59x24,0,0,2,20x24,60,0,3} b25f,80x24,0,0,2 *Z
+%begin T N 1
+%end T N 1
+%layout-change @2 93de,80x24,0,0{59x24,0,0,2,20x24,60,0,3} 93de,80x24,0,0{59x24,0,0,2,20x24,60,0,3} *
+%begin T N 1
+%end T N 1
+%session-window-changed $0 @0
+%begin T N 1
+%end T N 1
+%window-renamed @2 zwei
+%begin T N 1
+%end T N 1
+%unlinked-window-renamed @1 fern
+%begin T N 1
+%end T N 1
+%unlinked-window-add @3
+%begin T N 1
+%end T N 1
+%unlinked-window-close @3
+%begin T N 1
+%end T N 1
+%window-add @2
+%begin T N 1
+%end T N 1
+%layout-change @2 b25f,80x24,0,0,2 b25f,80x24,0,0,2 -
+%window-renamed @4 out
+%window-add @4
+%begin T N 1
+%end T N 1
+%unlinked-window-close @4
+%begin T N 1
+%end T N 1
+%session-renamed $1 new
+%begin T N 1
+%end T N 1
+%session-renamed $0 haupt
+%begin T N 1
+%end T N 1
+%session-changed $1 new
+%begin T N 1
+%end T N 1
+%unlinked-window-add @5
+%sessions-changed
+%begin T N 1
+%end T N 1
+%sessions-changed
+%unlinked-window-close @5
+%begin T N 1
+%end T N 1
+%paste-buffer-changed b
+%begin T N 1
+%end T N 1
+%paste-buffer-deleted b
+%paste-buffer-changed b
+%begin T N 1
+%end T N 1
+%paste-buffer-deleted b
+%begin T N 1
+%end T N 1
+%pane-mode-changed %1
+%begin T N 1
+%end T N 1
+%pane-mode-changed %1
+%begin T N 1
+%end T N 1
+%unlinked-window-close @2
+%begin T N 1
+%end T N 1
+%unlinked-window-close @2
+%begin T N 1
+%end T N 1
+%sessions-changed
+%unlinked-window-close @0
+%begin T N 1
+%end T N 1
+%sessions-changed
+%exit
+status 0

@@ -305,7 +305,7 @@ impl Server {
     pub fn find_client(&self, name: &str) -> Option<u32> {
         let name = name.strip_suffix(':').unwrap_or(name);
         let short = |path: &str| path.strip_prefix("/dev/").map(str::to_owned);
-        let fits = |own: &str| own == name || short(own).as_deref() == Some(name);
+        let fits = |own: &str| !own.is_empty() && own == name || short(own).as_deref() == Some(name);
         self.clients.values().filter(|client| client.session.is_some()).find(|client| fits(&client.name) || fits(&client.tty)).map(|client| client.id)
     }
 

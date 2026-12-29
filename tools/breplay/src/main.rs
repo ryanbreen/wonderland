@@ -203,6 +203,7 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
             names.push("stty");
         }
         ("chroot", "shell") => names.push("psh"),
+        ("tmux", id) if id.starts_with("control") => names.extend(["grep", "sed", "sort"]),
         ("ssh-agent", "keys" | "remove") => names.push("ssh-add"),
         ("scp", "here") => names.push("cp"),
         ("ed", "shell") | ("tar", "command" | "child-ignore" | "child-reset") => names.push("cat"),

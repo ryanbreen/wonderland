@@ -68,7 +68,7 @@ impl Server {
         all
     }
 
-    /// Start a shell command. Its output comes together with its errors.
+    /// Start a shell command. What it says on its standard error goes nowhere, as with the original.
     pub fn start_job(&mut self, command: &str, session: Option<u32>, folder: Option<&str>, streams: (bool, bool), purpose: For) -> io::Result<u64> {
         let mut child = Command::new("/bin/sh");
         child.arg0("sh").arg("-c").arg(bu_sys::os_string(crate::text::to_bytes(command)));
@@ -82,11 +82,12 @@ impl Server {
         let mut output = None;
         if gives {
             let (reader, writer) = io::pipe()?;
-            child.stdout(writer.try_clone()?).stderr(writer);
+            child.stdout(writer);
             output = Some(File::from(OwnedFd::from(reader)));
         } else {
-            child.stdout(Stdio::null()).stderr(Stdio::null());
+            child.stdout(Stdio::null());
         }
+        child.stderr(Stdio::null());
         bu_sys::launch::new_session(&mut child, false);
         // The server itself waits for its signals.
         bu_sys::launch::ordinary(&mut child, 0, None);

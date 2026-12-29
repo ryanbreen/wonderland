@@ -144,12 +144,17 @@ impl Server {
         self.tell_sizes();
         self.draw_clients();
         self.start_wanted();
+        self.give_controls();
         let mut gone = Vec::new();
         for client in self.clients.values_mut() {
             if client.peer.flush().is_err() { gone.push(client.id); }
-            client.peer.watch(&mut self.poller, CLIENT | u64::from(client.id));
+            let more = client.control.as_ref().is_some_and(|control| control.has_more());
+            client.peer.watch(&mut self.poller, CLIENT | u64::from(client.id), more);
         }
+        if gone.is_empty() { return; }
         for id in gone { self.lose_client(id); }
+        // Others hear of that.
+        self.settle();
     }
 
     /// End all, for `kill-server` or a signal.
@@ -157,10 +162,11 @@ impl Server {
         self.leaving = true;
         self.leaves_at = Some(Instant::now() + Duration::from_secs(2));
         self.after(Duration::from_secs(2), Timer::Nothing);
+        if !self.sessions.is_empty() { self.happened("session-closed", Default::default(), ""); }
         let clients: Vec<u32> = self.clients.keys().copied().collect();
         for id in clients {
             // How a program ended does not count now.
-            if let Some(client) = self.clients.get_mut(&id) { client.status = u32::from(client.failed || client.session.is_some()); }
+            if let Some(client) = self.clients.get_mut(&id) { client.status = u32::from(client.failed || client.session.is_some() && client.control.is_none()); }
             let message = if self.clients.get(&id).is_some_and(|client| client.session.is_some()) { "[server exited]" } else { "" };
             self.end_client(id, message);
         }
@@ -226,6 +232,9 @@ impl Server {
                 continue;
             }
             match kind {
+                Kind::Input if client.control.is_some() => self.heard_lines(id, Some(&body)),
+                Kind::DataEnd if client.control.is_some() => self.heard_lines(id, None),
+                Kind::Size if client.control.is_some() => {}
                 Kind::Input => self.typed(id, &body),
                 Kind::Size => {
                     let mut fields = Taken(&body);
@@ -268,9 +277,10 @@ impl Server {
         client.name = if tty.is_empty() { format!("client-{pid}") } else { tty.clone() };
         (client.term, client.features, client.tty, client.cwd, client.pid, client.environment) = (term, features, tty, cwd, pid, environment);
         client.user = bu_sys::accounts::user_by_id(client.uid).map(|user| crate::text::from_bytes(&user.name)).unwrap_or_default();
-        (client.utf8, client.control, client.quiet) = (has(front::UTF8), has(front::CONTROL), has(front::CONTROL_QUIET));
+        client.utf8 = has(front::UTF8);
         (client.has_terminal, client.force_256, client.used) = (has(front::TERMINAL), has(front::COLORS_256), count);
-        client.set_size((size[0], size[1]), (size[2], size[3]));
+        // Its windows have no size until it says so.
+        if has(front::CONTROL) { client.control = Some(Box::default()); } else { client.set_size((size[0], size[1]), (size[2], size[3])); }
         self.ready = true;
         self.served = true;
         let first = !self.read_config;
@@ -394,6 +404,7 @@ impl Server {
             Timer::Clock(pane) => self.clock_tick(pane),
             Timer::Click(id, number) => self.click_over(id, number),
             Timer::Scroll(id, number) => self.scroll_selection(id, number),
+            Timer::Reports(id) => self.tell_reports(id),
             Timer::Gone(id, pid) => {
                 // The pane can have another program by now.
                 if self.panes.get(&id).is_some_and(|pane| pane.pid == pid) { self.pane_ended(id); }
@@ -410,7 +421,7 @@ impl Server {
         // What was left out could have changed anything on the terminal.
         for client in self.clients.values_mut() { if client.peer.has_missed() { (client.screen, client.dirty) = (None, true); } }
         let due: Vec<u32> = self.clients.values()
-            .filter(|client| client.dirty && client.session.is_some() && !client.stopped && !client.locked && client.peer.keeps_up() && !client.draw_due && client.has_size)
+            .filter(|client| client.dirty && client.session.is_some() && !client.stopped && !client.locked && client.peer.keeps_up() && !client.draw_due && client.control.is_none())
             .map(|client| client.id).collect();
         for id in due {
             let Some(client) = self.clients.get_mut(&id) else { continue };

@@ -1,0 +1,74 @@
+%begin T N 0
+%end T N 0
+%session-changed $0 main
+%begin T N 1
+one
+%end T N 1
+%begin T N 1
+two
+%end T N 1
+%begin T N 1
+three
+%end T N 1
+%begin T N 1
+parse error: unknown command: nonsense
+%error T N 1
+%begin T N 1
+can't find session: none
+%error T N 1
+%begin T N 1
+can't find session: none
+%error T N 1
+%begin T N 1
+%message a
+%end T N 1
+%begin T N 1
+parse error: syntax error
+%error T N 1
+%begin T N 1
+%end T N 1
+out
+'echo out; exit 3' returned 3
+%begin T N 1
+%end T N 1
+%begin T N 1
+yes
+%end T N 1
+%begin T N 1
+%end T N 1
+%begin T N 1
+no
+%end T N 1
+%begin T N 1
+%end T N 1
+%begin T N 1
+sourced
+%end T N 1
+%begin T N 1
+%message said: main
+%end T N 1
+%begin T N 1
+after
+%end T N 1
+%exit
+status 1
+%begin T N 0
+%end T N 0
+%session-changed $0 main
+%begin T N 1
+can't find session: none
+%error T N 1
+%begin T N 1
+%end T N 1
+%exit
+status 0
+%begin T N 0
+%end T N 0
+%session-changed $0 main
+%exit
+%begin T N 0
+can't find session: none
+%error T N 0
+%exit
+tcgetattr failed: Inappropriate ioctl for device
+status 1

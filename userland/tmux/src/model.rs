@@ -83,8 +83,8 @@ pub struct Window {
     pub options: Options,
     pub w: usize,
     pub h: usize,
-    /// The size that `resize-window` gave.
-    pub manual: Option<(usize, usize)>,
+    /// Its size when no client has a say: the first one, or that of `resize-window`.
+    pub manual: (usize, usize),
     pub activity: i64,
     pub heard: Instant,
     /// Its name will be compared with what runs in it.
@@ -134,6 +134,8 @@ pub struct Pane {
     /// A key went to its program, which has not written since.
     pub typed: bool,
     pub focused: bool,
+    /// The colors that a client in control mode named for it.
+    pub answered: [Option<libvt::Color>; 2],
     /// It has no program, and shows what commands give it.
     pub empty: bool,
 }

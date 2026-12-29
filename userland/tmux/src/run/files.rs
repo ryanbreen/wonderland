@@ -137,6 +137,7 @@ impl Server {
     pub fn show_config_errors(&mut self, session: u32) {
         let errors = std::mem::take(&mut self.config_errors);
         if errors.is_empty() { return; }
+        // A client in control mode heard of them before its first command.
         if let Some(pane) = self.target_of(session).pane { self.show_text(pane, &(errors.join("\n") + "\n")); }
     }
 
@@ -191,7 +192,7 @@ impl Server {
 
     /// Say it at once, and go on. Someone who looks at a session gets it as a message, not among what the commands print.
     fn tell_missing(&mut self, state: &State, place: &str, message: &str) {
-        let looks = self.clients.get(&state.queue).is_some_and(|client| client.session.is_some());
+        let looks = self.clients.get(&state.queue).is_some_and(|client| client.session.is_some() && client.control.is_none());
         if looks { self.show_message(state.queue, message, None, false); } else { self.tell_error(state, &format!("{place}{message}")); }
     }
 
@@ -237,7 +238,10 @@ impl Server {
                 client.status = 1;
                 client.complain(message);
             }
-            Some(_) => self.print(state, message),
+            Some(client) => {
+                if client.control.is_some() { client.status = 1; }
+                self.print(state, message);
+            }
             None if state.config => self.config_errors.push(message.to_owned()),
             None => self.log(message),
         }
@@ -245,7 +249,7 @@ impl Server {
 
     /// Whether the server reads a file on its own: for itself, and for a client that has given its terminal away.
     fn reads_itself(&self, path: &str, state: &State) -> bool {
-        path != "-" && self.clients.get(&state.queue).is_none_or(|client| client.session.is_some())
+        path != "-" && self.clients.get(&state.queue).is_none_or(|client| client.session.is_some() || client.control.is_some())
     }
 
     fn ask_client(&mut self, path: &str, reads: Reads, state: &State) -> Flow {
@@ -260,9 +264,9 @@ impl Server {
 
     /// Read a file for a command, and do something with it.
     pub fn read_file(&mut self, path: &str, reads: Reads, state: &State) -> Outcome {
-        if path == "-" && self.clients.get(&state.queue).is_none_or(|client| client.session.is_some()) { return Err("-: Bad file descriptor".to_owned()); }
+        if path == "-" && self.clients.get(&state.queue).is_none_or(|client| client.session.is_some() || client.control.is_some()) { return Err("-: Bad file descriptor".to_owned()); }
         if self.reads_itself(path, state) {
-            let folder = state.current.session.and_then(|id| self.sessions.get(&id)).map(|session| session.path.clone());
+            let folder = self.folder_of(state).or_else(|| state.current.session.and_then(|id| self.sessions.get(&id)).map(|session| session.path.clone()));
             let bytes = read(&within(folder.as_deref(), path)).map_err(|error| why(path, &error))?;
             self.have_read(Reading { reads, path: path.to_owned(), state: state.clone() }, bytes);
             return Ok(Flow::Next);
@@ -333,7 +337,7 @@ impl Server {
     /// Write a file, or let the client do it.
     pub fn write_file(&mut self, path: &str, appends: bool, bytes: &[u8], state: &State) -> Outcome {
         if self.reads_itself(path, state) {
-            let folder = state.current.session.and_then(|id| self.sessions.get(&id)).map(|session| session.path.clone());
+            let folder = self.folder_of(state).or_else(|| state.current.session.and_then(|id| self.sessions.get(&id)).map(|session| session.path.clone()));
             let written = write(&within(folder.as_deref(), path), appends, bytes);
             return written.map(|()| Flow::Next).map_err(|error| why(path, &error));
         }

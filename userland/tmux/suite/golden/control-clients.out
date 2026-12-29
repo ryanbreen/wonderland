@@ -1,0 +1,35 @@
+%begin T N 0
+%end T N 0
+%session-changed $0 main
+%client-session-changed client-N $0 main
+%client-session-changed client-N $1 other
+%output %0 from-the-second
+%session-renamed $1 else
+%client-detached client-N
+%begin T N 1
+main attached,focused,control-mode,UTF-8
+%end T N 1
+%begin T N 1
+%end T N 1
+%sessions-changed
+%exit
+status 0
+-- the second
+%begin T N 0
+%end T N 0
+%session-changed $0 main
+%begin T N 1
+%end T N 1
+%session-changed $1 other
+%begin T N 1
+%end T N 1
+%begin T N 1
+%end T N 1
+%session-renamed $1 else
+%begin T N 1
+%end T N 1
+%exit
+%begin T N 0
+%end T N 0
+%session-changed $1 else
+%exit

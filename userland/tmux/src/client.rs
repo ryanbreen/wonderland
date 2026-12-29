@@ -1,5 +1,6 @@
 //! What the server knows of a client, and how it speaks to it.
 use crate::{
+    control::Control,
     keys::{Decoder, Key},
     menu::Overlay,
     model::{now, Environment, Server},
@@ -41,8 +42,8 @@ pub struct Client {
     pub cell: (u32, u32),
     pub features: String,
     pub utf8: bool,
-    pub control: bool,
-    pub quiet: bool,
+    /// It speaks with lines, and has no terminal.
+    pub control: Option<Box<Control>>,
     pub has_terminal: bool,
     pub force_256: bool,
     pub terminal: Terminal,
@@ -102,8 +103,8 @@ impl Client {
         Self {
             id, peer: Peer::new(stream), uid, greeted: false,
             name: String::new(), term: String::new(), tty: String::new(), cwd: String::new(), pid: 0, user: String::new(),
-            environment: Environment::default(), width: 80, height: 24, has_size: false, busy: false, cell: (0, 0), features: String::new(), utf8: false, control: false,
-            quiet: false, has_terminal: false, force_256: false, terminal: Terminal::default(), session: None, last_session: None,
+            environment: Environment::default(), width: 80, height: 24, has_size: false, busy: false, cell: (0, 0), features: String::new(), utf8: false, control: None,
+            has_terminal: false, force_256: false, terminal: Terminal::default(), session: None, last_session: None,
             created: now(), activity: now(), used: 0, table: "root".to_owned(), repeats: None, table_number: 0, decoder: Decoder::default(),
             escape_number: 0, pastes: false, last_key: None, fast_keys: false, read_only: false, ignores_size: false, own_pane: false,
             panes: std::collections::BTreeMap::new(), screen: None, has_begun: false, is_new: false, dirty: false, drawn: Instant::now(), draw_due: false, rings: false, stopped: false, message: None,
@@ -113,9 +114,11 @@ impl Client {
     }
 
     pub fn flag_names(&self) -> String {
-        let flags = [(self.session.is_some(), "attached"), (self.focused, "focused"), (self.control, "control-mode"),
-            (self.ignores_size, "ignore-size"), (self.read_only, "read-only"), (self.own_pane, "active-pane"), (self.stopped, "suspended"),
-            (self.utf8, "UTF-8")];
+        let control = self.control.as_deref();
+        let pause = control.and_then(|control| control.pause_after).map(|time| format!("pause-after={time}"));
+        let flags = [(self.session.is_some(), "attached"), (self.focused, "focused"), (control.is_some(), "control-mode"),
+            (self.ignores_size, "ignore-size"), (control.is_some_and(|control| control.no_output), "no-output"), (control.is_some_and(|control| control.wait_exit), "wait-exit"),
+            (pause.is_some(), pause.as_deref().unwrap_or_default()), (self.read_only, "read-only"), (self.own_pane, "active-pane"), (self.stopped, "suspended"), (self.utf8, "UTF-8")];
         flags.iter().filter(|(on, _)| *on).map(|(_, name)| *name).collect::<Vec<_>>().join(",")
     }
 
@@ -129,10 +132,11 @@ impl Client {
     pub fn send(&mut self, kind: Kind, body: &[u8]) { self.peer.send(kind, body); }
 
     /// Text for its standard output.
-    pub fn print(&mut self, text: &[u8]) { self.peer.print(text); }
+    pub fn print(&mut self, text: &[u8]) { match &mut self.control { Some(control) => control.say(text), None => self.peer.print(text) } }
 
     /// Text for its standard error output.
     pub fn complain(&mut self, message: &str) {
+        if let Some(control) = &mut self.control { return control.tell(message); }
         let mut bytes = crate::text::printable_error(message, self.utf8);
         bytes.push(b'\n');
         self.send(Kind::PrintError, &bytes);
@@ -140,14 +144,24 @@ impl Client {
 
     /// Bytes for its terminal that are no part of the screen. One that is far behind misses them.
     pub fn send_raw(&mut self, bytes: &[u8]) {
-        if self.session.is_some() && !self.stopped && !self.locked { self.peer.offer(bytes); }
+        if self.control.is_none() && self.session.is_some() && !self.stopped && !self.locked { self.peer.offer(bytes); }
     }
 
     /// Say that it is to end.
     pub fn end(&mut self, message: &str) {
         if self.ending { return; }
         self.ending = true;
-        self.peer.exit(self.status, message.as_bytes());
+        match &mut self.control {
+            Some(control) => {
+                control.give_last(&mut self.peer);
+                let mut body = crate::wire::Fields::default();
+                body.number(self.status);
+                body.put(control.reason.as_bytes());
+                body.number(u32::from(control.wait_exit));
+                self.peer.send(Kind::Exit, &body.0);
+            }
+            None => self.peer.exit(self.status, message.as_bytes()),
+        }
     }
 
     /// Give its terminal back.
@@ -161,6 +175,7 @@ impl Client {
 
     /// Take its terminal.
     pub fn enter_terminal(&mut self) {
+        if self.control.is_some() { return; }
         (self.screen, self.has_begun, self.is_new) = (None, true, true);
         let begin = self.terminal.begin();
         self.send(Kind::Output, &begin);

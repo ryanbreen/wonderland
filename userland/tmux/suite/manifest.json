@@ -1558,6 +1558,216 @@
       }
     },
     {
+      "id": "control",
+      "argv": [
+        "-S",
+        "s",
+        "-f",
+        "conf",
+        "new-session",
+        "-d",
+        "-s",
+        "main",
+        "-n",
+        "one",
+        "-x",
+        "80",
+        "-y",
+        "24",
+        ";",
+        "run-shell",
+        ". ./run",
+        ";",
+        "kill-server"
+      ],
+      "source": "gnu",
+      "fixture": "control",
+      "env": {
+        "SHELL": "/bin/sh"
+      },
+      "timeout_ms": 20000
+    },
+    {
+      "id": "control-windows",
+      "argv": [
+        "-S",
+        "s",
+        "-f",
+        "conf",
+        "new-session",
+        "-d",
+        "-s",
+        "main",
+        "-n",
+        "one",
+        "-x",
+        "80",
+        "-y",
+        "24",
+        ";",
+        "run-shell",
+        ". ./run",
+        ";",
+        "kill-server"
+      ],
+      "source": "gnu",
+      "fixture": "control-windows",
+      "env": {
+        "SHELL": "/bin/sh"
+      },
+      "timeout_ms": 20000
+    },
+    {
+      "id": "control-output",
+      "argv": [
+        "-S",
+        "s",
+        "-f",
+        "conf",
+        "new-session",
+        "-d",
+        "-s",
+        "main",
+        "-n",
+        "one",
+        "-x",
+        "80",
+        "-y",
+        "24",
+        ";",
+        "run-shell",
+        ". ./run",
+        ";",
+        "kill-server"
+      ],
+      "source": "gnu",
+      "fixture": "control-output",
+      "env": {
+        "SHELL": "/bin/sh"
+      },
+      "timeout_ms": 20000
+    },
+    {
+      "id": "control-sizes",
+      "argv": [
+        "-S",
+        "s",
+        "-f",
+        "conf",
+        "new-session",
+        "-d",
+        "-s",
+        "main",
+        "-n",
+        "one",
+        "-x",
+        "80",
+        "-y",
+        "24",
+        ";",
+        "run-shell",
+        ". ./run",
+        ";",
+        "kill-server"
+      ],
+      "source": "gnu",
+      "fixture": "control-sizes",
+      "env": {
+        "SHELL": "/bin/sh"
+      },
+      "timeout_ms": 20000
+    },
+    {
+      "id": "control-clients",
+      "argv": [
+        "-S",
+        "s",
+        "-f",
+        "conf",
+        "new-session",
+        "-d",
+        "-s",
+        "main",
+        "-n",
+        "one",
+        "-x",
+        "80",
+        "-y",
+        "24",
+        ";",
+        "run-shell",
+        ". ./run",
+        ";",
+        "kill-server"
+      ],
+      "source": "gnu",
+      "fixture": "control-clients",
+      "env": {
+        "SHELL": "/bin/sh"
+      },
+      "timeout_ms": 20000
+    },
+    {
+      "id": "control-reports",
+      "argv": [
+        "-S",
+        "s",
+        "-f",
+        "conf",
+        "new-session",
+        "-d",
+        "-s",
+        "main",
+        "-n",
+        "one",
+        "-x",
+        "80",
+        "-y",
+        "24",
+        ";",
+        "run-shell",
+        ". ./run",
+        ";",
+        "kill-server"
+      ],
+      "source": "gnu",
+      "fixture": "control-reports",
+      "env": {
+        "SHELL": "/bin/sh"
+      },
+      "timeout_ms": 20000
+    },
+    {
+      "id": "control-terminal",
+      "argv": [
+        "-S",
+        "s",
+        "-f",
+        "conf",
+        "new-session",
+        "-d",
+        "-s",
+        "main",
+        "-n",
+        "one",
+        "-x",
+        "80",
+        "-y",
+        "24",
+        ";",
+        "run-shell",
+        ". ./run",
+        ";",
+        "kill-server"
+      ],
+      "source": "gnu",
+      "fixture": "control-terminal",
+      "env": {
+        "SHELL": "/bin/sh"
+      },
+      "timeout_ms": 20000
+    },
+    {
       "id": "pipe-pane",
       "argv": [
         "-S",
@@ -2588,20 +2798,6 @@
       "id": "help",
       "argv": [
         "--help"
-      ],
-      "source": "manual",
-      "fixture": "plain",
-      "env": {
-        "SHELL": "/bin/sh"
-      }
-    },
-    {
-      "id": "control",
-      "argv": [
-        "-S",
-        "s",
-        "-C",
-        "new-session"
       ],
       "source": "manual",
       "fixture": "plain",

@@ -21,6 +21,13 @@ narrower	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8
 modes	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
 send-keys	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
 respawn	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
+control	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
+control-windows	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
+control-output	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
+control-sizes	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
+control-clients	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
+control-reports	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
+control-terminal	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
 pipe-pane	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
 wait-for	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
 environment	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
@@ -48,7 +55,6 @@ unknown	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 
 version	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux --version	tmux 3.5a-3; manual: the version is our own
 short-version	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
 help	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux --help	tmux 3.5a-3; manual: help text is written fresh, never copied, and bcapture refuses help cases
-control	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux -S s -C new-session	tmux 3.5a-3; manual: ours has no control mode
 first	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
 split	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3
 window-keys	sha256:35ece78ffdc6cce7550b24b3453bc68904670a07f5b2ce68e4d686359e91c1c8 tmux	tmux 3.5a-3

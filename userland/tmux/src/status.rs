@@ -215,6 +215,7 @@ impl Server {
         let time = time.unwrap_or_else(|| self.number(Place { session, ..Place::default() }, "display-time") as u64);
         self.log(&format!("{} message: {text}", self.clients.get(&id).map(|client| client.name.clone()).unwrap_or_default()));
         let Some(client) = self.clients.get_mut(&id) else { return };
+        if let Some(control) = &mut client.control { return control.tell(&format!("%message {text}")); }
         client.message = Some(crate::client::Message { text: text.to_owned(), number, ignores_keys });
         client.dirty = true;
         if time > 0 { self.after(std::time::Duration::from_millis(time), crate::queue::Timer::Message(id, number)); }

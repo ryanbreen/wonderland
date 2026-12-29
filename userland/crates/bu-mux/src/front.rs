@@ -70,6 +70,8 @@ pub struct Lent {
 }
 
 impl Lent {
+    pub fn new(make_raw: fn(&mut Termios)) -> Self { Self { make_raw, before: None, is_drawn: false, attached: false } }
+
     pub fn raw(&mut self) {
         self.is_drawn = true;
         if self.before.is_some() { return; }
@@ -119,6 +121,7 @@ pub fn meet(stream: &UnixStream, greeting: &str) -> io::Result<Option<Frames>> {
     }
 }
 
+
 /// What a program does with its server's words that are its own.
 pub trait Front {
     /// The last words of a client whose server is gone, and of one that a signal ends.
@@ -136,7 +139,7 @@ pub trait Front {
 pub fn lend<F: Front>(own: &mut F, stream: &UnixStream, mut frames: Frames) -> io::Result<ExitCode> {
     const INPUT: u64 = 1;
     const SERVER: u64 = 2;
-    let mut lent = Lent { make_raw: F::make_raw, before: None, is_drawn: false, attached: false };
+    let mut lent = Lent::new(F::make_raw);
     // When the server is gone, reading finds that out, after what it said last.
     let tell = |kind: Kind, body: &[u8]| { let _ = wire::send(stream, kind, body); };
     let mut poller = Poller::new()?;

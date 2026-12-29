@@ -49,7 +49,7 @@ impl Server {
         let (w, h) = (size.0.max(1), size.1.max(1));
         self.windows.insert(id, Window {
             id, name: String::new(), panes: Vec::new(), active: 0, last: Vec::new(), layout: layout::Cell::pane(0, w, h), unzoomed: None, old_layout: None,
-            preset: None, options: Default::default(), w, h, manual: None, activity: now(), heard: Instant::now(), naming: false,
+            preset: None, options: Default::default(), w, h, manual: (w, h), activity: now(), heard: Instant::now(), naming: false,
         });
         self.next[1] += 1;
         let names = self.names(id);
@@ -75,11 +75,14 @@ impl Server {
         Ok(id)
     }
 
+    /// How large a window is that a client shows.
+    pub fn window_size_of(&self, client: &Client) -> (usize, usize) { (client.width.max(1), client.height.saturating_sub(self.status_rows_of(client)).max(1)) }
+
     /// The size that a new window of a session has.
     pub fn size_for(&self, session: u32) -> (usize, usize) {
         let current = self.sessions.get(&session).and_then(Session::window);
-        let of_client = self.attached(session).filter(|client| !client.ignores_size).max_by_key(|client| client.used);
-        if let Some(client) = of_client { return (client.width, client.height.saturating_sub(self.status_rows_of(client)).max(1)); }
+        let of_client = self.attached(session).filter(|client| !client.ignores_size && client.has_size).max_by_key(|client| client.used);
+        if let Some(client) = of_client { return self.window_size_of(client); }
         if let Some(window) = current.and_then(|id| self.windows.get(&id)) { return (window.w, window.h); }
         self.default_size(session)
     }
@@ -96,7 +99,7 @@ impl Server {
         self.next[1] += 1;
         self.windows.insert(id, Window {
             id, name: crate::text::clean(name), panes: vec![pane], active: pane, last: Vec::new(), layout: layout::Cell::pane(pane, w, h), unzoomed: None,
-            old_layout: None, preset: None, options: Default::default(), w, h, manual: None, activity: now(), heard: Instant::now(), naming: false,
+            old_layout: None, preset: None, options: Default::default(), w, h, manual: (w, h), activity: now(), heard: Instant::now(), naming: false,
         });
         if let Some(pane) = self.panes.get_mut(&pane) { pane.window = id; }
         self.fit(id);
@@ -125,11 +128,24 @@ impl Server {
 
     /// How many of them a client shows: none, unless a pane has room as well.
     pub fn status_rows_of(&self, client: &Client) -> usize {
-        client.session.map(|session| self.status_rows(session)).filter(|&rows| rows < client.height).unwrap_or(0)
+        client.session.filter(|_| client.control.is_none()).map(|session| self.status_rows(session)).filter(|&rows| rows < client.height).unwrap_or(0)
     }
 
     /// Put a window in a session. An error says that the place is taken.
     pub fn link(&mut self, session: u32, window: u32, slot: Slot) -> Result<u32, String> {
+        let index = self.join(session, window, slot)?;
+        self.tell_linked(session, index);
+        Ok(index)
+    }
+
+    pub fn tell_linked(&mut self, session: u32, index: u32) {
+        let Some(window) = self.sessions.get(&session).and_then(|own| own.windows.get(&index)).map(|link| link.window) else { return };
+        let pane = self.windows.get(&window).map(|window| window.active);
+        self.notify("window-linked", Target { session: Some(session), index: Some(index), window: Some(window), pane });
+    }
+
+    /// The same without a word to others.
+    pub fn join(&mut self, session: u32, window: u32, slot: Slot) -> Result<u32, String> {
         let base = self.number(Place { session: Some(session), ..Place::default() }, "base-index") as u32;
         let own = self.sessions.get_mut(&session).ok_or("can't find session")?;
         let index = match slot {
@@ -140,8 +156,6 @@ impl Server {
         own.windows.insert(index, Link { window, ..Link::default() });
         if own.windows.len() == 1 { own.current = index; }
         self.sync_group(session);
-        let pane = self.windows.get(&window).map(|window| window.active);
-        self.notify("window-linked", Target { session: Some(session), index: Some(index), window: Some(window), pane });
         self.redraw_session(session);
         Ok(index)
     }
@@ -303,7 +317,11 @@ impl Server {
             }
         }
         // The other sessions of a group keep the windows.
-        for (_, link) in own.windows { if self.links_of(link.window).is_empty() { self.drop_window(link.window); } }
+        for (index, link) in own.windows {
+            let pane = self.windows.get(&link.window).map(|window| window.active);
+            self.notify("window-unlinked", Target { session: Some(id), index: Some(index), window: Some(link.window), pane });
+            if self.links_of(link.window).is_empty() { self.drop_window(link.window); }
+        }
     }
 
     /// Where the clients of a session go when it ends.
@@ -356,7 +374,7 @@ impl Server {
         if before != Some(session) {
             self.notify_client("client-session-changed", id, session);
             if let Some(before) = before { self.session_left(before); }
-        }
+        } else { self.tell_session(id); }
         self.refocus();
         self.set_status_timer(id);
     }
@@ -376,8 +394,14 @@ impl Server {
 
     /// Give a client its first session.
     pub fn attach(&mut self, id: u32, session: u32) -> Result<(), String> {
+        let Some(client) = self.clients.get_mut(&id) else { return Ok(()) };
+        if client.control.is_some() {
+            client.send(Kind::Attach, b"");
+            self.switch(id, session);
+            self.notify_client("client-attached", id, session);
+            return Ok(());
+        }
         let Some(client) = self.clients.get(&id) else { return Ok(()) };
-        if client.control { return Err("control mode is not supported".to_owned()); }
         if !client.has_terminal { return Err("open terminal failed: not a terminal".to_owned()); }
         let terminal = self.terminal_for(client).map_err(|message| format!("open terminal failed: {message}"))?;
         let known = crate::client::known_keys(self, &terminal);
@@ -398,6 +422,8 @@ impl Server {
 
     /// Take the session from a client and let it end with a message.
     pub fn end_client(&mut self, id: u32, message: &str) {
+        self.end_block(id, false);
+        self.tell_events(id);
         let Some(client) = self.clients.get_mut(&id) else { return };
         client.leave_terminal();
         let session = client.session.take();
@@ -415,7 +441,10 @@ impl Server {
         let Some(client) = self.clients.get(&id) else { return };
         let Some(name) = client.session.and_then(|id| self.sessions.get(&id)).map(|session| session.name.clone()) else { return };
         let message = if hangs_up { format!("[detached and SIGHUP (from session {name})]") } else { format!("[detached (from session {name})]") };
-        if hangs_up { if let Some(client) = self.clients.get_mut(&id) { client.send(Kind::HangUp, b""); } }
+        if let Some(client) = self.clients.get_mut(&id) {
+            client.status = 0;
+            if hangs_up { client.send(Kind::HangUp, b""); }
+        }
         self.end_client(id, &message);
     }
 
@@ -424,7 +453,8 @@ impl Server {
         if !std::mem::take(&mut self.sizes_due) { return; }
         let all: Vec<u32> = self.windows.keys().copied().collect();
         for id in all {
-            if let Some((w, h)) = self.wanted_size(id, None) { self.resize_window(id, w, h); }
+            let size = self.wanted_size(id, None);
+            if let Some((w, h)) = self.limited(id, size) { self.resize_window(id, w, h); }
         }
     }
 
@@ -433,15 +463,17 @@ impl Server {
         let place = Place { window: Some(id), ..Place::default() };
         let policy = policy.unwrap_or_else(|| self.text(place, "window-size"));
         let only_current = self.flag(place, "aggressive-resize");
-        if policy == "manual" { return self.windows.get(&id)?.manual; }
+        if policy == "manual" { return self.windows.get(&id).map(|window| window.manual); }
         let links = self.links_of(id);
+        // A control client can want a size of its own for one window.
+        let own = |client: &Client| client.control.as_ref().and_then(|control| control.sizes.get(&id).copied());
         let counts = |client: &&crate::client::Client| {
             let Some(session) = client.session else { return false };
-            !client.ignores_size && !client.stopped && links.iter().any(|&(own, index)| {
+            !client.ignores_size && !client.stopped && (client.has_size || own(client).is_some()) && links.iter().any(|&(own, index)| {
                 own == session && (!only_current || self.sessions.get(&own).is_some_and(|own| own.current == index))
             })
         };
-        let size = |client: &Client| (client.width.max(1), client.height.saturating_sub(self.status_rows_of(client)).max(1));
+        let size = |client: &Client| own(client).unwrap_or_else(|| self.window_size_of(client));
         let mut all = self.clients.values().filter(counts);
         if policy == "latest" { return all.max_by_key(|client| client.used).map(size); }
         let (first, all) = (all.next().map(size)?, all.map(size));
@@ -450,7 +482,7 @@ impl Server {
 
     /// Begin the time after which the status line of a client is drawn anew.
     pub fn set_status_timer(&mut self, id: u32) {
-        let Some(session) = self.clients.get(&id).and_then(|client| client.session) else { return };
+        let Some(session) = self.clients.get(&id).filter(|client| client.control.is_none()).and_then(|client| client.session) else { return };
         let seconds = self.number(Place { session: Some(session), ..Place::default() }, "status-interval");
         self.timers.retain(|_, timer| !matches!(timer, Timer::Status(own) if *own == id));
         if seconds > 0 { self.after(Duration::from_secs(seconds as u64), Timer::Status(id)); }

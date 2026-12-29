@@ -570,13 +570,14 @@ impl Server {
         let session = |id: Option<u32>| id.and_then(|id| self.sessions.get(&id)).map(|session| session.name.clone()).unwrap_or_default();
         Some(match name {
             "client_activity" => client.activity.to_string(),
+            "client_cell_height" | "client_cell_width" if client.control.is_some() => return None,
             "client_cell_height" => client.cell.1.to_string(),
             "client_cell_width" => client.cell.0.to_string(),
-            "client_control_mode" => truth(client.control),
+            "client_control_mode" => truth(client.control.is_some()),
             "client_created" => client.created.to_string(),
             "client_discarded" => "0".to_owned(),
             "client_flags" => client.flag_names(),
-            "client_height" if client.session.is_some() => client.height.to_string(),
+            "client_height" if client.session.is_some() && client.control.is_none() => client.height.to_string(),
             "client_key_table" => client.table.clone(),
             "client_last_session" => session(client.last_session),
             "client_name" => client.name.clone(),

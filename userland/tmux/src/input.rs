@@ -167,9 +167,8 @@ impl Server {
                 client.terminal.outside[usize::from(which - b'0')] = Some(color);
                 let window = client.session.and_then(|id| self.sessions.get(&id)).and_then(|session| session.window());
                 let Some(window) = window else { return };
-                let colors = self.outside_colors(window);
                 let panes: Vec<u32> = self.windows.get(&window).map(|window| window.panes.clone()).unwrap_or_default();
-                for pane in panes { if let Some(pane) = self.panes.get_mut(&pane) { pane.vt.set_outside_colors(colors); } }
+                for pane in panes { self.settle_colors(pane); }
             }
             (b']', [b'5', b'2', b';', rest @ ..]) => {
                 let data = rest.iter().position(|&byte| byte == b';').map_or(&[][..], |at| &rest[at + 1..]);
@@ -307,7 +306,7 @@ impl Server {
     pub fn lock(&mut self, id: u32) {
         let session = self.clients.get(&id).and_then(|client| client.session);
         let command = self.text(Place { session, ..Place::default() }, "lock-command").to_owned();
-        let Some(client) = self.clients.get_mut(&id).filter(|client| client.session.is_some() && !client.locked) else { return };
+        let Some(client) = self.clients.get_mut(&id).filter(|client| client.session.is_some() && client.control.is_none() && !client.locked) else { return };
         if command.is_empty() { return; }
         client.leave_terminal();
         client.locked = true;
@@ -353,7 +352,7 @@ impl Server {
 }
 
 /// `rgb:RRRR/GGGG/BBBB`
-fn rgb(text: &str) -> Option<libvt::Color> {
+pub fn rgb(text: &str) -> Option<libvt::Color> {
     let mut parts = text.strip_prefix("rgb:")?.split('/').map(|part| u32::from_str_radix(part.get(..2)?, 16).ok().map(|n| n as u8));
     Some(libvt::Color { r: parts.next()??, g: parts.next()??, b: parts.next()?? })
 }

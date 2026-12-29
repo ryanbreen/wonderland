@@ -262,6 +262,8 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     };
     let talk = |mut own: Options| {
         wire::send(&stream, Kind::Hello, &hello(&own))?;
+        let flags = own.flags;
+        if flags & CONTROL != 0 { return crate::front_control::carry(&mut own, &stream, frames, flags & CONTROL_QUIET != 0); }
         front::lend(&mut own, &stream, frames)
     };
     match talk(own) {

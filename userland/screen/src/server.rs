@@ -163,11 +163,11 @@ impl Session {
         let mut gone = Vec::new();
         for display in self.displays.values_mut() {
             if display.peer.flush().is_err() { gone.push(display.id); }
-            display.peer.watch(&mut self.poller, CLIENT | u64::from(display.id));
+            display.peer.watch(&mut self.poller, CLIENT | u64::from(display.id), false);
         }
         for visitor in self.visitors.values_mut() {
             if visitor.peer.flush().is_err() { gone.push(visitor.id); }
-            visitor.peer.watch(&mut self.poller, CLIENT | u64::from(visitor.id));
+            visitor.peer.watch(&mut self.poller, CLIENT | u64::from(visitor.id), false);
         }
         for id in gone { self.lose(id); }
     }
