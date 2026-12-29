@@ -98,6 +98,45 @@ pub fn replace(program: &str, id: &str, out: Vec<u8>) -> Result<Vec<u8>, String>
     Ok(out)
 }
 
+/// Replace the round-trip times of ping and traceroute, and the time of day of
+/// ping -D.
+pub fn trips(text: &[u8]) -> Vec<u8> {
+    let number = |c: &u8| c.is_ascii_digit() || *c == b'.';
+    let mut out = Vec::new();
+    for line in text.split_inclusive(|b| *b == b'\n') {
+        // Only a time that is always zero stays, the deviation of one reply.
+        let totals = line.starts_with(b"rtt ");
+        let mut at = 0;
+        while at < line.len() {
+            let (before, rest) = (&line[..at], &line[at..]);
+            let count = rest.iter().take_while(|c| number(c)).count();
+            let tail = &rest[count..];
+            let time = before.ends_with(b"time=")
+                || before.ends_with(b" loss, time ")
+                || before == b"["
+                || before.ends_with(b"  ") && tail.starts_with(b" ms")
+                || totals && !rest.starts_with(b"0.000 ms");
+            let time = time && !before.last().is_some_and(number);
+            if count > 0 && time {
+                out.extend(b"{time}");
+            } else {
+                out.extend(&rest[..count.max(1)]);
+            }
+            at += count.max(1);
+        }
+    }
+    out
+}
+
+/// Replace the address that a case names, and the hops that its replies had
+/// left.
+pub fn gateway(text: Vec<u8>) -> Vec<u8> {
+    let text = String::from_utf8_lossy(&text);
+    text.replace("127.0.0.1", "{gateway}")
+        .replace("ttl=64", "ttl={time}")
+        .into()
+}
+
 /// Replace what changes in the output and the messages of a timed curl or wget
 /// case: times, speeds, the port of this side, and the random boundary of a
 /// form inside a form.
@@ -317,7 +356,7 @@ fn digits(text: &[u8]) -> Vec<std::ops::Range<usize>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{log, replace, trace, transfer};
+    use super::{log, replace, trace, transfer, trips};
 
     #[test]
     fn transfers_lose_only_what_changes() {
@@ -445,6 +484,30 @@ mod tests {
         ] {
             let out = replace(program, id, raw.into_bytes()).unwrap();
             assert_eq!(String::from_utf8(out).unwrap(), golden, "{id}");
+        }
+    }
+
+    #[test]
+    fn round_trips_become_times() {
+        for (raw, golden) in [
+            (
+                "64 bytes from 127.0.0.1: icmp_seq=1 ttl=64 time=0.021 ms\n",
+                "64 bytes from 127.0.0.1: icmp_seq=1 ttl=64 time={time} ms\n",
+            ),
+            (
+                "0% packet loss, time 1023ms\n",
+                "0% packet loss, time {time}ms\n",
+            ),
+            (
+                "rtt min/avg/max/mdev = 0.021/0.021/0.021/0.000 ms\n",
+                "rtt min/avg/max/mdev = {time}/{time}/{time}/0.000 ms\n",
+            ),
+            (
+                " 1  127.0.0.1  0.081 ms  0.011 ms *\n",
+                " 1  127.0.0.1  {time} ms  {time} ms *\n",
+            ),
+        ] {
+            assert_eq!(String::from_utf8(trips(raw.as_bytes())).unwrap(), golden);
         }
     }
 

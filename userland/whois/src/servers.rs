@@ -35,6 +35,42 @@ xn--2scrj9c xn--3hcrj9c xn--45br5cyl xn--45brj9c xn--fpcrj9c3d xn--gecrj9c xn--h
 xn--h2brj9c xn--h2brj9c8c xn--mgbbh1a xn--mgbbh1a71e xn--mgbgu82a xn--rvc1e0am3e \
 xn--s9brj9c xn--xkc2dl3a5ee0h";
 
+/// Zones below a top-level domain that have a registry of their own, and its server. The
+/// original named the same ones in runs with each name of one or two letters and with the
+/// usual words below every top-level domain.
+#[rustfmt::skip]
+const ZONES: &[(&str, &str)] = &[
+    ("whois.centralnic.net", "br.com cn.com de.com eu.com gb.com gr.com hu.com no.com qc.com \
+ru.com sa.com se.com uk.com us.com uy.com web.com za.com gb.net in.net se.net uk.net"),
+    ("whois.eu.org", "eu.org"),
+    ("whois.za.net", "za.net"),
+    ("whois.za.org", "za.org"),
+    ("whois.uk.co", "uk.co"),
+    ("whois.co.ca", "co.ca"),
+    ("whois.co.pl", "co.pl"),
+    ("whois.edu.cn", "edu.cn"),
+    ("whois.nic.priv.at", "priv.at"),
+    ("whois.nic.gov", "fed.us"),
+    ("whois.nic.ac.uk", "ac.uk"),
+    ("whois.gov.uk", "gov.uk"),
+    ("whois.nic.gov.scot", "gov.scot"),
+    ("whois.nic.gov.wales", "gov.wales"),
+    ("whois.biz.ua", "biz.ua"),
+    ("whois.co.ua", "co.ua"),
+    ("whois.pp.ua", "pp.ua"),
+    ("whois.flexireg.net", "com.ru msk.ru nov.ru spb.ru msk.su nov.su spb.su"),
+    ("whois.free.net", "ac.ru"),
+    ("whois.informika.ru", "edu.ru"),
+    ("whois.nic.net.ru", "net.ru org.ru pp.ru"),
+    ("whois.ac.za", "ac.za"),
+    ("whois.gov.za", "gov.za"),
+    ("whois.registry.net.za", "co.za"),
+    ("net-whois.registry.net.za", "net.za"),
+    ("org-whois.registry.net.za", "org.za"),
+    ("web-whois.registry.net.za", "web.za"),
+    ("whois.ripe.net", "e164.arpa"),
+];
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Choice {
     /// Ask this server.
@@ -119,6 +155,13 @@ fn domain(object: &str) -> Choice {
     let known = listed(GENERIC, top) || listed(OTHERS, top);
     if !known || (rest.is_empty() && object.contains('.')) {
         return Choice::Unknown;
+    }
+    // The zone itself is a name of the domain above it.
+    if let Some((_, label)) = rest.rsplit_once('.') {
+        let zone = format!("{label}.{top}");
+        if let Some((server, _)) = ZONES.iter().find(|(_, zones)| listed(zones, &zone)) {
+            return Choice::Ask((*server).into());
+        }
     }
     match (rest, top) {
         ("", _) | ("in-addr" | "ip6", "arpa") => Choice::Ask(IANA.into()),

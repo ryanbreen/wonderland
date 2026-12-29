@@ -1,0 +1,11 @@
+zeta     ?                             Thu Jan  2 10:16 - 10:16  (00:00)
+delta    pts/2        2001:db8::1      Thu Jan  2 10:00 - 10:16  (00:16)
+alpha    tty1                          Thu Jan  2 09:26 - still logged in
+s-reboot system boot  6.12.57+deb13-ar Thu Jan  2 09:10 - still running
+gamma    ssh          192.0.2.7        Wed Jan  1 10:50 - 10:51  (00:01)
+averylon pts/1        a.very.long.host Wed Jan  1 10:33 - crash 
+beta     pts/0        host.example     Wed Jan  1 10:16 - 14:03 (1+03:46)
+alpha    tty1                          Wed Jan  1 10:00 - 11:00  (00:59)
+reboot   system boot  6.12.57+deb13-ar Wed Jan  1 09:00 - 09:00 (1+00:00)
+
+logins.db begins Wed Jan  1 09:00:00 2025

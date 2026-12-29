@@ -73,8 +73,9 @@ The tables were made in December 2026. Networks move between registries, so an
 answer can say that another one has it. Name that one with
 .BR \-h .
 .PP
-Zones below a top-level domain can belong to somebody else, such as uk.com or
-eu.org. Their servers are not in the tables. Name them with
+Some zones below a top-level domain have a registry of their own, such as uk.com,
+eu.org, co.za, and priv.at, and a name below one of them goes to that registry. For
+a zone that is not in the tables, name the server with
 .B \-h
 or in
 .IR /etc/whois.conf .
@@ -210,7 +211,7 @@ if it is not 43. Capitals make no difference. The first line that matches
 counts. Empty lines and those that start with # do not. For example:
 .IP
 .nf
-\e.uk\e.com$    whois.centralnic.com
+\e.tv\e.com$    whois.example.org
 ^as645[0-9]+$ whois.example.net:4343
 .fi
 .SH ENVIRONMENT

@@ -109,7 +109,9 @@ fn a_result_that_does_not_fit_is_kept() {
 
 #[test]
 fn the_tables_give_what_each_step_gives() {
-    let text: String = (1..0x3100).filter_map(char::from_u32).collect();
+    // The last ones have what is written for them in one table, at the same places.
+    let far = (0x1f5f0..0x1f650).chain([0x20000, 0x20400, 0xe0041, 0x10ffff, 0x20000]);
+    let text: String = (1..0x3100).chain(far).filter_map(char::from_u32).collect();
     let one_by_one = |cv: &mut Converter, source: &[u8]| {
         let mut result = Vec::new();
         cv.discard = true;
@@ -122,7 +124,8 @@ fn the_tables_give_what_each_step_gives() {
         for mode in ["", "//TRANSLIT"] {
             let (there, back) = (format!("{name}{mode}"), format!("UTF-8{mode}"));
             let mut source = text.clone().into_bytes();
-            source.extend(b"\xed\xa0\x80\xffz");
+            source.extend(b"\xed\xa0\x80\xffz\xc0\x80\xf4\x90\x80\x80\xf0\x9f\x98a\xe2\x82");
+            source.extend("z".repeat(5000).bytes().chain(*b"\xf5\xffz"));
             for (from, to) in [("UTF-8", &there[..]), (name, &back)] {
                 let mut slow = Converter::new(from, to).unwrap();
                 slow.bulk = None;

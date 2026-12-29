@@ -4,20 +4,12 @@
 
 List accounts and login activity.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [38 test cases](../../userland/lslogins/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [39 test cases](../../userland/lslogins/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
 > [!NOTE]
-> **What's missing:** The newer login databases of Debian 13, `wtmpdb` and `lastlog2`.
->
-> **Limits:** `--lastlog2-file` of the original is missing: the lastlog2 database is not read.
->
-> With `-g` and a LOGIN, the original can report a member of the group in place of LOGIN.
->
-> An account whose primary group has no line in group(5) is listed. The original leaves it out, or says that it cannot find it.
->
-> `-R` (`--root`) is an addition.
+> See [Limits](#limits) for what is missing or different.
 
 ## Usage
 
@@ -106,6 +98,9 @@ The original leaves out an account whose primary group does not exist, leaves GR
 - **`--lastlog-file FILE`**\
   Read indexed login times here.
 
+- **`--lastlog2-file FILE`**\
+  Read the database of lastlog2 here, in place of `/var/lib/lastlog/lastlog2.db`. Debian 13 keeps last logins there. An account's login in the wtmp file counts first, then the one in this database, and then the one in the lastlog file.
+
 - **`-y`**, **`--shell`**\
   Use shell identifiers for headings.
 
@@ -123,6 +118,16 @@ The original leaves out an account whose primary group does not exist, leaves GR
 
 - **`-V`**, **`--version`**\
   Print the program version.
+
+## Limits
+
+The original passes over a lastlog2 database that is damaged. lslogins says so, and stops.
+
+With `-g` and a LOGIN, the original can report a member of the group in place of LOGIN.
+
+An account whose primary group has no line in group(5) is listed. The original leaves it out, or says that it cannot find it.
+
+`-R` (`--root`) is an addition.
 
 ## Environment
 

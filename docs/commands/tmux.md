@@ -4,7 +4,7 @@
 
 Keep programs running in sessions that a terminal can leave and come back to.
 
-Compared with **tmux 3.5a**, the version in Debian 13, in 78 of its [84 test cases](../../userland/tmux/suite).
+Compared with **tmux 3.5a**, the version in Debian 13, in all of its [86 test cases](../../userland/tmux/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 

@@ -434,6 +434,7 @@ Inspect or change failed login records.
                 Spec::new("user-accs", Some('u'), Arg::Flag),
                 Spec::new("wtmp-file", None, Arg::Required),
                 Spec::new("lastlog-file", None, Arg::Required),
+                Spec::new("lastlog2-file", None, Arg::Required),
                 Spec::new("shell", Some('y'), Arg::Flag),
                 Spec::new("context", Some('Z'), Arg::Flag),
                 Spec::new("print0", Some('z'), Arg::Flag),
@@ -465,6 +466,7 @@ List accounts and login activity.
   -u, --user-accs  Select regular accounts.
   --wtmp-file FILE  Read successful logins here.
   --lastlog-file FILE  Read indexed login times here.
+  --lastlog2-file FILE  Read the database of last logins here.
   -y, --shell  Use shell identifiers for headings.
   -Z, --context  Include the security context when available.
   -z, --print0  End records with a zero byte.

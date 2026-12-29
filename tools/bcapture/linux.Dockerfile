@@ -97,8 +97,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends info \
     && dpkg-query -W -f='${Package}\t${Version}\n' info >> /usr/share/bcapture-versions \
     && rm -rf /var/lib/apt/lists/*
 
-# ping6, which is iputils's ping by another name. Its package conflicts with
-# inetutils-ping, ping's own reference, so it is unpacked beside it.
+# iputils's ping, which ping6 is by another name. Its package conflicts with
+# inetutils-ping, which has another one, so it is unpacked beside it.
 RUN apt-get update && cd /tmp && apt-get download iputils-ping \
     && dpkg-deb -x iputils-ping_*.deb /opt/iputils \
     && printf 'iputils-ping %s\n' "$(dpkg-deb -f iputils-ping_*.deb Version)" > /opt/iputils/version \
@@ -146,6 +146,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends htop \
     && dpkg-query -W -f='${Package}\t${Version}\n' htop >> /usr/share/bcapture-versions \
     && rm -rf /var/lib/apt/lists/*
 
+# traceroute, which goes before the one of inetutils-traceroute, and the readers of the databases
+# in which Debian 13 keeps logins: last, which is in the package wtmpdb, and lastlog2.
+RUN apt-get update && apt-get install -y --no-install-recommends traceroute wtmpdb lastlog2 libpam-wtmpdb libpam-lastlog2 \
+    && update-alternatives --set traceroute /usr/bin/traceroute.db && test -x /usr/bin/last \
+    && dpkg-query -W -f='${Package}\t${Version}\n' traceroute wtmpdb lastlog2 >> /usr/share/bcapture-versions \
+    && rm -rf /var/lib/apt/lists/*
+
 # jq, with the libraries of its package.
 RUN apt-get update && apt-get install -y --no-install-recommends jq=1.7.1-6+deb13u4 \
     && dpkg-query -W -f='${Package}\t${Version}\n' jq >> /usr/share/bcapture-versions \
@@ -154,6 +161,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends jq=1.7.1-6+deb1
 RUN apt-get update && apt-get install -y --no-install-recommends strace=6.13+ds-1 \
     && dpkg-query -W -f='${Package}\t${Version}\n' strace >> /usr/share/bcapture-versions \
     && rm -rf /var/lib/apt/lists/* && touch /usr/bin/calls
+
+# tcpdump, with its libpcap. Its cases read packets from files, so no container captures any.
+RUN apt-get update && apt-get install -y --no-install-recommends tcpdump \
+    && dpkg-query -W -f='${Package}\t${Version}\n' tcpdump libpcap0.8t64 >> /usr/share/bcapture-versions \
+    && rm -rf /var/lib/apt/lists/*
 
 # tmux. Each case starts a server of its own.
 RUN apt-get update && apt-get install -y --no-install-recommends tmux \

@@ -1,5 +1,16 @@
-udp	run	unprivileged
-udp	freebsd-unsupported	privileged
+names	run	unprivileged
+names	freebsd-unsupported	privileged
 gateway	run	unprivileged
 gateway	freebsd-unsupported	privileged
-missing	run	unprivileged
+six	run	unprivileged
+six	freebsd-unsupported	privileged
+far-start	run	unprivileged
+far-start	freebsd-unsupported	privileged
+one-port	run	unprivileged
+one-port	freebsd-unsupported	privileged
+tcp	linux-unsupported	privileged
+tcp	macos-unsupported	host lacks the facility
+tcp	freebsd-unsupported	host lacks the facility
+mtu	run	unprivileged
+mtu	macos-unsupported	host lacks the facility
+mtu	freebsd-unsupported	host lacks the facility

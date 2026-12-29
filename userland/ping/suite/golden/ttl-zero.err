@@ -1,1 +1,1 @@
-{prog}: option value too small: 0
+{prog}: cannot set unicast time-to-live: Invalid argument

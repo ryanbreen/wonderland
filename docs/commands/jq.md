@@ -4,7 +4,7 @@
 
 Filter, change, and format JSON.
 
-Compared with **jq 1.7.1**, the version in Debian 13, in 87 of its [92 test cases](../../userland/jq/suite).
+Compared with **jq 1.7.1**, the version in Debian 13, in 88 of its [92 test cases](../../userland/jq/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

@@ -343,7 +343,7 @@ impl Cell {
                 Self::main(Way::Column, panes, w, h, main[1], other[1], name.ends_with("mirrored"), names)
             }
             "main-vertical" | "main-vertical-mirrored" => Self::main(Way::Row, panes, w, h, main[0], other[0], name.ends_with("mirrored"), names),
-            "tiled" => Self::tiled(panes, w, h, names),
+            "tiled" => Self::tiled(panes, w, h),
             _ => return None,
         };
         root.place(0, 0);
@@ -383,21 +383,21 @@ impl Cell {
         Self { kind: Kind::Group(way, if mirrored { vec![second, first] } else { vec![first, second] }), x: 0, y: 0, w, h }
     }
 
-    fn tiled(panes: &[u32], w: usize, h: usize, names: Names) -> Self {
+    /// A row for names on the borders takes no part in it.
+    fn tiled(panes: &[u32], w: usize, h: usize) -> Self {
         let count = panes.len();
         let (mut rows, mut columns) = (1, 1);
         while rows * columns < count {
             rows += 1;
             if rows * columns < count { columns += 1; }
         }
-        let named = usize::from(names != Names::Off);
         let width = (w.saturating_sub(columns - 1) / columns).max(1);
-        let height = (h.saturating_sub(rows - 1 + named) / rows).max(1);
-        let (all_w, all_h) = (w.max(width * columns + columns - 1), h.max(height * rows + rows - 1 + named));
+        let height = (h.saturating_sub(rows - 1) / rows).max(1);
+        let (all_w, all_h) = (w.max(width * columns + columns - 1), h.max(height * rows + rows - 1));
         let mut cells = Vec::new();
         let mut top = 0;
         for (at, row) in panes.chunks(columns).enumerate() {
-            let tall = if at + 1 == rows { all_h - top } else { height + if at == 0 && names == Names::Top { 1 } else { 0 } };
+            let tall = if at + 1 == rows { all_h - top } else { height };
             top += tall + 1;
             let last = row.len() - 1;
             let mut inside: Vec<Self> = row.iter().map(|&pane| Self::pane(pane, width, tall)).collect();

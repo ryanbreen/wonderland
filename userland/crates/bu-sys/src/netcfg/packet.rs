@@ -29,10 +29,15 @@ const AF_PACKET: i32 = 17;
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
 const SOCK_DGRAM: i32 = 2;
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
+const SOCK_RAW: i32 = 3;
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
 const SOCK_CLOEXEC: i32 = 0x80000;
 /// recv(2)'s MSG_DONTWAIT.
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
 const MSG_DONTWAIT: i32 = 0x40;
+/// It makes recv(2) answer with a packet's own length, also when the buffer is shorter.
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+const MSG_TRUNC: i32 = 0x20;
 
 #[cfg_attr(not(any(target_os = "linux", target_os = "breenix")), allow(dead_code))]
 impl LinkAddress {
@@ -103,6 +108,14 @@ impl PacketSocket {
         Ok(Self { fd })
     }
 
+    /// A socket for all that passes: with SOCK_RAW a packet has its link's header.
+    pub(crate) fn capture(whole: bool, protocol: u16) -> io::Result<Self> {
+        let kind = if whole { SOCK_RAW } else { SOCK_DGRAM };
+        let wire = i32::from(protocol.to_be());
+        let fd = crate::numbers::open_socket(AF_PACKET, kind | SOCK_CLOEXEC, wire)?;
+        Ok(Self { fd })
+    }
+
     /// Take only `to`'s protocol on its interface (bind(2)).
     pub fn bind(&self, to: &LinkAddress) -> io::Result<()> {
         use std::os::fd::AsRawFd;
@@ -139,6 +152,14 @@ impl PacketSocket {
     /// Receive one waiting payload and who sent it, without blocking; the
     /// error is WouldBlock when none waits.
     pub fn receive(&self, buffer: &mut [u8]) -> io::Result<(usize, LinkAddress)> {
+        let (length, from) = self.receive_with(buffer, 0)?;
+        Ok((length.min(buffer.len()), from))
+    }
+    /// The same with the packet's own length, which can be more than there was room for.
+    pub(crate) fn receive_whole(&self, buffer: &mut [u8]) -> io::Result<(usize, LinkAddress)> {
+        self.receive_with(buffer, MSG_TRUNC)
+    }
+    fn receive_with(&self, buffer: &mut [u8], more: i32) -> io::Result<(usize, LinkAddress)> {
         use std::os::fd::AsRawFd;
         let mut raw = [0u8; SOCKADDR_LL];
         let mut length = SOCKADDR_LL as u32;
@@ -149,7 +170,7 @@ impl PacketSocket {
                 self.fd.as_raw_fd(),
                 buffer.as_mut_ptr(),
                 buffer.len(),
-                MSG_DONTWAIT,
+                MSG_DONTWAIT | more,
                 raw.as_mut_ptr().cast(),
                 &mut length,
             )
@@ -160,7 +181,7 @@ impl PacketSocket {
         if (length as usize) < 12 {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        Ok(((n as usize).min(buffer.len()), LinkAddress::decode(&raw)))
+        Ok((n as usize, LinkAddress::decode(&raw)))
     }
 }
 

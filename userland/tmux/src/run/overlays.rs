@@ -158,18 +158,18 @@ impl Server {
         let Some(client) = self.clients.get(&id) else { return Ok(Flow::Next) };
         if w > client.width || h > client.height { return Ok(Flow::Next); }
         let (x, y) = self.box_place(id, command, state, target, (w, h));
-        let by_mouse = state.mouse.is_some();
+        let takes_mouse = state.mouse.is_some() || command.has('M');
         let count = items.len();
         let choice = match first {
-            _ if by_mouse && !command.has('O') => None,
+            _ if takes_mouse => None,
             Some(first) => (0..count).map(|by| (first as usize).min(count - 1).wrapping_add(by) % count).find(|&at| items[at].as_ref().is_some_and(|item| !item.off)),
-            None if by_mouse || command.value('C') == Some("-") => None,
+            None if command.value('C') == Some("-") => None,
             None => items.iter().position(|item| item.as_ref().is_some_and(|item| !item.off)),
         };
         let state = state.at(target);
         let token = self.token_for(command, &state);
         let menu = Menu {
-            frame: Frame { x, y, w, h, title, lines, look, border }, items, choice, selected, by_mouse, takes_mouse: by_mouse || command.has('M'), stays: command.has('O'), state, token,
+            frame: Frame { x, y, w, h, title, lines, look, border }, items, choice, selected, takes_mouse, stays: command.has('O'), state, token,
         };
         self.show_overlay(id, Overlay::Menu(menu));
         Ok(token.map_or(Flow::Next, Flow::Wait))

@@ -579,15 +579,21 @@ pub fn command(
         allow(&rules, Path::new("/etc/group"), READ_FILE)?;
     }
     // The redirect or the link names localhost, so the second host differs.
-    // getent's loopback case, and those of ipcalc for host names, read the
-    // address's first host line.
+    // getent's loopback case, traceroute's names, and the cases of ipcalc for
+    // host names read the address's first host line.
     if matches!(program, "hostname" | "dnsdomainname")
         || program == "wget"
             && matches!(&case.id[..], "cve-2016-4971-redirect-ftp" | "cve-2021-31879-redirect-login" | "span" | "web-hsts" | "web-hsts-end" | "web-hsts-nowhere" | "web-no-hsts")
         || program == "getent" && case.id == "loopback"
+        || program == "traceroute" && case.id == "names"
         || program == "ipcalc" && case.id.starts_with("hostname")
     {
         allow(&rules, Path::new("/etc/hosts"), READ_FILE)?;
+    }
+    if program == "tcpdump" && matches!(&case.id[..], "names" | "ports") {
+        // The names of this host and of its services stand in the output, or in the filter.
+        allow(&rules, Path::new("/etc/hosts"), READ_FILE)?;
+        allow(&rules, Path::new("/etc/services"), READ_FILE)?;
     }
     if cmd.get_program() != binary {
         allow(&rules, Path::new(cmd.get_program()), READ_FILE | EXECUTE)?;
