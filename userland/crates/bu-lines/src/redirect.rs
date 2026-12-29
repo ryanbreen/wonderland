@@ -62,6 +62,9 @@ const MESSAGES: usize = 500;
 
 impl Editor {
     pub(crate) fn redirect_to(&mut self, args: &[u8], force: bool) -> Result<()> {
+        if self.capturing {
+            return Err("E930: Cannot use :redir inside execute()");
+        }
         let to = match args {
             [b'E' | b'e', b'N' | b'n', b'D' | b'd'] => None,
             [b'=', b'>', rest @ ..] => {

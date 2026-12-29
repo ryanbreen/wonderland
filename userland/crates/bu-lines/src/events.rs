@@ -40,6 +40,7 @@ const EVENTS: &[(&str, &str)] = &[
     ("FileType", ""),
     ("InsertEnter", ""),
     ("InsertLeave", ""),
+    ("User", ""),
     ("VimEnter", ""),
     ("VimLeave", ""),
     ("VimLeavePre", ""),
@@ -204,13 +205,24 @@ fn word<'a>(s: &mut &'a [u8]) -> &'a [u8] {
 
 impl Editor {
     pub(crate) fn has_event(&self, name: &[u8]) -> bool {
-        let known = |name: &[u8]| {
-            event(name).is_some_and(|event| self.events.list.iter().any(|auto| auto.event == event))
-        };
-        match name.strip_prefix(b"#") {
-            Some(name) => event(name).is_some(),
-            None => known(name) || self.events.groups.iter().any(|group| group == name),
+        if let Some(name) = name.strip_prefix(b"#") {
+            return event(name).is_some();
         }
+        // Vim's reference manual, exists(): a group, an event, and a pattern as it was typed.
+        let mut parts = name.split(|&b| b == b'#').peekable();
+        let is_group = |name: &&[u8]| self.events.groups.iter().any(|group| group == name);
+        let group = parts.next_if(is_group);
+        let Some(name) = parts.next() else {
+            return group.is_some();
+        };
+        let pattern = parts.next();
+        event(name).is_some_and(|event| {
+            self.events.list.iter().any(|auto| {
+                auto.event == event
+                    && group.is_none_or(|group| auto.group == group)
+                    && pattern.is_none_or(|pattern| auto.pattern == pattern)
+            })
+        })
     }
 
     /// :augroup.
@@ -387,7 +399,7 @@ impl Editor {
     /// Run the commands for an event of a file.
     pub fn fire(&mut self, name: &str, file: &[u8], out: &mut dyn Write) -> Result<()> {
         match self.awaits(name) {
-            true => self.run_event(name, None, file, out),
+            true => self.run_event(name, None, file, out).map(drop),
             false => Ok(()),
         }
     }
@@ -432,9 +444,9 @@ impl Editor {
         group: Option<&[u8]>,
         file: &[u8],
         out: &mut dyn Write,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let full = match name {
-            "FileType" => file.to_vec(),
+            "FileType" | "User" => file.to_vec(),
             _ => super::absolute(file),
         };
         if self.events.depth >= DEPTH {
@@ -455,7 +467,7 @@ impl Editor {
             .cloned()
             .collect();
         if list.is_empty() {
-            return Ok(());
+            return Ok(false);
         }
         self.events.list.retain(|auto| !(auto.once && wanted(auto)));
         let own = match name {
@@ -524,7 +536,7 @@ impl Editor {
         (self.events.file, self.events.about) = (before, about);
         self.events.number = number;
         (self.note, self.quiet, self.hushed) = (note, quiet, hushed);
-        result
+        result.map(|()| true)
     }
 
     /// :doautocmd, which runs the commands of an event.
@@ -546,7 +558,12 @@ impl Editor {
             (b"", _) => self.name.clone(),
             _ => s.to_vec(),
         };
-        self.run_event(event, group.as_deref(), &file, out)
+        if !self.run_event(event, group.as_deref(), &file, out)? {
+            let what = [event.as_bytes(), b" ", s].concat();
+            let what = String::from_utf8_lossy(what.trim_ascii_end()).into_owned();
+            self.note = format!("No matching autocommands: {what}");
+        }
+        Ok(())
     }
 
     /// :filetype.

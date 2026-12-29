@@ -696,14 +696,16 @@ impl Buffer {
         }
     }
     /// Fill one register and no other, as recording a macro does.
-    pub fn set_register(&mut self, name: u8, data: Vec<Text>, shape: RegisterShape) {
+    pub fn set_register(&mut self, name: u8, data: Vec<Text>, mut shape: RegisterShape) {
         let key = name.to_ascii_lowercase();
         let mut data = data;
         if name.is_ascii_uppercase() {
-            if let Some((old, _)) = self.registers.remove(&key) {
+            if let Some((old, before)) = self.registers.remove(&key) {
                 let mut old = Rc::unwrap_or_clone(old);
-                let end = old.pop().unwrap_or_default();
-                if !data.is_empty() {
+                if (before, shape) != (RegisterShape::Chars, RegisterShape::Chars) {
+                    shape = RegisterShape::Lines;
+                } else if !data.is_empty() {
+                    let end = old.pop().unwrap_or_default();
                     old.push([end.as_ref(), data.remove(0).as_ref()].concat().into());
                 }
                 old.extend(data);

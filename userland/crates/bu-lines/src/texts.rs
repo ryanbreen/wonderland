@@ -14,7 +14,7 @@ pub(crate) const DICT: &str = "E715: Dictionary required";
 pub(crate) const EITHER: &str = "E712: Argument must be a List or Dictionary";
 const NO_LENGTH: &str = "E701: Invalid type for len()";
 const FEW_FOR_FORMAT: &str = "E766: Insufficient arguments for printf()";
-const MANY_FOR_FORMAT: &str = "E767: Too many arguments to printf()";
+const MANY_FOR_FORMAT: &str = "E767: Too many arguments for printf()";
 const NO_STRIDE: &str = "E726: Stride is zero";
 const START_PAST: &str = "E727: Start past end";
 const LONG_RANGE: &str = "E1510: Value too large";
@@ -859,6 +859,7 @@ fn of_lists(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
                     }
                     items.insert(place as usize, given[1].clone());
                     drop(items);
+                    list.moved(place as usize, 0, 1);
                     given[0].clone()
                 }
                 _ => return Err("E899: Argument of insert() must be a List or Blob"),
@@ -877,6 +878,7 @@ fn of_lists(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
                         let place = if at < 0 { at + length as i64 } else { at };
                         let place = usize::try_from(place).ok().filter(|&at| at <= length);
                         let place = place.ok_or(super::expression::OUTSIDE)?;
+                        list.moved(place, 0, more.len());
                         list.items.borrow_mut().splice(place..place, more);
                     }
                     (Value::Dict(dict), Value::Dict(more)) => {
@@ -912,12 +914,16 @@ fn of_lists(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
                     };
                     let from = place(&given[1])?;
                     match given.get(2) {
-                        None => list.items.borrow_mut().remove(from),
+                        None => {
+                            list.moved(from, 1, 0);
+                            list.items.borrow_mut().remove(from)
+                        }
                         Some(to) => {
                             let to = place(to)?;
                             if to < from {
                                 return Err("E16: Invalid range");
                             }
+                            list.moved(from, to + 1 - from, 0);
                             let gone: Vec<_> = list.items.borrow_mut().drain(from..=to).collect();
                             gone.into()
                         }

@@ -906,9 +906,10 @@ impl Editor {
     pub fn take_note(&mut self) -> String {
         std::mem::take(&mut self.note)
     }
-    /// ex -s writes what commands print and what options have, and nothing else.
+    /// ex -s writes what commands print and what options have, and nothing else. A script that
+    /// asks what a command says is told all of it.
     pub(crate) fn silent(&self) -> bool {
-        self.options.ex && self.options.script
+        self.options.ex && self.options.script && !self.capturing
     }
     pub fn numbered(&self) -> bool {
         self.numbered

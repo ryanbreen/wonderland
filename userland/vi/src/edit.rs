@@ -404,19 +404,22 @@ impl Visual {
     }
 
     /// Say why a command failed, and end it.
-    pub(crate) fn fail(&mut self, error: &str) {
+    pub(crate) fn fail(&mut self, error: &'static str) {
         self.complain(error);
         self.stop();
     }
 
     /// Say why a command failed.
-    pub(crate) fn complain(&mut self, error: &str) {
+    pub(crate) fn complain(&mut self, error: &'static str) {
         let error = match error {
             NOT_HERE if !self.lacks_command() => NO_COMMAND,
             _ => error,
         };
         // Vim rings for a key that does nothing, and says why a command failed.
         let quiet = SILENT.contains(&error);
+        if !quiet && self.expansion > 0 && self.editor.throw(error) {
+            return;
+        }
         self.alert =
             (quiet || self.editor.flag("errorbells")) && self.editor.value("belloff").is_empty();
         let mut explained = self.editor.explain(error);

@@ -437,6 +437,10 @@ const CHAINS: ([usize; 256], [usize; NONE]) = {
 };
 
 /// Read the name of one of these commands, and the ! after it.
+pub(crate) fn is_whole(name: &[u8]) -> bool {
+    let mut names = COMMANDS.iter().map(|(full, ..)| *full).chain(maps::NAMES);
+    names.any(|full| full.as_bytes() == name)
+}
 pub(crate) fn command(s: &mut &[u8]) -> Option<(More, bool)> {
     let n = s.iter().take_while(|b| b.is_ascii_alphabetic()).count();
     // python3 has a digit, and k takes the name of a mark without a blank.
@@ -1553,7 +1557,8 @@ impl Editor {
         self.type_keys(keys, self.in_global, !plain, out);
         self.buffer.hold(held);
         self.typed = true;
-        self.checkpoint()
+        self.checkpoint()?;
+        self.thrown_by_keys()
     }
     /// Type keys as a person would. These are commands of their own, and what they do to an
     /// empty text is for the screen editor to say, as it is for the keys of a person.
@@ -1566,6 +1571,17 @@ impl Editor {
         typist.type_keys(self, keys, whole, mapped, out);
         self.running = running;
         self.typist = Some(typist);
+    }
+    /// A command that keys typed has failed. Says whether some commands try them.
+    pub fn throw(&mut self, error: &'static str) -> bool {
+        self.trying > 0 && self.caught_error(error, b"normal") == super::script::THROWN
+    }
+    /// What keys threw, for the command that typed them.
+    fn thrown_by_keys(&mut self) -> Result<()> {
+        match self.thrown {
+            Some(_) if self.trying > 0 => Err(super::script::THROWN),
+            _ => Ok(()),
+        }
     }
     /// What keys said, that :normal or a function typed.
     pub fn note_keys(&mut self, note: String) {
@@ -1581,10 +1597,15 @@ impl Editor {
         out: &mut dyn Write,
     ) -> Result<()> {
         let held = self.buffer.hold(true);
+        let mut result = Ok(());
         for row in from..=to {
             self.buffer.focus(row.min(self.buffer.len()));
             self.type_keys(keys, true, mapped, out);
             if self.quit || self.aborted || crate::interrupted() {
+                break;
+            }
+            result = self.thrown_by_keys();
+            if result.is_err() {
                 break;
             }
             if self.waits() {
@@ -1597,7 +1618,8 @@ impl Editor {
         self.typed = true;
         // The keys said what there is to say about each line.
         self.quiet = !self.in_global;
-        self.checkpoint()
+        self.checkpoint()?;
+        result
     }
 
     fn sort(&mut self, (lo, hi): (usize, usize), args: &[u8], reverse: bool) -> Result<()> {

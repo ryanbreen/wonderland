@@ -186,8 +186,13 @@ impl Editor {
     pub(crate) fn own_takes_files(&self, name: &[u8]) -> bool {
         matches!(self.own_command(name), Some(Ok(own)) if own.files)
     }
-    pub(crate) fn has_command(&self, name: &[u8]) -> bool {
-        self.own_command(name).is_some()
+    /// How much of an own command's name this is, as exists() tells it.
+    pub(crate) fn has_command(&self, name: &[u8]) -> usize {
+        match self.own_command(name) {
+            None => 0,
+            Some(Ok(own)) => 1 + usize::from(own.name == name),
+            Some(Err(_)) => 3,
+        }
     }
     /// The own command that a name, or its start, stands for.
     fn own_command(&self, name: &[u8]) -> Option<Result<&Own>> {
@@ -307,8 +312,8 @@ impl Editor {
                     b"args" => args.to_vec(),
                     b"q-args" => quoted(args),
                     b"f-args" => {
-                        let words = args.split(u8::is_ascii_whitespace);
-                        let words = words.filter(|word| !word.is_empty()).map(quoted);
+                        let words = words_of(args);
+                        let words = words.iter().map(|word| quoted(word));
                         words.collect::<Vec<_>>().join(&b", "[..])
                     }
                     b"bang" => if bang { &b"!"[..] } else { b"" }.to_vec(),
@@ -341,4 +346,25 @@ impl Editor {
         }
         Ok(line)
     }
+}
+
+/// The words that <f-args> gives. Vim's reference manual, <f-args>: a backslash is in front of a
+/// blank or a backslash that a word holds.
+fn words_of(args: &[u8]) -> Vec<Vec<u8>> {
+    let mut words = Vec::new();
+    let mut word: Option<Vec<u8>> = None;
+    let mut rest = args;
+    while let Some((&b, tail)) = rest.split_first() {
+        rest = tail;
+        match (b, tail.split_first()) {
+            (b'\\', Some((&next, after))) if b"\\ \t".contains(&next) => {
+                word.get_or_insert_default().push(next);
+                rest = after;
+            }
+            (b' ' | b'\t', _) => words.extend(word.take()),
+            _ => word.get_or_insert_default().push(b),
+        }
+    }
+    words.extend(word);
+    words
 }

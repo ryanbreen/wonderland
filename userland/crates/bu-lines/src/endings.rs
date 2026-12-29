@@ -135,7 +135,7 @@ impl Editor {
                 return Some((from, found.map(plain).collect()));
             }
             // An own command that has no names of files as arguments has nothing to offer.
-            let name = match self.has_command(name) {
+            let name = match self.has_command(name) > 0 {
                 true if self.own_takes_files(name) => "edit",
                 true => return None,
                 false => command_named(name)?,

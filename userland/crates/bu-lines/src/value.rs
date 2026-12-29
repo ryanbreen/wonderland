@@ -4,7 +4,7 @@ use std::{
     cell::{Cell, RefCell},
     cmp::Ordering,
     collections::BTreeMap,
-    rc::Rc,
+    rc::{Rc, Weak},
 };
 
 pub(crate) const FLOAT_NUMBER: &str = "E805: Using a Float as a Number";
@@ -56,6 +56,8 @@ pub(crate) struct Shared<T: Default + Items> {
     /// Whether :lockvar or :const keeps items from coming and going, and from changing.
     pub locked: Cell<bool>,
     pub fixed: Cell<bool>,
+    /// Which item each :for that goes through a list has next, if there is one.
+    nexts: RefCell<Vec<Weak<Cell<Option<usize>>>>>,
 }
 pub(crate) type List = Shared<Vec<Value>>;
 pub(crate) type Dict = Shared<BTreeMap<Vec<u8>, Value>>;
@@ -71,6 +73,26 @@ impl Items for Vec<Value> {
 impl Items for BTreeMap<Vec<u8>, Value> {
     fn give(&mut self, to: &mut Vec<Value>) {
         to.extend(std::mem::take(self).into_values());
+    }
+}
+impl List {
+    /// A place for a :for, which follows its item when others come or go. Vim's reference manual,
+    /// :for: the current item can be removed without effect.
+    pub fn follow(&self) -> Rc<Cell<Option<usize>>> {
+        let next = Rc::new(Cell::new(Some(0)));
+        let mut nexts = self.nexts.borrow_mut();
+        nexts.retain(|next| next.strong_count() > 0);
+        nexts.push(Rc::downgrade(&next));
+        next
+    }
+    /// Some items at a place gave way to others.
+    pub fn moved(&self, at: usize, gone: usize, new: usize) {
+        for next in self.nexts.borrow().iter().filter_map(Weak::upgrade) {
+            next.set(next.get().map(|next| match next {
+                next if next >= at + gone => next - gone + new,
+                next => next.min(at),
+            }));
+        }
     }
 }
 /// One value can be in another a million deep, which goes away without a call for each.
@@ -107,6 +129,7 @@ impl<T: Default + Items> Shared<T> {
             items: RefCell::new(items),
             locked: Cell::new(false),
             fixed: Cell::new(false),
+            nexts: RefCell::default(),
         })
     }
     /// Fail if items cannot come or go.

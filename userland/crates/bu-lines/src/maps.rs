@@ -187,6 +187,8 @@ pub struct Mapping {
     pub silent: bool,
     /// Whether the keys are an expression, whose value is what is typed.
     pub expression: bool,
+    /// Whether it is used at once, when others start with the same keys.
+    pub now: bool,
     /// The number of the script that made it.
     pub script: usize,
     /// When this was made: the higher the later.
@@ -603,11 +605,15 @@ impl Editor {
         let own = self.maps.own.get(&self.number);
         let tables = || own.into_iter().chain([&self.maps.all]);
         let tables = || tables().map(|tables| &tables.maps[table]);
-        let longer = tables().any(|table| {
-            let from = table.range(keys.to_vec()..);
-            let mut from = from.take_while(|(from, _)| from.starts_with(keys));
-            from.any(|(from, _)| from.len() > keys.len())
-        });
+        // Vim's reference manual, :map-<nowait>: only one for the file that is edited does this.
+        let now = own.and_then(|tables| tables.maps[table].get(keys));
+        let longer = !now.is_some_and(|mapping| mapping.now);
+        let longer = longer
+            && tables().any(|table| {
+                let from = table.range(keys.to_vec()..);
+                let mut from = from.take_while(|(from, _)| from.starts_with(keys));
+                from.any(|(from, _)| from.len() > keys.len())
+            });
         let ends = (1..=keys.len()).rev();
         let found = ends.filter(|&n| whole(keys, n)).find_map(|n| {
             let mapping = tables().find_map(|table| table.get(&keys[..n]))?;
@@ -640,6 +646,12 @@ impl Editor {
                 |(from, _): &(&Vec<u8>, &Mapping)| from.starts_with(keys) || keys.starts_with(from);
             table.iter().find(fits).map(|(from, to)| (from.clone(), to))
         })
+    }
+    /// Whether some keys have a mapping of the current file's own.
+    pub(crate) fn is_own_map(&self, mode: u8, keys: &[u8]) -> bool {
+        let table = MODES.iter().position(|&m| m == mode);
+        let own = self.maps.own.get(&self.number);
+        matches!((table, own), (Some(table), Some(own)) if own.maps[table].contains_key(keys))
     }
     /// Whether a mapping of a mode types some keys.
     pub(crate) fn maps_to(&self, mode: u8, text: &[u8]) -> bool {
@@ -701,7 +713,7 @@ impl Editor {
         const TABLE: &str = "No such mode";
         let mut s = args.trim_ascii_start();
         let (mut silent, mut own, mut unique) = (false, false, false);
-        let (mut expression, mut local) = (false, false);
+        let (mut expression, mut local, mut now) = (false, false, false);
         while s.starts_with(b"<") {
             let end = s.iter().position(|&b| b == b'>').map_or(0, |at| at + 1);
             let argument = s[..end].to_ascii_lowercase();
@@ -710,6 +722,7 @@ impl Editor {
             unique |= argument == b"<unique>";
             expression |= argument == b"<expr>";
             local |= argument == b"<script>";
+            now |= argument == b"<nowait>";
             match &argument[..] {
                 b"<silent>" | b"<nowait>" | b"<special>" | b"<buffer>" | b"<unique>"
                 | b"<expr>" | b"<script>" => {
@@ -737,6 +750,7 @@ impl Editor {
             local,
             silent,
             expression,
+            now,
             script,
             made: self.maps.made,
         };

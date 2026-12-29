@@ -137,6 +137,7 @@ const FUNCTIONS: &[(&str, usize, usize)] = &[
     ("hostname", 0, 0),
     ("indent", 1, 1),
     ("index", 2, 4),
+    ("indexof", 2, 3),
     ("input", 1, 3),
     ("inputrestore", 0, 0),
     ("inputsave", 0, 0),
@@ -424,10 +425,40 @@ impl Editor {
             b"function" | b"funcref" => self.callee(given, name == b"funcref", out)?,
             b"eval" => {
                 let text = given[0].text()?;
-                self.whole_value(&text, out)?
+                let value = self.whole_value(&text, out);
+                value.map_err(|error| match error {
+                    super::script::BAD_EXPRESSION => super::script::BAD_INNER,
+                    error => error,
+                })?
             }
             b"execute" => Text(self.said_by(given, out)?),
             b"map" | b"mapnew" | b"filter" | b"foreach" => self.each_item(name, given, out)?,
+            b"indexof" => {
+                let Value::List(list) = &given[0] else {
+                    return Err(texts::LIST);
+                };
+                let mut start = 0;
+                if let Some(Value::Dict(how)) = given.get(2) {
+                    if let Some(from) = how.items.borrow().get(&b"startidx"[..]) {
+                        start = from.number()?;
+                    }
+                }
+                if start < 0 {
+                    start += list.items.borrow().len() as i64;
+                }
+                let mut at = start.max(0) as usize;
+                loop {
+                    let item = list.items.borrow().get(at).cloned();
+                    let Some(item) = item else {
+                        break Value::Number(-1);
+                    };
+                    self.checkpoint()?;
+                    if self.on_item(&given[1], number(at), item, out)?.is_true()? {
+                        break number(at);
+                    }
+                    at += 1;
+                }
+            }
             b"reduce" => {
                 let Value::List(list) = &given[0] else {
                     return Err(texts::LIST);
@@ -469,9 +500,10 @@ impl Editor {
         let note = self.take_note();
         let muted = self.muted;
         self.muted |= how == b"silent!";
-        let captures = std::mem::replace(&mut self.capturing, true);
-        let mut result = Ok(());
         self.say_pending(out)?;
+        let captures = std::mem::replace(&mut self.capturing, true);
+        let redirect = self.redirect.take();
+        let mut result = Ok(());
         for line in lines_in(&given[0])? {
             let input = &mut Input::typed(&mut nobody);
             result = self.apart(|editor| editor.execute(&line, input, &mut said));
@@ -486,6 +518,7 @@ impl Editor {
             }
         }
         (self.muted, self.note, self.capturing) = (muted, note, captures);
+        self.redirect = redirect;
         if how != b"silent!" || result == Err(THROWN) {
             result?;
         }
@@ -500,6 +533,30 @@ impl Editor {
         }
         Ok(said)
     }
+    /// Call a function with an item and its key, or work an expression with v:key and v:val out.
+    fn on_item(
+        &mut self,
+        how: &Value,
+        key: Value,
+        value: Value,
+        out: &mut dyn Write,
+    ) -> Result<Value> {
+        let expression = match how {
+            Value::Function(_) => return self.call_value(how, vec![key, value], out),
+            Text(text) => text,
+            how => &how.text()?,
+        };
+        let mut put = |name: &[u8], value| self.own_variables.insert(name.to_vec(), value);
+        let before = (put(b"key", key), put(b"val", value));
+        let result = self.whole_value(expression, out);
+        for (name, value) in [(&b"key"[..], before.0), (b"val", before.1)] {
+            match value {
+                Some(value) => self.own_variables.insert(name.to_vec(), value),
+                None => self.own_variables.remove(name),
+            };
+        }
+        result
+    }
     /// map(), mapnew(), filter(), and foreach().
     fn each_item(&mut self, name: &[u8], given: &[Value], out: &mut dyn Write) -> Result<Value> {
         let whole = match name {
@@ -507,28 +564,12 @@ impl Editor {
             _ => given[0].clone(),
         };
         let keeps = name == b"filter";
-        let expression = match &given[1] {
-            Value::Function(_) => None,
-            text => Some(text.text()?),
+        let how = match &given[1] {
+            how @ Value::Function(_) => how.clone(),
+            text => Text(text.text()?),
         };
         let mut run = |editor: &mut Self, key: Value, value: Value| -> Result<Value> {
-            match &expression {
-                None => editor.call_value(&given[1], vec![key, value], out),
-                Some(expression) => {
-                    let mut put = |name: &[u8], value: Value| {
-                        editor.own_variables.insert(name.to_vec(), value)
-                    };
-                    let before = (put(b"key", key), put(b"val", value));
-                    let result = editor.whole_value(expression, out);
-                    for (name, value) in [(&b"key"[..], before.0), (b"val", before.1)] {
-                        match value {
-                            Some(value) => editor.own_variables.insert(name.to_vec(), value),
-                            None => editor.own_variables.remove(name),
-                        };
-                    }
-                    result
-                }
-            }
+            editor.on_item(&how, key, value, out)
         };
         match &whole {
             Value::List(list) => {
@@ -556,6 +597,7 @@ impl Editor {
                         }
                         _ if made.is_true()? => at += 1,
                         _ => {
+                            list.moved(at, 1, 0);
                             let gone = list.items.borrow_mut().remove(at);
                             drop(gone);
                         }
@@ -722,7 +764,7 @@ impl Editor {
                         }
                         continue;
                     }
-                    if keeps || first > start && !(items.is_empty() && first == 0) {
+                    if keeps || first > start || !items.is_empty() && last > first {
                         items.push(Text(text[start..first].to_vec()));
                     }
                     (start, from) = (last, last.max(from));
@@ -1255,19 +1297,25 @@ impl Editor {
                 })
             }
             b"setreg" => {
-                let register = given[0].text()?.first().copied().unwrap_or(b'"');
+                let mut register = given[0].text()?.first().copied().unwrap_or(b'"');
                 let how = text_at(given, 2)?;
                 let shape = how.iter().rev().find(|b| b"vclVb\x16".contains(b));
                 let whole = matches!(given[1], Value::List(_));
                 let mut lines = lines_in(&given[1])?;
+                let more = how.iter().any(|b| matches!(b, b'a' | b'A'));
                 if !whole {
-                    let text = lines.pop().unwrap_or_default();
+                    let mut text = lines.pop().unwrap_or_default();
+                    if more || register.is_ascii_uppercase() {
+                        register.make_ascii_lowercase();
+                        // One text goes right after the other.
+                        text.splice(..0, self.register_text(register));
+                    }
                     let ends = text.ends_with(b"\n") && !matches!(shape, Some(b'v' | b'c'));
                     let text = if ends { &text[..text.len() - 1] } else { &text };
                     lines = text.split(|&b| b == b'\n').map(<[u8]>::to_vec).collect();
                     if ends && shape.is_none() {
                         return self
-                            .put_register(register, lines, RegisterShape::Lines, &how)
+                            .put_register(register, lines, RegisterShape::Lines, false)
                             .map(Some);
                     }
                 }
@@ -1281,7 +1329,7 @@ impl Editor {
                     None if whole => RegisterShape::Lines,
                     None => RegisterShape::Chars,
                 };
-                self.put_register(register, lines, shape, &how)?
+                self.put_register(register, lines, shape, more && whole)?
             }
             b"search" | b"searchpos" => {
                 let pattern = given[0].text()?;
@@ -1316,14 +1364,13 @@ impl Editor {
         name: u8,
         lines: Vec<Vec<u8>>,
         shape: RegisterShape,
-        how: &[u8],
+        more: bool,
     ) -> Result<Value> {
         if name == b'/' {
             self.last_pattern = lines.concat();
             self.pattern_given = Some(self.last_pattern.clone());
             return Ok(Number(0));
         }
-        let more = how.iter().any(|b| matches!(b, b'a' | b'A'));
         let name = match name {
             b'@' => b'"',
             name if more => name.to_ascii_uppercase(),
@@ -1370,7 +1417,7 @@ impl Editor {
             None => (text, RegisterShape::Chars),
         };
         let lines = text.split(|&b| b == b'\n').map(<[u8]>::to_vec).collect();
-        self.put_register(name, lines, shape, b"").map(drop)
+        self.put_register(name, lines, shape, false).map(drop)
     }
 
     /// The pattern of search(), for which the options count.
@@ -1640,9 +1687,12 @@ impl Editor {
                 if !binary && lines.last().is_some_and(Vec::is_empty) {
                     lines.pop();
                 }
-                if !binary {
-                    for line in &mut lines {
+                for line in &mut lines {
+                    if !binary {
                         line.pop_if(|b| *b == b'\r');
+                    }
+                    for b in line.iter_mut().filter(|b| **b == 0) {
+                        *b = b'\n';
                     }
                 }
                 let most = number_at(given, 2, lines.len() as i64)?;
@@ -1660,7 +1710,15 @@ impl Editor {
                     return Err(texts::LIST);
                 };
                 let lines: Result<Vec<_>> = list.items.borrow().iter().map(Value::text).collect();
-                let mut data = lines?.join(&b'\n');
+                // Vim's reference manual, writefile(): a line end in an item stands for a zero
+                // byte.
+                let mut lines = lines?;
+                for b in lines.iter_mut().flatten() {
+                    if *b == b'\n' {
+                        *b = 0;
+                    }
+                }
+                let mut data = lines.join(&b'\n');
                 let (name, how) = (given[1].text()?, text_at(given, 2)?);
                 if !how.contains(&b'b') && !list.items.borrow().is_empty() {
                     data.push(b'\n');
@@ -2289,12 +2347,13 @@ impl Editor {
             }
             b"exists" => {
                 let what = given[0].text()?;
-                self.exists(&what, out)?.into()
+                number(self.exists(&what, out)?)
             }
             b"mode" => {
                 let whole = number_at(given, 0, 0)? != 0;
                 let mode = match (self.mode, whole) {
                     ("no", false) => "n",
+                    ("", _) => "c",
                     (mode, _) => mode,
                 };
                 Text(mode.into())
@@ -2481,8 +2540,8 @@ impl Editor {
         let at = answer.and_then(|answer| letters.iter().position(|&letter| letter == answer));
         Ok(at.map_or(0, |at| at as i64 + 1))
     }
-    fn exists(&mut self, what: &[u8], out: &mut dyn Write) -> Result<bool> {
-        Ok(match what {
+    fn exists(&mut self, what: &[u8], out: &mut dyn Write) -> Result<usize> {
+        Ok(usize::from(match what {
             [b'&' | b'+', name @ ..] => {
                 let scope = usize::from(matches!(name, [b'g' | b'l', b':', ..])) * 2;
                 self.option_in(&name[..scope], &name[scope..]).is_some()
@@ -2490,7 +2549,7 @@ impl Editor {
             [b'$', name @ ..] => std::env::var_os(OsStr::from_bytes(name)).is_some(),
             [b'*', name @ ..] => {
                 if is_known(name) {
-                    return Ok(true);
+                    return Ok(1);
                 }
                 let own = name.first().is_some_and(u8::is_ascii_uppercase)
                     || name.contains(&b'#')
@@ -2501,12 +2560,23 @@ impl Editor {
                     || name.contains(&b'#') && self.find_function(&whole, out)?.is_some())
             }
             [b':', name @ ..] => {
+                // Vim's reference manual, exists(): 2 is for a whole name, and 3 for the start of
+                // more than one of those that :command made.
+                if name.first().is_some_and(u8::is_ascii_uppercase) {
+                    let own = self.has_command(name);
+                    if own > 0 || name != b"Next" {
+                        return Ok(own);
+                    }
+                }
                 let known = more::command(&mut &name[..]);
                 let ours =
                     matches!(known, Some((what, _)) if !matches!(what, more::More::Refused(_)));
+                let whole = more::is_whole(name);
+                let first = super::commands::name_of(name).filter(|_| known.is_none());
+                let whole = whole || first.is_some_and(|first| first.as_bytes() == name);
                 let word = name.iter().all(|b| b.is_ascii_alphabetic());
-                ours || known.is_none() && word && super::commands::name_of(name).is_some()
-                    || self.has_command(name)
+                let here = ours || word && first.is_some();
+                return Ok(usize::from(here) * (1 + usize::from(whole)));
             }
             [b'#', event @ ..] => self.has_event(event),
             name if name.iter().all(|b| is_name(b) || matches!(b, b':' | b'#')) => {
@@ -2517,7 +2587,7 @@ impl Editor {
                 self.detail.clear();
                 found
             }
-        })
+        }))
     }
     fn about_maps(&mut self, name: &[u8], given: &[Value]) -> Result<Value> {
         let modes = text_at(given, 1)?;
@@ -2550,6 +2620,8 @@ impl Editor {
             put("rhs", Text(mapping.shown()));
             put("noremap", (!mapping.again).into());
             put("silent", mapping.silent.into());
+            put("nowait", mapping.now.into());
+            put("buffer", self.is_own_map(mode, &from).into());
             put("expr", mapping.expression.into());
             put("mode", Text(vec![mode]));
             put("sid", number(mapping.script));

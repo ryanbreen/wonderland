@@ -11,11 +11,13 @@ use super::{
     Editor, Input, Result, WRITE,
 };
 use bu_bytes::{ByteSlice, Unit};
-use std::{io::Write, rc::Rc};
+use std::{cell::Cell, io::Write, rc::Rc};
 use Value::{Number, Text};
 
 pub(crate) const UNDEFINED: &str = "Undefined variable";
 pub(crate) const BAD_EXPRESSION: &str = "Invalid expression";
+/// The same in the text that eval() got.
+pub(crate) const BAD_INNER: &str = "E15: Invalid expression";
 pub(crate) const NO_IF: &str = ":endif without :if";
 pub(crate) const NO_FILE: &str = ":finish outside of a file";
 pub(crate) const NO_IF_ELSE: &str = ":else without :if";
@@ -96,7 +98,7 @@ enum Kind {
         again: bool,
         names: Rc<Names>,
         items: Rc<List>,
-        at: usize,
+        at: Rc<Cell<Option<usize>>>,
     },
     Try {
         stage: Stage,
@@ -326,7 +328,7 @@ impl Editor {
                     rest: false,
                 }),
                 items: Rc::default(),
-                at: 0,
+                at: Rc::default(),
             },
             Some(Word::Try) => Kind::Try {
                 stage: Stage::Body,
@@ -844,12 +846,12 @@ impl Editor {
             many: false,
             rest: false,
         };
-        let kind = |body, again, names, items| Kind::For {
+        let kind = |body, again, names, items: Rc<List>| Kind::For {
             body,
             again,
             names,
+            at: items.follow(),
             items,
-            at: 0,
         };
         self.begin(false, kind((0, 0), false, Rc::new(none), Rc::default()));
         let mut s = args.trim_ascii_start();
@@ -889,8 +891,11 @@ impl Editor {
         else {
             return Ok(());
         };
-        let item = items.items.borrow().get(*at).cloned();
-        *at += 1;
+        let item = at
+            .get()
+            .and_then(|at| items.items.borrow().get(at).cloned());
+        let more = at.get().map(|at| at + 1);
+        at.set(more.filter(|&more| more < items.items.borrow().len()));
         *again = item.is_some();
         branch.runs = item.is_some();
         let names = names.clone();
@@ -974,6 +979,11 @@ impl Editor {
         let Some(mut text) = self.echoing.take() else {
             return Ok(());
         };
+        if self.options.script && self.redirect.is_none() && !self.capturing {
+            // Measured: with -s only a few commands write what they have to say.
+            self.echo_marks.clear();
+            return Ok(());
+        }
         self.echoed = (seen(&text).into(), std::mem::take(&mut self.echo_marks));
         text.push(b'\n');
         let written = self.written.clone();

@@ -547,6 +547,7 @@ impl Editor {
     /// Say what is wrong with the line of a file that runs, or keep it for the screen.
     pub(crate) fn wrong_line(&mut self, error: &'static str, out: &mut dyn Write) -> Result<()> {
         if self.muted {
+            self.explain(error);
             return Ok(());
         }
         if !self.starting {

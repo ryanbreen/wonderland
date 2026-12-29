@@ -172,9 +172,12 @@ impl Editor {
                 let written = self.written.clone();
                 let shown = written.again(|| out.write_all(&loud));
                 shown.map_err(|_| WRITE)?;
-                match bang && !self.waits() && result != Err(THROWN) {
-                    true => Ok(()),
-                    false => result,
+                match result {
+                    Err(error) if bang && !self.waits() && error != THROWN => {
+                        self.explain(error);
+                        Ok(())
+                    }
+                    result => result,
                 }
             }
             Modifier::Unsilent if self.hushing => {

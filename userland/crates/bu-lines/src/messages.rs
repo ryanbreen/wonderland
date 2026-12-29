@@ -558,6 +558,7 @@ impl Editor {
             super::script::BAD_EXPRESSION if !detail.is_empty() => {
                 [&text[..], b": \"", detail, b"\""].concat()
             }
+            super::script::BAD_INNER => [&text[..], b": \"", detail, b"\""].concat(),
             super::script::THROWN => match self.thrown.take() {
                 // One that was made from an error is that error again.
                 Some(Thrown {
@@ -628,6 +629,9 @@ impl Editor {
             // What the command did before it failed.
             text = [std::mem::take(&mut self.ahead).as_bytes(), b"\n", &text].concat();
         }
+        let last = text.rsplit(|&b| b == b'\n').next().unwrap_or_default();
+        self.own_variables
+            .insert(b"errmsg".to_vec(), super::value::Value::Text(last.to_vec()));
         text
     }
 

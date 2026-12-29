@@ -283,7 +283,11 @@ impl Editor {
             return Err(self.blame_quoted(name, error));
         }
         if name.starts_with(b"a:") {
-            return Err(self.blame_quoted(name, READ_ONLY));
+            let error = match self.frames.is_empty() {
+                true => OUTSIDE_FUNCTION,
+                false => READ_ONLY,
+            };
+            return Err(self.blame_quoted(name, error));
         }
         let plain = name.get(2..).filter(|_| name[1] == b':').unwrap_or(name);
         if plain.first().is_some_and(u8::is_ascii_digit) {
@@ -507,6 +511,7 @@ impl Editor {
                     None => length as i64,
                 };
                 let end = usize::try_from(end).unwrap_or(0).max(start);
+                list.moved(start, end - start, 0);
                 let old: Vec<_> = list.items.borrow_mut().drain(start..end).collect();
                 drop(old);
             }
@@ -999,7 +1004,19 @@ impl Editor {
         if self.trying == 0 || self.muted || ends {
             return error;
         }
+        let before = self.own_variables.get(&b"errmsg"[..]).cloned();
         let about = self.explain(error);
+        // An error that something catches is none.
+        match before {
+            Some(before) => self.own_variables.insert(b"errmsg".to_vec(), before),
+            None => self.own_variables.remove(&b"errmsg"[..]),
+        };
+        // The name of a file comes after what is wrong with it.
+        let named = about.strip_prefix(b"\"").and_then(|about| {
+            let end = about.windows(3).position(|part| part == b"\" E")?;
+            Some([&about[end + 2..], b" (", &about[..end], b")"].concat())
+        });
+        let about = named.unwrap_or(about);
         let name = match command {
             b"" => b"Vim:".to_vec(),
             command => [b"Vim(", command, b"):"].concat(),
