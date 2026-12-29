@@ -469,6 +469,9 @@ shown elsewhere, (L) one with a log, and Z one whose program ended.
 $TERM is screen.\fITYPE\fP if there is a description of that, or screen. Programs can use 256 colors, and the
 outer terminal gets the nearest that it has. Colors of 24 bits are not known, as in the original. ESC k \fITITLE\fP ESC \e sets the title of the
 window, and ESC _ \fITEXT\fP ESC \e its part of the status line.
+.PP
+A new window takes the settings of stty(1), such as the key that erases, from the terminal that shows the session. Without
+one it has the usual ones.
 .SH FILES
 .TP
 .B /etc/screenrc, ~/.screenrc
@@ -586,4 +589,4 @@ screen \-t log 2 tail \-f /var/log/syslog
 select 1
 .fi
 .SH SEE ALSO
-tmux(1), ssh(1), nohup(1), setsid(1), bash(1), vi(1), pty(7)
+tmux(1), stty(1), ssh(1), nohup(1), setsid(1), bash(1), vi(1), pty(7)

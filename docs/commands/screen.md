@@ -4,7 +4,7 @@
 
 Run programs in windows that stay when the terminal goes away.
 
-Compared with **GNU screen 4.9.1**, the version in Debian 13, in 48 of its [51 test cases](../../userland/screen/suite).
+Compared with **GNU screen 4.9.1**, the version in Debian 13, in 49 of its [52 test cases](../../userland/screen/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
@@ -507,6 +507,8 @@ In the flags, \* is the window that is shown, `-` the one before it, @ one with 
 
 `$TERM` is screen.*TYPE* if there is a description of that, or screen. Programs can use 256 colors, and the outer terminal gets the nearest that it has. Colors of 24 bits are not known, as in the original. ESC k *TITLE* ESC \\ sets the title of the window, and ESC `_` *TEXT* ESC \\ its part of the status line.
 
+A new window takes the settings of [stty(1)](stty.md), such as the key that erases, from the terminal that shows the session. Without one it has the usual ones.
+
 ## Files
 
 - **`/etc/screenrc`**, **`~/.screenrc`**\
@@ -574,6 +576,6 @@ On macOS, FreeBSD, and Breenix the sockets are in `~/.screen`, unless there is a
 
 ## Related
 
-[tmux(1)](tmux.md), [ssh(1)](ssh.md), [nohup(1)](nohup.md), [setsid(1)](setsid.md), [bash(1)](bash.md), [vi(1)](vi.md), pty(7)
+[tmux(1)](tmux.md), [stty(1)](stty.md), [ssh(1)](ssh.md), [nohup(1)](nohup.md), [setsid(1)](setsid.md), [bash(1)](bash.md), [vi(1)](vi.md), pty(7)
 
 [Manual page](../../userland/man/pages/man1/screen.1) · [All commands](README.md)

@@ -6,7 +6,7 @@ use crate::{
     server::WINDOW,
 };
 use bu_mux::{history::History, program, text};
-use bu_sys::terminal::Winsize;
+use bu_sys::terminal::{Termios, Winsize};
 use libvt::{Notice, TermEmu};
 use std::{
     os::{fd::AsFd, unix::process::CommandExt},
@@ -118,7 +118,7 @@ impl Session {
     }
 
     /// Start a program on a terminal of its own. Without words, it is the shell.
-    pub fn start_program(&self, words: &[String], more: &[(String, String)], folder: &str, size: (usize, usize), utf8: bool) -> Result<(std::fs::File, i32, String), String> {
+    pub fn start_program(&self, words: &[String], more: &[(String, String)], folder: &str, size: (usize, usize), utf8: bool, modes: Option<&Termios>) -> Result<(std::fs::File, i32, String), String> {
         let os = |text: &str| bu_sys::os_string(text::to_bytes(text));
         let shell = &self.settings.shell;
         let (name, mut child) = match words {
@@ -143,7 +143,7 @@ impl Session {
         let home = self.environment.get("HOME").map_or("/", String::as_str);
         let folder = [folder, home].into_iter().find(|folder| std::path::Path::new(&os(folder)).is_dir()).unwrap_or("/");
         child.current_dir(os(folder)).env("PWD", os(folder));
-        program::start(child, &winsize(size), utf8).map_err(|error| format!("Cannot exec '{name}': {}", bu_diag::file_error(&error)))
+        program::start(child, &winsize(size), utf8, modes).map_err(|error| format!("Cannot exec '{name}': {}", bu_diag::file_error(&error)))
     }
 
     /// Make a window, and show it where it was asked for.
@@ -205,7 +205,8 @@ impl Session {
         let (names, parts) = self.termcap(&term, &outside, size);
         let shell = self.settings.shell.trim_start_matches('-').to_owned();
         window.environment = [("SHELL", shell), ("TERM", term), ("TERMCAP", names + &parts), ("WINDOW", window.number.to_string())].map(|(name, value)| (name.to_owned(), value)).to_vec();
-        let (master, pid, tty) = self.start_program(&window.words, &window.environment, &window.folder, size, false)?;
+        let modes = display.and_then(|id| self.displays.get(&id)).and_then(|display| display.modes);
+        let (master, pid, tty) = self.start_program(&window.words, &window.environment, &window.folder, size, false, modes.as_ref())?;
         window.typed.join(&master, &mut self.poller, WINDOW | u64::from(window.id)).map_err(|error| bu_diag::file_error(&error).to_string())?;
         (window.program, window.pid, window.tty, window.ended, window.is_zombie) = (Some(master), pid, tty, None, false);
         Ok(())

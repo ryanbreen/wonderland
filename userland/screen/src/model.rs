@@ -7,7 +7,7 @@ use bu_mux::{
     program::Typed,
     terminal::{Screen, Terminal},
 };
-use bu_sys::events::Poller;
+use bu_sys::{events::Poller, Termios};
 use libvt::TermEmu;
 use std::{
     collections::{BTreeMap, VecDeque},
@@ -175,6 +175,8 @@ pub struct Display {
     pub tty: String,
     pub term: String,
     pub lock_program: String,
+    /// The modes that its terminal had before, which new windows have too.
+    pub modes: Option<Termios>,
     pub terminal: Terminal,
     /// What puts a text in the title, what ends it, and what takes it away.
     pub hard: Option<[Vec<u8>; 3]>,

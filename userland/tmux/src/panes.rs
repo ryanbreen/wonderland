@@ -91,7 +91,7 @@ impl Server {
         let folder = [&pane.path, &home].into_iter().find(|folder| std::path::Path::new(folder).is_dir()).cloned().unwrap_or_else(|| "/".to_owned());
         child.current_dir(os(&folder)).env("PWD", os(&folder));
         let (w, h) = pane.size();
-        let (master, pid, tty) = bu_mux::program::start(child, &winsize(w, h), true).map_err(failed)?;
+        let (master, pid, tty) = bu_mux::program::start(child, &winsize(w, h), true, None).map_err(failed)?;
         pane.typed_ahead.join(&master, &mut self.poller, PANE | u64::from(pane.id)).map_err(failed)?;
         (pane.pid, pane.tty) = (pid, tty);
         pane.terminal = Some(master);

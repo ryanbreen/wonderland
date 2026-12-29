@@ -6,7 +6,7 @@ use crate::{
     regions::Layout,
 };
 use bu_mux::{terminal::{self, Terminal}, text, wire::{Kind, Taken}};
-use bu_sys::events::Interest;
+use bu_sys::{events::Interest, Termios};
 use std::{
     fs,
     os::{fd::AsFd, unix::fs::PermissionsExt},
@@ -28,6 +28,7 @@ pub struct Hello {
     pub pick: Option<String>,
     pub escape: Option<String>,
     pub lock_program: String,
+    pub modes: Option<Termios>,
     pub words: Vec<String>,
 }
 
@@ -40,9 +41,9 @@ impl Hello {
         let _pixels = (fields.number()?, fields.number()?);
         let mut given = || fields.text().map(|word| word.strip_prefix('=').map(str::to_owned));
         let (pick, escape) = (given()?, given()?);
-        let lock_program = fields.text()?;
+        let (lock_program, modes) = (fields.text()?, front::modes_from_bytes(fields.bytes()?));
         let words = (0..fields.number()?).map(|_| fields.text()).collect::<Option<_>>()?;
-        Some(Self { task, flags, term, tty, folder, size, pick, escape, lock_program, words })
+        Some(Self { task, flags, term, tty, folder, size, pick, escape, lock_program, modes, words })
     }
 }
 
@@ -129,7 +130,7 @@ impl Session {
         };
         let now = Instant::now();
         let mut display = Display {
-            id, peer: visitor.peer, user, tty: hello.tty.clone(), term: hello.term.clone(), lock_program: hello.lock_program.clone(), terminal, hard, utf8, w, h,
+            id, peer: visitor.peer, user, tty: hello.tty.clone(), term: hello.term.clone(), lock_program: hello.lock_program.clone(), modes: hello.modes, terminal, hard, utf8, w, h,
             shown: None, spare: Vec::new(), dirty: true, drawn: now, busy: false, draw_due: false, layout, layout_number, other, message: None, later: Default::default(),
             last_message: String::new(), keys: Keys::default(), hard_shown: String::new(), status_due: None, stopped: !self.ready, held: false, blanker: None, mouse: self.settings.mouse,
             mouse_now: 0, pastes: false, ending: false, typed_at: now, scrolled: None, pending: None,
@@ -347,7 +348,7 @@ impl Session {
         display.blanker = Some(None);
         if words.is_empty() { return; }
         let folder = self.folder.clone();
-        let Ok((master, pid, _)) = self.start_program(&words, &[], &folder, (w, h), true) else { return };
+        let Ok((master, pid, _)) = self.start_program(&words, &[], &folder, (w, h), true, None) else { return };
         if self.poller.add(master.as_fd(), crate::server::BLANKER | u64::from(id), Interest::Read).is_err() { return; }
         if let Some(display) = self.displays.get_mut(&id) { display.blanker = Some(Some((master, pid))); }
     }

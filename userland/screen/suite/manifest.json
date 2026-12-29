@@ -353,6 +353,65 @@
       ]
     },
     {
+      "id": "settings",
+      "argv": [
+        "-c",
+        "conf",
+        "-S",
+        "main"
+      ],
+      "source": "gnu",
+      "fixture": "settings",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "0* sh",
+          "row": 23,
+          "col": 1
+        },
+        {
+          "send": "\u0001a:screen /bin/sh -c \"stty -g > second; exec cat\"\r"
+        },
+        {
+          "wait": "0 sh  1* sh",
+          "row": 23,
+          "col": 1
+        },
+        {
+          "send": "\u0004"
+        },
+        {
+          "wait": "0* sh",
+          "row": 23,
+          "col": 1
+        },
+        {
+          "send": "\u0004"
+        },
+        {
+          "wait": "-- end --",
+          "row": 23,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0001:quit\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
       "id": "within",
       "argv": [
         "-c",

@@ -5,12 +5,13 @@ use bu_mux::{
     text,
     wire::{self, Fields, Kind},
 };
-use bu_sys::{launch, shell};
+use bu_sys::{launch, shell, Termios};
 use std::{
     env,
     ffi::{OsStr, OsString},
     fs,
     io::{self, IsTerminal},
+    os::fd::AsFd,
     os::unix::{
         ffi::{OsStrExt, OsStringExt},
         fs::{DirBuilderExt, FileTypeExt, MetadataExt, PermissionsExt},
@@ -408,6 +409,19 @@ struct Talk {
     words: Vec<String>,
 }
 
+/// The modes of a terminal for the server, which gives them to its windows.
+fn modes_to_bytes(modes: &Termios) -> Vec<u8> {
+    let numbers = [modes.c_iflag, modes.c_oflag, modes.c_cflag, modes.c_lflag, modes.c_ispeed, modes.c_ospeed];
+    numbers.iter().flat_map(|number| number.to_le_bytes()).chain([modes.c_line]).chain(modes.c_cc).collect()
+}
+
+pub fn modes_from_bytes(bytes: &[u8]) -> Option<Termios> {
+    let (numbers, rest) = bytes.split_first_chunk::<24>()?;
+    let ([c_line], c_cc) = rest.split_first_chunk::<1>()?;
+    let number = |at: usize| u32::from_le_bytes([numbers[at * 4], numbers[at * 4 + 1], numbers[at * 4 + 2], numbers[at * 4 + 3]]);
+    Some(Termios { c_iflag: number(0), c_oflag: number(1), c_cflag: number(2), c_lflag: number(3), c_line: *c_line, c_cc: c_cc.try_into().ok()?, c_ispeed: number(4), c_ospeed: number(5) })
+}
+
 fn terminal_name(number: i32) -> Option<PathBuf> { bu_sys::identity::session::terminal_name(number).map(|name| Path::new("/dev").join(name)) }
 
 fn hello(talk: &Talk) -> Vec<u8> {
@@ -422,6 +436,7 @@ fn hello(talk: &Talk) -> Vec<u8> {
     // What is missing is an empty field without the mark of one that is there.
     for word in [&talk.pick, &talk.escape] { fields.put(&word.as_ref().map_or(Vec::new(), |word| text::to_bytes(&format!("={word}")))); }
     fields.put(env::var_os("LOCKPRG").unwrap_or_default().as_bytes());
+    fields.put(&bu_sys::terminal_attributes(io::stdin().as_fd()).map_or(Vec::new(), |modes| modes_to_bytes(&modes)));
     fields.number(talk.words.len() as u32);
     for word in &talk.words { fields.put(&text::to_bytes(word)); }
     fields.0
@@ -434,7 +449,7 @@ impl Front for Client {
     const LOST: &'static [u8] = b"[screen ended unexpectedly]\r\n";
     const ENDED: &'static [u8] = b"[terminated]\r\n";
 
-    fn make_raw(modes: &mut bu_sys::Termios) {
+    fn make_raw(modes: &mut Termios) {
         use bu_sys::{screen::{BRKINT, DISABLED}, terminal::{cc, iflag, lflag, oflag}};
         modes.c_iflag &= !(BRKINT | iflag::ICRNL | iflag::INLCR | iflag::IGNCR | iflag::ISTRIP | iflag::IXON);
         modes.c_oflag &= !oflag::ONLCR;

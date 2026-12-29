@@ -13,7 +13,7 @@ no prompt of a shell is in them, and the status line shows no clock.
 | Cases | What they hold |
 | --- | --- |
 | `no-sessions`, `nothing-to-detach`, `nothing-to-command`, `nothing-to-resume`, `no-terminal`, `open-folder`, `dead`, `version`, `help`, `bad-option` | Messages and exit statuses without a session, with a dead one, and with a folder that others can read |
-| `sessions`, `resume`, `take`, `resume-or-start`, `within`, `ends` | Sessions that are listed, named in part, detached, taken over, and used from within |
+| `sessions`, `resume`, `take`, `resume-or-start`, `settings`, `within`, `ends` | Sessions that are listed, named in part, detached, taken over, and used from within, and the settings that their windows take from the terminal |
 | `windows`, `title-and-number`, `window-list`, `select`, `kill`, `info`, `titles`, `activity`, `start-windows` | Windows, their numbers and titles, and what is told about them |
 | `split`, `layouts`, `smaller`, `help-window` | Regions, layouts, another size of the terminal, and the pages of keys |
 | `drawing`, `wide`, `answers`, `alternate`, `no-alternate` | What programs draw and ask, cell by cell with its styles |

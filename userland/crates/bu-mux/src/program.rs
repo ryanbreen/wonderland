@@ -1,7 +1,7 @@
 //! A program with a terminal of its own.
 use bu_sys::{
     events::{Interest, Poller},
-    terminal::Winsize,
+    terminal::{Termios, Winsize, TCSANOW},
 };
 use std::{
     collections::VecDeque,
@@ -15,13 +15,19 @@ use std::{
 /// What no program may have waiting for it.
 const MOST: usize = 1 << 26;
 
-/// Start a program on a new terminal of so many columns and rows. The answer is the other end of the terminal,
-/// the program's number, and the terminal's name.
-pub fn start(mut child: Command, size: &Winsize, utf8: bool) -> io::Result<(File, i32, String)> {
+/// Start a program on a new terminal of so many columns and rows, with these modes if there are any. The answer is
+/// the other end of the terminal, the program's number, and the terminal's name.
+pub fn start(mut child: Command, size: &Winsize, utf8: bool, modes: Option<&Termios>) -> io::Result<(File, i32, String)> {
     let (master, slave) = bu_sys::process::terminal_pair()?;
     bu_sys::terminal::set_window_size(master.as_fd(), size)?;
-    // One erase of the terminal's own line editor takes a whole character.
-    let _ = bu_sys::set_utf8_input(slave.as_fd(), utf8);
+    match modes {
+        // Its speeds stay, because one of 0 would hang it up.
+        Some(modes) => if let Ok(own) = bu_sys::terminal_attributes(slave.as_fd()) {
+            let _ = bu_sys::set_terminal_attributes(slave.as_fd(), TCSANOW, &Termios { c_ispeed: own.c_ispeed, c_ospeed: own.c_ospeed, ..*modes });
+        },
+        // One erase of the terminal's own line editor takes a whole character.
+        None => { let _ = bu_sys::set_utf8_input(slave.as_fd(), utf8); }
+    }
     let tty = bu_sys::identity::session::terminal_name(slave.as_raw_fd());
     bu_sys::launch::give_terminal(&mut child, slave, [true; 3])?;
     bu_sys::launch::new_session(&mut child, false);
