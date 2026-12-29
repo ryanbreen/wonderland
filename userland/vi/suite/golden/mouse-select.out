@@ -1,0 +1,236 @@
+before 16x60 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 16x60 cursor 1 5 visible true
+1|one two three
+2|        four(five, six)
+3|seven = "eight";
+5|nine ten
+6|line 6 of the text
+7|line 7 of the text
+8|line 8 of the text
+9|line 9 of the text
+10|line 10 of the text
+11|line 11 of the text
+12|line 12 of the text
+13|line 13 of the text
+14|line 14 of the text
+15|a.txt                                     1,5            Top
+16|"a.txt" 30L, 554B
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 16x60 cursor 2 12 visible true
+1|one two three
+2|        four(five, six)
+3|seven = "eight";
+5|nine ten
+6|line 6 of the text
+7|line 7 of the text
+8|line 8 of the text
+9|line 9 of the text
+10|line 10 of the text
+11|line 11 of the text
+12|line 12 of the text
+13|line 13 of the text
+14|line 14 of the text
+15|a.txt                                     2,5-12         Top
+16|"a.txt" 30L, 554B
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 16x60 cursor 3 16 visible true
+1|one two three
+2|        four(five, six)
+3|seven = "eight";
+5|nine ten
+6|line 6 of the text
+7|line 7 of the text
+8|line 8 of the text
+9|line 9 of the text
+10|line 10 of the text
+11|line 11 of the text
+12|line 12 of the text
+13|line 13 of the text
+14|line 14 of the text
+15|a.txt                                     3,16           Top
+16|"a.txt" 30L, 554B
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 16x60 cursor 4 1 visible true
+1|one two three
+2|        four(five, six)
+3|seven = "eight";
+5|nine ten
+6|line 6 of the text
+7|line 7 of the text
+8|line 8 of the text
+9|line 9 of the text
+10|line 10 of the text
+11|line 11 of the text
+12|line 12 of the text
+13|line 13 of the text
+14|line 14 of the text
+15|a.txt                                     4,0-1          Top
+16|"a.txt" 30L, 554B
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 16x60 cursor 3 7 visible true
+1|one two three
+2|        four(five, six)
+3|seven = "eight";
+5|nine ten
+6|line 6 of the text
+7|line 7 of the text
+8|line 8 of the text
+9|line 9 of the text
+10|line 10 of the text
+11|line 11 of the text
+12|line 12 of the text
+13|line 13 of the text
+14|line 14 of the text
+15|a.txt                                     3,7            Top
+16|-- VISUAL --                                     3
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 16x60 cursor 1 5 visible true
+1|one  "eight";
+3|nine ten
+4|line 6 of the text
+5|line 7 of the text
+6|line 8 of the text
+7|line 9 of the text
+8|line 10 of the text
+9|line 11 of the text
+10|line 12 of the text
+11|line 13 of the text
+12|line 14 of the text
+13|line 15 of the text
+14|line 16 of the text
+15|a.txt [+]                                 1,5            Top
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 16x60 cursor 1 5 visible true
+1|one two three
+2|        four(five, six)
+3|seven = "eight";
+5|nine ten
+6|line 6 of the text
+7|line 7 of the text
+8|line 8 of the text
+9|line 9 of the text
+10|line 10 of the text
+11|line 11 of the text
+12|line 12 of the text
+13|line 13 of the text
+14|line 14 of the text
+15|a.txt                                     1,5            Top
+16|2 more lines; before #1  0 seconds ago
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 16x60 cursor 1 7 visible true
+1|one two three
+2|        four(five, six)
+3|seven = "eight";
+5|nine ten
+6|line 6 of the text
+7|line 7 of the text
+8|line 8 of the text
+9|line 9 of the text
+10|line 10 of the text
+11|line 11 of the text
+12|line 12 of the text
+13|line 13 of the text
+14|line 14 of the text
+15|a.txt                                     1,7            Top
+16|-- VISUAL --                                     3
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 16x60 cursor 1 7 visible true
+1|one two three
+2|        four(five, six)
+3|seven = "eight";
+5|nine ten
+6|line 6 of the text
+7|line 7 of the text
+8|line 8 of the text
+9|line 9 of the text
+10|line 10 of the text
+11|line 11 of the text
+12|line 12 of the text
+13|line 13 of the text
+14|line 14 of the text
+15|a.txt                                     1,7            Top
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 16x60 cursor 3 6 visible true
+1|one two three
+2|        four(five, six)
+3|seven = "eight";
+5|nine ten
+6|line 6 of the text
+7|line 7 of the text
+8|line 8 of the text
+9|line 9 of the text
+10|line 10 of the text
+11|line 11 of the text
+12|line 12 of the text
+13|line 13 of the text
+14|line 14 of the text
+15|a.txt                                     3,6            Top
+16|-- VISUAL LINE --                                1
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 16x60 cursor 3 6 visible true
+1|one two three
+2|        four(five, six)
+3|seven = "eight";
+5|nine ten
+6|line 6 of the text
+7|line 7 of the text
+8|line 8 of the text
+9|line 9 of the text
+10|line 10 of the text
+11|line 11 of the text
+12|line 12 of the text
+13|line 13 of the text
+14|line 14 of the text
+15|a.txt                                     3,6            Top
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 16x60 cursor 6 6 visible true
+1|one two three
+2|        four(five, six)
+3|seven = "eight";
+5|nine ten
+6|line 6 of the text
+7|line 7 of the text
+8|line 8 of the text
+9|line 9 of the text
+10|line 10 of the text
+11|line 11 of the text
+12|line 12 of the text
+13|line 13 of the text
+14|line 14 of the text
+15|a.txt                                     6,6            Top
+16|-- VISUAL BLOCK --                               1x1
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 16x60 cursor 6 6 visible true
+1|one two three
+2|        four(five, six)
+3|seven = "eight";
+5|nine ten
+6|line 6 of the text
+7|line 7 of the text
+8|line 8 of the text
+9|line 9 of the text
+10|line 10 of the text
+11|line 11 of the text
+12|line 12 of the text
+13|line 13 of the text
+14|line 14 of the text
+15|a.txt                                     6,6            Top
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 16x60 cursor 2 14 visible true
+1|one two three
+2|        four(, six)
+3|seven = "eight";
+5|nine ten
+6|line 6 of the text
+7|line 7 of the text
+8|line 8 of the text
+9|line 9 of the text
+10|line 10 of the text
+11|line 11 of the text
+12|line 12 of the text
+13|line 13 of the text
+14|line 14 of the text
+15|a.txt [+]                                 2,7-14         Top
+after 16x60 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0

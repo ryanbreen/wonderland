@@ -2,7 +2,7 @@
 //! manual, message.txt: more-prompt and hit-enter.
 use crate::display::{clip, one_row, PLAIN};
 use crate::edit::{Cut, Visual};
-use bu_bytes::ByteSlice;
+use bu_bytes::{ByteSlice, Unit};
 use bu_screen::Key;
 
 /// What a command printed, and the last line of it that shows.
@@ -54,8 +54,9 @@ impl Pager {
         let room = rows.saturating_sub(1);
         let mut out: Vec<Vec<u8>> = Vec::with_capacity(rows);
         if self.lines.len() < room {
-            let from = self.lines.len().min(text.len());
-            let left = text[from..].iter().take(room - self.lines.len());
+            let left = room - self.lines.len();
+            let from = text.len().saturating_sub(left);
+            let left = text[from..].iter();
             out.extend(left.map(|row| clip(row, cols)));
         }
         out.resize(room.saturating_sub(self.lines.len()), Vec::new());
@@ -126,7 +127,7 @@ impl Visual {
             && self
                 .message
                 .first()
-                .is_some_and(|&b| b == b'"' || b.is_ascii_digit())
+                .is_some_and(|&b| b == b'"' || b.is_ascii_digit() || self.message.starts_with(b"search hit "))
     }
 
     /// The columns that a message has before the ruler and the keys of a command.
@@ -142,8 +143,12 @@ impl Visual {
             false if self.editor.flag("ruler") => 18,
             false => 0,
         };
-        let keys = if self.editor.flag("showcmd") { 11 } else { 0 };
-        cols.saturating_sub(ruler + keys)
+        let keys = match (self.editor.flag("showcmd"), self.windows.early) {
+            (true, true) => 28,
+            (true, false) => 11,
+            _ => 0,
+        };
+        cols.saturating_sub(ruler + keys) + (self.message_rows() - 1) * cols
     }
 
     /// The message as it fits before the ruler and the keys of a command.
@@ -166,6 +171,9 @@ impl Visual {
             Cut::Never => self.message_room(cols) + 1,
             _ => cols,
         };
+        if self.message.contains(&b'\n') && self.has_room(&folded(&self.message, cols)) {
+            return;
+        }
         if self.said && self.pager.is_none() && self.message.contains(&b'\n') {
             let lines = std::mem::take(&mut self.message);
             self.print(&lines, rows);
@@ -191,10 +199,19 @@ impl Visual {
             return;
         }
         let lines = folded(&self.message, cols);
-        if lines.len() == 1 && PLAIN.width(&self.message) < room && !covered {
+        let fits = lines.len() <= self.message_rows() && PLAIN.width(&self.message) < room;
+        if fits && !covered {
             return;
         }
         self.pager = Some(Pager::new(lines, rows));
+    }
+
+    /// Whether some rows fit where the messages are, with the ruler after the last of them.
+    fn has_room(&self, lines: &[Vec<u8>]) -> bool {
+        let rows = self.message_rows();
+        let last = lines.last().map_or(0, |line| PLAIN.width(line));
+        let room = self.message_room(self.screen.1) - (rows - 1) * self.screen.1;
+        lines.len() < rows || rows > 1 && lines.len() == rows && last <= room
     }
 
     /// Take what a command printed: one line is a message, and more cover the text.
@@ -222,6 +239,11 @@ impl Visual {
         // A line that is wider than the screen goes on in the next row.
         let cols = self.screen.1;
         let mut lines: Vec<_> = lines.iter().flat_map(|line| folded(line, cols)).collect();
+        if self.covered.is_none() && self.has_room(&lines) {
+            self.say(lines.join(&b'\n'));
+            self.cut = Cut::Never;
+            return;
+        }
         let long = lines.len() >= rows && !TABLES.iter().any(|title| text.starts_with(title));
         if long {
             // The command is above the output, out of sight until that moves back.
@@ -238,9 +260,14 @@ impl Visual {
 }
 
 /// The rows that a line takes on a screen of some width, without one of no width.
-fn folded(text: &[u8], cols: usize) -> Vec<Vec<u8>> {
+pub(crate) fn folded(text: &[u8], cols: usize) -> Vec<Vec<u8>> {
     let (mut lines, mut line, mut column) = (Vec::new(), Vec::new(), 0);
     for (at, unit) in text.unit_indices() {
+        if unit == Unit::Scalar('\n') {
+            lines.push(std::mem::take(&mut line));
+            column = 0;
+            continue;
+        }
         let cells = PLAIN.cells(unit, column);
         if column > 0 && column + cells > cols && cols > 0 {
             lines.push(std::mem::take(&mut line));

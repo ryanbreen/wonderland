@@ -51,6 +51,7 @@ const OPTIONS: &[Entry] = &[
     ("cinoptions", "cino", Text(b"")),
     ("cinscopedecls", "cinsd", Text(b"public,protected,private")),
     ("cinwords", "cinw", Text(b"if,else,while,do,for,switch")),
+    ("cmdheight", "ch", Number(1)),
     ("cmdwinheight", "cwh", Number(7)),
     ("colorcolumn", "cc", Text(b"")),
     (
@@ -110,6 +111,9 @@ const OPTIONS: &[Entry] = &[
     ("modifiable", "ma", Flag(true)),
     ("modified", "mod", Flag(false)),
     ("more", "", Flag(true)),
+    ("mouse", "", Text(b"")),
+    ("mousemodel", "mousem", Text(b"extend")),
+    ("mousetime", "mouset", Number(500)),
     ("nrformats", "nf", Text(b"bin,octal,hex")),
     ("number", "nu", Flag(false)),
     ("numberwidth", "nuw", Number(4)),
@@ -198,6 +202,7 @@ const OPTIONS: &[Entry] = &[
     ("ttimeout", "", Flag(true)),
     ("ttimeoutlen", "ttm", Number(100)),
     ("ttyfast", "tf", Flag(true)),
+    ("ttymouse", "ttym", Text(b"")),
     ("undodir", "udir", Text(b".")),
     ("undofile", "udf", Flag(false)),
     ("undolevels", "ul", Number(1000)),
@@ -234,7 +239,6 @@ const FIXED: &[(&str, &str, &[&str])] = &[
     ("backspace", "bs", &["=indent,eol,start", "=2", "=3"]),
     ("bufhidden", "bh", &["="]),
     ("buftype", "bt", &["="]),
-    ("cmdheight", "ch", &["=1"]),
     ("compatible", "cp", &["no"]),
     ("conceallevel", "cole", &["=0"]),
     ("cpoptions", "cpo", &["=aABceFs"]),
@@ -257,7 +261,6 @@ const FIXED: &[(&str, &str, &[&str])] = &[
     ("langmap", "lmap", &["="]),
     ("langremap", "lrm", &["no"]),
     ("lisp", "", &["no"]),
-    ("mouse", "", &["="]),
     ("patchmode", "pm", &["="]),
     ("previewwindow", "pvw", &["no"]),
     ("regexpengine", "re", &["=0", "=1", "=2"]),
@@ -325,7 +328,7 @@ const LACKING: &str = "\
     jop keymap kmp keyprotocol kpc langmenu lm lines lispwords lw lispoptions lop makeef mef \
     makeencoding menc makeprg mp maxcombine mco maxfuncdepth mfd maxmapdepth mmd maxmem mm \
     maxmempattern mmp maxmemtot mmt menuitems mis messagesopt mopt mkspellmem msm modelineexpr \
-    mle mousemodel mousem mousetime mouset previewheight pvh previewpopup pvp \
+    mle previewheight pvh previewpopup pvp \
     printdevice pdev printencoding penc printfont pfn printheader pheader printmbcharset pmbcs \
     printmbfont pmbfn printoptions popt quoteescape qe redrawtime rdt rightleftcmd rlc \
     scrollopt sbo sessionoptions ssop shellcmdflag shcf shellpipe sp shellquote shq shellredir \
@@ -333,7 +336,7 @@ const LACKING: &str = "\
     smoothscroll sms spellcapcheck spc spellfile spf spelllang spl spelloptions spo \
     spellsuggest sps tabclose tcl \
     termbidi tbidi termwinkey twk termwinscroll twsl termwinsize tws textauto ta textmode tx \
-    titlelen titleold ttybuiltin tbi ttymouse ttym ttyscroll tsl ttytype tty \
+    titlelen titleold ttybuiltin tbi ttyscroll tsl ttytype tty \
     varsofttabstop vsts vartabstop vts verbosefile vfile viewdir vdir \
     viewoptions vop weirdinvert wiv winfixbuf wfb writedelay wd xtermcodes";
 
@@ -373,7 +376,7 @@ pub(crate) fn names(start: &[u8], flags: bool) -> Vec<&'static str> {
 
 /// Numbers that can be below 0. The others are never read as such, so these are kept as they
 /// are in two's complement.
-const SIGNED: &[&str] = &["scrolljump", "ttimeoutlen", "undolevels", "undoreload"];
+const SIGNED: &[&str] = &["mousetime", "scrolljump", "ttimeoutlen", "undolevels", "undoreload"];
 
 /// Options whose value is a key.
 const KEYS: &[&str] = &["wildchar", "wildcharm"];
@@ -843,6 +846,12 @@ impl Editor {
     }
 
     /// Say how many rows the terminal has, for the options that depend on them.
+    /// How many rows the messages have, as far as the windows leave them.
+    pub fn set_message_rows(&mut self, rows: usize) {
+        if self.num("cmdheight") != rows {
+            self.store_number("cmdheight", rows);
+        }
+    }
     pub fn set_screen(&mut self, rows: usize) {
         self.rows = Some(rows);
     }
@@ -930,6 +939,7 @@ impl Editor {
             "shell" if !self.settings.shell.is_empty() => &self.settings.shell,
             "term" => &self.settings.term,
             "t_Co" => self.own_colors(),
+            "ttymouse" => self.own_mouse(),
             "fileformats" if self.compatible => b"",
             _ => default,
         }
@@ -1331,6 +1341,7 @@ impl Editor {
         let letters: &[u8] = match key {
             "shortmess" => b"rmfixlnwaWtToOsAIcCqFSu",
             "whichwrap" => b"bshl<>~[],",
+            "mouse" => b"anvichr",
             "formatoptions" => b"tcro/q2vlmMBn1]jpaw,b",
             _ => b"",
         };
@@ -1431,6 +1442,30 @@ impl Editor {
         let count = std::str::from_utf8(self.value("t_Co")).ok();
         count.and_then(|count| count.parse().ok()).unwrap_or(0)
     }
+    /// How the terminal reports the mouse, by its name. Measured: one with the name of screen
+    /// tells only of clicks.
+    fn own_mouse(&self) -> &'static [u8] {
+        let term = self.value("term");
+        let has = |part: &str| term.windows(part.len()).any(|word| word == part.as_bytes());
+        let known = [
+            "xterm",
+            "tmux",
+            "rxvt",
+            "kitty",
+            "alacritty",
+            "foot",
+            "ghostty",
+            "wezterm",
+            "konsole",
+            "iterm",
+            "mintty",
+        ];
+        match () {
+            () if has("screen") => b"xterm",
+            () if known.iter().any(|name| has(name)) || term.starts_with(b"st-") => b"sgr",
+            () => b"",
+        }
+    }
     /// And how many of them it has by its name.
     fn own_colors(&self) -> &'static [u8] {
         let term = self.value("term");
@@ -1476,7 +1511,13 @@ impl Editor {
 
     pub(crate) fn set_number(&mut self, key: &'static str, n: usize) -> Result<()> {
         let n = n.min(MOST);
-        let sizes = ["cmdwinheight", "winheight", "winwidth", "scroll"];
+        let sizes = [
+            "cmdheight",
+            "cmdwinheight",
+            "winheight",
+            "winwidth",
+            "scroll",
+        ];
         if n == 0 && (sizes.contains(&key) || matches!(key, "tabstop" | "numberwidth")) {
             return Err("Expected positive number");
         }
@@ -1520,7 +1561,7 @@ impl Editor {
 /// The largest number of an option, so that two of them can be added wherever they are used.
 const MOST: usize = 1 << 40;
 /// Options whose value is letters, each of them for something.
-const LETTERS: &[&str] = &["formatoptions", "shortmess"];
+const LETTERS: &[&str] = &["formatoptions", "mouse", "shortmess"];
 /// The letters of formatoptions that do something here.
 const FORMATS: &[u8] = b"tcro/q2l1nj,";
 
@@ -1617,6 +1658,9 @@ fn is_valid(key: &str, value: &[u8]) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(b)),
         // Vim has an expression here, and this one the name of a type.
         "indentexpr" => value.is_empty() || super::kinds::is_indented(value),
+        "mousemodel" => [&b"extend"[..], b"popup", b"popup_setpos"].contains(&value),
+        // The others are of terminals that are long gone.
+        "ttymouse" => [&b""[..], b"xterm", b"xterm2", b"sgr", b"urxvt"].contains(&value),
         "nrformats" => value
             .split(|&b| b == b',')
             .all(|part| [&b""[..], b"bin", b"octal", b"hex"].contains(&part)),

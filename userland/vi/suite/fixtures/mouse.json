@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {"kind": "file", "path": "a.txt", "text": "one two three\n\tfour(five, six)\nseven = \"eight\";\n\nnine ten\nline 6 of the text\nline 7 of the text\nline 8 of the text\nline 9 of the text\nline 10 of the text\nline 11 of the text\nline 12 of the text\nline 13 of the text\nline 14 of the text\nline 15 of the text\nline 16 of the text\nline 17 of the text\nline 18 of the text\nline 19 of the text\nline 20 of the text\nline 21 of the text\nline 22 of the text\nline 23 of the text\nline 24 of the text\nline 25 of the text\nline 26 of the text\nline 27 of the text\nline 28 of the text\nline 29 of the text\nline 30 of the text\n"},
+    {"kind": "file", "path": "b.txt", "text": "bee one\nbee two\nbee three\n"},
+    {"kind": "file", "path": "rc", "text": "set laststatus=2 ruler showcmd showmode noswapfile mouse=a report=9999\n"},
+    {"kind": "file", "path": "rc-popup", "text": "set laststatus=2 ruler showcmd showmode noswapfile mouse=a report=9999\nset mousemodel=popup_setpos\n"},
+    {"kind": "file", "path": "rc-old", "text": "set laststatus=2 ruler showcmd showmode noswapfile mouse=a report=9999\nset ttymouse=xterm\nnoremap <RightMouse> <LeftMouse>x\ninoremap <C-LeftMouse> <LeftMouse>!\nnoremap <ScrollWheelDown> 3j\n"},
+    {"kind": "file", "path": "rc-names", "text": "set laststatus=2 ruler showcmd showmode noswapfile mouse=a report=9999\nset tabline=%!\\\"%3Tthree\\ %1Tone\\ %2Ttwo\\\"\n"},
+    {"kind": "file", "path": "rc-rows", "text": "set laststatus=2 ruler showcmd showmode noswapfile mouse=a report=9999\nset cmdheight=2\n"}
+  ]
+}

@@ -266,7 +266,7 @@ mod tests {
                     Mark::Usual => {}
                     Mark::User(n) => out += &n.to_string(),
                     Mark::Group(name) => out += &String::from_utf8_lossy(name),
-                    Mark::Label => {}
+                    Mark::Label { .. } => {}
                 }
                 if !text.is_empty() {
                     out += &format!("[{}]", String::from_utf8_lossy(text));

@@ -39,6 +39,9 @@ fn mode_of(name: &[u8]) -> Option<u32> {
 impl Editor {
     /// Other programs run next, which can change the files that are open.
     pub fn expect_changes(&mut self) {
+        if let Some(asker) = &self.asker {
+            asker.lend();
+        }
         self.unsure = self.ask;
         if self.unsure {
             self.known.mode = mode_of(&self.name);

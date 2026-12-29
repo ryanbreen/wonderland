@@ -185,10 +185,11 @@ fn sequence(bytes: &[u8]) -> Sequence {
         }
         // The oldest mouse report: a button, a column, and a row (XTerm Control Sequences).
         [27, b'[', b'M', rest @ ..] => {
-            return if rest.len() < 3 {
-                Sequence::Unfinished
-            } else {
-                Sequence::Ended(6)
+            // None of the three is below 32, so an Escape there starts another key.
+            return match rest.iter().take(3).position(|&b| b == 27) {
+                Some(at) => Sequence::Ended(3 + at),
+                None if rest.len() < 3 => Sequence::Unfinished,
+                None => Sequence::Ended(6),
             }
         }
         [27, b'[', body @ ..] => (body, b' '..=b'?'),
@@ -198,7 +199,9 @@ fn sequence(bytes: &[u8]) -> Sequence {
             let end = bytes[1..].iter().position(|b| matches!(b, 7 | 27));
             return match end.map(|at| (at + 2, bytes[at + 1])) {
                 Some((len, 27)) if bytes.len() == len => Sequence::Unfinished,
-                Some((len, 27)) => Sequence::Ended(len + usize::from(bytes[len] == b'\\')),
+                Some((len, 27)) if bytes[len] == b'\\' => Sequence::Ended(len + 1),
+                // Another key came before its end.
+                Some((len, 27)) => Sequence::Ended(len - 1),
                 Some((len, _)) => Sequence::Ended(len),
                 None => Sequence::Unfinished,
             };
@@ -230,7 +233,7 @@ pub struct Decoder {
     whole: bool,
     /// Whether Escape, O, and a letter of no key are one sequence too.
     keypad: bool,
-    /// Whether a long paste stays one key.
+    /// Whether a long paste stays one key, and a report waits for its end however long it takes.
     joins: bool,
 }
 impl Decoder {
@@ -309,9 +312,18 @@ impl Decoder {
         self.take_distinct_lf(false)
     }
     /// Whether bytes wait for the rest of a key, which may not come. The text
-    /// of a paste does not count.
+    /// of a paste does not count, and what has surely begun does not either.
     pub fn is_waiting(&self) -> bool {
-        !self.pending.is_empty() && !self.in_paste()
+        !self.pending.is_empty() && !self.in_paste() && !self.has_begun()
+    }
+    /// Whether a report has begun for an editor, which nobody types: CSI and a parameter, the
+    /// oldest report of a mouse, or the color of the background. No pause makes commands of the
+    /// bytes that follow, so its end is waited for.
+    fn has_begun(&self) -> bool {
+        self.joins
+            && (matches!(self.pending[..], [27, b'[', b'M' | b'0'..=b'?', ..])
+                || self.pending.starts_with(BACKGROUND))
+            && matches!(sequence(&self.pending), Sequence::Unfinished)
     }
     /// Whether a paste has begun and not ended.
     pub fn in_paste(&self) -> bool {
@@ -367,7 +379,8 @@ impl Decoder {
                 event
             } else if let Sequence::Ended(len) = unknown {
                 (Key::Unknown(self.pending[..len].to_vec()), len)
-            } else if !expired
+            } else if self.has_begun()
+                || !expired
                 && (matches!(unknown, Sequence::Unfinished)
                     || START.starts_with(&self.pending)
                     || self.whole && BACKGROUND.starts_with(&self.pending)
@@ -469,6 +482,34 @@ mod tests {
             keys.push(b"x");
             assert_eq!(keys.take(false), Some(Key::Unknown(answer)));
             assert_eq!(keys.take(false), Some(Key::Byte(b'x')));
+        }
+    }
+
+    #[test]
+    fn no_pause_makes_commands_of_a_report() {
+        for report in [
+            &b"\x1b[Mddd"[..],
+            b"\x1b[<0;12;7M",
+            b"\x1b[0;12;7M",
+            b"\x1b]11;rgb:dddd/0/0\x07",
+        ] {
+            // Up to here it can be Escape, and what was typed after it.
+            let clear = if report[1] == b']' { 5 } else { 3 };
+            for cut in clear..report.len() {
+                let mut keys = Decoder::whole_csi();
+                keys.push(&report[..cut]);
+                assert_eq!(keys.take(true), None);
+                assert!(!keys.is_waiting());
+                keys.push(&report[cut..]);
+                keys.push(b"x");
+                assert_eq!(keys.take(false), Some(Key::Unknown(report.to_vec())));
+                assert_eq!(keys.take(false), Some(Key::Byte(b'x')));
+                // Where the rest is lost, the next key that starts with Escape ends it.
+                keys.push(&report[..cut]);
+                keys.push(b"\x1b[A");
+                assert_eq!(keys.take(true), Some(Key::Unknown(report[..cut].to_vec())));
+                assert_eq!(keys.take(true), Some(Key::Up));
+            }
         }
     }
 

@@ -9,6 +9,7 @@ use crate::{
 };
 use bu_bytes::ByteSlice;
 use bu_lines::colors::Part;
+use bu_lines::status::Mark;
 use bu_lines::{Folder, Side, TabCommand};
 use std::{collections::BTreeMap, io, os::fd::AsFd};
 
@@ -36,6 +37,8 @@ pub(super) struct Page {
     current: usize,
     before: usize,
     lowered: Option<usize>,
+    /// The value of cmdheight.
+    below: usize,
     folder: Folder,
     /// All of its windows. The current page has none here.
     windows: BTreeMap<usize, Window>,
@@ -48,12 +51,12 @@ impl Page {
 }
 
 impl Visual {
-    fn page_count(&self) -> usize {
+    pub(crate) fn page_count(&self) -> usize {
         self.windows.pages.len().max(1)
     }
 
     /// The rows above the windows that name the pages: Vim's option showtabline.
-    pub(super) fn tab_rows(&self) -> usize {
+    pub(crate) fn tab_rows(&self) -> usize {
         match self.editor.num("showtabline") {
             0 => 0,
             1 => usize::from(self.page_count() > 1),
@@ -107,6 +110,7 @@ impl Visual {
             current: windows.current,
             before: windows.before,
             lowered,
+            below: self.editor.num("cmdheight"),
             folder: self.editor.page_folder.clone(),
             windows: all,
         };
@@ -149,6 +153,7 @@ impl Visual {
         windows.before = page.before;
         windows.others = std::mem::take(&mut page.windows);
         self.lowered = page.lowered.take();
+        self.editor.set_message_rows(page.below.max(1));
         self.editor.page_folder = std::mem::take(&mut page.folder);
         let Some(next) = windows.others.remove(&windows.current) else {
             return Ok(());
@@ -359,7 +364,7 @@ impl Visual {
             })
     }
 
-    pub(super) fn tab_command(
+    pub(crate) fn tab_command(
         &mut self,
         command: TabCommand,
         out: &mut dyn io::Write,
@@ -462,6 +467,8 @@ impl Visual {
             Opening::Pages => count.min(self.editor.num("tabpagemax").max(1)),
             _ => count,
         };
+        let ruled = self.editor.flag("ruler") && self.editor.num("laststatus") == 1;
+        self.windows.early = ruled && count > 1 && !matches!(how, Opening::Pages);
         let mut result = Ok(());
         for at in 1..count {
             let file = files.get(at);
@@ -562,11 +569,12 @@ impl Visual {
     }
 
     /// The line that names the pages. Measured: a name has an equal part of it, and the end
-    /// of one that is longer shows.
-    pub(super) fn tab_line(&self, cols: usize) -> Vec<u8> {
+    /// of one that is longer shows. Returns also the column where each name ends.
+    pub(super) fn tab_line(&self, cols: usize) -> (Vec<u8>, Vec<usize>) {
         let pages = self.page_count();
         let part = ((cols - 1 + pages / 2) / pages).max(LEAST_NAME);
         let (mut line, mut used) = (Vec::new(), 0);
+        let mut ends = Vec::with_capacity(pages);
         for at in 0..pages {
             if used + 4 >= cols {
                 break;
@@ -593,6 +601,7 @@ impl Visual {
             let cells = PLAIN.width(&name);
             let name = one_row(&name, cells.saturating_sub(room), room);
             used += PLAIN.width(&name) + 1;
+            ends.push(used);
             text.extend(name);
             text.push(b' ');
             // The mark that closes a page has the last column.
@@ -615,7 +624,40 @@ impl Visual {
         if pages > 1 {
             line.extend(dressed(self.look_of(Part::TabLine), b"X"));
         }
-        line
+        (line, ends)
+    }
+
+    /// What is at a column of that line: a page by its number, and whether it is what closes
+    /// that page, or with none the current one.
+    pub(crate) fn label_at(&mut self, col: usize) -> (Option<usize>, bool) {
+        let cols = self.screen.1;
+        self.work_out(&[2]);
+        let own = self.formatted("tabline", cols, self.pos, &self.ruler(self.pos));
+        let Some(own) = own else {
+            let (closes, ends) = (self.page_count() > 1, self.tab_line(cols).1);
+            if closes && col + 1 == cols {
+                return (None, true);
+            }
+            let page = ends.iter().position(|&end| col < end);
+            return (page.map(|at| at + 1), false);
+        };
+        let (mut label, mut used) = ((None, false), 0);
+        for (text, mark) in own.parts() {
+            if let Mark::Label { page, closes } = mark {
+                // Vim's reference manual, setting-tabline: 0 ends a label, and 999 closes the
+                // current page. What follows the text belongs to the last label.
+                label = match (*page, *closes) {
+                    (0, false) => (None, false),
+                    (999, true) => (None, true),
+                    (page, closes) => (Some(page), closes),
+                };
+            }
+            used += PLAIN.width(text);
+            if col < used {
+                break;
+            }
+        }
+        label
     }
 }
 

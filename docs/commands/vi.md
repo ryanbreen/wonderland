@@ -4,12 +4,12 @@
 
 Edit text on a terminal screen.
 
-Compared with **Vim 9.1.1230**, the version in Debian 13, in 169 of its [174 test cases](../../userland/vi/suite).
+Compared with **Vim 9.1.1230**, the version in Debian 13, in 179 of its [189 test cases](../../userland/vi/suite).
 
 > [!NOTE]
-> **What's missing:** Folds, the mouse, plug-ins, and `:help`. [Limits](#limits) has more.
+> **What's missing:** Folds, plug-ins, and `:help`. [Limits](#limits) has more.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Moving](#moving) · [Changing text](#changing-text) · [Windows and buffers](#windows-and-buffers) · [Command line](#command-line) · [Commands of startup files](#commands-of-startup-files) · [Line ends](#line-ends) · [Encodings](#encodings) · [Settings](#settings) · [Status line](#status-line) · [Files](#files) · [Files that are open elsewhere](#files-that-are-open-elsewhere) · [Between sessions](#between-sessions) · [Limits](#limits) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Moving](#moving) · [Changing text](#changing-text) · [Windows and buffers](#windows-and-buffers) · [The mouse](#the-mouse) · [Command line](#command-line) · [Commands of startup files](#commands-of-startup-files) · [Line ends](#line-ends) · [Encodings](#encodings) · [Settings](#settings) · [Status line](#status-line) · [Files](#files) · [Files that are open elsewhere](#files-that-are-open-elsewhere) · [Between sessions](#between-sessions) · [Limits](#limits) · [Related](#related)
 
 ## Examples
 
@@ -161,7 +161,7 @@ In place of a file, `-` is the text that comes through a pipe or from a file, as
 ## Moving
 
 - **`h`**, **`j`**, **`k`**, **`l`**\
-  Left, down, up, and right. The arrow keys, Home, End, Page Up, and Page Down work too. Ctrl or Shift with the left and right arrow goes a word back and on, also while text is inserted, Shift with up and down a page, and Ctrl-Home and Ctrl-End to the start and the end of the text. Other keys that a terminal sends, and its reports of the mouse, do nothing.
+  Left, down, up, and right. The arrow keys, Home, End, Page Up, and Page Down work too. Ctrl or Shift with the left and right arrow goes a word back and on, also while text is inserted, Shift with up and down a page, and Ctrl-Home and Ctrl-End to the start and the end of the text. Other keys that a terminal sends do nothing. [The mouse](#the-mouse) tells what a click does.
 
 - **`0`**, **`^`**, **`$`**, **`g_`**, **`|`**\
   The start of the line, its first character that is not blank, its end, its last character that is not blank, and the column that the count names.
@@ -384,7 +384,7 @@ A terminal that is too small for all windows shows the one with the cursor, unti
 
 The second key can be typed with Ctrl too.
 
-A tab page holds windows of its own, and all pages share the buffers. While there are several, the first line of the screen names them: how many windows a page has if there is more than one, `+` if a text in it has changes, and the name of the file with the cursor. `X` at the end does nothing. Closing the last window of a page closes the page.
+A tab page holds windows of its own, and all pages share the buffers. While there are several, the first line of the screen names them: how many windows a page has if there is more than one, `+` if a text in it has changes, and the name of the file with the cursor. The mouse can use these names. Closing the last window of a page closes the page.
 
 - **`gt`**, **`gT`**, **`g Tab`**\
   Go to the next page, or to the one that the count names, go back by as many as the count, and go to the page where you were. They work after `Ctrl-W` too. `Ctrl-Page Down` is `gt`, and `Ctrl-Page Up` is `gT`.
@@ -394,6 +394,32 @@ A tab page holds windows of its own, and all pages share the buffers. While ther
 
 - **`Ctrl-W T`**\
   Move the window to a page of its own.
+
+## The mouse
+
+The terminal tells vi of the mouse where `mouse` has the letter for what vi does: `n` for commands, `v` for a selection, `i` for inserting, `c` for the command line, `r` for messages that wait for a key, and `a` for all of these. A user without a startup file has `a` in an xterm or a terminal like it, and `nvi` elsewhere. With a startup file `mouse` is empty until the file sets it, and the mouse is the terminal's own, as it is with Shift held in most terminals.
+
+- **`Left button`**\
+  A click moves the cursor there, also into another window. Dragging selects characters, and with Alt held it selects nothing. Two clicks select a word or a text in brackets, three a line, and four a block, and dragging then adds whole words, lines, or columns. After an operator such as `d`, a click is its motion. Ctrl with a click goes to the tag under the pointer. While you insert text, a click ends that change, as a cursor key does, and the next text starts where the click was.
+
+- **`Right button`**\
+  Extend the selection from the end that is nearer to the pointer, or select from the cursor to there. Alt makes it a block, Shift searches back for the word under the pointer, and Ctrl goes back from a tag.
+
+- **`Middle button`**\
+  Put the text of the unnamed register where the pointer is, as `gP` does. A count puts it that often. While you insert text, it goes in at the cursor.
+
+- **`Wheel`**\
+  Scroll the window under the pointer by three lines, or by a page with Shift or Ctrl. The other direction of the wheel scrolls sideways with `nowrap`. After an operator, Ctrl with the wheel is a motion over a page.
+
+- **`Lines around windows`**\
+  Dragging a status line or the line between two windows changes their size. The lowest status line changes `cmdheight`. A click there goes to the window above it or on its left.
+
+- **`Names of pages`**\
+  A click goes to the page, and dragging moves it. A click beside the names goes to the next page. Two clicks open a new page there, and `X` closes this one.
+
+In a command line, a click moves the cursor. The clicks have names for `:map`, such as `<LeftMouse>`, `<2-LeftMouse>`, `<LeftDrag>`, `<LeftRelease>`, `<RightMouse>`, `<MiddleMouse>`, and `<ScrollWheelUp>`.
+
+At the end, after `Ctrl-Z`, while a command of the shell or a filter runs, and when a signal ends vi, the terminal has its own mouse again. After SIGKILL it does not, and the command `reset` gives it back.
 
 ## Command line
 
@@ -713,6 +739,9 @@ The other letters of Vim change nothing.
 
 - `timeout` (to) and `timeoutlen` (tm) say how many thousandths of a second a key waits for the rest of a mapping, and `ttimeout` and `ttimeoutlen` (ttm) how long Escape waits for the rest of an arrow or another special key.
 - `pastetoggle` (pt) is a key that turns `paste` on and off, such as `<F2>`.
+- `mouse` is for what the mouse is used, as [The mouse](#the-mouse) says. `mousemodel` (mousem) says what the right button does: `extend` the selection, nothing with `popup`, and move the cursor with `popup_setpos`, as there is no menu. With the last two, Alt and the left button extend the selection as a block.
+- `mousetime` (mouset) is within how many thousandths of a second clicks count as one more.
+- `ttymouse` (ttym) is how the terminal tells of the mouse: `sgr`, `urxvt`, or `xterm2` and `xterm`, which reach only 223 columns, and `xterm` only tells of clicks. vi sets it by the name of the terminal.
 
 ### Long lines
 
@@ -723,10 +752,11 @@ The other letters of Vim change nothing.
 
 ### Windows
 
-`cmdwinheight` (cwh), `equalalways` (ea), `hidden` (hid), `laststatus` (ls), `rulerformat` (ruf), `showtabline` (stal), `splitbelow` (sb), `splitright` (spr), `statusline` (stl), `switchbuf` (swb), `tabline` (tal), `tabpagemax` (tpm), `winheight` (wh), and `winwidth` (wiw).
+`cmdheight` (ch), `cmdwinheight` (cwh), `equalalways` (ea), `hidden` (hid), `laststatus` (ls), `rulerformat` (ruf), `showtabline` (stal), `splitbelow` (sb), `splitright` (spr), `statusline` (stl), `switchbuf` (swb), `tabline` (tal), `tabpagemax` (tpm), `winheight` (wh), and `winwidth` (wiw).
 
 - `laststatus=0` shows no status line for the last window, 1 one where there are several windows, and 2 always. `showtabline` does the same for the line with the names of the pages.
 - `winheight` and `winwidth` are the least size of the window with the cursor, `cmdwinheight` is the height of the window of command lines, and `tabpagemax` how many pages `-p` and `:tab al` open.
+- `cmdheight` is how many lines below the windows are for messages and the command line. Each page has its own.
 - `switchbuf` has `:sb` and its relatives go to a window that shows the file already, on this page with `useopen`, and on any with `usetab`. The other words of Vim are for its lists of errors.
 - [Status line](#status-line) explains `statusline`, `rulerformat`, and `tabline`.
 
@@ -766,7 +796,7 @@ The other letters of Vim change nothing.
 
 ### Settings that change nothing
 
-A setting that vi always has can be named and changes nothing: `backspace=2` or `indent,eol,start`, `cmdheight=1`, `nocompatible`, `encoding=utf-8`, `mouse=`, `selection=inclusive`, `nospell`, `winminheight=1`, and `winminwidth=1`, and others of this kind, which `:set OPTION?` shows. Any other value for these is refused. `lazyredraw`, `ttyfast`, and `writebackup` can have any value, and it changes nothing that you see: a save never leaves half of a file. The options of Vim's windows on a desktop, such as `guifont`, `clipboard`, and `mousehide`, do nothing, as in a Vim for the terminal. `secure` changes nothing either, because an `.exrc` of another user is never read. `belloff` can be empty or `all`, and `nrformats` takes only the kinds above.
+A setting that vi always has can be named and changes nothing: `backspace=2` or `indent,eol,start`, `nocompatible`, `encoding=utf-8`, `selection=inclusive`, `nospell`, `winminheight=1`, and `winminwidth=1`, and others of this kind, which `:set OPTION?` shows. Any other value for these is refused. `lazyredraw`, `ttyfast`, and `writebackup` can have any value, and it changes nothing that you see: a save never leaves half of a file. The options of Vim's windows on a desktop, such as `guifont`, `clipboard`, and `mousehide`, do nothing, as in a Vim for the terminal. `secure` changes nothing either, because an `.exrc` of another user is never read. `belloff` can be empty or `all`, and `nrformats` takes only the kinds above.
 
 ## Status line
 
@@ -860,7 +890,11 @@ When another vi or ex has a file open, or ended without saving its edits, vi sho
 - Of the options of Vim, `-C`, `-d`, `-g`, `-l`, `-q`, `-T`, `-V`, `-x`, `-y`, `--log`, `--remote`, and `--startuptime` are refused.
 - These parts of Vim are not here: folds, the lists of errors of `:make`, `:grep`, and `:vimgrep`, which `:cdo`, `:ldo`, and `:ltag` use, the preview window of `:ptag`, `:diffthis` and all others that compare texts, `:mksession` and `:mkview`, `:goto`, `:terminal`, encryption, spelling, signs, and help with the names of tags.
 - A file that you may not read ends vi at the start with a message, and `:e` and `:n` then keep the text that is shown. Vim opens an empty text with the name of the file.
-- There is no mouse. The commands with z that fold are refused. So are the keys after `Ctrl-W` that are not named above. Ctrl-Page Up and Ctrl-Page Down do nothing while text is inserted.
+- The mouse opens no menu. Shift with the left button scrolls by a page, as Vim 9.1 does in a terminal, and not as Vim's manual says. vi knows no reports of the terminals of before xterm.
+- An operator does nothing where a click after it goes to another window or page, or where there is no text. Vim then works on the other text, or from where the last motion went. Shift with the wheel only stops the operator, where Vim takes a page.
+- Where `Ctrl-V` waits for a key, the mouse only stops the waiting, and Vim types the bytes of its report. A terminal that pauses for longer than ttimeoutlen right after Escape or `ESC [`, before the rest of a report, types that rest as commands, as in Vim. Later pauses do no harm.
+- Text that is typed after the middle button put a selection there in insert mode is undone apart from it, and in Vim with it. A macro that was recorded with clicks has other bytes for them in its register than Vim's.
+- The commands with z that fold are refused. So are the keys after `Ctrl-W` that are not named above. Ctrl-Page Up and Ctrl-Page Down do nothing while text is inserted.
 - winminheight and winminwidth are 1. In statusline, %h, %w, %q, and %k show nothing, because there are no help files, previews, lists of errors, or keymaps. The line of the pages follows the cursor, where Vim draws it again only now and then.
 - Text can be selected, and is not typed over at once as in Vim's Select mode, which `gh`, `gH`, and `Ctrl-G` in a selection start there. `g@` and its option operatorfunc are missing, and so is `Ctrl-\` `Ctrl-O`.
 - `u` after `p` over a selection brings back the selection of that time for `gv`. Vim does so for every change.
@@ -876,7 +910,7 @@ When another vi or ex has a file open, or ended without saving its edits, vi sho
 - A number in front of `:clo`, `:hid`, `:on`, and `:q` can only be the one of the window with the cursor. After Q, `:sp` and the other commands that open a window are refused, and the lines that it writes stay on the terminal and not on the screen of vi.
 - A string that goes on after a \\ at the end of a line is one string for %, however many lines it has.
 - A mapping that maps to itself stops after 32 steps.
-- These options of Vim are not here, and each says so: cmdheight other than 1, commentstring, define, errorformat, formatlistpat, grepprg, helpheight, include, makeprg, mouse, previewheight, selection other than inclusive, sessionoptions, spell and what belongs to it, viewoptions, and others that are named less often. virtualedit takes only onemore, and not block, insert, or all, breakindentopt has no list, and formatoptions refuses a, b, m, p, v, w, B, M, and ]. So are those for folds, highlight and wincolor for colors, and those for plug-ins and for the script language, each with its reason. `t_8f`, `t_8b`, and `t_ut` can only be what they are, and `t_ut` empty.
+- These options of Vim are not here, and each says so: commentstring, define, errorformat, formatlistpat, grepprg, helpheight, include, makeprg, previewheight, selection other than inclusive, sessionoptions, spell and what belongs to it, viewoptions, and others that are named less often. virtualedit takes only onemore, and not block, insert, or all, breakindentopt has no list, and formatoptions refuses a, b, m, p, v, w, B, M, and ]. So are those for folds, highlight and wincolor for colors, and those for plug-ins and for the script language, each with its reason. `t_8f`, `t_8b`, and `t_ut` can only be what they are, and `t_ut` empty.
 - backupcopy is refused, because a save always puts a new file in the place of the old one. `t_vb` can only be empty or what it is. signcolumn takes auto, no, and yes, and there are no signs. With ttimeoutlen below 0, Escape waits a tenth of a second, and not as long as timeoutlen.
 - After the answer to a question of confirm, no key has to be pressed to go on. `:only` does not ask, and `:confirm` for a text without a name says that it has none, where Vim saves it in a file called Untitled. A message that is longer than the screen is cut in the middle, also without the letter T in shortmess.
 - Encodings other than those that [Encodings](#encodings) names are refused, and so is ++edit for `:r`. Where bytes are no characters, Vim shows ? and makes the file read-only, and where a character does not fit the encoding, it writes another one and says so. vi keeps the bytes, and it does not save such a character. A character that takes the place of a line's end in the format mac shows as `^M`.
