@@ -44,12 +44,15 @@ impl Write for To {
 
 /// What tells one file from all others.
 pub type Identity = (u64, u64);
-/// The identity of a regular file.
-pub fn identity(file: &Metadata) -> Option<Identity> {
+/// The identity of an open file, if it is one that can be emptied.
+pub fn identity(file: impl AsFd) -> Option<Identity> {
+    status(file).ok().as_ref().and_then(regular)
+}
+pub fn regular(file: &Metadata) -> Option<Identity> {
     file.is_file().then(|| (file.dev(), file.ino()))
 }
 /// What is known of an open file, such as standard output.
-pub fn status(file: impl AsFd) -> io::Result<Metadata> {
+fn status(file: impl AsFd) -> io::Result<Metadata> {
     File::from(file.as_fd().try_clone_to_owned()?).metadata()
 }
 
@@ -73,13 +76,15 @@ pub struct Files {
     running: Vec<Child>,
     /// The files that are read.
     inputs: Vec<Identity>,
+    /// The file that is written now.
+    output: Option<Identity>,
     /// Text goes to standard output.
     talks: bool,
 }
 
 impl Files {
-    /// Nothing is opened yet. `inputs` are the files that the packets come from, and with
-    /// `talks` text goes to standard output meanwhile.
+    /// Nothing is opened yet. `inputs` are the files that are read, and with `talks`
+    /// text goes to standard output meanwhile.
     pub fn new(
         pattern: &OsStr,
         header: Header,
@@ -103,8 +108,21 @@ impl Files {
             command: s.command.clone(),
             running: Vec::new(),
             inputs,
+            output: None,
             talks,
         }
+    }
+    /// One more file is read. Its packets would never end if they went into the same file.
+    pub fn reads(&mut self, input: Identity) -> Run {
+        if self.output == Some(input) {
+            return Err(self.same());
+        }
+        self.inputs.push(input);
+        Ok(())
+    }
+    fn same(&self) -> Stop {
+        let name = bu_diag::option_value(&self.name);
+        Stop::Say(format!("{name}: input file is output file"))
     }
     /// Open the file before root's rights are given up for those of this user, where that is
     /// safe. What cannot be opened here is left for [`Files::open`].
@@ -219,10 +237,11 @@ impl Files {
         self.begin(file)
     }
     /// The packets must not go where they come from, nor in between text.
-    fn check(&self, file: &Metadata) -> Run {
+    fn check(&mut self, file: &Metadata) -> Run {
         let name = bu_diag::option_value(&self.name);
-        if identity(file).is_some_and(|file| self.inputs.contains(&file)) {
-            return Err(format!("{name}: input file is output file").into());
+        self.output = regular(file);
+        if self.output.is_some_and(|file| self.inputs.contains(&file)) {
+            return Err(self.same());
         }
         use std::os::unix::fs::FileTypeExt;
         let kind = file.file_type();

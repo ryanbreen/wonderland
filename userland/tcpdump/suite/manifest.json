@@ -5,7 +5,7 @@
   "provenance": "tcpdump(8), pcap-filter(7), and pcap-savefile(5). The packets are our own: real traffic of a container with itself, and one of each kind from a generator.",
   "cases": [
     {"id": "read", "argv": ["-n", "-r", "day.pcap"], "source": "gnu", "fixture": "net", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}},
-    {"id": "names", "argv": ["-r", "day.pcap", "icmp[0]=8", "or", "port", "8080"], "source": "gnu", "fixture": "net", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}},
+    {"id": "names", "argv": ["-r", "day.pcap", "icmp[0]=8", "or", "port", "53"], "source": "gnu", "fixture": "net", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}},
     {"id": "verbose", "argv": ["-nvr", "day.pcap", "-c", "30"], "source": "gnu", "fixture": "net", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}},
     {"id": "very-verbose", "argv": ["-nvvve", "-r", "kinds.pcap"], "source": "gnu", "fixture": "net", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}},
     {"id": "kinds", "argv": ["-n", "-r", "kinds.pcap"], "source": "gnu", "fixture": "net", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}},

@@ -4,7 +4,7 @@
 
 Show the packets of a network interface or of a file.
 
-Compared with **tcpdump 4.99.5**, the version in Debian 13, in 56 of its [61 test cases](../../userland/tcpdump/suite).
+Compared with **tcpdump 4.99.5**, the version in Debian 13, in 58 of its [61 test cases](../../userland/tcpdump/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
@@ -116,7 +116,7 @@ Taking packets needs the rights of root, or `CAP_NET_RAW` on Linux. Reading a fi
 ### Writing
 
 - **`-w file`**\
-  Write the packets into a file in the format of pcap, and show nothing. With `-` they go to standard output. A name can have the conversions of strftime(3) with `-G`. A file that tcpdump reads is refused. Packets from several files of `-V` get the greatest snapshot length of them all.
+  Write the packets into a file in the format of pcap, and show nothing. With `-` they go to standard output. A name can have the conversions of strftime(3) with `-G`. A file that tcpdump reads is refused. For several files of `-V` the new one says the greatest of their snapshot lengths, or the greatest that tcpdump reads when one of them is a pipe.
 
 - **`--print`**\
   Show the packets too. When the packets go to standard output, this and `--count` are refused, because the text would damage them.
@@ -128,7 +128,7 @@ Taking packets needs the rights of root, or `CAP_NET_RAW` on Linux. Reading a fi
   Start a new file when this one has more than so many million bytes. The files after the first have a number at their names.
 
 - **`-G seconds`**\
-  Start a new file after so many seconds. With this and with `-C`, the user that root becomes has to be able to make files in that directory, which tcpdump finds out at the start.
+  Start a new file after so many seconds. With this and with `-C`, all files, the first one too, are opened with the rights of the user that root becomes, who has to be able to make files in their directory. tcpdump stops at once when it cannot open the first one. When only a later one fails, because the first one was there already or the name leads to another directory, it stops at that one.
 
 - **`-W count`**\
   With `-C`, keep so many files, and write over the oldest one. With `-G` alone, stop after so many files.
@@ -222,6 +222,7 @@ A word such as `host`, `net`, `port`, or `portrange` says what a name or a numbe
 - An expression that can match no packet, such as `ip and arp`, is an error. The original finds fewer of them.
 - `len`, `less`, and `greater` count the header that shows with `-i any`, as they do when the packets come from a file. The original leaves it out while it takes them.
 - A filter also finds packets of PPP without the address and control fields or with a protocol of one byte, and wireless frames with four addresses. The original misses them.
+- An expression does not find what a wireless frame carries, as in the original, when zeros fill up the frame's header and the radiotap header has more than one word of presence bits. The frame shows all the same without an expression.
 - A packet with more than 256 headers in each other shows only so many of them.
 - The sequence numbers of 262144 TCP connections are remembered. When there are more, the count of each one starts again with its next packet.
 

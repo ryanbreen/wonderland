@@ -21,7 +21,8 @@ use show::{link_is_known, Lookup, Packet, Show, Stamp};
 use std::{
     ffi::{OsStr, OsString},
     fs::File,
-    io::{self, Read, Write},
+    io::{self, Read, Seek, Write},
+    os::fd::AsFd,
     process::ExitCode,
 };
 
@@ -87,12 +88,15 @@ pub fn main(args: impl Iterator<Item = OsString>) -> ExitCode {
 }
 
 fn run(s: &Settings) -> Run {
-    let expression = expression(s)?;
+    // Every file that is read, by any name, is noted here, so that `-w` never empties it.
+    let mut inputs = Vec::new();
+    inputs.extend(rotate::identity(io::stdin()));
+    let expression = expression(s, &mut inputs)?;
     if s.list_interfaces {
         return capture::list();
     }
     if s.list.is_some() || s.read.is_some() {
-        return read_files(s, &expression);
+        return read_files(s, &expression, inputs);
     }
     if s.dump > 0 && s.interface.is_none() {
         let link = s.link.unwrap_or_else(|| {
@@ -109,7 +113,7 @@ fn run(s: &Settings) -> Run {
         let filter = filter::compile(&expression, &setting, take(s), !s.plain_filter)?;
         return dump(s, &filter.program);
     }
-    capture::run(s, &expression)
+    capture::run(s, &expression, inputs)
 }
 
 /// How much of a packet to take.
@@ -118,16 +122,15 @@ fn take(s: &Settings) -> u32 {
 }
 
 /// The words of the filter, from the command line or from a file.
-fn expression(s: &Settings) -> Run<String> {
+fn expression(s: &Settings, inputs: &mut Vec<rotate::Identity>) -> Run<String> {
     let Some(name) = &s.from_file else {
         return Ok(String::from_utf8_lossy(&s.expression).into_owned());
     };
     let wrong = |what, e| format!("{what} {}: {}", bu_diag::option_value(name), reason(&e));
     let mut text = Vec::new();
-    File::open(name)
-        .map_err(|e| wrong("can't open", e))?
-        .read_to_end(&mut text)
-        .map_err(|e| wrong("read", e))?;
+    let mut file = File::open(name).map_err(|e| wrong("can't open", e))?;
+    inputs.extend(rotate::identity(&file));
+    file.read_to_end(&mut text).map_err(|e| wrong("read", e))?;
     // What follows a # is a comment.
     let lines: Vec<_> = text
         .split(|b| *b == b'\n')
@@ -158,18 +161,13 @@ struct Sink {
     each: bool,
 }
 impl Sink {
-    /// `inputs` are the files with the packets.
+    /// `inputs` are all files that are read.
     fn new(
         s: &Settings,
         look: show::Options,
-        mut inputs: Vec<rotate::Identity>,
+        inputs: Vec<rotate::Identity>,
         header: Header,
     ) -> Run<Self> {
-        // These two were read already, but nobody means to write over them.
-        for name in [&s.list, &s.from_file].into_iter().flatten() {
-            let there = std::fs::metadata(name);
-            inputs.extend(there.as_ref().ok().and_then(rotate::identity));
-        }
         let shown = match s.write {
             Some(_) => s.print,
             None => !s.only_count,
@@ -295,62 +293,46 @@ fn give_up_root(s: &Settings, file: Option<&mut rotate::Files>) -> Run {
     })
 }
 
-fn open(name: &OsStr) -> Run<Box<dyn Read>> {
+fn open(name: &OsStr) -> io::Result<File> {
     if name == "-" {
-        return Ok(Box::new(io::stdin()));
+        return Ok(File::from(io::stdin().as_fd().try_clone_to_owned()?));
     }
-    let file =
-        File::open(name).map_err(|e| format!("{}: {}", bu_diag::option_value(name), reason(&e)))?;
-    Ok(Box::new(file))
+    File::open(name)
 }
 
-/// The files with these names, for what is written from them: which they are, and the greatest
-/// of their snapshot lengths. A longer packet than the header says would be cut off by who reads
-/// the new file.
-fn survey(s: &Settings, names: &[OsString]) -> (Vec<rotate::Identity>, usize) {
-    let mut inputs = Vec::new();
-    let mut snap = 0;
-    for name in names {
-        let regular = if name == "-" {
-            // It can be read only once.
-            snap = snap.max(MAX_LENGTH);
-            inputs.extend(
-                rotate::status(io::stdin())
-                    .as_ref()
-                    .ok()
-                    .and_then(rotate::identity),
-            );
-            continue;
-        } else {
-            std::fs::metadata(name)
-                .as_ref()
-                .ok()
-                .and_then(rotate::identity)
-        };
-        let Some(regular) = regular else {
-            snap = snap.max(MAX_LENGTH);
-            continue;
-        };
-        inputs.push(regular);
-        // What is wrong with a file is said when it is its turn.
-        let reader = File::open(name)
-            .ok()
-            .and_then(|file| Reader::new(Box::new(file), s.look.nano).ok());
-        snap = snap.max(reader.map_or(0, |reader| reader.snap()));
+/// A file whose turn has not come yet: which one it is, and its snapshot length. Neither is
+/// known of what can be read only once. What is wrong with a file is said when it is its turn.
+fn look_ahead(name: &OsStr) -> (Option<rotate::Identity>, Option<usize>) {
+    let there = std::fs::metadata(name).ok();
+    let there = there.as_ref().and_then(rotate::regular);
+    if name != "-" && there.is_none() {
+        return (None, None);
     }
-    (inputs, snap)
+    let Ok(mut file) = open(name) else {
+        return (there, None);
+    };
+    // Its name can be that of a descriptor, such as /dev/stdin, so ask the open file.
+    let Some(identity) = rotate::identity(&file) else {
+        return (None, None);
+    };
+    let snap = file.stream_position().ok().and_then(|at| {
+        let reader = Reader::new(Box::new(file.try_clone().ok()?), false).ok();
+        // A descriptor shares its place with the one that the packets will come from.
+        file.seek(io::SeekFrom::Start(at)).ok()?;
+        reader.map(|reader| reader.snap())
+    });
+    (Some(identity), snap)
 }
 
-fn read_files(s: &Settings, expression: &str) -> Run {
+fn read_files(s: &Settings, expression: &str, mut inputs: Vec<rotate::Identity>) -> Run {
     let mut names = Vec::new();
     if let Some(list) = &s.list {
         let mut text = Vec::new();
-        let from: io::Result<Box<dyn Read>> = if list == "-" {
-            Ok(Box::new(io::stdin()))
-        } else {
-            File::open(list).map(|file| Box::new(file) as Box<dyn Read>)
-        };
-        from.and_then(|mut from| from.read_to_end(&mut text))
+        open(list)
+            .and_then(|mut file| {
+                inputs.extend(rotate::identity(&file));
+                file.read_to_end(&mut text)
+            })
             .map_err(|e| format!("Unable to open file: {}", reason(&e)))?;
         names.extend(
             text.split(|b| *b == b'\n')
@@ -371,7 +353,16 @@ fn read_files(s: &Settings, expression: &str) -> Run {
         if let Some(Sink { show: Some(_), .. }) = &mut sink {
             sink.as_mut().map_or(Ok(()), Sink::flush)?;
         }
-        let mut reader = Reader::new(open(name)?, s.look.nano)?;
+        let file =
+            open(name).map_err(|e| format!("{}: {}", bu_diag::option_value(name), reason(&e)))?;
+        if let Some(file) = rotate::identity(&file) {
+            match &mut sink {
+                Some(Sink { file: Some(to), .. }) => to.reads(file)?,
+                Some(_) => {}
+                None => inputs.push(file),
+            }
+        }
+        let mut reader = Reader::new(Box::new(file), s.look.nano)?;
         let link = reader.link();
         // One file holds packets of a single kind.
         if *first.get_or_insert(link) != link && s.write.is_some() {
@@ -413,19 +404,22 @@ fn read_files(s: &Settings, expression: &str) -> Run {
         let sink = match &mut sink {
             Some(sink) => sink,
             None => {
-                let (inputs, snap) = match s.write {
-                    Some(_) => survey(s, &names),
-                    None => Default::default(),
-                };
+                // Who reads the new file cuts off or refuses packets that are longer than its
+                // header says, so it says the greatest length that can come.
+                let mut snap = reader.snap();
+                if s.write.is_some() {
+                    for name in &names[1..] {
+                        let (file, its) = look_ahead(name);
+                        inputs.extend(file);
+                        snap = snap.max(its.unwrap_or_else(|| savefile::longest(link)));
+                    }
+                }
                 let header = Header {
                     link: u32::from(link) | reader.link_bits(),
-                    snap: if names.len() == 1 {
-                        reader.snap()
-                    } else {
-                        snap
-                    },
+                    snap,
                     nano: s.look.nano,
                 };
+                let inputs = std::mem::take(&mut inputs);
                 sink.insert(Sink::new(s, s.look.clone(), inputs, header)?)
             }
         };

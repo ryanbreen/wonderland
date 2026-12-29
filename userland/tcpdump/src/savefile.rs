@@ -27,6 +27,11 @@ fn most(link: u16) -> usize {
     }
 }
 
+/// The longest packet of a link type that a reader gives, in either form.
+pub fn longest(link: u16) -> usize {
+    most(link).max(MOST_BLOCK)
+}
+
 /// One packet of a file, or of an interface.
 pub struct Record<'a> {
     pub seconds: i64,

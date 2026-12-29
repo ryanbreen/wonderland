@@ -347,7 +347,7 @@ fn complete<'a>(frame: &'a mut Frame<'_>, link: u16, cooked: bool) -> &'a [u8] {
     &frame.bytes[start..]
 }
 
-pub fn run(s: &Settings, expression: &str) -> Run {
+pub fn run(s: &Settings, expression: &str, inputs: Vec<crate::rotate::Identity>) -> Run {
     let device = choose(s)?;
     if s.list_links || s.list_clocks {
         return describe(s, device);
@@ -399,7 +399,7 @@ pub fn run(s: &Settings, expression: &str) -> Run {
     let mut sink = Sink::new(
         s,
         look,
-        Vec::new(),
+        inputs,
         Header {
             link: link.into(),
             snap,

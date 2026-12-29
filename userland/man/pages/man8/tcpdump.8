@@ -114,8 +114,9 @@ as numbers.
 Write the packets into a file in the format of pcap, and show nothing. With
 .B \-
 they go to standard output. A name can have the conversions of strftime(3)
-with \-G. A file that tcpdump reads is refused. Packets from several files of \-V
-get the greatest snapshot length of them all.
+with \-G. A file that tcpdump reads is refused. For several files of \-V the new
+one says the greatest of their snapshot lengths, or the greatest that tcpdump
+reads when one of them is a pipe.
 .TP
 .B \-\-print
 Show the packets too. When the packets go to standard output, this and
@@ -129,9 +130,11 @@ Start a new file when this one has more than so many million bytes. The files
 after the first have a number at their names.
 .TP
 .BI \-G " seconds"
-Start a new file after so many seconds. With this and with \-C, the user that
-root becomes has to be able to make files in that directory, which tcpdump
-finds out at the start.
+Start a new file after so many seconds. With this and with \-C, all files, the
+first one too, are opened with the rights of the user that root becomes, who has
+to be able to make files in their directory. tcpdump stops at once when it cannot
+open the first one. When only a later one fails, because the first one was there
+already or the name leads to another directory, it stops at that one.
 .TP
 .BI \-W " count"
 With \-C, keep so many files, and write over the oldest one. With \-G alone,
@@ -313,6 +316,10 @@ it takes them.
 A filter also finds packets of PPP without the address and control fields or
 with a protocol of one byte, and wireless frames with four addresses. The
 original misses them.
+.IP \(bu 2
+An expression does not find what a wireless frame carries, as in the original,
+when zeros fill up the frame's header and the radiotap header has more than one
+word of presence bits. The frame shows all the same without an expression.
 .IP \(bu 2
 A packet with more than 256 headers in each other shows only so many of them.
 .IP \(bu 2
