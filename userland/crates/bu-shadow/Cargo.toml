@@ -14,6 +14,7 @@ bu-mount = { path = "../bu-mount" }
 bu-opt = { path = "../bu-opt" }
 bu-pcre = { path = "../bu-pcre" }
 bu-proc = { path = "../bu-proc" }
+bu-sqlite = { path = "../bu-sqlite" }
 bu-syslog = { path = "../bu-syslog" }
 bu-sys = { path = "../bu-sys" }
 bu-table = { path = "../bu-table" }

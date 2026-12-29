@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+mod cache;
 use bu_elf::{
     cli::{bad, run, Arg, Args, Result, Spec},
     Elf,
@@ -119,15 +120,6 @@ fn inspect(e: &Elf, path: &Path, parents: &[PathBuf], a: &Args) -> Result<Librar
     }
     if let Some(s) = run {
         paths.extend(split(s))
-    }
-    let triple = if e.machine == 183 {
-        "aarch64-linux-gnu"
-    } else {
-        "x86_64-linux-gnu"
-    };
-    for dir in ["/lib", "/usr/lib"] {
-        paths.push(Path::new(dir).join(triple));
-        paths.push(dir.into())
     }
     let (mut imports, mut exports) = (vec![], vec![]);
     if a.has("unused") || a.has("function-relocs") || a.has("data-relocs") {
@@ -260,6 +252,16 @@ fn list(a: &Args, name: &OsStr, w: &mut dyn Write) -> Result {
     {
         writeln!(w, "\tlinux-vdso.so.1")?;
     }
+    let cache = cache::Cache::read();
+    let triple = if e.machine == 183 {
+        "aarch64-linux-gnu"
+    } else {
+        "x86_64-linux-gnu"
+    };
+    // Where the loader looks after everything else.
+    let system = ["/lib", "/usr/lib"].map(|dir| Path::new(dir).join(triple));
+    let system = system.into_iter().chain(["/lib".into(), "/usr/lib".into()]);
+    let system: Vec<_> = system.collect();
     let mut reports = Vec::new();
     let mut libraries = HashMap::new();
     let mut seen = HashSet::new();
@@ -301,7 +303,9 @@ fn list(a: &Args, name: &OsStr, w: &mut dyn Write) -> Result {
             } else if name.contains(&b'/') {
                 vec![dep.to_owned()]
             } else {
-                lib.paths.iter().map(|p| p.join(dep)).collect()
+                let own = lib.paths.iter().map(|p| p.join(dep));
+                let last = system.iter().map(|p| p.join(dep));
+                own.chain(cache.find(&name)).chain(last).collect()
             };
             for path in candidates {
                 if !path.is_file() {

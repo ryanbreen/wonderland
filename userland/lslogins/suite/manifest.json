@@ -550,6 +550,25 @@
       ],
       "fixture": "comments",
       "source": "gnu"
+    },
+    {
+      "id": "lastlog2",
+      "argv": [
+        "-R",
+        "db",
+        "--wtmp-file",
+        "wtmp",
+        "--lastlog-file",
+        "lastlog",
+        "--lastlog2-file",
+        "lastlog2.db",
+        "--time-format",
+        "iso",
+        "-o",
+        "USER,LAST-LOGIN,LAST-TTY,LAST-HOSTNAME"
+      ],
+      "fixture": "accounts",
+      "source": "gnu"
     }
   ],
   "provenance": "bcapture --linux uses the private account fixture at the container root."

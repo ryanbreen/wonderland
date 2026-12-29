@@ -1,5 +1,6 @@
-PING {gateway} ({gateway}): 24 data bytes
-32 bytes from {gateway}: icmp_seq=0 ttl={time} time={time} ms
+PING {gateway} ({gateway}) 24(52) bytes of data.
+32 bytes from {gateway}: icmp_seq=1 ttl={time} time={time} ms
+
 --- {gateway} ping statistics ---
-1 packets transmitted, 1 packets received, 0% packet loss
-round-trip min/avg/max/stddev = {time}/{time}/{time}/0.000 ms
+1 packets transmitted, 1 received, 0% packet loss, time {time}ms
+rtt min/avg/max/mdev = {time}/{time}/{time}/0.000 ms

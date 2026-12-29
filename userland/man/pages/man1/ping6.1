@@ -140,7 +140,10 @@ Time a reply when ping6 reads it, not when it arrives.
 .BR \-b ", " \-R ", " "\-T \fIoption\fR"
 These are for IPv4. They are accepted, and they do nothing here.
 .TP
-.BR \-h ", " \-\-help
+.B \-h
+Show the help as an error does, and exit with status 2.
+.TP
+.B \-\-help
 Show the help and exit.
 .TP
 .BR \-V ", " \-\-version
@@ -150,7 +153,7 @@ Flow labels
 .RB ( \-F )
 and node information queries
 .RB ( \-N )
-are not supported.
+are not supported. The long names of ping(1) work here as well.
 .SH ACCESS
 The system must allow an ICMPv6 datagram socket or a raw ICMPv6 socket.
 A raw socket needs privilege.
@@ -174,9 +177,8 @@ or
 that is empty or negative, contains nan or inf, or is 2147483.648 or more.
 Without privilege, also more than 3 for
 .BR \-l ,
-and an interval under 0.002 seconds unless
-.B \-A
-is given.
+and an interval under 0.002 seconds, or under 1 second for a multicast or
+broadcast address.
 .PP
 Other text in a value for
 .B \-i

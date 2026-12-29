@@ -429,7 +429,6 @@ Disks, mounts, logins, namespaces, scheduling, and more.
 - [`ipcs`](ipcs.md): List the System V objects that processes use to communicate
 - [`irqtop`](irqtop.md): Watch how often each interrupt comes
 - [`isosize`](isosize.md): Measure an ISO 9660 volume
-- [`last`](last.md): List past sessions
 - [`lastb`](lastb.md): List failed logins
 - [`linux32`](setarch.md): Run a program with another execution domain or personality flags
 - [`linux64`](setarch.md): Run a program with another execution domain or personality flags
@@ -691,7 +690,7 @@ Locales, time zones, and system queries.
 
 ## Networking
 
-[curl](#curl) · [GNU Wget](#gnu-wget) · [nginx](#nginx) · [Certbot](#certbot) · [OpenSSH](#openssh) · [iproute2](#iproute2) · [net-tools](#net-tools) · [iputils](#iputils) · [GNU Inetutils](#gnu-inetutils) · [BIND 9](#bind-9) · [whois](#whois) · [OpenBSD netcat](#openbsd-netcat) · [socat](#socat) · [tftp-hpa](#tftp-hpa) · [hostname](#hostname) · [ifupdown](#ifupdown) · [ipcalc-ng](#ipcalc-ng) · [NTPsec](#ntpsec) · [rdate](#rdate) · [Sendmail](#sendmail)
+[curl](#curl) · [GNU Wget](#gnu-wget) · [nginx](#nginx) · [Certbot](#certbot) · [OpenSSH](#openssh) · [iproute2](#iproute2) · [net-tools](#net-tools) · [iputils](#iputils) · [traceroute](#traceroute) · [wtmpdb](#wtmpdb) · [GNU Inetutils](#gnu-inetutils) · [BIND 9](#bind-9) · [whois](#whois) · [OpenBSD netcat](#openbsd-netcat) · [socat](#socat) · [tftp-hpa](#tftp-hpa) · [hostname](#hostname) · [ifupdown](#ifupdown) · [ipcalc-ng](#ipcalc-ng) · [NTPsec](#ntpsec) · [rdate](#rdate) · [Sendmail](#sendmail)
 
 ### curl
 
@@ -743,8 +742,17 @@ Locales, time zones, and system queries.
 
 - [`arping`](arping.md): Send ARP requests to a neighbour
 - [`clockdiff`](clockdiff.md): Measure clock offset with ICMP
+- [`ping`](ping.md): Measure echo delivery and delay
 - [`ping6`](ping6.md): Measure IPv6 echo delivery and delay
 - [`tracepath`](tracepath.md): Find the path MTU and the hops to a host
+
+### traceroute
+
+- [`traceroute`](traceroute.md): Show the routers on the way to a host
+
+### wtmpdb
+
+- [`last`](last.md): List past sessions
 
 ### GNU Inetutils
 
@@ -753,11 +761,9 @@ Locales, time zones, and system queries.
 - [`ftp`](ftp.md): Transfer files over FTP
 - [`ftpd`](ftpd.md): Serve FTP file transfers
 - [`inetd`](inetd.md): Dispatch configured services on incoming socket activity
-- [`ping`](ping.md): Measure echo delivery and delay
 - [`syslogd`](syslogd.md): Write the messages of the system log where they belong
 - [`telnet`](telnet.md): Open a network terminal
 - [`telnetd`](telnetd.md): Conduct a remote terminal login
-- [`traceroute`](traceroute.md): Trace IPv4 hops to a destination
 
 ### BIND 9
 
@@ -982,8 +988,8 @@ Commands of our own, with no counterpart package.
 - [`fixtured`](fixtured.md): Serve canned network replies for tests
 - [`htop`](htop.md): Watch and manage processes on one screen
 - [`jq`](jq.md): Filter, change, and format JSON
-- [`tcpdump`](tcpdump.md): Show the packets of a network interface or of a file
 - [`tmux`](tmux.md): Keep programs running in sessions that a terminal can leave and come back to
+- [`tcpdump`](tcpdump.md): Show the packets of a network interface or of a file
 
 ## Files that the commands read
 

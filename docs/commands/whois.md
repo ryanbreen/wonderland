@@ -83,7 +83,7 @@ These come first, in this order: the server that `-h` names, whois.iana.org with
 
 The tables were made in December 2026. Networks move between registries, so an answer can say that another one has it. Name that one with `-h`.
 
-Zones below a top-level domain can belong to somebody else, such as uk.com or eu.org. Their servers are not in the tables. Name them with `-h` or in `/etc/whois.conf`.
+Some zones below a top-level domain have a registry of their own, such as uk.com, eu.org, co.za, and priv.at, and a name below one of them goes to that registry. For a zone that is not in the tables, name the server with `-h` or in `/etc/whois.conf`.
 
 ## Options for the RIPE database
 
@@ -159,7 +159,7 @@ Anybody can put control characters into the record of a name, and a terminal wou
   Each line has an extended regular expression, white space, and the server for the objects that match it, with `:PORT` if it is not 43. Capitals make no difference. The first line that matches counts. Empty lines and those that start with # do not. For example:
 
   ```
-  \.uk\.com$    whois.centralnic.com
+  \.tv\.com$    whois.example.org
   ^as645[0-9]+$ whois.example.net:4343
   ```
 
