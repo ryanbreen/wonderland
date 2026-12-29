@@ -303,6 +303,31 @@
       ],
       "source": "gnu",
       "fixture": "logins"
+    },
+    {
+      "id": "database-crash",
+      "argv": [
+        "-f",
+        "logins.db",
+        "-p",
+        "2025-01-02 09:30"
+      ],
+      "source": "gnu",
+      "fixture": "logins"
+    },
+    {
+      "id": "database-json",
+      "argv": [
+        "-j",
+        "-n",
+        "1",
+        "-f",
+        "logins.db",
+        "-f",
+        "./logins.db"
+      ],
+      "source": "manual",
+      "fixture": "logins"
     }
   ]
 }

@@ -1,7 +1,8 @@
 //! A reader of the tables of an SQLite 3 database, written from the description of the
 //! file at sqlite.org/fileformat2.html. It never writes, and takes no lock.
 //!
-//! The files are read whole, and read again when another program wrote to them meanwhile.
+//! The files are read whole, and the database twice, and again when another program wrote to
+//! them meanwhile.
 //! A rollback journal has the pages as they were before a transaction that is going on or
 //! that a crash cut short, so its pages go before those of the database. The pages of a
 //! write-ahead log do so up to the last transaction that is complete in it.
@@ -16,7 +17,7 @@ use std::{
     fs::File,
     io::{self, Read},
     path::Path,
-    time::Duration,
+    time::{Duration, SystemTime},
 };
 
 mod schema;
@@ -79,6 +80,14 @@ struct Beside {
     log: Vec<u8>,
 }
 
+/// What tells that another program wrote to a database.
+#[derive(PartialEq)]
+struct Look {
+    start: Vec<u8>,
+    beside: Beside,
+    written: Option<SystemTime>,
+}
+
 fn error(text: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, text)
 }
@@ -136,30 +145,44 @@ impl Beside {
     }
 }
 
+/// Read a database, and what is beside it, at a moment when no transaction is going on that
+/// nothing beside it tells of.
+fn settled(
+    mut look: impl FnMut() -> io::Result<Look>,
+    mut read: impl FnMut() -> io::Result<Vec<u8>>,
+) -> io::Result<(Vec<u8>, Beside)> {
+    for turn in 0..100 {
+        if turn > 0 {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        // A program that writes keeps its journal until its last write to the database, which
+        // then has another number in its header. A log is copied into the database before it
+        // starts anew. One that takes its transaction back leaves the header and the files
+        // beside the database as they were, though, and a page of it can have been read
+        // meanwhile. So the database is read twice, and the look between the two finds the
+        // journal of a transaction that both would see.
+        let before = look()?;
+        let bytes = read()?;
+        if bytes.starts_with(&before.start) && look()? == before && read()? == bytes && look()? == before {
+            return Ok((bytes, before.beside));
+        }
+    }
+    Err(io::Error::new(io::ErrorKind::WouldBlock, "another program is writing to the database"))
+}
+
 impl Database {
     pub fn open(path: &Path) -> io::Result<Self> {
         // The files beside a database are beside the file that a link leads to.
         let path = &path.canonicalize()?;
-        let start = || {
+        let look = || {
+            let file = File::open(path)?;
+            let written = file.metadata()?.modified().ok();
             let mut start = Vec::new();
-            File::open(path)?.take(HEADER as u64).read_to_end(&mut start)?;
-            io::Result::Ok(start)
+            file.take(HEADER as u64).read_to_end(&mut start)?;
+            Ok(Look { start, beside: Beside::read(path)?, written })
         };
-        for turn in 0..100 {
-            if turn > 0 {
-                std::thread::sleep(Duration::from_millis(20));
-            }
-            // A program that writes keeps its journal until its last write to the database,
-            // which then has another number in its header. A log is copied into the database
-            // before it starts anew. So when the start and the files beside the database
-            // stay as they were, so did every page that they do not hold themselves.
-            let (first, before) = (start()?, Beside::read(path)?);
-            let bytes = whole(path)?;
-            if before == Beside::read(path)? && first == start()? && bytes.starts_with(&first) {
-                return Self::new(bytes, &before);
-            }
-        }
-        Err(io::Error::new(io::ErrorKind::WouldBlock, "another program is writing to the database"))
+        let (bytes, beside) = settled(look, || whole(path))?;
+        Self::new(bytes, &beside)
     }
 
     fn new(bytes: Vec<u8>, beside: &Beside) -> io::Result<Self> {

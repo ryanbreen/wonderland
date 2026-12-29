@@ -83,6 +83,11 @@ fn word(data: &[u8], at: usize) -> Option<u16> {
     Some(u16::from_be_bytes(*data.get(at..)?.first_chunk()?))
 }
 
+/// The sequence number of a TCP header.
+pub fn sequence(data: &[u8]) -> Option<u32> {
+    Some(u32::from_be_bytes(*data.get(4..)?.first_chunk()?))
+}
+
 /// The first two numbers of a UDP or TCP header, which are its ports.
 pub fn ports(data: &[u8]) -> Option<(u16, u16)> {
     Some((word(data, 0)?, word(data, 2)?))

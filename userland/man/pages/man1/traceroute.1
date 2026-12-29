@@ -62,7 +62,7 @@ with !F and the size that fits.
 Find the size that fits. The packets start with 65000 bytes, or with
 .IR length ,
 and get smaller as routers refuse them. F= shows a new size at the first packet
-that needed it. This sends one packet at a time.
+that needed it. This sends one packet at a time, whatever \-N says.
 .TP
 .BR \-t ", " \-\-tos " \fInumber\fR"
 The type of service, or for IPv6 the traffic class, from 0 to 255.
@@ -180,6 +180,11 @@ and \-g for IPv6.
 The reference stops waiting after a few times the round trip even if that is a
 few microseconds. This traceroute waits at least 10 milliseconds, so an answer on
 a fast network is not lost while the system is busy.
+.PP
+With \-\-sport, the reference takes an answer that comes after its wait for one to
+the next packet, and shows a wrong router and time. With \-T, this traceroute
+tells the two apart and drops the late one. With \-U it cannot, and does the same
+as the reference.
 .SH EXAMPLE
 Show the way to a host with addresses only.
 .EX

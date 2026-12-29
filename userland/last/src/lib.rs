@@ -93,6 +93,7 @@ pub fn history(bad: bool, version: &str, argv: impl Iterator<Item = OsString>) -
             }
             let mut view = View::new(&p)?;
             let mut out = io::BufWriter::with_capacity(1 << 16, bu_sys::stdout());
+            let mut shown = Ok(());
             for path in files {
                 let done = if !bad && (path == logins::DATABASE || bu_sqlite::is_database(Path::new(path))) {
                     database(path, &p, &mut view, &mut out)
@@ -100,9 +101,13 @@ pub fn history(bad: bool, version: &str, argv: impl Iterator<Item = OsString>) -
                     report(path, &p, bad, &mut view, &mut out)
                 };
                 // What was written stands before the message of an error.
-                out.flush().and(done)?;
+                shown = out.flush().and(done);
+                if shown.is_err() {
+                    break;
+                }
             }
-            Ok(())
+            let closed = view.close(&mut out).and_then(|()| out.flush());
+            shown.and(closed)
         },
     )
 }
@@ -185,6 +190,8 @@ struct View {
     present: Option<i64>,
     /// The names of hosts, for -d.
     names: HashMap<IpAddr, Option<Vec<u8>>>,
+    /// The JSON that was begun, which is one object for all databases.
+    object: Option<logins::Object>,
 }
 impl View {
     fn new(p: &Parsed<'_>) -> io::Result<Self> {
@@ -229,6 +236,7 @@ impl View {
             until,
             present,
             names: HashMap::new(),
+            object: None,
         })
     }
 

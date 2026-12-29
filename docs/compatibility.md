@@ -119,7 +119,7 @@ the one that these cases were run from.
 | [iputils](https://github.com/iputils/iputils/releases) | 20240905 | same | iputils-arping 3:20240905-3, iputils-clockdiff 3:20240905-3, iputils-ping 3:20240905-3, iputils-tracepath 3:20240905-3 | 75 | `arping clockdiff ping ping6 tracepath` |
 | [GNU Inetutils](https://ftp.gnu.org/gnu/inetutils/) | 2.6 | same | inetutils-ftp 2:2.6-3+deb13u3, inetutils-ftpd 2:2.6-3+deb13u3, inetutils-inetd 2:2.6-3+deb13u3, inetutils-syslogd 2:2.6-3+deb13u3, inetutils-telnet 2:2.6-3+deb13u3, inetutils-telnetd 2:2.6-3+deb13u3 | 55 | `ftp ftpd inetd syslogd telnet telnetd` |
 | [traceroute](https://sourceforge.net/projects/traceroute/files/traceroute/) | 2.1.6 | same | traceroute 1:2.1.6-1 | 7 | `traceroute` |
-| [wtmpdb](https://github.com/thkukuk/wtmpdb/releases) | 0.73.0 | same | wtmpdb 0.73.0-3+deb13u1 | 6 | `last` |
+| [wtmpdb](https://github.com/thkukuk/wtmpdb/releases) | 0.73.0 | same | wtmpdb 0.73.0-3+deb13u1 | 8 | `last` |
 | [BIND 9](https://downloads.isc.org/isc/bind9/) | 9.20.30 | same | bind9-dnsutils 1:9.20.30-1~deb13u1, bind9-host 1:9.20.30-1~deb13u1 | 231 | `dig host nslookup` |
 | [whois](https://tracker.debian.org/pkg/whois) | 5.6.3 | same | whois 5.6.3 | 30 | `mkpasswd whois` |
 | [OpenBSD netcat](https://tracker.debian.org/pkg/netcat-openbsd) | 1.229 | same | netcat-openbsd 1.229-1 | 38 | `nc` |
@@ -172,7 +172,7 @@ cases are to be captured again from Debian stable's.
 | `chsh` | shadow-utils 4.17.5 (7), util-linux 2.41.6 (1) | 4.17.5 | Debian's `chsh` has no `-l`, so that case ran util-linux's. |
 | `crond` | cron 3.0pl1 (1) | cronie 1.7.2 | Its case ran `cron`, the daemon of Debian's cron, whose `-L` ours has. Debian 13's `crond` is cronie's, which has no `-L`. |
 | `gawk` | GNU Awk 5.2.1 (378), GNU Awk 5.4.2 (1) | 5.2.1 | Debian's `gawk` has no `--csv`, so that case ran 5.4.2 from Homebrew. |
-| `last` | util-linux 2.38.1 (22), wtmpdb 0.73.0 (6) | 0.73.0 |  |
+| `last` | util-linux 2.38.1 (22), wtmpdb 0.73.0 (8) | 0.73.0 |  |
 | `lsirq` | util-linux 2.42.4 (7), util-linux 2.41.5 (6) | 2.41.5 | Debian 13's `lsirq` has no `-i`, which reads a saved table, so the cases with one ran 2.42.4 from Debian unstable. |
 
 ## Commands that Debian stable does not have

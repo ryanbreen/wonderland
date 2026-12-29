@@ -48,6 +48,14 @@ enum End {
     GoesOn(&'static str),
 }
 
+/// What was written of the JSON.
+#[derive(Default)]
+pub struct Object {
+    entries: usize,
+    /// When the first of the databases begins.
+    start: Option<i64>,
+}
+
 pub struct Shown<'a> {
     pub operands: &'a [&'a OsStr],
     pub limit: i64,
@@ -152,13 +160,14 @@ impl View {
             return Err(io::Error::new(io::ErrorKind::InvalidData, "the database has no table of logins"));
         }
         let name = plain(name);
+        if how.json && self.object.is_none() {
+            write!(out, "{{\n   \"entries\": [")?;
+            self.object = Some(Object::default());
+        }
         if first == i64::MAX {
-            return if how.json { writeln!(out, "{{\n   \"entries\": [\n   ]\n}}") } else { writeln!(out, "{name} has no entries") };
+            return if how.json { Ok(()) } else { writeln!(out, "{name} has no entries") };
         }
         logins.sort_by_key(|login| std::cmp::Reverse(login.start));
-        if how.json {
-            write!(out, "{{\n   \"entries\": [")?;
-        }
         let mut boot = None;
         let mut shown = 0;
         for login in &logins {
@@ -176,10 +185,10 @@ impl View {
             };
             let user = plain(&login.user);
             let tty = if login.boot { "system boot".into() } else { plain(&login.tty) };
-            self.show(out, how, shown == 0, [&user, &tty, &host], &login.service, login.start, end)?;
+            self.show(out, how, [&user, &tty, &host], &login.service, login.start, end)?;
             if login.boot {
                 if let (Some(down), Some(up), true) = (login.end, boot, how.system) {
-                    self.show(out, how, false, ["shutdown", "system down", &host], &login.service, down, End::At(up))?;
+                    self.show(out, how, ["shutdown", "system down", &host], &login.service, down, End::At(up))?;
                 }
                 boot = Some(login.start);
             }
@@ -189,27 +198,39 @@ impl View {
                 break;
             }
         }
-        let form = if self.form == Form::Short && !self.chosen { Form::Full } else { self.form };
-        let first = form.date(&self.zone, first, "%a %b %e %H:%M");
-        if how.json {
-            writeln!(out, "\n   ]{}", if first.is_empty() { "" } else { "," })?;
-            if !first.is_empty() {
-                writeln!(out, "   \"start\": {}", quoted(&first))?;
-            }
-            return writeln!(out, "}}");
+        if let Some(object) = &mut self.object {
+            object.start = Some(object.start.map_or(first, |start| start.min(first)));
+            return Ok(());
         }
+        let first = self.begins(first);
         if first.is_empty() {
             return Ok(());
         }
         writeln!(out, "\n{name} begins {first}")
     }
 
-    #[allow(clippy::too_many_arguments)]
+    /// When a database begins, in the form of the last line.
+    fn begins(&self, first: i64) -> String {
+        let form = if self.form == Form::Short && !self.chosen { Form::Full } else { self.form };
+        form.date(&self.zone, first, "%a %b %e %H:%M")
+    }
+
+    /// End the JSON, if any was begun.
+    pub fn close(&mut self, out: &mut impl Write) -> io::Result<()> {
+        let Some(object) = self.object.take() else {
+            return Ok(());
+        };
+        let start = object.start.map(|first| self.begins(first)).filter(|start| !start.is_empty());
+        match start {
+            Some(start) => writeln!(out, "\n   ],\n   \"start\": {}\n}}", quoted(&start)),
+            None => writeln!(out, "\n   ]\n}}"),
+        }
+    }
+
     fn show(
-        &self,
+        &mut self,
         out: &mut impl Write,
         how: &Shown<'_>,
-        is_first: bool,
         [user, tty, host]: [&str; 3],
         service: &[u8],
         start: i64,
@@ -243,7 +264,9 @@ impl View {
                 fields.push(("length", &length));
             }
             let fields: Vec<_> = fields.iter().map(|(name, value)| format!("\"{name}\": {}", quoted(value))).collect();
-            let comma = if is_first { "" } else { "," };
+            let object = self.object.get_or_insert_default();
+            let comma = if object.entries == 0 { "" } else { "," };
+            object.entries += 1;
             return write!(out, "{comma}\n     {{ {}\n     }}", fields.join(",\n       "));
         }
         let mut line = String::new();

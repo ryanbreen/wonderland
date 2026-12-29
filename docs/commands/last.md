@@ -4,7 +4,7 @@
 
 List past sessions.
 
-Compared with **util-linux 2.38.1** in 22 and with **wtmpdb 0.73.0** in 6 of its [28 test cases](../../userland/last/suite).
+Compared with **util-linux 2.38.1** in 22 and with **wtmpdb 0.73.0** in 6 of its [30 test cases](../../userland/last/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
@@ -37,7 +37,7 @@ A record of `/var/log/wtmp` that is cut off at the end of the file is passed ove
   Stop after N matching rows. 0 and a number below it show all.
 
 - **`-f FILE`**, **`--file FILE`**\
-  Read this database or log. The start of the file tells which of the two it is. Repeat to read several.
+  Read this database or log. The start of the file tells which of the two it is. Repeat to read several. wtmpdb reads only the last one named.
 
 - **`-s TIME`**, **`--since TIME`**\
   Show only the sessions that started at this time or later.
@@ -76,7 +76,7 @@ A record of `/var/log/wtmp` that is cut off at the end of the file is passed ove
   Show the service that began each session, such as sshd or login. Only a database has it.
 
 - **`-j`**, **`--json`**\
-  Print the sessions of a database as JSON: a list named entries, whose members have user, tty, hostname, login, logout, and length, and the start of the database. `-S` adds service, and `-R` leaves hostname out.
+  Print the sessions of a database as JSON: a list named entries, whose members have user, tty, hostname, login, logout, and length, and the start of the database. Several databases give one list, in the order of their `-f`, and the start of the earliest. `-S` adds service, and `-R` leaves hostname out.
 
 ## Limits
 
@@ -111,7 +111,7 @@ A date can have a year of two digits, and a day of the week in front that has to
 
 ## States
 
-In a database, a session or a boot without an end goes on, unless a later boot is among the rows that are shown: then it says crash.
+In a database, a session or a boot without an end goes on, unless a later boot is among the rows that are shown: then it says crash. `-p` takes such a session for one that went on after the crash as well, as wtmpdb does: no record says when it ended.
 
 In `/var/log/wtmp`, still logged in means that the process of the session is there, and on Linux that its login user is the one of the record. Without that user, which a system or a container may not keep, the session counts as gone.
 
@@ -119,7 +119,7 @@ still running stands for a boot or a run level that nothing in the log ended. A 
 
 ## Database
 
-last only reads the database, and never locks it. While another program writes to it, last shows what was there before, and a write-ahead log counts up to its last complete transaction. When programs write to it without a pause for two seconds, last says so and stops. A database larger than 1 GiB is refused.
+last only reads the database, and never locks it. While another program writes to it, last shows what was there before, and a write-ahead log counts up to its last complete transaction. It reads the database twice, so that a transaction that is taken back meanwhile does not show. When programs write to it without a pause for two seconds, last says so and stops. A database larger than 1 GiB is refused.
 
 ## Where it works
 

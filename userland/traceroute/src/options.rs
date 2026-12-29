@@ -258,7 +258,7 @@ pub fn parse(args: &[OsString]) -> Result<Request, OsString> {
             "n" => o.names = false,
             "as-path-lookups" => o.systems = true,
             "dont-fragment" => o.whole = true,
-            "mtu" => (o.mtu, o.whole, o.window) = (true, true, 1),
+            "mtu" => (o.mtu, o.whole) = (true, true),
             "back" => o.back = true,
             "gateway" => o.gateways.extend(listed(value)),
             "interface" => o.interface = Some(value.into()),
@@ -282,6 +282,10 @@ pub fn parse(args: &[OsString]) -> Result<Request, OsString> {
                 return Err(format!("option {option} is not supported").into());
             }
         }
+    }
+    if o.mtu {
+        // One size at a time, whatever -N says.
+        o.window = 1;
     }
     if o.first > o.last {
         return Err("first hop out of range".into());
@@ -346,14 +350,8 @@ pub fn address(host: &OsStr, family: Family) -> Result<std::net::SocketAddr, OsS
         }
         return Ok((IpAddr::from(ip), 0).into());
     }
-    let found = bu_inet::endpoints_of(bytes, 0, Family::Any)
-        .map_err(|error| fail(bu_inet::lookup_reason(&error)))?;
-    let literal = bu_inet::numeric(bytes, 0).is_some();
-    found.into_iter().find(|address| family.has(address)).ok_or_else(|| {
-        fail(if literal {
-            "Address family for hostname not supported"
-        } else {
-            "Name or service not known"
-        })
-    })
+    // The hosts file can have an address of one kind, and the name servers one of the other.
+    let found = bu_inet::endpoints_of(bytes, 0, family);
+    let found = found.map_err(|error| fail(bu_inet::lookup_reason(&error)))?;
+    found.into_iter().next().ok_or_else(|| fail(bu_inet::NO_HOST))
 }

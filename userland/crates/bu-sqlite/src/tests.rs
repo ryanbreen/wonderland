@@ -50,6 +50,21 @@ fn an_open_transaction_is_not_read() {
     assert!(bare.is_err() || bare.is_ok_and(|bare| bare != rows));
 }
 
+/// A transaction that is taken back leaves no other trace than the pages that were read.
+#[test]
+fn a_page_that_was_taken_back_is_not_read() {
+    let look = || Ok(Look { start: b"SQL".into(), beside: beside(b"", b""), written: None });
+    let mut reads = [&b"SQL open"[..], b"SQL done", b"SQL done", b"SQL done"].into_iter();
+    let (bytes, _) = settled(look, || Ok(reads.next().unwrap().into())).unwrap();
+    assert_eq!(bytes, b"SQL done");
+    // Both reads see it, and the look between them its journal.
+    let mut journals = [&b""[..], b"pages", b"", b"", b"", b""].into_iter();
+    let look = || Ok(Look { start: b"SQL".into(), beside: beside(journals.next().unwrap(), b""), written: None });
+    let mut reads = [&b"SQL open"[..], b"SQL done", b"SQL done"].into_iter();
+    let (bytes, _) = settled(look, || Ok(reads.next().unwrap().into())).unwrap();
+    assert_eq!(bytes, b"SQL done");
+}
+
 #[test]
 fn a_log_counts_up_to_its_last_whole_transaction() {
     let (base, log) = (data("log.db"), data("log.db-wal"));

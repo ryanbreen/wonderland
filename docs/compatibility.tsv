@@ -239,7 +239,7 @@ kill	procps	4.0.4	procps 2:4.0.4-9	16	https://gitlab.com/procps-ng/procps/-/tags
 killall	psmisc	23.7	psmisc 23.7-2	13	https://gitlab.com/psmisc/psmisc/-/tags	unknown	0	none	23.7	psmisc 23.7-2	same
 killall5	sysvinit	3.14	sysvinit-utils 3.14-4	1	https://github.com/slicer69/sysvinit/releases	unknown	0	none	3.14	sysvinit-utils 3.14-4	same
 klogd	sysklogd	1.5.1	sysklogd 1.5.1-r5	2	https://github.com/troglobit/sysklogd/releases	own	0	none	none	none	no package
-last	util-linux; wtmpdb	2.38.1; 0.73.0	util-linux 2.38.1-5+deb12u4; wtmpdb 0.73.0-3+deb13u1	22; 6	https://www.kernel.org/pub/linux/utils/util-linux/; https://github.com/thkukuk/wtmpdb/releases	unknown	0	none	0.73.0	wtmpdb 0.73.0-3+deb13u1	other
+last	util-linux; wtmpdb	2.38.1; 0.73.0	util-linux 2.38.1-5+deb12u4; wtmpdb 0.73.0-3+deb13u1	22; 8	https://www.kernel.org/pub/linux/utils/util-linux/; https://github.com/thkukuk/wtmpdb/releases	unknown	0	none	0.73.0	wtmpdb 0.73.0-3+deb13u1	other
 lastb	util-linux	2.38.1	util-linux 2.38.1-5+deb12u4	9	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	none	none	no package
 lastcomm	GNU Accounting Utilities	6.6.4	acct 6.6.4-8	27	https://ftp.gnu.org/gnu/acct/	unknown	0	none	6.6.4	acct 6.6.4-8	same
 lastlog	shadow-utils	4.13.1	login 1:4.13.1+dfsg1-0+deb12u1	6	https://github.com/shadow-maint/shadow/releases	unknown	0	none	none	none	no package

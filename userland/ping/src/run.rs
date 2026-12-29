@@ -142,19 +142,23 @@ pub fn resolve(host: &OsStr, family: Family) -> Result<Target, Stop> {
     }
     let (canonical, addresses) = bu_inet::named_endpoints(bytes, 0, Family::Any)
         .map_err(|error| fail(bu_inet::lookup_reason(&error)))?;
-    let (at, address) = addresses
-        .iter()
-        .enumerate()
-        .find(|(_, address)| family.has(address))
-        .ok_or_else(wrong_family)?;
+    let first = addresses.first().copied();
+    let address = match addresses.into_iter().find(|address| family.has(address)) {
+        Some(address) => address,
+        // The hosts file has the other kind only, and the name servers can have this one.
+        None => bu_inet::endpoints_of(bytes, 0, family)
+            .ok()
+            .and_then(|found| found.into_iter().next())
+            .ok_or_else(wrong_family)?,
+    };
     // The canonical name belongs to the first address, and only IPv4 shows it.
-    let name = if at == 0 && address.is_ipv4() {
+    let name = if first == Some(address) && address.is_ipv4() {
         canonical
     } else {
         bytes.to_vec()
     };
     Ok(Target {
-        address: *address,
+        address,
         name,
         numeric: false,
     })

@@ -47,6 +47,8 @@ pub struct Answer {
 enum State {
     #[default]
     Under,
+    /// Too big for a link. It goes out once more, with the size that fits, when its turn comes.
+    Again,
     Answered(Answer),
     Lost,
 }
@@ -343,7 +345,7 @@ impl<'a> Trace<'a> {
         while head < end {
             while let Some(probe) = self.probes.get(head) {
                 let answer = match &probe.state {
-                    State::Under => break,
+                    State::Under | State::Again => break,
                     State::Answered(answer) => Some(answer),
                     State::Lost => None,
                 };
@@ -363,16 +365,16 @@ impl<'a> Trace<'a> {
             }
             let under = |probe: &&Probe| matches!(probe.state, State::Under);
             let mut count = self.probes[head.min(self.probes.len())..].iter().filter(under).count();
-            while count < o.window && self.probes.len() < end && Instant::now() >= pause {
-                self.send(self.probes.len())?;
+            while count < o.window && self.next() < end && Instant::now() >= pause {
+                self.send(self.next())?;
                 pause = Instant::now() + o.pause;
                 count += 1;
                 // An answer that is there already ends the trace before many probes are out.
-                if self.probes.len() % o.queries == 0 {
+                if self.next() % o.queries == 0 {
                     break;
                 }
             }
-            let full = count >= o.window || self.probes.len() >= end;
+            let full = count >= o.window || self.next() >= end;
             let limit = self.limit(head, &limits);
             let until = match limit {
                 Some(limit) if full => limit,
@@ -391,6 +393,12 @@ impl<'a> Trace<'a> {
         Ok(())
     }
 
+    /// The number of the probe to send next.
+    fn next(&self) -> usize {
+        let again = self.probes.iter().position(|probe| matches!(probe.state, State::Again));
+        again.unwrap_or(self.probes.len())
+    }
+
     fn times(&self) -> Vec<Option<Duration>> {
         let time = |probe: &Probe| match &probe.state {
             State::Answered(answer) => Some(answer.time),
@@ -399,9 +407,9 @@ impl<'a> Trace<'a> {
         self.probes.iter().map(time).collect()
     }
 
-    /// When the probe that is printed next is lost.
+    /// When the probe that is printed next is lost, if it is on the way.
     fn limit(&self, head: usize, limits: &Limits) -> Option<Instant> {
-        let probe = self.probes.get(head)?;
+        let probe = self.probes.get(head).filter(|probe| !matches!(probe.state, State::Again))?;
         Some(probe.at + limits.next(head, &self.times()))
     }
 
@@ -551,7 +559,7 @@ impl<'a> Trace<'a> {
         }
         self.buffer = buffer;
         for (at, message) in found {
-            self.answer(at, message)?;
+            self.answer(at, message);
         }
         Ok(())
     }
@@ -560,17 +568,18 @@ impl<'a> Trace<'a> {
     fn shared_answers(&self, socket: &Socket, data: &mut [u8], found: &mut Vec<(usize, Message)>) {
         let six = self.target.is_ipv6();
         let method = self.o.method;
-        // What an error quotes, from the header after IP's on.
+        // The probe that an error quotes, from the header after IP's on.
         let asked = |data: &[u8]| match method {
-            Method::Icmp => packets::echoed(data, six, false),
-            _ => packets::ports(data),
+            Method::Icmp => self.find(packets::echoed(data, six, false)?),
+            Method::Tcp if self.o.from_port != 0 => {
+                self.segment(packets::ports(data)?, packets::sequence(data)?)
+            }
+            _ => self.find(packets::ports(data)?),
         };
         while let Ok(Some(message)) = socket.error(data) {
             let quote = &data[..message.size];
             let whole = quote.get(usize::from(quote.first().map_or(0, |b| b & 15)) * 4..);
-            let at = asked(quote)
-                .and_then(|key| self.find(key))
-                .or_else(|| whole.and_then(asked).and_then(|key| self.find(key)));
+            let at = asked(quote).or_else(|| whole.and_then(asked));
             found.extend(at.map(|at| (at, message)));
         }
         // Other programs' answers come to a raw socket too, so there is an end to them.
@@ -585,10 +594,8 @@ impl<'a> Trace<'a> {
             let from_host = message.from.is_some_and(|from| from.ip() == self.target.ip());
             let answered = match method {
                 Method::Icmp => packets::echoed(data, six, true).and_then(|key| self.find(key)),
-                Method::Tcp => packets::acknowledged(data).and_then(|(key, sequence)| {
-                    let at = sequence.wrapping_sub(self.sequence) as usize;
-                    self.find(key).filter(|found| *found == at || self.o.from_port != 0)
-                }),
+                Method::Tcp => packets::acknowledged(data)
+                    .and_then(|(key, sequence)| self.segment(key, sequence)),
                 _ => None,
             };
             if let Some(at) = answered.filter(|_| from_host) {
@@ -606,7 +613,7 @@ impl<'a> Trace<'a> {
                 _ => protocol == 17,
             };
             if is_error && own && error.target == self.target.ip() {
-                if let Some(at) = asked(quote).and_then(|key| self.find(key)) {
+                if let Some(at) = asked(quote) {
                     message.trouble = Some(error);
                     found.push((at, message));
                 }
@@ -621,11 +628,19 @@ impl<'a> Trace<'a> {
             .rposition(|probe| probe.key == key && matches!(probe.state, State::Under))
     }
 
-    fn answer(&mut self, at: usize, message: Message) -> Result<(), Stop> {
+    /// The TCP probe on the way with this sequence number. With --sport the ports of all are the
+    /// same, and an answer that is late must not count for the next one.
+    fn segment(&self, key: (u16, u16), sequence: u32) -> Option<usize> {
+        let at = sequence.wrapping_sub(self.sequence) as usize;
+        let probe = self.probes.get(at)?;
+        (probe.key == key && matches!(probe.state, State::Under)).then_some(at)
+    }
+
+    fn answer(&mut self, at: usize, message: Message) {
         let six = self.target.is_ipv6();
-        let probe = &self.probes[at];
+        let probe = &mut self.probes[at];
         if !matches!(probe.state, State::Under) {
-            return Ok(());
+            return;
         }
         let time = probe.sent.elapsed(message.time);
         let (mut end, mut mark) = (true, String::new());
@@ -633,12 +648,13 @@ impl<'a> Trace<'a> {
             let size = packets::too_big(six, error).filter(|_| self.o.mtu);
             if let Some(size) = size.filter(|size| (self.before + 8..self.size).contains(size)) {
                 self.size = size;
-                self.probes[at].fits = Some(size);
-                return self.send(at);
+                // Its socket goes now, because the next one can need the same port.
+                (probe.state, probe.socket, probe.fits) = (State::Again, None, Some(size));
+                return;
             }
             (end, mark) = packets::meaning(six, error);
         } else if message.from.is_none() {
-            return Ok(());
+            return;
         }
         if let Some(left) = message.hops.filter(|_| self.o.back) {
             let back = packets::hops_back(left);
@@ -650,9 +666,7 @@ impl<'a> Trace<'a> {
             mark = format!(" F={size}{mark}");
         }
         let from = message.from.map(|from| from.ip());
-        let probe = &mut self.probes[at];
         probe.state = State::Answered(Answer { from, time, end, mark });
         (probe.socket, probe._port) = (None, None);
-        Ok(())
     }
 }

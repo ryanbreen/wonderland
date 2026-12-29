@@ -26,3 +26,5 @@ database-hosts	sha256:bc64f5540abbbd97c32a07e4c513ce3bc6ec7bda6a818629c44e41b823
 database-names	sha256:bc64f5540abbbd97c32a07e4c513ce3bc6ec7bda6a818629c44e41b823db1935 last	wtmpdb 0.73.0-3+deb13u1
 database-until	sha256:bc64f5540abbbd97c32a07e4c513ce3bc6ec7bda6a818629c44e41b823db1935 last	wtmpdb 0.73.0-3+deb13u1
 database-times	sha256:bc64f5540abbbd97c32a07e4c513ce3bc6ec7bda6a818629c44e41b823db1935 last	wtmpdb 0.73.0-3+deb13u1
+database-crash	sha256:bc64f5540abbbd97c32a07e4c513ce3bc6ec7bda6a818629c44e41b823db1935 last	wtmpdb 0.73.0-3+deb13u1
+database-json	sha256:bc64f5540abbbd97c32a07e4c513ce3bc6ec7bda6a818629c44e41b823db1935 last manual: last -j -n 1 -f logins.db -f ./logins.db; wtmpdb reads only the last file named, and this last gives the entries of both, each as wtmpdb writes it, in one object	wtmpdb 0.73.0-3+deb13u1

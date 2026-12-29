@@ -356,6 +356,7 @@ fn loopback_answers_and_a_changed_payload_is_noticed() {
             options: Vec::new(),
             time: None,
             trouble: None,
+            local: None,
         };
         let from = SocketAddr::new(ip, 0);
         run.reply(&message, from).unwrap();
