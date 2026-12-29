@@ -1,0 +1,5 @@
+    1  23:29:28.883443 IP 127.0.0.1.57974 > 127.0.0.1.8080: Flags [S], seq 3383739594, win 65495, options [mss 65495,sackOK,TS val 559370597 ecr 0,nop,wscale 10], length 0
+    2  23:29:28.883468 IP 127.0.0.1.8080 > 127.0.0.1.57974: Flags [S.], seq 2630625193, ack 3383739595, win 65483, options [mss 65495,sackOK,TS val 4165231780 ecr 559370597,nop,wscale 10], length 0
+    3  23:29:28.883477 IP 127.0.0.1.57974 > 127.0.0.1.8080: Flags [.], ack 1, win 64, options [nop,nop,TS val 559370597 ecr 4165231780], length 0
+    4  23:29:28.883539 IP 127.0.0.1.57974 > 127.0.0.1.8080: Flags [P.], seq 1:17, ack 1, win 64, options [nop,nop,TS val 559370597 ecr 4165231780], length 16: HTTP: GET / HTTP/1.1
+    5  23:29:28.883543 IP 127.0.0.1.8080 > 127.0.0.1.57974: Flags [.], ack 17, win 64, options [nop,nop,TS val 4165231780 ecr 559370597], length 0

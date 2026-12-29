@@ -320,6 +320,56 @@ pub fn network_interfaces() -> io::Result<Vec<NetworkInterface>> {
     Ok(found)
 }
 
+/// Whether something is at the other end of an interface, if it can tell: SIOCGIFMEDIA.
+#[cfg(any(target_os = "macos", target_os = "freebsd"))]
+fn is_connected(socket: &std::os::fd::OwnedFd, name: &[u8]) -> Option<bool> {
+    use std::os::fd::AsRawFd;
+    // struct ifmediareq: the name, and then as words what is set, a mask, and the state. A
+    // count of 0 asks for no list.
+    const SIZE: usize = if cfg!(target_os = "macos") { 44 } else { 48 };
+    const SIOCGIFMEDIA: usize = 0xc000_6938 | SIZE << 16;
+    const KNOWN: u32 = 1;
+    const ACTIVE: u32 = 2;
+    // SAFETY: the signature is that of ioctl(2).
+    unsafe extern "C" {
+        fn ioctl(fd: i32, request: std::ffi::c_ulong, ...) -> i32;
+    }
+    let mut record = [0u64; 6];
+    let mut bytes = [0u8; 48];
+    bytes[..15].get_mut(..name.len())?.copy_from_slice(name);
+    for (word, part) in record.iter_mut().zip(bytes.chunks_exact(8)) {
+        *word = u64::from_ne_bytes(*part.first_chunk()?);
+    }
+    // SAFETY: the request says how many bytes the kernel reads and writes, which the live and
+    // aligned record has, and there is no address in it.
+    let done = unsafe { ioctl(socket.as_raw_fd(), SIOCGIFMEDIA as _, record.as_mut_ptr()) };
+    let state = record[3] as u32;
+    (done != -1 && state & KNOWN != 0).then_some(state & ACTIVE != 0)
+}
+
+/// The name of each interface with its flags, and whether something is at its other end, in the
+/// host's order.
+#[cfg(any(target_os = "macos", target_os = "freebsd"))]
+pub fn interface_flags() -> io::Result<Vec<(Vec<u8>, u32, Option<bool>)>> {
+    const AF_INET: i32 = 2;
+    const SOCK_DGRAM: i32 = 2;
+    let socket = crate::numbers::open_socket(AF_INET, SOCK_DGRAM, 0)?;
+    let mut head = ptr::null_mut();
+    // SAFETY: getifaddrs(3) writes one pointer to head.
+    checked(unsafe { getifaddrs(&mut head) })?;
+    let list = Interfaces(head);
+    let mut found: Vec<(Vec<u8>, u32, Option<bool>)> = Vec::new();
+    for entry in list.iter() {
+        // SAFETY: getifaddrs(3) names each entry with a terminated string, live while list
+        // is.
+        let name = unsafe { CStr::from_ptr(entry.name) }.to_bytes();
+        if found.iter().all(|(known, ..)| known != name) {
+            found.push((name.to_vec(), entry.flags, is_connected(&socket, name)));
+        }
+    }
+    Ok(found)
+}
+
 /// What an interface has moved since it came up.
 #[cfg(target_os = "freebsd")]
 pub struct Traffic {

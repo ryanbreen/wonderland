@@ -1,0 +1,1 @@
+{prog}: --print can not be used with '-w -': both write to standard output

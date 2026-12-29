@@ -1,0 +1,22 @@
+23:29:29.813462 IP (tos 0x0, ttl 64, id 13331, offset 0, flags [DF], proto ICMP (1), length 84)
+    127.0.0.1 > 127.0.0.1: ICMP echo request, id 27, seq 0, length 64
+23:29:29.813475 IP (tos 0x0, ttl 64, id 13332, offset 0, flags [none], proto ICMP (1), length 84)
+    127.0.0.1 > 127.0.0.1: ICMP echo reply, id 27, seq 0, length 64
+23:29:30.819276 IP (tos 0x0, ttl 64, id 13335, offset 0, flags [DF], proto ICMP (1), length 84)
+    127.0.0.1 > 127.0.0.1: ICMP echo request, id 27, seq 1, length 64
+23:29:30.819291 IP (tos 0x0, ttl 64, id 13336, offset 0, flags [none], proto ICMP (1), length 84)
+    127.0.0.1 > 127.0.0.1: ICMP echo reply, id 27, seq 1, length 64
+23:29:31.831238 IP (tos 0xc0, ttl 64, id 14321, offset 0, flags [none], proto ICMP (1), length 89)
+    127.0.0.1 > 127.0.0.1: ICMP 127.0.0.1 udp port 53 unreachable, length 69
+	IP (tos 0x0, ttl 64, id 27872, offset 0, flags [DF], proto UDP (17), length 61)
+    127.0.0.1.59796 > 127.0.0.1.53: 4660+ A? www.example.com. (33)
+23:29:31.831246 IP (tos 0xc0, ttl 64, id 14322, offset 0, flags [none], proto ICMP (1), length 97)
+    127.0.0.1 > 127.0.0.1: ICMP 127.0.0.1 udp port 514 unreachable, length 77
+	IP (tos 0x0, ttl 64, id 27873, offset 0, flags [DF], proto UDP (17), length 69)
+    127.0.0.1.59796 > 127.0.0.1.514: SYSLOG, length: 41
+	Facility auth (4), Severity critical (2)
+	Msg: Oct 11 22:14:15 host su: failed for x
+23:29:31.831252 IP (tos 0xc0, ttl 64, id 14323, offset 0, flags [none], proto ICMP (1), length 576)
+    127.0.0.1 > 127.0.0.1: ICMP 127.0.0.1 udp port 6789 unreachable, length 556
+	IP (tos 0x0, ttl 64, id 27874, offset 0, flags [DF], proto UDP (17), length 3028)
+    127.0.0.1.59796 > 127.0.0.1.6789: UDP, length 3000
