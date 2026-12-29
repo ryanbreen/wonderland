@@ -2,7 +2,7 @@
 #![forbid(unsafe_code)]
 mod lists;
 mod switch;
-use bu_inet::{stub, Family, Resolver};
+use bu_inet::{stub, Family, Machine, Resolver};
 use bu_opt::{Arg::*, Spec};
 use bu_sys::helper::{ASKED, NOT_OURS};
 use lists::Alias;
@@ -11,7 +11,7 @@ use std::{
     cell::OnceCell,
     ffi::OsString,
     io::{self, Write},
-    net::{IpAddr, Ipv4Addr, Ipv6Addr},
+    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
     os::unix::ffi::OsStrExt,
     process::ExitCode,
 };
@@ -303,6 +303,25 @@ fn dns_host(
         None => Answer::Absent,
     })
 }
+/// What this machine says about itself.
+fn machine_host(key: &[u8], family: Family, out: &mut impl Write) -> io::Result<bool> {
+    let machine = Machine::here();
+    if let Some(ip) = bu_inet::parse_ip(key) {
+        let Some((names, all)) = machine.at(ip) else { return Ok(false) };
+        for ip in all {
+            print_host(ip, &names, out)?;
+        }
+        return Ok(true);
+    }
+    let Some((name, found)) = machine.named(key, family) else { return Ok(false) };
+    for ip in found.iter().map(SocketAddr::ip) {
+        // The address that stands for a machine without one is also that of localhost.
+        let is_shared = ip == Ipv6Addr::LOCALHOST && name != b"localhost";
+        let names = [&name[..], b"localhost"];
+        print_host(ip, &names[..1 + usize::from(is_shared)], out)?;
+    }
+    Ok(true)
+}
 /// The first name that a name server has for an address. One that cannot tell
 /// passes the question on.
 fn name_of(ip: IpAddr, rules: &Resolver) -> Option<Vec<u8>> {
@@ -344,6 +363,11 @@ impl Hosts<'_> {
             (IpAddr::V6(ip), Family::V4) => ip.to_ipv4_mapped().map(IpAddr::V4),
             (ip, _) => Some(ip),
         };
+        // As in the original, only a question for both kinds tells the interface.
+        let zoned = |own: SocketAddr| match own {
+            SocketAddr::V6(_) if self.family == Family::Any => Some(own),
+            own => fits(own.ip()).map(|ip| (ip, 0).into()),
+        };
         let own = match bu_inet::numeric(key, 0) {
             Some(std::net::SocketAddr::V6(own)) => Some(((*own.ip()).into(), own.scope_id())),
             Some(own) => Some((own.ip(), 0)),
@@ -361,19 +385,22 @@ impl Hosts<'_> {
             Family::V6 => self.named(&spelled, Family::V4),
             _ => None,
         })?;
-        let found = stub::order(found.into_iter().filter_map(fits).collect());
+        let found = stub::order_zoned(found.into_iter().filter_map(zoned).collect());
         let name = if name == spelled { key.to_vec() } else { name };
-        Some((name, found.into_iter().map(|ip| (ip, 0)).collect()))
+        let zone = |own: &SocketAddr| if let SocketAddr::V6(own) = own { own.scope_id() } else { 0 };
+        Some((name, found.iter().map(|own| (own.ip(), zone(own))).collect()))
     }
-    fn named(&self, key: &[u8], family: Family) -> Option<(Vec<u8>, Vec<IpAddr>)> {
+    fn named(&self, key: &[u8], family: Family) -> Option<stub::Named> {
+        let bare = |found: Vec<IpAddr>| found.into_iter().map(|ip| (ip, 0).into()).collect();
         switch::ask(&self.place.rules, None, |source| match (source, &self.place.data) {
             (Source::Dns, _) => {
                 let found = stub::find(key, self.place.servers(), family);
-                told(found.map(|host| (host.name, host.addresses)))
+                told(found.map(|host| (host.name, bare(host.addresses))))
             }
+            (Source::Machine, _) => Machine::here().named(key, family).map_or(Answer::Absent, Answer::Found),
             (_, None) => Answer::Away,
             (_, Some(data)) => match Self::listed(data, key, family) {
-                Some(found) => Answer::Found(found),
+                Some((name, found)) => Answer::Found((name, bare(found))),
                 None => Answer::Absent,
             },
         })
@@ -576,7 +603,7 @@ fn list(place: &Place, db: &str, out: &mut impl Write) -> io::Result<()> {
                     print_record(db, line, None, out)?;
                 }
             }
-            Source::Dns | Source::Other => (),
+            Source::Dns | Source::Machine | Source::Other => (),
             _ if db.contains("hosts") => {
                 all_hosts(place.data.as_deref().unwrap_or_default(), out)?;
             }
@@ -603,6 +630,7 @@ fn entry(place: &Place, db: &str, source: Source, key: &[u8], family: Family) ->
         (Source::Dns, _) => {
             return dns_host(key, place.servers(), family, &mut text)?.map(|()| Ok(text));
         }
+        (Source::Machine, _) => machine_host(key, family, &mut text)?,
         (Source::Directory, _) => {
             let found = directory(db, Some(key));
             print_record(db, found.strip_suffix(b"\n").unwrap_or(&found), None, &mut text)?

@@ -402,7 +402,7 @@ either, it isn't here.
 | [`traceroute`](docs/commands/traceroute.md) | ICMP extensions such as MPLS (`-e`), flow labels, DCCP, UDP-Lite, and source routes for IPv6. |
 | **Accounts** | |
 | [`sudo`](docs/commands/sudo.md), [`su`](docs/commands/su.md), [`login`](docs/commands/login.md), [`passwd`](docs/commands/passwd.md) | PAM. The yescrypt hashes that Debian makes need [another program](#passwords-of-debian). |
-| [`getent`](docs/commands/getent.md) | The networks that name servers have. On Linux the `getent` of the system has to answer for the sources of `/etc/nsswitch.conf` other than `files`, `dns`, and `compat`. If ours takes its place, accounts on a directory server come only through `systemd-userdbd`. |
+| [`getent`](docs/commands/getent.md) | The networks that name servers have, and the names `_gateway` and `_outbound`. On Linux the `getent` of the system has to answer for the sources of `/etc/nsswitch.conf` other than `files`, `dns`, `myhostname`, and `compat`. If ours takes its place, accounts on a directory server come only through `systemd-userdbd`. |
 | **Disks and file systems** | |
 | [`e2fsck`](docs/commands/e2fsck.md), [`debugfs`](docs/commands/debugfs.md), [`resize2fs`](docs/commands/resize2fs.md) | Volumes with encryption, case-insensitive names, and some other features, though `mke2fs` makes most of them. `e2fsck` refuses these, `debugfs` only reads them, and `resize2fs` can only make a mounted one larger, also one with quotas. `e2fsck` takes away a damaged index of a directory, and does not rebuild it. |
 | [`mke2fs`](docs/commands/mke2fs.md) | Clusters (`bigalloc`), inline data, and journals on another device. |
@@ -678,13 +678,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 16,261 cases. bcapture records the 14,967 marked
-`"source":"gnu"`, and the 1,294 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 15,609 rows, for 596 commands: 15,467 name a pinned reference
-program (557 of them with a `manual:` note, for a case bcapture did not record), 116
+The suites' manifests hold 16,349 cases. bcapture records the 15,053 marked
+`"source":"gnu"`, and the 1,296 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 15,698 rows, for 597 commands: 15,556 name a pinned reference
+program (560 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 688 of 16,261
-cases have no ORACLE row (688 of the 1,294 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 687 of 16,349
+cases have no ORACLE row (687 of the 1,296 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

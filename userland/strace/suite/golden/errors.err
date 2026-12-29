@@ -1,0 +1,5 @@
+openat(AT_FDCWD, "nosuch", O_RDONLY)    = -1 ENOENT (No such file or directory)
+read(99, 0x700000000010, 8)             = -1 EBADF (Bad file descriptor)
+mkdirat(AT_FDCWD, "directory", 0755)    = -1 EEXIST (File exists)
+close(99)                               = -1 EBADF (Bad file descriptor)
++++ exited with 0 +++

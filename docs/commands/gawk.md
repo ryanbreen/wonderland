@@ -4,7 +4,7 @@
 
 Apply pattern and action rules to input fields.
 
-Compared with **GNU Awk 5.2.1** in 376 and with **GNU Awk 5.4.2** in 1 of its [377 test cases](../../userland/gawk/suite).
+Compared with **GNU Awk 5.2.1** in 378 and with **GNU Awk 5.4.2** in 1 of its [379 test cases](../../userland/gawk/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

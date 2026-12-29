@@ -1,0 +1,2 @@
+execve("nosuch", ["nosuch", "-l"], 0x700000000060 /* 1 var */) = -1 ENOENT (No such file or directory)
++++ exited with 0 +++

@@ -4,7 +4,7 @@
 
 List block devices.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in 98 of its [105 test cases](../../userland/lsblk/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in 99 of its [106 test cases](../../userland/lsblk/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 

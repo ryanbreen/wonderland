@@ -1,0 +1,2 @@
+{prog}: unknown column name: 'nosuch'
+Try '{prog} -h' for more information.

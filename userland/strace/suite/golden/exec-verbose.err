@@ -1,0 +1,2 @@
+execve("nosuch", ["nosuch", "-l"], ["A=1", "B=2"]) = -1 ENOENT (No such file or directory)
++++ exited with 0 +++

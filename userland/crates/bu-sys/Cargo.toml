@@ -30,6 +30,10 @@ libbreenix.workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 bu-json = { path = "../bu-json" }
 
+# The names of system calls, for examples/calls.rs.
+[dev-dependencies]
+bu-calls = { path = "../bu-calls" }
+
 # The one package that may hold unsafe code. It repeats the workspace lints
 # without unsafe_code, which Cargo cannot override in part.
 [lints.rust]

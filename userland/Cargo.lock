@@ -423,6 +423,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-calls"
+version = "0.1.0"
+
+[[package]]
 name = "bu-case"
 version = "0.1.0"
 dependencies = [
@@ -1262,6 +1266,7 @@ name = "bu-sys"
 version = "0.1.0"
 dependencies = [
  "bu-bytes",
+ "bu-calls",
  "bu-json",
  "libbreenix",
 ]
@@ -2267,6 +2272,7 @@ dependencies = [
 name = "enosys"
 version = "0.1.0"
 dependencies = [
+ "bu-calls",
  "bu-diag",
  "bu-intarg",
  "bu-opt",
@@ -5713,6 +5719,22 @@ dependencies = [
  "bu-quote",
  "bu-run",
  "bu-sys",
+]
+
+[[package]]
+name = "strace"
+version = "0.1.0"
+dependencies = [
+ "bu-calls",
+ "bu-diag",
+ "bu-holds",
+ "bu-netcfg",
+ "bu-opt",
+ "bu-privilege",
+ "bu-proc",
+ "bu-regex",
+ "bu-sys",
+ "bu-time",
 ]
 
 [[package]]

@@ -1,0 +1,2 @@
+{prog}: must have PROG [ARGS] or -p PID
+Try '{prog} -h' for more information.

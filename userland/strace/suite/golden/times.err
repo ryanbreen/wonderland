@@ -1,0 +1,3 @@
+nanosleep({tv_sec=0, tv_nsec=1000}, NULL) = 0
+utimensat(AT_FDCWD, "poem", [UTIME_NOW, UTIME_OMIT], 0) = 0
++++ exited with 0 +++

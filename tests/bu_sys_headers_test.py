@@ -65,7 +65,7 @@ HEADERS = {
 # Files whose numbers and records are Linux's on every system, because no request leaves the others.
 LINUX_ONLY = {"netcfg/mod.rs", "mounting.rs", "namespace.rs", "privilege.rs", "console/mod.rs",
               "console/speaker.rs", "klog/mod.rs", "calls.rs", "storage.rs", "disk.rs", "loopdev.rs",
-              "residency.rs", "sched.rs", "cgroup.rs", "tunnel.rs"}
+              "residency.rs", "sched.rs", "cgroup.rs", "tunnel.rs", "tracer.rs"}
 # Constants whose name in the headers is another one, or none. The last two are addresses, which a
 # static assertion refuses.
 NAMES = dict(pair.split() for pair in """
