@@ -7,9 +7,7 @@ Resolve shared library names without running a program.
 Compared with **GNU C Library 2.41**, the version in Debian 13, in 8 of its [9 test cases](../../userland/ldd/suite).
 
 > [!NOTE]
-> **What's missing:** The loader's cache, so a library that only the cache names is not found.
->
-> **Limits:** Results describe a static search. There are no runtime addresses. For the Linux dynamic interpreter, the virtual shared object name is inferred. Version reporting uses the ELF section directory. The search omits the loader cache and hardware-specific directories. Relocation checks use dynamic symbol names. They do not simulate loader binding rules, runtime loading, or constructor side effects.
+> See [Limits](#limits) for what is missing or different.
 
 ## Examples
 
@@ -25,7 +23,9 @@ ldd /bin/ls
 ldd [OPTIONS] FILE ...
 ```
 
-Read the ELF dynamic segment and follow dependencies in breadth-first order. Neither the inspected file nor its interpreter is started. A file that loads no library, or that is no program at all, is "not a dynamic executable", and the status is 1. A name containing a slash names a path directly. Other names use the applicable RPATH, `LD_LIBRARY_PATH`, RUNPATH, and standard library directories. ORIGIN expands relative to the object containing the name.
+Read the ELF dynamic segment and follow dependencies in breadth-first order. Neither the inspected file nor its interpreter is started. A file that loads no library, or that is no program at all, is "not a dynamic executable", and the status is 1. A name containing a slash names a path directly. Other names use the applicable RPATH, `LD_LIBRARY_PATH`, and RUNPATH, then `/etc/ld.so.cache`, and then the standard library directories, as the loader does.
+
+ldconfig(8) puts the libraries of the folders into the cache that `/etc/ld.so.conf`, and the files that it includes, name. The loader does not read those files itself. So a library in a folder that was added there is not found until ldconfig has run, by a program and by ldd. ORIGIN expands relative to the object containing the name.
 
 ## Options
 
@@ -37,5 +37,9 @@ Read the ELF dynamic segment and follow dependencies in breadth-first order. Nei
 
 - **`-u`**\
   Report direct libraries that supplied no referenced symbol.
+
+## Limits
+
+Results describe a static search. There are no runtime addresses. For the Linux dynamic interpreter, the virtual shared object name is inferred. Version reporting uses the ELF section directory. The search omits the libraries for processors with more features, in directories such as glibc-hwcaps. A cache in the form of glibc before 2.32 is not read. Relocation checks use dynamic symbol names. They do not simulate loader binding rules, runtime loading, or constructor side effects.
 
 [Manual page](../../userland/man/pages/man1/ldd.1) · [All commands](README.md)
