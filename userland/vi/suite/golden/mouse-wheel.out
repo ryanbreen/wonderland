@@ -1,0 +1,103 @@
+before 16x60 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 16x60 cursor 1 1 visible true
+2|nine ten
+3|line 6 of the text
+4|line 7 of the text
+5|line 8 of the text
+6|line 9 of the text
+7|line 10 of the text
+8|line 11 of the text
+9|line 12 of the text
+10|line 13 of the text
+11|line 14 of the text
+12|line 15 of the text
+13|line 16 of the text
+14|line 17 of the text
+15|a.txt                                     4,0-1          18%
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 16x60 cursor 1 1 visible true
+1|line 10 of the text
+2|line 11 of the text
+3|line 12 of the text
+4|line 13 of the text
+5|line 14 of the text
+6|line 15 of the text
+7|line 16 of the text
+8|line 17 of the text
+9|line 18 of the text
+10|line 19 of the text
+11|line 20 of the text
+12|line 21 of the text
+13|line 22 of the text
+14|line 23 of the text
+15|a.txt                                     10,1           56%
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 16x60 cursor 4 1 visible true
+1|line 7 of the text
+2|line 8 of the text
+3|line 9 of the text
+4|line 10 of the text
+5|line 11 of the text
+6|line 12 of the text
+7|line 13 of the text
+8|line 14 of the text
+9|line 15 of the text
+10|line 16 of the text
+11|line 17 of the text
+12|line 18 of the text
+13|line 19 of the text
+14|line 20 of the text
+15|a.txt                                     10,1           37%
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 16x60 cursor 14 1 visible true
+1|one two three
+2|        four(five, six)
+3|seven = "eight";
+5|nine ten
+6|line 6 of the text
+7|line 7 of the text
+8|line 8 of the text
+9|line 9 of the text
+10|line 10 of the text
+11|line 11 of the text
+12|line 12 of the text
+13|line 13 of the text
+14|line 14 of the text
+15|a.txt                                     14,1           Top
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 16x60 cursor 1 1 visible true
+2|nine ten
+3|line 6 of the text
+4|line 7 of the text
+5|line 8 of the text
+6|line 9 of the text
+7|line 10 of the text
+8|line 11 of the text
+9|line 12 of the text
+10|line 13 of the text
+11|line 14 of the text
+12|line 15 of the text
+13|line 16 of the text
+14|line 17 of the text
+15|a.txt                                     4,1            18%
+16|-- INSERT --
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 16x60 cursor 1 1 visible true
+2|nine ten
+3|line 6 of the text
+4|line 7 of the text
+5|line 8 of the text
+6|line 9 of the text
+7|line 10 of the text
+8|line 11 of the text
+9|line 12 of the text
+10|line 13 of the text
+11|line 14 of the text
+12|line 15 of the text
+13|line 16 of the text
+14|line 17 of the text
+15|a.txt                                     4,1            18%
+16|-- INSERT --
+after 16x60 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0

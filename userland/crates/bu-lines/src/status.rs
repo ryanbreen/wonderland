@@ -35,7 +35,7 @@ pub enum Mark {
     Group(Vec<u8>),
     /// The label of a tab page, or of what closes one, for the mouse. It looks as what is
     /// before it.
-    Label,
+    Label { page: usize, closes: bool },
 }
 
 #[derive(Clone, Copy)]
@@ -200,7 +200,10 @@ fn items(rest: &mut &[u8], groups: usize) -> Result<Vec<Item>> {
                 0 => Mark::Usual,
                 n => Mark::User(if n > 9 { 1 } else { n as u8 }),
             }),
-            b'T' | b'X' => Item::Look(Mark::Label),
+            b'T' | b'X' => Item::Look(Mark::Label {
+                page: least.unwrap_or(0),
+                closes: key == b'X',
+            }),
             key if FIELDS.contains(&key) => Item::Field(key, size),
             _ => return Err(ILLEGAL),
         });

@@ -1,0 +1,102 @@
+before 16x60 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 16x60 cursor 1 1 visible true
+1|one two three
+2|        four(five, six)
+3|seven = "eight";
+5|nine ten
+6|line 6 of the text
+7|line 7 of the text
+8|line 8 of the text
+9|line 9 of the text
+10|line 10 of the text
+11|line 11 of the text
+12|line 12 of the text
+13|line 13 of the text
+14|a.txt                                     1,1            Top
+15|  cmdheight=2
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 16x60 cursor 1 1 visible true
+1|one two three
+2|        four(five, six)
+3|seven = "eight";
+5|nine ten
+6|line 6 of the text
+7|line 7 of the text
+8|line 8 of the text
+9|line 9 of the text
+10|line 10 of the text
+11|line 11 of the text
+12|line 12 of the text
+13|line 13 of the text
+14|a.txt                                     1,1            Top
+15|a
+16|b
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 16x60 cursor 1 1 visible true
+1|one two three
+2|        four(five, six)
+3|seven = "eight";
+5|nine ten
+6|line 6 of the text
+7|line 7 of the text
+8|line 8 of the text
+9|line 9 of the text
+10|line 10 of the text
+11|a.txt                                     1,1            Top
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 16x60 cursor 1 1 visible true
+1|one two three
+2|        four(five, six)
+3|seven = "eight";
+5|nine ten
+6|line 6 of the text
+7|line 7 of the text
+8|line 8 of the text
+9|line 9 of the text
+10|line 10 of the text
+11|a.txt                                     1,1            Top
+12|  cmdheight=5
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 16x60 cursor 1 1 visible true
+1|one two three
+2|        four(five, six)
+3|seven = "eight";
+5|nine ten
+6|line 6 of the text
+7|line 7 of the text
+8|line 8 of the text
+9|line 9 of the text
+10|line 10 of the text
+11|a.txt                                     1,1            Top
+12|  cmdheight=5
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 16x60 cursor 1 1 visible true
+1|one two three
+2|        four(five, six)
+3|seven = "eight";
+5|nine ten
+6|a.txt                                     1,1            Top
+7|one two three
+8|        four(five, six)
+9|seven = "eight";
+11|nine ten
+12|line 6 of the text
+13|line 7 of the text
+14|line 8 of the text
+15|a.txt                                     1,1            Top
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 16x60 cursor 1 1 visible true
+1|one two three
+2|        four(five, six)
+3|seven = "eight";
+5|nine ten
+6|a.txt                                     1,1            Top
+7|one two three
+8|        four(five, six)
+9|seven = "eight";
+11|nine ten
+12|line 6 of the text
+13|a.txt                                     1,1            Top
+after 16x60 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0

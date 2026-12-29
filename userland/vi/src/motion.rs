@@ -149,7 +149,7 @@ pub fn blank(byte: &u8) -> bool {
 
 /// The kinds of character that bound a word: a class of characters, or an empty line.
 type Kind = u16;
-const BLANK: Kind = 0;
+pub const BLANK: Kind = 0;
 const EMPTY: Kind = Kind::MAX;
 
 // POSIX vi section/paragraph macros use pairs, with a padded space
@@ -185,9 +185,10 @@ impl Visual {
             return first(self.line(row));
         }
         let rows = self.rows();
-        let column = || rows.column(self.line(self.pos.row), self.pos.col);
-        let goal = self.goal.unwrap_or_else(column);
-        let col = rows.at_column(self.line(row), goal);
+        let goal = self.goal.unwrap_or_else(|| self.goal_here(&rows));
+        let line = self.line(row);
+        let past = self.anchor.is_some() && rows.place(line, line.len()).start <= goal;
+        let col = if past { line.len() } else { rows.at_column(line, goal) };
         self.goal = Some(goal);
         col
     }
@@ -511,7 +512,7 @@ impl Visual {
             let mut skipping = empty(p.row);
             let line = self.line(p.row);
             let blanks = line.get(p.col).is_some_and(blank) && line[..p.col].iter().all(blank);
-            let mut indent = !back && blanks && p.row > 1 && empty(p.row - 1);
+            let mut indent = !back && blanks && (p.row == 1 || empty(p.row - 1));
             loop {
                 let Some(q) = self.step(p, back) else {
                     if left > 0 || p == start && (op.is_none() || start != self.pos) {
@@ -728,7 +729,7 @@ impl Visual {
                     p.row.saturating_add(n).min(self.end())
                 };
                 let rows = self.rows();
-                let goal = self.goal.unwrap_or_else(|| rows.column(line, p.col));
+                let goal = self.goal.unwrap_or_else(|| self.goal_here(&rows));
                 let line = self.line(p.row);
                 p.col = rows.at_column(line, goal);
                 let past = self.anchor.is_some() || self.goes_past();

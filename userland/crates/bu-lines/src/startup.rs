@@ -307,6 +307,9 @@ impl Editor {
     fn defaults(&mut self, out: &mut dyn Write) -> Result<()> {
         let text = b"set display=truncate incsearch nrformats=bin,hex scrolloff=5 showcmd wildmenu history=200\nnoremap Q gq\ninoremap <C-U> <C-G>u<C-U>";
         self.run_file(Source::default(), text, out)?;
+        let term = self.value("term");
+        let is_xterm = term.windows(5).any(|word| word == b"xterm");
+        self.set_text("mouse", if is_xterm { b"a".to_vec() } else { b"nvi".to_vec() });
         self.filetype(b"plugin indent on", out)?;
         self.syntax(b"on", out)?;
         self.explains = true;

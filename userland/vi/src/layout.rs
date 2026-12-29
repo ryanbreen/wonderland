@@ -239,6 +239,38 @@ impl Frame {
         parts[at].resize(id, across, size);
     }
 
+    /// Move the line after one of its windows. Returns whether that line is within the frame.
+    fn pull(&mut self, id: usize, across: bool, by: isize) -> bool {
+        let along = self.is_along(across);
+        let parts = self.parts_mut();
+        let Some(at) = parts.iter().position(|part| part.holds(id)) else {
+            return false;
+        };
+        if parts[at].pull(id, across, by) {
+            return true;
+        }
+        if !along || at + 1 == parts.len() {
+            return false;
+        }
+        let (grows, order): (_, Vec<_>) = match by > 0 {
+            true => (at, (at + 1..parts.len()).collect()),
+            false => (at + 1, (0..=at).rev().collect()),
+        };
+        let mut left = by.unsigned_abs();
+        for other in order {
+            let has = parts[other].size(across);
+            let taken = left.min(has - parts[other].least(across));
+            if taken > 0 {
+                // It loses them on the side where the line is.
+                parts[other].stretch(across, has - taken, by > 0);
+                left -= taken;
+            }
+        }
+        let size = parts[grows].size(across) + by.unsigned_abs() - left;
+        parts[grows].stretch(across, size, by < 0);
+        true
+    }
+
     /// Share the size of a frame among its windows. The current one gets what does not
     /// divide, and at least `least`.
     fn equalize(&mut self, across: bool, current: usize, least: usize, all: bool) {
@@ -658,6 +690,17 @@ impl Layout {
         self.root.resize(id, across, size.max(1) + 1);
     }
 
+    /// Move the line below a window, or the one beside it, by some rows or columns. The windows
+    /// on the side to which it goes get smaller, the nearest one first.
+    pub fn pull(&mut self, id: usize, across: bool, by: isize) {
+        self.root.pull(id, across, by);
+    }
+
+    /// The rows that the windows need.
+    pub fn least(&self) -> usize {
+        self.root.least(false)
+    }
+
     /// Fit the windows on a screen of another size. Returns whether they do, and otherwise
     /// they stay as they are.
     pub fn fit(&mut self, rows: usize, cols: usize) -> bool {
@@ -701,6 +744,30 @@ mod tests {
             }
         }
         assert_eq!(wrong, 0, "of {total} cases");
+    }
+
+    #[test]
+    fn a_pulled_line_takes_rows_from_the_nearest_window_first() {
+        let mut layout = Layout::new(0, 23, 80);
+        let below = || Split {
+            across: false,
+            after: true,
+            size: None,
+            equal: true,
+            least: [1, 1],
+        };
+        layout.split(0, 1, below()).unwrap();
+        layout.split(1, 2, below()).unwrap();
+        let sizes = |layout: &Layout| [0, 1, 2].map(|id| layout.size(id, false));
+        let before = sizes(&layout);
+        layout.pull(0, false, 1);
+        assert_eq!(sizes(&layout), [before[0] + 1, before[1] - 1, before[2]]);
+        layout.pull(0, false, 100);
+        // The rows of the status lines count.
+        let rest = before.iter().sum::<usize>() - 4;
+        assert_eq!(sizes(&layout), [rest, 2, 2]);
+        layout.pull(1, false, -100);
+        assert_eq!(sizes(&layout), [2, 2, rest]);
     }
 
     struct Windows {
