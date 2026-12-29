@@ -13,7 +13,7 @@ is 0, because keys that come at once would count as pasted.
 
 | Cases | What they hold |
 | --- | --- |
-| `sessions`, `session-exists`, `grouped`, `windows`, `panes`, `zoomed-split`, `layouts`, `layout-text`, `layout-given`, `resizing`, `grouped-windows` | Sessions, windows, and panes that a script makes, moves, joins, and sizes, and what a group of sessions refuses |
+| `sessions`, `session-exists`, `grouped`, `windows`, `panes`, `zoomed-split`, `layouts`, `layout-names`, `layout-text`, `layout-given`, `resizing`, `grouped-windows` | Sessions, windows, and panes that a script makes, moves, joins, and sizes, and what a group of sessions refuses |
 | `targets`, `offsets`, `exact`, `unknown-target`, `no-target`, `no-server`, `mistakes`, `refusals`, `unknown`, `bad-flag`, `failed-save` | How a target is found, and each message and exit status when it is not |
 | `capture`, `history`, `narrower`, `modes` | What a program wrote, read back with its colors, from the history, and after a new width |
 | `send-keys`, `synchronize`, `respawn`, `pipe-pane`, `wait-for`, `shell`, `environment` | Scripts that type, wait, and look at how a program ended |
