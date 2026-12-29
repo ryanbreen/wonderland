@@ -42,6 +42,8 @@ pub struct Options {
     pub xattrs: bool,
     pub dry: bool,
     pub compress: bool,
+    /// A level turns compression on as well, without the letter for it. For zlib, 0 turns it off.
+    pub compress_level: Option<i64>,
     pub delete: bool,
     pub delete_excluded: bool,
     pub prune: bool,
@@ -86,6 +88,7 @@ impl Options {
                 o.short(letters);
             }
         }
+        o.compress |= o.compress_level.is_some() && o.compress_choice.as_deref() != Some("none");
         o
     }
     fn short(&mut self, letters: &[u8]) {
@@ -126,6 +129,7 @@ impl Options {
             "devices" => self.devices = true,
             "specials" => self.specials = true,
             "checksum-choice" => self.sum_choice = value,
+            "compress-level" => self.compress_level = value.and_then(|value| value.parse().ok()),
             "compress-choice" => {
                 self.compress = value.as_deref() != Some("none");
                 self.compress_choice = value;
@@ -206,6 +210,10 @@ impl Squeeze {
             "zstd" => Self::Zstd,
             _ => return None,
         })
+    }
+    /// What is left of it at level 0.
+    pub fn at_zero(self) -> Self {
+        if matches!(self, Self::Zlib | Self::Zlibx) { Self::None } else { self }
     }
 }
 
@@ -324,6 +332,7 @@ pub fn start(
             .and_then(|name| Squeeze::named(&name))
             .unwrap_or(Squeeze::Zlib),
     };
+    let squeeze = if o.compress_level == Some(0) { squeeze.at_zero() } else { squeeze };
     let seed_last = o.sum_choice.is_none() && can & (can::NAMES | can::SEED_FIRST) == 0;
     let agreed = Agreed { protocol, can, seed, sum, list_sum, seed_last, squeeze, options: o.clone() };
     Ok((c, s, Some(agreed)))

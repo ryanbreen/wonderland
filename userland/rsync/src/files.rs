@@ -281,6 +281,21 @@ impl Files {
     }
     /// Whether the list has NAME.
     pub fn has_name(&self, name: &[u8]) -> bool {
+        self.of_name(name).next().is_some()
+    }
+    /// Whether a folder above NAME was named.
+    pub fn is_below_named(&self, name: &[u8]) -> bool {
+        let mut name = name;
+        while !name.is_empty() && name != b"." {
+            name = crate::tree::Tree::split(name).0;
+            let above: &[u8] = if name.is_empty() { b"." } else { name };
+            if self.of_name(above).any(|file| file.has(mark::TOP)) {
+                return true;
+            }
+        }
+        false
+    }
+    fn of_name<'a>(&'a self, name: &'a [u8]) -> impl Iterator<Item = &'a File> {
         let (dir, base) = crate::tree::Tree::split(name);
         let order = self.order.get_or_init(|| {
             let mut order: Vec<u32> = (0..self.items.len() as u32).collect();
@@ -288,7 +303,8 @@ impl Files {
             order.sort_unstable_by(|a, b| self.key(*a).cmp(&self.key(*b)));
             order
         });
-        order.binary_search_by(|n| self.key(*n).cmp(&(dir, base))).is_ok()
+        let at = order.partition_point(|n| self.key(*n) < (dir, base));
+        order[at..].iter().take_while(move |n| self.key(**n) == (dir, base)).map(|n| &self.items[*n as usize])
     }
     fn key(&self, n: u32) -> (&[u8], &[u8]) {
         let file = &self.items[n as usize];
@@ -311,6 +327,20 @@ impl Files {
             let name = self.name(&self.items[n]);
             if self.items[n].is_folder() && name != b"." && !full.contains(&name) {
                 self.items[n].marks |= mark::DOUBLE | mark::PRUNED;
+            }
+        }
+    }
+    /// A folder that came twice, once only as the way to something, counts as named.
+    pub fn join_doubles(&mut self) {
+        let mut first = 0;
+        for i in 1..self.items.len() {
+            let file = &self.items[i];
+            if !file.has(mark::DOUBLE) {
+                first = i;
+            } else if file.is_folder() && self.items[first].is_folder() && self.name(file) == self.name(&self.items[first]) {
+                let marks = file.marks;
+                let first = &mut self.items[first].marks;
+                *first = (*first | marks & mark::TOP) & (marks | !mark::EMPTY);
             }
         }
     }

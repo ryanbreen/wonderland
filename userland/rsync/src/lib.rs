@@ -149,6 +149,8 @@ fn talk(mut o: Options, out: &Out, mut from: In, say: &Arc<Say>, stop: &Stop, pr
         o = begin::secluded(&mut from, &o.first)?;
     }
     begin::convert(&mut o)?;
+    let role = if o.secluded == Some(true) { "server" } else if o.sender { "sender" } else { "Receiver" };
+    begin::tell_charset(&o, role, say);
     begin::check(&o)?;
     if let Some(name) = &o.log_file {
         say.log_to(name);
@@ -206,6 +208,7 @@ fn client(mut o: Options) -> u8 {
             code = match (say.status(), code) {
                 (0, code) => code,
                 (own, 0) => own,
+                (_, 25) => 25,
                 (own, other) => own.min(other),
             };
             Quit::new(code, if role == "sender" { "main.c(1394)" } else { "main.c(1956)" })
@@ -223,8 +226,13 @@ fn begin(o: &mut Options, say: &Arc<Say>, role: &mut &'static str, code: &mut u8
         say.flush();
         return Err(Quit::usage("", "main.c(1886)"));
     }
+    if paths.len() == 1 && o.files_from.is_some() {
+        say.show(format!("{}\n{HELP}", version(1)).as_bytes());
+        say.flush();
+        return Err(Quit::usage("", "main.c(1886)"));
+    }
     if paths.len() == 1 && !o.list_only {
-        o.list_only = true;
+        (o.list_only, o.no_dest) = (true, true);
     }
     if o.list_only && !o.recursive && o.dirs.is_none() {
         o.dirs = Some(true);
@@ -302,7 +310,10 @@ fn close_client(result: Result<(), Quit>, out: &Out, from: &mut In, protocol: i3
     match result {
         Ok(()) => drop(from.drain()),
         // What the other side said before it went away is still on its way.
-        Err(quit) if quit.place == link::LOST => return Err(from.drain().unwrap_or(quit)),
+        Err(quit) if quit.place == link::LOST => {
+            from.flushes(None);
+            return Err(from.drain().unwrap_or(quit));
+        }
         Err(quit) => return Err(quit),
     }
     Ok(())
@@ -356,6 +367,7 @@ fn pushes(
             (to, from)
         }
         None => {
+            begin::tell_charset(o, "sender", say);
             let args = far::arguments(o, false, std::slice::from_ref(&dest), |text, _| text.to_vec());
             let args = args.first.into_iter().chain(args.rest);
             let mut other = Options::read(args)?;
@@ -364,7 +376,9 @@ fn pushes(
             other.whole = Some(o.whole.unwrap_or(true));
             (other.human, other.eight_bit, other.secluded) = (o.human, o.eight_bit, None);
             other.munge_links = false;
-            other.info = o.info;
+            // --progress brings names, but not beside -i.
+            let info = if o.itemize > 0 { o.info.with_names(other.info) } else { o.info };
+            (other.info, other.list_only, other.perms, other.no_implied) = (info, o.list_only, o.perms, o.no_implied);
             // The last part of the path is as the user wrote it.
             if let Some(last) = other.paths.last_mut() {
                 last.clone_from(&dest);

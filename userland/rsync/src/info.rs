@@ -69,6 +69,11 @@ impl Info {
         }
         Ok(())
     }
+    /// The same with the level that NAMES has for names.
+    pub fn with_names(mut self, names: Self) -> Self {
+        self.now[NAME] = names.now[NAME];
+        self
+    }
     pub fn settle(&mut self, verbose: u8, quiet: bool) {
         for (i, item) in ITEMS.iter().enumerate() {
             let by_itself = match verbose {

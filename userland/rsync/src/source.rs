@@ -88,6 +88,8 @@ pub struct Source<'a> {
     told_all: bool,
     pub listed: Box<dyn FnMut(&crate::files::File) + 'a>,
     error: u32,
+    /// The folder that the names of --files-from begin at.
+    pub base: Vec<u8>,
 }
 
 /// Whether the target of a link at NAME leads out of what is copied. `..` is fine only at the beginning, and
@@ -162,6 +164,7 @@ impl<'a> Source<'a> {
             told_all: false,
             listed,
             error: 0,
+            base: Vec::new(),
         }
     }
     fn failed(&self, bit: u32) {
@@ -216,6 +219,7 @@ impl<'a> Source<'a> {
             }
             Some(names) => {
                 let base = paths.first().cloned().unwrap_or_default();
+                self.base = base.strip_suffix(b"/").unwrap_or(&base).to_vec();
                 if self.root(&base, false)?.is_none() {
                     return Err(Quit::new(3, "flist.c(2791)"));
                 }
@@ -317,10 +321,15 @@ impl<'a> Source<'a> {
             wanted.push(Wanted { root, name, implied: false, contents: false });
             return Ok(());
         }
-        if with_way && parts.len() > 1 {
+        // A path that begins with `./` has the folder it begins in on its way.
+        let here = dir.is_empty() && !rooted && path.starts_with(b"./");
+        if here || with_way && parts.len() > 1 {
             let folder = matches!(self.look(root, &name, true), Some(Ok(look)) if look.is_folder());
             if self.takes(root, None, &name, folder) {
-                for end in 1..parts.len() {
+                if here && implied.insert(b".".to_vec()) {
+                    wanted.push(Wanted { root, name: b".".to_vec(), implied: true, contents: false });
+                }
+                for end in 1..if with_way { parts.len() } else { 1 } {
                     let on_the_way = parts[..end].join(&b'/');
                     if implied.insert(on_the_way.clone()) {
                         let here = Wanted { root, name: on_the_way, implied: true, contents: false };
@@ -356,8 +365,16 @@ impl<'a> Source<'a> {
         Ok(scope)
     }
     fn takes(&self, root: u16, scope: Option<&Arc<Scope>>, name: &[u8], folder: bool) -> bool {
+        let rooted = self.roots[usize::from(root)].rooted;
         let root = &self.roots[usize::from(root)].tree.path;
-        self.o.rules.takes(&Ask { side: Side::Sender, root, scope, dying: false, excluded: false }, name, folder)
+        let ask = Ask { side: Side::Sender, root, scope, dying: false, excluded: false };
+        match self.o.verbose {
+            0 | 1 => self.o.rules.takes(&ask, name, folder),
+            _ => {
+                let shown = if rooted { [b"/", name].concat() } else { name.to_vec() };
+                self.o.rules.takes_shown(&ask, name, &shown, folder, self.say, "sender")
+            }
+        }
     }
 
     /// The status of NAME as it is copied. Nothing if a link that is to be followed leads nowhere.
@@ -429,7 +446,7 @@ impl<'a> Source<'a> {
         if !implied && name != b"." && !self.takes(root, scope.as_ref(), &name, look.is_folder()) {
             return Ok(());
         }
-        let within = name == b"." || look.is_folder() && !implied && contents && (self.o.recursive || self.o.is_relative());
+        let within = !implied && name == b"." || look.is_folder() && !implied && contents && (self.o.recursive || self.o.is_relative());
         let flags = match () {
             () if !look.is_folder() => 0,
             () if within => flag::TOP,
@@ -492,7 +509,7 @@ impl<'a> Source<'a> {
                 None => continue,
                 Some(Err(e)) => {
                     let full = self.roots[usize::from(root)].tree.full(&path);
-                    self.lost("readlink_stat", &full, &e);
+                    self.lost("readlink_stat(", &full, &e);
                     continue;
                 }
                 Some(Ok(look)) => look,

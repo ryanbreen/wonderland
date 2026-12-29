@@ -316,6 +316,7 @@ impl<'a> Receiver<'a> {
         }
         files.map_ids(self.o, &mut self.users, &mut self.groups);
         files.sort(a.protocol, self.o.convert.is_some());
+        files.join_doubles();
         if self.o.prune {
             let ask = Ask { side: Side::Receiver, root: b"", scope: None, dying: false, excluded: self.o.delete_excluded };
             files.prune(|name| self.o.rules.say(&ask, name, true) == Some(false));
@@ -437,6 +438,7 @@ impl<'a> Receiver<'a> {
         asked.iter().any(|path| {
             let path = match path.windows(3).position(|three| three == b"/./") {
                 Some(at) if relative => &path[at + 3..],
+                _ if relative && name == b"." && path.starts_with(b"./") => return true,
                 _ => &path[..],
             };
             let mut parts: Vec<&[u8]> = path.split(|b| *b == b'/').collect();
@@ -465,7 +467,6 @@ impl<'a> Receiver<'a> {
     }
     fn item(&mut self, index: i32, from: &mut In) -> Result<(), Quit> {
         let (o, a) = (self.o, self.a);
-        let start = from.read();
         let mut item = Item { index, flags: item::DATA, base: 0, name: Vec::new(), values: Vec::new() };
         if a.protocol >= 29 {
             item = from.get(|r| {
@@ -530,6 +531,7 @@ impl<'a> Receiver<'a> {
             report.before(self.say, &line);
         }
         let mut sum = Vec::new();
+        let start = from.data();
         if !item.values.is_empty() {
             self.place()?.learn(extra, std::mem::take(&mut item.values));
         }
@@ -543,7 +545,7 @@ impl<'a> Receiver<'a> {
             self.values(name, file, extra)?;
         }
         line.sum = if a.protocol >= 30 { &sum } else { b"" };
-        line.crossed = from.read() - start;
+        line.crossed = from.data() - start;
         if let Some(report) = &mut *lock(self.report) {
             report.after(self.say, &line);
         }
@@ -554,8 +556,8 @@ impl<'a> Receiver<'a> {
         let place = self.place()?;
         let here = place.here(name);
         if let Ok(Some(look)) = place.look(&here) {
-            let mode = place.mode(file, Some(&look));
-            place.set(&here, file, extra, &look, mode, !file.is_folder(), Some(None));
+            let mode = place.mode(&here, file, Some(&look));
+            place.set(&here, file, extra, &place.near(file, &look), mode, !file.is_folder(), Some(None));
         }
         Ok(())
     }
@@ -618,7 +620,9 @@ impl<'a> Receiver<'a> {
         let place = self.place()?;
         let here = place.here(name);
         let look = if item.flags & item::NEW != 0 && !in_place { None } else { place.look(&here).ok().flatten() };
-        let mode = place.mode(file, look.as_ref());
+        let look = look.filter(|look| in_place || look.is_file());
+        let like = look.filter(|look| look.is_file() || o.write_devices).or_else(|| if o.perms { None } else { place.found_elsewhere(&here) });
+        let mode = place.mode(&here, file, like.as_ref());
         let made = if in_place {
             open_in_place(place, &here, look.as_ref()).map(|file| (here.clone(), file)).inspect_err(|e| {
                 place.failed("open", &here, e);

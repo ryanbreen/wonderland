@@ -79,7 +79,7 @@ impl Entry {
 #[derive(Clone, Default)]
 pub struct Lists {
     last: Entry,
-    /// The device number that protocol 27 compares with.
+    /// The device number that protocol 27 compares with. It is 0 behind a file, a folder, and a link.
     packed: u32,
     sets: attrs::Tables,
     /// Nothing was written yet. The first entry has its user and group even if they are 0.
@@ -180,7 +180,8 @@ impl Lists {
         e.time = match (flags & flag::SAME_TIME != 0, p >= 30) {
             (true, _) => self.last.time,
             (false, true) => r.var(4)?,
-            (false, false) => i64::from(r.int()?),
+            // The old form has no sign: a time before 1970 comes out in the next century.
+            (false, false) => i64::from(r.int()? as u32),
         };
         if p >= 31 && flags & flag::NANOS != 0 {
             e.nanos = r.varint()?;
@@ -229,6 +230,8 @@ impl Lists {
                 };
                 e.device = (major, minor);
             }
+        } else if !e.is_special() {
+            self.packed = 0;
         }
         if o.links && e.kind() == LINK {
             let n = if p >= 30 { r.var_count()? } else { r.count()? };
@@ -278,6 +281,10 @@ impl Lists {
         let last = &self.last;
         let own = flag::TOP | flag::LINKED | flag::FIRST_LINK | if entry.is_folder() && p >= 30 { flag::SAME_MAJOR } else { 0 };
         let mut flags = entry.flags & if p < 28 { flag::TOP } else { own };
+        // Older protocols have no flag for a folder that is only on the way to another one, and do not count it as named.
+        if p < 30 && entry.is_folder() && entry.flags & flag::SAME_MAJOR != 0 {
+            flags &= !flag::TOP;
+        }
         let mut same = |yes: bool, bit: u32| {
             if yes {
                 flags |= bit;
@@ -391,6 +398,8 @@ impl Lists {
                 (false, true) => w.byte(device.1 as u8),
                 (false, false) => w.int(device.1 as i32),
             }
+        } else if !entry.is_special() {
+            self.packed = 0;
         }
         if o.links && entry.kind() == LINK {
             if p >= 30 {

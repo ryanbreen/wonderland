@@ -196,6 +196,7 @@ impl Say {
             return;
         }
         self.log(bytes);
+        self.close();
         self.show(bytes);
     }
     /// The same for what does not belong in the log.
@@ -281,11 +282,13 @@ impl Say {
     }
     /// The same without a mark, for what does not count.
     pub fn trouble(&self, role: &str, what: &str, name: Option<&[u8]>, error: &io::Error) {
-        let mut text = format!("rsync: [{role}] {what} ").into_bytes();
+        // Some are told as a call with the name in it.
+        let call = what.ends_with('(');
+        let mut text = format!("rsync: [{role}] {what}{}", if call { "" } else { " " }).into_bytes();
         if let Some(name) = name {
             text.push(b'"');
             text.extend_from_slice(&self.name(name));
-            text.extend_from_slice(b"\" ");
+            text.extend_from_slice(if call { b"\") " } else { b"\" " });
         }
         let number = error.raw_os_error().map_or(String::new(), |n| format!(" ({n})"));
         text.extend_from_slice(format!("failed: {}{number}\n", bu_sys::errno::reason(error)).as_bytes());

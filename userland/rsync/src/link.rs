@@ -104,6 +104,8 @@ struct Waiting {
     /// Where the frame of data that is still open begins.
     frame: Option<usize>,
     framed: bool,
+    /// All the bytes that were put, without frames and messages.
+    put: u64,
 }
 impl Waiting {
     fn close(&mut self) {
@@ -146,7 +148,7 @@ impl Out {
             Mutex::new(Pace { limit: limit as f64 * 1024.0, since: Instant::now(), sent: 0.0 })
         });
         Self(Arc::new(Shared {
-            waiting: Mutex::new(Waiting { messages: Vec::new(), bytes: Vec::new(), frame: None, framed: false }),
+            waiting: Mutex::new(Waiting { messages: Vec::new(), bytes: Vec::new(), frame: None, framed: false, put: 0 }),
             to: Mutex::new(Some(to)),
             pace,
             wrote: AtomicU64::new(0),
@@ -165,6 +167,10 @@ impl Out {
     }
     pub fn framed(&self) -> bool {
         lock(&self.0.waiting).framed
+    }
+    /// The data alone that was put so far.
+    pub fn put_so_far(&self) -> u64 {
+        lock(&self.0.waiting).put
     }
     pub fn wrote(&self) -> u64 {
         self.all() - self.0.before.load(Relaxed)
@@ -186,8 +192,10 @@ impl Out {
             waiting.bytes.extend_from_slice(&[0; 4]);
         }
         let mut w = Writer(std::mem::take(&mut waiting.bytes));
+        let before = w.0.len();
         let result = fill(&mut w);
         waiting.bytes = w.0;
+        waiting.put += (waiting.bytes.len() - before) as u64;
         if waiting.frame.is_some_and(|at| waiting.bytes.len() - at >= FULL) {
             waiting.close();
         }
@@ -385,6 +393,10 @@ impl In {
         self.framed
     }
     /// The bytes that were used since `count`.
+    /// The data alone that was read so far, without frames and messages.
+    pub fn data(&self) -> u64 {
+        self.taken as u64
+    }
     pub fn read(&self) -> u64 {
         self.received - (self.bytes.len() - self.at) as u64 - self.before
     }

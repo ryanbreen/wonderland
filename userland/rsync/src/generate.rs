@@ -190,6 +190,7 @@ fn generate<'a>(
     };
     let parts = a.has(can::PARTS) && a.options.recursive;
     if o.list_only {
+        tell_deltas(o, say);
         return only_list(o, a, out, say, first, events, parts);
     }
     // A single thing can get the name of the destination, and for that all of a folder has to be known.
@@ -277,16 +278,11 @@ fn generate<'a>(
             let text = format!("The backup-dir is not a directory: {}", Shown(dir));
             return Err(Quit::saying(1, "main.c(1032)", text).of("Receiver"));
         }
-        if o.verbose > 1 {
+        if o.info[info::BACKUP] > 1 {
             say.line(format_args!("{}backup_dir is {}", if there.is_some() { "" } else { "(new) " }, Shown(dir)));
         }
     }
-    if o.verbose > 1 {
-        say.line(match o.whole {
-            Some(true) => "delta-transmission disabled for local transfer or --whole-file",
-            _ => "delta-transmission enabled",
-        });
-    }
+    tell_deltas(o, say);
     it.expect(&first);
     it.fresh.push_back(first);
     for event in early {
@@ -313,7 +309,7 @@ fn only_list(
                 }
                 let (mode, size) = (crate::report::permissions(file.mode), say.number(file.size));
                 let time = crate::time::local(file.time, ' ');
-                let mut line = format!("{mode} {size:>14} {time} ").into_bytes();
+                let mut line = format!("{mode} {size:>0$} {time} ", if o.human == Some(0) { 11 } else { 14 }).into_bytes();
                 line.extend_from_slice(&name);
                 line.push(b'\n');
                 say.info(&line);
@@ -349,6 +345,15 @@ fn only_list(
     }
     done(1);
     out.flush()
+}
+
+fn tell_deltas(o: &Options, say: &Say) {
+    if o.verbose > 1 {
+        say.line(match o.whole {
+            Some(true) => "delta-transmission disabled for local transfer or --whole-file",
+            _ => "delta-transmission enabled",
+        });
+    }
 }
 
 impl Generator<'_> {
@@ -604,16 +609,17 @@ impl Generator<'_> {
         let here = self.place.here(&folder.name);
         if let Ok(Some(look)) = self.place.look(&here) {
             if look.is_folder() {
-                let old = self.old_mode(folder, &look);
+                let old = self.old_mode(&here, folder, &look);
                 self.place.finish(&here, &folder.file, &folder.extra, &look, old);
             }
         }
     }
     /// The mode that a folder has in the end.
-    fn old_mode(&self, folder: &Folder, look: &Look) -> u32 {
+    fn old_mode(&mut self, here: &[u8], folder: &Folder, look: &Look) -> u32 {
         match (self.o.perms, folder.made) {
             (true, _) => folder.file.mode & 0o7777,
-            (false, true) => self.place.mode(&folder.file, None),
+            // The group of the folder around it came with this bit.
+            (false, true) => self.place.mode(here, &folder.file, None) | look.mode & 0o2000,
             (false, false) => look.mode & 0o7777,
         }
     }
@@ -671,9 +677,6 @@ impl Generator<'_> {
     }
     /// In 27 and 28 the sender does not hear of it, so this side says it.
     fn show(&mut self, name: &[u8], file: &File, extra: &Extra, flags: u16, linked: Option<&[u8]>) {
-        if self.o.server && self.o.itemize > 0 {
-            return;
-        }
         let mut shown = name.to_vec();
         if file.is_folder() {
             shown.push(b'/');
@@ -693,10 +696,9 @@ impl Generator<'_> {
         let mut own = None;
         let report = match &mut *report {
             Some(report) => report,
-            None => own.insert(Report::new(self.o, false, true, false)),
+            None => own.insert(Report::plain(self.o)),
         };
-        report.before(self.say, &line);
-        report.after(self.say, &line);
+        report.by_receiver(self.say, &line);
     }
     /// Say the name of a file for which nothing is sent, as -vv does.
     fn name(&self, name: &[u8], flags: u16) {
@@ -760,6 +762,9 @@ impl Generator<'_> {
             }
             _ => match self.search(&here, file, extra, files) {
                 Some(found) => {
+                    if o.xattrs > 0 && !o.dry {
+                        self.place.remember(&found.path, extra);
+                    }
                     let other = found.flags != 0 || o.times && !self.place.same_time(file.time, file.nanos, &found.look);
                     let late = (!o.times || o.omit_dir_times) && other;
                     flags = item::LOCAL | found.flags | if late { item::TIME } else { 0 };
@@ -785,14 +790,19 @@ impl Generator<'_> {
                 look = self.place.look(&here).ok().flatten();
             }
         }
+        // Below 29 the sender does not hear of folders, and this side names those whose attributes it has to set.
+        let mut named = flags & item::CHANGE & !item::LOCAL != 0 && (o.dry || !made);
         if let (Some(look), false) = (&look, o.dry) {
             let mode = match (o.perms, made) {
-                (_, true) | (true, _) => self.place.mode(file, None),
+                (true, _) => self.place.mode(&here, file, None),
+                (false, true) => self.place.mode(&here, file, None) | look.mode & 0o2000,
                 _ => look.mode & 0o7777,
             };
             // This user has to be able to write in it for now.
             let mode = if self.place.is_root() { mode } else { mode | 0o700 };
             let values = (flags & item::XATTR != 0 || o.xattrs > 0 && made).then_some(None);
+            let owned = o.owner && self.place.is_root() && look.uid != file.uid || o.group && look.gid != file.gid;
+            named |= made && (o.times && !o.omit_dir_times || owned || mode != look.mode & 0o7777);
             self.place.set(&here, file, extra, look, mode, false, values);
         }
         if o.atimes == 0 && o.omit_dir_times && !made {
@@ -803,7 +813,11 @@ impl Generator<'_> {
             if there && !file.has(mark::EMPTY) {
                 self.delete_in(files, name, file)?;
             }
-            self.tell(index, name, file, extra, flags, None)?;
+            if self.a.protocol >= 29 || o.itemize > 0 && !o.server {
+                self.tell(index, name, file, extra, flags, None)?;
+            } else if o.info[info::NAME] > 0 && named {
+                self.say.line(format_args!("{}/", Shown(name)));
+            }
         } else if top && files.place(index) == Some(0) {
             if there {
                 self.delete_in(files, name, file)?;
@@ -871,12 +885,6 @@ impl Generator<'_> {
             // The name was given, and there is nothing at the sender.
             return self.missing(name);
         }
-        if !takes {
-            if o.info[info::NONREG] > 0 {
-                self.say.line(format_args!("skipping non-regular file \"{}\"", Shown(name)));
-            }
-            return self.leave(index, extra);
-        }
         let here = self.place.here(name);
         let mut look = match self.place.look(&here) {
             Ok(look) => look,
@@ -901,6 +909,12 @@ impl Generator<'_> {
             if skips > 0 {
                 let why = if skips > 1 { self.why(&here, file, extra, look, files) } else { "" };
                 self.say.line(format_args!("{} exists{why}", Shown(name)));
+            }
+            return self.leave(index, extra);
+        }
+        if !takes {
+            if o.info[info::NONREG] > 0 {
+                self.say.line(format_args!("skipping non-regular file \"{}\"", Shown(name)));
             }
             return self.leave(index, extra);
         }
@@ -966,10 +980,14 @@ impl Generator<'_> {
             self.name(name, flags);
             // The sender hears of it ahead of the change, so that the long values can still be compared.
             self.tell(index, name, file, extra, flags, None)?;
-            if !self.o.dry && (flags & item::CHANGE != 0 || file.is_link() && self.o.atimes > 0) {
-                let mode = self.place.mode(file, Some(look));
+            let near = self.place.near(file, look);
+            let time = self.o.checksum && self.o.times && (file.time, file.nanos) != (near.time, near.nanos);
+            // A mode that --fake-super would not give a file itself may not be kept as it should be.
+            let odd = self.o.fake_super && crate::fake::own_mode(look.kind() | look.mode) != look.mode & 0o7777;
+            if !self.o.dry && (flags & item::CHANGE != 0 || time || odd || file.is_link() && self.o.atimes > 0) {
+                let mode = self.place.mode(&here, file, Some(look));
                 let values = (flags & item::XATTR != 0 && self.place.lacks(Some(&here), extra).is_empty()).then_some(None);
-                self.place.set(&here, file, extra, look, mode, true, values);
+                self.place.set(&here, file, extra, &near, mode, true, values);
             }
             if !self.o.remove_sent {
                 self.success(index, name);
@@ -1090,7 +1108,7 @@ impl Generator<'_> {
         }
         self.place.make(here, file, extra)?;
         if let Some(now) = self.place.look(here)? {
-            let mode = self.place.mode(file, None);
+            let mode = self.place.mode(here, file, None);
             self.place.set(here, file, extra, &now, mode, true, Some(Some(&found.path)));
         }
         Ok(())
@@ -1165,7 +1183,8 @@ impl Generator<'_> {
                 return Ok(false);
             }
             if let Ok(Some(now)) = self.place.look(&here) {
-                let mode = self.place.mode(file, old);
+                // The mode of a link says nothing.
+                let mode = self.place.mode(&here, file, look.filter(|look| !look.is_folder() && !look.is_link()));
                 self.place.set(&here, file, extra, &now, mode, true, Some(None));
             }
         }
@@ -1279,8 +1298,12 @@ impl Generator<'_> {
         if similar.is_some() {
             flags |= item::NAMED;
         }
-        if o.xattrs > 0 && own.is_none() && !extra.attrs.xattrs.is_empty() {
-            flags |= item::XATTR;
+        if o.xattrs > 0 && !extra.attrs.xattrs.is_empty() {
+            match (own, found) {
+                (None, Some(found)) if !o.dry => self.place.remember(&found.path, extra),
+                (None, None) => flags |= item::XATTR,
+                _ => {}
+            }
         }
         let bare = similar.is_some() && !a.has(can::LINK_XATTRS);
         let wanted = match flags & item::XATTR != 0 && !o.dry && !bare {
@@ -1562,7 +1585,7 @@ impl Generator<'_> {
         let new = look.is_none();
         let found = found.filter(|found| look.is_none() && file.is_file() && found.same);
         flags |= match &look {
-            Some(old) => self.place.differs(&here, file, extra, old) & !item::XATTR,
+            Some(old) => self.place.differs(&here, file, extra, old) & !item::XATTR | if self.o.times { 0 } else { item::TIME },
             _ => match found {
                 Some(found) if self.o.other == Some(Other::Link) && !found.is_exact() => item::NEW,
                 Some(found) => found.flags | if self.o.times { 0 } else { item::TIME },

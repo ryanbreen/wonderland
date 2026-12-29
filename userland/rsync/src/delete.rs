@@ -25,12 +25,8 @@ impl Generator<'_> {
         if !o.recursive {
             return file.has(mark::TOP);
         }
-        // Older protocols do not tell a folder that is only on the way to another one from one that was named.
-        if self.a.protocol < 30 && o.is_relative() && file.has(mark::TOP) {
-            let below = |other: &File| other.is_folder() && other.has(mark::TOP) && files.dir(other) == if name == b"." { b"" } else { name };
-            return !files.items.iter().any(|other| !std::ptr::eq(other, file) && files.base(other) != b"." && below(other));
-        }
-        true
+        // Older protocols tell a folder that is only on the way to another one by not marking it, nor one above it.
+        self.a.protocol >= 30 || file.has(mark::TOP) || files.is_below_named(name)
     }
     /// Delete what is in the folder NAME and not in FILES.
     pub fn delete_in(&mut self, files: &Files, name: &[u8], file: &File) -> Result<(), Quit> {
@@ -89,7 +85,10 @@ impl Generator<'_> {
     }
     fn is_kept(&self, scope: Option<&Arc<Scope>>, name: &[u8], folder: bool, dying: bool) -> bool {
         let ask = Ask { side: Side::Receiver, root: &self.place.tree.path, scope, dying, excluded: self.o.delete_excluded };
-        !self.o.rules.takes(&ask, name, folder)
+        match self.o.verbose {
+            0 | 1 => !self.o.rules.takes(&ask, name, folder),
+            _ => !self.o.rules.takes_aloud(&ask, name, folder, self.say, crate::generate::ROLE),
+        }
     }
     /// The names in a folder, each with its kind, in the order in which they go: the last one of a list first.
     fn names(&mut self, name: &[u8]) -> io::Result<Vec<(Vec<u8>, u32)>> {
@@ -146,7 +145,9 @@ impl Generator<'_> {
         let scope = self.scope(name)?;
         for (gone, kind) in names {
             let folder = kind == list::FOLDER;
-            if files.has_name(&gone) || self.is_kept(scope.as_ref(), &gone, folder, false) {
+            // With -vv the rule is told for each name.
+            let kept = o.verbose > 1 && self.is_kept(scope.as_ref(), &gone, folder, false);
+            if files.has_name(&gone) || kept || o.verbose < 2 && self.is_kept(scope.as_ref(), &gone, folder, false) {
                 continue;
             }
             if o.delete == Delete::Delay {

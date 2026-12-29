@@ -72,6 +72,8 @@ pub struct Options {
     pub human: Option<u8>,
     pub eight_bit: bool,
     pub list_only: bool,
+    /// There is only a source, which is why it lists.
+    pub no_dest: bool,
     pub outbuf: Option<u8>,
 
     pub recursive: bool,
@@ -81,6 +83,8 @@ pub struct Options {
     pub relative: Option<bool>,
     pub no_implied: bool,
     pub dirs: Option<bool>,
+    /// The names of --files-from bring it, and not an option.
+    pub dirs_by_list: bool,
     pub old_dirs: bool,
     pub links: bool,
     pub copy_links: bool,
@@ -112,6 +116,8 @@ pub struct Options {
     pub numeric: bool,
     pub users: Vec<Vec<u8>>,
     pub groups: Vec<Vec<u8>>,
+    /// Whether --chown made those two.
+    chowns: [bool; 2],
     pub one_system: u8,
 
     pub dry: bool,
@@ -164,6 +170,8 @@ pub struct Options {
     pub block_size: Option<usize>,
 
     pub compress: u8,
+    /// Whether an option other than the level turned it on, which goes to a server as the letter z.
+    pub compress_letter: bool,
     pub compress_choice: Option<String>,
     pub compress_level: Option<i32>,
     pub skip_compress: Option<Vec<u8>>,
@@ -220,7 +228,7 @@ const SHORT: &[(u8, &str)] = &[
 /// The long options that have no short one.
 const LONG: &[&str] = &[
     "info=", "debug=", "stderr=", "msgs2stderr", "no-msgs2stderr", "no-motd", "inc-recursive", "i-r", "no-implied-dirs",
-    "implied-dirs", "backup-dir=", "suffix=", "inplace", "append", "append-verify", "old-dirs", "old-d", "mkpath",
+    "implied-dirs", "i-d", "backup-dir=", "suffix=", "inplace", "append", "append-verify", "old-dirs", "old-d", "mkpath",
     "copy-unsafe-links", "safe-links", "insecure-links", "confine-root=", "munge-links", "chmod=", "devices",
     "copy-devices", "write-devices", "specials", "drop-D", "open-noatime", "super", "fake-super", "preallocate",
     "checksum-choice=", "cc=", "rsync-path=", "existing", "ignore-non-existing", "ignore-existing",
@@ -246,7 +254,7 @@ const NEGATED: &[&str] = &[
     "secluded-args", "sparse", "specials", "super", "timeout", "times", "verbose", "whole-file", "write-devices", "xattrs",
     "i-r", "i-d", "D",
 ];
-const NEGATED_LETTERS: &[u8] = b"vcrRdlHpAXogtUNOJSWxyzs8himW0";
+const NEGATED_LETTERS: &[u8] = b"vcrRdlHpAXogtUNOJSWxyzs8himW";
 
 fn usage(text: impl Into<String>) -> Quit {
     Quit::usage(text, "main.c(1886)")
@@ -361,7 +369,8 @@ impl Options {
             "devices" => self.devices = false,
             "specials" => self.specials = false,
             "D" => (self.devices, self.specials) = (false, false),
-            "dirs" | "i-d" => self.dirs = Some(false),
+            "dirs" => self.dirs = Some(false),
+            "i-d" => self.no_implied = true,
             "drop-D" => self.drop_devices = false,
             "force" => self.force = false,
             "from0" => self.from0 = false,
@@ -478,7 +487,7 @@ impl Options {
             "inc-recursive" | "i-r" => self.parts = Some(true),
             "relative" => self.relative = Some(true),
             "no-implied-dirs" => self.no_implied = true,
-            "implied-dirs" => self.no_implied = false,
+            "implied-dirs" | "i-d" => self.no_implied = false,
             "backup" => self.backup = true,
             "backup-dir" => (self.backup, self.backup_dir) = (true, Some(value)),
             "suffix" => {
@@ -577,14 +586,14 @@ impl Options {
             "delay-updates" => self.delay = true,
             "prune-empty-dirs" => self.prune = true,
             "numeric-ids" => self.numeric = true,
-            "usermap" => self.map(true, value)?,
-            "groupmap" => self.map(false, value)?,
+            "usermap" => self.map(true, value, false)?,
+            "groupmap" => self.map(false, value, false)?,
             "chown" => {
                 let at = value.iter().position(|b| *b == b':').unwrap_or(value.len());
                 let (user, group) = (&value[..at], value.get(at + 1..).unwrap_or_default());
                 for (name, users) in [(user, true), (group, false)] {
                     if !name.is_empty() {
-                        self.map(users, [b"*:", name].concat())?;
+                        self.map(users, [b"*:", name].concat(), true)?;
                     }
                 }
             }
@@ -601,7 +610,11 @@ impl Options {
             "compress" => self.compress = self.compress.saturating_add(1),
             "compress-choice" | "zc" => {
                 self.compress_choice = Some(text()).filter(|name| name != "auto");
-                self.compress = u8::from(text() != "none");
+                self.compress = match &*text() {
+                    "none" => 0,
+                    "auto" => self.compress,
+                    _ => 1,
+                };
             }
             "new-compress" => (self.compress, self.compress_choice) = (1, Some("zlibx".into())),
             "old-compress" => (self.compress, self.compress_choice) = (1, Some("zlib".into())),
@@ -712,14 +725,21 @@ impl Options {
         self.others.push(dir);
         Ok(())
     }
-    fn map(&mut self, users: bool, spec: Vec<u8>) -> Result<()> {
-        let (list, option, on) = match users {
-            true => (&mut self.users, "--usermap", &mut self.owner),
-            false => (&mut self.groups, "--groupmap", &mut self.group),
+    /// Take the map of --usermap or --groupmap, or the part of CHOWN that is for one of them.
+    fn map(&mut self, users: bool, spec: Vec<u8>, chown: bool) -> Result<()> {
+        let (list, by_chown, what, option, on) = match users {
+            true => (&mut self.users, &mut self.chowns[0], "user", "--usermap", &mut self.owner),
+            false => (&mut self.groups, &mut self.chowns[1], "group", "--groupmap", &mut self.group),
         };
         if !list.is_empty() {
-            return Err(usage(format!("rsync: You can only specify {option} once.")));
+            return Err(usage(match (*by_chown, chown) {
+                (false, false) => format!("rsync: You can only specify {option} once."),
+                (true, true) => format!("rsync: You can only specify a {what}-affecting --chown once."),
+                (true, false) => format!("rsync: {option} conflicts with prior --chown."),
+                (false, true) => format!("rsync: --chown conflicts with prior {option}."),
+            }));
         }
+        *by_chown = chown;
         *on = true;
         *list = ids::split(&spec);
         Ok(())
@@ -743,15 +763,20 @@ impl Options {
             self.relative.get_or_insert(true);
         }
         if (from || self.list_only) && !self.recursive {
+            self.dirs_by_list = from && self.dirs.is_none();
             self.dirs.get_or_insert(true);
         }
         if self.recursive {
             self.dirs = Some(true);
-        } else if self.delete != Delete::No && self.dirs != Some(true) && !self.server {
+        } else if self.delete != Delete::No && self.dirs != Some(true) && !self.server && (self.paths.len() > 1 || self.dirs.is_some()) {
             return Err(usage("rsync: --delete does not work without --recursive (-r) or --dirs (-d)."));
         }
         if self.compress > 1 && self.compress_choice.is_none() {
             self.compress_choice = Some("zlibx".into());
+        }
+        self.compress_letter = self.compress > 0;
+        if self.compress_level.is_some() && self.compress_choice.as_deref() != Some("none") {
+            self.compress = 1;
         }
         if self.sum_choice.as_ref().is_some_and(|name| name.split(',').next() == Some("none")) {
             self.whole = Some(true);

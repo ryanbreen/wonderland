@@ -25,7 +25,7 @@ pub enum Want {
 
 fn refused() -> io::Error {
     crate::say::direct(
-        b"refusing to follow a symlink owned by an untrusted user; use --insecure-links ONLY if every path component is trusted\n",
+        b"refusing to follow a symlink owned by an untrusted user; use --insecure-links locally or \"insecure links = yes\" in a daemon module ONLY if every path component is trusted\n",
     );
     io::Error::from_raw_os_error(too_many())
 }

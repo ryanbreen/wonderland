@@ -360,7 +360,7 @@ impl Sender<'_, '_> {
             let text = format!("rsync: the receiver asks for file {}, which it was not told of", asked.index);
             return Err(Quit::saying(2, "rsync.c(406)", text));
         };
-        let start = (self.out.wrote(), from.read());
+        let start = (self.out.put_so_far(), from.read());
         let files = match (list, &self.kept) {
             (Some(list), _) => &mut self.source.lists[list],
             (None, _) => match &mut self.kept {
@@ -395,7 +395,9 @@ impl Sender<'_, '_> {
             values = Some(asked.values.iter().map(|n| value(n).unwrap_or_default()).collect::<Vec<_>>());
         }
         let shown = self.report.is_some().then(|| {
+            // With --files-from the folder of the source is left out.
             let prefix = &self.source.roots[usize::from(file.root)].shown;
+            let prefix = prefix.strip_prefix(&self.source.base[..]).unwrap_or(prefix);
             shown_source(prefix, &name)
         });
         // The sender says a path from the root as the user wrote it.
@@ -422,8 +424,6 @@ impl Sender<'_, '_> {
             let sent = &mut self.source.sent;
             self.out.put(|w| Self::echo(sent, w, a, &asked, values.as_deref()));
             if let Some(report) = &mut self.report {
-                line.crossed = self.out.wrote() - start.0;
-                line.sums = from.read() - start.1;
                 report.after(self.say, &line);
             }
             return Ok(());
@@ -501,7 +501,7 @@ impl Sender<'_, '_> {
         });
         self.source.tell_error();
         if let Some(report) = &mut self.report {
-            line.crossed = self.out.wrote() - start.0;
+            line.crossed = self.out.put_so_far() - start.0;
             line.sums = sums_size;
             let more = self.source.has_more();
             let all = self.source.count;

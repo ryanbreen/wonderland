@@ -1,5 +1,5 @@
 //! The filter rules: how they are written, how they are sent, and what they match.
-use crate::say::{Quit, Shown};
+use crate::say::{Quit, Say, Shown};
 use std::{
     io::{self, Read},
     sync::Arc,
@@ -28,6 +28,10 @@ struct Marks {
     xattr: bool,
     /// The option -C made it. Protocols that lack a part of it go without.
     own: bool,
+    /// Another option made it.
+    made: bool,
+    /// It was read from a file, which not everybody may read.
+    file: bool,
 }
 /// Where a pattern with a slash at its beginning starts.
 #[derive(Clone, Debug)]
@@ -401,6 +405,7 @@ impl Rules {
             Some((file, line)) => source(file, line),
             None => Shown(text).to_string(),
         };
+        reading.how.marks.file = reading.place.is_some();
         let only = match way {
             Way::Exclude => Some(false),
             Way::Include => Some(true),
@@ -561,13 +566,21 @@ impl Rules {
         self.list.extend(Self::cvs(false, marks, marks).list);
         Ok(())
     }
-    /// What the protocol, once it is known, changes: before 30 no rule of -C is perishable.
+    /// A rule that an option brings.
+    pub fn add_made(&mut self, text: &[u8]) -> Result<(), Quit> {
+        self.add(text, Way::Filter, false)?;
+        if let Some(rule) = self.list.last_mut() {
+            rule.marks.made = true;
+        }
+        Ok(())
+    }
+    /// What the protocol, once it is known, changes: before 30 no rule of an option is perishable.
     pub fn settle(&mut self, protocol: i32) {
         if protocol >= 30 {
             return;
         }
         for rule in &mut self.list {
-            rule.marks.perishable &= !rule.marks.own;
+            rule.marks.perishable &= !(rule.marks.own || rule.marks.made);
             if let Kind::Cvs(list) = &mut rule.kind {
                 *list = list.iter().cloned().map(|mut rule| {
                     rule.marks.perishable &= !rule.marks.own;
@@ -590,7 +603,30 @@ impl Rules {
         if self.list.is_empty() {
             return None;
         }
-        first(&self.list, ask, name, folder)
+        first(&self.list, ask, name, folder).map(|(rule, _)| rule.include)
+    }
+    /// The same with what -vv says of it.
+    pub fn takes_aloud(&self, ask: &Ask<'_>, name: &[u8], folder: bool, say: &Say, role: &str) -> bool {
+        self.takes_shown(ask, name, name, folder, say, role)
+    }
+    /// SHOWN is how it says the name.
+    pub fn takes_shown(&self, ask: &Ask<'_>, name: &[u8], shown: &[u8], folder: bool, say: &Say, role: &str) -> bool {
+        let Some((rule, merge)) = first(&self.list, ask, name, folder) else { return true };
+        let what = match (ask.side, rule.include) {
+            (Side::Sender, false) => "hiding",
+            (Side::Sender, true) => "showing",
+            (Side::Receiver, false) => "protecting",
+            (Side::Receiver, true) => "risking",
+        };
+        let kind = if folder { "directory" } else { "file" };
+        let pattern = if rule.marks.file { "<rule from a file read earlier>".into() } else { Shown(&rule.pattern).to_string() };
+        let from = match merge {
+            Some(merge) => format!(" [per-dir {}]", Shown(&merge.name)),
+            None if rule.marks.own => " [global CVS]".into(),
+            None => String::new(),
+        };
+        say.line(format_args!("[{role}] {what} {kind} {} because of pattern {pattern}{from}", Shown(shown)));
+        rule.include
     }
     pub fn takes(&self, ask: &Ask<'_>, name: &[u8], folder: bool) -> bool {
         self.say(ask, name, folder) != Some(false)
@@ -749,7 +785,8 @@ pub struct Ask<'a> {
     /// --delete-excluded: a rule that names no side is for the sender alone.
     pub excluded: bool,
 }
-fn first(rules: &[Rule], ask: &Ask<'_>, name: &[u8], folder: bool) -> Option<bool> {
+/// The rule that decides, and the file in a folder that it is from.
+fn first<'a>(rules: &'a [Rule], ask: &'a Ask<'_>, name: &[u8], folder: bool) -> Option<(&'a Rule, Option<&'a Merge>)> {
     for rule in rules {
         if let Kind::Cvs(list) = &rule.kind {
             match first(list, ask, name, folder) {
@@ -758,16 +795,18 @@ fn first(rules: &[Rule], ask: &Ask<'_>, name: &[u8], folder: bool) -> Option<boo
             }
         }
         let Kind::PerFolder(merge) = &rule.kind else {
-            if rule.counts(ask.side, ask.dying, ask.excluded) && rule.hits(name, folder, ask.root) {
-                return Some(rule.include);
+            // What is absolute can only be told where the files are.
+            let near = ask.root.is_empty() && rule.marks.absolute;
+            if !near && rule.counts(ask.side, ask.dying, ask.excluded) && rule.hits(name, folder, ask.root) {
+                return Some((rule, None));
             }
             continue;
         };
         let mut at = ask.scope;
         while let Some(scope) = at {
             if let Some((_, rules, cleared)) = scope.lists.iter().find(|(one, ..)| one == merge) {
-                if let Some(said) = first(rules, ask, name, folder) {
-                    return Some(said);
+                if let Some((rule, _)) = first(rules, ask, name, folder) {
+                    return Some((rule, Some(merge)));
                 }
                 if *cleared {
                     break;

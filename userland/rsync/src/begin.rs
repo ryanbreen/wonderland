@@ -4,7 +4,7 @@ use crate::{
     link::{In, Out},
     options::{Delete, Names, Options, Result},
     rules::{Rules, Side},
-    say::{Quit, Shown},
+    say::{Quit, Say, Shown},
     time, trust,
 };
 use bu_rsync::{
@@ -54,6 +54,17 @@ pub fn convert(o: &mut Options) -> Result<()> {
         o.convert = Some(Convert::new(ours)?);
     }
     Ok(())
+}
+
+/// Say with -vv which character set the names of this side are in.
+pub fn tell_charset(o: &Options, role: &str, say: &Say) {
+    if let (Some(name), true) = (&o.iconv, o.verbose > 1) {
+        let name = match name.split(|b| *b == b',').next().unwrap_or_default() {
+            b"" | b"." => Shown(convert::locale_name().as_bytes()),
+            name => Shown(name),
+        };
+        say.show(format!("[{role}] charset: {name}\n").as_bytes());
+    }
 }
 
 /// Look at the names that the options have for sums and compressions, ahead of all else.
@@ -111,17 +122,18 @@ pub fn agree(o: &Options, server: bool, pull: bool, out: &Out, from: &mut In) ->
         let text = format!("{name} requires protocol {least} or higher (negotiated {shared}).");
         Err(Quit::saying(2, place, text))
     };
+    let kind = match o.other {
+        Some(crate::options::Other::Copy) => "copy",
+        Some(crate::options::Other::Link) => "link",
+        _ => "compare",
+    };
     match () {
         () if shared < 30 && o.acls => return too_old(30, "--acls", "compat.c(672)"),
         () if shared < 30 && o.xattrs > 0 => return too_old(30, "--xattrs", "compat.c(679)"),
         () if shared < 29 && o.fuzzy > 0 => return too_old(29, "--fuzzy", "compat.c(696)"),
         () if shared < 29 && o.prune => return too_old(29, "--prune-empty-dirs", "compat.c(720)"),
+        () if shared < 29 && o.inplace && !o.others.is_empty() => return too_old(29, &format!("--{kind}-dest with --inplace"), "compat.c(704)"),
         () if shared < 29 && o.others.len() > 1 => {
-            let kind = match o.other {
-                Some(crate::options::Other::Copy) => "copy",
-                Some(crate::options::Other::Link) => "link",
-                _ => "compare",
-            };
             return too_old(29, &format!("Using more than one --{kind}-dest option"), "compat.c(712)");
         }
         () => {}
@@ -176,6 +188,9 @@ pub fn agree(o: &Options, server: bool, pull: bool, out: &Out, from: &mut In) ->
         if let Some(names) = &squeezes {
             a.squeeze = Squeeze::named(&common(names, "compress")?).unwrap_or(Squeeze::Zlib);
         }
+    }
+    if o.compress_level == Some(0) {
+        a.squeeze = a.squeeze.at_zero();
     }
     a.seed_last = o.sum_choice.is_none() && a.can & (can::NAMES | can::SEED_FIRST) == 0;
     if server {
@@ -314,11 +329,11 @@ pub fn names_cross(o: &Options, server: bool, pull: bool) -> bool {
 /// The rules that options make by themselves.
 pub fn own_rules(o: &mut Options) -> Result<()> {
     if let Some(dir) = o.partial_dir.clone().filter(|dir| !dir.starts_with(b"/")) {
-        o.rules.add(&[b"-p ", &dir[..], b"/"].concat(), crate::rules::Way::Filter, false)?;
+        o.rules.add_made(&[b"-p ", &dir[..], b"/"].concat())?;
     }
     if o.backup && o.backup_dir.is_none() && o.delete != Delete::No && !o.delete_excluded {
         let suffix = o.suffix().to_vec();
-        o.rules.add(&[b"P *", &suffix[..]].concat(), crate::rules::Way::Filter, false)?;
+        o.rules.add_made(&[b"P *", &suffix[..]].concat())?;
     }
     Ok(())
 }

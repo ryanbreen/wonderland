@@ -66,6 +66,8 @@ pub struct Report {
     sends: bool,
     times: bool,
     link_times: bool,
+    /// Whether the list has owners and groups.
+    owners: (bool, bool),
     format: Option<Vec<u8>>,
     /// The format has numbers that are only known behind the copy.
     late: bool,
@@ -91,6 +93,10 @@ pub struct Report {
     old: bool,
 }
 impl Report {
+    /// One that knows names alone, for a server in 27 and 28.
+    pub fn plain(o: &Options) -> Self {
+        Self { itemize: 0, format: None, ..Self::new(o, false, true, false) }
+    }
     pub fn new(o: &Options, sends: bool, remote: bool, log: bool) -> Self {
         let named = o.info[info::NAME] > 0;
         let format = match &o.out_format {
@@ -106,6 +112,7 @@ impl Report {
             sends,
             times: o.times,
             link_times: true,
+            owners: (o.owner, o.group),
             format,
             late,
             log: log.filter(|format| !format.is_empty()),
@@ -186,6 +193,21 @@ impl Report {
                 say.show(&[&say.name(line.name)[..], b"\n"].concat());
             }
             _ => {}
+        }
+    }
+    /// The same for the receiving side below 29, whose sender hears only of files with data.
+    pub fn by_receiver(&mut self, say: &Say, line: &Line<'_>) {
+        let Some(file) = line.file else { return };
+        self.count(file, line.flags);
+        if self.tells(file, line) {
+            self.close(say);
+            let format = self.format.as_deref().filter(|format| has(Some(format), b'i'));
+            if let Some(format) = format.or((self.names > 0).then_some(b"%n%L")) {
+                say.show(&self.text(format, line, &|name| say.name(name).into_owned()));
+            }
+        }
+        if let Some(format) = self.log.as_ref().filter(|format| has(Some(format), b'i') && self.tells(file, line)) {
+            self.log(format, line, say);
         }
     }
     /// It was done.
@@ -330,7 +352,8 @@ impl Report {
             b't' => time::local(time::now(), ' ').into_bytes(),
             b'p' => std::process::id().to_string().into_bytes(),
             b'B' => permissions(file.map_or(0, |file| file.mode))[1..].as_bytes().to_vec(),
-            b'U' => file.map_or(0, |file| file.uid).to_string().into_bytes(),
+            b'U' => file.filter(|_| self.owners.0).map_or(0, |file| file.uid).to_string().into_bytes(),
+            b'G' if !self.owners.1 => b"DEFAULT".to_vec(),
             b'G' => file.map_or(0, |file| file.gid).to_string().into_bytes(),
             b'%' => b"%".to_vec(),
             _ => return None,

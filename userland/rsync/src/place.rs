@@ -42,6 +42,8 @@ pub struct Place<'a> {
     pub root: bool,
     groups: Vec<u32>,
     umask: u32,
+    /// The bits that a new file does not get, and the folder for which that holds.
+    denied: (Option<Vec<u8>>, u32),
     /// The only file gets the name that the user gave it.
     pub single: Option<Vec<u8>>,
     /// The folder of a backup that was made last.
@@ -64,7 +66,7 @@ impl<'a> Place<'a> {
         for dir in &o.others {
             tree.also(bare(dir));
         }
-        Self { o, say, tree, role, root, groups: groups(), umask, single, backups: Vec::new(), made: false, known: Arc::default(), asked: HashSet::new() }
+        Self { o, say, tree, role, root, groups: groups(), umask, denied: (None, 0), single, backups: Vec::new(), made: false, known: Arc::default(), asked: HashSet::new() }
     }
     /// The same for another thread.
     pub fn again(&self, role: &'static str) -> io::Result<Self> {
@@ -76,6 +78,7 @@ impl<'a> Place<'a> {
             root: self.root,
             groups: self.groups.clone(),
             umask: self.umask,
+            denied: (None, 0),
             single: self.single.clone(),
             backups: Vec::new(),
             made: self.made,
@@ -142,6 +145,11 @@ impl<'a> Place<'a> {
             n => (time - look.time).abs() <= n,
         }
     }
+    /// LOOK as far as the time matters: one that counts as the same stays as it is.
+    pub fn near(&self, file: &File, look: &Look) -> Look {
+        let same = !(self.o.checksum && file.is_file()) && self.same_time(file.time, file.nanos, look);
+        Look { time: if same { file.time } else { look.time }, nanos: if same { file.nanos } else { look.nanos }, ..*look }
+    }
     /// Whether this user can give a file to the group.
     fn may_give(&self, gid: u32) -> bool {
         self.root || self.o.fake_super || self.groups.contains(&gid)
@@ -151,12 +159,30 @@ impl<'a> Place<'a> {
             && !(file.is_folder() && self.o.omit_dir_times)
             && !(file.is_link() && self.o.omit_link_times)
     }
+    /// The umask, or what the folder around NAME says with a default access list.
+    fn denied(&mut self, name: &[u8]) -> u32 {
+        let (dir, base) = Tree::split(name);
+        if base == b"." || base.is_empty() {
+            return self.umask;
+        }
+        if self.denied.0.as_deref() != Some(dir) {
+            let acl = self.reach(dir).and_then(|at| attrs::acl(&at, true)).unwrap_or_default();
+            let bits = match (acl.user, acl.mask.or(acl.group), acl.other) {
+                (Some(user), Some(group), Some(other)) => {
+                    !(u32::from(user) << 6 | u32::from(group) << 3 | u32::from(other)) & 0o777
+                }
+                _ => self.umask,
+            };
+            self.denied = (Some(dir.to_vec()), bits);
+        }
+        self.denied.1
+    }
     /// The mode that a file gets. LOOK is what is there already.
-    pub fn mode(&self, file: &File, look: Option<&Look>) -> u32 {
+    pub fn mode(&mut self, name: &[u8], file: &File, look: Option<&Look>) -> u32 {
         if self.o.perms {
             return file.mode & 0o7777;
         }
-        let Some(look) = look else { return file.mode & 0o777 & !self.umask };
+        let Some(look) = look else { return file.mode & 0o777 & !self.denied(name) };
         let mode = look.mode & 0o7777;
         if !self.o.executability || !file.is_file() {
             return mode;
@@ -175,7 +201,7 @@ impl<'a> Place<'a> {
         let mut also = |yes: bool, bit: u16| flags |= if yes { bit } else { 0 };
         also(file.is_file() && file.size != look.size, item::SIZE);
         also(self.keeps_time(file) && !self.same_time(file.time, file.nanos, look), item::TIME);
-        also(!file.is_link() && self.mode(file, Some(look)) != look.mode & 0o7777, item::MODE);
+        also(!file.is_link() && self.mode(name, file, Some(look)) != look.mode & 0o7777, item::MODE);
         also(o.owner && (self.root || o.fake_super) && file.uid != look.uid, item::USER);
         also(o.group && self.may_give(file.gid) && file.gid != look.gid, item::GROUP);
         also(o.atimes > 0 && !file.is_folder() && !file.is_link() && extra.atime != look.atime, item::ATIME);
@@ -221,6 +247,24 @@ impl<'a> Place<'a> {
         let mut lacks = self.lacks(name, extra);
         lacks.retain(|n| self.asked.insert(extra.attrs.xattrs[n - 1].value.clone()));
         lacks
+    }
+    /// The file at PATH in another folder has long values that the sender will not send.
+    pub fn remember(&mut self, path: &[u8], extra: &Extra) {
+        let Ok(at) = self.reach(path) else { return };
+        let own = self.own_xattrs(&at);
+        let mut known = crate::link::lock(&self.known);
+        for wanted in extra.attrs.xattrs.iter().filter(|wanted| wanted.size > SHORT_VALUE) {
+            if let Some((_, value)) = own.iter().find(|(name, value)| *name == wanted.name && is_value(value, wanted)) {
+                known.insert(wanted.value.clone(), value.clone());
+            }
+        }
+    }
+    /// The file that takes the place of the one that is not at NAME, in the first other folder that has one.
+    pub fn found_elsewhere(&mut self, name: &[u8]) -> Option<Look> {
+        (0..self.o.others.len()).find_map(|n| {
+            let path = self.elsewhere(n, name);
+            self.look(&path).ok().flatten().filter(Look::is_file)
+        })
     }
     /// Values came from the sender.
     pub fn learn(&self, extra: &Extra, values: Vec<(usize, Vec<u8>)>) {
@@ -277,7 +321,7 @@ impl<'a> Place<'a> {
         let o = self.o;
         let mut look = *look;
         if o.fake_super {
-            return self.set_fake(name, file, mode, times, extra, old);
+            return self.set_fake(name, file, &look, mode, times, extra, old);
         }
         let uid = (o.owner && self.root && file.uid != look.uid).then_some(file.uid);
         let gid = (o.group && self.may_give(file.gid) && file.gid != look.gid).then_some(file.gid);
@@ -312,7 +356,9 @@ impl<'a> Place<'a> {
                 ok = false;
             }
         }
-        if !file.is_link() && mode != look.mode & 0o7777 {
+        // The mask of an ACL can have changed the mode.
+        let masked = o.acls && extra.attrs.access.is_some();
+        if !file.is_link() && (masked || mode != look.mode & 0o7777) {
             if let Err(e) = self.tree_at(name, |entry| bu_sys::Found::named(entry)?.set_mode(mode)) {
                 self.failed("failed to set permissions on", name, &e);
                 return false;
@@ -344,8 +390,9 @@ impl<'a> Place<'a> {
             }
         }
     }
+    #[allow(clippy::too_many_arguments)]
     fn set_fake(
-        &mut self, name: &[u8], file: &File, mode: u32, times: bool, extra: &Extra,
+        &mut self, name: &[u8], file: &File, look: &Look, mode: u32, times: bool, extra: &Extra,
         old: Option<Option<&[u8]>>,
     ) -> bool {
         let o = self.o;
@@ -383,10 +430,7 @@ impl<'a> Place<'a> {
             self.failed("failed to write xattr user.rsync.%stat for", name, &e);
             return false;
         }
-        match (times, self.tree.status(name)) {
-            (true, Ok(look)) => self.set_time(name, file, extra, &look.into()),
-            _ => true,
-        }
+        !times || self.set_time(name, file, extra, look)
     }
     /// Do something with NAME in its folder. `.` is the top itself.
     pub fn tree_at<T>(&mut self, name: &[u8], act: impl FnOnce(Entry<'_>) -> io::Result<T>) -> io::Result<T> {
@@ -395,7 +439,7 @@ impl<'a> Place<'a> {
 
     /// Make the folder NAME, so that this user can write in it.
     pub fn make_folder(&mut self, name: &[u8], file: &File) -> io::Result<()> {
-        let mode = self.mode(file, None) & 0o777 | 0o700;
+        let mode = self.mode(name, file, None) & 0o777 | 0o700;
         self.tree_at(name, |entry| entry.create_directory(mode))
     }
     /// Make a link, a device, or the like.
@@ -413,7 +457,7 @@ impl<'a> Place<'a> {
             return self.tree_at(name, |entry| entry.symlink(bu_sys::os_str(&target)));
         }
         let device = if file.is_device() { attrs::device_number(extra.device) } else { 0 };
-        let mode = file.kind() | self.mode(file, None) & 0o777;
+        let mode = file.kind() | self.mode(name, file, None) & 0o777;
         if file.kind() == list::SOCKET && cfg!(not(target_os = "linux")) {
             return Err(ErrorKind::Unsupported.into());
         }
@@ -506,7 +550,7 @@ impl<'a> Place<'a> {
     pub fn keep(&mut self, temp: &[u8], name: &[u8], file: &File, extra: &Extra) -> bool {
         let old = self.look(name).ok().flatten().filter(Look::is_file);
         let Ok(Some(now)) = self.look(temp) else { return false };
-        let mode = self.mode(file, old.as_ref());
+        let mode = self.mode(name, file, old.as_ref());
         self.set(temp, file, extra, &now, mode, false, None);
         let to = match self.partial(name) {
             Some(to) => {
@@ -575,13 +619,15 @@ impl<'a> Place<'a> {
             io::copy(&mut data, &mut copy)?;
             let look = Look::from(copy.metadata()?);
             drop(copy);
-            self.set(&new, file, extra, &look, self.mode(file, None), true, Some(Some(from)));
+            let mode = self.mode(name, file, None);
+            self.set(&new, file, extra, &look, mode, true, Some(Some(from)));
             self.rename(&new, name)
         })();
         result.inspect_err(|_| drop(self.tree_at(&new, |entry| entry.remove(false))))
     }
     /// The last step for a folder.
     pub fn finish(&mut self, name: &[u8], file: &File, extra: &Extra, look: &Look, mode: u32) {
+        let look = &self.near(file, look);
         if self.o.fake_super {
             self.set_time(name, file, extra, look);
             return;
@@ -633,10 +679,14 @@ impl<'a> Place<'a> {
                     // It is like the one that the file was in.
                     let like = step[dir.len() + 1..].to_vec();
                     if let (Ok(Some(old)), Ok(Some(new))) = (self.look(&like), self.look(step)) {
-                        if self.root && (old.uid, old.gid) != (new.uid, new.gid) {
-                            let _ = self.tree_at(step, |entry| entry.set_owner_nofollow(old.uid, old.gid));
+                        let uid = if self.o.owner { old.uid } else { new.uid };
+                        let gid = if self.o.group { old.gid } else { new.gid };
+                        if self.root && (uid, gid) != (new.uid, new.gid) {
+                            let _ = self.tree_at(step, |entry| entry.set_owner_nofollow(uid, gid));
                         }
-                        let _ = self.tree_at(step, |entry| bu_sys::Found::named(entry)?.set_mode(old.mode & 0o7777));
+                        // The group of the folder around it came with this bit.
+                        let kept = if self.o.perms { 0 } else { new.mode & 0o2000 };
+                        let _ = self.tree_at(step, |entry| bu_sys::Found::named(entry)?.set_mode(old.mode & 0o7777 | kept));
                     }
                 }
                 Err(e) if e.kind() != ErrorKind::AlreadyExists => return Err(e),
@@ -753,6 +803,11 @@ pub fn find(
         return Ok((tree, None, false));
     }
     let many = !one;
+    if there.is_ok() && first.items.is_empty() {
+        // There is nothing to put in its place.
+        let top = open(b".", absolute(b"."));
+        return top.map(|tree| (tree, None, false)).map_err(|e| failed(3, "main.c(855)", "change_dir#3", &full, &e));
+    }
     if there.is_ok() && many {
         let text = "ERROR: destination must be a directory when copying more than 1 file";
         return Err(Quit::saying(3, "main.c(777)", text).of(ROLE));

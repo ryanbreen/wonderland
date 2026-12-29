@@ -50,9 +50,6 @@ pub struct Arguments {
 
 /// Whether a client wants its lists in parts.
 pub fn wants_parts(o: &Options, pull: bool) -> bool {
-    if o.list_only {
-        return false;
-    }
     let whole = o.prune || o.delay || matches!(o.delete, Delete::Before | Delete::After);
     o.recursive && o.parts != Some(false) && !(pull && whole)
 }
@@ -78,7 +75,7 @@ pub fn arguments(o: &Options, pull: bool, paths: &[Vec<u8>], quote: impl Fn(&[u8
     letter(o.update, 'u');
     letter(o.dry, 'n');
     letter(o.links, 'l');
-    letter(o.dirs == Some(true) && !o.recursive, 'd');
+    letter(o.dirs == Some(true) && !o.recursive && !(o.dirs_by_list && (pull || o.delete == Delete::No)), 'd');
     letter(pull && o.copy_links, 'L');
     letter(pull && o.copy_dirlinks, 'k');
     letter(push && o.keep_dirlinks, 'K');
@@ -104,7 +101,7 @@ pub fn arguments(o: &Options, pull: bool, paths: &[Vec<u8>], quote: impl Fn(&[u8
     letter(o.is_relative(), 'R');
     (0..o.one_system).for_each(|_| letter(true, 'x'));
     letter(o.sparse, 'S');
-    letter(o.compress > 0 && o.compress_choice.is_none(), 'z');
+    letter(o.compress_letter && matches!(o.compress_choice.as_deref(), None | Some("zlib")), 'z');
     if o.protocol.unwrap_or(32) >= 30 {
         letters.push_str("e.");
         if wants_parts(o, pull) {
@@ -133,15 +130,22 @@ pub fn arguments(o: &Options, pull: bool, paths: &[Vec<u8>], quote: impl Fn(&[u8
             rest.extend([name.as_bytes().to_vec(), quote(value, false)]);
         }
     };
+    if let Some(iconv) = &o.iconv {
+        let theirs = iconv.splitn(2, |b| *b == b',').nth(1).unwrap_or(iconv);
+        // What converts the arguments cannot be one of them.
+        let list = if o.secluded == Some(true) { &mut first } else { &mut rest };
+        value(list, "--iconv", Some(theirs.to_vec()));
+    }
+    flag(&mut rest, push && !o.recursive && o.dirs == Some(true) && o.delete != Delete::No, "--no-r");
     flag(&mut rest, o.devices && !o.specials, "--no-specials");
     flag(&mut rest, !o.devices && o.specials, "--specials");
-    flag(&mut rest, push && !o.recursive && o.dirs == Some(true) && o.delete != Delete::No, "--no-r");
-    flag(&mut rest, o.list_only, "--list-only");
+    flag(&mut rest, o.list_only && !o.no_dest, "--list-only");
     value(&mut rest, "--compress-level", number(o.compress_level.map(i64::from)));
     if push {
         let format = match () {
             () if o.itemize > 1 => Some("%i%I"),
             () if o.itemize > 0 => Some("%i"),
+            () if o.out_format.as_ref().is_some_and(|format| crate::report::has(Some(format), b'o')) => Some("%o"),
             () if o.verbose == 0 && (o.out_format.is_some() || o.info[crate::info::NAME] > 0) => Some("X"),
             () => None,
         };
@@ -157,7 +161,7 @@ pub fn arguments(o: &Options, pull: bool, paths: &[Vec<u8>], quote: impl Fn(&[u8
     pair(&mut rest, "--backup-dir", &o.backup_dir);
     value(&mut rest, "--suffix", o.suffix.clone().filter(|suffix| suffix != if o.backup_dir.is_some() { &b""[..] } else { b"~" }));
     value(&mut rest, "--checksum-choice", o.sum_choice.clone().map(String::into_bytes));
-    if o.compress > 0 {
+    if o.compress > 0 || o.compress_choice.is_some() {
         match o.compress_choice.as_deref() {
             Some("zlibx") => flag(&mut rest, true, "--new-compress"),
             Some("zlib") => flag(&mut rest, true, "--old-compress"),
@@ -185,11 +189,6 @@ pub fn arguments(o: &Options, pull: bool, paths: &[Vec<u8>], quote: impl Fn(&[u8
         flag(&mut rest, o.super_user == Some(true), "--super");
         flag(&mut rest, o.size_only, "--size-only");
         flag(&mut rest, o.stats, "--stats");
-        if !o.inplace {
-            pair(&mut rest, "--partial-dir", &o.partial_dir.clone().filter(|dir| !o.delay || dir != crate::options::DELAYED));
-        }
-        flag(&mut rest, o.partial && o.partial_dir.is_none() && !o.inplace, "--partial");
-        flag(&mut rest, o.delay, "--delay-updates");
     }
     value(&mut rest, "--max-alloc", o.max_alloc.clone());
     flag(&mut rest, o.delete_missing, "--delete-missing-args");
@@ -202,6 +201,13 @@ pub fn arguments(o: &Options, pull: bool, paths: &[Vec<u8>], quote: impl Fn(&[u8
         }
     }
     value(&mut rest, "--checksum-seed", number(o.seed.map(i64::from)));
+    if push {
+        if !o.inplace {
+            pair(&mut rest, "--partial-dir", &o.partial_dir.clone().filter(|dir| !o.delay || dir != crate::options::DELAYED));
+        }
+        flag(&mut rest, o.partial && o.partial_dir.is_none() && !o.inplace, "--partial");
+        flag(&mut rest, o.delay, "--delay-updates");
+    }
     flag(&mut rest, o.ignore_errors, "--ignore-errors");
     flag(&mut rest, o.copy_unsafe, "--copy-unsafe-links");
     flag(&mut rest, o.safe_links, "--safe-links");
@@ -236,21 +242,15 @@ pub fn arguments(o: &Options, pull: bool, paths: &[Vec<u8>], quote: impl Fn(&[u8
         Some(Names::There(..)) => o.from0,
         None => false,
     } || !pull && o.from0 && matches!(o.files_from, Some(Names::There(..))), "--from0");
+    flag(&mut rest, o.no_implied && o.is_relative(), "--no-implied-dirs");
     flag(&mut rest, o.remove_source, if o.remove_sent { "--remove-sent-files" } else { "--remove-source-files" });
     flag(&mut rest, push && o.preallocate, "--preallocate");
     flag(&mut rest, pull && o.copy_devices, "--copy-devices");
     flag(&mut rest, o.open_noatime, "--open-noatime");
     flag(&mut rest, push && o.mkpath, "--mkpath");
-    flag(&mut rest, o.no_implied && o.is_relative(), "--no-implied-dirs");
     // The other side takes the names of a list to be paths.
     let list = matches!((&o.files_from, pull), (Some(Names::Here(_)), true) | (Some(Names::There(..)), _));
     flag(&mut rest, list && !o.is_relative(), "--no-relative");
-    if let Some(iconv) = &o.iconv {
-        let theirs = iconv.splitn(2, |b| *b == b',').nth(1).unwrap_or(iconv);
-        // What converts the arguments cannot be one of them.
-        let list = if o.secluded == Some(true) { &mut first } else { &mut rest };
-        value(list, "--iconv", Some(theirs.to_vec()));
-    }
     rest.extend(o.extra.iter().map(|option| quote(option, false)));
     rest.push(b".".to_vec());
     rest.extend(paths.iter().map(|path| {
@@ -351,6 +351,7 @@ pub fn start(o: &Options, place: &Place, args: &Arguments, role: &str, say: &Say
         let count = command.len();
         let line = [b"opening connection using:", &show(&command)[..], format!("  ({count} args)\n").as_bytes()].concat();
         say.show(&line);
+        crate::begin::tell_charset(o, role, say);
         if o.secluded == Some(true) {
             let count = format!("  ({} args)\n", args.rest.len());
             say.show(&[b"protected args:", &show(&args.rest)[..], count.as_bytes()].concat());

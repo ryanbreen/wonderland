@@ -7,6 +7,11 @@ const WRONG: &str = "Invalid or incomplete multibyte or wide character";
 const SHORT: &str = "Invalid argument";
 type Result<T> = std::result::Result<T, &'static str>;
 
+/// The system's name for the set of the locale.
+pub fn locale_name() -> &'static str {
+    if bu_bytes::Charset::of_locale() == bu_bytes::Charset::Bytes { "ANSI_X3.4-1968" } else { "UTF-8" }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Convert(Charset);
 
