@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {"path": "man", "kind": "file", "mode": "0755", "text": "#!/bin/sh\n# Print the pages of the last word, as man does; -w only looks for them.\nfor name; do :; done\n[ -f \"pages/$name\" ] || exit 16\n[ \"$1\" = -w ] && exit\nwhile IFS= read -r line; do printf '%s\\n' \"$line\"; done < \"pages/$name\"\n"},
+    {"path": "info", "kind": "directory"},
+    {"path": "info/dir", "kind": "file", "text": "\u001f\nFile: dir,\tNode: Top\tThis is the top of the INFO tree.\n\n* Menu:\n\n* Tea: (tea).     Tea.\n"},
+    {"path": "info/tea.info", "kind": "file", "text": "\u001f\nFile: tea.info,  Node: Top\n\nTea\n***\n\nPour.\n"},
+    {"path": "pages", "kind": "directory"},
+    {"path": "pages/cup", "kind": "file", "text": "CUP(1)                       User Commands                       CUP(1)\n\nNAME\n       cup - hold tea\n\nSEE ALSO\n       pot(8), tea\n"},
+    {"path": "pages/pot", "kind": "file", "text": "POT(8)                  System Manager's Manual                  POT(8)\n\nNAME\n       pot - make tea\n"},
+    {"path": "pages/tea", "kind": "file", "text": "TEA(1)                       User Commands                       TEA(1)\n\nNAME\n       tea - a drink\n"}
+  ]
+}

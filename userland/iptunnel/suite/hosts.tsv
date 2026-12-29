@@ -26,6 +26,7 @@ change-refused	run	unprivileged
 change-refused	linux-interface	tunl0
 change-refused	macos-unsupported	host lacks the facility
 change-refused	freebsd-unsupported	host lacks the facility
+change-refused	breenix-unsupported	ip-tunnels
 del-missing	run	unprivileged
 del-missing	macos-unsupported	host lacks the facility
 del-missing	freebsd-unsupported	host lacks the facility

@@ -346,6 +346,8 @@ fn shell(program: &str, case: &Case) -> bool {
                     | "module-revtwoway" | "debug-restart"
             ),
             "top" => case.id == "inspect-shell",
+            // The man of the fixture.
+            "info" => case.id.starts_with("pages"),
             "run-parts" => matches!(
                 case.id.as_str(),
                 "report" | "last-status" | "report-failures" | "signal-last" | "standard-names"
@@ -473,8 +475,11 @@ fn unsupported(program: &str, case: &Case, variant: &variants::Variant<'_>) -> O
         let shell = key == "SHELL"
             && value == "/bin/sh"
             && matches!(program, "screen" | "script" | "scriptlive" | "tmux" | "resize" | "socat");
-        // which checks executable metadata without launching the result.
-        let lookup = program == "which" && key == "PATH" && value == ".:/bin";
+        // which checks executable metadata without launching the result, and cron gives its
+        // jobs the search path.
+        let lookup = key == "PATH"
+            && (program == "which" && value == ".:/bin"
+                || program == "cron" && value == "/bin:/usr/bin");
         // An absolute name for the case's own directory, for settings that take no other.
         let own = cfg!(target_os = "linux") && value.as_bytes().starts_with(b"/proc/self/cwd/");
         (!shell && !lookup && !own).then_some(value)
@@ -508,7 +513,9 @@ fn unsupported(program: &str, case: &Case, variant: &variants::Variant<'_>) -> O
             return false;
         }
         !(matches!(program, "env" | "logsave" | "xargs" | "which" | "start-stop-daemon" | "ssh-agent") && *arg == "/bin/sh"
-            || program == "flock" && *arg == "/proc/self/exe")
+            || program == "flock" && *arg == "/proc/self/exe"
+            // findmnt only looks these names up. The table is the case's own.
+            || program == "findmnt" && matches!(arg.as_bytes(), b"/usr" | b"/usr/share"))
     });
     // An account tool given a root directory reads its path arguments (homes,
     // shells, skeletons) inside that tree, not on the host.

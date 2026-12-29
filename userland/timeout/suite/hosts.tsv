@@ -1,2 +1,5 @@
 real-time	macos-unsupported	host lacks the facility
 real-time	freebsd-unsupported	host lacks the facility
+real-time-first	macos-unsupported	host lacks the facility
+real-time-first	freebsd-unsupported	host lacks the facility
+real-time-first	golden	breenix

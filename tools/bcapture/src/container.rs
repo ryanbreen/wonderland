@@ -14,19 +14,15 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, ExitStatus, Output, 
 use std::time::{Duration, Instant};
 use tempfile::{tempdir, tempdir_in, TempDir};
 
-/// What every container has, and nothing else: no network, no capability, and a read-only root.
-pub(crate) fn docker_run(processes: u32) -> Command {
+/// What every container has, and nothing else: no network, no capability, and a read-only root. Only with `set_id` do
+/// the set-user-ID and set-group-ID bits of programs count.
+pub(crate) fn docker_run(processes: u32, set_id: bool) -> Command {
     let mut cmd = Command::new("docker");
-    cmd.args([
-        "run",
-        "--rm",
-        "-i",
-        "--network=none",
-        "--read-only",
-        "--cap-drop=ALL",
-        "--security-opt=no-new-privileges",
-    ])
-    .arg(format!("--pids-limit={processes}"));
+    cmd.args(["run", "--rm", "-i", "--network=none", "--read-only", "--cap-drop=ALL"])
+        .arg(format!("--pids-limit={processes}"));
+    if !set_id {
+        cmd.arg("--security-opt=no-new-privileges");
+    }
     cmd
 }
 
@@ -58,8 +54,9 @@ pub(crate) struct Container {
 }
 
 impl Container {
-    /// `confined` is false for a command whose cases need the system calls that Docker's filter refuses.
-    pub(crate) fn start(image: &str, confined: bool) -> Result<Self> {
+    /// `confined` is false for a command whose cases need the system calls that Docker's filter refuses. With `set_id`,
+    /// a case can ask for a program whose set-user-ID bit counts.
+    pub(crate) fn start(image: &str, confined: bool, set_id: bool) -> Result<Self> {
         let directory = tempdir()?;
         // The path of a bind mount must not pass through a symbolic link.
         let root = directory.path().canonicalize()?;
@@ -67,7 +64,7 @@ impl Container {
         fs::create_dir(&share)?;
         fs::write(share.join("cases.sh"), include_bytes!("cases.sh"))?;
         fs::write(share.join("case.sh"), include_bytes!("case.sh"))?;
-        let mut cmd = docker_run(64);
+        let mut cmd = docker_run(64, set_id);
         if confined {
             fs::write(share.join("filter"), filter(&[]))?;
         } else {
@@ -117,6 +114,10 @@ pub(crate) struct Cell {
     pub hostname: &'static str,
     /// Run as user and group 65534.
     pub nobody: bool,
+    /// The set-user-ID and set-group-ID bits of programs count.
+    pub set_id: bool,
+    /// Have the first loop device, which only root may open.
+    pub loop_device: bool,
     words: Vec<String>,
 }
 
@@ -203,7 +204,9 @@ impl Cell {
         }
         fs::write(at.join("filter"), filter(&self.capabilities))?;
         let host = self.hostname;
-        let mut script = format!("ids='{ids}' caps={caps} home={home} host={host}\nset --");
+        let bits = if self.set_id { "" } else { "--no-new-privs" };
+        let node = if self.loop_device { "loop0" } else { "" };
+        let mut script = format!("ids='{ids}' caps={caps} home={home} host={host} bits={bits} loop={node}\nset --");
         for word in &self.words {
             write!(script, " '{}'", word.replace('\'', r"'\''"))?;
         }

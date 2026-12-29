@@ -23,7 +23,7 @@ replace	sha256:e7ece404d3e0b9517d03da00fe27d495cf1c4a6ec9ccf2454f1f114786facf02 
 reproducible-dirs	sha256:e7ece404d3e0b9517d03da00fe27d495cf1c4a6ec9ccf2454f1f114786facf02 cpio	cpio 2.15+dfsg-2
 ignore-dirnlink	sha256:e7ece404d3e0b9517d03da00fe27d495cf1c4a6ec9ccf2454f1f114786facf02 cpio	cpio 2.15+dfsg-2
 list-symlink	sha256:e7ece404d3e0b9517d03da00fe27d495cf1c4a6ec9ccf2454f1f114786facf02 cpio	cpio 2.15+dfsg-2
-broken-pipe	sha256:e7ece404d3e0b9517d03da00fe27d495cf1c4a6ec9ccf2454f1f114786facf02 cpio	cpio 2.15+dfsg-2
+broken-pipe	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 cpio	cpio 2.15+dfsg-2
 pass	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 cpio	cpio 2.15+dfsg-2
 pass-long	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 cpio	cpio 2.15+dfsg-2
 pass-no-parents	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 cpio	cpio 2.15+dfsg-2

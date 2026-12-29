@@ -4,4 +4,4 @@ locked	sha256:494e035ff993e1670bcd8463f95d8bcb33e77a5a7d4599b6c1ef0d2dd63a8e1c s
 locked-enter	sha256:494e035ff993e1670bcd8463f95d8bcb33e77a5a7d4599b6c1ef0d2dd63a8e1c sulogin	util-linux 2.41.5-0+deb13u1
 force-timeout	sha256:494e035ff993e1670bcd8463f95d8bcb33e77a5a7d4599b6c1ef0d2dd63a8e1c sulogin	util-linux 2.41.5-0+deb13u1
 force-end	sha256:494e035ff993e1670bcd8463f95d8bcb33e77a5a7d4599b6c1ef0d2dd63a8e1c sulogin	util-linux 2.41.5-0+deb13u1
-force-shell	sha256:494e035ff993e1670bcd8463f95d8bcb33e77a5a7d4599b6c1ef0d2dd63a8e1c sulogin	util-linux 2.41.5-0+deb13u1
+force-shell	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sulogin	util-linux 2.41.5-0+deb13u1

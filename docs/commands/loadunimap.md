@@ -29,7 +29,7 @@ The console's Unicode map says which glyph of its font shows each character. loa
 ## Options
 
 - **`-o`**, **`--output=file`**\
-  Save the map in use to *file* before loading the new one, as text that loadunimap reads.
+  Save the map in use to *file* before loading the new one, as text that loadunimap reads. A console without a map of its own, as with Breenix's own font, gives an empty file, and loadunimap says so.
 
 - **`-C`**, **`--console=device`**\
   Use this console device. Otherwise loadunimap uses standard input, the controlling terminal, or the foreground console, whichever is a console first.

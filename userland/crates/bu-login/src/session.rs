@@ -255,7 +255,8 @@ pub fn validate(root: &Path, name: &str) -> Result<Entry> {
 
 /// Look up an account (for a caller's name) without session checks.
 pub fn account_by_uid(root: &Path, uid: u32) -> Option<Account> {
-    let db = Database::read_for_login(root).ok()?;
+    // Not /etc/shadow, which only root can read.
+    let db = Database::read_public(root).ok()?;
     db.passwd
         .lines()
         .filter_map(|l| parse::Passwd::parse(l.as_bytes()))
@@ -460,6 +461,23 @@ pub fn enter_home(program: &str, account: &Account, home: &OsStr) -> Result<()> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_account_needs_no_shadow_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("bu-login-account-{}", std::process::id()));
+        let etc = root.join("etc");
+        std::fs::create_dir_all(&etc).unwrap();
+        std::fs::write(etc.join("passwd"), "ann:x:500:500::/home/ann:/bin/sh\n").unwrap();
+        std::fs::write(etc.join("group"), "ann:x:500:\n").unwrap();
+        std::fs::write(etc.join("shadow"), "ann:!:1::::::\n").unwrap();
+        let closed = std::fs::Permissions::from_mode(0);
+        std::fs::set_permissions(etc.join("shadow"), closed).unwrap();
+        let name = |uid| account_by_uid(&root, uid).map(|account| account.name);
+        assert_eq!(name(500).as_deref(), Some("ann"));
+        assert_eq!(name(501), None);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 
     #[test]
     fn login_defs_keep_secure_defaults() {
