@@ -2,6 +2,7 @@
 use crate::console::ESCAPE as ESCAPE_WAIT;
 use crate::edit::{word, Cut, Look, Result, Visual, ESCAPE, MAX_COUNT};
 use crate::motion::Pos;
+use crate::mouse;
 use crate::scripted::{COMMAND, PLUG, SCRIPT};
 use bu_bytes::ByteSlice;
 use bu_lines::{Editor, Typist, WindowCommand};
@@ -57,6 +58,7 @@ impl Visual {
             made: self.editor.buffer.made(),
             windows: self.windows.count(),
             page: self.windows.page,
+            below: self.message_rows(),
             top: self.top,
             skip: self.skip,
             first: self.editor.buffer.line_id(self.top),
@@ -72,6 +74,9 @@ impl Visual {
     fn settle_message(&mut self, before: Look) {
         self.follow(self.pos);
         let window = (self.windows.current, self.height, self.cols);
+        if before.below != self.message_rows() && (!self.said || self.typed) {
+            self.message.clear();
+        }
         if before.windows != self.windows.count() || before.page != self.windows.page {
             return;
         }
@@ -90,7 +95,10 @@ impl Visual {
         let at_end = before.after == 0
             && before.made != self.editor.buffer.made()
             && self.editor.buffer.ends_changed();
-        let same = before.mode == self.mode()
+        // With rows for messages of their own, a mode does not take their place.
+        let mode = self.mode();
+        let enters = before.mode.is_empty() && self.message_rows() > 1;
+        let same = (before.mode == mode || enters)
             && before.asking == self.asking
             && (rows == Some(before.rows)
                 || at_end
@@ -586,6 +594,16 @@ pub(crate) fn meaning(key: Key) -> Key {
     }
 }
 
+/// The two bytes of a special key, and the key that has them.
+fn name(key: &Key) -> Option<&'static [u8; 2]> {
+    let known = SPECIAL.iter().find(|(special, _)| special == key);
+    known.map(|(_, name)| *name).or_else(|| mouse::name(key))
+}
+fn named(name: [u8; 2]) -> Option<Key> {
+    let known = SPECIAL.iter().find(|(_, known)| **known == name);
+    known.map(|(key, _)| key.clone()).or_else(|| mouse::named(name))
+}
+
 pub(crate) fn encode(key: &Key, bytes: &mut Vec<u8>) {
     match key {
         Key::Byte(b) => bytes.push(*b),
@@ -593,7 +611,7 @@ pub(crate) fn encode(key: &Key, bytes: &mut Vec<u8>) {
         Key::Enter => bytes.push(b'\r'),
         Key::Modified(key, 1) if **key == Key::Byte(b'\t') => bytes.extend(SHIFT_TAB),
         Key::Modified(key, bits) => {
-            if let Some((_, name)) = SPECIAL.iter().find(|(special, _)| special == &**key) {
+            if let Some(name) = name(key) {
                 bytes.extend(bu_lines::modified_key(*bits, name));
             }
         }
@@ -608,7 +626,7 @@ pub(crate) fn encode(key: &Key, bytes: &mut Vec<u8>) {
             bytes.extend([PASTE, rest, PASTED].concat());
         }
         _ => {
-            if let Some((_, name)) = SPECIAL.iter().find(|(special, _)| special == key) {
+            if let Some(name) = name(key) {
                 bytes.push(0x80);
                 bytes.extend(*name);
             }
@@ -645,18 +663,18 @@ fn decode(bytes: &mut &[u8]) -> Option<Key> {
         return Some(Key::Modified(Box::new(Key::Byte(b'\t')), 1));
     }
     if let [0x80, 0xfc, bits, 0x80, a, b, rest @ ..] = bytes {
-        if let Some((key, _)) = SPECIAL.iter().find(|(_, name)| **name == [*a, *b]) {
+        if let Some(key) = named([*a, *b]) {
             *bytes = rest;
             return Some(Key::Modified(
-                Box::new(key.clone()),
+                Box::new(key),
                 bu_lines::modifiers(*bits),
             ));
         }
     }
     if let [0x80, a, b, rest @ ..] = bytes {
-        if let Some((key, _)) = SPECIAL.iter().find(|(_, name)| **name == [*a, *b]) {
+        if let Some(key) = named([*a, *b]) {
             *bytes = rest;
-            return Some(key.clone());
+            return Some(key);
         }
     }
     let (&b, rest) = bytes.split_first()?;

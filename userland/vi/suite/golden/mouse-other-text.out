@@ -1,0 +1,36 @@
+before 16x60 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 16x60 cursor 10 3 visible true
+1|one two three 12
+2|        four(five, six)
+3|seven = "eight";
+5|nine ten
+6|line 6 of the text
+7|line 7 of the text
+8|a.txt [+]                                 1,17           Top
+9|bee one
+10|beZe two
+11|bee three
+12|~
+13|~
+14|~
+15|b.txt [+]                                 2,3            All
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 16x60 cursor 1 13 visible true
+1|one two three
+2|        four(five, six)
+3|seven = "eight";
+5|nine ten
+6|line 6 of the text
+7|line 7 of the text
+8|a.txt                                     1,13           Top
+9|bee one
+10|be5e two
+11|bee three
+12|~
+13|~
+14|~
+15|b.txt [+]                                 2,3            All
+16|7
+after 16x60 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0

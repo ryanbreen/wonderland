@@ -130,7 +130,11 @@ impl Visual {
 
     /// Where the lines on the screen have what `:match` and matchadd() mark, from the least
     /// to the most important mark.
-    pub(crate) fn marked_on_screen(&self, height: usize) -> Vec<(Look, Vec<Places>)> {
+    pub(crate) fn marked_on_screen(
+        &self,
+        height: usize,
+        current: bool,
+    ) -> Vec<(Look, Vec<Places>)> {
         let marks = self.editor.matches.iter();
         let mut found: Vec<_> = marks
             .map(|mark| {
@@ -138,7 +142,8 @@ impl Visual {
                 (look, self.places_of(&mark.re, height, |_| true))
             })
             .collect();
-        if let Some(pair) = self.bracket_pair(height) {
+        // Measured: only in the window with the cursor.
+        if let Some(pair) = current.then(|| self.bracket_pair()).flatten() {
             let mut places = vec![Places::new(); height];
             for pos in pair {
                 let end = next(self.line(pos.row), pos.col);
@@ -153,7 +158,7 @@ impl Visual {
 
     /// The bracket at the cursor, or before it while text is typed, and the other one of its
     /// pair on the screen. Of those outside of comments and texts only such ones count.
-    fn bracket_pair(&self, height: usize) -> Option<[Pos; 2]> {
+    fn bracket_pair(&self) -> Option<[Pos; 2]> {
         if !self.editor.colors.brackets {
             return None;
         }
@@ -178,7 +183,7 @@ impl Visual {
         }
         let (wanted, other, back) = found?;
         let first = [wanted[0], other[0]];
-        let bottom = (self.top + height - 1).min(self.end());
+        let bottom = self.bottom().min(self.end());
         let inside = |pos: Pos| is_text(self.kinds(pos.row).at(pos.col));
         let text = inside(pos);
         let (mut depth, mut row, mut read) = (0, pos.row, 0);

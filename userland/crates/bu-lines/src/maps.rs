@@ -309,6 +309,49 @@ pub const SPECIAL: &[(&str, &[u8; 2])] = &[
     ("f12", b"F2"),
 ];
 
+/// What the mouse does, in the same form: Vim's reference manual, term.txt (mouse-using) and
+/// scroll.txt. A button is pressed, moves, and is released, in this order.
+pub const MOUSE: [(&str, [u8; 2]); 19] = [
+    ("LeftMouse", *b"\xfd,"),
+    ("LeftDrag", *b"\xfd-"),
+    ("LeftRelease", *b"\xfd."),
+    ("MiddleMouse", *b"\xfd/"),
+    ("MiddleDrag", *b"\xfd0"),
+    ("MiddleRelease", *b"\xfd1"),
+    ("RightMouse", *b"\xfd2"),
+    ("RightDrag", *b"\xfd3"),
+    ("RightRelease", *b"\xfd4"),
+    ("X1Mouse", *b"\xfdY"),
+    ("X1Drag", *b"\xfdZ"),
+    ("X1Release", *b"\xfd["),
+    ("X2Mouse", *b"\xfd\\"),
+    ("X2Drag", *b"\xfd]"),
+    ("X2Release", *b"\xfd^"),
+    ("ScrollWheelUp", *b"\xfdK"),
+    ("ScrollWheelDown", *b"\xfdL"),
+    ("ScrollWheelLeft", *b"\xfdN"),
+    ("ScrollWheelRight", *b"\xfdM"),
+];
+/// The bits of a modifier that count the clicks: one more of these for each after the first.
+pub const CLICK: u8 = 0x20;
+const CLICKS: u8 = 3 * CLICK;
+
+/// The two bytes of a special key by its name in small letters.
+fn special(name: &str) -> Option<[u8; 2]> {
+    let known = SPECIAL.iter().find(|(known, _)| *known == name);
+    known.map(|(_, key)| **key).or_else(|| {
+        // Vim's reference manual, <MouseDown>: older names of the wheel.
+        let name = match name {
+            "mousedown" => "scrollwheelup",
+            "mouseup" => "scrollwheeldown",
+            name => name,
+        };
+        let mut all = MOUSE.iter();
+        let known = all.find(|(known, _)| known.eq_ignore_ascii_case(name));
+        known.map(|(_, key)| *key)
+    })
+}
+
 /// What <Plug>, <SNR>, and <Cmd> are among the keys. No key of a terminal sends one of them.
 pub const PLUG: &[u8; 3] = b"\x80\xfdS";
 pub const SCRIPT_KEY: &[u8; 3] = b"\x80\xfdR";
@@ -322,13 +365,14 @@ const MODIFIERS: [(char, u8, u8); 3] = [('S', 2, 1), ('C', 4, 4), ('M', 8, 2)];
 /// registers show it.
 pub fn modified_key(bits: u8, name: &[u8; 2]) -> [u8; 6] {
     let mask = MODIFIERS.iter().filter(|m| bits & m.2 != 0).map(|m| m.1);
-    [0x80, 0xfc, mask.sum(), 0x80, name[0], name[1]]
+    let mask = mask.sum::<u8>() | bits & CLICKS;
+    [0x80, 0xfc, mask, 0x80, name[0], name[1]]
 }
 
 /// The bits of a terminal for the modifiers of such a key.
 pub fn modifiers(mask: u8) -> u8 {
     let bits = MODIFIERS.iter().filter(|m| mask & m.1 != 0).map(|m| m.2);
-    bits.sum()
+    bits.sum::<u8>() | mask & CLICKS
 }
 
 /// A special key whose name has modifiers before it, such as c-left.
@@ -339,12 +383,15 @@ fn modified(name: &str) -> Option<Vec<u8>> {
             "s" => 1,
             "a" | "m" => 2,
             "c" => 4,
+            "2" => CLICK,
+            "3" => 2 * CLICK,
+            "4" => 3 * CLICK,
             _ => return None,
         };
         rest = after;
     }
-    let (_, key) = SPECIAL.iter().find(|(known, _)| *known == rest)?;
-    (bits != 0).then(|| modified_key(bits, key).to_vec())
+    let key = special(rest)?;
+    (bits != 0).then(|| modified_key(bits, &key).to_vec())
 }
 
 /// The keys that a name between < and > stands for.
@@ -369,7 +416,7 @@ pub(crate) fn named(name: &str) -> Option<Vec<u8>> {
             Some([b'?']) => return Some(b"\x80kb".to_vec()),
             Some([b @ (b'a'..=b'z' | b'@' | b'[' | b'\\' | b']' | b'^' | b'_')]) => b & 0x1f,
             _ => {
-                let Some((_, key)) = SPECIAL.iter().find(|(known, _)| *known == lower) else {
+                let Some(key) = special(&lower) else {
                     return modified(&lower);
                 };
                 return Some(vec![0x80, key[0], key[1]]);
@@ -432,6 +479,9 @@ pub fn shown(keys: &[u8]) -> Vec<u8> {
         if let ([0xfc, mask, 0x80, name @ ..], 0x80) = (tail, b) {
             let held = MODIFIERS.iter().rev().filter(|m| mask & m.1 != 0);
             before = held.flat_map(|m| [m.0, '-']).collect();
+            if mask & CLICKS != 0 {
+                before += &format!("{}-", 1 + (mask & CLICKS) / CLICK);
+            }
             key = name;
         }
         let names = [
@@ -446,6 +496,11 @@ pub fn shown(keys: &[u8]) -> Vec<u8> {
             continue;
         }
         if let ([a, c, after @ ..], 0x80) = (key, b) {
+            if let Some((name, _)) = MOUSE.iter().find(|(_, key)| *key == [*a, *c]) {
+                out.extend(format!("<{before}{name}>").bytes());
+                rest = after;
+                continue;
+            }
             if let Some((name, _)) = SPECIAL.iter().find(|(_, key)| **key == [*a, *c]) {
                 let shown = match *name {
                     "bs" => "BS".to_string(),

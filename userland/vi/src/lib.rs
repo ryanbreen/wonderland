@@ -13,6 +13,7 @@ mod insert;
 mod layout;
 mod line_window;
 mod motion;
+mod mouse;
 mod nesting;
 mod notice;
 mod object;
@@ -38,6 +39,7 @@ use bu_screen::{Decoder, Input, Key};
 use bu_sys::signal::{self, SIGINT, SIGQUIT};
 use console::{Console, ExOutput};
 use edit::Visual;
+use mouse::{Act, Button, Event};
 use pager::{After, Pager};
 use std::{
     ffi::{OsStr, OsString},
@@ -729,6 +731,10 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
             parts.drawn = lines;
             parts.title.set(vi.title())?;
             parts.shape.set(&vi.editor)?;
+            parts.mouse.set(match vi.takes_mouse() {
+                true => vi.editor.value("ttymouse"),
+                false => b"",
+            })?;
         }
         let patience = vi.patience();
         let pause = vi.editor.copy_waits().filter(|pause| *pause < patience);
@@ -744,6 +750,21 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
             }
             if !parts.decoder.in_paste() {
                 input = console.input(parts, patience - pause, vi.key_patience())?;
+            }
+        }
+        if let Input::Key(Key::Unknown(bytes)) = &input {
+            // A report that came late is of a mode without the mouse.
+            let taken = parts.screen.is_some() && vi.takes_mouse();
+            let key = vi.mouse_key(bytes).filter(|_| taken);
+            if let Some(key) = key {
+                let clicked = Event::of(&key).map(|event| event.act);
+                input = match (&vi.pager, clicked) {
+                    (Some(_), Some(Act::Press(Button::Left))) if !vi.editor.picks() => {
+                        Input::Key(Key::Byte(b' '))
+                    }
+                    (Some(_), _) => continue,
+                    _ => Input::Key(key),
+                };
             }
         }
         match input {

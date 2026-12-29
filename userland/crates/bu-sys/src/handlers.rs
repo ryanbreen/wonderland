@@ -338,6 +338,10 @@ pub mod guard {
     static LINE: AtomicU8 = AtomicU8::new(0);
     static CC: [AtomicU8; cc::NCCS] = [const { AtomicU8::new(0) }; cc::NCCS];
     static EXIT: OnceLock<bool> = OnceLock::new();
+    /// Whether the terminal reports its mouse to the program.
+    static MOUSE: AtomicBool = AtomicBool::new(false);
+    // XTerm Control Sequences, Mouse Tracking: DECRST of each mode that `mouse` speaks of.
+    const MOUSE_OFF: &[u8] = b"\x1b[?1006l\x1b[?1015l\x1b[?1002l\x1b[?1000l";
 
     /// Restore these modes from now on.
     pub fn publish(fd: BorrowedFd<'_>, t: Termios) {
@@ -390,6 +394,10 @@ pub mod guard {
                 _ if ENDS.load(Relaxed) & sigmask(sig) != 0 => STOP.store(sig, Relaxed),
                 _ => {
                     // A synchronous fault cannot safely return to the event loop.
+                    // Reports of the mouse would be text for the shell. A panic comes here too.
+                    if MOUSE.load(Relaxed) {
+                        let _ = crate::shell::write(1, MOUSE_OFF);
+                    }
                     // The signal is blocked until sigreturn, then takes its default action.
                     let _ = sigaction(sig, Some(&Sigaction::default_action()), None);
                     reraise(sig);
@@ -423,6 +431,12 @@ pub mod guard {
         } else {
             Err(io::Error::other("cannot register terminal cleanup"))
         }
+    }
+
+    /// Say whether the standard output is a terminal that reports its mouse now, by the modes
+    /// 1000, 1002, 1006, and 1015. A signal that ends the process at once turns them off.
+    pub fn mouse(reports: bool) {
+        MOUSE.store(reports, Relaxed);
     }
 
     static LAST: OnceLock<&[u8]> = OnceLock::new();

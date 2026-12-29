@@ -486,7 +486,7 @@ impl Visual {
         }
         let up = key == b'k';
         let ends = self.goal == Some(usize::MAX);
-        let goal = self.goal.unwrap_or_else(|| rows.column(line, p.col));
+        let goal = self.goal.unwrap_or_else(|| self.goal_here(&rows));
         let across = match ends {
             true => width - 1,
             false => goal % width,
@@ -542,7 +542,7 @@ impl Visual {
 
     /// Go down from a line over whole lines that have at most some rows together. Returns
     /// the line after them.
-    fn over(&self, from: usize, room: usize) -> usize {
+    pub(crate) fn over(&self, from: usize, room: usize) -> usize {
         let (mut row, mut used) = (from, 0);
         let laid = self.laid_out();
         while row <= self.end() {
@@ -571,7 +571,9 @@ impl Visual {
 
     /// How many rows scrolloff keeps in view above and below the cursor.
     fn around(&self) -> usize {
-        self.editor.num("scrolloff").min(self.height / 2)
+        // Measured: a selection that the mouse dragged needs none.
+        let most = if self.mouse.pulled { 0 } else { self.height / 2 };
+        self.editor.num("scrolloff").min(most)
     }
 
     /// The nearest line that the cursor can be on where the screen is now. The first line
@@ -894,7 +896,7 @@ impl Visual {
             return;
         }
         // Measured: a scrolloff of more than half the window keeps the cursor in the middle.
-        let wanted = self.editor.num("scrolloff");
+        let wanted = if self.mouse.pulled { 0 } else { self.editor.num("scrolloff") };
         let middle = wanted > height / 2;
         let around = match middle {
             true => wanted,
@@ -1000,7 +1002,7 @@ impl Visual {
     }
 
     /// Move the text sideways, where lines are not folded.
-    fn shift_screen(&mut self, key: u8, n: usize) {
+    pub(crate) fn shift_screen(&mut self, key: u8, n: usize) {
         let rows = self.rows();
         if rows.wrap {
             return;
@@ -1105,7 +1107,11 @@ impl Visual {
                 if there == row {
                     return Ok(self.pos);
                 }
-                return Ok(Pos::new(there, rows.at_column(self.line(there), goal)));
+                let line = self.line(there);
+                let past = self.anchor.is_some() || self.inserting;
+                let past = past && rows.place(line, line.len()).start <= goal;
+                let col = if past { line.len() } else { rows.at_column(line, goal) };
+                return Ok(Pos::new(there, col));
             }
             4 | 21 => {
                 if row == if key == 4 { end } else { 1 } {

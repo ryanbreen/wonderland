@@ -1,0 +1,109 @@
+before 16x60 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 16x60 cursor 1 1 visible true
+1|one two three       |bee one
+2|        four(five, s|bee two
+3|ix)                 |bee three
+4|seven = "eight";    |~
+5|                    |~
+6|nine ten            |~
+7|line 6 of the text  |~
+8|line 7 of the text  |~
+9|line 8 of the text  |~
+10|line 9 of the text  |~
+11|line 10 of the text |~
+12|line 11 of the text |~
+13|line 12 of the text |~
+14|line 13 of the text |~
+15|a.txt     1,1    Top b.txt                1,1            All
+16|"b.txt" 3L, 26B
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 16x60 cursor 2 24 visible true
+1|one two three       |bee one
+2|        four(five, s|be two
+3|ix)                 |bee three
+4|seven = "eight";    |~
+5|                    |~
+6|nine ten            |~
+7|line 6 of the text  |~
+8|line 7 of the text  |~
+9|line 8 of the text  |~
+10|line 9 of the text  |~
+11|line 10 of the text |~
+12|line 11 of the text |~
+13|line 12 of the text |~
+14|line 13 of the text |~
+15|a.txt     1,1    Top b.txt [+]            2,3            All
+16|"b.txt" 3L, 26B
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 16x60 cursor 2 44 visible true
+1|one two three                           |bee one
+2|        four(five, six)                 |be two
+3|seven = "eight";                        |bee three
+4|                                        |~
+5|nine ten                                |~
+6|line 6 of the text                      |~
+7|line 7 of the text                      |~
+8|line 8 of the text                      |~
+9|line 9 of the text                      |~
+10|line 10 of the text                     |~
+11|line 11 of the text                     |~
+12|line 12 of the text                     |~
+13|line 13 of the text                     |~
+14|line 14 of the text                     |~
+15|a.txt                 1,1            Top <.txt [+] 2,3   All
+16|"b.txt" 3L, 26B
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 16x60 cursor 2 45 visible true
+1|one two three                           |bee one
+2|        four(five, six)                 |be two
+3|seven = "eight";                        |bee three
+4|                                        |~
+5|nine ten                                |~
+6|line 6 of the text                      |~
+7|line 7 of the text                      |~
+8|line 8 of the text                      |~
+9|line 9 of the text                      |~
+10|line 10 of the text                     |~
+11|line 11 of the text                     |~
+12|line 12 of the text                     |~
+13|line 13 of the text                     |~
+14|line 14 of the text                     |~
+15|a.txt                 1,1            Top <.txt [+] 2,4   All
+16|-- VISUAL --                                     2
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 16x60 cursor 2 45 visible true
+1|one two three                           |bee one
+2|        four(five, six)                 |be two
+3|seven = "eight";                        |bee three
+4|                                        |~
+5|nine ten                                |~
+6|line 6 of the text                      |~
+7|line 7 of the text                      |~
+8|line 8 of the text                      |~
+9|line 9 of the text                      |~
+10|line 10 of the text                     |~
+11|line 11 of the text                     |~
+12|line 12 of the text                     |~
+13|line 13 of the text                     |~
+14|line 14 of the text                     |~
+15|a.txt                 1,1            Top <.txt [+] 2,4   All
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 16x60 cursor 1 1 visible true
+1|ne two three                            |bee one
+2|        four(five, six)                 |be two
+3|seven = "eight";                        |bee three
+4|                                        |~
+5|nine ten                                |~
+6|line 6 of the text                      |~
+7|line 7 of the text                      |~
+8|line 8 of the text                      |~
+9|line 9 of the text                      |~
+10|line 10 of the text                     |~
+11|line 11 of the text                     |~
+12|line 12 of the text                     |~
+13|line 13 of the text                     |~
+14|line 14 of the text                     |~
+15|a.txt [+]             1,1            Top <.txt [+] 2,4   All
+after 16x60 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
