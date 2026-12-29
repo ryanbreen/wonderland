@@ -4,7 +4,7 @@ use crate::{
     front,
     model::{Context, Id, Session, Settings, Timer, User, Visitor},
 };
-use bu_mux::{peer::Peer, text, wire::{Kind, Taken}};
+use bu_mux::{direct::Typed, front::Front, peer::{Peer, TERMINAL}, text, wire::{Kind, Taken}};
 use bu_sys::{
     events::{Event, Interest, Poller},
     handlers,
@@ -204,10 +204,21 @@ impl Session {
         let id = (event.token & !KIND) as u32;
         match event.token & KIND {
             CLIENT => {
+                let from_terminal = event.token & TERMINAL != 0;
                 let peer = self.displays.get_mut(&id).map(|display| &mut display.peer).or_else(|| self.visitors.get_mut(&id).map(|visitor| &mut visitor.peer));
                 let Some(peer) = peer else { return };
                 if event.writable && peer.waiting() > 0 && peer.flush().is_err() { return self.lose(id); }
-                if event.readable { self.hear(id); }
+                match event.readable.then_some(from_terminal) {
+                    Some(true) => match peer.typed() {
+                        // There is no window any more for which a key or a command could be.
+                        Typed::Bytes(bytes) => if !self.leaving { self.typed(id, &bytes); },
+                        // Its terminal is gone.
+                        Typed::End => self.lose(id),
+                        Typed::Nothing => {}
+                    },
+                    Some(false) => self.hear(id),
+                    None => {}
+                }
             }
             WINDOW => {
                 if event.readable && !self.read_window(id) { return; }
@@ -240,12 +251,15 @@ impl Session {
 
     /// Take what a client says.
     fn hear(&mut self, id: Id) {
+        let own = bu_sys::user_ids().0;
+        // The first word can have a terminal with it.
+        let takes = self.visitors.get(&id).filter(|visitor| !visitor.greeted && visitor.uid == own).map(|_| <front::Client as Front>::make_raw as fn(&mut _));
         let mut first = true;
         loop {
             let peer = self.displays.get_mut(&id).map(|display| &mut display.peer).or_else(|| self.visitors.get_mut(&id).map(|visitor| &mut visitor.peer));
             let Some(peer) = peer else { return };
             if std::mem::take(&mut first) {
-                match peer.frames.read(&peer.stream) {
+                match peer.read(takes) {
                     Ok(0) => return self.lose(id),
                     Err(error) if matches!(error.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted) => return,
                     Err(_) => return self.lose(id),
@@ -278,7 +292,7 @@ impl Session {
     }
 
     fn lose(&mut self, id: Id) {
-        if let Some(visitor) = self.visitors.remove(&id) { let _ = self.poller.remove(visitor.peer.stream.as_fd()); } else { self.lose_display(id); }
+        if let Some(visitor) = self.visitors.remove(&id) { visitor.peer.close(&mut self.poller); } else { self.lose_display(id); }
     }
 
     /// Let a client go with a status and a message.

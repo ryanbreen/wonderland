@@ -451,7 +451,7 @@ fn hello(talk: &Talk) -> Vec<u8> {
 
 /// What the client itself has to do for its server. Only what the client's own environment says is ever run, and in the
 /// session of another user nothing is.
-struct Client { lock_program: OsString, own: bool }
+pub struct Client { lock_program: OsString, own: bool }
 
 impl Front for Client {
     fn is_own(&self) -> bool { self.own }
@@ -519,9 +519,9 @@ fn talk(folder: &Folder, path: &Path, talk: &Talk) -> ExitCode {
         Ok(None) => return fail(&format!("The session on {} is of another screen: resume it with that one.", path.display())),
         Err(_) => return gone(),
     };
-    if wire::send(&stream, Kind::Hello, &hello(talk)).is_err() { return gone(); }
+    let Ok(lent) = front::greet(&stream, &hello(talk), Client::make_raw) else { return gone() };
     let lock_program = if folder.foreign { OsString::new() } else { env::var_os("LOCKPRG").unwrap_or_default() };
-    front::lend(&mut Client { lock_program, own: !folder.foreign }, &stream, frames).unwrap_or_else(|_| gone())
+    front::lend(&mut Client { lock_program, own: !folder.foreign }, &stream, frames, lent).unwrap_or_else(|_| gone())
 }
 
 fn speaks_utf8() -> bool {

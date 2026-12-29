@@ -32,7 +32,7 @@ pub const SHELL: u32 = 32;
 pub const LOGIN: u32 = 64;
 
 #[derive(Default)]
-struct Options {
+pub struct Options {
     flags: u32,
     stays: bool,
     starts_none: bool,
@@ -261,10 +261,13 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         Err(_) => return fail("server exited unexpectedly"),
     };
     let talk = |mut own: Options| {
-        wire::send(&stream, Kind::Hello, &hello(&own))?;
         let flags = own.flags;
-        if flags & CONTROL != 0 { return crate::front_control::carry(&mut own, &stream, frames, flags & CONTROL_QUIET != 0); }
-        front::lend(&mut own, &stream, frames)
+        if flags & CONTROL != 0 {
+            wire::send(&stream, Kind::Hello, &hello(&own))?;
+            return crate::front_control::carry(&mut own, &stream, frames, flags & CONTROL_QUIET != 0);
+        }
+        let lent = front::greet(&stream, &hello(&own), Options::make_raw)?;
+        front::lend(&mut own, &stream, frames, lent)
     };
     match talk(own) {
         Ok(status) => status,

@@ -5,7 +5,7 @@ use crate::{
     history,
     layout::Names,
     mode::Mode,
-    model::{Pane, Place, Server, Target},
+    model::{now, Pane, Place, Server, Target},
     panes::cells,
     status,
     terminal::{self, Screen},
@@ -79,25 +79,27 @@ impl Server {
 
     /// Bring the terminal of a client up to date.
     pub fn draw(&mut self, id: u32) {
-        self.status_lines(id);
+        if self.clients.get(&id).is_some_and(|client| client.dirty || client.status_time != now()) { self.status_lines(id); }
+        if let Some(client) = self.clients.get_mut(&id) { (client.dirty, client.has_output) = (false, false); }
         if let Some(window) = self.current_of(id).window { self.refresh_choosers(window); }
-        let Some(screen) = self.picture(id) else { return };
+        let spare = self.clients.get_mut(&id).map(|client| std::mem::take(&mut client.spare)).unwrap_or_default();
+        let Some(screen) = self.picture(id, spare) else { return };
         let Some(client) = self.clients.get_mut(&id) else { return };
         let mut bytes = terminal::update(&client.terminal, client.screen.as_mut(), &screen);
         if std::mem::take(&mut client.is_new) { bytes.extend_from_slice(client.terminal.questions()); }
-        client.screen = Some(screen);
+        if let Some(before) = client.screen.replace(screen) { client.spare = before.cells; }
         if std::mem::take(&mut client.rings) { bytes.push(b'\x07'); }
         if !bytes.is_empty() { client.send(crate::wire::Kind::Output, &bytes); }
     }
 
-    fn picture(&self, id: u32) -> Option<Screen> {
+    fn picture(&self, id: u32, spare: Vec<Glyph>) -> Option<Screen> {
         let client = self.clients.get(&id)?;
         let _ = client.session?;
         let target = self.current_of(id);
         let place: Place = target.into();
         let context = Context { client: Some(id), ..Context::of(target) };
         // The decoder of keys takes pastes apart, and so they always come in brackets.
-        let mut screen = Screen { pastes: true, ..Screen::new(client.width, client.height) };
+        let mut screen = Screen { pastes: true, ..Screen::within(spare, client.width, client.height) };
         if client.width == 0 || client.height == 0 { return Some(screen); }
         let view = self.view(id)?;
         self.draw_window(&mut screen, &view, &context);

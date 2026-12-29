@@ -8,6 +8,7 @@ use crate::{
     terminal::Terminal,
     wire::{Kind, Taken, GREETING},
 };
+use bu_mux::{direct::Typed, front::Front, peer::TERMINAL};
 use bu_sys::{
     events::{Event, Interest, Poller},
     handlers,
@@ -181,10 +182,19 @@ impl Server {
         let id = event.token & !KIND;
         match event.token & KIND {
             CLIENT => {
+                let from_terminal = id & TERMINAL != 0;
                 let id = id as u32;
                 let Some(client) = self.clients.get_mut(&id) else { return };
                 if event.writable && client.peer.waiting() > 0 && client.peer.flush().is_err() { return self.lose_client(id); }
-                if event.readable { self.hear(id); }
+                match event.readable.then_some(from_terminal) {
+                    Some(true) => match client.peer.typed() {
+                        Typed::Bytes(bytes) => self.typed(id, &bytes),
+                        Typed::End => self.end_client(id, "[lost tty]"),
+                        Typed::Nothing => {}
+                    },
+                    Some(false) => self.hear(id),
+                    None => {}
+                }
             }
             PANE => {
                 let id = id as u32;
@@ -218,7 +228,9 @@ impl Server {
     /// Take what a client says.
     fn hear(&mut self, id: u32) {
         let Some(client) = self.clients.get_mut(&id) else { return };
-        match client.peer.frames.read(&client.peer.stream) {
+        // The first word can have a terminal with it.
+        let takes = (!client.greeted && client.uid == self.user.0).then_some(<front::Options as Front>::make_raw as fn(&mut _));
+        match client.peer.read(takes) {
             Ok(0) => return self.lose_client(id),
             Err(error) if matches!(error.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted) => return,
             Err(_) => return self.lose_client(id),
@@ -248,6 +260,7 @@ impl Server {
                 }
                 Kind::Back => {
                     (client.stopped, client.locked, client.dirty) = (false, false, true);
+                    client.peer.is_back();
                     client.enter_terminal();
                     self.sizes_due = true;
                 }
@@ -329,8 +342,9 @@ impl Server {
     fn lose_client(&mut self, id: u32) {
         self.close_overlay(id);
         self.close_prompt(id);
-        let Some(client) = self.clients.remove(&id) else { return };
-        let _ = self.poller.remove(client.peer.stream.as_fd());
+        let Some(mut client) = self.clients.remove(&id) else { return };
+        client.leave_terminal();
+        client.peer.close(&mut self.poller);
         self.queues.remove(&id);
         self.waiters.retain(|_, waiter| waiter.queue != id);
         self.forget_waiting(id);
@@ -421,7 +435,7 @@ impl Server {
         // What was left out could have changed anything on the terminal.
         for client in self.clients.values_mut() { if client.peer.has_missed() { (client.screen, client.dirty) = (None, true); } }
         let due: Vec<u32> = self.clients.values()
-            .filter(|client| client.dirty && client.session.is_some() && !client.stopped && !client.locked && client.peer.keeps_up() && !client.draw_due && client.control.is_none())
+            .filter(|client| (client.dirty || client.has_output) && client.session.is_some() && !client.stopped && !client.locked && client.peer.keeps_up() && !client.draw_due && client.control.is_none())
             .map(|client| client.id).collect();
         for id in due {
             let Some(client) = self.clients.get_mut(&id) else { continue };
@@ -434,7 +448,6 @@ impl Server {
             // Two frames right after each other are a program that draws, and not a key and its echo.
             client.busy = since < FRAME;
             client.drawn = Instant::now();
-            client.dirty = false;
             self.draw(id);
         }
     }

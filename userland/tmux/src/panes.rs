@@ -223,7 +223,7 @@ impl Server {
         if shown {
             for client in self.clients.values_mut() {
                 if client.session.and_then(|id| self.sessions.get(&id)).and_then(|session| session.window()) != Some(window) { continue; }
-                (client.dirty, seen) = (true, true);
+                (client.has_output, seen) = (true, true);
                 // The echo of a key is not held back by what another pane writes.
                 if typed { (client.busy, client.draw_due) = (false, false); }
             }

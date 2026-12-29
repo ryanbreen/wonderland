@@ -12,9 +12,9 @@ use std::{
     fs,
     io::{self, IsTerminal, Write},
     os::{
-        fd::{AsFd, IntoRawFd},
+        fd::{AsFd, BorrowedFd, IntoRawFd},
         unix::{
-            fs::{FileTypeExt, PermissionsExt},
+            fs::{FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt},
             net::{UnixListener, UnixStream},
         },
     },
@@ -60,6 +60,9 @@ pub fn size() -> [u32; 4] {
 
 /// The terminal while it is the server's.
 pub struct Lent {
+    /// The server reads and writes it itself, and sets its modes first. These are the ones before that.
+    direct: bool,
+    first: Option<Termios>,
     make_raw: fn(&mut Termios),
     /// What it was before.
     before: Option<Termios>,
@@ -70,10 +73,11 @@ pub struct Lent {
 }
 
 impl Lent {
-    pub fn new(make_raw: fn(&mut Termios)) -> Self { Self { make_raw, before: None, is_drawn: false, attached: false } }
+    pub fn new(make_raw: fn(&mut Termios)) -> Self { Self { direct: false, first: None, make_raw, before: None, is_drawn: false, attached: false } }
 
     pub fn raw(&mut self) {
         self.is_drawn = true;
+        if self.first.is_some() { self.before = self.first.take(); }
         if self.before.is_some() { return; }
         let stdin = io::stdin();
         let Ok(before) = bu_sys::terminal_attributes(stdin.as_fd()) else { return };
@@ -122,6 +126,36 @@ pub fn meet(stream: &UnixStream, greeting: &str) -> io::Result<Option<Frames>> {
 }
 
 
+/// The terminal, opened once more so that others who have it do not notice how the server reads it, and how it is now.
+/// There is none if input and output are not the same terminal, or if this user may not open it.
+fn own_terminal() -> Option<(fs::File, Termios)> {
+    let about = |fd: BorrowedFd| Some(fs::File::from(fd.try_clone_to_owned().ok()?).metadata().ok()?.rdev());
+    let (input, output) = (io::stdin(), io::stdout());
+    if !input.is_terminal() || !output.is_terminal() { return None; }
+    let device = about(input.as_fd())?;
+    let path = Path::new("/dev").join(bu_sys::identity::session::terminal_name(0)?);
+    let file = fs::File::options().read(true).write(true).custom_flags(bu_sys::terminal::O_NOCTTY | bu_sys::OpenFlags::NONBLOCK as i32).open(path).ok()?;
+    if about(output.as_fd())? != device || file.metadata().ok()?.rdev() != device { return None; }
+    Some((file, bu_sys::terminal_attributes(input.as_fd()).ok()?))
+}
+
+/// Say what is wanted, and give the terminal to a server of the same user. Between two users the client stays in the
+/// middle: whoever has a terminal can read it later too, and can type on it.
+pub fn greet(stream: &UnixStream, hello: &[u8], make_raw: fn(&mut Termios)) -> io::Result<Lent> {
+    let mut lent = Lent::new(make_raw);
+    let own = bu_sys::user_ids();
+    let is_own = own.0 == own.1 && bu_sys::socket::peer_user(stream.as_fd()).is_ok_and(|user| user == own.0);
+    let mut bytes = &wire::frame(Kind::Hello, hello)[..];
+    if let Some((file, before)) = is_own.then(own_terminal).flatten() {
+        if bu_sys::passing::send_file(stream, bytes[0], file.as_fd()).is_ok() {
+            bytes = &bytes[1..];
+            (lent.direct, lent.first) = (true, Some(before));
+        }
+    }
+    (&*stream).write_all(bytes)?;
+    Ok(lent)
+}
+
 /// What a program does with its server's words that are its own.
 pub trait Front {
     /// The last words of a client whose server is gone, and of one that a signal ends.
@@ -136,10 +170,9 @@ pub trait Front {
 }
 
 /// Give the server the terminal, and do what it says until the end.
-pub fn lend<F: Front>(own: &mut F, stream: &UnixStream, mut frames: Frames) -> io::Result<ExitCode> {
+pub fn lend<F: Front>(own: &mut F, stream: &UnixStream, mut frames: Frames, mut lent: Lent) -> io::Result<ExitCode> {
     const INPUT: u64 = 1;
     const SERVER: u64 = 2;
-    let mut lent = Lent::new(F::make_raw);
     // When the server is gone, reading finds that out, after what it said last.
     let tell = |kind: Kind, body: &[u8]| { let _ = wire::send(stream, kind, body); };
     let mut poller = Poller::new()?;
@@ -151,7 +184,9 @@ pub fn lend<F: Front>(own: &mut F, stream: &UnixStream, mut frames: Frames) -> i
     let mut stopped_by = [0; 2];
     let mut shown = 0;
     const ENDS: [i32; 2] = [signal::SIGTERM, signal::SIGHUP];
-    loop {
+    // A signal ends this client, and the server was asked to leave the terminal by then.
+    let mut ends_at = None::<Instant>;
+    'talk: loop {
         while let Some((kind, body)) = frames.next()? {
             match kind {
                 Kind::Print => { let _ = write_out(&body); }
@@ -171,7 +206,7 @@ pub fn lend<F: Front>(own: &mut F, stream: &UnixStream, mut frames: Frames) -> i
                     welcome.block()?;
                     resized = handlers::caught(signal::SIGWINCH);
                     stopped_by = ENDS.map(handlers::caught);
-                    if !watches { poller.add(io::stdin().as_fd(), INPUT, Interest::Read)?; }
+                    if !watches && !lent.direct { poller.add(io::stdin().as_fd(), INPUT, Interest::Read)?; }
                     watches = true;
                     tell(Kind::Size, &numbers(size()));
                 }
@@ -188,6 +223,7 @@ pub fn lend<F: Front>(own: &mut F, stream: &UnixStream, mut frames: Frames) -> i
                 }
                 Kind::Exit => {
                     lent.returned();
+                    if ends_at.is_some() { break 'talk; }
                     let mut fields = Taken(&body);
                     let status = fields.number().unwrap_or(1);
                     let message = fields.bytes().unwrap_or_default();
@@ -197,23 +233,28 @@ pub fn lend<F: Front>(own: &mut F, stream: &UnixStream, mut frames: Frames) -> i
                 kind => if let Some(status) = own.heed(stream, &mut lent, kind, &body)? { return Ok(status); },
             }
         }
-        poller.wait(&mut events, None, welcome)?;
+        let limit = ends_at.map(|time| time.saturating_duration_since(Instant::now()));
+        if limit != Some(Duration::ZERO) { poller.wait(&mut events, limit, welcome)?; }
         if lent.attached {
             let now = handlers::caught(signal::SIGWINCH);
             if now != resized {
                 resized = now;
                 tell(Kind::Size, &numbers(size()));
             }
-            if ENDS.map(handlers::caught) != stopped_by {
-                lent.give_back();
-                let _ = write_out(F::ENDED);
-                return Ok(ExitCode::FAILURE);
+            if ends_at.is_none() && ENDS.map(handlers::caught) != stopped_by {
+                ends_at = Some(Instant::now());
+                if lent.direct {
+                    tell(Kind::DataEnd, b"");
+                    ends_at = ends_at.map(|now| now + Duration::from_secs(1));
+                }
             }
+            if ends_at.is_some_and(|time| time <= Instant::now()) { break; }
         }
         for event in &events {
             if event.token == SERVER {
                 let is_gone = match frames.read(stream) { Ok(count) => count == 0, Err(error) => error.kind() != io::ErrorKind::Interrupted };
                 if is_gone {
+                    if ends_at.is_some() { break 'talk; }
                     if !lent.attached { return Err(io::ErrorKind::UnexpectedEof.into()); }
                     lent.give_back();
                     let _ = write_out(F::LOST);
@@ -236,6 +277,9 @@ pub fn lend<F: Front>(own: &mut F, stream: &UnixStream, mut frames: Frames) -> i
             }
         }
     }
+    lent.give_back();
+    let _ = write_out(F::ENDED);
+    Ok(ExitCode::FAILURE)
 }
 
 /// What makes a terminal usable again when the server cannot do it.

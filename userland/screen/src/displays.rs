@@ -249,7 +249,7 @@ impl Session {
         let was_there = self.displays.get(&id).is_some_and(|display| !display.ending);
         if was_there { self.detach(id, Leave::HungUp); }
         let Some(display) = self.displays.remove(&id) else { return };
-        let _ = self.poller.remove(display.peer.stream.as_fd());
+        display.peer.close(&mut self.poller);
         self.mark_socket();
         if was_there && !self.settings.autodetach { self.leave(); }
     }
@@ -269,6 +269,7 @@ impl Session {
         if !self.ready { return; }
         let Some(display) = self.displays.get_mut(&id).filter(|display| display.pending.is_none()) else { return };
         display.stopped = false;
+        display.peer.is_back();
         display.enter();
         display.dirty = true;
         self.refit(id);

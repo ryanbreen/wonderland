@@ -1,6 +1,10 @@
 //! What client and server say to each other through the socket: a length in four bytes, one byte
 //! for what it is, and the rest.
-use std::io::{self, Read, Write};
+use std::{
+    fs::File,
+    io::{self, Read, Write},
+    os::unix::net::UnixStream,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
@@ -73,6 +77,14 @@ impl Frames {
         let count = from.read(&mut buffer)?;
         self.bytes.extend_from_slice(&buffer[..count]);
         Ok(count)
+    }
+
+    /// Read once, and take the open file that comes with the first byte.
+    pub fn read_with_file(&mut self, from: &UnixStream) -> io::Result<(usize, Option<File>)> {
+        let mut buffer = [0; 65536];
+        let (count, file) = bu_sys::passing::receive_file(from, &mut buffer)?;
+        self.bytes.extend_from_slice(&buffer[..count]);
+        Ok((count, file))
     }
 
     /// The next frame, if it is here, or an error if this is something else.

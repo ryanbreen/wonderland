@@ -120,6 +120,7 @@ pub use children::{children, children_into, visit_names, Child};
 pub mod front;
 pub mod places;
 mod handover;
+pub mod passing;
 mod common;
 pub use common::Common;
 mod conceal;

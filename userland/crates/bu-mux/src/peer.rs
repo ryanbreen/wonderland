@@ -1,6 +1,9 @@
 //! A client as the server hears it and speaks to it.
-use crate::wire::{self, Fields, Frames, Kind};
-use bu_sys::events::{Interest, Poller};
+use crate::{
+    direct::{Direct, Typed},
+    wire::{self, Fields, Frames, Kind},
+};
+use bu_sys::{events::{Interest, Poller}, Termios};
 use std::{
     collections::VecDeque,
     io::{self, Write},
@@ -14,6 +17,9 @@ pub const AHEAD: usize = 1024;
 /// With so much waiting for it, a client gets nothing more that can be left out.
 const MOST: usize = 1 << 24;
 
+/// This bit in the token of a client says that the event is one of its terminal.
+pub const TERMINAL: u64 = 1 << 32;
+
 pub struct Peer {
     pub stream: UnixStream,
     pub frames: Frames,
@@ -25,15 +31,53 @@ pub struct Peer {
     pub written: u64,
     /// Something was left out that its terminal should have got.
     missed: bool,
+    /// Its terminal, if the client gave it away.
+    direct: Option<Direct>,
+    /// What the client is to do once its terminal has shown all.
+    later: Vec<u8>,
 }
 
 impl Peer {
-    pub fn new(stream: UnixStream) -> Self { Self { stream, frames: Frames::default(), waiting: VecDeque::new(), writes: false, unshown: 0, written: 0, missed: false } }
+    pub fn new(stream: UnixStream) -> Self { Self { stream, frames: Frames::default(), waiting: VecDeque::new(), writes: false, unshown: 0, written: 0, missed: false, direct: None, later: Vec::new() } }
+
+    /// Read once what it says. Before the greeting, a client of the server's own user can give its terminal with that, and
+    /// this says how the server wants it.
+    pub fn read(&mut self, takes: Option<fn(&mut Termios)>) -> io::Result<usize> {
+        let Some(make_raw) = takes else { return self.frames.read(&self.stream) };
+        let (count, file) = self.frames.read_with_file(&self.stream)?;
+        if let Some(file) = file { self.direct = Direct::new(file, make_raw); }
+        Ok(count)
+    }
+
+    /// What was typed at a terminal that the server has.
+    pub fn typed(&mut self) -> Typed { self.direct.as_mut().map_or(Typed::Nothing, Direct::read) }
+
+    /// The client is there again after a stop or a lock.
+    pub fn is_back(&mut self) { if let Some(direct) = &mut self.direct { direct.take(); } }
+
+    /// The client is gone.
+    pub fn close(self, poller: &mut Poller) {
+        let _ = poller.remove(self.stream.as_fd());
+        if let Some(direct) = self.direct { direct.close(poller); }
+    }
 
     /// How many bytes wait for it.
-    pub fn waiting(&self) -> usize { self.waiting.len() }
+    pub fn waiting(&self) -> usize { self.waiting.len() + self.direct.as_ref().map_or(0, Direct::waiting) }
 
     pub fn send(&mut self, kind: Kind, body: &[u8]) {
+        if let Some(direct) = &mut self.direct {
+            match kind {
+                Kind::Output => {
+                    self.written += body.len() as u64;
+                    return direct.write(body);
+                }
+                Kind::Attach => direct.take(),
+                Kind::Exit | Kind::Stop | Kind::Lock | Kind::Exec => direct.leave(),
+                _ => {}
+            }
+            // The client hears it once the output before it is there.
+            return self.later.extend(wire::frame(kind, body));
+        }
         self.waiting.extend(wire::frame(kind, body));
         if kind == Kind::Output {
             self.unshown += body.len();
@@ -44,7 +88,7 @@ impl Peer {
     /// Bytes for its terminal that a program sends as often as it likes. A client that is far behind misses them, because
     /// the server neither waits for one nor keeps all of it.
     pub fn offer(&mut self, bytes: &[u8]) {
-        if self.waiting.len() <= MOST { self.send(Kind::Output, bytes); } else { self.missed = true; }
+        if self.waiting() <= MOST { self.send(Kind::Output, bytes); } else { self.missed = true; }
     }
 
     /// Whether something was left out since the last time, and its terminal has caught up.
@@ -64,7 +108,7 @@ impl Peer {
     }
 
     /// Whether its terminal has shown nearly all that it got.
-    pub fn keeps_up(&self) -> bool { self.unshown < AHEAD }
+    pub fn keeps_up(&self) -> bool { self.direct.as_ref().map_or(self.unshown < AHEAD, |direct| direct.waiting() == 0) }
 
     /// Its terminal has shown so many bytes more.
     pub fn shown(&mut self, body: &[u8]) {
@@ -74,6 +118,13 @@ impl Peer {
 
     /// Give it what it can take now.
     pub fn flush(&mut self) -> io::Result<()> {
+        if let Some(direct) = &mut self.direct {
+            direct.flush();
+            if direct.waiting() == 0 && !self.later.is_empty() {
+                self.waiting.extend(std::mem::take(&mut self.later));
+                direct.settle();
+            }
+        }
         while !self.waiting.is_empty() {
             match (&self.stream).write(self.waiting.as_slices().0) {
                 Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
@@ -93,6 +144,7 @@ impl Peer {
             self.writes = writes;
             let _ = poller.change(self.stream.as_fd(), token, if writes { Interest::Both } else { Interest::Read });
         }
+        if let Some(direct) = &mut self.direct { direct.watch(poller, token | TERMINAL); }
     }
 }
 
