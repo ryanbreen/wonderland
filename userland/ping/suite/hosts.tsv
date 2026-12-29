@@ -17,13 +17,16 @@ adaptive	freebsd-unsupported	privileged
 route	run	unprivileged
 route	freebsd-unsupported	privileged
 broadcast	run	unprivileged
+broadcast	freebsd-unsupported	privileged
 discovery	run	unprivileged
 discovery	freebsd-unsupported	host lacks the facility
 ttl-zero	run	unprivileged
+ttl-zero	freebsd-unsupported	privileged
 size-large	run	unprivileged
 size-route	run	unprivileged
 no-interface	run	unprivileged
 strange-source	run	unprivileged
+strange-source	freebsd-unsupported	privileged
 both-families	run	unprivileged
 ipv6-host	run	unprivileged
 route	stdout	macos

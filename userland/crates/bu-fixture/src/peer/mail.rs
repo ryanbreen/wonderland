@@ -275,12 +275,14 @@ pub(super) fn serve(stream: TcpStream, listener: &TcpListener, id: &str) -> io::
                 break;
             }
             workers.push(scope.spawn(|| {
-                if serve_one(stream, id, &log)? {
+                let served = serve_one(stream, id, &log);
+                // After a failure no other client comes, and the loop above would wait forever.
+                if !matches!(served, Ok(false)) {
                     done.store(true, SeqCst);
                     // This wakes the loop above.
                     TcpStream::connect(listener.local_addr()?)?;
                 }
-                io::Result::Ok(())
+                served.map(drop)
             }));
         }
         for worker in workers {
