@@ -13,9 +13,9 @@ Debian's package can differ. The 624 installed names stand like this:
 
 | Names | Compared with |
 |---|---|
-| 596 | Debian stable's version, in every recorded case |
+| 595 | Debian stable's version, in every recorded case |
 | 4 | [another version](#commands-on-another-version), or another project's program, in some cases or all |
-| 15 | [another source's version](#commands-that-debian-stable-does-not-have), because no package in Debian stable has the command |
+| 16 | [another source's version](#commands-that-debian-stable-does-not-have), because no package in Debian stable has the command |
 | 6 | [no original yet](#programs-with-no-original-or-no-record-of-one) |
 | 3 | nothing to match: `bsh`, `psh`, and `tones` are Wonderland's own |
 
@@ -23,7 +23,7 @@ Each version was read from the records that captures keep, in
 `userland/COMMAND/suite/golden/ORACLE`: a case's row names the original that gave the
 expected output, or that read ours back, and its version. 624 names are installed, second
 spellings such as `mkfs-ext2` for `mkfs.ext2` included. 615 of them have such records,
-from 92 projects, and 6 have none. Being listed does not mean that every option works: see
+from 93 projects, and 6 have none. Being listed does not mean that every option works: see
 the [status](../README.md#status).
 
 An original gave a case's expected output when its bytes are in it, or its form is, where
@@ -116,7 +116,8 @@ the one that these cases were run from.
 | [iproute2](https://www.kernel.org/pub/linux/utils/net/iproute2/) | 6.15.0 | same | iproute2 6.15.0-1 | 246 | `ip ss` |
 | [net-tools](https://sourceforge.net/projects/net-tools/files/) | 2.10 | same | net-tools 2.10-1.3 | 230 | `arp ifconfig ipmaddr iptunnel nameif netstat route` |
 | [iputils](https://github.com/iputils/iputils/releases) | 20240905 | same | iputils-arping 3:20240905-3, iputils-clockdiff 3:20240905-3, iputils-ping 3:20240905-3, iputils-tracepath 3:20240905-3 | 75 | `arping clockdiff ping ping6 tracepath` |
-| [GNU Inetutils](https://ftp.gnu.org/gnu/inetutils/) | 2.6 | same | inetutils-ftp 2:2.6-3+deb13u3, inetutils-ftpd 2:2.6-3+deb13u3, inetutils-inetd 2:2.6-3+deb13u3, inetutils-syslogd 2:2.6-3+deb13u3, inetutils-telnet 2:2.6-3+deb13u3, inetutils-telnetd 2:2.6-3+deb13u3, inetutils-traceroute 2:2.6-3+deb13u3 | 58 | `ftp ftpd inetd syslogd telnet telnetd traceroute` |
+| [GNU Inetutils](https://ftp.gnu.org/gnu/inetutils/) | 2.6 | same | inetutils-ftp 2:2.6-3+deb13u3, inetutils-ftpd 2:2.6-3+deb13u3, inetutils-inetd 2:2.6-3+deb13u3, inetutils-syslogd 2:2.6-3+deb13u3, inetutils-telnet 2:2.6-3+deb13u3, inetutils-telnetd 2:2.6-3+deb13u3 | 55 | `ftp ftpd inetd syslogd telnet telnetd` |
+| [traceroute](https://sourceforge.net/projects/traceroute/files/traceroute/) | 2.1.6 | no package | traceroute 1:2.1.6-1 | 7 | `traceroute` |
 | [BIND 9](https://downloads.isc.org/isc/bind9/) | 9.20.30 | same | bind9-dnsutils 1:9.20.30-1~deb13u1, bind9-host 1:9.20.30-1~deb13u1 | 231 | `dig host nslookup` |
 | [whois](https://tracker.debian.org/pkg/whois) | 5.6.3 | same | whois 5.6.3 | 30 | `mkpasswd whois` |
 | [OpenBSD netcat](https://tracker.debian.org/pkg/netcat-openbsd) | 1.229 | same | netcat-openbsd 1.229-1 | 38 | `nc` |
@@ -188,6 +189,7 @@ the named version from another source.
 | `lastlog` | shadow-utils 4.13.1 (6) | login 1:4.13.1+dfsg1-0+deb12u1 | Debian 12. Debian 13's shadow-utils packages do not have it. |
 | `lsclocks` | util-linux 2.42.4 (11) | util-linux-extra 2.42.4-1 | Debian unstable. Debian 13's util-linux packages do not have it. |
 | `mesg` | util-linux 2.38.1 (8) | util-linux 2.38.1-5+deb12u4 | Debian 12. Debian 13's util-linux packages do not have it. |
+| `traceroute` | traceroute 2.1.6 (7) | traceroute 1:2.1.6-1 |  |
 | `utmpdump` | util-linux 2.38.1 (6) | util-linux 2.38.1-5+deb12u3, util-linux 2.38.1-5+deb12u4 | Debian 12. Debian 13's util-linux packages do not have it. |
 | `write` | util-linux 2.38.1 (5) | bsdextrautils 2.38.1-5+deb12u4 | Debian 12. Debian 13's util-linux packages do not have it. |
 

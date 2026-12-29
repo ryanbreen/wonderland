@@ -1,43 +1,193 @@
-.TH TRACEROUTE 1 "December 2026" "Wonderland"
+.TH TRACEROUTE 1 "December 2026" Wonderland "User Commands"
 .SH NAME
-traceroute \- trace IPv4 hops to a destination
+traceroute \- show the routers on the way to a host
 .SH SYNOPSIS
 .B traceroute
-[\-nI] [\-m hops] [\-w seconds] [\-q tries] destination
+[\fIoptions\fR]
+.I host
+[\fIlength\fR]
 .SH DESCRIPTION
-Send UDP probes starting at port 33434, increasing the time to live
-from one hop. Each hop lists responding addresses and delays in milliseconds.
-An asterisk denotes a missing reply. Port unreachable from the intended
-destination indicates arrival in UDP mode.
+Each router takes one from a packet's time to live, and the one that finds
+nothing left sends an error back. traceroute sends packets that start with 1,
+2, 3, and so on, up to 30, and prints a line for each number: the name and the
+address of whoever answered, and how long that took. It sends three packets for
+each hop, and up to 16 of them are on the way at once. An asterisk stands for
+one that nobody answered. If the answers of a hop come from several routers, the
+line names each.
+.PP
+The packets are UDP, to port 33434 and up, one port for each packet. No program
+is likely to listen there, so the host itself answers that nobody does, and the
+trace ends.
+.PP
+.I length
+is the size of a packet with its IP header, up to 65000 bytes. The default is
+60, or 80 for IPv6.
+.PP
+Without \-4 and \-6, the first address of the name decides.
 .SH OPTIONS
-.TP
-.B \-n
-Display numeric addresses, the default.
+.SS Which packets
 .TP
 .BR \-I ", " \-\-icmp
-Send ICMP echo requests and wait for a matching echo reply.
-The system must permit ICMP sockets.
+Send ICMP echo requests, as ping does.
 .TP
-.BR \-m ", " \-\-max\-hop
-Limit the distance to between 1 and 255 hops. The default is 64.
+.BR \-T ", " \-\-tcp
+Send the packet that opens a TCP connection, to port 80. Many firewalls let it
+pass. The connection never opens, because this system resets it when the host
+accepts, so no program on the host sees it. This needs privilege.
 .TP
-.BR \-q ", " \-\-tries
-Send between 1 and 255 probes per hop. The default is three.
+.BR \-U ", " \-\-udp
+Send UDP to one port, which is 53.
 .TP
-.BR \-w ", " \-\-wait
-Allow this many seconds per probe. The default is three.
-.SH ACCESS
-On macOS and FreeBSD both modes read the answers from an ICMP socket. FreeBSD
-lets only root open one, so there traceroute needs root.
+.BR \-M ", " \-\-module " \fIname\fR"
+Choose the kind by name:
+.BR default ,
+.BR icmp ,
+.BR tcp ,
+or
+.BR udp .
+.TP
+.BR \-p ", " \-\-port " \fInumber\fR"
+The port of the host. For the default kind, it is the first one, and for \-I the
+first sequence number.
+.TP
+.BI \-\-sport " number"
+The port to send from. Only one packet is on the way at once then, and
+traceroute waits up to 5 seconds for it.
+.TP
+.BR \-F ", " \-\-dont\-fragment
+Do not let routers cut packets up. One that is too big for a link ends the trace
+with !F and the size that fits.
+.TP
+.B \-\-mtu
+Find the size that fits. The packets start with 65000 bytes, or with
+.IR length ,
+and get smaller as routers refuse them. F= shows a new size at the first packet
+that needed it. This sends one packet at a time.
+.TP
+.BR \-t ", " \-\-tos " \fInumber\fR"
+The type of service, or for IPv6 the traffic class, from 0 to 255.
+.TP
+.BR \-4 ", " \-6
+Use IPv4 only, or IPv6 only.
+.SS Which way
+.TP
+.BR \-f ", " \-\-first " \fInumber\fR"
+Start at this hop.
+.TP
+.BR \-m ", " \-\-max\-hops " \fInumber\fR"
+Stop after this hop, at most 255.
+.TP
+.BR \-g ", " \-\-gateway " \fIrouter\fR"
+Go by way of this router (loose source route). Give up to eight, with commas
+between them or with the option repeated. Most routers drop such packets.
+.TP
+.BR \-i ", " \-\-interface " \fIname\fR"
+Send through this network interface.
+.TP
+.BR \-s ", " \-\-source " \fIaddress\fR"
+Send from this address, which has to be one of this system's.
+.TP
+.B \-r
+Send only to a host on an attached network.
+.SS How many, and how long to wait
+.TP
+.BR \-q ", " \-\-queries " \fInumber\fR"
+Packets for each hop, from 1 to 10.
+.TP
+.BR \-N ", " \-\-sim\-queries " \fInumber\fR"
+Packets on the way at once, at most 512.
+.TP
+.BR \-w ", " \-\-wait " \fImax\fR[,\fIhere\fR[,\fInear\fR]]"
+Wait at most
+.I max
+seconds for an answer, which is 5 by default. If another packet of the same hop
+has been answered, wait only
+.I here
+times as long as that took (3), or else
+.I near
+times as long as an answer from a later hop took (10). 0 leaves such a rule out,
+and
+.I max
+alone leaves out both. This is why routers that never answer hardly slow a trace
+down.
+.TP
+.BR \-z ", " \-\-sendwait " \fItime\fR"
+The least time between two packets, in seconds, or in milliseconds if it is over
+10. It helps with routers that limit how many errors they send.
+.SS What to show
+.TP
+.B \-n
+Show addresses only, and ask no name servers.
+.TP
+.BR \-A ", " \-\-as\-path\-lookups
+Show after each address which autonomous systems announce its network. This asks
+the registry at whois.radb.net. [*] says that it knows none, and [!!] that it
+did not answer.
+.TP
+.B \-\-back
+Show how many hops an answer took, such as '\-5', if that is not as many as the
+packet took. This is a guess, because systems start at 64, 128, or 255.
+.TP
+.BR \-d ", " \-\-debug
+Set SO_DEBUG on the sockets, which needs privilege.
+.TP
+.BR \-V ", " \-\-version
+Show the version and exit.
+.TP
+.B \-\-help
+Show the help and exit. traceroute without any argument does the same.
 .SH DIAGNOSTICS
-!N, !H, and !S report network, host, and source-route failures.
-!P means protocol unreachable, !F means fragmentation needed, and
-!X means communication is prohibited. !U means the host is isolated.
-!T reports a type-of-service failure or a reassembly timeout.
+A mark after a time says why the packet went no further, and the trace ends with
+that hop:
+.TP
+.BR !N ", " !H ", " !P
+The network, the host, or the protocol cannot be reached.
+.TP
+.BI !F\- size
+The packet is too big for the next link, which takes this size.
+.TP
+.B !S
+The source route failed.
+.TP
+.B !X
+A firewall does not let the packet pass.
+.TP
+.BR !V ", " !C
+The precedence is not allowed, or it is too low.
+.TP
+.BI !< number >
+Another code of the error "destination unreachable".
+.SH ACCESS
+On Linux anybody can use the default kind and \-U. \-I needs an ICMP socket, and
+the setting net.ipv4.ping_group_range says who may open one. \-T needs a raw
+socket, and so privilege.
+.PP
+On macOS and FreeBSD every kind reads the answers from an ICMP socket. FreeBSD
+lets only root open one, so there traceroute needs root.
 .SH EXIT STATUS
-Zero indicates arrival. Failure to reach the destination returns a nonzero status.
+0 after a trace, wherever it ended, 1 if the system refused something that the
+trace needed, and 2 for a command line that does not work, or a name that is not
+known.
+.SH LIMITS
+These options of the reference are not built, and traceroute says so and exits
+with status 2: \-e (extensions of the errors, such as MPLS), \-l (flow label),
+\-D (DCCP), \-UL (UDP\-Lite), \-P (any protocol), \-O (options of a kind), \-\-fwmark,
+and \-g for IPv6.
+.PP
+\-T, \-F, and \-\-mtu are not there on macOS and FreeBSD.
+.PP
+The reference stops waiting after a few times the round trip even if that is a
+few microseconds. This traceroute waits at least 10 milliseconds, so an answer on
+a fast network is not lost while the system is busy.
 .SH EXAMPLE
-Show the way to a host, with at most 20 hops.
+Show the way to a host with addresses only.
 .EX
-traceroute \-m 20 example.com
+traceroute \-n example.com
 .EE
+.PP
+Go through a firewall that lets only the web pass, as root.
+.EX
+traceroute \-T \-p 443 example.com
+.EE
+.SH SEE ALSO
+ping(1), tracepath(1), whois(1)

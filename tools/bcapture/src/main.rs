@@ -344,6 +344,10 @@ impl Oracle {
         if account_root {
             cell.tmpfs("/etc", "mode=0755,size=4m");
         }
+        // traceroute -T sends its own segments, inside the cell's loopback alone.
+        if self.name() == "traceroute" && case.is_some_and(|c| c.id == "tcp") {
+            cell.capabilities(&["NET_RAW"]);
+        }
         // Both daemons lock their pid file, including in no-action mode.
         if matches!(
             path,

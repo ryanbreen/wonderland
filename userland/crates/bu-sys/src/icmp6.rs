@@ -1,5 +1,6 @@
 //! ICMP sockets of both kinds: ICMPv6 (RFC 4443 and RFC 3542) and, for IPv4,
-//! ICMP (RFC 792).
+//! ICMP (RFC 792). A socket for UDP or for raw TCP segments learns of the ICMP
+//! errors about its own packets in the same way.
 //!
 //! The kernel fills in and checks the ICMPv6 checksum, and it hands over a
 //! message without its IPv6 header. An IPv4 header that comes with a message
@@ -182,11 +183,16 @@ pub struct Message {
     /// Set for a message from the error queue. The data is then the packet
     /// the error is about.
     pub trouble: Option<Trouble>,
+    /// Set for an error that this system found itself, as for a packet that is
+    /// too big for the first link, whose MTU this is.
+    pub local: Option<u32>,
 }
 
 pub struct Socket {
     socket: UdpSocket,
     six: bool,
+    /// Whether messages come with their IPv4 header.
+    header: bool,
     /// A raw socket sees every message, and it keeps the identifier
     /// the caller writes. The other kind, on Linux, sees only replies to its
     /// own requests, whose identifier the kernel fills in.
@@ -211,10 +217,9 @@ impl Socket {
             (2, 1)
         };
         let create = |raw: bool| {
-            let socket = open_socket(family, if raw { 3 } else { 2 }, protocol);
-            let socket = UdpSocket::from(socket.map_err(|error| (error, raw))?);
-            socket.set_nonblocking(true).map_err(|error| (error, raw))?;
-            Ok(Self { socket, six, raw })
+            let mut socket = Self::create(family, protocol, raw).map_err(|error| (error, raw))?;
+            socket.header |= !six && cfg!(any(target_os = "macos", target_os = "freebsd"));
+            Ok(socket)
         };
         if raw {
             return create(true);
@@ -229,6 +234,25 @@ impl Socket {
             }
             result => result,
         }
+    }
+
+    /// A socket for UDP, or a raw one for whole TCP segments. Linux gives the
+    /// second each segment that arrives, and macOS and FreeBSD give it none.
+    pub fn transport(six: bool, tcp: bool) -> io::Result<Self> {
+        let family = if six { IPV6.into() } else { 2 };
+        Self::create(family, if tcp { 6 } else { 17 }, tcp)
+    }
+
+    fn create(family: i32, protocol: i32, raw: bool) -> io::Result<Self> {
+        let socket = UdpSocket::from(open_socket(family, if raw { 3 } else { 2 }, protocol)?);
+        socket.set_nonblocking(true)?;
+        let six = family == i32::from(IPV6);
+        Ok(Self {
+            socket,
+            six,
+            header: raw && !six,
+            raw,
+        })
     }
 
     fn write_option(&self, (level, option): (i32, i32), value: &[u8]) -> io::Result<()> {
@@ -296,6 +320,10 @@ impl Socket {
         }
     }
 
+    pub fn local_address(&self) -> io::Result<SocketAddr> {
+        self.socket.local_addr()
+    }
+
     /// The echo identifier the kernel gave an echo socket on Linux.
     pub fn identifier(&self) -> Option<u16> {
         let own = cfg!(any(target_os = "linux", target_os = "breenix")) && !self.raw;
@@ -361,8 +389,7 @@ impl Socket {
             (None, name) if flags == 0 => message.from = name,
             _ => {}
         }
-        let whole = self.raw || cfg!(any(target_os = "macos", target_os = "freebsd"));
-        if whole && !self.six && flags == 0 {
+        if self.header && flags == 0 {
             message.without_header(data);
         }
         Ok(message)
@@ -427,6 +454,7 @@ fn details(mut control: &[u8]) -> Message {
         options: Vec::new(),
         time: None,
         trouble: None,
+        local: None,
     };
     while let Some((length, level, kind)) = control_header(control) {
         let Some(data) = control.get(host::CONTROL_HEADER..length) else {
@@ -450,7 +478,12 @@ fn details(mut control: &[u8]) -> Message {
         // Origins 2 and 3 are ICMP and ICMPv6. Origin 1 is the local kernel,
         // which the failed send has already reported.
         #[cfg(any(target_os = "linux", target_os = "breenix"))]
-        if host::ERRORS.contains(&(level, kind)) && data.len() >= 16 && matches!(data[4], 2 | 3) {
+        if host::ERRORS.contains(&(level, kind)) && data.len() >= 16 && data[4] == 1 {
+            message.local = word(8);
+        } else if host::ERRORS.contains(&(level, kind))
+            && data.len() >= 16
+            && matches!(data[4], 2 | 3)
+        {
             let (target, info) = (Ipv6Addr::UNSPECIFIED.into(), word(8).unwrap_or(0));
             message.trouble = Some(Trouble {
                 target,

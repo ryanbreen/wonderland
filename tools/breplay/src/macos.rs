@@ -263,6 +263,7 @@ pub fn command(
         profile.push_str(r#"(allow network-bind network-inbound (local tcp "localhost:29388"))"#);
     }
     if program == "getent" && case.id == "loopback"
+        || program == "traceroute" && case.id == "names"
         || program == "ipcalc" && case.id.starts_with("hostname")
     {
         // The files service reads the address's first host line.

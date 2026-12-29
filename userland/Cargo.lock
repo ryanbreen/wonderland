@@ -6130,6 +6130,7 @@ name = "traceroute"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-dns",
  "bu-inet",
  "bu-opt",
  "bu-sys",

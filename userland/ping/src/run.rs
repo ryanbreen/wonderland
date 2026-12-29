@@ -5,7 +5,7 @@ use crate::{
     show,
 };
 use bu_inet::{
-    echo::{checksum, Sent},
+    echo::{checksum, quoted, Sent},
     reason, Family,
 };
 use bu_sys::{
@@ -744,34 +744,9 @@ impl Run<'_> {
 /// The error that a message holds, and the identifier and the sequence number
 /// of the request that it quotes.
 pub fn quotation(data: &[u8], six: bool) -> Option<(Trouble, Option<(u16, u16)>)> {
-    let (header, packet) = data.split_first_chunk::<8>()?;
-    // The protocol, the destination, and the length of the header that the
-    // request had.
-    let (protocol, target, length) = if six {
-        (
-            *packet.get(6)?,
-            IpAddr::from(*packet.get(24..)?.first_chunk::<16>()?),
-            40,
-        )
-    } else {
-        let target = IpAddr::from(*packet.get(16..)?.first_chunk::<4>()?);
-        (packet[9], target, usize::from(packet[0] & 15) * 4)
-    };
-    if protocol != if six { 58 } else { 1 } {
-        return None;
-    }
-    let info = match (six, header[0]) {
-        (false, 3) => u16::from_be_bytes([header[6], header[7]]).into(),
-        (false, _) => header[4].into(),
-        (true, _) => u32::from_be_bytes([header[4], header[5], header[6], header[7]]),
-    };
-    let error = Trouble {
-        target,
-        kind: header[0],
-        code: header[1],
-        info,
-    };
-    Some((error, echo(packet.get(length..)?, kinds(six).0)))
+    let (error, protocol, request) = quoted(data, six)?;
+    let own = protocol == if six { 58 } else { 1 };
+    own.then(|| (error, echo(request, kinds(six).0)))
 }
 
 /// The interface of `-I`.
