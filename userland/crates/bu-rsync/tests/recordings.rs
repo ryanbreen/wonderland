@@ -43,22 +43,37 @@ fn every_recording_is_read_to_its_end() {
         for e in &entries {
             let found = things.iter().find(|thing| thing.3.as_bytes() == e.name);
             let (mode, size, time, _) = found.unwrap_or_else(|| panic!("{name}: {:?} was not there", String::from_utf8_lossy(&e.name)));
-            // Up to protocol 29 a time has 32 bits.
-            let time = if old { i64::from(*time as i32) } else { *time };
+            // Up to protocol 29 a time has 32 bits and no sign.
+            let time = if old { i64::from(*time as u32) } else { *time };
             assert_eq!((e.mode, e.size, e.time), (*mode, *size, time), "{name}: {}", String::from_utf8_lossy(&e.name));
         }
-        let some = ["rules-", "names-from", "relative", "daemon-list", "daemon-refused"];
+        let some = ["rules-", "names-from", "relative", "daemon-list", "daemon-refused", "linked-devices"];
         if !some.iter().any(|start| name.starts_with(start)) {
             assert_eq!(entries.len(), things.len(), "{name}");
         }
         let wrong = it.sent.iter().filter(|sent| sent.proven == Some(false)).count();
         assert_eq!(wrong, 0, "{name}: wrong sums");
-        assert_eq!(*status, match *name { "vanished" => 24, "daemon-refused" => 5, _ => 0 }, "{name}");
+        assert_eq!(*status, match *name { "vanished" => 24, "warned" => 25, "daemon-refused" => 5, _ => 0 }, "{name}");
         sent += it.sent.len();
         proven += it.sent.iter().filter(|sent| sent.proven == Some(true)).count();
     }
     // The sums of files that came without blocks of an old one, where this crate has the kind of sum.
     assert!(sent > 200 && proven > 150, "{sent} files, {proven} proven");
+}
+
+/// "The same major number" is that of the last device, whatever links to files came since.
+#[test]
+fn a_link_to_a_file_does_not_change_the_last_device() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/recordings");
+    for name in ["linked-devices-30", "linked-devices-32"] {
+        let it = read(&folder, name);
+        let numbers: Vec<_> = it.lists[0].entries.iter().filter(|e| e.mode & 0o170000 != 0o100000)
+            .map(|e| (String::from_utf8_lossy(&e.name).into_owned(), e.device)).collect();
+        let wanted = [
+            ("disk", (7, 1)), ("disk2", (7, 1)), ("disk3", (7, 2)), ("tape", (9, 1)), ("tape2", (9, 3)), ("zero", (0, 5)),
+        ];
+        assert_eq!(numbers, wanted.map(|(name, number)| (name.to_string(), number)), "{name}");
+    }
 }
 
 /// Bytes that are missing or changed give a fault, or another reading, and never a panic.

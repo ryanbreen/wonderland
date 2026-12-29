@@ -1,0 +1,9 @@
+*deleting   gone/too
+cannot delete non-empty directory: gone
+*deleting   gone.txt
+.f...p..... build.sh
+>f..t...... data.txt
+>f+++++++++ docs/a b.txt
+>f.st...... docs/guide.txt
+cd+++++++++ docs/old/
+>f+++++++++ docs/old/notes

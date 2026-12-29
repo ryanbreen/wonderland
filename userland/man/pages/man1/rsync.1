@@ -1,0 +1,903 @@
+.TH RSYNC 1 "December 2026" "Wonderland"
+.SH NAME
+rsync \- make files the same in two places, and send only what differs
+.SH SYNOPSIS
+.B rsync
+[options]
+.IR source ...
+.RI [ destination ]
+.br
+.B rsync
+[options]
+.RI [ user @] host : source ...
+.RI [ destination ]
+.br
+.B rsync
+[options]
+.IR source ...
+.RI [ user @] host : destination
+.SH DESCRIPTION
+rsync makes the files of the destination the same as those of the source. It
+leaves out files whose size and time are the same already, and of the others it
+sends only the parts that differ. The source, or the destination, can be on
+another computer. There rsync has to be installed as well, and ssh(1) makes the
+connection.
+.PP
+A source that ends with a slash stands for what is in the folder. Without the
+slash it is the folder itself:
+.B rsync \-a photos/ /backup
+puts the pictures into /backup, and
+.B rsync \-a photos /backup
+makes /backup/photos.
+.PP
+A path on another computer begins in the user's home folder, unless it begins
+with a slash. Blanks in it need no more than the quotes of your own shell. The
+characters * and ? and a set in [ ] stand for names there; quote them too, so
+that your shell leaves them alone. Further sources of the same computer can go
+without its name, as in
+.BR "host:a :b" .
+A path of this computer that has a colon needs ./ ahead of it.
+.PP
+With one source and no destination, rsync lists the files, as \-\-list\-only
+does.
+.PP
+A new file gets a name of its own that begins with a point, and takes the place
+of the old one when it is complete. An interruption leaves the old file as it
+was. \-\-inplace and \-\-append give that up.
+.PP
+Without options, only files are copied, and no folders. Most people want
+.BR \-a ,
+often with
+.B \-v
+to see the names, and
+.B \-n
+at first to see what would be done.
+.SH OPTIONS
+An option that can be turned off has a second form with
+.B \-\-no\-
+ahead of its name or letter, as in
+.BR "\-a \-\-no\-o" .
+A size is a number of bytes, or one with K, M, G, T, or P for units of 1024, or
+with KB, MB, and so on for units of 1000. It can have a fraction, and +1 or \-1
+at its end.
+.SS What is copied
+.TP
+.BR \-a ", " \-\-archive
+The same as \-rlptgoD: folders with all that is in them, symbolic links, modes,
+times, owners, and special files. Hard links (\-H), access control lists (\-A),
+extended attributes (\-X), and the times of the last use (\-U) are not part of
+it.
+.TP
+.BR \-r ", " \-\-recursive
+Go into folders.
+.TP
+.BR \-R ", " \-\-relative
+Keep the whole path of each source: a/b/c becomes a/b/c at the destination. A
+/./ in the path is where the kept part begins.
+.TP
+.B \-\-no\-implied\-dirs
+With \-R, do not give the folders above a source the attributes that they have
+at the source.
+.TP
+.BR \-d ", " \-\-dirs
+Copy folders, but not what is in them, unless the source ends with a slash.
+.TP
+.BR \-\-old\-dirs ", " \-\-old\-d
+\-r, without going below the first level. An old rsync at the other end needs it
+to list one folder.
+.TP
+.BR \-m ", " \-\-prune\-empty\-dirs
+Leave out folders in which nothing would be.
+.TP
+.BR \-x ", " \-\-one\-file\-system
+Do not go into other file systems. A folder where one is mounted is copied
+empty; with \-xx it is left out.
+.TP
+.BI \-\-files\-from= file
+Copy the files that this file names, one on each line, with paths that begin in
+the source. \- is standard input, and
+.B host:file
+is a file of the other computer. This turns on \-R and \-d, and \-r is not part
+of \-a then.
+.TP
+.BR \-0 ", " \-\-from0
+In the files of the options \-\-files\-from, \-\-exclude\-from, and
+\-\-include\-from, and in merge files, a zero byte ends each name.
+.TP
+.BI \-\-max\-size= size
+Leave out files that are larger.
+.TP
+.BI \-\-min\-size= size
+Leave out files that are smaller.
+.TP
+.B \-\-ignore\-missing\-args
+A source that is not there is no error.
+.TP
+.B \-\-delete\-missing\-args
+Delete at the destination a source that is not there.
+.TP
+.B \-\-remove\-source\-files
+Delete each file at the source when it is at the destination, whole and with
+all attributes that were asked for. A file that has changed since it was read
+stays, and so do folders.
+.TP
+.B \-\-list\-only
+List the files, and copy none.
+.SS Which files are left out
+.TP
+.BI \-f " rule\fR, \fP" "\-\-filter=" rule
+Add a rule. See FILTER RULES.
+.TP
+.B \-F
+Read rules from the file .rsync\-filter in each folder, as with
+.BR "\-f \(aq: /.rsync\-filter\(aq" .
+With \-FF these files are not copied.
+.TP
+.BI \-\-exclude= pattern
+Leave out what the pattern matches.
+.TP
+.BI \-\-include= pattern
+Do not leave out what the pattern matches, although a later rule would.
+.TP
+.BI \-\-exclude\-from= file\fR, " \-\-include\-from=" file
+The same with the patterns of a file, one on each line. Lines that begin with ;
+or # are comments. \- is standard input.
+.TP
+.BR \-C ", " \-\-cvs\-exclude
+Leave out the files of version control and what compilers and editors make, such
+as .git, *.o, and *~, and also what .cvsignore in each folder, .cvsignore in the
+home folder, and the variable CVSIGNORE name.
+.SS Which files count as the same
+.TP
+.BR \-c ", " \-\-checksum
+Compare what is in the files, and not the times. All files of the same size are
+read on both sides.
+.TP
+.BR \-I ", " \-\-ignore\-times
+Look also at files whose size and time are the same.
+.TP
+.B \-\-size\-only
+Files of the same size are the same.
+.TP
+.BI \-@ " seconds\fR, \fP" "\-\-modify\-window=" seconds
+Times are the same if they differ by no more than this. 1 helps with file
+systems that keep only even seconds. With \-1, parts of a second count too,
+which they do not otherwise if one side has none.
+.TP
+.BR \-u ", " \-\-update
+Leave files alone that are newer at the destination.
+.TP
+.BR \-\-existing ", " \-\-ignore\-non\-existing
+Make no new files.
+.TP
+.B \-\-ignore\-existing
+Do not change files that are there.
+.TP
+.BI \-\-compare\-dest= folder
+Leave out files that are the same in this folder. The option can stand up to
+20 times, and so can the next two. A folder without a slash at its beginning
+begins at the destination.
+.TP
+.BI \-\-copy\-dest= folder
+Take files that are the same from this folder.
+.TP
+.BI \-\-link\-dest= folder
+Make a hard link to files that are the same in this folder, with the attributes
+that are kept. This is how a new backup shares its files with that of the day
+before. Copy into a new folder each time: a file that is there already as a
+link to the older one shares its mode, owner, and time with it, and a change of
+these changes both.
+.TP
+.BR \-y ", " \-\-fuzzy
+If a file is not there yet, look in its folder for one with a similar name, and
+send only what differs from it. With \-yy, look also in the folders of the three
+options above.
+.SS Attributes and special files
+.TP
+.BR \-l ", " \-\-links
+Copy symbolic links as links. Without this or one of the next options they are
+left out.
+.TP
+.BR \-L ", " \-\-copy\-links
+Copy what symbolic links lead to.
+.TP
+.B \-\-copy\-unsafe\-links
+Do so only for links that lead out of the source.
+.TP
+.B \-\-safe\-links
+Leave out links that lead out of the source, and all with a slash at their
+beginning.
+.TP
+.B \-\-munge\-links
+At the destination, write /rsyncd\-munged/ ahead of what each link has, so that
+it leads nowhere. At the source, take it away again.
+.TP
+.BR \-k ", " \-\-copy\-dirlinks
+Copy the folder to which a link leads, and other links as links.
+.TP
+.BR \-K ", " \-\-keep\-dirlinks
+If a link to a folder is at the destination where the source has a folder, use
+what it leads to. Otherwise a folder takes its place.
+.TP
+.BR \-H ", " \-\-hard\-links
+Keep hard links between the files that are copied.
+.TP
+.BR \-p ", " \-\-perms
+Keep modes. Without it, a new file gets the mode of the source without what the
+umask takes away, and one that is there keeps its own.
+.TP
+.BR \-E ", " \-\-executability
+Without \-p, keep whether a file can be run.
+.TP
+.BI \-\-chmod= changes
+Change the modes on their way, as chmod(1) writes it. D ahead of a change is for
+folders, and F for files:
+.BR \-\-chmod=Dg+s,Fgo\-w,D2755 .
+.TP
+.BR \-A ", " \-\-acls
+Keep access control lists. This turns on \-p.
+.TP
+.BR \-X ", " \-\-xattrs
+Keep extended attributes: for root all but those of the system, and for others
+those of the user. On macOS these are all.
+.TP
+.BR \-o ", " \-\-owner
+Keep the owner, which only root can do.
+.TP
+.BR \-g ", " \-\-group
+Keep the group. A user who is not root can do so for the groups that they are
+in.
+.TP
+.B \-\-numeric\-ids
+Use the numbers of users and groups. Without it, a name counts more than its
+number where both sides have it.
+.TP
+.BI \-\-usermap= map\fR, " \-\-groupmap=" map
+Give the files of one user, or group, to another:
+.I from:to
+with commas between them.
+.I from
+is a name with * and ?, a number, a range of numbers, or nothing, which is for
+those without a name. The first that matches counts.
+.TP
+.BI \-\-chown= user : group
+Give all files to this user, group, or both.
+.TP
+.B \-\-devices
+As root, make devices.
+.TP
+.B \-\-specials
+Make sockets and pipes.
+.TP
+.B \-D
+Both of these.
+.TP
+.B \-\-drop\-D
+Make neither, whatever else was asked for.
+.TP
+.B \-\-copy\-devices
+Copy what is in a device into a file.
+.TP
+.B \-\-write\-devices
+Write into a device as if it were a file. This turns on \-\-inplace.
+.TP
+.BR \-t ", " \-\-times
+Keep the times of the last change. Without it, the next run cannot see which
+files are the same, and looks into all of them.
+.TP
+.BR \-U ", " \-\-atimes
+Keep the times of the last use as well. With \-UU, reading does not change them
+at the source.
+.TP
+.B \-\-open\-noatime
+Do not change the times of the last use by reading, where the system can do so.
+.TP
+.BR \-O ", " \-\-omit\-dir\-times ", " \-J ", " \-\-omit\-link\-times
+\-t does not mean folders, or symbolic links.
+.TP
+.B \-\-super
+Do what root can do, although another user runs the receiving side.
+.TP
+.B \-\-fake\-super
+Write the owner, the mode, and the device number into the extended attribute
+.B user.rsync.%stat
+of a file, and take them from there, so that a user who is not root can keep a
+whole backup. For the other computer alone, write
+.BR \-M\-\-fake\-super .
+.SS Deleting
+.TP
+.B \-\-delete
+Delete at the destination what is not at the source, in the folders that are
+copied. What the filter rules leave out stays, by the rules that were there
+before the run. It needs \-r or \-d. When something of the source, or a file with
+rules, could not be read, nothing more is deleted. With \-x, folders on which
+another file system is mounted stay. Try it with \-n first.
+.TP
+.BR \-\-delete\-before ", " \-\-delete\-during ", " \-\-del ", " \-\-delete\-delay ", " \-\-delete\-after
+Choose when: ahead of the copying, folder by folder while it goes on (what
+\-\-delete does), found then and deleted at the end, or found and deleted at the
+end.
+.TP
+.B \-\-delete\-excluded
+Delete also what the rules leave out.
+.TP
+.BI \-\-max\-delete= number
+Delete no more files and folders than this, and end with the status 25 if there
+were more. With 0 none is deleted, but the status tells of them.
+.TP
+.B \-\-force
+Delete a folder with contents where a file takes its place. \-\-delete does this
+too.
+.TP
+.B \-\-ignore\-errors
+Delete although something of the source could not be read.
+.SS How files are written
+.TP
+.BR \-W ", " \-\-whole\-file
+Send whole files, and not their differences. This is so when both sides are on
+this computer.
+.B \-\-no\-W
+compares them there too.
+.TP
+.BI \-B " size\fR, \fP" "\-\-block\-size=" size
+The size of the parts that are compared, up to 128K. Without it, it depends on
+the size of the file.
+.TP
+.B \-\-inplace
+Write into the file that is there, for a large file on a full disk, or for a
+file system with snapshots. If it is interrupted, the file is partly old and
+partly new. All hard links to the file change with it, so do not use this if
+some of them are to become different files.
+.TP
+.B \-\-append
+A file that is shorter at the destination gets the rest at its end. What is
+there is not looked at, so \-\-remove\-source\-files does not go well with it.
+Files that are as long or longer are left alone.
+.TP
+.B \-\-append\-verify
+The same, but the sum of the whole file is compared, and the file is sent again
+if it is wrong.
+.TP
+.BR \-S ", " \-\-sparse
+Write a hole where a file has many zeros.
+.TP
+.B \-\-preallocate
+Ask for the space of a file before writing it.
+.TP
+.B \-\-partial
+When it is interrupted, keep the part of a file that has come, so that the next
+run needs only the rest. It takes the place of a file that is not longer, which
+is lost unless \-b keeps it. \-\-partial\-dir leaves it alone.
+.TP
+.BI \-\-partial\-dir= folder
+Keep that part in this folder, which is made next to the file and goes away
+again. The next run looks for it there. With "." or nothing as the folder, this is
+\-\-partial.
+.TP
+.B \-\-delay\-updates
+Keep all new files in .~tmp~, or the folder of \-\-partial\-dir, and put them in
+their places at the end.
+.TP
+.BI \-T " folder\fR, \fP" "\-\-temp\-dir=" folder
+Write new files into this folder. If it is on another file system, a file is
+copied from there to its place.
+.TP
+.BR \-b ", " \-\-backup
+Keep what is replaced or deleted, with ~ at the end of its name.
+.TP
+.BI \-\-backup\-dir= folder
+Keep it in this folder, in the same tree. Give it a place outside the
+destination, or a rule that protects it from \-\-delete. This turns on \-b. If the
+backup of a file cannot be made, the file stays as it was, and the status is 23.
+.TP
+.BI \-\-suffix= suffix
+What to put at the end of the name.
+.TP
+.B \-\-mkpath
+Make the folders above the destination, too.
+.TP
+.B \-\-fsync
+Have each file on the disk before its name is given to it.
+.TP
+.BI \-\-max\-alloc= size
+No single thing may take more memory than this, such as the table of the sums of
+one file, nor may the lists, the access control lists, and the attributes that
+the other side sends take more together. The default is 1G. 0 is no limit for one
+thing, and 64G for all that is sent.
+.SS What is shown
+.TP
+.BR \-v ", " \-\-verbose
+Print the names of the files, and a summary. \-vv says more, as which files are
+up to date.
+.TP
+.BR \-q ", " \-\-quiet
+Print only errors.
+.TP
+.BR \-i ", " \-\-itemize\-changes
+Print what changes about each file. See OUTPUT. \-ii shows also those that
+do not change.
+.TP
+.BI \-\-out\-format= format
+Print this for each file. See OUTPUT.
+.TP
+.B \-\-progress
+Print how far each file is, how fast it goes, and how long it takes. Without it,
+the signal SIGVTALRM, or SIGINFO (Ctrl\-T) on macOS and FreeBSD, asks for one
+line about the whole copy, which comes when the present file is done.
+.TP
+.B \-P
+\-\-partial and \-\-progress.
+.TP
+.B \-\-stats
+Print numbers about the files and the connection at the end.
+.TP
+.BI \-\-info= flags
+Choose what is said: names with commas between them, each with a level behind it
+or 0 for nothing, as in
+.BR \-\-info=progress2,stats .
+.B progress2
+is one line for the whole copy.
+.B \-\-info=help
+lists the names.
+.TP
+.BR \-\-stderr=errors ", " \-\-stderr=all ", " \-\-stderr=client
+What goes to standard error: the errors, all messages, or the errors after they
+have gone through the connection to this side.
+.TP
+.BI \-\-log\-file= file
+Write what is done into this file, with the time. For the other computer, write
+.BI \-M\-\-log\-file= file\fR.
+.TP
+.BI \-\-log\-file\-format= format
+Write this for each file.
+.TP
+.BR \-h ", " \-\-human\-readable
+Print large numbers with K, M, and G for units of 1000. \-hh takes 1024, and
+\-\-no\-h leaves out the commas too.
+.TP
+.BR \-8 ", " \-\-8\-bit\-output
+Print bytes of names that are no text as they are, and not as \e#ooo.
+.TP
+.BI \-\-outbuf= mode
+When output is written:
+.B N
+at once,
+.B L
+with each line, or
+.B B
+in blocks.
+.TP
+.BR \-n ", " \-\-dry\-run
+Show what would be done, and change nothing.
+.SS The connection
+.TP
+.BI \-e " command\fR, \fP" "\-\-rsh=" command
+The command that connects, with its options:
+.BR "\-e \(aqssh \-p 2222\(aq" .
+Quotes in it keep blanks.
+.TP
+.BI \-\-rsync\-path= program
+What to start on the other computer. As a shell reads it, it can be more than a
+name:
+.BR "\-\-rsync\-path=\(aqsudo rsync\(aq" .
+.TP
+.BI \-M " option\fR, \fP" "\-\-remote\-option=" option
+An option for the other computer only.
+.TP
+.BR \-s ", " \-\-secluded\-args
+Send the paths and most options through the connection, where no shell sees
+them.
+.TP
+.B \-\-old\-args
+Do not quote paths for the shell of the other computer, so that one argument can
+hold several of them. Given twice, nothing is quoted at all.
+.TP
+.B \-\-trust\-sender
+Do not check that the other computer sends only what was asked for. Without
+this, a name that no source, no line of \-\-files\-from, and no wildcard stands
+for ends the run. It cannot be checked when the other computer reads the list
+.RB ( \-\-files\-from=host:file ),
+nor when its shell reads more than words and wildcards with \-\-old\-args.
+.TP
+.B \-\-insecure\-links
+In the paths of the destination and of options such as \-\-backup\-dir and
+\-\-link\-dest, follow a symbolic link whoever owns it. Without this, only links
+of root and of the user who runs rsync are followed.
+.TP
+.BR \-z ", " \-\-compress
+Compress what is sent. This helps on a slow connection.
+.TP
+.BI \-\-compress\-choice= name\fR, " \-\-zc=" name
+.BR zstd ,
+.BR lz4 ,
+.BR zlibx ,
+.BR zlib ,
+or
+.BR none .
+Without it, the first that both sides have.
+.TP
+.BI \-\-compress\-level= number\fR, " \-\-zl=" number
+How hard to try: 1 to 9 for zlib and zlibx (6), and 1 to 22 for zstd (3).
+.TP
+.BI \-\-checksum\-choice= name\fR, " \-\-cc=" name
+.BR xxh128 ,
+.BR xxh3 ,
+.BR xxh64 ,
+.BR md5 ,
+.BR md4 ,
+.BR sha1 ,
+or
+.BR none .
+Two names with a comma are for the content that was sent and for \-c. With none,
+files are sent whole.
+.TP
+.BI \-\-checksum\-seed= number
+A number that goes into the sums. Without it, each run has another one.
+.TP
+.BI \-\-bwlimit= rate
+Send no more than this in a second, in KiB without a letter, as in 500 or 1.5m.
+.TP
+.BI \-\-timeout= seconds
+Give up when nothing comes for so long.
+.TP
+.BI \-\-stop\-after= minutes\fR, " \-\-stop\-at=" time
+Stop after so many minutes, or at a time such as 2026\-12\-31T23:59, 12/31, or
+23:59.
+.TP
+.BI \-\-iconv= here , there
+Change the character set of names between the two sides, as in
+.BR \-\-iconv=utf8,latin1 .
+A point is that of the locale, and \- turns off what RSYNC_ICONV has.
+.TP
+.BI \-\-protocol= number
+Speak an older protocol, from 27 on. Two of these programs find out by
+themselves which one they share.
+.TP
+.BR \-\-no\-inc\-recursive ", " \-\-no\-i\-r
+Make the whole list of files ahead of the copying. Otherwise it comes in parts,
+folder by folder, except with \-m, \-\-delay\-updates, \-\-delete\-before, and
+\-\-delete\-after.
+.TP
+.BR \-4 ", " \-6 ", " \-\-ipv4 ", " \-\-ipv6
+Give ssh the option of the same name.
+.TP
+.BR \-h ", " \-\-help
+Print the list of options.
+.B \-h
+means this only when it is alone.
+.TP
+.BR \-V ", " \-\-version
+Print the version, the protocol, and the sums and compressions there are.
+.SH FILTER RULES
+For each file and folder, the first rule that matches counts, and what no rule
+matches is copied. A folder that is left out is not looked into, so that rules
+for its files are of no use. To take only some files, include the folders too:
+.PP
+.EX
+rsync \-am \-f \(aq+ */\(aq \-f \(aq+ *.jpg\(aq \-f \(aq\- *\(aq photos/ /backup
+.EE
+.PP
+A rule is a word or a letter, marks, a blank or an underline, and a pattern:
+.TP
+.BR exclude ", " \-
+Leave it out.
+.TP
+.BR include ", " +
+Take it.
+.TP
+.BR merge ", " .
+Read more rules from this file.
+.TP
+.BR dir\-merge ", " :
+Read more rules from the file of this name in each folder. They count for that
+folder and those below it, and ahead of the ones from above.
+.TP
+.BR hide ", " H
+Leave it out at the source, so that \-\-delete deletes it.
+.TP
+.BR show ", " S
+Take it at the source.
+.TP
+.BR protect ", " P
+Do not delete it at the destination.
+.TP
+.BR risk ", " R
+Let it be deleted.
+.TP
+.BR clear ", " !
+Forget the rules until here.
+.PP
+A pattern without a slash is for the last part of a path, wherever it is. A
+slash at its beginning is the root of the transfer, which for the source
+.B photos/
+is what is in photos, and for
+.B photos
+the folder in which photos is. A slash at its end is for folders only. With a
+slash or ** inside, it is compared with the end of the whole path. * stands
+for any characters but a slash, ** for any at all, ? for one but a slash, and
+[ ] for one of a set.
+.BR folder/***
+is the folder and all that is in it.
+.PP
+Marks behind the letter, or behind the word and a comma:
+.B /
+compares with the whole path on this computer,
+.B !
+turns around what matches,
+.B C
+adds what \-C leaves out,
+.B s
+and
+.B r
+are for the sending or the receiving side only,
+.B p
+lets a folder be deleted although the file is in it, and
+.B x
+is for the names of extended attributes. merge and dir\-merge have also
+.B \-
+and
+.B +
+(the file has only patterns),
+.B e
+(leave out the file itself),
+.B n
+(not for folders below), and
+.B w
+(words, and not lines).
+.SH OUTPUT
+\-i prints eleven characters and the name, as in
+.BR ">f.st...... name" .
+The first says what is done:
+.B <
+sent to the other computer,
+.B >
+received,
+.B c
+made or changed here,
+.B h
+a hard link,
+.B .
+only attributes, or nothing, and
+.B *
+a message such as
+.BR *deleting .
+The second is the kind:
+.BR f " file, " d " folder, " L " link, " D " device, and " S " other."
+Then a letter shows for each thing that differs:
+.BR c " contents (with \-c), or what a link leads to, "
+.BR s " size, " t " time ("
+.B T
+if it becomes the time of the copying),
+.BR p " mode, " o " owner, " g " group, " u " time of the last use, "
+.BR a " access control list, and " x " extended attributes."
+A new file has + in all these places, a point means that nothing differs, and ?
+that the other side is too old to tell.
+.PP
+In a format,
+.B %n
+is the name,
+.B %f
+the longer name,
+.B %L
+the target of a link,
+.B %l
+the size,
+.B %i
+what \-i prints,
+.B %o
+send, recv, or del.,
+.B %M
+the time of the file,
+.B %t
+the time now,
+.B %b
+the bytes that were sent,
+.B %c
+those of the sums,
+.B %C
+the sum of the file,
+.B %B
+the mode,
+.B %U
+and
+.B %G
+the numbers of the owner and the group, and
+.B %p
+the number of the process. A number between % and the letter is a width, and an
+apostrophe adds commas.
+.SH EXAMPLES
+See what a backup would do, and then do it.
+.EX
+rsync \-avn \-\-delete ~/Documents/ /mnt/backup/Documents/
+rsync \-av \-\-delete ~/Documents/ /mnt/backup/Documents/
+.EE
+.PP
+Send a folder to another computer, go on after an interruption, and show one
+line of progress.
+.EX
+rsync \-a \-\-partial \-\-info=progress2 photos host:
+.EE
+.PP
+Fetch the logs, compressed on the way.
+.EX
+rsync \-az \(aqhost:/var/log/*.log\(aq logs/
+.EE
+.PP
+Keep a backup for each day, in which files that did not change take no space.
+.EX
+rsync \-a \-\-delete \-\-link\-dest=../monday/ ~/ /mnt/backup/tuesday/
+.EE
+.PP
+Copy a project without what can be built again.
+.EX
+rsync \-a \-\-exclude=/target/ \-\-exclude=\(aq*.o\(aq project host:src/
+.EE
+.PP
+Copy a whole system, as root.
+.EX
+rsync \-aHAXx \-\-numeric\-ids / /mnt/new/
+.EE
+.SH EXIT STATUS
+.TP
+0
+All went well.
+.TP
+1
+The options are wrong.
+.TP
+2
+The two sides share no protocol.
+.TP
+3
+A folder that is needed is not there.
+.TP
+4
+The other side cannot do what was asked.
+.TP
+10, 12
+The connection was lost, or what came makes no sense.
+.TP
+11
+A file could not be read or written, and nothing more was done.
+.TP
+14
+A program could not be started.
+.TP
+20
+It was interrupted.
+.TP
+22
+Something would have taken more memory than it may.
+.TP
+23
+Some files were not copied.
+.TP
+24
+Some files went away while they were copied.
+.TP
+25
+\-\-max\-delete kept files from being deleted.
+.TP
+30
+\-\-timeout, \-\-stop\-after, or \-\-stop\-at.
+.PP
+If ssh fails, its status is that of rsync: 255 when there is no connection, and
+127 when the other computer has no rsync.
+.SH ENVIRONMENT
+.TP
+.B RSYNC_RSH
+The command of \-e.
+.TP
+.B RSYNC_ICONV
+The character sets of \-\-iconv.
+.TP
+.BR RSYNC_PROTECT_ARGS ", " RSYNC_OLD_ARGS
+A number that is not 0 turns on \-s, or \-\-old\-args. 2 is \-\-old\-args twice.
+.TP
+.B RSYNC_PARTIAL_DIR
+The folder of \-\-partial\-dir, if there is \-\-partial.
+.TP
+.BR RSYNC_CHECKSUM_LIST ", " RSYNC_COMPRESS_LIST
+The names to choose from, in their order, with blanks between them. An & is
+ahead of the names for a server.
+.TP
+.B RSYNC_MAX_ALLOC
+The size of \-\-max\-alloc.
+.TP
+.B CVSIGNORE
+More patterns for \-C.
+.SH LIMITS
+.IP \(bu 2
+There is no daemon: \-\-daemon,
+.BR rsync://host/module ,
+and
+.B host::module
+are refused. So are \-\-write\-batch, \-\-only\-write\-batch, \-\-read\-batch,
+\-\-copy\-as, \-\-confine\-root, \-\-crtimes, and the flags of \-\-debug.
+.IP \(bu 2
+.BR \-\-address ,
+.BR \-\-port ,
+.BR \-\-sockopts ,
+.BR \-\-password\-file ,
+.BR \-\-contimeout ,
+and
+.B \-\-early\-input
+are for a daemon only, and do the same as in the original without one.
+.IP \(bu 2
+Protocols older than 27, from before 2004, are not spoken.
+.IP \(bu 2
+\-\-compress\-threads is taken, but one thread compresses. \-\-skip\-compress
+does nothing, as in the original.
+.IP \(bu 2
+\-A and \-X need protocol 30, and so does \-y with \-\-protocol=28 or less, in a copy
+on this computer. The original takes them.
+.IP \(bu 2
+\-S with \-\-append, and \-y with \-\-append, write the right contents. With the
+original the file is wrong.
+.IP \(bu 2
+\-\-link\-dest without \-p does not change the mode of the file in the other
+folder. Symbolic links below that folder are not followed.
+.IP \(bu 2
+These keep a file that the original loses: \-u with \-H leaves each name alone
+that is newer, \-b also keeps the old file when \-\-link\-dest,
+\-\-copy\-dest, or \-\-compare\-dest has the new one, \-\-append with \-H leaves
+each name alone that is as long already, \-\-delete\-delay deletes
+nothing after an error of reading, and \-\-remove\-source\-files leaves a file
+whose attributes could not be set, or that only the folder of \-\-compare\-dest
+has. A backup does not take the place of a folder that is not empty. What
+\-\-partial keeps does not take the place of a longer file.
+.IP \(bu 2
+\-\-remove\-source\-files also leaves a file of which something could not be read,
+and \-\-delete deletes nothing where a file with rules could not be read, or did
+not come. Nothing of such a folder is sent. The original goes on without the
+rules.
+.IP \(bu 2
+\-\-backup\-dir and \-\-partial\-dir are refused together if a backup could get the
+name of a file that waits, and so is a \-\-partial\-dir with "..". The original
+takes them, and can lose files.
+.IP \(bu 2
+In a \-\-partial\-dir with a whole path, the names end in a sum of the path of the
+file, so that files with one name do not share a part. The original does not find
+these parts, and ours does not find those of the original.
+.IP \(bu 2
+The backup of one file can have the name of another one, as f~ when the source has
+both f and f~. The last of them stays. This is so in the original as well, and
+\-\-backup\-dir avoids it.
+.IP \(bu 2
+\-\-delete leaves the backup of a backup in a \-\-backup\-dir inside the destination.
+The original moves it one folder deeper with each run.
+.IP \(bu 2
+With \-\-size\-only, \-\-remove\-source\-files deletes a file when the one at the
+destination is as long, whatever is in it. This is so in the original as well.
+.IP \(bu 2
+A file whose data is right gets its new mode, owner, and times in its place. If it
+has another name by a hard link, even outside of the destination, they change
+there too. This is so in the original as well.
+.IP \(bu 2
+The folder of an option such as \-\-backup\-dir can be inside the destination.
+What the source has there under its name, and is no folder, is left out, with the
+status 23.
+.IP \(bu 2
+\-\-copy\-devices reads as much as the size that the device tells, and nothing of
+one that tells none.
+.IP \(bu 2
+\-H with \-\-compare\-dest leaves out only the names that are in the other
+folder. The original can leave out the others of a group too.
+.IP \(bu 2
+With \-X and without \-p, a new folder has a mode without what the umask takes
+away.
+.IP \(bu 2
+For a link that is followed, the access control list of its target is copied,
+and its extended attributes are not. This is so in the original as well.
+.IP \(bu 2
+A name that \-\-iconv cannot change is left out, with the status 23.
+.IP \(bu 2
+\-A is for Linux and Breenix. macOS and FreeBSD have lists of another kind, and it
+is refused there.
+.IP \(bu 2
+Symbolic links have modes and flags of their own on macOS and FreeBSD. They are
+not copied.
+.IP \(bu 2
+Sockets are made on Linux only.
+.SH SEE ALSO
+cp(1), scp(1), sftp(1), ssh(1), tar(1)

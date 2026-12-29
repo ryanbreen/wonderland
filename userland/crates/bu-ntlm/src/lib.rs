@@ -10,7 +10,7 @@
 mod des;
 mod md4;
 use bu_mac::hmac;
-pub use md4::md4;
+pub use md4::{md4, Md4};
 
 /// The start of each message.
 const SIGN: &[u8; 8] = b"NTLMSSP\0";

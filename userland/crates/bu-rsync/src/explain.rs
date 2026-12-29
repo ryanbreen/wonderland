@@ -1,11 +1,11 @@
 //! Reads both directions of a conversation to the last byte, and says what each part is.
 use crate::data::{self, Head, Piece};
 use crate::frame::{kind, Frames, Message};
-use crate::list::{Entry, Lists, Next, FILE, FOLDER};
+use crate::list::{order, Entry, Lists, FILE, FOLDER};
 use crate::plan::{self, can, Agreed, Options, Squeeze, Start, Sum};
 use crate::record::Recording;
 use crate::sums;
-use crate::wire::{Fault, Indexes, Reader, Result, DELETED, DONE, LIST_OF, NO_MORE_LISTS};
+use crate::wire::{Fault, Indexes, Reader, Result, Source, DELETED, DONE, LIST_OF, NO_MORE_LISTS};
 use std::borrow::Cow;
 
 /// The bits of an item's flags (protocol 29 and up).
@@ -75,33 +75,6 @@ pub fn text(bytes: &[u8]) -> Cow<'_, str> {
 }
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
-/// Lists are put in this order before their files are counted. From protocol 29 on a folder's files
-/// come before its folders, and a folder is compared as if its name ended in a slash.
-pub fn order(protocol: i32, a: &Entry, b: &Entry) -> std::cmp::Ordering {
-    if protocol < 29 {
-        return a.name.cmp(&b.name);
-    }
-    let (a, b) = (key(a), key(b));
-    a.cmp(&b)
-}
-/// Each part of a path with whether it is a folder. "." comes first.
-fn key(e: &Entry) -> Vec<(bool, Vec<u8>)> {
-    if e.name == b"." {
-        return Vec::new();
-    }
-    let parts: Vec<&[u8]> = e.name.split(|b| *b == b'/').collect();
-    let last = parts.len() - 1;
-    parts
-        .iter()
-        .enumerate()
-        .map(|(i, part)| {
-            let folder = i < last || e.is_folder();
-            let slash: &[u8] = if folder { b"/" } else { b"" };
-            (folder, [part, slash].concat())
-        })
-        .collect()
 }
 
 pub fn explain(recording: &Recording) -> Explained {
@@ -215,7 +188,7 @@ fn with_names(bytes: &[u8], from: usize, client: bool) -> Result<Frames> {
             let Some(n) = frames.data.get(enough - 4..enough) else { break };
             match u32::from_le_bytes([n[0], n[1], n[2], n[3]]) {
                 0 => break,
-                n => enough = enough.saturating_add(n as usize),
+                n => enough = enough.saturating_add(usize::try_from(n).unwrap_or(0)),
             }
         }
     }
@@ -326,7 +299,7 @@ impl Explained {
     pub fn entry(&self, index: i32) -> Option<&Entry> {
         let i = self.lists.partition_point(|list| list.start <= index).checked_sub(1)?;
         let list = &self.lists[i];
-        list.entries.get((index - list.start) as usize)
+        list.entries.get(usize::try_from(i64::from(index) - i64::from(list.start)).ok()?)
     }
     /// The name of a file. The index before a list is that of its folder.
     pub fn name(&self, index: i32) -> Option<String> {
@@ -348,6 +321,7 @@ impl Explained {
         let what = match (m.kind, number) {
             (kind::ERROR, _) => format!("error text {:?}", text(&m.bytes)),
             (kind::INFO, _) => format!("text {:?}", text(&m.bytes)),
+            (kind::WARNING, _) => format!("warning {:?}", text(&m.bytes)),
             (kind::DELETED, _) => format!("deleted {:?}", text(&m.bytes)),
             (kind::IO_ERROR, Some(n)) => format!("the error number {n}"),
             (kind::TIMEOUT, Some(n)) => format!("the timeout is {n} seconds"),
@@ -412,13 +386,14 @@ impl Side<'_, '_> {
         let mut entries: Vec<Entry> = Vec::new();
         loop {
             let at = self.r.at();
-            match lists.read(&mut self.r, self.a, start, &entries)? {
-                Next::Entry(e) => {
+            let mut e = Entry::default();
+            match lists.read(&mut self.r, self.a, start, |n| entries.get(n).cloned(), &mut e)? {
+                None => {
                     let what = describe(&e, self.a);
                     self.say(at, what);
-                    entries.push(*e);
+                    entries.push(e);
                 }
-                Next::End(error) => {
+                Some(error) => {
                     let error = if error == 0 { String::new() } else { format!(", with error {error}") };
                     self.say(at, format!("end of the list at {start} of {} entries{error}", entries.len()));
                     break;
@@ -426,7 +401,7 @@ impl Side<'_, '_> {
             }
         }
         if !self.a.options.iconv {
-            entries.sort_by(|a, b| order(self.a.protocol, a, b));
+            entries.sort_by(|a, b| order(self.a.protocol, (&a.name, a.is_folder()), (&b.name, b.is_folder())));
         }
         self.it.lists.push(List { start, folder, entries });
         Ok(())
@@ -439,7 +414,7 @@ impl Side<'_, '_> {
             }
             loop {
                 let at = self.r.at();
-                let id = if a.protocol >= 30 { self.r.varint()? } else { self.r.int()? } as u32;
+                let id = if a.protocol >= 30 { self.r.varint()? } else { self.r.int()? }.cast_unsigned();
                 if id != 0 || a.has(can::ID0) {
                     let n = usize::from(self.r.byte()?);
                     let name = text(self.r.take(n)?).into_owned();
@@ -474,14 +449,10 @@ impl Side<'_, '_> {
         if flags & item::NAME != 0 {
             what += &format!(", named {:?}", text(self.r.string()?));
         }
-        if flags & item::XATTR != 0 && a.options.xattrs && !a.options.dry && (flags & item::NAME == 0 || a.has(can::FEWER_XATTRS)) {
+        if flags & item::XATTR != 0 && a.options.xattrs && !a.options.dry && (flags & item::NAME == 0 || a.has(can::LINK_XATTRS)) {
             let mut number = 0;
-            loop {
-                let step = self.r.var_count()?;
-                if step == 0 {
-                    break;
-                }
-                number += step;
+            while let Some(next) = self.r.step(number, crate::attrs::MOST_XATTRS)? {
+                number = next;
                 what += &format!(", attribute {number}");
                 if from_sender {
                     let n = self.r.var_count()?;
@@ -524,7 +495,7 @@ impl Side<'_, '_> {
                         continue;
                     }
                     let at = self.r.at();
-                    let head = Head::read(&mut self.r)?;
+                    let head = Head::read(&mut self.r, a)?;
                     // What --append asks for a second time is not appended.
                     if !asked.insert(index) || !a.options.append {
                         self.r.take(head.count.saturating_mul(head.strong + 4))?;
@@ -574,7 +545,7 @@ impl Side<'_, '_> {
                 }
                 DELETED => self.deleted(at)?,
                 index if index <= LIST_OF => {
-                    let number = (LIST_OF - index) as usize;
+                    let number = usize::try_from(i64::from(LIST_OF) - i64::from(index)).unwrap_or(usize::MAX);
                     let Some(name) = self.it.folders().get(number).cloned() else {
                         return self.r.fault(format!("a list of folder {number}, which is not known"));
                     };
@@ -599,7 +570,7 @@ impl Side<'_, '_> {
     fn file(&mut self, index: i32) -> Result<Sent> {
         let a = self.a;
         let at = self.r.at();
-        let head = Head::read(&mut self.r)?;
+        let head = Head::read(&mut self.r, self.a)?;
         let pieces = data::read(&mut self.r, a, &head)?;
         let sum = self.r.take(a.sum.size())?.to_vec();
         let (mut bytes, mut blocks) = (0, 0);
@@ -634,7 +605,7 @@ impl Side<'_, '_> {
             return Ok(());
         }
         let size = self.it.entry(sent.index).map(|e| e.size);
-        sent.proven = sums::whole(self.a, &all).map(|sum| sum == sent.sum && size == Some((all.len() + sent.had) as i64));
+        sent.proven = Some(sums::whole(self.a, &all) == sent.sum && size == Some((all.len() + sent.had) as i64));
         Ok(())
     }
     /// All pieces of a conversation are one frame of zstd, which has no end.
@@ -730,7 +701,7 @@ fn describe(e: &Entry, a: &Agreed) -> String {
     if let Some(acl) = &e.attrs.default {
         out += &format!(", default {acl:?}");
     }
-    for x in &e.attrs.xattrs {
+    for x in e.attrs.xattrs.iter() {
         out += &format!(", {} of {} bytes", text(&x.name), x.size);
     }
     out

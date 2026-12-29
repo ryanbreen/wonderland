@@ -1,7 +1,8 @@
 # What two rsync programs say to each other
 
 This is a description of the conversation between an rsync client and an rsync server, for protocols 27 to 32.
-It is meant to be enough to write an rsync from. `userland/crates/bu-rsync` reads and writes it.
+It is meant to be enough to write an rsync from. `userland/crates/bu-rsync` reads and writes it, and the program `rsync` in
+`userland/rsync` is written from it.
 
 It was worked out from published pages and from conversations that were recorded between two copies of
 rsync 3.5.0, as Debian 13 installs it. The program was run as a black box: a small relay in the place of the
@@ -14,7 +15,7 @@ Each fact names what shows it:
 
       cargo run -p bu-rsync --bin bu-rsync-decode -- crates/bu-rsync/tests/recordings/first-32.rec
 
-- E1 to E27 are experiments whose recordings are too many, or too big, to keep. The section
+- E1 to E39 are experiments whose recordings are too many, or too big, to keep. The section
   [Experiments](#experiments) says how each was made, with `reference/relay.py` and `reference/lab.py` of the crate.
 - rsync(1), rsync-ssl(1), and rsyncd.conf(5) are the manual pages of rsync 3.5.0. rsync(5) and rsyncd(5) are the
   manual pages of openrsync, which describe protocol 27 in prose. "The report" is "The rsync algorithm" by Andrew
@@ -95,16 +96,18 @@ use, or offer only one name. With one name both sides take the same one, and
 
 Without names, 30 and up use MD5, and 27 to 29 use MD4. Compression is then zlib. (`first-29`, `packed-27`, E4)
 
+A side that `RSYNC_CHECKSUM_LIST` or `RSYNC_COMPRESS_LIST` leaves without any name that it knows writes the word `INVALID`. (E3)
+
 **The flags.** The client asks for most of them with letters behind the `.` in the argument `-e`, such as
 `-e.iLsfxCIvu`. The server answers with those that it can do. (E4: letters were taken out on the way)
 
 | Bit | Letter | Meaning | Seen in |
 | --- | --- | --- | --- |
-| 0x01 | `i` | With `-r`, the list comes in parts. The client leaves the letter out where the parts cannot be used: without `-r`, and with `--no-inc-recursive`, `--delete-before`, `--delete-after`, or `-m` where the client receives | `deep`, `not-in-parts`, E5 |
+| 0x01 | `i` | With `-r`, the list comes in parts. The client leaves the letter out where the parts cannot be used: without `-r`, with `--no-inc-recursive`, and, where the client receives, with `-m`, `--delay-updates`, `--delete-before`, or `--delete-after`. A server that receives leaves the bit out for these four itself | `deep`, `not-in-parts`, `warned`, E5, E32 |
 | 0x02 | | Always there. Without it a client that prints changes shows a link's time as `T` | E4 |
 | 0x04 | | Always there. No effect was found | E4 |
 | 0x08 | `f` | An error while a list is made is told in the list | E4, E6 |
-| 0x10 | `x` | The item of a hard link has no list of attributes | E4, E7 |
+| 0x10 | `x` | The item of a hard link has a list of attributes too | E4, E7 |
 | 0x20 | `C` | The MD5 of a block takes the seed ahead of the data, also where no names were agreed on | E4, E9 |
 | 0x40 | `I` | No effect was found | E4 |
 | 0x80 | `v` | Names are agreed on, and the flags in the list are varints | E4 |
@@ -129,6 +132,7 @@ kind. Frames can begin and end anywhere in the data. The longest one that was se
 | 0 | Any | Data. An empty frame keeps the connection alive | `first-32`, `waiting` |
 | 1 | Text | An error, for standard error | E6 |
 | 2 | Text | Something else to print | `moved` |
+| 4 | Text | A warning, for standard error, such as that `--max-delete` was reached | `warned` |
 | 22 | int | The error number of the sender (see [Errors](#errors-and-keep-alives)) | `vanished` |
 | 33 | int | The daemon's timeout in seconds, 31 and up | E11 |
 | 86 | int | The side ends with this exit status, 31 and up | E10 |
@@ -137,6 +141,10 @@ kind. Frames can begin and end anywhere in the data. The longest one that was se
 | 102 | int | The file with this index is not sent after all, 30 and up | `vanished` |
 
 A message can stand between any two frames of data. It does not end a field of the data that has begun.
+
+A program that says something about a file while data of its own still waits writes the message first. So the order of the
+lines at the user depends on when each side empties what waits. rsync does so ahead of each wait for the other side, and a
+receiver with the whole list in one piece does it for the first item by itself as well. (E35)
 
 ## What comes ahead of the list
 
@@ -159,15 +167,25 @@ The client sends, in the data, in this order:
   to one that receives. With `--delete-excluded`, a client that sends leaves out the plain rules as well.
 - The rules of a merge file (`.`) are read on the client's side and sent one by one. A merge file for each folder (`:`) is
   sent as a rule: `: .rules`, `:- .rules`, `:n .rules`. For `:e .rules` two rules are sent, `- .rules` and `: .rules`.
+- The modifiers stand in the order `/`, `!`, `C`, `n`, `w`, the kind of the rules in a merged file (`-` or `+`), `x`, `s`, `r`,
+  and `p`. (E29)
 - `-F` is `: /.rsync-filter`, and the second `-F` adds `- .rsync-filter`.
 - `-C` gives a server that sends nothing but the letter `C`. A server that receives with `--delete` gets
-  `:C .cvsignore` and one `-p PATTERN` for each pattern that rsync(1) lists under `--cvs-exclude`.
+  `:C .cvsignore` and one `-p PATTERN` for each pattern that rsync(1) lists under `--cvs-exclude`. The `p` is missing
+  below 30, and in 27 and 28 there are only the patterns. The words of the user's own `.cvsignore` and of `CVSIGNORE` have no
+  `p` in any protocol. With `--filter=-C` a server that sends gets `-C` as a rule, or the patterns one by one in 28. (E29)
+- With `--delete-excluded` a client that receives sends the plain rules as `-s PATTERN` and `+s PATTERN`. (E29)
 - `--partial-dir=DIR` adds `-p DIR/`. (`partial`)
 
 **The names of `--files-from`.** Each has a NUL behind it, and an empty one ends them. If the file is at the server, the
 server sends them, ahead of all else. In 27 to 30 the names stand outside of the frames: the client's frames, which
 have carried the filter rules, begin again behind them. From 31 on they are data like the rest.
 (`names-from-us`, `names-from-us-30`, `names-from-them-28`, E12)
+
+A server that sends is told `--files-from=- --from0`, and one that receives `--files-from NAME`. Both get `--no-relative` with
+it if the user turned `-R` off. That folders in the list are made as with `-d` is not told, so the server has to know it. (E28)
+A server that reads files with rules, as with `-C` or a merge file, would take `--from0` for these as well. A server takes the
+names from the client with a NUL behind each in any case, so ours tells `--from0` then only if the user gave it. (E36)
 
 ## The list of files
 
@@ -233,6 +251,8 @@ a varint. In the byte form it is 0x01 for a file, and 0x04 for a folder, with a 
 - The **mode** has the type in the usual bits of Unix: 0100000 for a file, 0040000 for a folder, 0120000 for a symbolic
   link, 0020000 and 0060000 for devices, 0010000 for a pipe, and 0140000 for a socket. (`devices-32`)
 - The **size** of a folder is what the file system says. (`first-32`)
+- The **time** has no sign in 27 to 29: rsync writes its low 32 bits, and one before 1970 comes out in the next century. The
+  time of access has all its bits there. (`accessed-28`)
 - The **sum** of `-c` is the plain sum of the content, without the seed, in every protocol. If `--checksum-choice` has two
   names, this is the second one. (`sums-in-list-32`, E9)
 
@@ -243,6 +263,7 @@ a varint. In the byte form it is 0x01 for a file, and 0x04 for a folder, with a 
 - 28 and 29: the major number as an int, unless 0x0100 is there. Then the minor number, as a byte with 0x0800 and
   otherwise as an int.
 - 30 and up: the major number as a varint, unless 0x0100 is there, and the minor number as a varint.
+- In 27 an entry that is no device, pipe, or socket sets the last number back to 0. (E1)
 - A pipe or a socket has the number 0 in 27 to 30. Its major number is sent as "the same". From 31 on it has none.
 
 **Hard links.** (`hard-links-27` to `hard-links-32`, E7)
@@ -253,7 +274,9 @@ a varint. In the byte form it is 0x01 for a file, and 0x04 for a folder, with a 
   The index is the start of the first one's list, plus the number of entries that were sent ahead of it there. If the
   first one is in the same list, the entry ends there, but for the ACLs and the extended attributes: all else is the
   same. If it is in an earlier list, the entry is a full one.
-- The next entry compares itself with these values too, as if they had been sent.
+- The next entry compares itself with these values too, as if they had been sent. "The same major number" is still that of the
+  last device: a further link to a device counts as one, and one to anything else does not. (`linked-devices-30`,
+  `linked-devices-32`)
 
 **ACLs.** 30 and up; the program refuses `-A` below that. (`acls`, E6, E14)
 
@@ -262,7 +285,8 @@ a varint. In the byte form it is 0x01 for a file, and 0x04 for a folder, with a 
   follows, and it gets the next number. Access and default ACLs are counted apart.
 - A new one is a byte that says what follows: 1 for the owner, 2 for the group, 4 for the mask, 8 for the others, and
   0x10 for a list of names. Each of the first four is a byte from 0 to 7. What the mode says already is left out, so a file
-  without a further ACL has the byte 0.
+  without a further ACL has the byte 0. What the mode says is that of the entry, so after `--chmod`. An ACL can be a mask alone.
+  (E33)
 - The list is a varint with the count. Each member of it is a varint with the ID, and a varint: 4 times the access, plus 2 for a
   user, plus 1 if a name follows. The name is a byte with the length, and the name.
 - Names stand here if the list comes in parts. Otherwise they are in the lists of names below.
@@ -272,7 +296,23 @@ a varint. In the byte form it is 0x01 for a file, and 0x04 for a folder, with a 
 - A varint begins them. N above 0 means the set number N - 1. 0 means that a new set follows.
 - A new set is a varint with the count. Each attribute is a varint with the length of the name and its NUL, a varint with
   the length of the value, the name with a NUL, and the value. A value of more than 32 bytes is replaced by its
-  MD5, without the seed. The receiver asks for it later if it needs it.
+  MD5, without the seed. The receiver asks for it later if it needs it. It asks once for each set, and takes the value for
+  the other files with that set too. (E33)
+
+**Names ahead of a name.** With `-R` the folders on the way to what was named are entries too. (`relative`, `relative-dot-29`,
+`relative-dot-32`, `relative-bare`, E28)
+
+- They have 0x0101 from 30 on. Below that they have no flag that sets them apart from other folders, and a receiver
+  deletes nothing in them.
+- Of the way to a name, only what is not on the way to the name before it is sent. If the list comes in parts, the way
+  begins anew with each new beginning (`/./`).
+- A path that begins with `./` has the entry `.` ahead of it, once in a run, also with `--no-implied-dirs`.
+- With `--no-implied-dirs` a list in parts has them all the same, because each folder needs an entry ahead of its list, and the
+  receiver asks for nothing about them. In one piece they are left out.
+- A folder that is named and also stands on the way to another name is one that was named.
+
+**The same name twice.** Both sides leave out the second entry of a name, and the index stays as a gap. If one of the two is a
+folder, it is the one that stays. A folder that was left out still counts in F of the lists in parts below. (E28)
 
 **The order.** Entries are sent in any order. Both sides then sort the list, and count its entries.
 (`first-27`, `first-29`, E15)
@@ -352,7 +392,9 @@ says back. This includes files, folders, and links for which nothing is sent, so
 - **Extended attributes** (0x0100, only if `-X` is on and `-n` is not): the receiver lists the long values that it wants. Each is a varint, the
   number of the attribute in its set less the last one, where the first attribute is 1. A varint of 0 ends them. The sender
   repeats each one with a varint for the length and the value behind it. If the item has a name, the list stands there only
-  without the server's flag 0x10. (`xattrs`, E7)
+  with the server's flag 0x10. (`xattrs`, E7)
+- The name of a similar file and that of a hard link are only for the receiver's own lines, and the sender gives them back
+  unread. With `--iconv` rsync leaves that of a hard link as it is at the receiver. (E30)
 - With `-n`, nothing follows, not even the head. (`dry-run`)
 
 **The head** has four ints: the number of blocks, their length, the length of the strong sum, and the length of the
@@ -424,8 +466,11 @@ What the packed bytes are:
   back. With `zlib`, both sides also put the bytes of each matched block into the window of the stream, as if they
   had been packed. With `zlibx` they do not.
 - **`lz4`:** each piece is one block of LZ4 of its own, without a head. A piece knows nothing of the one before it.
-- **`zstd`:** all the packed bytes of a whole conversation are one frame of Zstandard (RFC 8878). It is flushed at the end
-  of each file and never ended. Matched blocks are not in it.
+- **`zstd`:** all the packed bytes of a whole conversation are one frame of Zstandard (RFC 8878). It is flushed ahead of a
+  matched block and at the end of each file, and never ended. Matched blocks are not in it. (`packed-zstd`)
+
+`--compress-level` alone turns compression on, unless the choice is `none`, and the server then gets no letter `z`. With level 0 the
+pieces of `zlib` and `zlibx` are plain data in the form without compression, and `zstd` and `lz4` pack as ever. (E31)
 
 The words for them on the command line and in the server's arguments are in rsync(1), under `--compress-choice`.
 
@@ -464,6 +509,13 @@ with sums, as ever. (`append-27`, `append-32`, `append-verify`, E22)
 5. In 31 and up, the sender says one more "done".
 6. The receiver says the last one, and both sides end.
 
+In 30 and up, a receiver that deletes after the copy waits for the sender's answers to the two "done" of step 2 before it does,
+because an error number can still come ahead of them. (`vanished`, E10)
+
+**The statistics.** The numbers of step 3 count the heads of the frames, and not what is said ahead of the seed. A client that receives
+prints them as they come, the other way around. One that sends counts itself. The last "done" of the receiver is not in what it has received, and from 31
+on its own last one is not in what it has sent. (E34)
+
 Deleting is the receiver's business alone. It deletes what is in a folder of the list and not in the list, by its options. The
 sender only learns of it from step 4 and from messages of kind 101. (`changed-32`, E10)
 
@@ -471,7 +523,8 @@ sender only learns of it from step 4 and from messages of kind 101. (`changed-32
 
 - **The error number** counts bits: 1 is any error, and 2 is a file that vanished before it was read. It comes at the end of
   a list, or later as a message of kind 22. With 1, `--delete` deletes nothing unless `--ignore-errors` is there
-  (rsync(1)). (`vanished`, E6)
+  (rsync(1)). In 27 to 29 nothing tells the receiver of an error that comes after the list. A named source that is missing gives
+  a text and status 23, and does not keep `--delete` from working. (`vanished`, E6, E10)
 - A file that cannot be opened gives a text. From 30 on also a message of kind 102 with its index, and no data. In 27 to
   29 the file is just not answered. (`vanished`, E6)
 - **Keep-alive.** With `--timeout=N`, a side that has written nothing for N/2 seconds writes an empty frame of data,
@@ -508,9 +561,16 @@ the files. Where the server receives there is one path. (E5, with rsync 3.5.0 at
 - The program puts a backslash ahead of a character in a value or a path that a shell would take for its own, unless `-s` is
   on. A daemon gets such a value with the backslash too, but the paths without it. (E23)
 
-**`--iconv`.** Names, filter rules, names of `--files-from`, and arguments that `-s` sends are UTF-8 in the conversation.
-Each side converts from and to its own. From 30 on so are the targets of links, if the client's letters have `s`.
-(`converted`, E16)
+**`--iconv`.** The names in the lists and the arguments that `-s` sends are UTF-8 in the conversation, and with `-s` so are
+the names of `--files-from`. Each side converts from and to its own. From 30 on so are the targets of links, if the client's
+letters have `s`. Filter rules are never converted, and the option itself is not one of the arguments that `-s` sends, but
+stands with the letters. Texts and the names of deleted files are UTF-8 as well. (`converted`, E16, E30)
+
+**`--fake-super`** is not told to the other side. It keeps what the program may not set in extended attributes, which a copy can
+meet and which rsync(1) names. `user.rsync.%stat` is text: the mode in octal, the device's two numbers, and the two
+IDs, as in `100644 0,0 1001:1002`. It is missing if the file itself says the same. `user.rsync.%aacl` and `user.rsync.%dacl` are the access
+and the default ACL as ints: the owner, the group, the mask, and the others, with 0x80 for one that is missing, and then two for
+each name, its ID and its access, with bit 31 for a user. With one `-X` these three are not copied as attributes. (E33)
 
 ## A daemon
 
@@ -566,7 +626,7 @@ without `=` at the end. Its kind is the first one in the server's list that the 
 - Whether the byte `80` for the old file is ever sent. By the row of the others it would be the file itself.
 - The time of creation (`--crtimes`). This build of rsync does not have it. How it stands in an entry, and in the flags of an
   item, is not known.
-- Whether there are other flags of an item, and other kinds of messages, than those above.
+- Whether there are other flags of an item, and other kinds of messages, than those above. No other came up in E36.
 - What a receiver does with a longer frame, a longer piece of data, or a longer name than rsync itself sends.
 - Whether the length of a block has a limit in 27 to 29. For an old file of 2^36 bytes it was 262,144, and a server
   of rsync 3.5.0 refuses more than 131,072 with `--block-size` (E19).
@@ -575,7 +635,6 @@ without `=` at the end. Its kind is the first one in the server's list that the 
   All recordings are of 3.5.0 at both ends, with `--protocol` for the older ones.
 - What stands in the greeting's second number other than 0.
 - rsync-ssl was not recorded. What is said of it is from its page.
-- XXH3, XXH64, and XXH128 are described in E9, but `bu-rsync` cannot count them yet. It takes their bytes as they are.
 
 ## Experiments
 
@@ -611,6 +670,18 @@ record. "Both ways" means once with the server as the receiver and once as the s
 | E25 | The same copies with `--protocol=31` and `--protocol=32`, over 14 sets of options, both ways, compared byte by byte |
 | E26 | Random folders, options, and changes, with `reference/random_copies.py` |
 | E27 | 60 folders with 100 files each, 20 with 900, and 300 with 30, both ways |
+| E28 | `-R` with names that begin with `./`, have `/./` in them, share a part of their way, or are named twice, with `--no-implied-dirs` and `--files-from`, both ways, in 27 to 32 |
+| E29 | Each modifier of a filter rule alone and with others, `-C`, and merge files, with `--delete` and `--delete-excluded`, both ways, in 28 to 32 |
+| E30 | `--iconv` with and without `-s`, with filter rules, `--files-from`, hard links, similar files, and deletions, both ways |
+| E31 | `--compress-level` for each kind of compression, from below its lowest level to above its highest |
+| E32 | The server's flags with `-m`, `--delay-updates`, and each form of `--delete`, both ways |
+| E33 | ACLs that are a mask alone or change with `--chmod`, long attributes that several files share, and `--fake-super` at either side |
+| E34 | The numbers of `--stats` beside the bytes in the recording of the same run, both ways, in 27 to 32 |
+| E35 | The order of the lines of `-v` and `-i` and of the frames, with folders of different sizes and with lists in parts and in one piece |
+| E36 | Random folders, options, and changes with the program `rsync` of this repository at one end and rsync 3.5.0 at the other, beside two of rsync 3.5.0 |
+| E37 | Random folders in which files are replaced, backed up, moved, and deleted, with a full disk and with a signal at some moment, and what is lost with rsync 3.5.0 and with ours (`reference/kept_copies.py`) |
+| E38 | Random copies of ours with another end that sends wrong names, lengths, modes, indexes, links, and compressed data, and too much of each (`reference/hostile_copies.py`) |
+| E39 | Copies of ours in which one system call fails, or the program ends there: each call of a run in turn, with 53 sets of options (`reference/failed_calls.py`) |
 
 **How far it was tested.** After the decoder was finished, `reference/random_copies.py` made conversations
 that it had never read: 340 numbers, of which rsync refused 4 before the server was started. It read the 336 others to the
@@ -618,6 +689,16 @@ last byte, with nothing left over and nothing unexplained. They have 4,229 entri
 in both directions, and 68 of them with a daemon. The sum of the file was counted again for the 492 files that came as
 bytes alone and whose kind of sum `bu-rsync` can count, and each was right. Another 336 were read before that, with the same
 result. A conversation that rsync itself broke off with an error is read as far as it goes.
+
+The program `rsync` ran against `reference/hostile_copies.py` with 8,200 numbers, as the client and the server, and as the
+sender and the receiver: nothing outside the destination was touched, and it took at most 16 MB of memory. One number did
+not end, as backups of backups were deleted without an end. That is repaired. In `reference/kept_copies.py`, 7,200 numbers,
+a third of them with a full disk and a third with a signal, it lost no file that rsync 3.5.0 keeps. Two numbers lost one with
+both programs, and LIMITS in the manual page names the reasons.
+
+`reference/failed_calls.py` made some 180,000 runs, on one computer and through a shell in both directions. A call failed
+once, or each read of a file from there on did, or the disk was full from there on, or the program was killed. No file was
+lost, no status was 0 when something was missing, and a second run without a failure finished each copy.
 
 `tests/peer.rs` has a small sender and a small receiver of our own. With a real `rsync --server` they copy a folder in both
 directions, first whole and then changed, in protocols 27, 29, 30, and 32.

@@ -1,0 +1,10 @@
+created directory new
+cd+++++++++ ./
+cL+++++++++ absolute -> /etc/hostname
+>f+++++++++ file
+cL+++++++++ nowhere -> missing
+cL+++++++++ out -> ../outside/secret
+cL+++++++++ to-dir -> dir
+cL+++++++++ to-file -> file
+cd+++++++++ dir/
+>f+++++++++ dir/inner

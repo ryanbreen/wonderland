@@ -1,5 +1,5 @@
 //! The recordings of `reference/relay.py`.
-use crate::wire::{Reader, Result};
+use crate::wire::{Reader, Result, Source};
 
 #[derive(Debug, Clone, Default)]
 pub struct Recording {
@@ -35,7 +35,7 @@ impl Recording {
                 b'<' => false,
                 _ => return r.fault("a piece of no direction"),
             };
-            let (time, size) = (r.int()? as u32, r.count()?);
+            let (time, size) = (r.int()?.cast_unsigned(), r.count()?);
             it.pieces.push((client, time, r.take(size)?.to_vec()));
         }
         Ok(it)

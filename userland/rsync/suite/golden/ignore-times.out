@@ -1,0 +1,9 @@
+.d          ./
+>f......... content
+>f...p..... mode
+>f..t...... newer-there
+>f+++++++++ only-here
+>f......... same
+>f..t...... second
+>f.s....... size
+>f..t...... time

@@ -1,0 +1,17 @@
+*deleting   x.tmp
+*deleting   stale
+>f+++++++++ .rsync-filter
+>f+++++++++ core
+>f+++++++++ keep.log
+>f+++++++++ other.log
+>f+++++++++ prog.c
+>f+++++++++ prog.o
+cd+++++++++ .git/
+>f+++++++++ .git/HEAD
+cd+++++++++ photos/
+>f+++++++++ photos/one.jpg
+>f+++++++++ photos/one.raw
+cd+++++++++ photos/raw/
+>f+++++++++ photos/raw/two.raw
+>f+++++++++ sub/.rsync-filter
+>f.s....... sub/secret

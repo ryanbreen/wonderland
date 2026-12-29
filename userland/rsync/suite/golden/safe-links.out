@@ -1,0 +1,11 @@
+sending incremental file list
+created directory new
+ignoring unsafe symlink "absolute" -> "/etc/hostname"
+ignoring unsafe symlink "out" -> "../outside/secret"
+./
+file
+nowhere -> missing
+to-dir -> dir
+to-file -> file
+dir/
+dir/inner

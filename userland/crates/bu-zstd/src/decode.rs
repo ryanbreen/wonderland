@@ -966,3 +966,87 @@ fn start(r: &mut Input, mut memory: Box<Memory>, limits: &Limits<'_>) -> Result<
     }
     Ok(frame)
 }
+
+/// Reads one frame that comes in parts, and gives each block as soon as all of it is there.
+#[derive(Default)]
+pub struct Unpacker {
+    frame: Option<Frame>,
+    /// What does not make a whole header or block yet.
+    held: Vec<u8>,
+    /// The largest window, if it is not the usual one.
+    window: Option<u64>,
+}
+impl Unpacker {
+    /// One that refuses a frame with a window of more than WINDOW bytes.
+    pub fn limited(window: u64) -> Self {
+        Self { window: Some(window), ..Self::default() }
+    }
+    /// Take the next PART of the frame, and write what is whole to OUT.
+    pub fn unpack(&mut self, part: &[u8], out: &mut dyn Write) -> Result<()> {
+        let mut held = std::mem::take(&mut self.held);
+        held.extend_from_slice(part);
+        let mut used = 0;
+        loop {
+            match self.next(&held[used..], out)? {
+                0 => break,
+                n => used += n,
+            }
+        }
+        held.drain(..used);
+        self.held = held;
+        Ok(())
+    }
+    /// Read the header or one block, and give its length, or 0 if it is not whole.
+    fn next(&mut self, data: &[u8], out: &mut dyn Write) -> Result<usize> {
+        let mut nothing = |_: &mut [u8]| Ok(0);
+        let mut input = Input { data: Vec::new(), at: 0, end: 0, more: &mut nothing };
+        let Some(frame) = &mut self.frame else {
+            let Some(h) = data.get(4) else { return Ok(0) };
+            if data[..4] != MAGIC.to_le_bytes() {
+                return Err(fault(Fault::Unsupported));
+            }
+            let h = usize::from(*h);
+            let single = h & 32 != 0;
+            let size = 5 + usize::from(!single) + [0, 1, 2, 4][h & 3] + [usize::from(single), 2, 4, 8][h >> 6];
+            let Some(header) = data.get(4..size) else { return Ok(0) };
+            (input.data, input.end) = (header.to_vec(), header.len());
+            let usual = Limits::default();
+            let limits = Limits { window: self.window.unwrap_or(usual.window), ..usual };
+            self.frame = Some(start(&mut input, Box::default(), &limits)?);
+            return Ok(size);
+        };
+        let Some([a, b, c]) = data.first_chunk() else { return Ok(0) };
+        let header = usize::from(*a) | usize::from(*b) << 8 | usize::from(*c) << 16;
+        let size = if (header >> 1) & 3 == 1 { 1 } else { header >> 3 };
+        let Some(mut body) = data.get(3..3 + size) else { return Ok(0) };
+        let at = frame.one(&mut body, header)?;
+        if frame.pass(at, header, &mut input, out)? {
+            self.frame = None;
+        }
+        Ok(3 + size)
+    }
+}
+
+/// Each part comes back whole, wherever the bytes of the frame are cut.
+#[test]
+fn a_frame_in_parts() {
+    let words: Vec<u8> = (0..400_000_u32).map(|n| (n.wrapping_mul(n) >> 9) as u8 % 61).collect();
+    let parts = [&words[..3], &words[..200_000], b"", &words[150_000..], &[7; 300_000]];
+    let (mut stream, mut whole, mut slow) = (Stream::new(3), Unpacker::default(), Unpacker::default());
+    let mut all = Vec::new();
+    for part in parts {
+        let (mut packed, mut out) = (Vec::new(), Vec::new());
+        stream.pack(part, &mut packed).unwrap();
+        stream.flush(&mut packed);
+        whole.unpack(&packed, &mut out).unwrap();
+        assert!(out == part);
+        out.clear();
+        for piece in packed.chunks(997) {
+            slow.unpack(piece, &mut out).unwrap();
+        }
+        assert!(out == part);
+        all.extend(packed);
+    }
+    // The words come twice, and the sevens are one block after another.
+    assert!(all.len() < 400_000, "{}", all.len());
+}

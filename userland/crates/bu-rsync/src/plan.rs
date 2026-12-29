@@ -1,6 +1,6 @@
 //! What the two sides know before the list of files: the options in the server's arguments, the
 //! protocol, the server's flags, the kinds of sums and of compression, and the seed.
-use crate::wire::{Reader, Result};
+use crate::wire::{Reader, Result, Source};
 
 /// The bits of the server's flags (protocol 30 and up). A letter in the client's -e asks for some of them.
 pub mod can {
@@ -12,8 +12,8 @@ pub mod can {
     pub const FOUR: u32 = 0x04;
     /// `f`: an error while a list is built is told in the list.
     pub const SAFE_LIST: u32 = 0x08;
-    /// `x`: extended attributes of hard links are not sent twice.
-    pub const FEWER_XATTRS: u32 = 0x10;
+    /// `x`: the item of a hard link has a list of extended attributes too.
+    pub const LINK_XATTRS: u32 = 0x10;
     /// `C`: the MD5 of a block takes the seed ahead of the data, also if no name of a sum was agreed on.
     pub const SEED_FIRST: u32 = 0x20;
     /// `I`: we know nothing that it changes.
@@ -42,6 +42,8 @@ pub struct Options {
     pub xattrs: bool,
     pub dry: bool,
     pub compress: bool,
+    /// A level turns compression on as well, without the letter for it. For zlib, 0 turns it off.
+    pub compress_level: Option<i64>,
     pub delete: bool,
     pub delete_excluded: bool,
     pub prune: bool,
@@ -57,6 +59,8 @@ pub struct Options {
     pub secluded: bool,
     /// --remove-source-files.
     pub remove_source: bool,
+    /// --delete-missing-args: an entry without a mode stands for a name that the sender does not have.
+    pub missing: bool,
     pub sum_choice: Option<String>,
     pub compress_choice: Option<String>,
     /// What stands behind the `.` of -e.
@@ -86,6 +90,7 @@ impl Options {
                 o.short(letters);
             }
         }
+        o.compress |= o.compress_level.is_some() && o.compress_choice.as_deref() != Some("none");
         o
     }
     fn short(&mut self, letters: &[u8]) {
@@ -126,6 +131,7 @@ impl Options {
             "devices" => self.devices = true,
             "specials" => self.specials = true,
             "checksum-choice" => self.sum_choice = value,
+            "compress-level" => self.compress_level = value.and_then(|value| value.parse().ok()),
             "compress-choice" => {
                 self.compress = value.as_deref() != Some("none");
                 self.compress_choice = value;
@@ -139,7 +145,8 @@ impl Options {
             "files-from" if value.is_none() => self.names_out = !self.server_sends,
             "files-from" => self.names_in = value.as_deref() == Some("-"),
             "remove-source-files" => self.remove_source = true,
-            _ if name.starts_with("delete") && name != "delete-missing-args" => {
+            "delete-missing-args" => self.missing = true,
+            _ if name.starts_with("delete") => {
                 self.delete = true;
                 self.delete_excluded |= name == "delete-excluded";
             }
@@ -207,6 +214,10 @@ impl Squeeze {
             _ => return None,
         })
     }
+    /// What is left of it at level 0.
+    pub fn at_zero(self) -> Self {
+        if matches!(self, Self::Zlib | Self::Zlibx) { Self::None } else { self }
+    }
 }
 
 /// What both sides agreed on.
@@ -267,7 +278,7 @@ pub fn start(
         return Ok((c, s, None));
     }
     if protocol >= 30 {
-        can = server.varint()? as u32;
+        can = server.varint()?.cast_unsigned();
         s.can = Some(can);
         if can & !0x1ff != 0 {
             return server.fault(format!("the flags {can:03x}"));
@@ -324,6 +335,7 @@ pub fn start(
             .and_then(|name| Squeeze::named(&name))
             .unwrap_or(Squeeze::Zlib),
     };
+    let squeeze = if o.compress_level == Some(0) { squeeze.at_zero() } else { squeeze };
     let seed_last = o.sum_choice.is_none() && can & (can::NAMES | can::SEED_FIRST) == 0;
     let agreed = Agreed { protocol, can, seed, sum, list_sum, seed_last, squeeze, options: o.clone() };
     Ok((c, s, Some(agreed)))

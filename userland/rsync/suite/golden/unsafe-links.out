@@ -1,0 +1,9 @@
+created directory new
+cd+++++++++ ./
+>f+++++++++ file
+cL+++++++++ nowhere -> missing
+>f+++++++++ out
+cL+++++++++ to-dir -> dir
+cL+++++++++ to-file -> file
+cd+++++++++ dir/
+>f+++++++++ dir/inner
