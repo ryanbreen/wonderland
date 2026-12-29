@@ -1,0 +1,112 @@
+== status
+0
+== stdout
+# Good PRs — only `CH Inc sync` blocking (or fully green)
+
+_Legend: GREEN = fully green / merge-ready · FAILED = only `CH Inc sync` failed · INPROG = only `CH Inc sync` still running · NOSYNC = no `CH Inc sync` check, everything else green (e.g. release-branch backports). A `+CONFLICT` suffix means the PR conflicts with its base branch in the public repository and needs a merge before it can go in; `+UNKNOWN` means GitHub had not finished computing mergeability. Approved = approved by someone at least once. Merged/closed PRs excluded._
+
+## 1. Your own PRs (authored by `somebody`)
+
+| sync / merge | approved | PR | title |
+|--------------|:--:|----|-------|
+| FAILED | - | [#71624](https://github.com/ClickHouse/ClickHouse/pull/71624) | Fix a race in MergeTree 36 |
+| FAILED | yes | [#74363](https://github.com/ClickHouse/ClickHouse/pull/74363) | Better  spaces — and ünicode 41 |
+| FAILED+CONFLICT | yes | [#88528](https://github.com/ClickHouse/ClickHouse/pull/88528) | Add `quantile\|exact` to the docs 26 |
+| FAILED+CONFLICT | - | [#89057](https://github.com/ClickHouse/ClickHouse/pull/89057) | Fix a race in MergeTree 54 |
+| INPROG | yes | [#84209](https://github.com/ClickHouse/ClickHouse/pull/84209) | Backport #1 to 26.8: "x" 17 |
+| INPROG+UNKNOWN | - | [#74056](https://github.com/ClickHouse/ClickHouse/pull/74056) | Add `quantile\|exact` to the docs 27 |
+| INPROG+UNKNOWN | yes | [#88707](https://github.com/ClickHouse/ClickHouse/pull/88707) | $(touch no) 100% 47 |
+| GREEN | - | [#87717](https://github.com/ClickHouse/ClickHouse/pull/87717) | Add `quantile\|exact` to the docs 45 |
+| GREEN+CONFLICT | - | [#89096](https://github.com/ClickHouse/ClickHouse/pull/89096) | Fix a race in MergeTree 10 |
+| NOSYNC | - | [#72972](https://github.com/ClickHouse/ClickHouse/pull/72972) | Better  spaces — and ünicode 21 |
+| NOSYNC+CONFLICT | yes | [#71526](https://github.com/ClickHouse/ClickHouse/pull/71526) | Backport #1 to 26.8: "x" 38 |
+| NOSYNC+CONFLICT | yes | [#77035](https://github.com/ClickHouse/ClickHouse/pull/77035) | Better  spaces — and ünicode 14 |
+
+## 2. Assigned to you, authored by others (excluding: groeneai)
+
+| sync / merge | approved | PR | author | title |
+|--------------|:--:|----|--------|-------|
+| FAILED | - | [#71936](https://github.com/ClickHouse/ClickHouse/pull/71936) | third | Backport #1 to 26.8: "x" 24 |
+| FAILED | - | [#81982](https://github.com/ClickHouse/ClickHouse/pull/81982) | third | Better  spaces — and ünicode 9 |
+| FAILED+CONFLICT | - | [#96911](https://github.com/ClickHouse/ClickHouse/pull/96911) | third | Backport #1 to 26.8: "x" 6 |
+| INPROG | - | [#99809](https://github.com/ClickHouse/ClickHouse/pull/99809) | third | Better  spaces — and ünicode 12 |
+| GREEN+UNKNOWN | - | [#71228](https://github.com/ClickHouse/ClickHouse/pull/71228) | third | $(touch no) 100% 15 |
+| GREEN+CONFLICT | - | [#90559](https://github.com/ClickHouse/ClickHouse/pull/90559) | other-dev | $(touch no) 100% 30 |
+| NOSYNC | - | [#80108](https://github.com/ClickHouse/ClickHouse/pull/80108) | other-dev | Fix a race in MergeTree 48 |
+| NOSYNC+UNKNOWN | - | [#91329](https://github.com/ClickHouse/ClickHouse/pull/91329) | other-dev | Better  spaces — and ünicode 3 |
+| NOSYNC+CONFLICT | - | [#79489](https://github.com/ClickHouse/ClickHouse/pull/79489) | third | Better  spaces — and ünicode 42 |
+
+## 3. PRs by `groeneai` (regardless of assignee)
+
+| sync / merge | approved | PR | title |
+|--------------|:--:|----|-------|
+| FAILED | - | [#71582](https://github.com/ClickHouse/ClickHouse/pull/71582) | Backport #1 to 26.8: "x" 4 |
+| FAILED | yes | [#90664](https://github.com/ClickHouse/ClickHouse/pull/90664) | Fix a race in MergeTree 29 |
+| FAILED+UNKNOWN | yes | [#73192](https://github.com/ClickHouse/ClickHouse/pull/73192) | Better  spaces — and ünicode 59 |
+| FAILED+UNKNOWN | - | [#88240](https://github.com/ClickHouse/ClickHouse/pull/88240) | Better  spaces — and ünicode 39 |
+| FAILED+UNKNOWN | - | [#92347](https://github.com/ClickHouse/ClickHouse/pull/92347) | Backport #1 to 26.8: "x" 51 |
+| FAILED+CONFLICT | yes | [#89187](https://github.com/ClickHouse/ClickHouse/pull/89187) | Fix a race in MergeTree 34 |
+| INPROG | - | [#75922](https://github.com/ClickHouse/ClickHouse/pull/75922) | $(touch no) 100% 52 |
+| GREEN | yes | [#77886](https://github.com/ClickHouse/ClickHouse/pull/77886) | Backport #1 to 26.8: "x" 20 |
+| GREEN+CONFLICT | - | [#96742](https://github.com/ClickHouse/ClickHouse/pull/96742) | Backport #1 to 26.8: "x" 50 |
+| NOSYNC | yes | [#73084](https://github.com/ClickHouse/ClickHouse/pull/73084) | Better  spaces — and ünicode 8 |
+| NOSYNC | yes | [#73376](https://github.com/ClickHouse/ClickHouse/pull/73376) | Better  spaces — and ünicode 53 |
+| NOSYNC | yes | [#77315](https://github.com/ClickHouse/ClickHouse/pull/77315) | Better  spaces — and ünicode 28 |
+| NOSYNC+UNKNOWN | - | [#83910](https://github.com/ClickHouse/ClickHouse/pull/83910) | Backport #1 to 26.8: "x" 23 |
+| NOSYNC+CONFLICT | yes | [#82202](https://github.com/ClickHouse/ClickHouse/pull/82202) | Fix a race in MergeTree 58 |
+status 0
+# Good PRs — only `CH Inc sync` blocking (or fully green)
+
+_Legend: GREEN = fully green / merge-ready · FAILED = only `CH Inc sync` failed · INPROG = only `CH Inc sync` still running · NOSYNC = no `CH Inc sync` check, everything else green (e.g. release-branch backports). A `+CONFLICT` suffix means the PR conflicts with its base branch in the public repository and needs a merge before it can go in; `+UNKNOWN` means GitHub had not finished computing mergeability. Approved = approved by someone at least once. Merged/closed PRs excluded._
+
+## 1. Your own PRs (authored by `somebody`)
+
+| sync / merge | approved | PR | title |
+|--------------|:--:|----|-------|
+| FAILED | - | [#71624](https://github.com/ClickHouse/ClickHouse/pull/71624) | Fix a race in MergeTree 36 |
+| FAILED | yes | [#74363](https://github.com/ClickHouse/ClickHouse/pull/74363) | Better  spaces — and ünicode 41 |
+| FAILED+CONFLICT | yes | [#88528](https://github.com/ClickHouse/ClickHouse/pull/88528) | Add `quantile\|exact` to the docs 26 |
+| FAILED+CONFLICT | - | [#89057](https://github.com/ClickHouse/ClickHouse/pull/89057) | Fix a race in MergeTree 54 |
+| INPROG | yes | [#84209](https://github.com/ClickHouse/ClickHouse/pull/84209) | Backport #1 to 26.8: "x" 17 |
+| INPROG+UNKNOWN | - | [#74056](https://github.com/ClickHouse/ClickHouse/pull/74056) | Add `quantile\|exact` to the docs 27 |
+| INPROG+UNKNOWN | yes | [#88707](https://github.com/ClickHouse/ClickHouse/pull/88707) | $(touch no) 100% 47 |
+| GREEN | - | [#87717](https://github.com/ClickHouse/ClickHouse/pull/87717) | Add `quantile\|exact` to the docs 45 |
+| GREEN+CONFLICT | - | [#89096](https://github.com/ClickHouse/ClickHouse/pull/89096) | Fix a race in MergeTree 10 |
+| NOSYNC | - | [#72972](https://github.com/ClickHouse/ClickHouse/pull/72972) | Better  spaces — and ünicode 21 |
+| NOSYNC+CONFLICT | yes | [#71526](https://github.com/ClickHouse/ClickHouse/pull/71526) | Backport #1 to 26.8: "x" 38 |
+| NOSYNC+CONFLICT | yes | [#77035](https://github.com/ClickHouse/ClickHouse/pull/77035) | Better  spaces — and ünicode 14 |
+
+## 2. Assigned to you, authored by others (excluding: third,nobody)
+
+| sync / merge | approved | PR | author | title |
+|--------------|:--:|----|--------|-------|
+| FAILED+UNKNOWN | - | [#88240](https://github.com/ClickHouse/ClickHouse/pull/88240) | groeneai | Better  spaces — and ünicode 39 |
+| FAILED+UNKNOWN | - | [#92347](https://github.com/ClickHouse/ClickHouse/pull/92347) | groeneai | Backport #1 to 26.8: "x" 51 |
+| GREEN+CONFLICT | - | [#90559](https://github.com/ClickHouse/ClickHouse/pull/90559) | other-dev | $(touch no) 100% 30 |
+| NOSYNC | - | [#80108](https://github.com/ClickHouse/ClickHouse/pull/80108) | other-dev | Fix a race in MergeTree 48 |
+| NOSYNC+UNKNOWN | - | [#91329](https://github.com/ClickHouse/ClickHouse/pull/91329) | other-dev | Better  spaces — and ünicode 3 |
+
+## 3. PRs by `third` (regardless of assignee)
+
+| sync / merge | approved | PR | title |
+|--------------|:--:|----|-------|
+| FAILED | - | [#71936](https://github.com/ClickHouse/ClickHouse/pull/71936) | Backport #1 to 26.8: "x" 24 |
+| FAILED | - | [#72816](https://github.com/ClickHouse/ClickHouse/pull/72816) | Backport #1 to 26.8: "x" 16 |
+| FAILED | - | [#81982](https://github.com/ClickHouse/ClickHouse/pull/81982) | Better  spaces — and ünicode 9 |
+| FAILED+CONFLICT | - | [#96911](https://github.com/ClickHouse/ClickHouse/pull/96911) | Backport #1 to 26.8: "x" 6 |
+| INPROG | yes | [#72027](https://github.com/ClickHouse/ClickHouse/pull/72027) | $(touch no) 100% 32 |
+| INPROG | - | [#99809](https://github.com/ClickHouse/ClickHouse/pull/99809) | Better  spaces — and ünicode 12 |
+| INPROG+CONFLICT | yes | [#82937](https://github.com/ClickHouse/ClickHouse/pull/82937) | Better  spaces — and ünicode 2 |
+| GREEN+UNKNOWN | - | [#71228](https://github.com/ClickHouse/ClickHouse/pull/71228) | $(touch no) 100% 15 |
+| NOSYNC+UNKNOWN | yes | [#82998](https://github.com/ClickHouse/ClickHouse/pull/82998) | Add `quantile\|exact` to the docs 35 |
+| NOSYNC+CONFLICT | - | [#79489](https://github.com/ClickHouse/ClickHouse/pull/79489) | Better  spaces — and ünicode 42 |
+
+## 3. PRs by `nobody` (regardless of assignee)
+
+| sync / merge | approved | PR | title |
+|--------------|:--:|----|-------|
+
+== /work/.claude 0755 directory now
+== /work/.claude/skills 0755 directory now
+== /work/.claude/skills/good-prs 0755 directory now
+== /work/bin 0755 directory now

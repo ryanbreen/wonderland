@@ -13,6 +13,7 @@ wget-speed	stdout,stderr,/work/wget.log,/work/spider.log	*	\([0-9.]+ [KMG]?B/s\)
 wget-dots	stdout,stderr,/work/wget.log,/work/spider.log	*	^( *[0-9]+K[ .,]+?(?: +[0-9]+%)?) +[0-9.]+[KMGT]?(?:([= ])[0-9.]+[smhd][0-9.smhd]*)?$	\1 {speed}\2{elapsed}	Each line of wget's dots ends with a speed, and most with a time. The dots and the percentage are compared.
 wget-total	stdout,stderr,/work/wget.log,/work/spider.log	*	^(Total wall clock time: |Downloaded: .* in )[0-9.]+[smhd][0-9.smhd ]*	\1{elapsed} 	wget ends a recursive run with the time it took.
 wget-hsts	files	*	^(\S+\t[0-9]+\t[01]\t)[0-9]{10}(\t[0-9]+)$	\1{time}\2	wget dates each host in ~/.wget-hsts. The host, its flag, and its age limit are compared.
+wget-hsts-name	files	*	^# HSTS 1\.0 Known Hosts database for (?:GNU Wget|Wget \(Wonderland\))\.$	# HSTS 1.0 Known Hosts database for {wget}.	The program's name in ~/.wget-hsts, as in User-Agent.
 wget-convert	stdout,stderr	*	^(Converted links in [0-9]+ files in )[0-9.]+ seconds	\1{elapsed}	wget times the conversion of links.
 time-connect	stdout	curl/real-world/cleanstart-containers-ssl-testing	^Time: [0-9]+\.[0-9]{6}s$	Time: {elapsed}	The script prints how long a connection took.
 time-total	stdout	curl/real-world/lcurl-lcurl	\| [0-9]+\.[0-9]{6}s \|	| {elapsed} |	The script prints how long each request took.

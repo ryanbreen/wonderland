@@ -1,0 +1,233 @@
+== status
+0
+== stdout
+status 0
+
+== /home/user/.config 0755 directory now
+== /home/user/.config/Code 0755 directory now
+== /home/user/.config/Code/User 0755 directory now
+== /home/user/.config/Code/User/settings.json 0644 file now
+// My settings
+{
+    // keep this
+    "editor.fontSize": 13,
+    "files.exclude": { "**/.git": true, },
+    "workbench.colorTheme": "Tokyo Night & Storm|Light",
+    "telemetry.telemetryLevel": "off",
+}
+
+== /home/user/.config/VSCodium 0755 directory now
+== /home/user/.config/VSCodium/User 0755 directory now
+== /home/user/.config/VSCodium/User/settings.json 0644 file now
+{ "workbench.colorTheme": "Tokyo Night & Storm|Light", "editor.tabSize": 2 }
+
+== /home/user/.local 0755 directory now
+== /home/user/.local/state 0755 directory now
+== /home/user/.local/state/omarchy 0755 directory now
+== /home/user/.local/state/omarchy/current 0755 directory now
+== /home/user/.local/state/omarchy/current/theme 0755 directory now
+== /home/user/.local/state/omarchy/current/theme/vscode-theme.json 0644 file now
+{
+  "name": "Omarchy",
+  "type": "light",
+  "colors": {
+    "editor.background": "#fdf6e3",
+    "editor.foreground": "#657b83"
+  },
+  "tokenColors": [
+    {
+      "scope": [
+        "comment"
+      ],
+      "settings": {
+        "foreground": "#93a1a1",
+        "fontStyle": "italic"
+      }
+    }
+  ]
+}
+
+== /home/user/.local/state/omarchy/current/theme/vscode.json 0644 file now
+{
+  "name": "Tokyo Night & Storm|Light",
+  "extension": "Enkia.Tokyo-Night"
+}
+
+== /home/user/.vscode 0755 directory now
+== /home/user/.vscode-oss 0755 directory now
+== /home/user/.vscode-oss/extensions 0755 directory now
+== /home/user/.vscode-oss/extensions/extensions.json 0600 file now
+[
+  {
+    "identifier": {
+      "id": "local.omarchy-theme"
+    },
+    "version": "1.0.905688037",
+    "location": {
+      "$mid": 1,
+      "fsPath": "/home/user/.vscode-oss/extensions/omarchy-theme",
+      "external": "file:///home/user/.vscode-oss/extensions/omarchy-theme",
+      "path": "/home/user/.vscode-oss/extensions/omarchy-theme",
+      "scheme": "file"
+    },
+    "relativeLocation": "omarchy-theme"
+  }
+]
+
+== /home/user/.vscode-oss/extensions/omarchy-theme 0755 directory now
+== /home/user/.vscode-oss/extensions/omarchy-theme/package.json 0644 file now
+{
+    "name": "omarchy-theme",
+    "displayName": "Omarchy",
+    "description": "Omarchy color theme",
+    "publisher": "local",
+    "version": "1.0.905688037",
+    "engines": { "vscode": "^1.70.0" },
+    "categories": ["Themes"],
+    "contributes": {
+        "themes": [{
+            "label": "Omarchy",
+            "uiTheme": "vs",
+            "path": "./themes/omarchy-color-theme.json",
+            "_watch": true
+        }]
+    }
+}
+
+== /home/user/.vscode-oss/extensions/omarchy-theme/themes 0755 directory now
+== /home/user/.vscode-oss/extensions/omarchy-theme/themes/omarchy-color-theme.json 0644 file now
+{
+  "name": "Omarchy",
+  "type": "light",
+  "colors": {
+    "editor.background": "#fdf6e3",
+    "editor.foreground": "#657b83"
+  },
+  "tokenColors": [
+    {
+      "scope": [
+        "comment"
+      ],
+      "settings": {
+        "foreground": "#93a1a1",
+        "fontStyle": "italic"
+      }
+    }
+  ]
+}
+
+== /home/user/.vscode/extensions 0755 directory now
+== /home/user/.vscode/extensions/.obsolete 0600 file now
+{
+  "enkia.tokyo-night-1.1.2": true,
+  "local.omarchy-theme-1.0.0": true
+}
+
+== /home/user/.vscode/extensions/enkia.tokyo-night-1.1.2 0755 directory now
+== /home/user/.vscode/extensions/enkia.tokyo-night-1.1.2/package.json 0644 file now
+{
+  "name": "tokyo-night"
+}
+
+== /home/user/.vscode/extensions/extensions.json 0600 file now
+[
+  {
+    "identifier": {
+      "id": "enkia.tokyo-night",
+      "uuid": "1cac7443"
+    },
+    "version": "1.1.2",
+    "relativeLocation": "enkia.tokyo-night-1.1.2"
+  },
+  {
+    "identifier": {
+      "id": "local.omarchy-theme"
+    },
+    "version": "1.0.905688037",
+    "location": {
+      "$mid": 1,
+      "fsPath": "/home/user/.vscode/extensions/omarchy-theme",
+      "external": "file:///home/user/.vscode/extensions/omarchy-theme",
+      "path": "/home/user/.vscode/extensions/omarchy-theme",
+      "scheme": "file"
+    },
+    "relativeLocation": "omarchy-theme"
+  }
+]
+
+== /home/user/.vscode/extensions/omarchy-theme 0755 directory now
+== /home/user/.vscode/extensions/omarchy-theme/package.json 0644 file now
+{
+    "name": "omarchy-theme",
+    "displayName": "Omarchy",
+    "description": "Omarchy color theme",
+    "publisher": "local",
+    "version": "1.0.905688037",
+    "engines": { "vscode": "^1.70.0" },
+    "categories": ["Themes"],
+    "contributes": {
+        "themes": [{
+            "label": "Omarchy",
+            "uiTheme": "vs",
+            "path": "./themes/omarchy-color-theme.json",
+            "_watch": true
+        }]
+    }
+}
+
+== /home/user/.vscode/extensions/omarchy-theme/themes 0755 directory now
+== /home/user/.vscode/extensions/omarchy-theme/themes/omarchy-color-theme.json 0644 file now
+{
+  "name": "Omarchy",
+  "type": "light",
+  "colors": {
+    "editor.background": "#fdf6e3",
+    "editor.foreground": "#657b83"
+  },
+  "tokenColors": [
+    {
+      "scope": [
+        "comment"
+      ],
+      "settings": {
+        "foreground": "#93a1a1",
+        "fontStyle": "italic"
+      }
+    }
+  ]
+}
+
+== /home/user/editor.log 0644 file now
+code --install-extension Enkia.Tokyo-Night
+codium --install-extension Enkia.Tokyo-Night
+
+== /work/bin 0755 directory now
+== /work/first 0755 directory now
+== /work/first/Code 0755 directory now
+== /work/first/Code/User 0755 directory now
+== /work/first/Code/User/settings.json 0644 file now
+// My settings
+{
+    // keep this
+    "editor.fontSize": 13,
+    "files.exclude": { "**/.git": true, },
+    "workbench.colorTheme": "Omarchy",
+    "telemetry.telemetryLevel": "off",
+}
+
+== /work/first/VSCodium 0755 directory now
+== /work/first/VSCodium/User 0755 directory now
+== /work/first/VSCodium/User/settings.json 0644 file now
+{ "workbench.colorTheme": "Omarchy", "editor.tabSize": 2 }
+
+== /work/home 0755 directory now
+== /work/home/.config 0755 directory now
+== /work/home/.config/Code 0755 directory now
+== /work/home/.config/Code/User 0755 directory now
+== /work/home/.config/VSCodium 0755 directory now
+== /work/home/.config/VSCodium/User 0755 directory now
+== /work/home/.vscode 0755 directory now
+== /work/home/.vscode/extensions 0755 directory now
+== /work/home/.vscode/extensions/enkia.tokyo-night-1.1.2 0755 directory now
+== /work/themes 0755 directory now
+== /work/tools 0755 directory now

@@ -1,0 +1,62 @@
+== status
+1
+== stdout
+::warning title=Unknown YouTrack issue::Issue KTOR-9999 does not exist in YouTrack, skipping
+Selected issues for Fixed: KTOR-8123 KTOR-7001 KTOR-7002 KTOR-55
+status 0
+Selected issues for In Progress: KTOR-9999
+status 0
+::error::PR selects 21 unique YouTrack issues. The limit is 15. Remove extra references or links.
+
+== requests
+GET https://youtrack.jetbrains.com/api/issues/KTOR-8123?fields=customFields%28name%2cvalue%28name%29%29%2clinks%28id%2cdirection%2clinkType%28name%29%29 HTTP/2.0
+user-agent: curl/{version}
+accept: application/json
+authorization: Bearer not-a-token
+
+
+GET https://youtrack.jetbrains.com/api/issues/KTOR-8123/links/82-3t/issues?fields=idReadable%2cproject%28shortName%29&$top=100&$skip=0 HTTP/2.0
+user-agent: curl/{version}
+accept: application/json
+authorization: Bearer not-a-token
+
+
+GET https://youtrack.jetbrains.com/api/issues/KTOR-8123/links/82-3t/issues?fields=idReadable%2cproject%28shortName%29&$top=100&$skip=100 HTTP/2.0
+user-agent: curl/{version}
+accept: application/json
+authorization: Bearer not-a-token
+
+
+GET https://youtrack.jetbrains.com/api/issues/KTOR-7001?fields=customFields%28name%2cvalue%28name%29%29%2clinks%28id%2cdirection%2clinkType%28name%29%29 HTTP/2.0
+user-agent: curl/{version}
+accept: application/json
+authorization: Bearer not-a-token
+
+
+GET https://youtrack.jetbrains.com/api/issues/KTOR-9999?fields=customFields%28name%2cvalue%28name%29%29%2clinks%28id%2cdirection%2clinkType%28name%29%29 HTTP/2.0
+user-agent: curl/{version}
+accept: application/json
+authorization: Bearer not-a-token
+
+
+GET https://youtrack.jetbrains.com/api/issues/KTOR-7002?fields=customFields%28name%2cvalue%28name%29%29%2clinks%28id%2cdirection%2clinkType%28name%29%29 HTTP/2.0
+user-agent: curl/{version}
+accept: application/json
+authorization: Bearer not-a-token
+
+
+GET https://youtrack.jetbrains.com/api/issues/KTOR-55?fields=customFields%28name%2cvalue%28name%29%29%2clinks%28id%2cdirection%2clinkType%28name%29%29 HTTP/2.0
+user-agent: curl/{version}
+accept: application/json
+authorization: Bearer not-a-token
+
+
+
+== /work/.github 0755 directory now
+== /work/.github/scripts 0755 directory now
+== /work/output 0644 file now
+ids=KTOR-8123 KTOR-7001 KTOR-7002 KTOR-55
+needs_release=true
+ids=KTOR-9999
+needs_release=false
+

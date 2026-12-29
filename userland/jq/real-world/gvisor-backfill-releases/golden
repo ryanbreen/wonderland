@@ -1,0 +1,142 @@
+== status
+0
+== stdout
+status 1
+status 0
+.buildkite
+bin
+compatibility_testing
+
+== stderr
++ [[ 0 -lt 1 ]]
++ echo 'Usage: ./.buildkite/scripts/fscheckpoint/backfill-releases.sh <release-tag> [<release-tag> ...]'
+Usage: ./.buildkite/scripts/fscheckpoint/backfill-releases.sh <release-tag> [<release-tag> ...]
++ echo 'Example: ./.buildkite/scripts/fscheckpoint/backfill-releases.sh release-20260907.0 release-20261005.0'
+Example: ./.buildkite/scripts/fscheckpoint/backfill-releases.sh release-20260907.0 release-20261005.0
++ exit 1
++ [[ 2 -lt 1 ]]
+++ uname -m
++ arch=aarch64
+++ pwd
++ out_root=/work/compatibility_testing
++++ pwd
+++ mktemp -d -p /work .fscheckpoint_backfill.XXXXXX
++ tmp_dir=/work/.fscheckpoint_backfill.{temporary}
++ trap 'rm -rf "$tmp_dir"' EXIT
++ for tag in "$@"
++ ver=20260907.0
++ date_part=20260907
++ runsc_bin=/work/.fscheckpoint_backfill.{temporary}/release-20260907.0/runsc
++ url=https://storage.googleapis.com/gvisor/releases/release/20260907.0/aarch64/gvisor.tar.bz2
++ echo 'Downloading release-20260907.0 (https://storage.googleapis.com/gvisor/releases/release/20260907.0/aarch64/gvisor.tar.bz2)...'
+Downloading release-20260907.0 (https://storage.googleapis.com/gvisor/releases/release/20260907.0/aarch64/gvisor.tar.bz2)...
++ mkdir -p /work/.fscheckpoint_backfill.{temporary}/release-20260907.0
++ chmod -R +x /work/.fscheckpoint_backfill.{temporary}/release-20260907.0
+++ date -d '20260907 00:00:00 UTC' +%s
++ commit_ts=1788739200
++ out_dir=/work/compatibility_testing/20260907-000000_release-20260907.0
++ mkdir -p /work/compatibility_testing/20260907-000000_release-20260907.0
++ GVISOR_SIDECAR_BINARIES_DIR=/work/.fscheckpoint_backfill.{temporary}/release-20260907.0/gvisor-bin
++ make sudo TARGETS=//runsc/container:fscheckpoint_compat_test 'ARGS=-test.v -test.run=TestFSCheckpointCorpusGenerate -fscheckpoint-generate-dir=/work/compatibility_testing/20260907-000000_release-20260907.0 -fscheckpoint-runsc-bin=/work/.fscheckpoint_backfill.{temporary}/release-20260907.0/runsc'
++ [[ -f /work/compatibility_testing/20260907-000000_release-20260907.0/metadata.json ]]
++ command -v jq
++ jq --argjson ts 1788739200 --arg hash release-20260907.0 '.commit_timestamp_unix = $ts | .commit_hash = $hash' /work/compatibility_testing/20260907-000000_release-20260907.0/metadata.json
++ mv /work/compatibility_testing/20260907-000000_release-20260907.0/metadata.json.tmp /work/compatibility_testing/20260907-000000_release-20260907.0/metadata.json
++ for tag in "$@"
++ ver=20261005.0
++ date_part=20261005
++ runsc_bin=/work/.fscheckpoint_backfill.{temporary}/release-20261005.0/runsc
++ url=https://storage.googleapis.com/gvisor/releases/release/20261005.0/aarch64/gvisor.tar.bz2
++ echo 'Downloading release-20261005.0 (https://storage.googleapis.com/gvisor/releases/release/20261005.0/aarch64/gvisor.tar.bz2)...'
+Downloading release-20261005.0 (https://storage.googleapis.com/gvisor/releases/release/20261005.0/aarch64/gvisor.tar.bz2)...
++ mkdir -p /work/.fscheckpoint_backfill.{temporary}/release-20261005.0
++ chmod -R +x /work/.fscheckpoint_backfill.{temporary}/release-20261005.0
+++ date -d '20261005 00:00:00 UTC' +%s
++ commit_ts=1791158400
++ out_dir=/work/compatibility_testing/20261005-000000_release-20261005.0
++ mkdir -p /work/compatibility_testing/20261005-000000_release-20261005.0
++ GVISOR_SIDECAR_BINARIES_DIR=/work/.fscheckpoint_backfill.{temporary}/release-20261005.0/gvisor-bin
++ make sudo TARGETS=//runsc/container:fscheckpoint_compat_test 'ARGS=-test.v -test.run=TestFSCheckpointCorpusGenerate -fscheckpoint-generate-dir=/work/compatibility_testing/20261005-000000_release-20261005.0 -fscheckpoint-runsc-bin=/work/.fscheckpoint_backfill.{temporary}/release-20261005.0/runsc'
++ [[ -f /work/compatibility_testing/20261005-000000_release-20261005.0/metadata.json ]]
++ command -v jq
++ jq --argjson ts 1791158400 --arg hash release-20261005.0 '.commit_timestamp_unix = $ts | .commit_hash = $hash' /work/compatibility_testing/20261005-000000_release-20261005.0/metadata.json
++ mv /work/compatibility_testing/20261005-000000_release-20261005.0/metadata.json.tmp /work/compatibility_testing/20261005-000000_release-20261005.0/metadata.json
++ rm -rf /work/.fscheckpoint_backfill.{temporary}
++ [[ 1 -lt 1 ]]
+++ uname -m
++ arch=aarch64
+++ pwd
++ out_root=/work/compatibility_testing
++++ pwd
+++ mktemp -d -p /work .fscheckpoint_backfill.XXXXXX
++ tmp_dir=/work/.fscheckpoint_backfill.{temporary}
++ trap 'rm -rf "$tmp_dir"' EXIT
++ for tag in "$@"
++ ver=20200101.0
++ date_part=20200101
++ runsc_bin=/work/.fscheckpoint_backfill.{temporary}/release-20200101.0/runsc
++ url=https://storage.googleapis.com/gvisor/releases/release/20200101.0/aarch64/gvisor.tar.bz2
++ echo 'Downloading release-20200101.0 (https://storage.googleapis.com/gvisor/releases/release/20200101.0/aarch64/gvisor.tar.bz2)...'
+Downloading release-20200101.0 (https://storage.googleapis.com/gvisor/releases/release/20200101.0/aarch64/gvisor.tar.bz2)...
++ mkdir -p /work/.fscheckpoint_backfill.{temporary}/release-20200101.0
+curl: (22) The requested URL returned error: 404
+
+bzip2: Compressed file ends unexpectedly;
+	perhaps it is corrupted?  *Possible* reason follows.
+bzip2: Inappropriate ioctl for device
+	Input file = (stdin), output file = (stdout)
+
+It is possible that the compressed file(s) have become corrupted.
+You can use the -tvv option to test integrity of such files.
+
+You can use the `bzip2recover' program to attempt to recover
+data from undamaged sections of corrupted files.
+
+tar: Child returned status 2
+tar: Error is not recoverable: exiting now
++ rm -rf /work/.fscheckpoint_backfill.{temporary}
+
+== requests
+GET https://storage.googleapis.com/gvisor/releases/release/20260907.0/aarch64/gvisor.tar.bz2 HTTP/2.0
+user-agent: curl/{version}
+accept: */*
+
+
+GET https://storage.googleapis.com/gvisor/releases/release/20261005.0/aarch64/gvisor.tar.bz2 HTTP/2.0
+user-agent: curl/{version}
+accept: */*
+
+
+GET https://storage.googleapis.com/gvisor/releases/release/20200101.0/aarch64/gvisor.tar.bz2 HTTP/2.0
+user-agent: curl/{version}
+accept: */*
+
+
+
+== /work/.buildkite 0755 directory now
+== /work/.buildkite/scripts 0755 directory now
+== /work/.buildkite/scripts/fscheckpoint 0755 directory now
+== /work/bin 0755 directory now
+== /work/compatibility_testing 0755 directory now
+== /work/compatibility_testing/20260907-000000_release-20260907.0 0755 directory now
+== /work/compatibility_testing/20260907-000000_release-20260907.0/metadata.json 0644 file now
+{
+  "commit_hash": "release-20260907.0",
+  "commit_timestamp_unix": 1788739200,
+  "files": [
+    "echo 'runsc version release-20260907.0'"
+  ],
+  "size": 6050
+}
+
+== /work/compatibility_testing/20261005-000000_release-20261005.0 0755 directory now
+== /work/compatibility_testing/20261005-000000_release-20261005.0/metadata.json 0644 file now
+{
+  "commit_hash": "release-20261005.0",
+  "commit_timestamp_unix": 1791158400,
+  "files": [
+    "echo 'runsc version release-20261005.0'"
+  ],
+  "size": 6050
+}
+
