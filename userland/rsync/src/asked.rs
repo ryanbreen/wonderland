@@ -22,14 +22,15 @@ fn is_wild(part: &[u8]) -> bool {
 }
 impl Asked {
     /// PATHS are those of the command. With --files-from, NAMES are those of the file, if they are known here.
-    pub fn new(o: &Options, paths: &[Vec<u8>], names: Option<&[Vec<u8>]>) -> Self {
+    /// SHELL says that another shell reads the paths.
+    pub fn new(o: &Options, paths: &[Vec<u8>], names: Option<&[Vec<u8>]>, shell: bool) -> Self {
         let depth = match () {
             () if o.recursive => usize::MAX,
             () => usize::from(o.dirs.is_some() || o.files_from.is_some()),
         };
         let mut words: Vec<Vec<u8>> = paths.to_vec();
         let mut known = !o.trust && !matches!(o.files_from, Some(Names::There(..)));
-        if o.old_args > 0 && o.secluded != Some(true) && o.files_from.is_none() {
+        if shell && o.old_args > 0 && o.secluded != Some(true) && o.files_from.is_none() {
             // The other shell reads these. It leaves them as they are if they have nothing but such bytes.
             let plain = |b: &u8| b.is_ascii_alphanumeric() || *b >= 0x80 || b" *?[]/._-+,:@%=".contains(b);
             known &= paths.iter().all(|path| path.iter().all(plain));
@@ -113,7 +114,7 @@ mod tests {
             };
             let o = Options::read(line.split(' ').chain(["h:", "x"]).map(|arg| arg.as_bytes().to_vec())).unwrap();
             let names = line.contains("=list").then_some(&names[..]);
-            let asked = Asked::new(&o, &paths, names);
+            let asked = Asked::new(&o, &paths, names, true);
             for (text, wanted) in [(takes, true), (refuses, false)] {
                 for name in text.split(' ').filter(|name| !name.is_empty()) {
                     let bare = name.strip_suffix('/').unwrap_or(name);

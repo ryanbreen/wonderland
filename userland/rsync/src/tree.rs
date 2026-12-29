@@ -71,6 +71,11 @@ impl Tree {
         })?;
         Ok(Self::at_top(name, top, if follow { Follow::All } else { Follow::None }))
     }
+    /// The folder NAME of this tree as one of its own. Its PATH is for messages.
+    pub fn below(&mut self, name: &[u8], path: Vec<u8>, follow: bool) -> io::Result<Self> {
+        let top = self.folder(name)?.try_clone()?;
+        Ok(Self::at_top(path, top, if follow { Follow::All } else { Follow::None }))
+    }
     /// Whether this user may go to it at all.
     pub fn enter(&self) -> io::Result<()> {
         Entry { parent: Some(&self.top), name: path(b".") }.status().map(drop)

@@ -119,6 +119,7 @@ all before it starts.
 | stdbuf | echo or printenv as named in the arguments |
 | ssh-agent | ssh-add for `keys` |
 | scp | cp |
+| rsync | cat and dd, for the script that stands for a daemon |
 | install | cat for `strip` and false for `strip-fails`, in place of strip |
 | man | head for `pager`, and less for the cases that start with `less` |
 | ed | cat for shell |

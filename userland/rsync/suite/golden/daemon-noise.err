@@ -1,0 +1,2 @@
+{prog}: server sent "SSH-2.0-something else" rather than greeting
+rsync error: error starting client-server protocol (code 5) at main.c(1954) [Receiver=3.5.0]

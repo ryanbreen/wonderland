@@ -24,6 +24,26 @@ pub mod can {
     pub const ID0: u32 = 0x100;
 }
 
+/// The bits of the number that a batch file begins with: the options that have to be the same when it is read.
+pub mod batch {
+    pub const RECURSIVE: u32 = 0x01;
+    pub const OWNER: u32 = 0x02;
+    pub const GROUP: u32 = 0x04;
+    pub const LINKS: u32 = 0x08;
+    pub const DEVICES: u32 = 0x10;
+    pub const HARD_LINKS: u32 = 0x20;
+    pub const CHECKSUM: u32 = 0x40;
+    /// Folders are taken, by -d or by -r.
+    pub const DIRS: u32 = 0x80;
+    pub const COMPRESS: u32 = 0x100;
+    pub const ICONV: u32 = 0x200;
+    pub const ACLS: u32 = 0x400;
+    pub const XATTRS: u32 = 0x800;
+    pub const INPLACE: u32 = 0x1000;
+    pub const APPEND: u32 = 0x2000;
+    pub const VERIFY: u32 = 0x4000;
+}
+
 /// The options that change what is sent.
 #[derive(Debug, Clone, Default)]
 pub struct Options {
@@ -41,6 +61,8 @@ pub struct Options {
     pub acls: bool,
     pub xattrs: bool,
     pub dry: bool,
+    /// --only-write-batch: the client writes the data to a file and does not send it.
+    pub only_batch: bool,
     pub compress: bool,
     /// A level turns compression on as well, without the letter for it. For zlib, 0 turns it off.
     pub compress_level: Option<i64>,
@@ -145,12 +167,35 @@ impl Options {
             "files-from" if value.is_none() => self.names_out = !self.server_sends,
             "files-from" => self.names_in = value.as_deref() == Some("-"),
             "remove-source-files" => self.remove_source = true,
+            "only-write-batch" => self.only_batch = true,
             "delete-missing-args" => self.missing = true,
             _ if name.starts_with("delete") => {
                 self.delete = true;
                 self.delete_excluded |= name == "delete-excluded";
             }
             _ => {}
+        }
+    }
+    /// The options that the first number of a batch file stands for. It has what a server would send.
+    pub fn of_batch(bits: u32) -> Self {
+        let has = |bit: u32| bits & bit != 0;
+        Self {
+            server_sends: true,
+            recursive: has(batch::RECURSIVE),
+            links: has(batch::LINKS),
+            devices: has(batch::DEVICES),
+            specials: has(batch::DEVICES),
+            owner: has(batch::OWNER),
+            group: has(batch::GROUP),
+            hard_links: has(batch::HARD_LINKS),
+            checksum: has(batch::CHECKSUM),
+            acls: has(batch::ACLS),
+            xattrs: has(batch::XATTRS),
+            compress: has(batch::COMPRESS),
+            iconv: has(batch::ICONV),
+            append: has(batch::APPEND | batch::VERIFY),
+            verify: has(batch::VERIFY),
+            ..Self::default()
         }
     }
     /// Whether the client sends filter rules, or an end of rules, ahead of the list.
@@ -238,6 +283,20 @@ impl Agreed {
     pub fn has(&self, flag: u32) -> bool {
         self.can & flag != 0
     }
+}
+
+/// The start of a batch file: its options, the protocol, the server's flags, and the seed.
+pub fn batch(r: &mut Reader<'_>) -> Result<Agreed> {
+    let options = Options::of_batch(r.int()?.cast_unsigned());
+    let protocol = r.int()?;
+    if !(20..=40).contains(&protocol) {
+        return r.fault(format!("protocol {protocol}"));
+    }
+    let can = if protocol >= 30 { r.varint()?.cast_unsigned() } else { 0 };
+    let sum = if protocol >= 30 { Sum::Md5 } else { Sum::OldMd4 };
+    let squeeze = if options.compress { Squeeze::Zlib } else { Squeeze::None };
+    let seed_last = can & (can::NAMES | can::SEED_FIRST) == 0;
+    Ok(Agreed { protocol, can, seed: r.int()?, sum, list_sum: sum, seed_last, squeeze, options })
 }
 
 /// The start of one direction, up to where the frames, or the list, begin.

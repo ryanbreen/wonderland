@@ -10,6 +10,7 @@ mod early;
 mod mail;
 mod mailbox;
 mod media;
+mod modules;
 pub mod names;
 #[path = "../../../ntpd/suite/peer.rs"]
 mod ntp;
@@ -225,6 +226,11 @@ pub fn port(program: &str, id: &str) -> Option<u16> {
         ("waxseal", "refused-server") => CLOSED,
         ("whois" | "telnet" | "rdate", "refused") => CLOSED,
         ("rdate", id) if id.starts_with("refused-") => CLOSED,
+        ("rsync", "daemon-socket" | "daemon-sockopts") => modules::DAEMON,
+        ("rsync", "daemon-socket-six") => modules::SIX,
+        ("rsync", "daemon-proxy") => modules::PROXY,
+        ("rsync", "daemon-proxy-login") => modules::LOGIN,
+        ("rsync", "daemon-proxy-refused") => modules::REFUSES,
         _ => return None,
     })
 }
@@ -251,6 +257,18 @@ impl Peer {
         };
         let addr = (Ipv4Addr::LOCALHOST, port);
         let id = id.to_string();
+        if program == "rsync" {
+            let host = if port == modules::SIX { IpAddr::V6(Ipv6Addr::LOCALHOST) } else { addr.0.into() };
+            let listener = TcpListener::bind((host, port))?;
+            p.listener = Some(listener.try_clone()?);
+            p.worker = Some(thread::spawn(move || {
+                let stream = listener.accept()?.0;
+                stream.set_read_timeout(Some(TIME))?;
+                stream.set_write_timeout(Some(TIME))?;
+                modules::serve(&stream, port)
+            }));
+            return Ok(p);
+        }
         if program == "ftp" && matches!(port, FILES | SIX) {
             let host = match port {
                 SIX => IpAddr::V6(Ipv6Addr::LOCALHOST),

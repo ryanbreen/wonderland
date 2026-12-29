@@ -1,10 +1,13 @@
 Usage: rsync [OPTION]... SOURCE... [DESTINATION]
        rsync [OPTION]... [USER@]HOST:SOURCE... [DESTINATION]
        rsync [OPTION]... SOURCE... [USER@]HOST:DESTINATION
+       rsync [OPTION]... rsync://[USER@]HOST[:PORT]/MODULE/SOURCE... [DESTINATION]
+       rsync [OPTION]... SOURCE... rsync://[USER@]HOST[:PORT]/MODULE/DESTINATION
 Make the files of the destination the same as those of the source, on this
-computer or by way of ssh, and send only what differs. A source that ends with
-a slash stands for what is in the folder, and not for the folder. Without a
-destination, the files are listed.
+computer, by way of ssh, or with a daemon, and send only what differs. A daemon
+is also named by HOST::MODULE, and without a module it lists those it has. A
+source that ends with a slash stands for what is in the folder, and not for the
+folder. Without a destination, the files are listed.
 
 What is copied:
   -a, --archive            -rlptgoD: folders with nearly everything about them
@@ -152,8 +155,22 @@ The connection:
       --protocol=NUM       speak an older protocol (27 to 32)
       --no-inc-recursive   list all files ahead of the copying
       --max-alloc=SIZE     the most memory for one thing, or all lists (1G)
-  -4, --ipv4               tell ssh to use IPv4
-  -6, --ipv6               tell ssh to use IPv6
+  -4, --ipv4               use IPv4, or tell ssh so
+  -6, --ipv6               use IPv6, or tell ssh so
+
+A daemon (rsync:// or HOST::MODULE):
+      --port=PORT          its port, if it is not 873
+      --password-file=FILE  the password is the first line of FILE
+      --no-motd            do not show what the daemon says first
+      --contimeout=SECONDS  give up when it does not answer for so long
+      --address=ADDRESS    connect from this address of this computer
+      --sockopts=OPTIONS   options of the socket, as SO_KEEPALIVE,...
+      --early-input=FILE   send FILE to what the daemon runs at the start
+
+Batches:
+      --write-batch=FILE   write also into FILE what changes, for another copy
+      --only-write-batch=FILE  the same, and change nothing
+      --read-batch=FILE    make the changes of FILE, or of standard input (-)
 
   -h, --help               print this help (-h only if it is alone)
   -V, --version            print the version, and what it can do

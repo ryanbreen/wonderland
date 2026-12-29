@@ -19,11 +19,24 @@ pub struct Place {
     pub path: Vec<u8>,
     /// `HOST::MODULE` or `rsync://`.
     pub daemon: bool,
+    /// The port that a URL has, or 0. None: something else is there, which may be a password.
+    pub port: Option<u16>,
 }
-/// Read HOST:PATH. A slash ahead of the colon makes it the name of a file here.
+/// Read HOST:PATH, or a URL. A slash ahead of the colon makes it the name of a file here.
 pub fn host(arg: &[u8]) -> Option<Place> {
-    if arg.len() > 8 && arg[..8].eq_ignore_ascii_case(b"rsync://") {
-        return Some(Place { host: Vec::new(), path: arg[8..].to_vec(), daemon: true });
+    if let Some((_, rest)) = arg.split_at_checked(8).filter(|(scheme, _)| scheme.eq_ignore_ascii_case(b"rsync://")) {
+        let (place, path) = rest.split_at(rest.iter().position(|b| *b == b'/').unwrap_or(rest.len()));
+        let user = place.iter().rposition(|b| *b == b'@').map_or(0, |at| at + 1);
+        let close = if place.get(user) == Some(&b'[') { place.iter().rposition(|b| *b == b']').unwrap_or(user) } else { user };
+        let end = place[close..].iter().position(|b| *b == b':').map_or(place.len(), |at| close + at);
+        let port = match place.get(end + 1..).unwrap_or_default() {
+            b"" => Some(0),
+            port => std::str::from_utf8(port).ok().and_then(|port| port.parse().ok()),
+        };
+        // `USER:PASSWORD@` is no user.
+        let port = port.filter(|_| !place[..user].contains(&b':') && end > user);
+        let host = place[..end].iter().filter(|b| !matches!(b, b'[' | b']')).copied().collect();
+        return Some(Place { host, path: path.get(1..).unwrap_or_default().to_vec(), daemon: true, port });
     }
     let user = arg.iter().position(|b| *b == b'@').map_or(0, |at| at + 1);
     let end = match arg.get(user) {
@@ -37,7 +50,7 @@ pub fn host(arg: &[u8]) -> Option<Place> {
     let name: Vec<u8> = arg[..end].iter().filter(|b| !matches!(b, b'[' | b']')).copied().collect();
     let path = &arg[end + 1..];
     let daemon = path.starts_with(b":");
-    Some(Place { host: name, path: path.strip_prefix(b":").unwrap_or(path).to_vec(), daemon })
+    Some(Place { host: name, path: path.strip_prefix(b":").unwrap_or(path).to_vec(), daemon, port: Some(0) })
 }
 
 /// The arguments of a server.
@@ -51,7 +64,10 @@ pub struct Arguments {
 /// Whether a client wants its lists in parts.
 pub fn wants_parts(o: &Options, pull: bool) -> bool {
     let whole = o.prune || o.delay || matches!(o.delete, Delete::Before | Delete::After);
-    o.recursive && o.parts != Some(false) && !(pull && whole)
+    // Which name of a file with several gets the data depends on how many lists were there by then. Whoever reads
+    // a batch has to come to the same one, so there is only one list then.
+    let same = o.write_batch.is_some() && o.hard_links;
+    o.recursive && o.parts != Some(false) && !(pull && whole) && !same
 }
 
 /// What a server at the other end is started with. PULL means that it sends. QUOTE changes a value, or a
@@ -189,6 +205,7 @@ pub fn arguments(o: &Options, pull: bool, paths: &[Vec<u8>], quote: impl Fn(&[u8
         flag(&mut rest, o.super_user == Some(true), "--super");
         flag(&mut rest, o.size_only, "--size-only");
         flag(&mut rest, o.stats, "--stats");
+        flag(&mut rest, o.only_batch, "--only-write-batch=X");
     }
     value(&mut rest, "--max-alloc", o.max_alloc.clone());
     flag(&mut rest, o.delete_missing, "--delete-missing-args");
@@ -332,58 +349,61 @@ fn words(command: &[u8]) -> Result<Vec<Vec<u8>>, Quit> {
     Ok(words)
 }
 
+/// Words as -vv shows them, each with a blank ahead of it.
+pub fn listed(words: &[Vec<u8>], say: &Say) -> Vec<u8> {
+    let mut line = Vec::new();
+    for word in words {
+        let quoted = !word.iter().all(|b| b.is_ascii_alphanumeric() || b"+,-./=@_".contains(b));
+        line.extend_from_slice(if quoted { b" \"" } else { b" " });
+        line.extend_from_slice(&say.name(word));
+        line.extend_from_slice(if quoted { b"\"" } else { b"" });
+    }
+    line
+}
 /// Start the program at the other end, and give the streams from and to it.
 pub fn start(o: &Options, place: &Place, args: &Arguments, role: &str, say: &Say) -> Result<(Child, To, From), Quit> {
     let shell = o.rsh.clone().or_else(|| {
         std::env::var_os("RSYNC_RSH").map(std::os::unix::ffi::OsStringExt::into_vec).filter(|shell: &Vec<u8>| !shell.is_empty())
     });
     let mut command = words(&shell.unwrap_or_else(|| b"ssh".to_vec()))?;
-    let (user, host) = match place.host.iter().rposition(|b| *b == b'@') {
-        Some(at) => (Some(&place.host[..at]), &place.host[at + 1..]),
-        None => (None, &place.host[..]),
-    };
+    let (user, host) = crate::daemon::user(&place.host);
     let is_ssh = command.first().is_some_and(|name| name == b"ssh" || name.ends_with(b"/ssh"));
-    if is_ssh && matches!(o.family, 4 | 6) {
-        command.push(vec![b'-', b'0' + o.family]);
-    }
     if host.starts_with(b"-") {
         // It would be an option of the shell.
         let text = "Invalid remote host: hostnames may not start with '-'.";
         return Err(Quit::usage(text, "main.c(1620)").of("sender"));
     }
-    if let Some(user) = user {
+    // The user can be the daemon's, and the command then has the one of the shell.
+    if let Some(user) = user.filter(|_| !(place.daemon && command.iter().any(|word| word == b"-l"))) {
         command.extend([b"-l".to_vec(), user.to_vec()]);
+    }
+    if is_ssh && matches!(o.family, 4 | 6) {
+        command.push(vec![b'-', b'0' + o.family]);
     }
     command.push(host.to_vec());
     command.push(o.rsync_path.clone().unwrap_or_else(|| b"rsync".to_vec()));
     command.extend(args.first.iter().cloned());
-    if o.secluded != Some(true) {
+    if o.secluded != Some(true) || place.daemon {
         command.extend(args.rest.iter().cloned());
     }
     if o.verbose > 1 {
-        let show = |words: &[Vec<u8>]| {
-            let mut line = Vec::new();
-            for word in words {
-                let quoted = !word.iter().all(|b| b.is_ascii_alphanumeric() || b"+,-./=@_".contains(b));
-                line.extend_from_slice(if quoted { b" \"" } else { b" " });
-                line.extend_from_slice(&say.name(word));
-                line.extend_from_slice(if quoted { b"\"" } else { b"" });
-            }
-            line
-        };
         // The number leaves the shell and the host out.
         let count = command.len();
-        let line = [b"opening connection using:", &show(&command)[..], format!("  ({count} args)\n").as_bytes()].concat();
+        let line = [b"opening connection using:", &listed(&command, say)[..], format!("  ({count} args)\n").as_bytes()].concat();
         say.show(&line);
         crate::begin::tell_charset(o, role, say);
-        if o.secluded == Some(true) {
+        if o.secluded == Some(true) && !place.daemon {
             let count = format!("  ({} args)\n", args.rest.len());
-            say.show(&[b"protected args:", &show(&args.rest)[..], count.as_bytes()].concat());
+            say.show(&[b"protected args:", &listed(&args.rest, say)[..], count.as_bytes()].concat());
         }
     }
     say.flush();
     let mut child = Command::new(bu_sys::os_str(&command[0]));
     child.args(command[1..].iter().map(|arg| bu_sys::os_str(arg)));
+    if place.daemon {
+        let port = place.port.filter(|port| *port > 0).unwrap_or(o.port);
+        child.env("RSYNC_PORT", port.to_string());
+    }
     let mut child = child.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().map_err(|e| {
         let name = crate::say::Shown(&command[0]).to_string();
         let (reason, number) = (bu_sys::errno::reason(&e), e.raw_os_error().unwrap_or(0));
@@ -393,7 +413,8 @@ pub fn start(o: &Options, place: &Place, args: &Arguments, role: &str, say: &Say
     })?;
     let ends = child.stdin.take().zip(child.stdout.take());
     let (to, from) = ends.ok_or_else(|| Quit::new(14, "pipe.c(85)"))?;
-    Ok((child, To::File(File::from(OwnedFd::from(to))), From::File(File::from(OwnedFd::from(from)))))
+    let to = To::own(File::from(OwnedFd::from(to)), false).map_err(|_| Quit::new(14, "pipe.c(85)"))?;
+    Ok((child, to, From::File(File::from(OwnedFd::from(from)))))
 }
 
 /// The flags of the server that a client's letters ask for.
@@ -415,7 +436,15 @@ mod tests {
 
     #[test]
     fn hosts_and_paths() {
-        let place = |host: &[u8], path: &[u8], daemon| Some(Place { host: host.into(), path: path.into(), daemon });
+        let place = |host: &[u8], path: &[u8], daemon| Some(Place { host: host.into(), path: path.into(), daemon, port: Some(0) });
+        for (arg, host_part, path, port) in [
+            ("rsync://h/m/a", "h", "m/a", Some(0)), ("RSYNC://u@h:77", "u@h", "", Some(77)), ("rsync://[::1]:7/m", "::1", "m", Some(7)),
+            ("rsync://a@b@h:/", "a@b@h", "", Some(0)), ("rsync://u:p@h/m", "u:p@h", "m", None), ("rsync://h:x/m", "h", "m", None),
+        ] {
+            let found = host(arg.as_bytes()).unwrap();
+            assert_eq!((found.path, found.daemon, found.port), (path.into(), true, port), "{arg}");
+            assert_eq!(found.host, host_part.as_bytes(), "{arg}");
+        }
         for (arg, wanted) in [
             (&b"h:a b"[..], place(b"h", b"a b", false)), (b"u@h:", place(b"u@h", b"", false)),
             (b"[::1]:d", place(b"::1", b"d", false)), (b"u@[::1]:d", place(b"u@::1", b"d", false)),
@@ -462,7 +491,8 @@ mod tests {
     }
     /// What only the client uses, or gives to the other side in another way.
     const HERE: &str = "server sender letters paths archive first human out_format log_file info progress outbuf until \
-        old_args old_args_given trust protocol parts munge_links rules per_folder old_dirs files_from extra chmod chowns whole";
+        old_args old_args_given trust protocol parts munge_links rules per_folder old_dirs files_from extra chmod chowns whole \
+        port address sockopts contimeout password_file early_input no_motd write_batch read_batch words recursive_alone over batched by_daemon";
     /// What only a sender uses, and what only a receiver uses.
     const SENDERS: &str = "copy_links copy_dirlinks ignore_missing copy_devices skip_compress dirs_by_list no_recursive";
     const RECEIVERS: &str = "drop_devices keep_dirlinks omit_dir_times omit_link_times prune fuzzy size_only existing \

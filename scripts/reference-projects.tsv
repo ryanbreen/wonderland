@@ -231,6 +231,8 @@ system	mkfs-ext4	x86_64	e2fsprogs 1.47.2-3+b12	The original on x86-64, where a c
 system	namei	freebsd	unknown	The original's output with the system's own group names.
 system	namei	macos	unknown	The original's output with the system's own group names.
 system	setarch	x86_64	util-linux 2.41.5-0+deb13u1	The original on an x86-64 kernel, with records of its own.
+system	rsync	freebsd	unknown	The original's output with the system's own number of an error.
+system	rsync	macos	unknown	The original's output with the system's own number of an error.
 system	showkey	macos	unknown	The original's output with the system's own error for a file that is not a terminal.
 system	strace	breenix	Breenix 0.1	The original's output, with the calls that a program makes as it starts there, which the case traces.
 system	stty	freebsd	FreeBSD 15.2	Terminal settings measured with the system's own `stty`: see the [observations](portable/freebsd-vm.md#core-replay).

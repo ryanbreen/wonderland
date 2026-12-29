@@ -20,6 +20,31 @@ impl Drop for Secret {
     }
 }
 
+/// Take the variable NAME out of the environment, for a password in it: no program that this one starts later gets
+/// it, and nothing of it is left where it was. A program does that at its start.
+pub fn take_variable(name: &std::ffi::CStr) -> Option<Secret> {
+    use std::ffi::{c_char, CStr, OsStr};
+    extern "C" {
+        fn getenv(name: *const c_char) -> *mut c_char;
+    }
+    // SAFETY: getenv(3) gives null, or a terminated string in the environment, which is memory of this process that it
+    // can write. The bytes ahead of the end are changed and not their number. A program changes its environment before
+    // it starts another thread, not while.
+    let secret = unsafe {
+        let value = getenv(name.as_ptr());
+        if value.is_null() {
+            return None;
+        }
+        let size = CStr::from_ptr(value).to_bytes().len();
+        let bytes = std::slice::from_raw_parts_mut(value.cast::<u8>(), size);
+        let secret = Secret(bytes.to_vec());
+        crate::wipe(bytes);
+        secret
+    };
+    std::env::remove_var::<&OsStr>(std::os::unix::ffi::OsStrExt::from_bytes(name.to_bytes()));
+    Some(secret)
+}
+
 /// The longest password read, in bytes.
 pub const MAX_PASSWORD: usize = 1024;
 

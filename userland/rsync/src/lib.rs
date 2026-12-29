@@ -2,8 +2,10 @@
 //! rsync: copy files between folders and computers, and send only what differs.
 mod asked;
 mod attrs;
+mod batch;
 mod begin;
 mod convert;
+mod daemon;
 mod delete;
 mod delta;
 mod fake;
@@ -30,8 +32,9 @@ mod tree;
 mod trust;
 
 use asked::Asked;
+use bu_rsync::plan::Agreed;
 use bu_sys::signal::{self, Sigaction};
-use link::{From, In, Out, Stop, To};
+use link::{From, In, Out, Record, Stop, To};
 use options::{Names, Options};
 use report::Report;
 use say::{Quit, Say, Shown, LIKE};
@@ -45,6 +48,7 @@ use std::{
         atomic::{AtomicBool, Ordering::Relaxed},
         Arc,
     },
+    time::{Duration, Instant},
 };
 
 const HELP: &str = include_str!("help.txt");
@@ -67,11 +71,13 @@ fn version(level: u8) -> String {
 }
 
 pub fn main(args: impl Iterator<Item = OsString>) -> ExitCode {
-    let args: Vec<Vec<u8>> = args.skip(1).map(OsString::into_vec).collect();
+    let mut args = args.map(OsString::into_vec);
+    let program = args.next().unwrap_or_default();
+    let args: Vec<Vec<u8>> = args.collect();
     let none = Options::default();
     let first = Say::new(&none);
     let role = if args.first().is_some_and(|arg| arg == b"--server") { "server" } else { "client" };
-    let options = match Options::read(args.into_iter()) {
+    let mut options = match Options::read(args.into_iter()) {
         Ok(options) => options,
         Err(quit) => {
             first.end(role, &quit);
@@ -84,6 +90,7 @@ pub fn main(args: impl Iterator<Item = OsString>) -> ExitCode {
         first.flush();
         return ExitCode::SUCCESS;
     }
+    options.words.insert(0, ("", vec![program]));
     modes::umask();
     for number in [signal::SIGINT, signal::SIGTERM, signal::SIGHUP] {
         // One that is ignored stays so, as under nohup.
@@ -119,6 +126,10 @@ fn server(o: Options) -> u8 {
 fn close(out: &Out, from: Option<&mut In>, protocol: i32, code: u8) {
     if code != 0 && protocol >= 31 && out.framed() {
         out.message(bu_rsync::frame::kind::EXIT, &i32::from(code).to_le_bytes());
+    }
+    if out.at_once() {
+        out.say_at_once();
+        return out.end();
     }
     let told = AtomicBool::new(false);
     let tell = || {
@@ -179,8 +190,10 @@ fn talk(mut o: Options, out: &Out, from: &mut In, say: &Arc<Say>, stop: &Stop, p
     }
     let pull = o.sender;
     from.flushes(Some(out.clone()));
-    let a = begin::agree(&o, true, pull, out, from)?;
+    let a = begin::agree(&o, true, pull, None, out, from)?;
     *protocol = a.protocol;
+    // The client has the data, and this side is only asked.
+    o.dry |= o.only_batch && !pull;
     say.connect(out.clone(), o.convert);
     begin::rules(&a, &mut o.rules, false, out, from)?;
     if o.from0 {
@@ -248,6 +261,10 @@ fn begin(o: &mut Options, say: &Arc<Say>, role: &mut &'static str, code: &mut u8
         bu_sys::eprint!("{}\n{HELP}", version(1));
         return Err(Quit::usage("", "main.c(1886)"));
     }
+    if o.read_batch.is_some() {
+        let dest = if paths.len() == 1 { paths.pop() } else { None };
+        return reads(o, say, dest, role);
+    }
     if paths.len() == 1 && !o.list_only {
         (o.list_only, o.no_dest) = (true, true);
     }
@@ -256,20 +273,23 @@ fn begin(o: &mut Options, say: &Arc<Say>, role: &mut &'static str, code: &mut u8
     }
     // Listing needs no other place.
     let dest = if paths.len() > 1 { paths.pop() } else { None };
-    let no_daemon = || Quit::usage("rsync: this rsync cannot talk to a daemon (rsync:// or HOST::MODULE)", "main.c(1886)");
     let there = dest.as_ref().and_then(|dest| far::host(dest));
     let mut sources = Vec::new();
     for path in &paths {
         sources.push(far::host(path));
     }
-    if sources.iter().chain([&there]).flatten().any(|place| place.daemon) {
-        return Err(no_daemon());
+    if sources.iter().chain([&there]).flatten().any(|place| place.port.is_none()) {
+        // It is not shown, for there may be a password in it.
+        return Err(Quit::usage("rsync: a URL has to be rsync://[USER@]HOST[:PORT]/[MODULE[/PATH]]", "main.c(1886)"));
     }
     let pull = sources[0].is_some();
+    let first = |path: &Vec<u8>| far::host(path).map_or_else(|| path.clone(), |place| place.path);
+    let shown = dest.as_ref().or(paths.first()).map(first).unwrap_or_default();
+    let by_daemon = sources[0].as_ref().or(there.as_ref()).is_some_and(|place| place.daemon);
     begin::convert(o).map_err(|quit| quit.of(if pull { "Receiver" } else { "sender" }))?;
     for (given, option, what, place) in [
-        (o.password_file, "password-file", "accessing", "main.c(1602)"),
-        (o.contimeout, "contimeout", "connecting to", "main.c(1608)"),
+        (o.password_file.is_some() && !by_daemon, "password-file", "accessing", "main.c(1602)"),
+        (o.contimeout > 0 && !(by_daemon && o.rsh.is_none()), "contimeout", "connecting to", "main.c(1608)"),
     ] {
         if given {
             let text = format!("The --{option} option may only be used when {what} an rsync daemon.");
@@ -294,12 +314,16 @@ fn begin(o: &mut Options, say: &Arc<Say>, role: &mut &'static str, code: &mut u8
         o.listing = Some(begin::listing(name)?.into());
     }
     if pull {
-        let first = sources[0].clone().unwrap_or(far::Place { host: Vec::new(), path: Vec::new(), daemon: false });
+        let first = sources[0].clone().unwrap_or(far::Place { host: Vec::new(), path: Vec::new(), daemon: false, port: Some(0) });
         let mut names = Vec::new();
+        let port = |place: &far::Place| place.port.filter(|port| *port > 0).unwrap_or(if o.port > 0 { o.port } else { daemon::PORT });
         for (source, path) in std::iter::zip(sources, &paths) {
+            let differs = |what: &str, place| Err(Quit::usage(format!("All source args must {what}."), place).of("Receiver"));
             match source {
-                Some(place) if place.host.is_empty() || place.host == first.host => names.push(place.path),
-                Some(_) => return Err(Quit::usage("All source args must come from the same machine.", "main.c(1575)").of("Receiver")),
+                Some(place) if !place.host.is_empty() && place.host != first.host => return differs("come from the same machine", "main.c(1575)"),
+                Some(place) if place.daemon != first.daemon => return differs("use the same hostspec format", "main.c(1582)"),
+                Some(place) if !place.host.is_empty() && port(&place) != port(&first) => return differs("use the same port number", "main.c(1582)"),
+                Some(place) => names.push(place.path),
                 None => {
                     let text = format!("Unexpected local arg: {}\nIf arg is a remote file/dir, prefix it with a colon (:).", Shown(path));
                     return Err(Quit::usage(text, "main.c(1571)").of("Receiver"));
@@ -308,7 +332,7 @@ fn begin(o: &mut Options, say: &Arc<Say>, role: &mut &'static str, code: &mut u8
         }
         *role = "Receiver";
         let dest = dest.unwrap_or_else(|| b".".to_vec());
-        return pulls(o, say, &first, names, &dest, code, role);
+        return pulls(o, say, &first, names, &dest, &shown, code, role);
     }
     if let Some(at) = sources.iter().position(Option::is_some) {
         let text = format!("Unexpected remote arg: {}", Shown(&paths[at]));
@@ -321,9 +345,11 @@ fn begin(o: &mut Options, say: &Arc<Say>, role: &mut &'static str, code: &mut u8
     if o.files_from.is_some() && paths.len() != 1 {
         return Err(Quit::usage("", "main.c(1886)"));
     }
-    pushes(o, say, there, paths, dest, code)
+    pushes(o, say, there, paths, dest, &shown, code)
 }
 
+/// How long the shell may go on after an error on this side.
+const PATIENCE: Duration = Duration::from_millis(400);
 /// The status of the original for a shell that a signal has ended.
 const SIGNALED: u8 = 16;
 /// The status that says more of this side's OWN one and of the OTHER one.
@@ -340,7 +366,10 @@ fn close_client(result: Result<(), Quit>, out: &Out, from: &mut In, protocol: i3
     let failed = result.as_ref().is_err_and(|quit| quit.place != link::LOST);
     close(out, Some(&mut *from).filter(|_| failed), protocol, status);
     match result {
-        Ok(()) => *code = from.drain().map_or(0, |quit| quit.code),
+        Ok(()) => match from.drain() {
+            Some(quit) if !quit.told => return Err(quit),
+            quit => *code = quit.map_or(0, |quit| quit.code),
+        },
         // What the other side said before it went away is still on its way.
         Err(quit) if quit.place == link::LOST => {
             from.flushes(None);
@@ -351,11 +380,28 @@ fn close_client(result: Result<(), Quit>, out: &Out, from: &mut In, protocol: i3
     Ok(())
 }
 /// The exit status of the program at the other end. If the connection was lost, it says why.
-fn wait(mut child: std::process::Child, result: Result<(), Quit>, code: &mut u8) -> Result<(), Quit> {
-    let status = match &result {
-        // It may still run, and it ends when it sees that nobody listens.
-        Err(quit) if quit.code != 12 => child.try_wait().ok().flatten().or_else(|| child.wait().ok()),
-        _ => child.wait().ok(),
+fn wait(child: Option<std::process::Child>, mut result: Result<(), Quit>, code: &mut u8) -> Result<(), Quit> {
+    let Some(mut child) = child else { return result };
+    let mut until = None;
+    let mut nap = Duration::from_micros(200);
+    let status = loop {
+        if until.is_none() {
+            if let Some(quit) = link::interrupted() {
+                result = Err(quit);
+            }
+            // It ends when it sees that nobody listens. One that does not see it, as over a dead network, is ended as the
+            // original does it.
+            until = result.as_ref().is_err_and(|quit| quit.place != link::LOST).then(|| Instant::now() + PATIENCE);
+        }
+        match child.try_wait() {
+            Ok(None) if until.is_some_and(|until| Instant::now() >= until) => {
+                let _ = signal::kill(child.id().cast_signed(), signal::SIGUSR1);
+                return result;
+            }
+            Ok(None) => std::thread::sleep(nap),
+            status => break status.ok().flatten(),
+        }
+        nap = (nap * 2).min(PATIENCE / 40);
     };
     // One that a signal has ended has no status of its own.
     let other = status.and_then(|status| status.code()).map_or(SIGNALED, |code| u8::try_from(code).unwrap_or(SIGNALED));
@@ -371,13 +417,62 @@ fn wait(mut child: std::process::Child, result: Result<(), Quit>, code: &mut u8)
         }
     }
 }
+/// Copy with a batch in the place of a sender.
+fn reads(o: &mut Options, say: &Arc<Say>, dest: Option<Vec<u8>>, role: &mut &'static str) -> Result<(), Quit> {
+    *role = "Receiver";
+    let Some(dest) = dest else {
+        return Err(Quit::usage("rsync: --read-batch takes one path, the destination", "main.c(1886)").of("client"));
+    };
+    if far::host(&dest).is_some() {
+        return Err(Quit::usage("remote destination is not allowed with --read-batch", "main.c(1524)"));
+    }
+    begin::convert(o)?;
+    begin::tell_charset(o, "Receiver", say);
+    let file = batch::find(o.read_batch.as_deref().unwrap_or_default())?;
+    begin::own_rules(o)?;
+    let stop = Stop::at(o.until);
+    // Nobody hears what this side says.
+    let out = Out::new(To::Nobody, 0, None, stop.clone());
+    let mut from = In::new(From::File(file), o.timeout, stop.clone(), say.clone(), "Receiver");
+    o.over = o.inplace;
+    let a = batch::agree(o, say, &mut from)?;
+    if o.cvs {
+        o.rules.add_cvs(true)?;
+        o.rules.settle(a.protocol);
+    }
+    take(o, &a, &out, &mut from, say, &dest, None, &stop, role)
+}
+/// The client is the receiver, and what the other side has comes to DEST.
+#[allow(clippy::too_many_arguments)]
+fn take(
+    o: &mut Options, a: &Agreed, out: &Out, from: &mut In, say: &Arc<Say>, dest: &[u8], asked: Option<Asked>, stop: &Stop,
+    role: &mut &'static str,
+) -> Result<(), Quit> {
+    let mut report = Report::new(o, false, true, say.has_log());
+    report.agreed(a.protocol);
+    report.sum_size = a.sum.size();
+    *role = "generator";
+    o.trim();
+    o.dry |= o.only_batch;
+    let report = generate::run(o, a, out, from, say, Some(report), dest, asked, stop)?;
+    if let Some(mut report) = report {
+        if report.stats.files.all() == 0 {
+            *role = "Receiver";
+        }
+        report.end(say, o, a.protocol);
+    }
+    Ok(())
+}
+#[allow(clippy::too_many_arguments)]
 fn pushes(
-    o: &mut Options, say: &Arc<Say>, there: Option<far::Place>, paths: Vec<Vec<u8>>, dest: Option<Vec<u8>>, code: &mut u8,
+    o: &mut Options, say: &Arc<Say>, there: Option<far::Place>, paths: Vec<Vec<u8>>, dest: Option<Vec<u8>>, shown: &[u8],
+    code: &mut u8,
 ) -> Result<(), Quit> {
     if o.cvs {
         o.rules.add_cvs(false)?;
     }
     begin::own_rules(o)?;
+    let mut batch = batch::create(o, shown)?;
     let stop = Stop::at(o.until);
     let local = there.is_none();
     let dest = match (&there, dest) {
@@ -391,7 +486,13 @@ fn pushes(
     let mut child = None;
     let mut thread = None;
     let mut secluded = None;
+    let mut way = None;
     let (to, from) = match &there {
+        Some(place) if place.daemon => {
+            let (found, to, from) = daemon::reach(o, place, "sender", say)?;
+            way = Some((place, found));
+            (to, from)
+        }
         Some(place) => {
             let raw = |path: bool| o.secluded == Some(true) || o.old_args > u8::from(!path);
             let quote = |text: &[u8], path: bool| if raw(path) { text.to_vec() } else { far::quote(text, path) };
@@ -408,9 +509,9 @@ fn pushes(
             let mut other = Options::read(args)?;
             other.fake_super |= o.fake_super && other.super_user.is_none();
             other.super_user = other.super_user.or(o.super_user.filter(|yes| !yes && !other.fake_super));
-            other.whole = Some(o.whole.unwrap_or(true));
+            other.whole = Some(o.whole.unwrap_or(o.write_batch.is_none()));
             (other.human, other.eight_bit, other.secluded) = (o.human, o.eight_bit, None);
-            other.munge_links = false;
+            (other.munge_links, other.batched) = (false, o.write_batch.is_some());
             // --progress brings names, but not beside -i.
             let info = if o.itemize > 0 { o.info.with_names(other.info) } else { o.info };
             (other.info, other.list_only, other.perms, other.no_implied) = (info, o.list_only, o.perms, o.no_implied);
@@ -426,9 +527,20 @@ fn pushes(
     };
     let out = Out::new(to, o.timeout, o.bwlimit, stop.clone());
     let mut from = In::new(from, o.timeout, stop.clone(), say.clone(), "sender");
+    from.daemon = way.is_some();
     from.flushes(Some(out.clone()));
     let mut protocol = 0;
-    let result = push(o, say, &out, &mut from, secluded, &paths, local, &mut protocol);
+    let result = (|| {
+        let mut theirs = None;
+        if let Some((place, way)) = &mut way {
+            let Some((version, rest)) = daemon::greet(o, place, false, &[dest], way, &out, &mut from, "sender", say)? else {
+                return Ok(());
+            };
+            (theirs, secluded) = (Some(version), (o.secluded == Some(true)).then_some(rest));
+        }
+        push(o, say, &out, &mut from, secluded, &paths, local, theirs, batch.take(), &mut protocol)
+    })();
+    let child = child.or_else(|| way.and_then(|(_, way)| way.child));
     let result = close_client(result, &out, &mut from, protocol, code);
     if let Some(thread) = thread {
         if result.is_err() {
@@ -444,18 +556,19 @@ fn pushes(
         });
     }
     drop(from);
-    child.map_or(Ok(()), |child| wait(child, result, code))
+    wait(child, result, code)
 }
 #[allow(clippy::too_many_arguments)]
 fn push(
     o: &mut Options, say: &Arc<Say>, out: &Out, from: &mut In, secluded: Option<Vec<Vec<u8>>>, paths: &[Vec<u8>], local: bool,
-    protocol: &mut i32,
+    theirs: Option<i32>, batch: Option<batch::Empty<'_>>, protocol: &mut i32,
 ) -> Result<(), Quit> {
     if let Some(args) = secluded {
         begin::seclude(out, args, o.convert);
     }
-    let a = begin::agree(o, false, false, out, from)?;
+    let a = begin::agree(o, false, false, theirs, out, from)?;
     *protocol = a.protocol;
+    let record = batch.map(|batch| batch.start(o, &a)).transpose()?;
     begin::rules(&a, &mut o.rules, true, out, from)?;
     let names = match &o.files_from {
         None => None,
@@ -465,29 +578,55 @@ fn push(
     let mut report = Report::new(o, true, !local, say.has_log());
     report.agreed(a.protocol);
     report.sum_size = a.sum.size();
+    out.record(record);
     send::run(o, &a, out, from, say, Some(&mut report), paths, names)?;
+    out.end_record()?;
     report.end(say, o, a.protocol);
     Ok(())
 }
+#[allow(clippy::too_many_arguments)]
 fn pulls(
-    o: &mut Options, say: &Arc<Say>, place: &far::Place, names: Vec<Vec<u8>>, dest: &[u8], code: &mut u8, role: &mut &'static str,
+    o: &mut Options, say: &Arc<Say>, place: &far::Place, names: Vec<Vec<u8>>, dest: &[u8], shown: &[u8], code: &mut u8,
+    role: &mut &'static str,
 ) -> Result<(), Quit> {
     begin::own_rules(o)?;
+    let mut batch = batch::create(o, shown)?;
     let stop = Stop::at(o.until);
     let raw = |path: bool| o.secluded == Some(true) || o.old_args > u8::from(!path);
     let quote = |text: &[u8], path: bool| if raw(path) { text.to_vec() } else { far::quote(text, path) };
-    let args = far::arguments(o, true, &names, quote);
-    let (child, to, from) = far::start(o, place, &args, "Receiver", say)?;
+    let mut secluded = Vec::new();
+    let mut way = None;
+    let mut child = None;
+    let (to, from) = if place.daemon {
+        let (found, to, from) = daemon::reach(o, place, "Receiver", say)?;
+        way = Some(found);
+        o.by_daemon = true;
+        (to, from)
+    } else {
+        let args = far::arguments(o, true, &names, quote);
+        let (running, to, from) = far::start(o, place, &args, "Receiver", say)?;
+        (child, secluded) = (Some(running), args.rest);
+        (to, from)
+    };
     let out = Out::new(to, o.timeout, o.bwlimit, stop.clone());
     let mut from = In::new(from, o.timeout, stop.clone(), say.clone(), "Receiver");
     from.flushes(Some(out.clone()));
+    from.daemon = way.is_some();
     let mut protocol = 0;
     let result = (|| {
-        if o.secluded == Some(true) {
-            begin::seclude(&out, args.rest, o.convert);
+        let mut theirs = None;
+        if let Some(way) = &mut way {
+            let Some((version, rest)) = daemon::greet(o, place, true, &names, way, &out, &mut from, "Receiver", say)? else {
+                return Ok(());
+            };
+            (theirs, secluded) = (Some(version), rest);
         }
-        let a = begin::agree(o, false, true, &out, &mut from)?;
+        if o.secluded == Some(true) {
+            begin::seclude(&out, std::mem::take(&mut secluded), o.convert);
+        }
+        let a = begin::agree(o, false, true, theirs, &out, &mut from)?;
         protocol = a.protocol;
+        let record = batch.take().map(|batch| batch.start(o, &a)).transpose()?;
         begin::rules(&a, &mut o.rules, true, &out, &mut from)?;
         if o.cvs {
             o.rules.add_cvs(true)?;
@@ -497,23 +636,20 @@ fn pulls(
         if let Some(listing) = &listing {
             begin::tell_names(&a, &begin::names(listing, o.from0, true), begin::named(o), &out);
         }
-        let mut report = Report::new(o, false, true, say.has_log());
-        report.agreed(a.protocol);
-        report.sum_size = a.sum.size();
         let listed = listing.map(|listing| begin::names(&listing, o.from0, false));
-        let asked = Asked::new(o, &names, listed.as_deref());
-        *role = "generator";
-        o.trim();
-        let report = generate::run(o, &a, &out, &mut from, say, Some(report), dest, Some(asked), &stop)?;
-        if let Some(mut report) = report {
-            if report.stats.files.all() == 0 {
-                *role = "Receiver";
-            }
-            report.end(say, o, a.protocol);
-        }
-        Ok(())
+        // A daemon's list begins in the module, whose name is only in the path.
+        let inside = |path: &[u8]| path.iter().position(|b| *b == b'/').map_or(Vec::new(), |at| path[at + 1..].to_vec());
+        let names: Vec<_> = match place.path.split(|b| *b == b'/').next() {
+            Some(module) if place.daemon && o.old_args > 0 => names.iter().flat_map(|path| daemon::apart(path, module)).map(inside).collect(),
+            _ if place.daemon => names.iter().map(|path| inside(path)).collect(),
+            _ => names,
+        };
+        let asked = Asked::new(o, &names, listed.as_deref(), !place.daemon);
+        from.record = record;
+        take(o, &a, &out, &mut from, say, dest, Some(asked), &stop, role)?;
+        from.record.take().map_or(Ok(()), Record::end)
     })();
     let result = close_client(result, &out, &mut from, protocol, code);
     drop(from);
-    wait(child, result, code)
+    wait(child.or_else(|| way.and_then(|way| way.child)), result, code)
 }

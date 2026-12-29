@@ -179,6 +179,13 @@ pub fn command(
             (allow network-outbound (remote udp "localhost:*"))"#,
         );
     }
+    if program == "rsync" && case.argv.iter().any(|arg| arg.to_string_lossy().starts_with("--address")) {
+        // --address binds the socket ahead of the connection. Nothing listens at the port of daemon-refused.
+        profile.push_str(
+            r#"(allow network-bind (local tcp "*:*"))
+            (allow network-outbound (remote ip "localhost:29380"))"#,
+        );
+    }
     if let Some(port) = crate::peer::port(program, &case.id) {
         // The sandbox accepts only its reserved loopback selector or a wildcard.
         profile.push_str(&format!(

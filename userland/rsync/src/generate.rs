@@ -110,6 +110,8 @@ pub struct Generator<'a> {
     ended: Option<Result<(), Quit>>,
     dones: usize,
     told: usize,
+    /// The reader waits until all that it has told is looked at. It goes on when this is dropped.
+    meets: Vec<std::sync::mpsc::Sender<()>>,
     folders: BTreeMap<usize, Folder>,
     links: HashMap<(i64, i64), Group>,
     /// The index of each member's group.
@@ -186,7 +188,9 @@ pub fn run(
             stop.set();
         }
         let read = reader.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic));
-        if deaf { read.and(result) } else { result }
+        // The same if the reader has ended the run, and this side only saw that it did.
+        let led = result.as_ref().is_err_and(|quit| quit.told);
+        if deaf || led { read.and(result) } else { result }
     });
     result.map(|()| report.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner))
 }
@@ -204,6 +208,7 @@ fn generate<'a>(
             _ => stop.check()?,
         }
     };
+    // Whoever waits to meet this side goes on when the event is dropped, for nothing was asked for yet.
     let first = loop {
         match next()? {
             Event::List(files) => break files,
@@ -223,7 +228,7 @@ fn generate<'a>(
     while one && parts && first.items[0].is_folder() {
         let event = next()?;
         one = !matches!(&event, Event::List(files) if !files.items.is_empty());
-        let ends = matches!(event, Event::NoMore | Event::End(_));
+        let ends = matches!(event, Event::NoMore | Event::End(_) | Event::Meet(_));
         early.push(event);
         if ends {
             break;
@@ -269,6 +274,7 @@ fn generate<'a>(
         ended: None,
         dones: 0,
         told: 0,
+        meets: Vec::new(),
         folders: BTreeMap::new(),
         links: HashMap::new(),
         again: Vec::new(),
@@ -407,6 +413,10 @@ impl Generator<'_> {
             self.delete_all()?;
         }
         loop {
+            // The lists that a batch has ahead of the first file were there when somebody else chose the names to ask for.
+            while self.o.read_batch.is_some() && self.meets.is_empty() && !self.no_more && self.ended.is_none() {
+                self.wait()?;
+            }
             while let Some(files) = self.fresh.pop_front() {
                 self.list(files)?;
             }
@@ -426,7 +436,7 @@ impl Generator<'_> {
             let again = std::mem::take(&mut self.again);
             let lost = std::mem::take(&mut self.asked);
             for index in lost.into_iter().filter(|index| !again.contains(index)) {
-                self.arrived(index, false, false)?;
+                self.never_came(index)?;
             }
             for index in again {
                 self.ask_again(index)?;
@@ -436,7 +446,7 @@ impl Generator<'_> {
                 self.done();
                 self.until(before + 1)?;
                 for index in std::mem::take(&mut self.asked) {
-                    self.arrived(index, false, false)?;
+                    self.never_came(index)?;
                 }
                 if self.asked.is_empty() {
                     break;
@@ -497,6 +507,7 @@ impl Generator<'_> {
         if !self.o.server {
             self.say.flush();
         }
+        self.meets.clear();
         match self.events.recv_timeout(STEP) {
             Ok(event) => self.event(event)?,
             Err(RecvTimeoutError::Timeout) => {
@@ -533,6 +544,7 @@ impl Generator<'_> {
             Event::Again(index) if self.a.protocol < 30 => self.again.push(index),
             Event::Again(index) => self.ask_again(index)?,
             Event::Done => self.dones += 1,
+            Event::Meet(answer) => self.meets.push(answer),
             Event::Many(events) => {
                 for event in events {
                     self.event(event)?;
@@ -722,10 +734,10 @@ impl Generator<'_> {
             self.show(name, file, extra, flags, linked);
             return Ok(());
         }
-        let wants = flags & item::XATTR != 0 && o.xattrs > 0 && !o.dry && (linked.is_none() || a.has(can::LINK_XATTRS));
+        let wants = flags & item::XATTR != 0 && o.xattrs > 0 && o.says_all() && (linked.is_none() || a.has(can::LINK_XATTRS));
         let lacks = if wants && linked.is_none() { self.place.lacks(Some(path), extra) } else { Vec::new() };
         // The receiver sets them when they are there.
-        let owes = !lacks.is_empty();
+        let owes = !lacks.is_empty() && !o.dry;
         let wanted = self.place.wanted_values(lacks, extra);
         if owes && !file.is_folder() {
             self.owed.insert(index, Vec::new());
@@ -1385,11 +1397,11 @@ impl Generator<'_> {
         if o.append > 0 && !again && own.is_some_and(|own| own.size >= file.size) {
             return Ok(());
         }
-        if o.backup && o.inplace && own.is_some() && !o.dry && !again && !self.place.copy_backup(&here) {
+        if o.backup && o.inplace && own.is_some() && !o.dry && !again && o.read_batch.is_none() && !self.place.copy_backup(&here) {
             // Without a backup nothing is written over.
             return Ok(());
         }
-        let old = if o.dry { None } else { self.old(&here, file, own, found, again) };
+        let old = if o.says_all() { self.old(&here, file, own, found, again) } else { None };
         if o.fuzzy > 0 && own.is_some() && !o.delay {
             let (dir, base) = Tree::split(&here);
             if self.changing.0 != dir {
@@ -1439,7 +1451,7 @@ impl Generator<'_> {
             }
         }
         let bare = similar.is_some() && !a.has(can::LINK_XATTRS);
-        let wanted = match flags & item::XATTR != 0 && !o.dry && !bare {
+        let wanted = match flags & item::XATTR != 0 && o.says_all() && !bare {
             true => {
                 let lacks = self.place.lacks(like.map(|(path, _)| &path[..]), extra);
                 Some(self.place.wanted_values(lacks, extra))
@@ -1477,6 +1489,9 @@ impl Generator<'_> {
             }
         });
         if o.dry {
+            if o.only_batch {
+                self.tell_sums(old, head, again)?;
+            }
             return if std::mem::take(&mut self.first) { self.out.flush() } else { Ok(()) };
         }
         if let Some(work) = self.lists.iter_mut().find(|work| (work.files.start..work.files.end()).contains(&index)) {
@@ -1500,7 +1515,9 @@ impl Generator<'_> {
     fn tell_sums(&mut self, old: Option<Old>, head: Head, again: bool) -> Result<(), Quit> {
         self.out.put(|w| head.write(w));
         let block = head.block;
-        let Some(old) = old.filter(|_| head.count > 0 && (self.o.append == 0 || again)) else { return Ok(()) };
+        // A batch does not listen.
+        let compares = head.count > 0 && (self.o.append == 0 || again) && self.o.read_batch.is_none();
+        let Some(old) = old.filter(|_| compares) else { return Ok(()) };
         let mut left = old.size;
         let mut bytes = vec![0; (block * (1_usize << 18).div_ceil(block)).min(old.size.next_multiple_of(block as u64) as usize)];
         while left > 0 {
@@ -1542,7 +1559,9 @@ impl Generator<'_> {
         }
         if own.is_some() {
             if o.backup && o.inplace {
-                let name = self.place.backup_name(here);
+                // Where no backup was made now, the file is what it will be. One that is there is an older one.
+                let made = !o.dry && o.read_batch.is_none();
+                let name = if made { self.place.backup_name(here) } else { here.to_vec() };
                 if let Some(old) = open(&mut self.place, &name, Some(BACKUP)) {
                     return Some(old);
                 }
@@ -1803,6 +1822,13 @@ impl Generator<'_> {
             return self.group_done(link, index, &files.name(file));
         }
         self.go_on(link)
+    }
+    /// The sender has passed over a file. Below 30 a daemon says so only in a text, or in its own log.
+    fn never_came(&mut self, index: i32) -> Result<(), Quit> {
+        if self.o.by_daemon {
+            self.say.failed.store(1, Relaxed);
+        }
+        self.arrived(index, false, false)
     }
     /// Nothing comes for the name that the others waited for, so another one is asked for.
     fn go_on(&mut self, link: (i64, i64)) -> Result<(), Quit> {

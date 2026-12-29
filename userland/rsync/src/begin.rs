@@ -110,13 +110,9 @@ fn offer(variable: &str, all: &str, server: bool) -> String {
     if names.is_empty() { "INVALID".into() } else { names.join(" ") }
 }
 
-/// Agree on all that the conversation needs. O are this side's options.
-pub fn agree(o: &Options, server: bool, pull: bool, out: &Out, from: &mut In) -> Result<Agreed> {
-    let mine = o.protocol.unwrap_or(NEWEST);
-    out.put(|w| w.int(mine));
-    let other = from.get(|r| r.int())?;
-    let shared = mine.min(other);
-    if !(20..=40).contains(&other) {
+/// Whether this side can speak to one with the version THEIRS, in the version SHARED.
+pub fn check_version(theirs: i32, shared: i32) -> Result<()> {
+    if !(20..=40).contains(&theirs) {
         let text = "protocol version mismatch -- is your shell clean?\n(see the rsync manpage for an explanation)";
         return Err(Quit::saying(2, "compat.c(625)", text));
     }
@@ -124,7 +120,43 @@ pub fn agree(o: &Options, server: bool, pull: bool, out: &Out, from: &mut In) ->
         let text = format!("The other rsync speaks protocol {shared}, and this one needs {OLDEST} or later.");
         return Err(Quit::saying(2, "compat.c(635)", text));
     }
-    let options = wire(o, pull);
+    Ok(())
+}
+/// What is agreed on if nothing more is said.
+pub fn plain(o: &Options, protocol: i32, pull: bool) -> Agreed {
+    let sum = if protocol >= 30 { Sum::Md5 } else { Sum::OldMd4 };
+    let squeeze = if o.compress > 0 { Squeeze::Zlib } else { Squeeze::None };
+    Agreed { protocol, can: 0, seed: 0, sum, list_sum: sum, seed_last: false, squeeze, options: wire(o, pull) }
+}
+/// What the options say themselves of sums and compressions.
+pub fn choose(o: &Options, a: &mut Agreed) {
+    if let Some(choice) = &o.sum_choice {
+        let (first, second) = choice.split_once(',').unwrap_or((choice, choice));
+        a.sum = Sum::named(first).unwrap_or(a.sum);
+        a.list_sum = Sum::named(second).unwrap_or(a.list_sum);
+    }
+    if let Some(squeeze) = o.compress_choice.as_ref().and_then(|name| Squeeze::named(name)) {
+        a.squeeze = squeeze;
+    }
+    if o.compress_level == Some(0) {
+        a.squeeze = a.squeeze.at_zero();
+    }
+    a.seed_last = o.sum_choice.is_none() && a.can & (can::NAMES | can::SEED_FIRST) == 0;
+}
+
+/// Agree on all that the conversation needs. O are this side's options. THEIRS is the version of a daemon, which has
+/// told it in its greeting.
+pub fn agree(o: &Options, server: bool, pull: bool, theirs: Option<i32>, out: &Out, from: &mut In) -> Result<Agreed> {
+    let mine = o.protocol.unwrap_or(NEWEST);
+    let other = match theirs {
+        Some(theirs) => theirs,
+        None => {
+            out.put(|w| w.int(mine));
+            from.get(|r| r.int())?
+        }
+    };
+    let shared = mine.min(other);
+    check_version(other, shared)?;
     let too_old = |least: i32, name: &str, place: &'static str| {
         let text = format!("{name} requires protocol {least} or higher (negotiated {shared}).");
         Err(Quit::saying(2, place, text))
@@ -145,16 +177,7 @@ pub fn agree(o: &Options, server: bool, pull: bool, out: &Out, from: &mut In) ->
         }
         () => {}
     }
-    let mut a = Agreed {
-        protocol: shared,
-        can: 0,
-        seed: 0,
-        sum: if shared >= 30 { Sum::Md5 } else { Sum::OldMd4 },
-        list_sum: if shared >= 30 { Sum::Md5 } else { Sum::OldMd4 },
-        seed_last: false,
-        squeeze: if o.compress > 0 { Squeeze::Zlib } else { Squeeze::None },
-        options,
-    };
+    let mut a = plain(o, shared, pull);
     if shared >= 30 {
         if server {
             a.can = crate::far::answers(o);
@@ -162,24 +185,17 @@ pub fn agree(o: &Options, server: bool, pull: bool, out: &Out, from: &mut In) ->
         } else {
             a.can = from.get(|r| r.varint())?.cast_unsigned();
             if a.can & can::PARTS != 0 && !crate::far::wants_parts(o, pull) {
-                let text = "rsync: the server sends its list in parts, which it was not asked for";
-                return Err(Quit::saying(2, "compat.c(720)", text));
+                return Err(Quit::usage("Incompatible options specified for inc-recursive connection.", "compat.c(785)"));
             }
         }
     }
     let by_itself = a.sum;
-    if let Some(choice) = &o.sum_choice {
-        let (first, second) = choice.split_once(',').unwrap_or((choice, choice));
-        a.sum = Sum::named(first).unwrap_or(by_itself);
-        a.list_sum = Sum::named(second).unwrap_or(by_itself);
-    }
-    if let Some(squeeze) = o.compress_choice.as_ref().and_then(|name| Squeeze::named(name)) {
-        a.squeeze = squeeze;
-    }
     if a.has(can::NAMES) {
-        let sums = o.sum_choice.is_none().then(|| offer("RSYNC_CHECKSUM_LIST", SUMS, server));
+        // A batch does not say which one was chosen, so it has the one that needs no word.
+        let offer = |variable, all, one: &str| if o.write_batch.is_some() || o.batched { one.to_owned() } else { offer(variable, all, server) };
+        let sums = o.sum_choice.is_none().then(|| offer("RSYNC_CHECKSUM_LIST", SUMS, "md5"));
         let squeezes = (o.compress > 0 && o.compress_choice.is_none())
-            .then(|| offer("RSYNC_COMPRESS_LIST", SQUEEZES, server));
+            .then(|| offer("RSYNC_COMPRESS_LIST", SQUEEZES, "zlib"));
         out.put(|w| [&sums, &squeezes].into_iter().flatten().for_each(|names| w.string(names.as_bytes())));
         let mut common = |mine: &str, what: &str| -> Result<String> {
             let other = from.get(|r| Ok(String::from_utf8_lossy(r.string()?).into_owned()))?;
@@ -203,10 +219,7 @@ pub fn agree(o: &Options, server: bool, pull: bool, out: &Out, from: &mut In) ->
             a.squeeze = Squeeze::named(&common(names, "compress")?).unwrap_or(Squeeze::Zlib);
         }
     }
-    if o.compress_level == Some(0) {
-        a.squeeze = a.squeeze.at_zero();
-    }
-    a.seed_last = o.sum_choice.is_none() && a.can & (can::NAMES | can::SEED_FIRST) == 0;
+    choose(o, &mut a);
     if server {
         // Any number will do, so the low half of the time is enough.
         a.seed = o.seed.filter(|seed| *seed != 0).unwrap_or_else(|| (time::now() & 0x7fff_ffff).try_into().unwrap_or(1));
