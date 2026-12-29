@@ -77,13 +77,18 @@ fn process_of(path: &Path) -> Option<u32> {
 }
 
 fn checked_file(path: &Path, before: &Metadata, private: bool) -> io::Result<File> {
-    // POSIX file mode bits: startup files forbid group/other writes,
-    // private recovery records also forbid other access and hard links.
+    // POSIX file mode bits: startup files forbid writes by others and by a group
+    // that others are in, private recovery records also forbid other access and
+    // hard links.
     let allowed = |m: &Metadata| {
         m.is_file()
             && (m.uid() == bu_sys::user_ids().0 || !private && m.uid() == 0)
             && (!private || m.nlink() == 1)
-            && m.mode() & (if private { 0o077 } else { 0o022 }) == 0
+            && if private {
+                m.mode() & 0o077 == 0
+            } else {
+                bu_sys::tight(m)
+            }
     };
     if !allowed(before) {
         return Err(io::ErrorKind::PermissionDenied.into());

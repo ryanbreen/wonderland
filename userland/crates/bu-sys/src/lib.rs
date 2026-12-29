@@ -131,6 +131,8 @@ mod found;
 pub use found::{Found, Look};
 mod listed;
 pub use listed::{listed_group, listed_owner};
+mod own_group;
+pub use own_group::tight;
 pub use mode::mode_string;
 pub use types::*;
 mod pager;

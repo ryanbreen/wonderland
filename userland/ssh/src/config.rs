@@ -9,7 +9,7 @@ use crate::{
 };
 use bu_ssh::{
     config::{keyword, shown, words},
-    own::{tight, Who},
+    own::Who,
     patterns,
 };
 use std::{
@@ -239,7 +239,7 @@ impl<'a> Reader<'a> {
         if checked {
             let status = file.metadata()?;
             let own = [0, bu_sys::user_ids().0].contains(&status.uid());
-            if !own || !tight(&status) {
+            if !own || !bu_sys::tight(&status) {
                 log(&format!("Bad owner or permissions on {name}"));
                 return Err(Trouble::Over);
             }

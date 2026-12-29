@@ -870,6 +870,26 @@ mod tests {
     }
 
     #[test]
+    fn a_startup_file_that_only_the_users_own_group_can_write_is_read() {
+        use std::os::unix::fs::PermissionsExt;
+        let path = env::temp_dir().join(format!("vi-startup-group-{}", std::process::id()));
+        fs::write(&path, "set ts=3\n").unwrap();
+        for (mode, read) in [(0o644, true), (0o664, true), (0o666, false)] {
+            fs::set_permissions(&path, fs::Permissions::from_mode(mode)).unwrap();
+            // Where others are in the user's group, as in macOS, it is refused.
+            let read = read && bu_sys::tight(&fs::metadata(&path).unwrap());
+            let mut editor = Editor::new(Options {
+                ex: true,
+                ..Default::default()
+            });
+            let done = editor.startup_file(&path, "~/.vimrc", &mut io::sink());
+            assert_eq!(done, Ok(true));
+            assert_eq!((editor.num("tabstop") == 3, editor.wrong.is_empty()), (read, read));
+        }
+        fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
     fn a_line_that_is_not_known_gives_one_warning_and_the_rest_run() {
         let (editor, wrong) = run(b"set ts=3\nfoo bar\nset sw=5\nset zz et\nset ai\n");
         assert_eq!(

@@ -106,6 +106,8 @@ For a client's display, sshd listens at port 6010, or at the next one that is fr
 
 ### authorized\_keys
 
+The file, its folder, and those above have to be the user's or root's, and nobody else may write to them. A group may write to what is the user's when it has the number of the account, and `/etc/group` and `/etc/passwd` name that account alone in it, as after a umask of 002 where each user has a group. Otherwise the keys do not count, and the log says why.
+
 A line of the file is the type of a key, the key, and a comment. Options can stand in front, with commas between them:
 
 - **`command="COMMAND"`**\
