@@ -548,7 +548,7 @@ impl Visual {
     }
 
     /// Where the lines on the screen match the last search, with hlsearch.
-    fn found_on_screen(&self, height: usize, here: Pos) -> Vec<Places> {
+    fn found_on_screen(&self, shown: &[usize], here: Pos) -> Vec<Places> {
         let typing = self.typed_search();
         let all = self.editor.flag("hlsearch");
         if typing.is_none() && (self.unlit || !all) {
@@ -557,7 +557,13 @@ impl Visual {
         let Some(re) = self.editor.search_again(typing.unwrap_or_default()) else {
             return Vec::new();
         };
-        self.places_of(&re, height, |at| all || at == here)
+        self.places_of(&re, shown, |at| all || at == here)
+    }
+
+    /// The lines that can be on the screen. Of a closed fold that is the first one.
+    fn shown(&self) -> Vec<usize> {
+        let end = self.end() + 1;
+        self.lines(self.top, end).take(self.height).collect()
     }
 
     /// Where the lines on the screen match a pattern, as far as the matches that start at
@@ -565,14 +571,15 @@ impl Visual {
     pub(crate) fn places_of(
         &self,
         re: &Pattern,
-        height: usize,
+        shown: &[usize],
         counts: impl Fn(Pos) -> bool,
     ) -> Vec<Places> {
         re.limit(SHOWN);
         let buffer = &self.editor.buffer;
-        let mut found = vec![Vec::new(); height];
+        let mut found = vec![Vec::new(); shown.len()];
         // A match that starts in the line above can begin on the screen with \zs.
-        for row in self.top.saturating_sub(1).max(1)..self.top + height {
+        let above = self.top.checked_sub(1).filter(|&row| row > 0);
+        for row in above.into_iter().chain(shown.iter().copied()) {
             let mut at = 0;
             while let Ok(Some(hit)) = re.find_from(buffer, row, at) {
                 let (from, to) = (hit.from(), hit.to());
@@ -582,10 +589,9 @@ impl Visual {
                 } else {
                     to.col
                 };
-                let shown = from.row.checked_sub(self.top);
-                if let Some(places) = shown.and_then(|at| found.get_mut(at)) {
+                if let Ok(at) = shown.binary_search(&from.row) {
                     if counts(Pos::new(from.row, from.col)) {
-                        places.push((from.col, end));
+                        found[at].push((from.col, end));
                     }
                 }
                 at = end.max(next(line, from.col));
@@ -687,11 +693,7 @@ impl Visual {
 
     pub(crate) fn fill_chars(&self) -> FillChars {
         // The option takes no value that has a mistake.
-        FillChars::parse(self.editor.value("fillchars")).unwrap_or(FillChars {
-            vert: '|',
-            eob: '~',
-            lastline: '@',
-        })
+        FillChars::parse(self.editor.value("fillchars")).unwrap_or_default()
     }
     pub(crate) fn list_chars(&self) -> ListChars {
         ListChars::parse(self.editor.value("listchars")).unwrap_or_default()
@@ -705,14 +707,18 @@ impl Visual {
         let has = |name: &[u8]| display.split(|&b| b == b',').any(|part| part == name);
         let (truncated, last_line) = (has(b"truncate"), has(b"lastline"));
         let numbered = self.editor.numbered();
-        let found = self.found_on_screen(height, here);
+        let shown = self.shown();
+        let found = self.found_on_screen(&shown, here);
         let typing = self.typed_search().is_some();
         let asked = self.editor.question();
         let number = self.number_width();
         // Vim's reference manual, cursorline: a selection can be seen better without it.
         let lined = self.editor.flag("cursorline");
+        let lines = self.editor.value("cursorlineopt");
+        let lined_as = |name: &[u8]| lines.split(|&b| b == b',').any(|part| part == name || part == b"both");
+        let (whole, number_too) = (lined_as(b"line"), lined_as(b"number"));
         let block = self.block();
-        let marked = self.marked_on_screen(height, selecting);
+        let marked = self.marked_on_screen(&shown, selecting);
         let columns = self.columns_behind(here);
         let (nothing, special) = (self.look_of(Part::NonText), self.look_of(Part::SpecialKey));
         let visual = self.look_of(Part::Visual);
@@ -727,9 +733,10 @@ impl Visual {
         let mut end = [0; 4];
         let mut out: Vec<Painted> = Vec::with_capacity(height);
         let mut cursor = (1, 1);
-        let mut row = self.top;
+        let folds = self.fold_width();
+        let mut nth = 0;
         while out.len() < height {
-            if row > self.end() {
+            let Some(&row) = shown.get(nth) else {
                 let look = self.look_of(Part::EndOfBuffer);
                 let sign = fill.eob.encode_utf8(&mut end);
                 // What is behind it goes on to the edge.
@@ -739,7 +746,8 @@ impl Visual {
                 let text = dressed(look, &sign);
                 out.push(Painted { text, cells });
                 continue;
-            }
+            };
+            let hidden = self.editor.closed_fold(row);
             let text = self.line(row);
             let skip = if row == self.top { self.skip } else { 0 };
             let mut room = height - out.len();
@@ -766,7 +774,7 @@ impl Visual {
                         }
                     })
             };
-            let matched = found.get(row - self.top).map_or(&[][..], Vec::as_slice);
+            let matched = found.get(nth).map_or(&[][..], Vec::as_slice);
             let from = if rows.wrap {
                 skip * rows.width
             } else {
@@ -787,7 +795,7 @@ impl Visual {
             let kinds = RefCell::new(self.kinds(row));
             let marks: Vec<_> = marked
                 .iter()
-                .filter_map(|(look, rows)| Some((*look, rows.get(row - self.top)?)))
+                .filter_map(|(look, rows)| Some((*look, rows.get(nth)?)))
                 .filter(|(_, places)| !places.is_empty())
                 .collect();
             let within = |places: &Places, i: usize| {
@@ -827,9 +835,12 @@ impl Visual {
                     selected,
                 }
             };
-            let current = lined && row == here.row;
+            // Measured: a closed fold does not show cursorline.
+            let holds =
+                |pos: Pos| hidden.map_or(row, |(_, last)| last) >= pos.row && row <= pos.row;
+            let current = lined && row == here.row && hidden.is_none();
             let behind = Behind {
-                line: (current && self.anchor.is_none()).then(|| self.look_of(Part::CursorLine)),
+                line: (current && whole && self.anchor.is_none()).then(|| self.look_of(Part::CursorLine)),
                 columns: match current {
                     // Measured: the column of the cursor shows in the other lines.
                     true => columns
@@ -839,17 +850,35 @@ impl Visual {
                         .collect(),
                     false => columns.clone(),
                 },
-                cursor: cursor_at.filter(|_| row == here.row),
+                cursor: cursor_at.filter(|_| row == here.row && hidden.is_none()),
                 block: block.is_some(),
                 special,
                 nothing,
             };
-            let mut painted = render(&rows, list, text, from, room, above - aside, &behind, look);
+            let mut painted = match hidden {
+                None => render(&rows, list, text, from, room, above - aside, &behind, look),
+                Some(lines) => {
+                    let whole = selecting && self.selects_fold(lines);
+                    let columns = match block.filter(|_| whole) {
+                        Some(block) => block.left..block.right.saturating_add(1),
+                        None => 0..if whole { usize::MAX } else { 0 },
+                    };
+                    vec![self.fold_row(&rows, row, &behind, |col| match columns.contains(&col) {
+                        true => visual,
+                        false => Look::NONE,
+                    })]
+                }
+            };
             // What is in front of the text: columns for signs and numbers.
             let mut heads = vec![vec![b' '; signs]; painted.len()];
             if number > 0 {
                 let w = number - 1;
-                let num = match row.abs_diff(self.pos.row) {
+                let away = match relative {
+                    true if holds(self.pos) => 0,
+                    true => self.away(row, self.pos.row),
+                    false => 1,
+                };
+                let num = match away {
                     0 if relative && numbered => format!("{row:<w$} "),
                     distance if relative => format!("{distance:>w$} "),
                     _ => format!("{row:>w$} "),
@@ -863,7 +892,8 @@ impl Visual {
             }
             if signs + number > 0 {
                 let own = self.look_of(match row.cmp(&self.pos.row) {
-                    Ordering::Equal if current => Part::CursorLineNr,
+                    _ if hidden.is_some() => Part::Folded,
+                    Ordering::Equal if current && number_too => Part::CursorLineNr,
                     Ordering::Less if relative => Part::LineNrAbove,
                     Ordering::Greater if relative => Part::LineNrBelow,
                     _ => Part::LineNr,
@@ -887,13 +917,24 @@ impl Visual {
                     painted[0].text = [text, rest].concat();
                 }
             }
+            if folds > 0 {
+                let look = self.look_of(match current {
+                    true => Part::CursorLineFold,
+                    false => Part::FoldColumn,
+                });
+                for line in &mut painted {
+                    let text = self.fold_column(row, folds, &fill);
+                    line.text.splice(0..0, dressed(look, text.as_bytes()));
+                    line.cells += folds;
+                }
+            }
             if let Some(sign) = self.line_sign() {
                 for line in &mut painted {
                     line.text.splice(0..0, dressed(nothing, &[sign]));
                     line.cells += 1;
                 }
             }
-            if row == here.row {
+            if holds(here) {
                 let (down, col) = self.cell(&rows, here);
                 cursor = (out.len() + down + 1, col + 1);
             }
@@ -902,7 +943,10 @@ impl Visual {
             }
             let last = fill.lastline.encode_utf8(&mut end);
             if cut && truncated {
-                out.push(self.marks(last.as_bytes(), 3, 0));
+                let cells = self.width().min(3);
+                let last = last.as_bytes().repeat(cells);
+                let text = dressed(self.look_of(Part::NonText), &last);
+                out.push(Painted { text, cells });
             } else if let Some(last) = out.last_mut().filter(|_| cut) {
                 let lastline = fill.lastline.to_string();
                 let left = self.width().saturating_sub(3);
@@ -913,9 +957,88 @@ impl Visual {
                 last.text.extend(dressed(nothing, more.as_bytes()));
                 last.cells = self.width();
             }
-            row += 1;
+            nth += 1;
         }
         (out, cursor)
+    }
+
+    /// Whether some of the lines of a closed fold are selected.
+    fn selects_fold(&self, (first, last): (usize, usize)) -> bool {
+        self.anchor.is_some_and(|(anchor, _)| {
+            let (from, to) = (anchor.min(self.pos), anchor.max(self.pos));
+            from.row <= last && first <= to.row
+        })
+    }
+
+    /// How many rows two lines are away from each other, where a closed fold is one.
+    fn away(&self, row: usize, other: usize) -> usize {
+        match self.editor.has_folds() {
+            false => row.abs_diff(other),
+            true => {
+                let (low, high) = (row.min(other), self.editor.fold_start(row.max(other)));
+                self.lines(low, high).count()
+            }
+        }
+    }
+
+    /// Work out what the closed folds on the screen show.
+    pub(crate) fn tell_folds(&mut self) {
+        self.fold_texts.clear();
+        self.editor.update_folds();
+        if self.editor.has_folds() {
+            for row in self.shown() {
+                if self.editor.closed_fold(row).is_some() {
+                    let text = self.editor.fold_text(row);
+                    self.fold_texts.push((row, text));
+                }
+            }
+        }
+    }
+
+    /// The row of a closed fold.
+    fn fold_row(
+        &self,
+        rows: &Rows,
+        row: usize,
+        behind: &Behind,
+        selected: impl Fn(usize) -> Look,
+    ) -> Painted {
+        let known = self.fold_texts.iter().find(|(first, _)| *first == row);
+        let mut text = known.map_or(Vec::new(), |(_, text)| text.clone());
+        let fill = self.fill_chars().fold.to_string();
+        let blank = rows.width.saturating_sub(PLAIN.width(&text));
+        text.extend(fill.repeat(blank).as_bytes());
+        let folded = self.look_of(Part::Folded);
+        let looks = |_, col, _| Layers {
+            text: folded,
+            over: Look::NONE,
+            selected: selected(col),
+        };
+        let plain = Rows::plain(rows.width);
+        let mut painted = render(&plain, None, &text, 0, 1, 0, behind, looks);
+        painted.pop().unwrap_or_default()
+    }
+
+    /// What the columns for the folds show for a row of a line.
+    pub(crate) fn fold_column(&self, row: usize, width: usize, fill: &FillChars) -> String {
+        let folds = self.editor.folds_at(row);
+        // Measured: the last column stays empty when there are more, but for a closed fold.
+        let ends = folds.last().is_some_and(|fold| fold.2);
+        let room = width.saturating_sub(usize::from(!ends)).max(1);
+        let skip = folds.len().saturating_sub(room);
+        let mut text = String::new();
+        for (at, &(first, _, closed)) in folds.iter().enumerate().skip(skip) {
+            text.push(match () {
+                () if closed => fill.foldclose,
+                () if first == row => fill.foldopen,
+                () if skip == 0 => fill.foldsep,
+                () if at < 9 => char::from(b'1' + at as u8),
+                () => '>',
+            });
+        }
+        let blank = width - folds.len().min(room);
+        text.extend(std::iter::repeat_n(' ', blank));
+        text
     }
 
     /// Where the cursor is on the screen, from the row where its line starts.
@@ -935,6 +1058,9 @@ impl Visual {
     /// Where the cursor is in its line: at the end of a tab, and at the start of any other
     /// character. With list that is the start of a tab too.
     pub(crate) fn cursor_column(&self, rows: &Rows, here: Pos) -> usize {
+        if self.editor.closed_fold(here.row).is_some() {
+            return 0;
+        }
         let line = self.line(here.row);
         match self.inserting || self.ahead || self.editor.flag("list") {
             true => rows.place(line, here.col).start,
@@ -944,6 +1070,10 @@ impl Visual {
 
     /// The column where a motion up or down starts.
     pub(crate) fn goal_here(&self, rows: &Rows) -> usize {
+        if self.settled_at == Some(self.pos) && self.editor.closed_fold(self.pos.row).is_some() {
+            // Measured: once the screen shows the cursor at the start of the fold, it is there.
+            return 0;
+        }
         let line = self.line(self.pos.row);
         match self.ahead {
             true => rows.place(line, self.pos.col).start,
@@ -953,11 +1083,13 @@ impl Visual {
 
     /// Rows that show that a line does not fit.
     fn marks(&self, mark: &[u8], count: usize, indent: usize) -> Painted {
-        let count = count.min(self.width() - indent);
+        let folds = self.fold_width();
+        let count = count.min(self.width() - folds - indent);
+        let column = dressed(self.look_of(Part::FoldColumn), &vec![b' '; folds]);
         let marks = dressed(self.look_of(Part::NonText), &mark.repeat(count));
         Painted {
-            text: [vec![b' '; indent], marks].concat(),
-            cells: indent + count,
+            text: [column, vec![b' '; indent], marks].concat(),
+            cells: folds + indent + count,
         }
     }
 
@@ -1067,6 +1199,9 @@ impl Visual {
         self.editor.set_screen(rows);
         self.editor.cols = Some(cols);
         self.arrange();
+        if self.settled_at.is_none() {
+            self.settle_folds();
+        }
         // While a search is typed, the screen shows where it goes.
         let shown = self.preview();
         if shown.is_some() {
@@ -1240,6 +1375,12 @@ impl Visual {
         let known = NAMED.iter().any(|name| term.starts_with(name.as_bytes()));
         if !self.editor.flag("title") || !known {
             return None;
+        }
+        // Measured: it has 85 of 100 columns, which titlelen says in Vim.
+        let columns = self.screen.1 * 85 / 100;
+        let own = self.formatted("titlestring", columns, self.pos, &self.ruler(self.pos));
+        if let Some(own) = own {
+            return Some(bu_lines::without_controls(&own.text));
         }
         let name = self.editor.current_name();
         let mut title = match name {
@@ -1475,6 +1616,7 @@ impl Visual {
         }
         let line = self.line(here.row);
         let column = 1 + match self.inserting || self.ahead {
+            _ if self.editor.closed_fold(here.row).is_some() => 0,
             true => rows.place(line, here.col).start,
             false => rows.column(line, here.col),
         };
@@ -1483,7 +1625,7 @@ impl Visual {
             true => format!("{row},{byte}"),
             false => format!("{row},{byte}-{column}"),
         };
-        let (above, below) = (self.top - 1, self.end() - self.bottom());
+        let (above, below) = (self.top - 1, self.end() - self.last_shown());
         let progress = match (above, below) {
             (0, 0) => "All".into(),
             (0, _) => "Top".into(),

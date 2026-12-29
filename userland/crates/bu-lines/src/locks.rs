@@ -170,6 +170,8 @@ impl More {
             | More::Redirect
             | More::Scripted
             | More::Events(Events::Do) => Parts,
+            More::Fold | More::DoInFolds { .. } => Parts,
+            More::TurnFolds { .. } => Cursor,
             More::Normal => Keys,
             More::Sort
             | More::Align(_)

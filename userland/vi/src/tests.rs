@@ -72,6 +72,12 @@ fn filter_preserves_bytes_and_undo() {
 }
 
 #[test]
+fn a_program_that_formats_lines_does_so_again_with_dot() {
+    let vi = edit(b"one\ntwo\nthree\nfour", b":set fp=tr\\ a-z\\ A-Z\rgqjj.");
+    assert_eq!(vi.editor.buffer.bytes(), b"ONE\nTWO\nTHREE\nFOUR\n");
+}
+
+#[test]
 fn failed_filter_is_atomic() {
     let vi = edit(b"keep", b":%!printf partial; exit 1\r");
     assert_eq!(vi.editor.buffer.bytes(), b"keep\n");

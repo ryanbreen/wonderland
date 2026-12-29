@@ -215,7 +215,7 @@ their own right:
 - **`objdump`** disassembles AArch64 code, reads DWARF debugging data, and can print the
   source lines beside the instructions.
 - **`vi`** follows Vim's commands, with text objects, registers, macros, visual blocks, and
-  recovery of edits that were never saved. It has windows, tab pages, and undo branches,
+  recovery of edits that were never saved. It has folds, windows, tab pages, and undo branches,
   completes words, lines, and file names, indents C code, jumps to files, declarations, and
   tags, and types digraphs. It keeps the line ends of files from Windows, asks before it
   opens a file that another `vi` has open, or writes over one that another program has
@@ -377,7 +377,7 @@ either, it isn't here.
 |---|---|
 | **Shells, editors, and documents** | |
 | [`bash`](docs/commands/bash.md) | `enable -f`, which loads a built-in from a file. |
-| [`vi`](docs/commands/vi.md) | Folds, plug-ins, and `:help`. |
+| [`vi`](docs/commands/vi.md) | Plug-ins, Select mode, and `:help`. |
 | [`nano`](docs/commands/nano.md) | Colors for the bars and linters. |
 | [`less`](docs/commands/less.md) | The keys that open links. |
 | [`man`](docs/commands/man.md), [`nroff`](docs/commands/nroff.md) | Equations, pictures, and graphs. Output for a printer, or as HTML. |
@@ -678,12 +678,12 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 16,628 cases. bcapture records the 15,324 marked
+The suites' manifests hold 16,649 cases. bcapture records the 15,345 marked
 `"source":"gnu"`, and the 1,304 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 15,972 rows, for 599 commands: 15,830 name a pinned reference
+ORACLE files hold 15,993 rows, for 599 commands: 15,851 name a pinned reference
 program (563 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 692 of 16,628
+no reference (`none`): Breenix-only cases with no reference golden. 692 of 16,649
 cases have no ORACLE row (692 of the 1,304 marked `manual`).
 <!-- goldens: end -->
 

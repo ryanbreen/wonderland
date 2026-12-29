@@ -26,6 +26,7 @@ mod file;
 mod files;
 mod find;
 mod folders;
+mod folds;
 mod format;
 mod functions;
 mod here;
@@ -302,6 +303,12 @@ pub struct Editor {
     /// The colors of code and of the screen, and what :match marks in this window.
     pub colors: colors::Colors,
     pub matches: Vec<colors::Match>,
+    /// The row that an expression is asked about for its folds, and how wide the text of the
+    /// window is.
+    folding: Option<usize>,
+    /// How many times folds could have changed.
+    folds_changed: usize,
+    pub text_width: Option<usize>,
     recovery: recovery::Recovery,
     maps: maps::Maps,
     events: events::Registry,
@@ -703,6 +710,8 @@ impl Editor {
             prompt: options.prompt.is_some(),
             number: 1,
             last_number: 1,
+            // The first window, as win_getid() numbers them.
+            window_id: 1000,
             options,
             ..Default::default()
         };

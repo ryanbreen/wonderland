@@ -201,6 +201,22 @@ fn a_file_that_was_not_known_before_has_its_modeline() {
 }
 
 #[test]
+fn a_modeline_runs_no_expression() {
+    with_file("expression", b"one\n", |e, dir| {
+        run(e, "set modeline").unwrap();
+        for option in ["fde=1", "foldtext=1", "stl=x", "indentexpr="] {
+            fs::write(dir.join("b"), format!("# vim: {option} fdm=marker\n")).unwrap();
+            // The rest of the line does not count either.
+            run(e, format!("e {}", dir.join("b").display())).unwrap();
+            let values = ["foldmethod", "foldexpr", "foldtext", "statusline", "indentexpr"];
+            let values = values.map(|name| e.value(name).to_vec());
+            let default: [&[u8]; 5] = [b"manual", b"0", b"foldtext()", b"", b""];
+            assert_eq!(values, default, "{option}");
+        }
+    });
+}
+
+#[test]
 fn a_modeline_cannot_ask_for_more_colors_than_the_user() {
     with_file("columns", b"one\n", |e, dir| {
         run(e, "set modeline synmaxcol=200").unwrap();
@@ -1444,7 +1460,6 @@ fn an_option_that_is_not_here_is_refused_by_a_plain_message() {
     });
     for (line, message) in [
         ("set nosuch", "E518: Unknown option: nosuch"),
-        ("set foldenable", "Folds are not here"),
         (
             "set background=gray",
             "E474: Invalid argument: background=gray",

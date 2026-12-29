@@ -45,7 +45,10 @@ pub(super) struct Page {
 }
 
 impl Page {
-    pub(super) fn files(&self) -> impl Iterator<Item = usize> + '_ {
+    pub(super) fn has(&self, id: usize) -> bool {
+        self.windows.contains_key(&id)
+    }
+    pub fn files(&self) -> impl Iterator<Item = usize> + '_ {
         self.windows.values().map(|window| window.file)
     }
 }

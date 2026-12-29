@@ -259,14 +259,15 @@ impl Editor {
     }
 
     pub(crate) fn address(&mut self, s: &mut &[u8]) -> Result<Option<usize>> {
-        match self.any_address(s)? {
+        match self.any_address(s, false)? {
             Some(n) if n > self.buffer.rows() => Err(ADDRESS),
             address => Ok(address),
         }
     }
 
-    /// The same, where the line does not have to be there.
-    fn any_address(&mut self, s: &mut &[u8]) -> Result<Option<usize>> {
+    /// The same, where the line does not have to be there. What is added to an address after
+    /// another one counts from the end of a closed fold.
+    fn any_address(&mut self, s: &mut &[u8], after: bool) -> Result<Option<usize>> {
         *s = after_blanks(s);
         let len = self.buffer.rows();
         let mut n = match s.first() {
@@ -313,6 +314,7 @@ impl Editor {
             Some(b'+' | b'-' | b'^') => self.buffer.dot,
             _ => return Ok(None),
         };
+        let mut whole = after;
         loop {
             *s = after_blanks(s);
             let add = match s.first() {
@@ -327,6 +329,9 @@ impl Editor {
                 Some(b'0'..=b'9') => true,
                 _ => break,
             };
+            if std::mem::take(&mut whole) {
+                n = self.fold_end(n);
+            }
             // In ed a sign with a blank after it is one line, and a number after that adds to it.
             if self.options.ex {
                 *s = after_blanks(s);
@@ -463,11 +468,11 @@ impl Editor {
             return Ok(Some((1, len)));
         }
         // Measured: ex sees that a range is backwards before it sees that a line is not there.
-        let address = |editor: &mut Self, s: &mut &[u8]| match ex {
-            true => editor.any_address(s),
+        let address = |editor: &mut Self, s: &mut &[u8], after| match ex {
+            true => editor.any_address(s, after),
             false => editor.address(s),
         };
-        let mut last = address(self, s)?;
+        let mut last = address(self, s, false)?;
         let mut first = last;
         // In ed % is another spelling of a comma.
         while matches!(s.first(), Some(b',' | b';')) || !ex && s.first() == Some(&b'%') {
@@ -488,7 +493,7 @@ impl Editor {
             } else {
                 last.unwrap_or(len)
             };
-            last = Some(address(self, s)?.unwrap_or(default_end));
+            last = Some(address(self, s, true)?.unwrap_or(default_end));
         }
         // Measured: ed's commands of one address take the last one, wherever the first is. The
         // others look at the range themselves.

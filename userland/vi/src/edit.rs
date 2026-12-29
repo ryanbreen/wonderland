@@ -49,6 +49,8 @@ pub(crate) const LAST: u8 = 1;
 pub(crate) const LEAVE: u8 = 28;
 /// The most that a command which goes to a line or a column in one step takes.
 const FARTHEST: usize = 999_999_999;
+/// The keys after z that are about folds.
+const FOLDING: &[u8] = b"aAcCdDEfFijkmMnNoOrRvxX";
 /// The register whose text is what an expression gives, and the sign of its line.
 pub(crate) const EXPRESSION: u8 = b'=';
 /// A key that has no meaning here.
@@ -120,6 +122,7 @@ pub(crate) struct Look {
     pub(crate) first: Option<u64>,
     /// How many lines are after the last one on the screen, and the rows down to it.
     pub(crate) after: usize,
+    pub(crate) folds: usize,
     pub(crate) rows: usize,
     pub(crate) end: usize,
 }
@@ -146,7 +149,15 @@ pub struct Visual {
     /// The top line and the cursor's after a command that scrolled, which scrolloff leaves.
     pub(crate) scrolled: Option<(usize, usize)>,
     /// What the top line was settled for, which a second look does not settle again.
-    pub(crate) settled: Option<[usize; 7]>,
+    pub(crate) settled: Option<[usize; 8]>,
+    /// The command that was typed last, if no operator waited for it.
+    pub(crate) ran: Option<&'static [u8]>,
+    /// The line that it has to leave to open folds.
+    pub(crate) ran_in: usize,
+    /// Where the cursor was when the screen was drawn last.
+    pub(crate) settled_at: Option<Pos>,
+    /// What the closed folds on the screen show, each with its first line.
+    pub(crate) fold_texts: Vec<(usize, Vec<u8>)>,
     /// How the lines are laid out.
     pub(crate) lines_laid: RefCell<Option<LaidOut>>,
     /// How many rows the line that was measured last has.
@@ -251,6 +262,11 @@ pub struct Visual {
     /// What selection a text was put over last.
     pub(crate) replaced: Option<Replaced>,
     pub(crate) expansion: usize,
+    /// Lines went away before the cursor, which goes to the start of a closed fold.
+    pub(crate) landed: bool,
+    /// The first line that this window has by scrollbind. That can be one that its text does not
+    /// have, where the others have more lines.
+    pub(crate) bound: Option<isize>,
     /// Whether the last commands for a change of the mode were those of InsertEnter.
     pub(crate) fired: bool,
     /// Where the search that is being typed starts, after Ctrl-G or Ctrl-T.
@@ -269,7 +285,7 @@ pub struct Visual {
     pub(crate) expression: Vec<u8>,
     pub(crate) outer: Option<(u8, Vec<u8>, usize)>,
     /// What the options with formats make for the window that is drawn now.
-    pub(crate) formats: [Vec<bu_lines::status::Item>; 3],
+    pub(crate) formats: [Vec<bu_lines::status::Item>; 4],
     /// The mode while the windows are drawn, whichever of them is current then.
     pub(crate) drawing: Option<&'static str>,
     /// How a v, a V, or a Ctrl-V after an operator changes what it takes.
@@ -331,6 +347,38 @@ pub struct Visual {
 enum Awaited {
     Pair(Pair),
     Quote(Quote),
+}
+
+/// What the option foldopen calls a command.
+fn reason(keys: Keys) -> &'static [u8] {
+    match keys {
+        (0, b'h' | b'l' | b' ' | 8 | b'w' | b'W' | b'b' | b'B' | b'e' | b'E')
+        | (0, b'0' | b'^' | b'$' | b'f' | b'F' | b't' | b'T' | b';' | b',') => b"hor",
+        (0, b'(' | b')' | b'{' | b'}') => b"block",
+        (b'[' | b']', b'\'' | b'`') => b"mark",
+        (b'[' | b']', b's' | b'S') => b"search",
+        (b'[' | b']', _) => b"block",
+        (0, b'%') => b"percent",
+        (0, b'G') | (b'g', b'g' | b'o') => b"jump",
+        (0, b'\'' | b'`' | 9 | 15) | (b'g', b';' | b',') => b"mark",
+        (0, b'n' | b'N' | b'*' | b'#' | b'/' | b'?')
+        | (b'g', b'*' | b'#' | b'd' | b'D' | b'n' | b'N') => b"search",
+        (0, b'u' | 18) | (b'g', b'-' | b'+') => b"undo",
+        (0, 29 | 20) | (b'g', 29) => b"tag",
+        _ => b"other",
+    }
+}
+
+/// The same for a command line, by the start of its name.
+fn line_reason(word: &[u8]) -> &'static [u8] {
+    const TAGS: [&str; 9] = [
+        "tag", "tjump", "tselect", "tnext", "tprevious", "tNext", "trewind", "tfirst", "tlast",
+    ];
+    let is = |name: &&str| word.len() > 1 && name.as_bytes().starts_with(word);
+    match TAGS.iter().any(|name| is(&name)) || is(&"pop") {
+        true => b"tag",
+        false => b"other",
+    }
 }
 
 impl Visual {
@@ -406,9 +454,9 @@ impl Visual {
             return false;
         };
         let known: &[u8] = match before {
-            Key::Byte(b'z') => b"aAcCdDEfFgGimMnNojkOrRuvwWxX=",
+            Key::Byte(b'z') => b"gGuwW=",
             Key::Byte(b'g') => b"\x08@hHQRx",
-            Key::Byte(b'[' | b']') => b"\x04\t\"*#/dDiIrsSz",
+            Key::Byte(b'[' | b']') => b"\x04\t\"*#/dDiIrsS",
             Key::Byte(WINDOW) => b"\t\x04\x06\x09\x0c\x1a}dDfFgiIPz",
             Key::Byte(b'q') => b":/?",
             _ => b"\x07\x1cK",
@@ -430,15 +478,18 @@ impl Visual {
         };
         // Vim rings for a key that does nothing, and says why a command failed.
         let quiet = SILENT.contains(&error);
-        if !quiet && self.expansion > 0 && self.editor.throw(error) {
+        // Measured: that nothing is left to undo is no failure.
+        let told = matches!(error, "Nothing to undo" | "Nothing to redo");
+        if !quiet && !told && self.expansion > 0 && self.editor.throw(error) {
             return;
         }
         self.alert =
             (quiet || self.editor.flag("errorbells")) && self.editor.value("belloff").is_empty();
-        let mut explained = self.editor.explain(error);
-        if !quiet {
-            self.editor.keep_message(&explained);
+        if quiet {
+            return;
         }
+        let mut explained = self.editor.explain(error);
+        self.editor.keep_message(&explained);
         if error == NOT_HERE {
             let mut keys = Vec::new();
             for key in &self.keys {
@@ -452,24 +503,22 @@ impl Visual {
                 }
             }
         }
-        if !quiet {
-            self.say(if self.editor.flag("terse") {
-                b"?".to_vec()
-            } else {
-                explained
-            });
-            self.cut = Cut::Never;
-            self.noted = true;
-            let line = self.message.clone();
-            if error == bu_lines::SAID {
-                self.editor.echoed = (line.clone(), vec![(0, b"ErrorMsg".to_vec())]);
-            }
-            if let (UNWRITABLE, Some(name)) = (error, line.strip_suffix(CANNOT_OPEN)) {
-                // Measured: the name of the file is there first, as for a file that is saved.
-                self.message = [name, b"\n", &line].concat();
-            }
-            self.editor.messages.push(line);
+        self.say(if self.editor.flag("terse") {
+            b"?".to_vec()
+        } else {
+            explained
+        });
+        self.cut = Cut::Never;
+        self.noted = true;
+        let line = self.message.clone();
+        if error == bu_lines::SAID {
+            self.editor.echoed = (line.clone(), vec![(0, b"ErrorMsg".to_vec())]);
         }
+        if let (UNWRITABLE, Some(name)) = (error, line.strip_suffix(CANNOT_OPEN)) {
+            // Measured: the name of the file is there first, as for a file that is saved.
+            self.message = [name, b"\n", &line].concat();
+        }
+        self.editor.messages.push(line);
     }
 
     /// End the command, and the keys that come after it.
@@ -581,9 +630,15 @@ impl Visual {
             self.keys.clear();
         }
         self.keys.push(key.clone());
-        let text = self.editor.buffer.revision();
+        self.editor.update_folds();
+        let text = (self.editor.buffer.revision(), self.editor.folds_version());
+        let (inserting, home) = (self.inserting, key == Key::Home);
+        self.ran = None;
         let result = self.assemble(key, out);
-        if self.editor.buffer.revision() != text {
+        self.editor.update_folds();
+        // Measured: Home opens none.
+        self.open_folds(inserting, result.is_ok() && !home);
+        if (self.editor.buffer.revision(), self.editor.folds_version()) != text {
             // Measured: after a scroll, scrolloff counts again once the text changes.
             self.scrolled = None;
         }
@@ -621,14 +676,92 @@ impl Visual {
         }
     }
 
-    /// Close the undo group, and keep the keys that made it for dot.
-    pub(crate) fn remember_change(&mut self) {
-        let finished = self.close_change() | std::mem::take(&mut self.insertion.parted);
-        if finished && !self.keys.is_empty() && !self.repeating {
+    /// Remember the command that was typed, for foldopen.
+    fn note_command(&mut self, op: Option<u8>, keys: Keys) {
+        if self.expansion == 0 {
+            self.ran = op.is_none().then(|| reason(keys));
+            // Measured: these open nothing in the line that they start in.
+            let stays = matches!(keys, (0, b'%') | (b'[' | b']', b'\'' | b'`'));
+            self.ran_in = if stays { self.pos.row } else { 0 };
+        }
+    }
+
+    /// Open the folds at the cursor as far as the option foldopen says so for what was typed,
+    /// and close others as foldclose does.
+    fn open_folds(&mut self, was_inserting: bool, moved: bool) {
+        if !self.editor.has_folds() {
+            return;
+        }
+        if self.inserting {
+            return self.editor.show_line(self.pos.row);
+        }
+        if self.expansion > 0 {
+            // Vim's reference manual, foldopen: not for the keys of a mapping.
+            return;
+        }
+        let kind = match self.ran {
+            _ if was_inserting => &b"insert"[..],
+            Some(kind) if moved && self.ran_in != self.pos.row => kind,
+            _ => return,
+        };
+        if self.opens_folds(kind) {
+            self.editor.show_line(self.pos.row);
+        }
+    }
+    fn opens_folds(&self, name: &[u8]) -> bool {
+        let mut parts = self.editor.value("foldopen").split(|&b| b == b',');
+        parts.any(|part| part == name)
+    }
+
+    /// What is done to folds before the next key: foldclose closes those without the cursor, and
+    /// a selection takes the whole of a closed fold.
+    pub(crate) fn settle_folds(&mut self) {
+        let landed = std::mem::take(&mut self.landed);
+        self.editor.update_folds();
+        if !self.editor.has_folds() || self.asking.is_some() {
+            return;
+        }
+        if self.editor.value("foldclose") == b"all" {
+            self.editor.close_other_folds(self.pos.row);
+        }
+        if self.opens_folds(b"all") {
+            self.editor.show_line(self.pos.row);
+        }
+        if let Some((anchor, _)) = self.anchor.as_mut().filter(|_| !self.inserting) {
+            let (low, high) = match *anchor <= self.pos {
+                true => (anchor, &mut self.pos),
+                false => (&mut self.pos, anchor),
+            };
+            if let Some((first, _)) = self.editor.closed_fold(low.row) {
+                *low = Pos::new(first, 0);
+            }
+            if let Some((_, last)) = self.editor.closed_fold(high.row) {
+                let line = self.editor.buffer.line(last).unwrap_or_default();
+                *high = Pos::new(last, line.len());
+            }
+        } else if landed {
+            let row = self.editor.fold_start(self.pos.row);
+            if row < self.pos.row {
+                self.pos = Pos::new(row, self.landing(row));
+            }
+        }
+    }
+
+    /// Keep the keys of an operator for dot, whose change a command line has made and closed.
+    pub(crate) fn keep_keys(&mut self) {
+        if !self.keys.is_empty() && !self.repeating {
             self.last = Change {
                 keys: std::mem::take(&mut self.keys),
                 size: self.size.take(),
             };
+        }
+    }
+
+    /// Close the undo group, and keep the keys that made it for dot.
+    pub(crate) fn remember_change(&mut self) {
+        let finished = self.close_change() | std::mem::take(&mut self.insertion.parted);
+        if finished {
+            self.keep_keys();
         }
     }
 
@@ -712,6 +845,7 @@ impl Visual {
     pub(crate) fn note_count(&mut self) {
         let operator = self.op.map_or(Vec::new(), |(op, _)| match op {
             b'u' | b'U' | b'~' | b'?' | b'q' | b'w' | b'@' => vec![b'g', op],
+            b'f' => vec![b'z', op],
             op => vec![op],
         });
         self.editor.given = (self.count, self.register, operator);
@@ -1087,6 +1221,8 @@ impl Visual {
                 let (op, n) = self.take_count()?;
                 let target = if entered { b"\r" } else { character };
                 self.find = Some((prefix, target.to_vec()));
+                self.note_command(op, (0, prefix));
+                self.goal = None;
                 let (p, shape) = self.find_char(prefix, target, n, false)?;
                 self.apply(op, p, shape, false)
             }
@@ -1109,6 +1245,7 @@ impl Visual {
                 self.trimmed = result.is_ok() && self.op.is_some();
                 result
             }
+            (b'z', _) if self.zsize == 0 && FOLDING.contains(&k) => self.command((prefix, k), out),
             (b'z', _) => {
                 let (_, count) = self.take_count_to(FARTHEST)?;
                 if self.zsize != 0 {
@@ -1195,6 +1332,7 @@ impl Visual {
         let (op, _) = self.take_count()?;
         // After a g the list of jumps stays as it is.
         let (prefix, jumps) = (prefix & 0x7f, prefix & 0x80 == 0);
+        self.note_command(op, (0, prefix));
         let mark = if mark == b'`' { b'\'' } else { mark };
         if let Some((file, place)) = self.editor.far_mark(mark) {
             if op.is_some() || self.anchor.is_some() {
@@ -1355,6 +1493,7 @@ impl Visual {
         }
         let (p, shape) = found?;
         self.operate_after_search(op, p, shape)?;
+        self.note_command(op, (0, kind));
         if op.is_none() {
             self.context(start);
         }
@@ -1466,14 +1605,18 @@ impl Visual {
                 k,
                 2 | 4 | 6 | 21 | b'g' | b'G' | b'H' | b'M' | b'L' | b'%' | b'd' | b'D' | b'x' | b'X' | b'<' | b'>'
             )
-            || matches!(k, b'j' | b'k' | b'y' | 10 | 14 | 16 | 5 | 25 | 1 | 24);
+            || matches!(k, b'j' | b'k' | b'y' | 10 | 14 | 16 | 5 | 25 | 1 | 24)
+            || keys.0 == b'z';
         // An operator leaves it to its motion.
         let waits = self.anchor.is_none()
             && match keys.0 {
                 0 => matches!(k, b'd' | b'c' | b'!' | b'<' | b'>' | b'='),
                 key => key == b'g' && matches!(k, b'u' | b'U' | b'~' | b'?' | b'q' | b'w'),
             };
-        if !selects && !keeps && !waits {
+        if keys.0 == b'z' && FOLDING.contains(&k) || matches!(keys, (b'[' | b']', b'z')) {
+            // Measured: these keep the column that the cursor has on the screen before them.
+            self.goal = Some(self.goal.unwrap_or_else(|| self.goal_here(&self.rows())));
+        } else if !selects && !keeps && !waits {
             self.goal = None
         }
         // Vim's reference manual, tildeop: ~ waits for a motion.
@@ -1497,6 +1640,7 @@ impl Visual {
                 (0, b'+' | b'-' | b'_' | b'$' | b'G' | b'H' | b'L' | b'|')
             )
             || matches!(keys, (b'g', b'g' | b'j' | b'k' | b'_' | b'o'))
+            || keys.0 == b'z'
             || self.op.is_some_and(|(op, _)| op == k)
             || self.anchor.is_none()
                 && (matches!(keys, (0, b'd' | b'y' | b'c' | b'!' | b'<' | b'>' | b'='))
@@ -1512,6 +1656,7 @@ impl Visual {
             self.say(TOO_LARGE);
         }
         let (op, count) = self.take_count_to(most)?;
+        self.note_command(op, keys);
         let changes = match op {
             Some(op) => op != b'y',
             None => changes(keys, self.anchor.is_some()),
@@ -1532,10 +1677,7 @@ impl Visual {
         // An operator typed twice takes lines: dd, and gUU or gUgU.
         let cased = matches!(k, b'u' | b'U' | b'~' | b'?' | b'q' | b'w');
         if op == Some(k) && (keys.0 == 0 || keys.0 == b'g' && cased) {
-            if n > 1 && self.pos.row == self.end() {
-                return Err("No more lines");
-            }
-            let row = (self.pos.row + n - 1).min(self.end());
+            let row = self.rows_down(n)?;
             let col = match k {
                 b'y' => self.pos.col,
                 _ => first(self.line(row)),
@@ -1546,7 +1688,7 @@ impl Visual {
             let places = matches!(
                 keys,
                 (b'g', b't' | b'T' | 7 | 9 | b'f' | b'F' | b']' | 29) | (0, 29 | b'K')
-            );
+            ) || keys.0 == b'z' && FOLDING.contains(&k) && !b"cCdDfFoO".contains(&k);
             if self.anchor.is_some() && !places {
                 if self.selection_command(keys, count)? {
                     return Ok(());
@@ -1610,6 +1752,12 @@ impl Visual {
                     _ => Shape::Block,
                 };
                 self.anchor = Some((self.pos, shape));
+                self.goal = Some(self.goal.unwrap_or_else(|| self.goal_here(&self.rows())));
+                if let Some((first, last)) = self.editor.closed_fold(self.pos.row) {
+                    // Measured: all of a closed fold is selected.
+                    self.anchor = Some((Pos::new(first, 0), shape));
+                    self.pos = Pos::new(last, self.line(last).len());
+                }
                 if count > 0 {
                     // Vim's reference manual, v: so many times what was selected last.
                     self.select_again_by(count, shape);
@@ -1643,11 +1791,8 @@ impl Visual {
                 let (p, shape) = self.motion((0, b'$'), n, op)?;
                 self.apply(op, p, shape, false)?;
             }
-            (0, b'Y' | b'S') if n > 1 && self.pos.row == self.end() => {
-                return Err("No more lines");
-            }
             (0, b'Y' | b'S') => {
-                let row = (self.pos.row + n - 1).min(self.end());
+                let row = self.rows_down(n)?;
                 let op = if k == b'Y' { b'y' } else { b'c' };
                 if k == b'S' && n == 1 {
                     // Measured: undoing it goes to the first text, and with a count to the
@@ -1678,8 +1823,26 @@ impl Visual {
                 self.aligned = false;
                 result?;
             }
+            (b'z', b'a' | b'A' | b'c' | b'C' | b'd' | b'D' | b'E' | b'i' | b'm' | b'M')
+            | (b'z', b'n' | b'N' | b'o' | b'O' | b'r' | b'R' | b'v' | b'x' | b'X') => {
+                self.locate();
+                self.editor
+                    .fold_key(k, (self.pos.row, self.pos.row), count)?;
+            }
             (0 | b'g' | b'z', b'p' | b'P') => self.put(k == b'p', n, keys.0 == b'g')?,
-            (b'z', b'y') => {
+            (b'z', b'j' | b'k') => return Ok(false),
+            (b'z', b'F') => {
+                // Measured: the count goes over closed folds only if they were on before.
+                let row = self.rows_down(n);
+                self.editor.start_folds()?;
+                let row = row?;
+                let place = Pos::new(row, first(self.line(row)));
+                self.apply(Some(b'f'), place, Shape::Lines, false)?;
+            }
+            (b'z', b'y' | b'f') => {
+                if k == b'f' {
+                    self.editor.start_folds()?;
+                }
                 self.op = Some((k, count));
                 self.origin = self.pos;
             }
@@ -1794,6 +1957,15 @@ impl Visual {
             _ => return Ok(false),
         }
         Ok(true)
+    }
+
+    /// The last of so many lines from the cursor on, for a command that takes whole lines.
+    fn rows_down(&self, n: usize) -> Result<usize> {
+        let end = self.end();
+        if n > 1 && self.editor.fold_end(self.pos.row) == end {
+            return Err("No more lines");
+        }
+        Ok(self.editor.below(self.pos.row, n - 1).min(end))
     }
 
     pub(crate) fn take_count(&mut self) -> Result<(Option<u8>, usize)> {
@@ -2032,8 +2204,11 @@ impl Visual {
         self.editor.buffer.mark_first(first);
         crate::typing::stay(&mut self.editor);
         match line.trim_ascii() {
-            b"u" | b"un" | b"undo" => return self.travel(-1),
-            b"red" | b"redo" => return self.travel(1),
+            b"u" | b"un" | b"undo" | b"red" | b"redo" => {
+                self.note_command(None, (0, b'u'));
+                let back = line.trim_ascii().starts_with(b"u");
+                return self.travel(if back { -1 } else { 1 });
+            }
             b"noh" | b"nohl" | b"nohlsearch" => self.unlit = true,
             _ => (),
         }
@@ -2043,7 +2218,7 @@ impl Visual {
         let window = self.windows.current;
         let (lines, echo) = (self.editor.buffer.len(), [b":", whole].concat());
         let (top, first) = (self.top, self.editor.buffer.line_id(self.top));
-        let shown = self.bottom() >= lines;
+        let shown = self.last_shown() >= lines;
         let selecting = self.anchor.is_some();
         let before = std::mem::take(&mut self.message);
         if !self.silent && !self.starting {
@@ -2056,6 +2231,7 @@ impl Visual {
         let undone = self.editor.buffer.undone();
         let (least, equal) = (self.least(), self.editor.flag("equalalways"));
         let signs = self.sign_width();
+        let (folds, goal) = (self.editor.folds_version(), self.goal_here(&self.rows()));
         let column = line.windows(3).any(|part| part == b"ret").then(|| {
             let place = self.rows().place(self.line(start.row), start.col);
             self.goal.unwrap_or(place.end.saturating_sub(1))
@@ -2110,6 +2286,10 @@ impl Visual {
         }
         let loaded = self.editor.loaded;
         self.arrive(old);
+        if self.pos == start && folds != self.editor.folds_version() {
+            // Measured: a fold that closes around the cursor does not change where j goes.
+            self.goal = self.goal.or(Some(goal));
+        }
         if let Some(column) = column.filter(|_| self.editor.refitted) {
             // Measured: the cursor stays in the column of the screen.
             self.pos.col = self.rows().at_column(self.line(self.pos.row), column);
@@ -2125,6 +2305,9 @@ impl Visual {
                 None if self.editor.jumped && !undone => {}
                 None => self.context(Pos::new(start.row.min(self.end()), 0)),
             }
+        }
+        if self.expansion == 0 {
+            (self.ran, self.ran_in) = (Some(if undone { b"undo" } else { line_reason(word) }), 0);
         }
         self.typed |= self.message == echo;
         let same = !loaded && window == self.windows.current;
@@ -2230,6 +2413,7 @@ impl Visual {
         self.watched_lines = self.editor.buffer.len();
         (self.top, self.skip, self.left) = (1, 0, 0);
         self.shown = Some(self.editor.number());
+        self.editor.enter_folds();
         self.settled = None;
         self.made = (self.editor.buffer.made(), self.editor.buffer.steps());
         self.change = None;
@@ -2499,6 +2683,8 @@ impl Visual {
 
 /// A number in a line: decimal, or one of the kinds that Vim's option nrformats names.
 struct Number {
+    /// Whether it can go below 0.
+    signed: bool,
     /// Whether a zero before the digits means an octal number.
     octal: bool,
     start: usize,
@@ -2515,6 +2701,10 @@ impl Number {
                 .take_while(|&&b| char::from(b).is_digit(radix))
                 .count()
         };
+        let letter = line.iter().skip(col).position(u8::is_ascii_alphanumeric);
+        let letter = letter
+            .map(|at| col + at)
+            .filter(|&at| has(b"alpha") && line[at].is_ascii_alphabetic());
         let mut at = 0;
         while at < line.len() {
             let radix = match &line[at..] {
@@ -2536,9 +2726,18 @@ impl Number {
                 }
             };
             let end = digits(at + if matches!(radix, 2 | 16) { 2 } else { 0 }, radix);
-            if end > col {
+            if letter.is_some_and(|letter| letter < at) {
+                break;
+            }
+            if end > col && !letter.is_some_and(|letter| letter >= end) {
                 let minus = radix == 10 && at > 0 && line[at - 1] == b'-';
+                // Vim's reference manual, nrformats: a dash can be no part of a number, which
+                // then does not go below 0 either.
+                let signed = !has(b"unsigned")
+                    && !(minus && has(b"blank") && at > 1 && !line[at - 2].is_ascii_whitespace());
+                let minus = minus && signed;
                 return Some(Self {
+                    signed,
                     octal: has(b"octal"),
                     start: at - usize::from(minus),
                     end,
@@ -2547,12 +2746,24 @@ impl Number {
             }
             at = end;
         }
-        None
+        letter.map(|at| Self {
+            signed: false,
+            octal: false,
+            start: at,
+            end: at + 1,
+            radix: 0,
+        })
     }
 
     fn add(&self, line: &[u8], n: usize, subtract: bool) -> Vec<u8> {
         let text = String::from_utf8_lossy(&line[self.start..self.end]).into_owned();
         let n = n as u64;
+        if self.radix == 0 {
+            let first = if line[self.start].is_ascii_lowercase() { b'a' } else { b'A' };
+            let place = u64::from(line[self.start] - first);
+            let place = if subtract { place.saturating_sub(n) } else { place.saturating_add(n) };
+            return vec![first + place.min(25) as u8];
+        }
         if self.radix != 10 {
             let (mark, digits) = text.split_at(if self.radix == 8 { 1 } else { 2 });
             let value = u64::from_str_radix(digits, self.radix).unwrap_or(u64::MAX);
@@ -2574,6 +2785,10 @@ impl Number {
         let value: i128 = text.parse().unwrap_or(i128::from(i64::MAX));
         let n = i128::from(n);
         let value = if subtract { value - n } else { value + n };
+        let value = match self.signed {
+            true => value,
+            false => value.clamp(0, u64::MAX.into()),
+        };
         let digits = text.trim_start_matches('-');
         // Leading zeros stay, unless they are for octal numbers.
         let width = if !self.octal && digits.len() > 1 && digits.starts_with('0') {

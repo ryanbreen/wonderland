@@ -310,6 +310,12 @@ impl Visual {
 
     /// The commands that start an insertion.
     pub(crate) fn insert_command(&mut self, keys: Keys, n: usize) -> Result<()> {
+        // Measured: a closed fold stays closed, with the new line next to it.
+        match keys {
+            (0, b'o') => self.pos.row = self.editor.fold_end(self.pos.row),
+            (0, b'O') => self.pos.row = self.editor.fold_start(self.pos.row),
+            _ => {}
+        }
         let line = self.line(self.pos.row);
         match keys {
             (b'g', b'I') => self.pos.col = 0,
@@ -330,6 +336,7 @@ impl Visual {
         if !matches!(keys, (0, b'o' | b'O')) {
             self.set_place(self.pos);
         }
+        self.editor.show_line(self.pos.row);
         self.begin(n, matches!(keys, (0, b'o' | b'O')));
         if keys.1 == b'R' {
             self.insertion.replace = true;

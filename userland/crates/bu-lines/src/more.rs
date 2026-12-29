@@ -2,7 +2,7 @@
 use super::{
     address::number,
     arguments::Arguments,
-    buffer::Text,
+    buffer::{folds::Turn, Text},
     buffers::{Deletion, Each, Leaving, List, Step},
     events::Events,
     folders::Reach,
@@ -32,6 +32,15 @@ pub(crate) enum Side {
 pub(crate) enum More {
     Map(MapCommand),
     Normal,
+    /// Make a fold of lines, open or close those of lines, or run a command for each line that
+    /// is in a closed one, or in none.
+    Fold,
+    TurnFolds {
+        open: bool,
+    },
+    DoInFolds {
+        closed: bool,
+    },
     Sort,
     Align(Side),
     Retab,
@@ -401,6 +410,11 @@ const COMMANDS: &[(&str, usize, More)] = &[
     ("tjump", 2, More::Tag(Tags::Jump)),
     ("stselect", 3, More::SplitTag(Tags::Select)),
     ("stjump", 3, More::SplitTag(Tags::Jump)),
+    ("fold", 2, More::Fold),
+    ("foldclose", 5, More::TurnFolds { open: false }),
+    ("folddoopen", 5, More::DoInFolds { closed: false }),
+    ("folddoclosed", 7, More::DoInFolds { closed: true }),
+    ("foldopen", 5, More::TurnFolds { open: true }),
     ("find", 3, More::Find { split: false }),
     ("sfind", 2, More::Find { split: true }),
 ];
@@ -772,6 +786,15 @@ impl More {
         )
     }
 
+    /// Whether a line in a closed fold stands for all of its lines.
+    pub(crate) fn takes_folds(self) -> bool {
+        self.is_of_line() || matches!(self, More::Sort | More::Retab)
+    }
+    /// Whether the command works on the current line if none is named.
+    pub(crate) fn is_of_line(self) -> bool {
+        use More::*;
+        matches!(self, Align(_) | Fold | TurnFolds { .. } | Substitute { .. })
+    }
     /// Whether what the command writes is only for a person who looks. Measured: Vim's ex -s
     /// says nothing for these.
     pub(crate) fn only_tells(self) -> bool {
@@ -1337,6 +1360,15 @@ impl Editor {
                     command: args.to_vec(),
                 };
                 return self.in_each(each, input, out);
+            }
+            More::Fold => return self.make_fold(range.unwrap_or(here)),
+            More::TurnFolds { open } => {
+                let turn = if open { Turn::Open } else { Turn::Close };
+                return self.turn_folds(range.unwrap_or(here), turn, bang, 1);
+            }
+            More::DoInFolds { closed } => {
+                let range = range.unwrap_or((1, self.buffer.rows()));
+                return self.do_in_folds(range, closed, args, input, out);
             }
             More::View => {
                 let mut args = args;

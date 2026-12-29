@@ -9,6 +9,7 @@ use std::{
     rc::Rc,
 };
 
+pub(crate) mod folds;
 pub(crate) mod history;
 pub(crate) mod hunks;
 mod lines;
@@ -406,8 +407,14 @@ impl Buffer {
         // The ends of the last selection go along, as all marks do.
         let ends = b"<>".map(|key| self.marks.get(&key).copied());
         let selection = self.pending.selection;
+        let gap = to + if to < at { 0 } else { count };
+        let folds = self.lines.folds.iter_mut();
+        let folds: Vec<_> = folds.map(|f| f.lift(&(at..at + count), gap)).collect();
         self.splice(at, count, vec![]);
         self.splice(to, 0, block);
+        for (window, folds) in self.lines.folds.iter_mut().zip(folds) {
+            window.put(to, folds);
+        }
         for (key, end) in b"<>".iter().zip(ends) {
             end.map(|id| self.marks.insert(*key, id));
         }

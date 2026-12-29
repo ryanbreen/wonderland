@@ -150,6 +150,11 @@ const MESSAGES: &[(&str, &str, bool)] = &[
         "E520: Not allowed in a modeline",
         true,
     ),
+    (
+        super::modelines::NOT_RUN,
+        super::modelines::NOT_RUN,
+        true,
+    ),
     (super::files::IGNORED, "E479: No match", false),
     (
         super::files::UNFIT,

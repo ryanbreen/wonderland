@@ -59,12 +59,15 @@ const OPTIONS: &[Entry] = &[
         "com",
         Text(b"s1:/*,mb:*,ex:*/,://,b:#,:%,:XCOMM,n:>,fb:-"),
     ),
+    ("commentstring", "cms", Text(b"/* %s */")),
     ("complete", "cpt", Text(b".,w,b,u,i")),
     ("completeopt", "cot", Text(b"menu,preview")),
     ("confirm", "cf", Flag(false)),
     ("copyindent", "ci", Flag(false)),
+    ("cursorbind", "crb", Flag(false)),
     ("cursorcolumn", "cuc", Flag(false)),
     ("cursorline", "cul", Flag(false)),
+    ("cursorlineopt", "culopt", Text(b"number,line")),
     ("digraph", "dg", Flag(false)),
     ("directory", "dir", Text(b"")),
     ("display", "dy", Text(b"")),
@@ -84,9 +87,27 @@ const OPTIONS: &[Entry] = &[
     ("fileformat", "ff", Text(b"unix")),
     ("fileformats", "ffs", Text(b"unix,dos")),
     ("filetype", "ft", Text(b"")),
-    ("fillchars", "fcs", Text(b"")),
+    ("fillchars", "fcs", Text(b"vert:|,fold:-,eob:~,lastline:@")),
     ("fixendofline", "fixeol", Flag(true)),
+    ("foldclose", "fcl", Text(b"")),
+    ("foldcolumn", "fdc", Number(0)),
+    ("foldenable", "fen", Flag(true)),
+    ("foldexpr", "fde", Text(b"0")),
+    ("foldignore", "fdi", Text(b"#")),
+    ("foldlevel", "fdl", Number(0)),
+    ("foldlevelstart", "fdls", Number(usize::MAX)),
+    ("foldmarker", "fmr", Text(b"{{{,}}}")),
+    ("foldmethod", "fdm", Text(b"manual")),
+    ("foldminlines", "fml", Number(1)),
+    ("foldnestmax", "fdn", Number(20)),
+    (
+        "foldopen",
+        "fdo",
+        Text(b"block,hor,mark,percent,quickfix,search,tag,undo"),
+    ),
+    ("foldtext", "fdt", Text(b"foldtext()")),
     ("formatoptions", "fo", Text(b"tcq")),
+    ("formatprg", "fp", Text(b"")),
     ("gdefault", "gd", Flag(false)),
     ("hidden", "hid", Flag(false)),
     ("history", "hi", Number(50)),
@@ -139,8 +160,10 @@ const OPTIONS: &[Entry] = &[
     ("rulerformat", "ruf", Text(b"")),
     ("runtimepath", "rtp", Text(b"~/.vim,~/.vim/after")),
     ("scroll", "scr", Number(0)),
+    ("scrollbind", "scb", Flag(false)),
     ("scrolljump", "sj", Number(1)),
     ("scrolloff", "so", Number(0)),
+    ("scrollopt", "sbo", Text(b"ver,jump")),
     ("sections", "sect", Text(b"SHNHH HUnhsh")),
     ("secure", "", Flag(false)),
     ("shell", "sh", Text(b"sh")),
@@ -199,6 +222,7 @@ const OPTIONS: &[Entry] = &[
     ("timeout", "to", Flag(true)),
     ("timeoutlen", "tm", Number(1000)),
     ("title", "", Flag(false)),
+    ("titlestring", "", Text(b"")),
     ("ttimeout", "", Flag(true)),
     ("ttimeoutlen", "ttm", Number(100)),
     ("ttyfast", "tf", Flag(true)),
@@ -237,9 +261,11 @@ const OPTIONS: &[Entry] = &[
 const FIXED: &[(&str, &str, &[&str])] = &[
     ("ambiwidth", "ambw", &["=single"]),
     ("backspace", "bs", &["=indent,eol,start", "=2", "=3"]),
+    ("backupcopy", "bkc", &["=auto", "=yes"]),
     ("bufhidden", "bh", &["="]),
     ("buftype", "bt", &["="]),
     ("compatible", "cp", &["no"]),
+    ("concealcursor", "cocu", &["="]),
     ("conceallevel", "cole", &["=0"]),
     ("cpoptions", "cpo", &["=aABceFs"]),
     ("cryptmethod", "cm", &["=blowfish2"]),
@@ -249,10 +275,9 @@ const FIXED: &[(&str, &str, &[&str])] = &[
     ("diff", "", &["no"]),
     ("emoji", "emo", &[""]),
     ("encoding", "enc", &["=utf-8", "=utf8"]),
+    ("esckeys", "ek", &[""]),
     ("fileignorecase", "fic", &["no"]),
-    ("foldcolumn", "fdc", &["=0"]),
-    ("foldenable", "fen", &["no"]),
-    ("formatprg", "fp", &["="]),
+    ("icon", "", &["no"]),
     ("iminsert", "imi", &["=0"]),
     ("imsearch", "ims", &["=-1", "=0"]),
     ("infercase", "inf", &["no"]),
@@ -266,7 +291,6 @@ const FIXED: &[(&str, &str, &[&str])] = &[
     ("regexpengine", "re", &["=0", "=1", "=2"]),
     ("revins", "ri", &["no"]),
     ("rightleft", "rl", &["no"]),
-    ("scrollbind", "scb", &["no"]),
     ("selection", "sel", &["=inclusive"]),
     ("selectmode", "slm", &["="]),
     ("shortname", "sn", &["no"]),
@@ -277,7 +301,6 @@ const FIXED: &[(&str, &str, &[&str])] = &[
     ("tagstack", "tgst", &[""]),
     ("termencoding", "tenc", &["=", "=utf-8", "=utf8"]),
     ("thesaurus", "tsr", &["="]),
-    ("titlestring", "", &["="]),
     ("verbose", "vbs", &["=0"]),
     ("wildoptions", "wop", &["="]),
     ("winfixheight", "wfh", &["no"]),
@@ -288,13 +311,6 @@ const FIXED: &[(&str, &str, &[&str])] = &[
 
 /// Options that need what is not here, by the reason.
 const ABSENT: &[(&str, &str)] = &[
-    (
-        FOLDS,
-        "\
-         foldclose fcl foldcolumn fdc foldenable fen foldexpr fde foldignore fdi foldlevel fdl \
-         foldlevelstart fdls foldmarker fmr foldmethod fdm foldminlines fml foldnestmax fdn foldopen \
-         fdo foldtext fdt",
-    ),
     (
         COLORS,
         "\
@@ -316,14 +332,14 @@ const ABSENT: &[(&str, &str)] = &[
 
 /// The other options of Vim that are not here.
 const LACKING: &str = "\
-    aleph al allowrevins ari arabic arab arabicshape arshape backupcopy bkc \
+    aleph al allowrevins ari arabic arab arabicshape arshape \
     balloonevalterm bevalterm balloondelay bdlay casemap cmp cdhome cdh \
-    cdpath cd cedit columns co commentstring cms completepopup cpp concealcursor \
-    cocu cscopepathcomp cspc cscopeprg csprg cscopequickfix csqf cscoperelative csre cscopetag \
-    cst cscopetagorder csto cscopeverbose csverb cursorbind crb cursorlineopt culopt define def \
-    diffopt dip eadirection ead errorfile ef errorformat efm esckeys ek findfunc \
+    cdpath cd cedit columns co completepopup cpp \
+    cscopepathcomp cspc cscopeprg csprg cscopequickfix csqf cscoperelative csre cscopetag \
+    cst cscopetagorder csto cscopeverbose csverb define def \
+    diffopt dip eadirection ead errorfile ef errorformat efm findfunc \
     ffu formatlistpat flp fsync fs grepformat gfm grepprg gp helpfile hf \
-    helpheight hh helplang hlg icon iconstring imactivatefunc imaf imcmdline imc imdisable imd \
+    helpheight hh helplang hlg iconstring imactivatefunc imaf imcmdline imc imdisable imd \
     imstatusfunc imsf include inc isfname isf isident isi isprint isp jumpoptions \
     jop keymap kmp keyprotocol kpc langmenu lm lines lispwords lw lispoptions lop makeef mef \
     makeencoding menc makeprg mp maxcombine mco maxfuncdepth mfd maxmapdepth mmd maxmem mm \
@@ -331,7 +347,7 @@ const LACKING: &str = "\
     mle previewheight pvh previewpopup pvp \
     printdevice pdev printencoding penc printfont pfn printheader pheader printmbcharset pmbcs \
     printmbfont pmbfn printoptions popt quoteescape qe redrawtime rdt rightleftcmd rlc \
-    scrollopt sbo sessionoptions ssop shellcmdflag shcf shellpipe sp shellquote shq shellredir \
+    sessionoptions ssop shellcmdflag shcf shellpipe sp shellquote shq shellredir \
     srr shelltemp stmp shellxescape sxe shellxquote sxq showcmdloc sloc showfulltag sft \
     smoothscroll sms spellcapcheck spc spellfile spf spelllang spl spelloptions spo \
     spellsuggest sps tabclose tcl \
@@ -376,7 +392,9 @@ pub(crate) fn names(start: &[u8], flags: bool) -> Vec<&'static str> {
 
 /// Numbers that can be below 0. The others are never read as such, so these are kept as they
 /// are in two's complement.
-const SIGNED: &[&str] = &["mousetime", "scrolljump", "ttimeoutlen", "undolevels", "undoreload"];
+const SIGNED: &[&str] = &[
+    "foldlevelstart", "mousetime", "scrolljump", "ttimeoutlen", "undolevels", "undoreload",
+];
 
 /// Options whose value is a key.
 const KEYS: &[&str] = &["wildchar", "wildcharm"];
@@ -478,10 +496,21 @@ const LOCAL: &[&str] = &[
     "cinscopedecls",
     "cinwords",
     "comments",
+    "commentstring",
     "copyindent",
     "expandtab",
     "filetype",
     "fixendofline",
+    "foldcolumn",
+    "foldenable",
+    "foldexpr",
+    "foldignore",
+    "foldlevel",
+    "foldmarker",
+    "foldmethod",
+    "foldminlines",
+    "foldnestmax",
+    "foldtext",
     "formatoptions",
     "indentexpr",
     "iskeyword",
@@ -507,21 +536,34 @@ const LOCAL: &[&str] = &[
     "undolevels",
     "wrap",
     "wrapmargin",
+    "cursorbind",
+    "cursorlineopt",
+    "scrollbind",
 ];
-/// Whether a setting is of an option that each file has of its own, or of one that is not here,
-/// which says so itself.
-pub(crate) fn is_local(setting: &[u8]) -> bool {
+/// The option that a setting is of.
+fn option_of(setting: &[u8]) -> Option<Entry> {
     let word = |b: &&u8| b.is_ascii_alphabetic() || **b == b'_';
     let name = &setting[..setting.iter().take_while(word).count()];
-    let turned = || {
-        let bare = name
-            .strip_prefix(b"no")
-            .or_else(|| name.strip_prefix(b"inv"));
-        bare.and_then(lookup)
-    };
-    match lookup(name).or_else(turned) {
-        Some((name, ..)) => LOCAL.contains(&name) || matches!(name, "fileformat" | "bomb"),
-        None => true,
+    lookup(name).or_else(|| {
+        let bare = name.strip_prefix(b"no");
+        bare.or_else(|| name.strip_prefix(b"inv")).and_then(lookup)
+    })
+}
+/// Whether that is one that each window has a value of its own for.
+pub(crate) fn is_of_window(setting: &[u8]) -> bool {
+    option_of(setting).is_some_and(|(name, ..)| OF_WINDOW.contains(&name))
+}
+/// Why a file cannot set an option in a modeline. It can set one that each file has of its own,
+/// but no expression, which would run what the file says. One that is not here says so itself.
+pub(crate) fn refused_here(setting: &[u8]) -> Option<&'static str> {
+    match option_of(setting) {
+        Some(("foldexpr" | "foldtext" | "indentexpr" | "statusline" | "rulerformat" | "tabline"
+            | "titlestring", ..)) => {
+            Some(super::modelines::NOT_RUN)
+        }
+        Some((name, ..)) if LOCAL.contains(&name) => None,
+        Some(("fileformat" | "bomb", ..)) | None => None,
+        _ => Some(super::modelines::NOT_HERE),
     }
 }
 /// Options that have names of files. Here ~ stays in them until they are used, where Vim takes
@@ -538,6 +580,7 @@ const OF_FILES: &[&str] = &[
     "tags",
     "undodir",
     "viminfofile",
+    "formatprg",
 ];
 /// Options that each window has values of its own for.
 const OF_WINDOW: &[&str] = &[
@@ -545,6 +588,16 @@ const OF_WINDOW: &[&str] = &[
     "cursorcolumn",
     "cursorline",
     "breakindent",
+    "foldcolumn",
+    "foldenable",
+    "foldexpr",
+    "foldignore",
+    "foldlevel",
+    "foldmarker",
+    "foldmethod",
+    "foldminlines",
+    "foldnestmax",
+    "foldtext",
     "signcolumn",
     "linebreak",
     "list",
@@ -553,6 +606,9 @@ const OF_WINDOW: &[&str] = &[
     "relativenumber",
     "scroll",
     "wrap",
+    "cursorbind",
+    "cursorlineopt",
+    "scrollbind",
 ];
 
 /// The values that a file or a window has of its options. One that is not there has its
@@ -779,6 +835,7 @@ impl Editor {
         self.settings.touched.clear();
         let status = self.settings.strings.get("statusline").cloned();
         let result = self.set(args, out);
+        let level = self.settings.touched.contains(&"foldlevel");
         if self.settings.touched.contains(&"statusline") {
             // The window has one of its own, or the one of all windows.
             self.settings.status = match scope {
@@ -817,7 +874,12 @@ impl Editor {
             self.buffer.form = before.1;
             (self.unlisted, self.buffer.before_binary) = own;
             self.buffer.save_as(saved);
-        } else if kind {
+            return result;
+        }
+        if level {
+            self.set_fold_level(self.num("foldlevel"));
+        }
+        if kind {
             return result.and(self.type_changed(out));
         }
         result
@@ -910,7 +972,7 @@ impl Editor {
         self.stored_number(name) as isize
     }
 
-    fn store_number(&mut self, key: &'static str, n: usize) {
+    pub(crate) fn store_number(&mut self, key: &'static str, n: usize) {
         self.settings.numbers_mut().insert(key, n);
         if key == "undolevels" {
             self.buffer.levels = Some(n as isize);
@@ -1525,7 +1587,10 @@ impl Editor {
         if matches!(key, "shiftwidth" | "tabstop" | "softtabstop") && n > u16::MAX as usize {
             return Err("Column size too large");
         }
-        if key == "numberwidth" && n > 20 || key == "history" && n > 10_000 {
+        if key == "foldcolumn" && n > 12
+            || key == "numberwidth" && n > 20
+            || key == "history" && n > 10_000
+        {
             return Err(INVALID);
         }
         if key == "window" {
@@ -1596,11 +1661,14 @@ const LISTS: &[&str] = &[
     "comments",
     "complete",
     "completeopt",
+    "cursorlineopt",
     "directory",
     "display",
     "fileencodings",
     "fileformats",
     "fillchars",
+    "foldclose",
+    "foldopen",
     "iskeyword",
     "listchars",
     "matchpairs",
@@ -1608,6 +1676,7 @@ const LISTS: &[&str] = &[
     "packpath",
     "path",
     "runtimepath",
+    "scrollopt",
     "suffixes",
     "suffixesadd",
     "tags",
@@ -1663,13 +1732,44 @@ fn is_valid(key: &str, value: &[u8]) -> bool {
         "ttymouse" => [&b""[..], b"xterm", b"xterm2", b"sgr", b"urxvt"].contains(&value),
         "nrformats" => value
             .split(|&b| b == b',')
-            .all(|part| [&b""[..], b"bin", b"octal", b"hex"].contains(&part)),
+            .all(|part| {
+                [&b""[..], b"alpha", b"bin", b"blank", b"hex", b"octal", b"unsigned"].contains(&part)
+            }),
+        // One row of a line that has many is not here.
+        "cursorlineopt" => !value.is_empty() && value
+            .split(|&b| b == b',')
+            .all(|part| [&b"both"[..], b"line", b"number"].contains(&part)),
+        "scrollopt" => value
+            .split(|&b| b == b',')
+            .all(|part| [&b""[..], b"hor", b"jump", b"ver"].contains(&part)),
         "cinoptions" => lengths(value).is_some(),
         // Folders above one, as in tags, are not here.
         "path" => !value.contains(&b';'),
         "matchpairs" => pairs(value).is_some(),
         "iskeyword" => super::classes::words(value).is_some(),
         "fillchars" => FillChars::parse(value).is_some(),
+        // Differences between two texts are not here.
+        "foldmethod" => [&b"manual"[..], b"indent", b"expr", b"marker", b"syntax"].contains(&value),
+        "foldmarker" => super::folds::markers(value).is_some(),
+        "foldclose" => value.is_empty() || value == b"all",
+        "foldopen" => value.split(|&b| b == b',').all(|part| {
+            let known: [&[u8]; 12] = [
+                b"",
+                b"all",
+                b"block",
+                b"hor",
+                b"insert",
+                b"jump",
+                b"mark",
+                b"percent",
+                b"quickfix",
+                b"search",
+                b"tag",
+                b"undo",
+            ];
+            known.contains(&part)
+        }),
+        "commentstring" => value.is_empty() || value.windows(2).any(|part| part == b"%s"),
         // The sign column has nothing to show, but it can have its place.
         "signcolumn" => [&b"auto"[..], b"no", b"yes"].contains(&value),
         "t_vb" => value.is_empty(),
@@ -1845,15 +1945,31 @@ pub struct FillChars {
     pub eob: char,
     /// The rows of a last line that does not fit.
     pub lastline: char,
+    /// What is after the text of a closed fold, and the fold column: the start of an open one,
+    /// a closed one, and the other lines of an open one.
+    pub fold: char,
+    pub foldopen: char,
+    pub foldclose: char,
+    pub foldsep: char,
+}
+
+impl Default for FillChars {
+    fn default() -> Self {
+        Self {
+            vert: '|',
+            eob: '~',
+            lastline: '@',
+            fold: '-',
+            foldopen: '-',
+            foldclose: '+',
+            foldsep: '|',
+        }
+    }
 }
 
 impl FillChars {
     pub fn parse(value: &[u8]) -> Option<Self> {
-        let mut all = Self {
-            vert: '|',
-            eob: '~',
-            lastline: '@',
-        };
+        let mut all = Self::default();
         let mut rest = std::str::from_utf8(value).ok()?;
         while !rest.is_empty() {
             let (name, tail) = rest.split_once(':')?;
@@ -1863,6 +1979,10 @@ impl FillChars {
                 "vert" => all.vert = c,
                 "eob" => all.eob = c,
                 "lastline" => all.lastline = c,
+                "fold" => all.fold = c,
+                "foldopen" => all.foldopen = c,
+                "foldclose" => all.foldclose = c,
+                "foldsep" => all.foldsep = c,
                 _ => return None,
             }
             rest = after_comma(chars.as_str())?;
@@ -1882,7 +2002,6 @@ pub(crate) const INVALID: &str = "Invalid option";
 pub(crate) const UNKNOWN_OPTION: &str = "Unknown option";
 pub(crate) const UNSUPPORTED: &str = "Option not supported";
 pub(crate) const ONE_VALUE: &str = "This option has one value here, and it cannot change";
-const FOLDS: &str = "Folds are not here";
 
 fn blank(b: &u8) -> bool {
     matches!(b, b' ' | b'\t')
@@ -1944,6 +2063,14 @@ fn fixed(name: &[u8], rest: &[u8]) -> Result<()> {
         None => return Err(INVALID),
     };
     let default = matches!(asked, b"&" | b"&vim");
+    if bare == b"cpoptions" || bare == b"cpo" {
+        let has = |b: &u8| values.iter().any(|value| value.as_bytes()[1..].contains(b));
+        match asked {
+            [b'-', b'=', letters @ ..] if !letters.iter().any(has) => return Ok(()),
+            [b'+' | b'^', b'=', letters @ ..] if letters.iter().all(has) => return Ok(()),
+            _ => {}
+        }
+    }
     // The parts of a value between commas can come in any order.
     let sorted = |value: &[u8]| {
         let mut parts: Vec<_> = value
