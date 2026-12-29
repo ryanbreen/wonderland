@@ -1,0 +1,14 @@
+sending incremental file list
+deleting gone/too
+deleting gone/
+deleting gone.txt
+./
+data.txt
+docs/
+docs/a b.txt
+docs/guide.txt
+docs/old/
+docs/old/notes
+
+sent {time},{time} bytes  received {time} bytes  {time},{time} bytes/sec
+total size is 23,565  speedup is 0.98

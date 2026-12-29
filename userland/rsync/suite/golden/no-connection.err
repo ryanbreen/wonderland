@@ -1,0 +1,3 @@
+cannot connect
+{prog}: connection unexpectedly closed (0 bytes received so far) [sender]
+rsync error: unexplained error (code 100) at io.c(285) [sender=3.5.0]

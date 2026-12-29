@@ -93,6 +93,7 @@ package	psmisc	psmisc	23.7-2	fuser killall peekfd prtstat pslog pstree
 package	Public Suffix List	publicsuffix	20250328.1952-0.1	
 package	pv	pv	1.9.31-1	pv
 package	rdate	rdate	1:1.11-3+b1	rdate
+package	rsync	rsync	3.5.0+ds1-0+deb13u2	rsync
 package	GNU sed	sed	4.9-2+deb13u1	sed
 package	Sendmail	sendmail-bin	8.18.1-6+b1	
 package	GNU Sharutils	sharutils	1:4.15.2-12	shar unshar uudecode uuencode

@@ -1,0 +1,5 @@
+>f+++++++++ file
+cL+++++++++ nowhere -> missing
+cL+++++++++ to-dir -> dir
+cL+++++++++ to-file -> file
+>f+++++++++ dir/inner

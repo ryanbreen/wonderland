@@ -1,0 +1,19 @@
+{"entries": [
+  {"path": "in", "kind": "directory", "mode": "0755", "mtime": 1700000000},
+  {"path": "in/file", "kind": "file", "text": "content\n", "mode": "0644", "mtime": 1700000000},
+  {"path": "in/dir", "kind": "directory", "mode": "0755", "mtime": 1700000000},
+  {"path": "in/dir/inner", "kind": "file", "text": "inner\n", "mode": "0644", "mtime": 1700000000},
+  {"path": "in/to-file", "kind": "symlink", "target": "file"},
+  {"path": "in/to-dir", "kind": "symlink", "target": "dir"},
+  {"path": "in/out", "kind": "symlink", "target": "../outside/secret"},
+  {"path": "in/absolute", "kind": "symlink", "target": "/etc/hostname"},
+  {"path": "in/nowhere", "kind": "symlink", "target": "missing"},
+  {"path": "outside", "kind": "directory", "mode": "0755", "mtime": 1700000000},
+  {"path": "outside/secret", "kind": "file", "text": "outside\n", "mode": "0644", "mtime": 1700000000},
+  {"path": "to", "kind": "directory", "mode": "0755", "mtime": 1700000000},
+  {"path": "to/dir", "kind": "symlink", "target": "real"},
+  {"path": "to/real", "kind": "directory", "mode": "0755", "mtime": 1700000000},
+  {"path": "to/real/there", "kind": "file", "text": "there\n", "mode": "0644", "mtime": 1700000000},
+  {"path": "munged", "kind": "directory", "mode": "0755", "mtime": 1700000000},
+  {"path": "munged/x", "kind": "symlink", "target": "/rsyncd-munged/file"}
+]}

@@ -171,3 +171,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends tcpdump \
 RUN apt-get update && apt-get install -y --no-install-recommends tmux \
     && dpkg-query -W -f='${Package}\t${Version}\n' tmux >> /usr/share/bcapture-versions \
     && rm -rf /var/lib/apt/lists/*
+
+# rsync, with the libraries of its package. The other computer of its cases is in the same container.
+RUN apt-get update && apt-get install -y --no-install-recommends rsync=3.5.0+ds1-0+deb13u2 \
+    && dpkg-query -W -f='${Package}\t${Version}\n' rsync >> /usr/share/bcapture-versions \
+    && rm -rf /var/lib/apt/lists/*

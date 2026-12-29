@@ -1,0 +1,595 @@
+<!-- Written by `python3 scripts/command-pages.py` from userland/man/pages/man1/rsync.1. Do not edit it by hand. -->
+
+# rsync
+
+Make files the same in two places, and send only what differs.
+
+Compared with **rsync 3.5.0**, the version in Debian 13, in 62 of its [65 test cases](../../userland/rsync/suite).
+
+> [!NOTE]
+> See [Limits](#limits) for what is missing or different.
+
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Filter rules](#filter-rules) · [Output](#output) · [Exit status](#exit-status) · [Environment](#environment) · [Limits](#limits) · [Related](#related)
+
+## Examples
+
+See what a backup would do, and then do it.
+
+```sh
+rsync -avn --delete ~/Documents/ /mnt/backup/Documents/
+rsync -av --delete ~/Documents/ /mnt/backup/Documents/
+```
+
+Send a folder to another computer, go on after an interruption, and show one line of progress.
+
+```sh
+rsync -a --partial --info=progress2 photos host:
+```
+
+Fetch the logs, compressed on the way.
+
+```sh
+rsync -az 'host:/var/log/*.log' logs/
+```
+
+Keep a backup for each day, in which files that did not change take no space.
+
+```sh
+rsync -a --delete --link-dest=../monday/ ~/ /mnt/backup/tuesday/
+```
+
+Copy a project without what can be built again.
+
+```sh
+rsync -a --exclude=/target/ --exclude='*.o' project host:src/
+```
+
+Copy a whole system, as root.
+
+```sh
+rsync -aHAXx --numeric-ids / /mnt/new/
+```
+
+## Usage
+
+```
+rsync [options] source... [destination]
+rsync [options] [user@]host:source... [destination]
+rsync [options] source... [user@]host:destination
+```
+
+rsync makes the files of the destination the same as those of the source. It leaves out files whose size and time are the same already, and of the others it sends only the parts that differ. The source, or the destination, can be on another computer. There rsync has to be installed as well, and [ssh(1)](ssh.md) makes the connection.
+
+A source that ends with a slash stands for what is in the folder. Without the slash it is the folder itself: `rsync -a photos/ /backup` puts the pictures into /backup, and `rsync -a photos /backup` makes /backup/photos.
+
+A path on another computer begins in the user's home folder, unless it begins with a slash. Blanks in it need no more than the quotes of your own shell. The characters \* and ? and a set in \[ ] stand for names there; quote them too, so that your shell leaves them alone. Further sources of the same computer can go without its name, as in `host:a :b`. A path of this computer that has a colon needs ./ ahead of it.
+
+With one source and no destination, rsync lists the files, as `--list-only` does.
+
+A new file gets a name of its own that begins with a point, and takes the place of the old one when it is complete. An interruption leaves the old file as it was. `--inplace` and `--append` give that up.
+
+Without options, only files are copied, and no folders. Most people want `-a`, often with `-v` to see the names, and `-n` at first to see what would be done.
+
+## Options
+
+An option that can be turned off has a second form with `--no-` ahead of its name or letter, as in `-a --no-o`. A size is a number of bytes, or one with K, M, G, T, or P for units of 1024, or with KB, MB, and so on for units of 1000. It can have a fraction, and +1 or `-1` at its end.
+
+### What is copied
+
+- **`-a`**, **`--archive`**\
+  The same as `-rlptgoD`: folders with all that is in them, symbolic links, modes, times, owners, and special files. Hard links (`-H`), access control lists (`-A`), extended attributes (`-X`), and the times of the last use (`-U`) are not part of it.
+
+- **`-r`**, **`--recursive`**\
+  Go into folders.
+
+- **`-R`**, **`--relative`**\
+  Keep the whole path of each source: a/b/c becomes a/b/c at the destination. A /./ in the path is where the kept part begins.
+
+- **`--no-implied-dirs`**\
+  With `-R`, do not give the folders above a source the attributes that they have at the source.
+
+- **`-d`**, **`--dirs`**\
+  Copy folders, but not what is in them, unless the source ends with a slash.
+
+- **`--old-dirs`**, **`--old-d`**\
+  `-r`, without going below the first level. An old rsync at the other end needs it to list one folder.
+
+- **`-m`**, **`--prune-empty-dirs`**\
+  Leave out folders in which nothing would be.
+
+- **`-x`**, **`--one-file-system`**\
+  Do not go into other file systems. A folder where one is mounted is copied empty; with `-xx` it is left out.
+
+- **`--files-from=file`**\
+  Copy the files that this file names, one on each line, with paths that begin in the source. `-` is standard input, and `host:file` is a file of the other computer. This turns on `-R` and `-d`, and `-r` is not part of `-a` then.
+
+- **`-0`**, **`--from0`**\
+  In the files of the options `--files-from`, `--exclude-from`, and `--include-from`, and in merge files, a zero byte ends each name.
+
+- **`--max-size=size`**\
+  Leave out files that are larger.
+
+- **`--min-size=size`**\
+  Leave out files that are smaller.
+
+- **`--ignore-missing-args`**\
+  A source that is not there is no error.
+
+- **`--delete-missing-args`**\
+  Delete at the destination a source that is not there.
+
+- **`--remove-source-files`**\
+  Delete each file at the source when it has arrived, or is there already. Folders stay.
+
+- **`--list-only`**\
+  List the files, and copy none.
+
+### Which files are left out
+
+- **`-f rule`**, **`--filter=rule`**\
+  Add a rule. See [Filter rules](#filter-rules).
+
+- **`-F`**\
+  Read rules from the file `.rsync-filter` in each folder, as with `-f ': /.rsync-filter'`. With `-FF` these files are not copied.
+
+- **`--exclude=pattern`**\
+  Leave out what the pattern matches.
+
+- **`--include=pattern`**\
+  Do not leave out what the pattern matches, although a later rule would.
+
+- **`--exclude-from=file`**, **`--include-from=file`**\
+  The same with the patterns of a file, one on each line. Lines that begin with ; or # are comments. `-` is standard input.
+
+- **`-C`**, **`--cvs-exclude`**\
+  Leave out the files of version control and what compilers and editors make, such as `.git`, \*.o, and \*\~, and also what `.cvsignore` in each folder, `.cvsignore` in the home folder, and the variable CVSIGNORE name.
+
+### Which files count as the same
+
+- **`-c`**, **`--checksum`**\
+  Compare what is in the files, and not the times. All files of the same size are read on both sides.
+
+- **`-I`**, **`--ignore-times`**\
+  Look also at files whose size and time are the same.
+
+- **`--size-only`**\
+  Files of the same size are the same.
+
+- **`-@ seconds`**, **`--modify-window=seconds`**\
+  Times are the same if they differ by no more than this. 1 helps with file systems that keep only even seconds. With `-1`, parts of a second count too, which they do not otherwise if one side has none.
+
+- **`-u`**, **`--update`**\
+  Leave files alone that are newer at the destination.
+
+- **`--existing`**, **`--ignore-non-existing`**\
+  Make no new files.
+
+- **`--ignore-existing`**\
+  Do not change files that are there.
+
+- **`--compare-dest=folder`**\
+  Leave out files that are the same in this folder. The option can stand up to 20 times, and so can the next two. A folder without a slash at its beginning begins at the destination.
+
+- **`--copy-dest=folder`**\
+  Take files that are the same from this folder.
+
+- **`--link-dest=folder`**\
+  Make a hard link to files that are the same in this folder, with the attributes that are kept. This is how a new backup shares its files with that of the day before.
+
+- **`-y`**, **`--fuzzy`**\
+  If a file is not there yet, look in its folder for one with a similar name, and send only what differs from it. With `-yy`, look also in the folders of the three options above.
+
+### Attributes and special files
+
+- **`-l`**, **`--links`**\
+  Copy symbolic links as links. Without this or one of the next options they are left out.
+
+- **`-L`**, **`--copy-links`**\
+  Copy what symbolic links lead to.
+
+- **`--copy-unsafe-links`**\
+  Do so only for links that lead out of the source.
+
+- **`--safe-links`**\
+  Leave out links that lead out of the source, and all with a slash at their beginning.
+
+- **`--munge-links`**\
+  At the destination, write /rsyncd-munged/ ahead of what each link has, so that it leads nowhere. At the source, take it away again.
+
+- **`-k`**, **`--copy-dirlinks`**\
+  Copy the folder to which a link leads, and other links as links.
+
+- **`-K`**, **`--keep-dirlinks`**\
+  If a link to a folder is at the destination where the source has a folder, use what it leads to. Otherwise a folder takes its place.
+
+- **`-H`**, **`--hard-links`**\
+  Keep hard links between the files that are copied.
+
+- **`-p`**, **`--perms`**\
+  Keep modes. Without it, a new file gets the mode of the source without what the umask takes away, and one that is there keeps its own.
+
+- **`-E`**, **`--executability`**\
+  Without `-p`, keep whether a file can be run.
+
+- **`--chmod=changes`**\
+  Change the modes on their way, as [chmod(1)](chmod.md) writes it. D ahead of a change is for folders, and F for files: `--chmod=Dg+s,Fgo-w,D2755`.
+
+- **`-A`**, **`--acls`**\
+  Keep access control lists. This turns on `-p`.
+
+- **`-X`**, **`--xattrs`**\
+  Keep extended attributes: for root all but those of the system, and for others those of the user. On macOS these are all.
+
+- **`-o`**, **`--owner`**\
+  Keep the owner, which only root can do.
+
+- **`-g`**, **`--group`**\
+  Keep the group. A user who is not root can do so for the groups that they are in.
+
+- **`--numeric-ids`**\
+  Use the numbers of users and groups. Without it, a name counts more than its number where both sides have it.
+
+- **`--usermap=map`**, **`--groupmap=map`**\
+  Give the files of one user, or group, to another: *from:to* with commas between them. *from* is a name with \* and ?, a number, a range of numbers, or nothing, which is for those without a name. The first that matches counts.
+
+- **`--chown=user:group`**\
+  Give all files to this user, group, or both.
+
+- **`--devices`**\
+  As root, make devices.
+
+- **`--specials`**\
+  Make sockets and pipes.
+
+- **`-D`**\
+  Both of these.
+
+- **`--drop-D`**\
+  Make neither, whatever else was asked for.
+
+- **`--copy-devices`**\
+  Copy what is in a device into a file.
+
+- **`--write-devices`**\
+  Write into a device as if it were a file. This turns on `--inplace`.
+
+- **`-t`**, **`--times`**\
+  Keep the times of the last change. Without it, the next run cannot see which files are the same, and looks into all of them.
+
+- **`-U`**, **`--atimes`**\
+  Keep the times of the last use as well. With `-UU`, reading does not change them at the source.
+
+- **`--open-noatime`**\
+  Do not change the times of the last use by reading, where the system can do so.
+
+- **`-O`**, **`--omit-dir-times`**, **`-J`**, **`--omit-link-times`**\
+  `-t` does not mean folders, or symbolic links.
+
+- **`--super`**\
+  Do what root can do, although another user runs the receiving side.
+
+- **`--fake-super`**\
+  Write the owner, the mode, and the device number into the extended attribute `user.rsync.%stat` of a file, and take them from there, so that a user who is not root can keep a whole backup. For the other computer alone, write `-M--fake-super`.
+
+### Deleting
+
+- **`--delete`**\
+  Delete at the destination what is not at the source, in the folders that are copied. What the filter rules leave out stays. It needs `-r` or `-d`. If a folder of the source could not be read, nothing is deleted. Try it with `-n` first.
+
+- **`--delete-before`**, **`--delete-during`**, **`--del`**, **`--delete-delay`**, **`--delete-after`**\
+  Choose when: ahead of the copying, folder by folder while it goes on (what `--delete` does), found then and deleted at the end, or found and deleted at the end.
+
+- **`--delete-excluded`**\
+  Delete also what the rules leave out.
+
+- **`--max-delete=number`**\
+  Delete no more files and folders than this, and end with the status 25 if there were more. With 0 none is deleted, but the status tells of them.
+
+- **`--force`**\
+  Delete a folder with contents where a file takes its place. `--delete` does this too.
+
+- **`--ignore-errors`**\
+  Delete although a folder of the source could not be read.
+
+### How files are written
+
+- **`-W`**, **`--whole-file`**\
+  Send whole files, and not their differences. This is so when both sides are on this computer. `--no-W` compares them there too.
+
+- **`-B size`**, **`--block-size=size`**\
+  The size of the parts that are compared, up to 128K. Without it, it depends on the size of the file.
+
+- **`--inplace`**\
+  Write into the file that is there, for a large file on a full disk, or for a file system with snapshots. If it is interrupted, the file is partly old and partly new.
+
+- **`--append`**\
+  A file that is shorter at the destination gets the rest at its end. What is there is not looked at. Files that are as long or longer are left alone.
+
+- **`--append-verify`**\
+  The same, but the sum of the whole file is compared, and the file is sent again if it is wrong.
+
+- **`-S`**, **`--sparse`**\
+  Write a hole where a file has many zeros.
+
+- **`--preallocate`**\
+  Ask for the space of a file before writing it.
+
+- **`--partial`**\
+  When it is interrupted, keep the part of a file that has come, so that the next run needs only the rest. It takes the place of the file.
+
+- **`--partial-dir=folder`**\
+  Keep that part in this folder, which is made next to the file and goes away again. The next run looks for it there.
+
+- **`--delay-updates`**\
+  Keep all new files in .\~tmp\~, or the folder of `--partial-dir`, and put them in their places at the end.
+
+- **`-T folder`**, **`--temp-dir=folder`**\
+  Write new files into this folder. If it is on another file system, a file is copied from there to its place.
+
+- **`-b`**, **`--backup`**\
+  Keep what is replaced or deleted, with \~ at the end of its name.
+
+- **`--backup-dir=folder`**\
+  Keep it in this folder, in the same tree. Give it a place outside the destination, or a rule that protects it from `--delete`. This turns on `-b`.
+
+- **`--suffix=suffix`**\
+  What to put at the end of the name.
+
+- **`--mkpath`**\
+  Make the folders above the destination, too.
+
+- **`--fsync`**\
+  Have each file on the disk before its name is given to it.
+
+- **`--max-alloc=size`**\
+  No single thing may take more memory than this. The default is 1G, and 0 is no limit.
+
+### What is shown
+
+- **`-v`**, **`--verbose`**\
+  Print the names of the files, and a summary. `-vv` says more, as which files are up to date.
+
+- **`-q`**, **`--quiet`**\
+  Print only errors.
+
+- **`-i`**, **`--itemize-changes`**\
+  Print what changes about each file. See [Output](#output). `-ii` shows also those that do not change.
+
+- **`--out-format=format`**\
+  Print this for each file. See [Output](#output).
+
+- **`--progress`**\
+  Print how far each file is, how fast it goes, and how long it takes. Without it, the signal SIGVTALRM, or SIGINFO (`Ctrl-T`) on macOS and FreeBSD, asks for one line about the whole copy, which comes when the present file is done.
+
+- **`-P`**\
+  `--partial` and `--progress`.
+
+- **`--stats`**\
+  Print numbers about the files and the connection at the end.
+
+- **`--info=flags`**\
+  Choose what is said: names with commas between them, each with a level behind it or 0 for nothing, as in `--info=progress2,stats`. `progress2` is one line for the whole copy. `--info=help` lists the names.
+
+- **`--stderr=errors`**, **`--stderr=all`**, **`--stderr=client`**\
+  What goes to standard error: the errors, all messages, or the errors after they have gone through the connection to this side.
+
+- **`--log-file=file`**\
+  Write what is done into this file, with the time. For the other computer, write `-M--log-file=file`.
+
+- **`--log-file-format=format`**\
+  Write this for each file.
+
+- **`-h`**, **`--human-readable`**\
+  Print large numbers with K, M, and G for units of 1000. `-hh` takes 1024, and `--no-h` leaves out the commas too.
+
+- **`-8`**, **`--8-bit-output`**\
+  Print bytes of names that are no text as they are, and not as \\#ooo.
+
+- **`--outbuf=mode`**\
+  When output is written: `N` at once, `L` with each line, or `B` in blocks.
+
+- **`-n`**, **`--dry-run`**\
+  Show what would be done, and change nothing.
+
+### The connection
+
+- **`-e command`**, **`--rsh=command`**\
+  The command that connects, with its options: `-e 'ssh -p 2222'`. Quotes in it keep blanks.
+
+- **`--rsync-path=program`**\
+  What to start on the other computer. As a shell reads it, it can be more than a name: `--rsync-path='sudo rsync'`.
+
+- **`-M option`**, **`--remote-option=option`**\
+  An option for the other computer only.
+
+- **`-s`**, **`--secluded-args`**\
+  Send the paths and most options through the connection, where no shell sees them.
+
+- **`--old-args`**\
+  Do not quote paths for the shell of the other computer, so that one argument can hold several of them. Given twice, nothing is quoted at all.
+
+- **`--trust-sender`**\
+  Do not check that the other computer sends only what was asked for.
+
+- **`--insecure-links`**\
+  In the paths of the destination and of options such as `--backup-dir` and `--link-dest`, follow a symbolic link whoever owns it. Without this, only links of root and of the user who runs rsync are followed.
+
+- **`-z`**, **`--compress`**\
+  Compress what is sent. This helps on a slow connection.
+
+- **`--compress-choice=name`**, **`--zc=name`**\
+  `zstd`, `lz4`, `zlibx`, `zlib`, or `none`. Without it, the first that both sides have.
+
+- **`--compress-level=number`**, **`--zl=number`**\
+  How hard to try: 1 to 9 for zlib and zlibx (6), and 1 to 22 for zstd (3).
+
+- **`--checksum-choice=name`**, **`--cc=name`**\
+  `xxh128`, `xxh3`, `xxh64`, `md5`, `md4`, `sha1`, or `none`. Two names with a comma are for the content that was sent and for `-c`. With none, files are sent whole.
+
+- **`--checksum-seed=number`**\
+  A number that goes into the sums. Without it, each run has another one.
+
+- **`--bwlimit=rate`**\
+  Send no more than this in a second, in KiB without a letter, as in 500 or 1.5m.
+
+- **`--timeout=seconds`**\
+  Give up when nothing comes for so long.
+
+- **`--stop-after=minutes`**, **`--stop-at=time`**\
+  Stop after so many minutes, or at a time such as 2026-12-31T23:59, 12/31, or 23:59.
+
+- **`--iconv=here,there`**\
+  Change the character set of names between the two sides, as in `--iconv=utf8,latin1`. A point is that of the locale, and `-` turns off what `RSYNC_ICONV` has.
+
+- **`--protocol=number`**\
+  Speak an older protocol, from 27 on. Two of these programs find out by themselves which one they share.
+
+- **`--no-inc-recursive`**, **`--no-i-r`**\
+  Make the whole list of files ahead of the copying. Otherwise it comes in parts, folder by folder, except with `-m`, `--delay-updates`, `--delete-before`, and `--delete-after`.
+
+- **`-4`**, **`-6`**, **`--ipv4`**, **`--ipv6`**\
+  Give ssh the option of the same name.
+
+- **`-h`**, **`--help`**\
+  Print the list of options. `-h` means this only when it is alone.
+
+- **`-V`**, **`--version`**\
+  Print the version, the protocol, and the sums and compressions there are.
+
+## Filter rules
+
+For each file and folder, the first rule that matches counts, and what no rule matches is copied. A folder that is left out is not looked into, so that rules for its files are of no use. To take only some files, include the folders too:
+
+```sh
+rsync -am -f '+ */' -f '+ *.jpg' -f '- *' photos/ /backup
+```
+
+A rule is a word or a letter, marks, a blank or an underline, and a pattern:
+
+- **`exclude`**, **`-`**\
+  Leave it out.
+
+- **`include`**, **`+`**\
+  Take it.
+
+- **`merge`**, **`.`**\
+  Read more rules from this file.
+
+- **`dir-merge`**, **`:`**\
+  Read more rules from the file of this name in each folder. They count for that folder and those below it, and ahead of the ones from above.
+
+- **`hide`**, **`H`**\
+  Leave it out at the source, so that `--delete` deletes it.
+
+- **`show`**, **`S`**\
+  Take it at the source.
+
+- **`protect`**, **`P`**\
+  Do not delete it at the destination.
+
+- **`risk`**, **`R`**\
+  Let it be deleted.
+
+- **`clear`**, **`!`**\
+  Forget the rules until here.
+
+A pattern without a slash is for the last part of a path, wherever it is. A slash at its beginning is the root of the transfer, which for the source `photos/` is what is in photos, and for `photos` the folder in which photos is. A slash at its end is for folders only. With a slash or \*\* inside, it is compared with the end of the whole path. \* stands for any characters but a slash, \*\* for any at all, ? for one but a slash, and \[ ] for one of a set. `folder/***` is the folder and all that is in it.
+
+Marks behind the letter, or behind the word and a comma: `/` compares with the whole path on this computer, `!` turns around what matches, `C` adds what `-C` leaves out, `s` and `r` are for the sending or the receiving side only, `p` lets a folder be deleted although the file is in it, and `x` is for the names of extended attributes. merge and dir-merge have also `-` and `+` (the file has only patterns), `e` (leave out the file itself), `n` (not for folders below), and `w` (words, and not lines).
+
+## Output
+
+`-i` prints eleven characters and the name, as in `>f.st...... name`. The first says what is done: `<` sent to the other computer, `>` received, `c` made or changed here, `h` a hard link, `.` only attributes, or nothing, and `*` a message such as `*deleting`. The second is the kind: `f` file, `d` folder, `L` link, `D` device, and `S` other. Then a letter shows for each thing that differs: `c` contents (with `-c`), or what a link leads to,  `s` size, `t` time ( `T` if it becomes the time of the copying), `p` mode, `o` owner, `g` group, `u` time of the last use,  `a` access control list, and `x` extended attributes. A new file has + in all these places, a point means that nothing differs, and ? that the other side is too old to tell.
+
+In a format, `%n` is the name, `%f` the longer name, `%L` the target of a link, `%l` the size, `%i` what `-i` prints, `%o` send, recv, or del., `%M` the time of the file, `%t` the time now, `%b` the bytes that were sent, `%c` those of the sums, `%C` the sum of the file, `%B` the mode, `%U` and `%G` the numbers of the owner and the group, and `%p` the number of the process. A number between % and the letter is a width, and an apostrophe adds commas.
+
+## Exit status
+
+- **`0`**\
+  All went well.
+
+- **`1`**\
+  The options are wrong.
+
+- **`2`**\
+  The two sides share no protocol.
+
+- **`3`**\
+  A folder that is needed is not there.
+
+- **`4`**\
+  The other side cannot do what was asked.
+
+- **10, 12**\
+  The connection was lost, or what came makes no sense.
+
+- **`11`**\
+  A file could not be read or written, and nothing more was done.
+
+- **`14`**\
+  A program could not be started.
+
+- **`20`**\
+  It was interrupted.
+
+- **`22`**\
+  Something would have taken more memory than it may.
+
+- **`23`**\
+  Some files were not copied.
+
+- **`24`**\
+  Some files went away while they were copied.
+
+- **`25`**\
+  `--max-delete` kept files from being deleted.
+
+- **`30`**\
+  `--timeout`, `--stop-after`, or `--stop-at`.
+
+If ssh fails, its status is that of rsync: 255 when there is no connection, and 127 when the other computer has no rsync.
+
+## Environment
+
+- **`RSYNC_RSH`**\
+  The command of `-e`.
+
+- **`RSYNC_ICONV`**\
+  The character sets of `--iconv`.
+
+- **`RSYNC_PROTECT_ARGS`**, **`RSYNC_OLD_ARGS`**\
+  A number that is not 0 turns on `-s`, or `--old-args`. 2 is `--old-args` twice.
+
+- **`RSYNC_PARTIAL_DIR`**\
+  The folder of `--partial-dir`, if there is `--partial`.
+
+- **`RSYNC_CHECKSUM_LIST`**, **`RSYNC_COMPRESS_LIST`**\
+  The names to choose from, in their order, with blanks between them. An & is ahead of the names for a server.
+
+- **`RSYNC_MAX_ALLOC`**\
+  The size of `--max-alloc`.
+
+- **`CVSIGNORE`**\
+  More patterns for `-C`.
+
+## Limits
+
+- There is no daemon: `--daemon`, `rsync://host/module`, and `host::module` are refused. So are `--write-batch`, `--only-write-batch`, `--read-batch`, `--copy-as`, `--confine-root`, `--crtimes`, and the flags of `--debug`.
+- `--address`, `--port`, `--sockopts`, `--password-file`, `--contimeout`, and `--early-input` are for a daemon only, and do the same as in the original without one.
+- Protocols older than 27, from before 2004, are not spoken.
+- `--compress-threads` is taken, but one thread compresses. `--skip-compress` does nothing, as in the original.
+- `-A` and `-X` need protocol 30, and so does `-y` with `--protocol=28` or less, in a copy on this computer. The original takes them.
+- `-S` with `--append`, and `-y` with `--append`, write the right contents. With the original the file is wrong.
+- `--link-dest` without `-p` does not change the mode of the file in the other folder.
+- `-H` with `--compare-dest` leaves out only the names that are in the other folder. The original can leave out the others of a group too.
+- With `-X` and without `-p`, a new folder has a mode without what the umask takes away.
+- For a link that is followed, the access control list of its target is copied, and its extended attributes are not. This is so in the original as well.
+- A name that `--iconv` cannot change is left out, with the status 23.
+- `-A` is for Linux and Breenix. macOS and FreeBSD have lists of another kind, and it is refused there.
+- Sockets are made on Linux only.
+
+## Related
+
+[cp(1)](cp.md), [scp(1)](scp.md), [sftp(1)](sftp.md), [ssh(1)](ssh.md), [tar(1)](tar.md)
+
+[Manual page](../../userland/man/pages/man1/rsync.1) · [All commands](README.md)

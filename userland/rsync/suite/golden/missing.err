@@ -1,0 +1,2 @@
+{prog}: [sender] link_stat "/work/src/none" failed: No such file or directory (2)
+rsync error: some files/attrs were not transferred (see previous errors) (code 23) at main.c(1394) [sender=3.5.0]
