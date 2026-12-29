@@ -1,0 +1,7 @@
+#!/bin/bash
+# Stands in for the cloud's client.
+case "$*" in
+--version) echo 'aws-cli/2.31.0 Python/3.13 Linux';;
+*describe-organization) o=${4#audit_}; echo "{\"Organization\": {\"Id\": \"o-${o:0:4}abcd\"}}"; grep -q "^\[$4]" "$AWS_SHARED_CREDENTIALS_FILE";;
+*list-accounts) cat "/work/aws/${4#audit_}.json";;
+esac

@@ -1,0 +1,32 @@
+{
+  "nameShort": "Code - OSS",
+  "builtInExtensions": [
+    {
+      "name": "ms-vscode.js-debug-companion",
+      "version": "1.1.3",
+      "sha256": "5537e356fcd6dfd5286671743cf8cfd2252f909ecbc06ac4c8d300fd8b3aeb35",
+      "repo": "https://github.com/microsoft/js-debug-companion",
+      "metadata": {
+        "id": "99cb0b7f"
+      }
+    },
+    {
+      "name": "ms-vscode.js-debug",
+      "version": "1.110.0",
+      "sha256": "6892e0dc1668cccd0dd1756c4b4368b7a78bae82e8f93f84aca1ab26d808e24a",
+      "repo": "https://github.com/microsoft/js-debug",
+      "metadata": {
+        "id": "99cb0b7f"
+      }
+    },
+    {
+      "name": "ms-vscode.vscode-js-profile-table",
+      "version": "1.0.10",
+      "sha256": "48408969177409609de6c32f5f3a87325345d526e98c8ee037f9fa569276e9bd",
+      "repo": "https://github.com/microsoft/vscode-js-profile-table",
+      "metadata": {
+        "id": "99cb0b7f"
+      }
+    }
+  ]
+}

@@ -1,0 +1,274 @@
+== status
+0
+== stdout
+allexport      	off
+braceexpand    	on
+emacs          	off
+errexit        	on
+errtrace       	off
+functrace      	off
+hashall        	on
+histexpand     	off
+history        	off
+ignoreeof      	off
+interactive-comments	on
+keyword        	off
+monitor        	off
+noclobber      	off
+noexec         	off
+noglob         	off
+nolog          	off
+notify         	off
+nounset        	on
+onecmd         	off
+physical       	off
+pipefail       	off
+posix          	off
+privileged     	off
+verbose        	off
+vi             	off
+xtrace         	off
+No release parameters provided
+status 1
+allexport      	off
+braceexpand    	on
+emacs          	off
+errexit        	on
+errtrace       	off
+functrace      	off
+hashall        	on
+histexpand     	off
+history        	off
+ignoreeof      	off
+interactive-comments	on
+keyword        	off
+monitor        	off
+noclobber      	off
+noexec         	off
+noglob         	off
+nolog          	off
+notify         	off
+nounset        	on
+onecmd         	off
+physical       	off
+pipefail       	off
+posix          	off
+privileged     	off
+verbose        	off
+vi             	off
+xtrace         	off
+https://github.com/aruiz[Ana Ruiz],
+https://github.com/bjorn[Bjorn Astrom],
+https://github.com/doneil[D. O'Neil],
+https://github.com/jdoe[John Doe],
+https://github.com/ola-n[Ola Nordmann],
+https://github.com/cwei[Wei Chen],
+https://github.com/zed[Zed]
+List of issues: https://issues.redhat.com/issues/?jql=project%20%3D%20DBZ%20AND%20fixVersion%20%3D%203.4.0.Final%20ORDER%20BY%20issuetype%20DESC
+
+== requests
+HEAD https://api.github.com/repos/debezium/debezium/compare/v3.3.0.Final...v3.4.0.Final?page=1&per_page=100 HTTP/2.0
+user-agent: curl/{version}
+accept: */*
+
+
+GET https://api.github.com/repos/debezium/debezium/compare/v3.3.0.Final...v3.4.0.Final?page=1&per_page=100 HTTP/2.0
+user-agent: curl/{version}
+accept: */*
+
+
+GET https://api.github.com/repos/debezium/debezium/compare/v3.3.0.Final...v3.4.0.Final?page=2&per_page=100 HTTP/2.0
+user-agent: curl/{version}
+accept: */*
+
+
+GET https://api.github.com/repos/debezium/debezium/compare/v3.3.0.Final...v3.4.0.Final?page=3&per_page=100 HTTP/2.0
+user-agent: curl/{version}
+accept: */*
+
+
+HEAD https://api.github.com/repos/debezium/debezium-server/compare/v3.3.0.Final...v3.4.0.Final?page=1&per_page=100 HTTP/2.0
+user-agent: curl/{version}
+accept: */*
+
+
+GET https://api.github.com/repos/debezium/debezium-server/compare/v3.3.0.Final...v3.4.0.Final HTTP/2.0
+user-agent: curl/{version}
+accept: */*
+
+
+HEAD https://api.github.com/repos/debezium/debezium-operator/compare/v3.3.0.Final...v3.4.0.Final?page=1&per_page=100 HTTP/2.0
+user-agent: curl/{version}
+accept: */*
+
+
+GET https://api.github.com/repos/debezium/debezium-operator/compare/v3.3.0.Final...v3.4.0.Final HTTP/2.0
+user-agent: curl/{version}
+accept: */*
+
+
+HEAD https://api.github.com/repos/debezium/debezium-connector-db2/compare/v3.3.0.Final...v3.4.0.Final?page=1&per_page=100 HTTP/2.0
+user-agent: curl/{version}
+accept: */*
+
+
+GET https://api.github.com/repos/debezium/debezium-connector-db2/compare/v3.3.0.Final...v3.4.0.Final HTTP/2.0
+user-agent: curl/{version}
+accept: */*
+
+
+HEAD https://api.github.com/repos/debezium/debezium-connector-cassandra/compare/v3.3.0.Final...v3.4.0.Final?page=1&per_page=100 HTTP/2.0
+user-agent: curl/{version}
+accept: */*
+
+
+GET https://api.github.com/repos/debezium/debezium-connector-cassandra/compare/v3.3.0.Final...v3.4.0.Final HTTP/2.0
+user-agent: curl/{version}
+accept: */*
+
+
+HEAD https://api.github.com/repos/debezium/debezium-connector-vitess/compare/v3.3.0.Final...v3.4.0.Final?page=1&per_page=100 HTTP/2.0
+user-agent: curl/{version}
+accept: */*
+
+
+GET https://api.github.com/repos/debezium/debezium-connector-vitess/compare/v3.3.0.Final...v3.4.0.Final HTTP/2.0
+user-agent: curl/{version}
+accept: */*
+
+
+HEAD https://api.github.com/repos/debezium/debezium-connector-spanner/compare/v3.3.0.Final...v3.4.0.Final?page=1&per_page=100 HTTP/2.0
+user-agent: curl/{version}
+accept: */*
+
+
+GET https://api.github.com/repos/debezium/debezium-connector-spanner/compare/v3.3.0.Final...v3.4.0.Final HTTP/2.0
+user-agent: curl/{version}
+accept: */*
+
+
+HEAD https://api.github.com/repos/debezium/debezium-ui/compare/v3.3.0.Final...v3.4.0.Final?page=1&per_page=100 HTTP/2.0
+user-agent: curl/{version}
+accept: */*
+
+
+GET https://api.github.com/repos/debezium/debezium-ui/compare/v3.3.0.Final...v3.4.0.Final HTTP/2.0
+user-agent: curl/{version}
+accept: */*
+
+
+HEAD https://api.github.com/repos/debezium/container-images/compare/v3.3.0.Final...v3.4.0.Final?page=1&per_page=100 HTTP/2.0
+user-agent: curl/{version}
+accept: */*
+
+
+GET https://api.github.com/repos/debezium/container-images/compare/v3.3.0.Final...v3.4.0.Final HTTP/2.0
+user-agent: curl/{version}
+accept: */*
+
+
+HEAD https://api.github.com/repos/debezium/debezium-connector-informix/compare/v3.3.0.Final...v3.4.0.Final?page=1&per_page=100 HTTP/2.0
+user-agent: curl/{version}
+accept: */*
+
+
+GET https://api.github.com/repos/debezium/debezium-connector-informix/compare/v3.3.0.Final...v3.4.0.Final HTTP/2.0
+user-agent: curl/{version}
+accept: */*
+
+
+HEAD https://api.github.com/repos/debezium/debezium-connector-ibmi/compare/v3.3.0.Final...v3.4.0.Final?page=1&per_page=100 HTTP/2.0
+user-agent: curl/{version}
+accept: */*
+
+
+GET https://api.github.com/repos/debezium/debezium-connector-ibmi/compare/v3.3.0.Final...v3.4.0.Final HTTP/2.0
+user-agent: curl/{version}
+accept: */*
+
+
+HEAD https://api.github.com/repos/debezium/debezium-connector-cockroachdb/compare/v3.3.0.Final...v3.4.0.Final?page=1&per_page=100 HTTP/2.0
+user-agent: curl/{version}
+accept: */*
+
+
+GET https://api.github.com/repos/debezium/debezium-connector-cockroachdb/compare/v3.3.0.Final...v3.4.0.Final HTTP/2.0
+user-agent: curl/{version}
+accept: */*
+
+
+HEAD https://api.github.com/repos/debezium/debezium-connector-ingres/compare/v3.3.0.Final...v3.4.0.Final?page=1&per_page=100 HTTP/2.0
+user-agent: curl/{version}
+accept: */*
+
+
+GET https://api.github.com/repos/debezium/debezium-connector-ingres/compare/v3.3.0.Final...v3.4.0.Final HTTP/2.0
+user-agent: curl/{version}
+accept: */*
+
+
+HEAD https://api.github.com/repos/debezium/debezium-quarkus/compare/v3.3.0.Final...v3.4.0.Final?page=1&per_page=100 HTTP/2.0
+user-agent: curl/{version}
+accept: */*
+
+
+GET https://api.github.com/repos/debezium/debezium-quarkus/compare/v3.3.0.Final...v3.4.0.Final HTTP/2.0
+user-agent: curl/{version}
+accept: */*
+
+
+HEAD https://api.github.com/repos/debezium/debezium-platform/compare/v3.3.0.Final...v3.4.0.Final?page=1&per_page=100 HTTP/2.0
+user-agent: curl/{version}
+accept: */*
+
+
+GET https://api.github.com/repos/debezium/debezium-platform/compare/v3.3.0.Final...v3.4.0.Final HTTP/2.0
+user-agent: curl/{version}
+accept: */*
+
+
+HEAD https://api.github.com/repos/debezium/debezium-examples/compare/v3.3.0.Final...v3.4.0.Final?page=1&per_page=100 HTTP/2.0
+user-agent: curl/{version}
+accept: */*
+
+
+GET https://api.github.com/repos/debezium/debezium-examples/compare/v3.3.0.Final...v3.4.0.Final HTTP/2.0
+user-agent: curl/{version}
+accept: */*
+
+
+HEAD https://api.github.com/repos/debezium/debezium-descriptors-registry/compare/v3.3.0.Final...v3.4.0.Final?page=1&per_page=100 HTTP/2.0
+user-agent: curl/{version}
+accept: */*
+
+
+GET https://api.github.com/repos/debezium/debezium-descriptors-registry/compare/v3.3.0.Final...v3.4.0.Final HTTP/2.0
+user-agent: curl/{version}
+accept: */*
+
+
+HEAD https://api.github.com/repos/debezium/mysql-binlog-connector/compare/v3.3.0.Final...v3.4.0.Final?page=1&per_page=100 HTTP/2.0
+user-agent: curl/{version}
+accept: */*
+
+
+GET https://api.github.com/repos/debezium/mysql-binlog-connector/compare/v3.3.0.Final...v3.4.0.Final HTTP/2.0
+user-agent: curl/{version}
+accept: */*
+
+
+HEAD https://api.github.com/repos/debezium/debezium-connector-yashandb/compare/v3.3.0.Final...v3.4.0.Final?page=1&per_page=100 HTTP/2.0
+user-agent: curl/{version}
+accept: */*
+
+
+GET https://api.github.com/repos/debezium/debezium-connector-yashandb/compare/v3.3.0.Final...v3.4.0.Final HTTP/2.0
+user-agent: curl/{version}
+accept: */*
+
+
+
+== /work/github-support 0755 directory now
+== /work/jenkins-jobs 0755 directory now
+== /work/jenkins-jobs/scripts 0755 directory now
+== /work/jenkins-jobs/scripts/config 0755 directory now

@@ -9,7 +9,13 @@ Neither the inspected file nor its interpreter is started.
 A file that loads no library, or that is no program at all, is "not a dynamic
 executable", and the status is 1.
 A name containing a slash names a path directly.
-Other names use the applicable RPATH, LD_LIBRARY_PATH, RUNPATH, and standard library directories.
+Other names use the applicable RPATH, LD_LIBRARY_PATH, and RUNPATH, then /etc/ld.so.cache,
+and then the standard library directories, as the loader does.
+.PP
+.BR ldconfig (8)
+puts the libraries of the folders into the cache that /etc/ld.so.conf, and the files that it
+includes, name. The loader does not read those files itself. So a library in a folder that
+was added there is not found until ldconfig has run, by a program and by ldd.
 ORIGIN expands relative to the object containing the name.
 .SH OPTIONS
 .TP
@@ -27,7 +33,8 @@ Report direct libraries that supplied no referenced symbol.
 Results describe a static search. There are no runtime addresses.
 For the Linux dynamic interpreter, the virtual shared object name is inferred.
 Version reporting uses the ELF section directory.
-The search omits the loader cache and hardware-specific directories.
+The search omits the libraries for processors with more features, in directories such as glibc\-hwcaps.
+A cache in the form of glibc before 2.32 is not read.
 Relocation checks use dynamic symbol names. They do not simulate
 loader binding rules, runtime loading, or constructor side effects.
 .SH EXAMPLE

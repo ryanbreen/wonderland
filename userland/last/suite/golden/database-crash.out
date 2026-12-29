@@ -1,0 +1,6 @@
+alpha    tty1                          Thu Jan  2 09:26 - still logged in
+s-reboot system boot  6.12.57+deb13-ar Thu Jan  2 09:10 - still running
+averylon pts/1        a.very.long.host Wed Jan  1 10:33 - crash 
+beta     pts/0        host.example     Wed Jan  1 10:16 - 14:03 (1+03:46)
+
+logins.db begins Wed Jan  1 09:00:00 2025

@@ -1,0 +1,19 @@
+{
+   "entries": [
+     { "user": "zeta",
+       "tty": "?",
+       "hostname": "",
+       "login": "Thu Jan  2 10:16",
+       "logout": "10:16",
+       "length": "00:00"
+     },
+     { "user": "zeta",
+       "tty": "?",
+       "hostname": "",
+       "login": "Thu Jan  2 10:16",
+       "logout": "10:16",
+       "length": "00:00"
+     }
+   ],
+   "start": "Thu Jan  2 10:16:40 2025"
+}

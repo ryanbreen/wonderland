@@ -1,6 +1,18 @@
 //! RFC 792 timestamp messages and RFC 791 prespecified timestamp slots.
 use super::*;
+use std::{net::UdpSocket, os::fd::AsFd};
 const DAY: i64 = 86_400_000;
+
+fn ipv4_body(ip: &[u8], protocol: u8) -> Option<&[u8]> {
+    if ip.len() < 20 || ip[0] >> 4 != 4 || ip[9] != protocol || word(ip, 6) & 0x1fff != 0 {
+        return None;
+    }
+    let start = usize::from(ip[0] & 15) * 4;
+    if start < 20 {
+        return None;
+    }
+    ip.get(start..)
+}
 fn millis() -> io::Result<u32> {
     Ok((SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)

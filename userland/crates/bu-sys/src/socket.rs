@@ -231,13 +231,13 @@ pub fn reset_on_close(fd: BorrowedFd<'_>) -> io::Result<()> {
     set_bytes(fd, level, option, linger.as_flattened())
 }
 
-/// The options whose value can be longer than four bytes and holds no address: IP_OPTIONS,
-/// SO_LINGER, and SO_BINDTODEVICE of ip(7) and socket(7), and the first two of ip(4) and
-/// setsockopt(2) on FreeBSD and macOS.
+/// The options whose value can be longer than four bytes and holds no address in memory:
+/// IP_OPTIONS, IP_MULTICAST_IF, SO_LINGER, and SO_BINDTODEVICE of ip(7) and socket(7), and the first
+/// three of ip(4) and setsockopt(2) on FreeBSD and macOS.
 const PLAIN: &[(i32, i32)] = if cfg!(any(target_os = "linux", target_os = "breenix")) {
-    &[(0, 4), (1, 13), (1, 25)]
+    &[(0, 4), (0, 32), (1, 13), (1, 25)]
 } else {
-    &[(0, 1), (0xffff, 0x80)]
+    &[(0, 1), (0, 9), (0xffff, 0x80)]
 };
 /// The length of an integer. An address is longer on every system that this crate knows.
 const SHORT: usize = 4;

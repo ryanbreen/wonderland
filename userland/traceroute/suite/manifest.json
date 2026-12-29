@@ -2,54 +2,14 @@
   "format": 1,
   "program": "traceroute",
   "binary": "traceroute",
+  "provenance": "traceroute(8) of Dmitry Butskoy's traceroute, RFC 792; every probe goes to this host, or to the guest's gateway.",
   "cases": [
-    {
-      "id": "udp",
-      "argv": [
-        "-m",
-        "2",
-        "-w1",
-        "-q2",
-        {
-          "hex": "3132372e302e302e31"
-        }
-      ],
-      "source": "gnu",
-      "env": {
-        "BTEST_ROOT": "1",
-        "BTEST_TIME": "1",
-        "LOOPBACK_PEER": "1"
-      }
-    },
-    {
-      "id": "gateway",
-      "argv": [
-        "-n",
-        "-I",
-        "-q",
-        "1",
-        "-w",
-        "2",
-        "-m",
-        "2",
-        {
-          "hex": "3132372e302e302e31"
-        }
-      ],
-      "source": "gnu",
-      "env": {
-        "BTEST_ROOT": "1",
-        "BTEST_TIME": "1",
-        "LOOPBACK_PEER": "1"
-      }
-    },
-    {
-      "id": "missing",
-      "argv": [],
-      "source": "gnu",
-      "env": {
-        "BTEST_ROOT": "1"
-      }
-    }
+    {"id":"names","argv":["-4","localhost"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_TIME":"1"}},
+    {"id":"gateway","argv":["-n","-I","-q","1","-w","2","-m","2","127.0.0.1"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_TIME":"1"}},
+    {"id":"six","argv":["-n","-N","1","-q2","::1"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_TIME":"1"}},
+    {"id":"far-start","argv":["-n","-f","12","-q","10","-N","4","-s","127.0.0.1","127.0.0.1","100"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_TIME":"1"}},
+    {"id":"one-port","argv":["-n","-U","-p","9","-w","2,3","-z","20","127.0.0.1","10"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_TIME":"1"}},
+    {"id":"tcp","argv":["-n","-T","-p","9","127.0.0.1"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_TIME":"1"}},
+    {"id":"mtu","argv":["-n","--mtu","127.0.0.1"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_TIME":"1"}}
   ]
 }

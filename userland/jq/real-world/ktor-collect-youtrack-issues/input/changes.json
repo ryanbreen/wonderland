@@ -1,0 +1,8 @@
+{
+  "title": {
+    "from": "KTOR-8123: Old title"
+  },
+  "body": {
+    "from": "fix KTOR-7001"
+  }
+}

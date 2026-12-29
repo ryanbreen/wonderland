@@ -1,0 +1,5 @@
+{
+  "appBaseUrl": "https://app.corp.example",
+  "apiBaseUrl": "https://api.corp.example/v1",
+  "mcpBaseUrl": "https://mcp.corp.example"
+}

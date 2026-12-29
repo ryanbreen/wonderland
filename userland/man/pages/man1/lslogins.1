@@ -88,6 +88,9 @@ Read successful logins here.
 .B \-\-lastlog\-file FILE
 Read indexed login times here.
 .TP
+.B \-\-lastlog2\-file FILE
+Read the database of lastlog2 here, in place of /var/lib/lastlog/lastlog2.db. Debian 13 keeps last logins there. An account's login in the wtmp file counts first, then the one in this database, and then the one in the lastlog file.
+.TP
 .B \-y, \-\-shell
 Use shell identifiers for headings.
 .TP
@@ -114,7 +117,7 @@ or a locale that is not installed, they are in English.
 .BR locale (1)
 says where the files of a locale are.
 .SH LIMITS
-\-\-lastlog2\-file of the original is missing: the lastlog2 database is not read.
+The original passes over a lastlog2 database that is damaged. lslogins says so, and stops.
 .PP
 With \-g and a LOGIN, the original can report a member of the group in place of LOGIN.
 .PP

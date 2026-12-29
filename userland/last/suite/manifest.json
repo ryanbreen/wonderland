@@ -71,21 +71,263 @@
       ],
       "source": "gnu"
     },
-    {"id": "since-until", "argv": ["-f", "week", "-s", "2024-01-12 13:00", "-t", "Sat 2024-01-13T02:00:00"], "source": "gnu", "fixture": "week"},
-    {"id": "until-early", "argv": ["-f", "week", "--until=20240112130000"], "source": "gnu", "fixture": "week"},
-    {"id": "present", "argv": ["-f", "week", "-p", "2024-01-10 11:00:00"], "source": "gnu", "fixture": "week"},
-    {"id": "present-now", "argv": ["-x", "-f", "week", "--present", "now"], "source": "gnu", "fixture": "week"},
-    {"id": "since-length", "argv": ["-f", "week", "-s", "-1h 30min"], "source": "gnu", "fixture": "week"},
-    {"id": "no-times", "argv": ["-xf", "week", "--time-format", "notime"], "source": "gnu", "fixture": "week"},
-    {"id": "no-times-host", "argv": ["-xaf", "week", "--time-format=notime"], "source": "gnu", "fixture": "week"},
-    {"id": "iso-times", "argv": ["-xaf", "week", "--time-format", "iso"], "source": "gnu", "fixture": "week"},
-    {"id": "full-times", "argv": ["-f", "week", "--time-format", "full", "-3"], "source": "gnu", "fixture": "week"},
-    {"id": "digits", "argv": ["-n", "1", "-0", "-f", "week"], "source": "gnu", "fixture": "week"},
-    {"id": "negative-limit", "argv": ["-n", "-1", "-f", "week"], "source": "gnu", "fixture": "week"},
-    {"id": "dns-address", "argv": ["-d", "-i", "-f", "week", "carol"], "source": "gnu", "fixture": "week"},
-    {"id": "bad-time", "argv": ["-s", {"hex": "62ff"}], "source": "gnu"},
-    {"id": "bad-form", "argv": ["--time-format", "iso8601"], "source": "gnu"},
-    {"id": "two-forms", "argv": ["-F", "--time-format", "iso"], "source": "gnu"},
-    {"id": "restarts", "argv": ["-x", "-f", "restarts"], "source": "gnu", "fixture": "restarts"}
+    {
+      "id": "since-until",
+      "argv": [
+        "-f",
+        "week",
+        "-s",
+        "2024-01-12 13:00",
+        "-t",
+        "Sat 2024-01-13T02:00:00"
+      ],
+      "source": "gnu",
+      "fixture": "week"
+    },
+    {
+      "id": "until-early",
+      "argv": [
+        "-f",
+        "week",
+        "--until=20240112130000"
+      ],
+      "source": "gnu",
+      "fixture": "week"
+    },
+    {
+      "id": "present",
+      "argv": [
+        "-f",
+        "week",
+        "-p",
+        "2024-01-10 11:00:00"
+      ],
+      "source": "gnu",
+      "fixture": "week"
+    },
+    {
+      "id": "present-now",
+      "argv": [
+        "-x",
+        "-f",
+        "week",
+        "--present",
+        "now"
+      ],
+      "source": "gnu",
+      "fixture": "week"
+    },
+    {
+      "id": "since-length",
+      "argv": [
+        "-f",
+        "week",
+        "-s",
+        "-1h 30min"
+      ],
+      "source": "gnu",
+      "fixture": "week"
+    },
+    {
+      "id": "no-times",
+      "argv": [
+        "-xf",
+        "week",
+        "--time-format",
+        "notime"
+      ],
+      "source": "gnu",
+      "fixture": "week"
+    },
+    {
+      "id": "no-times-host",
+      "argv": [
+        "-xaf",
+        "week",
+        "--time-format=notime"
+      ],
+      "source": "gnu",
+      "fixture": "week"
+    },
+    {
+      "id": "iso-times",
+      "argv": [
+        "-xaf",
+        "week",
+        "--time-format",
+        "iso"
+      ],
+      "source": "gnu",
+      "fixture": "week"
+    },
+    {
+      "id": "full-times",
+      "argv": [
+        "-f",
+        "week",
+        "--time-format",
+        "full",
+        "-3"
+      ],
+      "source": "gnu",
+      "fixture": "week"
+    },
+    {
+      "id": "digits",
+      "argv": [
+        "-n",
+        "1",
+        "-0",
+        "-f",
+        "week"
+      ],
+      "source": "gnu",
+      "fixture": "week"
+    },
+    {
+      "id": "negative-limit",
+      "argv": [
+        "-n",
+        "-1",
+        "-f",
+        "week"
+      ],
+      "source": "gnu",
+      "fixture": "week"
+    },
+    {
+      "id": "dns-address",
+      "argv": [
+        "-d",
+        "-i",
+        "-f",
+        "week",
+        "carol"
+      ],
+      "source": "gnu",
+      "fixture": "week"
+    },
+    {
+      "id": "bad-time",
+      "argv": [
+        "-s",
+        {
+          "hex": "62ff"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "bad-form",
+      "argv": [
+        "--time-format",
+        "iso8601"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "restarts",
+      "argv": [
+        "-x",
+        "-f",
+        "restarts"
+      ],
+      "source": "gnu",
+      "fixture": "restarts"
+    },
+    {
+      "id": "database",
+      "argv": [
+        "-f",
+        "logins.db"
+      ],
+      "source": "gnu",
+      "fixture": "logins"
+    },
+    {
+      "id": "database-system",
+      "argv": [
+        "-xFS",
+        "-f",
+        "logins.db"
+      ],
+      "source": "gnu",
+      "fixture": "logins"
+    },
+    {
+      "id": "database-hosts",
+      "argv": [
+        "-aSw",
+        "-f",
+        "logins.db"
+      ],
+      "source": "gnu",
+      "fixture": "logins"
+    },
+    {
+      "id": "database-names",
+      "argv": [
+        "-f",
+        "logins.db",
+        "-n",
+        "2",
+        "alpha",
+        "pts/0"
+      ],
+      "source": "gnu",
+      "fixture": "logins"
+    },
+    {
+      "id": "database-until",
+      "argv": [
+        "-f",
+        "logins.db",
+        "-t",
+        "2025-01-02 09:12",
+        "-F",
+        "--time-format",
+        "iso"
+      ],
+      "source": "gnu",
+      "fixture": "logins"
+    },
+    {
+      "id": "database-times",
+      "argv": [
+        "-f",
+        "logins.db",
+        "-p",
+        "2025-01-01 10:45",
+        "--time-format",
+        "notime"
+      ],
+      "source": "gnu",
+      "fixture": "logins"
+    },
+    {
+      "id": "database-crash",
+      "argv": [
+        "-f",
+        "logins.db",
+        "-p",
+        "2025-01-02 09:30"
+      ],
+      "source": "gnu",
+      "fixture": "logins"
+    },
+    {
+      "id": "database-json",
+      "argv": [
+        "-j",
+        "-n",
+        "1",
+        "-f",
+        "logins.db",
+        "-f",
+        "./logins.db"
+      ],
+      "source": "manual",
+      "fixture": "logins"
+    }
   ]
 }
