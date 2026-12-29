@@ -11,7 +11,7 @@ use crate::{
     options::Options,
     pack::Unpacker,
     place::Place,
-    report::{item, Line, Report},
+    report::{item, Line, Put, Report},
     rules::{Ask, Side},
     say::{Full, IO_ANY, Quit, Say, Shown},
     source::{is_unsafe, MUNGED},
@@ -752,13 +752,19 @@ impl<'a> Receiver<'a> {
             let gone = self.place()?.unload(name, extra);
             self.held = self.held.saturating_sub(gone);
         }
+        let put = if !std::mem::replace(&mut self.stands, true) {
+            Put::Nowhere
+        } else if o.delay && !o.dry && file.is_file() && self.is_waiting(name)? {
+            Put::Waits(index)
+        } else {
+            Put::There
+        };
         line.sum = if a.protocol >= 30 { &sum } else { b"" };
         line.file = Some(&arrived);
         line.crossed = from.data() - start;
         if let Some(report) = lock(self.report).as_mut().filter(|_| !skips) {
-            report.after(self.say, &line, self.stands);
+            report.after(self.say, &line, put);
         }
-        self.stands = true;
         Ok(())
     }
     /// Read the data of a file, and forget them. Gives the sum.
@@ -800,6 +806,10 @@ impl<'a> Receiver<'a> {
         place.lacking = false;
         place.set(&here, file, extra, &place.near(file, &look), mode, !file.is_folder(), Some(None));
         Ok(!place.lacking)
+    }
+    fn is_waiting(&mut self, name: &[u8]) -> Result<bool, Quit> {
+        let place = self.place()?;
+        Ok(place.waiting(&place.here(name)).is_some())
     }
     fn place(&mut self) -> Result<&mut Place<'a>, Quit> {
         if self.place.is_none() {
@@ -848,7 +858,8 @@ impl<'a> Receiver<'a> {
         let like = look.filter(|look| look.is_file() || o.write_devices).or_else(|| if o.perms { None } else { place.found_elsewhere(&here) });
         let mode = place.mode(&here, file, like.as_ref());
         let made = if in_place {
-            open_in_place(place, &here, look.as_ref()).map(|file| (here.clone(), file)).inspect_err(|e| {
+            let own = look.map(|look| place.own(&here, &look)).transpose();
+            own.and_then(|own| open_in_place(place, &here, own.as_ref())).map(|file| (here.clone(), file)).inspect_err(|e| {
                 place.lost("open", &here, e);
             })
         } else {
@@ -932,7 +943,8 @@ impl<'a> Receiver<'a> {
                 self.tell(Event::Lost(wish.index))?;
                 return Ok((sum, file.kind() | mode));
             }
-            let written = write_over(place, &temp, &here, look.as_ref(), o.fsync);
+            let own = look.map(|look| place.own(&here, &look)).transpose();
+            let written = own.and_then(|own| write_over(place, &temp, &here, own.as_ref(), o.fsync));
             place.discard(&temp);
             (made, at) = (written.map_err(|e| crate::link::interrupted().unwrap_or_else(|| write_failed(place, &here, &e)))?, &here);
         }

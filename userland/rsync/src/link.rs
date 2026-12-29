@@ -183,6 +183,8 @@ struct Waiting {
     /// Where the frame of data that is still open begins.
     frame: Option<usize>,
     framed: bool,
+    /// The next data that the other side reads are names without frames.
+    names: bool,
     /// All the bytes that were put, without frames and messages.
     put: u64,
     record: Option<Record>,
@@ -190,6 +192,10 @@ struct Waiting {
     only: bool,
 }
 impl Waiting {
+    /// Whether the other side takes a frame behind all that was sent so far. This alone knows it.
+    fn takes_frame(&self) -> bool {
+        self.framed && self.bare == 0 && !self.names
+    }
     fn close(&mut self) {
         if let Some(at) = self.frame.take() {
             let size = self.bytes.len() - at - 4;
@@ -276,7 +282,7 @@ impl Out {
             Mutex::new(Pace { limit: limit as f64 * 1024.0, since: Instant::now(), sent: 0.0 })
         });
         Self(Arc::new(Shared {
-            waiting: Mutex::new(Waiting { messages: Vec::new(), bytes: Vec::new(), bare: 0, frame: None, framed: false, put: 0, record: None, only: false }),
+            waiting: Mutex::new(Waiting { messages: Vec::new(), bytes: Vec::new(), bare: 0, frame: None, framed: false, names: false, put: 0, record: None, only: false }),
             to: Mutex::new(Some(to)),
             pace,
             wrote: AtomicU64::new(0),
@@ -297,6 +303,12 @@ impl Out {
             waiting.bare = waiting.bytes.len();
         }
         waiting.framed = on;
+        // What is without frames are those names.
+        waiting.names &= on;
+    }
+    /// Names without frames follow, whenever that is.
+    pub fn names_follow(&self) {
+        lock(&self.0.waiting).names = true;
     }
     pub fn framed(&self) -> bool {
         lock(&self.0.waiting).framed
@@ -565,7 +577,7 @@ impl Out {
     fn alive(&self) {
         let half = Duration::from_secs(self.0.patience.load(Relaxed)) / 2;
         let Ok(mut to) = self.0.to.try_lock() else { return };
-        if half.is_zero() || lock(&self.0.last).elapsed() < half || self.0.cut.load(Relaxed) || lock(&self.0.waiting).bare > 0 {
+        if half.is_zero() || lock(&self.0.last).elapsed() < half || self.0.cut.load(Relaxed) || !lock(&self.0.waiting).takes_frame() {
             return;
         }
         let empty = (u32::from(kind::DATA + 7) << 24).to_le_bytes();

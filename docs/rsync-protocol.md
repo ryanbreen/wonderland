@@ -537,7 +537,8 @@ sender only learns of it from step 4 and from messages of kind 101. (`changed-32
 - A file that cannot be opened gives a text. From 30 on also a message of kind 102 with its index, and no data. In 27 to
   29 the file is just not answered. (`vanished`, E6)
 - **Keep-alive.** With `--timeout=N`, a side that has written nothing for N/2 seconds writes an empty frame of data,
-  `00 00 00 07`. A client without frames cannot. (`waiting`, E11) While it reads one big file for its sum, rsync 3.5.0 writes none, so with a short
+  `00 00 00 07`. A client without frames cannot, and neither can a side whose next bytes are names of `--files-from` in 27 to 30,
+  which stand outside of the frames. (`waiting`, E11) While it reads one big file for its sum, rsync 3.5.0 writes none, so with a short
   timeout the other side ends. (E54) Ours writes them then too, and from the first second on to a daemon that has not told its limit.
 - A daemon with a timeout tells it in a message of kind 33, from 31 on: the shorter of its own and the client's. (E11)
 - The program refuses with status 2, below 29, `-m`, `-y`, and more than one `--compare-dest`, and below 30, `-A` and

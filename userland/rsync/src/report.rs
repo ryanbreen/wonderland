@@ -8,7 +8,7 @@ use crate::{
     time,
 };
 use bu_rsync::{list, plan::{Agreed, Sum}};
-use std::time::Instant;
+use std::{collections::HashMap, time::Instant};
 
 /// The bits of an item's flags.
 pub mod item {
@@ -66,6 +66,55 @@ pub const ASKING: &[i32] = &[bu_sys::signal::SIGVTALRM, bu_sys::signal::SIGINFO]
 #[cfg(not(any(target_os = "macos", target_os = "freebsd")))]
 pub const ASKING: &[i32] = &[bu_sys::signal::SIGVTALRM];
 
+/// Where a file is that got its data, or a link to it.
+#[derive(Clone, Copy)]
+pub enum Put {
+    There,
+    /// It waits for the end, with --delay-updates. This is its index.
+    Waits(i32),
+    Nowhere,
+}
+/// A line for the log about a file that waits.
+struct Held {
+    file: Option<File>,
+    flags: u16,
+    name: Vec<u8>,
+    source: Vec<u8>,
+    target: Vec<u8>,
+    linked: Option<Vec<u8>>,
+    sum: Vec<u8>,
+    crossed: u64,
+    sums: u64,
+}
+impl Held {
+    fn new(line: &Line<'_>) -> Self {
+        Self {
+            file: line.file.cloned(),
+            flags: line.flags,
+            name: line.name.to_vec(),
+            source: line.source.to_vec(),
+            target: line.target.to_vec(),
+            linked: line.linked.map(<[u8]>::to_vec),
+            sum: line.sum.to_vec(),
+            crossed: line.crossed,
+            sums: line.sums,
+        }
+    }
+    fn line(&self) -> Line<'_> {
+        Line {
+            file: self.file.as_ref(),
+            flags: self.flags,
+            name: &self.name,
+            source: &self.source,
+            target: &self.target,
+            linked: self.linked.as_deref(),
+            sum: &self.sum,
+            crossed: self.crossed,
+            sums: self.sums,
+        }
+    }
+}
+
 pub struct Report {
     /// The client sends to another computer.
     push: bool,
@@ -103,6 +152,9 @@ pub struct Report {
     old: bool,
     /// The folder in a daemon's module that the names of a receiver are in, with a slash behind it.
     under: Vec<u8>,
+    held: HashMap<i32, Held>,
+    /// Whether a file that waited came to its place, by its index, if that was ahead of its line.
+    settled: HashMap<i32, bool>,
 }
 impl Report {
     /// One that knows names alone, for a server in 27 and 28.
@@ -146,6 +198,8 @@ impl Report {
             asked: 0,
             old: false,
             under: Vec::new(),
+            held: HashMap::new(),
+            settled: HashMap::new(),
             left: usize::MAX,
             copied: 0,
         }
@@ -225,7 +279,7 @@ impl Report {
         }
     }
     /// The same for the receiving side below 29, whose sender hears only of files with data.
-    pub fn by_receiver(&mut self, say: &Say, line: &Line<'_>) {
+    pub fn by_receiver(&mut self, say: &Say, line: &Line<'_>, put: Put) {
         let Some(file) = line.file else { return };
         self.count(file, line.flags);
         if self.tells(file, line) {
@@ -235,12 +289,12 @@ impl Report {
                 say.show(&self.text(format, line, &|name| say.name(name).into_owned()));
             }
         }
-        if let Some(format) = self.log.as_ref().filter(|format| has(Some(format), b'i') && self.tells(file, line)) {
-            self.log(format, line, say);
+        if self.log.as_ref().is_some_and(|format| has(Some(format), b'i') && self.tells(file, line)) {
+            self.log_put(say, line, put);
         }
     }
-    /// It was done. The log names no file that got data and does not STAND in its place.
-    pub fn after(&mut self, say: &Say, line: &Line<'_>, stands: bool) {
+    /// It was done, and the file is PUT somewhere.
+    pub fn after(&mut self, say: &Say, line: &Line<'_>, put: Put) {
         let Some(file) = line.file else { return };
         if self.late && self.tells(file, line) {
             self.close(say);
@@ -248,10 +302,31 @@ impl Report {
                 say.show(&self.text(format, line, &|name| say.name(name).into_owned()));
             }
         }
-        if let Some(format) = self.log.as_ref().filter(|_| stands).filter(|format| {
-            line.flags & item::DATA != 0 || has(Some(format), b'i') && self.tells(file, line)
-        }) {
+        if self.log.as_ref().is_some_and(|format| line.flags & item::DATA != 0 || has(Some(format), b'i') && self.tells(file, line)) {
+            self.log_put(say, line, put);
+        }
+    }
+    /// The log names a file only once it is in its place.
+    fn log_put(&mut self, say: &Say, line: &Line<'_>, put: Put) {
+        let there = match put {
+            Put::There => true,
+            Put::Nowhere => false,
+            Put::Waits(index) => match self.settled.remove(&index) {
+                Some(there) => there,
+                None => return drop(self.held.insert(index, Held::new(line))),
+            },
+        };
+        if let Some(format) = self.log.as_ref().filter(|_| there) {
             self.log(format, line, say);
+        }
+    }
+    /// The file with INDEX does not wait any more, and is THERE or not. The sender's word of it can still be on its way.
+    pub fn settle(&mut self, say: &Say, index: i32, there: bool) {
+        let Some(format) = &self.log else { return };
+        match self.held.remove(&index) {
+            Some(held) if there => self.log(format, &held.line(), say),
+            Some(_) => {}
+            None => drop(self.settled.insert(index, there)),
         }
     }
     /// In the log file bytes that are no text stay as they are.

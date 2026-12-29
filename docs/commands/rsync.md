@@ -187,7 +187,7 @@ An option that can be turned off has a second form with `--no-` ahead of its nam
   Take files that are the same from this folder.
 
 - **`--link-dest=folder`**\
-  Make a hard link to files that are the same in this folder, with the attributes that are kept. This is how a new backup shares its files with that of the day before. Copy into a new folder each time: a file that is there already as a link to the older one shares its mode, owner, and time with it, and a change of these changes both.
+  Make a hard link to files that are the same in this folder, with the attributes that are kept. This is how a new backup shares its files with that of the day before. The older backup does not change: a file that is there already as a link to the older one gets a file of its own before anything of it changes, also with `--inplace` and `--append`. With `-U`, a file whose time of the last use differs is copied and not linked.
 
 - **`-y`**, **`--fuzzy`**\
   If a file is not there yet, look in its folder for one with a similar name, and send only what differs from it. With `-yy`, look also in the folders of the three options above.
@@ -313,7 +313,7 @@ An option that can be turned off has a second form with `--no-` ahead of its nam
   The size of the parts that are compared, up to 128K. Without it, it depends on the size of the file.
 
 - **`--inplace`**\
-  Write into the file that is there, for a large file on a full disk, or for a file system with snapshots. If it is interrupted, the file is partly old and partly new. All hard links to the file change with it, so do not use this if some of them are to become different files.
+  Write into the file that is there, for a large file on a full disk, or for a file system with snapshots. If it is interrupted, the file is partly old and partly new. All hard links to the file change with it, so do not use this if some of them are to become different files. With one of the three options for other folders above, a file with several links is copied first.
 
 - **`--append`**\
   A file that is shorter at the destination gets the rest at its end. What is there is not looked at, so `--remove-source-files` does not go well with it. Files that are as long or longer are left alone.
@@ -718,7 +718,7 @@ If ssh fails, its status is that of rsync: 255 when there is no connection, and 
 - The backup of one file can have the name of another one, as f\~ when the source has both f and f\~. The last of them stays. This is so in the original as well, and `--backup-dir` avoids it.
 - `--delete` leaves the backup of a backup in a `--backup-dir` inside the destination. The original moves it one folder deeper with each run.
 - With `--size-only`, `--remove-source-files` deletes a file when the one at the destination is as long, whatever is in it. This is so in the original as well.
-- A file whose data is right gets its new mode, owner, and times in its place. If it has another name by a hard link, even outside of the destination, they change there too. This is so in the original as well.
+- A file whose data is right gets its new mode, owner, and times in its place. If it has another name by a hard link, even outside of the destination, they change there too. This is so in the original as well. With `--link-dest`, `--copy-dest`, or `--compare-dest` it gets a file of its own first, and the other names stay as they are. The original changes them.
 - The folder of an option such as `--backup-dir` can be inside the destination. What the source has there under its name, and is no folder, is left out, with the status 23.
 - `--copy-devices` reads as much as the size that the device tells, and nothing of one that tells none.
 - `-H` with `--compare-dest` leaves out only the names that are in the other folder. The original can leave out the others of a group too.

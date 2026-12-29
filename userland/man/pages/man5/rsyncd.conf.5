@@ -131,7 +131,7 @@ Where they are counted (/var/run/rsyncd.lock). Modules with the same file share 
 End a connection on which nothing has moved for so long. 0 is never (0). A client can ask for less, and never for
 more. This rsync tells the other side that it is still there while it reads big files, and the original does not, so a
 short timeout can end a \-\-checksum with that one. In any case a client has 15 seconds to name a module, 60 to give a password,
-and 30 to say what it wants.
+and 30 to say what it wants. The 15 seconds begin with the connection, and looking up its name counts in them.
 .TP
 .BI "max verbosity = " number
 How many \-v of a client count (1).
@@ -302,7 +302,7 @@ Where the log goes. Without it, and if it cannot be written, it goes to the syst
 How the lines are marked there (daemon, rsyncd).
 .TP
 .BI "transfer logging = " yes|no
-Write a line for each file (no).
+Write a line for each file (no). A file that is received is written down when it has its last name.
 .TP
 .BI "log format = " format
 That line, with the letters of \-\-out\-format, and with %a for the client's address, %h for its name, %u for its user,

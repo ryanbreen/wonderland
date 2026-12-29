@@ -195,6 +195,69 @@ fn a_line_of_the_log_is_the_daemons() {
     assert_eq!(it.lab.read("m.log").contains("recv shut/a"), !user, "{}", it.lab.read("m.log"));
 }
 
+/// A file is in the log when it has its own name, whatever other places it was in before.
+#[test]
+fn the_log_waits_for_the_last_name() {
+    let it = Daemon::new("staged", "transfer logging = yes\nlog format = %o %f %l %i");
+    for folder in ["dst/temp", "dst/stage"] {
+        fs::create_dir(it.lab.0.join(folder)).unwrap();
+    }
+    fs::hard_link(it.lab.0.join("src/a"), it.lab.0.join("src/also")).unwrap();
+    let ways: [&[&str]; 4] =
+        [&[], &["--delay-updates"], &["--partial-dir=/stage", "--delay-updates"], &["--temp-dir=/temp", "--partial-dir=/stage", "--delay-updates"]];
+    let count = |what: &str| it.lab.read("log").lines().filter(|line| line.contains(what)).count();
+    let user = bu_sys::user_ids().1 != 0;
+    for (n, way) in ways.into_iter().enumerate() {
+        for protocol in ["--protocol=28", "--protocol=29", "--protocol=32"] {
+            let old = [count("recv a 4"), count("recv also 4")];
+            let _ = (fs::remove_file(it.lab.0.join("dst/a")), fs::remove_file(it.lab.0.join("dst/also")));
+            let (status, said) = it.copy(&[&["-rtH", protocol][..], way, &["src/a", "src/also", "AT/"]].concat());
+            assert_eq!(status, 0, "{way:?} {protocol}: {said}");
+            it.until("end", || count("sent ") > n * 3);
+            it.until("line for the file", || count("recv a 4") > old[0]);
+            it.until("line for its other name", || count("recv also 4") > old[1]);
+            assert_eq!([count("recv a 4"), count("recv also 4")], [old[0] + 1, old[1] + 1], "{way:?} {protocol}");
+        }
+        it.lab.write("dst/shut/old", b"", 0);
+        it.lab.mode("dst/shut", 0o555);
+        let (status, said) = it.copy(&[way, &["src/a", "AT/shut/"]].concat());
+        if user {
+            assert_eq!((status, count("recv shut/")), (23, 0), "{way:?}: {said}\n{}", it.lab.read("log"));
+        }
+    }
+}
+
+/// The names of the daemon's own file stand outside of the frames up to protocol 30, and the client's rules come slowly.
+#[test]
+fn a_sign_of_life_does_not_go_ahead_of_names() {
+    let it = Daemon::new("names", "timeout = 2");
+    it.lab.write("dst/list", b"a\n", 0);
+    let rules: String = (0..430).map(|n| format!("omitted{n:05}\n")).collect();
+    it.lab.write("rules", rules.as_bytes(), 0);
+    for protocol in ["--protocol=30", "--protocol=32"] {
+        let _ = fs::remove_file(it.lab.0.join("dst/a"));
+        let (status, said) =
+            it.copy(&["-r", protocol, "--delete", "--files-from=:list", "--exclude-from=rules", "--bwlimit=2", "src/", "AT/"]);
+        assert_eq!((status, it.lab.read("dst/a")), (0, "one\n".into()), "{protocol}: {said}");
+    }
+}
+
+/// What comes ahead of the greeting, here the word of a proxy, takes of the client's 15 seconds.
+#[test]
+fn the_clock_starts_with_the_connection() {
+    let it = Daemon::new("clock", "[global]\nproxy protocol = yes\nproxy protocol hosts = 127.0.0.1");
+    let start = Instant::now();
+    let mut guest = TcpStream::connect(("127.0.0.1", it.port)).unwrap();
+    guest.set_read_timeout(Some(2 * WAIT)).unwrap();
+    std::thread::sleep(Duration::from_secs(8));
+    guest.write_all(b"PROXY TCP4 192.0.2.1 192.0.2.2 1000 873\r\n").unwrap();
+    let mut heard = Vec::new();
+    let _ = guest.read_to_end(&mut heard);
+    assert!(heard.starts_with(b"@RSYNCD: "), "{}", it.lab.read("log"));
+    let held = start.elapsed().as_secs();
+    assert!((14..20).contains(&held), "held for {held} s: {}", it.lab.read("log"));
+}
+
 /// A file that the module's user cannot read is left out, and is not there for somebody who names it.
 #[test]
 fn what_nobody_can_read_is_not_there() {

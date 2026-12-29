@@ -447,6 +447,17 @@ impl<'a> Place<'a> {
         Ok(())
     }
 
+    /// Something of what is at NAME, which has the status LOOK, is about to change. With --link-dest, --copy-dest, or
+    /// --compare-dest a file with several names may be that of an older copy too, which stays as it is. So NAME gets a
+    /// file of its own first, and that is what changes. All that changes a file in its place asks this before. Gives
+    /// what is at NAME then.
+    pub fn own(&mut self, name: &[u8], look: &Look) -> io::Result<Look> {
+        if self.o.others.is_empty() || look.is_folder() || look.links < 2 {
+            return Ok(*look);
+        }
+        self.copy(name, name)?;
+        self.look(name)?.ok_or_else(|| ErrorKind::NotFound.into())
+    }
     /// Give NAME, which has the status LOOK, the attributes of FILE. MODE is the one it gets. The time of a
     /// folder is set when it is full, so TIMES says whether to do that now. With OLD the extended attributes are set too.
     #[allow(clippy::too_many_arguments)]

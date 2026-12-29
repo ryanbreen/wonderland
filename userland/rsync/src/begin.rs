@@ -230,6 +230,9 @@ pub fn agree(o: &Options, server: bool, pull: bool, theirs: Option<i32>, out: &O
     // A client without frames cannot tell what went well, so there are frames for that.
     let framed = |server: bool| server || shared >= 30 || pull && o.remove_source;
     out.frames(framed(server));
+    if shared < 31 && names_cross(o, server, pull) && server != pull {
+        out.names_follow();
+    }
     from.frames(framed(!server));
     from.tells = from.daemon && a.protocol >= 31;
     out.live(from.daemon);

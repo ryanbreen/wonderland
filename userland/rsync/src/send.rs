@@ -8,7 +8,7 @@ use crate::{
     link::{In, Out},
     options::Options,
     pack::Packer,
-    report::{item, Line, Report},
+    report::{item, Line, Put, Report},
     say::{tame, Full, Quit, Say, Shown, IO_ANY},
     source::{self, Source},
     tree::Tree,
@@ -448,7 +448,7 @@ impl Sender<'_, '_> {
             let sent = &mut self.source.sent;
             self.out.put(|w| Self::echo(sent, w, a, &asked, values.as_deref()));
             if let Some(report) = &mut self.report {
-                report.after(self.say, &line, true);
+                report.after(self.say, &line, Put::There);
             }
             return Ok(());
         }
@@ -538,7 +538,7 @@ impl Sender<'_, '_> {
                 line.sum = &sum;
             }
             report.copied(self.say, line.name, file.size.unsigned_abs(), all - place, all, more);
-            report.after(self.say, &line, true);
+            report.after(self.say, &line, Put::There);
         }
         Ok(())
     }

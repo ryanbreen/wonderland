@@ -10,7 +10,7 @@ use crate::{
     asked::Asked,
     place::{self, Place},
     receive::{Event, Receiver, Wish, Wishes, BACKUP, FUZZY, PARTIAL},
-    report::{item, Kinds, Line, Report},
+    report::{item, Kinds, Line, Put, Report},
     say::{Quit, Say, Shown, IO_ANY},
     similar::Names,
     tree::Tree,
@@ -751,7 +751,8 @@ impl Generator<'_> {
             return Ok(());
         }
         if a.protocol < 29 {
-            self.show(name, file, extra, flags, linked);
+            let put = if self.place.waiting(&self.place.here(name)).is_some() { Put::Waits(index) } else { Put::There };
+            self.show(name, file, extra, flags, linked, put);
             return Ok(());
         }
         let wants = flags & item::XATTR != 0 && o.xattrs > 0 && o.says_all() && (linked.is_none() || a.has(can::LINK_XATTRS));
@@ -794,7 +795,7 @@ impl Generator<'_> {
         }
     }
     /// In 27 and 28 the sender does not hear of it, so this side says it.
-    fn show(&mut self, name: &[u8], file: &File, extra: &Extra, flags: u16, linked: Option<&[u8]>) {
+    fn show(&mut self, name: &[u8], file: &File, extra: &Extra, flags: u16, linked: Option<&[u8]>, put: Put) {
         let mut shown = name.to_vec();
         if file.is_folder() {
             shown.push(b'/');
@@ -816,7 +817,7 @@ impl Generator<'_> {
             Some(report) => report,
             None => own.insert(Report::plain(self.o)),
         };
-        report.by_receiver(self.say, &line);
+        report.by_receiver(self.say, &line, put);
     }
     /// Say the name of a file for which nothing is sent, as -vv does.
     fn name(&self, name: &[u8], flags: u16) {
@@ -1104,7 +1105,9 @@ impl Generator<'_> {
         } else {
             None
         };
-        if let Some(found) = found.as_ref().filter(|found| found.is_exact()) {
+        // What is here already needs no other file for its time of access alone.
+        let near = same && self.o.other == Some(Other::Link);
+        if let Some(found) = found.as_ref().filter(|found| found.is_exact() && !(near && found.flags & item::ATIME != 0)) {
             return self.exact(index, name, file, extra, look.as_ref(), found);
         }
         if let (true, Some(look)) = (same, &look) {
@@ -1115,14 +1118,24 @@ impl Generator<'_> {
             }
             let near = self.place.near(file, look);
             let time = self.o.checksum && self.o.times && (file.time, file.nanos) != (near.time, near.nanos);
-            self.name(name, flags | if time { item::TIME } else { 0 });
-            // The sender hears of it ahead of the change, so that the long values can still be compared.
-            self.tell(index, name, file, extra, flags, None)?;
             // A mode that --fake-super would not give a file itself may not be kept as it should be.
             let odd = self.o.fake_super && crate::fake::own_mode(look.kind() | look.mode) != look.mode & 0o7777;
             let mode = self.place.mode(&here, file, Some(look));
             let odd = odd || !file.is_link() && mode != look.mode & 0o7777;
-            if !self.o.dry && (flags & item::CHANGE != 0 || time || odd || file.is_link() && self.o.atimes > 0) {
+            let sets = !self.o.dry && (flags & item::CHANGE != 0 || time || odd || file.is_link() && self.o.atimes > 0);
+            let near = match if sets { self.place.own(&here, look) } else { Ok(near) } {
+                Ok(own) => self.place.near(file, &own),
+                Err(e) => {
+                    self.place.lost("copy_file", &here, &e);
+                    self.place.lacking = true;
+                    self.success(index, index, name);
+                    return Ok(true);
+                }
+            };
+            self.name(name, flags | if time { item::TIME } else { 0 });
+            // The sender hears of it ahead of the change, so that the long values can still be compared.
+            self.tell(index, name, file, extra, flags, None)?;
+            if sets {
                 let values = (flags & item::XATTR != 0 && self.place.lacks(Some(&here), extra).is_empty()).then_some(None);
                 self.place.set(&here, file, extra, &near, mode, true, values);
             }
@@ -1197,7 +1210,8 @@ impl Generator<'_> {
             Some(Other::Compare) if look.is_none() || o.dry => Ok(true),
             // There is no need for a second one.
             Some(Other::Compare) => self.place.take_away(&here),
-            Some(Other::Link) => {
+            // A link would have the time of access of the older copy, so it is copied if that has to be another one.
+            Some(Other::Link) if found.flags & item::ATIME == 0 => {
                 flags = item::LOCAL | item::NAMED;
                 linked = Some(&b""[..]);
                 if o.dry { Ok(true) } else { self.link_found(&here, look.is_some(), found) }
@@ -1224,13 +1238,7 @@ impl Generator<'_> {
             }
         }
         self.name(name, flags & !item::NAMED);
-        if linked.is_none() || self.all {
-            flags |= found.flags & item::ATIME;
-        }
-        if linked.is_some() && !o.dry && found.flags & item::ATIME != 0 {
-            let mode = self.place.mode(&here, file, Some(&found.look));
-            self.place.set(&here, file, extra, &found.look, mode, true, None);
-        }
+        flags |= found.flags & item::ATIME;
         self.tell(index, name, file, extra, flags, linked)?;
         // With --compare-dest it is not here, so its source stays. The original removes only the source of a
         // plain file that is in the folder of --link-dest already.
@@ -1287,8 +1295,11 @@ impl Generator<'_> {
         if !self.o.times {
             flags |= item::TIME;
         }
-        // The long values that it lacks come with the answer.
-        self.tell_from(index, name, file, extra, flags, None, &found.path)?;
+        // The long values that it lacks come with the answer. Without them it is told of, and logged, when it is there.
+        let early = self.o.xattrs > 0;
+        if early {
+            self.tell_from(index, name, file, extra, flags, None, &found.path)?;
+        }
         if !self.o.dry {
             match self.copied(&here, false, file, extra, found) {
                 Ok(true) => {}
@@ -1298,6 +1309,9 @@ impl Generator<'_> {
                     return Ok(false);
                 }
             }
+        }
+        if !early {
+            self.tell_from(index, name, file, extra, flags, None, &found.path)?;
         }
         self.success(index, index, name);
         Ok(true)
@@ -1890,7 +1904,11 @@ impl Generator<'_> {
             let Some(name) = files.place(index).map(|at| files.name(&files.items[at])) else { continue };
             let here = self.place.here(&name);
             let Some(kept) = self.place.waiting(&here) else { continue };
-            if self.place.arrive(&kept, &here) {
+            let there = self.place.arrive(&kept, &here);
+            if let Some(report) = &mut *lock(self.report) {
+                report.settle(self.say, index, there);
+            }
+            if there {
                 self.success(index, first, &name);
             } else {
                 self.doubt(&here)?;

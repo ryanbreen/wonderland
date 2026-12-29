@@ -208,9 +208,10 @@ Take files that are the same from this folder.
 .BI \-\-link\-dest= folder
 Make a hard link to files that are the same in this folder, with the attributes
 that are kept. This is how a new backup shares its files with that of the day
-before. Copy into a new folder each time: a file that is there already as a
-link to the older one shares its mode, owner, and time with it, and a change of
-these changes both.
+before. The older backup does not change: a file that is there already as a link
+to the older one gets a file of its own before anything of it changes, also with
+\-\-inplace and \-\-append. With \-U, a file whose time of the last use differs is
+copied and not linked.
 .TP
 .BR \-y ", " \-\-fuzzy
 If a file is not there yet, look in its folder for one with a similar name, and
@@ -372,7 +373,8 @@ the size of the file.
 Write into the file that is there, for a large file on a full disk, or for a
 file system with snapshots. If it is interrupted, the file is partly old and
 partly new. All hard links to the file change with it, so do not use this if
-some of them are to become different files.
+some of them are to become different files. With one of the three options for
+other folders above, a file with several links is copied first.
 .TP
 .B \-\-append
 A file that is shorter at the destination gets the rest at its end. What is
@@ -1048,7 +1050,9 @@ destination is as long, whatever is in it. This is so in the original as well.
 .IP \(bu 2
 A file whose data is right gets its new mode, owner, and times in its place. If it
 has another name by a hard link, even outside of the destination, they change
-there too. This is so in the original as well.
+there too. This is so in the original as well. With \-\-link\-dest, \-\-copy\-dest, or
+\-\-compare\-dest it gets a file of its own first, and the other names stay as they are.
+The original changes them.
 .IP \(bu 2
 The folder of an option such as \-\-backup\-dir can be inside the destination.
 What the source has there under its name, and is no folder, is left out, with the

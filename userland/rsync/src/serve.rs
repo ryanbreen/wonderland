@@ -171,6 +171,7 @@ pub fn main(args: Vec<Vec<u8>>) -> u8 {
 
 /// Serve the client that is at the standard streams, which are a connection or lead to a remote shell.
 fn serve_streams(start: &Start, is_socket: bool) -> u8 {
+    let since = crate::time::now();
     let Ok((To::File(to), From::File(from))) = crate::streams() else { return 14 };
     let Ok(null) = hooks::null() else { return 14 };
     // Nothing but this conversation may use them.
@@ -191,7 +192,7 @@ fn serve_streams(start: &Start, is_socket: bool) -> u8 {
     signals();
     let to = if is_socket { from.try_clone().unwrap_or(to) } else { to };
     let kept = load(start).and_then(|kept| give_up(&kept.conf.all).map(|()| kept));
-    connection(start, kept, Wire { to, is_socket }, from, peer.unwrap_or_else(Peer::nobody), None)
+    connection(start, kept, Wire { to, is_socket }, from, peer.unwrap_or_else(Peer::nobody), None, since)
 }
 /// The signals of a process that serves one client.
 fn signals() {
@@ -442,6 +443,7 @@ fn accept(start: &Start, listeners: Vec<TcpListener>, held: Option<PidFile>, fir
                     continue;
                 }
             };
+            let since = crate::time::now();
             let place = match unknown.place(address.ip()) {
                 Ok(Some(place)) => place,
                 refused => {
@@ -462,7 +464,7 @@ fn accept(start: &Start, listeners: Vec<TcpListener>, held: Option<PidFile>, fir
                     let from = File::from(OwnedFd::from(client));
                     let Ok(to) = from.try_clone() else { std::process::exit(14) };
                     let kept = if far { Ok(first.clone()) } else { load(start) };
-                    std::process::exit(connection(start, kept, Wire { to, is_socket: true }, from, Peer::new(address), Some(place)).into());
+                    std::process::exit(connection(start, kept, Wire { to, is_socket: true }, from, Peer::new(address), Some(place), since).into());
                 }
             }
         }
@@ -551,14 +553,16 @@ struct Door<'a> {
     log_of: [Vec<u8>; 3],
     /// Its place among those of whom nobody knows what they want.
     unknown: Option<UnixStream>,
+    /// When it has to have named its module, with all that this side does ahead of that.
+    until: i64,
 }
 /// What says where the log is.
 fn log_of(values: &Values) -> [Vec<u8>; 3] {
     ["log file", "syslog facility", "syslog tag"].map(|name| values.text(name))
 }
-/// Serve one client, and give the status.
+/// Serve one client, which is here SINCE that time, and give the status.
 fn connection(
-    start: &Start, kept: std::result::Result<Ready, String>, wire: Wire, from: File, peer: Peer, unknown: Option<UnixStream>,
+    start: &Start, kept: std::result::Result<Ready, String>, wire: Wire, from: File, peer: Peer, unknown: Option<UnixStream>, since: i64,
 ) -> u8 {
     let (Ready { conf, say }, wrong) = match kept {
         Ok(kept) => (kept, None),
@@ -574,11 +578,13 @@ fn connection(
         // As on the client's side: whatever is written waits for an answer, or is much.
         let _ = socket::set(from.as_fd(), Setting::NoDelay, 1);
     }
-    let stop = Stop::at(Some(crate::time::now() + GREETING));
+    // The clock counts whole seconds, and the first may be almost over.
+    let until = since + GREETING + 1;
+    let stop = Stop::at(Some(until));
     let Ok(out) = wire.out(0, None, stop.clone()) else { return 14 };
     let mut from = In::new(From::File(from), 0, stop, say.clone(), "Receiver");
     from.flushes(Some(out.clone()));
-    let mut door = Door { start, wire, out, from, say, peer, place: Place::default(), log_of: log_of(&conf.all), unknown };
+    let mut door = Door { start, wire, out, from, say, peer, place: Place::default(), log_of: log_of(&conf.all), unknown, until };
     if let Some(wrong) = wrong {
         door.hello();
         return door.refuse(&wrong);
@@ -630,12 +636,27 @@ impl Door<'_> {
     fn hello(&self) {
         self.out.put(|w| w.bytes(format!("@RSYNCD: {}.0 {SUMS}\n", begin::NEWEST).as_bytes()));
     }
-    fn look_up(&mut self, wanted: bool) {
-        if wanted {
-            if let Some(wrong) = self.peer.look_up() {
-                self.log(&wrong);
-            }
+    /// Look for the client's name if it is WANTED. The servers of names take of the client's time, and have no more than that.
+    fn look_up(&mut self, wanted: bool) -> Step<()> {
+        if !wanted {
+            return Ok(());
         }
+        let (tell, found) = std::sync::mpsc::channel();
+        let mut peer = self.peer.clone();
+        let thread = std::thread::Builder::new().spawn(move || {
+            let wrong = peer.look_up();
+            let _ = tell.send((peer, wrong));
+        });
+        let left = u64::try_from(self.until - crate::time::now()).unwrap_or(0);
+        let late = || End::logged(format!("daemon handshake timeout for {}", self.who()));
+        let (peer, wrong) = found.recv_timeout(Duration::from_secs(left)).map_err(|_| late())?;
+        // Nothing else may run when this process forks, or gives up its rights.
+        let _ = thread.map(std::thread::JoinHandle::join);
+        self.peer = peer;
+        if let Some(wrong) = wrong {
+            self.log(&wrong);
+        }
+        Ok(())
     }
     /// Greet each other, and hear which module the client wants. Gives it with the client's version, its sums for
     /// passwords, and what --early-input sent.
@@ -643,9 +664,7 @@ impl Door<'_> {
         if conf.all.yes("proxy protocol") {
             self.through_proxy(&conf.all)?;
         }
-        self.look_up(conf.all.yes("reverse lookup"));
-        // The time of the servers of names is not the client's.
-        self.wait_for(GREETING);
+        self.look_up(conf.all.yes("reverse lookup"))?;
         self.log(&format!("connect from {}", self.who()));
         self.hello();
         let line = self.line()?;
@@ -720,7 +739,7 @@ impl Door<'_> {
     fn enter(&mut self, module: &crate::conf::Module, version: i32, names: Option<Vec<u8>>, early: &[u8]) -> Step<u8> {
         let (name, values) = (Shown(&module.name).to_string(), &module.values);
         if self.peer.name == access::UNSOUGHT {
-            self.look_up(values.yes("reverse lookup"));
+            self.look_up(values.yes("reverse lookup"))?;
         }
         let who = self.who();
         hooks::describe(&module.name, &self.peer);
