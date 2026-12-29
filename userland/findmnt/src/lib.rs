@@ -826,12 +826,11 @@ impl<'a> Finder<'a> {
         (0..self.mounts.len())
             .filter(|i| fits(i) != invert)
             .filter(|&i| {
-                if self.last.is_empty() {
-                    return true;
-                }
-                let Point { name, full } = self.point(&self.mounts[i].target);
-                let mut same = [Some(name), full].into_iter().flatten();
-                same.all(|name| self.last.get(&name).is_none_or(|&last| last <= i))
+                // The kernel's table can be another namespace's, or a saved one, so its names
+                // are not looked up here: two of them are always two places.
+                let name = Path::new(&self.mounts[i].target);
+                let mut same = [Some(name), self.places[i].as_deref()].into_iter().flatten();
+                same.all(|name| self.last.get(name).is_none_or(|&last| last <= i))
             })
             .collect()
     }
@@ -922,6 +921,37 @@ mod tests {
         let mounts = bu_mount::parse(text, true).unwrap();
         assert_eq!(with_submounts(&mounts, &[0]), [0, 1]);
         assert_eq!(parents(&mounts, &[0]), [Some(0)]);
+    }
+
+    /// A saved table of the kernel can be from a machine that has no link where this one does.
+    #[test]
+    fn names_in_a_table_of_the_kernel_are_not_looked_up() {
+        let dir = std::env::temp_dir().join(format!("findmnt-saved-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("dir")).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        let _ = std::os::unix::fs::symlink("dir", dir.join("link"));
+        let table = dir.join("table");
+        let shown = dir.display();
+        let find = |text: String, args: &[&str]| {
+            std::fs::write(&table, text).unwrap();
+            let mut all: Vec<OsString> = vec!["-F".into(), (&table).into()];
+            all.extend(args.iter().map(OsString::from));
+            let mut out = Vec::new();
+            run(&bu_opt::getopt_native(OPTIONS, &all).unwrap(), &mut out).unwrap();
+            String::from_utf8(out).unwrap()
+        };
+        let uniq = ["-U", "-ln", "-o", "TARGET"];
+        let line = |id: u8, name: &str| format!("{id} 1 0:{id} / {shown}/{name} rw - tmpfs t rw\n");
+        let saved = line(2, "link") + &line(3, "dir");
+        assert_eq!(find(saved.clone(), &uniq), format!("{shown}/link\n{shown}/dir\n"));
+        let twice = line(2, "dir") + &line(3, "link") + &line(4, "dir");
+        assert_eq!(find(twice, &uniq), format!("{shown}/link\n{shown}/dir\n"));
+        // Neither the same place twice nor a name with a link in it.
+        assert_eq!(find(saved, &["-x"]), "Success, no errors or warnings detected\n");
+        // A table that a person writes is for this system, and names one place in two ways.
+        let line = |name: &str| format!("none {shown}/{name} tmpfs defaults 0 0\n");
+        assert_eq!(find(line("link") + &line("dir"), &uniq), format!("{shown}/dir\n"));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     /// Inode counts are numbers beside one another, as beside a number.

@@ -68,6 +68,32 @@
         "db/etc/group",
         "db/etc/gshadow"
       ]
+    },
+    {
+      "id": "installed",
+      "argv": [
+        "-a",
+        "nobody",
+        "nosuch"
+      ],
+      "source": "gnu",
+      "env": {
+        "BTEST_INSTALLED": "1"
+      },
+      "timeout_ms": 15000
+    },
+    {
+      "id": "installed-member",
+      "argv": [
+        "-a",
+        "nobody",
+        "users"
+      ],
+      "source": "gnu",
+      "env": {
+        "BTEST_INSTALLED": "1"
+      },
+      "timeout_ms": 15000
     }
   ],
   "provenance": "An offline root avoids chroot privileges. Both files must name the same members."

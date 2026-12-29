@@ -38,7 +38,7 @@ pub(crate) fn header_commands(script: &str) -> Result<Vec<String>> {
 
 /// One `PATH\tPACKAGE VERSION` line per name, resolved inside the image.
 fn resolve(image: &str, names: &[String]) -> Result<Vec<(String, String)>> {
-    let output = docker_run(16)
+    let output = docker_run(16, false)
         .args([
             image,
             "/bin/sh",

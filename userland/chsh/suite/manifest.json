@@ -109,6 +109,19 @@
       "tree": [
         "db/etc/passwd"
       ]
+    },
+    {
+      "id": "installed",
+      "argv": [
+        "-s",
+        "/bin/sh",
+        "root"
+      ],
+      "source": "gnu",
+      "env": {
+        "BTEST_INSTALLED": "1"
+      },
+      "timeout_ms": 15000
     }
   ],
   "provenance": "The offline shell list and executable are Breenix fixtures."

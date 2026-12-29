@@ -87,11 +87,13 @@ impl Report {
             .lines()
             .filter_map(|line| line.split_whitespace().next_back())
             .collect();
+        // The kernel's table can be another namespace's, so its names stay as they are.
         let as_written = self.as_written;
-        let real = |m: &Mount| match fs::canonicalize(&m.target) {
-            Ok(real) if !as_written => real,
-            _ => m.target.clone().into(),
+        let real = |m: &Mount| match m.id {
+            None if !as_written => fs::canonicalize(&m.target).ok(),
+            _ => None,
         };
+        let real = |m: &Mount| real(m).unwrap_or_else(|| m.target.clone().into());
         let mut places = HashMap::<PathBuf, Vec<usize>>::new();
         if whole {
             for (i, m) in mounts.iter().enumerate() {
@@ -176,6 +178,9 @@ impl Entry<'_> {
     }
 
     fn target(&mut self) -> io::Result<()> {
+        if self.mount.id.is_some() {
+            return self.say(Note, &[b"target exists"]);
+        }
         let target = Path::new(&self.mount.target);
         let real = match fs::canonicalize(target) {
             Ok(real) => real,
@@ -192,9 +197,6 @@ impl Entry<'_> {
         if real.as_os_str() != self.mount.target && !self.report.as_written {
             let real = real.as_os_str().as_bytes();
             self.say(Warning, &[b"non-canonical target path (real: ", real, b")"])?;
-        }
-        if self.mount.id.is_some() {
-            return self.say(Note, &[b"target exists"]);
         }
         // A bind mount puts a directory on a directory, or a file on a file.
         let source = Path::new(&self.mount.source);

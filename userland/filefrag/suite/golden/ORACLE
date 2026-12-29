@@ -6,3 +6,4 @@ missing-first	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60b
 missing-last	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 filefrag	e2fsprogs 1.47.2-3+b12
 bare-block	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 filefrag	e2fsprogs 1.47.2-3+b12
 xattr	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 filefrag	e2fsprogs 1.47.2-3+b12
+verbose-file	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 filefrag	e2fsprogs 1.47.2-3+b12

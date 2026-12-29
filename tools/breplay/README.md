@@ -422,8 +422,9 @@ Five suites need different container options.
   `--hostname=node.example.test` and a private network made with
   `docker network create --internal --ipv6 NAME`.
 - `losetup` needs an empty `/sys/block`, as bcapture gives the reference, so that it
-  lists none of the Docker host's loop devices. Add
-  `--tmpfs=/sys/block:ro,size=4k`.
+  lists none of the Docker host's loop devices, and a free device that the runner may not
+  open. Add `--tmpfs=/sys/block:ro,size=4k`, and as root
+  `mknod -m 660 /dev/loop0 b 7 0`.
 - `setarch` needs personality(2). Docker's default seccomp profile refuses most
   of its values with EPERM, and bcapture leaves that profile out for the
   reference. Add `--security-opt=seccomp=unconfined`. The suite still runs with

@@ -11,7 +11,7 @@
     {"id":"list","argv":["-l","-t","user","--output","TYPE,NS"],"source":"gnu"},
     {"id":"no-wrap","argv":["-W","-u","-t","user","-o","TYPE"],"source":"gnu"},
     {"id":"lower-case","argv":["--type","user","-o","type"],"source":"gnu"},
-    {"id":"two-types","argv":["-n","-t","user","-t","time","-Q","TYPE == \"user\"","-o","TYPE"],"source":"gnu"},
+    {"id":"two-types","argv":["-n","-t","ipc","-t","user","-o","TYPE"],"source":"gnu"},
     {"id":"filter","argv":["-n","-Q","TYPE == \"user\"","-o","TYPE"],"source":"gnu"},
     {"id":"filter-nothing","argv":["-Q","TYPE == \"none\""],"source":"gnu"},
     {"id":"missing-task","argv":["-p","99999999"],"source":"gnu"},

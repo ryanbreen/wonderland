@@ -21,6 +21,8 @@
     {"id":"listed-missing-empty","argv":["-I","missing:empty"],"source":"manual","fixture":"files"},
     {"id":"listed-unmounted","argv":["-v","-I","empty:unmounted"],"source":"gnu","fixture":"files"},
     {"id":"listed-memory","argv":["-I","memory"],"source":"gnu","fixture":"files"},
-    {"id":"lists","argv":["-a","-A"],"source":"gnu","fixture":"files"}
+    {"id":"lists","argv":["-a","-A"],"source":"gnu","fixture":"files"},
+    {"id":"unsupported-name","argv":["d"],"source":"gnu","fixture":"files"},
+    {"id":"quiet-name","argv":["--quiet-unsupported","d"],"source":"gnu","fixture":"files"}
   ]
 }

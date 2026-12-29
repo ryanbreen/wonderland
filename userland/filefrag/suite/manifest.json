@@ -10,6 +10,7 @@
     {"id":"missing-first","argv":["missing","f"],"source":"gnu","fixture":"files"},
     {"id":"missing-last","argv":["f","missing"],"source":"gnu","fixture":"files"},
     {"id":"bare-block","argv":["-b","f"],"source":"gnu","fixture":"files"},
-    {"id":"xattr","argv":["-x","f"],"source":"gnu","fixture":"files"}
+    {"id":"xattr","argv":["-x","f"],"source":"gnu","fixture":"files"},
+    {"id":"verbose-file","argv":["-v","f"],"source":"gnu","fixture":"files"}
   ]
 }

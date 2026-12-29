@@ -199,6 +199,8 @@ Read `/proc/self/mountinfo`, falling back to `/proc/mounts` if absent. The fallb
 
 `--verify` differs from the original on purpose. A line that does not parse is counted, where the original ends with a segmentation fault. A type that is a list, such as ext4,xfs, matches each of its types. A bind mount of one file on another is no error, but one of a file on a directory, or of a directory on a file, is. With `-d backward -f`, the last entry is checked, where the original checks the first. Control characters in names are shown as \\xHH. A path with an equals sign is not taken for an unknown tag. Where a device holds nothing that is known, the reason is given as unknown, and not as an error of an earlier call. It cannot be used with `--filter`, which the original ignores there.
 
+`--uniq` and `--verify` take each name in a table of the kernel as it is. Such a table can be a saved one, or that of a task in another mount namespace (`-N`), where a name leads elsewhere than here. The original looks for links in the names in the caller's own folders, and so can leave out a mount.
+
 `--filter` compares two columns of inode counts as numbers. The original compares them as text, so that 900 is more than 1000. With `--poll`, the original shows the size and the inodes of the file system below for an unmount.
 
 `--vfs-all` names only the propagation and bind options that are set. The original names their recursive forms with them, as in private,rprivate.

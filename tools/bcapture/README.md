@@ -257,9 +257,14 @@ SYS_ADMIN back for namespaces and mounts, SETFCAP to map user 0
 SYS_CHROOT, SETUID, and SETGID, and one of setpriv gets SETPCAP, SETUID, and
 SETGID. Root cases of other commands keep the dropped set. setarch's container and cases run without Docker's default seccomp profile,
 which refuses most personality(2) values. losetup's cases see an empty
-`/sys/block`, because the Docker host's loop devices are not the container's.
-A `BTEST_UNPRIVILEGED` case, or any case of telinit, runs the reference as user and group 65534
+`/sys/block`, because the Docker host's loop devices are not the container's, and one free
+device, `/dev/loop0`, that only root may open.
+A `BTEST_UNPRIVILEGED` case, or any case of telinit or losetup, runs the reference as user and group 65534
 without those three capabilities, in a fixture directory that user owns. A
+`BTEST_INSTALLED` case runs it as that user too, but the set-user-ID bit of the program
+counts, and the three capabilities are what the bit can give. Its container starts
+without no-new-privileges, which every other case in it then sets for itself. It has
+Docker's filter as the container has it, because loading another sets no-new-privileges. A
 `BTEST_ACCOUNTS` case mounts the fixture's `etc/passwd`, `etc/group`, and
 `etc/shadow` read-only over the image's, as btest's root directory for the
 case supplies them on a Breenix guest. It mounts

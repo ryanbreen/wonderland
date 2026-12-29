@@ -76,8 +76,20 @@ its account, and is mode 0600 with one link.
 The process ID, locked by the running daemon.
 .TP
 .I /run/crond.reboot
-Shows that the @reboot entries ran since the system started.
+Shows that every @reboot entry has started since the system did.
+.TP
+.I /run/crond.starting
+Which @reboot entries have started and which tables are still to be read, until the
+first check at which nothing is left.
 .SH LIMITS
+A folder or a table that cannot be read is logged, and the jobs of the others run. It is
+tried again every minute, and so its @reboot entries run once when it can be read. The
+start of each such entry is noted just before it. A daemon that starts again before all
+of them have started goes on with the rest, and no entry starts twice. One is lost only if
+the system or the daemon ends between the note and the start. The reference makes its
+mark before the first entry starts, so an entry that it could not read or start then is
+left out until the next start of the system.
+.PP
 The debugging option \-x of the reference is refused. PAM is not used, so a command has
 umask 022, and neither /etc/environment nor /etc/security/limits.conf takes effect.
 SELinux contexts are not set.

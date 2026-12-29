@@ -238,6 +238,13 @@ reason is given as unknown, and not as an error of an earlier call. It cannot be
 .BR \-\-filter ,
 which the original ignores there.
 .PP
+.BR \-\-uniq " and " \-\-verify
+take each name in a table of the kernel as it is. Such a table can be a saved one, or
+that of a task in another mount namespace
+.RB ( \-N ),
+where a name leads elsewhere than here. The original looks for links in the names in the
+caller's own folders, and so can leave out a mount.
+.PP
 .B \-\-filter
 compares two columns of inode counts as numbers. The original compares them as text, so
 that 900 is more than 1000. With

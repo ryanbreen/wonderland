@@ -343,6 +343,23 @@ fn a_free_device_is_found_without_the_control_device() {
     assert_eq!(fake.message("-f @/no"), refused(format!("no: {failed} No such file or directory")));
 }
 
+/// Without the control device, a free device is one that exists, and none is made up.
+#[test]
+fn a_device_that_does_not_exist_is_not_free() {
+    let mut fake = Fake::new("none");
+    fake.closed = true;
+    let remove = |fake: &Fake, n| {
+        fs::remove_dir_all(fake.root.join(format!("sys/block/loop{n}"))).unwrap();
+        let _ = fs::remove_file(fake.root.join(format!("dev/loop{n}")));
+    };
+    remove(&fake, 0);
+    assert_eq!(fake.output("-f"), "/dev/loop1\n");
+    (1..4).for_each(|n| remove(&fake, n));
+    let none = "losetup: cannot find an unused loop device: No such file or directory\n";
+    assert_eq!(fake.message("-f"), none);
+    assert_eq!(fake.message("-f @/img"), none);
+}
+
 /// The kernel has loop3, but its node is missing from /dev.
 #[test]
 fn a_missing_node_is_named_with_its_numbers() {

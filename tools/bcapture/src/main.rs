@@ -102,7 +102,7 @@ impl Oracle {
         };
         if debian {
             let name = if name == "awk" { "gawk" } else { name };
-            let container = Container::start(debian_image(name), true)?;
+            let container = Container::start(debian_image(name), true, false)?;
             return Ok(Self::Debian(format!("/usr/bin/{name}"), container.into()));
         }
         if matches!(name, "xargs" | "env" | "nice" | "nohup") {
@@ -365,14 +365,20 @@ impl Oracle {
         // A BTEST_UNPRIVILEGED case runs as an ordinary account, as btest
         // runs it, without them. So do telinit's cases, which btest runs that
         // way: telinit answers root and other callers differently.
-        let unprivileged = self.name() == "telinit"
+        // losetup's cases name the free device, and only root may open it.
+        cell.set_id = case.is_some_and(|c| c.env.get("BTEST_INSTALLED").is_some_and(|v| v == "1"));
+        let unprivileged = matches!(self.name(), "telinit" | "losetup")
+            || cell.set_id
             || case
                 .is_some_and(|c| c.env.get("BTEST_UNPRIVILEGED").is_some_and(|v| v == "1"));
+        // In a BTEST_INSTALLED case an ordinary account starts the program, whose
+        // set-user-ID bit gives it the same.
         if matches!(
             self.name(),
             "su" | "runuser" | "sudo" | "sudoedit" | "visudo" | "login" | "sulogin"
         ) && case.is_some_and(|c| c.env.get("BTEST_ROOT").is_some_and(|v| v == "1"))
             && !unprivileged
+            || cell.set_id
         {
             cell.capabilities(&["SETUID", "SETGID", "AUDIT_WRITE"]);
             cell.tmpfs("/run", "mode=0755,size=1m");
@@ -423,9 +429,10 @@ impl Oracle {
             }
         }
         // The Docker host's loop devices are not the container's: hide
-        // them, so losetup lists none.
+        // them, so losetup lists none, and one in /dev is free.
         if self.name() == "losetup" {
             cell.tmpfs("/sys/block", "ro,size=4k");
+            cell.loop_device = true;
         }
         // ISC cron creates its validation temporary even for -n.
         if path == "/usr/bin/crontab" {
@@ -1187,7 +1194,11 @@ fn run() -> Result<()> {
         // Docker's filter of system calls admits personality(2) for only a few values and answers
         // the rest with EPERM, which the guest's kernel never does. setarch's cases run without
         // that filter, still with no capabilities.
-        let container = Container::start(&linux_image()?, suite.binary != "setarch")?;
+        let container = Container::start(
+            &linux_image()?,
+            suite.binary != "setarch",
+            suite.cases.iter().any(|case| case.env.contains_key("BTEST_INSTALLED")),
+        )?;
         Oracle::linux(bu_case::renamed::original(&suite.binary), container.into())?
     } else {
         Oracle::new(&suite.binary, debian)?

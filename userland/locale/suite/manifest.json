@@ -18,6 +18,7 @@
     {"id": "missing-path", "argv": ["-k", "yesexpr"], "source": "gnu", "fixture": "compiled", "env": {"LC_ALL": "", "LOCPATH": "locales", "LANG": "xx_ZZ"}},
     {"id": "settings", "argv": [], "source": "gnu", "env": {"LC_ALL": "", "LANG": "C", "LC_TIME": "C.UTF-8", "LANGUAGE": "fr:en"}},
     {"id": "stops", "argv": ["day", "nosuch", "mon"], "source": "gnu"},
-    {"id": "labels-only", "argv": ["-k"], "source": "gnu"}
+    {"id": "labels-only", "argv": ["-k"], "source": "gnu"},
+    {"id": "missing-path-utf8", "argv": ["-k", "yesexpr"], "source": "gnu", "fixture": "compiled", "env": {"LC_ALL": "", "LOCPATH": "locales", "LANG": "xx_ZZ.UTF-8"}}
   ]
 }

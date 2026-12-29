@@ -41,7 +41,7 @@ A change needs permission to open the device, which root usually has.
   Detach every device in use.
 
 - **`-f`**, **`--find`**\
-  Print the first unused device. With FILE, set that device up.
+  Print the first unused device. With FILE, set that device up. For a user who may not open `/dev/loop-control`, it is one that exists already. The original names `/dev/loop0` to that user even if the system has no such device.
 
 - **`-c`**, **`--set-capacity LOOPDEV`**\
   Read the size of the file again, after it has changed.
