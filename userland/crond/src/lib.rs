@@ -104,6 +104,7 @@ use std::{
     },
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
+    thread::JoinHandle,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 /// The log of the daemon, or of a worker, which signs with the name in capitals.
@@ -526,7 +527,21 @@ struct Tables<'a> {
     all: bool,
     host: Option<&'a OsStr>,
     seen: BTreeMap<PathBuf, Option<Stamp>>,
-    children: Vec<Child>,
+    waiting: Vec<JoinHandle<()>>,
+}
+/// Start a worker, and a thread that waits for it. So it leaves the list of processes when it
+/// ends, and not only when the daemon wakes for the next minute.
+fn watched(mut worker: Command) -> io::Result<JoinHandle<()>> {
+    // The thread comes first: without one, nothing starts that nobody would wait for.
+    let (give, take) = std::sync::mpsc::channel::<Child>();
+    let waiting = std::thread::Builder::new().stack_size(64 << 10).spawn(move || {
+        if let Ok(mut child) = take.recv() {
+            let _ = child.wait();
+        }
+    })?;
+    // The thread takes it, because it ends only after that.
+    let _ = give.send(worker.spawn()?);
+    Ok(waiting)
 }
 impl Tables<'_> {
     /// Whether the file is new or was written since the last look, and whether it is new.
@@ -538,7 +553,7 @@ impl Tables<'_> {
     fn spawn(&mut self, name: &OsStr, table: Option<&Path>, changed: bool, times: &[i64]) {
         // One worker per account drops all credentials before it parses the
         // user's calendar, environment, timezone, or shell command.
-        let start = || -> io::Result<Child> {
+        let start = || -> io::Result<JoinHandle<()>> {
             let mut worker = bu_sys::again(self.program)?;
             worker
                 .env_clear()
@@ -572,10 +587,10 @@ impl Tables<'_> {
             }
             worker.arg("--dispatch").arg(name).arg("--");
             worker.args(times.iter().map(i64::to_string));
-            worker.spawn()
+            watched(worker)
         };
         match start() {
-            Ok(child) => self.children.push(child),
+            Ok(waiting) => self.waiting.push(waiting),
             Err(e) => {
                 let table = table.map_or_else(|| shown(&Path::new(spool::ROOT).join(name)), shown);
                 let text = format!("({}) ERROR ({}) ({table})", name.display(), bu_diag::file_error(&e));
@@ -632,8 +647,7 @@ impl Tables<'_> {
     /// Start the jobs that are due. A table that cannot be read is logged and the
     /// others still run.
     fn round(&mut self, times: &[i64]) -> io::Result<()> {
-        self.children
-            .retain_mut(|c| matches!(c.try_wait(), Ok(None)));
+        self.waiting.retain(|w| !w.is_finished());
         self.seen
             .retain(|path, _| fs::symlink_metadata(path).is_ok());
         let mut system = vec![PathBuf::from("/etc/crontab")];
@@ -816,7 +830,7 @@ fn run(p: Parsed<'_>, args: &[OsString], program: &'static str) -> io::Result<u8
         all: has("all"),
         host: value("host"),
         seen: BTreeMap::new(),
-        children: Vec::new(),
+        waiting: Vec::new(),
     };
     if scratch.is_none() && bu_sys::user_ids() != (0, 0) {
         return Err(bad(&format!(
@@ -826,8 +840,8 @@ fn run(p: Parsed<'_>, args: &[OsString], program: &'static str) -> io::Result<u8
     }
     if tables.all && scratch.is_none() {
         tables.round(&times)?;
-        for mut child in tables.children {
-            child.wait()?;
+        for waiting in tables.waiting {
+            let _ = waiting.join();
         }
         return Ok(0);
     }
@@ -907,6 +921,24 @@ fn detach(args: &[OsString], program: &str, leave: bool) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_worker_that_ends_is_waited_for_at_once() {
+        // It ends when it reads the end of its input.
+        let (input, open) = io::pipe().unwrap();
+        let (output, writer) = io::pipe().unwrap();
+        let mut worker = Command::new("/bin/sh");
+        worker.args(["-c", "echo $$; read -r _"]).stdin(input).stdout(writer);
+        let waiting = watched(worker).unwrap();
+        let mut pid = String::new();
+        BufReader::new(output).read_line(&mut pid).unwrap();
+        let pid: i32 = pid.trim().parse().unwrap();
+        assert!(!waiting.is_finished());
+        bu_sys::process::kill(pid, 0).unwrap();
+        drop(open);
+        waiting.join().unwrap();
+        // A zombie would still take a signal.
+        assert!(bu_sys::process::kill(pid, 0).is_err());
+    }
     #[test]
     fn drop_in_names() {
         for name in ["anacron", "e2scrub_all", "A-b_9"] {
