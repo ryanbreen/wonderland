@@ -47,6 +47,10 @@ OWNED = {
 }
 LINKED = {"a": f("linked\n"), "b": h("a"), "c": f("alone\n"), "d": d(), "d/e": h("a"), "d/f": f("pair\n"), "d/g": h("d/f")}
 NODES = {"block": node("b", 7, 1), "char": node("c", 1, 300), "far": node("c", 300, 70000), "pipe": node("p"), "socket": node("s")}
+NODES_LINKED = {
+    "disk": node("b", 7, 1), "file": f("linked\n"), "tape": node("c", 9, 1), "file2": h("file"), "tape2": node("c", 9, 3),
+    "disk2": h("disk"), "disk3": node("b", 7, 2), "zero": node("c", 0, 5),
+}
 DEEP = {"/".join(["d%d" % i for i in range(n)]): d() for n in range(1, 7)}
 DEEP.update({"d0/x": f("x"), "d0/d1/y": f("y"), "d0/d1/d2/d3/z": f("z"), "e": d(), "e/a": f("a"), "e-": f("e"), "m": f("m")})
 XATTRS = {
@@ -71,6 +75,8 @@ def plan():
         yield f"devices-{p}", f"-rD --protocol={p}", NODES, {}, "pull"
         yield f"sums-in-list-{p}", f"-rc --protocol={p}" + (" --checksum-choice=md5" if p > 29 else ""), MIXED, CHANGED, "push"
         yield f"rules-{p}", ["-r", "--delete", "--exclude=on*", "--include=two", "-f- /other/", f"--protocol={p}"], MIXED, CHANGED, "pull"
+    for p in (30, 32):
+        yield f"linked-devices-{p}", f"-rDH --protocol={p}", NODES_LINKED, {}, [f"src/{name}" for name in NODES_LINKED] + ["lab:dst/"]
     yield "numeric", "-rog --numeric-ids", OWNED, {}, "pull"
     yield "deep", "-rt", DEEP, {}, "push"
     yield "not-in-parts", "-rt --no-inc-recursive", DEEP, {"d0": d(), "d0/x": f("x")}, "pull"

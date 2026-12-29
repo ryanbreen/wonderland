@@ -446,6 +446,32 @@ exit 0
 40755 4096 1000000000 folder
 40755 4096 1000000000 other
 
+linked-devices-30
+rsync -rDH --protocol=30 --checksum-seed=1234567 src/disk src/file src/tape src/file2 src/tape2 src/disk2 src/disk3 src/zero lab:dst/
+exit 0
+100644 7 1000000000 file
+100644 7 1000000000 file2
+20644 0 1000000000 tape
+20644 0 1000000000 tape2
+20644 0 1000000000 zero
+40755 4096 1000000000 .
+60644 0 1000000000 disk
+60644 0 1000000000 disk2
+60644 0 1000000000 disk3
+
+linked-devices-32
+rsync -rDH --protocol=32 --checksum-seed=1234567 src/disk src/file src/tape src/file2 src/tape2 src/disk2 src/disk3 src/zero lab:dst/
+exit 0
+100644 7 1000000000 file
+100644 7 1000000000 file2
+20644 0 1000000000 tape
+20644 0 1000000000 tape2
+20644 0 1000000000 zero
+40755 4096 1000000000 .
+60644 0 1000000000 disk
+60644 0 1000000000 disk2
+60644 0 1000000000 disk3
+
 numeric
 rsync -rog --numeric-ids --checksum-seed=1234567 lab:src/ dst/
 exit 0

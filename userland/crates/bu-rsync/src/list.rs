@@ -266,7 +266,11 @@ impl Lists {
         let last = &mut self.last;
         last.name.clear();
         last.name.extend_from_slice(&e.name);
-        (last.time, last.mode, last.uid, last.gid, last.device) = (e.time, e.mode, e.uid, e.gid, e.device);
+        (last.time, last.mode, last.uid, last.gid) = (e.time, e.mode, e.uid, e.gid);
+        // A further link to a file says nothing of a device.
+        if e.is_device() {
+            last.device = e.device;
+        }
         last.link = e.link.or(last.link);
         if !e.is_folder() {
             last.atime = e.atime;

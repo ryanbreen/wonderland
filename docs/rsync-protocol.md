@@ -272,7 +272,9 @@ a varint. In the byte form it is 0x01 for a file, and 0x04 for a folder, with a 
   The index is the start of the first one's list, plus the number of entries that were sent ahead of it there. If the
   first one is in the same list, the entry ends there, but for the ACLs and the extended attributes: all else is the
   same. If it is in an earlier list, the entry is a full one.
-- The next entry compares itself with these values too, as if they had been sent.
+- The next entry compares itself with these values too, as if they had been sent. "The same major number" is still that of the
+  last device: a further link to a device counts as one, and one to anything else does not. (`linked-devices-30`,
+  `linked-devices-32`)
 
 **ACLs.** 30 and up; the program refuses `-A` below that. (`acls`, E6, E14)
 
