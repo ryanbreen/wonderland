@@ -184,6 +184,8 @@ have carried the filter rules, begin again behind them. From 31 on they are data
 
 A server that sends is told `--files-from=- --from0`, and one that receives `--files-from NAME`. Both get `--no-relative` with
 it if the user turned `-R` off. That folders in the list are made as with `-d` is not told, so the server has to know it. (E28)
+A server that reads files with rules, as with `-C` or a merge file, would take `--from0` for these as well. A server takes the
+names from the client with a NUL behind each in any case, so ours tells `--from0` then only if the user gave it. (E36)
 
 ## The list of files
 

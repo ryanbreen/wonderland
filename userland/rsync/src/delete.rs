@@ -8,7 +8,7 @@ use crate::{
     options::Delete,
     rules::{Ask, Scope, Side},
     say::{Quit, Shown, IO_ANY, IO_DELETIONS},
-    tree::Tree,
+    tree::{below, Tree},
 };
 use bu_rsync::{frame::kind, list};
 use std::{
@@ -150,9 +150,19 @@ impl Generator<'_> {
             _ => !self.o.rules.takes_aloud(&ask, name, folder, self.say, crate::generate::ROLE),
         }
     }
-    /// What NAME is. With --one-file-system, what is on another one than the destination has the kind 0, and stays.
+    /// Whether NAME is the backup of something in the folder of the backups, if that is in the destination. To
+    /// delete it would make another one of it below, and so on without an end.
+    fn is_twice_kept(&self, name: &[u8]) -> bool {
+        let way = self.o.backup_dir.as_deref().and_then(|dir| self.place.tree.way_to(dir)).filter(|way| !way.is_empty());
+        way.is_some_and(|way| below(name, way).is_some_and(|rest| below(rest, way).is_some()))
+    }
+    /// What NAME is. What stays in any case has the kind 0: a backup of a backup, and, with --one-file-system,
+    /// what is on another one than the destination.
     pub fn kind_of(&mut self, name: &[u8]) -> io::Result<u32> {
         let look = Look::from(self.place.tree.status(name)?);
+        if self.is_twice_kept(name) {
+            return Ok(0);
+        }
         if self.o.one_system == 0 {
             return Ok(look.kind());
         }

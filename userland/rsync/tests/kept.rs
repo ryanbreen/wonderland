@@ -71,6 +71,18 @@ fn a_folder_goes_only_for_a_whole_file() {
     assert_eq!((status, fs::metadata(lab.0.join("dst/f")).unwrap().len()), (0, 8_000_000), "{said}");
 }
 
+/// Each backup of what is deleted lands in a folder that is deleted next.
+#[test]
+fn backups_of_backups_come_to_an_end() {
+    let lab = Lab::new("twice");
+    lab.write("src/d/f", b"new", 0);
+    lab.write("dst/d/.old/e/x", b"unique", 5);
+    lab.write("dst/d/.old/d/.old/y", b"older", 6);
+    let child = lab.start(&["-ab", "--delete", "--backup-dir=d/.old", "src/", "dst/"]);
+    lab.end(child, 10);
+    assert_eq!([lab.read("dst/d/.old/d/.old/e/x"), lab.read("dst/d/.old/d/.old/y")], ["unique", "older"], "{}", lab.read("said"));
+}
+
 #[test]
 fn update_keeps_the_newer_name_of_a_linked_file() {
     let lab = Lab::new("newer");

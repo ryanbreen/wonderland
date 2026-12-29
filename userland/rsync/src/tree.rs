@@ -40,7 +40,7 @@ struct Named {
     inside: bool,
 }
 /// NAME below the folder TOP.
-fn below<'a>(name: &'a [u8], top: &[u8]) -> Option<&'a [u8]> {
+pub fn below<'a>(name: &'a [u8], top: &[u8]) -> Option<&'a [u8]> {
     let rest = name.strip_prefix(top)?;
     if rest.is_empty() || top.ends_with(b"/") { Some(rest) } else { rest.strip_prefix(b"/") }
 }

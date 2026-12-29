@@ -586,6 +586,7 @@ If ssh fails, its status is that of rsync: 255 when there is no connection, and 
 - `--backup-dir` and `--partial-dir` are refused together if a backup could get the name of a file that waits, and so is a `--partial-dir` with "..". The original takes them, and can lose files.
 - In a `--partial-dir` with a whole path, the names end in a sum of the path of the file, so that files with one name do not share a part. The original does not find these parts, and ours does not find those of the original.
 - The backup of one file can have the name of another one, as f\~ when the source has both f and f\~. The last of them stays. This is so in the original as well, and `--backup-dir` avoids it.
+- `--delete` leaves the backup of a backup in a `--backup-dir` inside the destination. The original moves it one folder deeper with each run.
 - With `--size-only`, `--remove-source-files` deletes a file when the one at the destination is as long, whatever is in it. This is so in the original as well.
 - A file whose data is right gets its new mode, owner, and times in its place. If it has another name by a hard link, even outside of the destination, they change there too. This is so in the original as well.
 - The folder of an option such as `--backup-dir` can be inside the destination. What the source has there under its name, and is no folder, is left out, with the status 23.
