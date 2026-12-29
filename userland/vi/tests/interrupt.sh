@@ -15,3 +15,22 @@ result=$(TERM=xterm /pty 2000 '[{"wait":"one","row":1,"col":1},
 printf '%s\n' "$result"
 test "$(printf '%s\n' "$result" | head -1)" = 'status 0'
 printf 'onehello\ntwo\n' | cmp - doc
+
+# What Ctrl-C ends is the command, and not an expression of the status line that comes after it.
+cat >rc <<'EOF'
+function! Words()
+  let l:sum = 0
+  for l:line in getline(1, '$')
+    let l:sum += len(split(l:line))
+  endfor
+  return l:sum
+endfunction
+set laststatus=2 statusline=%{Words()}\ words
+EOF
+result=$(TERM=xterm /pty 2000 '[{"wait":"2 words","row":23,"col":1},
+ {"send":":sleep 200m | call writefile([\"\\e[9;1Hnow\"], \"/dev/tty\", \"ab\") | while 1 | endwhile\r"},
+ {"wait":"now","row":9,"col":1},{"signal":2},{"wait":"Interrupted","row":24,"col":1},
+ {"send":"ox y"},{"wait":"4 words","row":23,"col":1},
+ {"send":"\u0003:qa!\r"},{"exit":true}]' /editor tty -u rc doc)
+printf '%s\n' "$result"
+test "$(printf '%s\n' "$result" | head -1)" = 'status 0'

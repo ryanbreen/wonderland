@@ -577,6 +577,10 @@ impl Editor {
         self.recovery.typed = self.recovery.typed.saturating_add(typed);
         self.keep(false)
     }
+    /// The same, but the copy is written later: `keep_copy` with 0 does that.
+    pub fn owe_copy(&mut self, typed: usize) {
+        self.recovery.typed = self.recovery.typed.saturating_add(typed);
+    }
     /// The same because nothing was typed for a while: what the copy has is on the disk then.
     pub fn settle_copy(&mut self) -> Option<&'static str> {
         self.keep(true)
@@ -682,7 +686,7 @@ impl Editor {
 
     /// Take up the edits of a file that were not saved, from their latest copy.
     pub fn recover(&mut self, name: &[u8], force: bool) -> Result<()> {
-        self.not_aside()?;
+        self.can_leave()?;
         if !force && self.buffer.modified() {
             return Err(MODIFIED);
         }
@@ -720,7 +724,7 @@ impl Editor {
             form = self.decode(&mut data, true).0;
         }
         self.make_room(number, &name, false);
-        self.load(&name, &data, form);
+        self.load(&name, data, form);
         self.disk = super::files::Disk::now(&name);
         self.buffer.mark_recovered();
         if self.ask {

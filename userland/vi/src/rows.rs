@@ -1,7 +1,7 @@
 //! Where the characters of a line are on the screen, and which lines the screen shows.
 //! Vim's reference manual, options.txt (wrap, linebreak, showbreak, display, and scrolloff)
 //! and scroll.txt.
-use crate::edit::{Result, Visual};
+use crate::edit::{Result, Text, Visual};
 use crate::motion::{blank, first, next, prev, Pos};
 use bu_bytes::{ByteSlice, Unit};
 use bu_lines::Columns;
@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 /// How the screen lays a line out. A line that is folded goes on for as many rows as it
 /// needs, and its columns count on from one row to the next.
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 pub(crate) struct Rows {
     pub columns: Columns,
     /// The columns of a row that are for text.
@@ -23,12 +23,20 @@ pub(crate) struct Rows {
     indents: Option<Indents>,
 }
 
-/// The rows that a long line needs in a layout, with or without a mark at its end.
+/// The rows that a line needs in a layout, with or without a mark at its end.
 pub(crate) struct Measured {
-    line: Rc<[u8]>,
-    rows: Rows,
+    line: Text,
+    rows: Rc<Rows>,
     ends: bool,
     tall: usize,
+}
+
+/// The layout of the lines, and what it was made from.
+pub(crate) struct LaidOut {
+    rows: Rc<Rows>,
+    /// Whether list marks the ends of the lines.
+    ends: bool,
+    basis: (u64, bool, usize, usize, bool),
 }
 
 /// Where one character is.
@@ -126,6 +134,18 @@ impl Rows {
     /// Whether a line has nothing but its characters: no blanks or marks between them.
     fn is_simple(&self, line: &[u8]) -> bool {
         !self.wrap || self.breaks.is_none() && self.marked(line) == 0
+    }
+
+    /// Whether a line is so short that one row has it, with any mark at its end.
+    fn is_short(&self, line: &[u8]) -> bool {
+        if line.len() >= self.width {
+            return false;
+        }
+        let tabs = line.iter().filter(|&&b| b == b'\t').count();
+        let wide = tabs.saturating_mul(self.columns.tabstop.max(2) - 1);
+        line.iter()
+            .fold(true, |all, b| all & (is_plain(b) | (*b == b'\t')))
+            && wide.saturating_add(line.len()) < self.width
     }
 
     /// The place of each character from an offset on whose column is known.
@@ -313,7 +333,32 @@ impl Visual {
         (digits + 1).max(least).min(room)
     }
 
-    pub(crate) fn rows(&self) -> Rows {
+    pub(crate) fn rows(&self) -> Rc<Rows> {
+        self.laid_out().0
+    }
+
+    /// The layout of the lines, and whether list marks their ends. One key asks for it many
+    /// times, so it stays until something that it depends on is another.
+    fn laid_out(&self) -> (Rc<Rows>, bool) {
+        let basis = (
+            self.editor.options_version(),
+            self.editor.numbered(),
+            self.end().ilog10() as usize,
+            self.width(),
+            self.line_sign().is_some(),
+        );
+        let mut layout = self.lines_laid.borrow_mut();
+        let known = layout.take().filter(|layout| layout.basis == basis);
+        let known = known.unwrap_or_else(|| LaidOut {
+            rows: Rc::new(self.lay_out()),
+            ends: self.editor.flag("list") && self.list_chars().eol.is_some(),
+            basis,
+        });
+        let known = layout.insert(known);
+        (known.rows.clone(), known.ends)
+    }
+
+    fn lay_out(&self) -> Rows {
         let wrap = self.editor.flag("wrap");
         let mark = self.editor.value("showbreak").to_vec();
         let width = (self.width() - self.margin()).max(1);
@@ -375,27 +420,24 @@ impl Visual {
 
     /// How many rows a line has on the screen.
     pub(crate) fn tall(&self, row: usize) -> usize {
-        if !self.editor.flag("wrap") {
-            return 1;
-        }
-        let rows = self.rows();
-        let ends = self.editor.flag("list") && self.list_chars().eol.is_some();
-        let measure = |line: &[u8]| rows.end(line, ends).max(1).div_ceil(rows.width);
-        // One key asks for this several times, and 1 MB takes 10 ms with linebreak.
-        const LONG: usize = 4096;
+        self.tall_in(row, &self.laid_out())
+    }
+    fn tall_in(&self, row: usize, (rows, ends): &(Rc<Rows>, bool)) -> usize {
+        let ends = *ends;
         let line = self.editor.buffer.shared_line(row);
-        let Some(line) = line.filter(|line| line.len() >= LONG) else {
-            return measure(self.line(row));
+        let Some(line) = line.filter(|line| rows.wrap && !rows.is_short(line)) else {
+            return 1;
         };
+        // One key asks for this several times, and 1 MB takes 10 ms with linebreak.
         let mut last = self.measured.borrow_mut();
-        let known = |m: &&Measured| Rc::ptr_eq(&m.line, line) && m.rows == rows && m.ends == ends;
+        let known = |m: &&Measured| m.line.is(line) && Rc::ptr_eq(&m.rows, rows) && m.ends == ends;
         if let Some(known) = last.as_ref().filter(known) {
             return known.tall;
         }
-        let tall = measure(line);
+        let tall = rows.end(line, ends).max(1).div_ceil(rows.width);
         *last = Some(Measured {
             line: line.clone(),
-            rows,
+            rows: rows.clone(),
             ends,
             tall,
         });
@@ -502,8 +544,9 @@ impl Visual {
     /// the line after them.
     fn over(&self, from: usize, room: usize) -> usize {
         let (mut row, mut used) = (from, 0);
+        let laid = self.laid_out();
         while row <= self.end() {
-            used += self.tall(row);
+            used += self.tall_in(row, &laid);
             if used > room {
                 break;
             }
@@ -515,8 +558,9 @@ impl Visual {
     /// Go up from a line over whole lines above it that have at most some rows together.
     pub(crate) fn under(&self, from: usize, room: usize) -> usize {
         let (mut row, mut used) = (from, 0);
+        let laid = self.laid_out();
         while row > 1 {
-            used += self.tall(row - 1);
+            used += self.tall_in(row - 1, &laid);
             if used > room {
                 break;
             }
@@ -732,7 +776,8 @@ impl Visual {
     /// The rows from one line up to another, or a height that is too much.
     pub(crate) fn between(&self, from: usize, to: usize) -> usize {
         let lines = (from..to).take(self.height + 1);
-        lines.map(|row| self.tall(row)).sum()
+        let laid = self.laid_out();
+        lines.map(|row| self.tall_in(row, &laid)).sum()
     }
 
     /// Scroll as little as brings the cursor into view, or put it in the middle if it is

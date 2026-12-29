@@ -347,6 +347,12 @@ pub(crate) fn part_of(message: &[u8]) -> Option<Part> {
     };
     match () {
         () if numbered(b'E').is_some() => Some(Part::ErrorMsg),
+        () if message.starts_with(b"Error detected while processing ") => Some(Part::ErrorMsg),
+        () if message.starts_with(b"line ") && message.ends_with(b":") => {
+            let row = message[5..message.len() - 1].trim_ascii_start();
+            let digits = !row.is_empty() && row.iter().all(u8::is_ascii_digit);
+            digits.then_some(Part::LineNr)
+        }
         () if numbered(b'W').is_some() || message.starts_with(b"search hit ") => {
             Some(Part::WarningMsg)
         }
@@ -355,7 +361,8 @@ pub(crate) fn part_of(message: &[u8]) -> Option<Part> {
 }
 
 /// How the titles of listings start.
-const TITLES: [&[u8]; 6] = [
+const TITLES: [&[u8]; 7] = [
+    b"    Name              Args",
     b"Type Name Content",
     b"mark line",
     b" jump line",
@@ -924,6 +931,7 @@ impl Visual {
     pub(crate) fn paged(&self, pager: &Pager, rows: usize, cols: usize) -> Vec<Vec<u8>> {
         let command = self.editor.last_command();
         let groups = command.starts_with(b"hi");
+        let own = command.starts_with(b"com");
         let places = [&b"marks"[..], b"ju", b"changes"];
         let places = places.iter().any(|name| command.starts_with(name));
         pager.screen(&self.drawn, rows, cols, |line| {
@@ -934,6 +942,12 @@ impl Visual {
             if let Some(at) = places.then(|| self.own_text(line)).flatten() {
                 let text = dressed(self.look_of(Part::Directory), &line[at..]);
                 return [&line[..at], &text].concat();
+            }
+            if own && line.get(4).is_some_and(u8::is_ascii_uppercase) {
+                let end = line[4..].iter().position(|&b| b == b' ');
+                let (name, rest) = line[4..].split_at(end.unwrap_or(line.len() - 4));
+                let name = dressed(self.look_of(Part::Directory), name);
+                return [&line[..4], &name, rest].concat();
             }
             let name = line.iter().position(|&b| b == b' ').unwrap_or(line.len());
             let at = name.max(14);
@@ -982,15 +996,7 @@ impl Visual {
     /// Give the windows their sizes, and tell the editor which mode this is.
     pub(crate) fn arrange(&mut self) {
         self.fit();
-        self.editor.mode = match (self.asking, self.inserting, self.anchor) {
-            (Some(_), ..) => "c",
-            (_, true, _) if self.insertion.replacing() => "R",
-            (_, true, _) => "i",
-            (_, _, Some((_, Shape::Lines))) => "V",
-            (_, _, Some((_, Shape::Block))) => "\x16",
-            (_, _, Some(_)) => "v",
-            _ => "n",
-        };
+        self.editor.mode = self.mode_name();
     }
 
     fn compose(&mut self, rows: usize, cols: usize) -> (Vec<Vec<u8>>, usize, usize) {
@@ -1160,6 +1166,16 @@ impl Visual {
     ) -> Option<(usize, usize)> {
         let mut said = 0;
         let cursor = self.fill_last_row(status, &mut said, ruler, size);
+        if let Some(looks) = self.echoed_looks().filter(|_| said >= self.message.len()) {
+            let rest = status.split_off(said);
+            let mut line = Vec::new();
+            for (n, &(at, look)) in looks.iter().enumerate() {
+                let end = looks.get(n + 1).map_or(said, |next| next.0.min(said));
+                line.extend(dressed(look, &status[at.min(end)..end]));
+            }
+            *status = [line, rest].concat();
+            return cursor;
+        }
         let part = match () {
             () if self.editor.question().is_some() => Some(Part::Question),
             () if self.message.is_empty() => Some(Part::ModeMsg),
@@ -1295,7 +1311,9 @@ impl Visual {
         let byte = here.col + 1;
         // Measured: a tab counts as wide as it is without list.
         let mut rows = self.rows();
-        rows.columns.list = false;
+        if rows.columns.list {
+            std::rc::Rc::make_mut(&mut rows).columns.list = false;
+        }
         let line = self.line(here.row);
         let column = 1 + match self.inserting {
             true => rows.place(line, here.col).start,

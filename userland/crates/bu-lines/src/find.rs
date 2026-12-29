@@ -183,6 +183,63 @@ impl Editor {
         Ok(found)
     }
 
+    /// The files or folders with a name in some folders: Vim's reference manual, finddir(). A
+    /// folder with a semicolon after it is followed by those above it.
+    pub(crate) fn find_named(&self, name: &[u8], path: &[u8], folders: bool) -> Vec<Vec<u8>> {
+        let mut found: Vec<Vec<u8>> = Vec::new();
+        let mut try_one = |full: Vec<u8>| {
+            let there = Path::new(OsStr::from_bytes(&full));
+            if there.is_dir() == folders && there.exists() && !found.contains(&full) {
+                found.push(full);
+            }
+        };
+        if name.starts_with(b"/") {
+            try_one(name.to_vec());
+            return found;
+        }
+        for part in path.split(|&b| b == b',') {
+            let (part, up) = match part.iter().position(|&b| b == b';') {
+                Some(at) => (&part[..at], true),
+                None => (part, false),
+            };
+            let part = match part {
+                b"." => folder(&self.name).to_vec(),
+                part => [part.strip_prefix(b"./").unwrap_or(part), b"/"].concat(),
+            };
+            let part = if part == b"/" && !path.starts_with(b"/") {
+                Vec::new()
+            } else {
+                part
+            };
+            let starts = if part.contains(&b'*') {
+                below(&part)
+            } else {
+                vec![part]
+            };
+            for start in starts {
+                try_one(plain(&[&start[..], name].concat()));
+                let near = if start.is_empty() { b"." } else { &start[..] };
+                let Some(full) = Path::new(OsStr::from_bytes(near))
+                    .canonicalize()
+                    .ok()
+                    .filter(|_| up)
+                else {
+                    continue;
+                };
+                for above in full.ancestors().skip(1) {
+                    try_one(
+                        above
+                            .join(OsStr::from_bytes(name))
+                            .as_os_str()
+                            .as_bytes()
+                            .to_vec(),
+                    );
+                }
+            }
+        }
+        found
+    }
+
     /// The folders of the option path, each with a slash at its end.
     pub(crate) fn path_folders(&self, file: &[u8]) -> Vec<Vec<u8>> {
         let parts = self.value("path").split(|&b| b == b',');

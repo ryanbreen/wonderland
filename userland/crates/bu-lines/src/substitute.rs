@@ -434,13 +434,14 @@ impl Editor {
             let mut s = args;
             let (pattern, replacement, rest) = self.fields_ex(&mut s, input)?;
             flags = rest;
-            if replacement.starts_with(b"\\=") {
-                return Err("\\= needs Vim's script language, which is not here");
-            }
             let last = before.as_ref().map(|sub| &sub.replacement[..]);
+            let replacement = match replacement.starts_with(b"\\=") {
+                true => replacement,
+                false => replace::resolve(&replacement, self.flag("magic"), last)?,
+            };
             Substitution {
                 pattern,
-                replacement: replace::resolve(&replacement, self.flag("magic"), last)?,
+                replacement,
                 ..Default::default()
             }
         };
@@ -500,6 +501,27 @@ impl Editor {
         self.last_sub = Some(sub.clone());
         if !self.in_global {
             self.substituted = (0, 0);
+        }
+        if sub.replacement.starts_with(b"\\=") && !count_only {
+            if sub.confirm {
+                return Err("An expression after \\= has no flag c here");
+            }
+            let (count, changes) = self.made_lines(&re, &sub, sub.global, (lo, hi), out)?;
+            self.jumped |= count > 0;
+            if changes.is_empty() {
+                return if self.in_global || quiet {
+                    Ok(None)
+                } else {
+                    Err(NO_MATCH)
+                };
+            }
+            self.substituted.0 += count;
+            self.substituted.1 += changes.len();
+            self.replace_lines(changes);
+            if !self.in_global {
+                self.tell_substitutions();
+            }
+            return Ok(sub.print);
         }
         if sub.confirm && self.ask && !count_only {
             let asking = Asking::new(re, &sub, sub.global, &self.buffer, (lo, hi));

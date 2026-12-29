@@ -1,6 +1,6 @@
 //! Highlight groups, color schemes, and what `:match` marks. Vim's reference manual, syntax.txt.
 //! The colors in schemes.tsv are those that `:highlight` shows in the reference.
-use super::{more::OWN_SYNTAX, pattern::Pattern, script::Value, Editor, Input, Result, WRITE};
+use super::{more::OWN_SYNTAX, pattern::Pattern, value::Value, Editor, Input, Result, WRITE};
 use std::{collections::BTreeMap, io, io::Write, rc::Rc};
 
 const SCHEMES: &str = include_str!("colors/schemes.tsv");
@@ -704,7 +704,7 @@ impl Editor {
             Some(name) if own.is_none() && self.is_dark() && name != b"default" => {
                 self.colors.apply(&lower(&name), false);
             }
-            Some(_) if own.is_none() => self.forget_variable(b"g:colors_name"),
+            Some(_) if own.is_none() => drop(self.forget_variable(b"g:colors_name")),
             _ => {}
         }
         if let Some(name) = own {
@@ -777,8 +777,7 @@ impl Editor {
             self.colors.apply(&file, false);
         }
         let name = Value::Text(name.to_vec());
-        self.variables.insert(b"g:colors_name".to_vec(), name);
-        Ok(())
+        self.set_variable(b"g:colors_name", name)
     }
 
     /// `:highlight`.
@@ -1023,6 +1022,7 @@ impl Editor {
                     self.filetype(b"on", out)?;
                     self.filetype(b"detect", out)?;
                 }
+                self.events.bare.clear();
                 self.recolor();
                 Ok(())
             }
@@ -1076,6 +1076,9 @@ impl Editor {
     /// The language that the text is colored for.
     pub fn language(&self) -> Option<&str> {
         if !self.colors.on {
+            return None;
+        }
+        if self.events.bare.contains(&self.number) {
             return None;
         }
         let name = match self.value("syntax") {

@@ -348,7 +348,8 @@ impl Buffer {
     /// not too many lines. Below 0 there is no limit. Vim's reference manual, undoreload.
     pub(crate) fn past(&mut self, most: isize) -> Option<Past> {
         self.end_loan();
-        self.finish();
+        // What a script changed before is a change of its own.
+        self.settle();
         usize::try_from(most)
             .map_or(true, |most| self.len() <= most)
             .then(|| Past {

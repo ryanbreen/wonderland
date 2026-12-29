@@ -50,6 +50,11 @@ pub fn rest<T>(run: impl FnOnce(bool) -> T) -> T {
     result
 }
 
+/// Whether the work goes on for a time that a user sees.
+pub(crate) fn is_long() -> bool {
+    matches!(WORK.get(), Work::Long)
+}
+
 /// Wait some milliseconds, or until Ctrl-C.
 pub fn sleep(time: u64) {
     const STEP: Duration = Duration::from_millis(20);

@@ -1,0 +1,283 @@
+//! What scripts cannot do while something waits for the value of an expression: Vim's
+//! reference manual, textlock. The commands and the functions that change something ask here.
+use super::{
+    events::Events,
+    more::{Colors, More},
+    script::Word,
+    tabs::Tabs,
+    tags::Tags,
+    Editor, Result,
+};
+
+const TEXT: &str = "E565: Not allowed to change text or change window";
+const HERE: &str = "E523: Not allowed here";
+
+/// How much is locked. Each one has what is locked by those before it too.
+#[derive(Clone, Copy, Debug, Default, PartialEq, PartialOrd)]
+pub enum Lock {
+    #[default]
+    Free,
+    /// The text stays, and so do the file and the windows: \= in :s.
+    Text,
+    /// No keys of :normal are typed: a mapping with <expr>.
+    Keys,
+    /// A line of the screen is drawn. What it runs can only read: no option changes, nothing is
+    /// written, and no key is read.
+    Drawing,
+}
+
+/// What a command or a function can change. Each one has its entry: the functions in their own
+/// table, and the commands below.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Changes {
+    /// It reads, or says something.
+    Nothing,
+    /// Variables, registers, mappings, own commands, events, colors, and the like.
+    Script,
+    /// The place of the cursor, which a line that is drawn gives back.
+    Cursor,
+    /// It runs a program, and reads what that says. Measured: a status line can do that, and
+    /// many show the branch of a file so.
+    Programs,
+    /// Whatever its arguments say. What they run or change asks for itself.
+    Parts,
+    /// The text.
+    Text,
+    /// Which file is here, its name, or the list of files.
+    Names,
+    Windows,
+    /// It types keys.
+    Keys,
+    Options,
+    Marks,
+    /// It writes, renames, or removes files.
+    Files,
+    /// It reads keys, or starts and stops inserting.
+    Keyboard,
+    /// The folder, the terminal, and the whole program.
+    Outside,
+}
+
+impl Editor {
+    /// Run something while more is locked.
+    pub(crate) fn locked<T>(&mut self, lock: Lock, run: impl FnOnce(&mut Self) -> T) -> T {
+        let before = self.lock;
+        if lock > before {
+            self.lock = lock;
+        }
+        let result = run(self);
+        self.lock = before;
+        result
+    }
+    /// Fail if a command or a function cannot run now that changes such things. This is asked
+    /// before it runs, and again where its arguments decide what it changes.
+    pub(crate) fn may(&self, change: Changes) -> Result<()> {
+        use Changes::*;
+        match change {
+            Nothing | Script | Cursor | Programs | Parts => Ok(()),
+            Text | Names | Windows => self.unlocked(),
+            Keys => self.types_keys(),
+            Options | Marks | Files | Keyboard | Outside => self.not_drawing(),
+        }
+    }
+    /// Fail where the text, the file, and the windows have to stay.
+    pub fn unlocked(&self) -> Result<()> {
+        match self.lock {
+            Lock::Free => Ok(()),
+            _ => Err(TEXT),
+        }
+    }
+    /// Fail if the text is not the one that it was, whatever changed it.
+    pub(crate) fn unchanged(&self, version: u64) -> Result<()> {
+        match version == self.buffer.revision() {
+            true => Ok(()),
+            false => Err(TEXT),
+        }
+    }
+    /// Fail where no keys can be typed.
+    fn types_keys(&self) -> Result<()> {
+        match self.lock {
+            Lock::Free | Lock::Text => Ok(()),
+            Lock::Keys => Err(HERE),
+            Lock::Drawing => Err(TEXT),
+        }
+    }
+    /// Fail while a line of the screen is drawn.
+    fn not_drawing(&self) -> Result<()> {
+        match self.lock {
+            Lock::Drawing => Err(HERE),
+            _ => Ok(()),
+        }
+    }
+    /// Fail if the editor cannot go to another file or window now: something is locked, or the
+    /// text is no file, and has its window for a while only.
+    pub fn can_leave(&self) -> Result<()> {
+        self.unlocked()?;
+        self.not_aside()
+    }
+    /// Fail for a file that a function or an event is only away from for a while.
+    pub(crate) fn not_home(&self, number: usize) -> Result<()> {
+        match self.homes.contains(&number) {
+            true => Err("E937: Attempt to delete a buffer that is in use"),
+            false => Ok(()),
+        }
+    }
+}
+
+impl More {
+    pub(crate) fn changes(self) -> Changes {
+        use Changes::*;
+        match self {
+            More::Registers
+            | More::Marks
+            | More::Changes
+            | More::Buffers
+            | More::Sleep
+            | More::Character
+            | More::OldFiles
+            | More::CopyName
+            | More::Encoding
+            | More::Redraw
+            | More::History
+            | More::Directory
+            | More::Nothing
+            | More::Refused(_)
+            | More::Tab(Tabs::List)
+            | More::Tag(Tags::List) => Nothing,
+            More::Map(_)
+            | More::Messages
+            | More::Digraphs
+            | More::Colors(
+                Colors::Syntax
+                | Colors::Highlight
+                | Colors::Scheme
+                | Colors::Match
+                | Colors::Brackets(_),
+            )
+            | More::Events(
+                Events::Command
+                | Events::Group
+                | Events::Types
+                | Events::Own
+                | Events::NotOwn
+                | Events::NoOwn,
+            ) => Script,
+            More::Before(_)
+            | More::Placed(_)
+            | More::Beside
+            | More::Tab(Tabs::Placed)
+            | More::Runtime
+            | More::Redirect
+            | More::Scripted
+            | More::Events(Events::Do) => Parts,
+            More::Normal => Keys,
+            More::Sort
+            | More::Align(_)
+            | More::Retab
+            | More::Undo
+            | More::Earlier
+            | More::Later
+            | More::Substitute { .. } => Text,
+            // Measured: :update is one of these, and :write is not.
+            More::Update
+            | More::WriteQuitAll
+            | More::QuitAll
+            | More::Fail
+            | More::New
+            | More::Previous
+            | More::First
+            | More::Last
+            | More::WriteNext
+            | More::WritePrevious
+            | More::Buffer
+            | More::Step(_)
+            | More::AddBuffer
+            | More::DeleteBuffer(_)
+            | More::Each(_)
+            | More::Arguments(_)
+            | More::View
+            | More::CheckTime
+            | More::Tag(_)
+            | More::Find { split: false } => Names,
+            More::Opens(_)
+            | More::SplitTag(_)
+            | More::Hide
+            | More::Split { .. }
+            | More::SplitNew { .. }
+            | More::SplitBuffer
+            | More::Close
+            | More::Only
+            | More::WindowKey
+            | More::EachWindow
+            | More::Tab(_)
+            | More::Find { split: true } => Windows,
+            More::Set(_) | More::Events(Events::Type) => Options,
+            More::DeleteMarks | More::ForgetJumps => Marks,
+            // Measured: :saveas can run where the text is locked, though the text gets another
+            // name.
+            More::WriteAll | More::SaveAs => Files,
+            More::Start(..) => Keyboard,
+            More::Resize | More::Folder(_) => Outside,
+        }
+    }
+}
+
+impl Word {
+    pub(crate) fn changes(self) -> Changes {
+        match self {
+            Word::If
+            | Word::ElseIf
+            | Word::Else
+            | Word::EndIf
+            | Word::While
+            | Word::EndWhile
+            | Word::For
+            | Word::EndFor
+            | Word::Break
+            | Word::Continue
+            | Word::Try
+            | Word::Catch
+            | Word::Finally
+            | Word::EndTry
+            | Word::Throw
+            | Word::Finish
+            | Word::Return
+            | Word::Echo
+            | Word::EchoOn
+            | Word::EchoMessage
+            | Word::EchoError
+            | Word::Execute
+            | Word::Evaluate
+            | Word::Call => Changes::Parts,
+            // An option asks where it gets its value.
+            Word::Let | Word::Constant | Word::Unlet => Changes::Parts,
+            Word::Function
+            | Word::EndFunction
+            | Word::DeleteFunction
+            | Word::Lock
+            | Word::Unlock
+            | Word::EchoLook => Changes::Script,
+        }
+    }
+}
+
+/// What a command that POSIX has changes, by its letter, or nothing if there is no such command.
+pub(crate) fn changes(command: u8, range: bool) -> Option<Changes> {
+    use Changes::*;
+    Some(match command {
+        b'a' | b'c' | b'd' | b'i' | b'j' | b'm' | b'r' | b's' | b't' | b'u' | b'x' | b'R' => Text,
+        b'&' | b'~' | b'<' | b'>' => Text,
+        b'!' if range => Text,
+        // Measured: alone, :args and :file fail there too, and :preserve does.
+        b'e' | b'f' | b'q' | b'F' | b'L' | b'N' | b'O' | b'P' | b'T' | b'V' | b'X' | b'Z' => Names,
+        b'w' | b'W' => Files,
+        b'k' => Marks,
+        b'S' => Options,
+        b'M' => Keyboard,
+        b'!' | b'H' | b'I' | b'K' => Outside,
+        b'g' | b'v' | b'@' => Parts,
+        b'y' => Script,
+        b'l' | b'n' | b'p' | b'z' | b'J' | b'=' | b'#' => Nothing,
+        _ => return None,
+    })
+}

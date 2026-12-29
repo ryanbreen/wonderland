@@ -145,7 +145,7 @@ impl Visual {
             self.pos.col = first(self.line(from));
             let note = self.editor.take_note();
             if !note.is_empty() {
-                self.say(note);
+                self.tell(note);
             }
             return Ok(());
         }
@@ -201,7 +201,7 @@ impl Visual {
         let rows = to + 1 - from;
         if rows > self.editor.num("report") {
             let s = if rows == 1 { "" } else { "s" };
-            self.say(format!("{rows} line{s} indented "));
+            self.tell(format!("{rows} line{s} indented "));
         }
         Ok(())
     }

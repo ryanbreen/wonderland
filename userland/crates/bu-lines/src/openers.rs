@@ -57,6 +57,22 @@ pub trait Asks {
     fn warn(&self, text: &[u8], keys: &str, letters: &[u8]) -> (Option<u8>, bool);
     /// The command that starts next writes below the text, which stays on the screen.
     fn stay(&self) {}
+    /// Show a message while the command that said it goes on.
+    fn tell(&self, _text: &[u8]) {}
+    /// Read a line that starts with a text that is already there: input().
+    fn read(&self, _prompt: &[u8], _text: &[u8]) -> Option<Vec<u8>> {
+        None
+    }
+    /// The next key, as the terminal sends it: getchar(). Without `wait` it is one that was
+    /// typed already, or nothing.
+    fn key(&self, _wait: bool) -> Vec<u8> {
+        Vec::new()
+    }
+    /// Whether the last question ended because of Ctrl-C, or because nobody is there to answer
+    /// any more. What asks again and again has to end then.
+    fn stopped(&self) -> bool {
+        false
+    }
 }
 
 /// A file was not opened because the user said so. Nothing has to be said about it.

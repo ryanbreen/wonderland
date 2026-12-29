@@ -24,6 +24,7 @@ mod places;
 mod prompt;
 mod reindent;
 mod rows;
+mod scripted;
 mod status;
 mod styles;
 #[cfg(test)]
@@ -521,6 +522,7 @@ pub fn run_with_args(
             note = String::from_utf8_lossy(&vi.message).into();
         }
     }
+    vi.editor.note_down(note.as_bytes());
     // What is wrong with a startup file counts more than the size of the file.
     let note = if warning.is_empty() || !visual {
         note
@@ -561,6 +563,7 @@ pub fn run_with_args(
     }
     let mut said = Vec::new();
     vi.fire("VimEnter", &mut said);
+    vi.type_waiting(&mut said);
     match visual {
         true => vi.unseen.append(&mut said),
         false => drop(io::stdout().write_all(&said)),
@@ -640,10 +643,27 @@ fn stop(vi: &mut Visual, console: &Console) -> io::Result<()> {
     Ok(())
 }
 
+/// What was said after the screen was drawn again. Without that a line that was alone stays.
+fn since_redraw(mut text: Vec<u8>) -> Vec<u8> {
+    let mark = bu_lines::REDRAWN;
+    if let Some(at) = text.windows(mark.len()).rposition(|part| part == mark) {
+        let after = text.split_off(at + mark.len());
+        text.truncate(at);
+        let before = text.windows(mark.len()).rposition(|part| part == mark);
+        let line = text[before.map_or(0, |at| at + mark.len())..].trim_ascii_end();
+        return match after.is_empty() && !line.contains(&b'\n') {
+            true => line.to_vec(),
+            false => after,
+        };
+    }
+    text
+}
+
 fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
     let mut previous = Vec::<Vec<u8>>::new();
     let mut ring = false;
     let mut drawn_at = None;
+    let mut unkept = false;
     vi.line_mode = false;
     vi.editor.keep_copy(0);
     while !vi.editor.done() && !vi.line_mode {
@@ -658,11 +678,18 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
             vi.print(&unseen, parts.tty.size().0);
         }
         // With more keys to come, a few screens a second are enough.
-        let skips = parts.screen.is_some()
-            && drawn_at.is_some_and(|at: Instant| at.elapsed() < SHOWN_FOR)
-            && parts.tty.has_input()
-            && vi.screen == parts.tty.size()
-            && vi.skip_frame();
+        let recent = drawn_at.is_some_and(|at: Instant| at.elapsed() < SHOWN_FOR);
+        let mut early = None;
+        if recent && parts.screen.is_some() && !parts.decoder.in_paste() {
+            let input = console.input(parts, Duration::ZERO, vi.key_patience())?;
+            early = Some(input).filter(|input| *input != Input::Timeout);
+        }
+        let skips = matches!(early, Some(Input::Key(_))) && vi.skip_frame();
+        if !skips && std::mem::take(&mut unkept) {
+            if let Some(e) = vi.editor.keep_copy(0).filter(|_| vi.message.is_empty()) {
+                vi.say(e);
+            }
+        }
         if let Some(active) = parts.screen.as_mut().filter(|_| !skips) {
             drawn_at = Some(Instant::now());
             let (rows, cols) = parts.tty.size();
@@ -705,7 +732,10 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
         }
         let patience = vi.patience();
         let pause = vi.editor.copy_waits().filter(|pause| *pause < patience);
-        let mut input = console.input(parts, pause.unwrap_or(patience), vi.key_patience())?;
+        let mut input = match early {
+            Some(input) => input,
+            None => console.input(parts, pause.unwrap_or(patience), vi.key_patience())?,
+        };
         if let (Input::Timeout, Some(pause)) = (&input, pause) {
             // Nobody types, so this is the time to get the copy on the disk.
             if let Some(e) = vi.editor.settle_copy() {
@@ -757,7 +787,10 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                         continue;
                     }
                 }
-                let (rows, cols) = parts.tty.size();
+                let (rows, cols) = match vi.pager {
+                    Some(_) => parts.tty.size(),
+                    None => vi.screen,
+                };
                 let picks = vi.editor.picks();
                 let answers = |pager: &Pager, key: &Key| {
                     picks && pager.is_at_end() && key != &Key::Byte(b':')
@@ -795,9 +828,11 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                 let revision = (vi.editor.buffer.modified(), vi.editor.buffer.revision());
                 let mut out = ExOutput {
                     text: Vec::new(),
+                    gone: Vec::new(),
                     console,
                 };
                 console.stays.set(false);
+                vi.ended = false;
                 bu_lines::begin_work();
                 match key {
                     Some(key) => vi.key(key, &mut out),
@@ -808,6 +843,11 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                     vi.unsay();
                 }
                 let covered = console.parts()?.screen.is_none();
+                if vi.editor.hushed && out.text.starts_with(bu_lines::REDRAWN) {
+                    // What was said before the command that ran there still counts.
+                    out.gone.append(&mut out.text);
+                    out.text = std::mem::take(&mut out.gone);
+                }
                 if vi.editor.is_unsure() && (!covered || vi.editor.hushed) {
                     if covered {
                         let mut parts = console.parts()?;
@@ -825,7 +865,15 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                     parts.tty.raw()?;
                 }
                 // What the command said counts more, such as why it did not write the file.
-                if let Some(e) = vi.editor.keep_copy(1).filter(|_| !vi.said) {
+                // With more keys to come, the copy waits for the next screen.
+                unkept = skips && !vi.editor.done();
+                let kept = if unkept {
+                    vi.editor.owe_copy(1);
+                    None
+                } else {
+                    vi.editor.keep_copy(1)
+                };
+                if let Some(e) = kept.filter(|_| !vi.said) {
                     vi.say(e);
                 }
                 if vi.redraw || vi.editor.flag("redraw") {
@@ -840,11 +888,19 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                         vi.message.extend_from_slice(line);
                     }
                 } else if parts.screen.is_some() && !out.text.is_empty() {
-                    let mut text = std::mem::take(&mut out.text);
-                    if std::mem::take(&mut vi.noted) && !vi.editor.table {
+                    let mut text = since_redraw(std::mem::take(&mut out.text));
+                    // Measured: after what a script said, nothing says that Ctrl-C ended it.
+                    vi.ended = vi.message == b"Interrupted";
+                    if std::mem::take(&mut vi.noted) && !vi.editor.table && !vi.ended {
                         text.extend_from_slice(&vi.message);
                     }
                     vi.print(&text, rows);
+                    if vi.asking.is_some() {
+                        // The keys of a mapping went on to another command below that.
+                        if let Some(pager) = vi.pager.take() {
+                            vi.covered = Some(vi.paged(&pager, rows, parts.tty.size().1));
+                        }
+                    }
                 }
                 let left = std::mem::take(&mut out.text);
                 let changed = revision.1 != vi.editor.buffer.revision();
@@ -862,6 +918,9 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                 if parts.screen.is_none() && std::mem::take(&mut vi.editor.hushed) {
                     parts.tty.raw()?;
                     parts.resume()?;
+                    if !left.is_empty() {
+                        vi.print(&since_redraw(left), rows);
+                    }
                 } else if parts.screen.is_none() {
                     // POSIX vi: leave child output visible until acknowledged.
                     if left != b"!\n" {
@@ -892,7 +951,8 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                 if let Some(active) = &mut parts.screen {
                     active.invalidate();
                     // What it interrupted has said so.
-                    if vi.inserting || vi.message != b"Interrupted" {
+                    let ended = std::mem::take(&mut vi.ended) || vi.message == b"Interrupted";
+                    if vi.inserting || !ended {
                         ring = !vi.inserting;
                         drop(own);
                         vi.key(Key::Byte(3), &mut io::sink());

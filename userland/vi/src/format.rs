@@ -111,7 +111,7 @@ impl Visual {
         let changed = self.end().abs_diff(before);
         if changed > self.editor.num("report") {
             let what = if self.end() > before { "more" } else { "fewer" };
-            self.say(format!("{changed} {what} lines"));
+            self.tell(format!("{changed} {what} lines"));
         }
         Ok(())
     }
