@@ -14,7 +14,8 @@ strace -e trace=openat,read,close calls 'openat -100 "poem" 0' 'read $0 *64 64' 
 `$0` is the result of the first call, `*64` an address with room for 64 bytes, and
 `{4:1 8:"x"}` a structure with a number of 4 bytes and a pointer to a string. The start
 of [calls.rs](../../crates/bu-sys/examples/calls.rs) has the rest. Process IDs, user IDs,
-and times are tokens in the goldens.
+and times are tokens in the goldens. `{pid}` stands for the process ID in `[pid 17]`: from the
+sixth digit on, each one takes a space from those before the result, as strace keeps its column.
 
 | Cases | What they hold |
 | --- | --- |
